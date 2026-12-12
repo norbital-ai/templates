@@ -194,7 +194,7 @@
 			<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
 		{:else if read.current === undefined || rated?.current === undefined}
 			<Stack gap="lg" aria-busy="true">
-				<Grid minimum="compact">
+				<Grid minimum="compact" data-metrics>
 					{#each [0, 1, 2, 3] as i (i)}
 						<div class="rounded-md border border-border bg-card p-4">
 							<Stack gap="xs">
@@ -218,7 +218,7 @@
 			<EmptyState title={t('fx.overview.empty')} hint={t('fx.overview.empty_hint')} />
 		{:else}
 			<Stack gap="lg">
-				<Grid minimum="compact" {@attach ctx.ui.landmarks?.anchor('position')}>
+				<Grid minimum="compact" data-metrics {@attach ctx.ui.landmarks?.anchor('position')}>
 					{#each tiles as tile (tile.title)}
 						<div class="rounded-md border border-border bg-card p-4">
 							<Stack gap="xs">

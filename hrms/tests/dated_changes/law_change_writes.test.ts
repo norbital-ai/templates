@@ -14,11 +14,11 @@ import { isJsonObject } from '../../src/lib/foundation.ts';
 import { claimed } from '../amendment_kit.ts';
 import { ENTITY, lawAt, pack, storedQuery, storedReader, workspace, packTerms } from '../kit.ts';
 
-const CODE = 'MY';
+const CODE = 'ZZ';
 const NOW = '2026-08-20T02:00:00.000Z';
 const seed = pack(CODE, 'Asia/Kuala_Lumpur', packTerms(3120, 'MANUAL_LABOUR'), {}, [], []);
 const CLAIM = 'MEDICAL_CLAIM';
-const SCHEME = 'EPF';
+const SCHEME = 'FUND';
 const FIXTURE = lawAt(CODE, NOW.slice(0, 10));
 /** The fixture's chain of subtotals, by code: its first and last checkpoints. */
 const CHAIN = FIXTURE.rows.subtotal.map((row) => String(row.code));
@@ -189,8 +189,8 @@ describe('a write to a change of law', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const before = yield* written(t);
-				const [first, second] = yield* changes(t);
-				assert.ok(first !== undefined && second !== undefined);
+				const [first] = yield* changes(t);
+				assert.ok(first !== undefined);
 				const leans = new RegExp(`${CLAIM}: subtotal EXTRA is not a subtotal of this law`);
 				// one change adds a checkpoint; a later one posts a row to it
 				yield* create(t, '2026-09-01', { subtotal: { EXTRA: { name: 'Extra', previous: LAST } } });
@@ -211,7 +211,7 @@ describe('a write to a change of law', () => {
 				const whole = /The first change of a law holds the whole law/;
 				assert.match(yield* refused(remove(t, first.effective_from)), whole);
 				assert.match(
-					yield* refused(update(t, second.effective_from, { effective_from: '2025-11-01' })),
+					yield* refused(update(t, '2026-09-01', { effective_from: '2019-11-01' })),
 					whole
 				);
 				// the way out: newest first

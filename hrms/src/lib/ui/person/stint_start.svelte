@@ -33,7 +33,7 @@
 	} from '../../../data/model/employee_profile/service/person.js';
 	import { jsonObject, type JsonObject } from '../../foundation.js';
 	import { pageLaws } from '../law.svelte.js';
-	import { paidPeriods, paidQuestion } from '../payroll/paid_period.svelte.js';
+	import { paidPeriods } from '../payroll/paid_period.svelte.js';
 	import { categoryValues } from './contract_categories.js';
 	import ContractTermsEditor, { datedKind } from './contract_terms_editor.svelte';
 	import type { PersonRead, StintRow } from './person_read.svelte.js';
@@ -200,7 +200,8 @@
 		const target = law;
 		if (!valid || entity === null || firstDay === null || target === undefined) return null;
 		// a stint that starts in a paid period amends it: HR is asked first, as on an entry
-		if (paid.covers(firstDay, entity) && !(yield* confirm_action(paidQuestion(ctx.t)))) return null;
+		const question = paid.question([{ day: firstDay, entity }]);
+		if (question && !(yield* confirm_action(question))) return null;
 		const told = jsonObject(parameters);
 		const next = jsonObject({
 			employee_id: person,
@@ -346,6 +347,7 @@
 			{/if}
 		</Grid>
 		{#if entity !== null}
+			{#if from === null}<p class="text-meta">{t('person.start_terms_hint')}</p>{/if}
 			<FieldControl id="stint-terms" label={t('models.contract_terms.label')} wide>
 				<ContractTermsEditor
 					{ctx}

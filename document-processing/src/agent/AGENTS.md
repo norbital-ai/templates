@@ -1,5 +1,7 @@
 # Document Processing source
 
+For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
+
 Norbius reads [`+agent.md`](./+agent.md); this is the map for whoever edits the source. How it works:
 [`docs/architecture.md`](../../docs/architecture.md).
 

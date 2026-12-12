@@ -345,3 +345,7 @@ Access control uses two seeded teams (`seed/public/sys_team.json`) and three pol
 | `book_too_large`       | `portfolio_agent` preflight        | `holding.rows.length <= 200`                           | `errors.book_too_large`       |
 | `too_many_subscribers` | `portfolio_agent` preflight        | `report_subscription.rows.length <= 1000`              | `errors.too_many_subscribers` |
 | `report_not_filed`     | `portfolio_agent` post-upsert      | `answer.kind === 'committed' && written !== undefined` | `errors.report_not_filed`     |
+
+### Quote provenance
+
+New calculations store an optional `quote_basis` with the chart source, quote currency, base currency and provider observation time when supplied. A close and its timestamp share an index even with trailing gaps. The provider time takes precedence over the calculation date in the statement comparison. A cached value from a different known base is ineligible. Historical rows retain their original calculation time and carry no invented market timestamp.

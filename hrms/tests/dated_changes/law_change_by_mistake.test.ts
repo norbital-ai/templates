@@ -14,9 +14,9 @@ import { amendments, carriedFor, dropped, ownLines, pay, run } from '../amendmen
 import { lawAt, pack, refusal, storedQuery, workspace, packTerms } from '../kit.ts';
 import { FAMILIES } from '../../src/data/model/statutory_finding/service/research.ts';
 
-const CODE = 'MY';
+const CODE = 'ZZ';
 const NOW = '2027-02-05T02:00:00.000Z';
-const ROW = 'EPF';
+const ROW = 'FUND';
 const LINE = `${ROW}/EMPLOYEE`;
 const WAGE = 10_000;
 /** The first day the mistaken change is keyed for: the fixture's law has no change of its own from it until `NEXT`. */
@@ -28,11 +28,11 @@ const LOOKUP = objectValue(
 	lawAt(CODE, NOW.slice(0, 10)).rows.statutory_contribution_catalog.find((row) => row.code === ROW)
 		?.lookup
 );
-const LAWFUL = LOOKUP.employee_rate ?? null;
+const LAWFUL = LOOKUP.rate ?? null;
 const MISTAKEN = 0.125;
 /** A row's lookup is patched key by key: a change to one rate names that rate alone. */
 const rated = (rate: Json): JsonObject => ({
-	statutory_contribution_catalog: { [ROW]: { lookup: { employee_rate: rate } } }
+	statutory_contribution_catalog: { [ROW]: { lookup: { rate: rate } } }
 });
 const answer = (value: unknown) => ({
 	content: JSON.stringify(value),
@@ -57,9 +57,7 @@ const found = (rate: unknown, from: string) => [
 	}),
 	...Array.from({ length: FAMILIES.length }, () => answer({ findings: [], new_sources: [] })),
 	answer({
-		changes: [
-			{ row_code: ROW, field_path: 'lookup.employee_rate', new_value: rate, effective_from: from }
-		]
+		changes: [{ row_code: ROW, field_path: 'lookup.rate', new_value: rate, effective_from: from }]
 	})
 ];
 const scenario = (

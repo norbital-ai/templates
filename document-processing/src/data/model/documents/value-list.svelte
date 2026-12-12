@@ -113,7 +113,7 @@ and offers to correct it or to mark its place.
 	>
 		<button
 			type="button"
-			class="grid w-full items-center [--hit-target:2rem] grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 text-left text-sm"
+			class="grid w-full items-center grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 text-left text-sm"
 			aria-pressed={chosen}
 			onclick={() => on_select(value.path)}
 		>

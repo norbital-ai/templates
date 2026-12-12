@@ -34,6 +34,7 @@
 		stops,
 		alerts,
 		alertCount,
+		on_plan,
 		tab = $bindable(),
 		selection = $bindable()
 	}: {
@@ -43,6 +44,7 @@
 		alerts: readonly BoardAlert[];
 		/** Every open alert; `alerts` holds the latest. */
 		alertCount: number;
+		on_plan?: () => void;
 		tab: string;
 		selection: BoardSelection | null;
 	} = $props();
@@ -106,11 +108,12 @@
 
 {#snippet routesTab()}
 	{#if routes.length === 0}
-		<EmptyState
-			variant="inset"
-			title={t('board.no_routes_title')}
-			hint={t('board.no_routes_hint')}
-		/>
+		<Stack gap="sm" align="center">
+			<EmptyState variant="inset" title={t('board.no_routes_title')} />
+			{#if on_plan}
+				<Button variant="outline" onclick={on_plan}>{t('board.no_routes_hint')}</Button>
+			{/if}
+		</Stack>
 	{:else}
 		<Scroll name={t('board.tab_routes')} size="fill">
 			<Stack gap="sm">

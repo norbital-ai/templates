@@ -1,7 +1,7 @@
 // An exit settles its leave on the payslip that covers the last day. Nothing is keyed and nothing waits for anyone:
 // what is left of a row with a payout is paid out unless HR declined it on the stint, and leave taken beyond what
 // the last day earned is taken back at the same rate. HR changes its mind where the fact stands (the decision, the
-// last day, the exit itself), and a period already paid is carried right by the next run. The Malaysian pack is only
+// last day, the exit itself), and a period already paid is carried right by the next run. The test rule set is only
 // the fixture; the figures are the pack's own.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';

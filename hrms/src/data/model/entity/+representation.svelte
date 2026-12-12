@@ -34,7 +34,7 @@
 	import DatedFacts from '../../../lib/ui/dated/dated_facts.svelte';
 	import { declaredParameters } from '../../../lib/ui/dated/parameter_facts.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
-	import { paidPeriods, paidQuestion } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import { scheduleSummary } from '../../../lib/ui/payroll/schedule_summary.js';
 
 	let { view, ctx }: { view: RecordView<'entity'>; ctx: PageContext } = $props();
@@ -55,11 +55,10 @@
 				}
 			})).holiday.rows;
 			if (drafts.length === 0) return;
-			if (
-				drafts.some((row) => paid.covers(row.date, row.entity_id)) &&
-				!(yield* confirm_action(paidQuestion(ctx.t)))
-			)
-				return;
+			const question = paid.question(
+				drafts.map((row) => ({ day: row.date, entity: row.entity_id }))
+			);
+			if (question && !(yield* confirm_action(question))) return;
 			const at = Instant.fromEpochMillis(yield* Clock.currentTimeMillis);
 			return yield* ctx.act({
 				'holiday.update': drafts.map((row) => ({

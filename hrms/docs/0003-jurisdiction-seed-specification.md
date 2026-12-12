@@ -111,7 +111,8 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Where the authority's page refuses a reader, cite a copy that opens, in this order: the authority's own API or file endpoint; another official host carrying the same text; a dated `web.archive.org` snapshot of the page (`/web/<timestamp>/<url>`, with `id_` or `if_` after the timestamp for a PDF).
 - A source that does not open is not cited: the reference names its instrument with no link, or goes. Research takes no host as a place to read unless a reference cites it directly.
 - A reference says what its source says. Where the seed's method goes beyond the source's words, the quote names the method and why.
-- `tests/configuration/seeded_laws.test.ts` refuses a URL on a host listed below, in a `url` field or inside a reference's wording.
+- Review the URL and reference wording against the hosts below when maintaining a public pack. The
+  offline mechanism tests validate invented rule changes and leave reference review to pack maintenance.
 
 The seed cited 579 URLs on 18 November 2026 and 115 did not open for a plain reader. The hosts that refused, and what the seed cites instead:
 

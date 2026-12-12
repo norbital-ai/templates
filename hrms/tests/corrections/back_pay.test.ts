@@ -41,6 +41,7 @@ import {
 	wholeDays,
 	workspace,
 	storedQuery,
+	lawWith,
 	packTerms
 } from '../kit.ts';
 
@@ -51,7 +52,7 @@ const weekdays = (month: string) =>
 type Seed = ReturnType<typeof pack>;
 const seed = (): Seed =>
 	pack(
-		'MY',
+		'ZZ',
 		'Asia/Kuala_Lumpur',
 		packTerms(7500),
 		{},
@@ -60,7 +61,7 @@ const seed = (): Seed =>
 			.map((date) => ({ date, shift: WORK, hours: 8 })),
 		[]
 	);
-const CONTRIBUTION = 'EPF/EMPLOYEE';
+const CONTRIBUTION = 'FUND/EMPLOYEE';
 const STINT = idOf('employment', EMPLOYMENT);
 /** A raise from `from`, keyed as HR keys one, with the day it was signed: one terms row. Answers its id. */
 const raised = (t: Kit, amount: number, signed: string, from = '2026-02-01') =>
@@ -483,7 +484,7 @@ describe('a raise from a month already paid', () => {
 		'a late-signed raise on a mid-month attendance cutoff loads the reached period’s earlier attendance days',
 		() => {
 			const base = pack(
-				'MY',
+				'ZZ',
 				'Asia/Kuala_Lumpur',
 				packTerms(7500),
 				{},
@@ -517,124 +518,112 @@ describe('a raise from a month already paid', () => {
 		}
 	);
 
-	it.live(
-		'Malaysia: overtime arrears keep overtime_catalog (ORDINARY_WAGES), stay outside EPF and HRDF, enter SOCSO/EIS, and tax as additional PCB',
-		() => {
-			// Two identical workers at RM3,000 raised to RM3,600 effective Feb, signed 10 Mar:
-			// one worked 10 hours of overtime in February, the other worked none.
-			const withOt = pack(
-				'MY',
-				'Asia/Kuala_Lumpur',
-				{ ...packTerms(3000, 'MANUAL_LABOUR'), normal_hours_per_week: 45, normal_days_per_week: 6 },
-				{},
-				['2026-02', '2026-03', '2026-04']
-					.flatMap(weekdays)
-					.map((date) =>
-						date === '2026-02-10' || date === '2026-02-11'
-							? { date, shift: WORK, hours: 13, overtime: 5 }
-							: { date, shift: WORK, hours: 8 }
-					),
-				[]
-			);
-			const withoutOt = pack(
-				'MY',
-				'Asia/Kuala_Lumpur',
-				{ ...packTerms(3000, 'MANUAL_LABOUR'), normal_hours_per_week: 45, normal_days_per_week: 6 },
-				{},
-				['2026-02', '2026-03', '2026-04']
-					.flatMap(weekdays)
-					.map((date) => ({ date, shift: WORK, hours: 8 })),
-				[]
-			);
-			const runScenario = (input: Seed) =>
-				Effect.gen(function* () {
-					const t = yield* TestWorkspace;
-					yield* pay(t, '2026-02');
-					const raise = yield* raised(t, 3600, '2026-03-10');
-					yield* pay(t, '2026-03');
-					const marchOwn = yield* ownLines(t, '2026-03');
-					const marchBack = yield* backPayFor(t, '2026-03', '2026-02');
-					const marchSlip = yield* slip(t, '2026-03');
-					// Edit the raise after March is paid: April must return basic + OT arrears with exact EPF/HRDF adjustment
-					yield* (yield* t.as(t.admin)).act({
-						'contract_terms.update': [
-							{
-								target: yield* current(t, 'contract_terms', raise),
-								set: { rate: { amount: 3300, unit: 'MONTHLY' } }
-							}
-						]
-					});
-					yield* t.run_due();
-					yield* pay(t, '2026-04');
-					const aprilCarriedBack = yield* carriedBackPayFor(t, '2026-04', '2026-03', '2026-02');
-					const aprilCarriedOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
-					yield* ledgerWhole(t);
-					return { marchOwn, marchBack, marchSlip, aprilCarriedBack, aprilCarriedOwn };
-				}).pipe(Effect.provide(workspace({ seed: input, now: '2026-04-20T02:00:00.000Z' })));
-
-			return Effect.gen(function* () {
-				const ot = yield* runScenario(withOt);
-				const plain = yield* runScenario(withoutOt);
-				// Back-pay lines keep their own catalogues; zero synthetic BPAYBS
-				assert.equal(ot.marchOwn['BPAYBS/EMPLOYEE'], undefined);
-				assert.equal(ot.marchBack['BASIC/EMPLOYEE'], 600);
-				assert.ok((ot.marchBack['OVERTIME/EMPLOYEE'] ?? 0) > 0, 'OT arrears on OVERTIME catalogue');
-				const otLine = ot.marchSlip.breakdown.lines.find(
-					(line) => line.code === 'OVERTIME' && line.back_pay_period === '2026-02'
-				);
-				assert.equal(otLine?.source, 'overtime_catalog');
-				assert.equal(otLine?.subtotal, 'ORDINARY_WAGES');
-				// EPF Act 1991 s.2 & PSMB Act 612 s.2: OT arrears are exempt from EPF and HRDF
-				assert.equal(
-					ot.marchOwn['EPF/EMPLOYEE'],
-					plain.marchOwn['EPF/EMPLOYEE'],
-					'employee EPF excludes OT arrears'
-				);
-				assert.equal(
-					ot.marchOwn['EPF_EMPLOYER/EMPLOYER'],
-					plain.marchOwn['EPF_EMPLOYER/EMPLOYER'],
-					'employer EPF excludes OT arrears'
-				);
-				assert.equal(
-					ot.marchOwn['HRDF_EMPLOYER/EMPLOYER'],
-					plain.marchOwn['HRDF_EMPLOYER/EMPLOYER'],
-					'HRDF excludes OT arrears'
-				);
-				// PERKESO Act 4 s.2 / EIS Act 800 s.2: SOCSO & EIS include OT arrears (ORDINARY_WAGES)
-				assert.ok(
-					(ot.marchOwn['SOCSO/EMPLOYEE'] ?? 0) <= (plain.marchOwn['SOCSO/EMPLOYEE'] ?? 0),
-					'SOCSO sees OT arrears at ORDINARY_WAGES'
-				);
-				// Editing the raise in April returns both basic and OT arrears and the exact same EPF refund
-				assert.equal(ot.aprilCarriedBack['BASIC/EMPLOYEE'], -300);
-				assert.ok((ot.aprilCarriedBack['OVERTIME/EMPLOYEE'] ?? 0) < 0);
-				assert.equal(
-					ot.aprilCarriedOwn['EPF/EMPLOYEE'],
-					plain.aprilCarriedOwn['EPF/EMPLOYEE'],
-					'EPF refund on edited raise excludes OT arrears'
-				);
+	it.live('overtime arrears keep their source and only affect schemes that assess overtime', () => {
+		// Two identical workers at 3,000 raised to 3,600 effective Feb, signed 10 Mar:
+		// one worked 10 hours of overtime in February, the other worked none.
+		const withOt = pack(
+			'ZZ',
+			'Asia/Kuala_Lumpur',
+			{ ...packTerms(3000, 'MANUAL_LABOUR'), normal_hours_per_week: 45, normal_days_per_week: 6 },
+			{},
+			['2026-02', '2026-03', '2026-04']
+				.flatMap(weekdays)
+				.map((date) =>
+					date === '2026-02-10' || date === '2026-02-11'
+						? { date, shift: WORK, hours: 13, overtime: 5 }
+						: { date, shift: WORK, hours: 8 }
+				),
+			[]
+		);
+		const withoutOt = pack(
+			'ZZ',
+			'Asia/Kuala_Lumpur',
+			{ ...packTerms(3000, 'MANUAL_LABOUR'), normal_hours_per_week: 45, normal_days_per_week: 6 },
+			{},
+			['2026-02', '2026-03', '2026-04']
+				.flatMap(weekdays)
+				.map((date) => ({ date, shift: WORK, hours: 8 })),
+			[]
+		);
+		// The fund stops at paid basic. The tax includes overtime through ordinary wages.
+		const assess = (seed: Seed) =>
+			lawWith(seed, {
+				statutory_contribution_catalog: {
+					FUND: {
+						employee_amount: 'return ctx.subtotals.PAID_BASIC * 0.041;',
+						employer_amount: 'return ctx.subtotals.PAID_BASIC * 0.053;'
+					}
+				}
 			});
-		}
-	);
+		const runScenario = (input: Seed) =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* pay(t, '2026-02');
+				const raise = yield* raised(t, 3600, '2026-03-10');
+				yield* pay(t, '2026-03');
+				const marchOwn = yield* ownLines(t, '2026-03');
+				const marchBack = yield* backPayFor(t, '2026-03', '2026-02');
+				const marchSlip = yield* slip(t, '2026-03');
+				// Edit the raise after March is paid: April must return basic + OT arrears with matching contributions
+				yield* (yield* t.as(t.admin)).act({
+					'contract_terms.update': [
+						{
+							target: yield* current(t, 'contract_terms', raise),
+							set: { rate: { amount: 3300, unit: 'MONTHLY' } }
+						}
+					]
+				});
+				yield* t.run_due();
+				yield* pay(t, '2026-04');
+				const aprilCarriedBack = yield* carriedBackPayFor(t, '2026-04', '2026-03', '2026-02');
+				const aprilCarriedOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
+				yield* ledgerWhole(t);
+				return { marchOwn, marchBack, marchSlip, aprilCarriedBack, aprilCarriedOwn };
+			}).pipe(Effect.provide(workspace({ seed: assess(input), now: '2026-04-20T02:00:00.000Z' })));
+
+		return Effect.gen(function* () {
+			const ot = yield* runScenario(withOt);
+			const plain = yield* runScenario(withoutOt);
+			// Back-pay lines keep their own catalogues; zero synthetic BPAYBS
+			assert.equal(ot.marchOwn['BPAYBS/EMPLOYEE'], undefined);
+			assert.equal(ot.marchBack['BASIC/EMPLOYEE'], 600);
+			assert.ok((ot.marchBack['OVERTIME/EMPLOYEE'] ?? 0) > 0, 'OT arrears on OVERTIME catalogue');
+			const otLine = ot.marchSlip.breakdown.lines.find(
+				(line) => line.code === 'OVERTIME' && line.back_pay_period === '2026-02'
+			);
+			assert.equal(otLine?.source, 'overtime_catalog');
+			assert.equal(otLine?.subtotal, 'ORDINARY_WAGES');
+			for (const key of ['FUND/EMPLOYEE', 'FUND_EMPLOYER/EMPLOYER']) {
+				assert.ok(plain.marchOwn[key], key);
+				assert.equal(ot.marchOwn[key], plain.marchOwn[key]);
+			}
+			assert.ok((ot.marchOwn['TAX/EMPLOYEE'] ?? 0) < (plain.marchOwn['TAX/EMPLOYEE'] ?? 0));
+			assert.equal(ot.aprilCarriedBack['BASIC/EMPLOYEE'], -300);
+			assert.ok((ot.aprilCarriedBack['OVERTIME/EMPLOYEE'] ?? 0) < 0);
+			assert.equal(
+				ot.aprilCarriedOwn['FUND/EMPLOYEE'],
+				plain.aprilCarriedOwn['FUND/EMPLOYEE'],
+				'Fund refund on edited raise excludes OT arrears'
+			);
+		});
+	});
 
 	it.live(
-		'Singapore: later-signed raise posts line-preserving back pay at ADDITIONAL_WAGES without capping under the S$8,000 OW ceiling',
+		'a different back-pay subtotal preserves the originating months and contributes above the ordinary wage ceiling',
 		() => {
-			const sgSeed = pack(
-				'SG',
-				'Asia/Singapore',
-				packTerms(7500),
-				{},
-				['2026-01', '2026-02', '2026-03']
-					.flatMap(weekdays)
-					.map((date) => ({ date, shift: WORK, hours: 8 })),
-				[]
-			);
+			const additionalSeed = lawWith(pack('ZZ', 'Asia/Singapore', packTerms(7500), {}, [], []), {
+				conversions: { back_pay: 'ADDITIONAL_WAGES' },
+				statutory_contribution_catalog: {
+					FUND: {
+						employer_amount: 'return Math.max(0, ctx.subtotals.ADDITIONAL_WAGES - 8000) * 0.067;'
+					}
+				}
+			});
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-01');
 				yield* pay(t, '2026-02');
-				// Raised to S$8,000 (the OW ceiling) effective 1 Jan, signed 10 Mar -> S$1,000 back pay for Jan+Feb
+				// Raised to 8,000 (the OW ceiling) effective 1 Jan, signed 10 Mar -> 1,000 back pay for Jan+Feb
 				yield* raised(t, 8000, '2026-03-10', '2026-01-01');
 				yield* pay(t, '2026-03');
 				const marchOwn = yield* ownLines(t, '2026-03');
@@ -648,11 +637,13 @@ describe('a raise from a month already paid', () => {
 					(c) => c.code === 'ADDITIONAL_WAGES'
 				)?.value;
 				assert.equal(ow, 8000, 'ORDINARY_WAGES stays March own OW for December settlement');
-				assert.equal(aw, 9000, 'ADDITIONAL_WAGES includes S$1,000 back pay above OW ceiling');
-				const cpfAw = marchSlip.breakdown.statutory.find((s) => s.code === 'CPF_AW')?.employer;
-				assert.equal(cpfAw, 1000, 'full S$1,000 back pay attracts CPF as Additional Wages');
+				assert.equal(aw, 9000, 'ADDITIONAL_WAGES includes 1,000 back pay above OW ceiling');
+				const additionalShare = marchSlip.breakdown.statutory.find(
+					(s) => s.code === 'FUND'
+				)?.employer;
+				assert.equal(additionalShare, 67, '6.7% on the excess 1,000');
 				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(workspace({ seed: sgSeed, now: '2026-03-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(workspace({ seed: additionalSeed, now: '2026-03-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -662,8 +653,8 @@ describe('a raise from a month already paid', () => {
 			// Jul–Dec 2026 keeps the law constant across all six months (post-SKBBK) so paid-month and earned-month
 			// totals compare one-to-one without a mid-year statutory launch between the earning and paying months.
 			const months = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'] as const;
-			const wrongStart = rostered(months, undefined, 2800, 'MY');
-			const neverWrong = rostered(months, '2026-07-14', 2800, 'MY');
+			const wrongStart = rostered(months, undefined, 2800, 'ZZ');
+			const neverWrong = rostered(months, '2026-07-14', 2800, 'ZZ');
 			return Effect.gen(function* () {
 				const baseline = yield* Effect.gen(function* () {
 					const t = yield* TestWorkspace;
@@ -700,7 +691,7 @@ describe('a raise from a month already paid', () => {
 				['2026-06', '2026-07', '2026-08', '2026-09', '2026-10'],
 				'2026-07-02',
 				1800,
-				'MY'
+				'ZZ'
 			);
 			const cutoffSeed = {
 				...base,

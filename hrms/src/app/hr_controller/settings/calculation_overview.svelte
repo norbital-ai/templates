@@ -11,7 +11,7 @@
 		label,
 		use_record_controller
 	} from '@norbital-ai/ui';
-	import { Cluster } from '@norbital-ai/ui/layout';
+	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import type { Law } from '../../../data/model/jurisdiction/service/law.js';
 	import type { JsonObject } from '../../../lib/foundation.js';
 	import type { LawRowTarget } from '../../../lib/ui/settings/law_row.svelte';
@@ -131,7 +131,7 @@
 		</span>
 		<button
 			type="button"
-			class="min-w-0 flex-1 text-left"
+			class="min-w-0 flex-1 text-left wrap-anywhere"
 			onclick={() => on_open({ family, code: String(row.code) })}
 		>
 			<span class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -181,7 +181,7 @@
 {#if chain.length === 0}
 	<EmptyState title={ctx.t('v2.subtotals')} />
 {:else}
-	<div class="grid gap-2">
+	<Stack gap="sm">
 		<Cluster gap="sm" justify="between" align="center">
 			<Cluster gap="xs" align="center">
 				<span class="text-sm font-medium">{ctx.t('app.settings.overview')}</span>
@@ -202,10 +202,10 @@
 		>
 			{#each chain as node (node.code)}
 				<Accordion.Item value={node.code}>
-					<div class="flex items-center gap-2">
-						<Accordion.Trigger class="min-w-0 flex-1 py-1.5">
+					<div class="flex items-center gap-2 [&>[role=heading]]:min-w-0 [&>[role=heading]]:flex-1">
+						<Accordion.Trigger class="py-1.5">
 							<span class="flex w-full items-center gap-2">
-								<span class="min-w-0 flex-1 truncate text-sm font-medium">
+								<span class="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
 									{textOf(node.name) || node.code}
 								</span>
 							</span>
@@ -241,7 +241,7 @@
 						</Button>
 					</div>
 					<Accordion.Content>
-						<div class="grid gap-1 pb-2">
+						<div class="grid grid-cols-1 gap-1 pb-2">
 							{#each producers.get(node.code) ?? [] as producer (producer.model + producer.row.code)}
 								{@render line(
 									producer.model,
@@ -270,5 +270,5 @@
 				</Accordion.Item>
 			{/each}
 		</Accordion.Root>
-	</div>
+	</Stack>
 {/if}

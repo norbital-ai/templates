@@ -5,13 +5,12 @@ import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { Accounts } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
-import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { idOf } from '../../src/lib/reads.ts';
 import { pay } from '../amendment_kit.ts';
 import {
 	ENTITY,
 	accountsIn,
 	current,
-	lawAt,
 	lawWith,
 	measureOf,
 	pack,
@@ -28,15 +27,17 @@ const EMPLOYMENT = idOf('employment', uuid(6));
 type Seed = ReturnType<typeof pack>;
 const DRAWS = 'EMERGENCY_LEAVE';
 const seedOf = (account: Accounts): Seed => {
-	const seed = pack('MY', 'Asia/Kuala_Lumpur', packTerms(8000), {}, [], []);
+	const seed = pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(8000), {}, [], []);
 	return {
 		...lawWith(seed, {
 			leave_catalog: {
 				[DRAWS]: {
+					description: 'A day funded from the annual balance.',
+					paid_share: '1',
+					subtotal: 'WAGE_ARREARS',
 					lookup: {
-						...objectValue(
-							lawAt('MY', '2026-10-01').rows.leave_catalog.find((row) => row.code === DRAWS)?.lookup
-						),
+						unit: 'DAY',
+						window: 'SERVICE_YEAR',
 						accounts: [{ account: 'leave', code: 'ANNUAL_LEAVE', measure: 'used' }]
 					}
 				}
@@ -74,7 +75,7 @@ const usedOf = (t: Kit, code: string) =>
 
 describe('a row that draws on another', () => {
 	// the service year a start of 1 January 2025 is in
-	const seed = seedOf({ leave: { ANNUAL_LEAVE: { 'MY.S.2026-01-01': { entitled: 3 } } } });
+	const seed = seedOf({ leave: { ANNUAL_LEAVE: { 'ZZ.S.2026-01-01': { entitled: 3 } } } });
 	it.live(
 		'draws on the other row, never its own, and a day taken off a paid entry gives it back',
 		() =>

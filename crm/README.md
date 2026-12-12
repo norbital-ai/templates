@@ -70,3 +70,5 @@ Each person connects their own WhatsApp, email and Google Calendar privately. Pe
 - [Architecture](docs/architecture.md)
 - [Operator guide](docs/operator-guide.md)
 - [Source reference](docs/source-reference.md)
+
+The company follow-up interval is expressed in days. The one-day interval reads “Every day” and a longer interval includes the day count.

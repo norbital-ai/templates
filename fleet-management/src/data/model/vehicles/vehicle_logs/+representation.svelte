@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { input_schema, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Column, Grid, Inline } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Inline } from '@norbital-ai/ui/layout';
 	import {
 		Alert,
 		Checkbox,
@@ -142,7 +142,7 @@
 					disabled={field.disabled}
 				/>
 			</FieldControl>
-			<Inline gap="md" align="center">
+			<Cluster gap="md" align="center">
 				<Inline gap="xs" align="center">
 					<Checkbox
 						id={`${uid}-tires`}
@@ -183,7 +183,7 @@
 					/>
 					<Label for={`${uid}-fluids`}>{t('log_details.fluids_ok')}</Label>
 				</Inline>
-			</Inline>
+			</Cluster>
 			<Column span="all">
 				<FieldControl id={`${uid}-defect`} label={t('log_details.defect_notes')}>
 					<Input

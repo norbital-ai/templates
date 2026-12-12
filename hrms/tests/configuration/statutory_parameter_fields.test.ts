@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import { LAW_ROWS } from '../../src/data/model/jurisdiction/service/law.ts';
 import { isObject } from '../kit.ts';
-import { SEEDED } from './seeded.ts';
+import { RULE_CASES } from './rule_cases.ts';
 
 const LABELS = ['employee_statutory_parameters', 'entity_statutory_parameters'] as const;
 const BUCKETS = new Set(['facts', 'term_facts', 'exit_facts', 'elections']);
@@ -33,7 +33,7 @@ const leaves = (schema: unknown, prefix = ''): readonly string[] => {
 };
 
 describe('country statutory parameters', () => {
-	for (const { code, standing } of SEEDED) {
+	for (const { code, standing } of RULE_CASES) {
 		/** The one catalogue is the schema source; names are derived, never a second file. */
 		const sourceFields = [
 			...new Set(standing.flatMap((law) => LABELS.flatMap((label) => leaves(law.settings[label]))))

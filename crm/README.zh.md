@@ -70,3 +70,7 @@
 - [系统架构](docs/architecture.md)
 - [操作指南](docs/operator-guide.md)
 - [源码参考](docs/source-reference.md)
+
+## 跟进间隔
+
+客户跟进周期以天为单位。一天显示为每天，多天则显示具体间隔。

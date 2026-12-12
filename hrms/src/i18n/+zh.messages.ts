@@ -1,5 +1,12 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'app.payroll.confirm_request': '提交 {period} 的第 {number} 次薪资核算，申请审批已支付状态？',
+	'app.payroll.request_paid': '申请审批标记为已支付',
+	'app.payroll.paid_effect':
+		'请先核对工资单和付款情况。标记为已支付后，工资单将保持不变，后续更正的差额将计入之后的薪资核算。',
+	'app.payroll.confirm_paid': '确认将 {period} 的第 {number} 次薪资核算标记为已支付？',
+	'person.start_terms_hint':
+		'请填写正常工时及天数、用工形式、薪资组和薪率。可在「实体 → 薪资组」设置薪资组。',
 	'v2.subtotals': '小计',
 	'models.obligation.fields.due_on': '到期日期',
 	'models.payroll_run.syncs.export.context.authority_payment_on': '拟向主管机关付款日期',
@@ -15,7 +22,8 @@ export default messages({
 	'roster.attendance_missing': '未记录出勤',
 	'app.payroll.configured_description': '计算所选薪酬周期的工资，审核工资单并记录付款。',
 	'app.claims.title': '报销',
-	'app.events.empty_scope': '没有生效中的法人实体。请选择法人实体。',
+	'app.events.empty_scope':
+		'暂无可用的法人实体。请在「人事管理 → 实体」中添加，或联系管理员申请权限。',
 	'app.hr_controller.entities_description': '本工作区所运营的法律实体。',
 	'app.hr_controller.entities_title': '实体',
 	'app.hr_employee.choose_employment': '选择您正在从事的任职',
@@ -41,7 +49,8 @@ export default messages({
 	'app.hr_employee.tab_payslips': '我的工资单',
 	'app.hr_employee.working_as': '任职身份',
 	'app.hr_employee.working_in': '任职于',
-	'app.payroll.empty_runs': '没有生效中的法人实体。请选择法人实体。',
+	'app.payroll.empty_runs':
+		'暂无可用的法人实体。请在「人事管理 → 实体」中添加，或联系管理员申请权限。',
 	'app.payroll.period': '周期',
 	'app.payroll.first_half': '上半月',
 	'app.payroll.second_half': '下半月',
@@ -88,15 +97,19 @@ export default messages({
 	'app.payroll.unit.hour_one': '{count} 小时',
 	'app.payroll.unit.hour_other': '{count} 小时',
 	'app.payroll.amended_carry': '结转以往期间',
+	'app.payroll.no_open_cycle': '该薪资组暂无可创建的薪资周期。下个周期开始后即可选择。',
 	'app.payroll.create_run': '创建核算',
 	'app.people.chart_description': '按平均在册人数计算的月度离职与入职。',
 	'app.people.chart_hire_rate': '入职率 (%)',
 	'app.people.chart_title': '离职与招聘',
 	'app.people.chart_turnover_rate': '离职率 (%)',
 	'app.people.current': '当前',
-	'app.people.empty_overview': '没有生效中的法人实体。请选择法人实体。',
-	'app.people.empty_profiles': '没有生效中的法人实体。请选择法人实体。',
-	'app.people.empty_trend': '没有生效中的法人实体。请选择法人实体。',
+	'app.people.empty_overview':
+		'暂无可用的法人实体。请在「人事管理 → 实体」中添加，或联系管理员申请权限。',
+	'app.people.empty_profiles':
+		'暂无可用的法人实体。请在「人事管理 → 实体」中添加，或联系管理员申请权限。',
+	'app.people.empty_trend':
+		'暂无可用的法人实体。请在「人事管理 → 实体」中添加，或联系管理员申请权限。',
 	'app.people.profiles_title': '员工档案',
 	'app.people.tab_profiles': '员工档案',
 	'app.people.turnover_12m': '12 个月平均离职率',
@@ -939,8 +952,7 @@ export default messages({
 	'errors.employee_balance_ledger_only':
 		'只有流水账能变动余额，管理员也不例外。请录入记录，或在雇佣档案中做手动调整。',
 	'errors.contract_terms_clears': '只能取消已约定的条款。',
-	'errors.contract_terms_required':
-		'一段任职的首份条款须说明雇佣类型，以及每日正常工时、每周工时和每周工作日数。',
+	'errors.contract_terms_required': '请选择用工形式，并填写每天工时、每周工时和每周工作天数。',
 	'models.contract_terms.help.effective_from':
 		'这些条款开始适用的日期：某月首日，或该段任职的第一天。今天之后的日期尚未生效。',
 	'models.contract_terms.help.clears': '上述条款中自此日期起停止适用的条款名称。留空表示不变。',
@@ -1075,12 +1087,13 @@ export default messages({
 		'结束雇佣关系的法定事由。它决定遣散费资格和离职义务；原因字段承载具体说明。',
 	'models.statutory_parameters.help.parameters':
 		'该司法管辖区的员工法定参数所声明的员工数据。设定它的变更会整体替换。',
-	'errors.contract_terms_rate_positive': '约定薪率必须大于零。',
+	'errors.contract_terms_rate_positive': '请添加薪率，选择单位，并输入大于零的金额。',
 	'errors.contract_terms_hours_per_day': '每日正常工时必须在司法管辖区的合同限制范围内。',
 	'errors.contract_terms_hours_per_week': '每周正常工时必须在司法管辖区的合同限制范围内。',
 	'errors.contract_terms_days_allowed': '每周正常工作日数必须是司法管辖区允许的取值。',
 	'errors.contract_terms_days_per_week': '每周正常工作日数必须在司法管辖区的合同限制范围内。',
-	'errors.contract_terms_choose_pay_group': '请选择此人的薪资组。',
+	'errors.contract_terms_choose_pay_group':
+		'请选择薪资组。如果列表为空，请先在「实体 → 薪资组」新建。',
 	'errors.contract_terms_pay_group_other_company': '该薪资组属于另一家公司。',
 	'errors.contract_terms_shift_pattern_other_company': '该排班模式属于另一家公司。',
 	'errors.contract_terms_shift_overlong':
@@ -1130,6 +1143,10 @@ export default messages({
 	'component.days_left': '{count} 天剩余',
 	'component.days_selected': '已选 {count} 天，共可选 {available} 天',
 	'component.days_counted': '{count} 天',
+	'paid_period.check': '保存前请核对发薪日期',
+	'paid_period.unknown':
+		'部分已发薪期间无法核实。请先核对薪资记录。若更改涉及已发薪期间，差额将结转至下一次薪资运行。',
+	'paid_period.proceed': '仍然保存',
 	'paid_period.title': '该期间已发薪',
 	'paid_period.note': '已支付的工资单不会更改。下一次薪资运行会重新计算该期间并结转差额。',
 	'paid_period.confirm': '保存更正',

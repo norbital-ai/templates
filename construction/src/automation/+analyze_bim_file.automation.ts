@@ -206,31 +206,28 @@ export default automation({
 		// Says why Step 1 stopped, on the project as it is now (the failure may be a write that lost a race).
 		const recordFailure = (id: Id<'projects'>, reason: string) =>
 			ctx.query({ projects: { where: { id: { eq: id } }, fields: ['revision'], limit: 1 } }).pipe(
-				Effect.flatMap(({ projects }) =>
-					Effect.forEach(
-						projects.rows,
-						(row) =>
-							ctx
-								.act({
-									'projects.update': [
-										{
-											target: { id, revision: row.revision },
-											set: { bim_costing_dirty: false, bim_costing_error: cap(reason, 500) }
-										}
-									]
-								})
-								.pipe(
-									Effect.tap((outcome) =>
-										outcome.kind === 'committed'
-											? Effect.void
-											: Effect.logWarning(
-													`recordFailure(${id}): projects.update returned ${outcome.kind}`
-												)
-									)
-								),
-						{ discard: true }
-					)
-				),
+				Effect.flatMap(({ projects }) => {
+					const [row] = projects.rows;
+					if (!row) return Effect.void;
+					return ctx
+						.act({
+							'projects.update': [
+								{
+									target: { id, revision: row.revision },
+									set: { bim_costing_dirty: false, bim_costing_error: cap(reason, 500) }
+								}
+							]
+						})
+						.pipe(
+							Effect.flatMap((outcome) =>
+								outcome.kind === 'committed'
+									? Effect.void
+									: Effect.logWarning(
+											`recordFailure(${id}): projects.update returned ${outcome.kind}`
+										)
+							)
+						);
+				}),
 				Effect.tapCause((cause) => Effect.logWarning(`recordFailure(${id}) failed`, cause)),
 				Effect.ignore
 			);

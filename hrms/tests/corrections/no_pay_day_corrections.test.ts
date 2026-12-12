@@ -1,5 +1,5 @@
 // A no-pay day a run priced is corrected on the entry itself: nothing moves under an unpaid run, a write to a paid
-// period leaves the month to be worked out again, and the next run carries the difference, once. Malaysia's law pack is
+// period leaves the month to be worked out again, and the next run carries the difference, once. The synthetic rule set is
 // only the fixture: every expected amount is what the run itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';

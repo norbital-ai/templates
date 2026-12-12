@@ -21,6 +21,10 @@ type Statement = {
 	readonly price_date: string | null;
 	readonly live_value_base: string | null;
 	readonly price_updated_at: string | null;
+	readonly quote_basis?: {
+		readonly observed_at?: string | null;
+		readonly base_currency: string;
+	} | null;
 };
 
 /** Base per unit of a currency at the run (1 for base itself); undefined when no rate was read. */
@@ -43,7 +47,8 @@ const statementRate = (row: Statement): D | null =>
 export const lineValue = (
 	row: Statement,
 	quote: { readonly price: number; readonly currency: string } | null,
-	rateOf: RateOf
+	rateOf: RateOf,
+	base?: string
 ): D => {
 	const rate = rateOf(row.currency);
 	const own = rate === undefined ? statementRate(row) : BigDecimal.fromNumberUnsafe(rate);
@@ -65,7 +70,9 @@ export const lineValue = (
 	if (
 		row.live_value_base !== null &&
 		row.price_updated_at !== null &&
-		(row.price_date === null || row.price_updated_at.slice(0, 10) >= row.price_date)
+		(base === undefined || row.quote_basis == null || row.quote_basis.base_currency === base) &&
+		(row.price_date === null ||
+			(row.quote_basis?.observed_at ?? row.price_updated_at).slice(0, 10) >= row.price_date)
 	)
 		return decimal(row.live_value_base);
 	return two(

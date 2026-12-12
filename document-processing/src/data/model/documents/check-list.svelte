@@ -129,7 +129,7 @@ A document's checks, those to look at first. Choosing one shows its place in the
 					{#each facts as value (value.path)}
 						<button
 							type="button"
-							class="text-meta [--hit-target:2rem] hover:text-foreground flex w-full justify-between gap-4 text-left"
+							class="text-meta hover:text-foreground flex w-full justify-between gap-4 text-left"
 							onclick={() => on_select_path(value.path)}
 						>
 							<span>{value.section} · {value.field.title}</span>
@@ -139,7 +139,7 @@ A document's checks, those to look at first. Choosing one shows its place in the
 					{#if place?.quote}
 						<button
 							type="button"
-							class="text-meta [--hit-target:2rem] hover:text-foreground text-left"
+							class="text-meta hover:text-foreground text-left"
 							onclick={() => on_select(check)}
 						>
 							“{place.quote}” · {t('viewer.on_page', { page: place.page })}
@@ -147,7 +147,7 @@ A document's checks, those to look at first. Choosing one shows its place in the
 					{:else if place !== undefined}
 						<button
 							type="button"
-							class="text-meta [--hit-target:2rem] hover:text-foreground text-left underline underline-offset-4"
+							class="text-meta hover:text-foreground text-left underline underline-offset-4"
 							onclick={() => on_select(check)}
 						>
 							{t('values.show', { page: place.page })}

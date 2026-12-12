@@ -6,7 +6,7 @@ import { TERM_FIELDS } from '../../../data/model/employee_profile/service/person
 import { jsonObject } from '../../foundation.js';
 import { declaredParameters } from '../dated/parameter_facts.js';
 import { pageLaws } from '../law.svelte.js';
-import { paidPeriods, paidQuestion } from '../payroll/paid_period.svelte.js';
+import { paidPeriods } from '../payroll/paid_period.svelte.js';
 import { categoryValues } from './contract_categories.js';
 import type { PersonRead, StintRow } from './person_read.svelte.js';
 
@@ -51,6 +51,10 @@ export function datedFamily(
 				? []
 				: [{ stint, writes: factWrites(rowsOf(stint), draft, { employment_id: stint.id }, shape) }];
 		});
+	const changes = () =>
+		written().flatMap(({ stint, writes }) =>
+			writes.dates.map((day) => ({ day, entity: stint.entity_id }))
+		);
 	return {
 		of,
 		attributes,
@@ -97,12 +101,8 @@ export function datedFamily(
 				})
 			),
 		/** A change dated in a paid period amends it: HR is asked first. */
-		confirm: () =>
-			written().some(({ stint, writes }) =>
-				writes.dates.some((day) => paid.covers(day, stint.entity_id))
-			)
-				? paidQuestion(ctx.t)
-				: null,
+		changes,
+		confirm: () => paid.question(changes()),
 		reset: () => (drafts = {})
 	};
 }

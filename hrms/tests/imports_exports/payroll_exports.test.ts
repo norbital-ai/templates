@@ -148,20 +148,18 @@ describe('the salary listing', () => {
 			// the tax withheld closes the band that holds the tax
 			const employee = headers.filter(
 				(header, index) =>
-					['EPF', 'SOCSO', 'EIS', 'PCB'].includes(header) &&
-					groupOf(index + 1) !== "EMPLOYER'S PORTION"
+					['FUND', 'TAX'].includes(header) && groupOf(index + 1) !== "EMPLOYER'S PORTION"
 			);
-			assert.deepEqual(employee, employee.toSorted());
-			assert.ok(employee.includes('SOCSO') && employee.includes('EIS'));
-			assert.ok(cell(at('EPF')) < 0);
+			assert.deepEqual(employee, ['FUND', 'TAX']);
+			assert.ok(cell(at('FUND')) < 0);
 			assert.ok(taxed, 'the fixture pays tax');
-			assert.ok(at('PCB') > 0 && at('PCB') < at('TOTAL TAX WITHHELD'));
-			assert.equal(groupOf(at('TOTAL TAX WITHHELD')), groupOf(at('PCB')));
+			assert.ok(at('TAX') > 0 && at('TAX') < at('TOTAL TAX WITHHELD'));
+			assert.equal(groupOf(at('TOTAL TAX WITHHELD')), groupOf(at('TAX')));
 			const employer = headers
 				.map((header, index) => [header, index + 1] as const)
 				.filter(([, column]) => groupOf(column) === "EMPLOYER'S PORTION");
-			assert.ok(employer.some(([header]) => header === 'EPF'));
-			assert.ok(at('GROSS PAY') < at('EPF') && at('EPF') < at('NET PAY'));
+			assert.ok(employer.some(([header]) => header === 'FUND'));
+			assert.ok(at('GROSS PAY') < at('FUND') && at('FUND') < at('NET PAY'));
 			const [first] = employer;
 			const last = employer.at(-1);
 			assert.ok(first !== undefined && last !== undefined);
@@ -173,7 +171,7 @@ describe('the salary listing', () => {
 			assert.equal(cell(at('NET PAY')), decimalNumber(slip.net_pay));
 			const contributions = headers.reduce(
 				(total, header, index) =>
-					['EPF', 'SOCSO', 'EIS'].includes(header) && groupOf(index + 1) !== "EMPLOYER'S PORTION"
+					header === 'FUND' && groupOf(index + 1) !== "EMPLOYER'S PORTION"
 						? total - cell(index + 1)
 						: total,
 				0

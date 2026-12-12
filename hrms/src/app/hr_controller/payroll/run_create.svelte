@@ -254,19 +254,25 @@
 {#snippet onCycle()}
 	<Stack gap="sm">
 		{@render groupPicker('on-cycle')}
-		<FieldControl id="payroll-run-period" label={ctx.t('app.payroll.period')}>
-			<Combobox
-				id="payroll-run-period"
-				class="w-full"
-				options={cycles}
-				value={cycle}
-				placeholder={ctx.t('app.payroll.period')}
-				on_change={(next) => (cycle = next)}
-			/>
-		</FieldControl>
-		<Button disabled={saving || cycle === null || group === undefined} onclick={runOnCycle}>
-			{ctx.t('app.payroll.create_run')}
-		</Button>
+		{#if latest !== null && cycles.length === 0}
+			<p role="status" class="text-sm text-muted-foreground">
+				{ctx.t('app.payroll.no_open_cycle')}
+			</p>
+		{:else}
+			<FieldControl id="payroll-run-period" label={ctx.t('app.payroll.period')}>
+				<Combobox
+					id="payroll-run-period"
+					class="w-full"
+					options={cycles}
+					value={cycle}
+					placeholder={ctx.t('app.payroll.period')}
+					on_change={(next) => (cycle = next)}
+				/>
+			</FieldControl>
+			<Button disabled={saving || cycle === null || group === undefined} onclick={runOnCycle}>
+				{ctx.t('app.payroll.create_run')}
+			</Button>
+		{/if}
 	</Stack>
 {/snippet}
 {#snippet offCycleForm()}

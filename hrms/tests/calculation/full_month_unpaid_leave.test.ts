@@ -61,11 +61,11 @@ const checkpoint = (breakdown: PayslipBreakdown, code: string) =>
 
 describe('full-period 0-eligible-day unpaid leave', () => {
 	it.live(
-		'clears 100% of basic pay and prorated allowances on CALENDAR_DAYS (with weekends), preserves MY gazetted public holidays on approved full-month NPL, and keeps partial months prorated by missed days',
+		'clears 100% of basic pay and prorated allowances on CALENDAR_DAYS (with weekends), preserves protected public holidays on approved full-month NPL, and keeps partial months prorated by missed days',
 		() => {
 			const MAY_HOLIDAYS = ['2026-05-01', '2026-05-27'];
 			const seed = pack(
-				'MY',
+				'ZH',
 				'Asia/Kuala_Lumpur',
 				{ ...packTerms(SALARY, 'MANUAL_LABOUR'), allowances: { SUA: { amount: ALLOWANCE } } },
 				{},
@@ -89,7 +89,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				);
 				assert.equal(noHolidayFull.net, 0);
 
-				// Full-month approved NPL in MY with 2 gazetted public holidays: clears weekends, preserves 2 PH days (EA 1955 s.60D(1))
+				// Full-month approved NPL with two protected holidays: clears weekends, preserves 2 PH days
 				const full = yield* Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					yield* fileLeave(t, 'NPL', fullMay);
@@ -117,32 +117,25 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 		}
 	);
 
-	it.live('clears 100% of basic pay on DAY_RATE (ID) and WORKING_DAYS (SG) jurisdictions too', () =>
+	it.live('clears 100% of basic pay on DAY_RATE and WORKING_DAYS jurisdictions too', () =>
 		Effect.gen(function* () {
-			const idSeed = pack(
-				'ID',
-				'Asia/Jakarta',
-				packTerms(10_000_000),
-				{ work_region: 'Provinsi Aceh/Kabupaten Aceh Barat' },
-				[],
-				[]
-			);
-			const idSlip = yield* Effect.gen(function* () {
+			const dailySeed = pack('ZD', 'Asia/Jakarta', packTerms(10_000_000), {}, [], []);
+			const dailySlip = yield* Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* fileLeave(t, 'NPL', weekdays('2026-04'));
 				yield* run(t, '2026-04');
 				return yield* slip(t, '2026-04');
-			}).pipe(Effect.provide(workspace({ seed: idSeed, now: '2026-04-25T02:00:00.000Z' })));
-			assert.equal(checkpoint(idSlip.breakdown, 'PAID_BASIC'), 0);
+			}).pipe(Effect.provide(workspace({ seed: dailySeed, now: '2026-04-25T02:00:00.000Z' })));
+			assert.equal(checkpoint(dailySlip.breakdown, 'PAID_BASIC'), 0);
 
-			const sgSeed = pack('SG', 'Asia/Singapore', packTerms(4000), {}, [], []);
-			const sgSlip = yield* Effect.gen(function* () {
+			const workingSeed = pack('ZW', 'Asia/Singapore', packTerms(4000), {}, [], []);
+			const workingSlip = yield* Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* fileLeave(t, 'NPL', weekdays('2026-04'));
 				yield* run(t, '2026-04');
 				return yield* slip(t, '2026-04');
-			}).pipe(Effect.provide(workspace({ seed: sgSeed, now: '2026-04-25T02:00:00.000Z' })));
-			assert.equal(checkpoint(sgSlip.breakdown, 'PAID_BASIC'), 0);
+			}).pipe(Effect.provide(workspace({ seed: workingSeed, now: '2026-04-25T02:00:00.000Z' })));
+			assert.equal(checkpoint(workingSlip.breakdown, 'PAID_BASIC'), 0);
 		})
 	);
 
@@ -152,7 +145,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 			const MAY_HOLIDAYS = ['2026-05-01', '2026-05-27'];
 			const seed = withCutoff(
 				pack(
-					'MY',
+					'ZH',
 					'Asia/Kuala_Lumpur',
 					packTerms(SALARY, 'MANUAL_LABOUR'),
 					{},
@@ -169,7 +162,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				yield* fileLeave(t, 'NPL', [...aprTail, ...fullMay]);
 				const mayRun = yield* pay(t, '2026-05');
 				const maySlip = yield* slip(t, '2026-05');
-				// May basic preserves only the 2 MY gazetted public holidays (2 × RM100), and earned Apr 22 overtime stays payable
+				// May basic preserves only the 2 protected public holidays (2 × RM100), and earned Apr 22 overtime stays payable
 				assert.equal(checkpoint(maySlip.breakdown, 'PAID_BASIC'), 200);
 				assert.ok(
 					(maySlip.breakdown.lines.find((line) => line.code === 'OVERTIME')?.amount ?? 0) > 0,
@@ -212,7 +205,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 		'defers prior-window unpaid slots across two consecutive full-unpaid months (Feb + Mar) into April',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			const janTail = weekdays('2026-01').filter((date) => date >= '2026-01-21');
@@ -238,7 +231,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 		'early return after a paid full-unpaid month amends May, keeps 21–22 May sealed to May, and refunds 25–29 May in June',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			const fullMay = weekdays('2026-05');
@@ -304,7 +297,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 		'late entry of 21–31 May NPL after May is paid turns May full-unpaid, seals 21–31 May to May, and releases Apr tail to June',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			const aprTail = weekdays('2026-04').filter((date) => date >= '2026-04-21');
@@ -347,7 +340,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 		'exit run on a full-unpaid month seals prior-window tail and post-cutoff slots cleanly so nothing stays unsealed after exit',
 		() => {
 			const base = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			const seed: Seed = {

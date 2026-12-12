@@ -6,7 +6,7 @@
 // R14: All amending entry models return clean code:'refused' (never code:'internal') on holding/locked refusals
 // R15: Unpaid OFF_CYCLE blocks next ON_CYCLE / OFF_CYCLE carrier creation and out-of-order PAID (found by Lean 4 proof)
 // R16: OFF_CYCLE cannot mix payout entries (adhoc/claim) and carried amendments (found by Lean 4 proof; prevents double-pay)
-// R17: Same-month ON_CYCLE + standalone OFF_CYCLE + subsequent ON_CYCLE amendment conserves monthly statutory caps & rate tiers (SG CPF OW ceiling & MY EPF 13%->12% tier)
+// R17: Same-month ON_CYCLE + standalone OFF_CYCLE + subsequent ON_CYCLE amendment conserves monthly statutory caps & rate tiers (OW ceiling & 9.3% to 8.6% tier)
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
@@ -20,6 +20,7 @@ import {
 	leaveCreate,
 	pack,
 	packTerms,
+	lawWith,
 	storedQuery,
 	storedReader,
 	syncAll,
@@ -40,7 +41,7 @@ const must = <T>(value: T | undefined, label: string): T => {
 };
 
 const baseSeed = (): ReturnType<typeof pack> => {
-	const raw = pack('MY', 'Asia/Kuala_Lumpur', packTerms(4000), {}, [], []);
+	const raw = pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(4000), {}, [], []);
 	return {
 		...raw,
 		pay_group: (raw.pay_group ?? []).map((pg) => ({
@@ -80,7 +81,7 @@ const createLoanWithInstalments = (
 		{
 			entity_id: ENTITY,
 			employment_id: EMPLOYMENT,
-			catalog_code: 'LOAN_RECOVERY_AIR_TICKET',
+			catalog_code: 'LOAN_RECOVERY_FESTIVE_ADVANCE',
 			quantity: String(instalments.reduce((s, r) => s + Number(r.amount), 0)),
 			repayment_period: {
 				from: PlainDate.unsafe(instalments[0]?.paid_on ?? '2026-03-01'),
@@ -794,17 +795,40 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 	);
 
 	it.live(
-		'R17 (SG CPF S$8,000 OW ceiling): same-month ON_CYCLE + standalone OFF_CYCLE + later ON_CYCLE amendment never breaches cap vs clean-slate oracle',
+		'R17 (8,000 OW ceiling): same-month ON_CYCLE + standalone OFF_CYCLE + later ON_CYCLE amendment never breaches cap vs clean-slate oracle',
 		() =>
 			Effect.gen(function* () {
-				const sgSeed = () => {
-					const raw = pack(
-						'SG',
-						'Asia/Singapore',
-						{ ...packTerms(5000), residency_status: 'CITIZEN' },
-						{},
-						[],
-						[]
+				const capped = () => {
+					const raw = lawWith(
+						pack(
+							'ZZ',
+							'Asia/Singapore',
+							{ ...packTerms(5000), residency_status: 'CITIZEN' },
+							{},
+							[],
+							[]
+						),
+						{
+							adhoc_catalog: {
+								COMMISSION: {
+									lookup: {},
+									subtotal: 'ORDINARY_WAGES',
+									off_cycle_eligible: true,
+									direction: 'ADD',
+									party: 'EMPLOYEE',
+									description: 'Sales incentive.',
+									conversion: 'return ctx.entry.quantity;'
+								}
+							},
+							statutory_contribution_catalog: {
+								FUND: {
+									employee_amount: `const month = ctx.run.pay_date.slice(0, 7);
+				const previous = (Object.hasOwn(ctx.balances.month, month + '.ORDINARY_WAGES') ? Number(ctx.balances.month[month + '.ORDINARY_WAGES']) : 0);
+				const charged = (Object.hasOwn(ctx.balances.month, month + '.FUND.employee') ? Number(ctx.balances.month[month + '.FUND.employee']) : 0);
+				return Math.min(8000, previous + ctx.subtotals.ORDINARY_WAGES) * 0.067 - charged;`
+								}
+							}
+						}
 					);
 					return {
 						...raw,
@@ -828,8 +852,8 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					};
 				});
 
-				// Mutated world: Mar ON_CYCLE (S$5,000 OW) PAID -> Mar standalone OFF_CYCLE (S$3,000 OW COMMISSION, hits S$8,000 cap) PAID
-				// -> backdated Mar salary raise to S$7,000 (total Mar OW S$10,000 > S$8,000 cap!) -> Apr ON_CYCLE carries Mar amendment.
+				// Mutated world: Mar ON_CYCLE (5,000 OW) PAID -> Mar standalone OFF_CYCLE (3,000 OW COMMISSION, hits 8,000 cap) PAID
+				// -> backdated Mar salary raise to 7,000 (total Mar OW 10,000 > 8,000 cap!) -> Apr ON_CYCLE carries Mar amendment.
 				const mutated = yield* Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					const admin = yield* t.as(t.admin);
@@ -879,7 +903,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					});
 					yield* t.run_due();
 
-					// Backdate March basic salary raise from S$5,000 -> S$7,000 (pushes Mar OW to S$10,000 > S$8,000 CPF ceiling)
+					// Backdate March basic salary raise from 5,000 -> 7,000 (pushes Mar OW to 10,000 > 8,000 fund ceiling)
 					yield* admin.act({
 						'contract_terms.create': [
 							{
@@ -892,7 +916,7 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					});
 					yield* t.run_due();
 
-					// April ON_CYCLE carries March amendment; must NOT breach S$8,000 CPF OW cap!
+					// April ON_CYCLE carries March amendment; must NOT breach 8,000 fund OW cap!
 					t.clock.advance('20d');
 					yield* payOnCycle(t, '2026-04');
 					const findings = (yield* verify(storedReader(t), '2026-04-30')).filter((f) =>
@@ -900,9 +924,9 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					);
 					assert.deepEqual(findings, []);
 					return yield* totalsOf(t);
-				}).pipe(Effect.provide(workspace({ seed: sgSeed(), now: '2026-03-31T02:00:00.000Z' })));
+				}).pipe(Effect.provide(workspace({ seed: capped(), now: '2026-03-31T02:00:00.000Z' })));
 
-				// Clean-slate oracle: S$7,000 basic + S$3,000 OW commission present in March from the start
+				// Clean-slate oracle: 7,000 basic + 3,000 OW commission present in March from the start
 				const oracle = yield* Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					const admin = yield* t.as(t.admin);
@@ -933,18 +957,27 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 					yield* payOnCycle(t, '2026-03');
 					yield* payOnCycle(t, '2026-04');
 					return yield* totalsOf(t);
-				}).pipe(Effect.provide(workspace({ seed: sgSeed(), now: '2026-04-20T02:00:00.000Z' })));
+				}).pipe(Effect.provide(workspace({ seed: capped(), now: '2026-04-20T02:00:00.000Z' })));
 
 				assert.deepEqual(mutated, oracle);
 			})
 	);
 
 	it.live(
-		'R17 (MY EPF 13%->12% employer tier + multi-amendment): same-month ON_CYCLE + standalone OFF_CYCLE + repeated amendments match clean-slate oracle',
+		'R17 (9.3% to 8.6% employer tier + multi-amendment): same-month ON_CYCLE + standalone OFF_CYCLE + repeated amendments match clean-slate oracle',
 		() =>
 			Effect.gen(function* () {
 				const mySeed = () => {
-					const raw = pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000), {}, [], []);
+					const raw = lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(3000), {}, [], []), {
+						statutory_contribution_catalog: {
+							FUND: {
+								employer_amount: `const month = ctx.run.pay_date.slice(0, 7);
+				const amount = ctx.subtotals.ADDITIONAL_WAGES + (Object.hasOwn(ctx.balances.month, month + '.ADDITIONAL_WAGES') ? Number(ctx.balances.month[month + '.ADDITIONAL_WAGES']) : 0);
+				const charged = (Object.hasOwn(ctx.balances.month, month + '.FUND.employer') ? Number(ctx.balances.month[month + '.FUND.employer']) : 0);
+				return amount * (amount > 5100 ? 0.086 : 0.093) - charged;`
+							}
+						}
+					});
 					return {
 						...raw,
 						pay_group: (raw.pay_group ?? []).map((pg) => ({
@@ -968,8 +1001,8 @@ describe('Round 3 adversarial intersections & red-team fuzz', () => {
 				});
 
 				// Mutated world:
-				// 1. Mar ON_CYCLE (RM3,000 basic -> 13% EPF employer tier) PAID
-				// 2. Mar standalone OFF_CYCLE (RM4,000 BONUS -> combined RM7,000 > RM5,000 -> 12% EPF employer tier) PAID
+				// 1. Mar ON_CYCLE (RM3,000 basic -> 9.3% employer tier) PAID
+				// 2. Mar standalone OFF_CYCLE (RM4,000 BONUS -> combined RM7,000 > 5,100 -> 8.6% employer tier) PAID
 				// 3. Backdated Mar salary raise RM3,000 -> RM4,000 -> carried by Apr ON_CYCLE
 				// 4. Second backdated Mar edit: RM500 BONUS on 2026-03-10 -> carried by May ON_CYCLE (multi-amendment!)
 				const mutated = yield* Effect.gen(function* () {

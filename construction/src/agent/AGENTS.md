@@ -1,5 +1,7 @@
 # Construction Operations — Template Authoring Guide
 
+For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
+
 Generic contractor workspace (`norbital-construction`) for both main contractors managing trade subcontractors and subcontractors running their own projects. Structures WhatsApp, email, Autodesk ACC, and BIM IFC files into cashflow, progression, and documentation.
 
 ## Structure

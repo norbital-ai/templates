@@ -1,8 +1,4 @@
-// The monthly deduction cap (MY EA 1955 s.24(8); SG EA 1968 s.32(1); ID PP 36/2021 art.65), the law's
-// `deduction_cap`: an input that takes a month past the cap of the agreed wage is refused at entry; a run whose month
-// earns less than that wage meets the cap on what it pays, corrections of earlier periods included, and cannot be marked
-// PAID until HR deletes the unpaid run, lowers the input and re-runs. MY and SG final-pay exit slips (and SG s.27(1)(f)
-// advances) are exempt; ID caps every wage payment, the final one too.
+// Three test policies exercise monthly limits, exempt advances and final-pay coverage.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -33,8 +29,8 @@ const STINT = idOf('employment', EMPLOYMENT);
 const LOAN = idOf('loan_catalog_entry', uuid(310));
 const NOW = '2026-08-20T02:00:00.000Z';
 
-const myWithLoan = (principal: number, catalogCode = 'LOAN_RECOVERY_FESTIVE_ADVANCE') => {
-	const base = pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000, 'MANUAL_LABOUR'), {}, [], []);
+const withLoan = (principal: number, catalogCode = 'LOAN_RECOVERY_FESTIVE_ADVANCE') => {
+	const base = pack('ZQ', 'Asia/Kuala_Lumpur', packTerms(3000, 'MANUAL_LABOUR'), {}, [], []);
 	return {
 		...base,
 		loan_catalog_entry: [
@@ -50,9 +46,9 @@ const myWithLoan = (principal: number, catalogCode = 'LOAN_RECOVERY_FESTIVE_ADVA
 	};
 };
 
-const sgPack = (monthly: number, withAdvance = false) => {
+const withExemption = (monthly: number, withAdvance = false) => {
 	const base = pack(
-		'SG',
+		'ZR',
 		'Asia/Singapore',
 		packTerms(monthly),
 		{ residency_status: 'CITIZEN' },
@@ -75,8 +71,8 @@ const sgPack = (monthly: number, withAdvance = false) => {
 	};
 };
 
-const idWithLoan = () => ({
-	...pack('ID', 'Asia/Jakarta', packTerms(10_000_000), {}, [], []),
+const cappedFinal = () => ({
+	...pack('ZS', 'Asia/Jakarta', packTerms(10_000_000), {}, [], []),
 	loan_catalog_entry: [
 		{
 			id: LOAN,
@@ -99,7 +95,7 @@ const markPaid = (t: Kit, ran: { readonly id: ReturnType<typeof idOf<'payroll_ru
 
 describe('monthly deduction cap validation flow', () => {
 	it.live(
-		'MY EA s.24(8): a repayment past 50% of the agreed wage is refused at entry; one within it still blocks PAID when unpaid leave lowers the month, until HR lowers it and re-runs',
+		'a repayment past 50% of the agreed wage is refused at entry; one within it still blocks PAID when unpaid leave lowers the month, until HR lowers it and re-runs',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -140,7 +136,7 @@ describe('monthly deduction cap validation flow', () => {
 				const firstRun = yield* run(t, '2026-08');
 				const blocked = yield* refusal(markPaid(t, firstRun));
 				assert.equal(blocked.key, 'errors.payroll_run_validation_failed');
-				assert.match(blocked.message, /EA 1955 s\.24\(8\)/);
+				assert.match(blocked.message, /monthly deduction cap exceeded/);
 				assert.match(blocked.message, /1400\.00 > 50% cap/);
 				assert.match(blocked.message, /Delete this unpaid run/);
 
@@ -166,53 +162,51 @@ describe('monthly deduction cap validation flow', () => {
 				assert.equal(paid.kind, 'committed');
 				yield* t.run_due();
 				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(workspace({ seed: myWithLoan(4000), now: NOW })))
+			}).pipe(Effect.provide(workspace({ seed: withLoan(4000), now: NOW })))
+	);
+
+	it.live('final-pay exit slip with > 50% deduction is exempt and marks PAID cleanly', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			// End employment in August so 2026-08 is the final-pay termination slip
+			yield* (yield* t.as(t.admin)).act({
+				'employment.update': [
+					{
+						target: yield* current(t, 'employment', STINT),
+						set: {
+							effective_range: {
+								from: PlainDate.make('2025-01-01'),
+								to: PlainDate.make('2026-08-31')
+							},
+							reason: 'Resignation',
+							encash_leave: false
+						}
+					}
+				]
+			});
+			yield* (yield* t.as(t.admin)).act({
+				'loan_catalog_entry_repayment.create': [
+					{
+						entity_id: ENTITY,
+						employment_id: STINT,
+						loan_id: LOAN,
+						amount: '2000',
+						paid_on: PlainDate.make('2026-08-15')
+					}
+				]
+			});
+			yield* t.run_due();
+
+			const finalRun = yield* run(t, '2026-08');
+			const paid = yield* markPaid(t, finalRun);
+			assert.equal(paid.kind, 'committed');
+			yield* t.run_due();
+			yield* ledgerWhole(t);
+		}).pipe(Effect.provide(workspace({ seed: withLoan(4000), now: NOW })))
 	);
 
 	it.live(
-		'MY EA s.24(9): final-pay exit slip with > 50% deduction is exempt and marks PAID cleanly',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				// End employment in August so 2026-08 is the final-pay termination slip
-				yield* (yield* t.as(t.admin)).act({
-					'employment.update': [
-						{
-							target: yield* current(t, 'employment', STINT),
-							set: {
-								effective_range: {
-									from: PlainDate.make('2025-01-01'),
-									to: PlainDate.make('2026-08-31')
-								},
-								reason: 'Resignation',
-								encash_leave: false
-							}
-						}
-					]
-				});
-				yield* (yield* t.as(t.admin)).act({
-					'loan_catalog_entry_repayment.create': [
-						{
-							entity_id: ENTITY,
-							employment_id: STINT,
-							loan_id: LOAN,
-							amount: '2000',
-							paid_on: PlainDate.make('2026-08-15')
-						}
-					]
-				});
-				yield* t.run_due();
-
-				const finalRun = yield* run(t, '2026-08');
-				const paid = yield* markPaid(t, finalRun);
-				assert.equal(paid.kind, 'committed');
-				yield* t.run_due();
-				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(workspace({ seed: myWithLoan(4000), now: NOW })))
-	);
-
-	it.live(
-		'SG EA s.32(1): a non-exempt deduction past 50% of the agreed wage is refused at entry; a s.27(1)(f) SALARY_ADVANCE past it is exempt and the run marks PAID',
+		'a non-exempt deduction past 50% of the agreed wage is refused at entry; a SALARY_ADVANCE past it is exempt and the run marks PAID',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -236,7 +230,7 @@ describe('monthly deduction cap validation flow', () => {
 				assert.equal(entered.key, 'errors.deduction_cap_exceeded');
 				assert.match(entered.message, /1800\.00.*50%.*1500\.00/);
 
-				// S$700 is within it; an S$1,600 SALARY_ADVANCE repayment (> 50% alone) is s.27(1)(f) exempt
+				// S$700 is within it; an S$1,600 SALARY_ADVANCE repayment (> 50% alone) is exempt
 				assert.equal((yield* recover('700')).kind, 'committed');
 				yield* (yield* t.as(t.admin)).act({
 					'loan_catalog_entry_repayment.create': [
@@ -256,11 +250,11 @@ describe('monthly deduction cap validation flow', () => {
 				assert.equal(paid.kind, 'committed');
 				yield* t.run_due();
 				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(workspace({ seed: sgPack(3000, true), now: NOW })))
+			}).pipe(Effect.provide(workspace({ seed: withExemption(3000, true), now: NOW })))
 	);
 
 	it.live(
-		'SG EA s.32(1): a correction of a paid period counts toward the month that carries it, and blocks PAID past the cap',
+		'a correction of a paid period counts toward the month that carries it, and blocks PAID past the cap',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -288,13 +282,13 @@ describe('monthly deduction cap validation flow', () => {
 				const september = yield* run(t, '2026-09');
 				const blocked = yield* refusal(markPaid(t, september));
 				assert.equal(blocked.key, 'errors.payroll_run_validation_failed');
-				assert.match(blocked.message, /EA 1968 s\.32\(1\)/);
+				assert.match(blocked.message, /monthly deduction cap exceeded/);
 				assert.match(blocked.message, /2800\.00 > 50% cap 1500/);
-			}).pipe(Effect.provide(workspace({ seed: sgPack(3000), now: NOW })))
+			}).pipe(Effect.provide(workspace({ seed: withExemption(3000), now: NOW })))
 	);
 
 	it.live(
-		'ID PP 36/2021 art.65: an instalment past 50% of the agreed wage is refused at entry, the final wage payment included',
+		'an instalment past 50% of the agreed wage is refused at entry, the final wage payment included',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -338,12 +332,12 @@ describe('monthly deduction cap validation flow', () => {
 				const final = yield* refusal(repay('6000000', '2026-08-31'));
 				assert.equal(final.key, 'errors.deduction_cap_exceeded');
 				assert.match(final.message, /6000000\.00.*50%.*5000000\.00/);
-			}).pipe(Effect.provide(workspace({ seed: idWithLoan(), now: NOW })))
+			}).pipe(Effect.provide(workspace({ seed: cappedFinal(), now: NOW })))
 	);
 });
 
 describe('the PAID cap check at a large company', () => {
-	// Nihon's January is 89 payslips in an entity of 292 stints (every rehire is one): the check reads every line of every
+	// The check reads every line of every
 	// payslip, and finds a stint only for a payslip over the cap.
 	const SLIPS = 120,
 		STINTS = 400,
@@ -382,9 +376,9 @@ describe('the PAID cap check at a large company', () => {
 		}
 	});
 	for (const [code, rule] of [
-		['MY', 'DEDUCTION_CEILING'],
-		['SG', 'DEDUCTION_LIMIT'],
-		['ID', 'DEDUCTION_CEILING']
+		['ZQ', 'DEDUCTION_LIMIT'],
+		['ZR', 'DEDUCTION_LIMIT'],
+		['ZS', 'DEDUCTION_LIMIT']
 	] as const)
 		it(`${code} checks ${SLIPS} payslips within its budget and still names the one over the cap`, () => {
 			const law = lawAt(code, '2026-01-31');

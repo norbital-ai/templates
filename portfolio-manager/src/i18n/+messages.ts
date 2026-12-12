@@ -1,5 +1,6 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'component.dashboard.wait_for_report': 'A portfolio manager can run the first report here.',
 	'models.holding.label': 'Holdings',
 	'models.holding.singular': 'Holding',
 	'models.report.label': 'Reports',
@@ -36,8 +37,11 @@ export default messages({
 	'models.holding.fields.research_direction': 'Research direction',
 	'models.holding.help.research_direction':
 		'What the agent should look for on this line: catalysts, risks, peers, a thesis to test.',
-	'models.holding.fields.live_price': 'Price now (calculated)',
-	'models.holding.fields.live_value_base': 'Value now (calculated)',
+	'models.holding.fields.quote_basis': 'Quote details',
+	'component.holding.unknown_market_time': 'Market time unavailable',
+	'component.holding.no_basis': 'Quote source and time unavailable',
+	'models.holding.fields.live_price': 'Last quoted price',
+	'models.holding.fields.live_value_base': 'Last calculated value',
 	'models.holding.fields.live_change_pct': 'Change today % (calculated)',
 	'models.holding.fields.price_updated_at': 'Calculated at',
 	'models.holding.fields.volume_ratio': 'Volume vs 20-session average',
@@ -169,7 +173,7 @@ export default messages({
 	'component.dashboard.loading': 'Loading the book',
 	'component.dashboard.no_report': 'No report yet',
 	'component.dashboard.no_report_hint':
-		'Add or import holdings first, then run the report to price the book and file today’s brief.',
+		'Review the book in Holdings, then choose Run report on the dashboard.',
 	'component.dashboard.net_assets': 'Net assets',
 	'component.dashboard.since_last': '{change} since the last report',
 	'component.dashboard.invested': 'Invested',
@@ -227,7 +231,7 @@ export default messages({
 		'Your envoy channel is not connected yet — pair it in Settings → Integrations → Envoys. Subscribers get the report in their inbox only until paired.',
 	'component.subscribers.multiple_envoys':
 		'{count} connected envoy channels found — choose one so subscribers receive the daily report outside the app.',
-	'component.warnings.title': 'This report’s run left {count} warning(s).',
+	'component.warnings.title': 'Report warnings ({count})',
 	'component.warnings.fx': 'FX',
 	'component.warnings.quote': 'Quote',
 	'component.warnings.benchmark': 'Benchmark',

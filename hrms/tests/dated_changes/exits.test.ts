@@ -1,6 +1,6 @@
 // An exit is read from a person's stints: one with a last day and no later stint of theirs under the same law. The
 // stint's write raises `exit` when a save makes one, moves its date or cancels it. Synthetic: whatever exit duties the
-// fixture's law pack holds and its encashable annual-leave row prove the mechanism, not the seeded law.
+// fixture's law pack holds and its encashable annual-leave row prove the mechanism, not the fixture law.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -15,6 +15,7 @@ import {
 	ENTITY,
 	PAY_GROUP,
 	lawAt,
+	lawWith,
 	pack,
 	storedQuery,
 	storedReader,
@@ -32,7 +33,17 @@ const STINT = idOf('employment', EMPLOYMENT);
 const PROFILE = idOf('employee_profile', uuid(4));
 const agreed = agreedTerms(3000);
 const terms = packTerms(3000);
-const seed = pack('MY', 'Asia/Kuala_Lumpur', terms, {}, [], []);
+const seed = lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', terms, {}, [], []), {
+	registered_effect: {
+		PERSONAL_DATA_DISPOSAL: {
+			effects: `const r = ctx.entry;
+				const key = 'ZZ:PERSONAL_DATA_DISPOSAL:' + r.id + ':exit:' + r.effective_range.to;
+				if (ctx.reads.obligation.some(row => row.occurrence_key === key)) return [];
+				return [{ entity_id: r.entity_id, employee_id: r.employee_id, employment_id: r.id,
+					title: 'Review retention', due_on: add_days(r.effective_range.to, 14), occurrence_key: key }];`
+		}
+	}
+});
 
 /** The first stint's last day is `to`, with a reason. */
 const ending = (t: Kit, to: string) =>
@@ -201,16 +212,27 @@ describe('an exit', () => {
 
 // A law's exit duties read what the law was told of the person on the last day: a statutory parameter in force then.
 // Here, a fact the fixture's law declares and the one exit duty whose condition reads it.
-const ANSWER = { pregnant_or_pregnancy_illness: true };
-const DUTY = 'MATERNITY_PROTECTION_REVIEW';
+const ANSWER = { review_exit: true };
+const DUTY = 'PERSONAL_DATA_DISPOSAL';
 /** The exit duties whose condition reads the answer. */
 const reports = (t: Kit) =>
 	storedQuery(t, { obligation: { limit: 100 } }).pipe(
 		Effect.map(({ obligation }) =>
-			obligation.rows.filter((row) => String(row.occurrence_key).startsWith(`MY:${DUTY}:`))
+			obligation.rows.filter((row) => String(row.occurrence_key).startsWith(`ZZ:${DUTY}:`))
 		)
 	);
-const answering = () => workspace({ seed, now: '2026-07-01T02:00:00.000Z' });
+const answering = () =>
+	workspace({
+		seed: lawWith(seed, {
+			employee_statutory_parameters: { properties: { review_exit: { type: 'boolean' } } },
+			registered_effect: {
+				[DUTY]: {
+					condition: "return get(ctx.entry, 'statutory_parameters.review_exit', false) === true;"
+				}
+			}
+		}),
+		now: '2026-07-01T02:00:00.000Z'
+	});
 
 describe('what an exit duty reads of the person', () => {
 	it.live('a parameter in force on the last day: the exit duty that reads it follows', () =>
@@ -240,7 +262,7 @@ describe('what an exit duty reads of the person', () => {
 
 	// someone engaged as a payee leaves the same way: the duty names the employment and the last day
 	it('an exit duty is keyed by its employment and last day, whatever the engagement', () => {
-		const row = lawAt('MY', NOW.slice(0, 10)).rows.registered_effect.find(
+		const row = lawAt('ZZ', NOW.slice(0, 10)).rows.registered_effect.find(
 			(effect) => effect.code === 'PERSONAL_DATA_DISPOSAL'
 		);
 		const payee = {
@@ -264,7 +286,7 @@ describe('what an exit duty reads of the person', () => {
 		);
 		assert.deepEqual(
 			raised.map((task) => task.occurrence_key),
-			['MY:PERSONAL_DATA_DISPOSAL:stint-1:exit:2026-06-30']
+			['ZZ:PERSONAL_DATA_DISPOSAL:stint-1:exit:2026-06-30']
 		);
 	});
 });

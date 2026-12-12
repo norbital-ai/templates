@@ -1,12 +1,16 @@
-import { DbError } from '@norbital-ai/fuselage/engine';
 import { Effect } from 'effect';
-import { expect, it, vi } from '@effect/vitest';
+import { expect, it } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
-import { committed, CONTROLLER, rows, siteWithJob, workspace } from './kit.ts';
+import { committed, CONTROLLER, rows, siteWithJob, workspace, scriptedAi } from './kit.ts';
 import { present } from './test-runtime.js';
 it.live('a failed batched facts read writes no review or finding and schedules retry', () =>
 	Effect.gen(function* () {
-		const t = yield* workspace({ now: '2026-09-25T10:07:00.000Z' });
+		let calls = 0;
+		const ports = scriptedAi(() => {
+			calls += 1;
+			return { suspicious: false, reason: 'The message matches the job.', evidence_asset_name: '' };
+		});
+		const t = yield* workspace({ ports, now: '2026-09-25T10:07:00.000Z' });
 		const { job } = yield* siteWithJob(t);
 		// a job with evidence: a bare work order is never read for review
 		committed(
@@ -22,23 +26,8 @@ it.live('a failed batched facts read writes no review or finding and schedules r
 				]
 			})
 		);
-		const read = t.db.read;
-		let failures = 0;
-		const failedRead = vi.spyOn(t.db, 'read').mockImplementation((statements) => {
-			if (
-				statements.some(({ text }) =>
-					['sites', 'communication_logs'].every((table) => text.includes(`FROM "${table}"`))
-				)
-			) {
-				failures++;
-				return Effect.fail(
-					new DbError({ sqlstate: 'XX000', message: 'Fixture batched facts read failure' })
-				);
-			}
-			return read(statements);
-		});
-		yield* t.run_due().pipe(Effect.ensuring(Effect.sync(() => failedRead.mockRestore())));
-		expect(failures).toBe(1);
+		yield* t.fail_next_read(['sites', 'communication_logs'], 'Fixture batched facts read failure');
+		yield* t.run_due();
 		expect(yield* rows(t, 'SELECT count(*)::int AS n FROM suspicion_reviews')).toEqual([{ n: 0 }]);
 		expect(yield* rows(t, 'SELECT count(*)::int AS n FROM suspicious_activity_logs')).toEqual([
 			{ n: 0 }
@@ -70,5 +59,14 @@ it.live('a failed batched facts read writes no review or finding and schedules r
 			}
 		]);
 		expect(present(completed[0]).output).not.toContain('unawaited');
+		expect(calls).toBe(0);
+		t.clock.set('2026-09-25T12:01:00.000Z');
+		yield* t.run_due();
+		yield* t.run_due();
+		expect(calls).toBe(1);
+		expect(yield* rows(t, 'SELECT count(*)::int AS n FROM suspicion_reviews')).toEqual([{ n: 1 }]);
+		expect(yield* rows(t, 'SELECT count(*)::int AS n FROM suspicious_activity_logs')).toEqual([
+			{ n: 0 }
+		]);
 	})
 );

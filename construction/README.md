@@ -61,3 +61,7 @@ Each person connects their own WhatsApp and email. An administrator connects the
 - [Technical documentation](docs/README.md)
 - [Architecture](docs/architecture.md)
 - [Source reference](docs/source-reference.md)
+
+## Review message context
+
+Intake reads recent history in batches. Each source receives at most the previous 30 messages in its own conversation. If another conversation fills a page, the missing windows are read separately. Deleted messages stay excluded.

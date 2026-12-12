@@ -51,7 +51,7 @@ const hiredOn = (seed: Seed, from: string): Seed => ({
 	}))
 });
 const seedOf = (from: string, account: Accounts = {}): Seed => {
-	const seed = hiredOn(pack('MY', 'Asia/Kuala_Lumpur', terms, {}, [], []), from);
+	const seed = hiredOn(pack('ZL', 'Asia/Kuala_Lumpur', terms, {}, [], []), from);
 	return {
 		...seed,
 		employee_balance: (seed.employee_balance ?? []).map((row) => ({ ...row, account }))
@@ -59,7 +59,7 @@ const seedOf = (from: string, account: Accounts = {}): Seed => {
 };
 /** The fixture row's own lookup: what the law in force on the day grants is read from it, never typed here. */
 const lookupOf = (code: string, on = '2026-11-06') =>
-	objectValue(lawAt('MY', on).rows.leave_catalog.find((row) => row.code === code)?.lookup);
+	objectValue(lawAt('ZL', on).rows.leave_catalog.find((row) => row.code === code)?.lookup);
 /** The days the row's service bands give someone with this many completed months. */
 const band = (code: string, months: number, on?: string) => {
 	const days = Schema.decodeUnknownSync(
@@ -107,7 +107,7 @@ describe('run by hand', () => {
 				);
 				assert.equal(yield* entitled(t, 'ANNUAL_LEAVE'), band('ANNUAL_LEAVE', SERVED));
 				const { leave = {} } = yield* accountsIn(t);
-				assert.equal(leave['UNPAID_LEAVE'], undefined);
+				assert.equal(leave['NPL'], undefined);
 				assert.equal(leave['MATERNITY_LEAVE'], undefined);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 		}
@@ -150,7 +150,7 @@ describe('run by hand', () => {
 					'leave',
 					'MEDICAL_LEAVE',
 					{ window: 'CALENDAR_YEAR' },
-					{ scope: 'MY', started: '2023-01-01', events: [] },
+					{ scope: 'ZL', started: '2023-01-01', events: [] },
 					'2026-11-06'
 				),
 				owed - 1
@@ -185,7 +185,7 @@ describe('run by hand', () => {
 	it.live('a window held from before stands, and carries what it left', () => {
 		// the fixture's own closed window: 12 granted, 5 taken
 		const held = seedOf('2023-01-01', {
-			leave: { ANNUAL_LEAVE: { 'MY.S.2025-01-01': { entitled: 12, used: 5 } } }
+			leave: { ANNUAL_LEAVE: { 'ZL.S.2025-01-01': { entitled: 12, used: 5 } } }
 		});
 		// a seeded balance comes with what its sync posted, so the window settles on what it holds
 		const seed: Seed = {
@@ -197,12 +197,12 @@ describe('run by hand', () => {
 					operation: 'ADD',
 					account: 'leave',
 					code: 'ANNUAL_LEAVE',
-					period: 'MY.S.2025-01-01',
+					period: 'ZL.S.2025-01-01',
 					measure: 'entitled',
 					amount: 12,
 					unit: 'DAY',
 					effective_on: '2025-01-01',
-					source: `entitlement:${uuid(5)}:ANNUAL_LEAVE:MY.S.2025-01-01`
+					source: `entitlement:${uuid(5)}:ANNUAL_LEAVE:ZL.S.2025-01-01`
 				}
 			]
 		};
@@ -210,9 +210,9 @@ describe('run by hand', () => {
 			const t = yield* TestWorkspace;
 			yield* compute(t);
 			assert.deepEqual((yield* accountsIn(t)).leave?.['ANNUAL_LEAVE'], {
-				'MY.S.2025-01-01': { entitled: 12, used: 5 },
+				'ZL.S.2025-01-01': { entitled: 12, used: 5 },
 				// what the window left, 12 − 5, carries: the fixture row carries its grant in full
-				'MY.S.2026-01-01': { entitled: band('ANNUAL_LEAVE', SERVED), carried: 12 - 5 }
+				'ZL.S.2026-01-01': { entitled: band('ANNUAL_LEAVE', SERVED), carried: 12 - 5 }
 			});
 			assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), band('MEDICAL_LEAVE', SERVED));
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
@@ -356,7 +356,7 @@ describe('the events that call it', () => {
 			});
 			yield* t.run_due();
 			assert.equal(yield* entitled(t, 'MEDICAL_LEAVE', person.id), band('MEDICAL_LEAVE', 0));
-			assert.equal(yield* entitled(t, 'UNPAID_LEAVE', person.id), 0);
+			assert.equal(yield* entitled(t, 'NPL', person.id), 0);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 	});
 
@@ -506,11 +506,11 @@ describe('the events that call it', () => {
 			yield* compute(t);
 			const held = (yield* accountsIn(t)).leave?.['MEDICAL_LEAVE'];
 			assert.deepEqual(held, {
-				'MY.Y.2025-01-01': { entitled: last, used: 1 },
-				'MY.Y.2026-01-01': { entitled: next }
+				'ZL.Y.2025-01-01': { entitled: last, used: 1 },
+				'ZL.Y.2026-01-01': { entitled: next }
 			});
 			const movement = (yield* ledgerRows(t)).find(
-				(row) => row.code === 'MEDICAL_LEAVE' && row.period === 'MY.Y.2026-01-01'
+				(row) => row.code === 'MEDICAL_LEAVE' && row.period === 'ZL.Y.2026-01-01'
 			);
 			assert.equal(movement?.operation, 'ADD');
 			assert.equal(movement?.measure, 'entitled');
@@ -619,7 +619,7 @@ describe('leave asked ahead', () => {
 				// the year opens with exactly what could be asked of it, so nothing is below zero
 				t.clock.set('2027-01-02T02:00:00.000Z');
 				yield* t.run_due();
-				const opened = (yield* accountsIn(t)).leave?.['ANNUAL_LEAVE']?.['MY.S.2027-01-01'];
+				const opened = (yield* accountsIn(t)).leave?.['ANNUAL_LEAVE']?.['ZL.S.2027-01-01'];
 				assert.equal(opened?.['entitled'], taken);
 				assert.equal(opened?.['used'], taken);
 			}).pipe(Effect.provide(workspace({ seed: seedOf('2023-01-01'), now: NOW })))
@@ -733,7 +733,7 @@ describe('leave asked ahead', () => {
 
 describe('the person’s dependants', () => {
 	const family = (members: readonly JsonObject[]): Seed => {
-		const seed = pack('MY', 'Asia/Kuala_Lumpur', terms, { family: members }, [], []);
+		const seed = pack('ZL', 'Asia/Kuala_Lumpur', terms, { family: members }, [], []);
 		return {
 			...seed,
 			statutory_parameters: withParameters(seed, { marital_status: 'MARRIED' })
@@ -769,7 +769,14 @@ describe('the person’s dependants', () => {
 			const refused = yield* Effect.flip(born('2026-12-25'));
 			assert.equal(refused._tag, 'ActRefused');
 			yield* born('2026-11-20');
-		}).pipe(Effect.provide(workspace({ seed: family([]), now: '2026-11-20T02:00:00.000Z' })))
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: lawWith(family([]), { lookup: { event_kinds: ['CHILD_BIRTH'] } }),
+					now: '2026-11-20T02:00:00.000Z'
+				})
+			)
+		)
 	);
 	it.live(
 		'an event of a kind the law does not name raises a task: it would open nothing in silence',
@@ -788,7 +795,14 @@ describe('the person’s dependants', () => {
 					tasks.map((row) => row.occurrence_key.split(':').slice(2).join(':')),
 					['Child birth:2026-07-15']
 				);
-			}).pipe(Effect.provide(workspace({ seed: family([]), now: '2026-11-20T02:00:00.000Z' })))
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: lawWith(family([]), { lookup: { event_kinds: ['CHILD_BIRTH'] } }),
+						now: '2026-11-20T02:00:00.000Z'
+					})
+				)
+			)
 	);
 	it.live(
 		'a row’s entitlement expression reads what each child carries, and an entry is held to it',
@@ -816,8 +830,8 @@ describe('the person’s dependants', () => {
 				yield* compute(t);
 				const leave = (yield* accountsIn(t)).leave?.['PATERNITY_LEAVE'];
 				assert.deepEqual(leave, {
-					'MY.E.2026-04-01': { entitled: 3 },
-					'MY.E.2026-08-03': { entitled: 2 }
+					'ZL.E.2026-04-01': { entitled: 3 },
+					'ZL.E.2026-08-03': { entitled: 2 }
 				});
 				yield* take(t, 'PATERNITY_LEAVE', '2026-08-03');
 				yield* take(t, 'PATERNITY_LEAVE', '2026-08-04');

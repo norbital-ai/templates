@@ -86,6 +86,8 @@ Reusable banking master data, shared business partners, and reporting exchange r
 - **External legal documents remain authoritative:** Signed bank letters of offer, executed FX confirmations, and bank advices remain the authoritative legal record; wet-ink or external signatures collected on exported financing requisition packs are managed outside the workspace.
 - **Workspace regional defaults:** Configured out of the box for Singapore reporting time (UTC+8), USD reporting totals, bilingual English and Simplified Chinese interfaces, and Tuesday/Friday treasury payment scheduling, all adaptable to your organization's calendar and reporting currency.
 
+Official rates store USD per unit. The hedge book reports gains in USD at settlement using the last eligible positive rate on or before that day. A missing rate leaves the conversion unavailable. For another reporting currency the calculation crosses both legs through the feed's anchor and rounds once in the reporting unit.
+
 ## Documentation
 
 - [Technical documentation index](docs/README.md) — developer setup, local verification commands, migration workflow, and guide directory.

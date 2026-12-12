@@ -254,10 +254,16 @@ accumulator's mark, keeps its row) -->
 		{:else if !latest}
 			<Stack gap="md">
 				{@render runCard()}
-				<EmptyState
-					title={ctx.t('component.dashboard.no_report')}
-					hint={ctx.t('component.dashboard.no_report_hint')}
-				/>
+				{#if run === null}
+					<EmptyState
+						title={ctx.t('component.dashboard.no_report')}
+						hint={ctx.t(
+							mayManage
+								? 'component.dashboard.no_report_hint'
+								: 'component.dashboard.wait_for_report'
+						)}
+					/>
+				{/if}
 			</Stack>
 		{:else}
 			<Stack gap="md">
@@ -265,7 +271,14 @@ accumulator's mark, keeps its row) -->
 				{#if mayManage && (latest.warnings ?? []).length > 0}
 					<Alert.Root variant="warning">
 						<Alert.Description>
-							{ctx.t('component.warnings.title', { count: (latest.warnings ?? []).length })}
+							<Inline gap="xs" align="center">
+								<span>
+									{ctx.t('component.warnings.title', { count: (latest.warnings ?? []).length })}
+								</span>
+								<Button variant="outline" onclick={() => open_record('report', latest.id)}>
+									{ctx.t('component.dashboard.open_report')}
+								</Button>
+							</Inline>
 						</Alert.Description>
 					</Alert.Root>
 				{/if}

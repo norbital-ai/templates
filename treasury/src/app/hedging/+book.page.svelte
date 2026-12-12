@@ -22,6 +22,7 @@
 		dealView,
 		fxRates,
 		gainUsd,
+		RATE_ANCHOR,
 		type FxOutcome,
 		type FxSide
 	} from '../../lib/fx.js';
@@ -56,6 +57,10 @@
 				const currency = d.notional_currency ?? d.pair.slice(0, 3);
 				return d.fixings.map((f) => {
 					const r = v.result.get(f.id);
+					const converted =
+						r?.gain == null
+							? null
+							: gainUsd(d.pair, r.gain, f.settlement_date ?? f.fixing_date, rates);
 					return {
 						deal: d.id,
 						fixing_date: f.fixing_date,
@@ -67,10 +72,8 @@
 						fixing_rate: f.fixing_rate,
 						outcome: r?.outcome ?? null,
 						exchanged: r?.amount ?? null,
-						gain_usd:
-							r?.gain == null
-								? null
-								: gainUsd(d.pair, r.gain, f.settlement_date ?? f.fixing_date, rates),
+						gain_usd: converted,
+						missing_rate: r?.gain != null && converted === null,
 						todo: f.fixing_date < day.today && (r?.outcome ?? null) === null
 					};
 				});
@@ -147,6 +150,9 @@
 {/snippet}
 
 {#snippet fixingTable(rows: typeof allFixings)}
+	{#if rows.some((row) => row.missing_rate)}<p role="status" class="text-sm">
+			{t('fx.missing_rate')}
+		</p>{/if}
 	<Table
 		{ctx}
 		of={rows}
@@ -183,7 +189,7 @@
 			{
 				field: 'gain_usd',
 				label: t('fx.gain_usd'),
-				kind: { kind: 'money', currency: 'USD' },
+				kind: { kind: 'money', currency: RATE_ANCHOR },
 				align: 'end'
 			}
 		]}

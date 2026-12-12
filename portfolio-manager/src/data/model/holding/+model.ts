@@ -54,6 +54,16 @@ export default model('holding', {
 			kind: 'text',
 			optional: true
 		},
+		quote_basis: {
+			kind: 'object',
+			optional: true,
+			fields: {
+				source: { kind: 'text' },
+				currency: { kind: 'text' },
+				base_currency: { kind: 'text' },
+				observed_at: { kind: 'instant', optional: true }
+			}
+		},
 		live_price: { kind: 'decimal', scale: 4, optional: true },
 		live_value_base: { kind: 'decimal', scale: 2, optional: true },
 		live_change_pct: { kind: 'decimal', scale: 2, optional: true },

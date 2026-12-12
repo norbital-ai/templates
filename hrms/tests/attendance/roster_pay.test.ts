@@ -1,6 +1,6 @@
 // The roster is the cycle's source of truth, as an HR controller and a kiosk drive it: a planned day pays only when the
 // clock covers it, an absence comes off the basic at its checkpoint, nothing is priced twice, and a work event or a
-// holiday changes pay only through the rows that read it. The MY pack is the fixture, never the subject.
+// holiday changes pay only through the rows that read it. The test rules price rest and holiday work separately.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
@@ -74,7 +74,7 @@ const month = (
 			if (own === null) return [];
 			return [own ?? (weekend(date) ? { date, shift: OFF } : { date, shift: WORK, clock: SHIFT })];
 		});
-const seedOf = (days: readonly Day[], code = 'MY', zone = 'Asia/Kuala_Lumpur'): Seed => {
+const seedOf = (days: readonly Day[], code = 'ZX', zone = 'Asia/Kuala_Lumpur'): Seed => {
 	const seed = pack(code, zone, packTerms(3120, 'MANUAL_LABOUR'), {}, [], []);
 	return {
 		...seed,
@@ -772,6 +772,10 @@ describe('a work event', () => {
 			lawWith(seedOf(month()), {
 				allowance_catalog: {
 					[ALLOWANCE]: {
+						description: 'A fixed allowance while a work event is active.',
+						lookup: {},
+						subtotal: 'REGULAR_PAY',
+						direction: 'ADD',
 						eligibility: `return (ctx.work_events ?? []).some((event) => {
   if (get(event, 'code', '') !== '${EVENT}') return false;
   const from = String(get(event, 'from', ''));
@@ -904,7 +908,7 @@ describe('a holiday and the days around it', () => {
 	};
 	const contract = (daysPerWeek: number, days: Parameters<typeof pack>[4]) =>
 		pack(
-			'MY',
+			'ZX',
 			'Asia/Kuala_Lumpur',
 			{
 				...packTerms(3120, 'MANUAL_LABOUR'),

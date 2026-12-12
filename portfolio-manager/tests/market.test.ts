@@ -31,6 +31,7 @@ it('reads tickers, a quote, a rate answer and a headline feed', () => {
 	if (Result.isSuccess(parsedChart)) {
 		expect(parsedChart.success).toEqual({
 			price: 500,
+			observedAt: null,
 			currency: null,
 			change_pct: 2.04,
 			volume_ratio: 4,
@@ -215,4 +216,71 @@ it('reads a year of bars: the moves, the trend, who leads, momentum and the dist
 		year: null,
 		trend: null
 	});
+});
+
+it('keeps the latest statement ahead of stale quotes and distinguishes a quoted zero from no price', () => {
+	for (const day of [2, 5, 15, 28]) {
+		const at = (offset: number) => '2026-10-' + String(day + offset).padStart(2, '0');
+		const row = line({
+			currency: 'AAA',
+			price_date: at(0),
+			quantity: '3',
+			live_value_base: '84',
+			value_base: '16',
+			market_value: '8'
+		});
+		const rate = (code: string) => (code === 'AAA' ? 2 : undefined);
+		for (const offset of [-1, 0, 1]) {
+			const dated = { ...row, price_updated_at: at(offset) + 'T00:00:00.000Z' };
+			expect(n(lineValue(dated, null, rate))).toBe(offset < 0 ? 16 : 84);
+			expect(n(lineValue(dated, { price: 0, currency: 'AAA' }, rate))).toBe(0);
+			expect(n(lineValue(dated, { price: 10, currency: 'BBB' }, rate))).toBe(offset < 0 ? 16 : 84);
+		}
+	}
+});
+
+it('pairs a price only with the time reported for that observation', () => {
+	const read = (meta: Record<string, number>) => {
+		const answer = parseQuote(
+			JSON.stringify({
+				chart: {
+					result: [
+						{
+							meta,
+							timestamp: [1704067200, 1704153600, 1704240000],
+							indicators: { quote: [{ close: [10, 12, null] }] }
+						}
+					]
+				}
+			})
+		);
+		if (Result.isFailure(answer)) throw new Error(answer.failure);
+		return answer.success;
+	};
+	expect(read({ regularMarketTime: 1704240000 })).toMatchObject({
+		price: 12,
+		observedAt: '2024-01-02T00:00:00.000Z'
+	});
+	expect(read({ regularMarketPrice: 14, regularMarketTime: 1704240000 })).toMatchObject({
+		price: 14,
+		observedAt: '2024-01-03T00:00:00.000Z'
+	});
+	for (const seconds of [0, -1, 1.5, 1e20]) {
+		expect(read({ regularMarketPrice: 14, regularMarketTime: seconds }).observedAt).toBeNull();
+	}
+	expect(read({ regularMarketPrice: 14 }).observedAt).toBeNull();
+});
+
+it('a later calculation cannot refresh an old quote or relabel its base currency', () => {
+	const priced = line({
+		currency: 'AAA',
+		market_value: '40',
+		live_value_base: '90',
+		price_updated_at: '2026-10-17T00:00:00.000Z',
+		quote_basis: { observed_at: '2026-10-14T00:00:00.000Z', base_currency: 'BBB' }
+	});
+	expect(n(lineValue(priced, null, () => 2, 'BBB'))).toBe(80);
+	const earlier = { ...priced, price_date: '2026-10-13' };
+	expect(n(lineValue(earlier, null, () => 2, 'BBB'))).toBe(90);
+	expect(n(lineValue(earlier, null, () => 3, 'CCC'))).toBe(120);
 });

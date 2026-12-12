@@ -356,7 +356,8 @@ export default messages({
 	'models.projects.fields.status.cancelled': 'Cancelled',
 
 	// Models — Contracts
-	'models.contracts.label': 'Contracts & Variations',
+	'models.contracts.label': 'Contracts and variations',
+	'models.contracts.fields.dlp_months': 'Defects liability period (months)',
 	'models.contracts.singular': 'Contract',
 	'models.contracts.fields.project_id': 'Project',
 	'models.contracts.fields.contact_id': 'Counterparty Contact',

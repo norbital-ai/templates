@@ -1,6 +1,8 @@
 import { describe, expect, it } from '@effect/vitest';
 import {
 	gainUsd,
+	gainIn,
+	pairHistory,
 	odds,
 	play,
 	pointsToWeigh,
@@ -289,4 +291,29 @@ describe('scenarios and schedules', () => {
 			points.some((p) => p.key === 'fx.point.leverage' || p.key === 'fx.point.no_leverage')
 		).toBe(false);
 	});
+});
+
+it('crosses dated quotes once and never fills a gap with a future or nonpositive rate', () => {
+	const on = '2026-03-02';
+	const rate = (currency: string, value: number, rate_date = on) => ({
+		currency,
+		rate_date,
+		usd_per_unit: String(value)
+	});
+	for (let n = 1; n <= 64; n++) {
+		const rows = [
+			rate('BBB', n),
+			rate('AAA', 2 * n),
+			rate('AAA', 3 * n, '2026-03-03'),
+			rate('AAA', 1, '2026-02-28')
+		];
+		expect(gainIn('XXXAAA', '12', on, rows, 'BBB')).toBe('24');
+		expect(gainIn('XXXAAA', '12', on, [], 'AAA')).toBe('12');
+		expect(gainIn('XXXAAA', '12', on, rows, 'CCC')).toBeNull();
+		expect(pairHistory('AAABBB', rows)).toEqual([[on, 2]]);
+		expect(pairHistory('BBBAAA', rows.toReversed())).toEqual([[on, 0.5]]);
+		expect(gainUsd('XXXAAA', '12', on, [rate('AAA', n, '2026-03-03')])).toBeNull();
+		for (const bad of [0, -n])
+			expect(gainIn('XXXAAA', '12', on, [rate('AAA', n), rate('BBB', bad)], 'BBB')).toBeNull();
+	}
 });

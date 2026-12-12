@@ -1,6 +1,6 @@
 // A no-pay day is a catalogue line at PAID_BASIC: the salary stands, the day comes off on its own line, and an allowance
 // that reads the share of the period paid loses the same share. A no-pay amount HR settles by hand is an ad hoc row at
-// its own checkpoint. Malaysia's law pack is only the fixture: every expected amount is the fixture's own input or what
+// its own checkpoint. The synthetic rule set is only the fixture: every expected amount is the fixture's own input or what
 // the run itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -17,7 +17,7 @@ const NOW = '2026-06-20T02:00:00.000Z';
 const SALARY = 3120;
 const ALLOWANCE = 300;
 type Seed = ReturnType<typeof pack>;
-const malaysia = (allowances: Record<string, { readonly amount: number }> = {}): Seed =>
+const withAllowances = (allowances: Record<string, { readonly amount: number }> = {}): Seed =>
 	pack(
 		'MY',
 		'Asia/Kuala_Lumpur',
@@ -76,7 +76,7 @@ describe('a no-pay day', () => {
 	it.live(
 		'comes off as its own line, the salary stands, and a fixed allowance loses the same share',
 		() => {
-			const seed = malaysia({ SUA: { amount: ALLOWANCE } });
+			const seed = withAllowances({ SUA: { amount: ALLOWANCE } });
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* entry(t, whole('2026-06-10'));
@@ -93,7 +93,7 @@ describe('a no-pay day', () => {
 		'a leave the employer pays by its own policy pays in full, though the law leaves it unpaid',
 		() => {
 			// the fixture's unpaid row stands in for any leave the law leaves unpaid (e.g. emergency leave)
-			const base = malaysia({ SUA: { amount: ALLOWANCE } });
+			const base = withAllowances({ SUA: { amount: ALLOWANCE } });
 			const seed: Seed = {
 				...base,
 				entity_change: (base.entity_change ?? []).map((row) => ({
@@ -115,8 +115,8 @@ describe('a no-pay day', () => {
 
 	it.live('a half day is half, and an allowance outside the rate stays out of it', () =>
 		Effect.gen(function* () {
-			const day = yield* taken(malaysia(), whole('2026-06-10'));
-			const half = yield* taken(malaysia({ ONCALL: { amount: ALLOWANCE } }), [
+			const day = yield* taken(withAllowances(), whole('2026-06-10'));
+			const half = yield* taken(withAllowances({ ONCALL: { amount: ALLOWANCE } }), [
 				{ date: '2026-06-10', part: 'AM' }
 			]);
 			assert.ok(day < 0, String(day));
@@ -126,16 +126,16 @@ describe('a no-pay day', () => {
 
 	it.live('a weekend between two missed days stays paid', () =>
 		Effect.gen(function* () {
-			const day = yield* taken(malaysia(), whole('2026-06-10'));
+			const day = yield* taken(withAllowances(), whole('2026-06-10'));
 			assert.equal(
-				yield* taken(malaysia(), [...whole('2026-06-12'), ...whole('2026-06-15')]),
+				yield* taken(withAllowances(), [...whole('2026-06-12'), ...whole('2026-06-15')]),
 				day * 2
 			);
 		})
 	);
 
 	it.live('after a late cutoff, a day past it keyed late is still its own month’s', () => {
-		const base = malaysia();
+		const base = withAllowances();
 		const seed: Seed = {
 			...base,
 			pay_group: (base.pay_group ?? []).map((row) => ({
@@ -158,7 +158,7 @@ describe('a no-pay day', () => {
 		'after a late cutoff, each day is priced in the month it falls in: its rate and its wage, as runs of those months price it',
 		() => {
 			const cutoff = (day: number): Seed => {
-				const base = malaysia();
+				const base = withAllowances();
 				return {
 					...base,
 					pay_group: (base.pay_group ?? []).map((row) => ({

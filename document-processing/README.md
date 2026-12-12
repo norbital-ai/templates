@@ -53,3 +53,5 @@ Values go out as Excel or CSV, one row each with the file and page it came from.
 - An envoy with the **intake** policy takes files by WhatsApp or email and adds them as documents.
 
 More: [documentation](docs/README.md).
+
+A reported unreadable page cannot verify an affirmative check. Repeated gaps for the same file and page appear once with their distinct reasons. An image-only citation must name a supplied page. Open the source and review the evidence before accepting a field.

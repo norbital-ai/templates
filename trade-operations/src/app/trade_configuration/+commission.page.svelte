@@ -43,6 +43,7 @@
 	description={ctx.t('settings.commission.description')}
 	icon="lucide:percent"
 	title={ctx.t('section.commission')}
+	actions={freight}
 	variant="page"
 >
 	<Table
@@ -60,8 +61,7 @@
 		]}
 		toolbar={{
 			title: false,
-			description: ctx.t('component.commission_rules_hint'),
-			controls: freight
+			description: ctx.t('component.commission_rules_hint')
 		}}
 	/>
 </AppShell>

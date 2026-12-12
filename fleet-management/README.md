@@ -92,3 +92,7 @@ External workspace connections (**GPS Transponder Gateway**, optional **Google R
 - [Technical Documentation & Developer Quickstart](docs/README.md) — Local setup, validation commands, migration workflow, and documentation map.
 - [Architecture & Inner Mechanisms](docs/architecture.md) — Detailed system topology, 7-model ER diagram, state machines, snapshot telemetry & compressed track pipeline, route planner algorithms, POD verification, automations, and RBAC matrix.
 - [Source Reference](docs/source-reference.md) — Exact file-by-file inventory of models, syncs, integrations, apps, automations, custom fields, shared libraries, and policies.
+
+## Run route checks
+
+The test workspace owns its dispatch and driver roles. Route planning, last-known telemetry and public tracking can be checked without installing another workspace or loading public team records.

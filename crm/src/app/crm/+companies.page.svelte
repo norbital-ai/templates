@@ -37,6 +37,14 @@
 	);
 </script>
 
+{#snippet interval({ value }: { value?: number | undefined })}
+	{value === undefined
+		? '—'
+		: value === 1
+			? t('companies.daily')
+			: t('companies.every_days', { count: value })}
+{/snippet}
+
 {#snippet companies()}
 	{#if catalogueError}
 		<Alert.Root variant="destructive">
@@ -48,7 +56,14 @@
 		of="companies"
 		landmark="companies"
 		order_by={{ name: 'asc' }}
-		columns={['name', 'stage', 'owner', 'domain', 'cohort_memberships', 'follow_up_days']}
+		columns={[
+			'name',
+			'stage',
+			'owner',
+			'domain',
+			'cohort_memberships',
+			{ field: 'follow_up_days', cell: interval }
+		]}
 		toolbar={{
 			title: false,
 			actions: [

@@ -25,7 +25,24 @@ const seed = (code: string) => {
 		code,
 		timezone: String(law.settings.timezone),
 		lookup: law.settings.lookup,
-		employee_statutory_parameters: law.settings.employee_statutory_parameters,
+		employee_statutory_parameters: {
+			type: 'object',
+			properties: {
+				residency_status: { type: 'string', enum: ['CITIZEN', 'OTHER'] },
+				event_history: {
+					type: 'array',
+					title: 'Event history',
+					items: {
+						type: 'object',
+						properties: {
+							event_id: { type: 'string', title: 'Event ID' },
+							lifetime_number: { type: 'integer' },
+							notification_requirement_met: { type: 'boolean' }
+						}
+					}
+				}
+			}
+		},
 		entity_statutory_parameters: law.settings.entity_statutory_parameters
 	};
 	const allowances: readonly AllowanceFacts[] = law.rows.allowance_catalog.map((row) => ({
@@ -36,7 +53,10 @@ const seed = (code: string) => {
 	}));
 	return {
 		settings,
-		ruleLookup: law.rows.registered_rule.find((row) => row.code === 'CONTRACT_CATEGORIES')?.lookup,
+		ruleLookup: {
+			residency_statuses: ['CITIZEN', 'OTHER'],
+			statutory_work_categories: ['NON_MANUAL', 'MANUAL_LABOUR']
+		},
 		allowances
 	};
 };
@@ -78,13 +98,13 @@ const contract = {
 	'Statutory Work Category': 'Non Manual',
 	'Residency Status': 'Citizen',
 	'Employer Bears Income Tax': 'Yes',
-	'Meal allowance': 150,
+	'Sua Allowance': 150,
 	Gender: 'Female',
-	'Verified paternity confinement history 1: Event ID': 'E1',
-	'Verified paternity confinement history 1: Lifetime Number': 1,
-	'Verified paternity confinement history 1: Notification Requirement Met': 'Yes',
-	'Verified paternity confinement history 2: Event ID': 'E2',
-	'Verified paternity confinement history 2: Lifetime Number': 2
+	'Event history 1: Event ID': 'E1',
+	'Event history 1: Lifetime Number': 1,
+	'Event history 1: Notification Requirement Met': 'Yes',
+	'Event history 2: Event ID': 'E2',
+	'Event history 2: Lifetime Number': 2
 };
 const refused = (run: () => unknown, pattern: RegExp) =>
 	assert.throws(run, (error: unknown) => {
@@ -196,7 +216,7 @@ describe('data request plan', () => {
 				rate: { amount: 3000, unit: 'MONTHLY' },
 				statutory_work_category: 'NON_MANUAL',
 				employer_bears_income_tax: true,
-				allowances: { MEAL_ALLOWANCE: { amount: 150 } }
+				allowances: { SUA: { amount: 150 } }
 			}
 		]);
 		assert.deepEqual(row?.parameters, [
@@ -204,7 +224,7 @@ describe('data request plan', () => {
 				effective_from: '2026-03-01',
 				parameters: {
 					residency_status: 'CITIZEN',
-					paternity_confinements: [
+					event_history: [
 						{ event_id: 'E1', lifetime_number: 1, notification_requirement_met: true },
 						{ event_id: 'E2', lifetime_number: 2 }
 					]

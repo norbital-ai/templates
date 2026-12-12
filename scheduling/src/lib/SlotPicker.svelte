@@ -78,7 +78,7 @@
 		formatInstant(iso, zone, { hour: 'numeric', minute: '2-digit' }, locale);
 
 	const span = $derived(
-		value === null
+		value === null || !starts.get(day)?.includes(value)
 			? null
 			: `${formatInstant(value, zone, { weekday: 'long', day: 'numeric', month: 'long' }, locale)} · ${timeLabel(value)} – ${timeLabel(endIso(value))}`
 	);

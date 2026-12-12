@@ -170,6 +170,8 @@ export default messages({
 	'app.schedule.has_preference': 'Preferred providers',
 	'app.schedule.preferred_providers': 'Preferred providers',
 	'app.schedule.step_repeat': 'Recurrence',
+	'app.booking.choose_again':
+		'That time is no longer available. Choose another time. Your other details are still here.',
 	'app.schedule.not_free': 'No qualified provider is free in this date window.',
 	'app.schedule.book': 'Create booking',
 	'app.schedule.needs_attention': 'Needs attention',

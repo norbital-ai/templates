@@ -6,12 +6,12 @@ import { LAW_ROWS } from '../../src/data/model/jurisdiction/service/law.ts';
 import { settingsConstants } from '../../src/lib/contracts.ts';
 import { paramsFor } from '../../src/data/model/jurisdiction/service/params/index.ts';
 import { isObject } from '../kit.ts';
-import { SEEDED } from './seeded.ts';
+import { RULE_CASES } from './rule_cases.ts';
 
 /** Keys the engine builds in code rather than naming in a seed expression. `constants` is spread into `ctx.lookup`. */
 const CODE_READ = new Set(['cpf_rates', 'constants']);
-/** Every seeded law as it stands on each of its change dates. */
-const LAWS = SEEDED.flatMap(({ standing }) => standing);
+/** Every fixture law as it stands on each of its change dates. */
+const LAWS = RULE_CASES.flatMap(({ standing }) => standing);
 /** Every row of a law, with the family it belongs to. */
 const rowsOf = (law: (typeof LAWS)[number]) =>
 	LAW_ROWS.flatMap((family) => law.rows[family].map((row) => ({ family, row })));
@@ -80,8 +80,16 @@ describe('configuration ownership', () => {
 			for (const family of families) {
 				for (const row of law.rows[family]) {
 					const lookup = isObject(row.lookup) ? row.lookup : {};
-					const schema = paramsFor(family, String(row.code ?? ''));
-					assert.ok(schema !== undefined, `${law.code}/${law.on}/${family}: no param schema`);
+					// FUND and TAX exist only in the test law. They deliberately have no published schema.
+					const schema =
+						family === 'statutory_contribution_catalog' &&
+						(row.code === 'FUND' || row.code === 'TAX')
+							? Schema.Struct({ rate: Schema.Number })
+							: paramsFor(family, String(row.code ?? ''));
+					assert.ok(
+						schema !== undefined,
+						`${law.code}/${law.on}/${family}/${String(row.code)}: no param schema`
+					);
 					// a key the row's schema does not declare is not a typed param
 					Schema.decodeUnknownSync(schema, { onExcessProperty: 'error' })(lookup);
 				}
@@ -128,7 +136,7 @@ describe('configuration ownership', () => {
 	});
 
 	it('keeps no string field path', () => {
-		for (const { code, changes } of SEEDED)
+		for (const { code, changes } of RULE_CASES)
 			assert.doesNotMatch(
 				JSON.stringify(changes),
 				/[a-z_]+_field['"]/,

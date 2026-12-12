@@ -5,10 +5,10 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { ENTITY, lawAt, leaveCreate, storedQuery, workspace } from '../kit.ts';
-import { COUNTRIES, EMPLOYMENT, NOW, ON, attempt, seedOf } from './every_declared_effect_kit.ts';
+import { EXAMPLES, EMPLOYMENT, NOW, ON, attempt, seedOf } from './every_declared_effect_kit.ts';
 
 describe('an entry raises what its effects declare', () => {
-	for (const [code, zone] of COUNTRIES)
+	for (const [code, zone] of EXAMPLES)
 		it.live(code, () => {
 			const seed = seedOf(code, zone);
 			const law = lawAt(code, ON);

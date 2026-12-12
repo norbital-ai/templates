@@ -6,11 +6,10 @@ import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
-import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { idOf } from '../../src/lib/reads.ts';
 import {
 	ENTITY,
 	accountsIn,
-	lawAt,
 	lawWith,
 	ledgerRows,
 	measureOf,
@@ -55,18 +54,32 @@ const VARIED: Readonly<Record<string, JsonObject>> = {
 };
 type Seed = ReturnType<typeof pack>;
 const seedOf = (gender: string): Seed => {
-	const seed = pack('MY', 'Asia/Kuala_Lumpur', packTerms(3120), {}, [], []);
-	const rows = lawAt('MY', '2026-06-15').rows.leave_catalog;
+	const seed = pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(3120), {}, [], []);
+	const event = (lookup: JsonObject, eligibility: string) => ({
+		description: 'Test grant per event',
+		subtotal: 'WAGE_ARREARS',
+		paid_share: '1',
+		lookup: { unit: 'DAY', ...lookup, entitlement: eligibility }
+	});
 	return {
 		...lawWith(seed, {
-			leave_catalog: Object.fromEntries(
-				Object.entries(VARIED).map(([code, varied]) => {
-					const lookup = Object.entries(
-						objectValue(rows.find((row) => row.code === code)?.lookup)
-					).filter(([key]) => key !== 'entitlement');
-					return [code, { lookup: { ...Object.fromEntries(lookup), ...varied } }];
-				})
-			)
+			leave_catalog: {
+				...Object.fromEntries(
+					Object.entries(VARIED).map(([code, varied]) => [
+						code,
+						event(
+							varied,
+							code === 'COMPASSIONATE_LEAVE'
+								? 'return ctx.lookup.grant_days;'
+								: "return ctx.subject.employment.payroll.gender === 'FEMALE' ? get(ctx.lookup.opened_by[ctx.event.kind], 'days', ctx.lookup.grant_days) : 0;"
+						)
+					])
+				),
+				PATERNITY_LEAVE: event(
+					{ window: 'EVENT', opened_by: { CHILD_BIRTH: {} }, grant_days: 4 },
+					"return ctx.subject.employment.payroll.gender === 'MALE' ? ctx.lookup.grant_days : 0;"
+				)
+			}
 		}),
 		employee_profile: (seed.employee_profile ?? []).map((row) => ({ ...row, gender })),
 		statutory_parameters: withParameters(seed, { marital_status: 'MARRIED' })
@@ -109,11 +122,11 @@ describe('a birth on the stint', () => {
 			const t = yield* TestWorkspace;
 			yield* record(t, BIRTH);
 			assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {
-				'MY.E.2026-03-02': { entitled: GRANT }
+				'ZZ.E.2026-03-02': { entitled: GRANT }
 			});
 			assert.deepEqual(yield* periodsOf(t, 'PATERNITY_LEAVE'), {});
 			assert.deepEqual(yield* movesOf(t, 'MATERNITY_LEAVE'), [
-				['ADD', 'MY.E.2026-03-02', 'entitled', GRANT]
+				['ADD', 'ZZ.E.2026-03-02', 'entitled', GRANT]
 			]);
 		}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
 	);
@@ -140,7 +153,7 @@ describe('a birth on the stint', () => {
 				yield* admin.act({ 'employment.update': [{ target: held, set: { reason: 'Reviewed' } }] });
 				yield* t.run_due();
 				assert.deepEqual(yield* movesOf(t, 'MATERNITY_LEAVE'), [
-					['ADD', 'MY.E.2026-03-02', 'entitled', GRANT]
+					['ADD', 'ZZ.E.2026-03-02', 'entitled', GRANT]
 				]);
 			}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
 	);
@@ -150,8 +163,8 @@ describe('a birth on the stint', () => {
 			yield* record(t, BIRTH);
 			yield* record(t, BIRTH, { kind: 'CHILD_BIRTH', on: '2026-11-02' });
 			assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {
-				'MY.E.2026-03-02': { entitled: GRANT },
-				'MY.E.2026-11-02': { entitled: GRANT }
+				'ZZ.E.2026-03-02': { entitled: GRANT },
+				'ZZ.E.2026-11-02': { entitled: GRANT }
 			});
 		}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
 	);
@@ -162,8 +175,8 @@ describe('a birth on the stint', () => {
 				const t = yield* TestWorkspace;
 				yield* record(t, BIRTH, { kind: 'CHILD_BIRTH', on: '2026-08-10' });
 				assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {
-					'MY.E.2026-03-02': { entitled: GRANT },
-					'MY.E.2026-08-10': { entitled: RAISED }
+					'ZZ.E.2026-03-02': { entitled: GRANT },
+					'ZZ.E.2026-08-10': { entitled: RAISED }
 				});
 			}).pipe(
 				Effect.provide(
@@ -174,7 +187,7 @@ describe('a birth on the stint', () => {
 								...(WOMAN.jurisdiction_change ?? []),
 								{
 									id: uuid(900),
-									jurisdiction_code: 'MY',
+									jurisdiction_code: 'ZZ',
 									effective_from: '2026-06-01',
 									law: { leave_catalog: { MATERNITY_LEAVE: { lookup: { grant_days: RAISED } } } }
 								}
@@ -201,7 +214,7 @@ describe('a birth on the stint', () => {
 				t.clock.set('2027-03-02T02:00:00.000Z');
 				yield* t.run_due();
 				assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {
-					'MY.E.2026-03-02': { entitled: 2, used: 2 }
+					'ZZ.E.2026-03-02': { entitled: 2, used: 2 }
 				});
 			}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
 	);
@@ -215,11 +228,11 @@ describe('a birth on the stint', () => {
 			yield* record(t, { ...expected, on: '2026-02-27' });
 			yield* syncAll(t);
 			assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {
-				'MY.E.2026-02-16': { entitled: GRANT, used: 1 }
+				'ZZ.E.2026-02-16': { entitled: GRANT, used: 1 }
 			});
 			assert.deepEqual(yield* movesOf(t, 'MATERNITY_LEAVE'), [
-				['ADD', 'MY.E.2026-02-16', 'entitled', GRANT],
-				['ADD', 'MY.E.2026-02-16', 'used', 1]
+				['ADD', 'ZZ.E.2026-02-16', 'entitled', GRANT],
+				['ADD', 'ZZ.E.2026-02-16', 'used', 1]
 			]);
 		}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
 	);
@@ -248,8 +261,8 @@ describe('a birth on the stint', () => {
 			yield* syncAll(t);
 			assert.equal(measureOf(yield* accountsIn(t), 'leave', 'MATERNITY_LEAVE', 'entitled'), 0);
 			assert.deepEqual(yield* movesOf(t, 'MATERNITY_LEAVE'), [
-				['ADD', 'MY.E.2026-03-02', 'entitled', GRANT],
-				['DEDUCT', 'MY.E.2026-03-02', 'entitled', GRANT]
+				['ADD', 'ZZ.E.2026-03-02', 'entitled', GRANT],
+				['DEDUCT', 'ZZ.E.2026-03-02', 'entitled', GRANT]
 			]);
 		}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
 	);
@@ -269,13 +282,13 @@ describe('a birth on the stint', () => {
 			yield* record(t, BIRTH);
 			yield* record(t, BIRTH, { kind: 'BIRTH_COMPLICATION', on: BIRTH.on });
 			assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {
-				'MY.E.2026-03-02': { entitled: GRANT + COMPLICATION }
+				'ZZ.E.2026-03-02': { entitled: GRANT + COMPLICATION }
 			});
 			assert.deepEqual(
 				yield* movesOf(t, 'MATERNITY_LEAVE'),
 				[
-					['ADD', 'MY.E.2026-03-02', 'entitled', GRANT],
-					['ADD', 'MY.E.2026-03-02', 'entitled', COMPLICATION]
+					['ADD', 'ZZ.E.2026-03-02', 'entitled', GRANT],
+					['ADD', 'ZZ.E.2026-03-02', 'entitled', COMPLICATION]
 				].toSorted()
 			);
 		}).pipe(Effect.provide(workspace({ seed: WOMAN, now: NOW })))
@@ -305,8 +318,8 @@ describe('two facts on one row', () => {
 			yield* take(t, 'MATERNITY_LEAVE', ['2026-06-01'], stint);
 			yield* t.run_due();
 			assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {
-				'MY.E.2026-05-28': { entitled: CONFINEMENT, used: 2 },
-				'MY.E.2026-06-01': { entitled: GRANT, used: 1 }
+				'ZZ.E.2026-05-28': { entitled: CONFINEMENT, used: 2 },
+				'ZZ.E.2026-06-01': { entitled: GRANT, used: 1 }
 			});
 			assert.match(
 				String(yield* Effect.flip(take(t, 'MATERNITY_LEAVE', ['2026-05-20', '2026-05-21'], stint))),

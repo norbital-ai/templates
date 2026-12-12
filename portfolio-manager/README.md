@@ -76,3 +76,7 @@ Conversational assistant briefed on the workspace's investment rules: answers bo
 - [Technical Documentation Index & Developer Quickstart](docs/README.md) — local setup, verification commands, workspace configuration, and migration/seed workflows.
 - [System Architecture & Inner Mechanisms](docs/architecture.md) — deep technical walkthrough with ASCII diagrams covering runtime topology, data model ownership, auto-derived valuation and FX formulas, technical signal calculations, research and citation gating, run warnings, report rendering, and access control.
 - [Source Reference](docs/source-reference.md) — complete inventory of models, fields, constraints, bulk statement sync, shared calculation modules, automation hooks, app pages, record representations, policies, teams, and localisation keys.
+
+## Read the last quote
+
+A holding separates its statement date, the reported market time and the time the report calculated its value. The quote details identify the feed and quote currency. A closing price uses the timestamp of its own bar. Older holdings may lack these details. Unknown market time is shown explicitly. A quote known to predate the statement cannot replace it. A saved quote value with a different base currency cannot be reused as the new base.

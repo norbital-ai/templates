@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Option, Result, Schema } from 'effect';
-import type { AutomationCtx } from '@norbital-ai/fuselage';
+import { Instant, type AutomationCtx } from '@norbital-ai/fuselage';
 
 /** Free, keyless sources the daily agent reads over plain HTTP. */
 export const RATES_URL = (base: string) => `https://open.er-api.com/v6/latest/${base}`;
@@ -123,6 +123,8 @@ export type Signals = {
 export type Quote = Signals & {
 	/** In major units of `currency`: a quote in pence (GBp) is read in pounds. */
 	readonly price: number;
+	/** The price's own observation, never the time of the HTTP request. */
+	readonly observedAt: Instant | null;
 	/** The quote's own currency; null when the answer names none (then the line's). */
 	readonly currency: string | null;
 	readonly change_pct: number | null;
@@ -229,8 +231,10 @@ const Chart = Schema.Struct({
 				meta: Schema.Struct({
 					currency: Schema.optionalKey(Schema.NullOr(Schema.String)),
 					regularMarketPrice: Schema.optionalKey(Schema.Number),
+					regularMarketTime: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 					previousClose: Schema.optionalKey(Schema.Number)
 				}),
+				timestamp: Schema.optionalKey(Series),
 				indicators: Schema.Struct({
 					quote: Schema.Array(
 						Schema.Struct({
@@ -265,6 +269,19 @@ export const parseQuote = (payload: string): Result.Result<Quote, string> => {
 	const quoted = result.meta.regularMarketPrice ?? closes.at(-1);
 	if (quoted === undefined || quoted <= 0)
 		return Result.fail('quote payload contained no positive price');
+	// A closing price may precede the final bar. Pair it with its own timestamp,
+	// even when the provider also sends an unrelated real-time market clock.
+	const last = series?.close?.findLastIndex((close) => close !== null && close > 0);
+	const seconds =
+		result.meta.regularMarketPrice !== undefined
+			? result.meta.regularMarketTime
+			: last === undefined || last < 0
+				? null
+				: result.timestamp?.[last];
+	const observedAt =
+		seconds != null && Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 253402300799
+			? Instant.fromEpochMillis(seconds * 1000)
+			: null;
 	const named = result.meta.currency ?? undefined;
 	const major = named === undefined ? undefined : MINOR[named];
 	const price = major === undefined ? quoted : quoted / 100;
@@ -289,6 +306,7 @@ export const parseQuote = (payload: string): Result.Result<Quote, string> => {
 	return Result.succeed({
 		...signalsOf(quoted, bars),
 		price,
+		observedAt,
 		currency: major ?? named ?? null,
 		change_pct: previous
 			? BigDecimal.toNumberUnsafe(

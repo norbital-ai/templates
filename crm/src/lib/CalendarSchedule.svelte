@@ -223,10 +223,10 @@
 	{#if metricsError}<EmptyState title={t('dashboard.error')} hint={metricsError.message} />
 	{:else if metricsLoading}
 		<Stack gap="lg" role="status" aria-busy="true" aria-label={t('dashboard.loading')}>
-			<Grid minimum="compact" gap="md">
+			<Grid minimum="compact" gap="md" data-metrics>
 				{#each [0, 1, 2, 3] as index (index)}
 					<div
-						class="h-20 animate-pulse rounded-md border bg-card motion-reduce:animate-none"
+						class="h-20 max-md:h-16 animate-pulse rounded-md border bg-card motion-reduce:animate-none"
 					></div>
 				{/each}
 			</Grid>

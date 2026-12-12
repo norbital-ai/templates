@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import { LAW_ROWS } from '../../src/data/model/jurisdiction/service/law.ts';
 import { isObject } from '../kit.ts';
-import { SEEDED } from './seeded.ts';
+import { RULE_CASES } from './rule_cases.ts';
 
-/** Every row of every seeded law on each of its change dates, and the settings beside them: each may hold a lookup. */
-const ROWS: readonly Record<string, unknown>[] = SEEDED.flatMap(({ standing }) =>
+/** Every row of each synthetic rule set on each of its change dates, and the settings beside them: each may hold a lookup. */
+const ROWS: readonly Record<string, unknown>[] = RULE_CASES.flatMap(({ standing }) =>
 	standing.flatMap((law) => [law.settings, ...LAW_ROWS.flatMap((family) => law.rows[family])])
 );
 const sources = (dir: string): readonly string[] =>
@@ -29,7 +29,7 @@ const keysOf = (lookup: unknown): readonly string[] =>
 
 describe('the events a law names', () => {
 	it('hold every kind its leave rows open on: one left out could not be chosen on a contract', () => {
-		const unnamed = SEEDED.flatMap(({ code, standing }) =>
+		const unnamed = RULE_CASES.flatMap(({ code, standing }) =>
 			standing.flatMap((law) => {
 				const named = isObject(law.settings.lookup) ? law.settings.lookup.event_kinds : undefined;
 				return law.rows.leave_catalog.flatMap((row) =>

@@ -1,5 +1,7 @@
 # Fleet Management Workspace (`norbital-fleet-management`)
 
+For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
+
 - **Apps**: `operations` (`board`, the Dispatch Board: Live for routes, deliveries and alerts, Plan for stops and draft routes), `configuration` (`vehicles`, `drivers`, `geofences`, `logs`), `tracking` (public portal, `/app/tracking/status?token=…`, `audience: { public: ['fleet_tracking'] }`). Workspace integrations (`gps_transponder`, `google_routes`, `whatsapp`, `email`) live in Settings → Integrations → Connections.
 - **Models (7 total — no raw `telemetry_pings` table)**:
   - `vehicles` (live GPS snapshot, `active_geofences`, `idle_since`, compliance & service dates; `transponder` Traccar sync & `gps_csv` file sync via `import_key` on `transponder_id`)

@@ -49,3 +49,7 @@ Blank ships with **no preconfigured automations or external connections**, keepi
 - [Documentation Index](docs/README.md) — Developer setup, verification commands, schema migration workflow, and authoring guide.
 - [Designing and building on Blank](docs/architecture.md) — How to design a workspace around people's work, the order to author it in, and how to review it.
 - [Source Reference](docs/source-reference.md) — Everything Blank declares.
+
+## First access
+
+The shared launcher checks permissions before offering creation. A member without authoring access sees how to request access. An administrator can use Foundry when the host provides it, or update the workspace source. The assistant shortcut requires a configured assistant and authoring access.

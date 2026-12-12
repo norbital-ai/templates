@@ -354,6 +354,8 @@ export default messages({
 	'cohorts.members': '线索',
 	'cohorts.add_members': '添加线索',
 	'cohorts.add_members_hint': '每家公司一位负责人；已在活跃批次中的公司不会列出。',
+	'companies.daily': '每天',
+	'companies.every_days': '每 {count} 天',
 	'cohorts.add_to_cohort': '加入批次',
 	'cohorts.enrol_count': '加入线索（{count}）',
 	'cohorts.lead_outcome': '结果',

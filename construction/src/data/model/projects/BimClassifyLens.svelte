@@ -577,7 +577,7 @@
 					</span>
 				</Inline>
 				{#if onUnlock}
-					<Button variant="outline" class="h-6 px-2 text-micro" onclick={onUnlock}>
+					<Button variant="outline" onclick={onUnlock}>
 						{t('bim_bench.unlock_estimate')}
 					</Button>
 				{/if}
@@ -686,7 +686,6 @@
 						{#if canCreateItem}
 							<Button
 								variant="ghost"
-								class="h-6 px-2 text-micro"
 								onclick={() => {
 									const current = item;
 									editDraft = null;

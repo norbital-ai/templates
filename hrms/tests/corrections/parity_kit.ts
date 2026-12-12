@@ -38,7 +38,7 @@ export type Step<A> = (t: Kit) => Effect.Effect<A, unknown, never>;
 export const MONTHS = ['2026-01', '2026-02'] as const;
 export const at = (month: string) => `${month}-20T02:00:00.000Z`;
 /** The schemes assessed in the month paid: carried pay is charged on the paying month by design, so they round apart. */
-const PAID = lawAt('MY', '2026-01-01')
+const PAID = lawAt('ZX', '2026-01-01')
 	.rows.statutory_contribution_catalog.filter((row) => row.assessed === 'PAID')
 	.map((row) => String(row.code));
 const earned = (lines: Readonly<Record<string, number>>) =>

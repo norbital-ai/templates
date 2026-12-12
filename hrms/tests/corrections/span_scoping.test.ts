@@ -104,7 +104,7 @@ describe('amendment read scoping', () => {
 					salary_coverage: { from: '2028-01-01', to: '2028-01-31' }
 				};
 				const frame = { attendance: { from: '2028-01-01', to: '2028-01-31' } };
-				const ownData = yield* loadRun(stored, ownRow, frame, 'MY');
+				const ownData = yield* loadRun(stored, ownRow, frame, 'ZX');
 				const { requests, reader } = recordReads(stored);
 				yield* amendedRun(
 					reader,
@@ -203,7 +203,7 @@ describe('amendment read scoping', () => {
 					salary_coverage: { from: '2028-01-01', to: '2028-01-31' }
 				};
 				const frame = { attendance: { from: '2028-01-01', to: '2028-01-31' } };
-				const ownData = yield* loadRun(stored, ownRow, frame, 'MY');
+				const ownData = yield* loadRun(stored, ownRow, frame, 'ZX');
 				const { requests, reader } = recordReads(stored);
 				yield* amendedRun(
 					reader,

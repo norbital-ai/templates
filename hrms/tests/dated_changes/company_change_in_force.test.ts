@@ -1,7 +1,7 @@
 // A company's dated values are its changes folded on a day. A rule reads the company as it stands on the row's own
 // day, and a run prices on the company as it stands on its salary period's last day. A change written after its month
 // is paid amends that month, and the next run carries the difference. The rules are VN's because only VN's read a
-// company value that varies by date; the run is on the MY pack, and every expected figure is one the system produced.
+// company value that varies by date; the run is on the test pack, and every expected figure is one the system produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -9,26 +9,23 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import { employerOn } from '../../src/data/model/entity/service/company.ts';
 import { evaluate } from '../../src/data/model/jurisdiction/service/expressions.ts';
-import { isJsonObject, type JsonObject } from '../../src/lib/foundation.ts';
+import { type JsonObject } from '../../src/lib/foundation.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { amendments, carriedFor, dropped, ownLines, pay, run, working } from '../amendment_kit.ts';
-import { ENTITY, WORK, lawAt, pack, refusal, storedQuery, uuid, workspace } from '../kit.ts';
+import { ENTITY, WORK, pack, refusal, storedQuery, uuid, workspace } from '../kit.ts';
 
-const LAW = lawAt('VN', '2026-12-31');
-/** A registered rule's check, with the law's shared lookup under its own. */
-const ruleOf = (code: string) => {
-	const rule = LAW.rows.registered_rule.find((row) => row.code === code);
-	const validate = rule?.validate;
-	assert.ok(typeof validate === 'string', code);
-	return {
-		validate,
-		lookup: {
-			...(isJsonObject(LAW.settings.lookup) ? LAW.settings.lookup : {}),
-			...(isJsonObject(rule?.lookup) ? rule.lookup : {})
-		}
-	};
+const wage = {
+	lookup: { I: 5300000, IV: 3500000 },
+	validate:
+		'return ctx.entry.terms.rate.amount >= ctx.lookup[ctx.subject.employer.statutory_parameters.region];'
 };
-const COMPANY = { id: 'company', name: 'Entity', settings_code: 'VN' };
+const restRule = {
+	lookup: { week: 1, month: 4 },
+	validate: `const month = ctx.subject.employer.statutory_parameters.rest_averaged_monthly;
+		const rows = month ? ctx.reads.roster_entry : ctx.reads.roster_entry.slice(-7);
+		return rows.filter(day => day.actual_worked_intervals.length === 0).length >= (month ? ctx.lookup.month : ctx.lookup.week);`
+};
+const COMPANY = { id: 'company', name: 'Entity', settings_code: 'ZZ' };
 const change = (region: string, from: string, rest = false): JsonObject => ({
 	id: from,
 	entity_id: COMPANY.id,
@@ -47,7 +44,7 @@ const worked = (date: string) => ({
 
 describe('the company a rule reads', () => {
 	it('is the company as it stands on the contract start', () => {
-		const rule = ruleOf('MINIMUM_WAGE_FLOOR');
+		const rule = wage;
 		const a = change('IV', '2026-01-01');
 		const b = change('I', '2027-01-01');
 		const context = (from: string, amount: number, changes: readonly JsonObject[]) => ({
@@ -66,7 +63,7 @@ describe('the company a rule reads', () => {
 		);
 	});
 	it('is the company as it stands on the roster day', () => {
-		const rule = ruleOf('WEEKLY_REST');
+		const rule = restRule;
 		const a = change('I', '2026-01-01', false);
 		const b = change('I', '2027-01-01', true);
 		const days = Array.from({ length: 27 }, (_, index) => {

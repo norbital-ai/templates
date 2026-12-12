@@ -45,7 +45,7 @@
 	} from '../../../data/model/employee_profile/service/person.js';
 	import { pageLaws } from '../law.svelte.js';
 	import { isHr } from '../scopes/hr_viewer.js';
-	import { paidPeriods, paidQuestion } from '../payroll/paid_period.svelte.js';
+	import { paidPeriods } from '../payroll/paid_period.svelte.js';
 
 	let {
 		ctx,
@@ -509,18 +509,23 @@
 			// a half-day a run paid that goes, or any half-day dated in a paid period, is a correction: the save asks first
 			const existing = capturedDays;
 			const kept = new Set(sessions.map((session) => `${session.date}:${session.part}`));
-			const corrects =
-				existing.some(
-					(row) => row.payroll_run_id != null && !kept.has(`${String(row.incurred_on)}:${row.part}`)
-				) ||
-				sessions.some(
-					(session) =>
-						paid.covers(session.date, stintOn(session.date)?.entity_id) &&
-						!existing.some(
-							(row) => String(row.incurred_on) === session.date && row.part === session.part
-						)
-				);
-			return corrects ? confirm_action(paidQuestion(ctx.t)) : Effect.succeed(true);
+			const removed = existing.filter(
+				(row) => row.payroll_run_id != null && !kept.has(`${String(row.incurred_on)}:${row.part}`)
+			);
+			const added = sessions.filter(
+				(session) =>
+					!existing.some(
+						(row) => String(row.incurred_on) === session.date && row.part === session.part
+					)
+			);
+			const question = paid.question(
+				[
+					...removed.map((row) => String(row.incurred_on)),
+					...added.map((session) => session.date)
+				].map((day) => ({ day, entity: stintOn(day)?.entity_id })),
+				removed.length > 0
+			);
+			return question ? confirm_action(question) : Effect.succeed(true);
 		})
 	);
 	const ui = ui_text();

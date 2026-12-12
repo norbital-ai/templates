@@ -1,5 +1,5 @@
 // What an off-cycle run may pay and what it refuses: never a deduction alone, never across a company move, and only in a
-// period of the person's pay group. Malaysia's law pack is only the fixture.
+// period of the person's pay group. The fund in this example also covers bonuses.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -17,6 +17,7 @@ import {
 	uuid,
 	workspace,
 	packTerms,
+	lawWith,
 	stintOver
 } from '../kit.ts';
 
@@ -25,7 +26,26 @@ const JUNE = '2026-06-20T02:00:00.000Z';
 type Seed = ReturnType<typeof pack>;
 /** One person on 4,800 a month from January, to `to` if named. */
 const seedOf = (to: string | null = null): Seed =>
-	stintOver(pack('MY', 'Asia/Kuala_Lumpur', packTerms(4800), {}, [], []), '2026-01-01', to);
+	stintOver(
+		lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(4800), {}, [], []), {
+			statutory_contribution_catalog: {
+				FUND: { employee_amount: 'return ctx.subtotals.ADDITIONAL_WAGES * ctx.lookup.rate;' }
+			},
+			adhoc_catalog: {
+				NOTICE_INDEMNITY: {
+					lookup: {},
+					subtotal: 'NET',
+					direction: 'DEDUCT',
+					party: 'EMPLOYEE',
+					description: 'A one-time deduction.',
+					conversion: 'return ctx.entry.quantity;',
+					off_cycle_eligible: true
+				}
+			}
+		}),
+		'2026-01-01',
+		to
+	);
 const enter = (t: Kit, item: string, quantity: number, on: string) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
 		caller.act({
@@ -135,7 +155,7 @@ describe('a leaver with no further on-cycle run', () => {
 					payslip.rows.find((row) => row.payroll_run_id === run.id)?.breakdown
 				);
 				assert.equal(adjustment.lines.find((line) => line.code === 'BONUS')?.amount, 1000);
-				assert.ok((adjustment.statutory.find((row) => row.code === 'EPF')?.employee ?? 0) > 0);
+				assert.ok((adjustment.statutory.find((row) => row.code === 'FUND')?.employee ?? 0) > 0);
 			}).pipe(Effect.provide(workspace({ seed, now: JUNE })))
 	);
 	it.live('cannot be paid on a later period, so the entry is never lost', () =>

@@ -65,6 +65,49 @@ layer(
 		now: '2026-09-29T08:00:00.000Z'
 	}),
 	{ excludeTestServices: true }
+)('competing desk bookings', (it) => {
+	it.effect('only one competing booking takes the same provider and slot', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const ops = yield* desk(t);
+			const request = () =>
+				ops.run(
+					'bookings_book',
+					{
+						customer: CUSTOMER,
+						service: SERVICE,
+						preference: 'preferred',
+						providers: [ALPHA],
+						start: Instant.make('2026-10-01T10:00:00.000Z'),
+						repeat: 'once',
+						appointments: 1
+					},
+					Schema.Struct({ booking: Schema.String, assigned: Schema.Int })
+				);
+			const outcomes = yield* Effect.forEach([1, 2], () => Effect.result(request()), {
+				concurrency: 2
+			});
+			const won = outcomes.flatMap((result) => (result._tag === 'Success' ? [result.success] : []));
+			expect(won).toHaveLength(1);
+			expect(won[0]?.assigned).toBe(1);
+			const [booking] = won;
+			if (!booking) throw new Error('No booking won');
+			yield* ops.run(
+				'bookings_cancel',
+				{ targets: [fixtureId('bookings', booking.booking)] },
+				Schema.Unknown
+			);
+			expect((yield* request()).assigned).toBe(1);
+		})
+	);
+});
+
+layer(
+	TestWorkspace.layer({
+		root: `${process.cwd()}/`,
+		now: '2026-09-29T08:00:00.000Z'
+	}),
+	{ excludeTestServices: true }
 )('scheduling workflow', (it) => {
 	it.effect('flags eta_risk when provider live travel exceeds the configured ETA limit', () =>
 		Effect.gen(function* () {

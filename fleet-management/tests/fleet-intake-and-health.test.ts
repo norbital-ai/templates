@@ -4,7 +4,7 @@ import { expect, it } from '@effect/vitest';
 import { id_of, Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 import { JobResult } from '@norbital-ai/fuselage-cli/test';
 import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
-import sys_team from '../seed/public/sys_team.json' with { type: 'json' };
+import { teams } from './teams.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -307,7 +307,7 @@ it.effect("raises a driver's licence alert on the driver alone, once, never on s
 		const t = yield* acquireWorkspace({
 			root,
 			now: '2026-06-15T09:00:00.000Z',
-			seed: { sys_team }
+			seed: { sys_team: teams }
 		});
 		const dispatcher = yield* t.as(t.member(['fleet_read', 'fleet_operations']));
 		const configAdmin = yield* t.as(
@@ -332,7 +332,7 @@ it.effect("raises a driver's licence alert on the driver alone, once, never on s
 		if (setup.kind !== 'committed') throw new Error('Setup failed');
 		const driverId = recordOf(setup.records, 'drivers').id;
 		yield* t.db.write({
-			text: `INSERT INTO sys_user (id, email, name, kind, admin, team) VALUES ('syn-desk', 'desk@fleet.test', 'Desk', 'staff', false, 'fleet_dispatchers')`,
+			text: `INSERT INTO sys_user (id, email, name, kind, admin, team) VALUES ('syn-desk', 'desk@fleet.test', 'Desk', 'staff', false, 'dispatch_test')`,
 			params: []
 		});
 

@@ -31,7 +31,7 @@ const terms = (daysPerWeek: number) => ({
 });
 const seed = (shift: string, hours: number) =>
 	pack(
-		'MY',
+		'ZX',
 		'Asia/Kuala_Lumpur',
 		terms(5),
 		{},
@@ -152,7 +152,7 @@ describe('a weekday in lieu of a Saturday holiday', () => {
 	const WEEKDAY = '2026-02-04';
 	const paidOn = (daysPerWeek: number) => {
 		const base = pack(
-			'MY',
+			'ZX',
 			'Asia/Kuala_Lumpur',
 			terms(daysPerWeek),
 			{},
@@ -207,7 +207,7 @@ describe('a day the roster swapped', () => {
 			Effect.provide(
 				workspace({
 					seed: pack(
-						'MY',
+						'ZX',
 						'Asia/Kuala_Lumpur',
 						terms(5),
 						{},
@@ -337,7 +337,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 		);
 
 	it.live(
-		'MY preserves 1 paid public holiday (deduplicating replacement pair) on full-month approved NPL (EA s.60D(1)–(2))',
+		'A paid holiday rule preserves 1 paid public holiday (deduplicating replacement pair) on full-month approved NPL',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -351,7 +351,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 			}).pipe(
 				Effect.provide(
 					workspace({
-						seed: novSeed('MY', 'Asia/Kuala_Lumpur'),
+						seed: novSeed('ZH', 'Asia/Kuala_Lumpur'),
 						now: '2026-11-25T02:00:00.000Z'
 					})
 				)
@@ -359,7 +359,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 	);
 
 	it.live(
-		'MY forfeits the public holiday when the full-month absence is unapproved ABS without consent (EA s.60D(2))',
+		'The same rule forfeits the public holiday when the full-month absence is unapproved ABS without consent',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -370,7 +370,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 			}).pipe(
 				Effect.provide(
 					workspace({
-						seed: novSeed('MY', 'Asia/Kuala_Lumpur', [
+						seed: novSeed('ZH', 'Asia/Kuala_Lumpur', [
 							{ date: '2026-11-01', shift: REST, hours: 0 }
 						]),
 						now: '2026-11-25T02:00:00.000Z'
@@ -380,7 +380,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 	);
 
 	it.live(
-		'SG pays 0 on full-month approved NPL even when a public holiday falls in the month',
+		'The base rule pays 0 on full-month approved NPL even when a public holiday falls in the month',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -393,7 +393,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 			}).pipe(
 				Effect.provide(
 					workspace({
-						seed: novSeed('SG', 'Asia/Singapore'),
+						seed: novSeed('ZZ', 'Asia/Singapore'),
 						now: '2026-11-25T02:00:00.000Z'
 					})
 				)

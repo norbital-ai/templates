@@ -1,7 +1,7 @@
 // Every change that alters a paid month, corrected at its source after the month was paid, reconciles on the next
 // payslip: a history that paid January wrong, corrected the source and ran February has paid in all exactly what a
 // history that was right before January paid, line by line, and its leave ledger ends the same. Ledger work run again
-// changes nothing. The Malaysian pack is only the fixture; every figure compared is one the system produced.
+// changes nothing. The test rule set is only the fixture; every figure compared is one the system produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
@@ -27,10 +27,20 @@ import { MONTHS, OVERTIME_DAY, STINT, nothing, parity, wrote, type Seed } from '
 
 /** The spouse the seed keys: the pack's first dependant. */
 const SPOUSE = idOf('dependant', uuid(40));
-const reliefs = (children: Readonly<Record<string, number>>) => ({ statutory: { PCB: children } });
-/** A married earner whose PCB the family and the declared child reliefs move. */
+const reliefs = (children: Readonly<Record<string, number>>) => ({ statutory: { TAX: children } });
+/** A married earner whose TAX the family and the declared child reliefs move. */
 const married = (has_income: boolean, children: Readonly<Record<string, number>>): Seed => {
-	const base = rostered(MONTHS, undefined, 8000);
+	const base = lawWith(rosteredNeutral(MONTHS, undefined, 8000), {
+		statutory_contribution_catalog: {
+			TAX: {
+				employee_amount: [
+					"const spouse = get(ctx.subject.employment, 'family', []).some(member => member.relation === 'SPOUSE' && member.has_income);",
+					"const children = Number(get(ctx.subject.employment, 'statutory_parameters.statutory.TAX.children_under_18_or_studying', 0));",
+					'return 205 + (spouse ? 27 : 0) - 13 * children;'
+				].join('\n')
+			}
+		}
+	});
 	return {
 		...base,
 		employee_profile: (base.employee_profile ?? []).map((row) => ({
@@ -73,7 +83,7 @@ describe('a fact of the person corrected after its month was paid', () => {
 		[false, true]
 	] as const)
 		it.live(
-			`spouse ${was ? 'with' : 'without'} income corrected to ${is ? 'with' : 'without'}: the next payslip carries the PCB difference`,
+			`spouse ${was ? 'with' : 'without'} income corrected to ${is ? 'with' : 'without'}: the next payslip carries the TAX difference`,
 			() => {
 				const right = spouseEarns(is);
 				return parity(married(was, {}), { wrong: nothing, correct: right, right });

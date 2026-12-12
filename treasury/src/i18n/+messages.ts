@@ -96,9 +96,9 @@ export default messages({
 	'app.dashboard.cost_of_funds': 'Cost of funds (weighted)',
 	'app.dashboard.simple_average': 'Simple average rate',
 	'app.dashboard.earmarked': 'Earmarked',
-	'app.dashboard.empty': 'No bank lines yet',
+	'app.dashboard.empty': 'No bank facilities configured',
 	'app.dashboard.empty_hint':
-		'Add a bank and facility under Configuration, then add a line under Financing.',
+		'Add a bank and facility in Configuration to see utilisation. Existing financing lines are under Financing.',
 	'app.dashboard.error': 'The figures could not load',
 	'reports.incomplete': 'This report has more records than it can display. No totals are shown.',
 	'app.dashboard.financial_year': 'Financial year to date',
@@ -604,6 +604,8 @@ export default messages({
 	'fx.chosen': 'Chosen by a person',
 	'fx.exchanged': 'Exchanged',
 	'fx.gain_quote': 'Gain / loss (quote)',
+	'fx.missing_rate':
+		'Some gains cannot be shown in USD. Check the official exchange rate on or before settlement.',
 	'fx.gain_usd': 'Gain / loss (USD)',
 	'fx.outcome.open': 'Still to come',
 	'fx.outcome.exercised': 'Exercised',

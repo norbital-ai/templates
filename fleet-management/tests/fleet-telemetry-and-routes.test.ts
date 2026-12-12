@@ -19,7 +19,7 @@ import {
 import { computeDriverScorecard, computeTcoSummary } from '../src/lib/analytics.js';
 import { buildPodReceiptHtml } from '../src/data/model/routes/deliveries/pod-pdf.js';
 import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
-import sys_team from '../seed/public/sys_team.json' with { type: 'json' };
+import { teams } from './teams.ts';
 
 const LinkRequestShape = Schema.Struct({
 	path: Schema.optional(Schema.String),
@@ -882,11 +882,11 @@ it.effect(
 				root,
 				now: '2026-06-15T09:00:00.000Z',
 				providers: [fakeHttpProvider],
-				seed: { sys_team }
+				seed: { sys_team: teams }
 			});
 			const viewer = yield* t.as(t.member(['fleet_read']));
 			const dispatcher = yield* t.as(
-				t.member(['fleet_read', 'fleet_operations'], { teams: ['fleet_dispatchers'] })
+				t.member(['fleet_read', 'fleet_operations'], { teams: ['dispatch_test'] })
 			);
 			const configAdmin = yield* t.as(
 				t.member(['fleet_read', 'fleet_operations', 'fleet_configuration'])

@@ -160,3 +160,7 @@ bounded roles:
   imports, photo verification, site handover, and WhatsApp pairing
 - [Work-Order Import CSV Template](assets/job-assignments-import.template.csv) and
   [Column Guide](assets/job-assignments-import.README.md)
+
+## Exercise review recovery
+
+The recovery fixture uses the 0.0.42 CLI test kit. In Realm use the matching local overlay until that release is pinned. It injects a failed read of the sites and communication log, checks that no finding is filed, then retries with a scripted assessment. No AI account or shared database is required.

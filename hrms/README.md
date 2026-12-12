@@ -69,3 +69,15 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 - [Architecture](docs/0001-hrms-calculation-architecture.md)
 - [Statutory coverage](docs/0009-statutory-coverage.md)
 - [Model specification](docs/0002-model-specification.md)
+
+### Mechanism tests
+
+The test kit uses test-owned roles and synthetic jurisdictions derived from `seed/test/jurisdiction/ZZ`.
+The tests vary eligibility, dates, rounding, leave windows, caps and corrections. They run without public
+seeds. A passing run validates payroll behavior under the supplied rules. Legal rates, citations and
+published jurisdiction packages require separate subject-matter review. Replay generated ledger sequences
+with `HR_SEED` and adjust the horizon with `HR_DAYS` where supported.
+
+## Review a correction
+
+A correction lists the paid periods reached by both the old and new dates. When the available payroll history is incomplete, check the listed dates against the payroll runs before continuing. A correction preserves the paid payslip. The next eligible payroll run carries the difference.

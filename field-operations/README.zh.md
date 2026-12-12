@@ -83,3 +83,7 @@
 - [源码参考](docs/source-reference.md) — 经过源码核验的应用、模型、字段、输出视图、自动化、团队与策略完整清单
 - [操作指南](docs/operator-guide.md) — 涵盖成员准备、排班派单、表格导入、照片核验、工地移交与 WhatsApp 配对的分步实操手册
 - [派单导入 CSV 模板](assets/job-assignments-import.template.csv) 与 [字段说明](assets/job-assignments-import.README.md)
+
+## 核验复核重试
+
+恢复测试需使用 0.0.42 版 CLI 测试工具。更新版本锁定前请在 Realm 中使用对应本地构建。测试模拟站点及沟通记录读取失败，确认未误报，再用预设结果重试。无需 AI 账号或共享数据库。

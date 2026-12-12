@@ -1,11 +1,12 @@
-// Each seeded law is its changes over time: the whole law on 1 December 2025, then one patch per date the law changed.
+// Test complete rule sets, dated patches and references without loading a public catalogue.
 // The law holds together on every one of those dates, and every row it names by code exists on that date.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { LAW_ROWS, type Law } from '../../src/data/model/jurisdiction/service/law.ts';
+import { lawAt } from '../kit.ts';
 import { checkLaw } from '../../src/data/model/jurisdiction/service/configuration.ts';
 import { isJsonObject, stableJson } from '../../src/lib/foundation.ts';
-import { SEEDED } from './seeded.ts';
+import { RULE_CASES } from './rule_cases.ts';
 
 /** What a law says: its settings and rows, without the citations and wording any two dates may differ by anyway. */
 const said = (law: Law): string =>
@@ -16,40 +17,20 @@ const said = (law: Law): string =>
 		)
 	});
 
-/**
- * Hosts that refuse a plain reader (docs/0003, "References"): a bot or script challenge, or no answer at all. A reference
- * cites a copy that opens instead (the authority's own API, another official host, a dated archive snapshot), or names
- * its instrument with no link: a source nobody can open is not cited.
- */
-const REFUSES =
-	/^https?:\/\/(?:(?:www\.)?kwsp\.gov\.my|hrdcorp\.gov\.my|(?:www\.)?perkeso\.gov\.my|(?:jtksm|gajiminimum)\.mohr\.gov\.my|sso\.agc\.gov\.sg|peraturan\.bpk\.go\.id\/Details|jdih\.kemenkeu\.go\.id|www\.peraturan\.go\.id|www\.mol\.go\.th|www\.dsd\.go\.th|www\.sec\.or\.th|laws\.mol\.gov\.tw|baohiemxahoi\.gov\.vn|natlex\.ilo\.org|privacy\.gov\.ph|(?:www|car|query)\.dole\.gov\.ph|laws\.e-gov\.go\.jp\/law|(?:jkq|ybj|zfgjj)\.km\.gov\.cn|mp\.weixin\.qq\.com|www\.facebook\.com|ppid\.bps\.go\.id|data\.sekadaukab\.go\.id|disnakertrans\.kalselprov\.go\.id)\//;
-/** Every URL a value cites, in a `url` field or inside its wording. */
-const cited = (value: unknown): readonly string[] =>
-	typeof value === 'string'
-		? (value.match(/https?:\/\/[^\s"<>，。；：）（、」』】]+/g) ?? [])
-		: Array.isArray(value)
-			? value.flatMap(cited)
-			: isJsonObject(value)
-				? Object.values(value).flatMap(cited)
-				: [];
-
-describe('the seeded laws', () => {
-	for (const { code, changes, standing } of SEEDED) {
-		it(`${code}: the first change is the whole law on 2025-12-01, and no two changes share a date`, () => {
+describe('synthetic dated rules', () => {
+	for (const { code, changes, standing } of RULE_CASES) {
+		it(`${code}: changes are ordered and one date cannot carry two conflicting patches`, () => {
 			const dates = changes.map((row) => String(row.effective_from));
-			assert.equal(dates[0], '2025-12-01');
+			assert.deepEqual(dates, dates.toSorted());
 			assert.equal(new Set(dates).size, dates.length);
 			for (const row of changes) {
 				assert.equal(row.jurisdiction_code, code);
-				assert.equal(row.finding_id ?? null, null, `${code} ${String(row.effective_from)}`);
+				assert.equal(
+					'finding_id' in row ? (row.finding_id ?? null) : null,
+					null,
+					`${code} ${String(row.effective_from)}`
+				);
 			}
-		});
-
-		it(`${code}: every reference cites a page a plain reader can open`, () => {
-			assert.deepEqual(
-				changes.flatMap((row) => cited(row.law)).filter((url) => REFUSES.test(url)),
-				[]
-			);
 		});
 
 		it(`${code}: every later change changes something on its date`, () => {
@@ -98,4 +79,17 @@ describe('the seeded laws', () => {
 			}
 		});
 	}
+});
+
+it('a rate changes only on its effective day and leaves unrelated rules intact', () => {
+	const rate = (day: string, code: string) => {
+		const row = lawAt('ZM', day).rows.statutory_contribution_catalog.find(
+			(one) => one.code === code
+		);
+		assert.ok(row && isJsonObject(row.lookup));
+		return row.lookup.rate;
+	};
+	assert.equal(rate('2026-06-30', 'FUND'), 0.05);
+	assert.equal(rate('2026-07-01', 'FUND'), 0.081);
+	assert.equal(rate('2026-07-02', 'TAX'), rate('2026-06-30', 'TAX'));
 });

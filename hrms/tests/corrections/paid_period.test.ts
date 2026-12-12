@@ -127,7 +127,7 @@ describe('a paid period corrected at its source', () => {
 			const earnedIn = (from: Seed): Seed =>
 				lawWith(from, {
 					statutory_contribution_catalog: Object.fromEntries(
-						lawAt('MY', '2026-02-01').rows.statutory_contribution_catalog.map((row) => [
+						lawAt('ZX', '2026-02-01').rows.statutory_contribution_catalog.map((row) => [
 							String(row.code),
 							{ assessed: 'EARNED' }
 						])
@@ -275,7 +275,7 @@ describe('a paid period corrected at its source', () => {
 	it.live(
 		'a recovery past the month’s deduction cap fails the run: it stays unpaid, and HR amends by hand',
 		() => {
-			const from = rostered(['2026-02', '2026-03', '2026-04']);
+			const from = rostered(['2026-02', '2026-03', '2026-04'], undefined, 2800, 'ZQ');
 			const now = '2026-04-20T02:00:00.000Z';
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -325,7 +325,18 @@ describe('a paid period corrected at its source', () => {
 	it.live(
 		'a deduction larger than the pay, with nothing amended: net pay stops at zero, and the next run takes the rest',
 		() => {
-			const from = rostered(['2026-03', '2026-04']);
+			const from = lawWith(rostered(['2026-03', '2026-04']), {
+				adhoc_catalog: {
+					NOTICE_INDEMNITY: {
+						lookup: {},
+						subtotal: 'NET',
+						party: 'EMPLOYEE',
+						direction: 'DEDUCT',
+						description: 'A one-off recovery.',
+						conversion: 'return ctx.entry.quantity;'
+					}
+				}
+			});
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* (yield* t.as(t.admin)).act({

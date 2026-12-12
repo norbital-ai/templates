@@ -1,5 +1,5 @@
 // An allowance whose conversion reads the share of the period paid falls with the salary for a joiner or leaver, and a
-// month split across stints pays the agreed amount once between them. Malaysia's law pack is only the fixture.
+// month split across stints pays the agreed amount once between them. The synthetic rule set is only the fixture.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';

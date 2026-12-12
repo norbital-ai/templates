@@ -4,7 +4,7 @@ import { expect, it } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
 import { JobResult, runAutomation } from '@norbital-ai/fuselage-cli/test';
 import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
-import sys_team from '../seed/public/sys_team.json' with { type: 'json' };
+import { teams } from './teams.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -160,16 +160,16 @@ it.effect('only a holder of estimating authority starts the BIM analysis’s pri
 		const t = yield* acquireWorkspace({
 			root,
 			now: '2026-06-15T06:00:00.000Z',
-			seed: { sys_team }
+			seed: { sys_team: teams }
 		});
 		const delivery = yield* t.as(
 			t.member(['construction_read', 'construction_delivery', 'construction_connections'], {
-				teams: ['project_delivery']
+				teams: ['delivery_test']
 			})
 		);
 		const qs = yield* t.as(
 			t.member(['construction_read', 'construction_commercial', 'construction_connections'], {
-				teams: ['commercial_qs']
+				teams: ['cost_test']
 			})
 		);
 		const createdProject = yield* delivery.act({

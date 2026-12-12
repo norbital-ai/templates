@@ -4,12 +4,11 @@ import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Exit } from 'effect';
 import type { Accounts } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
-import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { idOf } from '../../src/lib/reads.ts';
 import { run } from '../amendment_kit.ts';
 import {
 	ENTITY,
 	accountsIn,
-	lawAt,
 	lawWith,
 	ledgerRows,
 	measureOf,
@@ -35,15 +34,17 @@ type Seed = ReturnType<typeof pack>;
 /** EMERGENCY_LEAVE is varied to draw on ANNUAL_LEAVE's balance (`lookup.accounts`): a row that counts against another. */
 const DRAWS = 'EMERGENCY_LEAVE';
 const seedOf = (account: Accounts): Seed => {
-	const seed = pack('MY', 'Asia/Kuala_Lumpur', terms, {}, [], []);
+	const seed = pack('ZL', 'Asia/Kuala_Lumpur', terms, {}, [], []);
 	return {
 		...lawWith(seed, {
 			leave_catalog: {
 				[DRAWS]: {
+					description: 'A day funded from the annual balance.',
+					paid_share: '1',
+					subtotal: 'WAGE_ARREARS',
 					lookup: {
-						...objectValue(
-							lawAt('MY', '2026-08-15').rows.leave_catalog.find((row) => row.code === DRAWS)?.lookup
-						),
+						unit: 'DAY',
+						window: 'SERVICE_YEAR',
 						accounts: [{ account: 'leave', code: 'ANNUAL_LEAVE', measure: 'used' }]
 					}
 				}
@@ -56,7 +57,7 @@ const seedOf = (account: Accounts): Seed => {
 	};
 };
 // the service year the stint's start on 1 January 2025 reaches in 2026
-const WINDOW = 'MY.S.2026-01-01';
+const WINDOW = 'ZL.S.2026-01-01';
 const HOLDS = seedOf({ leave: { ANNUAL_LEAVE: { [WINDOW]: { entitled: 12 } } } });
 const EMPTY = seedOf({});
 const take = (t: Kit, code: string, ...dates: string[]) =>
@@ -184,14 +185,14 @@ describe('a posting that runs again', () => {
 				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-09', kind: 'ON_CYCLE' }]
 			});
 			yield* again(t);
-			const year = (yield* accountsIn(t)).pay?.['BASIC']?.['MY.Y.2026-01-01']?.['total'];
+			const year = (yield* accountsIn(t)).pay?.['BASIC']?.['ZL.Y.2026-01-01']?.['total'];
 			assert.equal(year, terms.rate.amount);
 			const { payroll_run: runs } = yield* storedQuery(t, { payroll_run: { limit: 1 } });
 			const run = runs.rows[0];
 			assert.ok(run !== undefined);
 			yield* admin.act({ 'payroll_run.delete': [{ target: run }] });
 			yield* again(t);
-			assert.deepEqual((yield* accountsIn(t)).pay?.['BASIC']?.['MY.Y.2026-01-01'], { total: 0 });
+			assert.deepEqual((yield* accountsIn(t)).pay?.['BASIC']?.['ZL.Y.2026-01-01'], { total: 0 });
 		}).pipe(Effect.provide(workspace({ seed: EMPTY, now: NOW })))
 	);
 });

@@ -92,8 +92,14 @@ Standalone, website-embeddable customer self-service experience.
 - **Customer self-service modifications:** Verified customers can submit new bookings and view appointment status in the portal, while cancellations and reschedules are executed through operations so change-cutoff and recovery policies are enforced consistently.
 - **Third-party accounts and device permissions:** Organizations connect and manage their own WhatsApp, Email, and Google Routes accounts; live GPS tracking requires field providers to allow location sharing on their devices while using **My Day**.
 
+For duplicate provider names, compare the skills and identifier in the schedule lane. When a selected time disappears, choose another time in the same draft. A repeat submission of a portal request retains its request identity. A new desk booking after cancellation has its own identity.
+
 ## Documentation
 
 - [Technical Guide & Developer Quickstart](docs/README.md)
 - [Architecture & Inner Mechanisms](docs/architecture.md)
 - [Source Reference](docs/source-reference.md)
+
+## Book a released time
+
+A cancellation frees the slot for a new booking. Retrying the same portal request keeps its identity. If another person takes the slot first, select a new time in the existing draft.

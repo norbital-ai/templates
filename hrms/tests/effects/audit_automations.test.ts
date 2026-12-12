@@ -1,6 +1,6 @@
 // What an automation reaches, as its starter or its company has it: a company with no zone of its own is alerted in
 // its law's zone, and a yearly confirmation asked for by an HR controller of one company reaches that company's people
-// alone. The ZZ and MY packs are fixtures, never the subject.
+// alone. ZZ and MY are test-owned keys.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';

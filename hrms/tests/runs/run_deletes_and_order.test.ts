@@ -11,7 +11,7 @@ import { idOf } from '../../src/lib/reads.ts';
 import {
 	ENTITY,
 	accountsIn,
-	lawAt,
+	lawWith,
 	ledgerRows,
 	pack,
 	uuid,
@@ -477,12 +477,9 @@ describe('what an off-cycle run may name', () => {
 	it.live('a recurring item is refused, not paid', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const recurring = lawAt('MY', '2026-02-10').rows.adhoc_catalog.find(
-				(row) => row.off_cycle_eligible === false
-			);
-			assert.ok(recurring !== undefined);
+
 			yield* (yield* t.as(t.admin)).act({
-				'adhoc_catalog_entry.create': [adhoc(String(recurring.code), 100)]
+				'adhoc_catalog_entry.create': [adhoc('BONUS', 100)]
 			});
 			const entry = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
 				.adhoc_catalog_entry.rows[0];
@@ -493,7 +490,14 @@ describe('what an off-cycle run may name', () => {
 			const [held] = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
 				.adhoc_catalog_entry.rows;
 			assert.equal(held?.payroll_run_id ?? null, null);
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-02-20T02:00:00.000Z' })))
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: lawWith(seed, { adhoc_catalog: { BONUS: { off_cycle_eligible: false } } }),
+					now: '2026-02-20T02:00:00.000Z'
+				})
+			)
+		)
 	);
 
 	it.live('an unknown entry is refused, not an empty run', () =>

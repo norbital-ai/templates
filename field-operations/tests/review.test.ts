@@ -1,5 +1,5 @@
 import { present } from './test-runtime.js';
-import { Effect, Layer, Stream } from 'effect';
+import { Effect, Layer } from 'effect';
 /**
  * The suspicion review (L-TPL-field-operations-004/011/016) over the host's image facts and a scripted `sys_2` model:
  * filed photos are inspected (one the host cannot read is marked failed without blocking the review), an unchecked job is judged once and stamped, a suspicious judgement writes one finding
@@ -9,14 +9,14 @@ import { Effect, Layer, Stream } from 'effect';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { expect, layer } from '@effect/vitest';
-import { Ai, Files, Port, type Json } from '@norbital-ai/fuselage/engine';
-import { Unavailable } from '@norbital-ai/fuselage/errors';
+import { Files, Port, type Json } from '@norbital-ai/fuselage/engine';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Instant, type Id } from '@norbital-ai/fuselage';
 import {
 	committed,
 	CONTROLLER,
 	rootRows,
+	scriptedAi,
 	rows,
 	shared,
 	siteWithJob,
@@ -59,32 +59,9 @@ const MemoryFiles = Layer.succeed(Files, {
 	download: () => Port.unavailable('files', 'the review downloads nothing')
 });
 /** One model class, a deterministic scene vector per input, and the scripted `sys_2` verdict. */
-const ScriptedAi = Layer.succeed(Ai, {
-	ask: () => Port.unavailable('ai'),
-	maxChoices: undefined,
-	models: ['default'],
-	catalog: Port.unavailable('ai'),
-	deciders: Port.unavailable('ai'),
-	infer: () =>
-		Stream.suspend(() => {
-			calls.infer += 1;
-			const v = verdict();
-			return v instanceof Error
-				? Stream.fail(new Unavailable({ facility: 'ai', reason: v.message }))
-				: Stream.make({
-						_tag: 'Response' as const,
-						response: {
-							content: v,
-							tool_calls: [],
-							finish: 'stop' as const,
-							usage: { input: 0, output: 0, cost: 0 }
-						}
-					});
-		}),
-	embed: (inputs, _model, dimensions = 256) =>
-		Effect.succeed(
-			inputs.map(() => Array.from({ length: dimensions }, (_, index) => (index === 0 ? 1 : 0)))
-		)
+const ScriptedAi = scriptedAi(() => {
+	calls.infer += 1;
+	return verdict();
 });
 const scripted = shared({
 	now: '2026-09-25T10:07:00.000Z',

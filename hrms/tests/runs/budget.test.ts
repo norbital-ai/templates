@@ -1,5 +1,5 @@
 // The owner's budget (docs 0001, "Simplicity"): about 80 people stay under 2 s of guest CPU, on the fewest round trips.
-// Eighty people on the Malaysian law, rostered for two months, February paid; each everyday operation is measured by
+// Eighty people under the same test rules, rostered for two months, February paid; each everyday operation is measured by
 // the round trips each of its invocations makes to the host and the guest CPU all of them use.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -29,7 +29,7 @@ const working = (month: string) =>
 	);
 const days = [...working('2026-02'), ...working('2026-03')];
 const base = pack(
-	'MY',
+	'ZZ',
 	'Asia/Kuala_Lumpur',
 	packTerms(3120, 'MANUAL_LABOUR'),
 	{},
@@ -147,7 +147,7 @@ const measured = <A, E, R>(label: string, operation: Effect.Effect<A, E, R>) =>
 		return answer;
 	});
 
-describe('eighty people on the Malaysian law', () => {
+describe('eighty people under the same test rules', () => {
 	it.live(
 		'each everyday operation makes at most five round trips per invocation, under 2 s of guest CPU',
 		() =>
@@ -200,8 +200,8 @@ describe('eighty people on the Malaysian law', () => {
 								{
 									entity_id: ENTITY,
 									employment_id: ONE,
-									catalog_code: 'INCENTIVE_OT',
-									description: 'INCENTIVE_OT',
+									catalog_code: 'BONUS',
+									description: 'BONUS',
 									quantity: '50',
 									incurred_on: PlainDate.make('2026-03-12')
 								}

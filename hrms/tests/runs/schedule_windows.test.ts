@@ -206,7 +206,7 @@ describe('a change of terms', () => {
 			yield* payPeriod(t, '2026-01-1');
 			yield* run(t, '2026-01-2');
 			const wtax = (slip: PayslipBreakdown | undefined) =>
-				slip?.statutory.find((row) => row.code === 'PCB')?.employee ?? 0;
+				slip?.statutory.find((row) => row.code === 'TAX')?.employee ?? 0;
 			assert.ok(wtax(yield* slipOf(t, '2026-01-1')) > 0);
 			assert.ok(wtax(yield* slipOf(t, '2026-01-2')) > 0);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-02-20T02:00:00.000Z' })));

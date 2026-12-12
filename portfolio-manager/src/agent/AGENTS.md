@@ -1,5 +1,7 @@
 # Portfolio Manager source
 
+For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
+
 This is the coding-agent map for this workspace. Norbius reads [`+agent.md`](./+agent.md); this file
 says where the source lives and what an edit must not break.
 

@@ -11,13 +11,22 @@ import {
 } from '../../src/data/model/employee_profile/employee_balance/service/entitlement.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import { startsOf } from '../../src/data/model/employee_profile/service/person.ts';
-import { accountsIn, lawAt, pack, seedLaw, storedQuery, syncAll, uuid, workspace } from '../kit.ts';
+import {
+	accountsIn,
+	lawAt,
+	pack,
+	ruleFixture,
+	storedQuery,
+	syncAll,
+	uuid,
+	workspace
+} from '../kit.ts';
 
 const annual = (code: string): LeaveRow => {
 	// the law as its last seeded change leaves it
 	const row = lawAt(
 		code,
-		String(seedLaw(code).jurisdiction_change.at(-1)?.effective_from)
+		String(ruleFixture(code).jurisdiction_change.at(-1)?.effective_from)
 	).rows.leave_catalog.find((item) => item.code === 'ANNUAL_LEAVE');
 	assert.ok(row !== undefined);
 	return { code: 'ANNUAL_LEAVE', lookup: objectValue(row.lookup) };

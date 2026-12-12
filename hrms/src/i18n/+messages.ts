@@ -1,5 +1,12 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'app.payroll.confirm_request': 'Submit run {number} for {period} for payment status approval?',
+	'app.payroll.request_paid': 'Request approval to mark as paid',
+	'app.payroll.paid_effect':
+		'Check the payslips and payment first. Once marked paid, these payslips stay fixed. Later corrections carry into a future payroll run.',
+	'app.payroll.confirm_paid': 'Mark run {number} for {period} as paid?',
+	'person.start_terms_hint':
+		'Enter normal hours and days, engagement, pay group and rate. Set up pay groups under Entities → Pay groups.',
 	'v2.subtotals': 'Subtotals',
 	'models.obligation.fields.due_on': 'Due on',
 	'models.payroll_run.syncs.export.context.authority_payment_on': 'Intended authority payment date',
@@ -16,7 +23,8 @@ export default messages({
 	'app.payroll.configured_description':
 		'Calculate payroll for the selected period, review payslips and record payment.',
 	'app.claims.title': 'Claims',
-	'app.events.empty_scope': 'No in-force legal entity. Choose a legal entity.',
+	'app.events.empty_scope':
+		'No legal entity is available. Open HR Controller → Entities to add one or ask an administrator for access.',
 	'app.hr_controller.entities_description': 'Legal entities this workspace operates.',
 	'app.hr_controller.entities_title': 'Entities',
 	'app.hr_employee.choose_employment': 'Choose the employment you are working in',
@@ -42,7 +50,8 @@ export default messages({
 	'app.hr_employee.tab_payslips': 'My payslips',
 	'app.hr_employee.working_as': 'Working as',
 	'app.hr_employee.working_in': 'Working in',
-	'app.payroll.empty_runs': 'No in-force legal entity. Choose a legal entity.',
+	'app.payroll.empty_runs':
+		'No legal entity is available. Open HR Controller → Entities to add one or ask an administrator for access.',
 	'app.payroll.period': 'Period',
 	'app.payroll.first_half': 'first half',
 	'app.payroll.second_half': 'second half',
@@ -95,15 +104,20 @@ export default messages({
 	'app.payroll.unit.hour_one': '{count} hour',
 	'app.payroll.unit.hour_other': '{count} hours',
 	'app.payroll.amended_carry': 'Earlier periods to carry',
+	'app.payroll.no_open_cycle':
+		'No new pay period is open for this group. The next one appears when it starts.',
 	'app.payroll.create_run': 'Create run',
 	'app.people.chart_description': 'Monthly leavers and joiners against average headcount.',
 	'app.people.chart_hire_rate': 'Hire rate (%)',
 	'app.people.chart_title': 'Turnover and hiring',
 	'app.people.chart_turnover_rate': 'Turnover rate (%)',
 	'app.people.current': 'Current',
-	'app.people.empty_overview': 'No in-force legal entity. Choose a legal entity.',
-	'app.people.empty_profiles': 'No in-force legal entity. Choose a legal entity.',
-	'app.people.empty_trend': 'No in-force legal entity. Choose a legal entity.',
+	'app.people.empty_overview':
+		'No legal entity is available. Open HR Controller → Entities to add one or ask an administrator for access.',
+	'app.people.empty_profiles':
+		'No legal entity is available. Open HR Controller → Entities to add one or ask an administrator for access.',
+	'app.people.empty_trend':
+		'No legal entity is available. Open HR Controller → Entities to add one or ask an administrator for access.',
 	'app.people.profiles_title': 'Employee profile',
 	'app.people.tab_profiles': 'Employee profile',
 	'app.people.turnover_12m': '12-month average turnover',
@@ -821,7 +835,7 @@ export default messages({
 		'Only the ledger moves a balance, an admin included. Key an entry, or a manual adjustment on the employee profile.',
 	'errors.contract_terms_clears': 'Only an agreed term can be taken away.',
 	'errors.contract_terms_required':
-		'The first terms of a stint state the engagement and the normal hours a day, hours a week and days a week.',
+		'Choose an engagement and enter normal hours per day, hours per week and days per week.',
 	'models.contract_terms.label': 'Contract terms',
 	'models.contract_terms.singular': 'Change of contract terms',
 	'models.contract_terms.fields.clears': 'Taken away from this date',
@@ -1000,7 +1014,8 @@ export default messages({
 		'The statutory ground for ending the employment. It decides severance eligibility and exit duties; reason carries the narrative.',
 	'models.statutory_parameters.help.parameters':
 		"The employee data the jurisdiction's employee statutory parameters declares. A change that sets it replaces it whole.",
-	'errors.contract_terms_rate_positive': 'The agreed rate must be more than zero.',
+	'errors.contract_terms_rate_positive':
+		'Add a rate, choose a unit and enter an amount greater than zero.',
 	'errors.contract_terms_hours_per_day':
 		'The normal hours a day must be within the jurisdiction’s contract limits.',
 	'errors.contract_terms_hours_per_week':
@@ -1009,7 +1024,8 @@ export default messages({
 		'The normal days a week must be one the jurisdiction allows.',
 	'errors.contract_terms_days_per_week':
 		'The normal days a week must be within the jurisdiction’s contract limits.',
-	'errors.contract_terms_choose_pay_group': 'Choose the pay group this person is paid in.',
+	'errors.contract_terms_choose_pay_group':
+		'Choose a pay group. If the list is empty, create one under Entities → Pay groups.',
 	'errors.contract_terms_pay_group_other_company': 'The pay group belongs to another company.',
 	'errors.contract_terms_shift_pattern_other_company':
 		'The shift pattern belongs to another company.',
@@ -1239,6 +1255,10 @@ export default messages({
 	'component.days_left': '{count} d left',
 	'component.days_selected': '{count} of {available} days selected',
 	'component.days_counted': '{count} days',
+	'paid_period.check': 'Check the pay dates before saving',
+	'paid_period.unknown':
+		'Some paid periods could not be checked. Review payroll before continuing. A change to a paid period carries the difference to the next payroll run.',
+	'paid_period.proceed': 'Save anyway',
 	'paid_period.title': 'This period is already paid',
 	'paid_period.note':
 		'The paid payslip does not change. The next payroll run works that period out again and carries the difference.',

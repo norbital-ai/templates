@@ -219,6 +219,12 @@ export default automation({
 
 		/** Each tickered line priced from the market; the rest keep their last values. */
 		type Live = ReturnType<typeof signals> & {
+			quote_basis: {
+				source: string;
+				currency: string;
+				base_currency: string;
+				observed_at: Quote['observedAt'];
+			};
 			live_price: string;
 			live_change_pct: string | null;
 			live_value_base: string;
@@ -253,8 +259,17 @@ export default automation({
 					warn('quote', ticker, `Quote unavailable: ${parsed.failure}`);
 					return { row, quote: null };
 				}
+				const observed = parsed.success.observedAt;
+				if (
+					observed !== null &&
+					row.price_date !== null &&
+					observed.slice(0, 10) < row.price_date
+				) {
+					warn('quote', ticker, 'Quote predates the latest statement.');
+					return { row, quote: null };
+				}
 				log.push(`quote ${ticker}: ${parsed.success.price}`);
-				return { row, quote: parsed.success };
+				return { row, quote: { ...parsed.success, source: QUOTE_URL(ticker) } };
 			}),
 			{ concurrency: READS }
 		);
@@ -268,11 +283,17 @@ export default automation({
 					`No ${valued.currency}/${base} FX rate available to revalue ${row.symbol ?? row.instrument}; statement rate kept.`
 				);
 			}
-			const value = lineValue(row, valued, rateOf);
+			const value = lineValue(row, valued, rateOf, base);
 			/** A quote counts once its currency has a rate: then the line is priced at it. */
 			const live: Live | null =
 				quote && valued && rateOf(valued.currency) !== undefined
 					? {
+							quote_basis: {
+								source: quote.source,
+								currency: valued.currency,
+								base_currency: base,
+								observed_at: quote.observedAt
+							},
 							live_price: BigDecimal.format(
 								BigDecimal.scale(
 									BigDecimal.round(BigDecimal.fromNumberUnsafe(quote.price), {

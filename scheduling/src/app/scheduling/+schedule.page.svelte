@@ -93,16 +93,24 @@
 		ctx.query({
 			providers: {
 				where: { status: { eq: 'active' } },
-				fields: ['name'],
-				order_by: { name: 'asc' },
-				limit: 200
+				fields: ['name', 'skills'],
+				order_by: { name: 'asc' }
 			}
 		})
 	);
-	const lanes = $derived([
-		{ value: null, label: t('app.schedule.unassigned') },
-		...(providers.current?.providers.rows ?? []).map((p) => ({ value: p.id, label: p.name }))
-	]);
+	const lanes = $derived.by(() => {
+		const rows = providers.current?.providers.rows ?? [];
+		const names = new globalThis.Map<string, number>();
+		for (const { name } of rows) names.set(name, (names.get(name) ?? 0) + 1);
+		return [
+			{ value: null, label: t('app.schedule.unassigned') },
+			...rows.map(({ id, name, skills }) => ({
+				value: id,
+				label:
+					names.get(name) === 1 ? name : [name, ...skills.slice(0, 2), id.slice(-6)].join(' · ')
+			}))
+		];
+	});
 
 	// the bookings the cards shown so far stand for: each card adds its own as it is shown
 	const shownBookings = new SvelteSet<Id<'bookings'>>();

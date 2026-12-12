@@ -1,5 +1,5 @@
 // Every pack: each effect a pack declares on a person's employment, a company or a run fires without failing
-// its own expression, and every run effect that raises a task looks for it first. A mechanism check across all packs, not a check of any one law.
+// its own expression, including both regular and off-cycle runs. Task deduplication is tested in run_effects.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate, type CreateInput } from '@norbital-ai/fuselage';
@@ -12,16 +12,12 @@ import {
 	agreedTerms,
 	current,
 	lawAt,
-	seedLaw,
-	seededLaws,
 	storedQuery,
 	uuid,
 	workspace
 } from '../kit.ts';
 import {
-	COUNTRIES,
-	EMPLOYEE,
-	EMPLOYER,
+	EXAMPLES,
 	EMPLOYMENT,
 	NOW,
 	ON,
@@ -33,7 +29,7 @@ import {
 const HIRE = idOf('employee_profile', uuid(300));
 
 describe('a person’s employment raises what its effects declare', () => {
-	for (const [code, zone] of COUNTRIES)
+	for (const [code, zone] of EXAMPLES)
 		it.live(code, () => {
 			const base = seedOf(code, zone);
 			const seed = {
@@ -78,8 +74,7 @@ describe('a person’s employment raises what its effects declare', () => {
 										effective_from: PlainDate.make(ON),
 										parameters: {
 											residency_status: 'CITIZEN',
-											marital_status: 'SINGLE',
-											...(EMPLOYEE[code] ?? {})
+											marital_status: 'SINGLE'
 										}
 									}
 								]
@@ -153,7 +148,7 @@ describe('a person’s employment raises what its effects declare', () => {
 });
 
 describe('a company raises what its effects declare', () => {
-	for (const [code, zone] of COUNTRIES)
+	for (const [code, zone] of EXAMPLES)
 		it.live(code, () =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -168,7 +163,7 @@ describe('a company raises what its effects declare', () => {
 							{
 								entity_id: ENTITY,
 								effective_from: PlainDate.make(ON),
-								statutory_parameters: EMPLOYER[code] ?? {}
+								statutory_parameters: {}
 							}
 						]
 					}),
@@ -198,13 +193,11 @@ describe('a company raises what its effects declare', () => {
 });
 
 describe('a month’s runs run every effect they declare', () => {
-	for (const [code, zone] of COUNTRIES)
+	for (const [code, zone] of EXAMPLES)
 		it.live(code, () => {
 			const seed = seedOf(code, zone);
-			const refund = lawAt(code, ON).rows.adhoc_catalog.find(
-				(row) => row.code === 'STATUTORY_REFUND'
-			);
-			assert.ok(refund !== undefined);
+			const bonus = lawAt(code, ON).rows.adhoc_catalog.find((row) => row.code === 'BONUS');
+			assert.ok(bonus !== undefined);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
@@ -231,7 +224,7 @@ describe('a month’s runs run every effect they declare', () => {
 						{
 							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
-							catalog_code: String(refund.code),
+							catalog_code: String(bonus.code),
 							description: 'Sweep',
 							quantity: '100',
 							incurred_on: PlainDate.make(ON)
@@ -246,19 +239,4 @@ describe('a month’s runs run every effect they declare', () => {
 				assert.deepEqual(failed, []);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 		});
-});
-
-describe('a run effect on every pack', () => {
-	it('looks for its own task first: raising one twice fails every effect after it', () => {
-		// a law as it stands on each day it changed: every effect it ever held
-		for (const country of seededLaws())
-			for (const change of seedLaw(country).jurisdiction_change)
-				for (const row of lawAt(country, String(change.effective_from)).rows.registered_effect)
-					if (row.source_collection === 'payroll_run' && row.target_collection === 'obligation')
-						assert.match(
-							`${String(row.condition)}${String(row.effects)}`,
-							/reads(\.obligation|, 'obligation'|\.obligation)/,
-							`${country} ${String(change.effective_from)} ${String(row.code)}`
-						);
-	});
 });

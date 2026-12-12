@@ -1,5 +1,5 @@
-// What a person outside HR sees of other people, signed in as a host signs them in: through the teams this template
-// ships (`seed/public/sys_team.json`), a newcomer joining by invitation included. Only their own profile, contract
+// A staff account, including one joining by invitation, signs in through the fixture teams.
+// A person outside HR sees only their own profile, contract
 // and payslips, and never the HR Controller app.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -21,7 +21,7 @@ import {
 	pack,
 	packTerms,
 	query,
-	seedLaw,
+	ruleFixture,
 	storedQuery,
 	uuid,
 	WORK,
@@ -31,14 +31,14 @@ import {
 
 const NOW = '2026-08-15T02:00:00.000Z';
 const base = pack(
-	'MY',
+	'ZZ',
 	'Asia/Kuala_Lumpur',
 	packTerms(3000, 'MANUAL_LABOUR'),
 	{},
 	[{ date: '2026-08-03', shift: WORK, hours: 8 }],
 	[{ date: '2026-08-31', kind: 'PUBLIC_HOLIDAY' }]
 );
-// each on a shipped team, with a stint and a contract, so the paid month gives everyone a payslip
+// each on a fixture team, with a stint and a contract, so the paid month gives everyone a payslip
 const PEOPLE = [
 	['Team Leader', 'team_leader'],
 	['Production Manager', 'production_manager'],
@@ -120,7 +120,7 @@ const seed = {
 };
 
 // another company like the first, its every row under an id of its own
-const LAW = new Set(Object.keys(seedLaw('MY')));
+const LAW = new Set(Object.keys(ruleFixture('ZZ')));
 const theirIds = new Map(
 	Object.entries(base)
 		.filter(([model]) => !LAW.has(model))
@@ -170,7 +170,7 @@ const rowsIn = (answer: unknown, model: string) => {
 
 describe('people outside HR', () => {
 	it.live(
-		'signed in through a shipped team, or as a newcomer, read only their own profile, contract and payslips, and never open the HR Controller app',
+		'signed in through a fixture team, or as a newcomer, read only their own profile, contract and payslips, and never open the HR Controller app',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -588,18 +588,37 @@ describe('people outside HR', () => {
 				// 3. Default output on roster_entry includes nested employee_id.name so HR approval tables show employee names
 				const singleRecord = single.records[0];
 				assert.ok(singleRecord !== undefined);
-				const defaultRows = yield* query(t, hr, {
-					roster_entry: {
-						where: { id: { in: [idOf('roster_entry', singleRecord.id)] } },
-						fields: ['work_date'],
-						employment_id: {
-							fields: ['employee_number'],
-							employee_id: { fields: ['name'] }
-						},
-						limit: 5
+				const held = yield* hr
+					.query({
+						roster_entry: {
+							where: { id: { eq: idOf('roster_entry', singleRecord.id) } },
+							employment_id: { employee_id: {} }
+						}
+					})
+					.pipe(
+						Effect.flatMap(
+							Schema.decodeUnknownEffect(
+								Schema.Struct({
+									roster_entry: Schema.Struct({
+										rows: Schema.Array(
+											Schema.Struct({
+												work_date: Schema.String,
+												employment_id: Schema.Struct({
+													employee_id: Schema.Struct({ name: Schema.String })
+												})
+											})
+										)
+									})
+								})
+							)
+						)
+					);
+				assert.deepEqual(held.roster_entry.rows, [
+					{
+						work_date: '2026-08-20',
+						employment_id: { employee_id: { name: 'Worker' } }
 					}
-				});
-				assert.equal(defaultRows.roster_entry.rows[0]?.employment_id?.employee_id?.name, 'Worker');
+				]);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

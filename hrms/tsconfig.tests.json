@@ -5,6 +5,11 @@
 		"noEmit": true,
 		"types": ["node"]
 	},
-	"include": ["tests/**/*.ts", "tests/**/*.d.ts"],
+	"include": [
+		"tests/**/*.ts",
+		"src/exceljs_browser.d.ts",
+		".norbital/fuselage.d.ts",
+		".norbital/names.ts"
+	],
 	"exclude": ["node_modules", ".norbital/dist"]
 }

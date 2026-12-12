@@ -372,7 +372,7 @@
 									</Inline>
 								</Cluster>
 							</Stack>
-							<Grid minimum="compact" gap="sm">
+							<Grid minimum="compact" data-metrics gap="sm">
 								{#each tiles as tile (tile.title)}
 									<Stack gap="xs">
 										<p class="text-meta">{tile.title}</p>
@@ -413,7 +413,7 @@
 								<h2 class="text-heading">{t('app.dashboard.coming_due')}</h2>
 								<Icon name="lucide:calendar-clock" class="size-4 text-muted-foreground" />
 							</Inline>
-							<Grid minimum="compact" gap="sm">
+							<Grid minimum="compact" data-metrics gap="sm">
 								{#each due as bucket (bucket.key)}
 									<Stack gap="xs">
 										<p class="text-meta">{t(BUCKETS[bucket.key])}</p>
@@ -453,7 +453,7 @@
 								<Icon name="lucide:percent" class="size-4 text-muted-foreground" />
 							</Inline>
 							<p class="text-metric">{rate(costAll?.rate ?? null)}</p>
-							<Grid minimum="compact" gap="sm">
+							<Grid minimum="compact" data-metrics gap="sm">
 								<FieldControl id="treasury-period-preset" label={t('app.dashboard.period')}>
 									<Combobox
 										id="treasury-period-preset"

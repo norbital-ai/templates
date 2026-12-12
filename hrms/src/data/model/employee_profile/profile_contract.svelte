@@ -24,7 +24,7 @@
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import type { DatedEntry } from '../../../lib/ui/dated/dated_facts.svelte';
-	import { paidPeriods, paidQuestion } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
 	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';
 	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
@@ -105,18 +105,17 @@
 	};
 	/** A last day or a life event set, moved or cleared in a paid period amends it: HR is asked first. */
 	const confirm: NonNullable<FormProps['confirm']> = () =>
-		family.confirm() ??
-		(read.stints.some((stint) => {
-			const set = answers[stint.id];
-			if (set === undefined) return false;
-			const days = [
-				...('effective_range' in set ? [stint.effective_range.to ?? null, lastDay(stint)] : []),
-				...('events' in set ? [...eventDays(stint.events), ...eventDays(set['events'])] : [])
-			];
-			return days.some((day) => day !== null && paid.covers(day, stint.entity_id));
-		})
-			? paidQuestion(ctx.t)
-			: null);
+		paid.question([
+			...family.changes(),
+			...read.stints.flatMap((stint) => {
+				const set = answers[stint.id];
+				if (set === undefined) return [];
+				return [
+					...('effective_range' in set ? [stint.effective_range.to ?? null, lastDay(stint)] : []),
+					...('events' in set ? [...eventDays(stint.events), ...eventDays(set['events'])] : [])
+				].map((day) => ({ day, entity: stint.entity_id }));
+			})
+		]);
 
 	type MoveState =
 		| null
@@ -132,8 +131,9 @@
 		fork(
 			saved(
 				ctx,
-				paid.covers(stint.effective_range.from, stint.entity_id) ||
-					paid.covers(day, stint.entity_id),
+				paid.question(
+					[stint.effective_range.from, day].map((day) => ({ day, entity: stint.entity_id }))
+				),
 				() =>
 					ctx.act({
 						'employment.update': [

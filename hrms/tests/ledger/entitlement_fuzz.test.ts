@@ -1,4 +1,4 @@
-// Random facts for one person under every seeded law, through the pure path the sync takes: the stint on a day, the
+// Random facts for one person under each synthetic rule set, through the pure path the sync takes: the stint on a day, the
 // person a leave row reads, and that day's plans. Whatever the facts (none, odd, dated ahead), every row answers, with
 // a figure that can be taken; a repeat moves nothing; the open window holds what the rule says that day; and an event's
 // days do not move with the day they are synced on. It asserts no country's figure.
@@ -22,7 +22,7 @@ import { employmentOn, startsOf } from '../../src/data/model/employee_profile/se
 import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { objectValue } from '../../src/lib/reads.ts';
-import { isObject, seedLaw, seededLaws } from '../kit.ts';
+import { isObject, ruleFixture, fixtureCodes } from '../kit.ts';
 
 const SEED = Number(process.env['HR_SEED'] ?? 7);
 const PEOPLE = Number(process.env['HR_PEOPLE'] ?? 60);
@@ -66,10 +66,10 @@ const declared = (roll: Dice, schema: unknown): JsonObject =>
 		)
 	);
 
-describe('whatever is recorded of a person, every leave row of every seeded law answers', () => {
-	for (const code of seededLaws())
+describe('whatever is recorded of a person, every leave row of each synthetic rule set answers', () => {
+	for (const code of fixtureCodes())
 		it(`${code}: ${PEOPLE} people, four days each`, () => {
-			const laws = lawsOf(seedLaw(code));
+			const laws = lawsOf(ruleFixture(code));
 			const lawOn = (day: string) => {
 				const law = laws(code, day);
 				assert.ok(law !== undefined);

@@ -1,5 +1,7 @@
 # Service Scheduling source
 
+For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
+
 Coding-agent map for this workspace. Norbius loads [`+agent.md`](./+agent.md); this file documents
 where source lives and which invariants edits must preserve.
 

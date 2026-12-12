@@ -1,10 +1,4 @@
-// Tests & seeded PRNG fuzzer for Malaysia EPF_NON_CITIZEN (EPF Amendment Act 2025, Act A1760 s.70A(b))
-// gated by dated work_authorisation_category & work_authorisation_expires_on in statutory_parameters:
-//  - Pending work pass at hire -> RM0 EPF_NON_CITIZEN (while SOCSO & SKBBK deduct normally)
-//  - Dated pass effective next month -> 2% EE / 2% ER starts automatically while preserving SOCSO/PCB
-//  - Retroactive backdate of pass date after paid run -> exact EPF_NON_CITIZEN catch-up amendment
-//  - Retroactive deferral or clear after paid run -> exact EPF_NON_CITIZEN refund amendment
-//  - Seeded PRNG stateful conservation fuzzer across random dated pass mutations -> exact 0.00 drift vs fresh oracle.
+// Date-driven eligibility, paid-period corrections and an independent replay over a fictional scheme.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -13,7 +7,16 @@ import { Effect } from 'effect';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import { carriedFor, monthTotals, ownLines, pay, slip } from '../amendment_kit.ts';
 import { verify } from '../integrity_oracle.ts';
-import { pack, packTerms, storedQuery, storedReader, syncAll, uuid, workspace } from '../kit.ts';
+import {
+	lawWith,
+	pack,
+	packTerms,
+	storedQuery,
+	storedReader,
+	syncAll,
+	uuid,
+	workspace
+} from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
 type Seed = ReturnType<typeof pack>;
@@ -41,7 +44,7 @@ const assertCleanOracle = (t: Kit, today: string) =>
 		assert.deepEqual(hard, []);
 	});
 
-const myForeignerSeed = (options: {
+const passSeed = (options: {
 	readonly hireDate: string;
 	readonly salary: number;
 	readonly passAtHire?: string;
@@ -52,11 +55,11 @@ const myForeignerSeed = (options: {
 		readonly clears?: readonly string[];
 	}[];
 }): Seed => {
-	const base = pack(
-		'MY',
+	const seed = pack(
+		'ZZ',
 		'Asia/Kuala_Lumpur',
 		{
-			...packTerms(options.salary, 'MANUAL_LABOUR'),
+			...packTerms(options.salary),
 			residency_status: 'FOREIGNER',
 			...(options.passAtHire === undefined
 				? {}
@@ -65,17 +68,28 @@ const myForeignerSeed = (options: {
 				? {}
 				: { work_authorisation_expires_on: options.passExpiresAtHire })
 		},
-		{
-			nationality: 'ID',
-			statutory: {
-				SOCSO: { registration_number: 'P0000001' },
-				PCB: { tax_residency: 'RESIDENT', socso_eis_relief: true },
-				EPF_NON_CITIZEN: { registration_number: 'P0000001' }
-			}
-		},
+		{},
 		[],
 		[]
 	);
+	const base = lawWith(seed, {
+		statutory_contribution_catalog: {
+			PASS_FUND: {
+				description: 'A matching contribution while a site pass is valid on pay day.',
+				kind: 'CONTRIBUTION',
+				depends_on: [],
+				subtotal: 'NET',
+				employer_cost_subtotal: 'NET',
+				balance_window: 'MONTH',
+				lookup: { rate: 0.07 },
+				eligibility: `const terms = ctx.subject.employment.terms;
+					return get(terms, 'work_authorisation_category', '') === 'SITE_ACCESS'
+						&& get(terms, 'work_authorisation_expires_on', '9999-12-31') >= ctx.run.pay_date;`,
+				employee_amount: 'return Math.ceil(ctx.subtotals.ORDINARY_WAGES * ctx.lookup.rate);',
+				employer_amount: 'return Math.ceil(ctx.subtotals.ORDINARY_WAGES * ctx.lookup.rate);'
+			}
+		}
+	});
 	const extraParams = (options.laterParams ?? []).map((row, idx) => ({
 		id: uuid(900 + idx),
 		employment_id: EMPLOYMENT,
@@ -103,26 +117,26 @@ const myForeignerSeed = (options: {
 	};
 };
 
-/** Extract settled per-month statutory EPF_NON_CITIZEN ledger balances (both employee and employer). */
-const settledEpfByMonth = (t: Kit) =>
+/** Extract settled per-month statutory PASS_FUND ledger balances (both employee and employer). */
+const settledByMonth = (t: Kit) =>
 	monthTotals(t).pipe(
 		Effect.map((totals) =>
 			Object.fromEntries(
 				Object.entries(totals)
-					.filter(([k]) => k.startsWith('statutory/EPF_NON_CITIZEN.'))
+					.filter(([k]) => k.startsWith('statutory/PASS_FUND.'))
 					.filter(([, v]) => Math.abs(v) > 0.001)
 					.toSorted(([a], [b]) => a.localeCompare(b))
 			)
 		)
 	);
 
-const epfFor = (
+const fundFor = (
 	totals: Readonly<Record<string, number>>,
 	month: string,
 	party: 'employee' | 'employer'
 ): number => {
 	const found = Object.entries(totals).find(
-		([k]) => k.startsWith(`statutory/EPF_NON_CITIZEN.${party}/`) && k.includes(`.M.${month}`)
+		([k]) => k.startsWith(`statutory/PASS_FUND.${party}/`) && k.includes(`.M.${month}`)
 	);
 	return found?.[1] ?? 0;
 };
@@ -135,17 +149,17 @@ const readParams = (t: Kit) =>
 		}
 	}).pipe(Effect.map(({ statutory_parameters }) => statutory_parameters.rows));
 
-describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act A1760)', () => {
+describe('Dated work-pass eligibility and amendments', () => {
 	it.live(
-		'exempts foreign joiner with pending work pass in July (SOCSO/SKBBK active) and starts 2% EPF in August when dated pass takes effect',
+		'exempts foreign joiner with pending work pass in July (FUND/TAX active) and starts 7% contribution in August when dated pass takes effect',
 		() => {
-			const seed = myForeignerSeed({
+			const seed = passSeed({
 				hireDate: '2026-07-07',
 				salary: 1700,
 				laterParams: [
 					{
 						effective_from: '2026-08-01',
-						parameters: { work_authorisation_category: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT' }
+						parameters: { work_authorisation_category: 'SITE_ACCESS' }
 					}
 				]
 			});
@@ -155,20 +169,20 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 				yield* pay(t, '2026-07');
 				const jul = yield* slip(t, '2026-07');
 				assert.equal(
-					jul.breakdown.statutory.find((s) => s.code === 'EPF_NON_CITIZEN'),
+					jul.breakdown.statutory.find((s) => s.code === 'PASS_FUND'),
 					undefined
 				);
-				// SOCSO and SKBBK still deduct normally in July
-				assert.ok((jul.breakdown.statutory.find((s) => s.code === 'SOCSO')?.employee ?? 0) > 0);
-				assert.ok((jul.breakdown.statutory.find((s) => s.code === 'SKBBK')?.employee ?? 0) > 0);
+				// FUND and TAX still deduct normally in July
+				assert.ok((jul.breakdown.statutory.find((s) => s.code === 'FUND')?.employee ?? 0) > 0);
+				assert.ok((jul.breakdown.statutory.find((s) => s.code === 'TAX')?.employee ?? 0) > 0);
 
 				yield* pay(t, '2026-08');
 				const aug = yield* slip(t, '2026-08');
-				const augEpf = aug.breakdown.statutory.find((s) => s.code === 'EPF_NON_CITIZEN');
-				// ceil(1700 * 0.02) = 34 EE / 34 ER
-				assert.equal(augEpf?.employee, 34);
-				assert.equal(augEpf?.employer, 34);
-				assert.ok((aug.breakdown.statutory.find((s) => s.code === 'SOCSO')?.employee ?? 0) > 0);
+				const augFund = aug.breakdown.statutory.find((s) => s.code === 'PASS_FUND');
+				// ceil(1700 * 0.07) = 119 EE / 119 ER
+				assert.equal(augFund?.employee, 119);
+				assert.equal(augFund?.employer, 119);
+				assert.ok((aug.breakdown.statutory.find((s) => s.code === 'FUND')?.employee ?? 0) > 0);
 
 				yield* assertCleanOracle(t, '2026-08-31');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-08-25T02:00:00.000Z' })));
@@ -176,15 +190,15 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 	);
 
 	it.live(
-		'backdating work pass from August to July after July is PAID automatically carries exact July 2% EPF catch-up',
+		'backdating work pass from August to July after July is PAID automatically carries exact July 7% contribution catch-up',
 		() => {
-			const seed = myForeignerSeed({
+			const seed = passSeed({
 				hireDate: '2026-07-07',
 				salary: 1700,
 				laterParams: [
 					{
 						effective_from: '2026-08-01',
-						parameters: { work_authorisation_category: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT' }
+						parameters: { work_authorisation_category: 'SITE_ACCESS' }
 					}
 				]
 			});
@@ -192,7 +206,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-07');
 
-				// HR confirms PLKS was already issued in July: delete Aug row and update hire row with pass
+				// HR confirms the pass was already issued in July: delete Aug row and update hire row with pass
 				const rows = yield* readParams(t);
 				const julRow = must(
 					rows.find((r) => r.effective_from === '2026-07-07'),
@@ -210,7 +224,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 							set: {
 								parameters: {
 									...objectValue(julRow.parameters),
-									work_authorisation_category: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT'
+									work_authorisation_category: 'SITE_ACCESS'
 								}
 							}
 						}
@@ -219,14 +233,14 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 				yield* t.run_due();
 
 				yield* pay(t, '2026-08');
-				// July basic = 25/31 * 1700 = 1370.97 -> ceil(1370.97 * 0.02) = 28 EE / 28 ER
+				// July basic = 25/31 * 1700 = 1370.97 -> ceil(1370.97 * 0.07) = 96 EE / 96 ER
 				const carried = yield* carriedFor(t, '2026-08', '2026-07');
-				assert.equal(carried['EPF_NON_CITIZEN/EMPLOYEE'], -28);
-				const totals = yield* settledEpfByMonth(t);
-				assert.equal(epfFor(totals, '2026-07', 'employee'), 28);
-				assert.equal(epfFor(totals, '2026-07', 'employer'), 28);
-				assert.equal(epfFor(totals, '2026-08', 'employee'), 34);
-				assert.equal(epfFor(totals, '2026-08', 'employer'), 34);
+				assert.equal(carried['PASS_FUND/EMPLOYEE'], -96);
+				const totals = yield* settledByMonth(t);
+				assert.equal(fundFor(totals, '2026-07', 'employee'), 96);
+				assert.equal(fundFor(totals, '2026-07', 'employer'), 96);
+				assert.equal(fundFor(totals, '2026-08', 'employee'), 119);
+				assert.equal(fundFor(totals, '2026-08', 'employer'), 119);
 
 				yield* assertCleanOracle(t, '2026-08-31');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-08-25T02:00:00.000Z' })));
@@ -234,18 +248,18 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 	);
 
 	it.live(
-		'deferring work pass from July to August after July is PAID automatically refunds July 2% EPF on August payslip',
+		'deferring work pass from July to August after July is PAID automatically refunds July 7% contribution on August payslip',
 		() => {
-			const seed = myForeignerSeed({
+			const seed = passSeed({
 				hireDate: '2026-07-07',
 				salary: 1700,
-				passAtHire: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT'
+				passAtHire: 'SITE_ACCESS'
 			});
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-07');
 				const jul = yield* ownLines(t, '2026-07');
-				assert.equal(jul['EPF_NON_CITIZEN/EMPLOYEE'], -28);
+				assert.equal(jul['PASS_FUND/EMPLOYEE'], -96);
 
 				// HR discovers pass wasn't actually issued until August: remove from hire row & create Aug row
 				const rows = yield* readParams(t);
@@ -259,7 +273,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 						{
 							employment_id: EMPLOYMENT,
 							effective_from: PlainDate.make('2026-08-01'),
-							parameters: { work_authorisation_category: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT' }
+							parameters: { work_authorisation_category: 'SITE_ACCESS' }
 						}
 					]
 				});
@@ -267,12 +281,12 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 
 				yield* pay(t, '2026-08');
 				const carried = yield* carriedFor(t, '2026-08', '2026-07');
-				assert.equal(carried['EPF_NON_CITIZEN/EMPLOYEE'], 28);
-				const totals = yield* settledEpfByMonth(t);
-				assert.equal(epfFor(totals, '2026-07', 'employee'), 0);
-				assert.equal(epfFor(totals, '2026-07', 'employer'), 0);
-				assert.equal(epfFor(totals, '2026-08', 'employee'), 34);
-				assert.equal(epfFor(totals, '2026-08', 'employer'), 34);
+				assert.equal(carried['PASS_FUND/EMPLOYEE'], 96);
+				const totals = yield* settledByMonth(t);
+				assert.equal(fundFor(totals, '2026-07', 'employee'), 0);
+				assert.equal(fundFor(totals, '2026-07', 'employer'), 0);
+				assert.equal(fundFor(totals, '2026-08', 'employee'), 119);
+				assert.equal(fundFor(totals, '2026-08', 'employer'), 119);
 
 				yield* assertCleanOracle(t, '2026-08-31');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-08-25T02:00:00.000Z' })));
@@ -280,21 +294,21 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 	);
 
 	// Seeded PRNG stateful conservation fuzzer: randomly flips work-pass presence, start month,
-	// and expiry dates across paid periods and verifies per-month settled EE & ER EPF_NON_CITIZEN
+	// and expiry dates across paid periods and verifies per-month settled EE & ER PASS_FUND
 	// ledger totals match a clean fresh oracle to the exact sen (0.00 drift) with 0 integrity errors.
 	for (const seed of [408, 409, 2026]) {
 		it.live(
-			`PRNG fuzz seed ${String(seed)}: random dated work-pass mutations conserve exact per-month EPF_NON_CITIZEN vs fresh oracle`,
+			`PRNG fuzz seed ${String(seed)}: random dated work-pass mutations conserve exact per-month PASS_FUND vs fresh oracle`,
 			() => {
 				const rng = mulberry32(seed);
 				const salary = 1700 + Math.floor(rng() * 6) * 200;
 				const hireDate = '2026-07-01';
 				const months = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as const;
 				const startWithPass = rng() < 0.5;
-				const initialSeed = myForeignerSeed({
+				const initialSeed = passSeed({
 					hireDate,
 					salary,
-					...(startWithPass ? { passAtHire: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT' } : {})
+					...(startWithPass ? { passAtHire: 'SITE_ACCESS' } : {})
 				});
 
 				return Effect.gen(function* () {
@@ -324,7 +338,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 													set: {
 														parameters: {
 															...objectValue(existing.parameters),
-															work_authorisation_category: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT'
+															work_authorisation_category: 'SITE_ACCESS'
 														},
 														clears: (existing.clears ?? []).filter(
 															(c) => c !== 'work_authorisation_category'
@@ -340,7 +354,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 													employment_id: EMPLOYMENT,
 													effective_from: PlainDate.unsafe(targetDate),
 													parameters: {
-														work_authorisation_category: 'VISITOR_PASS_TEMPORARY_EMPLOYMENT'
+														work_authorisation_category: 'SITE_ACCESS'
 													}
 												}
 											]
@@ -445,7 +459,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 						const settled = (yield* readParams(t)).toSorted((a, b) =>
 							a.effective_from.localeCompare(b.effective_from)
 						);
-						const actual = yield* settledEpfByMonth(t);
+						const actual = yield* settledByMonth(t);
 						yield* assertCleanOracle(t, '2026-11-30');
 						return { actual, settled };
 					}).pipe(
@@ -457,7 +471,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 						'settledHire'
 					);
 					const hireObj = objectValue(hireRow.parameters);
-					const oracleSeed = myForeignerSeed({
+					const oracleSeed = passSeed({
 						hireDate,
 						salary,
 						...(typeof hireObj.work_authorisation_category === 'string'
@@ -478,7 +492,7 @@ describe('Malaysia EPF_NON_CITIZEN dated work-pass eligibility & amendments (Act
 					const expected = yield* Effect.gen(function* () {
 						const oracle = yield* TestWorkspace;
 						for (const period of months) yield* pay(oracle, period);
-						return yield* settledEpfByMonth(oracle);
+						return yield* settledByMonth(oracle);
 					}).pipe(Effect.provide(workspace({ seed: oracleSeed, now: '2026-11-25T02:00:00.000Z' })));
 
 					assert.deepEqual(

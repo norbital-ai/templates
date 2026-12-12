@@ -1,7 +1,7 @@
 // End-to-end verification of:
 // 1. Direct-manager leave/claim approval routing via sys_team.parent
 // 2. Employee self-service modification of past (PAID-period) leaves under requestReview + payroll amendment
-// 3. SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect (balance hits 0 -> MSF obligation once)
+// 3. Shared leave exhaustion registered effect (balance hits 0 -> filing task once)
 // 4. Fixed-term / contractor contract_renewal automation (60-day notice window, idempotent obligations + notices)
 // 5. Payroll run lifecycle & ordering invariants (unpaid prior blocks next on-cycle, pay order, batch create,
 //    backfill, delete/rerun idempotence, and guaranteed newcomer back-pay once prior month is PAID).
@@ -215,9 +215,9 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 	);
 });
 
-describe('SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect & statutory parameter config', () => {
-	const sgBase = pack(
-		'SG',
+describe('Shared leave exhaustion registered effect & statutory parameter config', () => {
+	const poolSeed = pack(
+		'ZP',
 		'Asia/Singapore',
 		packTerms(4000, 'EMPLOYEE'),
 		{
@@ -226,7 +226,7 @@ describe('SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect & statutory param
 				{
 					relation: 'CHILD',
 					born_on: '2026-02-01',
-					// ignored: SG SPL reads ONLY statutory_parameters.shared_parental_leave_weeks (single source of truth)
+					// ignored: the fixture reads ONLY statutory_parameters.shared_parental_leave_weeks (single source of truth)
 					allocations: { SHARED_PARENTAL_LEAVE: 99 }
 				}
 			]
@@ -236,7 +236,7 @@ describe('SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect & statutory param
 	);
 
 	it.live(
-		'uses working days (weeks * normal_days_per_week), ignores dependant.allocations, and raises one MSF obligation when balance hits 0',
+		'uses working days (weeks * normal_days_per_week), ignores dependant.allocations, and raises one filing task when balance hits 0',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -272,13 +272,11 @@ describe('SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect & statutory param
 
 				const midTasks = (yield* storedQuery(t, { obligation: { limit: 100 } })).obligation.rows;
 				assert.equal(
-					midTasks.filter((row) =>
-						row.occurrence_key.startsWith('SG:SHARED_PARENTAL_LEAVE_EXHAUSTED:')
-					).length,
+					midTasks.filter((row) => row.occurrence_key.startsWith('ZP:POOL_USED:')).length,
 					0
 				);
 
-				// Take the 5th (final) working day -> balance reaches 0 -> exactly one MSF exhausted obligation!
+				// Take the 5th (final) working day -> balance reaches 0 -> exactly one filing task!
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
@@ -292,20 +290,18 @@ describe('SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect & statutory param
 				yield* t.run_due();
 
 				const endTasks = (yield* storedQuery(t, { obligation: { limit: 100 } })).obligation.rows;
-				const exhausted = endTasks.filter((row) =>
-					row.occurrence_key.startsWith('SG:SHARED_PARENTAL_LEAVE_EXHAUSTED:')
-				);
+				const exhausted = endTasks.filter((row) => row.occurrence_key.startsWith('ZP:POOL_USED:'));
 				assert.equal(exhausted.length, 1);
 				assert.equal(String(exhausted[0]?.due_on), '2026-06-06');
-			}).pipe(Effect.provide(workspace({ seed: sgBase, now: '2026-03-10T02:00:00.000Z' })))
+			}).pipe(Effect.provide(workspace({ seed: poolSeed, now: '2026-03-10T02:00:00.000Z' })))
 	);
 
 	it.live(
 		'defaults to 50/50 working-day split when blank (10w pool from 1 Apr 2026 -> 5w * 5d = 25d) and clamps pre-Apr births at 6w',
 		() =>
 			Effect.gen(function* () {
-				const sgAprDefault = pack(
-					'SG',
+				const defaultGrant = pack(
+					'ZP',
 					'Asia/Singapore',
 					packTerms(4000, 'EMPLOYEE'),
 					{ family: [{ relation: 'CHILD', born_on: '2026-04-05' }] },
@@ -321,12 +317,12 @@ describe('SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect & statutory param
 						objectValue(objectValue(bal?.account).leave).SHARED_PARENTAL_LEAVE
 					);
 					return Number(objectValue(Object.values(splWindows)[0]).entitled);
-				}).pipe(Effect.provide(workspace({ seed: sgAprDefault, now: '2026-04-10T02:00:00.000Z' })));
+				}).pipe(Effect.provide(workspace({ seed: defaultGrant, now: '2026-04-10T02:00:00.000Z' })));
 				assert.equal(defaultEntitled, 25);
 
 				// Pre-Apr 2026 birth with shared_parental_leave_weeks = 8 clamps to 6 weeks * 5 working days = 30d
-				const sgPreAprClamped = pack(
-					'SG',
+				const limitedGrant = pack(
+					'ZP',
 					'Asia/Singapore',
 					packTerms(4000, 'EMPLOYEE'),
 					{
@@ -345,9 +341,7 @@ describe('SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect & statutory param
 						objectValue(objectValue(bal?.account).leave).SHARED_PARENTAL_LEAVE
 					);
 					return Number(objectValue(Object.values(splWindows)[0]).entitled);
-				}).pipe(
-					Effect.provide(workspace({ seed: sgPreAprClamped, now: '2026-03-10T02:00:00.000Z' }))
-				);
+				}).pipe(Effect.provide(workspace({ seed: limitedGrant, now: '2026-03-10T02:00:00.000Z' })));
 				assert.equal(clampedEntitled, 30);
 
 				// the pool is the child's, not the day's: a birth before 1 Apr 2026 keeps 6 weeks after it (3w * 5d),
@@ -366,7 +360,7 @@ describe('SG SHARED_PARENTAL_LEAVE_EXHAUSTED registered effect & statutory param
 						Effect.provide(
 							workspace({
 								seed: pack(
-									'SG',
+									'ZP',
 									'Asia/Singapore',
 									packTerms(4000, 'EMPLOYEE'),
 									{ family: [{ relation: 'CHILD', born_on }] },

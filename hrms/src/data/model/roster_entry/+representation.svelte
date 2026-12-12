@@ -397,12 +397,14 @@
 	function remove() {
 		if (record === null || removal.pending) return;
 		const target = { id: record.id, revision: record.revision };
+		const question = paid.question(
+			[{ day: record.work_date, entity: entityId }],
+			record.payroll_run_id != null
+		);
 		const body = [
 			ctx.t('roster.delete_day_body'),
 			...(deletion?.proposal === true ? [ctx.t('roster.delete_day_held')] : []),
-			...(record.payroll_run_id != null || paid.covers(record.work_date, entityId)
-				? [ctx.t('paid_period.note')]
-				: [])
+			...(question ? [question.body] : [])
 		].join(' ');
 		fork(
 			confirm_action({

@@ -28,7 +28,7 @@ import {
 	pack,
 	packTerms,
 	query,
-	seededLaws,
+	fixtureCodes,
 	storedQuery,
 	uuid,
 	workspace
@@ -118,13 +118,11 @@ const headerRow = (ws: Worksheet, row: number) =>
 	);
 
 describe('overtime report per catalogue item', () => {
-	it('evaluates overtime_catalog conversion cleanly across every seeded jurisdiction', () => {
-		const laws = seededLaws();
-		assert.ok(laws.length >= 9);
+	it('evaluates overtime_catalog conversion cleanly across each synthetic jurisdiction', () => {
+		const laws = fixtureCodes();
+		assert.deepEqual(laws, ['ZZ', 'ZC', 'ZM']);
 		for (const code of laws) {
-			const result = evalLaw(code, [day('2026-06-03', { overtime_hours: 2, worked_hours: 10 })], {
-				terms: code === 'JP' ? { work_classification: 'ORDINARY' } : {}
-			});
+			const result = evalLaw(code, [day('2026-06-03', { overtime_hours: 2, worked_hours: 10 })]);
 			assert.equal(result.overtimeHours, 2);
 			assert.ok(result.lines.length > 0, `${code}: expected at least one overtime_catalog total`);
 			assert.ok(
@@ -134,8 +132,8 @@ describe('overtime report per catalogue item', () => {
 		}
 	});
 
-	it('produces distinct monetary totals per MY overtime_catalog item and respects SG Part IV eligibility', () => {
-		const my = evalLaw('MY', [
+	it('produces distinct monetary totals per premium and respects the contract wage threshold', () => {
+		const my = evalLaw('ZX', [
 			day('2026-06-03', { day_type: 'WORK', overtime_hours: 3, worked_hours: 11 }),
 			day('2026-06-07', {
 				day_type: 'REST',
@@ -154,10 +152,10 @@ describe('overtime report per catalogue item', () => {
 		const myTotals = byCatalog(my.lines);
 		assert.equal(my.overtimeHours, 16);
 		assert.ok((myTotals.OVERTIME ?? 0) > 0);
-		assert.ok((myTotals.REST_DAY_WORK ?? 0) > 0);
-		assert.ok((myTotals.REST_DAY_OVERTIME ?? 0) > 0);
-		assert.ok((myTotals.HOLIDAY_WORK ?? 0) > 0);
-		assert.ok((myTotals.HOLIDAY_OVERTIME ?? 0) > 0);
+		assert.equal(myTotals.REST_DAY_WORK, 17);
+		assert.equal(myTotals.REST_DAY_OVERTIME, 6);
+		assert.equal(myTotals.HOLIDAY_WORK, 29);
+		assert.equal(myTotals.HOLIDAY_OVERTIME, 15);
 
 		const sgCovered = evalLaw(
 			'SG',
@@ -174,9 +172,9 @@ describe('overtime report per catalogue item', () => {
 		assert.equal(sgExempt.lines.length, 0);
 	});
 
-	it('includes PH NIGHT_SHIFT_DIFFERENTIAL alongside OVERTIME and separates time-off banked hours', () => {
-		// PH is UTC+8: 14:00Z..16:00Z is 22:00..24:00 local time
-		const ph = evalLaw('PH', [
+	it('includes NIGHT_SHIFT_DIFFERENTIAL alongside OVERTIME and separates time-off banked hours', () => {
+		// In the test zone, 14:00Z..16:00Z is 22:00..24:00 local time
+		const ph = evalLaw('ZX', [
 			day('2026-06-03', {
 				day_type: 'WORK',
 				overtime_hours: 2,
@@ -186,9 +184,9 @@ describe('overtime report per catalogue item', () => {
 		]);
 		const phTotals = byCatalog(ph.lines);
 		assert.ok((phTotals.OVERTIME ?? 0) > 0);
-		assert.ok((phTotals.NIGHT_SHIFT_DIFFERENTIAL ?? 0) > 0);
+		assert.equal(phTotals.NIGHT_SHIFT_DIFFERENTIAL, 2);
 
-		const banked = evalLaw('MY', [
+		const banked = evalLaw('ZX', [
 			day('2026-06-03', {
 				day_type: 'WORK',
 				worked_hours: 8,
@@ -455,7 +453,7 @@ const baseSemiMonthly = pack(
 	'PH',
 	'Asia/Manila',
 	{
-		...packTerms(26000),
+		...packTerms(2600),
 		normal_hours_per_day: 8,
 		normal_hours_per_week: 40,
 		normal_days_per_week: 5

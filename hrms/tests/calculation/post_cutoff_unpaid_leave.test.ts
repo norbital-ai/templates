@@ -166,7 +166,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'pre-approved 21–30 Apr NPL seals in April, survives delete/rerun of UNPAID drafts, and never double-deducts in May',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -200,7 +200,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'late 24 Apr NPL keyed after April is PAID is carried once as April’s, even across delete/rerun of UNPAID May',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -232,7 +232,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'early return deletes 27–30 Apr after April PAID, survives deleting UNPAID May + deleting another day + full entry delete in June',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -305,7 +305,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'adding a new 27 Apr slot to an already-sealed 21–24 Apr NPL entry after April PAID carries 27 Apr in May as April’s',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -358,7 +358,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'converting a sealed post-cutoff 21–24 Apr NPL entry to paid ANNUAL_LEAVE after April PAID refunds April NPL and re-seals slots to May cleanly',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -397,7 +397,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 			const MAY_HOLIDAYS = ['2026-05-01', '2026-05-27'];
 			const seed = withCutoff(
 				pack(
-					'MY',
+					'ZH',
 					'Asia/Kuala_Lumpur',
 					packTerms(SALARY, 'MANUAL_LABOUR'),
 					{},
@@ -456,7 +456,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'refuses editing or deleting post-cutoff NPL while April is still UNPAID draft, and handles delete+recreate after PAID with exact net zero in May',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -506,7 +506,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'converting pre-approved post-cutoff paid ANNUAL_LEAVE to NPL after April PAID is carried in May as April’s',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -549,7 +549,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'retroactive salary raise (signed after Apr PAID) re-prices sealed 21–24 Apr NPL and a late 28 Apr NPL, both April’s',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -606,7 +606,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'retroactive termination on 2026-04-25 after April PAID sealed 21–30 Apr NPL does not double-dock post-exit days',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -684,7 +684,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'same-day half-day split: 24 Apr AM sealed in Apr, 24 Apr PM added after Apr PAID, then 24 Apr AM deleted after May PAID (both halves are April’s)',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -754,7 +754,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'cross-tax-year: 21–31 Dec 2025 sealed in Dec 2025 PAID, then 29–31 Dec deleted + late 24 Dec keyed in Jan 2026 stays December’s, through a later January correction',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(3100, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(3100, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -818,7 +818,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'two-month delayed NPL -> ANNUAL_LEAVE conversion (Apr PAID -> May PAID -> convert 21–24 Apr in June) refunds Apr & re-seals cleanly',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -856,7 +856,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'multi-month single-entry split across Apr/May/Jun, then simultaneous deletions in ALL 3 paid months after Jun PAID + delete/rerun Jul',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -927,7 +927,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'partial -> full-unpaid transition after Apr PAID (pre-approved 21–30 Apr + late 01–20 Apr) zeros Apr basic cleanly with zero unsealed leaks',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -957,7 +957,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'pending approval ($approval != null) post-cutoff NPL neither blocks nor deducts in April, and May carries it as April’s once approved after April PAID',
 		() => {
 			const base = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			// the employee team's manager
@@ -1000,7 +1000,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'full-unpaid -> partial transition after May PAID (late Apr carried by full-unpaid May, then May edited partial) refunds May alone in June',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -1054,7 +1054,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'pre-approved 1–21 Apr sealed in Apr, then 22–24 Apr approved after Apr PAID is carried once in May as April’s',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			const upto21 = weekdays('2026-04').filter((d) => d <= '2026-04-21');
@@ -1090,7 +1090,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'pre-approved 1–21 Apr sealed in Apr, then 22–30 Apr completes full month after Apr PAID -> May carries Apr full-unpaid & defers Mar -> May-only replay in Jun never double-deducts 22–30 Apr or drops deferred Mar',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			const upto21 = weekdays('2026-04').filter((d) => d <= '2026-04-21');
@@ -1132,7 +1132,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'three-month split (1–21 Apr in Apr, 22–24 in May, 27–30 in Jun completing full month), then Jul early return (delete 27 Apr) + backdated 1 Apr raise conserves exact NPL',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			const upto21 = weekdays('2026-04').filter((d) => d <= '2026-04-21');
@@ -1194,7 +1194,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'backdated 1 Apr raise after May carried full-unpaid Apr (22–30 Apr sealed to May) never double-prices 22–30 Apr in May back-pay',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			const upto21 = weekdays('2026-04').filter((d) => d <= '2026-04-21');
@@ -1236,7 +1236,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'RECOVERY_CARRIED: retroactive full-month Apr NPL against full-unpaid May floors May net at 0 and recovers cleanly in Jun',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -1265,7 +1265,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'late 25–26 Mar NPL is carried once as March’s by a full-unpaid April, and not again in May or June',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -1289,7 +1289,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'triple-bounce NPL -> ANNUAL_LEAVE -> NPL on post-cutoff 21–24 Apr across Apr/May/Jun preserves exact -400 total',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			return Effect.gen(function* () {
@@ -1332,7 +1332,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		'single entry 15 Apr–15 May (Apr seals 15–30 Apr): deleting 27–30 Apr AND adding 21–25 May before May PAID refunds Apr & seals May cleanly',
 		() => {
 			const seed = withCutoff(
-				pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 				21
 			);
 			const initDays = [
@@ -1401,7 +1401,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 			() => {
 				const MONTHS = ['2026-03', '2026-04', '2026-05', '2026-06', '2026-07'] as const;
 				const seed = withCutoff(
-					pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+					pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 					21
 				);
 				return Effect.gen(function* () {
@@ -1626,7 +1626,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 			() => {
 				const MONTHS = ['2026-03', '2026-04', '2026-05', '2026-06'] as const;
 				const seed = withCutoff(
-					pack('MY', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
+					pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
 					21
 				);
 				return Effect.gen(function* () {

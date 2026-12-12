@@ -98,10 +98,10 @@ export const bookService = Effect.fnUntraced(function* (
 			: typeof firstRequest.target === 'string'
 				? firstRequest.target
 				: firstRequest.target.id;
-	const actKey =
-		requestId !== undefined
-			? `book:request:${requestId}`
-			: `book:${customer.id}:${service.id}:${firstAppointment.slot.start}:${input.repeat}`;
+	// The runtime replays a retry of the same invocation. A later desk booking after
+	// cancellation is a new intent, even for the same customer, service and time.
+	// A portal request carries its own durable identity across separate runs.
+	const options = requestId === undefined ? {} : { key: `book:request:${requestId}` };
 	const { records } = yield* ctx.act(
 		{
 			'bookings.create': [
@@ -127,7 +127,7 @@ export const bookService = Effect.fnUntraced(function* (
 			],
 			...(also.request === undefined ? {} : { 'booking_requests.update': also.request })
 		},
-		{ key: actKey }
+		options
 	);
 	const booking = records.find((record) => record.model === 'bookings');
 	if (booking === undefined) return yield* ctx.refuse('errors.booking_not_created');

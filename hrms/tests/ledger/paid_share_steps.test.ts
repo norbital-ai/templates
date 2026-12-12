@@ -44,8 +44,11 @@ const seedOf = (events: readonly JsonObject[] = []): Seed => {
 	return lawWith(seed, {
 		leave_catalog: {
 			[CODE]: {
+				description: 'Pay by months since illness',
+				subtotal: 'PAID_BASIC',
 				lookup: {
-					...objectValue(LAW.rows.leave_catalog.find((row) => row.code === CODE)?.lookup),
+					unit: 'DAY',
+					window: 'CALENDAR_YEAR',
 					pay_steps: STEPS,
 					opened_by: { LONG_ILLNESS: { days: 0 } }
 				},
@@ -205,7 +208,7 @@ describe('a workplace case', () => {
 					{
 						entity_id: ENTITY,
 						employment_id: idOf('employment', uuid(6)),
-						catalog_code: 'PERSONAL_DATA_BREACH',
+						catalog_code: 'REPORT',
 						kind: 'PERSONAL_DATA_BREACH',
 						opened_on: PlainDate.make('2026-03-02'),
 						inputs: {}
@@ -214,6 +217,17 @@ describe('a workplace case', () => {
 			});
 			yield* t.run_due();
 			assert.deepEqual(yield* ledgerRows(t), []);
-		}).pipe(Effect.provide(workspace({ seed: PLAIN, now: NOW })))
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: lawWith(PLAIN, {
+						workplace_case_catalog: {
+							REPORT: { lookup: {}, description: 'A report without a balance.' }
+						}
+					}),
+					now: NOW
+				})
+			)
+		)
 	);
 });

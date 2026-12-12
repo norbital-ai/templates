@@ -1,6 +1,4 @@
-// The research pipeline end to end: a scripted model answers, the real automation runs over the real law from the
-// public seed, and the ledger shows what was detected, what was not, and what a person may do with it. What research
-// files is a dated change of the law, in force only while its finding is confirmed.
+// Run the research automation against a synthetic rule set, scripted model replies and a local web reader.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import type { Id } from '@norbital-ai/fuselage';
@@ -15,13 +13,59 @@ import {
 	officialSource
 } from '../../src/data/model/statutory_finding/service/research.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { lawAt, refusal, seedLaw, storedQuery, storedReader, workspace } from '../kit.ts';
+import {
+	lawAt,
+	lawWith,
+	uuid,
+	refusal,
+	ruleFixture,
+	storedQuery,
+	storedReader,
+	workspace
+} from '../kit.ts';
 
 const NOW = '2026-11-05T02:00:00.000Z';
 const ENTITY = idOf('entity', '11111111-1111-4111-8111-111111111111');
-/** One jurisdiction's public law, as the release's base pack seeds it, and one company under it. */
+// The URLs exercise the source classifier. WebRead never leaves this test.
+const researchRules = (code: string) => {
+	const base = lawWith(ruleFixture(code), {
+		lookup: { fund_rates: { band: 0.071, ceiling: 0.083 }, unrelated: { role: 'OTHER_ROLE' } },
+		statutory_contribution_catalog: {
+			FUND: {
+				employer_amount: 'return ctx.subtotals.ORDINARY_WAGES * ctx.lookup.fund_rates.band;',
+				references: [{ title: 'Fixture fund rules', url: 'https://www.hasil.gov.my/rules' }]
+			}
+		}
+	});
+	if (code !== 'ZF') return base;
+	return {
+		...base,
+		jurisdiction_change: [
+			...base.jurisdiction_change,
+			{
+				id: uuid(884),
+				jurisdiction_code: code,
+				effective_from: '2027-01-01',
+				law: {
+					lookup: {
+						fund_rates: { band: 0.094, ceiling: 0.108 },
+						unrelated: { role: 'OTHER_ROLE' }
+					},
+					statutory_contribution_catalog: {
+						FUND: {
+							description: 'Second band starts in January 2027',
+							references: [
+								{ title: 'Revised fund schedule', url: 'https://www.hasil.gov.my/schedule' }
+							]
+						}
+					}
+				}
+			}
+		]
+	};
+};
 const law = (code: string) => ({
-	...seedLaw(code),
+	...researchRules(code),
 	entity: [{ id: ENTITY, name: 'Entity', settings_code: code, time_zone: 'Asia/Kuala_Lumpur' }],
 	pay_group: [
 		{
@@ -49,15 +93,15 @@ const law = (code: string) => ({
 /** A value under these keys, wherever one of them is missing. */
 const at = (value: unknown, ...path: readonly string[]): unknown =>
 	path.reduce<unknown>((held, key) => (isJsonObject(held) ? held[key] : undefined), value);
-const EPF = ['statutory_contribution_catalog', 'EPF', 'lookup'] as const;
+const FUND = ['statutory_contribution_catalog', 'FUND', 'lookup'] as const;
 /** The row's table as the fixture's law holds it today: a change to one value carries the rest of it. */
 const HELD_LOOKUP = at(
-	lawAt('MY', NOW.slice(0, 10)).rows.statutory_contribution_catalog.find(
-		(row) => row.code === 'EPF'
+	lawAt('ZZ', NOW.slice(0, 10)).rows.statutory_contribution_catalog.find(
+		(row) => row.code === 'FUND'
 	),
 	'lookup'
 );
-const HELD = at(HELD_LOOKUP, 'employee_rate');
+const HELD = at(HELD_LOOKUP, 'rate');
 const answer = (value: unknown) => ({
 	content: JSON.stringify(value),
 	tool_calls: [],
@@ -92,8 +136,8 @@ const finding = (over: object = {}) => ({
 	...over
 });
 const rate = (over: object = {}) => ({
-	row_code: 'EPF',
-	field_path: 'lookup.employee_rate',
+	row_code: 'FUND',
+	field_path: 'lookup.rate',
 	new_value: 0.12,
 	effective_from: '2027-03-01',
 	...over
@@ -125,9 +169,9 @@ const rateOn = (t: Kit, on: string) =>
 	lawOf(t, on).pipe(
 		Effect.map((found) =>
 			at(
-				found.rows.statutory_contribution_catalog.find((row) => row.code === 'EPF'),
+				found.rows.statutory_contribution_catalog.find((row) => row.code === 'FUND'),
 				'lookup',
-				'employee_rate'
+				'rate'
 			)
 		)
 	);
@@ -144,7 +188,7 @@ const web = (pages: { readonly [url: string]: string }) =>
 const scenario = (
 	turns: readonly Turn[],
 	body: (t: Kit) => Effect.Effect<void, unknown>,
-	code = 'MY',
+	code = 'ZZ',
 	pages: { readonly [url: string]: string } = {}
 ) =>
 	Effect.gen(function* () {
@@ -179,7 +223,7 @@ const first = <A>(rows: readonly A[]): A => {
 	if (row === undefined) throw new Error('no row');
 	return row;
 };
-const research = (t: Kit, input: { code: string } = { code: 'MY' }) =>
+const research = (t: Kit, input: { code: string } = { code: 'ZZ' }) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((admin) => admin.run('statutory_research', input, JobResult)),
 		Effect.andThen(t.run_due())
@@ -214,7 +258,7 @@ describe('statutory research', () => {
 				assert.equal(changes[0]?.effective_from, '2027-03-01');
 				// the patch names the one lookup key that changed
 				assert.deepEqual(changes[0]?.law, {
-					statutory_contribution_catalog: { EPF: { lookup: { employee_rate: 0.12 } } }
+					statutory_contribution_catalog: { FUND: { lookup: { rate: 0.12 } } }
 				});
 				// filed, not in force
 				assert.equal(yield* rateOn(t, '2027-03-01'), HELD);
@@ -279,7 +323,7 @@ describe('statutory research', () => {
 									depends_on: [],
 									subtotal: 'BASIC',
 									employer_cost_subtotal: 'BASIC',
-									lookup: { employee_rate: 0.12 },
+									lookup: { rate: 0.12 },
 									eligibility: 'return true;',
 									employee_amount: 'return 0;',
 									employer_amount: 'return 0;'
@@ -416,7 +460,7 @@ describe('statutory research', () => {
 							changes.map((row) => [
 								row.finding_id,
 								row.effective_from,
-								at(row.law, ...EPF, 'employee_rate')
+								at(row.law, ...FUND, 'rate')
 							]),
 							[
 								[first(findings).id, '2027-03-01', 0.12],
@@ -525,9 +569,9 @@ describe('statutory research', () => {
 					yield* t.run_due();
 					const asked = (t.fakes.ai?.requests ?? []).map((request) => JSON.stringify(request));
 					assert.equal(asked.length, AGENTS);
-					assert.ok(asked.every((prompt) => prompt.includes('# MY/')));
+					assert.ok(asked.every((prompt) => prompt.includes('# ZZ/')));
 					assert.ok(
-						FAMILIES.every((family) => asked.some((prompt) => prompt.includes(`# MY/${family}:`)))
+						FAMILIES.every((family) => asked.some((prompt) => prompt.includes(`# ZZ/${family}:`)))
 					);
 				})
 			)
@@ -541,11 +585,11 @@ describe('statutory research', () => {
 					yield* research(t);
 					const prompt = (t.fakes.ai?.requests ?? [])
 						.map((request) => JSON.stringify(request))
-						.find((asked) => asked.includes('# MY/statutory_contribution_catalog:'));
+						.find((asked) => asked.includes('# ZZ/statutory_contribution_catalog:'));
 					assert.ok(prompt !== undefined);
 					assert.ok(prompt.includes('The values of statutory_contribution_catalog in force'));
-					assert.ok(prompt.includes('new_entrant_senior_age'), 'the row values');
-					assert.ok(prompt.includes('Act 452'), 'the row citations');
+					assert.ok(prompt.includes('0.05'), 'the row values');
+					assert.ok(prompt.includes('Fixture fund rules'), 'the row citations');
 				})
 			)
 	);
@@ -558,10 +602,10 @@ describe('statutory research', () => {
 					...round(
 						found(
 							finding({
-								instrument: 'CPF Board 2027',
-								title: 'Check 2027 CPF',
+								instrument: 'Fund Board 2027',
+								title: 'Check 2027 Fund',
 								families: ['jurisdiction'],
-								source_urls: ['https://www.cpf.gov.sg/rates']
+								source_urls: ['https://www.hasil.gov.my/schedule']
 							})
 						)
 					),
@@ -569,10 +613,10 @@ describe('statutory research', () => {
 				],
 				(t) =>
 					Effect.gen(function* () {
-						yield* research(t, { code: 'SG' });
+						yield* research(t, { code: 'ZF' });
 						const requests = (t.fakes.ai?.requests ?? []).map((request) => JSON.stringify(request));
 						const jurisdictionPrompt = requests.find((asked) =>
-							asked.includes('# SG/jurisdiction:')
+							asked.includes('# ZF/jurisdiction:')
 						);
 						assert.ok(jurisdictionPrompt !== undefined);
 						assert.ok(
@@ -580,11 +624,11 @@ describe('statutory research', () => {
 							'discovery prompt includes scheduled section'
 						);
 						assert.ok(
-							jurisdictionPrompt.includes('0.355') && jurisdictionPrompt.includes('0.26'),
-							'discovery prompt includes 2027-01-01 cpf_rates values'
+							jurisdictionPrompt.includes('0.094') && jurisdictionPrompt.includes('0.108'),
+							'discovery prompt includes 2027-01-01 fund_rates values'
 						);
 						const contribPrompt = requests.find((asked) =>
-							asked.includes('# SG/statutory_contribution_catalog:')
+							asked.includes('# ZF/statutory_contribution_catalog:')
 						);
 						assert.ok(contribPrompt !== undefined);
 						assert.ok(
@@ -593,50 +637,47 @@ describe('statutory research', () => {
 							)
 						);
 						assert.ok(
-							contribPrompt.includes('senior workers from 1 January 2027') &&
-								contribPrompt.includes('35.5 (16.5 employer, 19 employee)'),
+							contribPrompt.includes('Second band starts in January 2027') &&
+								contribPrompt.includes('Revised fund schedule'),
 							'catalogue discovery prompt includes its 2027-01-01 patch'
 						);
 						assert.ok(
-							!contribPrompt.includes('SECURITY_OUTSOURCED_SUPERVISOR'),
+							!contribPrompt.includes('OTHER_ROLE'),
 							'catalogue prompt stays scoped to its family'
 						);
 						const draftPrompt = requests.find((asked) =>
-							asked.includes('# SG · jurisdiction: Check 2027 CPF')
+							asked.includes('# ZF · jurisdiction: Check 2027 Fund')
 						);
 						assert.ok(draftPrompt !== undefined);
 						assert.ok(
 							draftPrompt.includes('Scheduled changes already filed for jurisdiction') &&
-								draftPrompt.includes('0.355'),
+								draftPrompt.includes('0.094'),
 							'drafting prompt includes scheduled future patches'
 						);
 					}),
-				'SG'
+				'ZF'
 			)
 	);
 
 	it.live(
-		"a catalogue agent sees the shared lookup its rows read and the change already filed to it: Singapore's 2027 CPF rates are no finding",
+		'a catalogue agent sees the shared lookup its rows read and the change already filed to it: previously scheduled fund rates are no finding',
 		() =>
 			scenario(
 				round(),
 				(t) =>
 					Effect.gen(function* () {
-						yield* research(t, { code: 'SG' });
+						yield* research(t, { code: 'ZF' });
 						const prompt = (t.fakes.ai?.requests ?? [])
 							.map((request) => JSON.stringify(request))
-							.find((asked) => asked.includes('# SG/statutory_contribution_catalog:'));
+							.find((asked) => asked.includes('# ZF/statutory_contribution_catalog:'));
 						assert.ok(prompt !== undefined);
 						assert.ok(prompt.includes('The shared `lookup` these rows read'), 'what its rows read');
-						assert.ok(prompt.includes('r15_total: 0.34'), 'the rate in force today');
-						assert.ok(prompt.includes('r15_total: 0.355'), 'the 2027 rate already filed');
-						assert.ok(
-							!prompt.includes('SECURITY_OUTSOURCED_SUPERVISOR'),
-							'only what its rows read'
-						);
+						assert.ok(prompt.includes('band: 0.071'), 'the rate in force today');
+						assert.ok(prompt.includes('band: 0.094'), 'the 2027 rate already filed');
+						assert.ok(!prompt.includes('OTHER_ROLE'), 'only what its rows read');
 						assert.deepEqual((yield* ledger(t)).findings, []);
 					}),
-				'SG'
+				'ZF'
 			)
 	);
 
@@ -646,11 +687,11 @@ describe('statutory research', () => {
 				...round(
 					found(
 						finding({
-							instrument: 'CPF senior worker rates 2027',
-							title: 'CPF rates for senior workers',
+							instrument: 'Fund senior worker rates 2027',
+							title: 'Fund rates for senior workers',
 							families: ['jurisdiction'],
-							source_urls: ['https://www.cpf.gov.sg/rates'],
-							source_quote: 'Above 55 to 60: 35.5 (16.5 employer, 19 employee)'
+							source_urls: ['https://www.hasil.gov.my/schedule'],
+							source_quote: 'Revised fund schedule gives a band of 9.4%'
 						})
 					)
 				),
@@ -658,8 +699,8 @@ describe('statutory research', () => {
 					changes: [
 						{
 							row_code: null,
-							field_path: 'lookup.cpf_rates.r15_total',
-							new_value: 0.355,
+							field_path: 'lookup.fund_rates.band',
+							new_value: 0.094,
 							effective_from: '2027-01-01'
 						}
 					]
@@ -667,16 +708,16 @@ describe('statutory research', () => {
 			],
 			(t) =>
 				Effect.gen(function* () {
-					yield* research(t, { code: 'SG' });
+					yield* research(t, { code: 'ZF' });
 					const { findings, changes } = yield* ledger(t);
 					assert.deepEqual(changes, []);
 					assert.equal(first(findings).status, 'REJECTED');
 					assert.match(
 						String(first(findings).notes),
-						/No change, SG\/jurisdiction: the law already holds/
+						/No change, ZF\/jurisdiction: the law already holds/
 					);
 				}),
-			'SG'
+			'ZF'
 		)
 	);
 
@@ -696,7 +737,7 @@ describe('statutory research', () => {
 						assert.equal(first(findings).status, 'REJECTED');
 						assert.match(
 							String(first(findings).notes),
-							/No change, MY\/statutory_contribution_catalog: Act A2001 sets no contribution rate\./
+							/No change, ZZ\/statutory_contribution_catalog: Act A2001 sets no contribution rate\./
 						);
 					})
 			)
@@ -720,8 +761,8 @@ describe('statutory research', () => {
 						assert.deepEqual(changes, []);
 						assert.equal(first(findings).status, 'PROPOSED');
 						const notes = String(first(findings).notes);
-						assert.match(notes, /No change, MY\/statutory_contribution_catalog:/);
-						assert.match(notes, /No change, MY\/jurisdiction:/);
+						assert.match(notes, /No change, ZZ\/statutory_contribution_catalog:/);
+						assert.match(notes, /No change, ZZ\/jurisdiction:/);
 					})
 			)
 	);
@@ -746,7 +787,7 @@ describe('statutory research', () => {
 						assert.equal(first(findings).status, 'PROPOSED');
 						assert.match(
 							String(first(findings).notes),
-							/Not drafted, MY\/statutory_contribution_catalog: .*Section 43 sets no rate/
+							/Not drafted, ZZ\/statutory_contribution_catalog: .*Section 43 sets no rate/
 						);
 					})
 			)
@@ -772,7 +813,7 @@ describe('statutory research', () => {
 						yield* research(t);
 						const draft = (t.fakes.ai?.requests ?? [])
 							.map((request) => JSON.stringify(request))
-							.find((asked) => asked.includes('# MY · statutory_contribution_catalog:'));
+							.find((asked) => asked.includes('# ZZ · statutory_contribution_catalog:'));
 						assert.ok(draft !== undefined);
 						assert.ok(
 							draft.includes('The employee rate becomes 12% from 1 March 2027.'),
@@ -789,7 +830,7 @@ describe('statutory research', () => {
 						assert.ok(!draft.includes('A news story'), 'an unofficial page is not read');
 						assert.equal((yield* ledger(t)).changes.length, 1);
 					}),
-				'MY',
+				'ZZ',
 				{
 					[OFFICIAL]: `${filler}The employee rate becomes 12% from 1 March 2027.\n${filler}`,
 					'https://example.com/news': 'A news story'

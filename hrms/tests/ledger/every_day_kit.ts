@@ -1,11 +1,11 @@
-// The amount a person is owed is right at any moment: one person under a seeded law, a year and more of days one by
+// The amount a person is owed is right at any moment: one person under a fixture law, a year and more of days one by
 // one through the real sync. Two files walk it, a newcomer's first year and a long-server's, so both run at once.
 // Each day begins, what is due runs, and then a sync started by hand must find nothing to write: the balance already
 // holds what it would say. On some days HR records a fact (a child, a gender, an event, terms or parameters dated
 // ahead, a day of leave today or in a year not opened yet), and the same holds once its own sync has run. No leave
 // year ever has more annual leave taken of it than it holds by that day. Nothing here states a country's figure: the
 // sync is asked whether it agrees with itself, every day.
-// Replay with HR_SEED=<n>, soak with HR_DAYS=<n> or HR_LAWS=all.
+// Replay with HR_SEED=<n>, vary the walk with HR_DAYS=<n>.
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -17,6 +17,7 @@ import { idOf, objectValue } from '../../src/lib/reads.ts';
 import {
 	ENTITY,
 	accountsIn,
+	fixtureCodes,
 	lawAt,
 	leaveCreate,
 	ledgerRows,
@@ -34,22 +35,6 @@ const SEED = Number(process.env['HR_SEED'] ?? 5);
 const DAYS = Number(process.env['HR_DAYS'] ?? 400);
 const FIRST = '2026-02-03';
 const EMPLOYMENT = idOf('employment', uuid(6));
-/** A law whose year counts by service, one that earns by the month, one with its own rules; every seeded law to soak. */
-const LAWS: readonly (readonly [code: string, zone: string, category?: string])[] = [
-	['SG', 'Asia/Singapore'],
-	['MY', 'Asia/Kuala_Lumpur', 'MANUAL_LABOUR'],
-	['VN', 'Asia/Ho_Chi_Minh'],
-	...(process.env['HR_LAWS'] === 'all'
-		? ([
-				['CN', 'Asia/Shanghai'],
-				['ID', 'Asia/Jakarta'],
-				['JP', 'Asia/Tokyo'],
-				['PH', 'Asia/Manila'],
-				['TH', 'Asia/Bangkok'],
-				['TW', 'Asia/Taipei']
-			] as const)
-		: [])
-];
 /** mulberry32: the same draws for a seed everywhere. */
 const dice = (seed: number) => {
 	let state = seed;
@@ -89,7 +74,7 @@ const tried = <A, E extends { readonly _tag: string }, R>(act: Effect.Effect<A, 
 
 /** Each law's walk for one kind of person: hired within the last 200 days, or up to some years back. */
 export const everyDay = (who: 'newcomer' | 'long-server') => {
-	for (const [code, zone, category] of LAWS)
+	for (const code of fixtureCodes())
 		it.live(
 			`${code}: ${DAYS} days, one by one, with what HR records along the way`,
 			() => {
@@ -100,7 +85,7 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 					-(who === 'newcomer' ? roll.below(200) : 400 + roll.below(2400))
 				);
 				const seed = hiredOn(
-					pack(code, zone, packTerms(4000, category), {}, [], []),
+					pack(code, 'Asia/Kuala_Lumpur', packTerms(4000), {}, [], []),
 					hired,
 					roll.next() < 0.5 ? 'MALE' : 'FEMALE'
 				);
@@ -147,6 +132,22 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 							for (const [period, held] of Object.entries(
 								(yield* accountsIn(t)).leave?.['ANNUAL_LEAVE'] ?? {}
 							)) {
+								const posted = ledger.filter(
+									(row) => row.code === 'ANNUAL_LEAVE' && row.period === period
+								);
+								for (const measure of ['entitled', 'carried', 'used'] as const) {
+									const expected = posted
+										.filter((row) => row.measure === measure)
+										.reduce(
+											(sum, row) =>
+												sum + (row.operation === 'DEDUCT' ? -1 : 1) * Number(row.amount),
+											0
+										);
+									assert.ok(
+										Math.abs((held[measure] ?? 0) - expected) < 1e-8,
+										`${code} seed ${SEED}, ${period}, ${measure} after ${when}: ledger ${expected} differs from balance`
+									);
+								}
 								const taken = ledger
 									.filter(
 										(row) =>

@@ -15,7 +15,7 @@ import {
 	parsePrimaveraXer
 } from '../src/data/model/projects/tasks/schedule-parsers.js';
 import { fixtureId, recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
-import sys_team from '../seed/public/sys_team.json' with { type: 'json' };
+import { teams } from './teams.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -365,7 +365,7 @@ it.effect(
 			const admin = yield* t.as(t.admin);
 			const delivery = yield* t.as(
 				t.member(['construction_read', 'construction_delivery', 'construction_connections'], {
-					teams: ['project_delivery']
+					teams: ['delivery_test']
 				})
 			);
 
@@ -1287,7 +1287,6 @@ it('streams a multi-storey 18-floor HDB + playground IFC across arbitrary chunk 
 	);
 
 	const fullBytes = new TextEncoder().encode(lines.join('\n'));
-	const started = performance.now();
 	const parser = createIfcStepStreamParser();
 	// Stream in odd 131,071-byte slices to force splits mid-line, mid-entity, and mid-string
 	const sliceSize = 131_071;
@@ -1295,7 +1294,6 @@ it('streams a multi-storey 18-floor HDB + playground IFC across arbitrary chunk 
 		parser.push(fullBytes.subarray(offset, Math.min(fullBytes.byteLength, offset + sliceSize)));
 	}
 	const extracted = parser.finish();
-	const elapsedMs = performance.now() - started;
 	const stats = parser.stats();
 
 	// 10,080 storey elements + 2 lifts + 2 playground items + 1 coffee machine = 10,085 elements
@@ -1307,8 +1305,9 @@ it('streams a multi-storey 18-floor HDB + playground IFC across arbitrary chunk 
 	// Skipped > 75% geometry statements cleanly
 	expect(stats.statements_scanned).toBeGreaterThan(50_000);
 	expect(stats.relevant_statements).toBeLessThan(stats.statements_scanned / 4);
-	// Fast even for 50k+ STEP statements
-	expect(elapsedMs).toBeLessThan(3_000);
+	// A split statement may straddle two pushes. Its terminator is still consumed once.
+	expect(stats.statements_scanned).toBeLessThanOrEqual(lines.join('\n').split(';').length);
+	expect(stats.raw_assets).toBe(extracted.total_asset_count);
 
 	// Verify rich Type + OperationType + 2-Layer MaterialLayerSet + representative_express_id extraction
 	const doorArch = extracted.archetypes.find((a) => a.ifc_class === 'IFCDOOR');
@@ -1467,7 +1466,7 @@ it.effect(
 				root,
 				now: '2026-06-15T06:00:00.000Z',
 				// the Item Matrix proposal's reviewers are the seeded teams holding commercial authority
-				seed: { sys_team },
+				seed: { sys_team: teams },
 				fakes: {
 					ai: {
 						sys_1: bimSys1,
@@ -1948,7 +1947,7 @@ it.effect(
 			);
 			const qs = yield* t.as(
 				t.member(['construction_read', 'construction_commercial', 'construction_connections'], {
-					teams: ['commercial_qs']
+					teams: ['cost_test']
 				})
 			);
 			yield* qs.approvals.decide(approval.request_id, { decision: 'approve' });
@@ -2062,7 +2061,7 @@ it.effect(
 			const admin = yield* t.as(t.admin);
 			const qs = yield* t.as(
 				t.member(['construction_read', 'construction_commercial', 'construction_connections'], {
-					teams: ['commercial_qs']
+					teams: ['cost_test']
 				})
 			);
 

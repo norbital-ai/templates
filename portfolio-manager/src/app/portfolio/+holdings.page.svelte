@@ -47,6 +47,7 @@
 					kind: { kind: 'money', currency: baseCurrency, optional: true },
 					align: 'end'
 				},
+				'price_updated_at',
 				'live_change_pct',
 				'change_1m_pct',
 				'trend',

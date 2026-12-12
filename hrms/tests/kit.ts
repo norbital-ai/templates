@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
 	JobResult,
@@ -33,6 +33,51 @@ import { inForce } from '../src/lib/dated.ts';
 import { lawsOf, type Law } from '../src/data/model/jurisdiction/service/law.ts';
 import { verify } from './integrity_oracle.ts';
 
+// Roles and hierarchy belong to the test. A release may change its starter teams independently.
+const testTeams = [
+	{ id: 'senior_management', name: 'Directors', policies: ['senior_management'] },
+	{
+		id: 'manager',
+		name: 'Regional review',
+		parent: 'senior_management',
+		policies: ['employee', 'manager']
+	},
+	{ id: 'supervisor', name: 'Dispatch', parent: 'manager', policies: ['employee', 'supervisor'] },
+	{
+		id: 'production_manager',
+		name: 'Shift review',
+		parent: 'manager',
+		policies: ['employee', 'supervisor']
+	},
+	{ id: 'employee', name: 'Workshop', parent: 'production_manager', policies: ['employee'] },
+	{
+		id: 'team_leader',
+		name: 'Crew leads',
+		parent: 'production_manager',
+		policies: ['employee', 'team_leader']
+	},
+	{
+		id: 'hr_manager',
+		name: 'People review',
+		parent: 'senior_management',
+		policies: ['hr_manager']
+	},
+	{ id: 'hr_controller', name: 'Payroll', parent: 'hr_manager', policies: ['hr_controller'] },
+	{
+		id: 'entity_hr_controller',
+		name: 'Local payroll',
+		parent: 'hr_manager',
+		policies: ['entity_hr_controller']
+	},
+	{
+		id: 'manager_hr_controller',
+		name: 'Payroll review',
+		parent: 'hr_manager',
+		policies: ['hr_controller']
+	},
+	{ id: 'attendance_kiosk', name: 'Time station', policies: ['kiosk'] }
+];
+
 /** One scoped real workspace over this template's source, seeded by the rows a test writes. */
 export const workspace = <P extends TestPorts = never>(
 	options: Omit<
@@ -47,8 +92,7 @@ export const workspace = <P extends TestPorts = never>(
 			? {}
 			: {
 					seed: {
-						// the template's own teams: a seeded member's `team` and a flow's approvers are these rows
-						sys_team: rowsOf(join(process.cwd(), 'seed/public/sys_team.json')),
+						sys_team: testTeams,
 						...options.seed,
 						// a seeded person carries the number the database would have counted
 						...(options.seed.employee_profile === undefined
@@ -204,24 +248,244 @@ export const WORK = uuid(11),
 	OFF = uuid(13);
 const rowsOf = (path: string): readonly JsonObject[] =>
 	Schema.decodeUnknownSync(Schema.Array(JsonObject))(JSON.parse(readFileSync(path, 'utf8')));
-/**
- * A jurisdiction's seeded law: its row and its dated changes, oldest first. The test pack (`seed/test`) comes before the
- * public seed: `ZZ` is its one small neutral law, for a test that asserts no figure, duty or rule of a real one.
- */
-export const seedLaw = (code: string) => {
-	const test = join(process.cwd(), 'seed/test/jurisdiction', code);
-	const root = existsSync(test) ? test : join(process.cwd(), 'seed/public/jurisdiction', code);
+// The identifier a test supplies distinguishes its entities. It never selects a published rate table.
+const fixtureRoot = join(process.cwd(), 'seed/test/jurisdiction/ZZ');
+const baseJurisdiction = rowsOf(join(fixtureRoot, 'jurisdiction.json'));
+const baseChanges = rowsOf(join(fixtureRoot, 'jurisdiction_change.json'));
+export const fixtureCodes = () => ['ZZ', 'ZC', 'ZM'] as const;
+
+const premium = (description: string, perDay: string, lookup: JsonObject = {}) => ({
+	lookup,
+	subtotal: 'ORDINARY_WAGES',
+	direction: 'ADD',
+	description,
+	conversion: 'return sum(ctx.work.days.map(day => ' + perDay + '));'
+});
+
+const shiftPremiums = {
+	REST_DAY_WORK: premium(
+		'Rest day worked',
+		"day.day_type === 'REST' && !day.holiday_kind && day.worked_hours > 0 ? 17 : 0"
+	),
+	REST_DAY_OVERTIME: premium(
+		'Extra hours on a rest day',
+		"day.day_type === 'REST' && !day.holiday_kind ? Math.max(day.worked_hours - 8, 0) * 3 : 0"
+	),
+	HOLIDAY_WORK: premium('Holiday worked', 'day.holiday_kind && day.worked_hours > 0 ? 29 : 0'),
+	HOLIDAY_OVERTIME: premium(
+		'Extra hours on a holiday',
+		'day.holiday_kind ? day.overtime_hours * 5 : 0'
+	),
+	NIGHT_SHIFT_DIFFERENTIAL: premium(
+		'Work after 14:00 UTC',
+		`sum(day.intervals.map(span =>
+	 Math.max(0, span.end - Math.max(span.start, Math.floor(span.start / 86400000) * 86400000 + 50400000)) / 3600000))`,
+		{ multiplier: 1, night_from: '14:00', night_to: '00:00' }
+	)
+};
+
+// The same ceiling with a different exemption or final-pay policy.
+const recoveryRules = (code: 'ZQ' | 'ZR' | 'ZS'): JsonObject => {
+	const cap = {
+		share: 0.5,
+		exempt_codes: ['TAX', 'FUND', 'NPL', ...(code === 'ZR' ? ['SALARY_ADVANCE'] : [])],
+		final_pay: code === 'ZS' ? 'capped' : 'exempt'
+	};
 	return {
-		jurisdiction: rowsOf(join(root, 'jurisdiction.json')),
-		jurisdiction_change: rowsOf(join(root, 'jurisdiction_change.json'))
+		deduction_cap: cap,
+		loan_catalog: {
+			SALARY_ADVANCE: { lookup: {}, subtotal: 'NET', description: 'Advance' },
+			STAFF_LOAN: { lookup: {}, subtotal: 'NET', description: 'Equipment loan' }
+		},
+		adhoc_catalog: {
+			DAMAGE_RECOVERY: {
+				lookup: {},
+				subtotal: 'NET',
+				direction: 'DEDUCT',
+				party: 'EMPLOYEE',
+				description: 'Recovery',
+				conversion: 'return ctx.entry.quantity;'
+			}
+		},
+		registered_rule: {
+			DEDUCTION_LIMIT: {
+				name: 'Recovery limit',
+				target_collection: 'payroll_run',
+				events: ['update'],
+				condition: "return ctx.entry.state === 'PAID';",
+				reads: {
+					payslip: {
+						where: { payroll_run_id: { eq: { var: 'ctx.entry.id' } } },
+						fields: ['employment_id', 'period', 'gross_earnings', 'breakdown'],
+						limit: 1000
+					},
+					employment: {
+						where: { entity_id: { eq: { var: 'ctx.entry.entity_id' } } },
+						fields: ['employee_number', 'effective_range'],
+						limit: 1000
+					}
+				},
+				validate: `const cap = ctx.lookup.deduction_cap;
+						const problems = ctx.reads.payslip.map(slip => {
+							const total = sum(slip.breakdown.lines.filter(line =>
+								line.party === 'EMPLOYEE' && line.direction === 'DEDUCT' && !cap.exempt_codes.includes(line.code)
+							).map(line => Number(line.amount)));
+							const limit = Number(slip.gross_earnings) * cap.share;
+							if (total <= limit) return '';
+							const person = ctx.reads.employment.find(row => row.id === slip.employment_id);
+							const exit = get(person, 'effective_range.to', null);
+							if (cap.final_pay === 'exempt' && exit && exit.slice(0, 7) === slip.period) return '';
+							return get(person, 'employee_number', '') + ' ' + total.toFixed(2) + ' > 50% cap ' + String(limit);
+						}).filter(problem => problem !== '');
+						return problems.length === 0 ? true : 'monthly deduction cap exceeded for ' + problems.join(', ') + '. Delete this unpaid run and reduce the recovery.';`
+			}
+		}
 	};
 };
-/** Every seeded jurisdiction's code. */
-export const seededLaws = (): readonly string[] =>
-	readdirSync(join(process.cwd(), 'seed/public/jurisdiction'));
-/** The seeded law of a jurisdiction as it stands on a day. */
+
+const sharedParentalLeave: JsonObject = {
+	leave_catalog: {
+		SHARED_PARENTAL_LEAVE: {
+			description: 'Grant in working weeks per birth.',
+			subtotal: 'WAGE_ARREARS',
+			paid_share: '1',
+			lookup: {
+				unit: 'DAY',
+				window: 'EVENT',
+				opened_by: { CHILD_BIRTH: {} },
+				entitlement: `const stint = ctx.subject.employment;
+						if (calendar_completed_months(stint.service_started_on, ctx.event.on) < 3) return 0;
+						const limit = ctx.event.on < '2026-04-01' ? 6 : 10;
+						const weeks = get(stint, 'statutory_parameters.shared_parental_leave_weeks', limit / 2);
+						return Math.min(limit, weeks) * stint.terms.normal_days_per_week;`
+			}
+		}
+	},
+	registered_effect: {
+		POOL_USED: {
+			name: 'Pool used',
+			description: 'One filing on exhaustion.',
+			lookup: {},
+			source_collection: 'leave_catalog_entry',
+			events: ['create', 'update'],
+			target_collection: 'obligation',
+			target_action: 'create',
+			reads: {
+				employee_balance: {
+					where: { employee_id: { eq: { var: 'ctx.subject.employee.id' } } },
+					fields: ['account'],
+					limit: 1
+				},
+				leave_catalog_entry_day: {
+					where: { leave_entry_id: { eq: { var: 'ctx.entry.id' } } },
+					fields: ['incurred_on'],
+					limit: 100
+				},
+				obligation: {
+					where: { employment_id: { eq: { var: 'ctx.entry.employment_id' } } },
+					fields: ['occurrence_key'],
+					limit: 100
+				}
+			},
+			condition: "return ctx.entry.catalog_code === 'SHARED_PARENTAL_LEAVE';",
+			effects: `const balance = first(ctx.reads.employee_balance);
+					const windows = get(balance, 'account.leave.SHARED_PARENTAL_LEAVE', {});
+					const days = ctx.reads.leave_catalog_entry_day.map(row => row.incurred_on).toSorted();
+					if (days.length === 0) return [];
+					return Object.keys(windows).filter(window => {
+						const held = windows[window];
+						return held.entitled > 0 && held.used >= held.entitled &&
+							!ctx.reads.obligation.some(row => row.occurrence_key === 'ZP:POOL_USED:' + ctx.entry.employment_id + ':' + window);
+					}).map(window => ({ entity_id: ctx.entry.entity_id, employment_id: ctx.entry.employment_id,
+						employee_id: ctx.subject.employee.id, due_on: add_months(days.at(-1), 3), title: 'File usage',
+						occurrence_key: 'ZP:POOL_USED:' + ctx.entry.employment_id + ':' + window }));`
+		}
+	}
+};
+const familyLeave: JsonObject = {
+	leave_catalog: {
+		MATERNITY_LEAVE: {
+			subtotal: 'WAGE_ARREARS',
+			paid_share: '1',
+			description: 'Grant keyed to the birth date.',
+			lookup: {
+				unit: 'DAY',
+				window: 'EVENT',
+				opened_by: { CHILD_BIRTH: {} },
+				grant_days: 31,
+				entitlement:
+					"return ctx.subject.employment.payroll.gender === 'FEMALE' ? ctx.lookup.grant_days : 0;"
+			}
+		},
+		HOSPITALIZATION_LEAVE: {
+			subtotal: 'WAGE_ARREARS',
+			paid_share: '1',
+			description: 'Calendar grant for inpatient care.',
+			lookup: {
+				unit: 'DAY',
+				window: 'CALENDAR_YEAR',
+				grant_days: 18,
+				entitlement: 'return ctx.lookup.grant_days;'
+			}
+		},
+		PATERNITY_LEAVE: {
+			subtotal: 'WAGE_ARREARS',
+			paid_share: '1',
+			description: 'Grant per birth.',
+			lookup: {
+				unit: 'DAY',
+				window: 'EVENT',
+				opened_by: { CHILD_BIRTH: {} },
+				grant_days: 5,
+				entitlement:
+					"return ctx.subject.employment.payroll.gender === 'MALE' ? ctx.lookup.grant_days : 0;"
+			}
+		}
+	}
+};
+
+/** Test-only variants of the same base. An arbitrary company code never imports a real law. */
+export const ruleFixture = (code: string) => {
+	const jurisdiction = baseJurisdiction.map((row): JsonObject => ({ ...row, code }));
+	const changes = baseChanges.map((row): JsonObject => ({ ...row, jurisdiction_code: code }));
+	const shaped = { jurisdiction, jurisdiction_change: changes };
+	if (code === 'ZQ' || code === 'ZR' || code === 'ZS') return lawWith(shaped, recoveryRules(code));
+	if (code === 'ZP') return lawWith(shaped, sharedParentalLeave);
+	if (code === 'ZL') return lawWith(shaped, familyLeave);
+	if (code === 'ZX') return lawWith(shaped, { overtime_catalog: shiftPremiums });
+	if (code === 'ZH')
+		return lawWith(shaped, { conversions: { paid_holidays_on_approved_unpaid_leave: true } });
+	if (code === 'ZD' || code === 'ZW')
+		return lawWith(shaped, {
+			conversions: { proration: code === 'ZD' ? 'DAY_RATE' : 'WORKING_DAYS' }
+		});
+	if (code !== 'ZC' && code !== 'ZM') return shaped;
+	const terms =
+		code === 'ZC'
+			? { window: 'CALENDAR_YEAR', entitlement: 'return 13;' }
+			: { window: 'CALENDAR_YEAR', entitlement: 'return Number(ctx.as_of.slice(5, 7));' };
+	const seed = lawWith(shaped, {
+		// Calendar entitlements have no service-year absence or forfeiture test.
+		registered_rule: { ANNUAL_LEAVE_SERVICE: null },
+		leave_catalog: { ANNUAL_LEAVE: { lookup: { unit: 'DAY', ...terms } } }
+	});
+	if (code === 'ZC') return seed;
+	return {
+		jurisdiction,
+		jurisdiction_change: [
+			...seed.jurisdiction_change,
+			{
+				id: uuid(9701),
+				jurisdiction_code: code,
+				effective_from: '2026-07-01',
+				law: { statutory_contribution_catalog: { FUND: { lookup: { rate: 0.081 } } } }
+			}
+		]
+	};
+};
+/** The test rules in force on one date. */
 export const lawAt = (code: string, day: string): Law => {
-	const law = lawsOf(seedLaw(code))(code, day);
+	const law = lawsOf(ruleFixture(code))(code, day);
 	if (law === undefined) throw new Error(`No ${code} law on ${day}`);
 	return law;
 };
@@ -272,7 +536,7 @@ type Day = {
 	readonly overtime?: number;
 };
 type Holiday = { readonly date: string; readonly kind: string };
-/** One jurisdiction's seeded law (`seedLaw`) plus one employee, one roster and the holidays of a month. */
+/** One synthetic law (`ruleFixture`) plus one employee, one roster and the holidays of a month. */
 export const pack = (
 	code: string,
 	zone: string,
@@ -315,7 +579,7 @@ export const pack = (
 		variant
 	});
 	return {
-		...seedLaw(code),
+		...ruleFixture(code),
 		entity: [
 			{
 				id: ENTITY,
@@ -449,7 +713,7 @@ export const pack = (
 };
 
 type Seed = ReturnType<typeof pack>;
-/** What a Malaysian test contract agrees, as a write takes it: a monthly rate for the ordinary week, paid to the bank. */
+/** What a test contract agrees, as a write takes it: a monthly rate for the ordinary week, paid to the bank. */
 export const agreedTerms = (amount: number, statutory_work_category = 'NON_MANUAL') => ({
 	rate: { amount, unit: 'MONTHLY' as const },
 	normal_hours_per_day: 8,

@@ -23,6 +23,7 @@ import {
 	accountsIn,
 	current,
 	leaveCreate,
+	lawWith,
 	ledgerWhole,
 	measureOf,
 	pack,
@@ -36,15 +37,30 @@ import {
 const STINT = idOf('employment', EMPLOYMENT);
 const LEAVE = 'ANNUAL_LEAVE';
 
-const hiredPack = (code: 'MY' | 'SG', zone: string, monthly: number, hiredOn: string) => {
-	const base = pack(
-		code,
-		zone,
-		packTerms(monthly, code === 'MY' ? 'MANUAL_LABOUR' : undefined),
-		code === 'SG' ? { residency_status: 'CITIZEN' } : {},
-		[],
-		[]
-	);
+const hiredPack = (
+	grant: 'immediate' | 'qualifying',
+	zone: string,
+	monthly: number,
+	hiredOn: string
+) => {
+	const base = lawWith(pack('ZZ', zone, packTerms(monthly), {}, [], []), {
+		registered_rule: { ANNUAL_LEAVE_SERVICE: null },
+		leave_catalog: {
+			ANNUAL_LEAVE: {
+				lookup: {
+					window: 'SERVICE_YEAR',
+					unit: 'DAY',
+					days: grant === 'immediate' ? 8 : 7,
+					minimum: grant === 'immediate' ? 0 : 3,
+					entitlement: `const stint = ctx.subject.employment;
+						const exit = get(stint, 'effective_range.to', null);
+						if (exit === null) return ctx.lookup.days;
+						const months = calendar_completed_months(stint.service_started_on, add_days(exit, 1));
+						return months < ctx.lookup.minimum ? 0 : Math.round(months * ctx.lookup.days / 12);`
+				}
+			}
+		}
+	});
 	return {
 		...base,
 		employment: (base.employment ?? []).map((row) => ({
@@ -114,7 +130,7 @@ const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
 
 describe('upfront full-year annual leave and early-exit recovery', () => {
 	it.live(
-		'MY Year 1 newcomer receives full 8 days upfront; taking 6 days and resigning after 4 months recovers 3 excess days on final payslip',
+		'Immediate grant, year 1 newcomer receives full 8 days upfront; taking 6 days and resigning after 4 months recovers 3 excess days on final payslip',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -159,7 +175,7 @@ describe('upfront full-year annual leave and early-exit recovery', () => {
 			}).pipe(
 				Effect.provide(
 					workspace({
-						seed: hiredPack('MY', 'Asia/Kuala_Lumpur', 3120, '2026-01-01'),
+						seed: hiredPack('immediate', 'Asia/Kuala_Lumpur', 3120, '2026-01-01'),
 						now: '2026-01-15T02:00:00.000Z'
 					})
 				)
@@ -167,7 +183,7 @@ describe('upfront full-year annual leave and early-exit recovery', () => {
 	);
 
 	it.live(
-		'SG Year 1 newcomer receives full 7 days upfront; leaving before 3 months prorates to 0 and recovers all taken days on final payslip',
+		'Three-month minimum, year 1 newcomer receives full 7 days upfront; leaving before 3 months prorates to 0 and recovers all taken days on final payslip',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -205,7 +221,7 @@ describe('upfront full-year annual leave and early-exit recovery', () => {
 			}).pipe(
 				Effect.provide(
 					workspace({
-						seed: hiredPack('SG', 'Asia/Singapore', 3600, '2026-01-01'),
+						seed: hiredPack('qualifying', 'Asia/Singapore', 3600, '2026-01-01'),
 						now: '2026-01-15T02:00:00.000Z'
 					})
 				)
@@ -213,7 +229,7 @@ describe('upfront full-year annual leave and early-exit recovery', () => {
 	);
 
 	it.live(
-		'SG Year 1 newcomer resigning at 6 months prorates to 4 days and recovers 1 excess day on final payslip',
+		'Three-month minimum, year 1 newcomer resigning at 6 months prorates to 4 days and recovers 1 excess day on final payslip',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -238,7 +254,7 @@ describe('upfront full-year annual leave and early-exit recovery', () => {
 			}).pipe(
 				Effect.provide(
 					workspace({
-						seed: hiredPack('SG', 'Asia/Singapore', 3600, '2026-01-01'),
+						seed: hiredPack('qualifying', 'Asia/Singapore', 3600, '2026-01-01'),
 						now: '2026-01-15T02:00:00.000Z'
 					})
 				)
@@ -259,7 +275,7 @@ const FEBRUARY = [
 const LAST_DAY = '2026-04-30';
 const newcomer = () =>
 	workspace({
-		seed: hiredPack('MY', 'Asia/Kuala_Lumpur', 3120, '2026-01-01'),
+		seed: hiredPack('immediate', 'Asia/Kuala_Lumpur', 3120, '2026-01-01'),
 		now: '2026-01-15T02:00:00.000Z'
 	});
 /** The newcomer takes six February days and leaves on the last day of April, keyed at `keyedAt`; then April is paid. */

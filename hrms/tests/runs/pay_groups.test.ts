@@ -1,5 +1,5 @@
 // A company's payrolls. A run pays one pay group: its people, its schedule, its own order of cycles and its own
-// capture of the stints it paid. Malaysia's public law is only the fixture; nothing here reads an amount.
+// capture of the stints it paid. The synthetic rule set is only the fixture; nothing here reads an amount.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';

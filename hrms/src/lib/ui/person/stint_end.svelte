@@ -83,7 +83,9 @@
 			saved(
 				ctx,
 				// a last day set or moved in a paid period amends it: HR is asked first, as the contract tab asks
-				paid.covers(stint.effective_range.to, stint.entity_id) || paid.covers(day, stint.entity_id),
+				paid.question(
+					[stint.effective_range.to, day].map((day) => ({ day, entity: stint.entity_id }))
+				),
 				() =>
 					Effect.gen(function* () {
 						const acts: Record<string, Json> = {

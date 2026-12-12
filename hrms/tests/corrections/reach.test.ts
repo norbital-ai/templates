@@ -30,6 +30,7 @@ import {
 	ENTITY,
 	endStint,
 	lawAt,
+	lawWith,
 	leaveCreate,
 	wholeDays,
 	workspace,
@@ -46,7 +47,7 @@ type Seed = ReturnType<typeof rostered>;
  * works them out again for an earlier period.
  */
 const PAID = ['2026-02-01', '2026-11-01'].flatMap((day) =>
-	lawAt('MY', day)
+	lawAt('ZX', day)
 		.rows.statutory_contribution_catalog.filter((row) => row.assessed === 'PAID')
 		.map((row) => String(row.code))
 );
@@ -141,6 +142,17 @@ describe('what a correction reaches', () => {
 		() => {
 			const months = ['2026-02', '2026-03'];
 			const read = (t: Kit) => paidInAll(t, ...months);
+			const schedule = (overtime?: string) =>
+				lawWith(rostered(months, overtime, 2800, 'ZZ'), {
+					statutory_contribution_catalog: {
+						FUND: {
+							assessed: 'PAID',
+							employee_amount: 'return ctx.subtotals.ORDINARY_WAGES > 2800 ? 41 : 29;',
+							employer_amount: 'return ctx.subtotals.ORDINARY_WAGES > 2800 ? 49 : 37;'
+						},
+						TAX: null
+					}
+				});
 			// 2,800 a month is the top of an insured wage band; the missed overtime lifts the month into the next one
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -151,7 +163,7 @@ describe('what a correction reaches', () => {
 				assert.ok((february['OVERTIME/EMPLOYEE'] ?? 0) > 20);
 				// the insured schemes are assessed in the month paid: February's charge stands, and March is charged on
 				// its own wages with the carried overtime, in the next band
-				for (const scheme of ['SOCSO', 'EIS'])
+				for (const scheme of ['FUND'])
 					assert.deepEqual(
 						[february[`${scheme}/EMPLOYEE`], february[`${scheme}_EMPLOYER/EMPLOYER`]],
 						[undefined, undefined],
@@ -159,14 +171,14 @@ describe('what a correction reaches', () => {
 					);
 				const [paid, paying] = [yield* ownLines(t, '2026-02'), yield* ownLines(t, '2026-03')];
 				assert.ok(
-					Math.abs(paying['SOCSO/EMPLOYEE'] ?? 0) > Math.abs(paid['SOCSO/EMPLOYEE'] ?? 0),
+					Math.abs(paying['FUND/EMPLOYEE'] ?? 0) > Math.abs(paid['FUND/EMPLOYEE'] ?? 0),
 					'March is charged in the band the carried overtime lifts it to'
 				);
 				return yield* read(t);
 			}).pipe(
-				Effect.provide(workspace({ seed: rostered(months), now: at('2026-03') })),
+				Effect.provide(workspace({ seed: schedule(), now: at('2026-03') })),
 				Effect.flatMap((corrected) =>
-					neverWrong(rostered(months, '2026-02-10'), months, read).pipe(
+					neverWrong(schedule('2026-02-10'), months, read).pipe(
 						Effect.map((never) => assert.deepEqual(corrected, never))
 					)
 				)

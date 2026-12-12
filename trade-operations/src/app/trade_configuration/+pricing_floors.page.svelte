@@ -535,7 +535,6 @@
 		toolbar={{
 			title: false,
 			description: ctx.t('component.price_book_help'),
-			controls: bookScope,
 			new: ctx.catalog?.pricing_floors?.create ? create : false
 		}}
 	>
@@ -577,6 +576,7 @@
 	description={ctx.t('settings.pricing.description')}
 	icon="lucide:chart-no-axes-combined"
 	title={ctx.t('section.pricing')}
+	actions={bookScope}
 	variant="full"
 >
 	{@render priceBook()}

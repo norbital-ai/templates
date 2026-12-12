@@ -1,6 +1,6 @@
 // The engine works out the day and hour rates once per run from the jurisdiction's `conversions`: an allowance the row
 // declares `include_in_rate` is wage the rate divides, and a FIXED hour basis divides the month by its own hours. The
-// Malaysian pack is the fixture, its conversions varied; expected figures come from the test's inputs and the row's own
+// test rule set is the fixture, its conversions varied; expected figures come from the test's inputs and the row's own
 // lookup.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';

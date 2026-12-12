@@ -1,7 +1,7 @@
 // Two ways a law row is reached from outside the month's own chain: an ad hoc entry that posts to a statutory account
 // (a tax instalment the authority directs) counts as that scheme's amount withheld without entering the base the scheme
 // is worked out from; and terms signed after their first month's pay date pays those days as line-preserving back pay
-// of the period it was signed in. Malaysia's law pack is the fixture; each figure is the same run without the entry,
+// of the period it was signed in. The rules are synthetic. each figure is the same run without the entry,
 // or the test's own salary and dates.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -19,14 +19,32 @@ import {
 	uuid,
 	workspace,
 	decimalNumber,
+	lawWith,
 	packTerms
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
-const malaysia = (amount: number) => pack('MY', 'Asia/Kuala_Lumpur', packTerms(amount), {}, [], []);
+const salaryFixture = (amount: number) =>
+	pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(amount), {}, [], []);
 
 describe('a tax instalment posted to the tax scheme’s account', () => {
-	const seed = malaysia(8227);
+	const seed = lawWith(salaryFixture(8227), {
+		adhoc_catalog: {
+			EXTRA_TAX_INSTALMENT: {
+				lookup: {
+					accounts: [
+						{ account: 'statutory', code: 'EXTRA_TAX.employee', measure: 'paid', operation: 'ADD' }
+					]
+				},
+				subtotal: 'NET',
+				direction: 'DEDUCT',
+				party: 'EMPLOYEE',
+				off_cycle_eligible: false,
+				conversion: 'return ctx.entry.quantity;',
+				description: 'Deduct the directed amount separately.'
+			}
+		}
+	});
 	const INSTALMENT = 1115;
 	const directed = (t: Kit) =>
 		t.as(t.admin).pipe(
@@ -36,7 +54,7 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 						{
 							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
-							catalog_code: 'CP38_INSTALMENT',
+							catalog_code: 'EXTRA_TAX_INSTALMENT',
 							description: 'Directed instalment',
 							quantity: String(INSTALMENT),
 							unit: 'MONEY',
@@ -61,10 +79,11 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 				yield* directed(t);
 				yield* pay(t, '2026-02');
 				const february = yield* ownLines(t, '2026-02');
-				assert.equal(february['CP38_INSTALMENT/EMPLOYEE'], -INSTALMENT);
+				assert.ok((february['TAX/EMPLOYEE'] ?? 0) < 0);
+				assert.equal(february['EXTRA_TAX_INSTALMENT/EMPLOYEE'], -INSTALMENT);
 				assert.equal(
-					february['PCB/EMPLOYEE'],
-					plain[0]?.['PCB/EMPLOYEE'],
+					february['TAX/EMPLOYEE'],
+					plain[0]?.['TAX/EMPLOYEE'],
 					'the tax is worked out as without it'
 				);
 				const { payslip } = yield* storedQuery(t, {
@@ -72,14 +91,14 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 				});
 				assert.equal(
 					decimalNumber(payslip.rows[0]?.tax_withheld),
-					-(february['PCB/EMPLOYEE'] ?? 0) + INSTALMENT,
+					-(february['TAX/EMPLOYEE'] ?? 0) + INSTALMENT,
 					'tax withheld is the scheme’s amount and the instalment'
 				);
 				// the next month's tax reads the year's tax without the instalment
 				yield* pay(t, '2026-03');
-				assert.equal((yield* ownLines(t, '2026-03'))['PCB/EMPLOYEE'], plain[1]?.['PCB/EMPLOYEE']);
+				assert.equal((yield* ownLines(t, '2026-03'))['TAX/EMPLOYEE'], plain[1]?.['TAX/EMPLOYEE']);
 				const posted = (yield* ledgerRows(t)).filter(
-					(row) => row.account === 'statutory' && row.code === 'CP38.employee'
+					(row) => row.account === 'statutory' && row.code === 'EXTRA_TAX.employee'
 				);
 				assert.deepEqual(
 					posted.map((row) => [row.measure, decimalNumber(row.amount)]),
@@ -94,7 +113,7 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 describe('a joiner signed after the month’s pay date', () => {
 	// joined on 23 February and signed on 26 February, the day after February's pay date
 	const SALARY = 4000;
-	const base = malaysia(SALARY);
+	const base = salaryFixture(SALARY);
 	const seed = {
 		...base,
 		employment: (base.employment ?? []).map((row) => ({

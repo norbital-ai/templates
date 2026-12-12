@@ -150,6 +150,7 @@ export default messages({
 	'app.schedule.has_preference': '指定偏好人员',
 	'app.schedule.preferred_providers': '偏好服务人员',
 	'app.schedule.step_repeat': '重复周期',
+	'app.booking.choose_again': '该时段已不可用，请另选时间。其他填写内容已保留。',
 	'app.schedule.not_free': '该日期范围内暂无符合条件的空闲人员。',
 	'app.schedule.book': '创建预约',
 	'app.schedule.needs_attention': '需处理',

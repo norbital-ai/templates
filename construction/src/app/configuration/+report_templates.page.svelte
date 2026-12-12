@@ -1,9 +1,17 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Alert, Badge, Spinner, Table, open_record, toast } from '@norbital-ai/ui';
+	import {
+		Alert,
+		Badge,
+		DescriptionHint,
+		Spinner,
+		Table,
+		open_record,
+		toast
+	} from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
-	import { AppShell, Bound, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Inline } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import { newestReportTemplateFirst } from '../../lib/reports/report-document.js';
 
@@ -92,10 +100,10 @@
 </script>
 
 {#snippet caseName({ row }: { row: Case })}
-	<Stack as="span" gap="none">
-		<span class="font-medium">{t(`models.report_templates.fields.kind.${row.kind}`)}</span>
-		<span class="text-meta">{t(`reports.when.${row.kind}`)}</span>
-	</Stack>
+	<Inline as="span" gap="xs">
+		<span class="truncate font-medium">{t(`models.report_templates.fields.kind.${row.kind}`)}</span>
+		<DescriptionHint text={t(`reports.when.${row.kind}`)} />
+	</Inline>
 {/snippet}
 
 {#snippet localeCell({ row }: { row: Case })}

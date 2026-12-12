@@ -298,6 +298,25 @@
 					"kind": "decimal",
 					"scale": 4
 				},
+				"quote_basis": {
+					"fields": {
+						"base_currency": {
+							"kind": "text"
+						},
+						"currency": {
+							"kind": "text"
+						},
+						"observed_at": {
+							"kind": "instant",
+							"optional": true
+						},
+						"source": {
+							"kind": "text"
+						}
+					},
+					"kind": "object",
+					"optional": true
+				},
 				"research_at": {
 					"kind": "instant",
 					"optional": true

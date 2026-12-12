@@ -8,19 +8,36 @@ import { Effect } from 'effect';
 import { ENTITY, lawWith, pack, storedQuery, workspace, packTerms } from '../kit.ts';
 
 const NOW = '2026-11-06T02:00:00.000Z';
-const EFFECT = 'EPF_MONTHLY_CONTRIBUTION';
+const EFFECT = 'FUND_MONTHLY_CONTRIBUTION';
 /** The remittance effect raises its task only when a payslip of the run withholds the scheme. */
-const base = lawWith(pack('MY', 'Asia/Kuala_Lumpur', packTerms(5000), {}, [], []), {
+const base = lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(5000), {}, [], []), {
 	registered_effect: {
 		[EFFECT]: {
+			name: EFFECT,
+			description: 'One remittance per paid run with fund deductions.',
+			source_collection: 'payroll_run',
+			events: ['update'],
+			target_collection: 'obligation',
+			target_action: 'create',
+			lookup: {},
+			effects: `const r = ctx.entry;
+				const key = 'ZZ:FUND_MONTHLY_CONTRIBUTION:' + r.id;
+				if (ctx.reads.obligation.some(row => row.occurrence_key === key)) return [];
+				return [{ entity_id: r.entity_id, title: 'Remit fund', due_on: r.pay_date, occurrence_key: key }];`,
 			reads: {
+				obligation: {
+					where: {
+						occurrence_key: { eq: { var: "'ZZ:FUND_MONTHLY_CONTRIBUTION:' + ctx.entry.id" } }
+					},
+					limit: 1
+				},
 				payslip: {
 					where: { payroll_run_id: { eq: { var: 'ctx.entry.id' } } },
 					fields: ['breakdown'],
 					limit: 10000
 				}
 			},
-			condition: `return ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some((row) => row.code === 'EPF' && (row.employee > 0 || row.employer > 0)));`
+			condition: `return ctx.entry.state === 'PAID' && ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some((row) => row.code === 'FUND' && (row.employee > 0 || row.employer > 0)));`
 		}
 	}
 });
@@ -42,6 +59,7 @@ const remittances = (engagement: string) =>
 		yield* admin.act({ 'payroll_run.update': [{ target: runRow, set: { state: 'PAID' } }] });
 		const due = yield* t.run_due();
 		assert.deepEqual(due.failed, []);
+		assert.deepEqual((yield* t.run_due()).failed, []);
 		const { obligation } = yield* storedQuery(t, { obligation: { limit: 1000 } });
 		return obligation.rows.filter((row) => row.occurrence_key.includes(`:${EFFECT}:`));
 	}).pipe(Effect.provide(workspace({ seed: seedOf(engagement), now: NOW })));

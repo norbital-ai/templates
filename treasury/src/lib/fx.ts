@@ -168,9 +168,12 @@ const max0 = (v: BigDecimal.BigDecimal) => BigDecimal.max(v, ZERO);
 
 // ── official rates ───────────────────────────────────────────────────────────────────────────
 
+// The feed stores USD per unit. Reporting currencies are crossed through this unit.
+export const RATE_ANCHOR = 'USD';
+
 /** USD for one unit of `currency` on the latest date on or before `on`; null when none is known that early. */
 export function usdOn(currency: string, on: string, rates: readonly FxRateRow[]) {
-	if (currency === 'USD') return '1';
+	if (currency === RATE_ANCHOR) return '1';
 	let best: FxRateRow | undefined;
 	for (const r of rates)
 		if (
@@ -179,7 +182,7 @@ export function usdOn(currency: string, on: string, rates: readonly FxRateRow[])
 			(best === undefined || r.rate_date > best.rate_date)
 		)
 			best = r;
-	return best?.usd_per_unit ?? null;
+	return best && BigDecimal.isPositive(decimal(best.usd_per_unit)) ? best.usd_per_unit : null;
 }
 /** One unit of the base in the quote currency on `on`: crossed through USD. */
 function pairRate(pair: string, on: string, rates: readonly FxRateRow[]) {
@@ -191,20 +194,16 @@ function pairRate(pair: string, on: string, rates: readonly FxRateRow[]) {
 }
 /** The pair's daily official history, oldest first, as `[date, rate]`. */
 export function pairHistory(pair: string, rates: readonly FxRateRow[]) {
-	const days = [
-		...new Set(
-			rates
-				.filter((r) => r.currency === base(pair) || r.currency === quote(pair))
-				.map((r) => r.rate_date)
-		)
-	].sort();
+	const days = new Map<string, FxRateRow[]>();
+	for (const row of rates) {
+		if (row.currency !== base(pair) && row.currency !== quote(pair)) continue;
+		const day = days.get(row.rate_date);
+		if (day) day.push(row);
+		else days.set(row.rate_date, [row]);
+	}
 	const out: [string, number][] = [];
-	for (const day of days) {
-		const rate = pairRate(
-			pair,
-			day,
-			rates.filter((r) => r.rate_date === day || r.currency === 'USD')
-		);
+	for (const day of [...days.keys()].sort()) {
+		const rate = pairRate(pair, day, days.get(day) ?? []);
 		if (rate !== null) out.push([day, rate]);
 	}
 	return out;
@@ -473,10 +472,26 @@ export function workOut(terms: FxTerms, fixings: readonly FxFixingFacts[]) {
 	return { results, target_used: text(used, 8), ended };
 }
 
-/** A gain in the quote currency in USD at the official rate on its settlement date. */
+/** Convert quote gains at settlement. Round once, in the reporting currency. */
+export function gainIn(
+	pair: string,
+	gain: string,
+	on: string,
+	rates: readonly FxRateRow[],
+	reportingCurrency: string
+) {
+	if (quote(pair) === reportingCurrency) return text(decimal(gain), 0);
+	const from = usdOn(quote(pair), on, rates);
+	const to = usdOn(reportingCurrency, on, rates);
+	if (from === null || to === null) return null;
+	return text(
+		BigDecimal.divideUnsafe(BigDecimal.multiply(decimal(gain), decimal(from)), decimal(to)),
+		0
+	);
+}
+
 export function gainUsd(pair: string, gain: string, on: string, rates: readonly FxRateRow[]) {
-	const q = usdOn(quote(pair), on, rates);
-	return q === null ? null : text(BigDecimal.multiply(decimal(gain), decimal(q)), 0);
+	return gainIn(pair, gain, on, rates, RATE_ANCHOR);
 }
 
 /** Where a deal stands in its life: what people set, else what its fixings say. */
@@ -496,8 +511,8 @@ function fxState(
 
 /** A rate in USD: quote USD as is, base USD divided by the rate, a cross at the official USD per quote unit. */
 function toUsd(pair: string, amountQuote: number, rate: number, usdPerQuote: number | null) {
-	if (quote(pair) === 'USD') return amountQuote;
-	if (base(pair) === 'USD') return amountQuote / rate;
+	if (quote(pair) === RATE_ANCHOR) return amountQuote;
+	if (base(pair) === RATE_ANCHOR) return amountQuote / rate;
 	return usdPerQuote === null ? null : amountQuote * usdPerQuote;
 }
 const num = (v: string | null) => (v === null ? null : Number(v));
@@ -834,11 +849,11 @@ export function odds(
 				if (r.converts) converted += 1;
 				const deposit = terms.dci_deposit_currency ?? base(terms.pair);
 				const usdValue =
-					deposit === 'USD'
+					deposit === RATE_ANCHOR
 						? r.result
-						: base(terms.pair) === 'USD'
+						: base(terms.pair) === RATE_ANCHOR
 							? r.result / rate
-							: quote(terms.pair) === 'USD'
+							: quote(terms.pair) === RATE_ANCHOR
 								? r.result * rate
 								: usdPerQuote === null
 									? null

@@ -1,7 +1,17 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import { Button, Form, RecordShell, Table, use_act, type RecordView } from '@norbital-ai/ui';
+	import { Effect } from 'effect';
+	import { fork } from '@norbital-ai/ui/effect';
+	import {
+		Button,
+		confirm_action,
+		Form,
+		RecordShell,
+		Table,
+		use_act,
+		type RecordView
+	} from '@norbital-ai/ui';
 	import { moneyKind } from '../../../lib/ui/format/money_kind.js';
 	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import { exportRunOvertimeReport } from './service/exports/overtime_report_download.js';
@@ -17,14 +27,27 @@
 				...(view.capabilities?.proposal_moves['state'] ?? [])
 			].includes('PAID')
 	);
+	const direct = $derived(
+		view.mode !== 'create' && view.capabilities?.moves['state']?.includes('PAID') === true
+	);
+	const markLabel = $derived(ctx.t(direct ? 'app.payroll.mark_paid' : 'app.payroll.request_paid'));
 	const markPaid = () => {
-		if (record === null) return;
-		payment.run(
-			ctx.act({
-				'payroll_run.update': [
-					{ target: { id: record.id, revision: record.revision }, set: { state: 'PAID' } }
-				]
-			})
+		if (record === null || !payable || payment.pending) return;
+		const target = { id: record.id, revision: record.revision };
+		fork(
+			confirm_action({
+				title: ctx.t(direct ? 'app.payroll.confirm_paid' : 'app.payroll.confirm_request', {
+					number: record.run_number,
+					period: record.period
+				}),
+				body: ctx.t('app.payroll.paid_effect'),
+				confirm_label: markLabel
+			}).pipe(
+				Effect.map((agreed) => {
+					if (!agreed || !payable || record?.id !== target.id) return;
+					payment.run(ctx.act({ 'payroll_run.update': [{ target, set: { state: 'PAID' } }] }));
+				})
+			)
 		);
 	};
 	// the run's company pays in its law's currency
@@ -51,7 +74,7 @@
 </script>
 
 {#snippet actions()}{#if payable}<Button disabled={payment.pending} onclick={markPaid}>
-			{ctx.t('app.payroll.mark_paid')}
+			{markLabel}
 		</Button>{/if}{/snippet}
 <RecordShell
 	{ctx}

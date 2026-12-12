@@ -272,6 +272,7 @@
 	{:else}
 		<LivePanel
 			{ctx}
+			{...may.plan ? { on_plan: () => (mode = 'plan') } : {}}
 			{routes}
 			{stops}
 			{alerts}

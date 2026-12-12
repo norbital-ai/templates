@@ -227,10 +227,10 @@ export const paidInAll = (t: Kit, ...periods: readonly string[]) =>
 		})
 	);
 
-// One person on the Malaysian pack, paid by the month: the fixture most of these tests correct.
+// One person on the test rule set, paid by the month: the fixture most of these tests correct.
 export const EMPLOYMENT = idOf('employment', uuid(6));
 /** These months on the roster, eight hours a working day; `overtime` keys two more hours on one day. */
-export const rostered = (months: readonly string[], overtime?: string, rate = 2800, code = 'MY') =>
+export const rostered = (months: readonly string[], overtime?: string, rate = 2800, code = 'ZX') =>
 	pack(
 		code,
 		'Asia/Kuala_Lumpur',

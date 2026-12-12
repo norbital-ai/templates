@@ -5,7 +5,6 @@ import { describe, it } from '@effect/vitest';
 import { registerChanged } from '../../src/data/model/employee_profile/+model.ts';
 import { evaluate } from '../../src/data/model/jurisdiction/service/expressions.ts';
 import { resolveRead } from '../../src/data/model/jurisdiction/service/registrations.ts';
-import { lawAt } from '../kit.ts';
 
 describe('an effect expression', () => {
 	it('resolves a compound read, so a retried effect finds its own obligation', () => {
@@ -32,21 +31,19 @@ describe('an effect expression', () => {
 		const employment = (registrations: unknown) => ({ registrations });
 		const condition = `// js
 const r = ctx.entry;
-return !get(r, 'registrations', []).some((x) => get(x, 'scheme_code', '') === 'EPF');`;
+return !get(r, 'registrations', []).some((x) => get(x, 'scheme_code', '') === 'FUND');`;
 		const open = (entry: object) => evaluate(condition, 'CALCULATION', { entry }, 'condition');
 		assert.equal(open(employment(null)), true);
-		assert.equal(open(employment([{ scheme_code: 'EPF' }])), false);
+		assert.equal(open(employment([{ scheme_code: 'FUND' }])), false);
 	});
 });
 
 describe("a registered rule's validate", () => {
-	const rule = lawAt('MY', '2026-07-08').rows.registered_rule.find(
-		(row) => row.code === 'SHARED_STRUCTURED_EMPLOYEE_INPUTS'
-	);
-	assert.ok(rule !== undefined);
+	const validate =
+		"return get(ctx.entry.terms, 'annual_leave_carry_limit_days', ctx.lookup.annual_leave_carry_minimum) >= ctx.lookup.annual_leave_carry_minimum;";
 	const valid = (carry?: number) =>
 		evaluate(
-			String(rule.validate),
+			validate,
 			'CALCULATION',
 			{
 				lookup: { annual_leave_carry_minimum: 5 },

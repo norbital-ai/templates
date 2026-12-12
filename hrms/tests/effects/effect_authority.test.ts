@@ -24,7 +24,7 @@ import {
 	withLead
 } from '../kit.ts';
 
-const base = pack('MY', 'Asia/Kuala_Lumpur', packTerms(5000), {}, [], []);
+const base = pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(5000), {}, [], []);
 const LEAVE = 'ANNUAL_LEAVE';
 const EMPLOYMENT = idOf('employment', uuid(6));
 /** A notice the law raises on every entry of one leave row, due on its first day. */
@@ -140,13 +140,13 @@ describe("the law's effects on a leave entry", () => {
 });
 
 describe("the law's effects on an employment", () => {
-	const REGISTRATION = 'EPF_EMPLOYEE_REGISTRATION';
-	const registration = lawAt('MY', '2026-03-15').rows.registered_effect.find(
+	const REGISTRATION = 'TERMS_PARTICULARS_ISSUE';
+	const registration = lawAt('ZZ', '2026-03-15').rows.registered_effect.find(
 		(row) => row.code === REGISTRATION
 	);
 	assert.ok(registration !== undefined);
 	const effects = String(registration.effects).replace(
-		`'MY:${REGISTRATION}:' + r.id`,
+		`'ZZ:${REGISTRATION}:' + r.id`,
 		"'REGISTRATION:' + r.employee_id"
 	);
 	assert.notEqual(effects, registration.effects);

@@ -502,6 +502,8 @@ export default messages({
 	'cohorts.add_members': 'Add leads',
 	'cohorts.add_members_hint':
 		'One PIC per company; those already in an active cohort are not listed.',
+	'companies.daily': 'Every day',
+	'companies.every_days': 'Every {count} days',
 	'cohorts.add_to_cohort': 'Add to cohort',
 	'cohorts.enrol_count': 'Enrol leads ({count})',
 	'cohorts.lead_outcome': 'Outcome',

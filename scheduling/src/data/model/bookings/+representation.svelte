@@ -231,18 +231,19 @@
 		return 'values' in offered ? t(offered.key, offered.values) : t(offered.key);
 	});
 	const shown = $derived(offered !== undefined && !('key' in offered) ? offered : undefined);
+	const available = $derived(shown?.some((d) => d.starts.some((s) => s === start)));
 	const ready = $derived(
 		canCreate &&
 			customer !== null &&
 			service !== null &&
 			start !== null &&
 			(preference.mode === 'any' || preference.providers.length > 0) &&
-			shown?.some((d) => d.starts.some((s) => s === start)) === true
+			available === true
 	);
 
 	const save = use_act(ctx);
 	function book() {
-		if (!ready || customer === null || service === null || start === null) return;
+		if (save.pending || !ready || customer === null || service === null || start === null) return;
 		save.run(
 			ctx.run('bookings_book', {
 				customer,
@@ -455,6 +456,9 @@
 							{refusedMessage ?? chosen?.error?.message ?? pool.error?.message}
 						</Alert.Title>
 					</Alert.Root>
+				{/if}
+				{#if start !== null && available === false && !chosen?.error && !pool.error}
+					<Alert.Root><Alert.Title>{t('app.booking.choose_again')}</Alert.Title></Alert.Root>
 				{/if}
 				{#if shown && shown.some((d) => d.starts.length > 0)}
 					<SlotPicker

@@ -99,6 +99,37 @@ describe('evidence', () => {
 			['Dated', 'warn', 'not_answered']
 		]);
 	});
+	it('never accepts evidence from an omitted or unreadable page, even across overlapping chunks', () => {
+		for (let page = 1; page <= 32; page++) {
+			const evidence = {
+				name: 'Signed',
+				answer: 'yes',
+				finding: 'Signature',
+				file: 2,
+				page,
+				quote: 'J. Doe'
+			} as const;
+			const gap = { file: 2, page, reason: 'Too dark.' };
+			const source = files.map((file) =>
+				file.id === second ? { ...file, pictured: [page] } : file
+			);
+			const result = reading(
+				{ ...answer, answers: [evidence], unreadable: [gap, gap, { ...gap, reason: 'Blurred.' }] },
+				type,
+				source
+			);
+			expect(result.checks[0]).toMatchObject({ status: 'warn', problem: 'no_evidence' });
+			expect(result.checks.filter((row) => row.kind === 'page')).toHaveLength(1);
+			expect(result.checks.at(-1)?.detail).toBe('Too dark. Blurred.');
+			expect(
+				reading({ ...answer, answers: [{ ...evidence, page: page + 1 }] }, type, source).checks[0]
+					?.status
+			).toBe('warn');
+			expect(reading({ ...answer, answers: [evidence] }, type, source).checks[0]?.status).toBe(
+				'pass'
+			);
+		}
+	});
 	it('names the pages that could not be read', () => {
 		expect(
 			reading(

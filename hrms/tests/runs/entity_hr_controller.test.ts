@@ -15,6 +15,7 @@ import {
 	leaveCreate,
 	pack,
 	packTerms,
+	lawWith,
 	query,
 	storedQuery,
 	syncAll,
@@ -711,100 +712,113 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 			)
 	);
 
-	it.live(
-		'matches Singapore 2026 statutory CPF (OW S$8,000 ceiling + AW bonus), SDL (0.25% cap + whole-dollar remittance floor), CDAC, and contractual allowances directly',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* syncAll(t);
-				const admin = yield* t.as(t.admin);
-				// Add S$1,000 bonus (Additional Wage) on top of Basic S$7,500 + Transport S$800 + Fixed S$200 (OW S$8,500 -> capped at S$8,000!)
-				yield* admin.act({
-					'adhoc_catalog_entry.create': [
-						{
-							entity_id: ENTITY,
-							employment_id: EMP_A,
-							catalog_code: 'bonus',
-							quantity: '1000',
-							incurred_on: PlainDate.make('2026-11-15'),
-							description: 'Statutory AW bonus'
-						}
-					]
-				});
-				yield* admin.act({
-					'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11' }]
-				});
-				yield* t.run_due();
-				const slip = (yield* storedQuery(t, {
-					payslip: { limit: 5 }
-				})).payslip.rows[0];
-				assert.ok(slip !== undefined);
-				// Gross = 7500 Basic + 800 Transport + 200 Fixed + 1000 Bonus = S$9,500.00
-				assert.equal(Number(slip.gross_earnings), 9500);
-				// CPF 2026 (Citizen <= 55): OW capped at S$8,000 (37% = 2,960 -> EE 1,600 / ER 1,360) + AW S$1,000 (37% = 370 -> EE 200 / ER 170)
-				// Total EE CPF = S$1,800, Total ER CPF = S$1,530
-				// CDAC (Chinese Citizen, wages > S$7,500): S$3.00
-				// Total employee statutory = 1,800 + 3 = S$1,803.00 -> Net = 9,500 - 1,803 = S$7,697.00
-				assert.equal(Number(slip.employee_statutory), 1803);
-				assert.equal(Number(slip.net_pay), 7697);
-				// Employer cost = ER CPF S$1,530.00 + SDL max S$11.25 = S$1,541.25
-				assert.equal(Number(slip.employer_cost), 1541.25);
-				// Monthly CPF/SDL/SHG submission raises only once the run is marked PAID
-				const beforePaid = (yield* storedQuery(t, {
-					obligation: { limit: 20 }
-				})).obligation.rows.find((row) =>
-					row.occurrence_key.startsWith('SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:')
-				);
-				assert.equal(beforePaid, undefined);
-				const runRow = (yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0];
-				assert.ok(runRow !== undefined);
-				yield* admin.act({
-					'payroll_run.update': [{ target: runRow, set: { state: 'PAID' } }]
-				});
-				yield* t.run_due();
-				// Combined CPF EZPay obligation includes CPF ($1,800+$1,530), floored SDL ($11.25 -> $11 exact per CPF Board statute), and SHG ($3.00)
-				const cpfTask = (yield* storedQuery(t, {
-					obligation: { limit: 20 }
-				})).obligation.rows.find((row) =>
-					row.occurrence_key.startsWith('SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:')
-				);
-				assert.ok(cpfTask !== undefined);
-				assert.equal(
-					cpfTask.title,
-					'2026-11: Submit and pay CPF $3330.00, SDL $11, SHG $3.00 via CPF EZPay'
-				);
-			}).pipe(
-				Effect.provide(
-					workspace({
-						seed: pack(
-							'SG',
+	it.live('caps regular wages, adds a bonus and creates one remittance when the run is paid', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* syncAll(t);
+			const admin = yield* t.as(t.admin);
+			yield* admin.act({
+				'adhoc_catalog_entry.create': [
+					{
+						entity_id: ENTITY,
+						employment_id: EMP_A,
+						catalog_code: 'BONUS',
+						quantity: '1000',
+						incurred_on: PlainDate.make('2026-11-15'),
+						description: 'Statutory AW bonus'
+					}
+				]
+			});
+			yield* admin.act({
+				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11' }]
+			});
+			yield* t.run_due();
+			const slip = (yield* storedQuery(t, {
+				payslip: { limit: 5 }
+			})).payslip.rows[0];
+			assert.ok(slip !== undefined);
+			// Regular wages are 7500 plus a 900 allowance. The cap is 8200. Add the full bonus.
+			const assessed = 8200 + 1000;
+			assert.equal(Number(slip.gross_earnings), 9400);
+			assert.equal(Number(slip.employee_statutory), assessed * 0.08);
+			assert.equal(Number(slip.net_pay), 9400 - assessed * 0.08);
+			assert.equal(Number(slip.employer_cost), assessed * 0.06);
+			const beforePaid = (yield* storedQuery(t, {
+				obligation: { limit: 20 }
+			})).obligation.rows.find((row) => row.occurrence_key.startsWith('ZZ:REMIT:'));
+			assert.equal(beforePaid, undefined);
+			const runRow = (yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0];
+			assert.ok(runRow !== undefined);
+			yield* admin.act({
+				'payroll_run.update': [{ target: runRow, set: { state: 'PAID' } }]
+			});
+			yield* t.run_due();
+			const tasks = (yield* storedQuery(t, { obligation: { limit: 20 } })).obligation.rows.filter(
+				(row) => row.occurrence_key.startsWith('ZZ:REMIT:')
+			);
+			assert.deepEqual(
+				tasks.map((row) => row.title),
+				['Remit 1288']
+			);
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: lawWith(
+						pack(
+							'ZZ',
 							'Asia/Singapore',
-							{
-								...packTerms(7500),
-								allowances: {
-									TRANSPORT_ALLOWANCE: { amount: 800 },
-									FIXED_MONTHLY: { amount: 200 }
-								}
-							},
-							{ race: 'CHINESE' },
+							{ ...packTerms(7500), allowances: { SUA: { amount: 900 } } },
+							{},
 							[],
 							[]
 						),
-						now: '2026-11-25T02:00:00.000Z'
-					})
-				)
+						{
+							statutory_contribution_catalog: {
+								TAX: null,
+								FUND: {
+									employee_amount:
+										'return (ctx.subtotals.ADDITIONAL_WAGES - Math.max(ctx.subtotals.ORDINARY_WAGES - 8200, 0)) * 0.08;',
+									employer_amount:
+										'return (ctx.subtotals.ADDITIONAL_WAGES - Math.max(ctx.subtotals.ORDINARY_WAGES - 8200, 0)) * 0.06;'
+								}
+							},
+							registered_effect: {
+								REMIT: {
+									name: 'Remit',
+									description: 'One consolidated payment per run.',
+									lookup: {},
+									source_collection: 'payroll_run',
+									events: ['update'],
+									target_collection: 'obligation',
+									target_action: 'create',
+									condition: "return ctx.entry.state === 'PAID';",
+									reads: {
+										payslip: {
+											where: { payroll_run_id: { eq: { var: 'ctx.entry.id' } } },
+											fields: ['employee_statutory', 'employer_cost'],
+											limit: 100
+										}
+									},
+									effects: `const total = sum(ctx.reads.payslip.map(s => Number(s.employee_statutory) + Number(s.employer_cost)));
+						return [{entity_id:ctx.entry.entity_id, title:'Remit '+String(total), due_on:ctx.entry.pay_date,occurrence_key:'ZZ:REMIT:'+ctx.entry.id}];`
+								}
+							}
+						}
+					),
+					now: '2026-11-25T02:00:00.000Z'
+				})
 			)
+		)
 	);
 
 	it.live(
-		'encashes SG exit annual leave at max(exact MOM statutory payout, 2-d.p. daily-rate payout) — matches Info-Tech upward rounding without ever underpaying statute on downward rounding',
+		'encashes leave using the higher of the exact payout and the rounded daily rate times the days',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 				const admin = yield* t.as(t.admin);
-				// S$4,000 / 260 * 12 = S$184.61538.../day -> max(738.4615..., 4 * 184.62 = 738.48) = S$738.48 (exact Info-Tech match)
-				// S$3,332 / 260 * 12 = S$153.78461.../day -> max(6 * 153.78461... = 922.71, 6 * 153.78 = 922.68) = S$922.71 (never underpays MOM!)
+				// The first daily rate rounds up, the second rounds down.
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						{
@@ -866,7 +880,15 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				Effect.provide(
 					workspace({
 						seed: (() => {
-							const base = pack('SG', 'Asia/Singapore', packTerms(4000), {}, [], []);
+							const base = lawWith(pack('ZZ', 'Asia/Singapore', packTerms(4000), {}, [], []), {
+								conversions: { rounding: { mode: 'HALF_UP', scale: 2, day_rate: 'AMOUNT' } },
+								leave_catalog: {
+									ANNUAL_LEAVE: {
+										payout: `const daily = ctx.day_rate;
+ return Math.max(daily, round(daily, 0.01, 'HALF_UP')) * ctx.entry.quantity;`
+									}
+								}
+							});
 							return {
 								...base,
 								employee_profile: [

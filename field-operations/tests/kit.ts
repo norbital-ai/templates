@@ -20,19 +20,34 @@ export const CONTROLLER = ['field_ops_controller'];
 export const CONTRACTOR = ['field_ops_contractor'];
 type Options<P extends TestPorts> = Omit<Extract<TestOptions<P>, { root: string }>, 'root'>;
 /** The host every fixture runs on: one model class, and a deterministic scene vector per input. */
-const TestAi = Layer.succeed(Ai, {
-	ask: () => Port.unavailable('ai'),
-	maxChoices: undefined,
-	models: ['default'],
-	catalog: Port.unavailable('ai'),
-	deciders: Port.unavailable('ai'),
-	infer: () =>
-		Stream.fail(new Unavailable({ facility: 'ai', reason: 'the test host scripts no inference' })),
-	embed: (inputs, _model, dimensions = 256) =>
-		Effect.succeed(
-			inputs.map(() => Array.from({ length: dimensions }, (_, index) => (index === 0 ? 1 : 0)))
-		)
-});
+export const scriptedAi = (verdict: () => Json | Error) =>
+	Layer.succeed(Ai, {
+		ask: () => Port.unavailable('ai'),
+		maxChoices: undefined,
+		models: ['default'],
+		catalog: Port.unavailable('ai'),
+		deciders: Port.unavailable('ai'),
+		infer: () =>
+			Stream.suspend(() => {
+				const v = verdict();
+				return v instanceof Error
+					? Stream.fail(new Unavailable({ facility: 'ai', reason: v.message }))
+					: Stream.make({
+							_tag: 'Response' as const,
+							response: {
+								content: v,
+								tool_calls: [],
+								finish: 'stop' as const,
+								usage: { input: 0, output: 0, cost: 0 }
+							}
+						});
+			}),
+		embed: (inputs, _model, dimensions = 256) =>
+			Effect.succeed(
+				inputs.map(() => Array.from({ length: dimensions }, (_, index) => (index === 0 ? 1 : 0)))
+			)
+	});
+const TestAi = scriptedAi(() => new Error('the test host scripts no inference'));
 /** The host's file store in memory, beside the test AI: for a fixture that files photos. */
 export const filesAndAi = () => {
 	const blobs = new Map<string, Uint8Array>();

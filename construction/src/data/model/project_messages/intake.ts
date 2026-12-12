@@ -265,6 +265,64 @@ export const fileMessages = Effect.fnUntraced(function* (
 			? [{ id: source.id, conversation: source.conversation, seq: source.seq }]
 			: [];
 	});
+	// A shared descending page usually covers a whole burst. If a busy thread fills
+	// the page, split only the incomplete windows. Never borrow another thread's rows.
+	type Source = (typeof windowed)[number];
+	const readWindows = (batch: readonly Source[]) =>
+		ctx.query({
+			sys_message: {
+				where: {
+					or: batch.map(({ conversation, seq }) => ({
+						conversation: { eq: conversation },
+						seq: { lt: seq }
+					})),
+					deleted_at: { is_null: true }
+				},
+				fields: [
+					'conversation',
+					'seq',
+					'direction',
+					'sender',
+					'sender_name',
+					'text',
+					'source_at',
+					'created_at'
+				],
+				order_by: { seq: 'desc' },
+				limit: LIMITS.window * batch.length
+			}
+		});
+	const priorMessages = Effect.gen(function* () {
+		type Message = Effect.Success<ReturnType<typeof readWindows>>['sys_message']['rows'][number];
+		const found = new Map<Source['id'], Message[]>();
+		const batches: Source[][] = [];
+		for (let start = 0; start < windowed.length; start += ITEMS_MAX)
+			batches.push(windowed.slice(start, start + ITEMS_MAX));
+		while (batches.length > 0) {
+			const batch = batches.pop();
+			if (!batch) break;
+			const { sys_message: page } = yield* readWindows(batch);
+			const threads = new Map<Message['conversation'], Message[]>();
+			for (const message of page.rows) {
+				const existing = threads.get(message.conversation);
+				if (existing) existing.push(message);
+				else threads.set(message.conversation, [message]);
+			}
+			const incomplete: Source[] = [];
+			for (const source of batch) {
+				const rows = threads.get(source.conversation) ?? [];
+				const start = rows.findIndex((row) => row.seq < source.seq);
+				const prior = start === -1 ? [] : rows.slice(start, start + LIMITS.window);
+				if (page.next && batch.length > 1 && prior.length < LIMITS.window) incomplete.push(source);
+				else found.set(source.id, prior.reverse());
+			}
+			if (incomplete.length === 0) continue;
+			const mid = Math.ceil(incomplete.length / 2);
+			batches.push(incomplete.slice(0, mid));
+			if (mid < incomplete.length) batches.push(incomplete.slice(mid));
+		}
+		return found;
+	});
 	const [accounts, groups, windows] = yield* Effect.all([
 		integrationIds.length === 0
 			? Effect.succeed([])
@@ -288,25 +346,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 						}
 					})
 					.pipe(Effect.map((r) => r.sys_conversation.rows)),
-		Effect.forEach(
-			windowed,
-			(source) =>
-				ctx
-					.query({
-						sys_message: {
-							where: {
-								conversation: { eq: source.conversation },
-								seq: { lt: source.seq },
-								deleted_at: { is_null: true }
-							},
-							fields: ['direction', 'sender', 'sender_name', 'text', 'source_at', 'created_at'],
-							order_by: { seq: 'desc' },
-							limit: LIMITS.window
-						}
-					})
-					.pipe(Effect.map((r) => [source.id, [...r.sys_message.rows].reverse()] as const)),
-			{ concurrency: 'unbounded' }
-		).pipe(Effect.map((entries) => new Map(entries)))
+		priorMessages
 	]);
 	const classifierByIntegration = new Map(
 		yield* Effect.forEach(accounts, (a) =>

@@ -2,7 +2,7 @@
 // person never overlap; a terms or parameters row is dated the first of a month or the stint's first day and leaves an
 // employment that holds what one needs; a first day moves with its rows; a stint without a payslip is deleted; an unpaid
 // run holds its people, a paid one is amended; and a move to another jurisdiction settles the old leave and opens the
-// new scope. Public law packs are only the fixture: every expected figure is one the test wrote or the system itself
+// new scope. Test rule sets are only the fixture: every expected figure is one the test wrote or the system itself
 // produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -11,7 +11,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
-import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { idOf } from '../../src/lib/reads.ts';
 import { amendments } from '../amendment_kit.ts';
 import {
 	EMPLOYMENT,
@@ -23,7 +23,7 @@ import {
 	WORK,
 	accountsIn,
 	current,
-	lawAt,
+	lawWith,
 	pack,
 	refusal,
 	storedQuery,
@@ -412,10 +412,12 @@ describe('a dated row is checked when it is written', () => {
 			const refused = yield* refusal(dated(t, '2026-04-01', { work_region: 'NOWHERE' }));
 			assert.equal(refused.key, 'errors.contract_terms_work_region');
 			// a key the law declares on the row's date is taken
-			const [declared] = Object.keys(objectValue(lawAt('MY', '2026-04-01').settings.work_regions));
-			assert.ok(declared !== undefined);
-			yield* dated(t, '2026-04-01', { work_region: declared });
-		}).pipe(Effect.provide(workspace({ seed: base(), now: NOW })))
+			yield* dated(t, '2026-04-01', { work_region: 'NORTH' });
+		}).pipe(
+			Effect.provide(
+				workspace({ seed: lawWith(base(), { work_regions: { NORTH: 'North' } }), now: NOW })
+			)
+		)
 	);
 });
 
@@ -626,10 +628,10 @@ describe('a company before its first change', () => {
 	});
 });
 
-// transfer-semantics.md §3.1 and §4. The person moves from the Malaysian company to the Singapore one on 1 November:
-// Malaysia's annual leave has a `payout`, so Malaysia's last payslip pays out the days left and Singapore opens its own
+// transfer-semantics.md §3.1 and §4. The person moves from the original company to the new one on 1 November:
+// The first company's annual leave has a `payout`, so the first company's last payslip pays out the days left and the new company opens its own
 // keys.
-// Kept on SG: a transfer across jurisdictions needs a second law pack, and its keys a second scope.
+// MY and SG are distinct keys for two copies of the same fictional rule set.
 describe('a transfer across jurisdictions, in one flow', () => {
 	const LATE = '2026-11-20T02:00:00.000Z';
 	const OFFICE = {
@@ -661,14 +663,17 @@ describe('a transfer across jurisdictions, in one flow', () => {
 		[]
 	);
 	const sg = pack('SG', 'Asia/Singapore', { ...OFFICE, residency_status: 'CITIZEN' }, {}, [], []);
-	// both laws' public rows, and the Singapore company beside the Malaysian one
+	// Both synthetic laws need distinct row identities when installed side by side.
 	const seed: Seed = withCompany(
 		{
 			...my,
 			...Object.fromEntries(
 				Object.entries(sg)
 					.filter(([name]) => !WORKSPACE.has(name))
-					.map(([name, rows]) => [name, [...(my[name] ?? []), ...rows]])
+					.map(([name, rows]) => [
+						name,
+						[...(my[name] ?? []), ...rows.map((row, i) => ({ ...row, id: uuid(8100 + i) }))]
+					])
 			)
 		},
 		'SG',
@@ -705,17 +710,17 @@ describe('a transfer across jurisdictions, in one flow', () => {
 				const moving = yield* hire(t, '2026-11-01', OTHER, {
 					agreed: OFFICE,
 					parameters: { race: 'CHINESE' },
-					// service the group credits: Singapore's leave needs three months behind it
+					// service the group credits: the second company's leave needs three months behind it
 					...(held.service_started_on == null ? {} : { service: String(held.service_started_on) })
 				});
 				yield* t.run_due();
 
-				// nothing is keyed: Malaysia's last payslip settles what is left of its year itself
+				// nothing is keyed: the first company's last payslip settles what is left of its year itself
 				assert.deepEqual(yield* cashOuts(t), []);
 				const days = (yield* annual(t, 'MY', 'entitled')) - (yield* annual(t, 'MY', 'used'));
 				assert.ok(days > 0);
 
-				// Malaysia's last run pays those days and uses them up; Singapore's first run pays none of them
+				// The first company's last run pays those days and uses them up; the second company's first run pays none of them
 				yield* run(t, '2026-10');
 				const last = yield* slipsOf(t, '2026-10');
 				assert.deepEqual(
@@ -749,7 +754,7 @@ describe('a transfer across jurisdictions, in one flow', () => {
 				);
 				assert.deepEqual(annualLines(first), []);
 
-				// the keys carry the scope: Malaysia's year stops where it was, Singapore's starts with this run alone
+				// the keys carry the scope: the first company's year stops where it was, the second company's starts with this run alone
 				const after = yield* netYears(t);
 				const scopes = (years: typeof after, scope: string) =>
 					Object.entries(years).filter(([period]) => period.startsWith(`${scope}.`));
@@ -757,7 +762,7 @@ describe('a transfer across jurisdictions, in one flow', () => {
 				assert.deepEqual(scopes(before, 'SG'), []);
 				assert.ok(scopes(after, 'SG').some(([, measures]) => (measures['total'] ?? 0) > 0));
 
-				// and the leave: Singapore's own entitlement, with nothing used: Malaysia's days stay under Malaysia's keys
+				// and the leave: the second company's own entitlement, with nothing used: the first company's days stay under the first company's keys
 				yield* syncAll(t);
 				assert.ok((yield* annual(t, 'SG', 'entitled')) > 0);
 				assert.equal(yield* annual(t, 'SG', 'used'), 0);

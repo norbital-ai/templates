@@ -1,5 +1,6 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'component.dashboard.wait_for_report': '投资组合管理员可在此运行首份报告。',
 	'models.holding.label': '持仓',
 	'models.holding.singular': '持仓',
 	'models.report.label': '报告',
@@ -44,8 +45,11 @@ export default messages({
 	'models.holding.fields.research_direction': '研究方向',
 	'models.holding.help.research_direction':
 		'智能体应就该行关注的内容：催化剂、风险、同业、待验证的投资论点。',
-	'models.holding.fields.live_price': '当前价格（计算）',
-	'models.holding.fields.live_value_base': '当前价值（计算）',
+	'models.holding.fields.quote_basis': '行情明细',
+	'component.holding.unknown_market_time': '行情时间未知',
+	'component.holding.no_basis': '行情来源和时间未知',
+	'models.holding.fields.live_price': '上次报价',
+	'models.holding.fields.live_value_base': '上次估值',
 	'models.holding.fields.live_change_pct': '今日涨跌幅 %（计算）',
 	'models.holding.fields.price_updated_at': '计算时间',
 	'models.holding.fields.volume_ratio': '成交量相对 20 个交易日均值',
@@ -157,7 +161,7 @@ export default messages({
 	'component.dashboard.read_failed': '无法读取投资组合',
 	'component.dashboard.loading': '正在加载投资组合',
 	'component.dashboard.no_report': '尚无报告',
-	'component.dashboard.no_report_hint': '请先添加或导入持仓，再运行报告以完成估值和简报生成。',
+	'component.dashboard.no_report_hint': '在持仓页面核对持仓，然后在仪表盘选择运行报告。',
 	'component.dashboard.net_assets': '净资产',
 	'component.dashboard.since_last': '较上期报告 {change}',
 	'component.dashboard.invested': '已投资',
@@ -211,7 +215,7 @@ export default messages({
 		'使者渠道尚未连接 — 请在设置 → 集成 → 使者中完成配对。配对前订阅者仅在收件箱中收到报告。',
 	'component.subscribers.multiple_envoys':
 		'检测到 {count} 个已连接的使者渠道 — 请选择一个，以便订阅者在应用外收到每日报告。',
-	'component.warnings.title': '本报告的运行有 {count} 条告警。',
+	'component.warnings.title': '报告提醒（{count}）',
 	'component.warnings.fx': '汇率',
 	'component.warnings.quote': '行情',
 	'component.warnings.benchmark': '基准',

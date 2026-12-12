@@ -1,5 +1,7 @@
 # HRMS source
 
+For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
+
 Norbius reads [`+agent.md`](./+agent.md). This file points coding agents at the source and its documents.
 
 ## The design is fixed

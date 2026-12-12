@@ -128,9 +128,20 @@
 				icon="lucide:activity"
 				title={t('component.holding.section_signals')}
 				hint={t('component.holding.section_signals_hint')}
-				summary={money(record.live_value_base, base)}
+				summary={money(record.live_value_base, record.quote_basis?.base_currency ?? base)}
 			>
 				<Stack gap="md">
+					{#if record.quote_basis}
+						{@const basis = record.quote_basis}
+						<p class="text-meta break-words">
+							{basis.currency} · {basis.observed_at == null
+								? t('component.holding.unknown_market_time')
+								: format({ kind: 'instant' }, basis.observed_at, { locale: ctx.locale })}
+							<br /><span class="break-all">{basis.source}</span>
+						</p>
+					{:else}
+						<p class="text-meta">{t('component.holding.no_basis')}</p>
+					{/if}
 					<Grid minimum="compact">
 						{#each CALCULATED as name (name)}<Field {ctx} {name} readonly />{/each}
 					</Grid>

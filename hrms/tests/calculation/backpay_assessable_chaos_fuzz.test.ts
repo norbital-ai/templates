@@ -48,7 +48,7 @@ const withCutoff = (base: Seed, pay_cutoff_day: number): Seed => ({
 });
 
 const baseSeed = (salary = 3000): Seed =>
-	withCutoff(pack('MY', 'Asia/Kuala_Lumpur', packTerms(salary, 'MANUAL_LABOUR'), {}, [], []), 21);
+	withCutoff(pack('ZQ', 'Asia/Kuala_Lumpur', packTerms(salary, 'MANUAL_LABOUR'), {}, [], []), 21);
 
 const createRosterWindow = (
 	t: Kit,

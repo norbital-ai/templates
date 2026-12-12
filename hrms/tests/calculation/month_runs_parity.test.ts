@@ -1,6 +1,6 @@
 // However pay reaches a month, the month owes the same: one on-cycle run, an off-cycle run before or after it, or two
 // halves of a twice-monthly pay group. A second salary in a pay month is another wage month or another employer's, so it
-// never merges with the first. Malaysia's law pack is only the fixture: every expectation compares runs with runs.
+// never merges with the first. The synthetic rule set is only the fixture: every expectation compares runs with runs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -16,6 +16,7 @@ import {
 	uuid,
 	wholeDays,
 	workspace,
+	lawWith,
 	packTerms,
 	withSister,
 	stintOver
@@ -183,17 +184,22 @@ describe('a bonus in the month', () => {
 });
 
 describe('income tax on a bonus', () => {
-	// The tax on the month's pay and the tax the bonus adds are each cut to the sen, and what is deducted is rounded up
-	// to five sen once. January, 8,000 a month, EPF 880: the year's income is 7,120 + 11 × (8,000 − 283.63) − 9,000 =
-	// 83,000.07, its tax 6,170.01, a twelfth 514.16. With a 20,000 bonus (EPF 2,200 more, 83.63 a month left of the
-	// 4,000 relief) the income is 103,000.07 and its tax 10,150.01; less 12 × 514.16 the bonus adds 3,980.09.
+	// Each component is below half a cent. Only the combined total rounds up.
 	it.live('is rounded once, on the amount deducted', () => {
-		const seed = seedOf('2026-01-01');
+		const seed = lawWith(seedOf('2026-01-01'), {
+			statutory_contribution_catalog: {
+				TAX: {
+					employee_amount: `const base = ctx.subtotals.ORDINARY_WAGES;
+					const bonus = ctx.subtotals.ADDITIONAL_WAGES - base;
+					return base * 0.0200005 + bonus * 0.0170002;`
+				}
+			}
+		});
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* bonus(t, BONUS, '2026-01-10');
 			yield* onCycle(t, '2026-01');
-			assert.equal((yield* month(t, '2026-01'))['PCB.employee'], 514.16 + 3980.09);
+			assert.equal((yield* month(t, '2026-01'))['TAX.employee'], 500.01);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-01-20T02:00:00.000Z' })));
 	});
 });
@@ -282,7 +288,7 @@ describe('twice a month', () => {
 					const contributions = (totals: Record<string, number>) =>
 						Object.fromEntries(
 							Object.entries(totals).filter(
-								([key]) => missed.length === 0 || !key.startsWith('PCB.')
+								([key]) => missed.length === 0 || !key.startsWith('TAX.')
 							)
 						);
 					assert.ok(Object.keys(contributions(whole)).length > 0);
@@ -327,7 +333,7 @@ describe('a second salary in a pay month', () => {
 			]);
 			// contributions follow the salary period; income tax accumulates by the pay month, so it is left out
 			const owed = (totals: Record<string, number>) =>
-				Object.fromEntries(Object.entries(totals).filter(([key]) => !key.startsWith('PCB.')));
+				Object.fromEntries(Object.entries(totals).filter(([key]) => !key.startsWith('TAX.')));
 			assert.deepEqual(owed(yield* month(t, '2026-08')), owed(yield* month(t, '2026-07')));
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-08-20T02:00:00.000Z' })));
 	});
@@ -376,7 +382,10 @@ describe('a second salary in a pay month', () => {
 			const t = yield* TestWorkspace;
 			const [first, second] = yield* transfer(t);
 			assert.ok(first !== undefined && second !== undefined);
-			assert.equal(charged(first, 'EPF')?.employer, charged(second, 'EPF')?.employer);
+			const left = charged(first, 'FUND');
+			const right = charged(second, 'FUND');
+			assert.ok(left && right && left.employer > 0);
+			assert.equal(left.employer, right.employer);
 		}).pipe(Effect.provide(workspace({ seed: moved(), now: JUNE })))
 	);
 	it.live('from another company pays its own days, and the month pays once', () =>

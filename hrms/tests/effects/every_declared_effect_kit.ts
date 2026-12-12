@@ -11,39 +11,15 @@ import { lawAt, pack, packTerms, uuid } from '../kit.ts';
 export const NOW = '2026-11-06T02:00:00.000Z';
 export const EMPLOYMENT = idOf('employment', uuid(6));
 export const ON = '2026-11-02';
-export const COUNTRIES = [
-	['MY', 'Asia/Kuala_Lumpur'],
-	['SG', 'Asia/Singapore'],
-	['ID', 'Asia/Jakarta'],
-	['PH', 'Asia/Manila'],
-	['TH', 'Asia/Bangkok'],
-	['VN', 'Asia/Ho_Chi_Minh'],
-	['JP', 'Asia/Tokyo'],
-	['CN', 'Asia/Shanghai'],
-	['TW', 'Asia/Taipei']
+export const EXAMPLES = [
+	['ZZ', 'Asia/Kuala_Lumpur'],
+	['ZC', 'Europe/London'],
+	['ZM', 'Asia/Tokyo']
 ] as const;
 export type Seed = ReturnType<typeof pack>;
 
-/** What a country's rows refuse to run without. */
-export const EMPLOYER: Record<string, Parameters<typeof pack>[3]> = {
-	TH: { wcf_rate_percent: 0.2 },
-	CN: { region: 'SH', hpf_rate_percent: 7, work_injury_rate_percent: 0.2, union_established: true }
-};
-export const EMPLOYEE: Record<string, Parameters<typeof pack>[3]> = {
-	TW: {
-		statutory: {
-			NHI: { insured_amount: 20_000 },
-			INCOME_TAX: {
-				tax_residency_reviews: {
-					2026: { resident_from: '2025-01-01', valid_through: '2026-12-31' }
-				}
-			}
-		}
-	}
-};
-
 export const seedOf = (code: string, zone: string): Seed => {
-	const seed = pack(code, zone, packTerms(5000), EMPLOYEE[code] ?? {}, [], []);
+	const seed = pack(code, zone, packTerms(5000), {}, [], []);
 	// every row has days in the window the entries below fall in
 	const leave = Object.fromEntries(
 		lawAt(code, ON).rows.leave_catalog.map((row) => [
@@ -57,10 +33,6 @@ export const seedOf = (code: string, zone: string): Seed => {
 	);
 	return {
 		...seed,
-		entity_change: (seed.entity_change ?? []).map((row) => ({
-			...row,
-			...(EMPLOYER[code] === undefined ? {} : { statutory_parameters: EMPLOYER[code] })
-		})),
 		employee_balance: (seed.employee_balance ?? []).map((row) => ({
 			...row,
 			account: { leave: { ...leave } }

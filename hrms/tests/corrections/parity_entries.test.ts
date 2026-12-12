@@ -111,7 +111,7 @@ const premiumRaised = (t: Kit) =>
 		hr.act({
 			'jurisdiction_change.create': [
 				{
-					jurisdiction_code: 'MY',
+					jurisdiction_code: 'ZX',
 					effective_from: PlainDate.make('2026-01-15'),
 					law: { overtime_catalog: { OVERTIME: { lookup: { standard_premium: 2 } } } }
 				}

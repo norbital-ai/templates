@@ -183,6 +183,9 @@ type Spotted = { readonly [K in keyof typeof Spot]?: (typeof Answer.Type)['place
 function placeOf(path: string, spot: Spotted, files: readonly ReadFile[]): Place | null {
 	const file = files[(spot.file ?? 0) - 1];
 	if (file === undefined) return null;
+	const page = Math.max(1, Math.trunc(spot.page ?? 1));
+	// For an image-only source, a page that was never provided cannot supply evidence.
+	if (file.text === null && !file.pictured.includes(page)) return null;
 	const quote = spot.quote?.trim() ?? '';
 	if (file.text !== null && file.pictured.length === 0 && !bare(file.text).includes(bare(quote)))
 		return null;
@@ -200,7 +203,7 @@ function placeOf(path: string, spot: Spotted, files: readonly ReadFile[]): Place
 	return {
 		path,
 		file: file.id,
-		page: Math.max(1, Math.trunc(spot.page ?? 1)),
+		page,
 		by: 'reader',
 		...(quote === '' ? {} : { quote }),
 		...(boxed !== null && boxed.w > 0 && boxed.h > 0 ? { box: boxed } : {})
@@ -218,6 +221,19 @@ export function reading(
 		paths.has(place.path) ? (placeOf(place.path, place, files) ?? []) : []
 	);
 	const checks: Check[] = [];
+	const gaps = new Map<string, { name: string; reasons: Set<string> }>();
+	for (const gap of answer.unreadable ?? []) {
+		const file = files[gap.file - 1];
+		if (!file) continue;
+		const key = file.id + '/' + (gap.page ?? '*');
+		const existing = gaps.get(key);
+		if (existing) existing.reasons.add(gap.reason);
+		else
+			gaps.set(key, {
+				name: gap.page === undefined ? file.title : file.title + ', ' + gap.page,
+				reasons: new Set([gap.reason])
+			});
+	}
 	for (const asked of type.semantic_checks ?? []) {
 		const failed = asked.severity === 'warning' ? 'warn' : 'fail';
 		const check = { kind: 'semantic' as const, name: asked.name };
@@ -229,7 +245,11 @@ export function reading(
 		const place = placeOf(checkPath(asked.name), found, files);
 		if (place !== null) places.push(place);
 		// a "yes" nothing on the page shows is not a yes
-		const shown = place?.quote !== undefined || place?.box !== undefined;
+		const shown =
+			place !== null &&
+			(place.quote !== undefined || place.box !== undefined) &&
+			!gaps.has(place.file + '/*') &&
+			!gaps.has(place.file + '/' + place.page);
 		checks.push({
 			...check,
 			detail: found.finding,
@@ -240,16 +260,14 @@ export function reading(
 					: { status: 'warn', problem: found.answer === 'yes' ? 'no_evidence' : 'not_answered' })
 		});
 	}
-	for (const page of answer.unreadable ?? []) {
-		const title = files[page.file - 1]?.title ?? '';
+	for (const { name, reasons } of gaps.values())
 		checks.push({
 			kind: 'page',
-			name: page.page === undefined ? title : `${title}, ${page.page}`,
+			name,
 			status: 'warn',
 			problem: 'unreadable',
-			detail: page.reason
+			detail: [...reasons].join(' ')
 		});
-	}
 	return { values: answer.values, places, checks };
 }
 

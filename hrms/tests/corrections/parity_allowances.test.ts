@@ -32,7 +32,7 @@ import {
 
 // ---- allowances -----------------------------------------------------------------------------------------------------
 
-/** The Malaysian rows price `terms.allowances.<code>.amount` by the days employed and the paid share, and SUA is in the rate. */
+/** The fixture rows price `terms.allowances.<code>.amount` by the days employed and the paid share, and SUA is in the rate. */
 type Allowances = Readonly<Record<string, { readonly amount: number }>>;
 /** The seed with these agreed allowances on the hire's terms. */
 const allowing = (allowances: Allowances, base: Seed = rostered(MONTHS)): Seed => ({
@@ -101,7 +101,7 @@ describe('an agreed allowance corrected after its month was paid', () => {
 		}
 	);
 
-	// every Malaysian allowance row prices `amount × calendar days ÷ month days × ctx.paid_share`: a joiner's month. The
+	// every fixture allowance row prices `amount × calendar days ÷ month days × ctx.paid_share`: a joiner's month. The
 	// stint starts mid-month, and its first rows are dated its first day
 	const HIRED = '2026-01-12';
 	const joiner = (allowances: Allowances): Seed => {

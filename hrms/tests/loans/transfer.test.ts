@@ -25,7 +25,7 @@ import {
 	packTerms,
 	query,
 	refusal,
-	seedLaw,
+	ruleFixture,
 	stintOf,
 	storedQuery,
 	uuid,
@@ -98,7 +98,7 @@ const withLocalRow = (changes: readonly JsonObject[]): readonly JsonObject[] =>
 /** The sister company under a second law (`ZY`): the fixture's law under another code, without the `LOCAL` row. */
 const across = (seed: Seed): Seed => {
 	const sister = withSister(seed);
-	const law = seedLaw('ZZ');
+	const law = ruleFixture('ZZ');
 	return {
 		...sister,
 		entity: (sister.entity ?? []).map((row) =>

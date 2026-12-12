@@ -1,6 +1,6 @@
 // Mistakes and their correction: each case does the mistaken thing through the real acts, reads every other record it
 // moved (duties, held requests, the ledger and balance, payslips, amendment rows), then corrects the record where it was
-// recorded and reads the state again. Where the way back is a manual step, the test takes it. The Malaysian pack is only
+// recorded and reads the state again. Where the way back is a manual step, the test takes it. The test rule set is only
 // the fixture: every expected figure is one the test keyed or the system itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -51,14 +51,47 @@ const BALANCE = idOf('employee_balance', uuid(5));
 const OTHER_BALANCE = idOf('employee_balance', uuid(905));
 const TERMS = packTerms(RATE, 'MANUAL_LABOUR');
 type Seed = ReturnType<typeof pack>;
-/** One person under Malaysian law, and annual leave cashed out at a flat amount a day, so no statute's day rate is under test. */
-const malaysia = (terms: JsonObject = TERMS, extension: JsonObject = {}): Seed =>
-	lawWith(pack('MY', 'Asia/Kuala_Lumpur', terms, extension, [], []), {
-		leave_catalog: { ANNUAL_LEAVE: { payout: `return ${FLAT} * ctx.entry.quantity;` } }
+/** One person under fictional rules, and annual leave cashed out at a flat amount a day, so no statute's day rate is under test. */
+const example = (terms: JsonObject = TERMS, extension: JsonObject = {}): Seed =>
+	lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', terms, extension, [], []), {
+		registered_effect: {
+			PERSONAL_DATA_DISPOSAL: {
+				effects: `const r = ctx.entry;
+					const key = 'ZZ:PERSONAL_DATA_DISPOSAL:' + r.id + ':exit:' + r.effective_range.to;
+					if (ctx.reads.obligation.some(row => row.occurrence_key === key)) return [];
+					return [{ entity_id: r.entity_id, employee_id: r.employee_id, employment_id: r.id,
+						title: 'Check final pay', due_on: r.final_pay_due_on, occurrence_key: key }];`
+			}
+		},
+		adhoc_catalog: {
+			EXCELLENCE_AWARD: {
+				lookup: {},
+				subtotal: 'AWARDS',
+				direction: 'ADD',
+				party: 'EMPLOYEE',
+				conversion: 'return ctx.entry.quantity;',
+				description: 'A recognition award.'
+			}
+		},
+		leave_catalog: {
+			ANNUAL_LEAVE: { payout: `return ${FLAT} * ctx.entry.quantity;` },
+			PATERNITY_LEAVE: {
+				description: 'Five days per child.',
+				subtotal: 'WAGE_ARREARS',
+				paid_share: '1',
+				lookup: {
+					unit: 'DAY',
+					window: 'EVENT',
+					opened_by: { CHILD_BIRTH: {} },
+					grant_days: 5,
+					entitlement: 'return ctx.lookup.grant_days;'
+				}
+			}
+		}
 	});
 /** A second person in the same company and payroll, on the same terms. */
-const twoPeople = (): Seed => withSecond(malaysia());
-const seed = malaysia();
+const twoPeople = (): Seed => withSecond(example());
+const seed = example();
 
 const runOf = (t: Kit, period: string, kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCLE') =>
 	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
@@ -349,9 +382,8 @@ describe('a stint ended by mistake', () => {
 				assert.ok(raised.every((row) => row.occurrence_key.endsWith(`:exit:${LAST}`)));
 				assert.equal(
 					String(
-						raised.find((row) =>
-							row.occurrence_key.startsWith('MY:TERMINATION_BENEFITS_FINAL_WAGES:')
-						)?.due_on
+						raised.find((row) => row.occurrence_key.startsWith('ZZ:PERSONAL_DATA_DISPOSAL:'))
+							?.due_on
 					),
 					'2026-09-22'
 				);
@@ -751,7 +783,7 @@ describe('a raise keyed wrongly', () => {
 // are worked out again by the next run.
 describe('a dependant keyed wrongly', () => {
 	const father = (): Seed => {
-		const base = malaysia(
+		const base = example(
 			{ ...TERMS, rate: { amount: 6000, unit: 'MONTHLY' }, statutory_work_category: 'NON_MANUAL' },
 			{ family: [{ relation: 'SPOUSE', has_income: true }] }
 		);

@@ -32,7 +32,7 @@ const STINT = idOf('employment', EMPLOYMENT);
 const RATE = 3000;
 const RAISED = 3200;
 const terms = packTerms(RATE);
-const base = pack('MY', 'Asia/Kuala_Lumpur', terms, {}, [], []);
+const base = pack('ZL', 'Asia/Kuala_Lumpur', terms, {}, [], []);
 // a married woman employed since 2026: her stint and its first rows start that day
 const seed: ReturnType<typeof pack> = {
 	...base,
@@ -52,11 +52,11 @@ const seed: ReturnType<typeof pack> = {
 	)
 };
 /** The days a birth opens: the fixture's own maternity row, keyed by the law's code and the event's date. */
-const maternity = lawAt('MY', '2026-06-15').rows.leave_catalog.find(
+const maternity = lawAt('ZL', '2026-06-15').rows.leave_catalog.find(
 	(row) => row.code === 'MATERNITY_LEAVE'
 );
 const GRANT = isJsonObject(maternity?.lookup) ? Number(maternity.lookup.grant_days) : NaN;
-const opened = (on: string) => ({ [`MY.E.${on}`]: { entitled: GRANT } });
+const opened = (on: string) => ({ [`ZL.E.${on}`]: { entitled: GRANT } });
 const birth = { kind: 'CHILD_BIRTH', on: '2026-03-02' };
 const hr = (t: Kit) => t.as(t.member(['hr_controller']));
 /** A raise keyed for the first of a month: one terms row holding the new rate. */
@@ -323,7 +323,7 @@ describe('a fact keyed late', () => {
 	);
 });
 
-const employer = pack('MY', 'Asia/Kuala_Lumpur', terms, {}, [], []);
+const employer = pack('ZL', 'Asia/Kuala_Lumpur', terms, {}, [], []);
 const companyChanges = (t: Kit) =>
 	storedQuery(t, {
 		entity_change: { where: { entity_id: { eq: ENTITY } }, limit: 10 }

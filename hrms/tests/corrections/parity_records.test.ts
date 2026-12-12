@@ -5,8 +5,8 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import type { Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { rostered } from '../amendment_kit.ts';
-import { ENTITY, current, stintOf, uuid } from '../kit.ts';
+import { rostered as schedule } from '../amendment_kit.ts';
+import { ENTITY, lawWith, current, stintOf, uuid } from '../kit.ts';
 import {
 	DAY,
 	MONTHS,
@@ -24,6 +24,27 @@ import {
 	wrote,
 	type Seed
 } from './parity_kit.ts';
+
+// Each correction changes a different input to pay. The rates belong to this example.
+const rostered = (months: readonly string[], overtime?: string) =>
+	lawWith(schedule(months, overtime), {
+		adhoc_catalog: {
+			RECOGNITION: {
+				lookup: {},
+				subtotal: 'AWARDS',
+				direction: 'ADD',
+				party: 'EMPLOYEE',
+				conversion: 'return ctx.entry.quantity;',
+				description: 'A one-off recognition award.'
+			}
+		},
+		statutory_contribution_catalog: {
+			FUND: {
+				employee_amount:
+					"return ctx.subtotals.ORDINARY_WAGES * (get(ctx.subject.employee, 'date_of_birth', '') < '1970-01-01' ? 0.033 : 0.054);"
+			}
+		}
+	});
 
 /** A holiday published before the month, on a day that was worked. */
 const HOLIDAY = idOf('holiday', uuid(20));
@@ -133,13 +154,13 @@ describe('every other record a run reads, corrected after its month was paid', (
 							'adhoc_catalog_entry.update': [
 								{
 									target,
-									set: { catalog_code: 'EXCELLENCE_AWARD', description: 'EXCELLENCE_AWARD' }
+									set: { catalog_code: 'RECOGNITION', description: 'RECOGNITION' }
 								}
 							]
 						})
 					);
 				}),
-			right: (t) => awarded(t, 'EXCELLENCE_AWARD', 500)
+			right: (t) => awarded(t, 'RECOGNITION', 500)
 		})
 	);
 	for (const [was, is] of [

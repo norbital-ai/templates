@@ -1,5 +1,5 @@
 // What a no-pay day takes is the salary over the divisor the law's `conversions` name: a day rate rounded first or the
-// amount rounded once, the contract's own working days, the roster's working days, or the day's own rate. Malaysia's law
+// amount rounded once, the contract's own working days, the roster's working days, or the day's own rate. A fictional
 // pack is the fixture, its `conversions` varied per test; every expectation is computed from the test's own inputs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -34,13 +34,13 @@ const terms = (amount: number, unit = 'MONTHLY', days = 5) => ({
 	wage_payment_method: 'BANK',
 	allowances: {}
 });
-const malaysia = (
+const example = (
 	agreed: ReturnType<typeof terms>,
 	conversions: { readonly [key: string]: Seed[string][number][string] } = {},
 	days: Parameters<typeof pack>[4] = []
 ): Seed =>
 	stintOver(
-		lawWith(pack('MY', 'Asia/Kuala_Lumpur', agreed, {}, days, []), { conversions }),
+		lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', agreed, {}, days, []), { conversions }),
 		'2026-01-01'
 	);
 /** June's payslip after these whole days of no-pay leave: the NPL line and the checkpoints. */
@@ -76,13 +76,13 @@ describe('a no-pay day on a day-rate basis', () => {
 	});
 	it.live('rounds the day rate first, then takes the days', () =>
 		Effect.gen(function* () {
-			const { npl } = yield* june(malaysia(terms(SALARY), rounding()), THREE);
+			const { npl } = yield* june(example(terms(SALARY), rounding()), THREE);
 			assert.equal(npl, cents(3 * cents(day)));
 		})
 	);
 	it.live('with `day_rate` AMOUNT rounds what the days take, not the rate', () =>
 		Effect.gen(function* () {
-			const { npl } = yield* june(malaysia(terms(SALARY), rounding('AMOUNT')), THREE);
+			const { npl } = yield* june(example(terms(SALARY), rounding('AMOUNT')), THREE);
 			assert.equal(npl, cents(3 * day));
 			assert.notEqual(cents(3 * day), cents(3 * cents(day)));
 		})
@@ -94,7 +94,7 @@ describe('a no-pay day on working days', () => {
 	it.live('counts the contract’s days, not the company’s', () =>
 		Effect.gen(function* () {
 			// June has 26 days to work on a six-day week; the company keeps a five-day calendar
-			const { npl, paid } = yield* june(malaysia(terms(5200, 'MONTHLY', 6), WORKING), [
+			const { npl, paid } = yield* june(example(terms(5200, 'MONTHLY', 6), WORKING), [
 				'2026-06-10'
 			]);
 			assert.equal(npl, 5200 / 26);
@@ -110,7 +110,7 @@ describe('a no-pay day on working days', () => {
 				.map((date) =>
 					rested.includes(date) ? { date, shift: REST, hours: 1 } : { date, shift: WORK, hours: 8 }
 				);
-			const { npl, paid } = yield* june(malaysia(terms(4400), WORKING, days), ['2026-06-10']);
+			const { npl, paid } = yield* june(example(terms(4400), WORKING, days), ['2026-06-10']);
 			assert.equal(npl, 4400 / 20);
 			assert.equal(paid, 4400 - 4400 / 20);
 		})
@@ -121,7 +121,7 @@ describe('a no-pay day on a daily rate', () => {
 	it.live('takes the day at the rate, and the month pays its working days', () =>
 		Effect.gen(function* () {
 			const rate = 200;
-			const { npl, basic, paid } = yield* june(malaysia(terms(rate, 'DAILY')), ['2026-06-10']);
+			const { npl, basic, paid } = yield* june(example(terms(rate, 'DAILY')), ['2026-06-10']);
 			// June's 22 weekdays at the rate, less the day's line
 			assert.equal(npl, rate);
 			assert.equal(basic, rate * 22);

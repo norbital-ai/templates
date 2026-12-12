@@ -19,7 +19,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import { paidPeriods, paidQuestion } from '../../../../lib/ui/payroll/paid_period.svelte.js';
+	import { paidPeriods } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 
 	let { view, ctx }: { view: RecordView<'employment'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
@@ -33,15 +33,16 @@
 		);
 	/** A last day set, moved or cleared in a paid period, or a life event changed in one, amends it: HR is asked first. */
 	const confirm: NonNullable<FormProps['confirm']> = ({ values, before }) =>
-		[values, before].some((row) =>
-			paid.covers(dayOf(row['effective_range'], 'to'), row['entity_id'])
-		) ||
-		(JSON.stringify(values['events'] ?? []) !== JSON.stringify(before['events'] ?? []) &&
-			[values, before].some((row) =>
-				eventDays(row).some((day) => paid.covers(day, row['entity_id']))
-			))
-			? paidQuestion(ctx.t)
-			: null;
+		paid.question(
+			[values, before].flatMap((row) =>
+				[
+					dayOf(row['effective_range'], 'to'),
+					...(JSON.stringify(values['events'] ?? []) !== JSON.stringify(before['events'] ?? [])
+						? eventDays(row)
+						: [])
+				].map((day) => ({ day, entity: row['entity_id'] }))
+			)
+		);
 </script>
 
 {#snippet lastDay(field: FieldEditor)}<Editor

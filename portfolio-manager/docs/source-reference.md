@@ -75,27 +75,28 @@ Custom integrations (`src/integration/`): **none** (uses built-in Envoy-deployed
 
 #### Agent-Calculated Fields (19)
 
-| Field              | Kind & Parameters                                                                  | Optional | Notes                                                                      |
-| ------------------ | ---------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------- |
-| `live_price`       | `decimal`, `scale: 4`                                                              | Yes      | Latest major-unit market price (minor currencies divided by 100)           |
-| `live_value_base`  | `decimal`, `scale: 2`                                                              | Yes      | Live valuation in base currency (including accrued interest)               |
-| `live_change_pct`  | `decimal`, `scale: 2`                                                              | Yes      | 1-day percentage move vs `previousClose` / prior close                     |
-| `price_updated_at` | `instant`                                                                          | Yes      | Timestamp of last live price update (`ctx.now`)                            |
-| `volume_ratio`     | `decimal`, `scale: 2`                                                              | Yes      | Last complete session volume ÷ prior 20-session mean                       |
-| `movement`         | `enum` (`surge`, `active`, `normal`, `quiet`)                                      | Yes      | Volume tier from `movementOf(volume_ratio)`                                |
-| `change_1w_pct`    | `decimal`, `scale: 2`                                                              | Yes      | Return vs 5 sessions prior (`closes.at(-6)`)                               |
-| `change_1m_pct`    | `decimal`, `scale: 2`                                                              | Yes      | Return vs 21 sessions prior (`closes.at(-22)`)                             |
-| `change_1y_pct`    | `decimal`, `scale: 2`                                                              | Yes      | Return vs earliest bar (`closes[0]`, requires >= 200 closes)               |
-| `trend`            | `enum` (`up`, `sideways`, `down`)                                                  | Yes      | Price & SMA50 vs SMA200 (requires >= 200 closes)                           |
-| `money_flow`       | `decimal`, `scale: 2`                                                              | Yes      | 20-session Chaikin Money Flow (`-1` to `1`, requires >= 10 valid bars)     |
-| `pressure`         | `enum` (`buying`, `balanced`, `selling`)                                           | Yes      | `> 0.05` buying, `< -0.05` selling, else balanced                          |
-| `rsi`              | `decimal`, `scale: 2`                                                              | Yes      | 14-session Wilder RSI (`0` to `100`)                                       |
-| `from_high_pct`    | `decimal`, `scale: 2`                                                              | Yes      | Percentage distance from 252-bar high (requires >= 200 closes)             |
-| `volatility_pct`   | `decimal`, `scale: 2`                                                              | Yes      | Annualised sample std dev of up to 63 daily log returns                    |
-| `pnl_history`      | `object[]`, `key: 'date'`: `{ date: date, pnl: decimal(2), pnl_pct?: decimal(2) }` | Yes      | Rolling 90-day (`PNL_DAYS = 90`) base-currency P&L history                 |
-| `research_summary` | `text`, `format: 'markdown'`                                                       | Yes      | Latest cited position analysis (`What happened`, `Why it matters`, `Call`) |
-| `research_at`      | `instant`                                                                          | Yes      | Timestamp of last news/source read (`ctx.now`)                             |
-| `insights`         | `object[]`, `key: 'url'`: `{ headline: text, source_name?: text, url: text }`      | Yes      | Top 6 read headlines/pages (`headline` clipped to 300 chars)               |
+| Field              | Kind & Parameters                                                                  | Optional                                                        | Notes                                                                      |
+| ------------------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `quote_basis`      | optional object                                                                    | Quote source, currency, base currency and optional observed_at. |
+| `live_price`       | `decimal`, `scale: 4`                                                              | Yes                                                             | Latest major-unit market price (minor currencies divided by 100)           |
+| `live_value_base`  | `decimal`, `scale: 2`                                                              | Yes                                                             | Live valuation in base currency (including accrued interest)               |
+| `live_change_pct`  | `decimal`, `scale: 2`                                                              | Yes                                                             | 1-day percentage move vs `previousClose` / prior close                     |
+| `price_updated_at` | `instant`                                                                          | Yes                                                             | Timestamp of last live price update (`ctx.now`)                            |
+| `volume_ratio`     | `decimal`, `scale: 2`                                                              | Yes                                                             | Last complete session volume ÷ prior 20-session mean                       |
+| `movement`         | `enum` (`surge`, `active`, `normal`, `quiet`)                                      | Yes                                                             | Volume tier from `movementOf(volume_ratio)`                                |
+| `change_1w_pct`    | `decimal`, `scale: 2`                                                              | Yes                                                             | Return vs 5 sessions prior (`closes.at(-6)`)                               |
+| `change_1m_pct`    | `decimal`, `scale: 2`                                                              | Yes                                                             | Return vs 21 sessions prior (`closes.at(-22)`)                             |
+| `change_1y_pct`    | `decimal`, `scale: 2`                                                              | Yes                                                             | Return vs earliest bar (`closes[0]`, requires >= 200 closes)               |
+| `trend`            | `enum` (`up`, `sideways`, `down`)                                                  | Yes                                                             | Price & SMA50 vs SMA200 (requires >= 200 closes)                           |
+| `money_flow`       | `decimal`, `scale: 2`                                                              | Yes                                                             | 20-session Chaikin Money Flow (`-1` to `1`, requires >= 10 valid bars)     |
+| `pressure`         | `enum` (`buying`, `balanced`, `selling`)                                           | Yes                                                             | `> 0.05` buying, `< -0.05` selling, else balanced                          |
+| `rsi`              | `decimal`, `scale: 2`                                                              | Yes                                                             | 14-session Wilder RSI (`0` to `100`)                                       |
+| `from_high_pct`    | `decimal`, `scale: 2`                                                              | Yes                                                             | Percentage distance from 252-bar high (requires >= 200 closes)             |
+| `volatility_pct`   | `decimal`, `scale: 2`                                                              | Yes                                                             | Annualised sample std dev of up to 63 daily log returns                    |
+| `pnl_history`      | `object[]`, `key: 'date'`: `{ date: date, pnl: decimal(2), pnl_pct?: decimal(2) }` | Yes                                                             | Rolling 90-day (`PNL_DAYS = 90`) base-currency P&L history                 |
+| `research_summary` | `text`, `format: 'markdown'`                                                       | Yes                                                             | Latest cited position analysis (`What happened`, `Why it matters`, `Call`) |
+| `research_at`      | `instant`                                                                          | Yes                                                             | Timestamp of last news/source read (`ctx.now`)                             |
+| `insights`         | `object[]`, `key: 'url'`: `{ headline: text, source_name?: text, url: text }`      | Yes                                                             | Top 6 read headlines/pages (`headline` clipped to 300 chars)               |
 
 ---
 

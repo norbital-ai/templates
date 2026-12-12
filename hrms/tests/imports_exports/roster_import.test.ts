@@ -1,6 +1,6 @@
 // The roster workbook writes as one `roster_entry.import`: a dry run through the same write first, whose refusal names
 // every row a registered rule refuses (the fixture's daily total) and writes nothing; a clean file writes every row.
-// The MY pack is the fixture, synthetic people; many people in one act stay inside the write callback's read budget.
+// With synthetic people and a daily limit, many people in one act stay inside the write callback's read budget.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
@@ -11,9 +11,23 @@ import {
 	type RosterKnown,
 	type RosterPlan
 } from '../../src/data/model/roster_entry/service/roster_workbook.ts';
-import { ENTITY, WORK, pack, uuid, workspace, storedQuery } from '../kit.ts';
+import { ENTITY, WORK, lawWith, pack, uuid, workspace, storedQuery } from '../kit.ts';
 
-const seed = pack('MY', 'Asia/Kuala_Lumpur', {}, {}, [], []);
+const withLimits = (seed: ReturnType<typeof pack>) =>
+	lawWith(seed, {
+		registered_rule: {
+			ROSTER_DAILY_TOTAL: {
+				target_collection: 'roster_entry',
+				events: ['create', 'update'],
+				order: 1,
+				description: 'Require consent beyond four hours of planned overtime.',
+				lookup: { max_minutes: 240, roster_warnings: { consecutive_days: 5 } },
+				validate: `return interval_minutes(get(ctx.entry, 'planned_overtime_intervals', [])) <= ctx.lookup.max_minutes ||
+ (get(ctx.entry, 'consent.overtime', false) && get(ctx.entry, 'consent.reference', '') !== '');`
+			}
+		}
+	});
+const seed = withLimits(pack('ZZ', 'Asia/Kuala_Lumpur', {}, {}, [], []));
 const others = Array.from({ length: 12 }, (_, index) => index + 1);
 const seeded = {
 	...seed,
@@ -140,7 +154,7 @@ describe('roster workbook import', () => {
 				assert.equal(yield* stored(t), plan.rows.length);
 				assert.deepEqual(yield* warned(), ['2026-02-02', '2026-02-03']);
 				// the same days with their ground on record: imported again, the warning goes
-				const consent = { night_work: false, overtime: true, reference: 'EA s.60A(2)(d)' };
+				const consent = { night_work: false, overtime: true, reference: 'Shift permit 7' };
 				yield* importing(
 					t,
 					{ ...plan, rows: plan.rows.map((row) => ({ ...row, consent })) },
@@ -203,13 +217,15 @@ describe('roster workbook import', () => {
 		}).pipe(
 			Effect.provide(
 				workspace({
-					seed: pack(
-						'MY',
-						'Asia/Kuala_Lumpur',
-						{},
-						{},
-						before.map((date) => ({ date, shift: WORK, hours: 8 })),
-						[]
+					seed: withLimits(
+						pack(
+							'MY',
+							'Asia/Kuala_Lumpur',
+							{},
+							{},
+							before.map((date) => ({ date, shift: WORK, hours: 8 })),
+							[]
+						)
 					),
 					now: '2026-03-20T02:00:00.000Z'
 				})

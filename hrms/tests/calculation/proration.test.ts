@@ -1,6 +1,6 @@
 // The share of a period a salary pays: by calendar days, the person's working days or a day rate, with the rate rounded
 // before or after it multiplies; a leaver's days employed; and a new stint starting inside the period. The
-// law is the Malaysian fixture's, varied per test; every expected figure is worked from the test's own inputs.
+// law is the test fixture's, varied per test; every expected figure is worked from the test's own inputs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';

@@ -1,5 +1,5 @@
 // What a write reads to check itself is bounded by what it touches, never by how large the workspace has grown, and a
-// check's own words refuse it. Malaysia's public law is only the fixture; nothing here reads an amount.
+// check's own words refuse it. The synthetic rule set is only the fixture; nothing here reads an amount.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
