@@ -447,7 +447,8 @@ export function evaluateSalesLineFloor<F extends Floor>(input: {
 	}
 	const priceText = input.unitPrice?.trim() ?? '';
 	const parsedPrice = priceText === '' ? Option.none() : BigDecimal.fromString(priceText);
-	if (Option.isNone(parsedPrice)) {
+	// Until a tax-inclusive price has a known rate, showing a net spread would imply zero VAT.
+	if (Option.isNone(parsedPrice) || (input.order.tax_inclusive && !input.taxRate?.trim())) {
 		return {
 			status: 'guide',
 			floor,

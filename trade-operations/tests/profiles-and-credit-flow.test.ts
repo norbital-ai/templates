@@ -992,6 +992,18 @@ it('evaluateSalesLineFloor classifies met/below/missing and tolerates partial nu
 		unit: 'kg',
 		floors
 	};
+	const gross = { ...base, order: { ...base.order, tax_inclusive: true }, unitPrice: '12.43' };
+	for (const taxRate of [null, '', '  '])
+		expect(evaluateSalesLineFloor({ ...gross, taxRate }).status).toBe('guide');
+	for (const [taxRate, spread] of [
+		['0', 2.43],
+		['13', 1],
+		['13.0000000000', 1]
+	] as const) {
+		const quote = evaluateSalesLineFloor({ ...gross, taxRate });
+		expect(quote.status).toBe('met');
+		if (quote.status === 'met') expect(Number(quote.deltaNet)).toBe(spread);
+	}
 	expect(evaluateSalesLineFloor({ ...base, unitPrice: '10.00' })).toMatchObject({
 		status: 'met',
 		floorNet: '10.00'

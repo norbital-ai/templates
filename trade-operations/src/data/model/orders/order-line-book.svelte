@@ -63,7 +63,7 @@
 			? ctx.query({
 					products: {
 						where: { id: { in: pending } },
-						fields: ['unit'],
+						fields: ['unit', 'tax_rate'],
 						limit: pending.length
 					}
 				})
@@ -72,6 +72,20 @@
 	const units = $derived(
 		new Map((unitsRead?.current?.products.rows ?? []).map((row) => [row.id, row.unit]))
 	);
+	// The inline grid uses the same VAT default as a standalone line. The existing unit
+	// lookup already covers every selected SKU. A typed rate, including zero, wins.
+	$effect(() => {
+		const products = unitsRead?.current?.products.rows;
+		if (!products?.length) return;
+		const rates = new Map(products.map((row) => [row.id, row.tax_rate]));
+		for (const [key, child] of form.child_forms) {
+			if (!key.startsWith('lines:') || child.mode !== 'create' || child.locked('tax_rate'))
+				continue;
+			const product = child.id<'products'>('product');
+			const rate = product ? rates.get(product) : null;
+			if (rate != null && child.get('tax_rate') == null) child.set('tax_rate', String(rate));
+		}
+	});
 	const sales = $derived(priced && form.get('direction') === 'sales');
 	const warehouse = $derived(form.id<'warehouses'>('warehouse'));
 	const currencyValue = $derived(form.get('currency'));

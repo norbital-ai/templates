@@ -16,30 +16,33 @@ export default sync('orders', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
 	every: '5min',
+	// Kingdee owns mapped snapshots. Only committed edits may amend them.
+	initialize: 'unbound',
+	// Each amendment can observe a family, submit and annotate it within the guest call budget.
+	batch: 3,
 	read: function* ({ cursor, instance, local_unchanged }, ctx) {
 		return yield* readKingdeeOrders(instance, cursor, ctx, local_unchanged);
 	},
 	write: function* (changes, ctx) {
+		const outgoing = changes.filter(
+			({ op, row, changed }) =>
+				op !== 'delete' &&
+				row.status === 'confirmed' &&
+				(!row.kingdee || changed.some((field) => held.includes(field)))
+		);
+		if (!outgoing.length) return;
 		const writer = yield* orderWriter(
-			changes.flatMap(({ op, row }) => (op === 'delete' ? [] : [row.id])),
+			outgoing.map(({ row }) => row.id),
 			ctx
 		);
 		const acks = [];
-		for (const { op, row, instance, changed } of changes) {
-			// archiving an order, or a note on it, is no business of Kingdee's
-			if (op === 'delete' || (row.kingdee && !changed.some((field) => held.includes(field)))) {
-				acks.push(null);
-				continue;
-			}
+		for (const { row, instance, changed } of outgoing) {
 			// no `$version`: the read brings the order's own state back, which this order does not hold yet
 			const sent = yield* writer.send(row.id, instance, changed);
-			acks.push(
-				sent === null
-					? null
-					: 'failed' in sent
-						? { id: row.id, failed: sent.failed }
-						: { id: row.id, $id: sent.$id }
-			);
+			if (sent !== null)
+				acks.push(
+					'failed' in sent ? { id: row.id, failed: sent.failed } : { id: row.id, $id: sent.$id }
+				);
 		}
 		return acks;
 	}

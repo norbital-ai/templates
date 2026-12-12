@@ -7,6 +7,10 @@ export default sync('order_lines', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
 	every: '5min',
+	// Kingdee owns mapped snapshots. Only committed edits may amend them.
+	initialize: 'unbound',
+	// Each amendment can observe a family, submit and annotate it within the guest call budget.
+	batch: 3,
 	read: function* ({ cursor, instance, local_unchanged }, ctx) {
 		return yield* readKingdeeOrderLines(instance, cursor, ctx, local_unchanged);
 	},

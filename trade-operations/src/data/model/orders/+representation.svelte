@@ -1249,7 +1249,11 @@
 					where={{ active: { eq: true } }}
 					disabled={form.pending || Boolean(childForm?.pending)}
 					invalid={Boolean(error)}
-					on_change={(next) => childForm?.set('product', next)}
+					on_change={(next) => {
+						if (!childForm || productId === next) return;
+						childForm.set('product', next);
+						if (productId && !childForm.locked('tax_rate')) childForm.set('tax_rate', null);
+					}}
 				/>
 			{:else}
 				<Show {ctx} kind={{ kind: 'ref', to: 'products' }} value={productId} readonly />
@@ -1739,6 +1743,15 @@
 		<Form {ctx} of="orders" mode="create" values={{ ...preset, ...view.values }}>
 			{#snippet children(form)}
 				<Stack gap="lg">
+					{#if view.values.direction ?? preset.direction}
+						<h3 class="font-medium">
+							{ctx.t(
+								(view.values.direction ?? preset.direction) === 'sales'
+									? 'component.sales_orders'
+									: 'component.purchase_orders'
+							)}
+						</h3>
+					{/if}
 					<p class="text-sm text-muted-foreground">{ctx.t('component.choose_order_type')}</p>
 					<Grid minimum="card" gap="md">
 						{#each kinds as kind (kind)}
@@ -1852,8 +1865,12 @@
 				<Section first name="order">
 					<Grid gap="md" minimum="compact">
 						<!-- the page a new order is opened from fixes its direction (`open_record`) -->
-						{#if view.mode === 'create' && (view.values.direction ?? preset.direction) == null}
-							<Field {ctx} name="direction" />
+						{#if view.mode === 'create'}
+							<Field
+								{ctx}
+								name="direction"
+								readonly={(view.values.direction ?? preset.direction) != null}
+							/>
 						{/if}
 						<!-- Unaudited Kingdee orders allow editing party/owner; audited ones stay Kingdee-owned -->
 						<Field {ctx} name="party" readonly={!headerEditable}>
