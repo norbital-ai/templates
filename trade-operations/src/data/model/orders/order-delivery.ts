@@ -1,6 +1,22 @@
 import type { Id, Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 
+/** The warehouse projection exposes status and last sync, but no billing fields. */
+export const transactionSummary = {
+	logistics: ['reference', 'kind', 'status'],
+	default: ['reference', 'kind', 'status', 'total', 'issued_on', 'due_on']
+} as const;
+
+export const fulfillmentLines = (order: Id<'orders'>, logistics: boolean) =>
+	({
+		order_lines: {
+			...(logistics ? { output: 'logistics' as const } : {}),
+			where: { order: { eq: order } },
+			fields: ['id', 'product_name', 'quantity', 'unit', 'shipped_quantity', 'line_closed'],
+			limit: 200
+		}
+	}) as const;
+
 export const orderDeliveries = (order: Id<'orders'>) =>
 	({
 		transactions: {

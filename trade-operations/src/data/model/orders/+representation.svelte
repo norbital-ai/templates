@@ -89,6 +89,8 @@
 	import {
 		deliveredByLine,
 		fulfillmentLine,
+		fulfillmentLines,
+		transactionSummary,
 		orderDeliveries,
 		orderFulfillmentTotals
 	} from './order-delivery.js';
@@ -418,15 +420,7 @@
 	const quote = $derived(costRead?.current?.orders.rows[0]);
 	// a line a commercial manager has yet to decide holds the sync; confirmed orders also track fulfilled qty
 	const linesRead = $derived(
-		id
-			? ctx.query({
-					order_lines: {
-						where: { order: { eq: id } },
-						fields: ['id', 'product_name', 'quantity', 'unit', 'shipped_quantity', 'line_closed'],
-						limit: 200
-					}
-				})
-			: null
+		id ? ctx.query(fulfillmentLines(id, ctx.catalog?.order_lines?.output === 'logistics')) : null
 	);
 	const lineMetaById = $derived(
 		new Map<
@@ -1611,12 +1605,9 @@
 			of="transactions"
 			where={{ order: { eq: id }, kind: { in: ['delivery', 'invoice'] } }}
 			columns={[
-				'reference',
-				'kind',
-				'status',
-				...(commercial ? (['total'] as const) : []),
-				'issued_on',
-				...(commercial ? (['due_on'] as const) : []),
+				...transactionSummary[
+					ctx.catalog?.transactions?.output === 'logistics' ? 'logistics' : 'default'
+				],
 				...(view.mode !== 'create' && view.record.direction === 'sales'
 					? [
 							{

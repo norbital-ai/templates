@@ -5,10 +5,50 @@ import { Trade, shared, draft, confirm, committed, PRODUCT } from './kit.js';
 import { sourceOrder, sourceTransaction, sync } from './synced-kit.js';
 import {
 	deliveredByLine,
+	fulfillmentLines,
+	transactionSummary,
 	orderDeliveries,
 	orderFulfillmentTotals
 } from '../src/data/model/orders/order-delivery.js';
 layer(shared(), { excludeTestServices: true })('transactions', (test) => {
+	test.effect(
+		'warehouse order detail reads posted lines and both document kinds without billing data',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const own = yield* draft(t);
+				yield* confirm(t, own.order);
+				const parent = yield* sourceOrder(t, own.order);
+				yield* sourceTransaction(t, own, parent, 'delivery');
+				yield* sourceTransaction(t, own, parent, 'invoice');
+				const warehouse = yield* t.as(t.member(['logistics']));
+				const where = { order: { eq: own.order }, kind: { in: ['delivery', 'invoice'] } } as const;
+				const result = yield* warehouse.query({
+					...fulfillmentLines(own.order, true),
+					transactions: {
+						output: 'logistics',
+						where,
+						fields: [...transactionSummary.logistics, 'credit_check', 'source_updated_at']
+					}
+				});
+				expect(result.order_lines.rows.map((r) => r.id)).toEqual([own.line]);
+				expect(result.transactions.rows.map((r) => r.reference).sort()).toEqual(['DO-1', 'INV-1']);
+				for (const row of result.transactions.rows) {
+					expect(row).not.toHaveProperty('total');
+					expect(row).not.toHaveProperty('due_on');
+				}
+				const finance = yield* t.as(t.member(['finance']));
+				const ledger = yield* finance.query({
+					transactions: { where, fields: transactionSummary.default }
+				});
+				expect(ledger.transactions.rows).toHaveLength(2);
+				expect(ledger.transactions.rows[0]).toMatchObject({
+					issued_on: '2026-08-01',
+					total: decimalText('21.80')
+				});
+			})
+	);
+
 	test.effect(
 		'SQL invoices allow absent document files while retaining issued-evidence guards',
 		() =>
