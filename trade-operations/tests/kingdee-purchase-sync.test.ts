@@ -1,3 +1,4 @@
+import { lineKey } from '../src/integration/kingdee/reconciliation.js';
 import { randomUUID } from 'node:crypto';
 import type { Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
@@ -6,7 +7,7 @@ import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { committed, workspace, PROBE_NET60 } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeePurchase } from './kingdee-fixture.js';
 import { fallbackOrderUuid } from '../src/integration/kingdee/order-identity.js';
-import { sameDecimal } from './test-runtime.js';
+import { fixtureId, sameDecimal } from './test-runtime.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
 
 /** A confirmed PO and its Kingdee PO, with the reads that mirror it back. */
@@ -542,4 +543,98 @@ it.live('a completed Kingdee PO no order holds is history and is not imported', 
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows).toHaveLength(0);
 	})
+);
+
+it.live(
+	'purchase detail uses the ledger denomination for both invoice lines and native open payables',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const configuration = { ...fixture.configuration(true), baseCurrency: 'SGD' };
+			const [identity] = configuration.writeAccount.split('/');
+			const t = yield* workspace({
+				source: (op) => {
+					if (op.op !== 'call') return fixture.request(op);
+					const sql = String(op.arguments.stmt);
+					if (sql.includes('MIN_ACTIVE_ROWVERSION')) {
+						const metadata = [
+							'invoice',
+							'line',
+							'supplier',
+							'product',
+							'unit',
+							'received',
+							'payable',
+							'settlement'
+						].map((alias, index) => {
+							const column =
+								alias === 'invoice' ? 'FOperDate' : alias === 'payable' ? 'FModifyTime' : null;
+							return {
+								alias,
+								column,
+								object_id: index + 1,
+								created: '2026-01-01',
+								rowversion_type: column ? 189 : null
+							};
+						});
+						return Effect.succeed({
+							rows: [
+								{
+									database_guid: identity ?? '',
+									recovery_fork_guid: identity ?? '',
+									maximum: '0x0000000000000004',
+									observed_at: '2026-10-10T00:00:00.000Z',
+									metadata: JSON.stringify(metadata)
+								}
+							]
+						});
+					}
+					if (!sql.includes('[ICPurchase]')) return fixture.request(op);
+					expect(op.arguments.read_account).toBe(configuration.purchaseAccount);
+					expect(sql).toContain('[line].[FStdAmount] AS [net]');
+					expect(sql).toContain('[line].[FStdTaxAmount] AS [tax]');
+					expect(sql).toContain('[payable].[FRemainAmount]');
+					return Effect.succeed({
+						rows: [
+							{
+								__key: lineKey('invoice:7:1'),
+								__rowversion: '0x0000000000000002',
+								document_id: '7',
+								entry_id: '1',
+								reference: 'PI-7',
+								product_code: '1',
+								business_on: '2026-09-01',
+								checked_on: '2026-09-01',
+								cancelled: 0,
+								quantity: '1',
+								unit: 'kg',
+								currency: 'JPY',
+								net: '250.25',
+								tax: '20.50',
+								billed: '270.75',
+								open: '70.75',
+								contact_date: '2026-09-01',
+								paid_on: '2026-09-04'
+							}
+						]
+					});
+				}
+			});
+			const as = yield* t.as(t.admin);
+			const instance = fixtureId('sys_integration', 'kingdee');
+			yield* as.act({
+				'sys_integration.update': [{ target: { id: instance }, set: { configuration } }]
+			});
+			yield* t.syncs.read('source_purchase_lines.sync.invoices', { instance });
+			const { source_purchase_lines } = yield* as.query({
+				source_purchase_lines: { where: { external_code: { eq: 'invoice:7:1' } } }
+			});
+			expect(source_purchase_lines.rows).toHaveLength(1);
+			const [line] = source_purchase_lines.rows;
+			expect(line?.currency).toBe('SGD');
+			expect(sameDecimal(line?.net_amount ?? '-1', '250.25')).toBe(true);
+			expect(sameDecimal(line?.tax_amount ?? '-1', '20.50')).toBe(true);
+			expect(sameDecimal(line?.billed_amount ?? '-1', '270.75')).toBe(true);
+			expect(sameDecimal(line?.open_amount ?? '-1', '70.75')).toBe(true);
+		})
 );

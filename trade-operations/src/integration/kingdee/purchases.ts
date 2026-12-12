@@ -1,7 +1,7 @@
 import { BigDecimal, Effect } from 'effect';
 import type { InstanceId, Json, SyncCtx } from '@norbital-ai/fuselage';
 import { kingdeePurchaseAccount } from './configuration.js';
-import { exactId, flag, isoCurrency, nullableText, sourceDate, text } from './order-source.js';
+import { exactId, flag, nullableText, sourceDate, text } from './order-source.js';
 import {
 	columns,
 	currency,
@@ -97,15 +97,15 @@ const purchaseReceiptProjection: SourceProjection = (() => {
 
 /**
  * Purchase invoice lines (`ICPurchase`) with the lot of the receipt they bill and the invoice's payable
- * (`t_RP_Contact` FRP=0, FType=4): its amount, what remains open, its due date and the last payment against it.
+ * (`t_RP_Contact` FRP=0, FType=4). All amounts here share the ledger currency, just as in AP aging.
+ * Only the AP schedule owns due dates. A contact posting date cannot stand in for a payment plan.
  * A payment moves the payable's own rowversion, so the invoice is read again.
  */
 const purchaseInvoiceProjection: SourceProjection = (() => {
 	const lineFields = {
 		...line('invoice'),
-		net: field('line', 'FAmount'),
-		tax: field('line', 'FTaxAmount'),
-		currency: field('denomination', 'FNumber'),
+		net: field('line', 'FStdAmount'),
+		tax: field('line', 'FStdTaxAmount'),
 		source_type: field('line', 'FSourceTranType'),
 		source_document: field('line', 'FSourceInterID'),
 		source_entry: field('line', 'FSourceEntryID'),
@@ -116,7 +116,7 @@ const purchaseInvoiceProjection: SourceProjection = (() => {
 		...lineFields,
 		billed: field('payable', 'FAmount', 'max'),
 		open: field('payable', 'FRemainAmount', 'max'),
-		due_on: field('payable', 'FRPDate', 'max'),
+		contact_date: field('payable', 'FRPDate', 'max'),
 		paid_on: field('settlement', 'FCheckDate', 'max')
 	};
 	return {
@@ -128,7 +128,6 @@ const purchaseInvoiceProjection: SourceProjection = (() => {
 		joins: [
 			join('inner', 'ICPurchaseEntry', 'line', [[ref('invoice', 'FInterID'), 'FInterID']]),
 			...masters('invoice'),
-			join('left', 't_Currency', 'denomination', [[ref('invoice', 'FCurrencyID'), 'FCurrencyID']]),
 			join('left', 'ICStockBillEntry', 'received', [
 				[ref('line', 'FSourceInterID'), 'FInterID'],
 				[ref('line', 'FSourceEntryID'), 'FEntryID']
@@ -144,7 +143,7 @@ const purchaseInvoiceProjection: SourceProjection = (() => {
 		],
 		groupBy: Object.values(lineFields).map((selected) => selected.column),
 		rowversions: [ref('payable', 'FModifyTime')],
-		dates: [...common.dates, 'due_on', 'paid_on'],
+		dates: [...common.dates, 'contact_date', 'paid_on'],
 		decimals: ['quantity', 'net', 'tax', 'billed', 'open'],
 		texts: [...common.texts, 'source_type', 'source_document', 'source_entry']
 	};
@@ -220,8 +219,8 @@ const receiptLine = (base: string) => (row: SqlRow, observedAt: string) => {
 		upstream: ordered
 	};
 };
-const invoiceLine = (row: SqlRow, observedAt: string) => {
-	const { money, ...line } = purchaseLine(row, observedAt, 'invoice', isoCurrency(row));
+const invoiceLine = (base: string) => (row: SqlRow, observedAt: string) => {
+	const { money, ...line } = purchaseLine(row, observedAt, 'invoice', base);
 	const received = upstream(row, '1', 'receipt');
 	return {
 		...line,
@@ -230,7 +229,7 @@ const invoiceLine = (row: SqlRow, observedAt: string) => {
 		upstream: received,
 		billed_amount: money('billed'),
 		open_amount: money('open'),
-		due_on: sourceDate(row, 'due_on'),
+		due_on: sourceDate(row, 'contact_date'),
 		paid_on: sourceDate(row, 'paid_on')
 	};
 };
@@ -325,7 +324,9 @@ const reader =
 export const readPurchaseReceipts = reader('receipt', purchaseReceiptProjection, (ctx) =>
 	receiptLine(ctx.configuration.baseCurrency)
 );
-export const readPurchaseInvoices = reader('invoice', purchaseInvoiceProjection, () => invoiceLine);
+export const readPurchaseInvoices = reader('invoice', purchaseInvoiceProjection, (ctx) =>
+	invoiceLine(ctx.configuration.baseCurrency)
+);
 
 /** SQL Server checks every table, column and SELECT permission even when a projection returns no rows. */
 export const testPurchases = (ctx: DatabaseContext, account: string) =>

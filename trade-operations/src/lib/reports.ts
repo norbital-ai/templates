@@ -1045,17 +1045,10 @@ export function purchaseChain<
 				: [];
 		const receipts = lot.filter((line) => line.kind === 'receipt');
 		const received = new Set(receipts.map((line) => line.external_code));
-		// a payable belongs to its invoice: one per invoice number
-		const invoices = [
-			...new Map(
-				lot
-					.filter(
-						(line) =>
-							line.kind === 'invoice' && line.upstream !== null && received.has(line.upstream)
-					)
-					.map((line) => [line.reference, line])
-			).values()
-		];
+		// A printed number can recur. Test every linked line and collapse only the display labels.
+		const invoices = lot.filter(
+			(line) => line.kind === 'invoice' && line.upstream !== null && received.has(line.upstream)
+		);
 		const targetUnit = row.unit ?? receipts[0]?.unit ?? null;
 		const receiptCurrencies = new Set(
 			receipts.flatMap((line) => (line.currency ? [line.currency] : []))
@@ -1073,25 +1066,23 @@ export function purchaseChain<
 			? BigDecimal.sumAll(convertedQuantities.flatMap((q) => (q === null ? [] : [q])))
 			: BigDecimal.fromBigInt(0n);
 		const costs = receipts.flatMap((line) => (line.net_amount === null ? [] : [line.net_amount]));
-		const open = invoices.map((line) => line.open_amount ?? line.billed_amount);
-		const payment: SupplierPayment | null = !receipts.length
-			? null
-			: !invoices.length
-				? 'uninvoiced'
-				: open.every(
-							(value) => value !== null && BigDecimal.isZero(BigDecimal.fromStringUnsafe(value))
-					  )
-					? 'paid'
-					: invoices.every(
-								(line) =>
-									line.open_amount !== null &&
-									line.billed_amount !== null &&
-									BigDecimal.equals(
-										BigDecimal.fromStringUnsafe(line.open_amount),
-										BigDecimal.fromStringUnsafe(line.billed_amount)
-									)
-						  )
-						? 'unpaid'
+		const states = new Set(
+			invoices.map(({ open_amount, billed_amount }) => {
+				if (open_amount === null || billed_amount === null) return null;
+				const remaining = BigDecimal.fromStringUnsafe(open_amount);
+				if (BigDecimal.isZero(remaining)) return 'paid' as const;
+				return BigDecimal.equals(remaining, BigDecimal.fromStringUnsafe(billed_amount))
+					? ('unpaid' as const)
+					: ('partial' as const);
+			})
+		);
+		const payment: SupplierPayment | null =
+			!receipts.length || states.has(null)
+				? null
+				: states.size === 0
+					? 'uninvoiced'
+					: states.size === 1
+						? (states.values().next().value ?? null)
 						: 'partial';
 		return {
 			...row,

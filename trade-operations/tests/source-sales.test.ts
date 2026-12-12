@@ -282,11 +282,11 @@ it.live(
 					upstream: 'order:1:1'
 				}
 			]);
-			const invoice = (open: string) =>
+			const invoice = (open: string | null, code = 'invoice:21:1') =>
 				purchase([
 					{
 						...line,
-						external_code: 'invoice:21:1',
+						external_code: code,
 						kind: 'invoice',
 						reference: 'PINV-21',
 						business_on: '2026-09-10',
@@ -314,6 +314,8 @@ it.live(
 				purchase_invoices: '',
 				supplier_payment: 'uninvoiced'
 			});
+			yield* invoice(null);
+			expect(yield* chain).toMatchObject({ supplier_payment: null, supplier_paid_on: null });
 			yield* invoice('6.95');
 			expect(yield* chain).toMatchObject({
 				purchase_invoices: 'PINV-21',
@@ -325,6 +327,12 @@ it.live(
 			expect(yield* chain).toMatchObject({
 				supplier_payment: 'paid',
 				supplier_paid_on: '2026-09-20'
+			});
+			// A second invoice can carry the same printed number. Neither may shadow the other.
+			yield* invoice('16.95', 'invoice:22:1');
+			expect(yield* chain).toMatchObject({
+				supplier_payment: 'partial',
+				supplier_paid_on: null
 			});
 		})
 );

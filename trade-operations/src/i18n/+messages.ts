@@ -762,14 +762,14 @@ export default messages({
 	'models.source_purchase_lines.fields.warehouse_code': 'Warehouse code',
 	'models.source_purchase_lines.fields.unit': 'Unit',
 	'models.source_purchase_lines.fields.quantity': 'Quantity',
-	'models.source_purchase_lines.fields.currency': 'Currency',
+	'models.source_purchase_lines.fields.currency': 'Base currency',
 	'models.source_purchase_lines.fields.net_amount': 'Net amount',
 	'models.source_purchase_lines.fields.tax_amount': 'Tax',
 	'models.source_purchase_lines.fields.order_reference': 'Purchase order',
 	'models.source_purchase_lines.fields.upstream': 'Made from',
-	'models.source_purchase_lines.fields.billed_amount': 'Payable',
-	'models.source_purchase_lines.fields.open_amount': 'Open payable',
-	'models.source_purchase_lines.fields.due_on': 'Due',
+	'models.source_purchase_lines.fields.billed_amount': 'Invoice payable (base currency)',
+	'models.source_purchase_lines.fields.open_amount': 'Open invoice balance (base currency)',
+	'models.source_purchase_lines.fields.due_on': 'Kingdee contact date',
 	'models.source_purchase_lines.fields.paid_on': 'Last paid',
 	'models.source_purchase_lines.fields.active': 'Audited',
 	'models.source_purchase_lines.fields.source': 'Ledger',
@@ -1242,7 +1242,7 @@ export default messages({
 	'models.source_payables.description':
 		'Verified account-wide payable balances, dated settlements and accruals for AP aging.',
 	'models.source_purchase_lines.description':
-		'Kingdee purchase receipt and invoice lines, with each invoice’s payable: read-only.',
+		'Kingdee receipts and invoice lines in base currency. Check due dates in Payables aging.',
 	'models.source_purchase_orders.description':
 		'Verified account-wide purchase order lines by order month, with receipts, invoices, allocated customs/import VAT and payments.',
 	'models.source_receivables.description':
@@ -1310,7 +1310,7 @@ export default messages({
 	'errors.kingdee_setup_settlementRules':
 		'Set the credit days for these payment terms in Kingdee settings.',
 	'component.setup_scope':
-		'These settings describe the ledger. Run the connection test to check database access.',
+		'Open Sync to check the last Kingdee read and see any writes that need attention.',
 	'component.setup_read': 'Read',
 	'component.setup_credit_write': 'Direct credit limit changes',
 	'component.setup_credit': 'Credit feed',

@@ -25,16 +25,18 @@
 			<Field {ctx} name="warehouse_code" />
 			<Field {ctx} name="quantity" />
 			<Field {ctx} name="unit" />
+			<Field {ctx} name="currency" />
 			<Field {ctx} name="net_amount" />
 			<Field {ctx} name="tax_amount" />
 		</Grid>
 	</Section>
-	<Section name="payable">
-		<Grid gap="md" minimum="compact">
-			<Field {ctx} name="billed_amount" />
-			<Field {ctx} name="open_amount" />
-			<Field {ctx} name="due_on" />
-			<Field {ctx} name="paid_on" />
-		</Grid>
-	</Section>
+	{#if view.mode !== 'create' && view.record.kind === 'invoice'}
+		<Section name="payable">
+			<Grid gap="md" minimum="compact">
+				<Field {ctx} name="billed_amount" />
+				<Field {ctx} name="open_amount" />
+				<Field {ctx} name="paid_on" />
+			</Grid>
+		</Section>
+	{/if}
 </RecordForm>

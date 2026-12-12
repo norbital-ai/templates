@@ -24,10 +24,11 @@ export default model('source_purchase_lines', {
 		order_reference: { kind: 'text', optional: true },
 		// the line it was made from: a receipt's order line, an invoice's receipt line (`<kind>:<id>:<entry>`)
 		upstream: { kind: 'text', optional: true },
-		// an invoice's payable: its amount, what remains open, when it falls due and was last paid
+		// Invoice totals repeated across its entries. Only the account-wide AP report owns due dates.
 		billed_amount: { kind: 'money', currency: 'currency', optional: true },
 		open_amount: { kind: 'money', currency: 'currency', optional: true },
-		due_on: { kind: 'date', optional: true },
+		// The source contact's FRPDate is audit evidence, not a scheduled payment deadline.
+		due_on: { kind: 'date', optional: true, hidden: true },
 		paid_on: { kind: 'date', optional: true },
 		active: { kind: 'bool', default: true },
 		source_updated_at: { kind: 'instant' },

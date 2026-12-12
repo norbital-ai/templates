@@ -1,4 +1,8 @@
-import { commissionStarts, commissionReview } from '../src/lib/monthly-commission.js';
+import {
+	beforeCommissionPlan,
+	commissionStarts,
+	commissionReview
+} from '../src/lib/monthly-commission.js';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { decimalText, fixtureId, firstRow } from './test-runtime.js';
 import { BigDecimal as D, Effect, Result } from 'effect';
@@ -26,6 +30,21 @@ it('resolves the first rule by currency, independently of input order', () => {
 	expect(dates.get('SGD')).toBe('2026-01-01');
 	expect(dates.get('USD')).toBe('2024-01-01');
 	expect(dates.has('EUR')).toBe(false);
+});
+it('uses the order date for the plan boundary even when cash arrives after launch', () => {
+	const starts = commissionStarts([
+		{ currency: 'SGD', effective_on: PlainDate.make('2026-05-01') }
+	]);
+	const order = {
+		currency: 'SGD',
+		ordered_on: PlainDate.make('2026-04-30'),
+		commission: null
+	} as const;
+	expect(beforeCommissionPlan(order, starts)).toBe(true);
+	expect(beforeCommissionPlan({ ...order, ordered_on: PlainDate.make('2026-05-01') }, starts)).toBe(
+		false
+	);
+	expect(beforeCommissionPlan({ ...order, currency: 'USD' }, starts)).toBe(false);
 });
 it('reviews booked margin after freight and FX without leaking costs to the commercial output', () => {
 	const publicFact = { currency: 'SGD', net_amount: '100', freight: '3' } as const;

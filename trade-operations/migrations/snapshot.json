@@ -2430,6 +2430,7 @@
 					"kind": "currency"
 				},
 				"due_on": {
+					"hidden": true,
 					"kind": "date",
 					"optional": true
 				},
