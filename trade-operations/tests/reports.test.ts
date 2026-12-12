@@ -346,6 +346,18 @@ test.effect(
 				}
 			]);
 
+			// Stock out without a corresponding receivable affects exposure only.
+			const exposureOnly = {
+				currency: openRow.currency,
+				over_limit: null,
+				owed: null,
+				not_due: null,
+				overdue: null,
+				credit_used: '900.00'
+			};
+			expect(creditPositionTotals([...currentOnly.customers, exposureOnly])[0]?.figures).toEqual(
+				creditPositionTotals(currentOnly.customers)[0]?.figures
+			);
 			// Commission handles case-insensitive/synonym units ('KG' vs 'kg') and zero-qty price adjustments.
 			const orderId = fixtureId('orders', 'comm-1');
 			const lineId = fixtureId('order_lines', 'comm-line-1');

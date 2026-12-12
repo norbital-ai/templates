@@ -194,7 +194,7 @@ export const readInvoiceAnalysis = Effect.fnUntraced(function* (
 			account
 		}),
 		account,
-		250
+		100
 	);
 	// A full listing already checks missing keys at its end. Only changed headers need a
 	// second lookup for lines removed from the bill. Avoid a large OR query per snapshot page.

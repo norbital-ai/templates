@@ -219,6 +219,9 @@
 		}) ?? []
 	);
 	const totals = $derived(creditPositionTotals(rows ?? []));
+	const balanceLabel = $derived(
+		ctx.t(aging.current?.heads.length ? 'reports.credit.estimated' : 'reports.credit.owed')
+	);
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const daysKind: Kind = { kind: 'int', optional: true };
 </script>
@@ -273,9 +276,11 @@
 					<dt>{ctx.t('reports.aging.customers')} · {group.currency}</dt>
 					<dd>{group.customers}</dd>
 				</div>
-				{#each group.figures as figure (figure.field)}
+				{#each group.figures.filter( (f) => (f.field === 'over_limit' ? hasSnapshots : ages) ) as figure (figure.field)}
 					<div>
-						<dt>{ctx.t(`reports.credit.${figure.field}`)}</dt>
+						<dt>
+							{figure.field === 'owed' ? balanceLabel : ctx.t(`reports.credit.${figure.field}`)}
+						</dt>
 						<dd>
 							<Show
 								{ctx}
@@ -297,7 +302,7 @@
 		{ field: 'party_name', label: label(ctx, 'orders', 'party_name') },
 		{ field: 'party_relation', label: ctx.t('reports.party.relation'), cell: relationBadge },
 		{ field: 'reasons', label: ctx.t('reports.credit.reasons'), cell: reasons },
-		{ field: 'owed', label: ctx.t('reports.credit.owed'), kind: moneyKind, align: 'end' },
+		{ field: 'owed', label: balanceLabel, kind: moneyKind, align: 'end' },
 		{ field: 'not_due', label: ctx.t('reports.credit.not_due'), kind: moneyKind, align: 'end' },
 		{ field: 'overdue', label: ctx.t('reports.credit.overdue'), kind: moneyKind, align: 'end' },
 		{
@@ -338,7 +343,7 @@
 		key="credit_report"
 		{columns}
 		selection_matrix_aggregation={{
-			owed: sum_money(ctx.t('reports.credit.owed')),
+			owed: sum_money(balanceLabel),
 			not_due: sum_money(ctx.t('reports.credit.not_due')),
 			overdue: sum_money(ctx.t('reports.credit.overdue')),
 			over_limit: sum_money(ctx.t('reports.credit.over_limit'))

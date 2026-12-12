@@ -2271,7 +2271,7 @@ export function creditPositions(
 export const creditPositionTotals = (
 	customers: readonly Pick<
 		ReturnType<typeof creditPositions>['customers'][number],
-		'currency' | 'owed' | 'not_due' | 'credit_used' | 'overdue' | 'over_limit'
+		'currency' | 'owed' | 'not_due' | 'overdue' | 'over_limit'
 	>[]
 ) =>
 	[...Map.groupBy(customers, (row) => row.currency)].map(([currency, group]) => ({
@@ -2282,7 +2282,8 @@ export const creditPositionTotals = (
 			value: fixedDecimal(
 				BigDecimal.sumAll(
 					group.flatMap((row) => {
-						const raw = field === 'owed' ? (row.owed ?? row.credit_used) : row[field];
+						// Unbilled deliveries can consume credit even when the customer has no open invoices.
+						const raw = row[field];
 						return raw ? [BigDecimal.fromStringUnsafe(raw)] : [];
 					})
 				),

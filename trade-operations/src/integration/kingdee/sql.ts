@@ -254,7 +254,7 @@ export const sourcePage = (
 	}: {
 		after?: string;
 		window?: Window | undefined;
-		limit?: 0 | 250 | 1000;
+		limit?: 0 | 100 | 1000;
 		account?: string | undefined;
 	}
 ) => {

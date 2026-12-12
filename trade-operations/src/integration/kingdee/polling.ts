@@ -345,7 +345,7 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 	build: (row: SqlRow, observedAt: string) => R,
 	reconcile?: Reconciler<M>,
 	account?: string,
-	readLimit: 250 | 1000 = 1000
+	readLimit: 100 | 1000 = 1000
 ): Effect.fn.Return<
 	SourcePage<R | M>,
 	| ReadFailed
