@@ -1,5 +1,5 @@
 import { firstRow, decimalText, sameDecimal } from './test-runtime.js';
-import { Effect } from 'effect';
+import { BigDecimal, Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import { Trade, shared, draft, confirm, committed, PRODUCT } from './kit.js';
 import { sourceOrder, sourceTransaction, sync } from './synced-kit.js';
@@ -176,7 +176,8 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 			expect(delivered.get(`${own.line}/kg`)).toEqual(decimalText('4'));
 			const summary = orderFulfillmentTotals(
 				[{ id: own.line, quantity: '12', unit: 'kg' }],
-				delivered
+				delivered,
+				false
 			);
 			expect(summary.complete).toBe(false);
 			expect(summary.anyDelivered).toBe(true);
@@ -190,7 +191,8 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 			]);
 			const kingdee = orderFulfillmentTotals(
 				[{ id: own.line, quantity: '12', unit: 'kg', shipped_quantity: '9', line_closed: false }],
-				delivered
+				delivered,
+				false
 			);
 			expect(kingdee.complete).toBe(false);
 			expect(kingdee.groups).toEqual([
@@ -201,11 +203,41 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 					remaining: decimalText('3')
 				}
 			]);
+			// Header closure can leave the underlying line open. Keep the factual shortfall, release all work.
+			const short = {
+				id: own.line,
+				quantity: '12',
+				unit: 'kg',
+				shipped_quantity: '9',
+				line_closed: false
+			};
+			const ended = orderFulfillmentTotals([short], delivered, true);
+			expect(ended.complete).toBe(false);
+			expect(ended.groups[0]).toEqual({
+				unit: 'kg',
+				delivered: decimalText('9'),
+				agreed: decimalText('12'),
+				remaining: decimalText('0')
+			});
+			// Posted stock can have no linked sales delivery. A matching standard slip must never count twice.
+			const posted = { ...short, shipped_quantity: '12' };
+			for (const slips of [
+				new Map<string, BigDecimal.BigDecimal>(),
+				delivered,
+				new Map([[`${own.line}/kg`, BigDecimal.fromBigInt(12n)]])
+			]) {
+				const moved = orderFulfillmentTotals([posted], slips, true);
+				expect(moved.anyDelivered).toBe(true);
+				expect(moved.complete).toBe(true);
+				expect(moved.groups[0]?.delivered).toEqual(decimalText('12'));
+				expect(moved.groups[0]?.remaining).toEqual(decimalText('0'));
+			}
 			const closed = orderFulfillmentTotals(
 				[{ id: own.line, quantity: '12', unit: 'kg', shipped_quantity: '9', line_closed: true }],
-				delivered
+				delivered,
+				false
 			);
-			expect(closed.complete).toBe(true);
+			expect(closed.complete).toBe(false);
 			expect(closed.groups).toEqual([
 				{
 					unit: 'kg',

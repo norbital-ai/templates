@@ -26,7 +26,7 @@ export default messages({
 	'section.order_fulfillment': 'Fulfillment',
 	'component.price_book_empty_edit':
 		'No prices this month. Import an XLSX workbook or add a price with New.',
-	'component.order_balance_complete': 'Complete',
+	'component.order_balance_complete': 'None open',
 	'component.order_balance_wait': 'Awaiting quantities',
 	'models.order_lines.fields.remaining_quantity': 'Remaining quantity',
 	'models.orders.fields.unreported_line_count': 'Lines awaiting balance',
@@ -846,8 +846,8 @@ export default messages({
 	'component.not_linked_reason': 'Reason',
 	'component.sync_save_first': 'Save your changes before linking.',
 	'component.sync_pending_approval': 'Waiting for approval.',
-	'component.order_fulfilled': 'Fulfilled',
-	'component.order_fulfilled_summary': '{progress} fulfilled',
+	'component.order_fulfilled': 'Stock posted',
+	'component.order_fulfilled_summary': '{progress} stock posted',
 	'component.ship_within': 'Within {days} days',
 	'component.ship_within_placeholder': 'Within…',
 	'component.floor_none': 'No floor for this product and warehouse region.',
@@ -1167,7 +1167,11 @@ export default messages({
 		'Kingdee is not connected. Submitting an approval records the decision here; automatic Kingdee temporary bumps or limit writes will wait until Kingdee is connected.',
 	'component.credit_release_sync_queued':
 		'Waiting for the Kingdee connection to deliver this approved credit update.',
-	'component.transactions_empty': 'No deliveries or invoices yet',
+	'component.order_issue_without_documents':
+		'Kingdee records {progress} issued against this order. Check delivery notices and other stock-outs in Kingdee before dispatching again.',
+	'component.order_receipt_without_documents':
+		'Kingdee records {progress} received against this order. Check the stock receipts in Kingdee before receiving again.',
+	'component.transactions_empty': 'No linked stock documents or invoices',
 	'component.parties_empty': 'No customers or suppliers yet',
 	'component.products_empty': 'No products yet',
 	'component.warehouses_empty': 'No warehouses yet',
@@ -1179,7 +1183,7 @@ export default messages({
 	'models.orders.fields.lines': 'Order items',
 	'models.order_lines.fields.shipped_quantity': 'Shipped / received',
 	'models.order_lines.fields.line_closed': 'Closed in Kingdee',
-	'component.order_line_balance': 'Balance',
+	'component.order_line_balance': 'Open quantity',
 	'stock.availability.remaining_quantity': 'Remaining',
 	'stock.availability.orders_empty': 'No open orders in this region.',
 	'reports.credit.title': 'Credit',

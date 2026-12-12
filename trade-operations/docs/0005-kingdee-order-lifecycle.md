@@ -60,6 +60,17 @@ leaves the writes queued, and a lost reply never makes a second order or a secon
 - Switching on order writes or purchase documents begins the orders feed again, so open orders already in Kingdee
   arrive.
 
+## What the quantities mean
+
+| Question                           | Source and rule                                                                                                                                                                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| How much stock moved?              | Use the signed quantity posted on the Kingdee order line. Linked delivery or receipt items provide a fallback only when the posting is unavailable. Never add them to the posted quantity.                                                                                           |
+| What is still open?                | Start with active, confirmed orders. Exclude archived, void and closed headers even when a line stayed open. A closed line has no work left. Otherwise subtract posted from ordered and floor at zero. The stored line remainder on its own cannot tell whether the order is active. |
+| Why might Transactions be empty?   | A delivery notice can lead to an other stock-out. The order reflects that movement even though the linked sales stock-out feed has no matching sales document. Check notices, stock-out details, order line, item and unit in Kingdee before acting.                                 |
+| How much is due or commissionable? | Read posted AR or AP for the whole bill. Attribute only supported line portions to an order. Preserve header balances without detail. Stock movement alone cannot establish a sale, invoice, collection or commission.                                                               |
+
+Closing ends work. Voiding cancels a document. Neither action supplies evidence of shipment.
+
 ## When Kingdee refuses
 
 - The order or line shows Kingdee's reason. A refused line or header edit returns to Kingdee's terms at the next read, a

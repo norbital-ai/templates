@@ -80,12 +80,18 @@
 	import {
 		canAddOrderLines,
 		canDeleteOrderLine,
+		kingdeeEnded,
 		linePricingEditable,
 		lineProductEditable,
 		orderFormLock,
 		orderShipmentEditable
 	} from '../../../lib/order-review.js';
-	import { deliveredByLine, orderDeliveries, orderFulfillmentTotals } from './order-delivery.js';
+	import {
+		deliveredByLine,
+		fulfillmentLine,
+		orderDeliveries,
+		orderFulfillmentTotals
+	} from './order-delivery.js';
 	import OrderLineBook, { type LineBook } from './order-line-book.svelte';
 
 	const DateBounds = Schema.Struct({
@@ -329,6 +335,9 @@
 	const draft = $derived(view.mode === 'create' || view.record.status === 'draft');
 	const archived = $derived(view.mode !== 'create' && view.record.archived);
 	const orderLock = $derived(view.mode !== 'create' ? orderFormLock(view.record) : null);
+	const ended = $derived(
+		view.mode !== 'create' && (view.record.archived || kingdeeEnded(view.record))
+	);
 	const pricingEditable = $derived(view.mode === 'create' || linePricingEditable(view.record));
 	const shipmentEditable = $derived(view.mode === 'create' || orderShipmentEditable(view.record));
 	const lineAddsAllowed = $derived(view.mode === 'create' || canAddOrderLines(view.record));
@@ -450,8 +459,8 @@
 	const fulfillmentSummary = $derived.by(() => {
 		if (!id || draft) return null;
 		const rows = linesRead?.current?.order_lines.rows;
-		if (!rows || rows.length === 0) return null;
-		const totals = orderFulfillmentTotals(rows, deliveredMap);
+		if (!rows || rows.length === 0 || linesRead?.current?.order_lines.next) return null;
+		const totals = orderFulfillmentTotals(rows, deliveredMap, ended);
 		const progress = totals.groups
 			.map((group) => {
 				const unitText = displayUnit(group.unit, ctx.locale);
@@ -1303,52 +1312,12 @@
 		<span>{displayUnit(lineUnitOf(book, row), ctx.locale) || '—'}</span>
 	{/snippet}
 	{#snippet fulfilledCell({ row }: { field: string; row: Row })}
-		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
-		{@const rowId = typeof row['id'] === 'string' ? row['id'] : null}
-		{@const meta = rowId ? lineMetaById.get(rowId) : undefined}
-		{@const rowUnit = lineUnitOf(book, row)}
-		{@const rawAgreed = childForm ? childForm.get('quantity') : row['quantity']}
-		{@const agreedText = rawAgreed == null ? null : String(rawAgreed)}
-		{@const rawShipped =
-			typeof row['shipped_quantity'] === 'string'
-				? row['shipped_quantity']
-				: (meta?.shipped_quantity ?? null)}
-		{@const shippedOpt = rawShipped !== null ? BigDecimal.fromString(rawShipped) : null}
-		{@const deliveredBd =
-			shippedOpt && shippedOpt._tag === 'Some'
-				? shippedOpt.value
-				: rowId && rowUnit
-					? (deliveredMap.get(`${rowId}/${rowUnit}`) ?? BigDecimal.fromBigInt(0n))
-					: BigDecimal.fromBigInt(0n)}
-		{@const lineClosed = row['line_closed'] === true || meta?.line_closed === true}
-		{@const agreedOpt = agreedText !== null ? BigDecimal.fromString(agreedText) : null}
-		{@const agreedBd = agreedOpt && agreedOpt._tag === 'Some' ? agreedOpt.value : null}
-		{@const complete =
-			lineClosed ||
-			(agreedBd !== null &&
-				BigDecimal.isPositive(agreedBd) &&
-				BigDecimal.isGreaterThanOrEqualTo(deliveredBd, agreedBd))}
-		{@const over =
-			agreedBd !== null &&
-			BigDecimal.isPositive(agreedBd) &&
-			BigDecimal.isGreaterThan(deliveredBd, agreedBd)}
-		{@const partial = BigDecimal.isPositive(deliveredBd) && !complete}
-		{@const unitText = displayUnit(rowUnit, ctx.locale)}
-		{@const shownDel = formatDisplayQty(BigDecimal.format(deliveredBd), rowUnit)}
-		{@const shownAgr = formatDisplayQty(agreedText, rowUnit)}
-		<span
-			class={over
-				? 'text-xs font-medium tabular-nums text-warning'
-				: complete
-					? 'text-xs font-medium tabular-nums text-success'
-					: partial
-						? 'text-xs font-medium tabular-nums'
-						: 'text-xs tabular-nums text-muted-foreground'}
-		>
-			{unitText ? `${shownDel} / ${shownAgr} ${unitText}` : `${shownDel} / ${shownAgr}`}
-		</span>
+		{@render stockCell(row, 'posted')}
 	{/snippet}
 	{#snippet balanceCell({ row }: { field: string; row: Row })}
+		{@render stockCell(row, 'open')}
+	{/snippet}
+	{#snippet stockCell(row: Row, mode: 'posted' | 'open')}
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
 		{@const rowId = typeof row['id'] === 'string' ? row['id'] : null}
 		{@const meta = rowId ? lineMetaById.get(rowId) : undefined}
@@ -1359,31 +1328,44 @@
 			typeof row['shipped_quantity'] === 'string'
 				? row['shipped_quantity']
 				: (meta?.shipped_quantity ?? null)}
-		{@const shippedOpt = rawShipped !== null ? BigDecimal.fromString(rawShipped) : null}
-		{@const deliveredBd =
-			shippedOpt && shippedOpt._tag === 'Some'
-				? shippedOpt.value
-				: rowId && rowUnit
-					? (deliveredMap.get(`${rowId}/${rowUnit}`) ?? BigDecimal.fromBigInt(0n))
-					: BigDecimal.fromBigInt(0n)}
-		{@const lineClosed = row['line_closed'] === true || meta?.line_closed === true}
-		{@const agreedOpt = agreedText !== null ? BigDecimal.fromString(agreedText) : null}
-		{@const agreedBd = agreedOpt && agreedOpt._tag === 'Some' ? agreedOpt.value : null}
-		{@const rawDiff =
-			!lineClosed && agreedBd !== null
-				? BigDecimal.subtract(agreedBd, deliveredBd)
-				: BigDecimal.fromBigInt(0n)}
-		{@const remainingBd = BigDecimal.isPositive(rawDiff) ? rawDiff : BigDecimal.fromBigInt(0n)}
-		{@const open = BigDecimal.isPositive(remainingBd)}
+		{@const {
+			delivered: deliveredBd,
+			remaining: remainingBd,
+			complete,
+			over
+		} = fulfillmentLine(
+			agreedText,
+			rawShipped,
+			rowId && rowUnit ? deliveredMap.get(`${rowId}/${rowUnit}`) : undefined,
+			ended || row['line_closed'] === true || meta?.line_closed === true
+		)}
 		{@const unitText = displayUnit(rowUnit, ctx.locale)}
-		{@const shownBal = formatDisplayQty(BigDecimal.format(remainingBd), rowUnit)}
-		<span
-			class={open
-				? 'text-xs font-medium tabular-nums'
-				: 'text-xs tabular-nums text-muted-foreground'}
-		>
-			{unitText ? `${shownBal} ${unitText}` : shownBal}
-		</span>
+		{#if mode === 'posted'}
+			{@const partial = BigDecimal.isPositive(deliveredBd) && !complete}
+			{@const shownDel = formatDisplayQty(BigDecimal.format(deliveredBd), rowUnit)}
+			{@const shownAgr = formatDisplayQty(agreedText, rowUnit)}
+			<span
+				class={over
+					? 'text-xs font-medium tabular-nums text-warning'
+					: complete
+						? 'text-xs font-medium tabular-nums text-success'
+						: partial
+							? 'text-xs font-medium tabular-nums'
+							: 'text-xs tabular-nums text-muted-foreground'}
+			>
+				{unitText ? `${shownDel} / ${shownAgr} ${unitText}` : `${shownDel} / ${shownAgr}`}
+			</span>
+		{:else}
+			{@const open = BigDecimal.isPositive(remainingBd)}
+			{@const shownBal = formatDisplayQty(BigDecimal.format(remainingBd), rowUnit)}
+			<span
+				class={open
+					? 'text-xs font-medium tabular-nums'
+					: 'text-xs tabular-nums text-muted-foreground'}
+			>
+				{unitText ? `${shownBal} ${unitText}` : shownBal}
+			</span>
+		{/if}
 	{/snippet}
 	{#snippet unitPriceCell({ row }: { field: string; row: Row })}
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
@@ -1643,7 +1625,16 @@
 					title={ctx.t('component.transactions_empty')}
 					{...sourceState && sourceState !== 'connected'
 						? { description: ctx.t('component.kingdee_empty_connect_hint') }
-						: {}}
+						: fulfillmentSummary?.anyDelivered && view.mode !== 'create' && view.record.kingdee
+							? {
+									description: ctx.t(
+										view.record.direction === 'sales'
+											? 'component.order_issue_without_documents'
+											: 'component.order_receipt_without_documents',
+										{ progress: fulfillmentSummary.progress }
+									)
+								}
+							: {}}
 				/>
 			{/snippet}
 		</Table>{/if}{/snippet}

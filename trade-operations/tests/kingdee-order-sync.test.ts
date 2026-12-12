@@ -558,6 +558,35 @@ it.live(
 		})
 );
 
+it.live('Kingdee stock postings and order closure never manufacture a delivery or invoice', () =>
+	Effect.gen(function* () {
+		const s = yield* syncedSale();
+		for (const [stock, closed, open] of [
+			['10', 1, false],
+			['0', 1, false],
+			['0', 0, true]
+		] as const) {
+			s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) =>
+				row.fid === s.fid ? { ...row, closed } : row
+			);
+			s.setEntries(s.entries().map((row) => ({ ...row, stock_qty: stock, mrp_closed: 0 })));
+			yield* s.pull;
+			yield* s.t.pull('transactions');
+			const { order_lines, orders } = yield* s.read();
+			expect(sameDecimal(order_lines.rows[0]?.shipped_quantity ?? '-1', stock)).toBe(true);
+			expect(orders.rows[0]?.kingdee).toMatchObject({ closed: closed === 1, status: 'issued' });
+			const current = yield* s.as.query({
+				orders: {
+					where: { id: { eq: s.sale.order }, active: { eq: true }, open_line_count: { gt: 0 } }
+				},
+				transactions: { where: { order: { eq: s.sale.order } } }
+			});
+			expect(current.orders.rows).toHaveLength(open ? 1 : 0);
+			expect(current.transactions.rows).toHaveLength(0);
+		}
+	})
+);
+
 it.live('a line Kingdee has shipped from keeps at least that quantity, and stays', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
