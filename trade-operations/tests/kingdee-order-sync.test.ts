@@ -714,6 +714,19 @@ const unauditedSale = Effect.fnUntraced(function* () {
 	return { ...s, kingdee, edit, sent };
 });
 
+it.live(
+	'a missing Kingdee department cannot be replaced by the routing owner during an unrelated edit',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* unauditedSale();
+			const before = s.sent().length;
+			s.kingdee({ department_id: null });
+			yield* s.edit({ trade: { kind: 'domestic', delivery_date: PlainDate('2026-12-01') } });
+			yield* s.t.deliver();
+			expect(s.sent()).toHaveLength(before);
+			expect((yield* s.read()).orders.rows[0]?.$sync?.kingdee?.status).toBe('failed');
+		})
+);
 it.live('a header edit sends what it changed, and what Kingdee changed meanwhile stands', () =>
 	Effect.gen(function* () {
 		const s = yield* unauditedSale();
@@ -777,9 +790,15 @@ it.live('a line a manager has yet to approve stays here; the rest of its order g
 		const member = s.t.member(['sales']);
 		const seller = yield* s.t.as(member);
 		const owner = fixtureId('sys_user', member.id);
-		yield* bindKingdeeOwner(s.t, owner);
+		yield* bindKingdeeOwner(s.t, owner, '702');
 		yield* s.edit({ owner });
+		expect((yield* s.read()).orders.rows[0]?.kingdee?.owner_verified).toBe(false);
 		yield* s.t.deliver();
+		yield* s.pull;
+		expect((yield* s.read()).orders.rows[0]).toMatchObject({
+			owner,
+			kingdee: { owner_verified: true, employee_id: '702' }
+		});
 		yield* s.as.act({
 			'commercial_settings.update': [
 				{
@@ -1220,13 +1239,33 @@ it.live('a salesperson changed on the Kingdee SO moves the order to the bound ow
 		}));
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows[0]?.owner).toBe(second);
-		// an employee no one is bound to leaves the owner where it is
+		// An unmatched employee leaves the local routing owner in place, but grants no sales access.
 		s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) => ({
 			...row,
 			employee_id: '999'
 		}));
 		yield* s.pull;
-		expect((yield* s.read()).orders.rows[0]?.owner).toBe(second);
+		expect((yield* s.read()).orders.rows[0]).toMatchObject({
+			owner: second,
+			kingdee: { owner_verified: false, employee_id: '999' }
+		});
+		const follow = yield* s.as.query({ orders: { where: followUpOrders, fields: ['id'] } });
+		expect(follow.orders.rows.map((o) => o.id)).toContain(s.sale.order);
+		// No Kingdee change. The profile alone must wake the owned-order reader.
+		const third = fixtureId('sys_user', s.t.member(['sales']).id);
+		yield* bindKingdeeOwner(s.t, third, '999', '888');
+		yield* s.t.pull('orders');
+		expect((yield* s.read()).orders.rows[0]).toMatchObject({
+			owner: third,
+			kingdee: { owner_verified: true, employee_id: '999', department_id: '601' }
+		});
+		const duplicate = fixtureId('sys_user', s.t.member(['sales']).id);
+		yield* bindKingdeeOwner(s.t, duplicate, '999');
+		yield* s.t.pull('orders');
+		expect((yield* s.read()).orders.rows[0]).toMatchObject({
+			owner: third,
+			kingdee: { owner_verified: false }
+		});
 	})
 );
 
@@ -1345,8 +1384,8 @@ it.live(
 						}
 						if (stmt.includes('kingdee-sales-orders')) {
 							const ids = new Set(
-								[...String(op.arguments.ids ?? '').matchAll(/<id>(.*?)<\/id>/g)].map(
-									(m) => m[1] ?? ''
+								Object.entries(op.arguments).flatMap(([k, v]) =>
+									/^k\d+$/.test(k) ? [String(v)] : []
 								)
 							);
 							const after = String(op.arguments.after ?? '');
@@ -1419,6 +1458,7 @@ it.live(
 				checker: '0',
 				checked_on: null,
 				employee_id: '701',
+				department_id: '601',
 				party_id: '101',
 				party_name: 'Kingdee Customer',
 				ordered_on: '2026-10-12',

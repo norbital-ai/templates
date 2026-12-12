@@ -12,6 +12,8 @@ import {
 	pairLines,
 	readOrderGraph,
 	readOwnedSales,
+	familyProjection,
+	selectByIds,
 	readNativeRows,
 	readSalesDocuments,
 	readTransactions,
@@ -152,6 +154,62 @@ function fixture(records: Readonly<Record<string, readonly SqlRow[]>>) {
 		})
 	};
 }
+test.effect(
+	'each order lookup binds exact native IDs, splitting deduplicated input at 200 keys',
+	() =>
+		Effect.gen(function* () {
+			for (const bill of [bills.sales, bills.purchasing]) {
+				const ctx = fixture({ [bill.order]: [] });
+				const uuid = '17a06dad-d35e-4341-aea8-c9e174552567';
+				const ids = [
+					uuid,
+					'2147483647',
+					...Array.from({ length: 199 }, (_, i) => String(i + 1)),
+					uuid
+				];
+				yield* selectByIds(ctx, familyProjection(bill), ids, '0');
+				expect(ctx.calls).toHaveLength(2);
+				const [first, second] = ctx.calls;
+				if (first?.op !== 'call' || second?.op !== 'call') throw Error('Missing family call');
+				expect(first.arguments).toMatchObject({
+					k0: uuid,
+					k1: '2147483647',
+					k199: '198',
+					branch: '0'
+				});
+				expect(first.arguments.stmt).not.toContain(uuid);
+				expect(first.arguments.stmt).toContain('anchor.' + bill.correlation + ' IN (@k0)');
+				expect(first.arguments.params).toContain(
+					'@k0 ' + (bill.direction === 'sales' ? 'uniqueidentifier' : 'nvarchar(50)') + ',@k1 int'
+				);
+				expect(second.arguments.k0).toBe('199');
+				expect(second.arguments.stmt).toContain('anchor.FInterID IN (@k0)');
+				expect(second.arguments.stmt).not.toContain('anchor.' + bill.correlation);
+			}
+		})
+);
+test.effect('bad correlation keys never reach the database or silently truncate', () =>
+	Effect.gen(function* () {
+		const ctx = fixture({ SEOrder: [] });
+		for (const value of [
+			'0',
+			'-1',
+			'2147483648',
+			'1e6',
+			'005',
+			'1.3',
+			'1;',
+			'-'.repeat(36),
+			'f'.repeat(36),
+			'17a06dad-d35e-4341-aea8-c9e174552567x'
+		]) {
+			expect(
+				yield* Effect.flip(selectByIds(ctx, familyProjection(bills.sales), [value], '0'))
+			).toMatchObject({ column: '$id' });
+		}
+		expect(ctx.calls).toHaveLength(0);
+	})
+);
 test.effect('owned ERP order uses the order FUUID and captured integer IDs for child reads', () =>
 	Effect.gen(function* () {
 		const ownHeader = yield* header();
@@ -164,7 +222,7 @@ test.effect('owned ERP order uses the order FUUID and captured integer IDs for c
 			op: 'call',
 			arguments: {
 				branch: '0',
-				ids: `<ids><id>${String(ownHeader.uuid).toLowerCase()}</id></ids>`
+				k0: String(ownHeader.uuid).toLowerCase()
 			}
 		});
 		expect(lineCall).toMatchObject({
@@ -995,13 +1053,27 @@ test.effect(
 				message: 'held for review'
 			});
 
+			// Even with no writes since the last read, an old owner cursor must check the bindings once.
+			recordedQueries.length = 0;
+			const oldOrders = yield* baseWin.with('old-token').close([]);
+			const upgraded = yield* readKingdeeOrders(
+				inst,
+				{ ...oldOrders.cursor, extent: 'sales' },
+				makeCtx(),
+				true
+			);
+			expect(recordedQueries.some((q) => 'user_profiles' in q)).toBe(true);
+			const upgradedToken = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }))(
+				upgraded.cursor
+			).token;
+
 			// 1. Quiet ticks (`local_unchanged = true`) with waiting orders: ZERO workspace Postgres queries,
 			//    1 Kingdee ceiling probe per feed (0 window scans), and attention health preserved.
 			recordedQueries.length = 0;
 			kingdeeStmts.length = 0;
 			const quietOrders = yield* readKingdeeOrders(
 				inst,
-				{ ...seedOrders.cursor, extent: 'sales' },
+				{ ...seedOrders.cursor, extent: 'sales', token: upgradedToken },
 				makeCtx(),
 				true
 			);
@@ -1045,6 +1117,9 @@ test.effect(
 				inst,
 				{
 					...seedOrders.cursor,
+					token: Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }))(
+						firstOrders.cursor
+					).token,
 					waiting: [],
 					extent: 'sales',
 					drafts: ['sales:34135:34135']
@@ -1203,14 +1278,11 @@ test.effect(
 					});
 				}
 			};
-			const seed = yield* (yield* orderWindow(ctx, null, 500, () => '', {
-				skipInitialScan: true
-			}))
-				.with('seed')
-				.close([]);
+			// Use the cursor produced by a real first read, including its profile fingerprint.
+			const seed = yield* readKingdeeOrders(inst, null, ctx, false);
 			upper = '0x0000000000774400';
 			reads.length = 0;
-			const page = yield* readKingdeeOrders(inst, { ...seed.cursor, extent: 'sales' }, ctx, false);
+			const page = yield* readKingdeeOrders(inst, seed.cursor, ctx, false);
 			// the order the window names is still read back
 			expect(page.rows).toHaveLength(1);
 			expect(page.rows[0]).toMatchObject({ source_order_key: 'key' });

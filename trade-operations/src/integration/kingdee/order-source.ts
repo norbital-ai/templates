@@ -124,8 +124,12 @@ export const sourceDate = (row: SqlRow, name: string) => {
 const sourceChecker = (row: SqlRow) =>
 	row['checker'] === null && sourceDate(row, 'checked_on') === null ? '0' : exactId(row, 'checker');
 
-/** Static SQL belongs to this template. The existing database call API binds every data value. */
-export type NativeProjection = { readonly sql: string };
+type OrderKey = {
+	readonly type: 'int' | 'uniqueidentifier' | 'nvarchar(50)';
+	readonly value: string;
+};
+/** Only the template supplies SQL and parameter types. Every data value travels separately. */
+export type NativeProjection = { readonly sql: string; readonly keys?: readonly OrderKey[] };
 const textId = (column: string) => `CONVERT(varchar(30),${column})`;
 const padded = (column: string) => `RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),${column}),20)`;
 const ids = "(SELECT n.value('.', 'nvarchar(100)') FROM @ids.nodes('/ids/id') AS key_list(n))";
@@ -139,7 +143,8 @@ const nativeSql = Effect.fnUntraced(function* (
 		readonly account?: string;
 		readonly from?: string;
 		readonly to?: string;
-	} = {}
+	} = {},
+	keys: readonly OrderKey[] = []
 ) {
 	return yield* query(ctx, {
 		op: 'call',
@@ -148,13 +153,15 @@ const nativeSql = Effect.fnUntraced(function* (
 			stmt: values.account ? requireReadAccount + '\n' + statement : statement,
 			params:
 				'@ids xml,@branch nvarchar(10),@after nvarchar(512),@from varchar(18),@to varchar(18)' +
-				(values.account ? ',@read_account nvarchar(73)' : ''),
+				(values.account ? ',@read_account nvarchar(73)' : '') +
+				keys.map((key, i) => `,@k${i} ${key.type}`).join(''),
 			from: values.from ?? '0x0000000000000000',
 			to: values.to ?? '0x0000000000000000',
 			ids: values.ids ?? '<ids/>',
 			branch: values.branch ?? '',
 			after: values.after ?? '',
-			...(values.account ? { read_account: values.account } : {})
+			...(values.account ? { read_account: values.account } : {}),
+			...Object.fromEntries(keys.map((key, i) => [`k${i}`, key.value]))
 		}
 	});
 });
@@ -176,7 +183,8 @@ export const readNativeRows = Effect.fnUntraced(function* (
 		const page = yield* nativeSql(
 			ctx,
 			`SELECT TOP 1000 * FROM (${source.sql}) AS source WHERE __key COLLATE Latin1_General_BIN2 > @after COLLATE Latin1_General_BIN2 ORDER BY __key COLLATE Latin1_General_BIN2`,
-			{ ...values, after }
+			{ ...values, after },
+			source.keys
 		);
 		if (page.length > 1000)
 			return yield* new SourceRowInvalid({
@@ -204,24 +212,29 @@ const batches = <A>(values: readonly A[]) =>
 	);
 export const selectByIds = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
-	projection: NativeProjection,
+	projection: NativeProjection | ((batch: readonly string[]) => NativeProjection),
 	values: readonly string[],
 	branch = '',
 	account?: string
 ) {
 	const rows = new Map<string, SqlRow>();
 	for (const batch of batches([...new Set(values)])) {
-		const xml = yield* checked(
-			() =>
-				`<ids>${batch
-					.map((value) => {
-						if (!/^(?:[0-9]+|[0-9a-f-]{36})$/i.test(value))
-							return invalid('$id', 'Expected a Kingdee integer or owned UUID');
-						return `<id>${value}</id>`;
-					})
-					.join('')}</ids>`
+		const source = yield* checked(() =>
+			typeof projection === 'function' ? projection(batch) : projection
 		);
-		const page = yield* readNativeRows(ctx, projection, {
+		const xml = source.keys
+			? '<ids/>'
+			: yield* checked(
+					() =>
+						`<ids>${batch
+							.map((value) => {
+								if (!/^(?:[0-9]+|[0-9a-f-]{36})$/i.test(value))
+									return invalid('$id', 'Expected a Kingdee integer or owned UUID');
+								return `<id>${value}</id>`;
+							})
+							.join('')}</ids>`
+				);
+		const page = yield* readNativeRows(ctx, source, {
 			ids: xml,
 			branch,
 			...(account === undefined ? {} : { account })
@@ -360,13 +373,34 @@ FROM dbo.${bill.order} head
  LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=head.FCurrencyID
  LEFT JOIN dbo.${bill.parties} party ON party.FItemID=head.${bill.party}
  LEFT JOIN dbo.t_Settle settlement ON settlement.FItemID=head.FSettleID`;
-export const familyProjection = (bill: Bill): NativeProjection => ({
-	sql: `/* kingdee-${bill.name}-orders */
+/** Keep both indexed columns native. KIS stores SO UUIDs as GUIDs and PO correlations as text. */
+export const familyProjection =
+	(bill: Bill) =>
+	(batch: readonly string[]): NativeProjection => {
+		const native: string[] = [];
+		const fallback: string[] = [];
+		const keys = batch.map((value, i): OrderKey => {
+			if (/^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647) {
+				fallback.push(`@k${i}`);
+				return { type: 'int', value };
+			}
+			if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))
+				return invalid('$id', 'Expected a Kingdee UUID or a positive SQL integer');
+			native.push(`@k${i}`);
+			return { type: bill.direction === 'sales' ? 'uniqueidentifier' : 'nvarchar(50)', value };
+		});
+		const filters = [];
+		if (native.length) filters.push(`anchor.${bill.correlation} IN (${native.join(',')})`);
+		if (fallback.length) filters.push(`anchor.FInterID IN (${fallback.join(',')})`);
+		return {
+			keys,
+			sql: `/* kingdee-${bill.name}-orders */
 SELECT ${padded('head.FInterID')} AS __key,${familyColumns(bill)}
 WHERE head.FBrNo=@branch AND EXISTS (
  SELECT 1 FROM dbo.${bill.order} anchor WHERE anchor.FBrNo=head.FBrNo AND anchor.FBillNo=head.FBillNo
- AND (LOWER(CONVERT(varchar(36),anchor.${bill.correlation})) IN ${ids} OR ${textId('anchor.FInterID')} IN ${ids}))`
-});
+ AND (${filters.join(' OR ')}))`
+		};
+	};
 /** One owned order's bill family: its live header, every archived version, and their lines. */
 type SourceFamily = {
 	readonly reference: string;

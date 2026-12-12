@@ -303,7 +303,7 @@ export default model('orders', {
 			optional: true,
 			shape: { kind: 'object', fields: { account: { kind: 'text' }, branch: { kind: 'text' } } }
 		},
-		// the Kingdee SO as last read
+		// The last SO or PO observation. The source department can differ from a member's default.
 		kingdee: {
 			hidden: true,
 			kind: 'json',
@@ -316,6 +316,9 @@ export default model('orders', {
 					version: { kind: 'text' },
 					status: { kind: 'enum', values: ['draft', 'issued', 'void'] },
 					closed: { kind: 'bool' },
+					employee_id: { kind: 'text', optional: true },
+					department_id: { kind: 'text', optional: true },
+					owner_verified: { kind: 'bool', optional: true },
 					exchange_rate: { kind: 'text' }
 				}
 			}
@@ -794,6 +797,10 @@ export default model('orders', {
 					...input,
 					...defaults,
 					...repriced,
+					// A changed owner needs a fresh match from Kingdee before commission is payable.
+					...(old.kingdee && old.owner !== after.owner
+						? { kingdee: { ...old.kingdee, owner_verified: false } }
+						: {}),
 					ledger: admitted.source,
 					...(movedParty ? { party_name: admitted.name } : {}),
 					...(input.print_values ? { print_values: orderedPrintValues(input.print_values) } : {})

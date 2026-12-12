@@ -11,9 +11,12 @@ import {
 	review,
 	scopedOrders
 } from '../../lib/order-review.js';
-const own = {
-	order: { is: { direction: { eq: 'sales' }, owner: { eq: { var: 'actor.id' } } } }
+const ownOrder = {
+	direction: { eq: 'sales' },
+	owner: { eq: { var: 'actor.id' } },
+	or: [{ kingdee: { is_null: true } }, { kingdee: { contains: { owner_verified: true } } }]
 } as const;
+const own = { order: { is: ownOrder } } as const;
 const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
 const LOCAL_CONTACT = { primary: { eq: false } } as const;
 
@@ -86,7 +89,7 @@ export default policy({
 		orders: {
 			// the layers under an own order (its party, lines and documents) are read with it
 			read: {
-				where: { direction: { eq: 'sales' }, owner: { eq: { var: 'actor.id' } } },
+				where: ownOrder,
 				history: true
 			},
 			create: {

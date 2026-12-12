@@ -194,10 +194,10 @@ it.live(
 			const admin = yield* t.as(t.admin);
 			const instance = fixtureId('sys_integration', 'kingdee');
 
-			// Reject invalid non-numeric Kingdee ID
+			// Reject invalid non-numeric Kingdee ID even for a profile manager
 			expect(
 				yield* Effect.flip(
-					asA.act({
+					asManager.act({
 						'user_profiles.create': [
 							{ user_id: salesAId, name: 'Seller A', kingdee_employee_id: 'abc' }
 						]
@@ -216,7 +216,17 @@ it.live(
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 
-			// Create own profile cleanly
+			// Self-service cannot claim an ERP identity when creating a profile.
+			expect(
+				yield* Effect.flip(
+					asA.act({
+						'user_profiles.create': [
+							{ user_id: salesAId, name: 'Seller A', kingdee_employee_id: '701' }
+						]
+					})
+				)
+			).toMatchObject({ _tag: 'ActRefused' });
+			// A seller may still maintain their own contact information.
 			const profileId = committed(
 				'user_profiles',
 				yield* asA.act({
@@ -224,10 +234,6 @@ it.live(
 						{
 							user_id: salesAId,
 							name: 'Seller A',
-							kingdee_employee_id: '701',
-							kingdee_department_id: '601',
-							kingdee_biller_id: '1',
-							kingdee_customer_id: '101',
 							phone: '+65 9123 4567',
 							notes: 'Primary export desk'
 						}
@@ -235,6 +241,31 @@ it.live(
 				})
 			);
 
+			expect(
+				yield* Effect.flip(
+					asA.act({
+						'user_profiles.update': [
+							{
+								target: yield* t.at('user_profiles', profileId),
+								set: { kingdee_employee_id: '701' }
+							}
+						]
+					})
+				)
+			).toMatchObject({ _tag: 'ActRefused' });
+			yield* asManager.act({
+				'user_profiles.update': [
+					{
+						target: yield* t.at('user_profiles', profileId),
+						set: {
+							kingdee_employee_id: '701',
+							kingdee_department_id: '601',
+							kingdee_biller_id: '1',
+							kingdee_customer_id: '101'
+						}
+					}
+				]
+			});
 			// Sales B cannot see or update Sales A's profile
 			expect((yield* asB.query({ user_profiles: {} })).user_profiles.rows).toHaveLength(0);
 			expect(

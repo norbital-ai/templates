@@ -794,7 +794,8 @@ test.effect(
 								version: '1',
 								status: 'issued',
 								closed: false,
-								exchange_rate: '1'
+								exchange_rate: '1',
+								owner_verified: true
 							},
 							owner: seller,
 							warehouse: null,

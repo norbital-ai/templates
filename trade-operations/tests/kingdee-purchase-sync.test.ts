@@ -380,6 +380,7 @@ const kingdeeCreatedPurchase = Effect.fnUntraced(function* (
 		checked_on: null,
 		closed: 0,
 		employee_id: '701',
+		department_id: '601',
 		party_id: '201',
 		party_name: 'Kingdee supplier',
 		ordered_on: '2026-10-12',
@@ -444,7 +445,7 @@ it.live(
 				direction: 'purchasing',
 				status: 'confirmed',
 				ordered_on: '2026-10-12',
-				kingdee: { fid: s.fid, status: 'draft' }
+				kingdee: { fid: s.fid, status: 'draft', employee_id: '701', department_id: '601' }
 			});
 			expect(order?.lines.map((line) => line.source_entry_id).sort()).toEqual(['1', '2']);
 			yield* s.pull;

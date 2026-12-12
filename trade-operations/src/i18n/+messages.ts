@@ -32,6 +32,8 @@ export default messages({
 	'models.orders.fields.unreported_line_count': 'Lines awaiting balance',
 	'models.orders.fields.open_line_count': 'Open lines',
 	'section.order_paperwork': 'Documents and notes',
+	'sync.refusal.owner_incomplete':
+		'{record} — Check the employee and department on the Kingdee order before editing it.',
 	'sync.refusal.audited_po':
 		'{record}: Kingdee changes a PO’s lines only before it is audited; unaudit it there first.',
 	'sync.refusal.import_po': '{record}: The imported PO belongs to another account or branch.',
@@ -430,6 +432,7 @@ export default messages({
 	'reports.aging.incomplete':
 		'This cutoff exceeds the report’s record limit. Totals are unavailable.',
 	'reports.commission.resolved': 'Calculated',
+	'reports.commission.owner_unverified': 'On hold · Verify Kingdee order owner',
 	'reports.commission.rule_missing': 'Commission rule unavailable',
 	'reports.commission.floor_missing': 'On hold · Historical floor required',
 	'reports.commission.unit_mismatch': 'Incompatible units',
@@ -1095,8 +1098,11 @@ export default messages({
 	'settings.profiles.description':
 		'User profiles carrying Kingdee employee, department, biller and customer IDs.',
 	'component.kingdee_profile': 'Kingdee profile',
+	'component.kingdee_owner_review': 'Check owner',
+	'component.kingdee_owner_review_detail':
+		'Owner unverified. Ask a manager to check Kingdee employee {employee} in Profiles, then sync orders again.',
 	'component.kingdee_profile_unbound_hint':
-		'Bind your Kingdee employee and department IDs to link orders.',
+		'Ask a manager to bind your Kingdee employee and department IDs before linking orders.',
 	'component.credit_limit_adjustment_help':
 		'Approved changes raise or reduce this customer’s CNY credit limit/days in Kingdee ICCreditObject when direct credit-limit write is enabled.',
 	'models.user_profiles.label': 'User profiles',
@@ -1327,7 +1333,7 @@ export default messages({
 	'errors.sales_origin':
 		'Standalone invoices need their own dimensions and cannot reference an order. Linked sales use the order instead.',
 	'errors.kingdee_owner_unbound':
-		'The salesperson has no Kingdee employee and department ID. Add them under Dashboard → Kingdee profile first.',
+		'Ask a manager to add the order owner’s Kingdee employee and department IDs in Profiles.',
 	'component.credit_release_kis_permanent_sent':
 		'Approved. Kingdee takes the new credit limit, {limit}: audit {bill} as usual.',
 	'component.credit_release_kis_limit':

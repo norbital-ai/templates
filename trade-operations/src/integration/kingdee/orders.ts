@@ -204,7 +204,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			extent: `${directions.join('+')}${kingdeeWriteTarget(ctx.configuration) === null ? '' : ':orders'}`
 		}
 	);
-	if (unchanged && window.quiet) return quietOwnedPage(cursor);
+	// An older cursor has no binding fingerprint. Upgrade the mirrors even on a quiet ledger.
+	if (unchanged && window.quiet && window.before?.includes('|')) return quietOwnedPage(cursor);
 	const {
 		orders: drafts,
 		parties: partyCount,
@@ -241,21 +242,40 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			return uuid && row.source_order_key ? [[uuid, row.source_order_key] as const] : [];
 		})
 	);
-	// what a waiting order waits on: an employee binding or a default one, a party or settlement method arriving, or an
-	// approval's decision
+	// A profile edit does not change Kingdee's rowversion. Revisit owned headers on a binding
+	// change, even if an earlier import succeeded via the default owner. Keep the source bookmark.
+	const profiled = user_profiles.rows.map((profile) => profile.user_id);
+	const active = new Set(
+		profiled.length
+			? (yield* ctx.query({
+					sys_user: {
+						where: { active: { eq: true }, id: { in: profiled } },
+						fields: ['id'],
+						limit: profiled.length
+					}
+				})).sys_user.rows.map((user) => user.id)
+			: []
+	);
+	const profiles = user_profiles.rows.filter((p) => active.has(p.user_id));
+	const bindings = hash(
+		profiles
+			.map((p): readonly [string, string] => [p.user_id, p.kingdee_employee_id ?? ''])
+			.sort(([a], [b]) => a.localeCompare(b))
+	);
+	const rebind = window.first && !window.initial && !window.before?.startsWith(bindings + '|');
 	const { retry, close } = window.with(
-		hash([
-			user_profiles.rows
-				.map((p): readonly [string, string] => [p.user_id, p.kingdee_employee_id ?? ''])
-				.sort(([a], [b]) => a.localeCompare(b)),
-			partyCount.count ?? 0,
-			settlementCount.count ?? 0,
-			ctx.configuration.defaultEmployeeId ?? null,
-			window.waits ? yield* decidedAt(ctx, instance) : null
-		])
+		bindings +
+			'|' +
+			hash([
+				partyCount.count ?? 0,
+				settlementCount.count ?? 0,
+				ctx.configuration.defaultEmployeeId ?? null,
+				window.waits ? yield* decidedAt(ctx, instance) : null
+			])
 	);
 	if (
 		window.headers.length === 0 &&
+		!rebind &&
 		!window.initial &&
 		window.ownedAfter === null &&
 		staged.size === 0 &&
@@ -271,14 +291,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			...(closed.health ? { health: closed.health } : {})
 		};
 	}
-	const profiled = [...new Set(user_profiles.rows.map((profile) => profile.user_id))];
-	const { settlements, sys_user } = yield* ctx.query({
-		settlements: { where: { source: { eq: instance } }, fields: ['code'], limit: 10_000 },
-		sys_user: {
-			where: { active: { eq: true }, id: { in: profiled } },
-			fields: ['id'],
-			limit: Math.max(1, profiled.length)
-		}
+	const { settlements } = yield* ctx.query({
+		settlements: { where: { source: { eq: instance } }, fields: ['code'], limit: 10_000 }
 	});
 	// an order confirmed here keeps the commission rule and freight treatment in force, as a local confirmation does
 	const { commission_rules, commercial_settings } =
@@ -315,27 +329,29 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	// or not read back yet), the drafts Kingdee may delete, and on the first page those waiting by UUID
 	const initialSweep = window.initial && window.first;
 	const windowFids = yield* checked(() => window.headers.map((row) => exactId(row, 'fid')));
-	const named = initialSweep
-		? yield* readOwned(ctx, instance, directions, {})
-		: yield* readOwned(ctx, instance, directions, {
-				or: [
-					...inChunks([...new Set(windowFids)]).map((fids) => ({ kingdee_fid: { in: fids } })),
-					{ kingdee: { is_null: true } },
-					{ kingdee: { contains: { status: 'draft' } } }
-				]
-			});
-	const ownedOrders = initialSweep
-		? named
-		: distinctOrders([
-				...named,
-				...(yield* ownedByUuid(
-					ctx,
-					instance,
-					directions,
-					retry.filter((uuid) => !staged.has(uuid) && !moved.includes(uuid)),
-					named
-				))
-			]);
+	const named =
+		initialSweep || rebind
+			? yield* readOwned(ctx, instance, directions, {})
+			: yield* readOwned(ctx, instance, directions, {
+					or: [
+						...inChunks([...new Set(windowFids)]).map((fids) => ({ kingdee_fid: { in: fids } })),
+						{ kingdee: { is_null: true } },
+						{ kingdee: { contains: { status: 'draft' } } }
+					]
+				});
+	const ownedOrders =
+		initialSweep || rebind
+			? named
+			: distinctOrders([
+					...named,
+					...(yield* ownedByUuid(
+						ctx,
+						instance,
+						directions,
+						retry.filter((uuid) => !staged.has(uuid) && !moved.includes(uuid)),
+						named
+					))
+				]);
 	const sides = directions.map((direction) => {
 		const owned = ownedOrders.filter((order) => order.direction === direction);
 		return {
@@ -354,7 +370,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			)
 			.flatMap((order) => own.find((a) => a.order === order.id)?.uuid ?? [])
 	);
-	const initialOwned = window.initial && window.first ? anchors.map((anchor) => anchor.uuid) : [];
+	const initialOwned = initialSweep || rebind ? anchors.map((anchor) => anchor.uuid) : [];
 	// an edit Kingdee refused is over: its own terms return
 	const refusedOwned = window.first
 		? ownedOrders.flatMap((order) =>
@@ -378,23 +394,27 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const waiting: string[] = [];
 	const newlyStaged: string[] = [];
 	const rows = [];
+	const byEmployee = Map.groupBy(profiles, (p) => p.kingdee_employee_id);
 	const owner = (employee: string | null) => {
-		const people = user_profiles.rows.filter(
-			(profile) => employee !== null && profile.kingdee_employee_id === employee
-		);
-		return people.length === 1
-			? sys_user.rows.find((row) => row.id === people[0]?.user_id)?.id
-			: undefined;
+		const people = employee ? byEmployee.get(employee) : undefined;
+		return people?.length === 1 ? people[0]?.user_id : undefined;
 	};
 	// a settlement method lookup for headers being synced
 	const settlement = (code: string) => settlements.rows.find((row) => row.code === code)?.id;
-	const header = (source: KingdeeOrder, payment_terms: Id<'settlements'>) => ({
+	const header = (
+		source: KingdeeOrder,
+		payment_terms: Id<'settlements'>,
+		owner_verified: boolean
+	) => ({
 		kingdee: {
 			fid: source.fid,
 			reference: source.reference,
 			version: source.version,
 			status: source.status,
 			closed: source.closed,
+			...(source.employee === null ? {} : { employee_id: source.employee }),
+			...(source.department === null ? {} : { department_id: source.department }),
+			owner_verified,
 			exchange_rate: source.exchange_rate
 		},
 		currency: source.currency,
@@ -608,10 +628,14 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				continue;
 			}
 			const person = owner(source.employee);
-			const { kingdee, currency, ...agreed } = header(source, terms);
 			// the party, owner, date and terms Kingdee takes from here until it audits the order: one changed here stands until
 			// Kingdee has it
 			const editing = order.unsent && source.status === 'draft' && !source.closed;
+			const { kingdee, currency, ...agreed } = header(
+				source,
+				terms,
+				person !== undefined && (!editing || person === order.owner)
+			);
 			rows.push({
 				$id: binding(direction, ctx.configuration.branchNo, source.fid, order.source_order_key),
 				source_order_key: order.source_order_key,
@@ -619,6 +643,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				// Kingdee is read again after it
 				$version: hash([
 					headerVersion(source),
+					kingdee.owner_verified,
 					person ?? null,
 					...(order.unsent || order.refused ? [order.revision] : [])
 				]),
@@ -694,8 +719,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		}
 		const source = read.success;
 		const party = counterparty(direction, source.party);
-		const person =
-			owner(source.employee) ?? owner(ctx.configuration.defaultEmployeeId?.trim() || null);
+		const employee = owner(source.employee);
+		const person = employee ?? owner(ctx.configuration.defaultEmployeeId?.trim() || null);
 		const terms = settlement(source.payment_terms);
 		if (!party || !person || !target || !terms) {
 			issues.push({
@@ -716,7 +741,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		rows.push({
 			$id: binding(direction, ctx.configuration.branchNo, source.fid, key),
 			source_order_key: key,
-			$version: hash([headerVersion(source), person, staged.has(uuid)]),
+			$version: hash([headerVersion(source), person, employee !== undefined, staged.has(uuid)]),
 			title: source.reference,
 			direction,
 			party: party.id,
@@ -725,7 +750,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			ledger: instance,
 			write_target: target,
 			tax_inclusive: source.tax_inclusive,
-			...header(source, terms),
+			...header(source, terms, employee !== undefined),
 			...(staged.has(uuid)
 				? {
 						status: 'confirmed' as const,
@@ -1153,7 +1178,8 @@ class OrderRefusal extends Schema.TaggedError<OrderRefusal>()('OrderRefusal', {
 		'sync.refusal.branch',
 		'sync.refusal.import_so',
 		'sync.refusal.import_po',
-		'sync.refusal.audited_po'
+		'sync.refusal.audited_po',
+		'sync.refusal.owner_incomplete'
 	])
 }) {}
 const refuse = (message: string) => new FacilityFailure({ kind: 'invalid', message });
@@ -1543,6 +1569,15 @@ export const orderWriter = Effect.fnUntraced(function* (
 			return yield* new OrderRefusal({
 				key: 'sync.refusal.audited_po',
 				message: 'Kingdee changes a PO’s lines only before it is audited; unaudit it there first.'
+			});
+		// Never fill a missing source employee or department from the routing owner's profile.
+		if (
+			!changed.includes('owner') &&
+			!(Number(before.employee) > 0 && Number(before.department) > 0)
+		)
+			return yield* new OrderRefusal({
+				key: 'sync.refusal.owner_incomplete',
+				message: 'Check the employee and department on the Kingdee order before editing it.'
 			});
 		const amended: OrderPayload = {
 			...payload,

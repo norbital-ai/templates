@@ -1272,11 +1272,23 @@
 							"closed": {
 								"kind": "bool"
 							},
+							"department_id": {
+								"kind": "text",
+								"optional": true
+							},
+							"employee_id": {
+								"kind": "text",
+								"optional": true
+							},
 							"exchange_rate": {
 								"kind": "text"
 							},
 							"fid": {
 								"kind": "text"
+							},
+							"owner_verified": {
+								"kind": "bool",
+								"optional": true
 							},
 							"reference": {
 								"kind": "text"

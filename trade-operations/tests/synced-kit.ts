@@ -81,7 +81,8 @@ export const setKingdeeOrder = (
 	t: T,
 	key: string,
 	status: 'draft' | 'issued' | 'void',
-	exchange_rate = '1'
+	exchange_rate = '1',
+	owner_verified: boolean | null = true
 ) =>
 	t.syncs.write('orders.sync.kingdee', [
 		{
@@ -92,6 +93,7 @@ export const setKingdeeOrder = (
 				version: '000',
 				status,
 				closed: false,
+				...(owner_verified === null ? {} : { owner_verified }),
 				exchange_rate
 			}
 		}

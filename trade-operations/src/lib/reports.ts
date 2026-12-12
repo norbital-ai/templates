@@ -52,10 +52,11 @@ export const reportLayers = {
 	party: { fields: ['external_code'] },
 	lines: { fields: reportLineFields }
 } as const;
-export type ReportOrder = Pick<Row<'orders'>, 'id' | (typeof reportFields)[number]> & {
-	readonly party: Pick<Row<'parties'>, 'external_code'> | null;
-	readonly lines: readonly Pick<Row<'order_lines'>, 'id' | (typeof reportLineFields)[number]>[];
-};
+export type ReportOrder = Pick<Row<'orders'>, 'id' | (typeof reportFields)[number]> &
+	Partial<Pick<Row<'orders'>, 'kingdee'>> & {
+		readonly party: Pick<Row<'parties'>, 'external_code'> | null;
+		readonly lines: readonly Pick<Row<'order_lines'>, 'id' | (typeof reportLineFields)[number]>[];
+	};
 export const commissionFloorFields = [
 	'product',
 	'group_code',
@@ -137,6 +138,9 @@ function commissionLines(
 			spread: null,
 			amount: null
 		};
+		// Routing a fallback order never establishes the beneficiary of a commission.
+		if (order.kingdee && order.kingdee.owner_verified !== true)
+			return { ...base, reason: 'owner_unverified' as const };
 		if (
 			!line ||
 			(fact &&
@@ -687,6 +691,7 @@ export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
 			const costDigits = costCurrency ? currencyDigits(costCurrency) : null;
 			// the margin is in the cost's currency: a foreign sale meets its base-currency cost at its Kingdee rate
 			const rate = order?.kingdee?.exchange_rate;
+			const seller = order?.kingdee && !order.kingdee.owner_verified ? null : order?.owner;
 			const { costedNet, margin } = bookedMargin(booked, denomination, cost, costCurrency, rate);
 			return [
 				{
@@ -701,7 +706,7 @@ export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
 					party_region:
 						order?.party?.region ?? standaloneParty?.region ?? dimensions?.customer_region ?? null,
 					related_party: order?.party?.related_party ?? standaloneParty?.related_party ?? false,
-					owner: order?.owner ?? null,
+					owner: seller ?? null,
 					source_owner: dimensions ? sourceOwner(source) : null,
 					sold_price:
 						net === null || BigDecimal.isZero(BigDecimal.fromStringUnsafe(source.quantity))
@@ -723,7 +728,7 @@ export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
 					order_number: order?.number ?? '',
 					party_name: order?.party?.name ?? dimensions?.customer ?? '',
 					product_name: line?.product_name ?? dimensions?.product ?? '',
-					owner_name: (order ? byUser.get(order.owner) : dimensions?.employee) ?? '',
+					owner_name: (seller ? byUser.get(seller) : dimensions?.employee) ?? '',
 					reference: source.reference,
 					external_code: source.external_code,
 					business_on: source.business_on,

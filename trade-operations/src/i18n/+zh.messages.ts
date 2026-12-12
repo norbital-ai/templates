@@ -31,6 +31,8 @@ export default messages({
 	'models.orders.fields.unreported_line_count': '待同步余额行数',
 	'models.orders.fields.open_line_count': '未完成行数',
 	'section.order_paperwork': '单据与备注',
+	'sync.refusal.owner_incomplete':
+		'{record} 的金蝶职员或部门资料不完整，请先在金蝶中核实再修改订单。',
 	'sync.refusal.audited_po': '{record}：金蝶只允许修改未审核的采购订单明细。请先在金蝶中反审核。',
 	'sync.refusal.import_po': '{record}：导入的采购订单属于其他账套或分支机构。',
 	'sync.refusal.import_so': '{record}：导入的销售订单属于其他账套或分支机构。',
@@ -322,6 +324,7 @@ export default messages({
 	'reports.aging.empty': '截至此日期，暂无未结应收款或未分配款项记录',
 	'reports.aging.incomplete': '此截止日期的记录超过报表上限，暂无法显示合计。',
 	'reports.commission.resolved': '已计算',
+	'reports.commission.owner_unverified': '暂缓提成，待核实金蝶订单负责人',
 	'reports.commission.rule_missing': '佣金规则不可用',
 	'reports.commission.floor_missing': '暂缓整行提成，待补历史底价',
 	'reports.commission.unit_mismatch': '单位不兼容',
@@ -1083,7 +1086,11 @@ export default messages({
 	'section.credit_limit_adjustment': '金蝶信用额度调整',
 	'settings.profiles.description': '维护成员的金蝶业务员、部门、制单人及客户内码。',
 	'component.kingdee_profile': '金蝶档案',
-	'component.kingdee_profile_unbound_hint': '请先绑定您的金蝶业务员与部门内码，再关联订单。',
+	'component.kingdee_owner_review': '待核实负责人',
+	'component.kingdee_owner_review_detail':
+		'负责人尚未核实。请主管在成员档案中核对金蝶职员内码 {employee}，再同步订单。',
+	'component.kingdee_profile_unbound_hint':
+		'请先联系主管绑定您的金蝶业务员与部门内码，再关联订单。',
 	'component.credit_limit_adjustment_help':
 		'审批通过并开启直接写入后，将同步调高或调低该客户在金蝶 ICCreditObject 中的人民币信用额度或信用天数。',
 	'models.user_profiles.label': '成员档案',
@@ -1273,8 +1280,7 @@ export default messages({
 	'component.setup_connected': '已连接',
 	'component.setup_configured': '已配置',
 	'errors.sales_origin': '独立发票需要单独的明细，不能关联订单。关联销售使用订单明细。',
-	'errors.kingdee_owner_unbound':
-		'业务员尚未绑定金蝶业务员和部门内码，请先在“仪表板 → 金蝶档案”中填写。',
+	'errors.kingdee_owner_unbound': '请主管在成员档案中绑定订单负责人的金蝶业务员和部门内码。',
 	'component.credit_release_kis_permanent_sent':
 		'已批准。新额度 {limit} 会自动写入金蝶，请照常审核 {bill}。',
 	'component.credit_release_kis_limit': '已批准。金蝶更新该客户额度后，即可审核 {bill}。',

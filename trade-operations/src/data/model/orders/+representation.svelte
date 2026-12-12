@@ -1173,6 +1173,13 @@
 	{/if}
 {/snippet}
 {#snippet syncFooter()}
+	{#if view.mode !== 'create' && view.record.kingdee?.owner_verified === false && view.record.kingdee.status !== 'void'}
+		<p class="text-meta break-words">
+			{ctx.t('component.kingdee_owner_review_detail', {
+				employee: view.record.kingdee.employee_id ?? '—'
+			})}
+		</p>
+	{/if}
 	{#if canManageKingdeeStatus && view.mode !== 'create' && view.record.kingdee}
 		{@const so = view.record.kingdee}
 		{#if !so.closed && so.status !== 'void' && sourceState !== 'connected'}

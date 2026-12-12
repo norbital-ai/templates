@@ -357,6 +357,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							checked_on: header.FCheckDate?.slice(0, 10) ?? null,
 							closed: 0,
 							employee_id: header.FEmpID ?? null,
+							department_id: header.FDeptID ?? null,
 							party_id: header.FSupplyID ?? '201',
 							party_name: 'Kingdee supplier',
 							ordered_on: (header.FDate ?? '2026-10-10').slice(0, 10),
@@ -392,6 +393,15 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 						return { rows: [{ remote: 'moved', hash }] };
 					if (head.checker !== '0' || head.cancelled || head.closed)
 						throw new Error('Kingdee changes PO lines only while the PO is unaudited and open');
+					tables.POOrder = (tables.POOrder ?? []).map((row) =>
+						row === head
+							? {
+									...row,
+									employee_id: header.FEmpID ?? null,
+									department_id: header.FDeptID ?? null
+								}
+							: row
+					);
 					tables.POOrderEntry = [
 						...(tables.POOrderEntry ?? []).filter((row) => row.fid !== existing.remote),
 						...lines.map((line, index) => entry(existing.remote, line, index))
@@ -520,6 +530,16 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 								'Kingdee changes order lines in place only while the order is unaudited and open'
 							);
 						const document = string(args.document, 'source document');
+						const header = attributes(/<header\s+([^>]*)\/>/.exec(document)?.[1] ?? '');
+						tables.SEOrder = (tables.SEOrder ?? []).map((row) =>
+							row === head
+								? {
+										...row,
+										employee_id: header.FEmpID ?? null,
+										department_id: header.FDeptID ?? null
+									}
+								: row
+						);
 						const lines = [...document.matchAll(/<item\s+([^>]*)\/>/g)].map((match) =>
 							attributes(match[1] ?? '')
 						);
@@ -568,6 +588,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							checker: header.FCheckerID ?? '0',
 							checked_on: header.FCheckDate?.slice(0, 10) ?? null,
 							closed: 0,
+							employee_id: header.FEmpID ?? null,
+							department_id: header.FDeptID ?? null,
 							party_id: header.FCustID ?? '101',
 							party_name: 'Kingdee customer',
 							ordered_on: (header.FDate ?? '2026-10-10').slice(0, 10),
@@ -658,6 +680,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							(match) => match[1] ?? ''
 						)
 					);
+					for (const [key, value] of Object.entries(args))
+						if (/^k\d+$/.test(key)) ids.add(string(value, 'order key'));
 					const after = string(args.after, 'native continuation');
 					if (statement.includes('kingdee-document-headers')) {
 						const sourceType = table === 'ICStockBillEntry' ? '81' : '21';

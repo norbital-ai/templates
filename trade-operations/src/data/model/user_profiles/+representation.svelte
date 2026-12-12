@@ -19,6 +19,12 @@
 	} = $props();
 	// a create opened for a member (their own profile) keeps that member
 	const preset = create_values<InsertOf<'user_profiles'>>();
+	const manageBindings = $derived(
+		ctx.actor?.kind === 'member' &&
+			(ctx.actor.admin ||
+				ctx.policies.includes('manager') ||
+				ctx.policies.includes('configuration'))
+	);
 </script>
 
 <RecordForm {ctx} {view}>
@@ -36,10 +42,10 @@
 	</Section>
 	<Section name="kingdee_bindings" icon="lucide:link" title={ctx.t('section.kingdee_profile')}>
 		<Grid gap="md" minimum="compact">
-			<Field {ctx} name="kingdee_employee_id" />
-			<Field {ctx} name="kingdee_department_id" />
-			<Field {ctx} name="kingdee_biller_id" />
-			<Field {ctx} name="kingdee_customer_id" />
+			<Field {ctx} name="kingdee_employee_id" readonly={!manageBindings} />
+			<Field {ctx} name="kingdee_department_id" readonly={!manageBindings} />
+			<Field {ctx} name="kingdee_biller_id" readonly={!manageBindings} />
+			<Field {ctx} name="kingdee_customer_id" readonly={!manageBindings} />
 		</Grid>
 	</Section>
 </RecordForm>

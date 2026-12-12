@@ -8,7 +8,14 @@ import { decimalText, fixtureId, firstRow } from './test-runtime.js';
 import { BigDecimal as D, Effect, Result } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { commissionRule, commissionSale } from './commission-kit.js';
-import { direct, sourceOrder, sourcePayment, sourceTransaction, sync } from './synced-kit.js';
+import {
+	direct,
+	sourceOrder,
+	sourcePayment,
+	sourceTransaction,
+	sync,
+	setKingdeeOrder
+} from './synced-kit.js';
 import { businessRows } from './business-source.js';
 import { committed, PRODUCT, workspace } from './kit.js';
 import { boardOf } from './reads.js';
@@ -277,6 +284,34 @@ it.live(
 				currency: current.currency,
 				calculation_hash: current.calculation_hash
 			};
+			// A fallback assignment neither exposes another seller's invoices nor authorizes a payout.
+			const linked = firstRow(
+				(yield* as.query({
+					orders: { where: { id: { eq: own.order } }, fields: ['source_order_key'] }
+				})).orders.rows
+			);
+			const orderKey = linked.source_order_key;
+			if (!orderKey) throw Error('Expected linked order key');
+			// A pre-upgrade mirror without a marker has the same restriction until verified.
+			for (const marker of [null, false]) {
+				yield* setKingdeeOrder(t, orderKey, 'issued', '1', marker);
+				expect(firstRow(yield* board())).toMatchObject({
+					state: 'unresolved',
+					amount: null,
+					lines: [{ reason: 'owner_unverified' }, { reason: 'owner_unverified' }]
+				});
+				expect(yield* boardOf(yield* t.as(sales), { period, commercial: true })).toEqual([]);
+				expect(
+					yield* Effect.flip(f.act({ 'commission_statements.create': [input] }))
+				).toMatchObject({
+					_tag: 'ActRefused'
+				});
+			}
+			yield* setKingdeeOrder(t, orderKey, 'issued');
+			expect(firstRow(yield* board())).toMatchObject({
+				amount: current.amount,
+				calculation_hash: current.calculation_hash
+			});
 			expect(
 				yield* Effect.flip((yield* t.as(sales)).act({ 'commission_statements.create': [input] }))
 			).toMatchObject({ _tag: 'ActRefused' });

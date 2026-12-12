@@ -18,9 +18,24 @@ and branch to write (`write_target`). By default a new SO or PO awaits audit. Th
 An approved PO must be edited in Kingdee. An order linked while the connection could not write stays here, and setting a write account later
 does not send it. A PO is sent once the ledger's purchase documents are verified too.
 
-An order entered in Kingdee arrives as a draft, and the next read links it under the rule and freight treatment in
-force. Its owner is the member whose profile names its Kingdee employee, else the one `defaultEmployeeId` names; with
-neither it waits. Orders arrive only while the connection can write, and one already void or closed is not imported.
+An order entered in Kingdee arrives as a draft. The next read links it under the rule and freight treatment in
+force. Orders arrive only while the connection can write. An order already void or closed is skipped.
+
+Trade keeps the employee and department from each Kingdee order. Exactly one active member must match the
+employee ID to verify ownership. A new order without a match can be routed via `defaultEmployeeId` if it
+identifies one active member. Otherwise it waits. Routing alone grants no personal sales access or commission
+credit. Review flagged orders under **Trade configuration → Profiles**. Correct the binding only if the
+employee identifies one person. A shared employee needs clarification in Kingdee. Changes to active members
+or bindings trigger another check of linked orders even when no Kingdee order changed.
+
+An unrelated edit preserves the department and employee on that particular order, even if the member has
+since changed departments. If either ID is missing, correct the source before an unrelated edit.
+The historical reader looks up batches with typed parameters matching the ledger columns and rechecks
+header versions after reading lines so a concurrent edit cannot silently mix two revisions.
+
+For a manual history replay, read orders before open stock commitments so the first snapshot can link
+to every available local order. Scheduled reads run independently. When orders arrive later, the next
+stock read refreshes the links even if Kingdee quantities are unchanged.
 
 ## Who owns what
 

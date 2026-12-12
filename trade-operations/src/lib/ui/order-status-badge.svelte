@@ -7,7 +7,8 @@
 
 	const KingdeeMirror = Schema.Struct({
 		status: Schema.Literals(['draft', 'issued', 'void']),
-		closed: Schema.Boolean
+		closed: Schema.Boolean,
+		owner_verified: Schema.optionalKey(Schema.Boolean)
 	});
 	const RowSync = Schema.Struct({
 		kingdee: Schema.optionalKey(
@@ -43,11 +44,13 @@
 	{@const so = mirror.value}
 	{@const badge = so.closed
 		? { label: ctx.t('component.kingdee_status_closed'), variant: 'outline' as const }
-		: so.status === 'issued'
-			? { label: ctx.t('component.confirmation_confirmed'), variant: 'success' as const }
-			: so.status === 'void'
-				? { label: ctx.t('component.kingdee_status_void'), variant: 'destructive' as const }
-				: { label: ctx.t('component.contract_pending'), variant: 'warning' as const }}
+		: so.status === 'issued' && so.owner_verified === false
+			? { label: ctx.t('component.kingdee_owner_review'), variant: 'warning' as const }
+			: so.status === 'issued'
+				? { label: ctx.t('component.confirmation_confirmed'), variant: 'success' as const }
+				: so.status === 'void'
+					? { label: ctx.t('component.kingdee_status_void'), variant: 'destructive' as const }
+					: { label: ctx.t('component.contract_pending'), variant: 'warning' as const }}
 	<Badge variant={badge.variant}>{badge.label}</Badge>
 {:else if ctx.catalog?.orders?.fields?.kingdee}
 	<Badge variant="outline">{ctx.t('component.kingdee_unknown')}</Badge>

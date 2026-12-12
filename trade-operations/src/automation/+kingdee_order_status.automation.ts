@@ -121,7 +121,7 @@ export default automation({
 			'orders.update': [
 				{
 					target: { id: order.id, revision: order.revision },
-					set: { kingdee: nextKingdee }
+					set: { kingdee: { ...order.kingdee, ...nextKingdee } }
 				}
 			]
 		});

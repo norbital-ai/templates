@@ -11,23 +11,17 @@ import type {
 	WorkspaceQuery
 } from '@norbital-ai/fuselage';
 import { floorFor, floorNetInUnit, quoteBelowFloor, scopedFloors } from './commercial.js';
-type Scope = Pick<Row<'orders'>, 'direction' | 'owner'>;
+type Scope = Pick<Row<'orders'>, 'direction' | 'owner' | 'kingdee'>;
 /** The writer's member id; a system or visitor writer owns no order. */
 export const memberOf = (ctx: Pick<Clock, 'actor'>) =>
 	ctx.actor.kind === 'member' ? ctx.actor.id : null;
-/** Fields a member may maintain on their own workspace profile. */
-export const ownProfileFields = [
-	'name',
-	'kingdee_employee_id',
-	'kingdee_department_id',
-	'kingdee_biller_id',
-	'kingdee_customer_id',
-	'phone',
-	'notes'
-] as const;
+/** Only profile administrators may change ERP identities, which grant order access. */
+export const ownProfileFields = ['name', 'phone', 'notes'] as const;
 /** A sales order the writer owns. */
 export const ownSales = (ctx: Pick<Clock, 'actor'>) => (order: Scope) =>
-	order.direction === 'sales' && order.owner === memberOf(ctx);
+	order.direction === 'sales' &&
+	order.owner === memberOf(ctx) &&
+	(!order.kingdee || order.kingdee.owner_verified === true);
 /** A purchasing order. */
 export const purchasing = (order: Scope) => order.direction === 'purchasing';
 /** Whether every order the batch names is in `scope` (one read for the whole batch). */
@@ -40,7 +34,7 @@ export const ordersIn = Effect.fnUntraced(function* (
 	const { orders } = yield* ctx.query({
 		orders: {
 			where: { id: { in: unique } },
-			fields: ['direction', 'owner'],
+			fields: ['direction', 'owner', 'kingdee'],
 			limit: Math.max(1, unique.length)
 		}
 	});
@@ -160,7 +154,15 @@ export const linesOrders = Effect.fnUntraced(function* (
 	const { orders } = yield* ctx.query({
 		orders: {
 			where: { id: { in: unique } },
-			fields: ['direction', 'owner', 'currency', 'ordered_on', 'tax_inclusive', 'warehouse'],
+			fields: [
+				'direction',
+				'owner',
+				'kingdee',
+				'currency',
+				'ordered_on',
+				'tax_inclusive',
+				'warehouse'
+			],
 			limit: Math.max(1, unique.length)
 		}
 	});
