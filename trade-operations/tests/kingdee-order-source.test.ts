@@ -972,6 +972,18 @@ test.effect(
 					message: 'held for review'
 				});
 
+			// Migration must still check the old checkpoint before accepting a new date basis.
+			for (const stale of [
+				{ ...seedSales.cursor, source: 'other-database:other-branch' },
+				{ ...seedSales.cursor, source: seedSales.cursor.source.split(':')[0] + ':other-branch' },
+				{ ...seedSales.cursor, bookmark: '0xffffffffffffffff' },
+				{ ...seedSales.cursor, protocol: 'broken' }
+			]) {
+				expect(yield* Effect.flip(readTransactions(inst, stale, makeCtx(), true))).toMatchObject({
+					_tag: 'SourceRowInvalid',
+					column: '$cursor'
+				});
+			}
 			// An old date basis triggers a single re-read. The new cursor must retain cheap quiet ticks.
 			const migrated = yield* readTransactions(inst, seedSales.cursor, makeCtx(), true);
 			const migratedToken = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }))(

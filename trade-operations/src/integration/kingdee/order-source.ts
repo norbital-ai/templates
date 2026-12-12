@@ -1,6 +1,6 @@
 import { paymentPlans, validDate } from './payment-plans.js';
 import { safeDueDate } from '../../lib/payables.js';
-import { BigDecimal, Duration, Effect, Option, Predicate, Schema } from 'effect';
+import { BigDecimal, Duration, Effect, Option, Schema } from 'effect';
 import {
 	sha256_hex,
 	type Health,
@@ -1172,10 +1172,12 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	local: Effect.Effect<string, SourceRowInvalid | FacilityFailure | ReadFailed> = Effect.succeed(
 		''
 	),
-	includeDraftDeliveries = false
+	includeDraftDeliveries = false,
+	localTokenPrefix?: string
 ) {
 	const window = yield* orderWindow(ctx, cursor, 200, documentWindow(directions), {
-		skipInitialScan: true
+		skipInitialScan: true,
+		...(localTokenPrefix ? { localTokenPrefix } : {})
 	});
 	if (unchanged && window.quiet) return null;
 	// Check the latest confirmed order timestamp with a single aggregate before loading any order rows.
@@ -1448,12 +1450,7 @@ const verifyOwnedCursor = Effect.fnUntraced(function* (cursor: Json | null, sour
 				);
 	const old = previous?.source.split(':');
 	const current = source.split(':');
-	if (
-		old &&
-		old.length >= 2 &&
-		current.length >= 2 &&
-		(old[0] !== current[0] || (old.length === 3 && old[1] !== current[1]))
-	)
+	if (old && (old[0] !== current[0] || old[1] !== current[1]))
 		return yield* new SourceRowInvalid({
 			column: '$cursor',
 			reason:
@@ -1557,7 +1554,11 @@ export const orderWindow = Effect.fnUntraced(function* (
 	cursor: Json | null,
 	size: number,
 	moved: string | ((initial: boolean) => string),
-	options?: { readonly skipInitialScan?: boolean; readonly extent?: string }
+	options?: {
+		readonly skipInitialScan?: boolean;
+		readonly extent?: string;
+		readonly localTokenPrefix?: string;
+	}
 ) {
 	const [current] = yield* nativeSql(ctx, ceilingSql);
 	const observed = yield* checked(() => {
@@ -1572,7 +1573,13 @@ export const orderWindow = Effect.fnUntraced(function* (
 	});
 	const scope = `${sha256_hex(JSON.stringify({ database: observed.database, fork: observed.fork }))}:${sha256_hex(ctx.configuration.branchNo)}`;
 	const saved = yield* verifyOwnedCursor(cursor, scope);
-	const previous = saved?.extent === options?.extent ? saved : null;
+	// A date-basis change may restart the scan only after checking the saved source
+	// and its bookmark. Never discard a foreign or malformed cursor as a first sync.
+	if (saved && observed.upper < saved.bookmark)
+		return yield* invalidCursor('The source rowversion moved behind the saved bookmark');
+	const matchesBasis =
+		!options?.localTokenPrefix || saved?.token.split('|')[1]?.startsWith(options.localTokenPrefix);
+	const previous = saved?.extent === options?.extent && matchesBasis ? saved : null;
 	const open = previous && previous.phase !== 'finished' ? previous : null;
 	const from = previous?.bookmark ?? '0x0000000000000000';
 	const initial = from === '0x0000000000000000';
@@ -1803,19 +1810,16 @@ export const readTransactions = Effect.fnUntraced(function* (
 	// Revisit linked invoices once when upgrading the date basis or changing fallback terms.
 	const rules = yield* kingdeeSettlementRules(ctx.configuration);
 	const schedule = 'schedule:' + hash(rules) + ':';
-	const sameBasis =
-		Predicate.hasProperty(cursor, 'token') &&
-		typeof cursor.token === 'string' &&
-		cursor.token.includes('|' + schedule);
 	const graph = yield* readOrderGraph(
 		directions,
 		instance,
-		sameBasis ? cursor : null,
+		cursor,
 		ctx,
 		unchanged,
 		undefined,
 		creditLocal.pipe(Effect.map((value) => schedule + value)),
-		true
+		true,
+		schedule
 	);
 	if (graph === null) return quietOwnedPage(cursor);
 	const txFields = [
