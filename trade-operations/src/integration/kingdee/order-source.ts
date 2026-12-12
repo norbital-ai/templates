@@ -1258,9 +1258,15 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 		...(sinceMoved && since !== '' ? [{ updated_at: { gt: Instant(since) } }] : [])
 	];
 	// Retry UUIDs can refer to orders outside this page. Keep their existing lookup and carry-over.
+	// A bulk change also moves the local watermark. Page the overlap window by key before
+	// hydrating orders, preserving the same position and any remote document matches.
 	const history =
-		needsOrders && sinceMoved && since === '' && retry.length === 0
-			? yield* historyOrderKeys(ctx, ownedScope, ownedAfter)
+		needsOrders && sinceMoved && retry.length === 0
+			? yield* historyOrderKeys(
+					ctx,
+					since === '' ? ownedScope : { ...ownedScope, or: arms },
+					ownedAfter
+				)
 			: null;
 	const named = history
 		? history.keys.length
@@ -1281,7 +1287,7 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	const uuid = (order: Id<'orders'>) => anchors.get(order);
 	// Each order fans out to deliveries, invoices and line allocations. A historical sweep of
 	// 80 orders exceeded the guest CPU budget on staging. Resume by order ID between smaller pages.
-	const GRAPH_BATCH = sinceMoved && since === '' ? HISTORY_BATCH : 40;
+	const GRAPH_BATCH = sinceMoved ? HISTORY_BATCH : 40;
 	const allTouched = owned
 		.filter(
 			(order) =>

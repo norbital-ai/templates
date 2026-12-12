@@ -945,6 +945,56 @@ test.effect(
 			});
 			expect(graphCursor).not.toHaveProperty('ownedAfter');
 			expect(graphCursor).toHaveProperty('waiting', [expect.any(String)]);
+
+			// A bulk edit can put every existing order inside the ten-minute overlap window.
+			// Resume from an already committed page, even if its old page size differed.
+			if (!graphCursor || typeof graphCursor !== 'object' || Array.isArray(graphCursor))
+				throw new Error('expected an owned cursor');
+			const changedAt = '2026-10-10T00:03:00.000Z';
+			for (const order of ownedRows) order.updated_at = changedAt;
+			const committed = ownedRows.slice(0, 40);
+			let incremental: Json = {
+				...graphCursor,
+				waiting: [],
+				phase: 'owned_sweep',
+				after: '',
+				upper: '0x0000000000774337',
+				ownedAfter: committed.at(-1)?.id ?? ''
+			};
+			const changed = new Set<string>(committed.map((o) => o.id));
+			let pages = 0;
+			do {
+				crossings = 0;
+				firstFullRead = 0;
+				const next: Effect.Success<ReturnType<typeof readOrderGraph>> = yield* readOrderGraph(
+					['sales'],
+					inst,
+					incremental,
+					makeCtx(),
+					false,
+					undefined,
+					Effect.succeed('cost:abc')
+				);
+				if (!next) throw new Error('incremental page missing');
+				expect(firstFullRead).toBeLessThanOrEqual(20);
+				expect(next.affected.size).toBeGreaterThan(0);
+				expect(next.affected.size).toBeLessThanOrEqual(20);
+				for (const id of next.affected) {
+					expect(changed.has(id)).toBe(false);
+					changed.add(id);
+				}
+				const page: { readonly cursor: Json; readonly more: boolean } = yield* next.page([]);
+				expect(crossings).toBeLessThanOrEqual(40);
+				incremental = page.cursor;
+				pages += 1;
+				if (!page.more) break;
+				expect(page.cursor).toMatchObject({
+					phase: 'owned_sweep',
+					token: '2026-10-10T00:00:00.000Z|cost:abc'
+				});
+			} while (pages < 60);
+			expect(changed.size).toBe(N);
+			expect(incremental).toMatchObject({ phase: 'finished', token: changedAt + '|cost:abc' });
 		})
 );
 
