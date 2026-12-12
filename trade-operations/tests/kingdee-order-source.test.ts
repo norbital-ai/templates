@@ -645,6 +645,7 @@ test.effect(
 
 			let crossings = 0;
 			let maxInSize = 0;
+			let firstFullRead = 0;
 			const decodeQuery = Schema.decodeUnknownSync(
 				Schema.declare<OrderSourceContext['query']>(
 					(input): input is OrderSourceContext['query'] => typeof input === 'function'
@@ -695,7 +696,24 @@ test.effect(
 								Predicate.isObject(ord['where']['status'])
 									? ord['where']['status']['eq']
 									: undefined;
-							out['orders'] = { rows: status === 'draft' ? [] : ownedRows };
+							const ids =
+								Predicate.isObject(ord) &&
+								Predicate.isObject(ord['where']) &&
+								Predicate.isObject(ord['where']['id']) &&
+								Array.isArray(ord['where']['id']['in'])
+									? new Set(ord['where']['id']['in'])
+									: null;
+							if (
+								Predicate.isObject(ord) &&
+								Array.isArray(ord['fields']) &&
+								ord['fields'].includes('source_order_key') &&
+								!firstFullRead
+							)
+								firstFullRead = ids?.size ?? N;
+							out['orders'] = {
+								rows:
+									status === 'draft' ? [] : ids ? ownedRows.filter((o) => ids.has(o.id)) : ownedRows
+							};
 						}
 					}
 					if ('order_lines' in req) {
@@ -826,6 +844,7 @@ test.effect(
 			// 3. readOrderGraph paginates >1000 touched orders cleanly while preserving local token across pages
 			let graphCursor: Json | null = null;
 			let graphPages = 0;
+			firstFullRead = 0;
 			const visited = new Set<string>();
 			const CursorToken = Schema.Struct({ token: Schema.optionalKey(Schema.String) });
 			do {
@@ -842,7 +861,7 @@ test.effect(
 				);
 				expect(graph).not.toBeNull();
 				if (graph === null) break;
-				expect(graph.affected.size).toBeLessThanOrEqual(40);
+				expect(graph.affected.size).toBeLessThanOrEqual(20);
 				for (const id of graph.affected) {
 					expect(visited.has(id)).toBe(false);
 					visited.add(id);
@@ -857,7 +876,8 @@ test.effect(
 				graphCursor = page.cursor;
 				graphPages += 1;
 				if (!page.more) break;
-			} while (graphPages < 30);
+			} while (graphPages < 60);
+			expect(firstFullRead).toBe(20);
 			expect(graphPages).toBeGreaterThan(1);
 			expect(visited.size).toBe(N);
 			expect(graphCursor).toMatchObject({

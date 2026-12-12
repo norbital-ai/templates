@@ -1112,6 +1112,30 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 	return { documents, pendingIds };
 });
 
+// A history page can fan out to deliveries, invoices and individual cash allocations.
+// Read only the keys before fetching an order's payload. A lookahead keeps the cursor on
+// the last processed order even if a concurrent cancellation removes one of those keys.
+const HISTORY_BATCH = 20;
+const historyOrderKeys = Effect.fnUntraced(function* (
+	ctx: Pick<OrderSourceContext, 'query'>,
+	where: Where<'orders'>,
+	after: string | null
+) {
+	const ids: Id<'orders'>[] = [];
+	yield* ctx.query(
+		{
+			orders: { where, fields: ['id'], order_by: { id: 'asc' }, limit: 1000 }
+		},
+		function* (batch) {
+			for (const { id } of batch) {
+				if (ids.length > HISTORY_BATCH) break;
+				if (after === null || id > after) ids.push(id);
+			}
+		}
+	);
+	return { keys: ids.slice(0, HISTORY_BATCH), more: ids.length > HISTORY_BATCH };
+});
+
 /** Read only records whose existing FUUID belongs to one local order; never adopt ERP history by bill number. */
 export const readOrderGraph = Effect.fnUntraced(function* (
 	directions: readonly Direction[],
@@ -1132,15 +1156,16 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	});
 	if (unchanged && window.quiet) return null;
 	// Check the latest confirmed order timestamp with a single aggregate before loading any order rows.
+	const ownedScope = {
+		ledger: { eq: instance },
+		direction: { in: [...directions] },
+		status: { eq: 'confirmed' },
+		write_target: { is_null: false },
+		source_order_key: { is_null: false }
+	} as const;
 	const { orders: orderWatermark } = yield* ctx.query({
 		orders: {
-			where: {
-				ledger: { eq: instance },
-				direction: { in: [...directions] },
-				status: { eq: 'confirmed' },
-				write_target: { is_null: false },
-				source_order_key: { is_null: false }
-			},
+			where: ownedScope,
 			aggregate: { max: ['updated_at'] }
 		}
 	});
@@ -1173,13 +1198,22 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 		})),
 		...(sinceMoved && since !== '' ? [{ updated_at: { gt: Instant(since) } }] : [])
 	];
-	const named = !needsOrders
-		? []
-		: sinceMoved && since === ''
-			? yield* readOwned(ctx, instance, directions, {})
-			: arms.length > 0
-				? yield* readOwned(ctx, instance, directions, { or: arms })
-				: [];
+	// Retry UUIDs can refer to orders outside this page. Keep their existing lookup and carry-over.
+	const history =
+		needsOrders && sinceMoved && since === '' && retry.length === 0
+			? yield* historyOrderKeys(ctx, ownedScope, ownedAfter)
+			: null;
+	const named = history
+		? history.keys.length
+			? yield* readOwned(ctx, instance, directions, { id: { in: history.keys } })
+			: []
+		: !needsOrders
+			? []
+			: sinceMoved && since === ''
+				? yield* readOwned(ctx, instance, directions, {})
+				: arms.length > 0
+					? yield* readOwned(ctx, instance, directions, { or: arms })
+					: [];
 	const owned =
 		needsOrders && window.first && retry.length > 0
 			? distinctOrders([...named, ...(yield* ownedByUuid(ctx, instance, directions, retry, named))])
@@ -1188,7 +1222,7 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	const uuid = (order: Id<'orders'>) => anchors.get(order);
 	// Each order fans out to deliveries, invoices and line allocations. A historical sweep of
 	// 80 orders exceeded the guest CPU budget on staging. Resume by order ID between smaller pages.
-	const GRAPH_BATCH = 40;
+	const GRAPH_BATCH = sinceMoved && since === '' ? HISTORY_BATCH : 40;
 	const allTouched = owned
 		.filter(
 			(order) =>
@@ -1202,7 +1236,11 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 		ownedAfter === null ? allTouched : allTouched.filter(({ order }) => order.id > ownedAfter);
 	const touchedBatch = remaining.slice(0, GRAPH_BATCH);
 	const ownedMore = remaining.length > GRAPH_BATCH;
-	const nextOwnedAfter = ownedMore ? touchedBatch.at(-1)?.order.id : undefined;
+	const nextOwnedAfter = history?.more
+		? history.keys.at(-1)
+		: ownedMore
+			? touchedBatch.at(-1)?.order.id
+			: undefined;
 	const review: DocumentReview = { held: new Set(), issues: [] };
 	const deliveries: SalesDocument[] = [];
 	const invoices: SalesDocument[] = [];
