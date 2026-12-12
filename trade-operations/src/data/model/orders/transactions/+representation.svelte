@@ -18,6 +18,7 @@
 		ctx: PageContext;
 	} = $props();
 
+	const commercial = $derived(ctx.catalog?.transactions?.output === undefined);
 	const creditBadgeVariant = (status: string | null | undefined) => {
 		if (status === 'passed' || status === 'released') return 'success' as const;
 		if (status === 'failed' || status === 'bypassed') return 'destructive' as const;
@@ -110,15 +111,19 @@
 			<Field {ctx} name="reference" />
 			<Field {ctx} name="kind" />
 			<Field {ctx} name="status" />
-			<Field {ctx} name="currency" />
-			<Field {ctx} name="issued_on" />
-			<Field {ctx} name="due_on" />
-			<Field {ctx} name="total" />
+			{#if commercial}
+				<Field {ctx} name="currency" />
+				<Field {ctx} name="issued_on" />
+				<Field {ctx} name="due_on" />
+				<Field {ctx} name="total" />
+			{/if}
 			<Field {ctx} name="source_updated_at" />
 			{#if view.mode !== 'create' && view.record.kind === 'delivery'}
 				<Field {ctx} name="credit_check" view={creditCheckView} />
-				<Field {ctx} name="credit_checked_at" />
-				<Field {ctx} name="credit_check_detail" wide />
+				{#if commercial}
+					<Field {ctx} name="credit_checked_at" />
+					<Field {ctx} name="credit_check_detail" wide />
+				{/if}
 			{/if}
 		</Grid>
 	</Section>

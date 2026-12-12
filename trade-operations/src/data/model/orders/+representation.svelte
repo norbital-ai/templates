@@ -397,7 +397,8 @@
 			: null
 	);
 	const ledger = $derived(ledgerRead?.current?.orders.rows[0]?.ledger ?? null);
-	const ledgerLoaded = $derived(ledgerRead === null || ledgerRead.current !== undefined);
+	// Logistics does not request the commercial ledger. An unread ledger says nothing about connectivity.
+	const ledgerLoaded = $derived(ledgerRead?.current !== undefined);
 	const sourceState = $derived(
 		!ledgerLoaded ? null : ledger ? kingdeeConnectionStatus(ledger) : ('not_configured' as const)
 	);
@@ -1871,26 +1872,34 @@
 						<Field {ctx} name="title" />
 						<Field {ctx} name="owner" readonly={!headerEditable} />
 						<Field {ctx} name="ordered_on" readonly={!headerEditable} />
-						<Field {ctx} name="customer_po_no" />
-						<Field {ctx} name="buyer_contact">
-							{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
-						</Field>
+						{#if commercial}
+							<Field {ctx} name="customer_po_no" />
+							<Field {ctx} name="buyer_contact">
+								{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
+							</Field>
+						{:else}
+							<Field {ctx} name="warehouse" />
+						{/if}
 					</Grid>
 				</Section>
-				<Section name="pricing" icon="lucide:wallet" title={ctx.t('section.order_pricing')}>
-					<Grid gap="md" minimum="compact">
-						<Field {ctx} name="currency" readonly={!draft} />
-						<Field {ctx} name="tax_inclusive" />
-						<Field
-							{ctx}
-							name="payment_terms"
-							{...view.mode === 'create' ? { label: ctx.t('component.order_terms_required') } : {}}
-							readonly={!headerEditable}
-						/>
-						<Field {ctx} name="payment_method" />
-					</Grid>
-				</Section>
-				{@render tradeSection(form)}
+				{#if commercial}
+					<Section name="pricing" icon="lucide:wallet" title={ctx.t('section.order_pricing')}>
+						<Grid gap="md" minimum="compact">
+							<Field {ctx} name="currency" readonly={!draft} />
+							<Field {ctx} name="tax_inclusive" />
+							<Field
+								{ctx}
+								name="payment_terms"
+								{...view.mode === 'create'
+									? { label: ctx.t('component.order_terms_required') }
+									: {}}
+								readonly={!headerEditable}
+							/>
+							<Field {ctx} name="payment_method" />
+						</Grid>
+					</Section>
+					{@render tradeSection(form)}
+				{/if}
 				<Section
 					name="lines"
 					{...fulfillmentSummary
@@ -1915,16 +1924,22 @@
 						{/snippet}
 					</OrderLineBook>
 				</Section>
-				<Section name="paperwork" icon="lucide:file-text" title={ctx.t('section.order_paperwork')}>
-					<Grid gap="md" minimum="compact">
-						<Field {ctx} name="document_language" readonly={!draft} />
-						<Field {ctx} name="valid_from">
-							{#snippet editor(field)}{@render validity(form, field)}{/snippet}
-						</Field>
-						<Field {ctx} name="notes" wide />
-					</Grid>
-				</Section>
-				{@render printSection(form)}
+				{#if commercial}
+					<Section
+						name="paperwork"
+						icon="lucide:file-text"
+						title={ctx.t('section.order_paperwork')}
+					>
+						<Grid gap="md" minimum="compact">
+							<Field {ctx} name="document_language" readonly={!draft} />
+							<Field {ctx} name="valid_from">
+								{#snippet editor(field)}{@render validity(form, field)}{/snippet}
+							</Field>
+							<Field {ctx} name="notes" wide />
+						</Grid>
+					</Section>
+					{@render printSection(form)}
+				{/if}
 			{/snippet}
 		</Form>
 	</RecordShell>
