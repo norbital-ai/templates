@@ -1,5 +1,13 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'reports.commission.review_approve': 'Confirm review and approve',
+	'reports.commission.review_guidance':
+		'Check these invoice lines with finance. The saved commission formula still applies. Approval records this calculation without transferring funds.',
+	'reports.commission.review_reason': 'Margin review',
+	'reports.commission.review_lines': 'Lines to review',
+	'reports.commission.unknown_margin': 'Margin unverified',
+	'reports.commission.missing_cost': 'Booked cost missing',
+	'reports.commission.loss': 'Negative gross margin',
 	'reports.commission.empty_estimates': 'No orders to estimate in this month',
 	'reports.commission.last_cash': 'Last cash allocation',
 	'reports.commission.invoice_line': 'Invoice line',
@@ -387,7 +395,7 @@ export default messages({
 		'Catalog defaults could not be loaded. Retry selecting the product or enter the price and tax rate.',
 	'component.reports_loading': 'Loading reports…',
 	'reports.aging.undated': 'Missing due date',
-	'reports.aging.kingdee_due_on': 'Kingdee due date if different',
+
 	'reports.aging.not_due': 'Not due',
 	'reports.aging.1_30': '1–30 days',
 	'reports.aging.31_60': '31–60 days',
@@ -422,7 +430,7 @@ export default messages({
 		'This cutoff exceeds the report’s record limit. Totals are unavailable.',
 	'reports.commission.resolved': 'Calculated',
 	'reports.commission.rule_missing': 'Commission rule unavailable',
-	'reports.commission.floor_missing': 'Pricing floor unavailable',
+	'reports.commission.floor_missing': 'On hold · Historical floor required',
 	'reports.commission.unit_mismatch': 'Incompatible units',
 	'component.reports_access': 'No reports are available with your current access.',
 	'models.activities.label': 'Activities',
@@ -1162,7 +1170,7 @@ export default messages({
 	'component.warehouses_empty': 'No warehouses yet',
 	'component.stock_empty': 'No stock snapshots yet',
 	'reports.commission.no_eligible_cash':
-		'Receipts or refunds exist this month, but no commission is payable yet. Check linked orders, invoice lines and sync status.',
+		'No eligible cash for this month. Orders before the first rule for their currency are excluded.',
 	'reports.commission.empty': 'No commission records in this month',
 	'dashboard.kingdee_not_configured': 'Not set up',
 	'models.orders.fields.lines': 'Order items',

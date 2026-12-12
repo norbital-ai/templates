@@ -97,6 +97,7 @@
 				basis_unit_display: displayUnit(line.basis_unit, ctx.locale),
 				owner_name: row.owner_name,
 				currency: row.currency,
+				review_label: line.review ? ctx.t(`reports.commission.${line.review}`) : null,
 				reason_label: ctx.t(`reports.commission.${line.reason}`)
 			}))
 		) ?? []
@@ -107,6 +108,9 @@
 {#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline">
 		{String(value ?? '—')}
 	</Badge>{/snippet}
+{#snippet reviewBadge({ value }: { value: ShowProps['value'] })}
+	{#if value}<Badge variant="warning">{String(value)}</Badge>{:else}—{/if}
+{/snippet}
 {#snippet approveAction(row: (typeof people)[number])}
 	{#if ctx.catalog?.commission_statements?.create && ['unacknowledged', 'changed'].includes(row.state)}
 		<RowMenu
@@ -146,7 +150,8 @@
 			kind: { kind: 'int' },
 			align: 'end'
 		},
-		{ field: 'state_label', label: ctx.t('reports.commission.statement_status'), cell: badge },
+		...(people.some(row=>row.review_count>0)?[{field:'review_count' as const,label:ctx.t('reports.commission.review_lines'),cell:reviewBadge}]:[]),
+ { field: 'state_label', label: ctx.t('reports.commission.statement_status'), cell: badge },
 		{ field: 'latest_number', label: ctx.t('component.monthly_commission_statement') }
 	]}
 	<Table
@@ -211,7 +216,8 @@
 			align: 'end'
 		},
 		{ field: 'amount', label: label(ctx, 'orders', 'amount'), kind: moneyKind, align: 'end' },
-		{ field: 'reason_label', label: ctx.t('reports.commission.calculation_status'), cell: badge }
+		...(lines.some(row=>row.review_label!==null)?[{field:'review_label' as const,label:ctx.t('reports.commission.review_reason'),cell:reviewBadge}]:[]),
+ { field: 'reason_label', label: ctx.t('reports.commission.calculation_status'), cell: badge }
 	]}
 	<Table
 		{ctx}
@@ -295,7 +301,24 @@
 						row={selection}
 					/>
 				</p>
-				<p>{ctx.t('reports.commission.approval_review')}</p>
+				{#if selection.review_count}
+					<div role="alert" class="space-y-2">
+						<Badge variant="warning">
+							{ctx.t('reports.commission.review_lines')} · {selection.review_count}
+						</Badge>
+						<p>{ctx.t('reports.commission.review_guidance')}</p>
+						<ul class="max-h-48 space-y-2 overflow-y-auto text-sm">
+							{#each selection.lines as line}
+								{#if line.review}
+									<li>
+										<span class="font-medium">{ctx.t(`reports.commission.${line.review}`)}</span> · {line.number}
+										· {line.invoice} · {line.product}
+									</li>
+								{/if}
+							{/each}
+						</ul>
+					</div>
+				{:else}<p>{ctx.t('reports.commission.approval_review')}</p>{/if}
 				<Form
 					{ctx}
 					of="commission_statements"
@@ -307,7 +330,9 @@
 						calculation_hash: selection.calculation_hash
 					}}
 					fields={[]}
-					submit={ctx.t('component.commission_acknowledge')}
+					submit={selection.review_count
+						? ctx.t('reports.commission.review_approve')
+						: ctx.t('component.commission_acknowledge')}
 					on_outcome={() => (selection = null)}
 				/>
 			</Dialog.Content>

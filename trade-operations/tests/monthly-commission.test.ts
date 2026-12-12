@@ -1,3 +1,4 @@
+import { commissionStarts, commissionReview } from '../src/lib/monthly-commission.js';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { decimalText, fixtureId, firstRow } from './test-runtime.js';
 import { BigDecimal as D, Effect, Result } from 'effect';
@@ -16,6 +17,28 @@ import {
 	completeCommissionBoardFromPeriod
 } from '../src/lib/monthly-commission.js';
 import { cashPortion, cashShare } from '../src/lib/commission-cash.js';
+it('resolves the first rule by currency, independently of input order', () => {
+	const dates = commissionStarts([
+		{ currency: 'SGD', effective_on: PlainDate.make('2026-05-01') },
+		{ currency: 'USD', effective_on: PlainDate.make('2024-01-01') },
+		{ currency: 'SGD', effective_on: PlainDate.make('2026-01-01') }
+	]);
+	expect(dates.get('SGD')).toBe('2026-01-01');
+	expect(dates.get('USD')).toBe('2024-01-01');
+	expect(dates.has('EUR')).toBe(false);
+});
+it('reviews booked margin after freight and FX without leaking costs to the commercial output', () => {
+	const publicFact = { currency: 'SGD', net_amount: '100', freight: '3' } as const;
+	const f = { ...publicFact, booked_cost_currency: 'SGD', booked_cost: '98' } as const;
+	expect(commissionReview(publicFact, 'include')).toBeNull();
+	expect(commissionReview(f, 'include')).toBeNull();
+	expect(commissionReview(f, 'deduct')).toBe('loss');
+	expect(commissionReview({ ...f, booked_cost: null }, 'include')).toBe('missing_cost');
+	expect(commissionReview({ ...f, booked_cost: '0' }, 'include')).toBeNull();
+	expect(commissionReview({ ...f, booked_cost_currency: 'USD' }, 'include')).toBe('unknown_margin');
+	expect(commissionReview({ ...f, booked_cost_currency: 'USD' }, 'include', '0.85')).toBe('loss');
+	expect(commissionReview({ ...f, freight: null }, 'deduct')).toBe('unknown_margin');
+});
 const receipt = (
 	amount: string,
 	month: string,
@@ -124,6 +147,7 @@ it.live(
 				t,
 				'source_sales_lines',
 				['INV-1', 'INV-2'].map((reference, index) => ({
+					...(index === 0 ? { booked_cost: '1050', booked_cost_currency: 'SGD' } : {}),
 					external_code: `invoice:${index + 1}:${index + 1}`,
 					order_id: own.order,
 					order_line_id: own.line,
@@ -196,6 +220,16 @@ it.live(
 				order_count: 1,
 				state: 'unacknowledged'
 			});
+			expect(current.review_count).toBe(2);
+			expect(current.lines.map((l) => l.review).toSorted()).toEqual(['loss', 'missing_cost']);
+			const restricted = yield* completeCommissionBoardFromPeriod(
+				seller,
+				scoped,
+				salesPage,
+				period,
+				true
+			);
+			expect(firstRow(restricted).lines.every((l) => l.review === null)).toBe(true);
 			expect(current.lines.map((l) => l.settled_on).toSorted()).toEqual([
 				'2026-11-05',
 				'2026-11-10'
@@ -256,6 +290,15 @@ it.live(
 				snapshot: [{ order: own.order, amount: '147.00' }]
 			});
 			expect((yield* board())[0]).toMatchObject({ state: 'current' });
+			const signedSeller = yield* completeCommissionBoardFromPeriod(
+				seller,
+				scoped,
+				yield* seller.query(scoped),
+				period,
+				true
+			);
+			expect(firstRow(signedSeller)).toMatchObject({ state: 'current', review_count: 0 });
+			expect(firstRow(signedSeller).calculation_hash).not.toBe(current.calculation_hash);
 
 			// Updating the price book effective <= signing date (Oct 10) recalculates via the anchor; sealed statement stays untouched.
 			committed(

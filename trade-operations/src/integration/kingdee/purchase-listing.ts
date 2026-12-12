@@ -1,3 +1,4 @@
+import { validDate, paymentPlans } from './payment-plans.js';
 import { BigDecimal, Effect, Schema } from 'effect';
 import {
 	sha256_hex,
@@ -44,8 +45,7 @@ import {
 } from './polling.js';
 
 const fromDate = earliestPurchaseListingDate.replaceAll('-', '');
-const validDate = (expr: string) =>
-	`CASE WHEN ${expr}>=CONVERT(datetime,'19000101',112) AND ${expr}<CONVERT(datetime,'30000101',112) THEN ${expr} END`;
+
 // Return entries point to the original receipt, not directly to a PO. Keep the return's
 // own quantity, date and identity, and resolve only its PO reference through the exact parent.
 export const orderReceipts = `(
@@ -316,12 +316,7 @@ LEFT JOIN (
    CASE WHEN SUM(c.FRemainAmount)=0 THEN 2 WHEN SUM(c.FRemainAmount)=SUM(c.FAmount) THEN 0 ELSE 1 END AS status
   FROM dbo.t_RP_Contact c WHERE c.FRP=0 AND c.FType=4 GROUP BY c.FInvoiceID
  ) ct ON ct.FInvoiceID=il.inv
- LEFT JOIN (
-  SELECT p.FInterID,
-   MIN(CASE WHEN p.FRemainAmount<>0 OR p.FRemainAmountFor<>0 THEN ${validDate('p.FDate')} END) AS open_due,
-   MAX(${validDate('p.FDate')}) AS last_due
-  FROM dbo.t_RP_Plan_Ap p WHERE p.FRP=0 GROUP BY p.FInterID
- ) pl ON pl.FInterID=il.inv
+ LEFT JOIN ${paymentPlans(0)} pl ON pl.FInterID=il.inv
  LEFT JOIN (
   SELECT payable.FInvoiceID, MAX(rb.FDate) AS d
   FROM dbo.t_RP_Contact payable JOIN dbo.t_RP_NewCheckInfo ch ON ch.FContactID=payable.FID

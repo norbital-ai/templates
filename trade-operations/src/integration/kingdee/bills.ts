@@ -30,7 +30,7 @@ export const bills = {
 		invoiceTypes: ['80', '86'],
 		ordinaryInvoice: 86,
 		invoiceGross: 'line.FAllAmount',
-		dueOn: 'CONVERT(varchar(10),head.FSettleDate,23)',
+		dueOn: 'COALESCE(plan_dates.open_due,plan_dates.last_due,ar_contact.due_on)',
 		// the order's settlement method, copied onto its invoices: their terms run from delivery
 		invoiceTerms: true,
 		settlement: { rp: 1, type: 3, source: 5 },
@@ -54,10 +54,8 @@ export const bills = {
 		ordinaryInvoice: 76,
 		// KIS leaves a purchase invoice's FAllAmount at 0
 		invoiceGross: 'line.FAmount+line.FTaxAmount',
-		// a purchase invoice is due when its payable is
-		dueOn:
-			'(SELECT CONVERT(varchar(10),MAX(due.FRPDate),23) FROM dbo.t_RP_Contact due WHERE due.FRP=0 AND due.FType=4 AND due.FInvoiceID=head.FInterID)',
-		invoiceTerms: false,
+		dueOn: 'COALESCE(plan_dates.open_due,plan_dates.last_due)',
+		invoiceTerms: true,
 		settlement: { rp: 0, type: 4, source: 6 },
 		ids: { delivery: 'receipt', invoice: 'purchase_invoice', settlement: 'payment' }
 	}

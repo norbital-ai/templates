@@ -66,6 +66,7 @@ export const commissionFloorFields = [
 ] as const;
 export type CommissionFloor = Pick<Row<'pricing_floors'>, (typeof commissionFloorFields)[number]>;
 export type CommissionFloorBook = {
+	readonly planStarts?: ReadonlyMap<string, string>;
 	readonly floors: readonly CommissionFloor[];
 	readonly warehouses: readonly Pick<Row<'warehouses'>, 'id' | 'group_code'>[];
 };
@@ -84,6 +85,7 @@ export type CommissionFact = Pick<
 	| 'business_on'
 > & { readonly cash?: CashShare };
 export const commissionFactFields = [
+	'freight',
 	'external_code',
 	'tax_amount',
 	'order',
@@ -595,7 +597,7 @@ function salesFacts(answer: SalesAnswer, range: SalesRange) {
 	);
 }
 /** Net sales after the agreed freight treatment, `null` while a needed amount is unknown. */
-function bookedNet(
+export function bookedNet(
 	net: string | null,
 	freight: string | null,
 	treatment: Row<'orders'>['freight_treatment']
@@ -605,6 +607,31 @@ function bookedNet(
 	return freight === null
 		? null
 		: BigDecimal.subtract(BigDecimal.fromStringUnsafe(net), BigDecimal.fromStringUnsafe(freight));
+}
+export function bookedMargin(
+	booked: BigDecimal.BigDecimal | null,
+	denomination: string,
+	cost: BigDecimal.BigDecimal | null,
+	costCurrency: string | null,
+	rate?: string | null
+) {
+	const costedNet =
+		booked === null || !costCurrency
+			? null
+			: costCurrency === denomination
+				? booked
+				: rate && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(rate))
+					? BigDecimal.multiply(booked, BigDecimal.fromStringUnsafe(rate))
+					: null;
+	const digits = costCurrency ? currencyDigits(costCurrency) : null;
+	const margin =
+		cost === null || costedNet === null || digits === null
+			? null
+			: BigDecimal.scale(
+					BigDecimal.round(BigDecimal.subtract(costedNet, cost), { scale: digits }),
+					digits
+				);
+	return { costedNet, margin };
 }
 /** Sales and returns per source line for the selected dates, priced against its order line. */
 export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
@@ -660,21 +687,7 @@ export function salesDetail(answer: SalesAnswer, range: SalesRange = {}) {
 			const costDigits = costCurrency ? currencyDigits(costCurrency) : null;
 			// the margin is in the cost's currency: a foreign sale meets its base-currency cost at its Kingdee rate
 			const rate = order?.kingdee?.exchange_rate;
-			const costedNet =
-				booked === null || costCurrency === null
-					? null
-					: costCurrency === denomination
-						? booked
-						: rate
-							? BigDecimal.multiply(booked, BigDecimal.fromStringUnsafe(rate))
-							: null;
-			const margin =
-				cost !== null && costedNet !== null && costDigits !== null
-					? BigDecimal.scale(
-							BigDecimal.round(BigDecimal.subtract(costedNet, cost), { scale: costDigits }),
-							costDigits
-						)
-					: null;
+			const { costedNet, margin } = bookedMargin(booked, denomination, cost, costCurrency, rate);
 			return [
 				{
 					source: source.source,
@@ -1894,12 +1907,12 @@ export function receivablesDetails(
 					order_number: entry.order_number ?? '',
 					invoice: null,
 					issued_on: entry.business_on,
-					due_on: entry.due_on ?? null,
+					due_on: entry.kingdee_due_on ?? entry.due_on ?? null,
 					kingdee_due_on: entry.kingdee_due_on ?? null,
 					balance: BigDecimal.isNegative(amount) ? zero : formatExact(amount),
 					credit: BigDecimal.isNegative(amount) ? formatExact(BigDecimal.negate(amount)) : zero,
 					unapplied: zero,
-					bucket: agingBucket(entry.due_on ?? null, as_of)
+					bucket: agingBucket(entry.kingdee_due_on ?? entry.due_on ?? null, as_of)
 				}
 			];
 		})
@@ -2480,12 +2493,12 @@ export function payablesDetails(
 					order_number: entry.order_number ?? '',
 					invoice: null,
 					issued_on: entry.business_on,
-					due_on: entry.due_on ?? null,
+					due_on: entry.kingdee_due_on ?? entry.due_on ?? null,
 					kingdee_due_on: entry.kingdee_due_on ?? null,
 					balance: BigDecimal.isNegative(amount) ? zero : formatted(amount),
 					credit: BigDecimal.isNegative(amount) ? formatted(BigDecimal.negate(amount)) : zero,
 					unapplied: zero,
-					bucket: agingBucket(entry.due_on ?? null, as_of)
+					bucket: agingBucket(entry.kingdee_due_on ?? entry.due_on ?? null, as_of)
 				}
 			];
 		})

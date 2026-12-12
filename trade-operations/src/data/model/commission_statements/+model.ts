@@ -68,7 +68,11 @@ export default model('commission_statements', {
 								complete.users,
 								complete.invoices,
 								complete.payments,
-								{ floors: complete.floors, warehouses: complete.warehouses },
+								{
+									floors: complete.floors,
+									warehouses: complete.warehouses,
+									planStarts: complete.planStarts
+								},
 								period
 							).pipe(
 								Effect.catchTag('ReportRowsChanged', () =>

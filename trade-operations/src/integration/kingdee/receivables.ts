@@ -1,3 +1,4 @@
+import { validDate, paymentPlans } from './payment-plans.js';
 import { BigDecimal, Effect, Schema } from 'effect';
 import {
 	PlainDate as FuselagePlainDate,
@@ -45,13 +46,8 @@ const requested = `(SELECT n.value('.', 'int') FROM @ids.nodes('/ids/id') AS req
 const arCheck = `k.FRP=1 AND k.FCheckDate>=CONVERT(datetime,'${from}',112)`;
 /** An open item the report keeps: open, or settled since the history starts. */
 const kept = `(c.FRemainAmount<>0 OR EXISTS (SELECT 1 FROM dbo.t_RP_NewCheckInfo k WHERE k.FContactID=c.FID AND ${arCheck}))`;
-const validDate = (expr: string) =>
-	`CASE WHEN ${expr}>=CONVERT(datetime,'19000101',112) AND ${expr}<CONVERT(datetime,'30000101',112) THEN ${expr} END`;
-const plans = `(
- SELECT FInterID, MIN(CASE WHEN FRemainAmount<>0 OR FRemainAmountFor<>0 THEN ${validDate('FDate')} END) AS open_due,
-  MAX(${validDate('FDate')}) AS last_due
- FROM dbo.t_RP_Plan_Ar WHERE FRP=1 GROUP BY FInterID
-)`;
+
+const plans = paymentPlans(1);
 const dueOn = `CASE WHEN c.FType=3 THEN COALESCE(p.open_due,p.last_due,${validDate('c.FRPDate')}) END`;
 const within = (column: string) =>
 	`${column}>=CONVERT(binary(8),@from,1) AND ${column}<CONVERT(binary(8),@to,1)`;
@@ -296,8 +292,9 @@ function mapEntry(row: SqlRow, rules: typeof SettlementRules.Type) {
 		reference,
 		kind,
 		business_on,
-		// the due date the order's terms set, else Kingdee's own, which a customer without terms dates on issue
-		due_on: rule ? termDueOn(rule, settlement, business_on, delivered_on) : kingdee_due_on,
+		// The posted schedule wins. Terms are a fallback only when there is no posted date.
+		due_on:
+			kingdee_due_on ?? (rule ? termDueOn(rule, settlement, business_on, delivered_on) : null),
 		kingdee_due_on,
 		settlement,
 		delivered_on,
@@ -397,7 +394,9 @@ export const readReceivables = Effect.fnUntraced(function* (
 	const denomination = yield* checked(() => currency(ctx.configuration.baseCurrency));
 	// the term rules date what is due: a change to them reads the ledger whole
 	const rules = yield* kingdeeSettlementRules(ctx.configuration);
-	const scope = sha256_hex(JSON.stringify([account, denomination, excludedContacts, rules]));
+	const scope = sha256_hex(
+		JSON.stringify(['posted-schedule', account, denomination, excludedContacts, rules])
+	);
 	const before = yield* sourceCheckpoint(ctx, account, ids);
 	if (before.unclassified !== '0' || before.undated !== '0')
 		return yield* invalid(

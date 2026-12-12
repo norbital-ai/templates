@@ -1,3 +1,4 @@
+import { DEFAULT_COMMISSION_EXPRESSION } from '../src/lib/commission-expressions.js';
 import { decimalText, firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { PlainDate, type Cursor } from '@norbital-ai/fuselage';
 import { DateTime, Effect, Schema } from 'effect';
@@ -532,7 +533,8 @@ test.live(
 					invoice: invoice.id,
 					order,
 					order_number: orderRow.number,
-					due_on: '2026-10-31',
+					due_on: '2026-11-02',
+					bucket: '1_30',
 					kingdee_due_on: '2026-11-02',
 					balance: '120.00'
 				}
@@ -766,6 +768,9 @@ test.effect(
 				}
 				if (i <= 25) {
 					facts.push({
+						booked_cost: null,
+						booked_cost_currency: null,
+						freight: '0',
 						id: fixtureId('source_sales_lines', `fact-${i}`),
 						order_line: lineId,
 						external_code: `invoice:${i}:1`,
@@ -845,6 +850,45 @@ test.effect(
 			);
 
 			const firstFact = firstRow(facts);
+			// The plan boundary applies to unsealed orders only and never authorizes a retroactive rate.
+			if (!firstFact.order?.commission) throw new Error('fixture requires a saved formula');
+			const order = firstFact.order;
+			const missing = { ...firstFact, order: { ...order, commission: null } };
+			const withPlan = (fact: typeof firstFact, currency: string, on: string) =>
+				calculateBoard(
+					[fact],
+					[],
+					[],
+					invoices.slice(0, 1),
+					payments.slice(0, 1),
+					{ floors: [], warehouses: [], planStarts: new Map([[currency, on]]) },
+					PlainDate.make('2026-10-01')
+				);
+			expect(yield* withPlan(missing, 'SGD', '2026-10-02')).toEqual([]);
+			for (const currency of ['SGD', 'USD']) {
+				const result = yield* withPlan(missing, currency, '2026-10-01');
+				expect(result).toMatchObject([
+					{ amount: null, state: 'unresolved', lines: [{ reason: 'rule_missing' }] }
+				]);
+			}
+			expect(yield* withPlan(missing, 'USD', '2026-10-02')).toMatchObject([{ amount: null }]);
+			expect(yield* withPlan(firstFact, 'SGD', '2026-10-02')).toMatchObject([{ amount: '60.00' }]);
+			const needsFloor = {
+				...firstFact,
+				order: {
+					...order,
+					commission: {
+						...firstFact.order.commission,
+						amount_expression: DEFAULT_COMMISSION_EXPRESSION,
+						fixed_rate: '5',
+						spread_pct: '10'
+					}
+				}
+			};
+			expect(yield* withPlan(needsFloor, 'SGD', '2026-10-01')).toMatchObject([
+				{ amount: null, lines: [{ reason: 'floor_missing', amount: null }] }
+			]);
+
 			const split = [
 				{ ...firstFact, net_amount: '100' },
 				{

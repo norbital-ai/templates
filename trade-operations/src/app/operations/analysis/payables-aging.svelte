@@ -317,10 +317,6 @@
 					issued_on: row.kind === 'open_item' ? row.issued_on : null,
 					delivered_on: row.kind === 'open_item' ? row.delivered_on : null,
 					due_on: row.kind === 'open_item' ? row.due_on : null,
-					kingdee_due_on:
-						row.kind === 'open_item' && row.kingdee_due_on !== row.due_on
-							? (row.kingdee_due_on ?? null)
-							: null,
 					settlement: row.kind === 'open_item' ? row.settlement : null,
 					invoice: row.kind === 'open_item' ? row.invoice : null,
 					settled_on: row.kind === 'unapplied' ? row.settled_on : null,
@@ -547,7 +543,7 @@
 					}
 				]
 			: []),
-		{ field: 'due_on', label: label(ctx, 'orders', 'due_on'), kind: dateKind },...(entryRows.some(row=>row.kingdee_due_on)?[{field:'kingdee_due_on' as const,label:ctx.t('reports.aging.kingdee_due_on'),kind:dateKind}]:[]),
+		{ field: 'due_on', label: label(ctx, 'orders', 'due_on'), kind: dateKind },
 		{
 			field: 'days_overdue',
 			label: ctx.t('reports.aging.days_overdue'),

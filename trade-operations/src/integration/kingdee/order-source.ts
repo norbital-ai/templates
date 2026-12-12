@@ -1,4 +1,6 @@
-import { BigDecimal, Duration, Effect, Option, Schema } from 'effect';
+import { paymentPlans, validDate } from './payment-plans.js';
+import { safeDueDate } from '../../lib/payables.js';
+import { BigDecimal, Duration, Effect, Option, Predicate, Schema } from 'effect';
 import {
 	sha256_hex,
 	type Health,
@@ -312,12 +314,33 @@ SELECT ${padded('candidate.fid')} AS __key,${textId('candidate.fid')} AS fid,
  ${textId('head.FInterID')} AS header_id,head.FBillNo AS reference,
  ${textId('head.FTranType')} AS type,CONVERT(varchar(10),head.FDate,23) AS date,
  CONVERT(varchar(10),head.FCheckDate,23) AS checked_on,head.FCancellation AS cancelled,head.FROB AS rob
- ${kind === 'invoice' ? `,cur.FNumber AS currency,${bill.dueOn} AS due_on` : ''}
+ ${kind === 'invoice' ? `,cur.FNumber AS currency,CONVERT(varchar(10),${bill.dueOn},23) AS due_on` : ''}
  ${kind === 'invoice' && bill.invoiceTerms ? ',settle.FNumber AS settlement_code,settle.FName AS settlement_name' : ''}
 FROM (${documentIds(bill, kind, directFromOrder)}) candidate
  LEFT JOIN dbo.${kind === 'delivery' ? 'ICStockBill' : bill.invoice} head ON head.FInterID=candidate.fid
  ${kind === 'invoice' ? 'LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=head.FCurrencyID' : ''}
- ${kind === 'invoice' && bill.invoiceTerms ? 'LEFT JOIN dbo.t_Settle settle ON settle.FItemID=head.FSettleID' : ''}`
+ ${
+		kind === 'invoice'
+			? `LEFT JOIN ${paymentPlans(bill.settlement.rp)} plan_dates ON plan_dates.FInterID=head.FInterID
+ ${
+		bill.direction === 'sales'
+			? `LEFT JOIN (
+ SELECT FInvoiceID,MIN(${validDate('FRPDate')}) AS due_on FROM dbo.t_RP_Contact
+ WHERE FRP=1 AND FType=3 GROUP BY FInvoiceID
+ ) ar_contact ON ar_contact.FInvoiceID=head.FInterID
+ LEFT JOIN dbo.t_Settle settle ON settle.FItemID=head.FSettleID`
+			: `LEFT JOIN (
+ SELECT ve.FInterID, MIN(CASE WHEN po.FSettleID<>0 THEN po.FSettleID END) AS settle_id
+ FROM dbo.ICPurchaseEntry ve
+ JOIN dbo.ICStockBillEntry oe ON ve.FSourceTranType=1 AND oe.FInterID=ve.FSourceInterID
+ AND oe.FEntryID=ve.FSourceEntryID AND oe.FSourceTranType=71
+ JOIN dbo.POOrder po ON po.FInterID=oe.FSourceInterID
+ GROUP BY ve.FInterID
+ ) po_terms ON po_terms.FInterID=head.FInterID
+ LEFT JOIN dbo.t_Settle settle ON settle.FItemID=po_terms.settle_id`
+ }`
+			: ''
+ }`
 });
 
 /** Families are discovered from an owned UUID first; a bill number alone never establishes ownership. */
@@ -1065,7 +1088,7 @@ export const readSalesDocuments = Effect.fnUntraced(function* (
 					return invalid('FCheckDate', 'Owned document is not an issued, dated transaction');
 				const invoiceCurrency = kind === 'invoice' ? isoCurrency(header) : null;
 				const reference = text(header, 'reference');
-				const dueOn = kind === 'invoice' ? sourceDate(header, 'due_on') : null;
+				const dueOn = kind === 'invoice' ? safeDueDate(sourceDate(header, 'due_on')) : null;
 				const terms =
 					kind === 'invoice' && bill.invoiceTerms && nullableText(header, 'settlement_code')
 						? {
@@ -1777,14 +1800,21 @@ export const readTransactions = Effect.fnUntraced(function* (
 				]);
 			})
 		: Effect.succeed('');
+	// Revisit linked invoices once when upgrading the date basis or changing fallback terms.
+	const rules = yield* kingdeeSettlementRules(ctx.configuration);
+	const schedule = 'schedule:' + hash(rules) + ':';
+	const sameBasis =
+		Predicate.hasProperty(cursor, 'token') &&
+		typeof cursor.token === 'string' &&
+		cursor.token.includes('|' + schedule);
 	const graph = yield* readOrderGraph(
 		directions,
 		instance,
-		cursor,
+		sameBasis ? cursor : null,
 		ctx,
 		unchanged,
 		undefined,
-		creditLocal,
+		creditLocal.pipe(Effect.map((value) => schedule + value)),
 		true
 	);
 	if (graph === null) return quietOwnedPage(cursor);
@@ -1835,12 +1865,14 @@ export const readTransactions = Effect.fnUntraced(function* (
 	)).flatMap(({ orders: batch }) => batch.rows);
 	const orders = { rows: orderRows };
 	const known = existing.rows.map((row) => row.erp_id);
-	// an invoice is due by its order's terms from its first delivery, else when Kingdee dates it
-	const rules = yield* kingdeeSettlementRules(ctx.configuration);
+	// Only derive a date if no posted schedule or applicable ledger date exists.
 	const delivered = new Map(graph.deliveries.map((document) => [document.fid, document.issuedOn]));
 	const dueOf = (document: SalesDocument) => {
+		if (document.dueOn !== null) return document.dueOn;
 		const rule = document.terms ? rules[document.terms.code] : undefined;
-		if (!rule || !document.terms) return document.dueOn;
+		if (!rule || !document.terms) return null;
+		if (document.owner.direction === 'purchasing')
+			return termDueOn(rule, document.terms.name, document.issuedOn, null);
 		const first = document.lines
 			.flatMap((line) =>
 				line.upstream && line.upstream.kind !== 'order'

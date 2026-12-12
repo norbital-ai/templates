@@ -1,3 +1,4 @@
+import { validDate, paymentPlans } from './payment-plans.js';
 import { BigDecimal, Effect, Schema } from 'effect';
 import {
 	PlainDate as FuselagePlainDate,
@@ -45,14 +46,8 @@ const requested = `(SELECT n.value('.', 'int') FROM @ids.nodes('/ids/id') AS req
 const apCheck = `k.FRP=0 AND k.FCheckDate>=CONVERT(datetime,'${from}',112)`;
 /** An open payable or payment item kept for as-at roll-back: open now, or settled since the window starts. */
 const kept = `(c.FRemainAmount<>0 OR EXISTS (SELECT 1 FROM dbo.t_RP_NewCheckInfo k WHERE k.FContactID=c.FID AND ${apCheck}))`;
-const validDate = (expr: string) =>
-	`CASE WHEN ${expr}>=CONVERT(datetime,'19000101',112) AND ${expr}<CONVERT(datetime,'30000101',112) THEN ${expr} END`;
-const plans = `(
- SELECT FInterID,
-  MIN(CASE WHEN FRemainAmount<>0 OR FRemainAmountFor<>0 THEN ${validDate('FDate')} END) AS open_due,
-  MAX(${validDate('FDate')}) AS last_due
- FROM dbo.t_RP_Plan_Ap WHERE FRP=0 GROUP BY FInterID
-)`;
+
+const plans = paymentPlans(0);
 // FType 4 with a real invoice uses its payment plan alone (NULL falls back to invoice date + PO terms);
 // FType 2 (expense invoice) and FType 4 with FInvoiceID=0 use the ledger's FRPDate without joining FInterID=0 plan rows.
 const dueOn = `CASE WHEN c.FType=4 AND c.FInvoiceID>0 THEN COALESCE(p.open_due,p.last_due) WHEN c.FType IN (2,4) THEN ${validDate('c.FRPDate')} END`;

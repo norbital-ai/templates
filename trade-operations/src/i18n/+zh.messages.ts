@@ -1,5 +1,13 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'reports.commission.review_approve': '已复核，确认提成单',
+	'reports.commission.review_guidance':
+		'请与财务逐行核对以下发票。提成仍按订单已保存的规则计算。确认后仅记录提成单，不会转账。',
+	'reports.commission.review_reason': '毛利复核',
+	'reports.commission.review_lines': '待复核行数',
+	'reports.commission.unknown_margin': '毛利待核实',
+	'reports.commission.missing_cost': '缺少入账成本',
+	'reports.commission.loss': '毛利为负',
 	'reports.commission.empty_estimates': '本月暂无可预估的订单',
 	'reports.commission.last_cash': '最近收退款核销日',
 	'reports.commission.invoice_line': '发票行',
@@ -281,7 +289,7 @@ export default messages({
 		'无法加载产品默认值。请重新选择产品，或输入单价和税率。',
 	'component.reports_loading': '正在加载报表…',
 	'reports.aging.undated': '缺少到期日',
-	'reports.aging.kingdee_due_on': '金蝶到期日（有差异时）',
+
 	'reports.aging.not_due': '未到期',
 	'reports.aging.1_30': '1–30天',
 	'reports.aging.31_60': '31–60天',
@@ -314,7 +322,7 @@ export default messages({
 	'reports.aging.incomplete': '此截止日期的记录超过报表上限，暂无法显示合计。',
 	'reports.commission.resolved': '已计算',
 	'reports.commission.rule_missing': '佣金规则不可用',
-	'reports.commission.floor_missing': '底价不可用',
+	'reports.commission.floor_missing': '暂缓整行提成，待补历史底价',
 	'reports.commission.unit_mismatch': '单位不兼容',
 	'component.reports_access': '您当前的权限没有可用报表。',
 	'models.activities.label': '活动',
@@ -1140,7 +1148,7 @@ export default messages({
 	'component.warehouses_empty': '暂无仓库',
 	'component.stock_empty': '暂无库存快照',
 	'reports.commission.no_eligible_cash':
-		'本月已有回款或退款，暂无可结算的提成。请核对订单关联、发票明细和同步状态。',
+		'本月无符合条件的回款。签约日早于该币种首条提成规则生效日的订单不计入提成。',
 	'reports.commission.empty': '本月暂无提成记录',
 	'dashboard.kingdee_not_configured': '未配置',
 	'models.orders.fields.lines': '订单明细',

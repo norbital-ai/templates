@@ -965,12 +965,23 @@ test.effect(
 					code: 'documentReview',
 					message: 'held for review'
 				});
-			const seedTx = yield* baseWin
+			const seedSales = yield* baseWin
 				.with('2026-10-10T00:00:00.000Z|')
 				.close(waiting, undefined, undefined, {
 					code: 'documentReview',
 					message: 'held for review'
 				});
+
+			// An old date basis triggers a single re-read. The new cursor must retain cheap quiet ticks.
+			const migrated = yield* readTransactions(inst, seedSales.cursor, makeCtx(), true);
+			const migratedToken = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }))(
+				migrated.cursor
+			).token;
+			expect(migratedToken).toContain('|schedule:');
+			const seedTx = yield* baseWin.with(migratedToken).close(waiting, undefined, undefined, {
+				code: 'documentReview',
+				message: 'held for review'
+			});
 
 			// 1. Quiet ticks (`local_unchanged = true`) with waiting orders: ZERO workspace Postgres queries,
 			//    1 Kingdee ceiling probe per feed (0 window scans), and attention health preserved.
@@ -985,7 +996,7 @@ test.effect(
 			const quietLines = yield* readKingdeeOrderLines(inst, seedOrders.cursor, makeCtx(), true);
 			const quietTx = yield* readTransactions(inst, seedTx.cursor, makeCtx(), true);
 			const quietPay = yield* readPaymentSource(inst, seedGraph.cursor, makeCtx(), true);
-			const quietSales = yield* readSalesFactSource(inst, seedTx.cursor, makeCtx(), true);
+			const quietSales = yield* readSalesFactSource(inst, seedSales.cursor, makeCtx(), true);
 			expect(recordedQueries).toHaveLength(0);
 			expect(kingdeeStmts).toHaveLength(5);
 			expect(kingdeeStmts.every((stmt) => stmt.includes('database_guid'))).toBe(true);
@@ -1073,7 +1084,7 @@ test.effect(
 			});
 
 			recordedQueries.length = 0;
-			const idleSales = yield* readSalesFactSource(inst, seedTx.cursor, makeCtx(), false);
+			const idleSales = yield* readSalesFactSource(inst, seedSales.cursor, makeCtx(), false);
 			expect(idleSales.rows).toEqual([]);
 			expect(idleSales.health).toEqual({
 				state: 'attention',

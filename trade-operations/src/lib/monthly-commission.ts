@@ -5,6 +5,8 @@ import {
 	chunked,
 	ReportRowsChanged,
 	commissionCalculation,
+	bookedNet,
+	bookedMargin,
 	orderEstimate,
 	commissionFactFields,
 	commissionFloorFields,
@@ -21,6 +23,28 @@ import {
 import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { hash, unitRatio } from './commercial.js';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
+type PlanDate = Pick<Row<'commission_rules'>, 'currency' | 'effective_on'>;
+// A retired rule still establishes the beginning of the plan. A gap or an unknown currency
+// must never become an exclusion. Never apply a new rate to an already linked order.
+export function commissionStarts(rules: readonly PlanDate[]) {
+	const first = new Map<string, string>();
+	for (const r of rules) {
+		const current = first.get(r.currency);
+		if (current === undefined || r.effective_on < current) first.set(r.currency, r.effective_on);
+	}
+	return first;
+}
+export function beforeCommissionPlan(
+	order: Pick<ReportOrder, 'commission' | 'currency' | 'ordered_on'>,
+	starts: ReadonlyMap<string, string> | undefined
+) {
+	const first = starts?.get(order.currency);
+	return !order.commission && first !== undefined && order.ordered_on < first;
+}
+const commissionFields = (commercial: boolean) =>
+	commercial
+		? commissionFactFields
+		: ([...commissionFactFields, 'booked_cost', 'booked_cost_currency'] as const);
 type MonthlyOrder = ReportOrder & Pick<Row<'orders'>, 'kingdee'>;
 /** The fields a statement's sign-off compares (the board and the statement create read them). */
 const statementFields = [
@@ -71,7 +95,32 @@ function periodInvoices(
 	);
 	return new Map(invoices.filter((i) => touched.has(i.id)).map((i) => [i.id, i]));
 }
-type PaidFact = CommissionFact & Pick<Row<'source_sales_lines'>, 'external_code' | 'tax_amount'>;
+type PaidFact = CommissionFact &
+	Pick<Row<'source_sales_lines'>, 'external_code' | 'tax_amount' | 'freight'> &
+	Partial<Pick<Row<'source_sales_lines'>, 'booked_cost' | 'booked_cost_currency'>>;
+
+export function commissionReview(
+	fact: Pick<
+		PaidFact,
+		'booked_cost' | 'booked_cost_currency' | 'net_amount' | 'currency' | 'freight'
+	>,
+	treatment: MonthlyOrder['freight_treatment'],
+	rate?: string | null
+) {
+	// The commercial output omits both booked cost fields. Never disclose a margin through a flag.
+	if (!('booked_cost' in fact)) return null;
+	if (fact.booked_cost == null || !fact.booked_cost_currency) return 'missing_cost' as const;
+	const net = bookedNet(fact.net_amount, fact.freight, treatment);
+	const { margin } = bookedMargin(
+		net,
+		fact.currency,
+		BigDecimal.fromStringUnsafe(fact.booked_cost),
+		fact.booked_cost_currency,
+		rate
+	);
+	if (margin === null) return 'unknown_margin' as const;
+	return BigDecimal.isNegative(margin) ? ('loss' as const) : null;
+}
 function allocatedShares(
 	invoices: readonly CommissionInvoice[],
 	payments: readonly CommissionPayment[],
@@ -159,6 +208,7 @@ export const boardRead = (
 		}
 	};
 	return {
+		commission_rules: { fields: ['currency', 'effective_on'] as const, limit },
 		commission_statements: {
 			where: { period: { eq: period }, ...(owner ? { owner: { eq: owner } } : {}) },
 			fields: statementFields,
@@ -199,7 +249,7 @@ export const boardRead = (
 				kind: { eq: 'invoice' as const },
 				order: orderScope
 			},
-			fields: commissionFactFields,
+			fields: commissionFields(commercial),
 			limit,
 			order: { fields: [...reportFields, 'kingdee'] as const, ...reportLayers }
 		}
@@ -220,9 +270,17 @@ const monthlyCommission = Effect.fnUntraced(function* (
 	book?: CommissionFloorBook
 ) {
 	const month = period.slice(0, 7);
-	const shares = allocatedShares(invoices, payments, month, facts);
+	const excluded = new Set(
+		orders.filter((o) => beforeCommissionPlan(o, book?.planStarts)).map((o) => o.id)
+	);
+	const shares = allocatedShares(
+		invoices.filter((i) => !excluded.has(i.order)),
+		payments,
+		month,
+		facts
+	);
 	if (!shares) return yield* new ReportRowsChanged();
-	const paidFactsByOrder = new Map<string, CommissionFact[]>();
+	const paidFactsByOrder = new Map<string, PaidFact[]>();
 	const ordersById = new Map<string, MonthlyOrder>(orders.map((order) => [order.id, order]));
 	const usersById = new Map<string, string>(users.map((user) => [user.id, user.name]));
 	const latestByKey = new Map<string, (typeof statements)[number]>();
@@ -294,8 +352,22 @@ const monthlyCommission = Effect.fnUntraced(function* (
 					const orderLinesById = new Map<string, (typeof order.lines)[number]>(
 						order.lines.map((row) => [row.id, row])
 					);
-					return commissionCalculation(order, actual, book).pipe(
+					// The seller can verify the payout without seeing the finance-only evidence.
+					// Sign the evidence separately so a cost correction invalidates a stale approval.
+					const inputs = actual.map(({ booked_cost, booked_cost_currency, ...fact }) => fact);
+					const evidence = actual.some((fact) => 'booked_cost' in fact)
+						? hash({
+								freight: order.freight_treatment,
+								rate: order.kingdee?.exchange_rate ?? null,
+								costs: actual.map(({ booked_cost, booked_cost_currency }) => [
+									booked_cost,
+									booked_cost_currency
+								])
+							})
+						: null;
+					return commissionCalculation(order, inputs, book).pipe(
 						Effect.map((current) => ({
+							evidence,
 							summary: {
 								order: order.id,
 								number: order.number,
@@ -316,6 +388,9 @@ const monthlyCommission = Effect.fnUntraced(function* (
 									orderLine && line.basis_unit ? unitRatio(orderLine.unit, line.basis_unit) : null;
 								return {
 									...line,
+									review: fact
+										? commissionReview(fact, order.freight_treatment, order.kingdee?.exchange_rate)
+										: null,
 									order: order.id,
 									number: order.number,
 									settled_on: fact?.cash?.last ?? null,
@@ -341,6 +416,7 @@ const monthlyCommission = Effect.fnUntraced(function* (
 				Effect.map((orders) => {
 					const snapshot = orders.map((row) => row.summary);
 					const lines = orders.flatMap((row) => row.lines);
+					const review_count = lines.filter((line) => line.review !== null).length;
 					const unresolved_lines = snapshot.reduce((n, row) => n + row.unresolved_lines, 0);
 					const digits = currencyDigits(group.currency);
 					const amount = unresolved_lines
@@ -353,15 +429,18 @@ const monthlyCommission = Effect.fnUntraced(function* (
 								),
 								digits
 							);
-					const calculation_hash = hash({
+					const payoutHash = hash({
 						owner: group.owner,
 						period,
 						currency: group.currency,
 						snapshot
 					});
+					const evidence = orders.flatMap((row) => (row.evidence ? [row.evidence] : []));
+					const calculation_hash = evidence.length ? payoutHash + '.' + hash(evidence) : payoutHash;
 					const latest = latestByKey.get(`${group.owner}:${group.currency}`);
 					return {
 						owner: group.owner,
+						review_count,
 						owner_name: usersById.get(group.owner) ?? '—',
 						period,
 						currency: group.currency,
@@ -378,7 +457,8 @@ const monthlyCommission = Effect.fnUntraced(function* (
 							? ('unresolved' as const)
 							: !latest
 								? ('unacknowledged' as const)
-								: latest.calculation_hash === calculation_hash
+								: latest.calculation_hash === calculation_hash ||
+									  (!evidence.length && latest.calculation_hash.startsWith(payoutHash + '.'))
 									? ('current' as const)
 									: ('changed' as const)
 					};
@@ -455,6 +535,21 @@ const orderFloors = <E>(
 		{ concurrency: 4 }
 	).pipe(Effect.map((batches): readonly CommissionFloor[] => batches.flat()));
 };
+const readPlanStarts = <E>(
+	reader: ReportReader<E>,
+	request: BoardRead['commission_rules'],
+	first: BoardAnswer['commission_rules']
+) =>
+	reportPages(
+		first,
+		(after) =>
+			Effect.map(
+				reader.query({ commission_rules: { ...request, after } }),
+				(p) => p.commission_rules
+			),
+		() => Effect.map(reader.query({ commission_rules: request }), (p) => p.commission_rules)
+	).pipe(Effect.map(commissionStarts));
+
 export const readCommissionBoard = <E>(
 	reader: ReportReader<E>,
 	request: BoardRead,
@@ -463,6 +558,7 @@ export const readCommissionBoard = <E>(
 	Effect.gen(function* () {
 		const meta = yield* Effect.all(
 			{
+				planStarts: readPlanStarts(reader, request.commission_rules, first.commission_rules),
 				statements: reportPages(
 					first.commission_statements,
 					(after) =>
@@ -714,8 +810,17 @@ export const completeCommissionBoard = <E>(
 	period: PlainDate
 ) =>
 	readCommissionBoard(reader, request, first).pipe(
-		Effect.flatMap(({ facts, statements, users, invoices, payments, floors, warehouses }) =>
-			calculateBoard(facts, statements, users, invoices, payments, { floors, warehouses }, period)
+		Effect.flatMap(
+			({ facts, statements, users, invoices, payments, floors, warehouses, planStarts }) =>
+				calculateBoard(
+					facts,
+					statements,
+					users,
+					invoices,
+					payments,
+					{ floors, warehouses, planStarts },
+					period
+				)
 		),
 		Effect.map((rows) => rows.map(({ snapshot, ...row }) => row))
 	);
@@ -740,6 +845,9 @@ export const boardPeriodRead = (
 		}
 	};
 	return {
+		// A corrected historical floor can unblock a month without another receipt.
+		pricing_floors: { aggregate: { count: true, max: ['updated_at'] } },
+		commission_rules: { fields: ['currency', 'effective_on'] as const, limit },
 		commission_statements: {
 			where: { period: { eq: period }, ...(owner ? { owner: { eq: owner } } : {}) },
 			fields: statementFields,
@@ -788,8 +896,9 @@ export const completeCommissionBoardFromPeriod = <E>(
 ) =>
 	Effect.gen(function* () {
 		const pageLimit = Math.max(request.source_payments.limit, 1);
-		const [statements, users, warehouses, periodPayments] = yield* Effect.all(
+		const [planStarts, statements, users, warehouses, periodPayments] = yield* Effect.all(
 			[
+				readPlanStarts(reader, request.commission_rules, first.commission_rules),
 				reportPages(
 					first.commission_statements,
 					(after) =>
@@ -850,7 +959,7 @@ export const completeCommissionBoardFromPeriod = <E>(
 				users,
 				[],
 				[],
-				{ floors: [], warehouses },
+				{ floors: [], warehouses, planStarts },
 				period
 			).pipe(Effect.map((rows) => rows.map(({ snapshot, ...row }) => row)));
 		}
@@ -922,7 +1031,7 @@ export const completeCommissionBoardFromPeriod = <E>(
 												kind: { eq: 'invoice' as const },
 												order: { in: batch }
 											},
-											fields: commissionFactFields,
+											fields: commissionFields(commercial),
 											limit: pageLimit,
 											order: { fields: [...reportFields, 'kingdee'] as const, ...reportLayers },
 											...(after ? { after } : {})
@@ -942,7 +1051,7 @@ export const completeCommissionBoardFromPeriod = <E>(
 			users,
 			invoices,
 			payments,
-			{ floors, warehouses },
+			{ floors, warehouses, planStarts },
 			period
 		).pipe(Effect.map((rows) => rows.map(({ snapshot, ...row }) => row)));
 	});
@@ -964,9 +1073,9 @@ export const estimateRead = (period: PlainDate, drafts: boolean, limit = 200) =>
 			...reportLayers,
 			limit
 		},
+		pricing_floors: { aggregate: { count: true, max: ['updated_at'] } },
 		commission_rules: {
-			where: { effective_on: { lte: end } },
-			fields: commissionRuleFields,
+			fields: [...commissionRuleFields, 'active'] as const,
 			limit
 		},
 		warehouses: { fields: ['group_code'] as const, limit }
@@ -1012,14 +1121,18 @@ export const readEstimates = <E>(
 			],
 			{ concurrency: 3 }
 		);
+		const starts = commissionStarts(rules);
+		const activeRules = rules.filter((r) => r.active);
 		const orders = all.filter(
-			(o) => o.status === 'draft' || (o.kingdee?.fid && o.kingdee.status !== 'void')
+			(o) =>
+				!beforeCommissionPlan(o, starts) &&
+				(o.status === 'draft' || (o.kingdee?.fid && o.kingdee.status !== 'void'))
 		);
 		const floors = yield* orderFloors(reader, orders, warehouses, req.orders.limit);
 		return orders.map((o) =>
 			orderEstimate(
 				o.status === 'draft'
-					? { ...o, commission: commissionRule(rules, o.currency, o.ordered_on) }
+					? { ...o, commission: commissionRule(activeRules, o.currency, o.ordered_on) }
 					: o,
 				{ floors, warehouses }
 			)
