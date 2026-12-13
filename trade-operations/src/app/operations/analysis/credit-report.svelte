@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReportScope from './report-scope.svelte';
 	import ReportTotals from './report-totals.svelte';
 	// Credit report: who still owes money and how they stand against their Kingdee credit limit — open receivables,
 	// credit used/available, over-limit, overdue invoices, and credit hold status.
@@ -19,7 +20,7 @@
 		type Col,
 		type Kind
 	} from '@norbital-ai/ui';
-	import { Cluster, Cover, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Cover, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import {
 		creditSnapshotsCache,
@@ -28,6 +29,7 @@
 	} from '../../../lib/report-caches.js';
 	import {
 		creditPositionTotals,
+		creditScope,
 		creditPositions,
 		enrichAgingOrders,
 		estimateAging,
@@ -39,7 +41,7 @@
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx, reset }: { ctx: PageContext; reset: () => void } = $props();
 	const day = ctx.clock('day');
 	const hasSnapshots = $derived(Boolean(ctx.catalog?.credit_snapshots));
 	const creditWatermark = $derived(
@@ -212,13 +214,11 @@
 		  };
 	let creditView = $state<CreditView>({ tab: 'customers' });
 	const selectedCustomer = $derived(creditView.tab === 'invoices' ? creditView.customer : null);
-	const invoices = $derived(
-		positions?.invoices.filter((row) => {
-			if (selectedCustomer) return selectedCustomer.keys.includes(row.customer);
-			return filter === 'exceptions' ? row.days_overdue > 0 : true;
-		}) ?? []
+	const scoped = $derived(
+		creditScope(rows ?? [], positions?.invoices ?? [], selectedCustomer?.keys ?? null)
 	);
-	const totals = $derived(creditPositionTotals(rows ?? []));
+	const invoices = $derived(scoped.invoices);
+	const totals = $derived(creditPositionTotals(scoped.customers));
 	const balanceLabel = $derived(
 		ctx.t(aging.current?.heads.length ? 'reports.credit.estimated' : 'reports.credit.owed')
 	);
@@ -252,7 +252,10 @@
 				{ value: 'exceptions', label: ctx.t('reports.credit.filter_exceptions') }
 			]}
 			on_change={(value) => {
-				if (value === 'all' || value === 'exceptions') filter = value;
+				if (value === 'all' || value === 'exceptions') {
+					filter = value;
+					if (selectedCustomer) creditView = { tab: 'customers' };
+				}
 			}}
 		/>
 		{#if selectedCustomer}
@@ -358,7 +361,8 @@
 			title: false,
 			description: ctx.t('reports.credit.scope_all'),
 			new: false,
-			controls: filterControl,
+			export: true,
+
 			actions:
 				list.length > 0
 					? [
@@ -421,7 +425,8 @@
 				.join(' · '),
 			description: ctx.t('reports.credit.scope_all'),
 			new: false,
-			controls: filterControl,
+			export: true,
+
 			actions:
 				invoices.length > 0
 					? [
@@ -440,29 +445,42 @@
 	</Table>
 {/snippet}
 
-<Cover size="fill" min_height="18rem" gap="sm" {...totals.length > 0 ? { top: summary } : {}}>
-	{#if error}<EmptyState
-			tone="danger"
-			title={credit.error
-				? credit.error instanceof Error
-					? credit.error.message
-					: String(credit.error)
-				: ctx.t('reports.aging.incomplete')}
-		/>
-	{:else if !rows}
-		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
-	{:else}
-		<Tabs
-			level={2}
-			value={creditView.tab}
-			on_value_change={(next) => {
-				creditView =
-					next === 'invoices' ? { tab: 'invoices', customer: null } : { tab: 'customers' };
-			}}
-			tabs={[
-				{ name: 'customers', title: ctx.t('reports.aging.customers'), body: customersTab },
-				{ name: 'invoices', title: ctx.t('reports.credit.open_invoices'), body: invoicesTab }
-			]}
-		/>
-	{/if}
-</Cover>
+<Stack size="fill" gap="sm">
+	<ReportScope label={ctx.t('reports.scope.filters')}>
+		<span class="text-sm">
+			{ctx.t('reports.scope.today', { date: day.today })}
+		</span>{@render filterControl()}<Button variant="ghost" onclick={reset}>
+			{ctx.t('reports.scope.reset')}
+		</Button>
+	</ReportScope><Cover
+		size="fill"
+		min_height="18rem"
+		gap="sm"
+		{...totals.length > 0 ? { top: summary } : {}}
+	>
+		{#if error}<EmptyState
+				tone="danger"
+				title={credit.error
+					? credit.error instanceof Error
+						? credit.error.message
+						: String(credit.error)
+					: ctx.t('reports.aging.incomplete')}
+			/>
+		{:else if !rows}
+			<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
+		{:else}
+			<Tabs
+				level={2}
+				value={creditView.tab}
+				on_value_change={(next) => {
+					creditView =
+						next === 'invoices' ? { tab: 'invoices', customer: null } : { tab: 'customers' };
+				}}
+				tabs={[
+					{ name: 'customers', title: ctx.t('reports.aging.customers'), body: customersTab },
+					{ name: 'invoices', title: ctx.t('reports.credit.open_invoices'), body: invoicesTab }
+				]}
+			/>
+		{/if}
+	</Cover>
+</Stack>

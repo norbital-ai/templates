@@ -200,6 +200,37 @@
 				}
 			]
 		},
+		"commission_payouts": {
+			"audit": true,
+			"fields": {
+				"order": {
+					"inverse": "commission_payouts",
+					"kind": "ref",
+					"to": "orders"
+				},
+				"paid_at": {
+					"kind": "instant"
+				},
+				"paid_by": {
+					"kind": "ref",
+					"to": "sys_user"
+				},
+				"statement": {
+					"inverse": "payouts",
+					"kind": "ref",
+					"to": "commission_statements"
+				}
+			},
+			"record_label": "record.order.number",
+			"unique": [
+				{
+					"fields": [
+						"order"
+					],
+					"name": "one_payout_per_order"
+				}
+			]
+		},
 		"commission_rules": {
 			"audit": true,
 			"check": {

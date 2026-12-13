@@ -2123,7 +2123,17 @@ export function agingSummary(details: readonly (AgingDetail & Partial<AgingEstim
 			);
 			return {
 				...row,
-				net: formatExact(net)
+				net: formatExact(net),
+				// Reversed payments can leave a positive position without any invoice to age.
+				unaged: formatExact(
+					BigDecimal.max(
+						BigDecimal.fromBigInt(0n),
+						BigDecimal.subtract(
+							net,
+							BigDecimal.sumAll(agingBuckets.map((k) => BigDecimal.fromStringUnsafe(row[k])))
+						)
+					)
+				)
 			};
 		})
 		.sort(
@@ -2305,6 +2315,17 @@ export function creditPositions(
 			);
 		});
 	return { customers, invoices: openInvoices };
+}
+// A customer-level exception applies to all open invoices of that customer, including those not yet due.
+export function creditScope<
+	T extends { readonly keys: readonly string[] },
+	I extends { readonly customer: string }
+>(customers: readonly T[], invoices: readonly I[], selected: readonly string[] | null) {
+	const scoped = selected
+		? customers.filter((r) => r.keys.some((k) => selected.includes(k)))
+		: customers;
+	const keys = new Set(scoped.flatMap((r) => r.keys));
+	return { customers: scoped, invoices: invoices.filter((r) => keys.has(r.customer)) };
 }
 /** Each currency's credit summary: customers owing, total receivable owed, not due, overdue, and over-limit amounts. */
 export const creditPositionTotals = (

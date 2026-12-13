@@ -11,6 +11,7 @@ import {
 	agingSummary,
 	commissionCalculation,
 	creditPositionTotals,
+	creditScope,
 	creditPositions,
 	estimateAging,
 	readAgingAt,
@@ -808,6 +809,7 @@ test.effect(
 						active: true,
 						business_on: fixtureDate('2026-10-15'),
 						order: {
+							commission_payouts: [],
 							id: orderId,
 							number: `TR-2026-${String(i).padStart(4, '0')}`,
 							direction: 'sales',
@@ -1434,3 +1436,16 @@ test.live(
 			expect(aging.relatedKeys.has(`${instance}:REL-1001`)).toBe(true);
 		})
 );
+
+test('the credit exception list and a drill-through cover exactly the invoices in the summary', () => {
+	const customers = [{ keys: ['ledger:a:CNY', 'ledger:1:CNY'] }, { keys: ['ledger:b:CNY'] }];
+	const invoices = [
+		{ customer: 'ledger:1:CNY', days_overdue: 91 },
+		{ customer: 'ledger:1:CNY', days_overdue: 0 },
+		{ customer: 'ledger:b:CNY', days_overdue: 1 }
+	];
+	const exception = creditScope(customers.slice(0, 1), invoices, null);
+	expect(exception.invoices).toEqual(invoices.slice(0, 2));
+	expect(creditScope(customers, invoices, ['ledger:a:CNY'])).toEqual(exception);
+	expect(creditScope(customers, invoices, ['elsewhere'])).toEqual({ customers: [], invoices: [] });
+});

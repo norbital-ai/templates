@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { fork } from '@norbital-ai/ui/effect';
+	import ReportScope from './report-scope.svelte';
 	// Commission: what each salesperson earns for the month from net cash receipts against linked sales invoices, line by line, what is
 	// still pending and why, and whether the month's statement is approved.
 	import CommissionEstimates from './commission-estimates.svelte';
@@ -8,6 +10,8 @@
 	import { BigDecimal, Effect } from 'effect';
 	import {
 		Badge,
+		confirm_action,
+		use_act,
 		Dialog,
 		EmptyState,
 		Form,
@@ -37,8 +41,8 @@
 	let {
 		ctx,
 		period: month,
-		trailing
-	}: { ctx: PageContext; period: PlainDate; trailing?: Snippet } = $props();
+		scope
+	}: { ctx: PageContext; period: PlainDate; scope?: Snippet } = $props();
 	const day = ctx.clock('day');
 	const period = $derived(monthOf(month));
 	const commercial = $derived(ctx.catalog?.source_sales_lines?.output === 'commercial');
@@ -80,6 +84,8 @@
 			];
 			return {
 				...row,
+				outstanding: row.state === 'paid' ? null : row.amount,
+				paid_amount: row.state === 'paid' ? row.amount : null,
 				basis_quantity: units
 					.map(
 						([unit, lines]) =>
@@ -103,6 +109,32 @@
 		) ?? []
 	);
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
+	const recordPayment = use_act(ctx);
+	function pay(row: (typeof people)[number]) {
+		const statement = row.latest_statement;
+		if (!statement || recordPayment.pending || row.state !== 'current' || !row.amount) return;
+		const orders = [...new Set(row.lines.map((l) => l.order))];
+		const body = ctx.t('reports.commission.paid_confirm', {
+			name: row.owner_name,
+			currency: row.currency,
+			amount: row.amount,
+			count: String(orders.length)
+		});
+		fork(
+			Effect.gen(function* () {
+				const ok = yield* confirm_action({
+					title: ctx.t('reports.commission.mark_paid'),
+					body,
+					cancel_label: ctx.t('component.cancel'),
+					confirm_label: ctx.t('reports.commission.mark_paid')
+				});
+				if (ok)
+					recordPayment.run(
+						ctx.act({ 'commission_payouts.create': orders.map((order) => ({ statement, order })) })
+					);
+			})
+		);
+	}
 </script>
 
 {#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline">
@@ -112,7 +144,12 @@
 	{#if value}<Badge variant="warning">{String(value)}</Badge>{:else}—{/if}
 {/snippet}
 {#snippet approveAction(row: (typeof people)[number])}
-	{#if ctx.catalog?.commission_statements?.create && ['unacknowledged', 'changed'].includes(row.state)}
+	{#if row.state === 'current' && ctx.catalog?.commission_payouts?.create && row.amount && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.amount))}
+		<RowMenu
+			{ctx}
+			actions={[{ label: ctx.t('reports.commission.mark_paid'), run: () => pay(row) }]}
+		/>
+	{:else if ctx.catalog?.commission_statements?.create && row.order_count > 0 && ['unacknowledged', 'changed'].includes(row.state)}
 		<RowMenu
 			{ctx}
 			actions={[
@@ -137,7 +174,9 @@
 			align: 'end'
 		},
 		{ field: 'basis_quantity', label: ctx.t('reports.commission.basis_quantity'), align: 'end' },
-		{ field: 'amount', label: label(ctx, 'orders', 'amount'), kind: moneyKind, align: 'end' },
+		{ field:'outstanding',label:ctx.t('reports.commission.outstanding'),kind:moneyKind,align:'end'},
+ {field:'paid_amount',label:ctx.t('reports.commission.paid_amount'),kind:moneyKind,align:'end'},
+ {field:'paid_at',label:ctx.t('reports.commission.recorded_on'),kind:{kind:'instant',optional:true}},
 		{
 			field: 'latest_amount',
 			label: ctx.t('component.commission_previous'),
@@ -161,7 +200,8 @@
 		key="monthly_commission"
 		columns={peopleColumns}
 		selection_matrix_aggregation={{
-			amount: sum_money(label(ctx, 'orders', 'amount'))
+			outstanding: sum_money(ctx.t('reports.commission.outstanding')),
+			paid_amount: sum_money(ctx.t('reports.commission.paid_amount'))
 		}}
 		on_open={(row) => {
 			if (row.latest_statement) open_record('commission_statements', row.latest_statement);
@@ -171,7 +211,8 @@
 			title: false,
 			description: false,
 			new: false,
-			...(trailing ? { trailing } : {}),
+			export: true,
+
 			actions:
 				people.length > 0
 					? [
@@ -233,7 +274,8 @@
 			title: false,
 			description: false,
 			new: false,
-			...(trailing ? { trailing } : {}),
+			export: true,
+
 			actions:
 				lines.length > 0
 					? [
@@ -254,88 +296,93 @@
 	{#if view === 'orders' || view === 'drafts'}<CommissionEstimates
 			{ctx}
 			{period}
-			{trailing}
 			drafts={view === 'drafts'}
 		/>{/if}
 {/snippet}
-<Bound size="fill" min_height="18rem">
-	{#if failed !== null || first.error}
-		<Stack size="fill" gap="sm">
-			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
-			<EmptyState tone="danger" title={failed ?? first.error?.message ?? ''} />
-		</Stack>
-	{:else if !board}
-		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
-	{:else}
-		<Tabs
-			level={2}
-			value={view}
-			on_value_change={(next) =>
-				(view = next === 'lines' || next === 'orders' || next === 'drafts' ? next : 'salespeople')}
-			tabs={[
-				{
-					name: 'salespeople',
-					title: ctx.t('reports.commission.payouts'),
-					body: salespeopleTab
-				},
-				{ name: 'lines', title: ctx.t('reports.commission.cash_lines'), body: linesTab },
-				{ name: 'orders', title: ctx.t('reports.commission.estimates'), body: estimatesTab },
-				{ name: 'drafts', title: ctx.t('reports.commission.drafts'), body: estimatesTab }
-			]}
-		/>
-	{/if}
-	{#if selection && board?.some((row) => row.calculation_hash === selection?.calculation_hash && ['unacknowledged', 'changed'].includes(row.state))}
-		<Dialog.Root
-			open
-			on_open_change={(open) => {
-				if (!open) selection = null;
-			}}
-		>
-			<Dialog.Content>
-				<Dialog.Title>{ctx.t('component.monthly_commission_statement')}</Dialog.Title>
-				<p>
-					{selection.owner_name} · {selection.period.slice(0, 7)} · <Show
+<Stack size="fill" gap="sm">
+	<ReportScope label={ctx.t('reports.scope.filters')}>{@render scope?.()}</ReportScope><Bound
+		size="fill"
+		min_height="18rem"
+	>
+		{#if failed !== null || first.error}
+			<Stack size="fill" gap="sm">
+				<EmptyState tone="danger" title={failed ?? first.error?.message ?? ''} />
+			</Stack>
+		{:else if !board}
+			<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
+		{:else}
+			<Tabs
+				level={2}
+				value={view}
+				on_value_change={(next) =>
+					(view =
+						next === 'lines' || next === 'orders' || next === 'drafts' ? next : 'salespeople')}
+				tabs={[
+					{
+						name: 'salespeople',
+						title: ctx.t('reports.commission.payouts'),
+						body: salespeopleTab
+					},
+					{ name: 'lines', title: ctx.t('reports.commission.cash_lines'), body: linesTab },
+					{ name: 'orders', title: ctx.t('reports.commission.estimates'), body: estimatesTab },
+					{ name: 'drafts', title: ctx.t('reports.commission.drafts'), body: estimatesTab }
+				]}
+			/>
+		{/if}
+		{#if selection && board?.some((row) => row.calculation_hash === selection?.calculation_hash && ['unacknowledged', 'changed'].includes(row.state))}
+			<Dialog.Root
+				open
+				on_open_change={(open) => {
+					if (!open) selection = null;
+				}}
+			>
+				<Dialog.Content>
+					<Dialog.Title>{ctx.t('component.monthly_commission_statement')}</Dialog.Title>
+					<p>
+						{selection.owner_name} · {selection.period.slice(0, 7)} · <Show
+							{ctx}
+							kind={{ kind: 'money', currency: 'currency' }}
+							value={selection.amount}
+							row={selection}
+						/>
+					</p>
+					{#if selection.review_count}
+						<div role="alert" class="space-y-2">
+							<Badge variant="warning">
+								{ctx.t('reports.commission.review_lines')} · {selection.review_count}
+							</Badge>
+							<p>{ctx.t('reports.commission.review_guidance')}</p>
+							<ul class="max-h-48 space-y-2 overflow-y-auto text-sm">
+								{#each selection.lines as line}
+									{#if line.review}
+										<li>
+											<span class="font-medium">{ctx.t(`reports.commission.${line.review}`)}</span>
+											· {line.number}
+											· {line.invoice} · {line.product}
+										</li>
+									{/if}
+								{/each}
+							</ul>
+						</div>
+					{:else}<p>{ctx.t('reports.commission.approval_review')}</p>{/if}
+					<Form
 						{ctx}
-						kind={{ kind: 'money', currency: 'currency' }}
-						value={selection.amount}
-						row={selection}
+						of="commission_statements"
+						mode="create"
+						values={{
+							owner: selection.owner,
+							period: selection.period,
+							currency: selection.currency,
+							calculation_hash: selection.calculation_hash
+						}}
+						fields={[]}
+						submit={selection.review_count
+							? ctx.t('reports.commission.review_approve')
+							: ctx.t('component.commission_acknowledge')}
+						on_outcome={() => (selection = null)}
 					/>
-				</p>
-				{#if selection.review_count}
-					<div role="alert" class="space-y-2">
-						<Badge variant="warning">
-							{ctx.t('reports.commission.review_lines')} · {selection.review_count}
-						</Badge>
-						<p>{ctx.t('reports.commission.review_guidance')}</p>
-						<ul class="max-h-48 space-y-2 overflow-y-auto text-sm">
-							{#each selection.lines as line}
-								{#if line.review}
-									<li>
-										<span class="font-medium">{ctx.t(`reports.commission.${line.review}`)}</span> · {line.number}
-										· {line.invoice} · {line.product}
-									</li>
-								{/if}
-							{/each}
-						</ul>
-					</div>
-				{:else}<p>{ctx.t('reports.commission.approval_review')}</p>{/if}
-				<Form
-					{ctx}
-					of="commission_statements"
-					mode="create"
-					values={{
-						owner: selection.owner,
-						period: selection.period,
-						currency: selection.currency,
-						calculation_hash: selection.calculation_hash
-					}}
-					fields={[]}
-					submit={selection.review_count
-						? ctx.t('reports.commission.review_approve')
-						: ctx.t('component.commission_acknowledge')}
-					on_outcome={() => (selection = null)}
-				/>
-			</Dialog.Content>
-		</Dialog.Root>
-	{/if}
-</Bound>
+				</Dialog.Content>
+			</Dialog.Root>
+		{/if}
+	</Bound>
+</Stack>

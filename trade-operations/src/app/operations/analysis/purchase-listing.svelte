@@ -1,11 +1,12 @@
 <script lang="ts">
+	import ReportScope from './report-scope.svelte';
 	import ReportTotals from './report-totals.svelte';
 	// Purchase listing: one row per purchase order line in the period, read left to right as the order,
 	// receipts, purchase invoices, customs/import VAT and supplier payments progressed.
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal } from 'effect';
+
 	import {
 		Badge,
 		Combobox,
@@ -33,12 +34,12 @@
 		ctx,
 		from,
 		to,
-		trailing
+		scope
 	}: {
 		ctx: PageContext;
 		from: PlainDate | null;
 		to: PlainDate | null;
-		trailing?: Snippet;
+		scope?: Snippet;
 	} = $props();
 	const day = ctx.clock('day');
 	let relation = $state<'all' | 'related' | 'third'>('all');
@@ -108,14 +109,10 @@
 	const totals = $derived(
 		purchaseListingTotals(rows ?? []).map((total) => ({
 			...total,
-			// Cap summary strip at 5 KPIs (lines + up to 4 non-zero base-currency figures)
-			figures: total.figures
-				.filter(
-					(figure) =>
-						kpiFields.has(figure.field) &&
-						!BigDecimal.isZero(BigDecimal.fromStringUnsafe(figure.value))
-				)
-				.slice(0, 4)
+			unmatched:
+				rows?.filter((r) => r.base_currency === total.currency && r.invoice_amount === null)
+					.length ?? 0,
+			figures: total.figures.filter((f) => kpiFields.has(f.field))
 		}))
 	);
 	const unattachedNotices = $derived(notices.filter((n) => n.unattached_rows > 0));
@@ -181,8 +178,10 @@
 {/snippet}
 
 <Stack size="fill" min_height="18rem" gap="sm">
+	<ReportScope label={ctx.t('reports.scope.filters')}>
+		{@render scope?.()}{@render controls()}
+	</ReportScope>
 	{#if listing.error}
-		{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
 		<EmptyState tone="danger" title={ctx.t('reports.purchases.incomplete')} />
 	{:else if rows}
 		{#each totals as total (total.currency)}
@@ -191,6 +190,10 @@
 					<dt>{ctx.t('reports.sales.lines')}</dt>
 					<dd>{total.lines}</dd>
 				</div>
+				{#if total.unmatched}<div>
+						<dt>{ctx.t('reports.purchases.unmatched')}</dt>
+						<dd>{total.unmatched} / {total.lines}</dd>
+					</div>{/if}
 				{#each total.figures as figure (figure.field)}
 					<div>
 						<dt>{ctx.t(`reports.purchases.${figure.field}`)}</dt>
@@ -336,8 +339,8 @@
 				title: false,
 				description: about,
 				new: false,
-				controls,
-				...(trailing ? { trailing } : {}),
+				export: true,
+
 				actions:
 					rows.length > 0
 						? [

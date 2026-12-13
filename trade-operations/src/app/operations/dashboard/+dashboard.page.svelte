@@ -335,7 +335,13 @@
 				...(orders?.fields?.total ? { total: sum_money(ctx.t('models.orders.fields.total')) } : {})
 			}}
 			toolbar={{ title: ctx.t(`dashboard.${opened}`), new: false, delete: false }}
-		/>
+		>
+			{#snippet empty()}<EmptyState
+					title={opened === 'drafts'
+						? ctx.t('dashboard.no_drafts')
+						: ctx.t('dashboard.no_follow_up')}
+				/>{/snippet}
+		</Table>
 	{/if}
 {/snippet}
 
@@ -446,7 +452,10 @@
 				{/if}
 				{#if shown.overdue}
 					<Tile
-						title={ctx.t('dashboard.overdue')}
+						title={[
+							ctx.t('dashboard.overdue'),
+							ctx.t('reports.scope.today', { date: day.today })
+						].join(' · ')}
 						icon="lucide:clock-alert"
 						href={analysis('aging')}
 					>

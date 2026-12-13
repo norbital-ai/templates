@@ -39,6 +39,13 @@ export default policy({
 		source_stock_commitments: { read: true },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: own, history: true } },
+		commission_payouts: {
+			outputs: {
+				marker: {
+					where: { or: [own, { statement: { is: { owner: { eq: { var: 'actor.id' } } } } }] }
+				}
+			}
+		},
 		commission_statements: {
 			read: { where: { owner: { eq: { var: 'actor.id' } } }, history: true }
 		},

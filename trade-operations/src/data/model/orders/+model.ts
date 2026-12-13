@@ -331,6 +331,7 @@ export default model('orders', {
 		default: {
 			fields: 'all',
 			party: { fields: 'all' },
+			commission_payouts: { fields: ['paid_at'] },
 			ledger: { fields: ['name', 'active', 'status'] },
 			payment_terms: { fields: ['code', 'name', 'active'] },
 			buyer_contact: { fields: ['name', 'phone', 'email'] },

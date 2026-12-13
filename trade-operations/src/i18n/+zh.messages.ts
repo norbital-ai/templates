@@ -1,5 +1,38 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'reports.commission.paid_amount': '已付提成',
+	'reports.commission.outstanding': '未付提成（试算）',
+	'reports.commission.recorded_on': '付款记录时间',
+	'dashboard.no_follow_up': '暂无需跟进的金蝶订单',
+	'reports.scope.filters': '报表筛选',
+
+	'reports.sales.covered_net': '已核算成本的销售净额',
+	'reports.sales.covered_margin': '已核算毛利',
+	'reports.sales.covered_rate': '已核算毛利率',
+	'reports.purchases.unmatched': '缺少发票金额的行数',
+	'reports.scope.reset': '重置',
+	'dashboard.no_drafts': '暂无待处理的草稿',
+	'reports.scope.today': '截至 {date}',
+	'reports.aging.unaged_help': '包括无法匹配未结发票的余额，请核对原始单据后再确认到期日。',
+
+	'models.commission_payouts.description': '每张销售订单仅记录一次提成付款。',
+	'models.commission_payouts.label': '提成付款记录',
+	'models.commission_payouts.singular': '提成付款',
+	'models.commission_payouts.fields.statement': '提成单',
+	'models.commission_payouts.fields.order': '销售订单',
+	'models.commission_payouts.fields.paid_by': '记录人',
+	'models.commission_payouts.fields.paid_at': '记录时间',
+	'models.commission_statements.fields.payouts': '付款记录',
+	'models.orders.fields.commission_payouts': '提成付款记录',
+	'errors.payout_invalid': '请选择金额为正的整张已确认提成单。',
+	'errors.payout_changed': '提成已支付或计算结果已变更。请刷新后核对。',
+	'reports.commission_ack.paid': '已支付',
+	'reports.commission.mark_paid': '标为已支付',
+	'reports.commission.paid_confirm':
+		'{name} · {currency} {amount} · 共 {count} 张订单。请在全额支付后记录。后续转交订单或再次回款均不再生成提成。此操作不会转账。',
+	'reports.commission.no_lines': '缺少订单明细',
+	'reports.aging.unaged': '其他（无法归入账龄）',
+
 	'reports.commission.review_approve': '已复核，确认提成单',
 	'reports.commission.review_guidance':
 		'请与财务逐行核对以下发票。提成仍按订单已保存的规则计算。确认后仅记录提成单，不会转账。',

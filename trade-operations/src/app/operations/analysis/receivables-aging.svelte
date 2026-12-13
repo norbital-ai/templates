@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReportScope from './report-scope.svelte';
 	import ReportTotals from './report-totals.svelte';
 	// Receivables aging: what each customer owes on the cutoff, how long past due, and what credit offsets it.
 	import type { Snippet } from 'svelte';
@@ -23,7 +24,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Cluster, Cover, Stack } from '@norbital-ai/ui/layout';
+	import { Cover, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { normalizeReceivablesAging, receivablesAgingCache } from '../../../lib/report-caches.js';
 	import {
@@ -40,8 +41,7 @@
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, as_of, trailing }: { ctx: PageContext; as_of: PlainDate; trailing?: Snippet } =
-		$props();
+	let { ctx, as_of, scope }: { ctx: PageContext; as_of: PlainDate; scope?: Snippet } = $props();
 	const day = ctx.clock('day');
 	const future = $derived(as_of > day.today);
 	let view = $state<'customers' | 'entries'>('customers');
@@ -282,7 +282,7 @@
 				bucket_label: ctx.t(`reports.aging.${row.bucket}`)
 			})) ?? []
 	);
-	const scope = $derived(
+	const scopeDescription = $derived(
 		ctx.t(
 			estimated
 				? 'reports.aging.estimate_scope'
@@ -294,7 +294,7 @@
 	// what the figures rest on, behind the table's info icon: the basis and each ledger's snapshot time
 	const about = $derived(
 		[
-			scope,
+			scopeDescription,
 			...heads
 				.filter((head) => head.shard === 0)
 				.map(
@@ -336,48 +336,49 @@
 </script>
 
 {#snippet controls()}
-	<Cluster gap="sm" align="center">
-		{#if heads.length}
-			<InputGroup label={ctx.t('reports.aging.basis')} for="ar-aging-basis">
-				<Combobox
-					id="ar-aging-basis"
-					value={basis}
-					options={[
-						{ value: 'estimated', label: ctx.t('reports.aging.basis_estimated') },
-						{ value: 'gross', label: ctx.t('reports.aging.basis_gross') }
-					]}
-					on_change={(value) => {
-						if (value !== null) basis = value;
-					}}
-				/>
-			</InputGroup>
-		{/if}
-		<InputGroup label={ctx.t('reports.party.filter')} for="ar-party-relation">
+	{#if heads.length}
+		<InputGroup label={ctx.t('reports.aging.basis')} for="ar-aging-basis">
 			<Combobox
-				id="ar-party-relation"
-				value={relation}
+				id="ar-aging-basis"
+				value={basis}
 				options={[
-					{ value: 'all', label: ctx.t('reports.party.all') },
-					{ value: 'related', label: ctx.t('reports.party.related') },
-					{ value: 'third', label: ctx.t('reports.party.third_party') }
+					{ value: 'estimated', label: ctx.t('reports.aging.basis_estimated') },
+					{ value: 'gross', label: ctx.t('reports.aging.basis_gross') }
 				]}
 				on_change={(value) => {
-					if (value === 'all' || value === 'related' || value === 'third') relation = value;
+					if (value !== null) basis = value;
 				}}
 			/>
 		</InputGroup>
-		{#if customer}
-			<Button
-				variant="outline"
-				onclick={() => {
+	{/if}
+	<InputGroup label={ctx.t('reports.party.filter')} for="ar-party-relation">
+		<Combobox
+			id="ar-party-relation"
+			value={relation}
+			options={[
+				{ value: 'all', label: ctx.t('reports.party.all') },
+				{ value: 'related', label: ctx.t('reports.party.related') },
+				{ value: 'third', label: ctx.t('reports.party.third_party') }
+			]}
+			on_change={(value) => {
+				if (value === 'all' || value === 'related' || value === 'third') {
+					relation = value;
 					customer = null;
-					view = 'customers';
-				}}
-			>
-				{ctx.t('reports.aging.all_customers')}
-			</Button>
-		{/if}
-	</Cluster>
+				}
+			}}
+		/>
+	</InputGroup>
+	{#if customer}
+		<Button
+			variant="outline"
+			onclick={() => {
+				customer = null;
+				view = 'customers';
+			}}
+		>
+			{ctx.t('reports.aging.all_customers')}
+		</Button>
+	{/if}
 {/snippet}
 {#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline">
 		{String(value ?? '—')}
@@ -447,8 +448,8 @@
 			title,
 			description: about,
 			new: false,
-			controls,
-			...(trailing ? { trailing } : {}),
+			export: true,
+
 			actions:
 				shownCustomers.length > 0
 					? [
@@ -511,8 +512,8 @@
 			title,
 			description: about,
 			new: false,
-			controls,
-			...(trailing ? { trailing } : {}),
+			export: true,
+
 			actions:
 				entryRows.length > 0
 					? [
@@ -529,36 +530,42 @@
 	</Table>
 {/snippet}
 
-<Cover size="fill" min_height="18rem" gap="sm" {...totals.length > 0 ? { top: summary } : {}}>
-	{#if future}
-		<Stack size="fill" gap="sm">
-			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
-			<EmptyState tone="danger" title={ctx.t('errors.report_future')} />
-		</Stack>
-	{:else if aging.error}
-		<Stack size="fill" gap="sm">
-			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
-			<EmptyState tone="danger" title={ctx.t('reports.aging.incomplete')} />
-		</Stack>
-	{:else if aging.current && aging.current.rows === null}
-		<Stack size="fill" gap="sm">
-			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
-			<EmptyState tone="danger" title={ctx.t('reports.aging.early_cutoff')} />
-		</Stack>
-	{:else if !entries}
-		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
-	{:else}
-		<Tabs
-			level={2}
-			value={view}
-			on_value_change={(next) => {
-				view = next === 'entries' ? 'entries' : 'customers';
-				customer = null;
-			}}
-			tabs={[
-				{ name: 'customers', title: ctx.t('reports.aging.customers'), body: customersTab },
-				{ name: 'entries', title: ctx.t('reports.aging.entries'), body: entriesTab }
-			]}
-		/>
-	{/if}
-</Cover>
+<Stack size="fill" gap="sm">
+	<ReportScope label={ctx.t('reports.scope.filters')}>
+		{@render scope?.()}{@render controls()}
+	</ReportScope><Cover
+		size="fill"
+		min_height="18rem"
+		gap="sm"
+		{...totals.length > 0 ? { top: summary } : {}}
+	>
+		{#if future}
+			<Stack size="fill" gap="sm">
+				<EmptyState tone="danger" title={ctx.t('errors.report_future')} />
+			</Stack>
+		{:else if aging.error}
+			<Stack size="fill" gap="sm">
+				<EmptyState tone="danger" title={ctx.t('reports.aging.incomplete')} />
+			</Stack>
+		{:else if aging.current && aging.current.rows === null}
+			<Stack size="fill" gap="sm">
+				<EmptyState tone="danger" title={ctx.t('reports.aging.early_cutoff')} />
+			</Stack>
+		{:else if !entries}
+			<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
+		{:else}
+			<Tabs
+				level={2}
+				value={view}
+				on_value_change={(next) => {
+					view = next === 'entries' ? 'entries' : 'customers';
+					customer = null;
+				}}
+				tabs={[
+					{ name: 'customers', title: ctx.t('reports.aging.customers'), body: customersTab },
+					{ name: 'entries', title: ctx.t('reports.aging.entries'), body: entriesTab }
+				]}
+			/>
+		{/if}
+	</Cover>
+</Stack>

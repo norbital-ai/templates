@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReportScope from './report-scope.svelte';
 	import ReportTotals from './report-totals.svelte';
 	// Payables aging: what is owed to each supplier on the cutoff, how long past due, unmatched payments,
 	// related vs third-party split, and GL 2202.03 accrued-not-invoiced balance noted beside the report.
@@ -24,7 +25,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Cluster, Cover, Stack } from '@norbital-ai/ui/layout';
+	import { Cover, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { normalizePayablesAging, payablesAgingCache } from '../../../lib/report-caches.js';
 	import {
@@ -43,8 +44,7 @@
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, as_of, trailing }: { ctx: PageContext; as_of: PlainDate; trailing?: Snippet } =
-		$props();
+	let { ctx, as_of, scope }: { ctx: PageContext; as_of: PlainDate; scope?: Snippet } = $props();
 	const day = ctx.clock('day');
 	const future = $derived(as_of > day.today);
 	let view = $state<'suppliers' | 'entries'>('suppliers');
@@ -261,14 +261,10 @@
 			// Sum company-wide GL 2202.03 accruals across ledgers of this currency; hide when filtered to one party/relation.
 			const currencyAccruals =
 				relation === 'all' && !supplier ? accruals.filter((a) => a.currency === currency) : [];
-			const accrualSum = BigDecimal.sumAll(
-				currencyAccruals.map((a) => BigDecimal.fromStringUnsafe(a.amount))
+			const byPeriod = Map.groupBy(currencyAccruals, (a) => a.period);
+			const unaged = BigDecimal.format(
+				BigDecimal.sumAll(rows.map((row) => BigDecimal.fromStringUnsafe(row.unaged)))
 			);
-			const periodAccrual =
-				currencyAccruals[0] && !BigDecimal.isZero(accrualSum)
-					? { period: currencyAccruals[0].period, amount: BigDecimal.format(accrualSum) }
-					: null;
-			// Cap summary strip at 5 KPIs, omitting zero-value tiles
 			const cards: { readonly key: string; readonly label: string; readonly value: string }[] = [
 				{ key: 'payable', label: ctx.t('reports.payables.payable'), value: payable },
 				...(isPositiveValue(overdue)
@@ -286,16 +282,17 @@
 							}
 						]
 					: []),
-				...(periodAccrual
-					? [
-							{
-								key: `accrual:${periodAccrual.period}`,
-								label: ctx.t('reports.payables.accrual_label', { period: periodAccrual.period }),
-								value: periodAccrual.amount
-							}
-						]
-					: [])
-			].slice(0, 5);
+				...(isPositiveValue(unaged)
+					? [{ key: 'unaged', label: ctx.t('reports.aging.unaged'), value: unaged }]
+					: []),
+				...[...byPeriod].map(([period, values]) => ({
+					key: 'accrual:' + period,
+					label: ctx.t('reports.payables.accrual_label', { period }),
+					value: BigDecimal.format(
+						BigDecimal.sumAll(values.map((a) => BigDecimal.fromStringUnsafe(a.amount)))
+					)
+				}))
+			];
 			return { currency, cards };
 		})
 	);
@@ -326,7 +323,7 @@
 				};
 			}) ?? []
 	);
-	const scope = $derived(
+	const scopeDescription = $derived(
 		ctx.t(
 			estimated
 				? 'reports.payables.estimate_scope'
@@ -338,7 +335,7 @@
 	const currentPeriod = $derived(day.today.slice(0, 7));
 	const about = $derived(
 		[
-			scope,
+			scopeDescription,
 			...heads
 				.filter((head) => head.shard === 0)
 				.map(
@@ -371,6 +368,7 @@
 	const daysKind: Kind = { kind: 'int', optional: true };
 	const money = <
 		F extends
+			| 'unaged'
 			| 'owed'
 			| 'in_credit'
 			| 'balance'
@@ -393,48 +391,49 @@
 </script>
 
 {#snippet controls()}
-	<Cluster gap="sm" align="center">
-		{#if heads.length}
-			<InputGroup label={ctx.t('reports.aging.basis')} for="ap-aging-basis">
-				<Combobox
-					id="ap-aging-basis"
-					value={basis}
-					options={[
-						{ value: 'estimated', label: ctx.t('reports.aging.basis_estimated') },
-						{ value: 'gross', label: ctx.t('reports.aging.basis_gross') }
-					]}
-					on_change={(value) => {
-						if (value !== null) basis = value;
-					}}
-				/>
-			</InputGroup>
-		{/if}
-		<InputGroup label={ctx.t('reports.party.filter')} for="ap-party-relation">
+	{#if heads.length}
+		<InputGroup label={ctx.t('reports.aging.basis')} for="ap-aging-basis">
 			<Combobox
-				id="ap-party-relation"
-				value={relation}
+				id="ap-aging-basis"
+				value={basis}
 				options={[
-					{ value: 'all', label: ctx.t('reports.party.all') },
-					{ value: 'related', label: ctx.t('reports.party.related') },
-					{ value: 'third', label: ctx.t('reports.party.third_party') }
+					{ value: 'estimated', label: ctx.t('reports.aging.basis_estimated') },
+					{ value: 'gross', label: ctx.t('reports.aging.basis_gross') }
 				]}
 				on_change={(value) => {
-					if (value === 'all' || value === 'related' || value === 'third') relation = value;
+					if (value !== null) basis = value;
 				}}
 			/>
 		</InputGroup>
-		{#if supplier}
-			<Button
-				variant="outline"
-				onclick={() => {
+	{/if}
+	<InputGroup label={ctx.t('reports.party.filter')} for="ap-party-relation">
+		<Combobox
+			id="ap-party-relation"
+			value={relation}
+			options={[
+				{ value: 'all', label: ctx.t('reports.party.all') },
+				{ value: 'related', label: ctx.t('reports.party.related') },
+				{ value: 'third', label: ctx.t('reports.party.third_party') }
+			]}
+			on_change={(value) => {
+				if (value === 'all' || value === 'related' || value === 'third') {
+					relation = value;
 					supplier = null;
-					view = 'suppliers';
-				}}
-			>
-				{ctx.t('reports.payables.all_suppliers')}
-			</Button>
-		{/if}
-	</Cluster>
+				}
+			}}
+		/>
+	</InputGroup>
+	{#if supplier}
+		<Button
+			variant="outline"
+			onclick={() => {
+				supplier = null;
+				view = 'suppliers';
+			}}
+		>
+			{ctx.t('reports.payables.all_suppliers')}
+		</Button>
+	{/if}
 {/snippet}
 {#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline">
 		{String(value ?? '—')}
@@ -451,7 +450,11 @@
 						</dd>
 					</div>
 				{/each}
-			</ReportTotals>
+			</ReportTotals>{#if total.cards.some((c) => c.key === 'unaged')}<p
+					class="text-sm text-muted-foreground"
+				>
+					{ctx.t('reports.aging.unaged_help')}
+				</p>{/if}
 		{/each}
 	</Stack>
 {/snippet}
@@ -459,7 +462,7 @@
 	{@const columns: readonly Col<(typeof shownSuppliers)[number]>[] = [
 		{ field: 'party_name', label: ctx.t('reports.sales.supplier') },
 		{ field: 'party_relation', label: ctx.t('reports.party.relation'), cell: badge },
-		money('owed', 'reports.payables.payable'),
+		money('owed', 'reports.payables.payable'), money('unaged'),
 		money('in_credit', 'reports.payables.prepaid'),
 		...(estimated ? [money('estimated_balance')] : []),
 		...agingBuckets.filter(field=>field!=='undated'||entryRows.some(row=>row.bucket==='undated')).map((field) => money(field)),
@@ -484,6 +487,7 @@
 		{columns}
 		selection_matrix_aggregation={{
 			owed: sum_money(ctx.t('reports.payables.payable')),
+			unaged: sum_money(ctx.t('reports.aging.unaged')),
 			in_credit: sum_money(ctx.t('reports.payables.prepaid')),
 			estimated_balance: sum_money(ctx.t('reports.aging.estimated_balance')),
 			not_due: sum_money(ctx.t('reports.aging.not_due')),
@@ -506,8 +510,8 @@
 			title,
 			description: about,
 			new: false,
-			controls,
-			...(trailing ? { trailing } : {}),
+			export: true,
+
 			actions:
 				shownSuppliers.length > 0
 					? [
@@ -588,8 +592,8 @@
 			title,
 			description: about,
 			new: false,
-			controls,
-			...(trailing ? { trailing } : {}),
+			export: true,
+
 			actions:
 				entryRows.length > 0
 					? [
@@ -606,36 +610,42 @@
 	</Table>
 {/snippet}
 
-<Cover size="fill" min_height="18rem" gap="sm" {...totals.length > 0 ? { top: summary } : {}}>
-	{#if future}
-		<Stack size="fill" gap="sm">
-			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
-			<EmptyState tone="danger" title={ctx.t('errors.report_future')} />
-		</Stack>
-	{:else if aging.error}
-		<Stack size="fill" gap="sm">
-			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
-			<EmptyState tone="danger" title={ctx.t('reports.payables.incomplete')} />
-		</Stack>
-	{:else if aging.current && aging.current.rows === null}
-		<Stack size="fill" gap="sm">
-			{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
-			<EmptyState tone="danger" title={ctx.t('reports.aging.early_cutoff')} />
-		</Stack>
-	{:else if !entries}
-		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
-	{:else}
-		<Tabs
-			level={2}
-			value={view}
-			on_value_change={(next) => {
-				view = next === 'entries' ? 'entries' : 'suppliers';
-				supplier = null;
-			}}
-			tabs={[
-				{ name: 'suppliers', title: ctx.t('reports.payables.suppliers'), body: suppliersTab },
-				{ name: 'entries', title: ctx.t('reports.aging.entries'), body: entriesTab }
-			]}
-		/>
-	{/if}
-</Cover>
+<Stack size="fill" gap="sm">
+	<ReportScope label={ctx.t('reports.scope.filters')}>
+		{@render scope?.()}{@render controls()}
+	</ReportScope><Cover
+		size="fill"
+		min_height="18rem"
+		gap="sm"
+		{...totals.length > 0 ? { top: summary } : {}}
+	>
+		{#if future}
+			<Stack size="fill" gap="sm">
+				<EmptyState tone="danger" title={ctx.t('errors.report_future')} />
+			</Stack>
+		{:else if aging.error}
+			<Stack size="fill" gap="sm">
+				<EmptyState tone="danger" title={ctx.t('reports.payables.incomplete')} />
+			</Stack>
+		{:else if aging.current && aging.current.rows === null}
+			<Stack size="fill" gap="sm">
+				<EmptyState tone="danger" title={ctx.t('reports.aging.early_cutoff')} />
+			</Stack>
+		{:else if !entries}
+			<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
+		{:else}
+			<Tabs
+				level={2}
+				value={view}
+				on_value_change={(next) => {
+					view = next === 'entries' ? 'entries' : 'suppliers';
+					supplier = null;
+				}}
+				tabs={[
+					{ name: 'suppliers', title: ctx.t('reports.payables.suppliers'), body: suppliersTab },
+					{ name: 'entries', title: ctx.t('reports.aging.entries'), body: entriesTab }
+				]}
+			/>
+		{/if}
+	</Cover>
+</Stack>

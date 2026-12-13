@@ -478,6 +478,28 @@ it.live(
 			});
 			const estimated = estimateAging(report.rows);
 			const summary = agingSummary(estimated);
+			// A legacy reversed payment and credit leave debt with no positive invoice to age.
+			const legacy = firstRow(report.rows.filter((r) => r.kind === 'unapplied'));
+			const residual = firstRow(
+				agingSummary(
+					estimateAging([
+						{
+							...legacy,
+							unapplied: '-1247600.00',
+							credit: '623800.00',
+							balance: '0',
+							overpaid: '0'
+						}
+					])
+				)
+			);
+			expect(residual).toMatchObject({
+				net: decimalText('623800.00'),
+				unaged: decimalText('623800.00'),
+				over_90: '0',
+				undated: '0'
+			});
+			expect(summary.every((r) => Number(r.unaged) === 0)).toBe(true);
 			const s201 = summary.find((s) => s.party_name === 'Kingdee supplier');
 			const s202 = summary.find((s) => s.party_name === 'Customs Broker');
 			const s203 = summary.find((s) => s.party_name === 'Prepaid Vendor');

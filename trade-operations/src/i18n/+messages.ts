@@ -1,5 +1,40 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'reports.commission.paid_amount': 'Paid amount',
+	'reports.commission.outstanding': 'Unpaid calculation',
+	'reports.commission.recorded_on': 'Payment recorded',
+	'dashboard.no_follow_up': 'No Kingdee follow-up required',
+	'reports.scope.filters': 'Report filters',
+
+	'reports.sales.covered_net': 'Net sales with cost',
+	'reports.sales.covered_margin': 'Margin on costed lines',
+	'reports.sales.covered_rate': 'Margin % on costed lines',
+	'reports.purchases.unmatched': 'Lines without invoice amount',
+	'reports.scope.reset': 'Reset',
+	'dashboard.no_drafts': 'No drafts awaiting action',
+	'reports.scope.today': 'As of {date}',
+	'reports.aging.unaged_help':
+		'Includes balances without a matching open invoice. Review the source entries before assigning a due date.',
+
+	'models.commission_payouts.description': 'One final payment per sales order.',
+	'models.commission_payouts.label': 'Commission payments',
+	'models.commission_payouts.singular': 'Commission payment',
+	'models.commission_payouts.fields.statement': 'Statement',
+	'models.commission_payouts.fields.order': 'Sales order',
+	'models.commission_payouts.fields.paid_by': 'Recorded by',
+	'models.commission_payouts.fields.paid_at': 'Payment recorded',
+	'models.commission_statements.fields.payouts': 'Payments',
+	'models.orders.fields.commission_payouts': 'Commission payments',
+	'errors.payout_invalid': 'Select the complete approved statement with a positive amount.',
+	'errors.payout_changed':
+		'Already paid or calculation changed. Refresh and review before recording payment.',
+	'reports.commission_ack.paid': 'Paid',
+	'reports.commission.mark_paid': 'Mark paid',
+	'reports.commission.paid_confirm':
+		'{name} · {currency} {amount} · {count} orders. Record only after full payment. These orders will earn no further commission, even after reassignment or additional receipts. No funds will be transferred.',
+	'reports.commission.no_lines': 'No order lines',
+	'reports.aging.unaged': 'Other / unaged',
+
 	'reports.commission.review_approve': 'Confirm review and approve',
 	'reports.commission.review_guidance':
 		'Check these invoice lines with finance. The saved commission formula still applies. Approval records this calculation without transferring funds.',

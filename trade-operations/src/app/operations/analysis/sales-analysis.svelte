@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ReportScope from './report-scope.svelte';
 	import ReportTotals from './report-totals.svelte';
 	// Sales analysis: every sold line in the period, read left to right as the goods and the money moved — its lot,
 	// its order, the delivery or invoice it is, how it was billed and collected, and the margin it left.
@@ -33,13 +34,13 @@
 		basis,
 		from,
 		to,
-		trailing
+		scope
 	}: {
 		ctx: PageContext;
 		basis: SalesBasis;
 		from: PlainDate | null;
 		to: PlainDate | null;
-		trailing?: Snippet;
+		scope?: Snippet;
 	} = $props();
 	const day = ctx.clock('day');
 	const commercial = $derived(ctx.catalog?.source_sales_lines?.output === 'commercial');
@@ -47,6 +48,14 @@
 	const canCollect = $derived(Boolean(ctx.catalog?.transactions && ctx.catalog?.source_payments));
 	const salesWatermark = $derived(
 		ctx.query({
+			...(ctx.catalog?.orders
+				? {
+						orders: {
+							where: { direction: { eq: 'sales' as const } },
+							aggregate: { count: true, max: ['updated_at'] as const }
+						}
+					}
+				: {}),
 			source_sales_lines: {
 				...(commercial ? { output: 'commercial' as const } : {}),
 				where: {
@@ -127,7 +136,7 @@
 				values.flatMap((value) => (value === null ? [] : [BigDecimal.fromStringUnsafe(value)]))
 			);
 		const figure = (
-			field: 'net' | 'tax' | 'freight' | 'cost' | 'margin',
+			field: 'covered_net' | 'net' | 'tax' | 'freight' | 'cost' | 'margin',
 			value: BigDecimal.BigDecimal
 		) => ({
 			field,
@@ -164,11 +173,13 @@
 				currency,
 				lines: lines.length,
 				missingNet: lines.filter((line) => line.net === null).length,
-				pricedLines: priced.length,
+				pricedLines: lines.filter((line) => line.margin !== null).length,
 				quantity_text: quantityText,
 				figures: [
 					...(netTotal !== null && lines.length ? [figure('net', netTotal)] : []),
-					...(hasCost && priced.length ? [figure('cost', cost), figure('margin', margin)] : [])
+					...(hasCost && priced.length
+						? [figure('covered_net', costedNet), figure('cost', cost), figure('margin', margin)]
+						: [])
 				],
 				margin_rate:
 					hasCost && priced.length && BigDecimal.isPositive(costedNet)
@@ -199,8 +210,8 @@
 		</Badge>{/if}{/snippet}
 
 <Stack size="fill" min_height="18rem" gap="sm">
+	<ReportScope label={ctx.t('reports.scope.filters')}>{@render scope?.()}</ReportScope>
 	{#if analysis.error}
-		{#if trailing}<div class="flex justify-end">{@render trailing()}</div>{/if}
 		<EmptyState tone="danger" title={ctx.t('reports.sales.incomplete')} />
 	{:else if rows}
 		{#each totals as total (total.currency)}
@@ -229,7 +240,11 @@
 				{/if}
 				{#each total.figures as figure (figure.field)}
 					<div>
-						<dt>{ctx.t(`reports.sales.${figure.field}`)}</dt>
+						<dt>
+							{figure.field === 'margin'
+								? ctx.t('reports.sales.covered_margin')
+								: ctx.t(`reports.sales.${figure.field}`)}
+						</dt>
 						<dd>
 							<Show {ctx} kind={moneyKind} value={figure.value} row={total} />
 						</dd>
@@ -237,7 +252,7 @@
 				{/each}
 				{#if total.margin_rate !== null}
 					<div>
-						<dt>{ctx.t('reports.sales.margin_rate')}</dt>
+						<dt>{ctx.t('reports.sales.covered_rate')}</dt>
 						<dd>{total.margin_rate}%</dd>
 					</div>
 				{/if}
@@ -391,7 +406,8 @@
 					basis === 'invoice' ? 'reports.sales.invoice_scope' : 'reports.sales.delivery_scope'
 				),
 				new: false,
-				...(trailing ? { trailing } : {}),
+				export: true,
+
 				actions:
 					rows.length > 0
 						? [

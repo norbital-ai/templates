@@ -45,7 +45,8 @@ const commissionFields = (commercial: boolean) =>
 	commercial
 		? commissionFactFields
 		: ([...commissionFactFields, 'booked_cost', 'booked_cost_currency'] as const);
-type MonthlyOrder = ReportOrder & Pick<Row<'orders'>, 'kingdee'>;
+type MonthlyOrder = ReportOrder &
+	Pick<Row<'orders'>, 'kingdee'> & { readonly commission_payouts: readonly unknown[] };
 /** The fields a statement's sign-off compares (the board and the statement create read them). */
 const statementFields = [
 	'number',
@@ -211,7 +212,8 @@ export const boardRead = (
 		commission_rules: { fields: ['currency', 'effective_on'] as const, limit },
 		commission_statements: {
 			where: { period: { eq: period }, ...(owner ? { owner: { eq: owner } } : {}) },
-			fields: statementFields,
+			fields: [...statementFields, 'order_count'] as const,
+			payouts: { fields: ['paid_at'] as const, limit: 1 },
 			limit
 		},
 		sys_user: {
@@ -251,17 +253,18 @@ export const boardRead = (
 			},
 			fields: commissionFields(commercial),
 			limit,
-			order: { fields: [...reportFields, 'kingdee'] as const, ...reportLayers }
+			order: {
+				fields: [...reportFields, 'kingdee'] as const,
+				...reportLayers,
+				commission_payouts: { fields: ['paid_at'] as const, limit: 1 }
+			}
 		}
 	} as const;
 };
 
 const monthlyCommission = Effect.fnUntraced(function* (
 	orders: readonly MonthlyOrder[],
-	statements: readonly Pick<
-		Row<'commission_statements'>,
-		'id' | 'number' | 'owner' | 'period' | 'currency' | 'calculation_hash' | 'amount'
-	>[],
+	statements: BoardAnswer['commission_statements']['rows'],
 	users: readonly Pick<Row<'sys_user'>, 'id' | 'name'>[],
 	period: PlainDate,
 	facts: readonly PaidFact[],
@@ -285,7 +288,7 @@ const monthlyCommission = Effect.fnUntraced(function* (
 	const usersById = new Map<string, string>(users.map((user) => [user.id, user.name]));
 	const latestByKey = new Map<string, (typeof statements)[number]>();
 	for (const statement of statements) {
-		if (statement.period !== period) continue;
+		if (statement.period !== period || statement.payouts.length) continue;
 		const key = `${statement.owner}:${statement.currency}`;
 		const existing = latestByKey.get(key);
 		if (
@@ -310,6 +313,7 @@ const monthlyCommission = Effect.fnUntraced(function* (
 		if (
 			!cash ||
 			!order ||
+			order.commission_payouts.length > 0 ||
 			order.direction !== 'sales' ||
 			order.status !== 'confirmed' ||
 			!order.kingdee?.fid ||
@@ -331,7 +335,7 @@ const monthlyCommission = Effect.fnUntraced(function* (
 	}
 	// Keep prior beneficiaries visible when their settled payments or invoices were later refunded or withdrawn.
 	for (const statement of statements) {
-		if (statement.period !== period) continue;
+		if (statement.period !== period || statement.payouts.length) continue;
 		const key = `${statement.owner}:${statement.currency}`;
 		if (!groups.has(key))
 			groups.set(key, {
@@ -441,6 +445,7 @@ const monthlyCommission = Effect.fnUntraced(function* (
 					return {
 						owner: group.owner,
 						review_count,
+						paid_at: null,
 						owner_name: usersById.get(group.owner) ?? '—',
 						period,
 						currency: group.currency,
@@ -466,7 +471,27 @@ const monthlyCommission = Effect.fnUntraced(function* (
 			),
 		{ concurrency: 'unbounded' }
 	);
-	return rows.toSorted(
+	const paid = statements
+		.filter((s) => s.period === period && s.payouts.length)
+		.map((s) => ({
+			owner: s.owner,
+			owner_name: usersById.get(s.owner) ?? '—',
+			period,
+			currency: s.currency,
+			paid_at: s.payouts[0]?.paid_at ?? null,
+			amount: s.amount,
+			order_count: s.order_count,
+			latest_amount: s.amount,
+			latest_statement: s.id,
+			latest_number: s.number,
+			calculation_hash: s.calculation_hash,
+			state: 'paid' as const,
+			snapshot: [],
+			lines: [],
+			unresolved_lines: 0,
+			review_count: 0
+		}));
+	return [...rows, ...paid].toSorted(
 		(a, b) => a.owner_name.localeCompare(b.owner_name) || a.currency.localeCompare(b.currency)
 	);
 });
@@ -845,12 +870,18 @@ export const boardPeriodRead = (
 		}
 	};
 	return {
+		commission_payouts: {
+			...(commercial ? { output: 'marker' as const } : {}),
+			aggregate: { count: true }
+		},
+		orders: { where: orderScope.is, aggregate: { count: true, max: ['updated_at'] as const } },
 		// A corrected historical floor can unblock a month without another receipt.
 		pricing_floors: { aggregate: { count: true, max: ['updated_at'] } },
 		commission_rules: { fields: ['currency', 'effective_on'] as const, limit },
 		commission_statements: {
 			where: { period: { eq: period }, ...(owner ? { owner: { eq: owner } } : {}) },
-			fields: statementFields,
+			fields: [...statementFields, 'order_count'] as const,
+			payouts: { fields: ['paid_at'] as const, limit: 1 },
 			limit
 		},
 		sys_user: {
@@ -1033,7 +1064,11 @@ export const completeCommissionBoardFromPeriod = <E>(
 											},
 											fields: commissionFields(commercial),
 											limit: pageLimit,
-											order: { fields: [...reportFields, 'kingdee'] as const, ...reportLayers },
+											order: {
+												fields: [...reportFields, 'kingdee'] as const,
+												...reportLayers,
+												commission_payouts: { fields: ['paid_at'] as const, limit: 1 }
+											},
 											...(after ? { after } : {})
 										}
 									}),
@@ -1071,6 +1106,7 @@ export const estimateRead = (period: PlainDate, drafts: boolean, limit = 200) =>
 			},
 			fields: [...reportFields, 'kingdee'] as const,
 			...reportLayers,
+			commission_payouts: { fields: ['paid_at'] as const, limit: 1 },
 			limit
 		},
 		pricing_floors: { aggregate: { count: true, max: ['updated_at'] } },
@@ -1125,6 +1161,7 @@ export const readEstimates = <E>(
 		const activeRules = rules.filter((r) => r.active);
 		const orders = all.filter(
 			(o) =>
+				!o.commission_payouts.length &&
 				!beforeCommissionPlan(o, starts) &&
 				(o.status === 'draft' || (o.kingdee?.fid && o.kingdee.status !== 'void'))
 		);

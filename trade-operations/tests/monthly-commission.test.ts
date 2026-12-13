@@ -7,7 +7,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { decimalText, fixtureId, firstRow } from './test-runtime.js';
 import { BigDecimal as D, Effect, Result } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { commissionRule, commissionSale } from './commission-kit.js';
+import { commissionRule, commissionSale, WEST } from './commission-kit.js';
 import {
 	direct,
 	sourceOrder,
@@ -17,7 +17,7 @@ import {
 	setKingdeeOrder
 } from './synced-kit.js';
 import { businessRows } from './business-source.js';
-import { committed, PRODUCT, workspace } from './kit.js';
+import { committed, PRODUCT, workspace, draft, confirm } from './kit.js';
 import { boardOf } from './reads.js';
 import {
 	estimateRead,
@@ -414,5 +414,141 @@ it.live(
 					input: [{ target: signedId, set: { amount: '999' } }]
 				})
 			).not.toMatchObject({ kind: 'committed' });
+			// Stale approvals cannot be recorded. Paying any valid month consumes the SO across all months.
+			expect(
+				yield* Effect.flip(
+					f.act({ 'commission_payouts.create': [{ statement: signedId, order: own.order }] })
+				)
+			).toMatchObject({ _tag: 'ActRefused' });
+			const octRow = firstRow(yield* boardOf(f, { period: october }));
+			const octId = committed(
+				'commission_statements',
+				yield* f.act({
+					'commission_statements.create': [
+						{ ...input, period: october, calculation_hash: octRow.calculation_hash }
+					]
+				})
+			);
+			const payment = { 'commission_payouts.create': [{ statement: octId, order: own.order }] };
+			expect(yield* Effect.flip(seller.act(payment))).toMatchObject({ _tag: 'ActRefused' });
+			const race = yield* Effect.all([f.act(payment), manager.act(payment)], {
+				concurrency: 'unbounded',
+				mode: 'result'
+			});
+			expect(
+				race.filter((r) => Result.isSuccess(r) && r.success.kind === 'committed')
+			).toHaveLength(1);
+			expect(yield* Effect.flip(f.act(payment))).toMatchObject({ _tag: 'ActRefused' });
+			expect(yield* boardOf(f, { period: october })).toMatchObject([
+				{ state: 'paid', amount: octRow.amount, lines: [] }
+			]);
+			expect(yield* boardOf(seller, { period: october, commercial: true })).toMatchObject([
+				{ state: 'paid' }
+			]);
+			yield* sync(t, 'source_payments', [
+				{ ...pay2.input, source_updated_at: '2026-11-12T00:00:00Z', active: true }
+			]);
+			expect(firstRow(yield* board())).toMatchObject({
+				order_count: 0,
+				amount: decimalText('0.00'),
+				lines: []
+			});
+			expect((yield* f.query({ commission_payouts: {} })).commission_payouts.rows).toHaveLength(1);
+		})
+);
+
+it.live(
+	'a payment is atomic over the approved SO list and stays with the original beneficiary on reassignment',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			yield* commissionRule(t);
+			const f = yield* t.as(t.member(['finance']));
+			const sales = t.member(['sales']),
+				replacement = t.member(['sales']);
+			const period = PlainDate.make('2026-10-01');
+			const makeSale = Effect.fnUntraced(function* (n: number) {
+				const own = yield* draft(t, 'sales', fixtureId('sys_user', sales.id), undefined, WEST);
+				yield* confirm(t, own.order);
+				const parent = yield* sourceOrder(t, own.order);
+				const invoice = yield* sourceTransaction(t, own, parent, 'invoice', '1', {
+					erp_id: 'invoice:' + n,
+					reference: 'INV-' + n,
+					issued_on: '2026-10-10',
+					total: '20.00'
+				});
+				const line = 'invoice:' + n + ':1';
+				yield* businessRows(t, 'source_sales_lines', [
+					{
+						external_code: line,
+						order_id: own.order,
+						order_line_id: own.line,
+						kind: 'invoice',
+						reference: 'INV-' + n + '/1',
+						business_on: '2026-10-10',
+						source_updated_at: '2026-10-10T00:00:00Z',
+						unit: 'kg',
+						quantity: '1',
+						currency: 'SGD',
+						net_amount: '20',
+						tax_amount: '0',
+						freight: '0',
+						active: true
+					}
+				]);
+				yield* sourcePayment(t, parent, invoice.id, '20.00', 'RCPT-' + n, {
+					allocations: [{ line, gross: '20', amount: '20' }],
+					settled_on: '2026-10-11'
+				});
+				return own.order;
+			});
+			const a = yield* makeSale(11),
+				b = yield* makeSale(12);
+			const board = () => boardOf(f, { period });
+			const row = firstRow(yield* board());
+			expect(row.order_count).toBe(2);
+			const input = {
+				owner: row.owner,
+				currency: row.currency,
+				period,
+				calculation_hash: row.calculation_hash
+			};
+			const statement = committed(
+				'commission_statements',
+				yield* f.act({ 'commission_statements.create': [input] })
+			);
+			const pay = (orders: (typeof a)[]) =>
+				f.act({ 'commission_payouts.create': orders.map((order) => ({ order, statement })) });
+			expect(yield* Effect.flip(pay([a]))).toMatchObject({ _tag: 'ActRefused' });
+			expect(yield* Effect.flip(pay([a, a]))).toMatchObject({ _tag: 'ActRefused' });
+			const key = firstRow(
+				(yield* f.query({ orders: { where: { id: { eq: a } }, fields: ['source_order_key'] } }))
+					.orders.rows
+			).source_order_key;
+			if (!key) throw Error('Missing order key');
+			const change = (id: string) =>
+				t.syncs.write('orders.sync.kingdee', [{ source_order_key: key, owner: id }]);
+			yield* change(replacement.id);
+			expect((yield* board()).some((x) => x.owner === replacement.id && x.order_count === 1)).toBe(
+				true
+			);
+			expect(yield* Effect.flip(pay([a, b]))).toMatchObject({ _tag: 'ActRefused' });
+			yield* change(sales.id);
+			expect((yield* pay([a, b])).kind).toBe('committed');
+			yield* change(replacement.id);
+			expect(yield* board()).toMatchObject([
+				{ owner: sales.id, order_count: 2, amount: row.amount, state: 'paid' }
+			]);
+			const seller = yield* t.as(replacement);
+			expect(yield* boardOf(seller, { period, commercial: true })).toEqual([]);
+			const estimates = estimateRead(period, false);
+			expect(yield* readEstimates(f, estimates, yield* f.query(estimates))).toEqual([]);
+			expect(yield* Effect.flip(f.act({ 'commission_statements.create': [input] }))).toMatchObject({
+				_tag: 'ActRefused'
+			});
+			const c = yield* makeSale(13);
+			expect((yield* board()).filter((r) => r.state !== 'paid')).toMatchObject([
+				{ order_count: 1, lines: [{ order: c }] }
+			]);
 		})
 );

@@ -31,7 +31,7 @@ export default model('commission_statements', {
 			}
 		}
 	},
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: { fields: 'all', payouts: { fields: ['paid_at'] } } },
 	constraints: {
 		one_monthly_commission_statement: {
 			unique: ['owner', 'period', 'currency', 'calculation_hash']
@@ -88,7 +88,8 @@ export default model('commission_statements', {
 			for (const { after: input, set } of changes) {
 				const board = boards.get(`${input.owner}:${input.period}`);
 				const current = board?.rows.find(
-					(row) => row.owner === input.owner && row.currency === input.currency
+					(row) =>
+						row.state !== 'paid' && row.owner === input.owner && row.currency === input.currency
 				);
 				if (!board || !current) return yield* ctx.refuse('errors.commission_nothing');
 				if (current.amount === null) return yield* ctx.refuse('errors.commission_unresolved');

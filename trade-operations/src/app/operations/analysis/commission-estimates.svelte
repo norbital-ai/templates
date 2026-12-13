@@ -1,5 +1,4 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Effect } from 'effect';
@@ -10,13 +9,7 @@
 		createReportCache,
 		watermarkOf
 	} from '../../../lib/report-cache.svelte.js';
-	let {
-		ctx,
-		period,
-		drafts,
-		trailing
-	}: { ctx: PageContext; period: PlainDate; drafts: boolean; trailing: Snippet | undefined } =
-		$props();
+	let { ctx, period, drafts }: { ctx: PageContext; period: PlainDate; drafts: boolean } = $props();
 	const request = $derived(estimateRead(period, drafts));
 	const first = $derived(ctx.query(request));
 	type Estimates = Effect.Success<ReturnType<typeof readEstimates>>;
@@ -31,7 +24,7 @@
 			reason: row.issue
 				? ctx.t(`reports.commission.${row.issue}`)
 				: row.amount === null
-					? '—'
+					? ctx.t('reports.commission.no_lines')
 					: ctx.t('reports.commission.estimate')
 		}))
 	);
@@ -59,7 +52,7 @@
 		key="order_estimates"
 		{columns}
 		on_open={(row) => open_record('orders', row.id)}
-		toolbar={{ title: false, description: false, new: false, ...(trailing ? { trailing } : {}) }}
+		toolbar={{ title: false, description: false, new: false }}
 	>
 		{#snippet empty()}<EmptyState title={ctx.t('reports.commission.empty_estimates')} />{/snippet}
 	</Table>

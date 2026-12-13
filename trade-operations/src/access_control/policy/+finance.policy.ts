@@ -22,6 +22,7 @@ export default policy({
 		source_purchase_lines: { read: true },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { history: true } },
+		commission_payouts: { read: { history: true }, create: {} },
 		commission_statements: { read: { history: true }, create: {} },
 		source_payments: { read: { history: true } },
 		source_sales_lines: { read: { history: true } },
