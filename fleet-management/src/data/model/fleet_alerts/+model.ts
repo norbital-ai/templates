@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/fuselage';
+import { model, msg } from '@norbital-ai/fuselage';
 
 /** Deduplicated operational alerts across telemetry, compliance, maintenance, fuel, and POD exceptions. */
 export default model('fleet_alerts', {
@@ -107,7 +107,36 @@ export default model('fleet_alerts', {
 			geofence_id: { fields: ['code', 'name'] }
 		}
 	},
-	create: { fields: { exclude: ['status', 'resolved_at'] } },
+	create: {
+		fields: { exclude: ['status', 'resolved_at'] },
+		// Marking a vehicle offline disarms its heartbeat timer. Notify from the committed alerts
+		// so delivery does not depend on that timer still being current.
+		effect: function* (changes, ctx) {
+			const offlineAlerts = changes
+				.map(({ after }) => after)
+				.filter((alert) => alert.alert_type === 'offline');
+			if (!offlineAlerts.length) return;
+			const vehicleKey = offlineAlerts
+				.map((a) => a.vehicle_id ?? '')
+				.sort()
+				.join(',');
+			yield* ctx.notify({
+				title: msg('notifications.fleet_offline.title', { count: offlineAlerts.length }),
+				description: msg('notifications.fleet_offline.description', {
+					summary: offlineAlerts
+						.slice(0, 3)
+						.map((a) => a.summary)
+						.join(' · ')
+				}),
+				to: [{ policy: 'fleet_operations' }],
+				link:
+					offlineAlerts.length === 1 && offlineAlerts[0]
+						? { model: 'fleet_alerts', id: offlineAlerts[0].id }
+						: { path: '/app/operations/board' },
+				once: `fleet-offline:${ctx.today}:${vehicleKey}`
+			});
+		}
+	},
 	update: {
 		fields: [
 			'status',

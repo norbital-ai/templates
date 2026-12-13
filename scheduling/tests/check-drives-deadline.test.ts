@@ -1,5 +1,5 @@
 import { expect, layer } from '@effect/vitest';
-import { Instant } from '@norbital-ai/fuselage';
+import { sha256_hex, Instant } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect, Schema } from 'effect';
 import { fixtureId } from './test-runtime.js';
@@ -41,7 +41,7 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-30T08:00:00
 				t.db.rows(Schema.Struct({ state: Schema.String, due_ms: Schema.Number }), {
 					text: `SELECT state, (extract(epoch from due_at) * 1000)::double precision AS due_ms
 					FROM sys_run WHERE automation = 'check_drives' AND (key = $1 OR run_key = $1)`,
-					params: ['check_drives:deadline']
+					params: [`fuselage.schedule:check_drives:${sha256_hex('check_drives:deadline')}`]
 				});
 			yield* t.run_due();
 			const queued = yield* jobs();
@@ -99,7 +99,7 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-30T08:00:00
 				yield* t.db.rows(Schema.Struct({ state: Schema.String, due_ms: Schema.Number }), {
 					text: `SELECT state, (extract(epoch from due_at) * 1000)::double precision AS due_ms
 					FROM sys_run WHERE automation = 'check_drives' AND (key = $1 OR run_key = $1)`,
-					params: ['check_drives:deadline']
+					params: [`fuselage.schedule:check_drives:${sha256_hex('check_drives:deadline')}`]
 				})
 			).toEqual([
 				{

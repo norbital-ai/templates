@@ -320,7 +320,7 @@ export default automation({
 				: { path: '/app/operations/board' };
 		};
 
-		/** Writes one pass's offline marks and new alerts in one act, notifies dispatchers, and counts them. */
+		/** Writes one pass's offline marks and new alerts in one act, notifies dispatchers of due items and counts the alerts. */
 		const commit = Effect.fnUntraced(function* (checked: number, found: Found) {
 			const { vehicleUpdates } = found;
 			const offlineAlerts = found.offlineAlerts.map(identified);
@@ -331,25 +331,6 @@ export default automation({
 				yield* ctx.act({
 					...(vehicleUpdates.length > 0 ? { 'vehicles.update': vehicleUpdates } : {}),
 					...(newAlerts.length > 0 ? { 'fleet_alerts.create': newAlerts } : {})
-				});
-			}
-
-			if (offlineAlerts.length > 0) {
-				const vehicleKey = offlineAlerts
-					.map((a) => a.vehicle_id ?? '')
-					.sort()
-					.join(',');
-				yield* ctx.notify({
-					title: msg('notifications.fleet_offline.title', { count: offlineAlerts.length }),
-					description: msg('notifications.fleet_offline.description', {
-						summary: offlineAlerts
-							.slice(0, 3)
-							.map((a) => a.summary)
-							.join(' · ')
-					}),
-					to: [{ policy: 'fleet_operations' }],
-					link: linkOf(offlineAlerts),
-					once: `fleet-offline:${ctx.today}:${vehicleKey}`
 				});
 			}
 

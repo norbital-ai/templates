@@ -189,6 +189,7 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 					const before = fixture.submissions.size;
 					const own = yield* kingdeeSale(t, fixture, first);
 					fixture.state.loseNextReceipt = true;
+					// A retry marker is also a result. Only a remote identity proves the ERP acknowledged this order.
 					const Outbox = Schema.Struct({
 						status: Schema.String,
 						attempts: Schema.Number,
@@ -200,7 +201,7 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 					const state = Effect.fnUntraced(function* () {
 						return firstRow(
 							yield* t.db.rows(Outbox, {
-								text: "SELECT status,attempts,key,error,next_attempt_at::text,result IS NOT NULL AS submitted FROM sys_outbox WHERE model='orders' AND sync='orders.sync.kingdee' AND record=$1 ORDER BY seq DESC",
+								text: "SELECT status,attempts,key,error,next_attempt_at::text,result->>'$id' IS NOT NULL AS submitted FROM sys_outbox WHERE model='orders' AND sync='orders.sync.kingdee' AND record=$1 ORDER BY seq DESC",
 								params: [own.order]
 							})
 						);

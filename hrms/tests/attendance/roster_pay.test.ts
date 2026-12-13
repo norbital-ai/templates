@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { Instant, PlainDate } from '@norbital-ai/fuselage';
+import { sha256_hex, Instant, PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Duration, Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -603,7 +603,7 @@ describe('a late clock-in', () => {
 				const armed = yield* queued();
 				assert.equal(armed.length, 1);
 				assert.equal(armed[0]?.cause, 'schedule');
-				assert.equal(armed[0]?.key, 'next');
+				assert.equal(armed[0]?.key, `fuselage.schedule:late_notice:${sha256_hex('next')}`);
 				assert.equal(Date.parse(armed[0]?.due_at ?? ''), Date.parse(at(DAY, '08:10')));
 
 				// 08:09:59 local: 1 second before deadline -> zero notices

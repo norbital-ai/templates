@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { Instant } from '@norbital-ai/fuselage';
+import { sha256_hex, Instant } from '@norbital-ai/fuselage';
 import { committed, CONTROLLER, rows, siteWithJob, workspace, scriptedAi } from './kit.ts';
 import { present } from './test-runtime.js';
 it.live('a failed batched facts read writes no review or finding and schedules retry', () =>
@@ -38,7 +38,8 @@ it.live('a failed batched facts read writes no review or finding and schedules r
 		expect(
 			yield* rows(
 				t,
-				"SELECT due_at::text AS due, state FROM sys_run WHERE automation = 'review_job_assignment_suspicion' AND key = 'suspicion_retry'"
+				"SELECT due_at::text AS due, state FROM sys_run WHERE automation = 'review_job_assignment_suspicion' AND key = $1",
+				[`fuselage.schedule:review_job_assignment_suspicion:${sha256_hex('suspicion_retry')}`]
 			)
 		).toEqual([{ due: expect.stringMatching(/^2026-09-25 12:00:00/), state: 'queued' }]);
 		// filing the job ran its effect, which scheduled the review

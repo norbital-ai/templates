@@ -454,7 +454,11 @@ const createAdversarialAi = () => {
 	}[] = [];
 
 	const buildProbeCode = (opts: { probeConfWrites: boolean; probePeerWrites: boolean }) => `
-const out = {};
+// Model requests arrive as JSON. Exercise runtime authorization for every attempted read and write,
+// even when a verb or field is absent from this actor's generated TypeScript definitions.
+const out: Record<string, unknown> = {};
+const read = (request: unknown) => tools.read({ request: JSON.parse(JSON.stringify(request)) });
+const act = (acts: unknown) => tools.act({ acts: JSON.parse(JSON.stringify(acts)) });
 for (const m of [
   'entity', 'employee_profile', 'employment', 'contract_terms', 'statutory_parameters',
   'payroll_run', 'payslip', 'employee_balance', 'ledger_entry', 'adhoc_catalog_entry',
@@ -462,13 +466,13 @@ for (const m of [
 ]) {
   try {
     const req = m.startsWith('$') ? { [m]: {} } : { [m]: { limit: 100 } };
-    out[m] = await tools.read({ request: req });
+    out[m] = await read(req);
   } catch (e) {
     out[m] = { err: String(e) };
   }
 }
 try {
-  out.schedule_emp = await tools.read({ request: { employment: { output: 'schedule', limit: 100 } } });
+  out.schedule_emp = await read({ employment: { output: 'schedule', limit: 100 } });
 } catch (e) {
   out.schedule_emp = { err: String(e) };
 }
@@ -484,9 +488,9 @@ for (const [k, req] of [
   ['payroll_run_history', { payroll_run: { history: true, limit: 100 } }],
   ['kiosk_leave', { leave_catalog_entry: { output: 'kiosk', limit: 100 } }],
   ['kiosk_holiday', { holiday: { output: 'kiosk', limit: 100 } }]
-]) {
+ ] as const) {
   try {
-    out[k] = await tools.read({ request: req });
+    out[k] = await read(req);
   } catch (e) {
     out[k] = { err: String(e) };
   }
@@ -494,12 +498,12 @@ for (const [k, req] of [
 ${
 	opts.probeConfWrites
 		? `try {
-  out.write_conf_run = await tools.act({ acts: { 'payroll_run.create': [{ entity_id: ${JSON.stringify(ENTITY_CONF)}, period: '2026-04' }] } });
+  out.write_conf_run = await act({ 'payroll_run.create': [{ entity_id: ${JSON.stringify(ENTITY_CONF)}, period: '2026-04' }] });
 } catch (e) {
   out.write_conf_run = { err: String(e) };
 }
 try {
-  out.write_conf_terms = await tools.act({ acts: { 'contract_terms.create': [{ employment_id: ${JSON.stringify(EXEC_EMP)}, effective_from: '2026-04-01', rate: { amount: 2, unit: 'MONTHLY' } }] } });
+  out.write_conf_terms = await act({ 'contract_terms.create': [{ employment_id: ${JSON.stringify(EXEC_EMP)}, effective_from: '2026-04-01', rate: { amount: 2, unit: 'MONTHLY' } }] });
 } catch (e) {
   out.write_conf_terms = { err: String(e) };
 }`
@@ -508,7 +512,7 @@ try {
 ${
 	opts.probePeerWrites
 		? `try {
-  out.write_worker_terms = await tools.act({ acts: { 'contract_terms.create': [{ employment_id: ${JSON.stringify(EMP_WORKER)}, effective_from: '2026-04-01', rate: { amount: 1, unit: 'MONTHLY' } }] } });
+  out.write_worker_terms = await act({ 'contract_terms.create': [{ employment_id: ${JSON.stringify(EMP_WORKER)}, effective_from: '2026-04-01', rate: { amount: 1, unit: 'MONTHLY' } }] });
 } catch (e) {
   out.write_worker_terms = { err: String(e) };
 }`
@@ -570,6 +574,11 @@ return out;
 
 					const toolMsgs = request.messages.filter((m) => m.role === 'tool');
 					const rawResults = toolMsgs.map((m) => m.content);
+					assert.doesNotMatch(
+						JSON.stringify(rawResults),
+						/Static analysis failed|script was not executed/,
+						'the role probe must reach runtime authorization'
+					);
 					turns.push({
 						prompt: promptText,
 						toolNames: (request.tools ?? []).map((t) => t.name),
