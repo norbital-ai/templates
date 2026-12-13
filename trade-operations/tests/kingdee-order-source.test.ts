@@ -723,7 +723,7 @@ test.effect(
 					baseCurrency: 'CNY',
 					branchNo: '0',
 					maxWindowMinutes: 15,
-					directApproveOrders: false,
+
 					directWriteCreditLimit: false
 				},
 				query: decodeQuery((spec: unknown, onBatch?: OnBatch) => {
@@ -1019,7 +1019,7 @@ test.effect(
 					baseCurrency: 'CNY',
 					branchNo: '0',
 					maxWindowMinutes: 15,
-					directApproveOrders: false,
+
 					directWriteCreditLimit: false
 				},
 				query: decodeQuery((spec: unknown) => {
@@ -1280,7 +1280,7 @@ test.effect(
 					baseCurrency: 'CNY',
 					branchNo: '0',
 					maxWindowMinutes: 15,
-					directApproveOrders: false,
+
 					directWriteCreditLimit: false
 				},
 				query: decodeQuery((spec: unknown, onBatch?: OnBatch) => {
@@ -1397,7 +1397,7 @@ test.effect('a write batch reads its orders and their owners once, whatever its 
 				baseCurrency: 'CNY',
 				branchNo: '0',
 				maxWindowMinutes: 15,
-				directApproveOrders: false,
+
 				directWriteCreditLimit: false
 			},
 			query: decodeQuery((spec: unknown) => {

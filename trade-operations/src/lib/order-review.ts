@@ -219,14 +219,15 @@ export const orderShipmentEditable = (
 export const canAddOrderLines = (
 	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>
 ) => !order.archived && !kingdeeEnded(order) && !poAudited(order);
-/** A line cannot be deleted once shipped, or when its order is archived, ended, or an audited PO. */
+/** A line cannot be deleted on a linked SO, once shipped, or when its order is archived, ended, or an audited PO. */
 export const canDeleteOrderLine = (
-	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>,
+	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee' | 'status'>,
 	shippedQuantity: unknown
 ) =>
 	!order.archived &&
 	!kingdeeEnded(order) &&
 	!poAudited(order) &&
+	!(order.direction === 'sales' && (order.status === 'confirmed' || order.kingdee)) &&
 	!(Number(shippedQuantity ?? 0) > 0);
 /**
  * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays (one batch read).
@@ -242,18 +243,27 @@ export const lineDeletes = Effect.fnUntraced(function* (
 	const { orders } = yield* ctx.query({
 		orders: {
 			where: { id: { in: ids } },
-			fields: ['archived', 'direction', 'kingdee'],
+			fields: ['archived', 'status', 'direction', 'kingdee', 'reviewed'],
 			limit: Math.max(1, ids.length)
 		}
 	});
 	if (orders.rows.some((order) => order.archived))
 		return yield* ctx.refuse('errors.order_archived');
 	// the Kingdee read removes what Kingdee did
-	if (ctx.actor.kind === 'system') return;
+	if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
+	if (orders.rows.some((o) => o.status === 'draft' && o.reviewed))
+		return yield* ctx.refuse('errors.review_locked');
 	if (orders.rows.some(kingdeeEnded)) return yield* ctx.refuse('errors.kingdee_ended');
 	if (orders.rows.some(poAudited)) return yield* ctx.refuse('errors.po_audited');
 	if (lines.some((line) => Number(line.shipped_quantity) > 0))
 		return yield* ctx.refuse('errors.line_shipped');
+	if (
+		orders.rows.length !== ids.length ||
+		orders.rows.some(
+			(order) => order.direction === 'sales' && (order.status === 'confirmed' || order.kingdee)
+		)
+	)
+		return yield* ctx.refuse('errors.linked_so_line');
 });
 const basis = ['warehouse', 'currency', 'tax_inclusive', 'ordered_on'] as const;
 /**

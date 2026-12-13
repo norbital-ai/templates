@@ -1,3 +1,4 @@
+import { approveOrder } from './kit.js';
 import { fixtureId, decimalText, sameDecimal } from './test-runtime.js';
 import { Schema, Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
@@ -169,6 +170,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 					]
 				})
 			);
+			for (const order of ready) yield* approveOrder(t, order);
 			const selected = yield* select([...ready, empty]);
 			expect((yield* link(selected)).unlinked).toMatchObject([
 				{ draft: { id: empty }, failure: { _tag: 'ActRefused', key: 'errors.lines_required' } }
@@ -182,6 +184,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				(yield* draft(t, 'sales', owner)).order,
 				(yield* draft(t, 'sales', owner)).order
 			];
+			for (const order of more) yield* approveOrder(t, order);
 			const all = yield* link(yield* select(more));
 			expect(all.unlinked).toEqual([]);
 			expect(all.linked).toMatchObject({ kind: 'committed' });

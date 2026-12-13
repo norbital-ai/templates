@@ -1,3 +1,4 @@
+import { approveOrder } from './kit.js';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, it as test } from '@effect/vitest';
@@ -186,6 +187,7 @@ test.live('syncing once leaves Kingdee the currency; terms and lines stay editab
 	Effect.gen(function* () {
 		const t = yield* syncWorkspace();
 		const { as, order, line } = yield* draftWithLine(t);
+		yield* approveOrder(t, order);
 		committed(
 			'orders',
 			yield* as.act({
@@ -377,6 +379,7 @@ test.live('a document prints the buyer contact, payment terms and shipment windo
 				}
 			]
 		});
+		yield* approveOrder(t, order);
 		yield* as.act({
 			'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
 		});
@@ -398,6 +401,7 @@ test.live('a domestic delivery date prints and foreign fields cannot be stored o
 		} as const;
 		yield* as.act({ 'orders.update': [{ target: yield* t.at('orders', order), set: { trade } }] });
 		expect((yield* orderOf(as, order))?.trade).toEqual(trade);
+		yield* approveOrder(t, order);
 		yield* as.act({
 			'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
 		});

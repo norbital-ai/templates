@@ -75,7 +75,14 @@ export default policy({
 		orders: {
 			read: { history: true },
 			create: {},
-			update: { moves: 'all' },
+			update: {
+				moves: 'all',
+				verdict: function* (changes, ctx) {
+					return changes.some(({ set }) => set.reviewed === true)
+						? yield* review(ctx, 'manager')
+						: ctx.allow();
+				}
+			},
 			delete: {
 				where: { status: { eq: 'draft' }, archived: { eq: false } },
 				refuse: 'errors.order_sealed'

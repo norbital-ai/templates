@@ -42,10 +42,8 @@ export default integration('kingdee', {
 	configuration: kingdeeConfiguration,
 	test: function* (ctx) {
 		// A ledger may be read-only or configured solely for direct credit changes.
-		const autoApproval =
-			ctx.configuration.directApproveOrders === true ||
-			ctx.configuration.directApprovePurchaseOrders === true;
-		if (ctx.configuration.currencyBindings?.trim() || autoApproval) {
+		const writesOrders = Boolean(ctx.configuration.currencyBindings?.trim());
+		if (writesOrders) {
 			const setup = orderSetup(ctx.configuration);
 			if (setup.kind === 'incomplete')
 				return yield* new SourceUnavailable({
@@ -73,10 +71,10 @@ export default integration('kingdee', {
 			// SQL Server checks columns and SELECT permissions even when the projection returns no rows.
 			yield* sourcePage(ctx, source, { limit: 0 });
 		}
-		if (autoApproval) {
+		if (writesOrders) {
 			const account = kingdeeWriteAccount(ctx.configuration);
 			if (
-				ctx.configuration.directApprovePurchaseOrders &&
+				kingdeePurchaseAccount(ctx.configuration) !== null &&
 				kingdeePurchaseAccount(ctx.configuration) !== account
 			)
 				return yield* new SourceUnavailable({

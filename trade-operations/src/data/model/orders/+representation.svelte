@@ -671,6 +671,14 @@
 		};
 	});
 	// once: from then on the order and its Kingdee SO or PO stay in step
+	function requestReview(reviewed: boolean) {
+		if (!id || view.mode === 'create' || archived) return;
+		save.run(
+			ctx.act({
+				'orders.update': [{ target: { id, revision: view.record.revision }, set: { reviewed } }]
+			})
+		);
+	}
 	function syncOrder() {
 		if (!id || view.mode === 'create' || archived) return;
 		save.run(
@@ -801,11 +809,11 @@
 			})
 		);
 	}
-	function runKingdeeStatus(action: 'approve' | 'void' | 'close') {
+	function runKingdeeStatus(action: 'void' | 'close') {
 		if (!id || view.mode === 'create' || archived || sourceState !== 'connected' || disabled)
 			return;
 		const start = ctx.run('kingdee_order_status', { order: id, action });
-		if (action === 'approve') return save.run(start);
+
 		fork(
 			confirm_action({
 				title: ctx.t(`component.kingdee_${action}_confirm`, { number: view.record.number }),
@@ -1256,9 +1264,6 @@
 				{ctx.t(!ledgerLoaded ? 'dashboard.loading' : 'component.kingdee_status_unavailable')}
 			</span>
 		{:else if so.status === 'draft' && !so.closed}
-			<Button variant="outline" {disabled} onclick={() => runKingdeeStatus('approve')}>
-				{ctx.t('component.kingdee_approve')}
-			</Button>
 			<Button variant="ghost" {disabled} onclick={() => runKingdeeStatus('void')}>
 				{ctx.t('component.kingdee_void')}
 			</Button>
@@ -1276,43 +1281,51 @@
 			view.record.currency,
 			settlement?.active ? settlement.code : ''
 		)}
-		{@const blocked = archived
-			? ctx.t('component.order_archived')
-			: activeForm?.dirty
-				? ctx.t('component.sync_save_first')
-				: view.record.$approval || linesPending
-					? ctx.t('component.sync_pending_approval')
-					: !view.record.line_count
-						? ctx.t('errors.lines_required')
-						: !view.record.payment_terms
-							? ctx.t('errors.payment_terms')
-							: !ledgerLoaded
-								? ctx.t('dashboard.loading')
-								: sourceState === 'not_configured'
-									? ctx.t('component.kingdee_not_configured_sync')
-									: sourceState === 'off'
-										? ctx.t('component.kingdee_off_sync')
-										: sourceState === 'connection_error'
-											? (sourceDetail ?? ctx.t('component.kingdee_connection_error_sync'))
-											: mapping.kind === 'incomplete'
-												? ctx.t(orderSetupMessage(mapping.field))
-												: null}
+		{@const ready = view.record.reviewed && !view.record.$approval}
+		{@const blocked =
+			!ready && !view.record.$approval && ctx.actor?.kind === 'member' && ctx.actor.admin
+				? ctx.t('errors.sales_review_required')
+				: archived
+					? ctx.t('component.order_archived')
+					: activeForm?.dirty
+						? ctx.t('component.sync_save_first')
+						: view.record.$approval || linesPending
+							? ctx.t('component.sync_pending_approval')
+							: !view.record.line_count
+								? ctx.t('errors.lines_required')
+								: !view.record.payment_terms
+									? ctx.t('errors.payment_terms')
+									: !ledgerLoaded
+										? ctx.t('dashboard.loading')
+										: sourceState === 'not_configured'
+											? ctx.t('component.kingdee_not_configured_sync')
+											: sourceState === 'off'
+												? ctx.t('component.kingdee_off_sync')
+												: sourceState === 'connection_error'
+													? (sourceDetail ?? ctx.t('component.kingdee_connection_error_sync'))
+													: mapping.kind === 'incomplete'
+														? ctx.t(orderSetupMessage(mapping.field))
+														: null}
 		{#if blocked}
 			<span class="text-meta whitespace-normal" role="status">{blocked}</span>
-			<Tooltip text={blocked}>
-				{#snippet trigger({ props })}
-					<span
-						{...props}
-						tabindex="0"
-						aria-label={`${ctx.t('component.sync_kingdee')}. ${blocked}`}
-					>
-						<Button disabled class="pointer-events-none">{ctx.t('component.sync_kingdee')}</Button>
-					</span>
-				{/snippet}
-			</Tooltip>
-		{:else}
-			<Button disabled={save.pending || Boolean(activeForm?.pending)} onclick={syncOrder}>
+		{/if}
+		{#if ready}
+			<Badge variant="success">{ctx.t('component.order_approved')}</Badge>
+			<Button variant="outline" {disabled} onclick={() => requestReview(false)}>
+				{ctx.t('component.revise_order')}
+			</Button>
+			<Button
+				disabled={disabled || Boolean(blocked) || Boolean(activeForm?.pending)}
+				onclick={syncOrder}
+			>
 				{ctx.t('component.sync_kingdee')}
+			</Button>
+		{:else if !view.record.$approval}
+			<Button
+				disabled={disabled || Boolean(blocked) || Boolean(activeForm?.pending)}
+				onclick={() => requestReview(true)}
+			>
+				{ctx.t('component.submit_so')}
 			</Button>
 		{/if}
 	{/if}

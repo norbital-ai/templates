@@ -14,9 +14,6 @@ const AttentionHealth = Schema.Struct({
 const ErrorStatus = Schema.Struct({
 	error: Schema.optionalKey(Schema.NullOr(Schema.String))
 });
-const DirectApproval = Schema.Struct({ directApproveOrders: Schema.Literal(true) });
-export const directApprovalEnabled = (configuration: unknown) =>
-	Schema.is(DirectApproval)(configuration);
 const DirectCreditConfig = Schema.Struct({
 	baseCurrency: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	writeAccount: Schema.optionalKey(Schema.NullOr(Schema.String)),

@@ -1503,13 +1503,14 @@ const readReceivablesReport = <E>(reader: ReportReader<E>) =>
 const fetchAgingOrderMatches = <E>(
 	reader: ReportReader<E>,
 	rows: readonly AgingDetail[],
-	canReadTransactions: boolean
+	canReadTransactions: boolean,
+	direction: 'sales' | 'purchasing'
 ) =>
 	Effect.gen(function* () {
 		const bySourceRef = new Map<
 			string,
 			{
-				readonly invoice: Id<'transactions'>;
+				readonly invoice: Id<'transactions'> | null;
 				readonly order: Id<'orders'> | null;
 				readonly order_number: string;
 			}
@@ -1532,6 +1533,7 @@ const fetchAgingOrderMatches = <E>(
 									source: { in: ledgers },
 									kind: { eq: 'invoice' as const },
 									status: { eq: 'issued' as const },
+									order: { is: { direction: { eq: direction } } },
 									reference: { in: batch }
 								},
 								fields: ['source', 'reference', 'order'],
@@ -1545,14 +1547,20 @@ const fetchAgingOrderMatches = <E>(
 				),
 			{ concurrency: 4 }
 		);
-		for (const tx of pages.flat()) {
-			const key = `${tx.source}:${tx.reference}`;
-			if (!bySourceRef.has(key))
-				bySourceRef.set(key, {
-					invoice: tx.id,
-					order: tx.order?.id ?? null,
-					order_number: tx.order?.number ?? ''
-				});
+		// A consolidated bill is still one open item. Avoid attributing its entire
+		// balance or the invoice drill-down to whichever order the database read first.
+		for (const [key, group] of Object.entries(
+			Object.groupBy(pages.flat(), (tx) => `${tx.source}:${tx.reference}`)
+		)) {
+			const first = group?.[0];
+			if (!first || !group) continue;
+			const ids = new Set(group.map((tx) => tx.order?.id));
+			const names = new Set(group.flatMap((tx) => (tx.order?.number ? [tx.order.number] : [])));
+			bySourceRef.set(key, {
+				invoice: group.length === 1 ? first.id : null,
+				order: ids.size === 1 ? (first.order?.id ?? null) : null,
+				order_number: [...names].sort().join(', ')
+			});
 		}
 		return bySourceRef;
 	});
@@ -1562,7 +1570,7 @@ export const enrichAgingOrders = <E>(
 	rows: readonly AgingDetail[],
 	canReadTransactions: boolean
 ): Effect.Effect<AgingDetail[], E | ReportRowsChanged> =>
-	Effect.map(fetchAgingOrderMatches(reader, rows, canReadTransactions), (bySourceRef) => {
+	Effect.map(fetchAgingOrderMatches(reader, rows, canReadTransactions, 'sales'), (bySourceRef) => {
 		if (bySourceRef.size === 0) return [...rows];
 		return rows.map((row): AgingDetail => {
 			if (row.kind !== 'open_item' || row.invoice !== null) return row;
@@ -1572,7 +1580,10 @@ export const enrichAgingOrders = <E>(
 				...row,
 				invoice: match.invoice,
 				order: row.order ?? match.order,
-				order_number: row.order_number || match.order_number
+				order_number:
+					match.order === null && match.order_number
+						? match.order_number
+						: row.order_number || match.order_number
 			};
 		});
 	});
@@ -1582,20 +1593,26 @@ const enrichPayableTransactions = <E>(
 	rows: readonly PayableAgingDetail[],
 	canReadTransactions: boolean
 ): Effect.Effect<PayableAgingDetail[], E | ReportRowsChanged> =>
-	Effect.map(fetchAgingOrderMatches(reader, rows, canReadTransactions), (bySourceRef) => {
-		if (bySourceRef.size === 0) return [...rows];
-		return rows.map((row): PayableAgingDetail => {
-			if (row.kind !== 'open_item' || row.invoice !== null) return row;
-			const match = bySourceRef.get(`${row.ledger}:${row.reference}`);
-			if (!match) return row;
-			return {
-				...row,
-				invoice: match.invoice,
-				order: row.order ?? match.order,
-				order_number: row.order_number || match.order_number
-			};
-		});
-	});
+	Effect.map(
+		fetchAgingOrderMatches(reader, rows, canReadTransactions, 'purchasing'),
+		(bySourceRef) => {
+			if (bySourceRef.size === 0) return [...rows];
+			return rows.map((row): PayableAgingDetail => {
+				if (row.kind !== 'open_item' || row.invoice !== null) return row;
+				const match = bySourceRef.get(`${row.ledger}:${row.reference}`);
+				if (!match) return row;
+				return {
+					...row,
+					invoice: match.invoice,
+					order: row.order ?? match.order,
+					order_number:
+						match.order === null && match.order_number
+							? match.order_number
+							: row.order_number || match.order_number
+				};
+			});
+		}
+	);
 
 /** Enrich AP snapshot invoices with PO numbers from `source_purchase_lines` (`invoice` -> `order_reference` or `upstream` receipt). */
 const enrichPayablesOrders = <E>(
@@ -1621,6 +1638,7 @@ const enrichPayablesOrders = <E>(
 								where: {
 									source: { in: ledgers },
 									kind: { eq: 'invoice' as const },
+									active: { eq: true },
 									reference: { in: batch }
 								},
 								fields: ['source', 'reference', 'order_reference', 'upstream'],
@@ -1634,17 +1652,16 @@ const enrichPayablesOrders = <E>(
 			{ concurrency: 4 }
 		);
 		const invoices = invoicePages.flat();
-		const bySourceRef = new Map<string, string>();
+		const bySourceRef = new Map<string, Set<string>>();
+		const add = (key: string, po: string) => {
+			const names = bySourceRef.get(key) ?? new Set<string>();
+			names.add(po);
+			bySourceRef.set(key, names);
+		};
 		const upstreams = new Set<string>();
-		const refToUpstream = new Map<string, string>();
 		for (const inv of invoices) {
-			const key = `${inv.source}:${inv.reference}`;
-			if (inv.order_reference) {
-				if (!bySourceRef.has(key)) bySourceRef.set(key, inv.order_reference);
-			} else if (inv.upstream && !refToUpstream.has(key)) {
-				upstreams.add(inv.upstream);
-				refToUpstream.set(key, `${inv.source}:${inv.upstream}`);
-			}
+			if (inv.order_reference) add(`${inv.source}:${inv.reference}`, inv.order_reference);
+			else if (inv.upstream) upstreams.add(inv.upstream);
 		}
 		if (upstreams.size > 0) {
 			const receiptPages = yield* Effect.forEach(
@@ -1656,6 +1673,8 @@ const enrichPayablesOrders = <E>(
 								source_purchase_lines: {
 									where: {
 										source: { in: ledgers },
+										kind: { eq: 'receipt' as const },
+										active: { eq: true },
 										external_code: { in: batch }
 									},
 									fields: ['source', 'external_code', 'order_reference'],
@@ -1673,16 +1692,17 @@ const enrichPayablesOrders = <E>(
 				if (rec.order_reference)
 					byReceipt.set(`${rec.source}:${rec.external_code}`, rec.order_reference);
 			}
-			for (const [key, upstreamKey] of refToUpstream) {
-				const po = byReceipt.get(upstreamKey);
-				if (po && !bySourceRef.has(key)) bySourceRef.set(key, po);
+			for (const inv of invoices) {
+				if (inv.order_reference || !inv.upstream) continue;
+				const po = byReceipt.get(`${inv.source}:${inv.upstream}`);
+				if (po) add(`${inv.source}:${inv.reference}`, po);
 			}
 		}
 		if (bySourceRef.size === 0) return [...rows];
 		return rows.map((row): PayableAgingDetail => {
 			if (row.kind !== 'open_item' || row.order_number) return row;
 			const po = bySourceRef.get(`${row.ledger}:${row.reference}`);
-			return po ? { ...row, order_number: po } : row;
+			return po ? { ...row, order_number: [...po].sort().join(', ') } : row;
 		});
 	});
 
@@ -1845,14 +1865,10 @@ export function receivablesDetails(
 	snapshots: readonly ReceivablesSnapshot[],
 	as_of: PlainDate
 ): AgingDetail[] {
-	return snapshots.flatMap((snapshot) =>
-		snapshot.entries.flatMap((entry): AgingDetail[] => {
+	return snapshots.flatMap((snapshot) => {
+		const digits = currencyDigits(snapshot.currency);
+		return snapshot.entries.flatMap((entry): AgingDetail[] => {
 			if (!snapshot.source || entry.business_on > as_of) return [];
-			const digits =
-				new Intl.NumberFormat('en', {
-					style: 'currency',
-					currency: snapshot.currency
-				}).resolvedOptions().maximumFractionDigits ?? 2;
 			const amount = BigDecimal.scale(
 				BigDecimal.round(
 					BigDecimal.sumAll(
@@ -1911,8 +1927,8 @@ export function receivablesDetails(
 					bucket: agingBucket(entry.kingdee_due_on ?? entry.due_on ?? null, as_of)
 				}
 			];
-		})
-	);
+		});
+	});
 }
 export function agingDetails(
 	answer: AgingAnswer,

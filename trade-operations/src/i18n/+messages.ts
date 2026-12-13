@@ -54,11 +54,8 @@ export default messages({
 		'{added} new · {updated} changed · {unchanged} unchanged. Each row uses its own region. Regions affected — {regions}.',
 	'component.price_book_review': 'Import {month} prices in {currency}?',
 	'component.price_book_import': 'Import prices',
-	'component.setup_enabled': 'Enabled',
-	'component.setup_auto_approve': 'Auto-approval for new sales orders',
-	'component.setup_po_approve': 'Auto-approval for new purchase orders',
 	'component.kingdee_draft_detail':
-		'Kingdee last reported an unaudited draft. Enabling auto-approval does not approve existing drafts.',
+		'Kingdee last reported an unaudited draft. Check this legacy draft in Kingdee. New links are audited automatically.',
 	'component.kingdee_snapshot':
 		'Orders show the last status received from Kingdee. Check the connection in Settings → Integrations before acting on a draft.',
 	'component.kingdee_unknown': 'Kingdee status unconfirmed',
@@ -680,6 +677,15 @@ export default messages({
 	'errors.currency_price': 'Enter a price in this order’s currency.',
 	'errors.quantity_positive': 'Quantity must be greater than zero.',
 	'errors.quantity_shipped': 'The quantity cannot go below what has shipped.',
+	'errors.linked_so_line': 'Lines on a linked sales order cannot be removed.',
+	'errors.sales_review_required': 'Submit for approval from a business role.',
+	'errors.review_first': 'An approved order is required before linking to Kingdee.',
+	'errors.review_locked': 'Return the order to draft and resubmit for approval before linking.',
+	'component.submit_so': 'Submit for approval',
+	'component.order_approved': 'Approved · awaiting link',
+	'component.revise_order': 'Return to draft',
+	'models.orders.fields.reviewed': 'Order reviewed',
+	'component.sync_kingdee_bulk_hint': 'Only approved orders can be linked.',
 	'errors.line_shipped': 'A line with goods shipped cannot be removed.',
 	'errors.kingdee_ended': 'Kingdee has closed or voided this order, so it takes no more changes.',
 	'errors.po_audited':
@@ -842,7 +848,6 @@ export default messages({
 	'errors.contact_party': "Choose one of the party's contacts.",
 	'errors.lines_pending': "A line is waiting for a commercial manager's approval.",
 	'component.sync_kingdee': 'Link to Kingdee',
-	'component.sync_kingdee_bulk_hint': 'Link selected draft orders to Kingdee.',
 	'component.sync_no_drafts_selected': 'Select at least one active draft order to link to Kingdee.',
 	'component.orders_not_linked': '{count} of {total} orders not linked to Kingdee',
 	'component.not_linked_hint': 'Open an order to fix it, then link it again.',
@@ -1138,10 +1143,7 @@ export default messages({
 		'Kingdee approver user ID (direct approve)',
 	'integrations.kingdee.configuration.fields.defaultEmployeeId':
 		'Kingdee employee ID for orders whose salesperson has no profile here',
-	'integrations.kingdee.configuration.fields.directApproveOrders':
-		'Auto-approve new sales orders in Kingdee',
-	'integrations.kingdee.configuration.fields.directApprovePurchaseOrders':
-		'Auto-approve new purchase orders in Kingdee',
+
 	'integrations.kingdee.configuration.fields.directWriteCreditLimit':
 		'Write approved credit limit changes directly to Kingdee ICCreditObject',
 	'errors.kingdee_id_invalid': 'Enter a positive numeric Kingdee internal ID.',
@@ -1206,7 +1208,6 @@ export default messages({
 	'reports.credit.not_due': 'Not due',
 	'reports.aging.related_receivable': 'Related-party receivable',
 	'reports.sales.total_quantity': 'Quantity',
-	'component.kingdee_approve': 'Approve in Kingdee',
 	'component.kingdee_void': 'Void in Kingdee',
 	'component.kingdee_close': 'Close in Kingdee',
 	'errors.kingdee_status_order_unlinked':
@@ -1359,10 +1360,7 @@ export default messages({
 		'The Kingdee user orders are audited as. Empty: the biller.',
 	'integrations.kingdee.configuration.help.defaultEmployeeId':
 		'Who owns an order whose Kingdee salesperson has no profile here. Empty: such an order waits.',
-	'integrations.kingdee.configuration.help.directApproveOrders':
-		'When you first link a new sales order, Kingdee records the approval in the same write. Existing drafts and purchase orders are unchanged.',
-	'integrations.kingdee.configuration.help.directApprovePurchaseOrders':
-		'Approve a new purchase order on first link. Existing drafts stay unchanged. Edit approved orders in Kingdee.',
+
 	'integrations.kingdee.configuration.help.directWriteCreditLimit':
 		'On: an approved limit or one-time release changes the limit in Kingdee. Off: someone sets it there.',
 	'integrations.kingdee.configuration.help.currencyBindings':

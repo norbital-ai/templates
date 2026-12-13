@@ -1,13 +1,13 @@
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { followUpOrders } from '../src/app/operations/dashboard/kingdee-follow-up.js';
-import { directApprovalEnabled } from '../src/integration/kingdee/connection-status.js';
 import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import {
 	directApprovedSalesOrderSql,
 	sourceOrderSql
 } from '../src/integration/kingdee/submission.js';
 import {
+	approveOrder,
 	bindKingdeeOwner,
 	committed,
 	confirm,
@@ -173,21 +173,16 @@ it.live('a local edit leaves what Kingdee changed on the order meanwhile', () =>
 		expect(
 			(yield* read()).order_lines.rows.map((row) => Number(row.total)).sort((a, b) => a - b)
 		).toEqual([13.56, 15.82, 27.12]);
-		// a line deleted here leaves Kingdee's order, and no other does
-		const lines = (yield* read()).order_lines.rows;
-		const gone = lines.find((row) => row.source_entry_id === '2');
+		// Even an administrator cannot remove an unshipped line from a linked SO.
+		const gone = (yield* read()).order_lines.rows.find((row) => row.source_entry_id === '2');
 		if (!gone) throw new Error('The second line is required');
-		setEntries([
-			...entries(),
-			{ ...third, __key: '00000000000000099998', detail_id: '99998', entry_id: '4' }
-		]);
-		yield* as.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', gone.id) }] });
-		yield* t.deliver();
 		expect(
-			entries()
-				.map((row) => row.entry_id)
-				.sort()
-		).toEqual(['1', '3', '4']);
+			yield* Effect.flip(
+				as.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', gone.id) }] })
+			)
+		).toMatchObject({ key: 'errors.linked_so_line' });
+		yield* t.deliver();
+		expect(entries()).toHaveLength(3);
 	})
 );
 
@@ -403,7 +398,7 @@ it.live(
 		})
 );
 
-it.live('an unaudited SO created by confirm reads its Kingdee identity back', () =>
+it.live('an audited SO created by confirm reads its Kingdee identity back', () =>
 	Effect.gen(function* () {
 		const fixture = kingdeeFixture();
 		const t = yield* workspace({ source: fixture.request });
@@ -413,7 +408,7 @@ it.live('an unaudited SO created by confirm reads its Kingdee identity back', ()
 		yield* t.pull('orders');
 		const order = (yield* as.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } }))
 			.orders.rows[0];
-		expect(order?.kingdee).toMatchObject({ status: 'draft', version: '000' });
+		expect(order?.kingdee).toMatchObject({ status: 'issued', version: '000' });
 	})
 );
 
@@ -613,35 +608,9 @@ it.live('a line Kingdee has shipped from keeps at least that quantity, and stays
 	})
 );
 
-it.live('a line deleted locally leaves the SO; a voided or closed SO shows on the order', () =>
+it.live('a voided or closed SO shows on the order', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
-		const added = committed(
-			'order_lines',
-			yield* s.as.act({
-				'order_lines.create': [
-					{
-						order: s.sale.order,
-						product: s.sale.product,
-						quantity: '4',
-						unit_price: '2',
-						discount_pct: '0',
-						tax_rate: '13'
-					}
-				]
-			})
-		);
-		yield* s.t.deliver();
-		yield* s.pull;
-		expect(s.entries()).toHaveLength(2);
-		committed(
-			'order_lines',
-			yield* s.as.act({ 'order_lines.delete': [{ target: yield* s.t.at('order_lines', added) }] })
-		);
-		yield* s.t.deliver();
-		expect(s.entries().map((row) => row.entry_id)).toEqual(['1']);
-		yield* s.pull;
-		expect((yield* s.read()).order_lines.rows.map((row) => row.id)).toEqual([s.sale.line]);
 		s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) =>
 			row.fid === s.fid ? { ...row, closed: 1 } : row
 		);
@@ -857,7 +826,7 @@ it.live('an order Kingdee holds in no readable way stops only itself', () =>
 			orders: { where: { id: { in: [good.order, bad.order] } }, fields: ['kingdee'] }
 		});
 		expect(orders.rows.find((row) => row.id === good.order)?.kingdee).toMatchObject({
-			status: 'draft'
+			status: 'issued'
 		});
 		expect(orders.rows.find((row) => row.id === bad.order)?.kingdee).toBeNull();
 	})
@@ -988,56 +957,54 @@ it.live('every Kingdee-updated header and line field appears in Trade Operations
 	})
 );
 
-it.live(
-	'every two-way line edit (price, discount, tax, add, delete) amends Kingdee and reads back',
-	() =>
-		Effect.gen(function* () {
-			const fixture = kingdeeFixture(twoProductCatalogue);
-			const t = yield* workspace({ source: fixture.request });
-			const as = yield* t.as(t.admin);
-			const sale = yield* kingdeeSale(t, fixture);
-			yield* t.deliver();
-			const fid = [...fixture.submissions.values()].at(-1)?.remote;
-			if (!fid) throw new Error('The writer must create the SO');
-			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
-				row.fid === fid ? { ...row, checker: '701', checked_on: '2026-10-10' } : row
-			);
-			yield* t.pull('products');
-			yield* t.pull('orders');
-			yield* t.pull('order_lines');
+it.live('price, discount and tax amend Kingdee while atomic line replacement is refused', () =>
+	Effect.gen(function* () {
+		const fixture = kingdeeFixture(twoProductCatalogue);
+		const t = yield* workspace({ source: fixture.request });
+		const as = yield* t.as(t.admin);
+		const sale = yield* kingdeeSale(t, fixture);
+		yield* t.deliver();
+		const fid = [...fixture.submissions.values()].at(-1)?.remote;
+		if (!fid) throw new Error('The writer must create the SO');
+		fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
+			row.fid === fid ? { ...row, checker: '701', checked_on: '2026-10-10' } : row
+		);
+		yield* t.pull('products');
+		yield* t.pull('orders');
+		yield* t.pull('order_lines');
 
-			// 1. Update quantity, unit_price, discount_pct and tax_rate on existing line (effective price = 9)
-			committed(
-				'order_lines',
-				yield* as.act({
-					'order_lines.update': [
-						{
-							target: yield* t.at('order_lines', sale.line),
-							set: { quantity: '5', unit_price: '10', discount_pct: '10', tax_rate: '6' }
-						}
-					]
-				})
-			);
-			yield* t.deliver();
-			let entries = (fixture.tables.SEOrderEntry ?? []).filter((row) => row.fid === fid);
-			expect(entries).toHaveLength(1);
-			expect(sameDecimal(String(entries[0]?.quantity), '5')).toBe(true);
-			expect(sameDecimal(String(entries[0]?.unit_price), '9')).toBe(true);
-			expect(sameDecimal(String(entries[0]?.tax_rate), '6')).toBe(true);
-			expect(sameDecimal(String(entries[0]?.net_amount), '45')).toBe(true);
-			expect(sameDecimal(String(entries[0]?.tax_amount), '2.7')).toBe(true);
-			expect(sameDecimal(String(entries[0]?.gross_amount), '47.7')).toBe(true);
-			expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.version).toBe('001');
-			expect(fixture.tables.ICOrderAlter).toHaveLength(1);
+		// 1. Update quantity, unit_price, discount_pct and tax_rate on existing line (effective price = 9)
+		committed(
+			'order_lines',
+			yield* as.act({
+				'order_lines.update': [
+					{
+						target: yield* t.at('order_lines', sale.line),
+						set: { quantity: '5', unit_price: '10', discount_pct: '10', tax_rate: '6' }
+					}
+				]
+			})
+		);
+		yield* t.deliver();
+		let entries = (fixture.tables.SEOrderEntry ?? []).filter((row) => row.fid === fid);
+		expect(entries).toHaveLength(1);
+		expect(sameDecimal(String(entries[0]?.quantity), '5')).toBe(true);
+		expect(sameDecimal(String(entries[0]?.unit_price), '9')).toBe(true);
+		expect(sameDecimal(String(entries[0]?.tax_rate), '6')).toBe(true);
+		expect(sameDecimal(String(entries[0]?.net_amount), '45')).toBe(true);
+		expect(sameDecimal(String(entries[0]?.tax_amount), '2.7')).toBe(true);
+		expect(sameDecimal(String(entries[0]?.gross_amount), '47.7')).toBe(true);
+		expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.version).toBe('001');
+		expect(fixture.tables.ICOrderAlter).toHaveLength(1);
 
-			// 2. Replace product line atomically: add product 302 and remove old line 1
-			const secondProduct = (yield* as.query({
-				products: { where: { external_code: { eq: '302' } }, limit: 1 }
-			})).products.rows[0]?.id;
-			if (!secondProduct) throw new Error('Second product required');
-			const added = committed(
-				'order_lines',
-				yield* as.act({
+		// A composite write cannot smuggle in a deletion or commit the other half.
+		const secondProduct = (yield* as.query({
+			products: { where: { external_code: { eq: '302' } }, limit: 1 }
+		})).products.rows[0]?.id;
+		if (!secondProduct) throw new Error('Second product required');
+		expect(
+			yield* Effect.flip(
+				as.act({
 					'order_lines.create': [
 						{
 							order: sale.order,
@@ -1050,28 +1017,16 @@ it.live(
 					],
 					'order_lines.delete': [{ target: yield* t.at('order_lines', sale.line) }]
 				})
-			);
-			yield* t.deliver();
-			entries = (fixture.tables.SEOrderEntry ?? []).filter((row) => row.fid === fid);
-			expect(entries).toHaveLength(1);
-			expect(entries[0]).toMatchObject({ entry_id: '2', item_id: '302' });
-			expect(sameDecimal(String(entries[0]?.quantity), '4')).toBe(true);
-			expect(sameDecimal(String(entries[0]?.unit_price), '20')).toBe(true);
-			expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.version).toBe('002');
-			expect(fixture.tables.ICOrderAlter).toHaveLength(2);
-
-			yield* t.pull('orders');
-			yield* t.pull('order_lines');
-			const after = yield* as.query({
-				orders: { where: { id: { eq: sale.order } }, limit: 1 },
+			)
+		).toMatchObject({ key: 'errors.linked_so_line' });
+		yield* t.deliver();
+		expect(
+			(yield* as.query({
 				order_lines: { where: { order: { eq: sale.order } } }
-			});
-			expect(after.orders.rows[0]?.kingdee).toMatchObject({ version: '002' });
-			expect(after.order_lines.rows).toMatchObject([
-				{ id: added, source_entry_id: '2', product: secondProduct }
-			]);
-			expect(after.order_lines.rows[0]?.$sync?.kingdee?.status).toBe('ok');
-		})
+			})).order_lines.rows.map((l) => l.id)
+		).toEqual([sale.line]);
+		expect(fixture.tables.ICOrderAlter).toHaveLength(1);
+	})
 );
 
 it.live(
@@ -1333,6 +1288,10 @@ it.live('an unaudited SO takes a local line change in place, with no version or 
 		const as = yield* t.as(t.admin);
 		const sale = yield* kingdeeSale(t, fixture);
 		yield* t.deliver();
+		// Simulate an existing order unaudited outside the workspace.
+		fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row, i, rows) =>
+			i === rows.length - 1 ? { ...row, checker: '0', checked_on: null } : row
+		);
 		yield* t.pull('orders');
 		yield* t.pull('order_lines');
 		yield* setQuantity(t, sale.line, '15');
@@ -1574,6 +1533,10 @@ it.live(
 			const as = yield* t.as(t.admin);
 			const sale = yield* kingdeeSale(t, fixture);
 			yield* t.deliver();
+			// Simulate an existing order unaudited outside the workspace.
+			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row, i, rows) =>
+				i === rows.length - 1 ? { ...row, checker: '0', checked_on: null } : row
+			);
 			const fid = [...fixture.submissions.values()].at(-1)?.remote;
 			if (!fid) throw new Error('Expected submitted SO');
 			yield* t.pull('orders');
@@ -1766,6 +1729,10 @@ it.live(
 
 			const sale1 = yield* kingdeeSale(t, fixture);
 			yield* t.deliver();
+			// Simulate an existing order unaudited outside the workspace.
+			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row, i, rows) =>
+				i === rows.length - 1 ? { ...row, checker: '0', checked_on: null } : row
+			);
 			const fid1 = [...fixture.submissions.values()].at(-1)?.remote;
 			if (!fid1) throw new Error('Expected first SO');
 			yield* t.pull('orders');
@@ -1817,6 +1784,10 @@ it.live(
 			// Second unaudited SO voided by manager -> status becomes void
 			const sale2 = yield* kingdeeSale(t, fixture);
 			yield* t.deliver();
+			// Simulate an existing order unaudited outside the workspace.
+			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row, i, rows) =>
+				i === rows.length - 1 ? { ...row, checker: '0', checked_on: null } : row
+			);
 			const fid2 = [...fixture.submissions.values()].at(-1)?.remote;
 			if (!fid2) throw new Error('Expected second SO');
 			yield* t.pull('orders');
@@ -1899,6 +1870,10 @@ it.live(
 			const as = yield* t.as(t.admin);
 			const sale = yield* kingdeeSale(t, fixture);
 			yield* t.deliver();
+			// Simulate an existing order unaudited outside the workspace.
+			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row, i, rows) =>
+				i === rows.length - 1 ? { ...row, checker: '0', checked_on: null } : row
+			);
 			const fid = [...fixture.submissions.values()].at(-1)?.remote;
 			if (!fid) throw new Error('Expected submitted SO');
 			yield* t.pull('orders');
@@ -1982,7 +1957,7 @@ it.live('a missing settlement blocks confirmation while the order is still an ed
 );
 
 it.live(
-	'new sales orders read back as audited in one write when enabled, without auditing older drafts',
+	'new sales orders always read back as audited in one write, without auditing older drafts',
 	() =>
 		Effect.gen(function* () {
 			const fixture = kingdeeFixture();
@@ -1990,11 +1965,14 @@ it.live(
 			const admin = yield* t.as(t.admin);
 			const old = yield* kingdeeSale(t, fixture);
 			yield* t.deliver();
+			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) => ({
+				...row,
+				checker: '0',
+				checked_on: null
+			}));
 			yield* t.pull('orders');
 			const fresh = yield* kingdeeDraft(t, fixture);
-			const setup = { ...fixture.configuration(), directApproveOrders: true, approverId: '88' };
-			expect(directApprovalEnabled(fixture.configuration())).toBe(false);
-			expect(directApprovalEnabled(setup)).toBe(true);
+			const setup = { ...fixture.configuration(), approverId: '88' };
 			yield* admin.act({
 				'sys_integration.update': [
 					{
@@ -2010,7 +1988,7 @@ it.live(
 			const direct = fixture.calls.filter(
 				(op) => op.op === 'call' && op.arguments.stmt === directApprovedSalesOrderSql
 			);
-			expect(direct).toHaveLength(1);
+			expect(direct).toHaveLength(2);
 			expect(fixture.submissions.size).toBe(2);
 			const saved = [...fixture.submissions.values()].find(
 				(item) => item.header.FCheckerID === '88'
@@ -2049,7 +2027,7 @@ it.live('a commercial manager cannot delete an issued linked SO header', () =>
 	})
 );
 
-it.live('a commercial manager can remove an unshipped added line from a linked SO', () =>
+it.live('a commercial manager cannot remove an unshipped added line from a linked SO', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
 		const manager = yield* s.t.as(s.t.member(['manager']));
@@ -2071,15 +2049,71 @@ it.live('a commercial manager can remove an unshipped added line from a linked S
 		yield* s.t.deliver();
 		yield* s.pull;
 		expect(s.entries()).toHaveLength(2);
-		committed(
-			'order_lines',
-			yield* manager.act({
-				'order_lines.delete': [{ target: yield* s.t.at('order_lines', added) }]
+		expect(
+			yield* Effect.flip(
+				manager.act({ 'order_lines.delete': [{ target: yield* s.t.at('order_lines', added) }] })
+			)
+		).toMatchObject({ key: 'errors.linked_so_line' });
+		yield* s.t.deliver();
+		expect(s.entries()).toHaveLength(2);
+		yield* s.pull;
+		expect((yield* s.read()).order_lines.rows.map((r) => r.id)).toContain(added);
+	})
+);
+
+it.live('approval alone never submits an SO and revisions require fresh approval', () =>
+	Effect.gen(function* () {
+		const fixture = kingdeeFixture();
+		const t = yield* workspace({ source: fixture.request });
+		const admin = yield* t.as(t.admin);
+		const { order, line } = yield* kingdeeDraft(t, fixture);
+		const link = () =>
+			Effect.gen(function* () {
+				return yield* admin.act({
+					'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+				});
+			});
+		expect(yield* Effect.flip(link())).toMatchObject({ key: 'errors.review_first' });
+		yield* Effect.flip(
+			admin.act({
+				'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
 			})
 		);
-		yield* s.t.deliver();
-		expect(s.entries().map((row) => row.entry_id)).toEqual(['1']);
-		yield* s.pull;
-		expect((yield* s.read()).order_lines.rows.map((row) => row.id)).toEqual([s.sale.line]);
+		yield* approveOrder(t, order);
+		yield* t.deliver();
+		expect(fixture.submissions.size).toBe(0);
+		expect(
+			yield* Effect.flip(
+				admin.act({
+					'order_lines.update': [
+						{ target: yield* t.at('order_lines', line), set: { quantity: '15' } }
+					]
+				})
+			)
+		).toMatchObject({ key: 'errors.review_locked' });
+		yield* Effect.flip(
+			admin.act({
+				'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }],
+				'order_lines.update': [
+					{ target: yield* t.at('order_lines', line), set: { quantity: '15' } }
+				]
+			})
+		);
+		yield* admin.act({
+			'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: false } }]
+		});
+		yield* Effect.flip(link());
+		yield* approveOrder(t, order);
+		yield* t.deliver();
+		expect(fixture.submissions.size).toBe(0);
+		committed('orders', yield* link());
+		yield* t.deliver();
+		expect(fixture.submissions.size).toBe(1);
+		expect(Number(fixture.tables.SEOrder?.at(-1)?.checker)).toBeGreaterThan(0);
+		expect(
+			yield* Effect.flip(
+				admin.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', line) }] })
+			)
+		).toMatchObject({ key: 'errors.linked_so_line' });
 	})
 );

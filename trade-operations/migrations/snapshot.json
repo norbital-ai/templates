@@ -1409,6 +1409,11 @@
 					"many": true,
 					"optional": true
 				},
+				"reviewed": {
+					"default": false,
+					"hidden": true,
+					"kind": "bool"
+				},
 				"source_order_key": {
 					"hidden": true,
 					"kind": "text",

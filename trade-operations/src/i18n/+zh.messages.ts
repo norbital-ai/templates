@@ -51,11 +51,8 @@ export default messages({
 		'按表内库位导入，涉及 {regions} 个区域。新增 {added} 条，修改 {updated} 条，未变化 {unchanged} 条。',
 	'component.price_book_review': '导入 {month} 的 {currency} 底价？',
 	'component.price_book_import': '导入底价',
-	'component.setup_enabled': '已启用',
-	'component.setup_auto_approve': '新销售订单自动审核',
-	'component.setup_po_approve': '新采购订单自动审核',
 	'component.kingdee_draft_detail':
-		'金蝶中该订单仍为未审核草稿。开启自动审核不会追溯审核已有草稿。',
+		'金蝶中该订单仍为未审核草稿。请在金蝶中核对历史草稿。新关联的订单将自动审核。',
 	'component.kingdee_snapshot':
 		'订单显示上次从金蝶读取的状态。处理草稿前，请先在设置 → 集成检查连接。',
 	'component.kingdee_unknown': '金蝶状态待确认',
@@ -569,6 +566,15 @@ export default messages({
 	'errors.currency_price': '请按此订单的币种填写价格。',
 	'errors.quantity_positive': '数量必须大于零。',
 	'errors.quantity_shipped': '数量不能少于已发货数量。',
+	'errors.linked_so_line': '销售订单关联后不能删除明细。',
+	'errors.sales_review_required': '请使用业务账号提交审批。',
+	'errors.review_first': '审批通过后才能关联金蝶。',
+	'errors.review_locked': '请先撤回审批结果，再修改订单并重新提交。',
+	'component.submit_so': '提交审批',
+	'component.order_approved': '已批准，待关联',
+	'component.revise_order': '返回草稿',
+	'models.orders.fields.reviewed': '订单审批通过',
+	'component.sync_kingdee_bulk_hint': '仅关联已批准的订单。',
 	'errors.line_shipped': '已发货的明细不能删除。',
 	'errors.kingdee_ended': '该订单在金蝶中已关闭或作废，不能再更改。',
 	'errors.po_audited': '该采购订单已在金蝶审核。请在金蝶中修改，或先在金蝶反审核。',
@@ -841,7 +847,6 @@ export default messages({
 	'errors.contact_party': '请选择该往来单位的联系人。',
 	'errors.lines_pending': '有订单行正在等待商务经理审批。',
 	'component.sync_kingdee': '关联至金蝶',
-	'component.sync_kingdee_bulk_hint': '将选中的草稿订单批量关联至金蝶。',
 	'component.sync_no_drafts_selected': '请至少选择一张未归档的草稿订单再关联至金蝶。',
 	'component.orders_not_linked': '{total} 张订单中有 {count} 张未关联至金蝶',
 	'component.not_linked_hint': '打开订单处理后，再重新关联。',
@@ -1125,9 +1130,7 @@ export default messages({
 	'integrations.kingdee.configuration.fields.approverId': '金蝶审核人内码（直接审核）',
 	'integrations.kingdee.configuration.fields.defaultEmployeeId':
 		'默认业务员内码（业务员在此无档案的订单）',
-	'integrations.kingdee.configuration.fields.directApproveOrders': '在金蝶自动审核新建销售订单',
-	'integrations.kingdee.configuration.fields.directApprovePurchaseOrders':
-		'在金蝶自动审核新建采购订单',
+
 	'integrations.kingdee.configuration.fields.directWriteCreditLimit':
 		'将已批准的信用额度调整直接写入金蝶 ICCreditObject',
 	'errors.kingdee_id_invalid': '请输入正整数形式的金蝶内码。',
@@ -1185,7 +1188,6 @@ export default messages({
 	'reports.credit.not_due': '未逾期',
 	'reports.aging.related_receivable': '关联方应收',
 	'reports.sales.total_quantity': '数量',
-	'component.kingdee_approve': '在金蝶审核',
 	'component.kingdee_void': '在金蝶作废',
 	'component.kingdee_close': '在金蝶关闭',
 	'errors.kingdee_status_order_unlinked': '订单必须先关联至金蝶，才能变更金蝶状态。',
@@ -1303,10 +1305,7 @@ export default messages({
 	'integrations.kingdee.configuration.help.approverId': '在金蝶中审核订单的用户。留空则为制单人。',
 	'integrations.kingdee.configuration.help.defaultEmployeeId':
 		'金蝶业务员在此没有档案时，订单归谁。留空则该订单等待。',
-	'integrations.kingdee.configuration.help.directApproveOrders':
-		'首次关联新销售订单时，系统会在写入金蝶的同时完成审核。已有草稿及采购订单不受影响。',
-	'integrations.kingdee.configuration.help.directApprovePurchaseOrders':
-		'首次关联新采购订单时同时完成审核。已有草稿不受影响。审核后如需修改，请在金蝶中处理。',
+
 	'integrations.kingdee.configuration.help.directWriteCreditLimit':
 		'开启后，批准的额度或一次性放行会修改金蝶额度；关闭则需在金蝶手动修改。',
 	'integrations.kingdee.configuration.help.currencyBindings': '各币种的金蝶 ID（JSON）。',

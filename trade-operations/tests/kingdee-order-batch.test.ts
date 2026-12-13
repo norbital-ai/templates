@@ -12,8 +12,8 @@ import {
 	type SourceOrderBindings
 } from '../src/integration/kingdee/order-batch.js';
 import {
-	purchaseOrderSql,
-	sourceOrderSql,
+	directApprovedPurchaseOrderSql as purchaseOrderSql,
+	directApprovedSalesOrderSql as sourceOrderSql,
 	sourceOrderUuid,
 	submitOrder
 } from '../src/integration/kingdee/submission.js';

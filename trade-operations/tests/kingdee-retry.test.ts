@@ -26,8 +26,7 @@ for (const direction of ['sales', 'purchasing'] as const) {
 					...base,
 					configuration: (purchasing = false) => ({
 						...base.configuration(purchasing),
-						directApproveOrders: sales,
-						directApprovePurchaseOrders: !sales,
+
 						approverId: '88'
 					})
 				};
@@ -94,14 +93,14 @@ for (const direction of ['sales', 'purchasing'] as const) {
 	}
 }
 
-it.live('a preexisting sales-only approval setting leaves new purchase orders unaudited', () =>
+it.live('purchase orders always arrive audited even without any approval switches', () =>
 	Effect.gen(function* () {
 		const base = kingdeeFixture();
 		const fixture = {
 			...base,
 			configuration: (purchasing = false) => ({
 				...base.configuration(purchasing),
-				directApproveOrders: true,
+
 				approverId: '88'
 			})
 		};
@@ -109,7 +108,7 @@ it.live('a preexisting sales-only approval setting leaves new purchase orders un
 		yield* kingdeePurchase(t, fixture);
 		yield* t.deliver();
 		expect(fixture.tables.POOrder).toHaveLength(1);
-		expect(fixture.tables.POOrder?.[0]?.checker).toBe('0');
-		expect(fixture.tables.POOrder?.[0]?.checked_on).toBeNull();
+		expect(fixture.tables.POOrder?.[0]?.checker).toBe('88');
+		expect(fixture.tables.POOrder?.[0]?.checked_on).toBeTruthy();
 	})
 );

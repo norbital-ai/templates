@@ -30,6 +30,7 @@ const ownedSale = Effect.fnUntraced(function* () {
 	yield* t.deliver();
 	const submission = [...source.submissions.values()].at(-1);
 	if (!submission) throw new Error('The native outbox must create a source sales order');
+	replaceHeader(source, 'SEOrder', submission.remote, { checker: '0', checked_on: null });
 	yield* t.pull('orders');
 	replaceHeader(source, 'SEOrder', submission.remote, { checker: '701', checked_on: '2026-10-26' });
 	const confirmed = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders

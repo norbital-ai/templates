@@ -540,6 +540,30 @@ test.live(
 				}
 			]);
 
+			// Same reference on two SOs and a PO. The AR balance must appear once and never point to the PO.
+			const other = yield* draft(t);
+			const purchaseWithSameRef = yield* draft(t, 'purchasing');
+			for (const sale of [other, purchaseWithSameRef]) {
+				yield* confirm(t, sale.order);
+				yield* sourceTransaction(t, sale, yield* sourceOrder(t, sale.order));
+			}
+			const second = firstRow(
+				(yield* as.query({ orders: { where: { id: { eq: other.order } }, fields: ['number'] } }))
+					.orders.rows
+			);
+			const combined = yield* readAgingAt(as, PlainDate.make('2026-11-30'), true, {
+				transactions: true,
+				integrations: true
+			});
+			expect(combined.rows).toMatchObject([
+				{
+					order: null,
+					invoice: null,
+					order_number: [orderRow.number, second.number].sort().join(', '),
+					balance: '120.00'
+				}
+			]);
+
 			yield* t.syncs.write('source_purchase_lines.sync.receipts', [
 				{
 					source: 'kingdee',

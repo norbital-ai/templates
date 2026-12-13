@@ -1,3 +1,4 @@
+import { approveOrder } from './kit.js';
 import { createHash } from 'node:crypto';
 import { expect, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
@@ -485,6 +486,7 @@ it.live(
 					]
 				})
 			);
+			yield* approveOrder(s.t, order);
 			committed(
 				'orders',
 				yield* s.salesAs.act({
@@ -1845,6 +1847,7 @@ it.live(
 					]
 				})
 			);
+			yield* approveOrder(s.t, order);
 			committed(
 				'orders',
 				yield* s.salesAs.act({

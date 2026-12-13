@@ -42,6 +42,11 @@ const statusSetup = Effect.fnUntraced(function* (
 	const admin = yield* t.as(t.admin);
 	const sale = yield* kingdeeSale(t, fixture);
 	yield* t.deliver();
+	fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) => ({
+		...row,
+		checker: '0',
+		checked_on: null
+	}));
 	yield* t.pull('orders');
 	const kingdee = () =>
 		admin

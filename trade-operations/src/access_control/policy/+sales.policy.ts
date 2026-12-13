@@ -115,10 +115,12 @@ export default policy({
 					return (yield* floorReview(ctx, lines)) ? yield* review(ctx, 'manager') : ctx.allow();
 				}
 			},
-			// an own order's edits and its sync to Kingdee are direct; a line below its floor may need a manager
+			// Every new SO needs an independent decision, even above the floor.
 			update: {
 				verdict: function* (changes, ctx) {
 					yield* scopedOrders(changes, ctx, ownSales(ctx), 'errors.sales_scope');
+					if (changes.some(({ set }) => set.reviewed === true))
+						return yield* review(ctx, 'manager');
 					return (yield* floorReview(ctx, yield* orderFloorLines(ctx, changes)))
 						? yield* review(ctx, 'manager')
 						: ctx.allow();

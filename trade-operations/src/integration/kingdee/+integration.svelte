@@ -6,7 +6,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Popover, Form, Icon, RecordShell } from '@norbital-ai/ui';
 	import { Stack, Surface } from '@norbital-ai/ui/layout';
-	import { directApprovalEnabled, kingdeeDirectCreditWrite } from './connection-status.js';
+	import { kingdeeDirectCreditWrite } from './connection-status.js';
 	import { orderSetup, orderSetupMessage, kingdeeCreditAccount } from './configuration.js';
 	import {
 		kingdeeIntegrationRead,
@@ -141,14 +141,6 @@
 								? ctx.t('component.setup_configured')
 								: ctx.t(orderSetupMessage(setup.field))}
 						</dd>
-						<dt>{ctx.t('component.setup_auto_approve')}</dt>
-						<dd>
-							{ctx.t(
-								directApprovalEnabled(row.configuration)
-									? 'component.setup_enabled'
-									: 'component.setup_off'
-							)}
-						</dd>
 						<dt>{ctx.t('component.purchase_orders')}</dt>
 						<dd>
 							{setup.kind === 'ready' && setup.purchasing
@@ -156,16 +148,6 @@
 								: ctx.t(
 										orderSetupMessage(setup.kind === 'incomplete' ? setup.field : 'purchaseAccount')
 									)}
-						</dd>
-						<dt>{ctx.t('component.setup_po_approve')}</dt>
-						<dd>
-							{ctx.t(
-								setup.kind === 'ready' &&
-									setup.purchasing &&
-									setup.config.directApprovePurchaseOrders
-									? 'component.setup_enabled'
-									: 'component.setup_off'
-							)}
 						</dd>
 						<dt>{ctx.t('component.setup_credit')}</dt>
 						<dd>{ctx.t(credit ? 'component.setup_configured' : 'component.setup_off')}</dd>

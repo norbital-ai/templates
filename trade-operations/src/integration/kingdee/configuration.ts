@@ -57,9 +57,6 @@ export const kingdeeConfiguration = {
 	approverId: { kind: 'text', optional: true },
 	/** Whose profile owns an order Kingdee gives to someone with no profile here; unset, such an order waits. */
 	defaultEmployeeId: { kind: 'text', optional: true },
-	directApproveOrders: { kind: 'bool', default: false },
-	// Existing ledgers explicitly enabled sales only. Purchasing needs its own grant.
-	directApprovePurchaseOrders: { kind: 'bool', optional: true },
 	directWriteCreditLimit: { kind: 'bool', default: false },
 	currencyBindings: {
 		kind: 'text',
@@ -171,9 +168,7 @@ const WriteSettings = Schema.Struct({
 	baseCurrency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
 	branchNo: Schema.NonEmptyString.check(Schema.isMaxLength(20)),
 	billerId: PositiveId,
-	approverId: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	directApproveOrders: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-	directApprovePurchaseOrders: Schema.optionalKey(Schema.NullOr(Schema.Boolean))
+	approverId: Schema.optionalKey(Schema.NullOr(Schema.String))
 });
 const problem = (
 	field:
@@ -197,11 +192,7 @@ export function orderSetup(raw: unknown) {
 	const settings = Schema.decodeUnknownResult(WriteSettings)(raw);
 	if (Result.isFailure(settings)) return problem('baseCurrency');
 	const config = settings.success;
-	if (
-		(config.directApproveOrders || config.directApprovePurchaseOrders) &&
-		config.approverId?.trim() &&
-		!Schema.is(PositiveId)(config.approverId.trim())
-	)
+	if (config.approverId?.trim() && !Schema.is(PositiveId)(config.approverId.trim()))
 		return problem('approverId');
 	const currencies = Schema.decodeUnknownResult(Schema.fromJsonString(CurrencyBindings))(
 		raw.currencyBindings

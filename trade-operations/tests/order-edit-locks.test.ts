@@ -92,9 +92,10 @@ describe('Kingdee order and line edit locks', () => {
 		expect(orderShipmentEditable(auditedSo)).toBe(true);
 	});
 
-	it('locks deleting lines with shipped quantity', () => {
-		expect(canDeleteOrderLine(baseOrder, '0')).toBe(true);
-		expect(canDeleteOrderLine(baseOrder, null)).toBe(true);
+	it('locks every linked SO line and preserves draft correction', () => {
+		expect(canDeleteOrderLine(baseOrder, '0')).toBe(false);
+		expect(canDeleteOrderLine({ ...baseOrder, status: 'draft', kingdee: null }, '0')).toBe(true);
+		expect(canDeleteOrderLine(baseOrder, null)).toBe(false);
 		expect(canDeleteOrderLine(baseOrder, '5')).toBe(false);
 	});
 });

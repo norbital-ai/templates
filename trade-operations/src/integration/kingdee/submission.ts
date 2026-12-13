@@ -325,7 +325,7 @@ export const directApprovedPurchaseOrderSql = orderSql('purchasing', true);
 const lineBasis = (previous: NonNullable<OrderPayload['previous']>) =>
 	`<order fid="${escape(previous.source_id)}"><items>${previous.lines.map((line) => `<item FEntryID="${escape(line.entry)}" FItemID="${escape(line.item)}" FQty="${escape(line.quantity)}" FAmount="${escape(line.net)}"/>`).join('')}</items></order>`;
 
-/** Creates the SO or PO, unaudited unless the ledger approves orders directly, or changes it; polling observes source approval. */
+/** New SOs and POs are issued atomically. Never audit a pre-existing order as a side effect of editing it. */
 export const submitOrder = Effect.fnUntraced(function* (
 	payload: OrderPayload,
 	ctx: DatabaseContext & { readonly configuration: unknown }
@@ -374,9 +374,7 @@ export const submitOrder = Effect.fnUntraced(function* (
 			const billerId = owner.billerId
 				? sourceInteger(owner.billerId, 'kingdee_biller_id')
 				: sourceInteger(config.billerId, 'billerId');
-			const directApprove =
-				!payload.previous &&
-				(sales ? config.directApproveOrders : config.directApprovePurchaseOrders) === true;
+			const directApprove = !payload.previous;
 			const approverId = directApprove
 				? config.approverId?.trim()
 					? sourceInteger(config.approverId.trim(), 'approverId')

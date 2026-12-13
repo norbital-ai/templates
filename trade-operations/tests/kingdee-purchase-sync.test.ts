@@ -12,12 +12,19 @@ import type { SqlRow } from '../src/integration/kingdee/polling.js';
 
 /** A confirmed PO and its Kingdee PO, with the reads that mirror it back. */
 const syncedPurchase = Effect.fnUntraced(function* (
-	fixture: ReturnType<typeof kingdeeFixture> = kingdeeFixture()
+	fixture: ReturnType<typeof kingdeeFixture> = kingdeeFixture(),
+	legacyDraft = false
 ) {
 	const t = yield* workspace({ source: fixture.request });
 	const as = yield* t.as(t.admin);
 	const purchase = yield* kingdeePurchase(t, fixture);
 	yield* t.deliver();
+	if (legacyDraft)
+		fixture.tables.POOrder = (fixture.tables.POOrder ?? []).map((row) => ({
+			...row,
+			checker: '0',
+			checked_on: null
+		}));
 	const pull = Effect.gen(function* () {
 		yield* t.pull('orders');
 		yield* t.pull('order_lines');
@@ -47,29 +54,27 @@ const syncedPurchase = Effect.fnUntraced(function* (
 	return { t, as, fixture, purchase, pull, read, fid, entries, setHeader, setQuantity };
 });
 
-it.live(
-	'a confirmed PO writes one unaudited Kingdee PO and reads its identity and lines back',
-	() =>
-		Effect.gen(function* () {
-			const s = yield* syncedPurchase();
-			expect(s.fixture.tables.POOrder).toHaveLength(1);
-			expect(s.fixture.tables.SEOrder).toHaveLength(0);
-			const [submitted] = [...s.fixture.submissions.values()];
-			expect(submitted?.header).toMatchObject({ FTranType: '71', FSupplyID: '201' });
-			const { orders, order_lines } = yield* s.read();
-			expect(orders.rows[0]?.kingdee).toMatchObject({ fid: s.fid(), status: 'draft' });
-			expect(order_lines.rows[0]).toMatchObject({ source_entry_id: '1' });
-			expect(order_lines.rows[0]?.$sync?.kingdee?.status).toBe('ok');
-			// a second pass sends nothing: what was read is what Kingdee holds
-			expect((yield* s.t.deliver()).delivered).toBe(0);
-		})
+it.live('a confirmed PO writes one audited Kingdee PO and reads its identity and lines back', () =>
+	Effect.gen(function* () {
+		const s = yield* syncedPurchase();
+		expect(s.fixture.tables.POOrder).toHaveLength(1);
+		expect(s.fixture.tables.SEOrder).toHaveLength(0);
+		const [submitted] = [...s.fixture.submissions.values()];
+		expect(submitted?.header).toMatchObject({ FTranType: '71', FSupplyID: '201' });
+		const { orders, order_lines } = yield* s.read();
+		expect(orders.rows[0]?.kingdee).toMatchObject({ fid: s.fid(), status: 'issued' });
+		expect(order_lines.rows[0]).toMatchObject({ source_entry_id: '1' });
+		expect(order_lines.rows[0]?.$sync?.kingdee?.status).toBe('ok');
+		// a second pass sends nothing: what was read is what Kingdee holds
+		expect((yield* s.t.deliver()).delivered).toBe(0);
+	})
 );
 
 it.live(
 	'a PO entered in Kingdee, which gives it no UUID, arrives linked and stays in step both ways',
 	() =>
 		Effect.gen(function* () {
-			const s = yield* syncedPurchase();
+			const s = yield* syncedPurchase(undefined, true);
 			const fid = '99000';
 			const [head] = s.fixture.tables.POOrder ?? [];
 			const [line] = s.entries();
@@ -172,7 +177,7 @@ it.live(
 	'an unaudited PO takes local line changes in place, and an added line lands once through a lost reply',
 	() =>
 		Effect.gen(function* () {
-			const s = yield* syncedPurchase();
+			const s = yield* syncedPurchase(undefined, true);
 			yield* s.setQuantity(s.purchase.line, '12');
 			yield* s.t.deliver();
 			expect(s.fixture.tables.POOrder).toHaveLength(1);
@@ -209,7 +214,7 @@ it.live(
 
 it.live('a Kingdee edit to an unaudited PO wins where nothing local is pending', () =>
 	Effect.gen(function* () {
-		const s = yield* syncedPurchase();
+		const s = yield* syncedPurchase(undefined, true);
 		s.fixture.tables.POOrderEntry = s.entries().map((row) => ({
 			...row,
 			quantity: '7',
@@ -260,6 +265,11 @@ it.live('a Kingdee PO edit racing ours makes ours read again and land on top of 
 		const as = yield* t.as(t.admin);
 		const purchase = yield* kingdeePurchase(t, fixture);
 		yield* t.deliver();
+		fixture.tables.POOrder = (fixture.tables.POOrder ?? []).map((row) => ({
+			...row,
+			checker: '0',
+			checked_on: null
+		}));
 		yield* t.pull('orders');
 		yield* t.pull('order_lines');
 		race = true;
@@ -286,7 +296,7 @@ it.live('a Kingdee PO edit racing ours makes ours read again and land on top of 
 
 it.live('an audited PO refuses a local line change, which returns to the PO’s terms', () =>
 	Effect.gen(function* () {
-		const s = yield* syncedPurchase();
+		const s = yield* syncedPurchase(undefined, true);
 		// audited in Kingdee, and not read here yet
 		s.setHeader({ checker: '42', checked_on: '2026-10-11' });
 		yield* s.setQuantity(s.purchase.line, '15');
@@ -306,7 +316,7 @@ it.live('an audited PO refuses a local line change, which returns to the PO’s 
 
 it.live('a PO closed or voided in Kingdee shows on the order and refuses further changes', () =>
 	Effect.gen(function* () {
-		const s = yield* syncedPurchase();
+		const s = yield* syncedPurchase(undefined, true);
 		s.setHeader({ closed: 1 });
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows[0]?.kingdee).toMatchObject({ closed: true });

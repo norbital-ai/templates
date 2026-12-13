@@ -1,5 +1,11 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ordersIn, ownProfileFields, purchasing, scopedOrders } from '../../lib/order-review.js';
+import {
+	review,
+	ordersIn,
+	ownProfileFields,
+	purchasing,
+	scopedOrders
+} from '../../lib/order-review.js';
 
 const own = { order: { is: { direction: { eq: 'purchasing' } } } } as const;
 const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
@@ -45,7 +51,10 @@ export default policy({
 			// procurement syncs its own purchase orders to Kingdee
 			update: {
 				verdict: function* (changes, ctx) {
-					return yield* scopedOrders(changes, ctx, purchasing, 'errors.purchasing_scope');
+					yield* scopedOrders(changes, ctx, purchasing, 'errors.purchasing_scope');
+					return changes.some(({ set }) => set.reviewed === true)
+						? yield* review(ctx, 'manager')
+						: ctx.allow();
 				},
 				moves: 'all'
 			}

@@ -3,7 +3,7 @@ import { expect, it } from '@effect/vitest';
 import { committed, draft, workspace } from './kit.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 
-it.live('procurement records and changes a local commitment directly, without Kingdee', () =>
+it.live('procurement gets manager approval before explicitly linking a local commitment', () =>
 	Effect.gen(function* () {
 		const t = yield* workspace({
 			source: () => Effect.die('A purchase commitment must never call Kingdee')
@@ -15,6 +15,15 @@ it.live('procurement records and changes a local commitment directly, without Ki
 			as
 				.query({ orders: { where: { id: { eq: order } }, limit: 1 } })
 				.pipe(Effect.map((answer) => firstRow(answer.orders.rows)));
+		const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
+		const request = yield* as.act({
+			'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
+		});
+		if (request.kind !== 'pending_approval') throw new Error('Expected a manager review');
+		yield* Effect.flip(as.approvals.decide(request.request_id, { decision: 'approve' }));
+		yield* manager.approvals.decide(request.request_id, { decision: 'approve' });
+		yield* t.deliver();
+		expect(yield* record()).toMatchObject({ status: 'draft', reviewed: true });
 		committed(
 			'orders',
 			yield* as.act({

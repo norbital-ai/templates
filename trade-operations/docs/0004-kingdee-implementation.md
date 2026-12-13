@@ -115,7 +115,7 @@ salesperson's `kingdee_employee_id` and `kingdee_department_id` in `user_profile
 `settlementRules` (source settlement number to credit days/month-end rule, which also dates an invoice due). Optional
 write toggles:
 
-- `directApproveOrders` for sales and `directApprovePurchaseOrders` for purchases default to `false`. Each approves only new orders on their first write. A sales setting alone never approves a purchase. The connection checks the configured `approverId` (or the biller) against `dbo.t_User`. Purchasing requires matching verified purchase and write accounts. Confirm that the buyer has finished editing before enabling automatic approval. Audited PO lines are locked here.
+- Manager approval in Norbital does not write to Kingdee. The subsequent explicit link writes a new SO or PO already audited. The connection checks the configured `approverId` (or the biller) against `dbo.t_User`. Purchasing requires matching verified purchase and write accounts. Audited PO lines are locked here.
 - `directWriteCreditLimit` (bool, default `false`): writes [approved credit limits](0002-integration.md#limits-written-to-kingdee). The connection test checks its grants.
 
 An order's payment terms name a `settlements` row and the writer

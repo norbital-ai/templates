@@ -61,7 +61,7 @@ it('planCreditFormula accepts real KIS 当前单据金额合计 and rejects dupl
 });
 
 it.effect(
-	'submitOrder writes the profile owner_binding employee, department and biller, with opt-in direct approval',
+	'submitOrder writes the profile owner_binding employee, department and biller, with automatic approval',
 	() =>
 		Effect.gen(function* () {
 			const account = '11111111-1111-4111-8111-111111111111/11111111-1111-4111-8111-111111111111';
@@ -122,23 +122,22 @@ it.effect(
 				]
 			};
 
-			// Default mode: unaudited SEOrder via sourceOrderSql, using profile employee/department/biller
+			// The profile biller supplies the audited header if no separate checker was configured.
 			expect(yield* submitOrder(payload, makeCtx())).toBe('9100');
 			const defaultWrite = calls.find(
-				(c) => c.op === 'call' && c.arguments.stmt === sourceOrderSql
+				(c) => c.op === 'call' && c.arguments.stmt === directApprovedSalesOrderSql
 			);
 			expect(defaultWrite).toBeDefined();
 			if (defaultWrite?.op === 'call') {
 				expect(String(defaultWrite.arguments.document)).toContain('FEmpID="711"');
 				expect(String(defaultWrite.arguments.document)).toContain('FDeptID="611"');
 				expect(String(defaultWrite.arguments.document)).toContain('FBillerID="42"');
-				expect(String(defaultWrite.arguments.document)).not.toContain('FCheckerID=');
+				expect(String(defaultWrite.arguments.document)).toContain('FCheckerID="42"');
 			}
 
-			// Opt-in directApproveOrders: writes FStatus=1, FCheckerID, FCheckDate via directApprovedSalesOrderSql
-			expect(
-				yield* submitOrder(payload, makeCtx({ directApproveOrders: true, approverId: '88' }))
-			).toBe('9100');
+			calls.length = 0;
+			// A dedicated checker writes FStatus=1, FCheckerID, FCheckDate via directApprovedSalesOrderSql
+			expect(yield* submitOrder(payload, makeCtx({ approverId: '88' }))).toBe('9100');
 			const approvedWrite = calls.find(
 				(c) => c.op === 'call' && c.arguments.stmt === directApprovedSalesOrderSql
 			);

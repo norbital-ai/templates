@@ -51,10 +51,20 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 		})
 	);
 
-	test.effect('a sales rep syncs an own order and changes it after, directly', () =>
+	test.effect('an ordinary SO waits for a different manager to approve before linking', () =>
 		Effect.gen(function* () {
-			const { t, seller, sales } = yield* people;
+			const { t, seller, sales, manager } = yield* people;
 			const { order, line } = yield* draft(t, 'sales', fixtureId('sys_user', seller.id));
+			const link = held(
+				yield* sales.act({
+					'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
+				})
+			);
+			yield* Effect.flip(sales.approvals.decide(link, { decision: 'approve' }));
+			yield* manager.approvals.decide(link, { decision: 'approve' });
+			expect(
+				(yield* sales.query({ orders: { where: { id: { eq: order } } } })).orders.rows[0]
+			).toMatchObject({ reviewed: true, status: 'draft' });
 			committed(
 				'orders',
 				yield* sales.act({
@@ -126,13 +136,21 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				expect(
 					yield* Effect.flip(
 						sales.act({
-							'orders.update': [
-								{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }
-							]
+							'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.lines_pending' });
 				yield* manager.approvals.decide(request, { decision: 'approve' });
+				const link = held(
+					yield* sales.act({
+						'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
+					})
+				);
+				yield* Effect.flip(sales.approvals.decide(link, { decision: 'approve' }));
+				yield* manager.approvals.decide(link, { decision: 'approve' });
+				expect(
+					(yield* sales.query({ orders: { where: { id: { eq: order } } } })).orders.rows[0]
+				).toMatchObject({ reviewed: true, status: 'draft' });
 				committed(
 					'orders',
 					yield* sales.act({

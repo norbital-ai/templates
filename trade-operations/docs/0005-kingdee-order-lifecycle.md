@@ -13,8 +13,7 @@ A quotation and the sale linked to Kingdee are one order. Linking happens once. 
   write.
 
 It stamps the commission rule in force on the signing date (`ordered_on`), the freight treatment and the account set
-and branch to write (`write_target`). By default a new SO or PO awaits audit. The ledger can approve at creation with
-`directApproveOrders` for sales and `directApprovePurchaseOrders` for purchasing. Neither option changes existing drafts.
+and branch to write (`write_target`). A manager first approves the SO or PO in Norbital. It stays unlinked until a user explicitly chooses **Link to Kingdee**. Each new order is audited in the same Kingdee transaction. Historical drafts remain unchanged. Linked SO lines cannot be deleted.
 An approved PO must be edited in Kingdee. An order linked while the connection could not write stays here, and setting a write account later
 does not send it. A PO is sent once the ledger's purchase documents are verified too.
 

@@ -202,6 +202,7 @@ export default model('orders', {
 		ledger: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		source_order_key: { kind: 'text', optional: true, hidden: true },
 		archived: { kind: 'bool', default: false },
+		reviewed: { kind: 'bool', default: false, hidden: true },
 		/** Active operational order: neither locally archived nor voided/closed in Kingdee. */
 		active: {
 			kind: 'bool',
@@ -486,6 +487,7 @@ export default model('orders', {
 		fields: [
 			...terms,
 			'status',
+			'reviewed',
 			'archived',
 			'source_order_key',
 			'kingdee',
@@ -710,6 +712,34 @@ export default model('orders', {
 					!logisticsStaff(handlers.rows, teams.rows, input.logistics_handler)
 				)
 					return yield* ctx.refuse('errors.logistics_handler', { field: 'logistics_handler' });
+				// A review request never creates a sync target. The platform holds this
+				// update for the manager. A decision only releases the hold.
+				if (input.reviewed !== undefined) {
+					if (
+						old.status !== 'draft' ||
+						old.archived ||
+						Object.keys(input).length !== 1 ||
+						old.reviewed === input.reviewed
+					)
+						return yield* ctx.refuse('errors.save_before_confirm');
+					if (input.reviewed) {
+						if (ctx.admin || ctx.actor.kind !== 'member')
+							return yield* ctx.refuse('errors.sales_review_required');
+						const reviewLines = byOrder.get(old.id) ?? [];
+						if (!reviewLines.length) return yield* ctx.refuse('errors.lines_required');
+						if (reviewLines.some((l) => l.$approval))
+							return yield* ctx.refuse('errors.lines_pending');
+						if (!old.payment_terms) return yield* ctx.refuse('errors.payment_terms');
+					}
+					transformed.push(input);
+					continue;
+				}
+				if (
+					old.status === 'draft' &&
+					old.reviewed &&
+					(after.status !== 'confirmed' || Object.keys(input).length !== 1)
+				)
+					return yield* ctx.refuse('errors.review_locked');
 				const metadata = metadataOnly(input);
 				if (old.archived && Object.keys(input).some((key) => key !== 'archived'))
 					return yield* ctx.refuse('errors.order_archived');
@@ -855,6 +885,8 @@ export default model('orders', {
 				const profile = byOwner.get(old.owner);
 				if (write_target && !(profile?.kingdee_employee_id && profile.kingdee_department_id))
 					return yield* ctx.refuse('errors.kingdee_owner_unbound');
+				if (!old.reviewed || ctx.actor.kind !== 'member')
+					return yield* ctx.refuse('errors.review_first');
 				transformed.push({
 					...common,
 					source_order_key: old.source_order_key ?? crypto.randomUUID(),
