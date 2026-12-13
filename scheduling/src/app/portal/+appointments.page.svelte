@@ -2,6 +2,8 @@
 	import {
 		Alert,
 		Badge,
+		Button,
+		use_act,
 		EmptyState,
 		format,
 		PhoneVerify,
@@ -54,11 +56,12 @@
 					appointments: {
 						output: 'customer',
 						where: { status: { eq: 'completed' } },
-						fields: ['slot', 'booking', 'completed_at'],
+						fields: ['revision', 'slot', 'booking', 'completed_at', 'rating'],
 						order_by: { completed_at: 'desc' },
 						limit: 10,
 						booking: { service: { fields: ['name'] } }
-					}
+					},
+					scheduling_settings: { output: 'customer', limit: 1 }
 				})
 			: null
 	);
@@ -69,7 +72,78 @@
 		)
 	);
 	const completed = $derived(history?.current?.appointments.rows ?? []);
+	const rules = $derived(history?.current?.scheduling_settings.rows[0]);
+	const clock = $derived(ctx.clock('minute'));
+	const eligible = $derived(
+		rules && rules.rating_prompt !== 'off'
+			? completed.find(
+					(a) =>
+						a.completed_at !== null &&
+						epochMs(clock.now) >= epochMs(a.completed_at) + rules.rating_delay_hours * 3600000
+				)
+			: undefined
+	);
+	const save = use_act(ctx);
+	let selection = $state<{ id: string; score: number } | null>(null);
 </script>
+
+{#snippet prompt(a: (typeof completed)[number])}
+	<Surface tone="subtle" padding="md" radius="control">
+		<Stack gap="sm">
+			<p class="text-sm font-medium">
+				{a.booking?.service?.name} · {format({ kind: 'instant' }, a.slot.start, {
+					locale: ctx.locale,
+					zone
+				})}
+			</p>
+			{#if a.rating === null}
+				<p class="text-sm">{t('app.portal.rate')}</p>
+				<Cluster gap="xs">
+					{#each [1, 2, 3, 4, 5] as score}
+						<Button
+							type="button"
+							class="size-11"
+							variant={selection?.id === a.id && selection.score === score ? 'brand' : 'outline'}
+							aria-pressed={selection?.id === a.id && selection.score === score}
+							aria-label={t('app.portal.score', { score })}
+							disabled={save.pending}
+							onclick={() => (selection = { id: a.id, score })}
+						>
+							{score}
+						</Button>
+					{/each}
+				</Cluster>
+				<Button
+					disabled={save.pending || selection?.id !== a.id}
+					onclick={() => {
+						if (selection?.id !== a.id) return;
+						save.run(
+							ctx.act({
+								'appointments.update': [
+									{ target: { id: a.id, revision: a.revision }, set: { rating: selection.score } }
+								]
+							})
+						);
+					}}
+				>
+					{t('app.portal.submit_rating')}
+				</Button>
+			{:else}
+				<p role="status" class="text-sm">{t('app.portal.rated', { score: a.rating })}</p>
+			{/if}
+			{#if rules?.google_review_url}
+				<Button
+					variant="outline"
+					href={rules.google_review_url}
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					{t('app.portal.google_review')}
+				</Button>
+			{/if}
+		</Stack>
+	</Surface>
+{/snippet}
 
 <AppShell
 	icon="lucide:calendar-check"
@@ -89,6 +163,9 @@
 						<Alert.Title>{(reads?.error ?? history?.error)?.message}</Alert.Title>
 					</Alert.Root>
 				{:else}
+					{#if eligible && rules?.rating_prompt === 'top'}
+						{@render prompt(eligible)}
+					{/if}
 					<Stack gap="sm">
 						<h2 class="text-overline">{t('app.portal.appointments_upcoming')}</h2>
 						{#if answer?.appointments == null}
@@ -133,13 +210,17 @@
 						<Stack gap="sm">
 							<h2 class="text-overline">{t('app.portal.appointments_completed')}</h2>
 							{#each completed as a (a.id)}
-								<Cluster gap="xs" justify="between">
-									<p class="text-sm">
-										{format({ kind: 'instant' }, a.slot.start, { locale: ctx.locale, zone })} · {a
-											.booking?.service?.name ?? ''}
-									</p>
-									<StateBadge {ctx} state="completed" label={statusWord('completed')} />
-								</Cluster>
+								{#if eligible?.id === a.id && rules?.rating_prompt === 'history'}
+									{@render prompt(a)}
+								{:else}
+									<Cluster gap="xs" justify="between">
+										<p class="text-sm">
+											{format({ kind: 'instant' }, a.slot.start, { locale: ctx.locale, zone })} · {a
+												.booking?.service?.name ?? ''}
+										</p>
+										<StateBadge {ctx} state="completed" label={statusWord('completed')} />
+									</Cluster>
+								{/if}
 							{/each}
 						</Stack>
 					{/if}

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Icon,
+		Popover,
 		EmptyState,
 		Field,
 		RecordForm,
@@ -14,7 +16,7 @@
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
-	import { Grid, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
@@ -222,30 +224,47 @@
 			icon="lucide:sliders-horizontal"
 			title={ctx.t('section.credit_limit_adjustment')}
 		>
-			<Stack gap="sm">
+			{#snippet actions()}
+				{@const configWarning =
+					kingdeeSummary && kingdeeSummary.state !== 'connected'
+						? ctx.t('component.credit_limit_kingdee_disconnected')
+						: kingdeeSummary && !kingdeeSummary.directCreditWrite
+							? ctx.t('component.credit_limit_direct_write_off')
+							: null}
+				{@const syncWarning = syncFailure
+					? (syncFailure.message ?? ctx.t('dashboard.kingdee_failed'))
+					: null}
+				{@const warning = syncWarning ?? configWarning}
+				<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11">
+					{#if warning}
+						<Popover.Root>
+							<Popover.Trigger
+								class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent"
+								aria-label={warning}
+								title={warning}
+							>
+								<Icon
+									name="lucide:triangle-alert"
+									class={syncFailure ? 'size-4 text-destructive' : 'size-4 text-tone-warning-text'}
+								/>
+							</Popover.Trigger>
+							<Popover.Content align="end" max_width={384} class="wrap-anywhere">
+								<Stack gap="xs">
+									{#if configWarning}
+										<p class="text-sm text-muted-foreground">{configWarning}</p>
+									{/if}
+									{#if syncWarning}
+										<p class="text-sm text-destructive">{syncWarning}</p>
+									{/if}
+								</Stack>
+							</Popover.Content>
+						</Popover.Root>
+					{/if}
+				</span>
+			{/snippet}<Stack gap="sm">
 				<p class="text-xs text-muted-foreground">
 					{ctx.t('component.credit_limit_adjustment_help')}
 				</p>
-				{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
-					<Surface tone="subtle" padding="sm" radius="control">
-						<p class="text-xs text-muted-foreground">
-							{ctx.t('component.credit_limit_kingdee_disconnected')}
-						</p>
-					</Surface>
-				{:else if kingdeeSummary && !kingdeeSummary.directCreditWrite}
-					<Surface tone="subtle" padding="sm" radius="control">
-						<p class="text-xs text-muted-foreground">
-							{ctx.t('component.credit_limit_direct_write_off')}
-						</p>
-					</Surface>
-				{/if}
-				{#if syncFailure}
-					<Surface tone="subtle" padding="sm" radius="control">
-						<p class="text-xs text-destructive">
-							{syncFailure.message ?? ctx.t('dashboard.kingdee_failed')}
-						</p>
-					</Surface>
-				{/if}
 				<Grid gap="md" minimum="compact">
 					<Field {ctx} name="credit_limit_target" />
 					<Field {ctx} name="credit_days_target" />

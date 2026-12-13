@@ -8,8 +8,8 @@
 	import { attach } from '@norbital-ai/ui/effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { DescriptionHint, Button, Icon, Input } from '@norbital-ai/ui';
-	import { create_radio_group } from '@norbital-ai/ui/behaviors';
+	import { toast, DescriptionHint, Button, Icon, Input } from '@norbital-ai/ui';
+	import { create_radio_group, watch } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		punchTime,
@@ -95,6 +95,23 @@
 	);
 	const companyById = $derived(
 		new Map((companies?.current?.entity.rows ?? []).map((company) => [company.id, company.name]))
+	);
+
+	watch(
+		() => submission,
+		(result) => {
+			if (result.status !== 'done' && result.status !== 'error') return;
+			const id = toast[result.status === 'error' ? 'error' : result.tone](result.message);
+			return () => toast.dismiss(id);
+		}
+	);
+	watch(
+		() => peopleQuery?.error?.message,
+		(message) => {
+			if (!message) return;
+			const id = toast.error(message);
+			return () => toast.dismiss(id);
+		}
 	);
 
 	const acceptPunch = (outcome: PunchResult) => {
@@ -194,12 +211,6 @@
 				{#if companyId == null}<p class="text-sm text-muted-foreground">
 						{ctx.t('kiosk.choose_entity_before_punch')}
 					</p>{/if}
-				{#if submission.status === 'error'}
-					<p role="alert" class="text-sm text-destructive">{submission.message}</p>
-				{/if}
-				{#if peopleQuery?.error?.message}
-					<p role="alert" class="text-sm text-destructive">{peopleQuery?.error?.message}</p>
-				{/if}
 				{#if term.trim().length >= 2 && !peopleQuery?.loading && people.length === 0}
 					<p class="text-sm text-muted-foreground">{ctx.t('kiosk.no_people_match')}</p>
 				{/if}
@@ -278,23 +289,6 @@
 						{/each}
 					</Stack>
 				</Stack>
-			{/if}
-
-			{#if submission.status === 'done'}
-				<Inline
-					align="start"
-					gap="sm"
-					class="rounded-lg p-4 {submission.tone === 'warning'
-						? 'bg-warning/10 text-warning-foreground'
-						: 'bg-success/10 text-success'}"
-					role="status"
-				>
-					<Icon
-						name={submission.tone === 'warning' ? 'lucide:circle-alert' : 'lucide:circle-check'}
-						class="mt-0.5 size-5 shrink-0"
-					/>
-					<p class="text-sm font-medium">{submission.message}</p>
-				</Inline>
 			{/if}
 
 			<Inline as="footer" justify="end" class="border-t pt-5">

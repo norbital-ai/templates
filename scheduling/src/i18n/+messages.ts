@@ -1,6 +1,34 @@
 import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
+	'app.configuration.ratings': 'Customer ratings',
+	'app.configuration.share_help':
+		'Only on active workdays during provider hours in the workspace time zone. Time off pauses sharing.',
+	'app.configuration.rating_help':
+		'Show the latest eligible visit on the verified customer’s Appointments page.',
+	'app.configuration.google_help':
+		'Optional Google Business Profile review link. Customers can open it regardless of their score.',
+	'models.scheduling_settings.fields.share_location': 'Share GPS during work hours',
+	'models.scheduling_settings.fields.rating_prompt': 'Ask for ratings',
+	'models.scheduling_settings.fields.rating_prompt.off': 'Off',
+	'models.scheduling_settings.fields.rating_prompt.top': 'Top of Appointments',
+	'models.scheduling_settings.fields.rating_prompt.history': 'In completed visits',
+	'models.scheduling_settings.fields.rating_delay_hours': 'Hours after completion',
+	'models.scheduling_settings.fields.google_review_url': 'Google review link',
+	'models.appointments.fields.rating': 'Customer rating (1–5)',
+	'errors.google_review_url':
+		'Enter a Google review link from g.page, maps.app.goo.gl or search.google.com.',
+	'errors.rating_unavailable': 'This visit is not open for ratings.',
+	'app.portal.rate': 'How was your visit? Choose 1 for poor or 5 for excellent.',
+	'app.portal.score': '{score} out of 5',
+	'app.portal.rated': 'Thank you. You rated this visit {score} out of 5.',
+	'app.portal.submit_rating': 'Submit rating',
+	'app.portal.google_review': 'Review on Google',
+	'app.provider.location_error':
+		'Location unavailable. Enable location access in Settings, then return to My Day.',
+	'app.provider.locating': 'Finding your location…',
+	'app.provider.sharing_paused': 'Location sharing is paused.',
+
 	// ── Apps & pages ──
 	'app.scheduling.title': 'Scheduling',
 	'app.scheduling.description':

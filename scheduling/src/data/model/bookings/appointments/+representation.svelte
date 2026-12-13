@@ -91,7 +91,13 @@
 						name: 'completion',
 						icon: 'lucide:circle-check',
 						title: t('section.completion'),
-						fields: ['started_at', 'completed_at', 'completion_notes', 'late_cancellation'],
+						fields: [
+							'started_at',
+							'completed_at',
+							'completion_notes',
+							'rating',
+							'late_cancellation'
+						],
 						default_open: record.status === 'in_progress',
 						summary: (row) => {
 							const r = completionSummary(row);

@@ -23,6 +23,7 @@ export default policy({
 		'A customer: book on the portal and view their own bookings, appointments, and notices.',
 	capabilities: { apps: ['portal'], automations: ['portal_quote'] },
 	grants: {
+		scheduling_settings: { outputs: { customer: {} } },
 		customers: {
 			outputs: { customer: { where: { id: ME } } }
 		},
@@ -54,7 +55,11 @@ export default policy({
 			outputs: { customer: { where: MINE } }
 		},
 		appointments: {
-			outputs: { customer: { where: MY_APPOINTMENTS } }
+			outputs: { customer: { where: MY_APPOINTMENTS } },
+			update: {
+				fields: ['rating'],
+				where: { ...MY_APPOINTMENTS, status: { eq: 'completed' }, rating: { is_null: true } }
+			}
 		},
 		providers: {
 			outputs: { customer: { where: { status: { eq: 'active' } } } }

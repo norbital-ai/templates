@@ -171,6 +171,21 @@ export function driveMinutes(
 const wallMinutes = (time: PlainTime): number =>
 	Duration.toMinutes(DateTime.toEpochMillis(DateTime.makeUnsafe(`1970-01-01T${time}Z`)));
 
+export function workingNow(
+	provider: Pick<Provider, 'status' | 'work_days' | 'day_start' | 'day_end'>,
+	now: string | number,
+	zone: string
+): boolean {
+	const parts = DateTime.toParts(DateTime.makeZonedUnsafe(now, { timeZone: zone }));
+	const minutes = parts.hour * 60 + parts.minute + parts.second / 60;
+	return (
+		provider.status === 'active' &&
+		provider.work_days.some((d) => d === DAYS.at(parts.weekDay)) &&
+		minutes >= wallMinutes(provider.day_start) &&
+		minutes < wallMinutes(provider.day_end)
+	);
+}
+
 /** First hard requirement `provider` fails for `need`, or `null` when eligible. */
 export function refusal(provider: Provider, need: Need, pool: Pool, zone: string): Refusal | null {
 	if (provider.status !== 'active') return 'inactive';

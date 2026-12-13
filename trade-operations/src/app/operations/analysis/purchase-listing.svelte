@@ -12,7 +12,6 @@
 		EmptyState,
 		InputGroup,
 		Show,
-		Surface,
 		Table,
 		TableSkeleton,
 		format,
@@ -135,6 +134,12 @@
 						}
 					)}`
 			),
+			...unattachedNotices.map((notice) =>
+				ctx.t('reports.purchases.unattached', {
+					count: notice.unattached_rows,
+					amount: notice.unattached_amount + ' ' + notice.currency
+				})
+			),
 			...beforeStartNotices.map((n) =>
 				ctx.t('reports.purchases.before_start', {
 					from: earliestPurchaseListingDate,
@@ -195,16 +200,6 @@
 					</div>
 				{/each}
 			</ReportTotals>
-		{/each}
-		{#each unattachedNotices as notice (`${notice.ledger}:${notice.currency}`)}
-			<Surface tone="subtle" padding="sm" radius="control" role="alert">
-				<p class="text-sm text-destructive">
-					{ctx.t('reports.purchases.unattached', {
-						count: notice.unattached_rows,
-						amount: `${notice.unattached_amount} ${notice.currency}`
-					})}
-				</p>
-			</Surface>
 		{/each}
 		{@const columns: readonly Col<(typeof rows)[number]>[] = [
 			{ field: 'supplier_name', label: ctx.t('reports.sales.supplier') },

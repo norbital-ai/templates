@@ -6,6 +6,7 @@
 	import type { Row, Where } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Popover,
 		Alert,
 		Badge,
 		Button,
@@ -207,35 +208,12 @@
 				toNumber(overview.projected_margin_pct) !== 0 ||
 				toNumber(overview.overall_progress_pct) !== 0)
 	);
+	let varianceOpen = $state(false);
 </script>
 
 {#snippet financeOverviewTab()}
 	<Scroll name={t('finance.overview')} size="fill" inset>
 		<Stack gap="md">
-			{#if varianceCount > 0}
-				<Alert.Root variant="warning">
-					<Cluster align="center" justify="between" gap="sm">
-						<Stack gap="none" class="min-w-0">
-							<Alert.Title>
-								{t('commercial.variance_alert_title', { count: varianceCount })}
-							</Alert.Title>
-							<Alert.Description>
-								{t('commercial.variance_alert_desc')}
-							</Alert.Description>
-						</Stack>
-						<Button
-							variant="outline"
-							onclick={() => {
-								docFilter = 'variance';
-								activeTab = 'documents';
-							}}
-						>
-							<Icon name="lucide:alert-triangle" class="size-3.5" />
-							{t('commercial.review_variances')}
-						</Button>
-					</Cluster>
-				</Alert.Root>
-			{/if}
 			<Surface tone="card" padding="md" radius="control">
 				<Stack gap="md" divided>
 					{#if overviewError}
@@ -546,7 +524,49 @@
 	/>
 {/snippet}
 
+{#snippet varianceAlert()}<span
+		class="inline-flex size-8 shrink-0 pointer-coarse:size-11"
+		aria-live="polite"
+	>
+		{#if varianceCount > 0}
+			<Popover.Root bind:open={varianceOpen}>
+				<Popover.Trigger
+					class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-tone-warning-text"
+					aria-label={t('commercial.variance_alert_title', { count: varianceCount })}
+					title={t('commercial.variance_alert_title', { count: varianceCount })}
+				>
+					<Icon name="lucide:triangle-alert" class="size-4" />
+				</Popover.Trigger>
+				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+					<Alert.Root variant="warning">
+						<Cluster align="center" justify="between" gap="sm">
+							<Stack gap="none" class="min-w-0">
+								<Alert.Title>
+									{t('commercial.variance_alert_title', { count: varianceCount })}
+								</Alert.Title>
+								<Alert.Description>
+									{t('commercial.variance_alert_desc')}
+								</Alert.Description>
+							</Stack>
+							<Button
+								variant="outline"
+								onclick={() => {
+									varianceOpen = false;
+									docFilter = 'variance';
+									activeTab = 'documents';
+								}}
+							>
+								<Icon name="lucide:alert-triangle" class="size-3.5" />
+								{t('commercial.review_variances')}
+							</Button>
+						</Cluster>
+					</Alert.Root>
+				</Popover.Content>
+			</Popover.Root>
+		{/if}
+	</span>{/snippet}
 <Tabs
+	trailing={varianceAlert}
 	level={2}
 	bind:value={activeTab}
 	tabs={[

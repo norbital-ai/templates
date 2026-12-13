@@ -22,7 +22,7 @@ export default policy({
 		]
 	},
 	grants: {
-		scheduling_settings: { read: true, create: {}, update: {} },
+		scheduling_settings: { outputs: { default: {}, provider: {} }, create: {}, update: {} },
 		services: { crud: true },
 		openings: { read: true },
 		drive_times: { read: true },
@@ -37,7 +37,27 @@ export default policy({
 		booking_requests: { read: true, update: { moves: 'all' } },
 		bookings: { read: true, create: {}, update: { moves: 'all' } },
 		booking_providers: { read: true },
-		appointments: { outputs: { default: {}, provider: {} }, update: { moves: 'all' } },
+		appointments: {
+			outputs: { default: {}, provider: {} },
+			update: {
+				fields: [
+					'provider',
+					'unavailable_provider',
+					'proposed_provider',
+					'slot',
+					'status',
+					'shift_check',
+					'shift_asked_at',
+					'eta_minutes',
+					'eta_checked_at',
+					'attention',
+					'proposed_slot',
+					'completion_notes',
+					'late_cancellation'
+				],
+				moves: 'all'
+			}
+		},
 		customer_notices: { read: true, create: {} },
 		// a notice's own WhatsApp message, for its status: never another conversation's
 		sys_message: { outputs: { default: { where: { customer_notices: { some: {} } } } } },

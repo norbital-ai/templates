@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Alert,
+		toast,
 		Badge,
 		Button,
 		Combobox,
@@ -280,6 +281,14 @@
 			})
 		);
 	}
+	watch(
+		() => (disabled ? undefined : readError?.message),
+		(message) => {
+			if (!message) return;
+			const id = toast.error(message);
+			return () => toast.dismiss(id);
+		}
+	);
 </script>
 
 <Stack gap="sm">
@@ -338,11 +347,6 @@
 	{/each}
 
 	{#if !disabled}
-		{#if readError}
-			<Alert.Root variant="destructive">
-				<Alert.Title>{readError.message}</Alert.Title>
-			</Alert.Root>
-		{/if}
 		<Cluster align="center" gap="sm">
 			<div class="min-w-64 flex-1">
 				<Combobox

@@ -82,7 +82,6 @@
 	type SentRequest = { readonly acts: Writes; readonly key: string };
 	type WriteState =
 		| { readonly _tag: 'idle' }
-		| { readonly _tag: 'failed'; readonly message: string }
 		| { readonly _tag: 'sending'; readonly request: SentRequest | null }
 		| { readonly _tag: 'awaiting_retry'; readonly request: SentRequest };
 	/** The write lifecycle: once sent with an unknown/running outcome, the form stays locked until settled or retried. */
@@ -263,17 +262,13 @@
 					writeState = { _tag: 'awaiting_retry', request };
 					return;
 				}
-				if (outcome.kind === 'refused') {
-					writeState = { _tag: 'failed', message: outcome.message };
-					return;
-				}
 				writeState = { _tag: 'idle' };
-				if (outcome.kind !== 'conflict') onclose();
+				if (outcome.kind !== 'conflict' && outcome.kind !== 'refused') onclose();
 			}).pipe(
 				Effect.catch((error) =>
 					Effect.sync(() => {
 						const message = error instanceof Error ? error.message : t('component.error');
-						writeState = { _tag: 'failed', message };
+						writeState = { _tag: 'idle' };
 						toast.error(message);
 					})
 				)
@@ -284,9 +279,6 @@
 
 <Sheet open on_open_change={(open) => !open && !locked && onclose()} {title}>
 	<Stack gap="md">
-		{#if writeState._tag === 'failed'}<p class="text-sm text-destructive">
-				{writeState.message}
-			</p>{/if}
 		{#if from !== null}
 			<p class="text-sm text-muted-foreground">{t('contract.change_help')}</p>
 		{/if}

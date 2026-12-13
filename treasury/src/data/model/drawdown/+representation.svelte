@@ -352,16 +352,6 @@
 
 {#snippet figures()}
 	<Stack gap="md">
-		{#each warnings as w (w.key)}
-			<Alert.Root variant="warning">
-				<Alert.Description>{t(w.key, w.values)}</Alert.Description>
-			</Alert.Root>
-		{/each}
-		{#if estimates.some((e) => e.amount === null)}
-			<Alert.Root variant="warning">
-				<Alert.Description>{t('app.charges.missing_fx')}</Alert.Description>
-			</Alert.Root>
-		{/if}
 		<Grid minimum="compact">
 			{#each [[t('app.line.tenor'), calculated?.tenor_days == null ? '—' : t( 'app.line.days', { days: calculated.tenor_days } )], [t('app.line.interest_to_maturity'), money(calculated?.interest_to_maturity ?? null)], [t('app.line.accrued_today'), money(accrued)], [t('app.line.latest_due'), calculated?.latest_due_date == null ? '—' : format( { kind: 'date' }, calculated.latest_due_date, { locale: ctx.locale } )]] as const as [title, value] (title)}
 				<Surface tone="card" padding="md" radius="control">
@@ -389,6 +379,16 @@
 				{ field: 'basis', label: t('app.line.basis') }
 			]}
 		/>
+		{#each warnings as w (w.key)}
+			<Alert.Root variant="warning">
+				<Alert.Description>{t(w.key, w.values)}</Alert.Description>
+			</Alert.Root>
+		{/each}
+		{#if estimates.some((e) => e.amount === null)}
+			<Alert.Root variant="warning">
+				<Alert.Description>{t('app.charges.missing_fx')}</Alert.Description>
+			</Alert.Root>
+		{/if}
 	</Stack>
 {/snippet}
 

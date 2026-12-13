@@ -7,7 +7,7 @@
 	import type { FileRef } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Alert,
+		Popover,
 		Button,
 		Icon,
 		Image,
@@ -18,7 +18,7 @@
 		label,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Cluster, Cover, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
+	import { Inline, Cover, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
 	import type { Printed } from './documents.js';
 	import { readAgain, type ReadDocument } from './reading.js';
@@ -78,33 +78,36 @@
 {#snippet read()}
 	<Scroll name={title} size="fill">
 		<Stack gap="md">
-			{#if reading === 'uploaded'}
-				<Alert.Root variant="default">
-					<Alert.Description class="flex items-center gap-2">
-						<Spinner class="size-3.5 shrink-0" />
-						<span>{t('app.reading.started')}</span>
-					</Alert.Description>
-				</Alert.Root>
-			{:else if reading === 'failed'}
-				<Alert.Root variant="destructive">
-					<Alert.Description>
-						<Cluster justify="between" align="center" gap="sm">
-							<p>{t('app.reading.failed')}</p>
-							{#if again !== null}
-								{@const document = again}
-								<Button
-									variant="outline"
-									disabled={act.pending}
-									onclick={() => readAgain(ctx, act, document)}
-								>
-									<Icon name="lucide:refresh-cw" class="size-4" />
-									{t('app.reading.again')}
-								</Button>
-							{/if}
-						</Cluster>
-					</Alert.Description>
-				</Alert.Root>
-			{/if}
+			<Inline gap="sm" align="center" class="h-8 pointer-coarse:h-11" role="status">
+				{#if reading === 'uploaded'}
+					<Spinner class="size-3.5 shrink-0" />
+					<span class="truncate text-sm">{t('app.reading.started')}</span>
+				{:else if reading === 'failed'}
+					<Popover.Root>
+						<Popover.Trigger class="flex min-w-0 items-center gap-1 text-sm text-destructive">
+							<Icon name="lucide:triangle-alert" class="size-4 shrink-0" />
+							<span class="truncate">{t('app.reading.failed')}</span>
+						</Popover.Trigger>
+						<Popover.Content max_width={320} class="text-sm">
+							{t('app.reading.failed')}
+						</Popover.Content>
+					</Popover.Root>
+					{#if again}
+						{@const document = again}
+						<Button
+							variant="outline"
+							class="shrink-0"
+							disabled={act.pending}
+							onclick={() => readAgain(ctx, act, document)}
+						>
+							<Icon name="lucide:refresh-cw" class="size-4" />
+							{t('app.reading.again')}
+						</Button>
+					{/if}
+				{:else}
+					<span class="truncate text-label">{title}</span>
+				{/if}
+			</Inline>
 			{@render children()}
 			{#if shown !== undefined && printed.length > 0}
 				{@const source = shown.id}

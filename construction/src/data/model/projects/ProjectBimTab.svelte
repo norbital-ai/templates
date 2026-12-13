@@ -14,6 +14,7 @@
 	import { ReadFailed } from '@norbital-ai/fuselage/errors';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Popover,
 		Alert,
 		Badge,
 		Button,
@@ -1678,7 +1679,7 @@
 {:else}
 	<!-- Main Unified 5-Lens BIM Workbench -->
 	<Bound size="fill" inset>
-		<Stack gap="xs" size="fill">
+		<Stack gap="sm" size="fill">
 			<Surface tone="subtle" padding="xs" radius="control">
 				<Cluster align="center" justify="between" gap="xs">
 					<Inline gap="xs" align="center" class="min-w-0">
@@ -1713,6 +1714,75 @@
 								{/if}
 							</Button>
 						{/if}
+						<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+							{#if isRunning || runError || bimTasksQuery.error || takeoffError}
+								{@const status = isRunning
+									? (bimStreamNotice ?? t('bim_workflow.step1_running_title'))
+									: (runError ??
+										bimTasksQuery.error?.message ??
+										takeoffError ??
+										t('bim_workflow.step1_failed_title'))}
+								<Popover.Root>
+									<Popover.Trigger
+										class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent"
+										aria-label={status}
+										title={status}
+									>
+										{#if isRunning}<Spinner class="size-4" />{:else}<Icon
+												name="lucide:triangle-alert"
+												class="size-4 text-destructive"
+											/>{/if}
+									</Popover.Trigger>
+									<Popover.Content align="start" max_width={400} class="wrap-anywhere">
+										<Stack gap="sm">
+											{#if isRunning}
+												<Surface tone="subtle" padding="xs" radius="control">
+													<Inline gap="sm" align="center" aria-live="polite">
+														<Spinner class="size-3.5 shrink-0" />
+														<span class="min-w-0 text-xs text-muted-foreground">
+															{bimStreamNotice ?? t('bim_workflow.step1_running_title')}
+														</span>
+														{#if activeRun}
+															<RunStatus {ctx} automation="analyze_bim_file" run={activeRun} />
+														{/if}
+													</Inline>
+												</Surface>
+											{:else if runError}
+												<Alert.Root variant="destructive">
+													<Alert.Title>{t('bim_workflow.step1_failed_title')}</Alert.Title>
+													<Alert.Description>{runError}</Alert.Description>
+												</Alert.Root>
+											{/if}
+
+											{#if bimTasksQuery.error}
+												<Alert.Root variant="destructive">
+													<Alert.Description>{bimTasksQuery.error.message}</Alert.Description>
+												</Alert.Root>
+											{/if}
+
+											{#if takeoffError}
+												<Alert.Root variant="destructive">
+													<Inline align="center" justify="between" gap="sm">
+														<Alert.Description>{takeoffError}</Alert.Description>
+														{#if record.bim_takeoff}
+															{@const takeoffRef = record.bim_takeoff}
+															<Button
+																variant="outline"
+																class="h-6 shrink-0 px-2 text-micro"
+																onclick={() => loadTakeoff(takeoffRef)}
+															>
+																<Icon name="lucide:refresh-cw" class="size-3" />
+																{t('bim_workflow.retry_step1')}
+															</Button>
+														{/if}
+													</Inline>
+												</Alert.Root>
+											{/if}
+										</Stack>
+									</Popover.Content>
+								</Popover.Root>
+							{/if}
+						</span>
 					</Inline>
 
 					<TabStrip
@@ -1732,50 +1802,6 @@
 					/>
 				</Cluster>
 			</Surface>
-
-			{#if isRunning}
-				<Surface tone="subtle" padding="xs" radius="control">
-					<Inline gap="sm" align="center" aria-live="polite">
-						<Spinner class="size-3.5 shrink-0" />
-						<span class="min-w-0 truncate text-xs text-muted-foreground">
-							{bimStreamNotice ?? t('bim_workflow.step1_running_title')}
-						</span>
-						{#if activeRun}
-							<RunStatus {ctx} automation="analyze_bim_file" run={activeRun} />
-						{/if}
-					</Inline>
-				</Surface>
-			{:else if runError}
-				<Alert.Root variant="destructive">
-					<Alert.Title>{t('bim_workflow.step1_failed_title')}</Alert.Title>
-					<Alert.Description>{runError}</Alert.Description>
-				</Alert.Root>
-			{/if}
-
-			{#if bimTasksQuery.error}
-				<Alert.Root variant="destructive">
-					<Alert.Description>{bimTasksQuery.error.message}</Alert.Description>
-				</Alert.Root>
-			{/if}
-
-			{#if takeoffError}
-				<Alert.Root variant="destructive">
-					<Inline align="center" justify="between" gap="sm">
-						<Alert.Description>{takeoffError}</Alert.Description>
-						{#if record.bim_takeoff}
-							{@const takeoffRef = record.bim_takeoff}
-							<Button
-								variant="outline"
-								class="h-6 shrink-0 px-2 text-micro"
-								onclick={() => loadTakeoff(takeoffRef)}
-							>
-								<Icon name="lucide:refresh-cw" class="size-3" />
-								{t('bim_workflow.retry_step1')}
-							</Button>
-						{/if}
-					</Inline>
-				</Alert.Root>
-			{/if}
 
 			<Split
 				size="fill"

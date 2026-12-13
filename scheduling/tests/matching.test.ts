@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { formatInstant } from '../src/lib/format.js';
 import {
 	availableSlots,
+	workingNow,
 	cellOf,
 	driveMinutes,
 	improve,
@@ -53,6 +54,17 @@ const provider = (id: string, over: Partial<Provider> = {}): Provider => ({
 	status: 'active',
 	...over
 });
+it('only shares during active working hours in the workspace time zone', () => {
+	const p = provider('gps');
+	const open = (now: string) => workingNow(p, now, 'Asia/Singapore');
+	expect(open('2026-09-27T23:59:59Z')).toBe(false);
+	expect(open('2026-09-28T00:00:00Z')).toBe(true);
+	expect(open('2026-09-28T09:59:59Z')).toBe(true);
+	expect(open('2026-09-28T10:00:00Z')).toBe(false);
+	expect(open('2026-09-26T01:00:00Z')).toBe(false);
+	expect(workingNow({ ...p, status: 'inactive' }, '2026-09-28T12:00:00Z', 'UTC')).toBe(false);
+});
+
 // Monday 28 September 2026, 10:00-13:00 UTC
 const MONDAY = slotOf(at('2026-09-28T10:00:00.000Z'), 180);
 const need = { skill: 'hvac_service', slot: MONDAY, location: EAST };

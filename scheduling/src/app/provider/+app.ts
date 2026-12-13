@@ -5,7 +5,7 @@ export default app({
 	description: 'app.provider.description',
 	icon: 'lucide:clipboard-check',
 	banner: 'app-media/provider-banner.webp',
-	requires: ['location:background', 'notifications'],
+	requires: ['notifications'],
 	pages: {
 		today: {
 			title: 'app.provider.tab_today',

@@ -464,29 +464,25 @@
 					? []
 					: loanScheduleProblems(schedule)}
 			{#snippet amountCell({ row }: { row: Repayment })}
-				<div class="py-1.5">
-					<MoneyInput
-						{ctx}
-						scale={2}
-						value={row.amount}
-						readonly={locked}
-						on_change={(next) => {
-							if (typeof next === 'string') updateRow(row.key, { amount: next });
-						}}
-					/>
-				</div>
+				<MoneyInput
+					{ctx}
+					scale={2}
+					value={row.amount}
+					readonly={locked}
+					on_change={(next) => {
+						if (typeof next === 'string') updateRow(row.key, { amount: next });
+					}}
+				/>
 			{/snippet}
 			{#snippet dateCell({ row }: { row: Repayment })}
-				<div class="py-1.5">
-					<TimeInput
-						{ctx}
-						of="date"
-						precision="month"
-						value={row.paid_on}
-						readonly={locked}
-						on_change={(paid_on: string | null) => updateRow(row.key, { paid_on })}
-					/>
-				</div>
+				<TimeInput
+					{ctx}
+					of="date"
+					precision="month"
+					value={row.paid_on}
+					readonly={locked}
+					on_change={(paid_on: string | null) => updateRow(row.key, { paid_on })}
+				/>
 			{/snippet}
 			{#snippet removeControl(row: Repayment)}
 				{#if row.payroll_run_id != null}<span
@@ -520,7 +516,12 @@
 						/>{/each}
 				</Grid>
 				<Stack gap="sm" data-loan-repayments>
-					<Cluster gap="sm" align="center" justify="between">
+					<Cluster
+						gap="sm"
+						align="center"
+						justify="between"
+						class="min-h-8 pointer-coarse:min-h-11"
+					>
 						<h3 class="font-medium">{ctx.t('loan.repayments')}</h3>
 						{#if !viewing}
 							<Cluster gap="xs" align="center">

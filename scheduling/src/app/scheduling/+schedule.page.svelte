@@ -4,6 +4,7 @@
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
+		Popover,
 		Alert,
 		Badge,
 		Board,
@@ -336,6 +337,22 @@
 {/snippet}
 
 {#snippet showAll()}
+	<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+		{#if live.error}
+			<Popover.Root>
+				<Popover.Trigger
+					class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-destructive"
+					aria-label={live.error?.message ?? t('app.schedule.live_map')}
+					title={live.error?.message ?? t('app.schedule.live_map')}
+				>
+					<Icon name="lucide:triangle-alert" class="size-4" />
+				</Popover.Trigger>
+				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+					{live.error?.message}
+				</Popover.Content>
+			</Popover.Root>
+		{/if}
+	</span>
 	{#if focus !== null}
 		<Button variant="outline" onclick={() => (focus = null)}>
 			<Icon name="lucide:x" />
@@ -367,11 +384,6 @@
 
 {#snippet liveMap()}
 	<Stack size="fill" gap="sm">
-		{#if live.error}
-			<Alert.Root variant="destructive">
-				<Alert.Title>{live.error.message}</Alert.Title>
-			</Alert.Root>
-		{/if}
 		<Map
 			{ctx}
 			of="providers"

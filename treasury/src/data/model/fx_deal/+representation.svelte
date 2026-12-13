@@ -243,16 +243,6 @@
 		{#if v === null || v.spot === null}
 			<p class="text-meta">{t('fx.no_rate')}</p>
 		{:else if deal !== null}
-			{#each watch(deal, v, day.today) as w (w.key)}
-				<Alert.Root variant={w.warn ? 'warning' : 'default'}>
-					<Alert.Description>
-						<Inline gap="xs" align="center">
-							<Icon name={w.warn ? 'lucide:triangle-alert' : 'lucide:info'} class="size-4" />
-							<span>{t(w.key, w.values)}</span>
-						</Inline>
-					</Alert.Description>
-				</Alert.Root>
-			{/each}
 			<Grid minimum="compact">
 				{#each [[t('fx.spot'), v.spot.toFixed(4)], [t('fx.state'), t(`fx.state.${v.state}`)], [t('fx.value_today'), v.position?.total_usd == null ? '—' : `USD ${num(v.position.total_usd)}`], [t('fx.ko_distance'), v.position?.ko_distance_pct == null ? '—' : `${v.position.ko_distance_pct.toFixed(2)}%`], [t('fx.target_used'), v.target_used_pct === null ? '—' : `${v.target_used_pct.toFixed(0)}%`], [t('fx.open_fixings'), String(v.open.length)]] as const as [title, value] (title)}
 					<Surface tone="card" padding="md" radius="control">
@@ -280,6 +270,16 @@
 					{ field: 'usd', label: t('fx.usd_today'), kind: { kind: 'decimal', scale: 0 } }
 				]}
 			/>
+			{#each watch(deal, v, day.today) as w (w.key)}
+				<Alert.Root variant={w.warn ? 'warning' : 'default'}>
+					<Alert.Description>
+						<Inline gap="xs" align="center">
+							<Icon name={w.warn ? 'lucide:triangle-alert' : 'lucide:info'} class="size-4" />
+							<span>{t(w.key, w.values)}</span>
+						</Inline>
+					</Alert.Description>
+				</Alert.Root>
+			{/each}
 		{/if}
 	</Stack>
 {/snippet}

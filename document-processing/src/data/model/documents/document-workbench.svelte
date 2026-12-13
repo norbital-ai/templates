@@ -317,6 +317,12 @@ the other side shows how far the reading is.
 				<Icon name="lucide:sheet" class="size-4" />{t('export.excel')}
 			</Button>
 		</Cluster>
+		<PdfPreview
+			source={printed}
+			title={t('tab.report')}
+			filename={`${fileName(record)}.pdf`}
+			height="min(44rem, calc(100dvh - 18rem))"
+		/>
 		{#if exported !== null}
 			<RunStatus
 				{ctx}
@@ -326,12 +332,6 @@ the other side shows how far the reading is.
 				download
 			/>
 		{/if}
-		<PdfPreview
-			source={printed}
-			title={t('tab.report')}
-			filename={`${fileName(record)}.pdf`}
-			height="min(44rem, calc(100dvh - 18rem))"
-		/>
 	</Stack>
 {/snippet}
 

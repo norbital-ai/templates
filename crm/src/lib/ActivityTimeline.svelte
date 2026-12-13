@@ -7,6 +7,9 @@
 	import type { Cursor, Id } from '@norbital-ai/fuselage';
 	import { Duration } from 'effect';
 	import {
+		toast,
+		Icon,
+		Popover,
 		Alert,
 		Button,
 		EmptyState,
@@ -118,8 +121,8 @@
 	const olderFailed = $derived(olderState.kind === 'failed' && olderState.owner === context);
 	const older = $derived(archive?.owner === context ? archive.rows : []);
 	let createSheet = $state<{ readonly initial?: ActivityKindChoice } | null>(null);
+	let draftOpen = $state(false);
 	let pendingDraft = $state<PersistedRecording | null>(null);
-	let draftError = $state<string | null>(null);
 	const expanded = new SvelteSet<string>();
 	const slices = $derived(activitySlices([...(current?.rows ?? []), ...older]));
 	const next = $derived(archive?.owner === context ? archive.next : current?.next);
@@ -196,7 +199,6 @@
 			Effect.tap((draft) =>
 				Effect.sync(() => {
 					if (storageKey !== key) return;
-					draftError = null;
 					pendingDraft = draft;
 				})
 			),
@@ -204,7 +206,7 @@
 				DraftStoreUnavailable: () => Effect.void,
 				DraftStoreFailed: (error) =>
 					Effect.sync(() => {
-						if (storageKey === key) draftError = error.message;
+						if (storageKey === key) toast.error(error.message);
 					})
 			})
 		)
@@ -215,7 +217,6 @@
 			if (!enabled) {
 				draftLoader.cancel();
 				pendingDraft = null;
-				draftError = null;
 				return;
 			}
 			if (sheetOpen) {
@@ -255,53 +256,70 @@
 		<Inline align="center" justify="between">
 			<h3 class="text-sm font-medium">{t('crm.section.activities')}</h3>
 			{#if allowNew}
-				<Button variant="outline" onclick={() => (createSheet = {})}>
-					{t('timeline.new')}
-				</Button>
+				<Inline gap="xs">
+					<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+						{#if pendingDraft !== null}
+							<Popover.Root bind:open={draftOpen}>
+								<Popover.Trigger
+									class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-tone-warning-text"
+									aria-label={t('meetings.resume')}
+									title={t('meetings.resume')}
+								>
+									<Icon name="lucide:mic" class="size-4" />
+								</Popover.Trigger>
+								<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+									<Alert.Root>
+										<Alert.Description class="flex flex-wrap items-center justify-between gap-2">
+											<span class="text-sm">
+												{t('activities.draft_resume_hint', {
+													duration: new Intl.DurationFormat(ctx.locale, {
+														style: 'digital',
+														hoursDisplay: 'auto'
+													}).format(Duration.parts(Duration.seconds(pendingDraft.elapsedSeconds)))
+												})}
+											</span>
+											<Cluster gap="xs">
+												<Button
+													onclick={() => {
+														draftOpen = false;
+														createSheet = { initial: 'recording' };
+													}}
+												>
+													{t('meetings.resume')}
+												</Button>
+												<Button
+													variant="ghost"
+													onclick={() => {
+														fork(
+															clearRecordingDraft(storageKey).pipe(
+																Effect.catchTags({
+																	DraftStoreUnavailable: () => Effect.void,
+																	DraftStoreFailed: (error) =>
+																		Effect.sync(() => {
+																			toast.error(error.message);
+																		})
+																})
+															)
+														);
+														pendingDraft = null;
+													}}
+												>
+													{t('meetings.discard')}
+												</Button>
+											</Cluster>
+										</Alert.Description>
+									</Alert.Root>
+								</Popover.Content>
+							</Popover.Root>
+						{/if}
+					</span>
+					<Button variant="outline" onclick={() => (createSheet = {})}>
+						{t('timeline.new')}
+					</Button>
+				</Inline>
 			{/if}
 		</Inline>
 	</div>
-	{#if draftError !== null}
-		<p role="alert" class="my-2 text-sm text-destructive">{draftError}</p>
-	{/if}
-	{#if allowNew && pendingDraft !== null}
-		<Alert.Root class="my-3">
-			<Alert.Description class="flex flex-wrap items-center justify-between gap-2">
-				<span class="text-sm">
-					{t('activities.draft_resume_hint', {
-						duration: new Intl.DurationFormat(ctx.locale, {
-							style: 'digital',
-							hoursDisplay: 'auto'
-						}).format(Duration.parts(Duration.seconds(pendingDraft.elapsedSeconds)))
-					})}
-				</span>
-				<Cluster gap="xs">
-					<Button onclick={() => (createSheet = { initial: 'recording' })}>
-						{t('meetings.resume')}
-					</Button>
-					<Button
-						variant="ghost"
-						onclick={() => {
-							fork(
-								clearRecordingDraft(storageKey).pipe(
-									Effect.catchTags({
-										DraftStoreUnavailable: () => Effect.void,
-										DraftStoreFailed: (error) =>
-											Effect.sync(() => {
-												draftError = error.message;
-											})
-									})
-								)
-							);
-							pendingDraft = null;
-						}}
-					>
-						{t('meetings.discard')}
-					</Button>
-				</Cluster>
-			</Alert.Description>
-		</Alert.Root>
-	{/if}
 	{#if latest.error !== undefined}
 		<p role="alert">{t('timeline.read_failed')}</p>
 	{:else if current === undefined}<p class="text-sm text-muted-foreground">

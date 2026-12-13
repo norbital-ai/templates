@@ -4,6 +4,7 @@
 	import { PlainDate, type Id, type ListRow } from '@norbital-ai/fuselage';
 	import { AppShell, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
 	import {
+		toast,
 		Badge,
 		Board,
 		Button,
@@ -94,6 +95,14 @@
 	}
 
 	let importing = $state(false);
+	watch(
+		() => Boolean(dayRead.error),
+		(message) => {
+			if (!message) return;
+			const id = toast.error(t('app.field_ops_controller.sites_failed'));
+			return () => toast.dismiss(id);
+		}
+	);
 </script>
 
 {#snippet dayPicker()}
@@ -156,9 +165,6 @@
 >
 	{#snippet actions()}{@render dayPicker()}{/snippet}
 	<Stack gap="sm" size="fill">
-		{#if dayRead.error}<p class="text-sm text-destructive" role="alert">
-				{t('app.field_ops_controller.sites_failed')}
-			</p>{/if}
 		<Split
 			ratio="wide"
 			collapse="switch"

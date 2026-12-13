@@ -6,6 +6,7 @@
 	import { BigDecimal, DateTime, Effect } from 'effect';
 	import { fork } from '@norbital-ai/ui/effect';
 	import {
+		toast,
 		Button,
 		Icon,
 		confirm_action,
@@ -155,10 +156,8 @@
 	);
 
 	const save = use_act(ctx);
-	type BookFeedback = { readonly kind: 'error' | 'notice'; readonly message: string };
 	let uploading = $state(false);
 	let downloading = $state(false);
-	let feedbackMessage = $state<BookFeedback | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	const rowByKey = $derived(new Map(rows.map((row) => [row.key, row])));
 	const priceAt = (key: string, day: string) => {
@@ -245,13 +244,12 @@
 
 	function downloadBook() {
 		if (downloading) return;
-		feedbackMessage = null;
 		downloading = true;
 		fork(
 			downloadMatrix().pipe(
 				Effect.catch((error) =>
 					Effect.sync(() => {
-						feedbackMessage = { kind: 'error', message: error.message };
+						toast.error(error.message);
 					})
 				),
 				Effect.ensuring(
@@ -275,7 +273,6 @@
 		const file = input.files?.[0];
 		input.value = '';
 		if (!file || uploading) return;
-		feedbackMessage = null;
 		uploading = true;
 		const targetCurrency = activeCurrency;
 		const targetMonth = month;
@@ -336,16 +333,15 @@
 					const stale = plan.issues.some((issue) => issue.reason === 'stale');
 					const preview = plan.issues.slice(0, 5).map(describeIssue).join('; ');
 					const extra = plan.issues.length > 5 ? ` (+${plan.issues.length - 5})` : '';
-					feedbackMessage = {
-						kind: 'error',
-						message: stale
+					toast.error(
+						stale
 							? `${ctx.t('errors.price_book_stale')} (${preview}${extra})`
 							: `${ctx.t('component.price_book_upload_errors', { count: String(plan.issues.length) })} ${preview}${extra}`
-					};
+					);
 					return;
 				}
 				if (plan.rows.length === 0) {
-					feedbackMessage = { kind: 'notice', message: ctx.t('component.price_book_no_changes') };
+					toast.info(ctx.t('component.price_book_no_changes'));
 					return;
 				}
 				const added = plan.rows.filter((row) => row.import_revision === 0).length;
@@ -375,31 +371,22 @@
 					}
 				});
 				if (outcome.kind === 'committed') {
-					feedbackMessage = {
-						kind: 'notice',
-						message: ctx.t('component.price_book_uploaded', {
-							count: String(plan.rows.length)
-						})
-					};
+					toast.success(
+						ctx.t('component.price_book_uploaded', { count: String(plan.rows.length) })
+					);
 				} else {
 					notify_outcome(ctx, outcome);
-					feedbackMessage =
-						outcome.kind === 'pending_approval'
-							? { kind: 'notice', message: ctx.t('component.sync_pending_approval') }
-							: null;
 				}
 			}).pipe(
 				Effect.catch((cause) =>
 					Effect.sync(() => {
-						feedbackMessage = {
-							kind: 'error',
-							message:
-								cause instanceof FloorMatrixError
-									? ctx.t(`component.price_book_issue.${cause.code}`)
-									: 'message' in cause && typeof cause.message === 'string'
-										? cause.message
-										: String(cause)
-						};
+						toast.error(
+							cause instanceof FloorMatrixError
+								? ctx.t(`component.price_book_issue.${cause.code}`)
+								: 'message' in cause && typeof cause.message === 'string'
+									? cause.message
+									: String(cause)
+						);
 					})
 				),
 				Effect.ensuring(
@@ -492,14 +479,6 @@
 	</Cluster>
 {/snippet}
 
-{#snippet feedback()}
-	{#if feedbackMessage?.kind === 'error'}
-		<p role="alert" class="text-sm text-destructive">{feedbackMessage.message}</p>
-	{:else if feedbackMessage?.kind === 'notice'}
-		<p role="status" class="text-sm text-muted-foreground">{feedbackMessage.message}</p>
-	{/if}
-{/snippet}
-
 {#snippet bookState()}
 	{#if catalog.error || book?.error}
 		<p role="alert" class="text-sm text-destructive">
@@ -540,7 +519,6 @@
 	>
 		{#snippet children(shown)}
 			<Stack gap="sm" size="fill">
-				{@render feedback()}
 				{#if rows.length === 0}{@render bookState()}{/if}
 				<!-- kept while a book loads or a search finds none: it holds the prices not yet saved -->
 				<Stack

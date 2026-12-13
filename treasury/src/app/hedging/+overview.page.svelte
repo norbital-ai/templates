@@ -240,27 +240,6 @@
 						</div>
 					{/each}
 				</Grid>
-				{#if watching.length > 0}
-					<Stack gap="sm">
-						{#each watching as w, i (i)}
-							<Alert.Root variant={w.warn ? 'warning' : 'default'}>
-								<Alert.Description>
-									<Inline
-										as="button"
-										type="button"
-										gap="xs"
-										align="center"
-										class="text-left"
-										onclick={() => open_record('fx_deal', w.deal)}
-									>
-										<Icon name={w.warn ? 'lucide:triangle-alert' : 'lucide:info'} class="size-4" />
-										<span>{w.name}: {t(w.key, w.values)}</span>
-									</Inline>
-								</Alert.Description>
-							</Alert.Root>
-						{/each}
-					</Stack>
-				{/if}
 				<div class="rounded-md border border-border bg-card p-4">
 					<Stack gap="xs">
 						<Bound height="20rem">
@@ -336,6 +315,27 @@
 							</Cluster>
 						</Cluster>
 					</div>
+				{/if}
+				{#if watching.length > 0}
+					<Stack gap="sm">
+						{#each watching as w, i (i)}
+							<Alert.Root variant={w.warn ? 'warning' : 'default'}>
+								<Alert.Description>
+									<Inline
+										as="button"
+										type="button"
+										gap="xs"
+										align="center"
+										class="text-left"
+										onclick={() => open_record('fx_deal', w.deal)}
+									>
+										<Icon name={w.warn ? 'lucide:triangle-alert' : 'lucide:info'} class="size-4" />
+										<span>{w.name}: {t(w.key, w.values)}</span>
+									</Inline>
+								</Alert.Description>
+							</Alert.Root>
+						{/each}
+					</Stack>
 				{/if}
 			</Stack>
 		{/if}

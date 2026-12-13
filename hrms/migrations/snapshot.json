@@ -2613,6 +2613,10 @@
 						"task"
 					]
 				},
+				"lease_turn": {
+					"kind": "text",
+					"optional": true
+				},
 				"lease_until": {
 					"kind": "instant",
 					"optional": true

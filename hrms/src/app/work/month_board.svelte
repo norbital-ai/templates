@@ -7,6 +7,8 @@
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Icon,
+		Popover,
 		ApprovalAccent,
 		cn,
 		CustomView,
@@ -565,12 +567,29 @@
 	}
 </script>
 
+{#snippet incomplete()}<span
+		class="inline-flex size-8 shrink-0 pointer-coarse:size-11"
+		aria-live="polite"
+	>
+		{#if truncated}
+			<Popover.Root>
+				<Popover.Trigger
+					class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-tone-warning-text"
+					aria-label={ctx.t('app.hr_employee.calendar_incomplete')}
+					title={ctx.t('app.hr_employee.calendar_incomplete')}
+				>
+					<Icon name="lucide:triangle-alert" class="size-4" />
+				</Popover.Trigger>
+				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+					{ctx.t('app.hr_employee.calendar_incomplete')}
+				</Popover.Content>
+			</Popover.Root>
+		{/if}
+	</span>{/snippet}
+
 {#if error != null}
 	<p class="text-sm text-destructive" role="alert">{error}</p>
 {:else}
-	{#if truncated}
-		<p class="text-xs text-warning" role="status">{ctx.t('app.hr_employee.calendar_incomplete')}</p>
-	{/if}
 	<CustomView
 		{ctx}
 		of={people.map(({ id, number, name }) => ({ id, number, name }))}
@@ -582,6 +601,7 @@
 		landmark="roster-board"
 		model="roster_entry"
 		toolbar={{
+			trailing: incomplete,
 			new: false,
 			actions: [
 				...(canUpload

@@ -1,6 +1,31 @@
 import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
+	'app.configuration.ratings': '客户评分',
+	'app.configuration.share_help': '仅在工作区时区内的服务人员工作日和工作时段共享，休假时暂停。',
+	'app.configuration.rating_help': '在已验证客户的预约页面显示最近符合条件的服务。',
+	'app.configuration.google_help':
+		'可填入 Google 商家资料的评价链接，所有客户均可打开，与评分无关。',
+	'models.scheduling_settings.fields.share_location': '工作时间共享定位',
+	'models.scheduling_settings.fields.rating_prompt': '邀请评分',
+	'models.scheduling_settings.fields.rating_prompt.off': '关闭',
+	'models.scheduling_settings.fields.rating_prompt.top': '预约页面顶部',
+	'models.scheduling_settings.fields.rating_prompt.history': '已完成的预约中',
+	'models.scheduling_settings.fields.rating_delay_hours': '完成后等待小时数',
+	'models.scheduling_settings.fields.google_review_url': 'Google 评价链接',
+	'models.appointments.fields.rating': '客户评分（1–5）',
+	'errors.google_review_url':
+		'请输入来自 g.page、maps.app.goo.gl 或 search.google.com 的 Google 评价链接。',
+	'errors.rating_unavailable': '本次服务暂不可评分。',
+	'app.portal.rate': '本次服务如何？1 分为差，5 分为非常好。',
+	'app.portal.score': '{score} 分（满分 5 分）',
+	'app.portal.rated': '谢谢，您给本次服务评了 {score} 分（满分 5 分）。',
+	'app.portal.submit_rating': '提交评分',
+	'app.portal.google_review': '在 Google 上评价',
+	'app.provider.location_error': '无法获取定位。请在设置中允许定位后返回我的一天。',
+	'app.provider.locating': '正在获取定位…',
+	'app.provider.sharing_paused': '已暂停共享定位。',
+
 	// ── Apps & pages ──
 	'app.scheduling.title': '排程调度',
 	'app.scheduling.description': '每日排班、实时地图、异常恢复、预约管理与客户档案。',

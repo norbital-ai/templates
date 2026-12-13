@@ -225,6 +225,7 @@ export default model('appointments', {
 		proposed_slot: { kind: 'period', of: 'instant', optional: true },
 		started_at: { kind: 'instant', optional: true },
 		completed_at: { kind: 'instant', optional: true },
+		rating: { kind: 'int', min: 1, max: 5, optional: true },
 		completion_notes: { kind: 'text', max: 2000, optional: true },
 		late_cancellation: { kind: 'bool', default: false }
 	},
@@ -233,7 +234,7 @@ export default model('appointments', {
 			locked: { status: { eq: 'in_progress' } },
 			except: ['status', 'completion_notes', 'completed_at', 'attention']
 		},
-		finished: { locked: { status: { in: ['completed', 'cancelled'] } } },
+		finished: { locked: { status: { in: ['completed', 'cancelled'] } }, except: ['rating'] },
 		one_appointment_at_a_time: {
 			no_overlap: 'slot',
 			per: ['provider'],
@@ -261,6 +262,7 @@ export default model('appointments', {
 				'address',
 				'status',
 				'eta_minutes',
+				'rating',
 				'completed_at'
 			],
 			provider: { fields: ['name'] },
@@ -326,6 +328,24 @@ export default model('appointments', {
 	update: {
 		fields: { exclude: ['address', 'location', 'skill', 'started_at', 'completed_at'] },
 		transform: function* (changes, ctx) {
+			const rating = changes.findIndex(({ set }) => set.rating !== undefined);
+			if (rating >= 0) {
+				const rules = (yield* ctx.query({ scheduling_settings: { limit: 1 } })).scheduling_settings
+					.rows[0];
+				for (const [row, { before, set }] of changes.entries()) {
+					if (set.rating === undefined) continue;
+					if (
+						!rules ||
+						rules.rating_prompt === 'off' ||
+						before.status !== 'completed' ||
+						before.rating !== null ||
+						set.rating === null ||
+						before.completed_at === null ||
+						epochMs(ctx.now) < epochMs(before.completed_at) + rules.rating_delay_hours * 3600000
+					)
+						return yield* ctx.refuse('errors.rating_unavailable', { row, field: 'rating' });
+				}
+			}
 			yield* verifyAssignments(
 				changes.map(({ set, after }, row) => ({
 					row,

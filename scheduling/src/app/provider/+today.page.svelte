@@ -152,7 +152,7 @@
 		return `https://www.google.com/maps/dir/?${params}`;
 	});
 	const here = $derived(providerLocation.here);
-	const locationReady = $derived(providerLocation.ready);
+	const locationReady = $derived(providerLocation.state === 'paused' || here !== null);
 
 	const save = use_act(ctx);
 	let completing = $state<{
@@ -336,7 +336,7 @@
 					<Button
 						variant="brand"
 						size="lg"
-						disabled={save.pending || here === null}
+						disabled={save.pending || !locationReady}
 						onclick={() => start(a)}
 					>
 						{t('app.provider.start')}
@@ -409,6 +409,14 @@
 				{#if provider !== undefined}
 					{#if here !== null}
 						{@render sharingLine()}
+					{:else if providerLocation.state === 'denied' || providerLocation.state === 'unavailable'}
+						<p role="alert" class="text-sm text-destructive">{t('app.provider.location_error')}</p>
+					{:else}
+						<p role="status" class="text-sm text-muted-foreground">
+							{providerLocation.state === 'paused'
+								? t('app.provider.sharing_paused')
+								: t('app.provider.locating')}
+						</p>
 					{/if}
 					{#if off?.error}
 						<Alert.Root variant="destructive">
@@ -444,16 +452,13 @@
 								{/if}
 								<Cluster gap="sm">
 									{#if asked.shift_check !== 'confirmed'}
-										<Button
-											disabled={save.pending || !locationReady}
-											onclick={() => confirmShift(asked.id)}
-										>
+										<Button disabled={save.pending} onclick={() => confirmShift(asked.id)}>
 											{t('app.provider.confirm_shift')}
 										</Button>
 									{/if}
 									<Button
 										variant="outline"
-										disabled={save.pending || !locationReady}
+										disabled={save.pending}
 										onclick={() => declineShift(asked.id)}
 									>
 										{t('app.provider.decline_shift')}

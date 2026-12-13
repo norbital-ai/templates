@@ -72,6 +72,12 @@
 					"optional": true,
 					"to": "providers"
 				},
+				"rating": {
+					"kind": "int",
+					"max": 5,
+					"min": 1,
+					"optional": true
+				},
 				"shift_asked_at": {
 					"kind": "instant",
 					"optional": true
@@ -138,6 +144,9 @@
 			],
 			"locks": {
 				"finished": {
+					"except": [
+						"rating"
+					],
 					"where": {
 						"status": {
 							"in": [
@@ -942,9 +951,33 @@
 					"max": 168,
 					"min": 0
 				},
+				"google_review_url": {
+					"kind": "text",
+					"max": 500,
+					"optional": true
+				},
 				"name": {
 					"default": "Scheduling",
 					"kind": "text"
+				},
+				"rating_delay_hours": {
+					"default": 0,
+					"kind": "int",
+					"max": 720,
+					"min": 0
+				},
+				"rating_prompt": {
+					"default": "off",
+					"kind": "enum",
+					"values": [
+						"off",
+						"top",
+						"history"
+					]
+				},
+				"share_location": {
+					"default": true,
+					"kind": "bool"
 				},
 				"shift_check_lead_minutes": {
 					"default": 120,
@@ -1148,6 +1181,10 @@
 						"email",
 						"task"
 					]
+				},
+				"lease_turn": {
+					"kind": "text",
+					"optional": true
 				},
 				"lease_until": {
 					"kind": "instant",

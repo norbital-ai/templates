@@ -71,22 +71,21 @@
 	);
 </script>
 
-{#snippet picker(field: FieldEditor)}
+{#snippet picker(field: FieldEditor | FieldView)}
 	{@const value = typeof field.value === 'string' ? field.value : null}
 	<Combobox
 		id={field.id}
 		{value}
 		{options}
 		{...value === null ? {} : { display: enum_text(value) }}
-		disabled={field.disabled}
-		invalid={field.error !== undefined}
+		readonly={!('on_change' in field)}
+		disabled={'disabled' in field && field.disabled}
+		invalid={'error' in field && field.error !== undefined}
 		status={laws.loading ? 'loading' : 'idle'}
-		on_change={(next) => field.on_change(next)}
+		on_change={(next) => {
+			if ('on_change' in field) field.on_change(next);
+		}}
 	/>
 {/snippet}
 
-{#snippet shown(field: FieldView)}{field.value == null
-		? '—'
-		: enum_text(String(field.value))}{/snippet}
-
-<Field {ctx} name="catalog_code" editor={picker} view={shown} />
+<Field {ctx} name="catalog_code" editor={picker} view={picker} />

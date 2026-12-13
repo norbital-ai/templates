@@ -85,6 +85,7 @@
 							title={t('app.configuration.section_eta')}
 						>
 							<Grid minimum="compact">
+								<Field {ctx} name="share_location" help={t('app.configuration.share_help')} />
 								<Field
 									{ctx}
 									name="eta_limit_minutes"
@@ -117,6 +118,23 @@
 									name="shift_reply_minutes"
 									label={t('component.shift_reply_minutes')}
 									help={t('component.shift_reply_minutes_help')}
+								/>
+							</Grid>
+						</Section>
+						<Section
+							icon="lucide:star"
+							collapsible={false}
+							name="ratings"
+							title={t('app.configuration.ratings')}
+						>
+							<Grid minimum="compact">
+								<Field {ctx} name="rating_prompt" help={t('app.configuration.rating_help')} />
+								<Field {ctx} name="rating_delay_hours" />
+								<Field
+									{ctx}
+									name="google_review_url"
+									help={t('app.configuration.google_help')}
+									wide
 								/>
 							</Grid>
 						</Section>

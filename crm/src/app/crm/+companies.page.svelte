@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Scroll } from '@norbital-ai/ui/layout';
-	import { Alert, Form, Sheet, Table, Tabs } from '@norbital-ai/ui';
+	import { toast, Form, Sheet, Table, Tabs } from '@norbital-ai/ui';
 	import DocumentView from '../../lib/DocumentView.svelte';
 	import CohortEnrolSheet from './CohortEnrolSheet.svelte';
 	import { LATEST_VERSIONS, latestWhere } from '../../lib/documents.js';
@@ -35,6 +36,14 @@
 	const exportTemplates = $derived(
 		catalogueError ? [] : (catalogue?.current?.template_documents.rows ?? [])
 	);
+	watch(
+		() => Boolean(catalogueError),
+		(message) => {
+			if (!message) return;
+			const id = toast.error(t('documents.preview_failed'));
+			return () => toast.dismiss(id);
+		}
+	);
 </script>
 
 {#snippet interval({ value }: { value?: number | undefined })}
@@ -46,11 +55,6 @@
 {/snippet}
 
 {#snippet companies()}
-	{#if catalogueError}
-		<Alert.Root variant="destructive">
-			<Alert.Title>{t('documents.preview_failed')}</Alert.Title>
-		</Alert.Root>
-	{/if}
 	<Table
 		{ctx}
 		of="companies"

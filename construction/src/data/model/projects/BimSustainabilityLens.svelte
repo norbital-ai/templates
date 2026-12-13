@@ -4,10 +4,11 @@
 	 * Embodied carbon updates automatically from live BIM classifications; hover Eye highlights
 	 * each material/item's elements directly in the persistent 3D model.
 	 */
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Alert,
+		toast,
 		Badge,
 		Button,
 		EmptyState,
@@ -157,6 +158,14 @@
 		{ value: 'carbon', label: t('bim_bench.sub_carbon'), icon: 'lucide:leaf' },
 		{ value: 'logs', label: t('bim_bench.sub_logs'), icon: 'lucide:clipboard-list' }
 	]);
+	watch(
+		() => (subView === 'carbon' ? readError?.message : undefined),
+		(message) => {
+			if (!message) return;
+			const id = toast.error(message);
+			return () => toast.dismiss(id);
+		}
+	);
 </script>
 
 {#snippet modeControl()}
@@ -213,11 +222,6 @@
 
 <Stack gap="xs" size="fill">
 	{#if subView === 'carbon'}
-		{#if readError}
-			<Alert.Root variant="destructive">
-				<Alert.Title>{readError.message}</Alert.Title>
-			</Alert.Root>
-		{/if}
 		<Surface tone="card" padding="sm" radius="control">
 			<Grid tracks="repeat(2, minmax(0, 1fr))" gap="sm">
 				<Stack gap="none">

@@ -5,6 +5,7 @@
 	 * editing makes it manual, which re-extraction keeps. The Documents tab renders the job's catalogue documents (the SOW)
 	 * from those values; Activities is where meetings are recorded.
 	 */
+	import RunProgress from '../../../../lib/RunProgress.svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { id_of } from '@norbital-ai/fuselage';
 	import { Option, Schema } from 'effect';
@@ -216,7 +217,10 @@
 
 {#snippet header()}
 	<Button variant="outline" onclick={extract}>{t('jobs.generate')}</Button>
-	{#if run}<RunStatus {ctx} automation="update_requirements" {run} />{/if}
+
+	<RunProgress label={t('jobs.generate')} {run}>
+		{#if run}<RunStatus {ctx} automation="update_requirements" {run} />{/if}
+	</RunProgress>
 {/snippet}
 {#snippet origin(manual: boolean)}
 	<span class="text-meta">{t(manual ? 'jobs.origin.manual' : 'jobs.origin.generated')}</span>

@@ -7,6 +7,7 @@
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Popover,
 		Alert,
 		Badge,
 		Button,
@@ -206,9 +207,6 @@
 			<Icon name="lucide:file-down" class="size-4" />
 			<span>{t('component.report_download_pdf')}</span>
 		</Button>
-		{#if pdf !== null}
-			<RunStatus {ctx} automation="report_pdf" run={pdf} download />
-		{/if}
 	{/snippet}
 	<!-- read-only for everyone, admins too: a report is what the agent saw that day -->
 	<RecordShell
@@ -219,35 +217,53 @@
 		lock={t('component.report_locked')}
 		actions={reportActions}
 	>
+		{#snippet trailing()}<span
+				class="inline-flex size-8 shrink-0 pointer-coarse:size-11"
+				aria-live="polite"
+			>
+				{#if mayManage && (report.warnings ?? []).length > 0}
+					<Popover.Root>
+						<Popover.Trigger
+							class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-tone-warning-text"
+							aria-label={t('component.warnings.title', { count: report.warnings?.length ?? 0 })}
+							title={t('component.warnings.title', { count: report.warnings?.length ?? 0 })}
+						>
+							<Icon name="lucide:triangle-alert" class="size-4" />
+						</Popover.Trigger>
+						<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+							<Alert.Root variant="warning">
+								<Alert.Description>
+									<Stack gap="sm">
+										<Inline justify="between" align="center" gap="sm">
+											<span>
+												{t('component.warnings.title', { count: (report.warnings ?? []).length })}
+											</span>
+											<Button
+												variant="outline"
+												disabled={act.pending}
+												onclick={() => act.run(ctx.run('portfolio_agent', {}))}
+											>
+												{t('component.run_report')}
+											</Button>
+										</Inline>
+										<ul class="flex flex-col gap-1">
+											{#each report.warnings ?? [] as warning, index (index)}
+												<li>
+													<Badge variant="outline">
+														{t(`component.warnings.${warning.category}`)}
+													</Badge>
+													{warning.subject}: {warning.message}
+												</li>
+											{/each}
+										</ul>
+									</Stack>
+								</Alert.Description>
+							</Alert.Root>
+						</Popover.Content>
+					</Popover.Root>
+				{/if}
+			</span>{/snippet}
 		<article class="flex max-w-4xl flex-col gap-6">
-			{#if mayManage && (report.warnings ?? []).length > 0}
-				<Alert.Root variant="warning">
-					<Alert.Description>
-						<Stack gap="sm">
-							<Inline justify="between" align="center" gap="sm">
-								<span>
-									{t('component.warnings.title', { count: (report.warnings ?? []).length })}
-								</span>
-								<Button
-									variant="outline"
-									disabled={act.pending}
-									onclick={() => act.run(ctx.run('portfolio_agent', {}))}
-								>
-									{t('component.run_report')}
-								</Button>
-							</Inline>
-							<ul class="flex flex-col gap-1">
-								{#each report.warnings ?? [] as warning, index (index)}
-									<li>
-										<Badge variant="outline">{t(`component.warnings.${warning.category}`)}</Badge>
-										{warning.subject}: {warning.message}
-									</li>
-								{/each}
-							</ul>
-						</Stack>
-					</Alert.Description>
-				</Alert.Root>
-			{/if}
 			<ReadonlyMarkdown value={`**${report.headline}**`} />
 			{@render part(contents)}
 			<section class="flex flex-col gap-4">
@@ -298,6 +314,9 @@
 			{#each rest as one, index (index)}
 				{@render part(one)}
 			{/each}
+			{#if pdf !== null}
+				<RunStatus {ctx} automation="report_pdf" run={pdf} download />
+			{/if}
 		</article>
 	</RecordShell>
 {/if}

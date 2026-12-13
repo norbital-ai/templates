@@ -19,6 +19,7 @@
 	} from '../../../lib/quotation.js';
 	import { purchaseLotCostRead } from '../../../lib/lot-cost.js';
 	import {
+		Popover,
 		confirm_action,
 		Field,
 		FieldControl,
@@ -1039,7 +1040,7 @@
 
 {#snippet confirmationNotices(form: FormState, book: LineBook)}
 	{@const failure = readError ?? book.error}
-	{#if failure}<EmptyState variant="inset" tone="danger" title={failure.message} />{/if}
+
 	{@const orderDirection = form.get('direction')}
 	{@const orderCurrency =
 		typeof form.get('currency') === 'string' ? String(form.get('currency')) : null}
@@ -1055,122 +1056,190 @@
 		orderDirection === 'sales'
 			? orderCreditAssessment(creditSnap, orderCurrency, orderTotal)
 			: null}
-	{#if creditWarn}
-		{@const fmtCredit = (value: string | null) =>
-			value === null
-				? '—'
-				: format({ kind: 'money' }, value, { locale: ctx.locale, currency: creditWarn.currency })}
-		<Surface tone="subtle" padding="sm" radius="control">
-			<Stack gap="xs">
-				{#if creditWarn.held}
-					<p class="text-sm font-medium text-destructive">{ctx.t('component.order_credit_hold')}</p>
-				{/if}
-				{#if creditWarn.currentOver !== null}
-					<p class="text-sm text-destructive">
-						{ctx.t('component.order_credit_over_limit', {
-							amount: fmtCredit(creditWarn.currentOver),
-							limit: fmtCredit(creditWarn.creditLimit),
-							used: fmtCredit(creditWarn.creditUsed)
-						})}
-					</p>
-				{:else if creditWarn.projectedOver !== null}
-					<p class="text-sm text-destructive">
-						{ctx.t('component.order_credit_projected_breach', {
-							amount: fmtCredit(creditWarn.projectedOver),
-							limit: fmtCredit(creditWarn.creditLimit),
-							used: fmtCredit(creditWarn.projectedUsed)
-						})}
-					</p>
-				{/if}
-			</Stack>
-		</Surface>
-	{/if}
-	{#if orderReleases.length > 0}
-		<Surface tone="subtle" padding="sm" radius="control">
-			<Stack gap="xs">
-				{#each orderReleases as rel (rel.id)}
-					{@const relStatus =
-						rel.source_status !== 'blocked' || rel.approval_status !== 'approved'
-							? rel.source_status
-							: rel.$approval
-								? 'awaiting'
-								: 'approved'}
-					<Inline align="center" justify="between" gap="sm">
-						<p class="text-sm text-destructive">
-							{ctx.t('component.order_credit_releases_alert', {
-								bill: rel.bill_number,
-								status: ctx.t(`models.credit_releases.fields.status.${relStatus}`)
-							})}
-						</p>
-						<Button variant="outline" onclick={() => open_record('credit_releases', rel.id)}>
-							{ctx.t('component.order_credit_open_release')}
-						</Button>
-					</Inline>
-				{/each}
-			</Stack>
-		</Surface>
-	{/if}
-	{#if costRead && draft}
-		{#if costRead.current}
-			{#if belowCost.length}<p class="text-sm">
-					{ctx.t('component.below_inventory_cost')}: {belowCost.join(', ')}
-				</p>{/if}
-			{#if purchaseCosts && !form.dirty}
-				{#if !quote?.warehouse}
-					<p class="text-sm text-muted-foreground">{ctx.t('stock.fifo.choose_warehouse')}</p>
-				{:else if fifoCosts.length}
-					<Surface tone="subtle" padding="sm" radius="control">
-						<details class="text-sm">
-							<summary class="cursor-pointer font-medium">{ctx.t('stock.fifo.title')}</summary>
-							<Stack gap="sm">
-								<p class="text-meta">{ctx.t('stock.fifo.scope')}</p>
-								<Stack as="ul" gap="xs">
-									{#each fifoCosts as row (row.key)}
-										{@const shownUnit = displayUnit(row.unit, ctx.locale)}
-										{@const shownQty = qtyToDisplay(BigDecimal.format(row.quantity), row.unit)}
-										{@const shownCost = row.estimate
-											? priceToDisplay(BigDecimal.format(row.estimate.unit_cost), row.unit)
-											: null}
-										<li>
-											<span class="font-medium">{row.product}</span> · {format(
-												{ kind: 'decimal', scale: 3 },
-												shownQty ?? BigDecimal.format(row.quantity),
-												{ locale: ctx.locale }
-											)}
-											{shownUnit}
-											{#if row.estimate && shownCost !== null}
-												· {purchaseCosts.currency}
-												{format({ kind: 'decimal', scale: isKgUnit(row.unit) ? 2 : 4 }, shownCost, {
-													locale: ctx.locale
+	{@const costWarning = costRead?.current && draft && belowCost.length > 0}
+	{@const showEstimate =
+		costRead?.current &&
+		draft &&
+		purchaseCosts &&
+		!form.dirty &&
+		(!quote?.warehouse || fifoCosts.length > 0)}
+	{@const attention = failure || creditWarn || orderReleases.length > 0 || costWarning}
+	<div class="flex h-8 min-w-0 items-center pointer-coarse:h-11" role="status">
+		{#if attention || showEstimate}
+			{@const label =
+				failure?.message ??
+				(creditWarn?.held
+					? ctx.t('component.order_credit_hold')
+					: creditWarn || orderReleases.length > 0
+						? ctx.t('component.review_credit')
+						: costWarning
+							? ctx.t('component.below_inventory_cost')
+							: ctx.t('stock.fifo.title'))}
+			<Popover.Root>
+				<Popover.Trigger
+					class={[
+						'inline-flex h-full min-w-0 max-w-full items-center gap-2 rounded-sm text-sm hover:bg-accent',
+						attention && 'text-destructive'
+					]}
+					title={label}
+				>
+					<Icon
+						name={attention ? 'lucide:triangle-alert' : 'lucide:info'}
+						class="size-4 shrink-0"
+					/>
+					<span class="truncate">{label}</span><Icon
+						name="lucide:chevron-down"
+						class="size-4 shrink-0"
+					/>
+				</Popover.Trigger>
+				<Popover.Content align="start" max_width={520} class="wrap-anywhere">
+					<Stack gap="sm">
+						{#if failure}<EmptyState variant="inset" tone="danger" title={failure.message} />{/if}
+						{#if creditWarn}
+							{@const fmtCredit = (value: string | null) =>
+								value === null
+									? '—'
+									: format({ kind: 'money' }, value, {
+											locale: ctx.locale,
+											currency: creditWarn.currency
+										})}
+							<Surface tone="subtle" padding="sm" radius="control">
+								<Stack gap="xs">
+									{#if creditWarn.held}
+										<p class="text-sm font-medium text-destructive">
+											{ctx.t('component.order_credit_hold')}
+										</p>
+									{/if}
+									{#if creditWarn.currentOver !== null}
+										<p class="text-sm text-destructive">
+											{ctx.t('component.order_credit_over_limit', {
+												amount: fmtCredit(creditWarn.currentOver),
+												limit: fmtCredit(creditWarn.creditLimit),
+												used: fmtCredit(creditWarn.creditUsed)
+											})}
+										</p>
+									{:else if creditWarn.projectedOver !== null}
+										<p class="text-sm text-destructive">
+											{ctx.t('component.order_credit_projected_breach', {
+												amount: fmtCredit(creditWarn.projectedOver),
+												limit: fmtCredit(creditWarn.creditLimit),
+												used: fmtCredit(creditWarn.projectedUsed)
+											})}
+										</p>
+									{/if}
+								</Stack>
+							</Surface>
+						{/if}
+						{#if orderReleases.length > 0}
+							<Surface tone="subtle" padding="sm" radius="control">
+								<Stack gap="xs">
+									{#each orderReleases as rel (rel.id)}
+										{@const relStatus =
+											rel.source_status !== 'blocked' || rel.approval_status !== 'approved'
+												? rel.source_status
+												: rel.$approval
+													? 'awaiting'
+													: 'approved'}
+										<Inline align="center" justify="between" gap="sm">
+											<p class="text-sm text-destructive">
+												{ctx.t('component.order_credit_releases_alert', {
+													bill: rel.bill_number,
+													status: ctx.t(`models.credit_releases.fields.status.${relStatus}`)
 												})}
-												/ {shownUnit}
-												{#if row.below}
-													· {ctx.t('stock.fifo.below_quote')}{/if}
-												<div class="text-meta">
-													{row.estimate.lots
-														.map(
-															(lot) =>
-																`${lot.lot_number} × ${format(
-																	{ kind: 'decimal', scale: 3 },
-																	qtyToDisplay(BigDecimal.format(lot.quantity), row.unit) ??
-																		BigDecimal.format(lot.quantity),
-																	{ locale: ctx.locale }
-																)}`
-														)
-														.join(' · ')}
-												</div>
-											{:else}
-												· {ctx.t('component.inventory_cost_unavailable')}{/if}
-										</li>
+											</p>
+											<Button
+												variant="outline"
+												onclick={() => open_record('credit_releases', rel.id)}
+											>
+												{ctx.t('component.order_credit_open_release')}
+											</Button>
+										</Inline>
 									{/each}
 								</Stack>
-							</Stack>
-						</details>
-					</Surface>
-				{/if}
-			{/if}
+							</Surface>
+						{/if}
+						{#if costRead && draft}
+							{#if costRead.current}
+								{#if belowCost.length}<p class="text-sm">
+										{ctx.t('component.below_inventory_cost')}: {belowCost.join(', ')}
+									</p>{/if}
+								{#if purchaseCosts && !form.dirty}
+									{#if !quote?.warehouse}
+										<p class="text-sm text-muted-foreground">
+											{ctx.t('stock.fifo.choose_warehouse')}
+										</p>
+									{:else if fifoCosts.length}
+										<Surface tone="subtle" padding="sm" radius="control">
+											<details class="text-sm">
+												<summary class="cursor-pointer font-medium">
+													{ctx.t('stock.fifo.title')}
+												</summary>
+												<Stack gap="sm">
+													<p class="text-meta">{ctx.t('stock.fifo.scope')}</p>
+													<Stack as="ul" gap="xs">
+														{#each fifoCosts as row (row.key)}
+															{@const shownUnit = displayUnit(row.unit, ctx.locale)}
+															{@const shownQty = qtyToDisplay(
+																BigDecimal.format(row.quantity),
+																row.unit
+															)}
+															{@const shownCost = row.estimate
+																? priceToDisplay(
+																		BigDecimal.format(row.estimate.unit_cost),
+																		row.unit
+																	)
+																: null}
+															<li>
+																<span class="font-medium">{row.product}</span> · {format(
+																	{ kind: 'decimal', scale: 3 },
+																	shownQty ?? BigDecimal.format(row.quantity),
+																	{ locale: ctx.locale }
+																)}
+																{shownUnit}
+																{#if row.estimate && shownCost !== null}
+																	· {purchaseCosts.currency}
+																	{format(
+																		{ kind: 'decimal', scale: isKgUnit(row.unit) ? 2 : 4 },
+																		shownCost,
+																		{
+																			locale: ctx.locale
+																		}
+																	)}
+																	/ {shownUnit}
+																	{#if row.below}
+																		· {ctx.t('stock.fifo.below_quote')}{/if}
+																	<div class="text-meta">
+																		{row.estimate.lots
+																			.map(
+																				(lot) =>
+																					`${lot.lot_number} × ${format(
+																						{ kind: 'decimal', scale: 3 },
+																						qtyToDisplay(
+																							BigDecimal.format(lot.quantity),
+																							row.unit
+																						) ?? BigDecimal.format(lot.quantity),
+																						{ locale: ctx.locale }
+																					)}`
+																			)
+																			.join(' · ')}
+																	</div>
+																{:else}
+																	· {ctx.t('component.inventory_cost_unavailable')}{/if}
+															</li>
+														{/each}
+													</Stack>
+												</Stack>
+											</details>
+										</Surface>
+									{/if}
+								{/if}
+							{/if}
+						{/if}
+					</Stack>
+				</Popover.Content>
+			</Popover.Root>
 		{/if}
-	{/if}
+	</div>
 {/snippet}
 {#snippet syncFooter()}
 	{#if view.mode !== 'create' && view.record.kingdee?.owner_verified === false && view.record.kingdee.status !== 'void'}

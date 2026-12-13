@@ -11,7 +11,7 @@
 		Tabs,
 		type Row
 	} from '@norbital-ai/ui';
-	import { AppShell, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import { zip } from '../../../lib/xlsx.js';
 	import {
@@ -261,25 +261,18 @@
 	variant={showPurchase ? 'full' : 'page'}
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} read={kingdeeRead} />
+		<KingdeeStatusBadge {ctx} read={kingdeeRead} orders />
 	{/snippet}
-	<Stack size="fill" gap="sm">
-		{#if kingdeeRead?.error || (kingdeeSummary && kingdeeSummary.state !== 'not_configured' && (kingdeeSummary.state !== 'connected' || kingdeeSummary.health.status !== 'healthy'))}
-			<p role="status" class="text-meta text-tone-warning-text">
-				{ctx.t('component.kingdee_snapshot')}
-			</p>
-		{/if}
-		{#if showPurchase}
-			<Tabs
-				tabs={[
-					...(purchaseOnly
-						? []
-						: [{ name: 'sales', title: ctx.t('component.sales_orders'), body: sales }]),
-					{ name: 'purchasing', title: ctx.t('component.purchase_orders'), body: purchases }
-				]}
-			/>
-		{:else}{@render sales()}{/if}
-	</Stack>
+	{#if showPurchase}
+		<Tabs
+			tabs={[
+				...(purchaseOnly
+					? []
+					: [{ name: 'sales', title: ctx.t('component.sales_orders'), body: sales }]),
+				{ name: 'purchasing', title: ctx.t('component.purchase_orders'), body: purchases }
+			]}
+		/>
+	{:else}{@render sales()}{/if}
 </AppShell>
 {#if selectedOrder}
 	<OrderDocumentDialog {ctx} order={selectedOrder} on_close={() => (selectedOrder = null)} />

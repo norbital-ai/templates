@@ -651,7 +651,7 @@ layer(
 
 				// Valid bound request against seeded QUOTE succeeds automatically
 				committed(yield* customer.act({ 'booking_requests.create': [request()] }));
-				yield* t.run_due();
+				expect((yield* t.run_due()).failed).toEqual([]);
 				const firstReq = yield* Schema.decodeUnknownEffect(
 					Schema.Struct({ booking_requests: Rows })
 				)(
@@ -903,6 +903,132 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 				shift_check: 'no_response',
 				provider: null
 			});
+		})
+	);
+});
+
+layer(TestWorkspace.layer({ root: process.cwd() + '/', now: '2026-09-29T08:00:00.000Z' }), {
+	excludeTestServices: true
+})('mobile scheduling', (it) => {
+	it.effect('enforces GPS settings and accepts one delayed rating from the verified customer', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+
+			const customer = yield* t.as(
+				t.member(['customer'], {
+					external: true,
+					phone,
+					party: { model: 'customers', id: CUSTOMER }
+				})
+			);
+			const other = yield* t.as(
+				t.member(['customer'], {
+					external: true,
+					phone: phoneTwo,
+					party: { model: 'customers', id: CUSTOMER_TWO }
+				})
+			);
+			const member = t.member(['provider']);
+			const revisionOf = Effect.fnUntraced(function* () {
+				const page = yield* Schema.decodeUnknownEffect(
+					Schema.Struct({
+						providers: Schema.Struct({
+							rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
+						})
+					})
+				)(
+					yield* admin.query({
+						providers: { where: { id: { eq: CHARLIE } }, fields: ['revision'] }
+					})
+				);
+				return present(page.providers.rows[0]).revision;
+			});
+			committed(
+				yield* admin.act({
+					'providers.update': [
+						{
+							target: { id: CHARLIE, revision: yield* revisionOf() },
+							set: { user: fixtureId('sys_user', member.id) }
+						}
+					]
+				})
+			);
+			const charlie = yield* t.as(member);
+			const report = (revision: number) =>
+				charlie.act({
+					'providers.update': [
+						{
+							target: { id: CHARLIE, revision },
+							set: { last_location: { lat: 40.7, lng: -74 } }
+						}
+					]
+				});
+			committed(yield* report(yield* revisionOf()));
+			const charlieRev = yield* revisionOf();
+			for (const status of ['in_progress', 'completed'] as const) {
+				const { revision } = yield* appointmentRow(t, DRIVEN);
+				committed(
+					yield* charlie.act({
+						'appointments.update': [{ target: { id: DRIVEN, revision }, set: { status } }]
+					})
+				);
+			}
+			const done = yield* appointmentRow(t, DRIVEN);
+			const rate = (revision: number): ActInput<'appointments.update'> => [
+				{ target: { id: DRIVEN, revision }, set: { rating: 2 } }
+			];
+			const updateRules = Effect.fnUntraced(function* (delay: number, url: string) {
+				const page = yield* Schema.decodeUnknownEffect(
+					Schema.Struct({
+						scheduling_settings: Schema.Struct({
+							rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
+						})
+					})
+				)(yield* admin.query({ scheduling_settings: { limit: 1 } }));
+				return yield* admin.act({
+					'scheduling_settings.update': [
+						{
+							target: {
+								id: fixtureId('scheduling_settings', '019b76dc-1b18-7000-9fb2-8d92cb205fc3'),
+								revision: present(page.scheduling_settings.rows[0]).revision
+							},
+							set: {
+								rating_prompt: 'history',
+								rating_delay_hours: delay,
+								google_review_url: url,
+								share_location: false
+							}
+						}
+					]
+				});
+			});
+			const submit = () => customer.act({ 'appointments.update': rate(done.revision) });
+			expect(yield* Effect.flip(submit())).toMatchObject({ _tag: 'ActRefused' });
+			expect(
+				yield* Effect.flip(updateRules(0, 'https://g.page.example.com/r/test/review'))
+			).toMatchObject({ _tag: 'ActRefused' });
+			const link = 'https://g.page/r/example/review';
+			committed(yield* updateRules(1, link));
+			expect(yield* Effect.flip(submit())).toMatchObject({ _tag: 'ActRefused' });
+			expect(yield* Effect.flip(report(charlieRev))).toMatchObject({
+				_tag: 'ActRefused',
+				key: 'app.provider.sharing_paused'
+			});
+			committed(yield* updateRules(0, link));
+			expect(
+				yield* Effect.flip(other.act({ 'appointments.update': rate(done.revision) }))
+			).toMatchObject({ _tag: 'ActRefused' });
+			committed(yield* submit());
+			const rated = yield* appointmentRow(t, DRIVEN);
+			expect(
+				yield* Effect.flip(customer.act({ 'appointments.update': rate(rated.revision) }))
+			).toMatchObject({ _tag: 'ActRefused' });
+			expect(
+				yield* customer.query({
+					appointments: { output: 'customer', where: { id: { eq: DRIVEN } }, fields: ['rating'] }
+				})
+			).toMatchObject({ appointments: { rows: [{ rating: 2 }] } });
 		})
 	);
 });

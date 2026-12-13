@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { AppShell, Bound, Cluster, Cover, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		Button,
 		EmptyState,
@@ -10,11 +10,14 @@
 		RecordShell,
 		Section,
 		Sheet,
+		confirm_action,
 		set_ui_text,
 		ui_text_for,
 		use_act,
 		format
 	} from '@norbital-ai/ui';
+	import { fork } from '@norbital-ai/ui/effect';
+	import { Effect } from 'effect';
 	import FaceEnrollFlow from '../../lib/ui/person/face_enroll_flow.svelte';
 	import ProfileAvatar from '../../data/model/employee_profile/profile_avatar.svelte';
 	import { profilePhoto } from '../../data/model/employee_profile/profile_photo.js';
@@ -40,10 +43,39 @@
 	});
 	const me = $derived(employee.current?.employee_profile.rows[0] ?? null);
 	const year = $derived(today.slice(0, 4));
-	const unconfirmed = $derived(
-		me != null && me.particulars_confirmed_on?.slice(0, 4) !== year ? me : null
-	);
 	const confirming = use_act(ctx);
+	const confirmedOn = $derived(me?.particulars_confirmed_on);
+	const lastConfirmation = $derived(
+		confirmedOn == null
+			? ''
+			: ctx.t('person.particulars_confirmed', {
+					date: format({ kind: 'date' }, confirmedOn, { locale: ctx.locale })
+				})
+	);
+
+	function confirmDetails() {
+		if (!me) return;
+		const target = { id: me.id, revision: me.revision };
+		const requestedYear = year;
+		fork(
+			confirm_action({
+				title: ctx.t('app.hr_employee.confirm_details_title', { year }),
+				body: [lastConfirmation, ctx.t('app.hr_employee.confirm_details_description')]
+					.filter(Boolean)
+					.join(' '),
+				confirm_label: ctx.t('app.hr_employee.confirm_details')
+			}).pipe(
+				Effect.map((agreed) => {
+					if (agreed && requestedYear === year)
+						confirming.run(
+							ctx.act({
+								'employee_profile.update': [{ target, set: { particulars_confirmed_on: today } }]
+							})
+						);
+				})
+			)
+		);
+	}
 	let enrolling = $state(false);
 	const PROFILE_FIELDS = [
 		'name',
@@ -61,39 +93,22 @@
 </script>
 
 {#snippet confirmation()}
-	{#if unconfirmed != null}
-		{@const { id, revision } = unconfirmed}
-		<Bound inset>
-			<Cluster class="rounded-md border bg-card p-4" gap="md" align="center" justify="between">
-				<Stack gap="none">
-					<p class="text-sm font-medium">
-						{ctx.t('app.hr_employee.confirm_details_title', { year })}
-					</p>
-					<p class="text-sm text-muted-foreground">
-						{ctx.t('app.hr_employee.confirm_details_description')}
-					</p>
-				</Stack>
-				<Button
-					disabled={confirming.pending}
-					onclick={() =>
-						confirming.run(
-							ctx.act({
-								'employee_profile.update': [
-									{ target: { id, revision }, set: { particulars_confirmed_on: today } }
-								]
-							})
-						)}
-				>
-					{ctx.t('app.hr_employee.confirm_details')}
-				</Button>
-			</Cluster>
-		</Bound>
-	{/if}
+	<span class="flex h-8 w-44 max-w-full items-center sm:w-64 pointer-coarse:h-11">
+		{#if confirmedOn?.slice(0, 4) === year}
+			<span class="line-clamp-2 whitespace-normal leading-tight" title={lastConfirmation}>
+				{lastConfirmation}
+			</span>
+		{:else}
+			<Button disabled={confirming.pending} onclick={confirmDetails}>
+				{ctx.t('app.hr_employee.confirm_details')}
+			</Button>
+		{/if}
+	</span>
 {/snippet}
 
 {#snippet documents()}
 	<Bound size="fill" inset>
-		{#if me != null}<RecordShell {ctx} of="employee_profile" id={me.id}>
+		{#if me != null}<RecordShell {ctx} of="employee_profile" id={me.id} footer={confirmation}>
 				<Form {ctx} of="employee_profile" mode="update" id={me.id} fields={PROFILE_FIELDS}>
 					{#snippet children()}
 						<Stack gap="md">
@@ -121,13 +136,6 @@
 											{name}
 										/>{/each}
 								</Grid>
-								{#if me.particulars_confirmed_on != null}<p class="text-xs text-muted-foreground">
-										{ctx.t('person.particulars_confirmed', {
-											date: format({ kind: 'date' }, me.particulars_confirmed_on, {
-												locale: ctx.locale
-											})
-										})}
-									</p>{/if}
 							</Section>
 							<Section
 								name="self_documents"
@@ -177,20 +185,18 @@
 			</Cluster>
 		{/if}
 	{/snippet}
-	<Cover gap="none" size="fill" {...unconfirmed == null ? {} : { top: confirmation }}>
-		{#if employee.error}
-			<p role="alert" class="p-4 text-destructive">{employee.error.message}</p>
-		{:else if employee.loading && !me}
-			<div
-				class="m-4 h-56 animate-pulse rounded-lg bg-muted/40"
-				aria-label={ctx.t('component.loading_profile')}
-			></div>
-		{:else if me}
-			{@render documents()}
-		{:else}
-			<EmptyState title={ctx.t('app.hr_employee.unlinked')} />
-		{/if}
-	</Cover>
+	{#if employee.error}
+		<p role="alert" class="p-4 text-destructive">{employee.error.message}</p>
+	{:else if employee.loading && !me}
+		<div
+			class="m-4 h-56 animate-pulse rounded-lg bg-muted/40"
+			aria-label={ctx.t('component.loading_profile')}
+		></div>
+	{:else if me}
+		{@render documents()}
+	{:else}
+		<EmptyState title={ctx.t('app.hr_employee.unlinked')} />
+	{/if}
 	{#if enrolling && me}<Sheet
 			open
 			on_open_change={(open) => !open && (enrolling = false)}

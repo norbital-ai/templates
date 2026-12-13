@@ -6,6 +6,8 @@
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Icon,
+		Popover,
 		Badge,
 		EmptyState,
 		SegmentedControl,
@@ -84,6 +86,10 @@
 	const nextFixings = $derived(
 		allFixings.filter((r) => r.fixing_date >= day.today && r.fixing_date <= addDays(day.today, 30))
 	);
+	const visibleFixings = $derived(
+		{ todo: todoFixings, next: nextFixings, all: allFixings }[fixings]
+	);
+	const missingRate = $derived(visibleFixings.some((row) => row.missing_rate));
 	const outcomeVariant = (outcome: FxOutcome | null | undefined): BadgeVariant => {
 		if (outcome === null || outcome === undefined) return 'info';
 		if (outcome === 'exercised' || outcome === 'not_converted') return 'success';
@@ -150,13 +156,10 @@
 {/snippet}
 
 {#snippet fixingTable(rows: typeof allFixings)}
-	{#if rows.some((row) => row.missing_rate)}<p role="status" class="text-sm">
-			{t('fx.missing_rate')}
-		</p>{/if}
 	<Table
 		{ctx}
 		of={rows}
-		toolbar={{ title: false, new: false }}
+		toolbar={{ title: false, new: false, trailing: rateWarning }}
 		columns={[
 			{ field: 'fixing_date', label: t('fx.fixing'), kind: { kind: 'date' } },
 			{ field: 'contract', label: t('fx.contract') },
@@ -197,6 +200,25 @@
 	/>
 {/snippet}
 
+{#snippet rateWarning()}<span
+		class="inline-flex size-8 shrink-0 pointer-coarse:size-11"
+		aria-live="polite"
+	>
+		{#if missingRate}
+			<Popover.Root>
+				<Popover.Trigger
+					class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-tone-warning-text"
+					aria-label={t('fx.missing_rate')}
+					title={t('fx.missing_rate')}
+				>
+					<Icon name="lucide:triangle-alert" class="size-4" />
+				</Popover.Trigger>
+				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+					{t('fx.missing_rate')}
+				</Popover.Content>
+			</Popover.Root>
+		{/if}
+	</span>{/snippet}
 {#snippet fixingFilter()}
 	<SegmentedControl
 		label={t('fx.book.tab_fixings')}
@@ -219,7 +241,7 @@
 		<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
 	{:else}
 		<Cover size="fill" gap="sm" top={fixingFilter}>
-			{@render fixingTable({ todo: todoFixings, next: nextFixings, all: allFixings }[fixings])}
+			{@render fixingTable(visibleFixings)}
 		</Cover>
 	{/if}
 {/snippet}

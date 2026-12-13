@@ -9,6 +9,8 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import { create_disclosure } from '@norbital-ai/ui/behaviors';
 	import {
+		Icon,
+		Popover,
 		Button,
 		EmptyState,
 		PdfPreview,
@@ -94,6 +96,13 @@
 				})
 	);
 
+	const problem = $derived(
+		current && current.missing.length > 0
+			? t('documents.missing', { names: current.missing.join(', ') })
+			: current && !current.contact?.email
+				? t('documents.no_signer')
+				: null
+	);
 	const uploadSheet = create_disclosure();
 	const act = use_act(ctx);
 	let run = $state<string | null>(null);
@@ -112,7 +121,11 @@
 
 <Stack gap="md">
 	<Cluster gap="sm" align="center">
-		<Button disabled={!sendable || act.pending} onclick={send}>
+		<Button
+			disabled={!sendable || act.pending}
+			{...problem ? { disabled_message: problem } : {}}
+			onclick={send}
+		>
 			{t('documents.send', { name: current?.contact?.full_name ?? '' })}
 		</Button>
 		<Button
@@ -129,42 +142,61 @@
 		>
 			{t('documents.upload')}
 		</Button>
-		{#if run}<RunStatus {ctx} automation="send_message" {run} />{/if}
+		<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+			{#if run || signed || problem}
+				<Popover.Root>
+					<Popover.Trigger
+						class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-muted-foreground"
+						aria-label={problem ??
+							t(signed ? 'documents.view_copy' : 'models.companies.fields.progress')}
+						title={problem ??
+							t(signed ? 'documents.view_copy' : 'models.companies.fields.progress')}
+					>
+						{#if problem}<Icon
+								name="lucide:triangle-alert"
+								class="size-4 text-tone-warning-text"
+							/>{:else}<Icon
+								name={signed ? 'lucide:file-check' : 'lucide:activity'}
+								class="size-4"
+							/>{/if}
+					</Popover.Trigger>
+					<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+						{#if problem}<p role="status">{problem}</p>{/if}
+						{#if signed}
+							<Stack gap="xs">
+								<Cluster gap="sm" align="center">
+									<span class="text-sm" role="status">
+										{t('documents.signed_on')}
+										<Show {ctx} kind={{ kind: 'date' }} value={signed.signed_on} />
+										{#if signed.signed_by}{t('documents.signed_by', {
+												name: signed.signed_by.full_name
+											})}{/if}
+									</span>
+									<a
+										href={ctx.file_url(signed.signed_copy)}
+										target="_blank"
+										rel="noopener noreferrer"
+										class="text-sm underline"
+									>
+										{t('documents.view_copy')}
+									</a>
+									<Button
+										variant="ghost"
+										onclick={() => (terms = terms === 'signed' ? 'current' : 'signed')}
+									>
+										{t(terms === 'signed' ? 'documents.view_current' : 'documents.view_terms')}
+									</Button>
+								</Cluster>
+								{#if drifted}<p class="text-sm">{t('documents.drifted')}</p>{/if}
+							</Stack>
+						{/if}
+
+						{#if run}<RunStatus {ctx} automation="send_message" {run} />{/if}
+					</Popover.Content>
+				</Popover.Root>
+			{/if}
+		</span>
 	</Cluster>
-
-	{#if current && current.missing.length > 0}
-		<p role="status" class="text-sm">
-			{t('documents.missing', { names: current.missing.join(', ') })}
-		</p>
-	{:else if current && !current.contact?.email}
-		<p role="status" class="text-sm">{t('documents.no_signer')}</p>
-	{/if}
-
-	{#if signed}
-		<Stack gap="xs">
-			<Cluster gap="sm" align="center">
-				<span class="text-sm" role="status">
-					{t('documents.signed_on')}
-					<Show {ctx} kind={{ kind: 'date' }} value={signed.signed_on} />
-					{#if signed.signed_by}{t('documents.signed_by', {
-							name: signed.signed_by.full_name
-						})}{/if}
-				</span>
-				<a
-					href={ctx.file_url(signed.signed_copy)}
-					target="_blank"
-					rel="noopener noreferrer"
-					class="text-sm underline"
-				>
-					{t('documents.view_copy')}
-				</a>
-				<Button variant="ghost" onclick={() => (terms = terms === 'signed' ? 'current' : 'signed')}>
-					{t(terms === 'signed' ? 'documents.view_current' : 'documents.view_terms')}
-				</Button>
-			</Cluster>
-			{#if drifted}<p class="text-sm">{t('documents.drifted')}</p>{/if}
-		</Stack>
-	{/if}
 
 	{#if data.error}
 		<EmptyState

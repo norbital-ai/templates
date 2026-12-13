@@ -5,6 +5,7 @@
 	 * speakers are named, and the activity's own fields. `Action items` are the tasks it led to. A recording is captured
 	 * here (pause and resume, kept in IndexedDB until it is saved) or uploaded, as many as the meeting has.
 	 */
+	import RunProgress from './RunProgress.svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { watch } from '@norbital-ai/ui/behaviors';
@@ -737,17 +738,30 @@
 </script>
 
 {#snippet header()}
-	{#if calendar?.status === 'failed'}<p role="alert" class="text-sm text-destructive">
-			{calendar.message}
-		</p>{:else if calendar?.status === 'pending'}<p class="text-meta" role="status">
+	<span class="w-44 max-w-full truncate text-meta" role="status">
+		{#if calendar?.status === 'failed'}
+			<span class="text-destructive" title={calendar.message}>{calendar.message}</span>
+		{:else if calendar?.status === 'pending'}
 			{t('meetings.calendar_saving')}
-		</p>{/if}
-	<span class="text-meta" role="status">{headerStatus}</span>
+		{:else}
+			{headerStatus}
+		{/if}
+	</span>
 	{#if hasTranscribed && !notesBusy}
 		<Button variant="outline" disabled={act.pending} onclick={refreshMinutes}>
 			{t('meetings.refresh_minutes')}
 		</Button>
 	{/if}
+	<RunProgress
+		label={t('meetings.notes')}
+		run={run ?? (notesBusy ? (latestNotesRun?.id ?? null) : null)}
+	>
+		{#if run !== null}
+			<RunStatus {ctx} automation="meeting_notes" {run} />
+		{:else if latestNotesRun !== null && notesBusy}
+			<RunStatus {ctx} automation="meeting_notes" run={latestNotesRun.id} />
+		{/if}
+	</RunProgress>
 {/snippet}
 
 {#snippet recordings()}
@@ -918,11 +932,6 @@
 
 {#snippet minutes()}
 	<Stack gap="md">
-		{#if run !== null}
-			<RunStatus {ctx} automation="meeting_notes" {run} />
-		{:else if latestNotesRun !== null && notesBusy}
-			<RunStatus {ctx} automation="meeting_notes" run={latestNotesRun.id} />
-		{/if}
 		{#if record?.notes}
 			<ReadonlyMarkdown value={record.notes} />
 		{:else if anyTranscribing || notesBusy}

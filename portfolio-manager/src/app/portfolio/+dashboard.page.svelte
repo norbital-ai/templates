@@ -6,7 +6,7 @@
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Alert,
+		Popover,
 		Badge,
 		Button,
 		Chart,
@@ -23,16 +23,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import {
-		AppShell,
-		Bound,
-		Columns,
-		Grid,
-		Inline,
-		Scroll,
-		Stack,
-		Surface
-	} from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Columns, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	let { ctx }: { ctx: PageContext } = $props();
 
 	const mayManage = $derived(
@@ -41,9 +32,11 @@
 	const act = use_act(ctx);
 	/** The run started here, shown until the page closes. */
 	let run = $state<string | null>(null);
+	let showRun = $state(false);
 	const runReport = () => {
 		const handle = ctx.run('portfolio_agent', {});
 		run = handle.id;
+		showRun = true;
 		act.run(handle);
 	};
 
@@ -88,6 +81,7 @@
 		day: 'numeric',
 		timeZone: 'UTC'
 	});
+	const warningCount = $derived(mayManage ? (latest?.warnings?.length ?? 0) : 0);
 	const trend = $derived(
 		(trendRead.current?.report.rows ?? [])
 			.map((one) => ({
@@ -133,26 +127,41 @@
 	const color = (index: number) => COLORS[index % COLORS.length];
 </script>
 
-{#snippet runCard()}
-	{#if run !== null}
-		<Surface tone="card" padding="md" radius="control">
-			<RunStatus {ctx} automation="portfolio_agent" {run} />
-		</Surface>
-	{/if}
-{/snippet}
 {#snippet dashboardActions()}
 	<Inline gap="xs" align="center">
 		{#if latest}
 			<Button
 				variant="outline"
 				onclick={() => open_record('report', latest.id)}
+				{...warningCount
+					? { hint: ctx.t('component.warnings.title', { count: warningCount }) }
+					: {}}
 				{@attach ctx.ui.landmarks?.anchor('latest')}
 			>
-				<Icon name="lucide:newspaper" class="size-4" />
+				<Icon
+					name={warningCount ? 'lucide:triangle-alert' : 'lucide:newspaper'}
+					class={warningCount ? 'size-4 text-tone-warning-text' : 'size-4'}
+				/>
 				<span>{ctx.t('component.dashboard.open_report')}</span>
 			</Button>
 		{/if}
 		{#if mayManage}
+			<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+				{#if run !== null}
+					<Popover.Root bind:open={showRun}>
+						<Popover.Trigger
+							class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-muted-foreground"
+							aria-label={ctx.t('component.run_report_description')}
+							title={ctx.t('component.run_report_description')}
+						>
+							<Icon name="lucide:activity" class="size-4" />
+						</Popover.Trigger>
+						<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+							<RunStatus {ctx} automation="portfolio_agent" {run} />
+						</Popover.Content>
+					</Popover.Root>
+				{/if}
+			</span>
 			<Button
 				variant="brand"
 				disabled={act.pending}
@@ -252,36 +261,14 @@ accumulator's mark, keeps its row) -->
 				<TableSkeleton />
 			</Stack>
 		{:else if !latest}
-			<Stack gap="md">
-				{@render runCard()}
-				{#if run === null}
-					<EmptyState
-						title={ctx.t('component.dashboard.no_report')}
-						hint={ctx.t(
-							mayManage
-								? 'component.dashboard.no_report_hint'
-								: 'component.dashboard.wait_for_report'
-						)}
-					/>
-				{/if}
-			</Stack>
+			<EmptyState
+				title={ctx.t('component.dashboard.no_report')}
+				hint={ctx.t(
+					mayManage ? 'component.dashboard.no_report_hint' : 'component.dashboard.wait_for_report'
+				)}
+			/>
 		{:else}
 			<Stack gap="md">
-				{@render runCard()}
-				{#if mayManage && (latest.warnings ?? []).length > 0}
-					<Alert.Root variant="warning">
-						<Alert.Description>
-							<Inline gap="xs" align="center">
-								<span>
-									{ctx.t('component.warnings.title', { count: (latest.warnings ?? []).length })}
-								</span>
-								<Button variant="outline" onclick={() => open_record('report', latest.id)}>
-									{ctx.t('component.dashboard.open_report')}
-								</Button>
-							</Inline>
-						</Alert.Description>
-					</Alert.Root>
-				{/if}
 				<Grid minimum="panel" gap="md">
 					<Stack
 						as="section"

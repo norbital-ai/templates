@@ -46,6 +46,10 @@ Administrative setup for tailoring the workspace to any local or field service b
 | **Providers**        | Roster of field staff detailing normalized skill tags, working weekdays and daily hours, linked user accounts, base coordinates, live GPS timestamps, **Appointments**, and non-overlapping **Time Off** records. **Deactivate** retires a provider after their last working day and proposes closest-skill replacements for later scheduled jobs. |
 | **Scheduling Rules** | Tune workspace-wide operating parameters from one screen: slot start interval, travel turnaround buffer, portal booking horizon, customer free-change cutoff window, live arrival alert threshold and monitoring lead time, and pre-shift confirmation lead time and reply window.                                                                 |
 
+In **Configuration → Scheduling rules**, turn **Share GPS during work hours** off to stop provider tracking. When enabled, sharing uses each active provider’s working days and hours in the workspace time zone and pauses during time off. Providers can confirm or decline a shift before sharing begins. The device retains its own permission setting.
+
+**Customer ratings** defaults to off. Choose the top of **My Appointments** or the completed visits list and set the delay in hours after completion. A verified customer can rate their latest eligible visit once, from 1 to 5. An optional Google Business Profile review link appears independently of their score. A private score stays on the appointment. Opening the link lets the customer write a separate public review.
+
 Shared workspace connections for **WhatsApp**, **Email**, and **Google Routes** are configured in **Settings → Integrations → Connections**, with credentials sealed inside the host store.
 
 ### My Day

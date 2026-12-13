@@ -7,7 +7,7 @@
 	import { id_of, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Alert,
+		Popover,
 		Badge,
 		enum_text,
 		Field,
@@ -155,24 +155,6 @@
 						<Scroll name={t('component.evidence_facts')} size="fill">
 							<Stack gap="md">
 								{#if isController && inspection != null}
-									{#if inspection === 'pending' || inspection === 'claimed'}
-										<Alert.Root variant="default">
-											<Alert.Description class="flex items-center gap-2">
-												<Spinner class="size-3.5 shrink-0" />
-												<span>{t('component.photo_inspection_running')}</span>
-											</Alert.Description>
-										</Alert.Root>
-									{:else if inspection === 'failed'}
-										<Alert.Root variant="destructive">
-											<Alert.Title>
-												{t('models.photo_evidence.fields.inspection.failed')}
-											</Alert.Title>
-											<Alert.Description class="break-words">
-												{r.inspection_failure_reason ?? t('component.not_recorded')}
-											</Alert.Description>
-										</Alert.Root>
-									{/if}
-
 									<Section
 										first
 										icon="lucide:shield-check"
@@ -184,13 +166,39 @@
 												<div>
 													<dt class="text-xs text-muted-foreground">{t('component.status')}</dt>
 													<dd class="pt-1">
-														<Badge variant={inspectionVariant(inspection)}>
-															{enum_text(inspection, {
-																t: tk,
-																model: 'photo_evidence',
-																field: 'inspection'
-															})}
-														</Badge>
+														<Inline
+															gap="xs"
+															align="center"
+															role="status"
+															class="h-8 pointer-coarse:h-11"
+														>
+															<Badge variant={inspectionVariant(inspection)}>
+																{enum_text(inspection, {
+																	t: tk,
+																	model: 'photo_evidence',
+																	field: 'inspection'
+																})}
+															</Badge>
+
+															{#if inspection === 'pending' || inspection === 'claimed'}
+																<Spinner class="size-3.5 shrink-0" />
+																<span class="sr-only">
+																	{t('component.photo_inspection_running')}
+																</span>
+															{:else if inspection === 'failed'}
+																<Popover.Root>
+																	<Popover.Trigger
+																		aria-label={t('models.photo_evidence.fields.inspection.failed')}
+																		class="text-destructive"
+																	>
+																		<Icon name="lucide:info" class="size-4" />
+																	</Popover.Trigger>
+																	<Popover.Content max_width={384} class="text-sm wrap-anywhere">
+																		{r.inspection_failure_reason ?? t('component.not_recorded')}
+																	</Popover.Content>
+																</Popover.Root>
+															{/if}
+														</Inline>
 													</dd>
 												</div>
 												<div>

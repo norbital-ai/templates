@@ -17,7 +17,7 @@
 		toast,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Grid } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
 	import { jsonObject } from '../../../lib/foundation.js';
 	import {
@@ -252,10 +252,10 @@
 	{/if}
 {/snippet}
 {#snippet onCycle()}
-	<Stack gap="sm">
+	<Grid minimum="compact" gap="sm">
 		{@render groupPicker('on-cycle')}
 		{#if latest !== null && cycles.length === 0}
-			<p role="status" class="text-sm text-muted-foreground">
+			<p role="status" class="col-span-full text-sm text-muted-foreground">
 				{ctx.t('app.payroll.no_open_cycle')}
 			</p>
 		{:else}
@@ -269,17 +269,21 @@
 					on_change={(next) => (cycle = next)}
 				/>
 			</FieldControl>
-			<Button disabled={saving || cycle === null || group === undefined} onclick={runOnCycle}>
+			<Button
+				class="col-span-full"
+				disabled={saving || cycle === null || group === undefined}
+				onclick={runOnCycle}
+			>
 				{ctx.t('app.payroll.create_run')}
 			</Button>
 		{/if}
-	</Stack>
+	</Grid>
 {/snippet}
 {#snippet offCycleForm()}
-	<Stack gap="sm">
+	<Grid minimum="compact" gap="sm">
 		{@render groupPicker('off-cycle')}
 		{#if entries.length === 0 && waiting.length === 0}
-			<p class="text-meta">{ctx.t('app.payroll.no_adhoc_items')}</p>
+			<p class="col-span-full text-meta">{ctx.t('app.payroll.no_adhoc_items')}</p>
 		{:else}
 			{#if waiting.length > 0}
 				<FieldControl id="payroll-run-amended-carry" label={ctx.t('app.payroll.amended_carry')}>
@@ -317,13 +321,14 @@
 				/>
 			</FieldControl>
 			<Button
+				class="col-span-full"
 				disabled={saving || (paying.length === 0 && carried.length === 0) || group === undefined}
 				onclick={runOffCycle}
 			>
 				{ctx.t('app.payroll.create_run')}
 			</Button>
 		{/if}
-	</Stack>
+	</Grid>
 {/snippet}
 <Sheet bind:open title={ctx.t('v2.create_run')}>
 	<Tabs

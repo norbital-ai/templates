@@ -1081,6 +1081,7 @@ export default messages({
 		'Only a currently blocked delivery can be submitted for credit release.',
 	'errors.credit_release_approval_only':
 		'Credit releases can only move to approved through formal approval.',
+	'component.review_credit': 'Review credit warnings',
 	'component.order_credit_hold': 'Customer is on Kingdee credit hold.',
 	'component.order_credit_over_limit':
 		'Customer is over credit limit by {amount} (limit {limit}, used {used}).',

@@ -8,6 +8,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import {
+		Popover,
 		Alert,
 		Badge,
 		Button,
@@ -118,19 +119,32 @@
 			<p class="min-w-0 text-tiny text-muted-foreground">
 				{t('component.suspicion_logs_description')}
 			</p>
+			<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+				{#if reviewRun !== null}
+					<Popover.Root>
+						<Popover.Trigger
+							class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-muted-foreground"
+							aria-label={t('app.field_ops_controller.run_suspicion_review')}
+							title={t('app.field_ops_controller.run_suspicion_review')}
+						>
+							<Icon name="lucide:activity" class="size-4" />
+						</Popover.Trigger>
+						<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+							<RunStatus
+								{ctx}
+								automation="review_job_assignment_suspicion"
+								run={reviewRun}
+								title={t('app.field_ops_controller.run_suspicion_review')}
+							/>
+						</Popover.Content>
+					</Popover.Root>
+				{/if}
+			</span>
 			<Button variant="outline" class="shrink-0" disabled={reviewAct.pending} onclick={runReview}>
 				<Icon name="lucide:shield-alert" class="size-3.5" />
 				{t('app.field_ops_controller.run_suspicion_review')}
 			</Button>
 		</Inline>
-		{#if reviewRun !== null}
-			<RunStatus
-				{ctx}
-				automation="review_job_assignment_suspicion"
-				run={reviewRun}
-				title={t('app.field_ops_controller.run_suspicion_review')}
-			/>
-		{/if}
 	{/if}
 	<Grid minimum="compact" gap="md">
 		<Surface

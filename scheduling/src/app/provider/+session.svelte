@@ -3,7 +3,7 @@
 	import { attach } from '@norbital-ai/ui/effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { kilometres, type Point } from '../../lib/matching.js';
+	import { kilometres, workingNow, type Point } from '../../lib/matching.js';
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -20,7 +20,7 @@
 					providers: {
 						output: 'provider',
 						where: { user: { eq: actor.id } },
-						fields: ['revision', 'name'],
+						fields: ['revision', 'status', 'day_start', 'day_end', 'work_days'],
 						limit: 1
 					}
 				})
@@ -28,6 +28,31 @@
 	);
 	const provider = $derived(me?.current?.providers.rows[0]);
 	const providerId = $derived(provider?.id);
+	const clock = $derived(ctx.clock('minute'));
+	const today = $derived(ctx.clock('day').today);
+	const rules = $derived(
+		providerId === undefined
+			? null
+			: ctx.query({
+					scheduling_settings: { output: 'provider', fields: ['share_location'], limit: 1 },
+					provider_time_off: {
+						where: {
+							provider: { eq: providerId },
+							period: { overlaps: { from: today, to: today } }
+						},
+						limit: 1
+					}
+				})
+	);
+	const enabled = $derived(
+		!me?.error &&
+			rules?.current !== undefined &&
+			!rules.error &&
+			rules.current.scheduling_settings.rows[0]?.share_location !== false &&
+			rules.current.provider_time_off.rows.length === 0 &&
+			provider !== undefined &&
+			workingNow(provider, clock.now, ctx.tz)
+	);
 	const geo = $derived(ctx.device?.geolocation?.api ?? navigator.geolocation);
 
 	type PositionEvent =
@@ -41,7 +66,11 @@
 				let sent = 0;
 				let reported: Point | null = null;
 				let watching: number | undefined;
+				const allowed = (now: number) =>
+					enabled && provider?.id === id && workingNow(provider, now, ctx.tz);
 				const arm = () => {
+					if (!allowed(Date.now())) return;
+					providerLocation.state = 'locating';
 					if (watching !== undefined) api.clearWatch(watching);
 					watching = api.watchPosition(
 						(position) => Queue.offerUnsafe(positions, { kind: 'position', position }),
@@ -50,10 +79,12 @@
 					);
 				};
 				const rearm = () => {
-					if (watching === undefined) arm();
+					if (watching === undefined && providerLocation.state !== 'denied') arm();
 				};
 				const back = () => {
-					if (document.visibilityState === 'visible') rearm();
+					if (document.visibilityState !== 'visible') return;
+					if (providerLocation.state === 'denied') arm();
+					else rearm();
 				};
 				yield* Effect.acquireRelease(
 					Effect.sync(() => {
@@ -65,11 +96,14 @@
 							if (watching !== undefined) api.clearWatch(watching);
 							document.removeEventListener('visibilitychange', back);
 							providerLocation.here = null;
+							providerLocation.state = 'paused';
 						})
 				);
 				yield* Effect.forkScoped(Effect.repeat(Effect.sync(rearm), Schedule.spaced('5 seconds')));
 				while (true) {
 					const event = yield* Queue.take(positions);
+					const now = yield* Clock.currentTimeMillis;
+					if (!allowed(now)) return;
 					if (event.kind === 'error') {
 						yield* Effect.logWarning(
 							`Geolocation watch error (${event.error.code}): ${event.error.message}`
@@ -77,8 +111,11 @@
 						providerLocation.here = null;
 						if (watching !== undefined) api.clearWatch(watching);
 						watching = undefined;
+						providerLocation.state = event.error.code === 1 ? 'denied' : 'unavailable';
 						continue;
 					}
+					if (!allowed(event.position.timestamp)) continue;
+					providerLocation.state = 'sharing';
 					const here: Point = {
 						lat: event.position.coords.latitude,
 						lng: event.position.coords.longitude
@@ -86,7 +123,6 @@
 					providerLocation.here = here;
 					const revision = provider?.id === id ? provider.revision : undefined;
 					if (revision === undefined) continue;
-					const now = yield* Clock.currentTimeMillis;
 					const moved = reported === null || kilometres(reported, here) >= MOVED_KM;
 					if (now - sent < Duration.toMillis(moved ? EVERY : ALIVE)) continue;
 					sent = now;
@@ -111,7 +147,9 @@
 	}
 
 	const tracker = $derived(
-		providerId === undefined || geo === undefined ? undefined : tracking(providerId, geo)
+		!enabled || providerId === undefined || geo === undefined
+			? undefined
+			: tracking(providerId, geo)
 	);
 </script>
 

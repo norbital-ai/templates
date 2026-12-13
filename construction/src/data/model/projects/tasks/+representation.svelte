@@ -9,6 +9,7 @@
 	 * - Auto-save: always in edit mode when writable; debounced save status lives in the footer.
 	 * - Activity tab: polymorphic `<ActivityTimeline>`.
 	 */
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import { id_of, type FileRef, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { create_clipboard } from '@norbital-ai/ui/behaviors';
@@ -16,6 +17,7 @@
 		Bound,
 		Center,
 		Cluster,
+		Grid,
 		Inline,
 		Scroll,
 		Split,
@@ -23,6 +25,7 @@
 		Surface
 	} from '@norbital-ai/ui/layout';
 	import {
+		toast,
 		Alert,
 		Badge,
 		Button,
@@ -400,6 +403,14 @@
 		}
 		return parts.join(' · ') || undefined;
 	});
+	watch(
+		() => wbsError?.message,
+		(message) => {
+			if (!message) return;
+			const id = toast.error(message);
+			return () => toast.dismiss(id);
+		}
+	);
 </script>
 
 {#snippet contractEditor(field: FieldEditor)}
@@ -544,11 +555,6 @@
 			</Center>
 		</Scroll>
 
-		{#if wbsError}
-			<Alert.Root variant="destructive">
-				<Alert.Title>{wbsError.message}</Alert.Title>
-			</Alert.Root>
-		{/if}
 		{#if record !== null && (subTasks.length > 0 || (record.wbs_path && canCreateTask))}
 			<div class="shrink-0 border-t border-border pt-3">
 				<Stack gap="xs">
@@ -719,19 +725,21 @@
 							</FieldControl>
 						{/if}
 
-						{#if !hideProject}
-							<Field {ctx} name="project_id" />
-						{/if}
-						{#if record !== null}
-							<Field {ctx} name="status" />
-						{/if}
-						<Field {ctx} name="priority" />
-						<Field {ctx} name="progress_pct" />
-						<Field {ctx} name="is_milestone" />
-						<Field {ctx} name="assignee" />
-						<Field {ctx} name="subcontractor_id" />
-						<Field {ctx} name="trade_specialty" />
-						<Field {ctx} name="zone" />
+						<Grid minimum="compact" gap="sm">
+							{#if !hideProject}
+								<Field {ctx} name="project_id" />
+							{/if}
+							{#if record !== null}
+								<Field {ctx} name="status" />
+							{/if}
+							<Field {ctx} name="priority" />
+							<Field {ctx} name="progress_pct" />
+							<Field {ctx} name="is_milestone" />
+							<Field {ctx} name="assignee" />
+							<Field {ctx} name="subcontractor_id" />
+							<Field {ctx} name="trade_specialty" />
+							<Field {ctx} name="zone" />
+						</Grid>
 					</Stack>
 				</Section>
 
@@ -757,14 +765,14 @@
 					default_open={false}
 					{...programmeSummary ? { summary: programmeSummary } : {}}
 				>
-					<Stack gap="sm">
+					<Grid minimum="compact" gap="sm">
 						<Field {ctx} name="task_code" />
 						<Field {ctx} name="wbs_path" help={t('tasks.wbs_path_help')} />
 						<Field {ctx} name="contract_id" editor={contractEditor} />
 						{#if record?.source_message_id != null}
 							<Field {ctx} name="source_message_id" readonly />
 						{/if}
-					</Stack>
+					</Grid>
 				</Section>
 			</Stack>
 		</Scroll>

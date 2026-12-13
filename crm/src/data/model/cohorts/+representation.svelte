@@ -4,6 +4,7 @@
 	 * members, Sync brings their progress back (Norbius asks before either). Members are added in bulk while
 	 * it is a draft or after launch (Launch again enrols the new ones); a lead in another active cohort is refused.
 	 */
+	import RunProgress from '../../../lib/RunProgress.svelte';
 	import { Effect } from 'effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -48,11 +49,14 @@
 			{t('cohorts.sync')}
 		</Button>
 	{/if}
-	{#if activeRun !== null}<RunStatus
-			{ctx}
-			automation={activeRun.automation}
-			run={activeRun.id}
-		/>{/if}
+
+	<RunProgress label={t('models.companies.fields.progress')} run={activeRun?.id ?? null}>
+		{#if activeRun !== null}<RunStatus
+				{ctx}
+				automation={activeRun.automation}
+				run={activeRun.id}
+			/>{/if}
+	</RunProgress>
 {/snippet}
 {#snippet members()}
 	{#if record}<Table

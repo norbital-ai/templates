@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { DateTime, Effect } from 'effect';
 	import {
+		toast,
 		Alert,
 		Badge,
 		Button,
@@ -262,6 +263,11 @@
 	/** The open times for what the customer chose, as the server works them out. */
 	const quoting = async_action((input: StartInput<'portal_quote'>) =>
 		ctx.run('portal_quote', input).pipe(
+			Effect.tapError((error) =>
+				Effect.sync(() => {
+					toast.error(error.message);
+				})
+			),
 			Effect.tap((quote) =>
 				Effect.sync(() => {
 					wizard = { _tag: 'time', ...quote, start: null };
@@ -504,7 +510,11 @@
 										}}
 									/>
 								</FieldControl>
-								<FieldControl id={`${uid}-provider`} label={t('app.booking.provider')}>
+								<FieldControl
+									id={`${uid}-provider`}
+									label={t('app.booking.provider')}
+									{...mismatch ? { error: t('app.booking.skill_mismatch') } : {}}
+								>
 									<Combobox
 										id={`${uid}-provider`}
 										value={providerChoice.kind === 'preferred' ? providerChoice.provider : null}
@@ -521,12 +531,6 @@
 									/>
 								</FieldControl>
 							</Grid>
-							{#if mismatch}
-								<Alert.Root variant="destructive">
-									<Alert.Title>{t('app.booking.skill_mismatch')}</Alert.Title>
-								</Alert.Root>
-							{/if}
-
 							<Section
 								icon="lucide:notebook-pen"
 								name="notes"
@@ -542,11 +546,6 @@
 								/>
 							</Section>
 
-							{#if quoting.phase.status === 'failed'}
-								<Alert.Root variant="destructive">
-									<Alert.Title>{quoting.phase.error.message}</Alert.Title>
-								</Alert.Root>
-							{/if}
 							<Button
 								variant="brand"
 								size="lg"

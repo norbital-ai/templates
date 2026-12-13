@@ -4,8 +4,8 @@
 
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Form, Icon, RecordShell } from '@norbital-ai/ui';
-	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Popover, Form, Icon, RecordShell } from '@norbital-ai/ui';
+	import { Stack, Surface } from '@norbital-ai/ui/layout';
 	import { directApprovalEnabled, kingdeeDirectCreditWrite } from './connection-status.js';
 	import { orderSetup, orderSetupMessage, kingdeeCreditAccount } from './configuration.js';
 	import {
@@ -94,38 +94,34 @@
 </script>
 
 <Stack gap="md">
-	{#if banner}
-		<Surface
-			tone="subtle"
-			padding="sm"
-			radius="control"
-			role={banner.tone === 'danger' ? 'alert' : 'status'}
-		>
-			<Inline align="start" gap="sm">
-				<span
-					class={banner.tone === 'danger'
-						? 'mt-0.5 shrink-0 text-destructive'
-						: banner.tone === 'review'
-							? 'mt-0.5 shrink-0 text-tone-warning-text'
-							: 'mt-0.5 shrink-0 text-muted-foreground'}
-				>
-					<Icon name={banner.icon} class="size-4" />
-				</span>
-				<Stack gap="none" size="fill">
-					<span
+	<div
+		role={banner?.tone === 'danger' ? 'alert' : 'status'}
+		class="flex h-8 pointer-coarse:h-11 min-w-0 items-center"
+	>
+		{#if banner}
+			<Popover.Root>
+				<Popover.Trigger class="inline-flex min-w-0 items-center gap-2 text-sm font-medium">
+					<Icon
+						name={banner.icon}
 						class={banner.tone === 'danger'
-							? 'text-sm font-medium break-words text-destructive'
+							? 'size-4 shrink-0 text-destructive'
 							: banner.tone === 'review'
-								? 'text-sm font-medium break-words text-tone-warning-text'
-								: 'text-sm font-medium break-words'}
-					>
-						{banner.title}
-					</span>
-					<span class="text-xs break-words text-muted-foreground">{banner.detail}</span>
-				</Stack>
-			</Inline>
-		</Surface>
-	{/if}
+								? 'size-4 shrink-0 text-tone-warning-text'
+								: 'size-4 shrink-0 text-muted-foreground'}
+					/>
+					<span class="truncate">{banner.title}</span>
+					<Icon name="lucide:chevron-down" class="size-3 shrink-0" />
+				</Popover.Trigger>
+				<Popover.Content align="start" max_width={384} class="text-sm wrap-anywhere">
+					{banner.detail}
+				</Popover.Content>
+			</Popover.Root>
+		{:else}
+			<span class="text-sm text-muted-foreground">
+				{ctx.t(summary ? 'component.kingdee_badge_healthy' : 'component.settings_loading')}
+			</span>
+		{/if}
+	</div>
 
 	{#if isAdmin}
 		{#each integrationQuery?.current?.sys_integration.rows ?? [] as row (row.id)}

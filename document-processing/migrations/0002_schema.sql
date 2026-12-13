@@ -1,0 +1,11 @@
+-- 0002_schema.sql: 2 step(s), from c73437d7a58de7a9ce8d88b2f67a7821530c5120e4060212d16424a5782c61fe to 9587597af30d5e9a3e9a70a3149db04b7c4163ac6fb86b96a4572ae555881d5b.
+-- Edit freely: `verify` replays every file on a scratch database and compares it with the schema.
+-- hazard: additive: adds an object or widens a stored type without discarding existing values.
+-- operational risk: access-exclusive-lock: may acquire an ACCESS EXCLUSIVE lock, blocking reads and writes while held.
+
+-- step replace:history:schema:sys_conversation (additive)
+select fus_history_register('sys_conversation','{"fields":{"archived_at":{"kind":"instant","optional":true},"created_at":{"default":{"var":"now"},"kind":"instant"},"envoy":{"kind":"text","optional":true},"inputs":{"default":[],"kind":"json"},"integration":{"kind":"ref","on_delete":"cascade","optional":true,"to":"sys_integration"},"kind":{"kind":"enum","optional":true,"values":["dm","group","email","task"]},"lease_turn":{"kind":"text","optional":true},"lease_until":{"kind":"instant","optional":true},"model":{"default":"default","kind":"text"},"outputs":{"default":[],"kind":"json"},"owner":{"kind":"text","optional":true},"parent":{"kind":"text","optional":true},"participants":{"kind":"json","optional":true},"plan":{"kind":"json","optional":true},"restart_at":{"kind":"text","optional":true},"restart_from":{"kind":"text","optional":true},"revision":{"default":1,"kind":"int"},"run":{"kind":"text","optional":true},"status":{"default":"idle","kind":"enum","values":["idle","running","stopped"]},"thread":{"kind":"text","optional":true},"title":{"kind":"text","optional":true},"updated_at":{"default":{"var":"now"},"kind":"instant"}},"key":"text","record_label":"record.title"}'::jsonb);
+
+-- step create:column:sys_conversation.lease_turn (additive)
+-- operational risk: access-exclusive-lock
+alter table "sys_conversation" add column "lease_turn" text;
