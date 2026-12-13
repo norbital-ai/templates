@@ -152,7 +152,7 @@
 
 {#snippet ruleCell({ row }: { row: FindingRow })}
 	<div class="min-w-0">
-		<span class="block truncate text-label text-foreground" title={row.raw.rule_name}>
+		<span class="block truncate text-sm" title={row.raw.rule_name}>
 			{row.raw.rule_name}
 		</span>
 		<span class="block truncate font-mono text-tiny leading-tight text-muted-foreground">
@@ -207,7 +207,7 @@
 				<Inline gap="md" align="center">
 					<Stack gap="none">
 						<span class="text-meta">{t('bim_compliance.score_label')}</span>
-						<span class="text-metric tabular-nums text-foreground">{compliance.score_pct}%</span>
+						<span class="text-metric">{compliance.score_pct}%</span>
 					</Stack>
 					<Inline gap="xs" align="center">
 						<Badge variant="success" class="tabular-nums text-tiny">

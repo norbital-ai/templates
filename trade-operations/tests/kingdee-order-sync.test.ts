@@ -2035,3 +2035,51 @@ it.live(
 			expect(queue.orders.rows.map((row) => row.id)).toEqual([old.order]);
 		})
 );
+
+it.live('a commercial manager cannot delete an issued linked SO header', () =>
+	Effect.gen(function* () {
+		const s = yield* syncedSale();
+		const manager = yield* s.t.as(s.t.member(['manager']));
+		expect(
+			yield* Effect.flip(
+				manager.act({ 'orders.delete': [{ target: yield* s.t.at('orders', s.sale.order) }] })
+			)
+		).toMatchObject({ _tag: 'ActRefused', key: 'errors.order_sealed' });
+		expect((yield* s.read()).orders.rows[0]?.kingdee?.fid).toBe(s.fid);
+	})
+);
+
+it.live('a commercial manager can remove an unshipped added line from a linked SO', () =>
+	Effect.gen(function* () {
+		const s = yield* syncedSale();
+		const manager = yield* s.t.as(s.t.member(['manager']));
+		const added = committed(
+			'order_lines',
+			yield* manager.act({
+				'order_lines.create': [
+					{
+						order: s.sale.order,
+						product: s.sale.product,
+						quantity: '4',
+						unit_price: '2',
+						discount_pct: '0',
+						tax_rate: '13'
+					}
+				]
+			})
+		);
+		yield* s.t.deliver();
+		yield* s.pull;
+		expect(s.entries()).toHaveLength(2);
+		committed(
+			'order_lines',
+			yield* manager.act({
+				'order_lines.delete': [{ target: yield* s.t.at('order_lines', added) }]
+			})
+		);
+		yield* s.t.deliver();
+		expect(s.entries().map((row) => row.entry_id)).toEqual(['1']);
+		yield* s.pull;
+		expect((yield* s.read()).order_lines.rows.map((row) => row.id)).toEqual([s.sale.line]);
+	})
+);

@@ -136,9 +136,9 @@
 		display: inline-flex;
 		align-items: center;
 		vertical-align: super;
-		font-size: 0.7em;
+		font-size: var(--text-micro);
 		line-height: 1;
-		font-weight: 600;
+		font-weight: var(--font-weight-medium);
 		padding: 0.1em 0.35em;
 		margin-inline: 1px;
 		border-radius: 9999px;

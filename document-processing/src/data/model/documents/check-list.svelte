@@ -121,7 +121,7 @@ A document's checks, those to look at first. Choosing one shows its place in the
 				<Stack gap="xs">
 					<p class="text-sm font-medium">
 						{check.name}
-						<span class="text-meta font-normal">
+						<span class="text-meta">
 							{check.kind === 'semantic' ? t('check.judged') : ''}
 						</span>
 					</p>

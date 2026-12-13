@@ -288,7 +288,7 @@
 					<div class="rounded-md border border-border bg-card p-4">
 						<Stack gap="xs">
 							<p class="text-meta">{kpi.title}</p>
-							<p class="text-heading tabular-nums">{kpi.value}</p>
+							<p class="text-metric">{kpi.value}</p>
 							<p class="text-meta">{kpi.hint}</p>
 						</Stack>
 					</div>

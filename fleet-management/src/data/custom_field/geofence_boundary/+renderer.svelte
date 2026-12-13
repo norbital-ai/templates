@@ -129,7 +129,7 @@
 {:else if vertices.length === 0}
 	<span class="text-meta">{t('boundary.empty')}</span>
 {:else if compact}
-	<span class="text-label tabular-nums">
+	<span class="text-sm tabular-nums">
 		{t('boundary.vertex_count', { count: vertices.length })}
 	</span>
 {:else}

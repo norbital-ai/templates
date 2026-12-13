@@ -1,6 +1,6 @@
 import { bills } from '../src/integration/kingdee/bills.js';
 import { expect, it as test } from '@effect/vitest';
-import { Effect, Predicate, Schema } from 'effect';
+import { BigDecimal, Effect, Predicate, Schema } from 'effect';
 import type { InstanceId } from '@norbital-ai/fuselage';
 import { DatabaseRequest, type Json } from '@norbital-ai/fuselage/engine';
 import { fixtureId, sameDecimal } from './test-runtime.js';
@@ -1422,3 +1422,128 @@ test.effect('a write batch reads its orders and their owners once, whatever its 
 		expect(reads).toHaveLength(3);
 	})
 );
+
+for (const bill of [bills.sales, bills.purchasing]) {
+	test.effect(
+		`${bill.label} consolidates partial movements on selected same-SKU lines and invoices only the billed entries`,
+		() =>
+			Effect.gen(function* () {
+				const other = fixtureId('orders', '22222222-2222-4222-8222-222222222222');
+				const lineId = (fid: string, entry: string) =>
+					fixtureId('order_lines', `00000000-0000-4000-9000-00000000${fid}${entry}`);
+				const parent = (fid: string, id: typeof order) => ({
+					direction: bill.direction,
+					fid,
+					order: id,
+					currency: 'CNY',
+					status: 'issued' as const,
+					reference: bill.label + fid,
+					lines: ['1', '2', '3'].map((entryId) => ({
+						entryId,
+						detailId: fid + entryId,
+						itemId: '5861',
+						unit: 'kg',
+						quantity: BigDecimal.fromStringUnsafe('10'),
+						lotNumber: null,
+						netAmount: null,
+						grossAmount: null,
+						localLine: { id: lineId(fid, entryId), product_name: 'Resin' },
+						upstream: null
+					}))
+				});
+				const parents = [parent('101', order), parent('102', other)];
+				const head = (fid: string, type: string) => ({
+					__key: key(Number(fid)),
+					fid,
+					reference: 'D' + fid,
+					type,
+					date: '2026-10-01',
+					checked_on: '2026-10-01',
+					cancelled: false,
+					rob: 1,
+					currency: 'CNY',
+					due_on: null
+				});
+				const entry = (id: number, src: string, source_entry: string, quantity: string) => ({
+					__key: key(id),
+					fid: '510',
+					entry_id: String(id),
+					source_type: src === '0' ? '0' : String(bill.type),
+					source_fid: src,
+					source_entry,
+					item_id: '5861',
+					unit: 'kg',
+					quantity,
+					lot: 'A'
+				});
+				const billed = (id: number, source_entry: string, quantity: string, amount: string) => ({
+					...entry(id, '510', source_entry, quantity),
+					fid: '610',
+					detail_id: String(100 + id),
+					source_type: String(bill.movement),
+					net_amount: amount,
+					gross_amount: amount
+				});
+				const db = fixture({
+					ICStockBill: [head('510', String(bill.movement))],
+					ICStockBillEntry: [
+						entry(1, '101', '1', '4'),
+						entry(2, '101', '3', '7'),
+						entry(3, '102', '2', '5'),
+						entry(4, '0', '0', '8')
+					],
+					[bill.invoice]: [head('610', bill.invoiceTypes[0])],
+					[bill.invoice + 'Entry']: [
+						billed(1, '2', '2', '20'),
+						billed(2, '3', '3', '30'),
+						billed(3, '4', '8', '80')
+					]
+				});
+				const { documents: moves } = yield* readSalesDocuments(bill, parents, db, 'delivery');
+				expect(
+					moves.map((m) => [
+						m.owner.fid,
+						m.lines.map((l) => [l.localLine.id, BigDecimal.format(l.quantity)])
+					])
+				).toEqual([
+					[
+						'101',
+						[
+							[lineId('101', '1'), '4'],
+							[lineId('101', '3'), '7']
+						]
+					],
+					['102', [[lineId('102', '2'), '5']]]
+				]);
+				const { documents: invoices } = yield* readSalesDocuments(
+					bill,
+					parents,
+					db,
+					'invoice',
+					moves
+				);
+				expect(
+					invoices.map((m) => [
+						m.owner.fid,
+						m.lines.map((l) => l.localLine.id),
+						m.total && BigDecimal.format(m.total)
+					])
+				).toEqual([
+					['101', [lineId('101', '3')], '20'],
+					['102', [lineId('102', '2')], '30']
+				]);
+				const onlyOrphans = fixture({
+					ICStockBill: [head('510', String(bill.movement))],
+					ICStockBillEntry: [entry(1, '0', '0', '5')],
+					[bill.invoice]: [head('610', bill.invoiceTypes[0])],
+					[bill.invoice + 'Entry']: [
+						{ ...billed(1, '0', '5', '50'), source_type: '0', source_fid: '0' }
+					]
+				});
+				for (const kind of ['delivery', 'invoice'] as const)
+					expect((yield* readSalesDocuments(bill, parents, onlyOrphans, kind)).documents).toEqual(
+						[]
+					);
+			})
+	);
+}

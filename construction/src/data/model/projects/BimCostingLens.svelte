@@ -224,7 +224,7 @@
 {#snippet itemCell({ row }: { row: BoqTableRow })}
 	{@const line = row.raw}
 	<div class="min-w-0">
-		<span class="block truncate text-label text-foreground" title={line.classification}>
+		<span class="block truncate text-sm" title={line.classification}>
 			{line.classification}
 		</span>
 		<span class="block truncate font-mono text-tiny leading-tight text-muted-foreground">
@@ -311,7 +311,7 @@
 			<Stack gap="none">
 				<span class="text-meta">{t('bim_costing.coverage')}</span>
 				<Inline gap="xs" align="center">
-					<span class="text-label font-mono tabular-nums text-foreground">
+					<span class="text-sm tabular-nums">
 						{`${classifiedCount} / ${totalAssetCount}`}
 					</span>
 					{#if unmatchedCount > 0}
@@ -331,13 +331,13 @@
 			</Stack>
 			<Stack gap="none">
 				<span class="text-meta">{t('bim_costing.total_estimate')}</span>
-				<span class="text-metric tabular-nums text-foreground">
+				<span class="text-metric">
 					<Show {ctx} kind={money} value={totalEstimate} row={{ currency }} />
 				</span>
 			</Stack>
 			<Stack gap="none">
 				<span class="text-meta">{t('bim_costing.bim_subtotal')}</span>
-				<span class="text-label tabular-nums text-foreground">
+				<span class="text-sm tabular-nums">
 					<Show {ctx} kind={money} value={subtotal} row={{ currency }} />
 				</span>
 			</Stack>
@@ -360,7 +360,7 @@
 						<span class="font-mono text-micro text-muted-foreground">{contingencyPct}%</span>
 					{/if}
 				</Inline>
-				<span class="text-label tabular-nums text-foreground">
+				<span class="text-sm tabular-nums">
 					<Show {ctx} kind={money} value={contingencyAmount} row={{ currency }} />
 				</span>
 			</Stack>

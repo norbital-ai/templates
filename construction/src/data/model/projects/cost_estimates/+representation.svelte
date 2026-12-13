@@ -35,7 +35,7 @@
 					<Stack gap="xs">
 						<span class="text-meta">{t('bim_costing.coverage')}</span>
 						<Inline gap="xs" align="center">
-							<span class="text-label tabular-nums">
+							<span class="text-sm tabular-nums">
 								{`${record.classified_asset_count} / ${record.bim_asset_count}`}
 							</span>
 							{#if record.unmatched_asset_count > 0}
@@ -49,7 +49,7 @@
 				{#if toNumber(record.bim_subtotal) !== 0}
 					<Stack gap="xs">
 						<span class="text-meta">{t('bim_costing.bim_subtotal')}</span>
-						<span class="text-label tabular-nums">
+						<span class="text-sm tabular-nums">
 							<Show {ctx} kind={money} value={record.bim_subtotal} row={record} />
 						</span>
 					</Stack>
@@ -57,7 +57,7 @@
 				{#if toNumber(record.contingency_amount) !== 0}
 					<Stack gap="xs">
 						<span class="text-meta">{t('bim_costing.contingency')}</span>
-						<span class="text-label tabular-nums">
+						<span class="text-sm tabular-nums">
 							<Show {ctx} kind={money} value={record.contingency_amount} row={record} />
 						</span>
 					</Stack>
@@ -73,7 +73,7 @@
 				{#if toNumber(record.carbon_total) !== 0}
 					<Stack gap="xs">
 						<span class="text-meta">{t('bim_costing.carbon_total')}</span>
-						<span class="text-label tabular-nums">{formatCarbon(record.carbon_total)}</span>
+						<span class="text-sm tabular-nums">{formatCarbon(record.carbon_total)}</span>
 					</Stack>
 				{/if}
 			</Grid>

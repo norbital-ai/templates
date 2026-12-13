@@ -1,5 +1,5 @@
 ---
-description: Acceptance guidance for this workspace's CRM - its lead pipeline, documents, follow-ups, conversations and meetings, and its email, WhatsApp, Telegram, Slack, Discord, Apollo and calendar integrations - preserve existing records and attachments, tell the running app apart from your working tree, and report only the diagnosis and test evidence actually observed.
+description: Verify a changed CRM workflow while preserving linked records, documents and conversations.
 ---
 
 # CRM acceptance
@@ -24,8 +24,8 @@ Applies to the `crm` app, its customer representation and downstream models.
 
 ## Report actual evidence
 
-- Run the diagnosis and the tests, and report their real results. A green compile is not proof
-  of a user workflow.
+- Use authoring-test-suites to vary actor, ownership and operation order. Confirm the intended effect
+  and preserved attachments after reopening. Include an unauthorized attempt and a retry.
 - Name the interactions still untested, such as creating and reopening a record, uploading or
   downloading an attachment, importing leads, previewing or sending a document and uploading its signed copy, and recording and transcribing a
   meeting.

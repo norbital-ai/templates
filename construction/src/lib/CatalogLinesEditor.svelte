@@ -339,7 +339,7 @@
 						/>
 					</FieldControl>
 					<FieldControl id={`${uid}-pl-amt-${idx}`} label={t('priced_lines.col_amount')} readonly>
-						<span class="text-label tabular-nums">{line.amount}</span>
+						<span class="text-sm tabular-nums">{line.amount}</span>
 					</FieldControl>
 				</Grid>
 			</Stack>

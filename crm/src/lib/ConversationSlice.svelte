@@ -87,8 +87,4 @@
 		padding: 12px 0;
 		border-top: 1px solid var(--color-border);
 	}
-	li :global([data-markdown]) {
-		font-size: 14px;
-		line-height: 1.6;
-	}
 </style>

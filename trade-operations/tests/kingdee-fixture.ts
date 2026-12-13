@@ -121,7 +121,9 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 		ICStockBillEntry: [],
 		t_rp_CheckEntry: [],
 		ICSale: [],
-		ICSaleEntry: []
+		ICSaleEntry: [],
+		ICPurchase: [],
+		ICPurchaseEntry: []
 	};
 	const state: {
 		unreachable: number;
@@ -145,11 +147,17 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 				]);
 				if (stamps.get(fid)?.image !== image) stamps.set(fid, { image, version: ++clock });
 			}
-		// a document that moves is followed to its SO; here any document change names every SO
+		// a document that moves is followed to its order; here any document change names every order
 		const image = JSON.stringify(
-			['ICStockBill', 'ICStockBillEntry', 'ICSale', 'ICSaleEntry', 't_rp_CheckEntry'].map(
-				(name) => tables[name] ?? []
-			)
+			[
+				'ICStockBill',
+				'ICStockBillEntry',
+				'ICSale',
+				'ICSaleEntry',
+				'ICPurchase',
+				'ICPurchaseEntry',
+				't_rp_CheckEntry'
+			].map((name) => tables[name] ?? [])
 		);
 		if (documents.image !== image) documents = { image, version: ++clock };
 		return clock + 1;
@@ -230,11 +238,15 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					const version = hex(documents.version);
 					const movedOrders =
 						version >= string(args.from, 'window start') && version < string(args.to, 'window end')
-							? (tables.SEOrder ?? []).map((row) => ({
-									direction: 'sales',
-									__key: String(row.__key),
-									fid: String(row.fid)
-								}))
+							? ['sales', 'purchasing'].flatMap((direction) =>
+									statement.includes(`'${direction}' AS direction`)
+										? (tables[direction === 'sales' ? 'SEOrder' : 'POOrder'] ?? []).map((row) => ({
+												direction,
+												__key: direction[0] + String(row.__key),
+												fid: String(row.fid)
+											}))
+										: []
+								)
 							: [];
 					// Watch-list arm: a watched draft DO that vanished (deleted or cancelled) wakes its order.
 					const watchedXml = typeof args.ids === 'string' ? args.ids : '';
@@ -684,7 +696,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 						if (/^k\d+$/.test(key)) ids.add(string(value, 'order key'));
 					const after = string(args.after, 'native continuation');
 					if (statement.includes('kingdee-document-headers')) {
-						const sourceType = table === 'ICStockBillEntry' ? '81' : '21';
+						const sourceType = /WHERE line\.FSourceTranType=(\d+)/.exec(statement)?.[1];
+						if (!sourceType) throw new Error('Expected native document source type');
 						const fids = new Set(
 							tables[table]
 								.filter((row) => row.source_type === sourceType && ids.has(String(row.source_fid)))

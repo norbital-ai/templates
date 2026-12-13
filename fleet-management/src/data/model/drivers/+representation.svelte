@@ -87,23 +87,23 @@
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.completed_routes')}</span>
-						<span class="text-label tabular-nums">{scorecard.completedRoutes}</span>
+						<span class="text-metric">{scorecard.completedRoutes}</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.total_distance')}</span>
-						<span class="text-label tabular-nums">{scorecard.totalDistanceKm} km</span>
+						<span class="text-metric">{scorecard.totalDistanceKm} km</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.overspeeds')}</span>
-						<span class="text-label tabular-nums">{scorecard.overspeedCount}</span>
+						<span class="text-metric">{scorecard.overspeedCount}</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.incidents')}</span>
-						<span class="text-label tabular-nums">{scorecard.incidentCount}</span>
+						<span class="text-metric">{scorecard.incidentCount}</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.avg_efficiency')}</span>
-						<span class="text-label tabular-nums">
+						<span class="text-metric">
 							{scorecard.avgKmPerLiter ? `${scorecard.avgKmPerLiter} km/L` : '—'}
 						</span>
 					</Stack>

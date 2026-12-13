@@ -4,8 +4,8 @@ description: Add documents from files people send, and report how their reading 
 
 1. Read the published `document_types` (`status: published`) and pick the one whose name and values
    fit the files. If none fits, or two do, ask which.
-2. One document holds the files that belong together: a purchase order with its delivery note and
-   invoice is one document; ten separate invoices are ten.
+2. Group files by matching source identity and evidence. Recheck existing documents and files
+   before writing. Skip unchanged repeats and ask when grouping would change the record.
 3. Add it in one write: `documents.create` with `document_type_id` and
    `sources: [{ title: <file name>, file: { id, name, mime } }]`. Reading starts on its own.
 4. A file that arrives later goes on the same document: `source_files.create` with `document_id`,

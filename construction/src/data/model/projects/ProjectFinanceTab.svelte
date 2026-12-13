@@ -233,7 +233,7 @@
 										<Badge variant="success">{t('cashflow.side_in')}</Badge>
 										<span class="text-meta">{t('commercial.revised_contract_sum')}</span>
 									</Inline>
-									<span class="text-metric text-foreground">
+									<span class="text-metric">
 										<Show
 											{ctx}
 											kind={money}
@@ -249,7 +249,7 @@
 										<Badge variant="warning">{t('cashflow.side_out')}</Badge>
 										<span class="text-meta">{t('commercial.committed_subcon')}</span>
 									</Inline>
-									<span class="text-metric text-foreground">
+									<span class="text-metric">
 										<Show
 											{ctx}
 											kind={money}
@@ -265,7 +265,7 @@
 										<Badge variant="outline">{t('cashflow.side_net')}</Badge>
 										<span class="text-meta">{t('cashflow.net_projected')}</span>
 									</Inline>
-									<span class="text-metric text-foreground">
+									<span class="text-metric">
 										<Show
 											{ctx}
 											kind={money}
@@ -281,7 +281,7 @@
 										<Badge variant="outline">{t('cashflow.side_net')}</Badge>
 										<span class="text-meta">{t('commercial.projected_margin')}</span>
 									</Inline>
-									<span class="text-metric text-foreground">
+									<span class="text-metric">
 										{t('commercial.margin_pct_value', { pct: overview.projected_margin_pct })}
 									</span>
 								</Stack>
@@ -291,7 +291,7 @@
 									<Inline gap="xs" align="center" class="min-h-5">
 										<span class="text-meta">{t('commercial.overall_progress')}</span>
 									</Inline>
-									<span class="text-metric text-foreground">{overview.overall_progress_pct}%</span>
+									<span class="text-metric">{overview.overall_progress_pct}%</span>
 								</Stack>
 							{/if}
 						</Grid>

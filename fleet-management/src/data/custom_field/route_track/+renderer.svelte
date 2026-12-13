@@ -35,7 +35,7 @@
 {#if points.length === 0}
 	<span class="text-meta">{t('track.empty')}</span>
 {:else if compact}
-	<span class="text-label tabular-nums">
+	<span class="text-sm tabular-nums">
 		{t('track.compact_summary', { count: points.length, distance: distanceKm })}
 	</span>
 {:else}

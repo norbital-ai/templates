@@ -298,7 +298,7 @@ accumulator's mark, keeps its row) -->
 							{#each [[ctx.t('component.dashboard.invested'), latest.invested], [ctx.t('component.dashboard.cash'), latest.cash], [ctx.t('component.dashboard.owed'), latest.liabilities], [ctx.t('component.dashboard.unrealised'), latest.unrealised_pl]] as const as [title, value] (title)}
 								<Stack gap="xs">
 									<p class="text-meta">{title}</p>
-									<p class="text-heading tabular-nums whitespace-nowrap">{money(value)}</p>
+									<p class="text-metric">{money(value)}</p>
 								</Stack>
 							{/each}
 						</Columns>

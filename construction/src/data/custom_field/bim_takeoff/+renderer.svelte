@@ -257,7 +257,7 @@
 			.filter(Boolean)
 			.join(' · ')}
 	>
-		<span class="min-w-0 truncate text-label text-foreground">{row.classification}</span>
+		<span class="min-w-0 truncate text-sm">{row.classification}</span>
 		<span class="shrink-0 font-mono text-tiny text-muted-foreground">{row.ifc_class}</span>
 	</div>
 {/snippet}

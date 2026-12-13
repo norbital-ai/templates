@@ -459,7 +459,7 @@
 			<Icon name="lucide:box" class="size-3.5 shrink-0 text-muted-foreground" />
 		{/if}
 		<div class="min-w-0 flex-1">
-			<span class="block truncate text-label text-foreground" title={item.label}>
+			<span class="block truncate text-sm" title={item.label}>
 				{item.label}
 			</span>
 			<span class="block truncate font-mono text-tiny leading-tight text-muted-foreground">

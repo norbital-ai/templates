@@ -1066,7 +1066,7 @@
 											label={ctx.t('kiosk.brand_norbius')}
 										/>
 										<Stack gap="none" align="center">
-											<time datetime={now.toISOString()} class="text-metric tabular-nums">
+											<time datetime={now.toISOString()} class="text-metric">
 												{currentTime}
 											</time>
 											<p class="text-sm text-muted-foreground">{currentDate}</p>

@@ -376,7 +376,7 @@
 								{#each tiles as tile (tile.title)}
 									<Stack gap="xs">
 										<p class="text-meta">{tile.title}</p>
-										<p class="text-heading tabular-nums">{tile.value}</p>
+										<p class="text-metric">{tile.value}</p>
 									</Stack>
 								{/each}
 							</Grid>
@@ -417,7 +417,7 @@
 								{#each due as bucket (bucket.key)}
 									<Stack gap="xs">
 										<p class="text-meta">{t(BUCKETS[bucket.key])}</p>
-										<p class="text-heading tabular-nums">{usd(bucket.amount)}</p>
+										<p class="text-metric">{usd(bucket.amount)}</p>
 										<p class="text-meta">{t('app.dashboard.lines', { count: bucket.count })}</p>
 									</Stack>
 								{/each}

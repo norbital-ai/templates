@@ -458,7 +458,7 @@
 				</Button>
 			{/if}
 			<Icon name="lucide:chevron-right" class="size-3 shrink-0 text-muted-foreground" />
-			<span class="shrink-0 px-1 font-mono text-label text-foreground">{record.task_code}</span>
+			<span class="shrink-0 px-1 font-mono text-xs">{record.task_code}</span>
 			{#if record.wbs_path}
 				<span class="shrink-0 font-mono text-tiny text-muted-foreground">
 					{t('tasks.wbs_prefix', { path: record.wbs_path })}

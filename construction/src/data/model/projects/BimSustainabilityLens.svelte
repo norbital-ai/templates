@@ -191,7 +191,7 @@
 
 {#snippet itemCell({ row }: { row: CarbonTableRow })}
 	<div class="min-w-0">
-		<span class="block truncate text-label text-foreground" title={row.raw.name}>
+		<span class="block truncate text-sm" title={row.raw.name}>
 			{row.raw.name}
 		</span>
 		<span class="block truncate font-mono text-tiny leading-tight text-muted-foreground">
@@ -226,14 +226,14 @@
 			<Grid tracks="repeat(2, minmax(0, 1fr))" gap="sm">
 				<Stack gap="none">
 					<span class="text-meta">{t('sustainability.total')}</span>
-					<span class="text-metric tabular-nums text-foreground">
+					<span class="text-metric">
 						{formatCarbon(carbon.total)}
 					</span>
 				</Stack>
 				<Stack gap="none">
 					<span class="text-meta">{t('sustainability.intensity_label')}</span>
 					<Inline gap="xs" align="center">
-						<span class="text-label font-mono tabular-nums text-foreground">
+						<span class="text-sm tabular-nums">
 							{intensity ? t('sustainability.intensity_value', { value: intensity.kgPerM2 }) : '—'}
 						</span>
 						{#if intensity?.baseline}
@@ -248,13 +248,13 @@
 				</Stack>
 				<Stack gap="none">
 					<span class="text-meta">{t('sustainability.site_emissions')}</span>
-					<span class="text-label font-mono tabular-nums text-foreground">
+					<span class="text-sm tabular-nums">
 						{formatCarbon(siteMetrics.siteKg.toFixed(2))}
 					</span>
 				</Stack>
 				<Stack gap="none">
 					<span class="text-meta">{t('sustainability.waste_diverted')}</span>
-					<span class="text-label font-mono tabular-nums text-foreground">
+					<span class="text-sm tabular-nums">
 						{siteMetrics.diversionPct != null ? `${siteMetrics.diversionPct}%` : '—'}
 					</span>
 				</Stack>

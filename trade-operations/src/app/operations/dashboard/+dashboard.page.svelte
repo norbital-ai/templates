@@ -300,7 +300,7 @@
 	{:else}
 		{#each rows as row (row.currency)}
 			<Stack as="span" gap="none">
-				<span class="text-heading tabular-nums">
+				<span class="text-metric">
 					<Show {ctx} kind={moneyKind} value={row.amount} {row} />
 				</span>
 				<span class="text-meta">{row.note}</span>

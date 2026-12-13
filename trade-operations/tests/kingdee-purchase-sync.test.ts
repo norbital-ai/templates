@@ -639,3 +639,105 @@ it.live(
 			expect(sameDecimal(line?.open_amount ?? '-1', '70.75')).toBe(true);
 		})
 );
+
+it.live('a commercial manager cannot delete a linked PO header, and its audited lines stay', () =>
+	Effect.gen(function* () {
+		const s = yield* syncedPurchase();
+		const manager = yield* s.t.as(s.t.member(['manager']));
+		expect(
+			yield* Effect.flip(
+				manager.act({ 'orders.delete': [{ target: yield* s.t.at('orders', s.purchase.order) }] })
+			)
+		).toMatchObject({ _tag: 'ActRefused', key: 'errors.order_sealed' });
+		s.setHeader({ checker: '42', checked_on: '2026-10-11' });
+		yield* s.pull;
+		expect(
+			yield* Effect.flip(
+				manager.act({
+					'order_lines.delete': [{ target: yield* s.t.at('order_lines', s.purchase.line) }]
+				})
+			)
+		).toMatchObject({ _tag: 'ActRefused', key: 'errors.po_audited' });
+	})
+);
+
+it.live(
+	'one receipt and one partial invoice keep separate PO allocations after a second sync',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* syncedPurchase();
+			const other = yield* kingdeePurchase(s.t, s.fixture);
+			yield* s.t.deliver();
+			const tables = s.fixture.tables;
+			const pos = tables.POOrder ?? [];
+			expect(pos).toHaveLength(2);
+			tables.POOrder = pos.map((row) => ({ ...row, checker: '42', checked_on: '2026-10-11' }));
+			yield* s.pull;
+			const head = (fid: string, type: string) => ({
+				__key: fid.padStart(20, '0'),
+				fid,
+				reference: 'DOC-' + fid,
+				type,
+				date: '2026-10-15',
+				checked_on: '2026-10-16',
+				cancelled: false,
+				rob: 1,
+				currency: 'CNY',
+				due_on: '2026-11-15'
+			});
+			tables.ICStockBill = [head('550', '1')];
+			tables.ICPurchase = [head('660', '75')];
+			tables.ICStockBillEntry = pos.map((row, i) => ({
+				__key: '550' + i,
+				fid: '550',
+				entry_id: String(i + 1),
+				source_type: '71',
+				source_fid: String(row.fid),
+				source_entry: '1',
+				item_id: '301',
+				unit: 'kg',
+				quantity: String(i + 4),
+				lot: 'A'
+			}));
+			tables.ICPurchaseEntry = pos.map((_, i) => ({
+				__key: '660' + i,
+				fid: '660',
+				entry_id: String(i + 1),
+				detail_id: String(6601 + i),
+				source_type: '1',
+				source_fid: '550',
+				source_entry: String(i + 1),
+				item_id: '301',
+				unit: 'kg',
+				quantity: String(i + 2),
+				net_amount: String(4 + 2 * i),
+				gross_amount: i === 0 ? '4.52' : '6.78'
+			}));
+			for (let i = 0; i < 2; i++) {
+				yield* s.t.pull('transactions');
+				const rows = (yield* s.as.query({
+					transactions: { where: { order: { in: [s.purchase.order, other.order] } } }
+				})).transactions.rows;
+				expect(rows).toHaveLength(4);
+				for (const [idx, po] of [s.purchase, other].entries()) {
+					const own = rows.filter((r) => r.order === po.order);
+					expect(own).toHaveLength(2);
+					for (const [kind, quantity, ref] of [
+						['delivery', 4 + idx, 'DOC-550'],
+						['invoice', 2 + idx, 'DOC-660']
+					] as const) {
+						const doc = own.find((r) => r.kind === kind);
+						expect(doc).toMatchObject({
+							reference: ref,
+							status: 'issued',
+							items: [{ order_line_id: po.line }]
+						});
+						expect(sameDecimal(String(doc?.items?.[0]?.quantity), String(quantity))).toBe(true);
+						if (kind === 'invoice')
+							expect(sameDecimal(String(doc?.total), idx === 0 ? '4.52' : '6.78')).toBe(true);
+					}
+				}
+				s.t.clock.advance('5min');
+			}
+		})
+);

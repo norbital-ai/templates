@@ -147,34 +147,34 @@
 				<Grid minimum="compact" gap="md">
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.total_cost')}</span>
-						<span class="text-label tabular-nums">
+						<span class="text-sm tabular-nums">
 							{tcoSummary.currency}
 							{tcoSummary.totalAmount}
 						</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.maintenance_cost')}</span>
-						<span class="text-label tabular-nums">
+						<span class="text-sm tabular-nums">
 							{tcoSummary.currency}
 							{tcoSummary.maintenanceAmount}
 						</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.fuel_cost')}</span>
-						<span class="text-label tabular-nums">
+						<span class="text-sm tabular-nums">
 							{tcoSummary.currency}
 							{tcoSummary.fuelAmount}
 						</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.avg_efficiency')}</span>
-						<span class="text-label tabular-nums">
+						<span class="text-sm tabular-nums">
 							{tcoSummary.avgKmPerLiter ? `${tcoSummary.avgKmPerLiter} km/L` : '—'}
 						</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.cost_per_km')}</span>
-						<span class="text-label tabular-nums">
+						<span class="text-sm tabular-nums">
 							{tcoSummary.costPerKm ? `${tcoSummary.currency} ${tcoSummary.costPerKm}/km` : '—'}
 						</span>
 					</Stack>

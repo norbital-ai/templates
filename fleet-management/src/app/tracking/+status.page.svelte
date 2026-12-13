@@ -132,7 +132,7 @@
 							</Stack>
 							<Stack gap="xs">
 								<span class="text-meta">{t('tracking.qty_summary')}</span>
-								<span class="text-label tabular-nums">
+								<span class="text-sm tabular-nums">
 									{delivery.delivered_qty ?? '0.00'} / {delivery.ordered_qty}
 								</span>
 							</Stack>
