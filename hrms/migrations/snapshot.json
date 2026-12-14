@@ -1363,6 +1363,36 @@
 		"obligation": {
 			"audit": true,
 			"fields": {
+				"cases": {
+					"fields": {
+						"amount": {
+							"kind": "number",
+							"min": 0,
+							"optional": true
+						},
+						"due_on": {
+							"kind": "date",
+							"optional": true
+						},
+						"employee_id": {
+							"kind": "text",
+							"optional": true
+						},
+						"employment_id": {
+							"kind": "text",
+							"optional": true
+						},
+						"occurrence_key": {
+							"kind": "text"
+						},
+						"title": {
+							"kind": "text"
+						}
+					},
+					"kind": "object",
+					"many": true,
+					"optional": true
+				},
 				"due_on": {
 					"kind": "date",
 					"optional": true

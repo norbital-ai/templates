@@ -21,7 +21,7 @@
 	import { Effect } from 'effect';
 	import { lawsOf } from '../jurisdiction/service/law.js';
 	import { jsonObject } from '../../../lib/foundation.js';
-	import { idOf } from '../../../lib/reads.js';
+	import { idOf, idsOf } from '../../../lib/reads.js';
 	import { lawChain } from '../../../lib/ui/settings/law_save.js';
 	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import TaxFormSection from './tax_form.svelte';
@@ -78,6 +78,28 @@
 		});
 	});
 	const run = $derived(runRead?.current?.payroll_run.rows[0]);
+	const cases = $derived(record?.cases ?? []);
+	const people = $derived.by(() => {
+		const ids = idsOf(
+			'employee_profile',
+			cases.flatMap((c) => (c.employee_id ? [c.employee_id] : []))
+		);
+		if (!ids.length) return null;
+		return ctx.query({
+			employee_profile: {
+				where: {
+					or: Array.from({ length: Math.ceil(ids.length / 1000) }, (_, i) => ({
+						id: { in: ids.slice(i * 1000, (i + 1) * 1000) }
+					}))
+				},
+				fields: ['name'],
+				limit: 10000
+			}
+		});
+	});
+	const names = $derived(
+		new Map<string, string>(people?.current?.employee_profile.rows.map((r) => [r.id, r.name]))
+	);
 	const employeeRead = $derived(
 		record === null || record.employee_id === null
 			? null
@@ -285,6 +307,46 @@
 									/>
 								</Stack>
 							{/if}
+						</Section>
+					{/if}
+					{#if cases.length}
+						<Section
+							name="cases"
+							title={ctx.t('models.obligation.fields.cases')}
+							icon="lucide:list-checks"
+						>
+							<Stack gap="sm">
+								{#each cases as item, index (item.occurrence_key)}
+									{@const name = item.employee_id ? names.get(item.employee_id) : null}
+									<Stack gap="xs">
+										<Cluster gap="sm" align="center">
+											{#if item.employee_id && name}
+												<Button
+													variant="link"
+													onclick={() => {
+														if (item.employee_id)
+															open_record(
+																'employee_profile',
+																idOf('employee_profile', item.employee_id)
+															);
+													}}
+												>
+													{name}
+												</Button>
+											{:else}
+												<span class="text-sm font-medium">
+													{ctx.t('obligation.case_number', { number: String(index + 1) })}
+												</span>
+											{/if}
+											{#if item.due_on}<span class="text-sm text-muted-foreground">
+													{ctx.t('models.obligation.fields.due_on')}
+													{item.due_on}
+												</span>{/if}
+										</Cluster>
+										<p class="text-sm leading-relaxed">{item.title}</p>
+									</Stack>
+								{/each}
+							</Stack>
 						</Section>
 					{/if}
 					{#if law !== undefined && form !== null && record.due_on !== null}

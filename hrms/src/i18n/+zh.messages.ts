@@ -1451,6 +1451,8 @@ export default messages({
 	'obligation.done_final': '完成后的任务会锁定，不能重新打开。',
 	'obligation.legal_basis': '法律依据',
 	'obligation.open_run': '打开第 {number} 次薪资核算 · {period}',
+	'models.obligation.fields.cases': '待审核事项',
+	'obligation.case_number': '事项 {number}',
 	'obligation.employee': '员工',
 	'obligation.guidance.annual_particulars':
 		'请在员工列表中核对在职员工是否关联了登录账户并填写了有效邮箱。请管理员确认账户及邮箱。账户关联后，员工可在员工自助服务中确认个人资料。',

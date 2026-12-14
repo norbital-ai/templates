@@ -10,7 +10,6 @@ import {
 	undone
 } from '../employee_profile/employee_balance/service/service.js';
 import { ledgerKey } from '../employee_profile/employee_balance/service/core.js';
-import { EXIT_RECOVERY } from './service/history_slice.js';
 import { amendedRun, RECOVERY } from './service/amended.js';
 import { loadRun } from './service/run_calculation.js';
 import { lawsAt } from '../jurisdiction/service/law.js';
@@ -146,7 +145,7 @@ export default model('payroll_run', {
 				// the tasks already raised for what someone who has left still owes these companies
 				obligation: {
 					where: { entity_id: { in: entityIds }, occurrence_key: { like: 'recovery:%' } },
-					fields: ['occurrence_key', 'state'],
+					fields: ['occurrence_key', 'state', 'cases'],
 					limit: 10000
 				},
 				// what HR named that another run already paid or carried
@@ -365,7 +364,11 @@ export default model('payroll_run', {
 								recovered: new Set(
 									known.obligation.rows
 										.filter((task) => task.state === 'FULFILLED')
-										.map((task) => task.occurrence_key)
+										.flatMap((task) =>
+											task.occurrence_key.startsWith('recovery:RUN:')
+												? (task.cases ?? []).map((c) => c.occurrence_key)
+												: [task.occurrence_key]
+										)
 								)
 							}
 						).pipe(refusing(ctx));
@@ -482,17 +485,7 @@ export default model('payroll_run', {
 						BigDecimal.fromNumberUnsafe(slip.employee_statutory)
 					),
 					tax_withheld: FORMAT_DECIMAL.format(slip.tax_withheld),
-					breakdown:
-						entry.leaving.length > 1 && entry.leaving.includes(slip.employee_id)
-							? {
-									...slip.breakdown,
-									lines: slip.breakdown.lines.map((line) =>
-										line.code === RECOVERY && line.period == null
-											? { ...line, label: EXIT_RECOVERY }
-											: line
-									)
-								}
-							: slip.breakdown
+					breakdown: slip.breakdown
 				}))
 			}));
 			const attaches = (layer: string) =>
@@ -732,28 +725,34 @@ export default model('payroll_run', {
 				});
 				// Someone who has left and still owes: no later run pays them, so the rest is HR's to recover. One task says so;
 				// fulfilling it settles the recovery. An off-cycle run may carry for the same person more than once.
-				if (leaving.length > 1) {
+				const recoveries = [];
+				for (const employee of leaving) {
+					const slip = result.payslips.find((entry) => entry.employee_id === employee);
+					const owed = slip?.breakdown.lines.find((line) => line.code === RECOVERY)?.amount;
+					if (slip === undefined || owed === undefined) continue;
+					const occurrence_key = `recovery:${slip.employment_id}:${row.period}${frame.pays === undefined ? '' : `:${id}`}`;
+					if (known.obligation.rows.some((task) => task.occurrence_key === occurrence_key))
+						continue;
+					recoveries.push({
+						amount: owed,
+						entity_id: row.entity_id,
+						employee_id: idOf('employee_profile', employee),
+						employment_id: idOf('employment', slip.employment_id),
+						title: `Recover ${FORMAT_MONEY.format(owed)} outside payroll: the last payslip (${row.period}) ended at zero and no later run pays this person`,
+						occurrence_key
+					});
+				}
+				if (recoveries.length === 1 && recoveries[0]) {
+					const { amount: _owed, ...single } = recoveries[0];
+					owing.push(single);
+				} else if (recoveries.length > 1) {
 					owing.push({
 						entity_id: row.entity_id,
-						title: `Recover outside payroll · ${row.period} · ${leaving.length} final payslips`,
-						occurrence_key: `recovery:RUN:${id}`
+						title: `Recover outside payroll · ${row.period} · ${recoveries.length} final payslips`,
+						occurrence_key: `recovery:RUN:${id}`,
+						cases: recoveries.map(({ entity_id: _entity, ...item }) => item)
 					});
-				} else
-					for (const employee of leaving) {
-						const slip = result.payslips.find((entry) => entry.employee_id === employee);
-						const owed = slip?.breakdown.lines.find((line) => line.code === RECOVERY)?.amount;
-						if (slip === undefined || owed === undefined) continue;
-						const occurrence_key = `recovery:${slip.employment_id}:${row.period}${frame.pays === undefined ? '' : `:${id}`}`;
-						if (known.obligation.rows.some((task) => task.occurrence_key === occurrence_key))
-							continue;
-						owing.push({
-							entity_id: row.entity_id,
-							employee_id: idOf('employee_profile', employee),
-							employment_id: idOf('employment', slip.employment_id),
-							title: `Recover ${FORMAT_MONEY.format(owed)} outside payroll: the last payslip (${row.period}) ended at zero and no later run pays this person`,
-							occurrence_key
-						});
-					}
+				}
 				// a run made again after it was deleted finds the row its first making left: one open row a person and period
 				deferred.push(
 					...again

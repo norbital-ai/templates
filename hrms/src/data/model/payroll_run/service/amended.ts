@@ -37,7 +37,6 @@ import {
 	earningLines,
 	fromOf,
 	indexSpan,
-	isExitRecovery,
 	isMoney,
 	linesOf,
 	loadSpan,
@@ -1126,9 +1125,7 @@ export const amendedRun = Effect.fn('payroll.amendedRun')(function* (
 				// a recovery HR has since collected outside payroll is settled: no run takes it again
 				const settled =
 					paidSlip !== undefined &&
-					(known.recovered.has(`recovery:${String(paidSlip.slip.employment_id)}:${periodName}`) ||
-						(known.recovered.has(`recovery:RUN:${period.id}`) &&
-							linesOf(paidSlip.slip.breakdown).some(isExitRecovery)));
+					known.recovered.has(`recovery:${String(paidSlip.slip.employment_id)}:${periodName}`);
 				// what was paid for it: its payslip's own lines, and what later payslips carried for it
 				const paidLines = [
 					...(paidSlip === undefined

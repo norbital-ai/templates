@@ -200,7 +200,9 @@ The law's run effects then raise the period's tasks: remittances, filings, paysl
 
 ### Annual tax reporting
 
-Each qualifying closing run creates one task. It shows the deadlines for the employer filing and individual statements. Several tasks for the same registered employer and year share a filing history. Where two payroll groups have reciprocal `annual_filing_partner` codes, open the standard group with access to both. A reviewer with access to just one group can review only its figures.
+Payroll groups findings by source run and duty. The task lists the cases and uses the earliest deadline. A monthly remittance keeps its original company and period key even if there are several runs. A hire or departure recorded independently of payroll still has its own duties. For a grouped recovery, check every final slip and collect all listed amounts before closing the task.
+
+Each qualifying closing run creates one annual tax task. It shows the deadlines for the employer filing and individual statements. Several tasks for the same registered employer and year share a filing history. Where two payroll groups have reciprocal `annual_filing_partner` codes, open the standard group with access to both. A reviewer with access to just one group can review only its figures.
 
 1. Choose **Review payroll**. The **Detailed report** shows each employee's items and amounts by month. The dated jurisdiction's registered effect maps items to boxes. Unmapped items and incomplete closing runs block generation. For a period-based return, a correction tagged to a past year revises that year. For a cash-based return, the pay date determines the year.
 2. Enter benefits, identifiers or prior-employer figures in **Additional details**. Import the workbook and resolve the checks. When reopening a return, import the workbook from its archive to restore the same entries.

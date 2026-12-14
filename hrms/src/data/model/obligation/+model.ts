@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { idOf } from '../../../lib/reads.js';
-import { isExitRecovery, linesOf } from '../payroll_run/service/history_slice.js';
+import { RECOVERY, linesOf } from '../payroll_run/service/history_slice.js';
 import { tap } from '../jurisdiction/service/registrations.js';
 
 export default model('obligation', {
@@ -11,6 +11,20 @@ export default model('obligation', {
 		employee_id: { kind: 'ref', to: 'employee_profile', optional: true },
 		employment_id: { kind: 'ref', to: 'employment', optional: true },
 		title: { kind: 'text' },
+		// Created once with the duty. No names, bank data or other profile snapshots.
+		cases: {
+			kind: 'object',
+			many: true,
+			optional: true,
+			fields: {
+				occurrence_key: { kind: 'text' },
+				employee_id: { kind: 'text', optional: true },
+				employment_id: { kind: 'text', optional: true },
+				title: { kind: 'text' },
+				due_on: { kind: 'date', optional: true },
+				amount: { kind: 'number', optional: true, min: 0 }
+			}
+		},
 		due_on: { kind: 'date', optional: true },
 		fulfilled_on: { kind: 'date', optional: true },
 		occurrence_key: { kind: 'text' },
@@ -48,12 +62,38 @@ export default model('obligation', {
 		}
 	},
 	create: {
-		fields: ['entity_id', 'employee_id', 'employment_id', 'title', 'due_on', 'occurrence_key'],
+		fields: [
+			'entity_id',
+			'employee_id',
+			'employment_id',
+			'title',
+			'due_on',
+			'occurrence_key',
+			'cases'
+		],
 		transform: function* (changes, ctx) {
 			// The three references must describe the same case, even for a group-wide writer.
 			const sets = changes.map(({ set }) => set);
-			const employees = sets.flatMap((row) => (row.employee_id == null ? [] : [row.employee_id]));
-			const stints = sets.flatMap((row) => (row.employment_id == null ? [] : [row.employment_id]));
+			const subjects = sets.flatMap((r, index) => [
+				{
+					index,
+					entity_id: r.entity_id,
+					employee_id: r.employee_id,
+					employment_id: r.employment_id
+				},
+				...(r.cases ?? []).map((c) => ({
+					index,
+					entity_id: r.entity_id,
+					employee_id: c.employee_id ? idOf('employee_profile', c.employee_id) : null,
+					employment_id: c.employment_id ? idOf('employment', c.employment_id) : null
+				}))
+			]);
+			const employees = subjects.flatMap((row) =>
+				row.employee_id == null ? [] : [row.employee_id]
+			);
+			const stints = subjects.flatMap((row) =>
+				row.employment_id == null ? [] : [row.employment_id]
+			);
 			if (!employees.length && !stints.length) return sets;
 			const { employment } = yield* ctx.query({
 				employment: {
@@ -65,7 +105,7 @@ export default model('obligation', {
 					limit: 10000
 				}
 			});
-			const invalid = sets.findIndex(
+			const invalid = subjects.findIndex(
 				(row) =>
 					(row.employee_id != null || row.employment_id != null) &&
 					!employment.rows.some(
@@ -75,7 +115,10 @@ export default model('obligation', {
 							(row.employee_id == null || job.employee_id === row.employee_id)
 					)
 			);
-			if (invalid >= 0) return yield* ctx.refuse('errors.obligation_company', { row: invalid });
+			if (invalid >= 0)
+				return yield* ctx.refuse('errors.obligation_company', {
+					row: subjects[invalid]?.index ?? 0
+				});
 			return sets;
 		}
 	},
@@ -174,9 +217,18 @@ export default model('obligation', {
 						(s) =>
 							s.entity_id === change.before.entity_id &&
 							s.payroll_run_id?.id === source &&
-							linesOf(s.breakdown).some(isExitRecovery)
+							change.before.cases?.some(
+								(c) =>
+									c.employee_id === s.employee_id &&
+									c.employment_id === s.employment_id &&
+									c.occurrence_key ===
+										`recovery:${s.employment_id}:${s.period}${s.payroll_run_id?.kind === 'OFF_CYCLE' ? ':' + source : ''}` &&
+									linesOf(s.breakdown).some(
+										(line) => line.code === RECOVERY && line.amount === c.amount
+									)
+							)
 					);
-					if (payslip.next || marked.length < 2)
+					if (payslip.next || marked.length < 2 || marked.length !== change.before.cases?.length)
 						return yield* ctx.refuse('errors.obligation_recovery_run_missing', {
 							row: index,
 							field: 'state',

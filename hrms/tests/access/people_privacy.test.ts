@@ -489,7 +489,7 @@ describe('people outside HR', () => {
 					employment: { fields: ['entity_id', 'employee_id'], limit: 100 },
 					contract_terms: { fields: ['employment_id', 'rate'], limit: 100 },
 					roster_entry: { fields: ['employment_id'], limit: 100 },
-					obligation: { fields: ['title', 'occurrence_key'], limit: 100 },
+					obligation: { fields: ['title', 'occurrence_key', 'cases'], limit: 100 },
 					payroll_run: {
 						fields: ['entity_id'],
 						payslips: { fields: ['net_pay', 'employee_id'], limit: 100 },
@@ -501,16 +501,21 @@ describe('people outside HR', () => {
 				const full = yield* query(t, hr, read);
 				const markers = [
 					'restricted-example',
+					'protected-case',
 					theirs(ENTITY),
 					theirs(EMPLOYMENT),
 					theirs(uuid(4)),
 					'900909-09-0909'
 				];
-				for (const marker of markers) assert.ok(JSON.stringify(full).includes(marker), marker);
+				const l1View = yield* query(t, yield* t.as(yield* t.sign_in(l1.email)), read);
+				for (const marker of markers) {
+					assert.ok(JSON.stringify(full).includes(marker), marker);
+					assert.ok(JSON.stringify(l1View).includes(marker), marker);
+				}
 				assert.ok(full.roster_entry.rows.some((r) => r.employment_id === theirs(EMPLOYMENT)));
 				for (const caller of [
 					yield* t.as(yield* t.sign_in('hr.controller@example.test')),
-					yield* t.as(yield* t.sign_in(l1.email)),
+
 					yield* t.as(t.member(['entity_hr_controller'], { id: uuid(97) }))
 				]) {
 					const visible = yield* query(t, caller, read);
@@ -531,7 +536,15 @@ describe('people outside HR', () => {
 									id: uuid(994),
 									entity_id: theirs(ENTITY),
 									occurrence_key: 'restricted-example',
-									title: 'restricted-example'
+									title: 'restricted-example',
+									cases: [
+										{
+											occurrence_key: 'protected-case',
+											title: 'protected-case',
+											employee_id: theirs(uuid(4)),
+											employment_id: theirs(EMPLOYMENT)
+										}
+									]
 								}
 							]
 						}
@@ -568,6 +581,10 @@ describe('people outside HR', () => {
 					const task = checks[0];
 					assert.ok(task);
 					assert.ok(task.occurrence_key.endsWith(':RUN:' + run.id));
+					assert.deepEqual(
+						task.cases?.map((c) => c.employee_id).sort(),
+						payslip.rows.map((s) => s.employee_id).sort()
+					);
 					assert.equal(task.employee_id, null);
 					assert.equal(task.due_on, '2026-09-09');
 				}

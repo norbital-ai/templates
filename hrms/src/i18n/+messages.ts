@@ -1321,6 +1321,8 @@ export default messages({
 	'obligation.done_final': 'A done task is locked and can’t be reopened.',
 	'obligation.legal_basis': 'Legal basis',
 	'obligation.open_run': 'Open payroll run {number} · {period}',
+	'models.obligation.fields.cases': 'Cases to review',
+	'obligation.case_number': 'Case {number}',
 	'obligation.employee': 'Employee',
 	'obligation.guidance.annual_particulars':
 		'Check active employees in People for missing logins or invalid work addresses. Ask the administrator to verify the account link and email. Once linked, employees can confirm their details in Employee Self-Service.',

@@ -11,7 +11,7 @@ Your tools already carry each person's access:
 - **Employees** check, edit and confirm their own profile in self-service.
 - **Team leaders** and **production managers** use Work in their own non-confidential companies.
   Production managers review roster changes. Keep HR records and payroll out of Work.
-- **L1 managers** can read across non-confidential companies only.
+- **L1 managers** can read across companies, including confidential payroll and obligations.
   They cannot operate payroll, change tasks or decide approvals.
 - **HQ Payroll HR** operates across non-confidential companies. **Assigned HR** operates only in
   explicitly assigned companies. **HR managers** oversee all companies and review payroll payments.

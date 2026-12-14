@@ -9,7 +9,7 @@ import {
 	type Json
 } from '../../../../lib/foundation.js';
 import { JsonObject, settingsConstants } from '../../../../lib/contracts.js';
-import { type Reader } from '../../../../lib/reads.js';
+import { idsOf, restOf, type Reader } from '../../../../lib/reads.js';
 import { programOf } from './programs.js';
 import { type Law } from './law.js';
 import {
@@ -438,10 +438,6 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 				typeof lookup.form !== 'string'
 			) {
 				for (const row of emitted) {
-					if (row.employee_id == null && row.employment_id == null) {
-						input.push(row);
-						continue;
-					}
 					if (
 						typeof source !== 'string' ||
 						typeof row.entity_id !== 'string' ||
@@ -502,14 +498,71 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 		}
 		if (input.length > 0) (writes[`${target}.${action}`] ??= []).push(...input);
 	}
+	// A single employer key (e.g. a monthly contribution or an annual permit
+	// report) may span runs. Keep that key and avoid creating a second reminder.
+	const prior = new Set<string>();
+	const grouped = [...reviews].filter(
+		([, g]) =>
+			g.cases.size > 1 ||
+			[...g.cases.values()].some((c) => c.employee_id != null || c.employment_id != null)
+	);
+	if (grouped.length) {
+		const keys = grouped.flatMap(([, g]) => [...g.cases.keys()]);
+		const prefixes = new Set(grouped.map(([key]) => key.slice(0, key.lastIndexOf(':') + 1)));
+		const criteria = {
+			where: {
+				entity_id: {
+					in: idsOf(
+						'entity',
+						grouped.map(([, g]) => g.entity)
+					)
+				},
+				or: [
+					...[...prefixes].map((prefix) => ({ occurrence_key: { like: prefix + '%' } })),
+					...Array.from({ length: Math.ceil(keys.length / 1000) }, (_, index) => ({
+						occurrence_key: { in: keys.slice(index * 1000, (index + 1) * 1000) }
+					}))
+				]
+			},
+			fields: ['occurrence_key', 'cases'],
+			limit: 10000
+		} as const;
+		const { obligation } = yield* ctx.query({ obligation: criteria });
+		const more = yield* restOf(obligation, (after) =>
+			ctx.query({ obligation: { ...criteria, after } }).pipe(Effect.map((r) => r.obligation))
+		);
+		for (const task of [...obligation.rows, ...more]) {
+			prior.add(task.occurrence_key);
+			for (const item of task.cases ?? []) prior.add(item.occurrence_key);
+		}
+	}
 	for (const [key, group] of reviews) {
-		const cases = [...group.cases.values()];
+		const cases = [...group.cases.values()].filter((row) => !prior.has(String(row.occurrence_key)));
+		if (!cases.length || prior.has(key)) continue;
+		const first = cases[0];
+		if (
+			group.cases.size === 1 &&
+			first &&
+			first.employee_id == null &&
+			first.employment_id == null
+		) {
+			(writes['obligation.create'] ??= []).push(first);
+			continue;
+		}
+		for (const item of cases) prior.add(String(item.occurrence_key));
 		const dates = cases.flatMap((c) => (typeof c.due_on === 'string' ? [c.due_on] : [])).sort();
 		(writes['obligation.create'] ??= []).push({
 			entity_id: group.entity,
 			title: `${group.name} (${cases.length})`,
 			due_on: dates[0] ?? null,
-			occurrence_key: key
+			occurrence_key: key,
+			cases: cases.map((c) => ({
+				title: c.title ?? group.name,
+				occurrence_key: c.occurrence_key ?? key,
+				employee_id: c.employee_id ?? null,
+				employment_id: c.employment_id ?? null,
+				due_on: c.due_on ?? null
+			}))
 		});
 	}
 	for (const [run, bundle] of annual) {

@@ -37,11 +37,6 @@ export const RECALCULATED_A_BATCH = 240;
 export const RECOVERY = 'RECOVERY_CARRIED';
 
 // what cannot be taken back this period is left for the next: net pay never goes below zero
-// An exit has no future payroll to carry its shortfall. Keep the individual amount on
-// the sealed slip, even when several leavers share one collection task.
-export const EXIT_RECOVERY = 'Recover outside payroll';
-export const isExitRecovery = (line: JsonObject) =>
-	line.code === RECOVERY && line.label === EXIT_RECOVERY && line.period == null;
 export const recoveryOf = (slip: CalculatedPayslip, amount: number): Line => ({
 	code: RECOVERY,
 	label: 'Recovery carried forward',
