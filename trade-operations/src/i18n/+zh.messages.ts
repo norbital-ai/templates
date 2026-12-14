@@ -15,7 +15,9 @@ export default messages({
 	'reports.scope.today': '截至 {date}',
 	'reports.aging.unaged_help': '包括无法匹配未结发票的余额，请核对原始单据后再确认到期日。',
 
-	'models.commission_payouts.description': '每张销售订单仅记录一次提成付款。',
+	'models.commission_payouts.description': '按发票明细记录已支付提成对应的回款。',
+	'models.commission_payouts.fields.sequence': '付款序号',
+	'models.commission_payouts.fields.allocations': '已结算回款明细',
 	'models.commission_payouts.label': '提成付款记录',
 	'models.commission_payouts.singular': '提成付款',
 	'models.commission_payouts.fields.statement': '提成单',
@@ -29,7 +31,7 @@ export default messages({
 	'reports.commission_ack.paid': '已支付',
 	'reports.commission.mark_paid': '标为已支付',
 	'reports.commission.paid_confirm':
-		'{name} · {currency} {amount} · 共 {count} 张订单。请在全额支付后记录。后续转交订单或再次回款均不再生成提成。此操作不会转账。',
+		'{name} · {currency} {amount} · 共 {count} 张订单。请在本期提成付清后确认。已结算回款不会重复计提，后续回款可继续计提。此操作不会转账。',
 	'reports.commission.no_lines': '缺少订单明细',
 	'reports.aging.unaged': '其他（无法归入账龄）',
 

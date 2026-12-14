@@ -5,7 +5,8 @@ import {
 	completeCommissionBoardFromPeriod
 } from '../../../../lib/monthly-commission.js';
 
-// One immutable receipt per SO, regardless of the salesperson, statement version or month.
+// Serialize concurrent statements for the same SO with a server-assigned sequence.
+// Earlier whole-order payments have no allocation evidence and remain final.
 // The write is a single atomic batch for every order in one approved statement.
 export default model('commission_payouts', {
 	description: 'models.commission_payouts.description',
@@ -14,10 +15,35 @@ export default model('commission_payouts', {
 		statement: { kind: 'ref', to: 'commission_statements', inverse: 'payouts' },
 		order: { kind: 'ref', to: 'orders', inverse: 'commission_payouts' },
 		paid_by: { kind: 'ref', to: 'sys_user' },
-		paid_at: { kind: 'instant' }
+		paid_at: { kind: 'instant' },
+		sequence: { kind: 'int', optional: true },
+		allocations: {
+			kind: 'json',
+			optional: true,
+			hidden: true,
+			shape: {
+				kind: 'object',
+				many: true,
+				fields: {
+					line: { kind: 'text' },
+					period: { kind: 'text' },
+					before: { kind: 'text' },
+					through: { kind: 'text' },
+					total: { kind: 'text' },
+					receipts: {
+						kind: 'object',
+						many: true,
+						fields: { payment: { kind: 'text' }, amount: { kind: 'text' } }
+					}
+				}
+			}
+		}
 	},
-	outputs: { default: 'all', marker: { fields: ['paid_at'] } },
-	constraints: { one_payout_per_order: { unique: ['order'] } },
+	outputs: { default: 'all', marker: { fields: ['paid_at', 'sequence', 'allocations'] } },
+	constraints: {
+		one_order_per_statement: { unique: ['order', 'statement'] },
+		payout_sequence: { unique: ['order', 'sequence'] }
+	},
 	create: {
 		fields: ['statement', 'order'],
 		transform: function* (changes, ctx) {
@@ -52,18 +78,31 @@ export default model('commission_payouts', {
 			).pipe(
 				Effect.catchTag('ReportRowsChanged', () => ctx.refuse('errors.commission_incomplete'))
 			);
-			if (
-				!board.some(
-					(r) =>
-						r.latest_statement === id &&
-						r.state === 'current' &&
-						r.calculation_hash === statement.calculation_hash &&
-						r.owner === statement.owner &&
-						r.currency === statement.currency
-				)
-			)
-				return yield* ctx.refuse('errors.payout_changed');
-			return changes.map(({ set }) => ({ ...set, paid_by: actor, paid_at: ctx.now }));
+			const current = board.find(
+				(r) =>
+					r.latest_statement === id &&
+					r.state === 'current' &&
+					r.calculation_hash === statement.calculation_hash &&
+					r.owner === statement.owner &&
+					r.currency === statement.currency
+			);
+			if (!current) return yield* ctx.refuse('errors.payout_changed');
+			const byOrder = Map.groupBy(current.lines, (line) => line.order);
+			const payouts = [];
+			for (const { after, set } of changes) {
+				const lines = byOrder.get(after.order);
+				if (!lines?.[0]) return yield* ctx.refuse('errors.payout_changed');
+				const allocations = lines.flatMap((line) => (line.allocation ? [line.allocation] : []));
+				if (allocations.length !== lines.length) return yield* ctx.refuse('errors.payout_changed');
+				payouts.push({
+					...set,
+					paid_by: actor,
+					paid_at: ctx.now,
+					sequence: lines[0].payout_sequence,
+					allocations
+				});
+			}
+			return payouts;
 		}
 	}
 });

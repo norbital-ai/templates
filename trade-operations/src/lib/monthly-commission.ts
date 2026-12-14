@@ -1,5 +1,5 @@
 import { commissionRule, commissionRuleFields } from './commission-expressions.js';
-import { cashShare, cashPortion, type CashShare } from './commission-cash.js';
+import { remainingShare, cashPortion, type CashShare } from './commission-cash.js';
 import { BigDecimal, DateTime, Effect } from 'effect';
 import {
 	chunked,
@@ -46,7 +46,12 @@ const commissionFields = (commercial: boolean) =>
 		? commissionFactFields
 		: ([...commissionFactFields, 'booked_cost', 'booked_cost_currency'] as const);
 type MonthlyOrder = ReportOrder &
-	Pick<Row<'orders'>, 'kingdee'> & { readonly commission_payouts: readonly unknown[] };
+	Pick<Row<'orders'>, 'kingdee'> & {
+		readonly commission_payouts: readonly Pick<
+			Row<'commission_payouts'>,
+			'allocations' | 'sequence'
+		>[];
+	};
 /** The fields a statement's sign-off compares (the board and the statement create read them). */
 const statementFields = [
 	'number',
@@ -126,7 +131,8 @@ function allocatedShares(
 	invoices: readonly CommissionInvoice[],
 	payments: readonly CommissionPayment[],
 	month: string,
-	facts: readonly PaidFact[]
+	facts: readonly PaidFact[],
+	orders: readonly MonthlyOrder[]
 ) {
 	const issued = periodInvoices(invoices, payments, month);
 	const byLine = new Map(
@@ -136,7 +142,15 @@ function allocatedShares(
 	);
 	const amounts = new Map<
 		string,
-		{ gross: string; parts: Pick<CommissionPayment, 'amount' | 'settled_on' | 'kind' | 'active'>[] }
+		{
+			gross: string;
+			line: string;
+			order: string;
+			parts: ({ payment: string } & Pick<
+				CommissionPayment,
+				'amount' | 'settled_on' | 'kind' | 'active'
+			>)[];
+		}
 	>();
 	for (const payment of payments) {
 		if (
@@ -176,8 +190,14 @@ function allocatedShares(
 				)
 			)
 				return null;
-			const held = amounts.get(fact.id) ?? { gross: entry.gross, parts: [] };
+			const held = amounts.get(fact.id) ?? {
+				gross: entry.gross,
+				parts: [],
+				order: invoice.order,
+				line: entry.line
+			};
 			held.parts.push({
+				payment: payment.id,
 				active: true,
 				kind: payment.kind,
 				amount: entry.amount,
@@ -187,8 +207,21 @@ function allocatedShares(
 		}
 	}
 	const shares = new Map<string, CashShare>();
-	for (const [id, { gross, parts }] of amounts) {
-		const share = cashShare(gross, parts, month);
+	const history = new Map(
+		orders.map((o) => [
+			String(o.id),
+			o.commission_payouts.some((p) => !p.allocations?.length || !p.sequence)
+				? null
+				: Map.groupBy(
+						o.commission_payouts.flatMap((p) => p.allocations ?? []),
+						(a) => a.line
+					)
+		])
+	);
+	for (const [id, { gross, parts, order, line }] of amounts) {
+		const paid = history.get(order);
+		if (!paid) continue;
+		const share = remainingShare(line, gross, parts, month, paid.get(line) ?? []);
 		if (share) shares.set(id, share);
 	}
 	return shares;
@@ -256,7 +289,7 @@ export const boardRead = (
 			order: {
 				fields: [...reportFields, 'kingdee'] as const,
 				...reportLayers,
-				commission_payouts: { fields: ['paid_at'] as const, limit: 1 }
+				commission_payouts: { fields: ['allocations', 'sequence'] as const }
 			}
 		}
 	} as const;
@@ -280,7 +313,8 @@ const monthlyCommission = Effect.fnUntraced(function* (
 		invoices.filter((i) => !excluded.has(i.order)),
 		payments,
 		month,
-		facts
+		facts,
+		orders
 	);
 	if (!shares) return yield* new ReportRowsChanged();
 	const paidFactsByOrder = new Map<string, PaidFact[]>();
@@ -313,7 +347,6 @@ const monthlyCommission = Effect.fnUntraced(function* (
 		if (
 			!cash ||
 			!order ||
-			order.commission_payouts.length > 0 ||
 			order.direction !== 'sales' ||
 			order.status !== 'confirmed' ||
 			!order.kingdee?.fid ||
@@ -398,6 +431,8 @@ const monthlyCommission = Effect.fnUntraced(function* (
 									order: order.id,
 									number: order.number,
 									settled_on: fact?.cash?.last ?? null,
+									allocation: fact?.cash?.allocation ?? null,
+									payout_sequence: order.commission_payouts.length + 1,
 									invoice: fact?.reference ?? '',
 									ordered_on: order.ordered_on,
 									basis_quantity:
@@ -1067,7 +1102,7 @@ export const completeCommissionBoardFromPeriod = <E>(
 											order: {
 												fields: [...reportFields, 'kingdee'] as const,
 												...reportLayers,
-												commission_payouts: { fields: ['paid_at'] as const, limit: 1 }
+												commission_payouts: { fields: ['allocations', 'sequence'] as const }
 											},
 											...(after ? { after } : {})
 										}

@@ -16,7 +16,9 @@ export default messages({
 	'reports.aging.unaged_help':
 		'Includes balances without a matching open invoice. Review the source entries before assigning a due date.',
 
-	'models.commission_payouts.description': 'One final payment per sales order.',
+	'models.commission_payouts.description': 'Commission paid on specific invoice receipts.',
+	'models.commission_payouts.fields.sequence': 'Payout sequence',
+	'models.commission_payouts.fields.allocations': 'Settled cash allocations',
 	'models.commission_payouts.label': 'Commission payments',
 	'models.commission_payouts.singular': 'Commission payment',
 	'models.commission_payouts.fields.statement': 'Statement',
@@ -31,7 +33,7 @@ export default messages({
 	'reports.commission_ack.paid': 'Paid',
 	'reports.commission.mark_paid': 'Mark paid',
 	'reports.commission.paid_confirm':
-		'{name} · {currency} {amount} · {count} orders. Record only after full payment. These orders will earn no further commission, even after reassignment or additional receipts. No funds will be transferred.',
+		'{name} · {currency} {amount} · {count} orders. Confirm after paying this statement in full. Only new receipts can earn further commission. No funds will be transferred.',
 	'reports.commission.no_lines': 'No order lines',
 	'reports.aging.unaged': 'Other / unaged',
 

@@ -27,7 +27,7 @@ import {
 	boardPeriodRead,
 	completeCommissionBoardFromPeriod
 } from '../src/lib/monthly-commission.js';
-import { cashPortion, cashShare } from '../src/lib/commission-cash.js';
+import { cashPortion, cashShare, remainingShare } from '../src/lib/commission-cash.js';
 it('resolves the first rule by currency, independently of input order', () => {
 	const dates = commissionStarts([
 		{ currency: 'SGD', effective_on: PlainDate.make('2026-05-01') },
@@ -76,6 +76,35 @@ const receipt = (
 	kind,
 	active
 });
+it('settles 63 then 42 without replaying a redated or reimported receipt, including a later refund', () => {
+	const a = { ...receipt('60', '01'), payment: 'A' };
+	const b = { ...receipt('40', '02'), payment: 'B' };
+	const first = remainingShare('L', '100', [a], '2026-01', []);
+	if (!first?.allocation) throw Error('Missing first allocation');
+	const full = D.fromStringUnsafe('105');
+	expect(D.format(cashPortion(full, first, 2))).toBe('63');
+	const paid = [first.allocation];
+	const moved = { ...a, settled_on: b.settled_on };
+	expect(remainingShare('L', '100', [moved], '2026-02', paid)).toBeNull();
+	expect(
+		remainingShare('L', '100', [{ ...moved, payment: 'replacement' }], '2026-02', paid)
+	).toBeNull();
+	const second = remainingShare('L', '100', [moved, b], '2026-02', paid);
+	if (!second?.allocation) throw Error('Missing second allocation');
+	expect(D.format(cashPortion(full, second, 2))).toBe('42');
+	paid.push(second.allocation);
+	expect(remainingShare('L', '100', [a, b], '2026-02', paid)).toBeNull();
+	const rows = [a, b, { ...receipt('-20', '03', 'refund'), payment: 'refund' }];
+	const refund = remainingShare('L', '100', rows, '2026-03', paid);
+	if (!refund?.allocation) throw Error('Missing refund');
+	expect(D.format(cashPortion(full, refund, 2))).toBe('-21');
+	const repayment = [...rows, { ...receipt('20', '04'), payment: 'C' }];
+	expect(remainingShare('L', '100', repayment, '2026-04', paid)).toBeNull();
+	expect(
+		remainingShare('L', '100', repayment, '2026-04', [...paid, refund.allocation])
+	).toMatchObject({ before: '80', through: '100' });
+});
+
 it('only actual receipts accrue, overpayment is capped, and a later refund reverses its portion in its own month', () => {
 	const rows = [
 		receipt('40', '01'),
@@ -414,7 +443,7 @@ it.live(
 					input: [{ target: signedId, set: { amount: '999' } }]
 				})
 			).not.toMatchObject({ kind: 'committed' });
-			// Stale approvals cannot be recorded. Paying any valid month consumes the SO across all months.
+			// Stale approvals cannot be recorded. Only the approved cash is consumed.
 			expect(
 				yield* Effect.flip(
 					f.act({ 'commission_payouts.create': [{ statement: signedId, order: own.order }] })
@@ -445,15 +474,69 @@ it.live(
 			expect(yield* boardOf(seller, { period: october, commercial: true })).toMatchObject([
 				{ state: 'paid' }
 			]);
+			// A second receipt on exactly the same invoice detail after reassignment.
+			const replacement = t.member(['sales']);
+			const change = (id: string) =>
+				t.syncs.write('orders.sync.kingdee', [{ source_order_key: orderKey, owner: id }]);
+			yield* change(replacement.id);
+			const octoberBoard = () => boardOf(f, { period: october });
+			expect(yield* octoberBoard()).toMatchObject([
+				{ state: 'paid', owner: sales.id, amount: octRow.amount }
+			]);
+			yield* sourcePayment(t, parent, inv1.id, '100.00', 'RCPT-1C', {
+				allocations: [{ line: 'invoice:1:1', gross: '1000', amount: '100' }],
+				settled_on: '2026-10-25',
+				source_updated_at: '2026-10-25T00:00:00Z'
+			});
+			const next = firstRow((yield* octoberBoard()).filter((r) => r.state !== 'paid'));
+			expect(next).toMatchObject({ owner: replacement.id, amount: decimalText('5.50') });
+			expect(
+				yield* boardOf(yield* t.as(replacement), { period: october, commercial: true })
+			).toMatchObject([{ amount: next.amount }]);
+			const nextId = committed(
+				'commission_statements',
+				yield* f.act({
+					'commission_statements.create': [
+						{
+							...input,
+							owner: next.owner,
+							period: october,
+							calculation_hash: next.calculation_hash
+						}
+					]
+				})
+			);
+			const nextPayment = {
+				'commission_payouts.create': [{ statement: nextId, order: own.order }]
+			};
+			expect((yield* f.act(nextPayment)).kind).toBe('committed');
+			yield* change(sales.id);
+			expect(yield* Effect.flip(f.act(nextPayment))).toMatchObject({ _tag: 'ActRefused' });
+			expect((yield* octoberBoard()).filter((r) => r.state !== 'paid')).toEqual([]);
+			expect((yield* octoberBoard()).find((r) => r.owner === sales.id)).toMatchObject({
+				amount: octRow.amount,
+				state: 'paid'
+			});
+			// 300 of the 400 now fits under invoice 1's cap. The other invoice earns its full 55.
 			yield* sync(t, 'source_payments', [
+				{ ...pay1b.input, source_updated_at: '2026-11-12T00:00:00Z', active: true },
 				{ ...pay2.input, source_updated_at: '2026-11-12T00:00:00Z', active: true }
 			]);
-			expect(firstRow(yield* board())).toMatchObject({
-				order_count: 0,
-				amount: decimalText('0.00'),
-				lines: []
-			});
-			expect((yield* f.query({ commission_payouts: {} })).commission_payouts.rows).toHaveLength(1);
+			const nov = firstRow(yield* board());
+			expect(nov).toMatchObject({ order_count: 1, amount: decimalText('71.50') });
+			const novId = committed(
+				'commission_statements',
+				yield* f.act({
+					'commission_statements.create': [{ ...input, calculation_hash: nov.calculation_hash }]
+				})
+			);
+			expect(
+				(yield* f.act({ 'commission_payouts.create': [{ statement: novId, order: own.order }] }))
+					.kind
+			).toBe('committed');
+			yield* change(replacement.id);
+			expect((yield* board()).filter((r) => r.state !== 'paid' && r.order_count)).toEqual([]);
+			expect((yield* f.query({ commission_payouts: {} })).commission_payouts.rows).toHaveLength(3);
 		})
 );
 

@@ -203,6 +203,44 @@
 		"commission_payouts": {
 			"audit": true,
 			"fields": {
+				"allocations": {
+					"hidden": true,
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"before": {
+								"kind": "text"
+							},
+							"line": {
+								"kind": "text"
+							},
+							"period": {
+								"kind": "text"
+							},
+							"receipts": {
+								"fields": {
+									"amount": {
+										"kind": "text"
+									},
+									"payment": {
+										"kind": "text"
+									}
+								},
+								"kind": "object",
+								"many": true
+							},
+							"through": {
+								"kind": "text"
+							},
+							"total": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
 				"order": {
 					"inverse": "commission_payouts",
 					"kind": "ref",
@@ -215,6 +253,10 @@
 					"kind": "ref",
 					"to": "sys_user"
 				},
+				"sequence": {
+					"kind": "int",
+					"optional": true
+				},
 				"statement": {
 					"inverse": "payouts",
 					"kind": "ref",
@@ -225,9 +267,17 @@
 			"unique": [
 				{
 					"fields": [
-						"order"
+						"order",
+						"statement"
 					],
-					"name": "one_payout_per_order"
+					"name": "one_order_per_statement"
+				},
+				{
+					"fields": [
+						"order",
+						"sequence"
+					],
+					"name": "payout_sequence"
 				}
 			]
 		},
