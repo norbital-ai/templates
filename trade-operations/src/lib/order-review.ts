@@ -185,9 +185,9 @@ export const review = Effect.fnUntraced(function* (
 	});
 	return ctx.approve({ steps: [step(first), ...rest.map(step)] });
 });
-/** Only an unarchived draft order is deleted. */
-export const draftOrders = (orders: readonly Pick<Row<'orders'>, 'status' | 'archived'>[]) =>
-	orders.findIndex((order) => order.status !== 'draft' || order.archived);
+/** Only an unarchived unlinked order is deleted. */
+export const unlinkedOrders = (orders: readonly Pick<Row<'orders'>, 'linked' | 'archived'>[]) =>
+	orders.findIndex((order) => order.linked || order.archived);
 /** Kingdee voided or closed the order: it takes no more changes. */
 export const kingdeeEnded = (order: Pick<Row<'orders'>, 'kingdee'>) =>
 	order.kingdee?.status === 'void' || order.kingdee?.closed === true;
@@ -211,23 +211,23 @@ export const lineProductEditable = (mode: 'create' | 'edit' | 'view') => mode ==
 export const linePricingEditable = (
 	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>
 ) => !order.archived && !kingdeeEnded(order) && !poAudited(order);
-/** Delivery date (`trade.shipment`) is locked on archived, ended, or confirmed audited-PO orders. */
+/** Delivery date (`trade.shipment`) is locked on archived, ended, or linked audited-PO orders. */
 export const orderShipmentEditable = (
-	order: Pick<Row<'orders'>, 'archived' | 'status' | 'direction' | 'kingdee'>
-) => !order.archived && !kingdeeEnded(order) && !(order.status === 'confirmed' && poAudited(order));
+	order: Pick<Row<'orders'>, 'archived' | 'linked' | 'direction' | 'kingdee'>
+) => !order.archived && !kingdeeEnded(order) && !(order.linked && poAudited(order));
 /** New lines cannot be added to archived, ended, or audited-PO orders. */
 export const canAddOrderLines = (
 	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>
 ) => !order.archived && !kingdeeEnded(order) && !poAudited(order);
 /** A line cannot be deleted on a linked SO, once shipped, or when its order is archived, ended, or an audited PO. */
 export const canDeleteOrderLine = (
-	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee' | 'status'>,
+	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee' | 'linked'>,
 	shippedQuantity: unknown
 ) =>
 	!order.archived &&
 	!kingdeeEnded(order) &&
 	!poAudited(order) &&
-	!(order.direction === 'sales' && (order.status === 'confirmed' || order.kingdee)) &&
+	!(order.direction === 'sales' && (order.linked || order.kingdee)) &&
 	!(Number(shippedQuantity ?? 0) > 0);
 /**
  * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays (one batch read).
@@ -243,7 +243,7 @@ export const lineDeletes = Effect.fnUntraced(function* (
 	const { orders } = yield* ctx.query({
 		orders: {
 			where: { id: { in: ids } },
-			fields: ['archived', 'status', 'direction', 'kingdee', 'reviewed'],
+			fields: ['archived', 'linked', 'direction', 'kingdee'],
 			limit: Math.max(1, ids.length)
 		}
 	});
@@ -251,17 +251,13 @@ export const lineDeletes = Effect.fnUntraced(function* (
 		return yield* ctx.refuse('errors.order_archived');
 	// the Kingdee read removes what Kingdee did
 	if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
-	if (orders.rows.some((o) => o.status === 'draft' && o.reviewed))
-		return yield* ctx.refuse('errors.review_locked');
 	if (orders.rows.some(kingdeeEnded)) return yield* ctx.refuse('errors.kingdee_ended');
 	if (orders.rows.some(poAudited)) return yield* ctx.refuse('errors.po_audited');
 	if (lines.some((line) => Number(line.shipped_quantity) > 0))
 		return yield* ctx.refuse('errors.line_shipped');
 	if (
 		orders.rows.length !== ids.length ||
-		orders.rows.some(
-			(order) => order.direction === 'sales' && (order.status === 'confirmed' || order.kingdee)
-		)
+		orders.rows.some((order) => order.direction === 'sales' && (order.linked || order.kingdee))
 	)
 		return yield* ctx.refuse('errors.linked_so_line');
 });

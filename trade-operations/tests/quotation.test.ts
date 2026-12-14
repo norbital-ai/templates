@@ -12,7 +12,7 @@ test.live('a quotation syncs as the same order and line records', () =>
 		const own = yield* draft(t);
 		const before = (yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } }))
 			.orders.rows[0];
-		expect(before?.status).toBe('draft');
+		expect(before?.linked).toBe(false);
 		committed(
 			'orders',
 			yield* as.act({
@@ -49,7 +49,7 @@ test.live('a quotation syncs as the same order and line records', () =>
 		expect(after).toMatchObject({
 			id: before?.id,
 			number: before?.number,
-			status: 'confirmed',
+			linked: true,
 			payment_terms: NET60,
 			valid_from: '2026-08-01',
 			valid_until: '2026-12-31'
@@ -154,7 +154,7 @@ test.live('a line keeps the floor in force on its order date; the refuse rule ho
 		expect(
 			yield* Effect.flip(
 				as.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+					'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 				})
 			)
 		).toMatchObject({ _tag: 'ActRefused', key: 'errors.floor_below' });

@@ -237,7 +237,7 @@ export const boardRead = (
 	const orderScope = {
 		is: {
 			direction: { eq: 'sales' as const },
-			status: { eq: 'confirmed' as const },
+			linked: { eq: true },
 			...(owner ? { owner: { eq: owner } } : {})
 		}
 	};
@@ -348,7 +348,7 @@ const monthlyCommission = Effect.fnUntraced(function* (
 			!cash ||
 			!order ||
 			order.direction !== 'sales' ||
-			order.status !== 'confirmed' ||
+			!order.linked ||
 			!order.kingdee?.fid ||
 			order.kingdee.status === 'void'
 		)
@@ -900,7 +900,7 @@ export const boardPeriodRead = (
 	const orderScope = {
 		is: {
 			direction: { eq: 'sales' as const },
-			status: { eq: 'confirmed' as const },
+			linked: { eq: true },
 			...(owner ? { owner: { eq: owner } } : {})
 		}
 	};
@@ -1135,7 +1135,7 @@ export const estimateRead = (period: PlainDate, drafts: boolean, limit = 200) =>
 		orders: {
 			where: {
 				direction: { eq: 'sales' as const },
-				status: { eq: drafts ? ('draft' as const) : ('confirmed' as const) },
+				linked: { eq: !drafts },
 				ordered_on: { gte: start, lte: end },
 				archived: { eq: false }
 			},
@@ -1198,14 +1198,12 @@ export const readEstimates = <E>(
 			(o) =>
 				!o.commission_payouts.length &&
 				!beforeCommissionPlan(o, starts) &&
-				(o.status === 'draft' || (o.kingdee?.fid && o.kingdee.status !== 'void'))
+				(!o.linked || (o.kingdee?.fid && o.kingdee.status !== 'void'))
 		);
 		const floors = yield* orderFloors(reader, orders, warehouses, req.orders.limit);
 		return orders.map((o) =>
 			orderEstimate(
-				o.status === 'draft'
-					? { ...o, commission: commissionRule(activeRules, o.currency, o.ordered_on) }
-					: o,
+				!o.linked ? { ...o, commission: commissionRule(activeRules, o.currency, o.ordered_on) } : o,
 				{ floors, warehouses }
 			)
 		);

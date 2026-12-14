@@ -30,7 +30,7 @@ import {
 export const reportFields = [
 	'number',
 	'direction',
-	'status',
+	'linked',
 	'owner',
 	'warehouse',
 	'currency',
@@ -116,8 +116,7 @@ function commissionLines(
 	book?: CommissionFloorBook,
 	mode: 'statement' | 'estimate' = 'statement'
 ) {
-	if (order.direction !== 'sales' || (mode === 'statement' && order.status !== 'confirmed'))
-		return [];
+	if (order.direction !== 'sales' || (mode === 'statement' && !order.linked)) return [];
 	const rule = order.commission;
 	const entries = actual
 		? actual.map((fact) => ({
@@ -295,7 +294,7 @@ export const commissionCalculation = (
 					currencyDigits(order.currency)
 				);
 		const snapshot = {
-			eligible: order.status === 'confirmed',
+			eligible: order.linked,
 			lines: lines.map((line) => ({
 				order_line: line.order_line,
 				product: line.product,
@@ -326,7 +325,7 @@ export const salesRead = {
 		where: { active: { eq: true }, kind: { ne: 'invoice' } },
 		fields: [...commercialSalesFields, 'booked_cost', 'booked_cost_currency'],
 		order: {
-			where: { direction: { eq: 'sales' }, status: { eq: 'confirmed' } },
+			where: { direction: { eq: 'sales' }, linked: { eq: true } },
 			fields: [
 				'number',
 				'party',
@@ -2747,7 +2746,7 @@ const localPurchaseOrdersRead = (
 		orders: {
 			where: {
 				direction: { eq: 'purchasing' },
-				status: { eq: 'confirmed' },
+				linked: { eq: true },
 				archived: { eq: false },
 				...(covered.length ? { not: { ledger: { in: covered } } } : {}),
 				...(from || to
@@ -3151,7 +3150,7 @@ const enrichPurchaseListingOrders = <E>(
 					orders: {
 						where: {
 							direction: { eq: 'purchasing' as const },
-							status: { eq: 'confirmed' as const },
+							linked: { eq: true },
 							ledger: { in: ledgers },
 							kingdee: { is_null: false },
 							...(minDate && maxDate ? { ordered_on: { gte: minDate, lte: maxDate } } : {})

@@ -36,7 +36,7 @@ export default automation({
 				fields: [
 					'revision',
 					'direction',
-					'status',
+					'linked',
 					'archived',
 					'ledger',
 					'source_order_key',
@@ -51,7 +51,7 @@ export default automation({
 		if (
 			!order ||
 			order.archived ||
-			order.status !== 'confirmed' ||
+			!order.linked ||
 			!order.kingdee ||
 			!order.write_target ||
 			!order.source_order_key

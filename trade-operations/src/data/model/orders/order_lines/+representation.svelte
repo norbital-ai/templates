@@ -356,7 +356,7 @@
 			on_change={field.on_change}
 			{...currency ? { currency } : {}}
 			disabled={field.disabled}
-			invalid={Boolean(field.error) || Boolean(state?.flagged)}
+			invalid={Boolean(field.error) || Boolean(state?.flagged && state.rule === 'refuse')}
 		/>
 		{#if state}
 			<Inline id={`${field.id}-floor`} align="center" gap="xs">

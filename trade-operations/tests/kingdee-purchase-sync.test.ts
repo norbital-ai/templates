@@ -108,7 +108,7 @@ it.live(
 			expect(others).toEqual([]);
 			expect(order).toMatchObject({
 				direction: 'purchasing',
-				status: 'confirmed',
+				linked: true,
 				kingdee: { fid, status: 'draft' }
 			});
 			const own = order?.lines[0];
@@ -453,7 +453,7 @@ it.live(
 			expect(others).toHaveLength(0);
 			expect(order).toMatchObject({
 				direction: 'purchasing',
-				status: 'confirmed',
+				linked: true,
 				ordered_on: '2026-10-12',
 				kingdee: { fid: s.fid, status: 'draft', employee_id: '701', department_id: '601' }
 			});

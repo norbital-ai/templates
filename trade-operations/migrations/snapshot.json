@@ -771,6 +771,10 @@
 				"as_of": {
 					"kind": "instant"
 				},
+				"credit_days": {
+					"kind": "int",
+					"optional": true
+				},
 				"credit_hold": {
 					"default": false,
 					"kind": "bool"
@@ -1402,6 +1406,10 @@
 					"kind": "count",
 					"of": "lines"
 				},
+				"linked": {
+					"default": false,
+					"kind": "bool"
+				},
 				"logistics_handler": {
 					"kind": "ref",
 					"optional": true,
@@ -1490,27 +1498,10 @@
 					"many": true,
 					"optional": true
 				},
-				"reviewed": {
-					"default": false,
-					"hidden": true,
-					"kind": "bool"
-				},
 				"source_order_key": {
 					"hidden": true,
 					"kind": "text",
 					"optional": true
-				},
-				"status": {
-					"initial": "draft",
-					"kind": "state",
-					"states": {
-						"confirmed": {},
-						"draft": {
-							"to": [
-								"confirmed"
-							]
-						}
-					}
 				},
 				"tax": {
 					"kind": "sum",
@@ -1632,7 +1623,7 @@
 				{
 					"on": [
 						"direction",
-						"status",
+						"linked",
 						"ordered_on"
 					]
 				},
@@ -1650,7 +1641,7 @@
 					"on": [
 						"direction",
 						"active",
-						"status"
+						"linked"
 					]
 				},
 				{
@@ -1738,16 +1729,6 @@
 				},
 				"bank_name": {
 					"kind": "text",
-					"optional": true
-				},
-				"credit_days_target": {
-					"kind": "int",
-					"min": 0,
-					"optional": true
-				},
-				"credit_limit_target": {
-					"currency": "currency",
-					"kind": "money",
 					"optional": true
 				},
 				"currency": {

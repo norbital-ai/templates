@@ -1,4 +1,3 @@
-import { approveOrder } from './kit.js';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, it as test } from '@effect/vitest';
@@ -187,15 +186,14 @@ test.live('syncing once leaves Kingdee the currency; terms and lines stay editab
 	Effect.gen(function* () {
 		const t = yield* syncWorkspace();
 		const { as, order, line } = yield* draftWithLine(t);
-		yield* approveOrder(t, order);
 		committed(
 			'orders',
 			yield* as.act({
-				'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+				'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 			})
 		);
 		const synced = yield* orderOf(as, order);
-		expect(synced).toMatchObject({ status: 'confirmed', payment_terms: NET30 });
+		expect(synced).toMatchObject({ linked: true, payment_terms: NET30 });
 		expect(sameDecimal(synced?.total, '21.80')).toBe(true);
 		expect(
 			yield* Effect.flip(
@@ -229,7 +227,7 @@ test.live('syncing once leaves Kingdee the currency; terms and lines stay editab
 		);
 		const edited = yield* orderOf(as, order);
 		expect(edited).toMatchObject({
-			status: 'confirmed',
+			linked: true,
 			payment_terms: NET60,
 			trade: { kind: 'foreign', shipping_terms: 'fob' }
 		});
@@ -289,9 +287,7 @@ test.live(
 			expect(
 				yield* Effect.flip(
 					as.act({
-						'orders.update': [
-							{ target: yield* t.at('orders', empty), set: { status: 'confirmed' } }
-						]
+						'orders.update': [{ target: yield* t.at('orders', empty), set: { linked: true } }]
 					})
 				)
 			).toMatchObject({ _tag: 'ActRefused', key: 'errors.lines_required' });
@@ -379,9 +375,8 @@ test.live('a document prints the buyer contact, payment terms and shipment windo
 				}
 			]
 		});
-		yield* approveOrder(t, order);
 		yield* as.act({
-			'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+			'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 		});
 		const document = yield* documentOf(as, { order });
 		expect(document.html).toContain('Net 30');
@@ -401,9 +396,8 @@ test.live('a domestic delivery date prints and foreign fields cannot be stored o
 		} as const;
 		yield* as.act({ 'orders.update': [{ target: yield* t.at('orders', order), set: { trade } }] });
 		expect((yield* orderOf(as, order))?.trade).toEqual(trade);
-		yield* approveOrder(t, order);
 		yield* as.act({
-			'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+			'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 		});
 		expect((yield* documentOf(as, { order })).html).toContain('2026-11-09');
 		const mixed = { ...trade, shipping_mark: 'Export only' };

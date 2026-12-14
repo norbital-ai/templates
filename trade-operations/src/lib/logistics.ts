@@ -6,7 +6,7 @@ export const logisticsOrder = [
 	'party',
 	'owner',
 	'warehouse',
-	'status',
+	'linked',
 	'archived',
 	'active',
 	'open_line_count',

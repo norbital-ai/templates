@@ -20,14 +20,14 @@ export default model('order_files', {
 			const { orders } = yield* ctx.query({
 				orders: {
 					where: { id: { in: orderIds } },
-					fields: ['archived', 'status'],
+					fields: ['archived'],
 					as_of: 'act',
 					limit: orderIds.length
 				}
 			});
 			for (const [index, { after: row }] of changes.entries()) {
 				const order = orders.rows.find((candidate) => candidate.id === row.order);
-				if (!order || order.archived || order.status !== 'confirmed')
+				if (!order || order.archived)
 					return yield* ctx.refuse('errors.file_recorded_version', { row: index });
 				if (!row.title.trim())
 					return yield* ctx.refuse('errors.file_title_required', { row: index, field: 'title' });

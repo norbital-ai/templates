@@ -14,6 +14,10 @@ export default model('credit_snapshots', {
 			currency: 'currency',
 			optional: true
 		},
+		credit_days: {
+			kind: 'int',
+			optional: true
+		},
 		credit_used: {
 			kind: 'money',
 			currency: 'currency',

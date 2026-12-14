@@ -70,17 +70,6 @@ const priced = Effect.fnUntraced(function* (
 	const productIds = [...new Set(lines.flatMap((l) => (l.product ? [l.product] : [])))];
 	// an order created with its lines in the same act is read as the act leaves it
 	const ids = [...new Set(lines.flatMap((l) => (l.order ? [l.order] : [])))];
-	// A link and a line edit can arrive in one act. Check the persisted pre-image too.
-	if (ctx.actor.kind !== 'system' && ids.length) {
-		const prior = yield* ctx.query({
-			orders: {
-				where: { id: { in: ids }, reviewed: { eq: true }, status: { eq: 'draft' } },
-				fields: ['status'],
-				limit: 1
-			}
-		});
-		if (prior.orders.rows.length) return yield* ctx.refuse('errors.review_locked');
-	}
 	const {
 		orders: { rows: orders },
 		products,
@@ -90,8 +79,7 @@ const priced = Effect.fnUntraced(function* (
 			where: { id: { in: ids } },
 			fields: [
 				'archived',
-				'reviewed',
-				'status',
+				'linked',
 				'kingdee',
 				'source_order_key',
 				'ledger',
@@ -183,10 +171,8 @@ const priced = Effect.fnUntraced(function* (
 		const order = orders.find((o) => o.id === orderId);
 		const product = products.rows.find((p) => p.id === productId);
 		if (!order || order.archived) return yield* ctx.refuse('errors.order_archived');
-		if (order.reviewed && order.status === 'draft' && ctx.actor.kind !== 'system')
-			return yield* ctx.refuse('errors.review_locked');
 		if (
-			order.status === 'draft' &&
+			!order.linked &&
 			order.source_order_key?.startsWith('kingdee:') &&
 			ctx.actor.kind !== 'system'
 		)

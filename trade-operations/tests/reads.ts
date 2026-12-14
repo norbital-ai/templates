@@ -46,7 +46,7 @@ export const commissionOf = Effect.fnUntraced(function* (
 		orders: {
 			where: {
 				direction: { eq: 'sales' },
-				status: { eq: 'confirmed' },
+				linked: { eq: true },
 				...(input.order ? { id: { eq: input.order } } : {})
 			},
 			fields: reportFields,

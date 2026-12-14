@@ -202,21 +202,13 @@ export default model('orders', {
 		ledger: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		source_order_key: { kind: 'text', optional: true, hidden: true },
 		archived: { kind: 'bool', default: false },
-		reviewed: { kind: 'bool', default: false, hidden: true },
+		/** Sent to or mirrored from Kingdee; once linked, the order and its Kingdee SO or PO stay in step. */
+		linked: { kind: 'bool', default: false },
 		/** Active operational order: neither locally archived nor voided/closed in Kingdee. */
 		active: {
 			kind: 'bool',
 			computed:
 				'!archived && coalesce(json_text(kingdee, "status"), "") != "void" && coalesce(json_text(kingdee, "closed"), "false") != "true"'
-		},
-		// `confirmed`: synced to Kingdee, once; from then on the order and its SO or PO stay in step
-		status: {
-			kind: 'state',
-			initial: 'draft',
-			states: {
-				draft: { to: ['confirmed'] },
-				confirmed: {}
-			}
 		},
 		ordered_on: {
 			kind: 'date',
@@ -355,10 +347,10 @@ export default model('orders', {
 	},
 	indexes: {
 		search: { text: ['number', 'title', 'party_name'] },
-		by_direction_status_date: { on: ['direction', 'status', 'ordered_on'] },
+		by_direction_linked_date: { on: ['direction', 'linked', 'ordered_on'] },
 		by_party: { on: ['party'] },
 		by_owner: { on: ['owner'] },
-		by_active_direction: { on: ['direction', 'active', 'status'] },
+		by_active_direction: { on: ['direction', 'active', 'linked'] },
 		by_ledger_kingdee_fid: { on: ['ledger', 'kingdee_fid'] }
 	},
 	create: {
@@ -366,7 +358,7 @@ export default model('orders', {
 		fields: [
 			...terms,
 			'source_order_key',
-			'status',
+			'linked',
 			'ledger',
 			'write_target',
 			'kingdee',
@@ -386,7 +378,7 @@ export default model('orders', {
 				'source_entry_id'
 			]
 		},
-		filled: { fields: ['status', 'ledger'], lines: { fields: ['unit_price', 'tax_rate'] } },
+		filled: { fields: ['ledger'], lines: { fields: ['unit_price', 'tax_rate'] } },
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
 			// the Kingdee read brings an SO created there in as it stands
@@ -395,7 +387,7 @@ export default model('orders', {
 			if (
 				changes.some(
 					({ after, set }) =>
-						after.status !== 'draft' ||
+						after.linked !== false ||
 						set.write_target ||
 						set.kingdee ||
 						set.ledger ||
@@ -487,8 +479,7 @@ export default model('orders', {
 		// the last three are the transform's own; the Kingdee read writes them for an SO that moves customer or arrives
 		fields: [
 			...terms,
-			'status',
-			'reviewed',
+			'linked',
 			'archived',
 			'source_order_key',
 			'kingdee',
@@ -521,8 +512,7 @@ export default model('orders', {
 				return changes.map(({ set }) => set);
 			if (
 				changes.some(
-					({ before }) =>
-						before.status === 'draft' && before.source_order_key?.startsWith('kingdee:')
+					({ before }) => !before.linked && before.source_order_key?.startsWith('kingdee:')
 				)
 			)
 				return yield* ctx.refuse('errors.evidence_sealed');
@@ -545,9 +535,9 @@ export default model('orders', {
 					])
 				)
 			];
-			// draft -> confirmed: the order goes to Kingdee (its ledger) under the rule in force
+			// unlinked -> linked: the order goes to Kingdee (its ledger) under the rule in force
 			const confirming = changes.flatMap(({ before, after }) =>
-				before.status !== 'confirmed' && after.status !== 'draft' ? [before] : []
+				!before.linked && after.linked ? [before] : []
 			);
 			const settlementIds = [
 				...new Set(
@@ -697,8 +687,10 @@ export default model('orders', {
 				if (
 					input.source_order_key !== undefined &&
 					input.source_order_key !== old.source_order_key &&
-					(ctx.actor.kind !== 'system' || old.status === 'confirmed')
+					(ctx.actor.kind !== 'system' || old.linked)
 				)
+					return yield* ctx.refuse('errors.evidence_sealed');
+				if (old.linked && input.linked === false)
 					return yield* ctx.refuse('errors.evidence_sealed');
 				if (input.print_values && !validPrintValues(input.print_values))
 					return yield* ctx.refuse('errors.print_values_invalid', { field: 'print_values' });
@@ -713,34 +705,6 @@ export default model('orders', {
 					!logisticsStaff(handlers.rows, teams.rows, input.logistics_handler)
 				)
 					return yield* ctx.refuse('errors.logistics_handler', { field: 'logistics_handler' });
-				// A review request never creates a sync target. The platform holds this
-				// update for the manager. A decision only releases the hold.
-				if (input.reviewed !== undefined) {
-					if (
-						old.status !== 'draft' ||
-						old.archived ||
-						Object.keys(input).length !== 1 ||
-						old.reviewed === input.reviewed
-					)
-						return yield* ctx.refuse('errors.save_before_confirm');
-					if (input.reviewed) {
-						if (ctx.admin || ctx.actor.kind !== 'member')
-							return yield* ctx.refuse('errors.sales_review_required');
-						const reviewLines = byOrder.get(old.id) ?? [];
-						if (!reviewLines.length) return yield* ctx.refuse('errors.lines_required');
-						if (reviewLines.some((l) => l.$approval))
-							return yield* ctx.refuse('errors.lines_pending');
-						if (!old.payment_terms) return yield* ctx.refuse('errors.payment_terms');
-					}
-					transformed.push(input);
-					continue;
-				}
-				if (
-					old.status === 'draft' &&
-					old.reviewed &&
-					(after.status !== 'confirmed' || Object.keys(input).length !== 1)
-				)
-					return yield* ctx.refuse('errors.review_locked');
 				const metadata = metadataOnly(input);
 				if (old.archived && Object.keys(input).some((key) => key !== 'archived'))
 					return yield* ctx.refuse('errors.order_archived');
@@ -755,7 +719,7 @@ export default model('orders', {
 					!old.kingdee || (old.kingdee.status === 'draft' && !old.kingdee.closed);
 				const header = kingdeeHeader.find(
 					(k) =>
-						old.status === 'confirmed' &&
+						old.linked &&
 						input[k] !== undefined &&
 						input[k] !== old[k] &&
 						!(unauditedKingdee && unauditedEditableHeader.has(k))
@@ -765,7 +729,7 @@ export default model('orders', {
 				if (after.customer_po_no !== old.customer_po_no && kingdeeEnded(old))
 					return yield* ctx.refuse('errors.kingdee_ended', { field: 'customer_po_no' });
 				// the delivery date is Kingdee's lines' own
-				if (old.status === 'confirmed' && deliveryOn(after.trade) !== deliveryOn(old.trade)) {
+				if (old.linked && deliveryOn(after.trade) !== deliveryOn(old.trade)) {
 					if (kingdeeEnded(old))
 						return yield* ctx.refuse('errors.kingdee_ended', { field: 'trade' });
 					if (poAudited(old)) return yield* ctx.refuse('errors.po_audited', { field: 'trade' });
@@ -773,7 +737,7 @@ export default model('orders', {
 				const party = parties.rows.find((p) => p.id === after.party);
 				const warehouse = after.warehouse ? byWarehouse.get(after.warehouse) : undefined;
 				const admitted = yield* admitParty(ctx, party, old.direction, warehouse);
-				if (old.status === 'confirmed' && admitted.source !== old.ledger)
+				if (old.linked && admitted.source !== old.ledger)
 					return yield* ctx.refuse('errors.ledger_mismatch', { field: 'party' });
 				if (
 					after.buyer_contact &&
@@ -836,11 +800,11 @@ export default model('orders', {
 					...(movedParty ? { party_name: admitted.name } : {}),
 					...(input.print_values ? { print_values: orderedPrintValues(input.print_values) } : {})
 				};
-				if (old.status === 'confirmed' || after.status === 'draft') {
+				if (old.linked || !after.linked) {
 					transformed.push(common);
 					continue;
 				}
-				// draft -> confirmed: the saved order goes to Kingdee as it stands
+				// unlinked -> linked: the saved order goes to Kingdee as it stands
 				if (terms.some((k) => input[k] !== undefined && input[k] !== old[k]))
 					return yield* ctx.refuse('errors.save_before_confirm');
 				if (!config) return yield* ctx.refuse('errors.configuration_missing');
@@ -886,8 +850,6 @@ export default model('orders', {
 				const profile = byOwner.get(old.owner);
 				if (write_target && !(profile?.kingdee_employee_id && profile.kingdee_department_id))
 					return yield* ctx.refuse('errors.kingdee_owner_unbound');
-				if (!old.reviewed || ctx.actor.kind !== 'member')
-					return yield* ctx.refuse('errors.review_first');
 				transformed.push({
 					...common,
 					source_order_key: old.source_order_key ?? crypto.randomUUID(),

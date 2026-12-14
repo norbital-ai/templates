@@ -51,26 +51,19 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 		})
 	);
 
-	test.effect('an ordinary SO waits for a different manager to approve before linking', () =>
+	test.effect('an ordinary SO links directly and stays editable after linking', () =>
 		Effect.gen(function* () {
-			const { t, seller, sales, manager } = yield* people;
+			const { t, seller, sales } = yield* people;
 			const { order, line } = yield* draft(t, 'sales', fixtureId('sys_user', seller.id));
-			const link = held(
-				yield* sales.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
-				})
-			);
-			yield* Effect.flip(sales.approvals.decide(link, { decision: 'approve' }));
-			yield* manager.approvals.decide(link, { decision: 'approve' });
-			expect(
-				(yield* sales.query({ orders: { where: { id: { eq: order } } } })).orders.rows[0]
-			).toMatchObject({ reviewed: true, status: 'draft' });
 			committed(
 				'orders',
 				yield* sales.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+					'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 				})
 			);
+			expect(
+				(yield* sales.query({ orders: { where: { id: { eq: order } } } })).orders.rows[0]
+			).toMatchObject({ linked: true });
 			committed(
 				'order_lines',
 				yield* sales.act({
@@ -136,29 +129,20 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				expect(
 					yield* Effect.flip(
 						sales.act({
-							'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
+							'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.lines_pending' });
 				yield* manager.approvals.decide(request, { decision: 'approve' });
-				const link = held(
-					yield* sales.act({
-						'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
-					})
-				);
-				yield* Effect.flip(sales.approvals.decide(link, { decision: 'approve' }));
-				yield* manager.approvals.decide(link, { decision: 'approve' });
-				expect(
-					(yield* sales.query({ orders: { where: { id: { eq: order } } } })).orders.rows[0]
-				).toMatchObject({ reviewed: true, status: 'draft' });
 				committed(
 					'orders',
 					yield* sales.act({
-						'orders.update': [
-							{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }
-						]
+						'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 					})
 				);
+				expect(
+					(yield* sales.query({ orders: { where: { id: { eq: order } } } })).orders.rows[0]
+				).toMatchObject({ linked: true });
 				yield* rule('warn');
 			})
 	);
@@ -239,7 +223,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				yield* Effect.flip(sales.approvals.decide(denied, { decision: 'approve' }));
 				yield* manager.approvals.decide(denied, { decision: 'reject', reason: 'Revise the price' });
 				const matching = sales.query({
-					orders: { where: { title: { eq: 'Below tonne floor create' } }, fields: ['id', 'status'] }
+					orders: { where: { title: { eq: 'Below tonne floor create' } }, fields: ['id', 'linked'] }
 				});
 				expect((yield* matching).orders.rows).toHaveLength(0);
 				const createRequest = held(yield* submit('20'));
@@ -253,7 +237,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					order_lines: { where: { order: { eq: approvedOrder.id } }, fields: ['unit_price'] }
 				});
 				expect(details.order_lines.rows.map((line) => Number(line.unit_price))).toEqual([20]);
-				expect(approvedOrder?.status).toBe('draft');
+				expect(approvedOrder?.linked).toBe(false);
 				expect(approvedOrder?.$approval).toBeUndefined();
 
 				// Incompatible floor unit (box vs kg) still refuses with errors.unit_mismatch

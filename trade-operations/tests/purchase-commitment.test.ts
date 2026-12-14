@@ -3,7 +3,7 @@ import { expect, it } from '@effect/vitest';
 import { committed, draft, workspace } from './kit.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 
-it.live('procurement gets manager approval before explicitly linking a local commitment', () =>
+it.live('procurement links a local commitment directly, edits freely, and archives it', () =>
 	Effect.gen(function* () {
 		const t = yield* workspace({
 			source: () => Effect.die('A purchase commitment must never call Kingdee')
@@ -15,23 +15,14 @@ it.live('procurement gets manager approval before explicitly linking a local com
 			as
 				.query({ orders: { where: { id: { eq: order } }, limit: 1 } })
 				.pipe(Effect.map((answer) => firstRow(answer.orders.rows)));
-		const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
-		const request = yield* as.act({
-			'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
-		});
-		if (request.kind !== 'pending_approval') throw new Error('Expected a manager review');
-		yield* Effect.flip(as.approvals.decide(request.request_id, { decision: 'approve' }));
-		yield* manager.approvals.decide(request.request_id, { decision: 'approve' });
-		yield* t.deliver();
-		expect(yield* record()).toMatchObject({ status: 'draft', reviewed: true });
 		committed(
 			'orders',
 			yield* as.act({
-				'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+				'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 			})
 		);
 		yield* t.deliver();
-		expect((yield* record()).status).toBe('confirmed');
+		expect((yield* record()).linked).toBe(true);
 		committed(
 			'order_lines',
 			yield* as.act({
@@ -40,7 +31,7 @@ it.live('procurement gets manager approval before explicitly linking a local com
 		);
 		yield* t.deliver();
 		const after = yield* record();
-		expect(after.status).toBe('confirmed');
+		expect(after.linked).toBe(true);
 		expect(sameDecimal(after.total, '15.26')).toBe(true);
 		committed(
 			'orders',

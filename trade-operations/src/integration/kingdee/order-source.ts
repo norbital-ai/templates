@@ -682,7 +682,7 @@ export const readOwned = Effect.fnUntraced(function* (
 					...where,
 					ledger: { eq: instance },
 					direction: { in: [...directions] },
-					status: { eq: 'confirmed' },
+					linked: { eq: true },
 					write_target: { is_null: false },
 					source_order_key: { is_null: false }
 				},
@@ -1218,7 +1218,7 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	const ownedScope = {
 		ledger: { eq: instance },
 		direction: { in: [...directions] },
-		status: { eq: 'confirmed' },
+		linked: { eq: true },
 		write_target: { is_null: false },
 		source_order_key: { is_null: false }
 	} as const;

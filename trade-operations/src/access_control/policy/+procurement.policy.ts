@@ -1,11 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import {
-	review,
-	ordersIn,
-	ownProfileFields,
-	purchasing,
-	scopedOrders
-} from '../../lib/order-review.js';
+import { ownProfileFields, purchasing, scopedOrders } from '../../lib/order-review.js';
 
 const own = { order: { is: { direction: { eq: 'purchasing' } } } } as const;
 const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
@@ -48,15 +42,11 @@ export default policy({
 			// the layers under a purchasing order (its party, lines and documents) are read with it
 			read: { where: { direction: { eq: 'purchasing' } }, history: true },
 			create: { where: { direction: { eq: 'purchasing' } }, refuse: 'errors.purchasing_scope' },
-			// procurement syncs its own purchase orders to Kingdee
+			// procurement links its own purchase orders to Kingdee
 			update: {
 				verdict: function* (changes, ctx) {
-					yield* scopedOrders(changes, ctx, purchasing, 'errors.purchasing_scope');
-					return changes.some(({ set }) => set.reviewed === true)
-						? yield* review(ctx, 'manager')
-						: ctx.allow();
-				},
-				moves: 'all'
+					return yield* scopedOrders(changes, ctx, purchasing, 'errors.purchasing_scope');
+				}
 			}
 		},
 		order_lines: {

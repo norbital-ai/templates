@@ -28,10 +28,8 @@
 	const mirror = $derived(decodeKingdee(row['kingdee']));
 </script>
 
-{#if row['status'] === 'draft' && row['reviewed'] === true && !row['$approval']}
-	<Badge variant="outline">{ctx.t('component.order_approved')}</Badge>
-{:else if row['status'] === 'draft'}
-	<Badge variant="outline">{ctx.t('models.orders.fields.status.draft')}</Badge>
+{#if !row['linked']}
+	<Badge variant="outline">{ctx.t('component.order_unlinked')}</Badge>
 {:else if syncState?.status === 'failed'}
 	<Tooltip text={syncState.message?.trim() || ctx.t('component.confirmation_error')}>
 		{#snippet trigger({ props })}
@@ -57,5 +55,5 @@
 {:else if ctx.catalog?.orders?.fields?.kingdee}
 	<Badge variant="outline">{ctx.t('component.kingdee_unknown')}</Badge>
 {:else}
-	<Badge variant="success">{ctx.t('models.orders.fields.status.confirmed')}</Badge>
+	<Badge variant="success">{ctx.t('component.confirmation_confirmed')}</Badge>
 {/if}

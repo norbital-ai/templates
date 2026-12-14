@@ -1,22 +1,20 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Icon,
-		Popover,
+		Badge,
 		EmptyState,
 		Field,
+		FieldControl,
 		RecordForm,
 		Section,
 		Table,
-		Timeline,
 		format,
 		open_record,
 		type RecordView,
-		type Row,
-		type TimelineEntry
+		type Row
 	} from '@norbital-ai/ui';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
-	import { Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
@@ -41,56 +39,21 @@
 						fields: [
 							'currency',
 							'credit_limit',
+							'credit_days',
 							'credit_used',
 							'credit_available',
 							'credit_hold',
 							'as_of'
 						],
-						order_by: { as_of: 'desc' }
+						order_by: { as_of: 'desc' },
+						limit: 1
 					}
 				})
 			: null
 	);
+	const latestCredit = $derived(creditQuery?.current?.credit_snapshots.rows[0] ?? null);
 	// a narrower output (logistics) carries no commercial terms
 	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
-	const creditEntries = $derived<TimelineEntry[]>(
-		(creditQuery?.current?.credit_snapshots.rows ?? []).map((row, idx) => ({
-			key: row.id,
-			icon: row.credit_hold ? 'lucide:shield-alert' : 'lucide:landmark',
-			tone: row.credit_hold ? 'danger' : idx === 0 ? 'brand' : 'default',
-			title: format({ kind: 'instant' }, row.as_of, {
-				locale: ctx.locale,
-				...(ctx.tz == null ? {} : { zone: ctx.tz })
-			}),
-			line: [
-				row.currency,
-				...(row.credit_limit != null
-					? [
-							`${ctx.t('models.credit_snapshots.fields.credit_limit')}: ${format({ kind: 'money' }, row.credit_limit, { locale: ctx.locale, currency: row.currency })}`
-						]
-					: []),
-				...(row.credit_used != null
-					? [
-							`${ctx.t('models.credit_snapshots.fields.credit_used')}: ${format({ kind: 'money' }, row.credit_used, { locale: ctx.locale, currency: row.currency })}`
-						]
-					: []),
-				...(row.credit_available != null
-					? [
-							`${ctx.t('models.credit_snapshots.fields.credit_available')}: ${format({ kind: 'money' }, row.credit_available, { locale: ctx.locale, currency: row.currency })}`
-						]
-					: [])
-			],
-			...(row.credit_hold
-				? {
-						mark: {
-							text: ctx.t('models.credit_snapshots.fields.credit_hold'),
-							variant: 'destructive' as const
-						}
-					}
-				: {}),
-			interaction: { kind: 'pick', onpick: () => open_record('credit_snapshots', row.id) }
-		}))
-	);
 	const canClassify = $derived(Boolean(ctx.catalog?.parties?.update));
 	const kingdeeRead = $derived(
 		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
@@ -102,11 +65,13 @@
 		const matched = sourceId ? rows.filter((r) => r.id === sourceId) : rows;
 		return workspaceKingdeeSummary(matched);
 	});
-	const syncFailure = $derived(
-		view.mode !== 'create' && view.record.$sync?.kingdee?.status === 'failed'
-			? { message: view.record.$sync.kingdee.message?.trim() || null }
-			: null
+	const creditCurrency = $derived(
+		latestCredit?.currency ?? (view.mode !== 'create' ? view.record.currency : 'CNY')
 	);
+	const fmtMoney = (value: string | null | undefined) =>
+		value == null
+			? '—'
+			: format({ kind: 'money' }, value, { locale: ctx.locale, currency: creditCurrency });
 </script>
 
 {#snippet contacts()}{#if id}<Table
@@ -131,7 +96,7 @@
 			columns={[
 				'number',
 				{
-					field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'status',
+					field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'linked',
 					label: ctx.t('component.order_status'),
 					cell: orderStatusCell
 				},
@@ -161,21 +126,76 @@
 			order_by={{ observed_at: 'desc' }}
 			toolbar={{ new: false }}
 		/>{/if}{/snippet}
-
-{#snippet credit()}{#if id && isCustomer && ctx.catalog?.credit_snapshots}
-		<Section title={ctx.t('models.credit_snapshots.label')} icon="lucide:landmark">
-			<Timeline entries={creditEntries} label={ctx.t('models.credit_snapshots.label')}>
-				{#snippet empty()}
-					<EmptyState
-						title={ctx.t('component.credit_snapshots_empty')}
-						hint={kingdeeSummary && kingdeeSummary.state !== 'connected'
-							? ctx.t('component.kingdee_empty_connect_hint')
-							: ''}
-					/>
-				{/snippet}
-			</Timeline>
-		</Section>
+{#snippet creditTab()}{#if id && isCustomer}
+		<Scroll name={ctx.t('section.credit')} size="fill" inset>
+			<Stack gap="lg">
+				<Section first name="credit_limit" icon="lucide:landmark" title={ctx.t('section.credit')}>
+					{#snippet actions()}
+						{#if latestCredit?.credit_hold}
+							<Badge variant="destructive">
+								{ctx.t('models.credit_snapshots.fields.credit_hold')}
+							</Badge>
+						{/if}
+					{/snippet}
+					{#if latestCredit}
+						<Stack gap="md">
+							<Grid gap="md" minimum="compact">
+								<FieldControl
+									id="party-credit-limit-ro"
+									label={ctx.t('models.credit_snapshots.fields.credit_limit')}
+									readonly
+								>
+									<span class="text-sm font-medium tabular-nums">
+										{fmtMoney(latestCredit.credit_limit)}
+									</span>
+								</FieldControl>
+								<FieldControl
+									id="party-credit-days-ro"
+									label={ctx.t('models.credit_snapshots.fields.credit_days')}
+									readonly
+								>
+									<span class="text-sm font-medium tabular-nums">
+										{latestCredit.credit_days == null ? '—' : String(latestCredit.credit_days)}
+									</span>
+								</FieldControl>
+								<FieldControl
+									id="party-credit-used-ro"
+									label={ctx.t('models.credit_snapshots.fields.credit_used')}
+									readonly
+								>
+									<span class="text-sm tabular-nums">{fmtMoney(latestCredit.credit_used)}</span>
+								</FieldControl>
+								<FieldControl
+									id="party-credit-available-ro"
+									label={ctx.t('models.credit_snapshots.fields.credit_available')}
+									readonly
+								>
+									<span class="text-sm tabular-nums">
+										{fmtMoney(latestCredit.credit_available)}
+									</span>
+								</FieldControl>
+							</Grid>
+							<p class="text-meta">
+								{ctx.t('models.credit_snapshots.fields.as_of')}: {format(
+									{ kind: 'instant' },
+									latestCredit.as_of,
+									{ locale: ctx.locale, ...(ctx.tz == null ? {} : { zone: ctx.tz }) }
+								)}
+							</p>
+						</Stack>
+					{:else}
+						<EmptyState
+							title={ctx.t('component.credit_snapshots_empty')}
+							hint={kingdeeSummary && kingdeeSummary.state !== 'connected'
+								? ctx.t('component.kingdee_empty_connect_hint')
+								: ''}
+						/>
+					{/if}
+				</Section>
+			</Stack>
+		</Scroll>
 	{/if}{/snippet}
+
 <RecordForm
 	{ctx}
 	{view}
@@ -183,6 +203,9 @@
 	tabs={[
 		{ name: 'poc', title: ctx.t('component.poc'), body: contacts },
 		{ name: 'orders', title: ctx.t('component.orders'), body: orders },
+		...(isCustomer && ctx.catalog?.credit_snapshots
+			? [{ name: 'credit', title: ctx.t('section.credit'), body: creditTab }]
+			: []),
 		...(isCustomer && ctx.catalog?.credit_releases
 			? [
 					{
@@ -194,7 +217,7 @@
 			: [])
 	]}
 >
-	<!-- Kingdee owns master fields; workspace profile and credit targets live locally and survive re-sync -->
+	<!-- Kingdee owns master fields; workspace profile fields live locally and survive re-sync -->
 	<Section first name="partner">
 		<Grid gap="md" minimum="compact">
 			<Field {ctx} name="name" readonly />
@@ -218,59 +241,4 @@
 			<Field {ctx} name="profile_notes" wide />
 		</Grid>
 	</Section>
-	{#if id && isCustomer}
-		<Section
-			name="credit_target"
-			icon="lucide:sliders-horizontal"
-			title={ctx.t('section.credit_limit_adjustment')}
-		>
-			{#snippet actions()}
-				{@const configWarning =
-					kingdeeSummary && kingdeeSummary.state !== 'connected'
-						? ctx.t('component.credit_limit_kingdee_disconnected')
-						: kingdeeSummary && !kingdeeSummary.directCreditWrite
-							? ctx.t('component.credit_limit_direct_write_off')
-							: null}
-				{@const syncWarning = syncFailure
-					? (syncFailure.message ?? ctx.t('dashboard.kingdee_failed'))
-					: null}
-				{@const warning = syncWarning ?? configWarning}
-				<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11">
-					{#if warning}
-						<Popover.Root>
-							<Popover.Trigger
-								class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent"
-								aria-label={warning}
-								title={warning}
-							>
-								<Icon
-									name="lucide:triangle-alert"
-									class={syncFailure ? 'size-4 text-destructive' : 'size-4 text-tone-warning-text'}
-								/>
-							</Popover.Trigger>
-							<Popover.Content align="end" max_width={384} class="wrap-anywhere">
-								<Stack gap="xs">
-									{#if configWarning}
-										<p class="text-sm text-muted-foreground">{configWarning}</p>
-									{/if}
-									{#if syncWarning}
-										<p class="text-sm text-destructive">{syncWarning}</p>
-									{/if}
-								</Stack>
-							</Popover.Content>
-						</Popover.Root>
-					{/if}
-				</span>
-			{/snippet}<Stack gap="sm">
-				<p class="text-xs text-muted-foreground">
-					{ctx.t('component.credit_limit_adjustment_help')}
-				</p>
-				<Grid gap="md" minimum="compact">
-					<Field {ctx} name="credit_limit_target" />
-					<Field {ctx} name="credit_days_target" />
-				</Grid>
-			</Stack>
-		</Section>
-	{/if}
-	{@render credit()}
 </RecordForm>

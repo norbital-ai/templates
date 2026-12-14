@@ -11,7 +11,7 @@ import {
 
 const baseOrder = {
 	direction: 'sales' as const,
-	status: 'confirmed' as const,
+	linked: true,
 	archived: false,
 	kingdee: {
 		fid: '1',
@@ -94,7 +94,7 @@ describe('Kingdee order and line edit locks', () => {
 
 	it('locks every linked SO line and preserves draft correction', () => {
 		expect(canDeleteOrderLine(baseOrder, '0')).toBe(false);
-		expect(canDeleteOrderLine({ ...baseOrder, status: 'draft', kingdee: null }, '0')).toBe(true);
+		expect(canDeleteOrderLine({ ...baseOrder, linked: false, kingdee: null }, '0')).toBe(true);
 		expect(canDeleteOrderLine(baseOrder, null)).toBe(false);
 		expect(canDeleteOrderLine(baseOrder, '5')).toBe(false);
 	});

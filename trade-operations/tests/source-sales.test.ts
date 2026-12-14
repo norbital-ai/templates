@@ -24,7 +24,7 @@ const fact = Effect.fnUntraced(function* (
 	const confirmed = (yield* (yield* t.as(t.admin)).query({
 		orders: { where: { id: { eq: order.order } }, limit: 1 }
 	})).orders.rows[0];
-	expect(confirmed?.status).toBe('confirmed');
+	expect(confirmed?.linked).toBe(true);
 	return {
 		external_code,
 		order_id: order.order,

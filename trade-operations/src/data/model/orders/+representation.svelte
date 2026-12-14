@@ -77,7 +77,7 @@
 		qtyToDisplay
 	} from '../../../lib/unit-display.js';
 	import { orderCreditAssessment } from '../../../lib/credit-release.js';
-	import { evaluateSalesLineFloor } from '../../../lib/commercial.js';
+	import { evaluateSalesLineFloor, price } from '../../../lib/commercial.js';
 	import {
 		canAddOrderLines,
 		canDeleteOrderLine,
@@ -95,7 +95,7 @@
 		orderDeliveries,
 		orderFulfillmentTotals
 	} from './order-delivery.js';
-	import OrderLineBook, { type LineBook } from './order-line-book.svelte';
+	import OrderLineBook, { isCurrency, type LineBook } from './order-line-book.svelte';
 
 	const DateBounds = Schema.Struct({
 		from: Schema.NullOr(Schema.String),
@@ -221,6 +221,42 @@
 			effectiveOn
 		};
 	}
+	const pricingCells = ['quantity', 'unit_price', 'discount_pct', 'tax_rate'] as const;
+	const decimalOf = (value: unknown) => {
+		const text = value == null ? '' : String(value).trim();
+		const parsed = BigDecimal.fromString(text);
+		return text === '' || parsed._tag === 'None' ? null : parsed.value;
+	};
+	/**
+	 * A line's total as its save will leave it: priced from the cells being typed, as the line's own transform prices
+	 * them. A line of a linked order whose cells stand keeps the amount Kingdee holds.
+	 */
+	function lineTotal(form: FormState, row: Row): string | null {
+		const stored = decimalOf(row['total']);
+		const childForm = form.child_forms.get(`lines:${row.id}`);
+		if (!childForm) return stored && BigDecimal.format(stored);
+		const typed = pricingCells.map((cell) => decimalOf(childForm.get(cell)));
+		const [quantity, unit_price, discount, tax_rate] = typed;
+		const stands = pricingCells.every((cell, i) => {
+			const now = typed[i];
+			const kept = decimalOf(row[cell]);
+			return now != null && kept !== null && BigDecimal.equals(now, kept);
+		});
+		if (stored && !draft && stands) return BigDecimal.format(stored);
+		const currency = form.get('currency');
+		if (!isCurrency(currency) || !quantity || !unit_price || !tax_rate) return null;
+		return BigDecimal.format(
+			price(
+				{ currency, tax_inclusive: form.get('tax_inclusive') === true },
+				{
+					quantity: BigDecimal.format(quantity),
+					unit_price: BigDecimal.format(unit_price),
+					discount_pct: discount ? BigDecimal.format(discount) : '0',
+					tax_rate: BigDecimal.format(tax_rate)
+				}
+			).total
+		);
+	}
 	const canEditOrderField = (form: FormState, name: 'trade' | 'print_values') =>
 		recordController?.historical !== true &&
 		(form.mode === 'edit' || form.mode === 'create') &&
@@ -335,7 +371,7 @@
 	const tradeValue = (value: Value) =>
 		Schema.is(Schema.Record(Schema.String, Schema.Json))(value) ? value : {};
 	const kinds = ['domestic', 'foreign'] as const;
-	const draft = $derived(view.mode === 'create' || view.record.status === 'draft');
+	const draft = $derived(view.mode === 'create' || !view.record.linked);
 	const archived = $derived(view.mode !== 'create' && view.record.archived);
 	const orderLock = $derived(view.mode !== 'create' ? orderFormLock(view.record) : null);
 	const ended = $derived(
@@ -413,7 +449,7 @@
 	// FIFO costs are judged against the minute's stock feed
 	const clock = ctx.clock('minute');
 	const costScopeRead = $derived(
-		id && view.mode !== 'create' && view.record.status === 'draft' && commercial
+		id && view.mode !== 'create' && !view.record.linked && commercial
 			? ctx.query(quotationScopeRead(id))
 			: null
 	);
@@ -492,7 +528,7 @@
 		!ctx.catalog?.source_lot_costs &&
 			view.mode !== 'create' &&
 			view.record.direction === 'sales' &&
-			view.record.status === 'draft' &&
+			!view.record.linked &&
 			commercial &&
 			ctx.actor?.kind === 'member' &&
 			(ctx.actor.admin || ctx.policies.includes('sales')) &&
@@ -671,21 +707,11 @@
 		};
 	});
 	// once: from then on the order and its Kingdee SO or PO stay in step
-	function requestReview(reviewed: boolean) {
-		if (!id || view.mode === 'create' || archived) return;
-		save.run(
-			ctx.act({
-				'orders.update': [{ target: { id, revision: view.record.revision }, set: { reviewed } }]
-			})
-		);
-	}
 	function syncOrder() {
 		if (!id || view.mode === 'create' || archived) return;
 		save.run(
 			ctx.act({
-				'orders.update': [
-					{ target: { id, revision: view.record.revision }, set: { status: 'confirmed' } }
-				]
+				'orders.update': [{ target: { id, revision: view.record.revision }, set: { linked: true } }]
 			})
 		);
 	}
@@ -1177,68 +1203,58 @@
 											{ctx.t('stock.fifo.choose_warehouse')}
 										</p>
 									{:else if fifoCosts.length}
-										<Surface tone="subtle" padding="sm" radius="control">
-											<details class="text-sm">
-												<summary class="cursor-pointer font-medium">
-													{ctx.t('stock.fifo.title')}
-												</summary>
-												<Stack gap="sm">
-													<p class="text-meta">{ctx.t('stock.fifo.scope')}</p>
-													<Stack as="ul" gap="xs">
-														{#each fifoCosts as row (row.key)}
-															{@const shownUnit = displayUnit(row.unit, ctx.locale)}
-															{@const shownQty = qtyToDisplay(
-																BigDecimal.format(row.quantity),
-																row.unit
+										<!-- the trigger already names the estimate unless a warning leads it -->
+										<Stack gap="sm" class="text-sm">
+											{#if attention}<p class="font-medium">{ctx.t('stock.fifo.title')}</p>{/if}
+											<p class="text-meta">{ctx.t('stock.fifo.scope')}</p>
+											<Stack as="ul" gap="xs">
+												{#each fifoCosts as row (row.key)}
+													{@const shownUnit = displayUnit(row.unit, ctx.locale)}
+													{@const shownQty = qtyToDisplay(
+														BigDecimal.format(row.quantity),
+														row.unit
+													)}
+													{@const shownCost = row.estimate
+														? priceToDisplay(BigDecimal.format(row.estimate.unit_cost), row.unit)
+														: null}
+													<li>
+														<span class="font-medium">{row.product}</span> · {format(
+															{ kind: 'decimal', scale: 3 },
+															shownQty ?? BigDecimal.format(row.quantity),
+															{ locale: ctx.locale }
+														)}
+														{shownUnit}
+														{#if row.estimate && shownCost !== null}
+															· {purchaseCosts.currency}
+															{format(
+																{ kind: 'decimal', scale: isKgUnit(row.unit) ? 2 : 4 },
+																shownCost,
+																{
+																	locale: ctx.locale
+																}
 															)}
-															{@const shownCost = row.estimate
-																? priceToDisplay(
-																		BigDecimal.format(row.estimate.unit_cost),
-																		row.unit
+															/ {shownUnit}
+															{#if row.below}
+																· {ctx.t('stock.fifo.below_quote')}{/if}
+															<div class="text-meta">
+																{row.estimate.lots
+																	.map(
+																		(lot) =>
+																			`${lot.lot_number} × ${format(
+																				{ kind: 'decimal', scale: 3 },
+																				qtyToDisplay(BigDecimal.format(lot.quantity), row.unit) ??
+																					BigDecimal.format(lot.quantity),
+																				{ locale: ctx.locale }
+																			)}`
 																	)
-																: null}
-															<li>
-																<span class="font-medium">{row.product}</span> · {format(
-																	{ kind: 'decimal', scale: 3 },
-																	shownQty ?? BigDecimal.format(row.quantity),
-																	{ locale: ctx.locale }
-																)}
-																{shownUnit}
-																{#if row.estimate && shownCost !== null}
-																	· {purchaseCosts.currency}
-																	{format(
-																		{ kind: 'decimal', scale: isKgUnit(row.unit) ? 2 : 4 },
-																		shownCost,
-																		{
-																			locale: ctx.locale
-																		}
-																	)}
-																	/ {shownUnit}
-																	{#if row.below}
-																		· {ctx.t('stock.fifo.below_quote')}{/if}
-																	<div class="text-meta">
-																		{row.estimate.lots
-																			.map(
-																				(lot) =>
-																					`${lot.lot_number} × ${format(
-																						{ kind: 'decimal', scale: 3 },
-																						qtyToDisplay(
-																							BigDecimal.format(lot.quantity),
-																							row.unit
-																						) ?? BigDecimal.format(lot.quantity),
-																						{ locale: ctx.locale }
-																					)}`
-																			)
-																			.join(' · ')}
-																	</div>
-																{:else}
-																	· {ctx.t('component.inventory_cost_unavailable')}{/if}
-															</li>
-														{/each}
-													</Stack>
-												</Stack>
-											</details>
-										</Surface>
+																	.join(' · ')}
+															</div>
+														{:else}
+															· {ctx.t('component.inventory_cost_unavailable')}{/if}
+													</li>
+												{/each}
+											</Stack>
+										</Stack>
 									{/if}
 								{/if}
 							{/if}
@@ -1281,51 +1297,36 @@
 			view.record.currency,
 			settlement?.active ? settlement.code : ''
 		)}
-		{@const ready = view.record.reviewed && !view.record.$approval}
-		{@const blocked =
-			!ready && !view.record.$approval && ctx.actor?.kind === 'member' && ctx.actor.admin
-				? ctx.t('errors.sales_review_required')
-				: archived
-					? ctx.t('component.order_archived')
-					: activeForm?.dirty
-						? ctx.t('component.sync_save_first')
-						: view.record.$approval || linesPending
-							? ctx.t('component.sync_pending_approval')
-							: !view.record.line_count
-								? ctx.t('errors.lines_required')
-								: !view.record.payment_terms
-									? ctx.t('errors.payment_terms')
-									: !ledgerLoaded
-										? ctx.t('dashboard.loading')
-										: sourceState === 'not_configured'
-											? ctx.t('component.kingdee_not_configured_sync')
-											: sourceState === 'off'
-												? ctx.t('component.kingdee_off_sync')
-												: sourceState === 'connection_error'
-													? (sourceDetail ?? ctx.t('component.kingdee_connection_error_sync'))
-													: mapping.kind === 'incomplete'
-														? ctx.t(orderSetupMessage(mapping.field))
-														: null}
+		{@const blocked = archived
+			? ctx.t('component.order_archived')
+			: activeForm?.dirty
+				? ctx.t('component.sync_save_first')
+				: view.record.$approval || linesPending
+					? ctx.t('component.sync_pending_approval')
+					: !view.record.line_count
+						? ctx.t('errors.lines_required')
+						: !view.record.payment_terms
+							? ctx.t('errors.payment_terms')
+							: !ledgerLoaded
+								? ctx.t('dashboard.loading')
+								: sourceState === 'not_configured'
+									? ctx.t('component.kingdee_not_configured_sync')
+									: sourceState === 'off'
+										? ctx.t('component.kingdee_off_sync')
+										: sourceState === 'connection_error'
+											? (sourceDetail ?? ctx.t('component.kingdee_connection_error_sync'))
+											: mapping.kind === 'incomplete'
+												? ctx.t(orderSetupMessage(mapping.field))
+												: null}
 		{#if blocked}
 			<span class="text-meta whitespace-normal" role="status">{blocked}</span>
 		{/if}
-		{#if ready}
-			<Badge variant="success">{ctx.t('component.order_approved')}</Badge>
-			<Button variant="outline" {disabled} onclick={() => requestReview(false)}>
-				{ctx.t('component.revise_order')}
-			</Button>
+		{#if !view.record.$approval}
 			<Button
 				disabled={disabled || Boolean(blocked) || Boolean(activeForm?.pending)}
 				onclick={syncOrder}
 			>
 				{ctx.t('component.sync_kingdee')}
-			</Button>
-		{:else if !view.record.$approval}
-			<Button
-				disabled={disabled || Boolean(blocked) || Boolean(activeForm?.pending)}
-				onclick={() => requestReview(true)}
-			>
-				{ctx.t('component.submit_so')}
 			</Button>
 		{/if}
 	{/if}
@@ -1464,12 +1465,13 @@
 	{#snippet unitPriceCell({ row }: { field: string; row: Row })}
 		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
 		{@const rowUnit = lineUnitOf(book, row)}
-		{@const rawCurrency = row['currency'] ?? form.get('currency')}
+		{@const rawCurrency = form.get('currency') ?? row['currency']}
 		{@const rowCurrency =
 			typeof rawCurrency === 'string' && rawCurrency !== '' ? rawCurrency : undefined}
 		{@const editable = pricingEditable && canEditChildField(form, childForm, 'unit_price')}
 		{@const error = childForm?.field_errors.get('unit_price')}
 		{@const floor = lineFloorCheck(form, book, row)}
+		{@const floorRefused = Boolean(floor?.flagged && floor.rule === 'refuse')}
 		<Stack gap="xs">
 			{#if editable}
 				<UnitPriceInput
@@ -1478,7 +1480,7 @@
 					unit={rowUnit}
 					{...rowCurrency ? { currency: rowCurrency } : {}}
 					disabled={form.pending || Boolean(childForm?.pending)}
-					invalid={Boolean(error) || Boolean(floor?.flagged)}
+					invalid={Boolean(error) || floorRefused}
 					dense
 					on_change={(next) => childForm?.set('unit_price', next)}
 				/>
@@ -1492,8 +1494,26 @@
 					dense
 				/>
 			{/if}
-			{#if error}<p class="text-xs text-destructive">{error}</p>{/if}
+			{#if error}
+				<p class="text-xs text-destructive">{error}</p>
+			{:else if floorRefused && floor}
+				<p class="text-xs text-destructive">
+					{ctx.t(floor.status === 'missing' ? 'errors.floor_missing' : 'errors.floor_below')}
+				</p>
+			{/if}
 		</Stack>
+	{/snippet}
+	{#snippet totalCell({ row }: { field: string; row: Row })}
+		{@const total = lineTotal(form, row)}
+		{@const currency = form.get('currency') ?? row['currency']}
+		<span class="tabular-nums">
+			{total === null
+				? '—'
+				: format({ kind: 'money' }, total, {
+						locale: ctx.locale,
+						...(isCurrency(currency) ? { currency } : {})
+					})}
+		</span>
 	{/snippet}
 	{#snippet floorCell({ row }: { field: string; row: Row })}
 		{@const floor = lineFloorCheck(form, book, row)}
@@ -1619,7 +1639,13 @@
 								cell: readonlyDecimalCell
 							}
 						]),
-				'total',
+				// calculated on save, never typed
+				{
+					field: 'total',
+					label: label(ctx, 'order_lines', 'total'),
+					align: 'end',
+					cell: totalCell
+				},
 				'packaging',
 				...(isSales ? ['purchase_order_no'] : [])
 			]
@@ -1744,7 +1770,7 @@
 			columns={['title', 'file', 'created_at']}
 			toolbar={{
 				new:
-					ctx.catalog?.order_files?.create && !draft && !archived
+					ctx.catalog?.order_files?.create && !archived
 						? () => open_record('order_files', 'new', { values: { order: id } })
 						: false
 			}}
@@ -1893,7 +1919,7 @@
 				'party',
 				'owner',
 				'warehouse',
-				'status',
+				'linked',
 				'archived',
 				'total',
 				'ordered_on',
@@ -2020,7 +2046,7 @@
 						title={ctx.t('section.order_paperwork')}
 					>
 						<Grid gap="md" minimum="compact">
-							<Field {ctx} name="document_language" readonly={!draft} />
+							<Field {ctx} name="document_language" />
 							<Field {ctx} name="valid_from">
 								{#snippet editor(field)}{@render validity(form, field)}{/snippet}
 							</Field>

@@ -31,7 +31,7 @@ it('read access does not imply a sales, purchase or approval mapping', () => {
 		kind: 'ready',
 		denomination: { id: '14' }
 	});
-	expect(orderMapping(setup, 'sales', 'SGD', 'NET')).toMatchObject({ field: 'currencyBindings' });
+	expect(orderMapping(setup, 'sales', 'SGD', 'NET')).toMatchObject({ field: 'orderCurrency' });
 	expect(orderMapping(setup, 'sales', 'JPY', 'toString')).toMatchObject({
 		field: 'settlementRules'
 	});

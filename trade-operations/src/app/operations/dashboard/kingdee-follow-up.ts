@@ -1,4 +1,4 @@
-const linked = { status: { eq: 'confirmed' }, archived: { eq: false } } as const;
+const linked = { linked: { eq: true }, archived: { eq: false } } as const;
 const failed = { $sync: { kingdee: { status: { eq: 'failed' } } } } as const;
 /** Linked orders whose latest change failed to reach Kingdee. */
 export const failedOrders = { ...linked, ...failed } as const;

@@ -98,12 +98,38 @@ it.live(
 					parties: { where: { source: { eq: instance }, external_code: { eq: '101' } }, limit: 1 }
 				})).parties.rows
 			);
+			yield* t.syncs.write('credit_releases.sync.kingdee', [
+				{
+					external_code: 'do:7001:1',
+					source: instance,
+					delivery_fid: '7001',
+					bill_number: 'XOUT-RETRY-01',
+					party: customer.id,
+					currency: 'CNY',
+					source_status: 'blocked',
+					credit_limit: '100.00',
+					credit_days: 30,
+					credit_used: '250.00',
+					over_limit: '150.00',
+					observed_at: '2026-10-15T04:00:00.000Z'
+				}
+			]);
+			const release = firstRow(
+				(yield* admin.query({
+					credit_releases: { where: { source: { eq: instance } }, limit: 1 }
+				})).credit_releases.rows
+			);
 			const req = held(
 				yield* financeAs.act({
-					'parties.update': [
+					'credit_releases.update': [
 						{
-							target: yield* t.at('parties', customer.id),
-							set: { credit_limit_target: '500000.00', credit_days_target: 45 }
+							target: yield* t.at('credit_releases', release.id),
+							set: {
+								approval_status: 'approved',
+								route: 'permanent',
+								proposed_limit: '500000.00',
+								reason: 'Retry permanent limit raise across network drop'
+							}
 						}
 					]
 				})
@@ -114,8 +140,9 @@ it.live(
 			yield* t.deliver();
 			expect(writeAttempts).toBe(1);
 			const afterDrop1 = firstRow(
-				(yield* admin.query({ parties: { where: { id: { eq: customer.id } }, limit: 1 } })).parties
-					.rows
+				(yield* admin.query({
+					credit_releases: { where: { id: { eq: release.id } }, limit: 1 }
+				})).credit_releases.rows
 			);
 			expect(afterDrop1.$sync?.kingdee?.status).toBe('pending');
 
@@ -123,8 +150,9 @@ it.live(
 			yield* t.deliver();
 			expect(writeAttempts).toBe(2);
 			const afterDrop2 = firstRow(
-				(yield* admin.query({ parties: { where: { id: { eq: customer.id } }, limit: 1 } })).parties
-					.rows
+				(yield* admin.query({
+					credit_releases: { where: { id: { eq: release.id } }, limit: 1 }
+				})).credit_releases.rows
 			);
 			expect(afterDrop2.$sync?.kingdee?.status).toBe('pending');
 
@@ -134,8 +162,9 @@ it.live(
 			expect(writeAttempts).toBe(3);
 			expect(kisLimit).toBe('500000.00');
 			const recovered = firstRow(
-				(yield* admin.query({ parties: { where: { id: { eq: customer.id } }, limit: 1 } })).parties
-					.rows
+				(yield* admin.query({
+					credit_releases: { where: { id: { eq: release.id } }, limit: 1 }
+				})).credit_releases.rows
 			);
 			expect(recovered.$sync?.kingdee?.status).toBe('ok');
 		})

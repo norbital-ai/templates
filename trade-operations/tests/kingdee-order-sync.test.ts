@@ -7,7 +7,6 @@ import {
 	sourceOrderSql
 } from '../src/integration/kingdee/submission.js';
 import {
-	approveOrder,
 	bindKingdeeOwner,
 	committed,
 	confirm,
@@ -58,7 +57,7 @@ it.live('a confirmed order writes its SO and reads its Kingdee state and line en
 		const { sale, fid, read } = yield* syncedSale();
 		const { orders, order_lines } = yield* read();
 		expect(orders.rows[0]).toMatchObject({
-			status: 'confirmed',
+			linked: true,
 			payment_terms: PROBE_NET30,
 			kingdee: { fid, version: '000', status: 'issued', closed: false }
 		});
@@ -1130,7 +1129,7 @@ it.live('an SO deleted in Kingdee is never recreated by a later change', () =>
 		yield* s.pull;
 		// Kingdee's deletes are soft; a row removed outright leaves the order as last read
 		expect((yield* s.read()).orders.rows[0]).toMatchObject({
-			status: 'confirmed',
+			linked: true,
 			kingdee: { fid: s.fid }
 		});
 		yield* setQuantity(s.t, s.sale.line, '15');
@@ -1473,7 +1472,7 @@ it.live(
 			const order = imported[0];
 			if (!order) throw new Error('Expected imported FUUID=NULL order');
 			expect(order).toMatchObject({
-				status: 'confirmed',
+				linked: true,
 				tax_inclusive: true,
 				kingdee: { fid: '77000', reference: 'KIS-NO-UUID', status: 'draft', closed: false }
 			});
@@ -1943,14 +1942,14 @@ it.live('a missing settlement blocks confirmation while the order is still an ed
 		});
 		const refusal = yield* Effect.flip(
 			as.act({
-				'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+				'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 			})
 		);
 		expect(refusal).toMatchObject({ key: 'errors.kingdee_setup_settlementRules' });
 		const { orders } = yield* as.query({
-			orders: { where: { id: { eq: order } }, fields: ['status'] }
+			orders: { where: { id: { eq: order } }, fields: ['linked'] }
 		});
-		expect(orders.rows[0]?.status).toBe('draft');
+		expect(orders.rows[0]?.linked).toBe(false);
 		yield* t.deliver();
 		expect(fixture.submissions.size).toBe(0);
 	})
@@ -2061,59 +2060,35 @@ it.live('a commercial manager cannot remove an unshipped added line from a linke
 	})
 );
 
-it.live('approval alone never submits an SO and revisions require fresh approval', () =>
-	Effect.gen(function* () {
-		const fixture = kingdeeFixture();
-		const t = yield* workspace({ source: fixture.request });
-		const admin = yield* t.as(t.admin);
-		const { order, line } = yield* kingdeeDraft(t, fixture);
-		const link = () =>
-			Effect.gen(function* () {
-				return yield* admin.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
-				});
-			});
-		expect(yield* Effect.flip(link())).toMatchObject({ key: 'errors.review_first' });
-		yield* Effect.flip(
-			admin.act({
-				'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
-			})
-		);
-		yield* approveOrder(t, order);
-		yield* t.deliver();
-		expect(fixture.submissions.size).toBe(0);
-		expect(
-			yield* Effect.flip(
-				admin.act({
+it.live(
+	'linking an SO submits directly as audited, keeps lines editable, and blocks line deletion',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const t = yield* workspace({ source: fixture.request });
+			const admin = yield* t.as(t.admin);
+			const { order, line } = yield* kingdeeDraft(t, fixture);
+			committed(
+				'orders',
+				yield* admin.act({
+					'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
+				})
+			);
+			yield* t.deliver();
+			expect(fixture.submissions.size).toBe(1);
+			expect(Number(fixture.tables.SEOrder?.at(-1)?.checker)).toBeGreaterThan(0);
+			committed(
+				'order_lines',
+				yield* admin.act({
 					'order_lines.update': [
 						{ target: yield* t.at('order_lines', line), set: { quantity: '15' } }
 					]
 				})
-			)
-		).toMatchObject({ key: 'errors.review_locked' });
-		yield* Effect.flip(
-			admin.act({
-				'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }],
-				'order_lines.update': [
-					{ target: yield* t.at('order_lines', line), set: { quantity: '15' } }
-				]
-			})
-		);
-		yield* admin.act({
-			'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: false } }]
-		});
-		yield* Effect.flip(link());
-		yield* approveOrder(t, order);
-		yield* t.deliver();
-		expect(fixture.submissions.size).toBe(0);
-		committed('orders', yield* link());
-		yield* t.deliver();
-		expect(fixture.submissions.size).toBe(1);
-		expect(Number(fixture.tables.SEOrder?.at(-1)?.checker)).toBeGreaterThan(0);
-		expect(
-			yield* Effect.flip(
-				admin.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', line) }] })
-			)
-		).toMatchObject({ key: 'errors.linked_so_line' });
-	})
+			);
+			expect(
+				yield* Effect.flip(
+					admin.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', line) }] })
+				)
+			).toMatchObject({ key: 'errors.linked_so_line' });
+		})
 );

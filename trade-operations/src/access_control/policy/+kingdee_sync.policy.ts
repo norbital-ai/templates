@@ -61,7 +61,7 @@ export default policy({
 		source_payments: { read: true, create: {}, update: {} },
 		source_purchase_lines: { read: true, create: {}, update: {} },
 		transactions: { read: true, create: {}, update: {} },
-		orders: { read: true, create: {}, update: { moves: { status: ['draft->confirmed'] } } },
+		orders: { read: true, create: {}, update: {} },
 		order_lines: { crud: true }
 	}
 });

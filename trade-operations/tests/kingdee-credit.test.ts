@@ -500,9 +500,53 @@ it.live(
 			const party = firstRow(
 				(yield* as.query({ parties: { where: { external_code: { eq: '101' } } } })).parties.rows
 			);
+			yield* t.syncs.write('credit_releases.sync.kingdee', [
+				{
+					external_code: 'do:9001:1',
+					source: instance,
+					delivery_fid: '9001',
+					bill_number: 'XOUT-9001',
+					party: party.id,
+					currency: 'CNY',
+					source_status: 'blocked',
+					credit_limit: '100000.00',
+					credit_days: 30,
+					credit_used: '120000.00',
+					over_limit: '20000.00',
+					observed_at: '2026-11-17T03:00:00.000Z'
+				},
+				{
+					external_code: 'do:9002:1',
+					source: instance,
+					delivery_fid: '9002',
+					bill_number: 'XOUT-9002',
+					party: party.id,
+					currency: 'CNY',
+					source_status: 'blocked',
+					credit_limit: '250000.00',
+					credit_days: 30,
+					credit_used: '280000.00',
+					over_limit: '30000.00',
+					observed_at: '2026-11-17T03:00:00.000Z'
+				}
+			]);
+			const releases = (yield* as.query({
+				credit_releases: { where: { source: { eq: instance } } }
+			})).credit_releases.rows;
+			const first = releases.find((r) => r.bill_number === 'XOUT-9001');
+			const second = releases.find((r) => r.bill_number === 'XOUT-9002');
+			if (!first || !second) throw new Error('Expected seeded credit releases');
 			yield* as.act({
-				'parties.update': [
-					{ target: yield* t.at('parties', party.id), set: { credit_limit_target: '250000.00' } }
+				'credit_releases.update': [
+					{
+						target: yield* t.at('credit_releases', first.id),
+						set: {
+							approval_status: 'approved',
+							route: 'permanent',
+							proposed_limit: '250000.00',
+							reason: 'Raise under org credit policy'
+						}
+					}
 				]
 			});
 			yield* t.deliver();
@@ -529,8 +573,16 @@ it.live(
 				]
 			});
 			yield* as.act({
-				'parties.update': [
-					{ target: yield* t.at('parties', party.id), set: { credit_limit_target: '300000.00' } }
+				'credit_releases.update': [
+					{
+						target: yield* t.at('credit_releases', second.id),
+						set: {
+							approval_status: 'approved',
+							route: 'permanent',
+							proposed_limit: '300000.00',
+							reason: 'Raise under sales-out policy'
+						}
+					}
 				]
 			});
 			yield* t.deliver();

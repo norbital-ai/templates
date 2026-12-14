@@ -24,7 +24,7 @@ const settle = Effect.fnUntraced(function* (
 	const { orders, transactions: invoices } = yield* ctx.query({
 		orders: {
 			where: { id: { in: orderIds } },
-			fields: ['ledger', 'status', 'currency'],
+			fields: ['ledger', 'linked', 'currency'],
 			limit: Math.max(1, orderIds.length)
 		},
 		transactions: {
@@ -49,7 +49,7 @@ const settle = Effect.fnUntraced(function* (
 		const order = orders.rows.find((row) => row.id === value.order);
 		if (order && order.ledger !== value.source)
 			return yield* ctx.refuse('errors.ledger_mismatch', { row: i });
-		if (!order || order.status !== 'confirmed' || value.currency !== order.currency)
+		if (!order || !order.linked || value.currency !== order.currency)
 			return yield* ctx.refuse('errors.evidence_sealed', { row: i });
 		if (
 			old &&

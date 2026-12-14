@@ -179,6 +179,7 @@ const problem = (
 		| 'baseCurrency'
 		| 'branchNo'
 		| 'currencyBindings'
+		| 'orderCurrency'
 		| 'settlementRules'
 ) => ({ kind: 'incomplete', field }) as const;
 
@@ -228,7 +229,7 @@ export function orderMapping(
 	const denomination = Object.hasOwn(setup.currencies, currency)
 		? setup.currencies[currency]
 		: undefined;
-	if (!denomination) return problem('currencyBindings');
+	if (!denomination) return problem('orderCurrency');
 	// An audited amendment preserves the header and the due date already in Kingdee.
 	const rule = Object.hasOwn(setup.rules, terms)
 		? setup.rules[terms]

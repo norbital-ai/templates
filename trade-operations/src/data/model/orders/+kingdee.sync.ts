@@ -27,7 +27,7 @@ export default sync('orders', 'kingdee', {
 		const outgoing = changes.filter(
 			({ op, row, changed }) =>
 				op !== 'delete' &&
-				row.status === 'confirmed' &&
+				row.linked &&
 				(!row.kingdee || changed.some((field) => held.includes(field)))
 		);
 		if (!outgoing.length) return;

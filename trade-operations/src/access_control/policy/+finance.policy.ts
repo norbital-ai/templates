@@ -31,25 +31,9 @@ export default policy({
 		source_purchase_orders: { read: { history: true } },
 		parties: {
 			read: { history: true },
-			// the rest mirrors Kingdee; Finance maintains related-party classification & partner profile locally; credit limit target changes require manager review
+			// the rest mirrors Kingdee; Finance maintains related-party classification & partner profile locally
 			update: {
-				fields: [
-					'related_party',
-					'tax_id',
-					'bank_name',
-					'bank_account',
-					'profile_notes',
-					'credit_limit_target',
-					'credit_days_target'
-				],
-				verdict: function* (changes, ctx) {
-					const creditChanged = changes.some(
-						({ before, after }) =>
-							before.credit_limit_target !== after.credit_limit_target ||
-							before.credit_days_target !== after.credit_days_target
-					);
-					return creditChanged ? yield* review(ctx, 'manager') : ctx.allow();
-				}
+				fields: ['related_party', 'tax_id', 'bank_name', 'bank_account', 'profile_notes']
 			}
 		},
 		settlements: { read: true },

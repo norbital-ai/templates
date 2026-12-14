@@ -1,4 +1,3 @@
-import { approveOrder } from './kit.js';
 import { createHash } from 'node:crypto';
 import { expect, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
@@ -486,13 +485,10 @@ it.live(
 					]
 				})
 			);
-			yield* approveOrder(s.t, order);
 			committed(
 				'orders',
 				yield* s.salesAs.act({
-					'orders.update': [
-						{ target: yield* s.t.at('orders', order), set: { status: 'confirmed' } }
-					]
+					'orders.update': [{ target: yield* s.t.at('orders', order), set: { linked: true } }]
 				})
 			);
 			yield* s.t.deliver();
@@ -1847,13 +1843,10 @@ it.live(
 					]
 				})
 			);
-			yield* approveOrder(s.t, order);
 			committed(
 				'orders',
 				yield* s.salesAs.act({
-					'orders.update': [
-						{ target: yield* s.t.at('orders', order), set: { status: 'confirmed' } }
-					]
+					'orders.update': [{ target: yield* s.t.at('orders', order), set: { linked: true } }]
 				})
 			);
 			yield* s.t.deliver();
@@ -1862,9 +1855,9 @@ it.live(
 			if (!soFid) throw new Error('Expected submitted SO');
 			// 5,000 other sales orders of the ledger whose ids sort ahead of the delivery's own
 			yield* s.t.db.write({
-				text: `INSERT INTO orders (id, number, title, direction, source_order_key, status, currency, kingdee, party, owner, ledger)
+				text: `INSERT INTO orders (id, number, title, direction, source_order_key, linked, currency, kingdee, party, owner, ledger)
 					SELECT ('00000000-0000-7000-8000-' || lpad(g::text, 12, '0'))::uuid, 'BULK-' || g, 'Bulk', 'sales', 'bulk-' || g,
-						'draft', 'CNY', jsonb_build_object('fid', (900000 + g)::text, 'reference', 'SO-BULK-' || g, 'version', '000',
+						false, 'CNY', jsonb_build_object('fid', (900000 + g)::text, 'reference', 'SO-BULK-' || g, 'version', '000',
 						'status', 'issued', 'closed', false, 'exchange_rate', '1'), $1::uuid, $2, $3
 					FROM generate_series(1, 5000) g`,
 				params: [party, s.seller.id, s.instance]

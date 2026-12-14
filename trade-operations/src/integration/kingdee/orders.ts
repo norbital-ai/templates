@@ -216,7 +216,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			where: {
 				ledger: { eq: instance },
 				direction: { in: [...directions] },
-				status: { eq: 'draft' },
+				linked: { eq: false },
 				source_order_key: { is_null: false }
 			},
 			fields: ['source_order_key'],
@@ -753,14 +753,14 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			...header(source, terms, employee !== undefined),
 			...(staged.has(uuid)
 				? {
-						status: 'confirmed' as const,
+						linked: true,
 						commission: commissionRule(commission_rules.rows, source.currency, source.ordered_on),
 						...(commercial_settings.rows[0]
 							? { freight_treatment: commercial_settings.rows[0].freight_treatment }
 							: {})
 					}
 				: {
-						status: 'draft' as const,
+						linked: false,
 						customer_po_no: source.customer_po_no,
 						trade: {
 							kind: 'domestic' as const,
@@ -1214,7 +1214,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 					'number',
 					'owner',
 					'direction',
-					'status',
+					'linked',
 					'ledger',
 					'source_order_key',
 					'write_target',
@@ -1263,7 +1263,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 			!order ||
 			// a PO is sent once the ledger's purchase documents are verified; until then it stays local
 			!directionsOf(ctx.configuration).includes(order.direction) ||
-			order.status !== 'confirmed' ||
+			!order.linked ||
 			order.ledger !== instance ||
 			!order.write_target ||
 			!order.source_order_key ||

@@ -29,7 +29,7 @@ export default automation({
 		const { orders } = yield* ctx.query({
 			orders: {
 				where: { id: { eq: input.order } },
-				fields: ['revision', 'direction', 'status', 'owner', 'ledger'],
+				fields: ['revision', 'direction', 'linked', 'owner', 'ledger'],
 				limit: 1,
 				lines: { fields: ['product'] }
 			}
@@ -38,7 +38,7 @@ export default automation({
 		if (!order) return yield* ctx.refuse('errors.sales_scope');
 		if (!member.admin && (order.direction !== 'sales' || order.owner !== member.id))
 			return yield* ctx.refuse('errors.sales_scope');
-		if (order.direction !== 'sales' || order.status !== 'draft' || order.lines.length === 0)
+		if (order.direction !== 'sales' || order.linked || order.lines.length === 0)
 			return { products: [] };
 		const [costAnswer, purchaseAnswer] = yield* Effect.all([
 			ctx.query(quotationCostRead(order)),

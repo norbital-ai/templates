@@ -165,25 +165,12 @@ export const bindKingdeeOwner = Effect.fnUntraced(function* (
 			})
 		);
 });
-export const approveOrder = Effect.fnUntraced(function* (
-	t: Pick<T, 'as' | 'member' | 'at'>,
-	order: Id<'orders'>
-) {
-	const as = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
-	const approver = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
-	const request = yield* as.act({
-		'orders.update': [{ target: yield* t.at('orders', order), set: { reviewed: true } }]
-	});
-	if (request.kind !== 'pending_approval') throw new Error('Order must wait for commercial review');
-	yield* approver.approvals.decide(request.request_id, { decision: 'approve' });
-});
 export const confirm = Effect.fnUntraced(function* (t: T, order: Id<'orders'>) {
-	yield* approveOrder(t, order);
 	const as = yield* t.as(t.admin);
 	return committed(
 		'orders',
 		yield* as.act({
-			'orders.update': [{ target: yield* t.at('orders', order), set: { status: 'confirmed' } }]
+			'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 		})
 	);
 });

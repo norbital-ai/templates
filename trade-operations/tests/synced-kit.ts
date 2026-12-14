@@ -71,7 +71,7 @@ export const sourceOrder = Effect.fnUntraced(function* (t: T, order: Id<'orders'
 	const confirmed = (yield* (yield* t.as(t.admin)).query({
 		orders: { where: { id: { eq: order } }, limit: 1 }
 	})).orders.rows[0];
-	if (confirmed?.status !== 'confirmed') throw new Error('A confirmed order is required');
+	if (!confirmed?.linked) throw new Error('A linked order is required');
 	const input = { order, currency: confirmed.currency };
 	yield* setKingdeeOrder(t, confirmed.source_order_key ?? '', 'issued');
 	return { input };

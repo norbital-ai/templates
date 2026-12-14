@@ -188,6 +188,7 @@ const observe = Effect.fnUntraced(function* (ctx: DatabaseContext, account: stri
 				customer_id: row.customer_id,
 				currency: row.currency,
 				credit_limit: row.credit_limit,
+				credit_days: row.credit_days,
 				credit_used: usedText,
 				credit_hold:
 					((Number(option.control_range) & 1) !== 0 && BigDecimal.isGreaterThan(used, limit)) ||
@@ -261,6 +262,7 @@ const observeOrg = Effect.fnUntraced(function* (ctx: DatabaseContext, account: s
 				customer_id: row.customer_id,
 				currency: row.currency,
 				credit_limit: row.credit_limit,
+				credit_days: creditDays,
 				credit_used: usedText,
 				credit_hold:
 					BigDecimal.isGreaterThan(used, limit) ||
@@ -362,6 +364,7 @@ export const readCreditSource = Effect.fnUntraced(function* (
 				party: party[0].id,
 				currency: row.currency,
 				credit_limit: row.credit_limit,
+				credit_days: row.credit_days,
 				credit_used: row.credit_used,
 				credit_hold: row.credit_hold,
 				as_of: current.observedAt
@@ -377,6 +380,7 @@ export const readCreditSource = Effect.fnUntraced(function* (
 			party: row.party,
 			currency: row.currency,
 			credit_limit: null,
+			credit_days: null,
 			credit_used: null,
 			credit_hold: false,
 			as_of: current.observedAt

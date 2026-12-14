@@ -1,6 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
-	draftOrders,
+	unlinkedOrders,
 	floorReview,
 	linesOrders,
 	memberOf,
@@ -122,25 +122,21 @@ export default policy({
 					return (yield* floorReview(ctx, lines)) ? yield* review(ctx, 'manager') : ctx.allow();
 				}
 			},
-			// Every new SO needs an independent decision, even above the floor.
 			update: {
 				verdict: function* (changes, ctx) {
 					yield* scopedOrders(changes, ctx, ownSales(ctx), 'errors.sales_scope');
-					if (changes.some(({ set }) => set.reviewed === true))
-						return yield* review(ctx, 'manager');
 					return (yield* floorReview(ctx, yield* orderFloorLines(ctx, changes)))
 						? yield* review(ctx, 'manager')
 						: ctx.allow();
-				},
-				moves: 'all'
+				}
 			},
-			// an own draft is deleted once a commercial manager agrees
+			// an own unlinked order is deleted once a commercial manager agrees
 			delete: {
 				verdict: function* (changes, ctx) {
 					const befores = changes.map(({ before }) => before);
 					const away = befores.findIndex((order) => !ownSales(ctx)(order));
 					if (away >= 0) return yield* ctx.refuse('errors.sales_scope', { row: away });
-					const sealed = draftOrders(befores);
+					const sealed = unlinkedOrders(befores);
 					return sealed >= 0
 						? yield* ctx.refuse('errors.order_sealed', { row: sealed })
 						: yield* review(ctx, 'manager');

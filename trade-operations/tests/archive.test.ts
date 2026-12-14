@@ -38,7 +38,7 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 				).toMatchObject({
 					archived: true,
 					active: false,
-					status: 'confirmed',
+					linked: true,
 					payment_terms: before.payment_terms,
 					total: before.total
 				});
@@ -167,7 +167,7 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 			expect(
 				(yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } })).orders.rows[0]
 			).toMatchObject({
-				status: 'draft',
+				linked: false,
 				archived: false,
 				notes: 'Customer may resume later'
 			});

@@ -1160,7 +1160,7 @@ test.effect(
 			expect(recordedQueries[0]?.['parties']).toMatchObject({ aggregate: { count: true } });
 			expect(recordedQueries[0]?.['settlements']).toMatchObject({ aggregate: { count: true } });
 			expect(recordedQueries[0]?.['orders']).toMatchObject({
-				where: { status: { eq: 'draft' } }
+				where: { linked: { eq: false } }
 			});
 			// an idle read keeps watching the drafts Kingdee may delete
 			const watching = yield* readKingdeeOrders(
@@ -1342,8 +1342,8 @@ test.effect(
 				return Predicate.isObject(orders) &&
 					!Predicate.isObject(orders['aggregate']) &&
 					Predicate.isObject(orders['where']) &&
-					Predicate.isObject(orders['where']['status']) &&
-					orders['where']['status']['eq'] === 'confirmed'
+					Predicate.isObject(orders['where']['linked']) &&
+					orders['where']['linked']['eq'] === true
 					? [orders['where']]
 					: [];
 			});
@@ -1371,7 +1371,7 @@ test.effect('a write batch reads its orders and their owners once, whatever its 
 			number: 'TR-2026-0001',
 			owner: fixtureId('sys_user', '40000000-0000-4000-8000-000000000003'),
 			direction: 'sales',
-			status: 'confirmed',
+			linked: true,
 			ledger: 'kingdee',
 			source_order_key: sourceKey,
 			write_target: { account: 'a/b', branch: '0' },

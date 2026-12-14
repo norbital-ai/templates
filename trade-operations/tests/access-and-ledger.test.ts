@@ -1,4 +1,3 @@
-import { approveOrder } from './kit.js';
 import { fixtureId, decimalText, sameDecimal } from './test-runtime.js';
 import { Schema, Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
@@ -95,7 +94,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				const shipped = (yield* actor.query({
 					orders: { output: 'logistics', where: { id: { eq: foreign.order } }, limit: 1 }
 				})).orders.rows[0];
-				expect(shipped).toMatchObject({ id: foreign.order, status: 'confirmed' });
+				expect(shipped).toMatchObject({ id: foreign.order, linked: true });
 				expect(shipped).not.toHaveProperty('payment_terms');
 				expect(shipped).not.toHaveProperty('commission');
 				yield* rejects(documentOf(actor, { order: foreign.order }));
@@ -138,7 +137,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				return (yield* as.query({
 					orders: {
 						where: { id: { in: ids } },
-						fields: ['revision', 'status'],
+						fields: ['revision', 'linked'],
 						limit: ids.length
 					}
 				})).orders.rows;
@@ -148,7 +147,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 					as.act({
 						'orders.update': some.map((target) => ({
 							target,
-							set: { status: 'confirmed' as const }
+							set: { linked: true }
 						}))
 					})
 				);
@@ -170,25 +169,23 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 					]
 				})
 			);
-			for (const order of ready) yield* approveOrder(t, order);
 			const selected = yield* select([...ready, empty]);
 			expect((yield* link(selected)).unlinked).toMatchObject([
 				{ draft: { id: empty }, failure: { _tag: 'ActRefused', key: 'errors.lines_required' } }
 			]);
 			const after = yield* select([...ready, empty]);
-			expect(new Map(after.map((row) => [row.id, row.status]))).toEqual(
-				new Map([...ready.map((id) => [id, 'confirmed'] as const), [empty, 'draft'] as const])
+			expect(new Map(after.map((row) => [row.id, row.linked]))).toEqual(
+				new Map([...ready.map((id) => [id, true] as const), [empty, false] as const])
 			);
 			// a selection that is all ready goes as one act
 			const more = [
 				(yield* draft(t, 'sales', owner)).order,
 				(yield* draft(t, 'sales', owner)).order
 			];
-			for (const order of more) yield* approveOrder(t, order);
 			const all = yield* link(yield* select(more));
 			expect(all.unlinked).toEqual([]);
 			expect(all.linked).toMatchObject({ kind: 'committed' });
-			expect((yield* select(more)).map((row) => row.status)).toEqual(['confirmed', 'confirmed']);
+			expect((yield* select(more)).map((row) => row.linked)).toEqual([true, true]);
 		})
 	);
 	test.effect(

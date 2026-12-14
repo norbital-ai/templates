@@ -27,24 +27,9 @@ export default policy({
 		commission_statements: { read: { history: true }, create: {} },
 		parties: {
 			read: { history: true },
-			// related_party belongs to Finance; managers maintain partner profile locally and propose credit limit adjustments with Finance approval
+			// related_party belongs to Finance; managers maintain partner profile locally
 			update: {
-				fields: [
-					'tax_id',
-					'bank_name',
-					'bank_account',
-					'profile_notes',
-					'credit_limit_target',
-					'credit_days_target'
-				],
-				verdict: function* (changes, ctx) {
-					const creditChanged = changes.some(
-						({ before, after }) =>
-							before.credit_limit_target !== after.credit_limit_target ||
-							before.credit_days_target !== after.credit_days_target
-					);
-					return creditChanged ? yield* review(ctx, 'finance') : ctx.allow();
-				}
+				fields: ['tax_id', 'bank_name', 'bank_account', 'profile_notes']
 			}
 		},
 		settlements: { read: true },
@@ -76,16 +61,9 @@ export default policy({
 		orders: {
 			read: { history: true },
 			create: {},
-			update: {
-				moves: 'all',
-				verdict: function* (changes, ctx) {
-					return changes.some(({ set }) => set.reviewed === true)
-						? yield* review(ctx, 'manager')
-						: ctx.allow();
-				}
-			},
+			update: {},
 			delete: {
-				where: { status: { eq: 'draft' }, archived: { eq: false } },
+				where: { linked: { eq: false }, archived: { eq: false } },
 				refuse: 'errors.order_sealed'
 			}
 		},

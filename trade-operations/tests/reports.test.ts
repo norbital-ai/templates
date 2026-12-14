@@ -369,7 +369,7 @@ test.effect(
 					id: orderId,
 					number: 'TR-2026-9999',
 					direction: 'sales',
-					status: 'confirmed',
+					linked: true,
 					owner: fixtureId('sys_user', 'seller-1'),
 					warehouse: null,
 					currency: 'CNY',
@@ -813,7 +813,7 @@ test.effect(
 							id: orderId,
 							number: `TR-2026-${String(i).padStart(4, '0')}`,
 							direction: 'sales',
-							status: 'confirmed',
+							linked: true,
 							kingdee: {
 								fid: String(i + 1),
 								reference,
@@ -977,12 +977,12 @@ test.effect(
 			expect(yield* recalc(facts, '2026-12-01')).toMatchObject([
 				{ amount: '-10.00', order_count: 1 }
 			]);
-			for (const state of ['draft', 'unlinked', 'void']) {
+			for (const state of ['unlinked_local', 'unlinked', 'void']) {
 				const invalid = facts.map((fact) => ({
 					...fact,
 					order: fact.order && {
 						...fact.order,
-						status: state === 'draft' ? ('draft' as const) : ('confirmed' as const),
+						linked: state !== 'unlinked_local',
 						kingdee:
 							state === 'unlinked'
 								? null

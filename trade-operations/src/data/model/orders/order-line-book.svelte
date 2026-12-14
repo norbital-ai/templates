@@ -15,7 +15,7 @@
 		readonly units: ReadonlyMap<string, string | null>;
 		readonly error: { readonly message: string } | null;
 	};
-	const isCurrency = (value: unknown): value is CurrencyCode =>
+	export const isCurrency = (value: unknown): value is CurrencyCode =>
 		typeof value === 'string' && value !== '' && value === value.toUpperCase();
 </script>
 

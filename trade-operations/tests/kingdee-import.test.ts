@@ -90,7 +90,7 @@ it.live('imports a native multi-line SO once, then both directions retain its or
 		expect(orders).toHaveLength(1);
 		const order = orders[0];
 		if (!order) throw new Error('Imported SO required');
-		expect(order).toMatchObject({ status: 'confirmed', kingdee: { fid: s.fid, status: 'issued' } });
+		expect(order).toMatchObject({ linked: true, kingdee: { fid: s.fid, status: 'issued' } });
 		expect(order.lines.map((line) => line.source_entry_id).sort()).toEqual(['1', '2']);
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows[0]?.id).toBe(order.id);
@@ -178,9 +178,7 @@ it.live(
 			yield* s.pull;
 			const [own] = (yield* s.as.query({ orders: { where: { id: { eq: s.original.order } } } }))
 				.orders.rows;
-			expect((yield* s.read()).orders.rows).toMatchObject([
-				{ status: 'confirmed', owner: own?.owner }
-			]);
+			expect((yield* s.read()).orders.rows).toMatchObject([{ linked: true, owner: own?.owner }]);
 		})
 );
 
@@ -253,9 +251,7 @@ it.live(
 			});
 			yield* s.pull;
 			yield* s.pull;
-			expect((yield* s.read()).orders.rows).toMatchObject([
-				{ id: staged.order, status: 'confirmed' }
-			]);
+			expect((yield* s.read()).orders.rows).toMatchObject([{ id: staged.order, linked: true }]);
 			expect(
 				(yield* s.read()).orders.rows[0]?.lines.map((line) => line.source_entry_id).sort()
 			).toEqual(['1', '2']);
@@ -292,7 +288,7 @@ it.live('an imported Kingdee SO keeps the commission rule in force on its order 
 		});
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows[0]).toMatchObject({
-			status: 'confirmed',
+			linked: true,
 			freight_treatment: 'include',
 			commission: { rule_id: rule, currency: 'CNY', fixed_rate: '10' }
 		});

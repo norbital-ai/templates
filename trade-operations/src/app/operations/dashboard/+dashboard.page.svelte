@@ -91,7 +91,7 @@
 		credit: Boolean(ctx.catalog?.credit_releases)
 	});
 
-	const draft = { status: { eq: 'draft' }, archived: { eq: false } } as const;
+	const draft = { linked: { eq: false }, archived: { eq: false } } as const;
 	const drafts = $derived(
 		commercial ? ctx.query({ orders: { where: draft, fields: ['number'], limit: 1 } }) : null
 	);
@@ -266,7 +266,7 @@
 		'party',
 		'direction',
 		{
-			field: orders?.fields?.kingdee ? 'kingdee' : 'status',
+			field: orders?.fields?.kingdee ? 'kingdee' : 'linked',
 			label: ctx.t('component.order_status'),
 			cell: orderStatusCell
 		},

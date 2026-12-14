@@ -66,10 +66,8 @@ type DocumentKind = DocumentTemplate['kind'];
 export const contractKind = (direction: Row<'orders'>['direction']): DocumentKind =>
 	direction === 'purchasing' ? 'purchase_contract' : 'sales_contract';
 /** What an order prints as: a sales order is a quotation until it syncs to Kingdee. */
-const documentKind = (order: Pick<Row<'orders'>, 'direction' | 'status'>): DocumentKind =>
-	order.direction === 'sales' && order.status !== 'confirmed'
-		? 'quotation'
-		: contractKind(order.direction);
+const documentKind = (order: Pick<Row<'orders'>, 'direction' | 'linked'>): DocumentKind =>
+	order.direction === 'sales' && !order.linked ? 'quotation' : contractKind(order.direction);
 /** Newest version first; an upgraded workspace's equal versions order by id. */
 export const newestFirst = (
 	a: Pick<DocumentTemplate, 'id' | 'version'>,
@@ -282,7 +280,7 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 				'number',
 				'title',
 				'direction',
-				'status',
+				'linked',
 				'party',
 				'warehouse',
 				'currency',
@@ -370,7 +368,7 @@ export const orderDocument = Effect.fnUntraced(function* (
 		template.layout === 'table_v1'
 			? yield* renderTableDocument({ ...template, title }, terms, reference, order.ordered_on)
 			: yield* renderOrderDocument(title, '{agreement}', { agreement: text });
-	const confirmed = order.status === 'confirmed';
+	const confirmed = order.linked;
 	return {
 		title,
 		html,

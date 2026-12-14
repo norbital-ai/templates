@@ -215,7 +215,7 @@ it.live(
 			expect(
 				(yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders.rows[0]
 			).toMatchObject({
-				status: 'confirmed',
+				linked: true,
 				payment_terms: confirmed.payment_terms,
 				total: confirmed.total
 			});

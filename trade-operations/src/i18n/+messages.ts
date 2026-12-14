@@ -515,6 +515,7 @@ export default messages({
 	'models.credit_snapshots.fields.external_code': 'Code',
 	'models.credit_snapshots.fields.currency': 'Currency',
 	'models.credit_snapshots.fields.credit_limit': 'Credit limit',
+	'models.credit_snapshots.fields.credit_days': 'Credit days',
 	'models.credit_snapshots.fields.credit_used': 'Credit used',
 	'models.credit_snapshots.fields.credit_available': 'Available credit',
 	'models.credit_snapshots.fields.credit_hold': 'Credit blocked',
@@ -550,9 +551,9 @@ export default messages({
 	'models.orders.fields.source.direct': 'Direct',
 	'models.orders.fields.source.quotation': 'Quotation',
 	'models.orders.fields.source.customer_po': 'Customer PO',
-	'models.orders.fields.status': 'Order status',
+	'models.orders.fields.linked': 'Linked to Kingdee',
 	'models.orders.fields.active': 'Active',
-	'models.orders.fields.status.draft': 'Draft',
+	'component.order_unlinked': 'Not linked',
 	'models.orders.fields.ordered_on': 'Order date',
 	'models.orders.fields.document_language': 'Document language',
 	'models.orders.fields.document_language.en': 'English',
@@ -715,14 +716,7 @@ export default messages({
 	'errors.quantity_positive': 'Quantity must be greater than zero.',
 	'errors.quantity_shipped': 'The quantity cannot go below what has shipped.',
 	'errors.linked_so_line': 'Lines on a linked sales order cannot be removed.',
-	'errors.sales_review_required': 'Submit for approval from a business role.',
-	'errors.review_first': 'An approved order is required before linking to Kingdee.',
-	'errors.review_locked': 'Return the order to draft and resubmit for approval before linking.',
-	'component.submit_so': 'Submit for approval',
-	'component.order_approved': 'Approved · awaiting link',
-	'component.revise_order': 'Return to draft',
-	'models.orders.fields.reviewed': 'Order reviewed',
-	'component.sync_kingdee_bulk_hint': 'Only approved orders can be linked.',
+	'component.sync_kingdee_bulk_hint': 'Links selected unlinked orders to Kingdee.',
 	'errors.line_shipped': 'A line with goods shipped cannot be removed.',
 	'errors.kingdee_ended': 'Kingdee has closed or voided this order, so it takes no more changes.',
 	'errors.po_audited':
@@ -731,7 +725,7 @@ export default messages({
 	'errors.percentage': 'Rates must be between 0 and 100.',
 	'errors.unit_mismatch': 'The units are incompatible. Configure an explicit conversion.',
 	'errors.evidence_sealed': 'Verified or acknowledged evidence cannot be overwritten.',
-	'errors.file_recorded_version': 'File documents on a synced order that is not archived.',
+	'errors.file_recorded_version': 'File documents on an active order that is not archived.',
 	'errors.file_title_required': 'Enter a short description for the file.',
 	'errors.ledger_mismatch': 'The record belongs to another accounting ledger.',
 	'errors.report_future': 'The report date cannot be in the future.',
@@ -865,7 +859,6 @@ export default messages({
 	'models.orders.fields.shipping_terms.ddp': 'DDP · Delivered Duty Paid',
 	'models.orders.fields.payment_method.wire_transfer': 'Wire transfer',
 	'models.orders.fields.payment_method.acceptance_bill': 'Acceptance bill',
-	'models.orders.fields.status.confirmed': 'Synced to Kingdee',
 	'models.orders.fields.freight_treatment': 'Freight treatment at sync',
 	'models.orders.syncs.sheet.schema.fields.shipment_from': 'Ships from',
 	'models.orders.syncs.sheet.schema.fields.shipment_to': 'Ships by',
@@ -1137,7 +1130,7 @@ export default messages({
 	'section.profiles': 'Profiles',
 	'section.kingdee_profile': 'Kingdee bindings',
 	'section.partner_profile': 'Partner profile',
-	'section.credit_limit_adjustment': 'Kingdee credit limit adjustment',
+	'section.credit': 'Credit',
 	'settings.profiles.description':
 		'User profiles carrying Kingdee employee, department, biller and customer IDs.',
 	'component.kingdee_profile': 'Kingdee profile',
@@ -1146,8 +1139,6 @@ export default messages({
 		'Owner unverified. Ask a manager to check Kingdee employee {employee} in Profiles, then sync orders again.',
 	'component.kingdee_profile_unbound_hint':
 		'Ask a manager to bind your Kingdee employee and department IDs before linking orders.',
-	'component.credit_limit_adjustment_help':
-		'Approved changes raise or reduce this customer’s CNY credit limit/days in Kingdee ICCreditObject when direct credit-limit write is enabled.',
 	'models.user_profiles.label': 'User profiles',
 	'models.user_profiles.singular': 'User profile',
 	'models.user_profiles.fields.user_id': 'User',
@@ -1162,8 +1153,6 @@ export default messages({
 	'models.parties.fields.bank_name': 'Bank name',
 	'models.parties.fields.bank_account': 'Bank account',
 	'models.parties.fields.profile_notes': 'Profile notes',
-	'models.parties.fields.credit_limit_target': 'Target credit limit (Kingdee)',
-	'models.parties.fields.credit_days_target': 'Target credit days (Kingdee)',
 	'models.transactions.fields.credit_check': 'Credit check',
 	'models.transactions.fields.credit_check.passed': 'Passed',
 	'models.transactions.fields.credit_check.failed': 'Failed',
@@ -1185,9 +1174,6 @@ export default messages({
 		'Write approved credit limit changes directly to Kingdee ICCreditObject',
 	'errors.kingdee_id_invalid': 'Enter a positive numeric Kingdee internal ID.',
 	'errors.profile_own_only': 'You can only manage your own profile.',
-	'errors.credit_target_invalid':
-		'Enter a nonnegative credit limit and credit days between 0 and 3660.',
-	'errors.credit_target_customer_only': 'Credit limits can only be set on customers.',
 	'component.kingdee_not_configured': 'Kingdee not set up',
 	'component.kingdee_not_configured_sync':
 		'Set up and verify the Kingdee connection in Settings → Integrations before linking orders.',
@@ -1205,10 +1191,6 @@ export default messages({
 		'Kingdee connection needs attention. Resolve the connection error in Settings → Integrations before linking.',
 	'component.kingdee_empty_connect_hint':
 		'Connect and verify Kingdee in Settings → Integrations to sync live records.',
-	'component.credit_limit_kingdee_disconnected':
-		'Kingdee is not connected. Approved target changes stay queued locally and will not update Kingdee until the connection is enabled and verified.',
-	'component.credit_limit_direct_write_off':
-		'Credit limits are not sent to Kingdee. Once approved, set the new limit there.',
 	'component.credit_release_kingdee_disconnected':
 		'Kingdee is not connected. Submitting an approval records the decision here; automatic Kingdee temporary bumps or limit writes will wait until Kingdee is connected.',
 	'component.credit_release_sync_queued':
@@ -1359,6 +1341,8 @@ export default messages({
 	'errors.kingdee_setup_baseCurrency': 'Check the ledger base currency.',
 	'errors.kingdee_setup_currencyBindings':
 		'Map the order currency and identify exactly one base currency.',
+	'errors.kingdee_setup_orderCurrency':
+		'Kingdee has no binding for this order’s currency. Change the currency, or ask an administrator to bind it in the Kingdee connection.',
 	'errors.kingdee_setup_settlementRules':
 		'Set the credit days for these payment terms in Kingdee settings.',
 	'component.setup_scope':

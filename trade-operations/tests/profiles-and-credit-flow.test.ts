@@ -340,7 +340,7 @@ it.live(
 );
 
 it.live(
-	'supports partner extra profile fields, dual-approved credit limit raise/reduce, direct ICCreditObject write, and Msg 229 surfacing',
+	'supports partner extra profile fields surviving Kingdee re-sync and permanent credit release Msg 229 surfacing',
 	() =>
 		Effect.gen(function* () {
 			const fixture = kingdeeFixture();
@@ -435,49 +435,65 @@ it.live(
 				profile_notes: 'Key synthetic customer'
 			});
 
-			// Suppliers cannot receive credit limit targets
-			expect(
-				yield* Effect.flip(
-					admin.act({
-						'parties.update': [
-							{ target: yield* t.at('parties', SUPPLIER), set: { credit_limit_target: '10000' } }
-						]
-					})
-				)
-			).toMatchObject({ _tag: 'ActRefused' });
+			// Seed two blocked credit releases: one approved permanently via dual approval, one hitting Msg 229
+			yield* t.syncs.write('credit_releases.sync.kingdee', [
+				{
+					external_code: 'do:8001:1',
+					source: instance,
+					delivery_fid: '8001',
+					bill_number: 'XOUT-8001',
+					party: customer.id,
+					currency: 'CNY',
+					source_status: 'blocked',
+					credit_limit: '100000.00',
+					credit_days: 30,
+					credit_used: '120000.00',
+					over_limit: '20000.00',
+					observed_at: '2026-10-15T04:00:00.000Z'
+				},
+				{
+					external_code: 'do:8002:1',
+					source: instance,
+					delivery_fid: '8002',
+					bill_number: 'XOUT-8002',
+					party: customer.id,
+					currency: 'CNY',
+					source_status: 'blocked',
+					credit_limit: '100000.00',
+					credit_days: 30,
+					credit_used: '150000.00',
+					over_limit: '50000.00',
+					observed_at: '2026-10-15T04:00:00.000Z'
+				}
+			]);
+			const releases = (yield* admin.query({
+				credit_releases: { where: { source: { eq: instance } } }
+			})).credit_releases.rows;
+			const firstRelease = releases.find((r) => r.bill_number === 'XOUT-8001');
+			const secondRelease = releases.find((r) => r.bill_number === 'XOUT-8002');
+			if (!firstRelease || !secondRelease) throw new Error('Expected seeded credit releases');
 
-			// Manager raises customer credit limit -> held for Finance approval -> synced to ICCreditObject
+			// Manager proposes permanent cap raise on credit release -> held for Finance approval -> synced to ICCreditObject
 			const raiseReq = held(
 				yield* asManager.act({
-					'parties.update': [
+					'credit_releases.update': [
 						{
-							target: yield* t.at('parties', customer.id),
-							set: { credit_limit_target: '250000.00', credit_days_target: 45 }
+							target: yield* t.at('credit_releases', firstRelease.id),
+							set: {
+								approval_status: 'approved',
+								route: 'permanent',
+								proposed_limit: '250000.00',
+								reason: 'Customer volume grew'
+							}
 						}
 					]
 				})
 			);
 			yield* asFinance.approvals.decide(raiseReq, { decision: 'approve' });
 			yield* t.deliver();
-			expect(creditWrites).toEqual([{ party: '101', amount: '250000.00', days: '45' }]);
+			expect(creditWrites).toEqual([{ party: '101', amount: '250000.00', days: '' }]);
 
-			// Finance REDUCES customer credit limit -> held for Manager approval -> synced to ICCreditObject (only changed limit sent)
-			const reduceReq = held(
-				yield* asFinance.act({
-					'parties.update': [
-						{
-							target: yield* t.at('parties', customer.id),
-							set: { credit_limit_target: '50000.00' }
-						}
-					]
-				})
-			);
-			yield* asManager.approvals.decide(reduceReq, { decision: 'approve' });
-			yield* t.deliver();
-			expect(creditWrites).toHaveLength(2);
-			expect(creditWrites[1]).toEqual({ party: '101', amount: '50000.00', days: '45' });
-
-			// Editing non-credit profile fields while credit_limit_target is already set must NOT touch ICCreditObject
+			// Editing non-credit profile fields never touches ICCreditObject
 			committed(
 				'parties',
 				yield* asManager.act({
@@ -490,43 +506,34 @@ it.live(
 				})
 			);
 			yield* t.deliver();
-			expect(creditWrites).toHaveLength(2);
+			expect(creditWrites).toHaveLength(1);
 
-			// Direct admin edit of only credit_limit_target sends only limit (leaves credit_days untouched)
-			committed(
-				'parties',
-				yield* admin.act({
-					'parties.update': [
-						{
-							target: yield* t.at('parties', customer.id),
-							set: { credit_limit_target: '60000.00' }
-						}
-					]
-				})
-			);
-			yield* t.deliver();
-			expect(creditWrites).toHaveLength(3);
-			expect(creditWrites[2]).toEqual({ party: '101', amount: '60000.00', days: '' });
-
-			// When DBA hasn't granted ICCreditObject, Msg 229 surfaces clearly on $sync.kingdee
+			// When DBA hasn't granted ICCreditObject, Msg 229 surfaces clearly on credit_releases.$sync.kingdee
 			denyCreditWrite = true;
 			committed(
-				'parties',
+				'credit_releases',
 				yield* admin.act({
-					'parties.update': [
+					'credit_releases.update': [
 						{
-							target: yield* t.at('parties', customer.id),
-							set: { credit_limit_target: '75000.00' }
+							target: yield* t.at('credit_releases', secondRelease.id),
+							set: {
+								approval_status: 'approved',
+								route: 'permanent',
+								proposed_limit: '300000.00',
+								reason: 'Test Msg 229'
+							}
 						}
 					]
 				})
 			);
 			yield* t.deliver();
-			const failedParty = firstRow(
-				(yield* admin.query({ parties: { where: { id: { eq: customer.id } } } })).parties.rows
+			const failedRelease = firstRow(
+				(yield* admin.query({
+					credit_releases: { where: { id: { eq: secondRelease.id } } }
+				})).credit_releases.rows
 			);
-			expect(failedParty.$sync?.kingdee?.status).toBe('failed');
-			expect(failedParty.$sync?.kingdee?.message).toContain(
+			expect(failedRelease.$sync?.kingdee?.status).toBe('failed');
+			expect(failedRelease.$sync?.kingdee?.message).toContain(
 				'GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject'
 			);
 		})
