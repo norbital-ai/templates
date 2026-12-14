@@ -102,6 +102,19 @@ describe('a yearly tax form', () => {
 		assert.equal(boxTotal(itemsOf({ ...rules, year_of: 'PAY_DATE' }, slips), 'pay'), 1);
 	});
 
+	it('revises the original year once for a tagged correction but keeps new back pay in the signing year', () => {
+		const slips = [
+			slip('2026-12', '2026-12-28', [basic(1000)]),
+			slip('2027-01', '2027-01-28', [
+				basic(1000),
+				basic(30, { period: '2026-12' }),
+				basic(20, { back_pay_period: '2026-12' })
+			])
+		];
+		assert.equal(boxTotal(itemsOf(rules, slips, '2026'), 'pay'), 1030);
+		assert.equal(boxTotal(itemsOf(rules, slips, '2027'), 'pay'), 1020);
+		assert.equal(boxTotal(itemsOf({ ...rules, year_of: 'PAY_DATE' }, slips, '2027'), 'pay'), 1050);
+	});
 	it('puts what is paid for an earlier year in its own box', () => {
 		const of: FormRules = { ...rules, year_of: 'PAY_DATE', earlier_years: { pay: 'arrears' } };
 		const items = itemsOf(of, [

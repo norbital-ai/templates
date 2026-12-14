@@ -41,6 +41,14 @@
 			limit: 1
 		}
 	});
+	const certificates = ctx.query({
+		tax_certificate: { output: 'personal', fields: ['year', 'version', 'certificate'], limit: 1000 }
+	});
+	const mine = $derived(
+		(certificates.current?.tax_certificate.rows ?? []).toSorted(
+			(a, b) => b.year.localeCompare(a.year) || b.version - a.version
+		)
+	);
 	const me = $derived(employee.current?.employee_profile.rows[0] ?? null);
 	const year = $derived(today.slice(0, 4));
 	const confirming = use_act(ctx);
@@ -136,6 +144,25 @@
 											{name}
 										/>{/each}
 								</Grid>
+							</Section>
+							<Section name="tax_documents" title={ctx.t('annual.my')} icon="lucide:file-check">
+								{#if certificates.error}<p role="alert">{certificates.error.message}</p>
+								{:else if certificates.loading}<p>{ctx.t('annual.loading')}</p>
+								{:else if !mine.length}<p class="text-sm text-muted-foreground">
+										{ctx.t('annual.empty')}
+									</p>
+								{:else}
+									{#each mine as item (item.id)}
+										<a
+											class="text-sm font-medium text-primary underline underline-offset-4"
+											href={ctx.file_url(item.certificate)}
+											download
+										>
+											{item.year} · {ctx.t('annual.version')}
+											{item.version}
+										</a>
+									{/each}
+								{/if}
 							</Section>
 							<Section
 								name="self_documents"

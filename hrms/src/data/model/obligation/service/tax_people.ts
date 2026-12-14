@@ -18,6 +18,7 @@ import {
 /** A person on a company's tax form, as they stood on the last day of the year they worked. */
 export type TaxPerson = {
 	readonly id: string;
+	readonly origin?: Id<'entity'>;
 	readonly number: string;
 	readonly name: string;
 	/** The first and last day of service, where the year holds it. */
@@ -42,6 +43,9 @@ export type TaxYear = {
 	readonly company: TaxCompany;
 	readonly people: readonly TaxPerson[];
 	readonly unplaced: readonly string[];
+	readonly periods?: readonly string[];
+	readonly closing?: boolean;
+	readonly slips?: number;
 };
 
 export const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -153,7 +157,7 @@ export const taxYear = Effect.fn('tax.year')(function* (
 ) {
 	const runQuery = {
 		where: { entity_id: { eq: entity }, state: { eq: 'PAID' } },
-		fields: ['period', 'pay_date'],
+		fields: ['period', 'pay_date', 'kind', 'salary_coverage'],
 		limit: 1000
 	} as const;
 	const first = yield* read({
@@ -161,11 +165,17 @@ export const taxYear = Effect.fn('tax.year')(function* (
 		entity_change: { where: { entity_id: { eq: entity } }, limit: 10000 },
 		payroll_run: runQuery
 	});
-	const runs = (yield* collectPages(first.payroll_run, (after) =>
+	const candidates = (yield* collectPages(first.payroll_run, (after) =>
 		read({ payroll_run: { ...runQuery, after } }).pipe(Effect.map((p) => p.payroll_run))
-	)).filter((run) => countedOn(rules, run).startsWith(year) && run.$approval == null);
+	)).filter(
+		(run) =>
+			run.$approval == null &&
+			(countedOn(rules, run).startsWith(year) ||
+				(rules.year_of === 'PERIOD' && run.period.slice(0, 4) > year))
+	);
+	const runs = candidates.filter((run) => countedOn(rules, run).startsWith(year));
 	const slipQuery = {
-		where: { payroll_run_id: { in: runs.map((run) => run.id) } },
+		where: { payroll_run_id: { in: candidates.map((run) => run.id) } },
 		fields: ['payroll_run_id', 'employee_id', 'breakdown'],
 		limit: 100
 	} as const;
@@ -175,7 +185,7 @@ export const taxYear = Effect.fn('tax.year')(function* (
 			: yield* collectPages((yield* read({ payslip: slipQuery })).payslip, (after) =>
 					read({ payslip: { ...slipQuery, after } }).pipe(Effect.map((p) => p.payslip))
 				);
-	const runOf = new Map(runs.map((run) => [run.id, run]));
+	const runOf = new Map(candidates.map((run) => [run.id, run]));
 	const paid = yield* Effect.try({
 		try: () =>
 			yearReturn(
@@ -203,6 +213,18 @@ export const taxYear = Effect.fn('tax.year')(function* (
 		({ stint }) => text(stint.employee_id)
 	);
 	const company = first.entity.rows[0];
+	const members = people.map((id) =>
+		personIn(stints.get(id) ?? [], year, paid.people.get(id) ?? [])
+	);
+	if (
+		!company ||
+		members.some((p) => !p?.name) ||
+		members.length !== paid.people.size ||
+		first.entity_change.next !== null
+	)
+		return yield* Effect.fail(
+			new Error('Incomplete annual payroll access. Check company and employee permissions.')
+		);
 	return {
 		year,
 		company: {
@@ -212,8 +234,11 @@ export const taxYear = Effect.fn('tax.year')(function* (
 				companyOn(toRows(first.entity_change.rows), `${year}-12-31`).statutory_parameters
 			)
 		},
-		people: people
-			.flatMap((id) => personIn(stints.get(id) ?? [], year, paid.people.get(id) ?? []) ?? [])
+		periods: [...new Set(runs.map((r) => countedOn(rules, r).slice(0, 7)))].sort(),
+		slips: slips.filter((s) => runs.some((r) => r.id === s.payroll_run_id)).length,
+		closing: runs.some((r) => r.kind === 'ON_CYCLE' && r.salary_coverage.to === year + '-12-31'),
+		people: members
+			.flatMap((p) => (p ? [{ ...p, origin: entity }] : []))
 			.toSorted((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true })),
 		unplaced: paid.unplaced
 	} satisfies TaxYear;

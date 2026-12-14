@@ -1446,7 +1446,7 @@
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"lookup": {
-						"rate": 0.00002
+						"rate": 2e-5
 					},
 					"eligibility": "// 石綿による健康被害の救済に関する法律; 同法施行令 35条、37条: eligibility gate.\nconst classification = get(ctx.subject.employment.terms, 'work_classification', 'EMPLOYEE');\nreturn classification !== 'OFFICER' && get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) > 0;",
 					"employee_amount": "return 0;",
@@ -4631,7 +4631,25 @@
 					"target_action": "create",
 					"effects": "// 所得税法 art.226(1) with 所得税法施行規則 art.93: obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Deliver annual withholding tax slips (源泉徴収票) to employees',\n due_on: add_working_days(add_days(end, ctx.lookup.date_offset_days), 1, ctx.reads.holiday, [0, 6]),\n occurrence_key: 'JP:WITHHOLDING_SLIPS_TO_EMPLOYEES:' + ctx.entry.entity_id + ':' + year\n}];",
 					"lookup": {
-						"date_offset_days": 30
+						"date_offset_days": 30,
+						"form": "Gensen",
+						"year_of": "PAY_DATE",
+						"boxes": {
+							"salary": ["employment", "roster_entry", "leave_catalog_entry"],
+							"allowances": ["allowance_catalog"],
+							"overtime": ["overtime_catalog"],
+							"left_out": [
+								"loan_catalog_entry_repayment",
+								"claim_catalog_entry",
+								"statutory_contribution_catalog"
+							],
+							"review": ["adhoc_catalog_entry"],
+							"withholding": ["INCOME_TAX", "YEAR_END_ADJUSTMENT"],
+							"social": ["HEALTH", "HEALTH_BONUS", "PENSION", "PENSION_BONUS", "EI", "EI_BONUS"],
+							"bonus": ["BONUS", "BONUS_OVER_SIX_MONTHS"],
+							"commute": ["COMMUTER_PASS"],
+							"separate_tax": ["RETIREMENT_TAX"]
+						}
 					},
 					"references": [
 						{
@@ -4689,7 +4707,8 @@
 					"target_action": "create",
 					"effects": "// 所得税法 arts.225 and 226(1) with 所得税法施行規則 art.93: obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File Statutory Returns Summary (法定調書合計表) with Tax Office',\n due_on: add_working_days(add_days(end, ctx.lookup.date_offset_days), 1, ctx.reads.holiday, [0, 6]),\n occurrence_key: 'JP:STATUTORY_RETURNS_SUMMARY:' + ctx.entry.entity_id + ':' + year\n}];",
 					"lookup": {
-						"date_offset_days": 30
+						"date_offset_days": 30,
+						"form": "Statutory summary"
 					},
 					"references": [
 						{
@@ -4729,7 +4748,8 @@
 					"target_action": "create",
 					"effects": "// 地方税法 art.317の6(1): Raises the obligation to file salary payment reports with the municipalities by 31 January.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File Salary Payment Reports (給与支払報告書) with municipalities',\n due_on: add_working_days(add_days(end, ctx.lookup.date_offset_days), 1, ctx.reads.holiday, [0, 6]),\n occurrence_key: 'JP:SALARY_PAYMENT_REPORT:' + ctx.entry.entity_id + ':' + year\n}];",
 					"lookup": {
-						"date_offset_days": 30
+						"date_offset_days": 30,
+						"form": "Salary payment report"
 					},
 					"references": [
 						{

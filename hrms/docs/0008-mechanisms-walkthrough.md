@@ -191,14 +191,22 @@ The law's run effects then raise the period's tasks: remittances, filings, paysl
 
 ## 8. Payslip, salary listing and bank file
 
-| HR does                                       | The system writes                                                                                | Where it shows                                |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| Opens the run and reads each payslip          | Nothing                                                                                          | Payroll                                       |
-| Exports the salary listing or overtime report | A spreadsheet built from the run's payslips or attendance                                        | Payroll runs table, or an open run's payslips |
-| Exports a bank file                           | A bank payment file in one of the template's layouts                                             | Payroll                                       |
-| Downloads a tax form                          | IR8A, Form EA or CP8D, filled in from the year's payslips, or the detailed report of its figures | The form's task, under Obligations            |
+| HR does                                       | The system writes                                                | Where it shows                                |
+| --------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------- |
+| Opens the run and reads each payslip          | Nothing                                                          | Payroll                                       |
+| Exports the salary listing or overtime report | A spreadsheet built from the run's payslips or attendance        | Payroll runs table, or an open run's payslips |
+| Exports a bank file                           | A bank payment file in one of the template's layouts             | Payroll                                       |
+| Reviews annual tax reporting                  | A report of the year's paid items and checks for missing details | The closing run's task under Obligations      |
 
-A yearly tax form adds up the year's paid payslips. Which pay item goes in which box is the law's: the form's duty (`registered_effect`) holds it in its `lookup`. An item with no box stops the download and is named, so nothing goes missing. What HRMS does not hold is left empty and listed. The detailed report shows each person's items by month under their box.
+### Annual tax reporting
+
+Each qualifying closing run creates one task. It shows the deadlines for the employer filing and individual statements. Several tasks for the same registered employer and year share a filing history. Where two payroll groups have reciprocal `annual_filing_partner` codes, open the standard group with access to both. A reviewer with access to just one group can review only its figures.
+
+1. Choose **Review payroll**. The **Detailed report** shows each employee's items and amounts by month. The dated jurisdiction's registered effect maps items to boxes. Unmapped items and incomplete closing runs block generation. For a period-based return, a correction tagged to a past year revises that year. For a cash-based return, the pay date determines the year.
+2. Enter benefits, identifiers or prior-employer figures in **Additional details**. Import the workbook and resolve the checks. When reopening a return, import the workbook from its archive to restore the same entries.
+3. **Generate package** stores a restricted ZIP version. Singapore includes an IR8A workbook and employee drafts with supported appendices. Malaysia includes EA and CP8D. Indonesia includes BPA1 XML. The Philippines includes 2316 and a 1604-C draft. Japan and Thailand include employee drafts. China, Taiwan and Vietnam include schedules and income summaries. Review the portal instructions in the archive.
+4. To issue approved PDFs, name each file with its employee number, check the displayed matches and choose **Issue privately**. Each linked employee can download their own copy in **My tax statements**. Prior versions stay available. For Coretax, use the certificates returned by the authority.
+5. After filing outside HRMS, attach the acknowledgement to the archived version, enter its reference and date, and complete the task. The receipt locks on save. A revision creates a new archive and requires its own receipt. Check the authority's correction procedure before submitting revised records.
 
 The salary listing is one main sheet per run, plus a shared **Line details** sheet. Every figure is a payslip's own line or total, so each can be traced. An export reads the run; it changes nothing.
 

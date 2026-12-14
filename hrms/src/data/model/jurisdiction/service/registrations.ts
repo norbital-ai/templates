@@ -373,6 +373,14 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 		}
 	);
 	const writes: Record<string, JsonObject[]> = {};
+	const reviews = new Map<
+		string,
+		{ entity: string; name: string; cases: Map<string, JsonObject> }
+	>();
+	const annual = new Map<
+		string,
+		{ entity: string; year: string; duties: Map<string, { due: string; form: string }> }
+	>();
 	for (const [nth, { effect, law, at }] of applied.entries()) {
 		const code = String(effect.code ?? '');
 		const action = effect.target_action;
@@ -414,15 +422,112 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 					continue;
 			}
 			const result = yield* evaluated(body, 'CALCULATION', context, `${code}.effects`);
-			input.push(
-				...(yield* Schema.decodeUnknownEffect(Schema.Array(JsonObject))(result).pipe(
-					Effect.mapError(
-						() => new Refusal({ message: `${code}.effects: must return a list of records.` })
-					)
-				))
+			const emitted = yield* Schema.decodeUnknownEffect(Schema.Array(JsonObject))(result).pipe(
+				Effect.mapError(
+					() => new Refusal({ message: `${code}.effects: must return a list of records.` })
+				)
 			);
+			// Group individual payroll findings before the import. Leave employer-wide
+			// period keys intact (e.g. one remittance shared by two payroll runs).
+			const entry = entries[index];
+			const source = collection === 'payslip' ? entry?.payroll_run_id : entry?.id;
+			if (
+				(collection === 'payslip' || collection === 'payroll_run') &&
+				target === 'obligation' &&
+				action === 'create' &&
+				typeof lookup.form !== 'string'
+			) {
+				for (const row of emitted) {
+					if (row.employee_id == null && row.employment_id == null) {
+						input.push(row);
+						continue;
+					}
+					if (
+						typeof source !== 'string' ||
+						typeof row.entity_id !== 'string' ||
+						row.entity_id !== entry?.entity_id ||
+						typeof row.occurrence_key !== 'string' ||
+						(collection === 'payslip' &&
+							((row.employee_id != null && row.employee_id !== entry.employee_id) ||
+								(row.employment_id != null && row.employment_id !== entry.employment_id)))
+					)
+						return yield* Effect.fail(
+							new Refusal({ message: `${code}: invalid payroll review scope.` })
+						);
+					const key = `${law.code}:${code}:RUN:${source}`;
+					const group = reviews.get(key) ?? {
+						entity: row.entity_id,
+						name: String(effect.name ?? code),
+						cases: new Map<string, JsonObject>()
+					};
+					group.cases.set(row.occurrence_key, row);
+					reviews.set(key, group);
+				}
+				continue;
+			}
+			// One return per closing run. The individual deadlines stay with their respective forms.
+			const run = entries[index]?.id;
+			if (
+				collection !== 'payroll_run' ||
+				target !== 'obligation' ||
+				action !== 'create' ||
+				typeof lookup.form !== 'string' ||
+				typeof run !== 'string'
+			) {
+				input.push(...emitted);
+				continue;
+			}
+			for (const row of emitted) {
+				if (
+					typeof row.entity_id !== 'string' ||
+					row.entity_id !== entries[index]?.entity_id ||
+					typeof row.due_on !== 'string' ||
+					row.employee_id != null ||
+					row.employment_id != null
+				)
+					return yield* Effect.fail(
+						new Refusal({ message: `${code}: expected an employer filing with a deadline.` })
+					);
+				const year = String(Number(row.due_on.slice(0, 4)) - 1);
+				const bundle = annual.get(run) ?? {
+					entity: row.entity_id,
+					year,
+					duties: new Map<string, { due: string; form: string }>()
+				};
+				if (bundle.year !== year)
+					return yield* Effect.fail(new Refusal({ message: `${code}: inconsistent tax years.` }));
+				bundle.duties.set(code, { due: row.due_on, form: lookup.form });
+				annual.set(run, bundle);
+			}
 		}
 		if (input.length > 0) (writes[`${target}.${action}`] ??= []).push(...input);
+	}
+	for (const [key, group] of reviews) {
+		const cases = [...group.cases.values()];
+		const dates = cases.flatMap((c) => (typeof c.due_on === 'string' ? [c.due_on] : [])).sort();
+		(writes['obligation.create'] ??= []).push({
+			entity_id: group.entity,
+			title: `${group.name} (${cases.length})`,
+			due_on: dates[0] ?? null,
+			occurrence_key: key
+		});
+	}
+	for (const [run, bundle] of annual) {
+		const ordered = [...bundle.duties].sort(
+			([a, x], [b, y]) => x.due.localeCompare(y.due) || a.localeCompare(b)
+		);
+		(writes['obligation.create'] ??= []).push({
+			entity_id: bundle.entity,
+			title: `${bundle.year} · Annual tax reporting · ${ordered.map(([, v]) => v.form).join(' / ')}`,
+			due_on: ordered[0]?.[1].due ?? null,
+			occurrence_key: [
+				'ANNUAL',
+				bundle.year,
+				...ordered.flatMap(([name, v]) => [name, v.due]),
+				'RUN',
+				run
+			].join(':')
+		});
 	}
 	// A task is raised once, whatever fires its effect again (a retried run, a host that replays, two effects of one
 	// save): the import keeps one whose key is on file. One write for every effect together.

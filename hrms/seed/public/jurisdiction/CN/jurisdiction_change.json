@@ -2830,7 +2830,32 @@
 					"lookup": {
 						"title": "Remind employees to file annual IIT reconciliation (综合所得汇算清缴)",
 						"offset_months": 3,
-						"month": "03"
+						"month": "03",
+						"form": "IIT reconciliation",
+						"year_of": "PAY_DATE",
+						"boxes": {
+							"salary": ["employment", "roster_entry", "leave_catalog_entry"],
+							"allowances": ["allowance_catalog"],
+							"overtime": ["overtime_catalog"],
+							"left_out": [
+								"loan_catalog_entry_repayment",
+								"claim_catalog_entry",
+								"statutory_contribution_catalog"
+							],
+							"review": ["adhoc_catalog_entry"],
+							"withholding": ["IIT"],
+							"social": [
+								"PENSION",
+								"MEDICAL",
+								"MAJOR_MEDICAL",
+								"UNEMPLOYMENT",
+								"HPF",
+								"HPF_SUPPLEMENTARY"
+							],
+							"bonus": ["ANNUAL_BONUS", "BONUS"],
+							"bonus_tax": ["IIT_ANNUAL_BONUS"],
+							"separate_tax": ["IIT_SEVERANCE", "IIT_EARLY_RETIREMENT", "IIT_INTERNAL_RETIREMENT"]
+						}
 					},
 					"references": [
 						{

@@ -681,6 +681,8 @@ export const READ_ALL = {
 	payroll_run: HISTORY,
 	payslip: HISTORY,
 	pay_amendment: READ,
+	tax_filing: READ,
+	tax_certificate: { outputs: { default: {}, personal: { where: OWN_EMPLOYMENT } } },
 	obligation: HISTORY,
 	sys_team: READ,
 	sys_user: READ,
@@ -749,6 +751,8 @@ export const HR_OPERATIONS = {
 	},
 	// a run takes the rows it carries: the update is that seal, as it is for a leave slot
 	pay_amendment: { ...READ, update: {} },
+	tax_filing: { ...READ_ALL.tax_filing, create: {}, update: {} },
+	tax_certificate: { ...READ_ALL.tax_certificate, create: {} },
 	obligation: { ...READ_ALL.obligation, create: {}, update: { moves: 'all' }, delete: {} }
 } as const;
 // Personnel jobs operating across the entire workspace are for the HR manager.
@@ -830,6 +834,33 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 		shift_pattern: { outputs: entityOut },
 		work_event: { outputs: entityOut },
 		workplace_case_catalog_entry: { outputs: entityOut },
+		tax_filing: {
+			outputs: {
+				default: {
+					where: {
+						...byEntity,
+						or: [{ partner_id: { is_null: true } }, { partner_id: { is: entityWhere } }]
+					}
+				}
+			}
+		},
+		tax_certificate: {
+			outputs: {
+				default: {
+					where: {
+						...byEntity,
+						...byPerson,
+						filing_id: {
+							is: {
+								...byEntity,
+								or: [{ partner_id: { is_null: true } }, { partner_id: { is: entityWhere } }]
+							}
+						}
+					}
+				},
+				personal: { where: OWN_EMPLOYMENT }
+			}
+		},
 		obligation: { outputs: { default: { where: taskScope } } },
 		employee_profile: {
 			outputs: {
@@ -1046,6 +1077,81 @@ export const scopedHrGrants = <W extends EntityWhere>(
 			...reads.workplace_case_catalog_entry,
 			create: guardCreateEntity<'workplace_case_catalog_entry'>(),
 			update: guardChangedEntity<'workplace_case_catalog_entry'>()
+		},
+		tax_filing: {
+			...reads.tax_filing,
+			create: {
+				verdict: function* (
+					changes: readonly {
+						readonly set: {
+							readonly entity_id: Id<'entity'>;
+							readonly partner_id?: Id<'entity'> | null;
+						};
+					}[],
+					ctx: PolicyCtx<'tax_filing', 'create'>
+				) {
+					return (yield* ownsScopedEntities(
+						ctx,
+						mode,
+						changes.flatMap((c) =>
+							c.set.partner_id ? [c.set.entity_id, c.set.partner_id] : [c.set.entity_id]
+						)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			},
+			update: {
+				verdict: function* (
+					changes: readonly {
+						readonly before: {
+							readonly entity_id: Id<'entity'>;
+							readonly partner_id?: Id<'entity'> | null;
+						};
+					}[],
+					ctx: PolicyCtx<'tax_filing', 'update'>
+				) {
+					return (yield* ownsScopedEntities(
+						ctx,
+						mode,
+						changes.flatMap((c) =>
+							c.before.partner_id ? [c.before.entity_id, c.before.partner_id] : [c.before.entity_id]
+						)
+					))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			}
+		},
+		tax_certificate: {
+			...reads.tax_certificate,
+			create: {
+				verdict: function* (
+					changes: readonly {
+						readonly set: {
+							readonly entity_id: Id<'entity'>;
+							readonly filing_id: Id<'tax_filing'>;
+						};
+					}[],
+					ctx: PolicyCtx<'tax_certificate', 'create'>
+				) {
+					const { tax_filing } = yield* ctx.query({
+						tax_filing: {
+							where: { id: { in: changes.map((c) => c.set.filing_id) } },
+							fields: ['entity_id', 'partner_id'],
+							limit: 10000
+						}
+					});
+					const held = tax_filing.rows;
+					return changes.every((c) => held.some((f) => f.id === c.set.filing_id)) &&
+						(yield* ownsScopedEntities(ctx, mode, [
+							...changes.map((c) => c.set.entity_id),
+							...held.flatMap((f) => (f.partner_id ? [f.entity_id, f.partner_id] : [f.entity_id]))
+						]))
+						? ctx.allow()
+						: yield* ctx.refuse('errors.entity_not_assigned');
+				}
+			}
 		},
 		obligation: {
 			...reads.obligation,

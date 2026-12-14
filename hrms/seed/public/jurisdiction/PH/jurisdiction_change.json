@@ -5594,7 +5594,9 @@
 				"BIR_1604C_ANNUAL_ALPHALIST": {
 					"description": "Submit BIR Form 1604-C and the validated Alphalist of Employees via eBIRForms/eFPS and eSubmission by 31 January.",
 					"name": "BIR Form 1604-C with the alphalist of employees",
-					"lookup": {},
+					"lookup": {
+						"form": "1604-C"
+					},
 					"references": [
 						{
 							"title": "BIR Form 1604-C guidelines; RR 2-98 s.2.79(B)(5)(b) as amended by RR 11-2018",
@@ -5614,7 +5616,41 @@
 				"BIR_2316_CERTIFICATE": {
 					"description": "Prepare, sign, and issue BIR Form 2316 (Certificate of Compensation Payment / Tax Withheld) to every employee by 31 January.",
 					"name": "BIR Form 2316 to every employee for the year",
-					"lookup": {},
+					"lookup": {
+						"form": "2316",
+						"year_of": "PAY_DATE",
+						"boxes": {
+							"salary": ["employment", "roster_entry", "leave_catalog_entry", "FINAL_PAID_DAY"],
+							"allowances": ["allowance_catalog", "PRIOR_DUTY"],
+							"overtime": ["overtime_catalog"],
+							"left_out": [
+								"loan_catalog_entry_repayment",
+								"claim_catalog_entry",
+								"statutory_contribution_catalog"
+							],
+							"review": ["adhoc_catalog_entry"],
+							"withholding": ["WTAX"],
+							"social": [
+								"SSS",
+								"SSS_MPF",
+								"HDMF",
+								"PHIC",
+								"UNION_DUES",
+								"PHIC_ADJUSTMENT",
+								"PHIC_REFUND"
+							],
+							"bonus": ["THIRTEENTH_MONTH_PAY", "CHRISTMAS_BONUS", "bonus"],
+							"benefits": [
+								"UNIFORM_ALLOWANCE",
+								"MEDICAL_ASSISTANCE",
+								"ACHIEVEMENT_AWARD",
+								"CHRISTMAS_GIFT",
+								"CBA_PRODUCTIVITY",
+								"OT_MEAL_ALLOWANCE"
+							],
+							"commission": ["COMMISSION"]
+						}
+					},
 					"references": [
 						{
 							"title": "RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12",
@@ -5634,7 +5670,9 @@
 				"BIR_2316_SUBSTITUTED_FILING_LIST": {
 					"description": "Submit signed duplicate copies of BIR Form 2316 and the Certified List of Employees Qualified for Substituted Filing to the BIR RDO by 28 February.",
 					"name": "Duplicate 2316s with the certified list for substituted filing",
-					"lookup": {},
+					"lookup": {
+						"form": "Substituted filing"
+					},
 					"references": [
 						{
 							"title": "RR 2-98 s.2.83.1 as amended by RR 11-2018 s.12",

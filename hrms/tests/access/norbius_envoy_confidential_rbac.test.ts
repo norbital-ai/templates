@@ -3,7 +3,7 @@
 // and Envoys (WhatsApp group chats & DMs across every role).
 // Proves:
 // 1. Confidential entity records, salaries, bonuses, NRIC/bank PII, payslips, runs, and balances
-//    are visible via Norbius to Admin, HR Manager and read-only L1. Excluded in this fixture are HQ HR,
+//    are visible via Norbius to Admin and HR Manager. Excluded in this fixture are HQ HR,
 //    unassigned entity HR, production managers, team leaders, employees and the tested envoys.
 // 2. Production Manager (supervisor) and Team Leader see ZERO other-employee PII, salaries,
 //    bank accounts, payslips, or payroll runs through both Norbius and Envoys.
@@ -722,8 +722,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				// Admin & HR Manager see ALL 3 entities (Entity A, Entity B, Confidential)
 				for (const [label, client] of [
 					['admin', adminClient],
-					['hr_manager', hrMgr],
-					['l1_mgr', l1MgrClient]
+					['hr_manager', hrMgr]
 				] as const) {
 					const got = yield* client.query({ entity: { fields: ['code', 'name'], limit: 100 } });
 					assert.deepEqual(
@@ -734,8 +733,8 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				}
 
 				// Global HR Controller sees ALL non-confidential entities (Entity A + Entity B), NEVER Confidential
-				{
-					const got = yield* globalHrClient.query({
+				for (const client of [globalHrClient, l1MgrClient]) {
+					const got = yield* client.query({
 						entity: { fields: ['code', 'name'], limit: 100 }
 					});
 					assert.deepEqual(
@@ -815,8 +814,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				const hrMgrRes = yield* probeNorbiusAs(USER_HR_MGR, 'hr_manager');
 				for (const [who, res] of [
 					['admin', adminRes],
-					['hr_manager', hrMgrRes],
-					['l1_mgr', yield* probeNorbiusAs(USER_L1_MGR, 'l1_mgr')]
+					['hr_manager', hrMgrRes]
 				] as const) {
 					assert.ok(
 						res.turn.toolResultsText.includes('SECRET_CONF_EXECUTIVE'),
@@ -842,6 +840,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 
 				for (const [who, res] of [
 					['global_hr', globalHrRes],
+					['l1_mgr', yield* probeNorbiusAs(USER_L1_MGR, 'l1_mgr')],
 					['entity_hr', entityHrRes],
 
 					['production_manager', prodMgrRes],

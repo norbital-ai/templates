@@ -97,14 +97,21 @@ export const yearReturn = (
 	const unplaced = new Set<string>();
 	const people = new Map<string, Map<string, BoxItem>>();
 	for (const slip of slips) {
-		const on = countedOn(rules, slip);
-		if (on.slice(0, 4) !== year) continue;
-		const month = Number(on.slice(5, 7)) - 1;
+		const date = countedOn(rules, slip);
 		const held = people.get(slip.employee_id) ?? new Map<string, BoxItem>();
-		people.set(slip.employee_id, held);
+
 		for (const line of Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown).lines) {
 			// what is carried to the next payslip is no pay of its own
-			if (line.party !== 'EMPLOYEE' || line.code === RECOVERY) continue;
+			if (
+				(line.party !== 'EMPLOYEE' && !boxOf.get(line.code)?.startsWith('employer_')) ||
+				line.code === RECOVERY
+			)
+				continue;
+			// A correction carries its original period. A newly agreed back payment is assessed in the signing period.
+			const on = rules.year_of === 'PERIOD' ? (line.period ?? date) : date;
+			if (on.slice(0, 4) !== year) continue;
+			const month = Number(on.slice(5, 7)) - 1;
+			people.set(slip.employee_id, held);
 			const own = boxOf.get(line.code) ?? boxOf.get(line.source);
 			if (own === undefined) {
 				unplaced.add(line.label);

@@ -4209,6 +4209,121 @@
 			"key": "text",
 			"record_label": "record.name"
 		},
+		"tax_certificate": {
+			"audit": true,
+			"fields": {
+				"certificate": {
+					"accept": [
+						"application/pdf"
+					],
+					"kind": "file",
+					"max": "20MiB"
+				},
+				"employee_id": {
+					"kind": "ref",
+					"to": "employee_profile"
+				},
+				"entity_id": {
+					"kind": "ref",
+					"to": "entity"
+				},
+				"filing_id": {
+					"kind": "ref",
+					"on_delete": "restrict",
+					"to": "tax_filing"
+				},
+				"version": {
+					"kind": "int",
+					"min": 1
+				},
+				"year": {
+					"kind": "text"
+				}
+			},
+			"record_label": "record.year + ' · ' + string(record.version)",
+			"unique": [
+				{
+					"fields": [
+						"filing_id",
+						"employee_id"
+					],
+					"name": "one_copy"
+				}
+			]
+		},
+		"tax_filing": {
+			"audit": true,
+			"fields": {
+				"archive": {
+					"accept": [
+						"application/zip"
+					],
+					"kind": "file",
+					"max": "100MiB"
+				},
+				"entity_id": {
+					"kind": "ref",
+					"to": "entity"
+				},
+				"filed_on": {
+					"kind": "date",
+					"optional": true
+				},
+				"fingerprint": {
+					"kind": "text"
+				},
+				"obligation_id": {
+					"kind": "ref",
+					"on_delete": "restrict",
+					"to": "obligation"
+				},
+				"partner_id": {
+					"kind": "ref",
+					"optional": true,
+					"to": "entity"
+				},
+				"receipt": {
+					"accept": [
+						"application/pdf",
+						"image/*"
+					],
+					"kind": "file",
+					"max": "20MiB",
+					"optional": true
+				},
+				"reference": {
+					"kind": "text",
+					"optional": true
+				},
+				"version": {
+					"kind": "int",
+					"min": 1
+				},
+				"year": {
+					"kind": "text"
+				}
+			},
+			"locks": {
+				"filed": {
+					"where": {
+						"filed_on": {
+							"is_null": false
+						}
+					}
+				}
+			},
+			"record_label": "record.year + ' · ' + string(record.version)",
+			"unique": [
+				{
+					"fields": [
+						"entity_id",
+						"year",
+						"version"
+					],
+					"name": "one_version"
+				}
+			]
+		},
 		"work_event": {
 			"audit": true,
 			"fields": {

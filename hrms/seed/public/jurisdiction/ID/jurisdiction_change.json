@@ -5029,7 +5029,33 @@
 				"PPH21_BPA1_YEAR_END": {
 					"description": "Generate and deliver annual Bukti Potong 1721-A1 (BPA1) tax certificates to all active employees by 31 January of the following year.",
 					"name": "BPA1 batch for the tax year (leavers have their own exit task)",
-					"lookup": {},
+					"lookup": {
+						"form": "BPA1",
+						"year_of": "PAY_DATE",
+						"boxes": {
+							"salary": ["employment", "roster_entry", "leave_catalog_entry"],
+							"allowances": ["allowance_catalog"],
+							"overtime": ["overtime_catalog", "EXTENSION", "FULL_SHIFT"],
+							"left_out": [
+								"loan_catalog_entry_repayment",
+								"claim_catalog_entry",
+								"statutory_contribution_catalog"
+							],
+							"review": ["adhoc_catalog_entry"],
+							"withholding": ["PPH21"],
+							"social": ["JHT", "JP"],
+							"bonus": ["THR", "THR_HOLIDAY", "BONUS_THR"],
+							"benefits": ["NATURA"],
+							"tax_support": ["PPH21_DTP", "PPH21_EMPLOYER_BORNE"],
+							"employer_insurance": [
+								"JKK_EMPLOYER",
+								"JKM_EMPLOYER",
+								"KESEHATAN_EMPLOYER",
+								"EMPLOYER_PAID_BENEFIT"
+							],
+							"employer_tax": ["PPH21_EMPLOYER_BORNE_EMPLOYER"]
+						}
+					},
 					"references": [
 						{
 							"title": "PER-11/PJ/2025",

@@ -86,6 +86,8 @@ export default automation({
 		);
 		// For ON_CYCLE recovery tasks (`recovery:<employment>:<period>`), verify the employment's own pay group has no active run
 		const candidateObligations = obligation.rows.filter((row) => {
+			if (row.occurrence_key.startsWith('recovery:RUN:'))
+				return runs.some((run) => row.occurrence_key === 'recovery:RUN:' + run.id);
 			const [, , period, sourceRunId] = row.occurrence_key.split(':');
 			if (sourceRunId !== undefined) return deletedOffCycleIds.has(sourceRunId);
 			return period !== undefined && deletedOnCycleEntityPeriods.has(`${row.entity_id}/${period}`);

@@ -1,5 +1,75 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'annual.held': 'Submitted for approval.',
+	'annual.closed': 'Annual task completed.',
+	'annual.my': 'My tax statements',
+	'annual.empty': 'Your statements will appear here once HR issues them.',
+	'annual.loading': 'Loading statements…',
+	'annual.version': 'Version',
+	'annual.title': 'Annual tax reporting',
+	'annual.preview': 'Review payroll',
+	'annual.refresh': 'Refresh',
+	'annual.details': 'Detailed report',
+	'annual.employer': 'Employer filing',
+	'annual.employee': 'Employee copies',
+	'annual.receipt': 'Filing receipt',
+	'annual.generate': 'Generate package',
+	'annual.amend': 'Create revision',
+	'annual.confirm': 'Confirm filing',
+	'annual.download': 'Download archive',
+	'annual.year': 'Income year',
+	'annual.people': 'Employees',
+	'annual.pay': 'Pay and benefits',
+	'annual.tax': 'Tax withheld',
+	'annual.slips': 'Paid payslips',
+	'annual.skip': 'Separate reporting',
+	'annual.ready': 'Ready for HR review',
+	'annual.issues': 'Checks to resolve',
+	'annual.template': 'Additional details',
+	'annual.import': 'Import details',
+	'annual.ack': 'I checked all payroll groups, benefits, exclusions and prior payments.',
+	'annual.pending': 'Working…',
+	'annual.upload': 'Select approved PDFs',
+	'annual.distribute': 'Issue privately',
+	'annual.hint':
+		'Use the employee number as the PDF filename. Verify every match below. Only the linked employee will receive that copy in self-service.',
+	'annual.number': 'Acknowledgement reference',
+	'annual.date': 'Filed on',
+	'annual.add': 'Attach receipt',
+	'annual.recorded': 'Receipt recorded',
+	'annual.issued': 'Issued to self-service',
+	'annual.review':
+		'Review each employee and correct payroll at source. Use Additional details for amounts or dates outside payroll.',
+	'annual.unchanged': 'These inputs already match the latest archive.',
+	'annual.changed':
+		'Inputs differ from the latest archive. Import Additional details from the latest archive to restore previous entries before making changes.',
+	'annual.history': 'Version history',
+	'annual.saved': 'Package archived. No filing or distribution has taken place.',
+	'annual.restricted':
+		'This group is part of a combined return. An authorised reviewer must open the main employer with access to both groups.',
+	'annual.complete':
+		'This confirms a filing made outside HRMS. The acknowledgement will be locked.',
+	'annual.recheck': 'Payroll changed. Refresh and review the figures again.',
+	'annual.scope': 'Combined employer',
+	'annual.more': 'Show all',
+	'annual.less': 'Show fewer',
+	'annual.approve': 'I verified these PDFs and their recipients.',
+	'annual.unfiled': 'Awaiting receipt',
+	'annual.close': 'Complete annual task',
+	'annual.confirmIssue':
+		'Each approved PDF becomes visible to its recipient. An issued copy cannot be recalled.',
+	'annual.unauthorised':
+		'Check the PDF names and the recipient list. Each file must match one eligible employee.',
+	'annual.onfile': 'View receipt',
+	'annual.error': 'Report unavailable. Check access and retry.',
+
+	'models.tax_filing.description': 'An archived annual return and its filing receipt.',
+	'models.tax_certificate.description': 'One issued employee tax statement.',
+	'errors.tax_scope':
+		'Check the tax year, version, employee and employer access. Reload the return before retrying.',
+	'errors.tax_receipt':
+		'Attach the acknowledgement, enter its reference and use the actual filing date.',
+
 	'errors.payslip_paid_run': 'A paid run cannot accept another payslip.',
 	'app.payroll.confirm_request': 'Submit run {number} for {period} for payment status approval?',
 	'app.payroll.request_paid': 'Request approval to mark as paid',
@@ -1260,32 +1330,6 @@ export default messages({
 		'An earlier-period payroll correction left an amount owed after the employee’s final payslip ended at zero. Recover the balance outside payroll (for example by demand letter), attach proof, and mark this task Completed so no future run attempts recovery again.',
 	'obligation.guidance.sync_failure':
 		'An entitlement or ledger rule could not evaluate for this record. Check the employee’s contract terms, statutory parameters, or the law rule under Settings, then save again to re-sync.',
-	'obligation.tax.form.IR8A': 'IR8A file for IRAS',
-	'obligation.tax.form.EA': 'Form EA for each employee',
-	'obligation.tax.form.CP8D': 'CP8D file for LHDN',
-	'obligation.tax.yearly': 'Filled in from {year}’s paid payslips.',
-	'obligation.tax.download': 'Download',
-	'obligation.tax.report': 'Detailed report',
-	'obligation.tax.still_needed': 'Check before filing',
-	'obligation.tax.no_boxes':
-		'This country’s rules do not say which pay goes in which box of the form. Add the boxes to the form’s duty under Settings.',
-	'obligation.tax.unplaced':
-		'These pay items have no box on the form: {items}. Add each to a box of the form’s duty under Settings.',
-	'obligation.tax.nobody': 'Nobody has a paid payslip for {year} here.',
-	'obligation.tax.gap.id_singapore': 'No NRIC or FIN',
-	'obligation.tax.gap.id_malaysia': 'No identity card or passport number',
-	'obligation.tax.gap.born': 'No date of birth',
-	'obligation.tax.gap.gender': 'No gender',
-	'obligation.tax.gap.bonus':
-		'Paid a bonus: where it was not contractual, add the day it was paid (column Q)',
-	'obligation.tax.gap.cleared': 'Left out, as IRAS cleared them on leaving',
-	'obligation.tax.gap.tin': 'Tax was deducted but there is no tax number',
-	'obligation.tax.gap.marital': 'No marital status, so filed as single',
-	'obligation.tax.gap.ends': 'No retirement, contract or work pass date',
-	'obligation.tax.gap.employer_number':
-		'Add the company’s LHDN employer number (E number) to its statutory parameters.',
-	'obligation.tax.gap.officer':
-		'Add who signs the tax forms, and the company’s telephone, to its statutory parameters.',
 	'kiosk.organization_initials_fallback': 'HR',
 	'overview.direction_net': 'net',
 	'overview.direction_base': 'base',

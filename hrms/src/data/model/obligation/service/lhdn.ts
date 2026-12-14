@@ -2,7 +2,7 @@ import { numberOf, type Json, type JsonObject } from '../../../../lib/foundation
 import { at, text, type TaxPerson } from './tax_people.js';
 import { boxTotal } from './tax_return.js';
 
-const EMPLOYMENT_BOXES = ['B1a', 'B1b', 'B1c', 'B2', 'B6'] as const;
+const EMPLOYMENT_BOXES = ['B1a', 'B1b', 'B1c', 'B1d', 'B1e', 'B3', 'B4', 'B2', 'B6'] as const;
 
 /** What a person was paid that their tax counts: every box of section B. */
 export const grossOf = (person: TaxPerson): number =>

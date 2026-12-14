@@ -6,6 +6,7 @@ import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
+import { idOf } from '../../src/lib/reads.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import {
 	EMPLOYMENT,
@@ -38,6 +39,7 @@ import {
 	stintOver,
 	syncAll,
 	uuid,
+	withSecond,
 	withSister
 } from '../kit.ts';
 
@@ -409,6 +411,50 @@ describe('someone no on-cycle run pays any more', () => {
 		}
 	);
 
+	it.live('collects two final shortfalls in one task, blocked until both slips are paid', () => {
+		const from = stintOver(
+			withSecond(rostered(['2026-02', '2026-03']), true),
+			'2026-01-01',
+			'2026-03-31'
+		);
+		return Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			yield* admin.act({
+				'adhoc_catalog_entry.create': [EMPLOYMENT, idOf('employment', uuid(906))].map(
+					(employment_id) => ({
+						entity_id: ENTITY,
+						employment_id,
+						catalog_code: 'BONUS',
+						description: 'Paid by mistake',
+						quantity: '4000',
+						unit: 'MONEY' as const,
+						incurred_on: PlainDate.make('2026-02-20')
+					})
+				)
+			});
+			yield* t.run_due();
+			yield* pay(t, '2026-02');
+			const { adhoc_catalog_entry } = yield* storedQuery(t, { adhoc_catalog_entry: { limit: 10 } });
+			yield* admin.act({
+				'adhoc_catalog_entry.delete': adhoc_catalog_entry.rows.map((target) => ({ target }))
+			});
+			yield* t.run_due();
+			const draft = yield* run(t, '2026-03');
+			const { obligation } = yield* storedQuery(t, { obligation: { limit: 500 } });
+			const tasks = obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:'));
+			assert.equal(tasks.length, 1);
+			const target = tasks[0];
+			assert.ok(target);
+			assert.equal(target.occurrence_key, 'recovery:RUN:' + draft.id);
+			const close = () =>
+				admin.act({ 'obligation.update': [{ target, set: { state: 'FULFILLED' } }] });
+			assert.ok(yield* Effect.flip(close()));
+			yield* admin.act({ 'payroll_run.update': [{ target: draft, set: { state: 'PAID' } }] });
+			yield* t.run_due();
+			yield* close();
+		}).pipe(Effect.provide(workspace({ seed: from, now: at('2026-03') })));
+	});
 	it.live('what they still owe after their last payslip is one task for HR', () => {
 		const from = stintOver(rostered(['2026-02', '2026-03']), '2026-01-01', '2026-03-31');
 		return Effect.gen(function* () {

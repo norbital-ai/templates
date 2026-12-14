@@ -22,6 +22,8 @@ const BOX_NAMES: Readonly<Record<string, string>> = {
 	donations: 'Donations',
 	mosque_fund: 'Mosque Building Fund'
 };
+const itemsForSG = (tax: TaxYear) =>
+	tax.people.some((p) => p.items.some((i) => i.box === 'cpf' || i.box === 'mosque_fund'));
 const ORDER = Object.keys(BOX_NAMES);
 
 /**
@@ -41,6 +43,7 @@ export const reportOf = (tax: TaxYear): XlsxWorkbook => {
 		...MONTHS.map((header) => ({ header, width: 11 })),
 		{ header: 'Total', width: 13 }
 	];
+	const sg = itemsForSG(tax);
 	for (const person of tax.people) {
 		const boxes = [...new Set(person.items.map((item) => item.box))].toSorted(
 			(a, b) =>
@@ -49,7 +52,12 @@ export const reportOf = (tax: TaxYear): XlsxWorkbook => {
 				a.localeCompare(b)
 		);
 		for (const box of boxes) {
-			const name = box === LEFT_OUT ? 'Not on the form' : (BOX_NAMES[box] ?? box);
+			const name =
+				box === LEFT_OUT
+					? 'Not on the form'
+					: sg
+						? (BOX_NAMES[box] ?? box)
+						: box.replaceAll('_', ' ');
 			for (const item of person.items.filter((one) => one.box === box))
 				sheet.addRow([
 					person.number,

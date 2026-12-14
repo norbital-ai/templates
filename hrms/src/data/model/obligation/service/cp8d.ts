@@ -76,18 +76,23 @@ export const cp8dLine = (
 		at(person.employment, 'terms', 'employer_bears_income_tax') === true ? '1' : '2',
 		whole(child.count),
 		whole(child.relief),
-		whole(grossOf(person)),
-		'', // benefits in kind, living accommodation and share options: HRMS pays none
-		'',
-		'',
+		whole(
+			grossOf(person) -
+				boxTotal(person.items, 'B3') -
+				boxTotal(person.items, 'B4') -
+				boxTotal(person.items, 'B1e')
+		),
+		whole(boxTotal(person.items, 'B3')),
+		whole(boxTotal(person.items, 'B4')),
+		whole(boxTotal(person.items, 'B1e')),
 		whole(boxTotal(person.items, 'F')),
-		'', // what an employee declares on Form TP1
-		'',
+		whole(boxTotal(person.items, 'D5a')),
+		exact(boxTotal(person.items, 'D5b')),
 		whole(takenOf(person, 'E1')),
 		exact(takenOf(person, 'D3')),
 		exact(takenOf(person, 'D1')),
 		exact(takenOf(person, 'D2')),
-		'', // medical insurance taken from pay
+		whole(boxTotal(person.items, 'medical_insurance')),
 		whole(takenOf(person, 'E2'))
 	]
 		.map((field) => field.replaceAll(/[|\r\n]/g, ' '))

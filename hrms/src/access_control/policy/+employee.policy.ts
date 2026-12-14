@@ -23,6 +23,7 @@ export default policy({
 	description: 'Read and maintain only the profile linked to the signed-in member.',
 	capabilities: { apps: ['hr_employee'] },
 	grants: {
+		tax_certificate: { outputs: { personal: { where: { employee_id: { is: OWN_EMPLOYEE } } } } },
 		employee_profile: {
 			outputs: {
 				default: {

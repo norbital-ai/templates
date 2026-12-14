@@ -25,7 +25,7 @@
 	import { lawChain } from '../../../lib/ui/settings/law_save.js';
 	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import TaxFormSection from './tax_form.svelte';
-	import { formOf } from './service/tax_forms.js';
+	import { formOf } from './service/annual.js';
 
 	let { view, ctx }: { view: RecordView<'obligation'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
@@ -103,7 +103,9 @@
 		const head = lawHead?.current?.jurisdiction.rows[0];
 		const chain = lawRead?.current?.jurisdiction_change.rows;
 		if (head === undefined || chain === undefined) return undefined;
-		const day = record?.due_on ?? clock.today;
+		const day = record?.occurrence_key.startsWith('ANNUAL:')
+			? record.occurrence_key.split(':')[1] + '-12-31'
+			: (record?.due_on ?? clock.today);
 		return lawsOf({ jurisdiction: [jsonObject(head)], jurisdiction_change: chain.map(jsonObject) })(
 			head.code,
 			day
@@ -120,6 +122,7 @@
 	});
 	const guidance = $derived.by(() => {
 		if (record === null) return null;
+		if (record.occurrence_key.startsWith('ANNUAL:')) return null;
 		const effectDesc = matchedEffect?.description;
 		if (typeof effectDesc === 'string' && effectDesc.trim() !== '') return effectDesc.trim();
 		const key = record.occurrence_key;
@@ -136,7 +139,9 @@
 		return null;
 	});
 	const references = $derived(
-		Array.isArray(matchedEffect?.references) && matchedEffect.references.length > 0
+		!record?.occurrence_key.startsWith('ANNUAL:') &&
+			Array.isArray(matchedEffect?.references) &&
+			matchedEffect.references.length > 0
 			? matchedEffect.references
 			: null
 	);
@@ -145,6 +150,7 @@
 	const finishable = $derived(
 		view.mode !== 'create' &&
 			view.record.state === 'OPEN' &&
+			!view.record.occurrence_key.startsWith('ANNUAL:') &&
 			[
 				...(view.capabilities?.moves['state'] ?? []),
 				...(view.capabilities?.proposal_moves['state'] ?? [])
@@ -282,7 +288,18 @@
 						</Section>
 					{/if}
 					{#if law !== undefined && form !== null && record.due_on !== null}
-						<TaxFormSection {ctx} {form} {law} entity={record.entity_id} due_on={record.due_on} />
+						{#key record.id}
+							<TaxFormSection
+								{ctx}
+								{law}
+								entity={record.entity_id}
+								due_on={record.due_on}
+								task={record.id}
+								revision={record.revision}
+								state={record.state}
+								occurrence={record.occurrence_key}
+							/>
+						{/key}
 					{/if}
 					<Section
 						name="obligation_details"
@@ -291,7 +308,7 @@
 						icon="lucide:clipboard-check"
 					>
 						<Grid minimum="compact">
-							{#each ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'] as name (name)}<Field
+							{#each record.occurrence_key.startsWith('ANNUAL:') ? ['title', 'due_on', 'fulfilled_on'] : ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'] as name (name)}<Field
 									{ctx}
 									{name}
 								/>{/each}

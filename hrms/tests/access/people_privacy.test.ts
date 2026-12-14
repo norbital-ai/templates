@@ -17,6 +17,7 @@ import {
 	agreedTerms,
 	endStint,
 	leaveCreate,
+	lawWith,
 	pack,
 	packTerms,
 	query,
@@ -476,6 +477,112 @@ describe('people outside HR', () => {
 			Object.entries(l1.rows).map(([model, row]) => [model, [...(twoRows[model] ?? []), row]])
 		)
 	};
+	it.live(
+		'isolates confidential obligations, profiles, contracts, rosters and payroll including nested slips',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* pay(t, '2026-08');
+				yield* pay(t, '2026-08', theirs(PAY_GROUP), theirs(ENTITY));
+				const read = {
+					employee_profile: { fields: ['name', 'identity_number', 'bank'], limit: 100 },
+					employment: { fields: ['entity_id', 'employee_id'], limit: 100 },
+					contract_terms: { fields: ['employment_id', 'rate'], limit: 100 },
+					roster_entry: { fields: ['employment_id'], limit: 100 },
+					obligation: { fields: ['title', 'occurrence_key'], limit: 100 },
+					payroll_run: {
+						fields: ['entity_id'],
+						payslips: { fields: ['net_pay', 'employee_id'], limit: 100 },
+						limit: 100
+					},
+					payslip: { fields: ['employee_id', 'net_pay'], limit: 100 }
+				} as const;
+				const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(98) }));
+				const full = yield* query(t, hr, read);
+				const markers = [
+					'restricted-example',
+					theirs(ENTITY),
+					theirs(EMPLOYMENT),
+					theirs(uuid(4)),
+					'900909-09-0909'
+				];
+				for (const marker of markers) assert.ok(JSON.stringify(full).includes(marker), marker);
+				assert.ok(full.roster_entry.rows.some((r) => r.employment_id === theirs(EMPLOYMENT)));
+				for (const caller of [
+					yield* t.as(yield* t.sign_in('hr.controller@example.test')),
+					yield* t.as(yield* t.sign_in(l1.email)),
+					yield* t.as(t.member(['entity_hr_controller'], { id: uuid(97) }))
+				]) {
+					const visible = yield* query(t, caller, read);
+					for (const marker of markers)
+						assert.ok(!JSON.stringify(visible).includes(marker), marker);
+				}
+			}).pipe(
+				Effect.provide(
+					workspace({
+						now: NOW,
+						seed: {
+							...withL1,
+							entity: (twoRows.entity ?? []).map((row) =>
+								row.id === theirs(ENTITY) ? { ...row, confidential: true } : row
+							),
+							obligation: [
+								{
+									id: uuid(994),
+									entity_id: theirs(ENTITY),
+									occurrence_key: 'restricted-example',
+									title: 'restricted-example'
+								}
+							]
+						}
+					})
+				)
+			)
+	);
+	it.live(
+		'raises one task per duty and run when every payslip triggers two independent checks',
+		() => {
+			const review = (name: string) => ({
+				name,
+				description: 'Review the affected payslips.',
+				source_collection: 'payslip',
+				events: ['create'],
+				target_collection: 'obligation',
+				target_action: 'create',
+				reads: {},
+				lookup: { title: name },
+				effects:
+					"return [{entity_id:ctx.entry.entity_id,employee_id:ctx.entry.employee_id,employment_id:ctx.entry.employment_id,title:ctx.lookup.title,due_on:'2026-09-09',occurrence_key:ctx.lookup.title+':'+ctx.entry.id}];"
+			});
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const run = yield* pay(t, '2026-08');
+				const { obligation, payslip } = yield* storedQuery(t, {
+					obligation: { limit: 100 },
+					payslip: { limit: 100 }
+				});
+				assert.ok(payslip.rows.length > 1);
+				for (const name of ['WAGE', 'DEDUCTION']) {
+					const checks = obligation.rows.filter((row) => row.occurrence_key.includes(name));
+					assert.equal(checks.length, 1);
+					const task = checks[0];
+					assert.ok(task);
+					assert.ok(task.occurrence_key.endsWith(':RUN:' + run.id));
+					assert.equal(task.employee_id, null);
+					assert.equal(task.due_on, '2026-09-09');
+				}
+			}).pipe(
+				Effect.provide(
+					workspace({
+						now: NOW,
+						seed: lawWith(seedRows, {
+							registered_effect: { WAGE: review('WAGE'), DEDUCTION: review('DEDUCTION') }
+						})
+					})
+				)
+			);
+		}
+	);
 	it.live('an L1 manager can read pay across companies and cannot change payroll', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;

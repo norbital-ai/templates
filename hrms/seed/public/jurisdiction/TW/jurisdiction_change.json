@@ -3059,12 +3059,33 @@
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得稅法 §92(1): Files the annual withholding statements for the preceding tax year by the end of January.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File annual withholding tax statements (扣繳憑單) with Taxation Bureau',\n due_on: month_end(add_months(end, 1)),\n occurrence_key: 'ANNUAL_WITHHOLDING_STATEMENTS:' + ctx.entry.entity_id + ':' + year\n}];",
-					"description": "File annual salary withholding tax statements (扣繳暨免扣繳憑單) for the prior tax year by 31 January."
+					"description": "File annual salary withholding tax statements (扣繳暨免扣繳憑單) for the prior tax year by 31 January.",
+					"lookup": {
+						"form": "Annual statement"
+					}
 				},
 				"WITHHOLDING_CERTIFICATE_ISSUE": {
 					"name": "Withholding certificates issued to employees",
 					"lookup": {
-						"days": 10
+						"days": 10,
+						"form": "Withholding certificate",
+						"year_of": "PAY_DATE",
+						"boxes": {
+							"salary": ["employment", "roster_entry", "leave_catalog_entry"],
+							"allowances": ["allowance_catalog"],
+							"overtime": ["overtime_catalog"],
+							"left_out": [
+								"loan_catalog_entry_repayment",
+								"claim_catalog_entry",
+								"statutory_contribution_catalog"
+							],
+							"review": ["adhoc_catalog_entry"],
+							"withholding": ["INCOME_TAX", "INCOME_TAX_NON_RESIDENT", "INCOME_TAX_BONUS"],
+							"social": ["LI", "EI", "NHI", "NHI_SUPPLEMENT", "NHI_PART_TIME"],
+							"bonus": ["BONUS"],
+							"pension": ["LABOR_PENSION"],
+							"separate_tax": ["SEVERANCE_TAX", "SEVERANCE_TAX_NON_RESIDENT"]
+						}
 					},
 					"references": [
 						{

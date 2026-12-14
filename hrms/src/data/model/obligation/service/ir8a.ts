@@ -36,7 +36,11 @@ const serialOf = (day: string): number =>
 type Cell = string | number;
 
 /** A person's row of the form, by column. Income is cut to the dollar and a deduction rounded up to it, on the year's sum. */
-export const ir8aRow = (person: TaxPerson, record: number): Readonly<Record<string, Cell>> => {
+export const ir8aRow = (
+	person: TaxPerson,
+	record: number,
+	extra: Record<string, string> = {}
+): Readonly<Record<string, Cell>> => {
 	const income = (box: string) => Math.floor(cents(boxTotal(person.items, box)));
 	const deduction = (box: string) => Math.ceil(cents(0 - boxTotal(person.items, box)));
 	const id = text(person.profile.identity_number).toUpperCase();
@@ -60,6 +64,11 @@ export const ir8aRow = (person: TaxPerson, record: number): Readonly<Record<stri
 		M: person.left === null ? null : serialOf(person.left),
 		O: income('salary'),
 		P: income('bonus'),
+		Q:
+			extra['Bonus date or Contractual'] && extra['Bonus date or Contractual'] !== 'Contractual'
+				? serialOf(extra['Bonus date or Contractual'])
+				: null,
+		S: extra['Fee approval date'] ? serialOf(extra['Fee approval date']) : null,
 		R: income('director_fees'),
 		U: income('allowances'),
 		V: income('commission'),
@@ -88,7 +97,11 @@ const escaped = (value: string) =>
  * IRAS's template with these people's rows in it. The file is locked, styled and checked by IRAS, and a spreadsheet
  * library that rewrites it loses its drop-down lists: the rows go into the sheet as it stands.
  */
-export const fillIr8a = (template: Uint8Array, people: readonly TaxPerson[]): Uint8Array => {
+export const fillIr8a = (
+	template: Uint8Array,
+	people: readonly TaxPerson[],
+	extra: Record<string, Record<string, string>> = {}
+): Uint8Array => {
 	const files = unzipSync(template);
 	const part = (name: string) => {
 		const bytes = files[name];
@@ -100,7 +113,7 @@ export const fillIr8a = (template: Uint8Array, people: readonly TaxPerson[]): Ui
 	const added: string[] = [];
 	const values = new Map<string, Cell>(
 		people.flatMap((person, index) =>
-			Object.entries(ir8aRow(person, index + 1)).map(
+			Object.entries(ir8aRow(person, index + 1, extra[person.id])).map(
 				([column, value]) => [`${column}${FIRST_ROW + index}`, value] as const
 			)
 		)

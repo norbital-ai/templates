@@ -6888,6 +6888,11 @@
 					"financial_services": {
 						"type": "boolean",
 						"description": "Whether the entity is in the financial services sector for MOM EP and S Pass qualifying salary floors. Customer input."
+					},
+					"annual_filing_partner": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Reciprocal company code for two payroll partitions of the same registered employer. The standard partition owns the return."
 					}
 				}
 			},

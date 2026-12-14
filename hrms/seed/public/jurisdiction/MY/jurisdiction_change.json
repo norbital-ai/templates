@@ -2032,7 +2032,11 @@
 								"PAYEE_PAYMENT",
 								"STATUTORY_REFUND",
 								"STATUTORY_ADJUSTMENT"
-							]
+							],
+							"B3": ["benefits_in_kind"],
+							"B4": ["living_accommodation"],
+							"B1e": ["share_gains"],
+							"B1d": ["employer_income_tax"]
 						},
 						"earlier_years": {
 							"B1a": "B2",

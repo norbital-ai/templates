@@ -2452,7 +2452,25 @@
 					"description": "Submit the annual employer PIT finalisation dossier (Form 05/QTT-TNCN and appendices) via eTax by the last day of the 3rd month after the calendar year.",
 					"lookup": {
 						"title": "File annual PIT finalisation return (Form 05/QTT-TNCN) and schedules",
-						"month_offset": 3
+						"month_offset": 3,
+						"form": "05/QTT-TNCN",
+						"year_of": "PAY_DATE",
+						"boxes": {
+							"salary": ["employment", "roster_entry", "leave_catalog_entry"],
+							"allowances": ["allowance_catalog"],
+							"overtime": ["overtime_catalog"],
+							"left_out": [
+								"loan_catalog_entry_repayment",
+								"claim_catalog_entry",
+								"statutory_contribution_catalog"
+							],
+							"review": ["adhoc_catalog_entry"],
+							"withholding": ["PIT"],
+							"social": ["SI", "HI", "UI"],
+							"bonus": ["BONUS"],
+							"pension": ["PIT_PENSION_DEDUCTION"],
+							"union": ["UNION_DUES"]
+						}
 					},
 					"references": [
 						{
