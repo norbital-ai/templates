@@ -1039,36 +1039,30 @@
 		{#if tradeError}<p class="mt-2 text-xs text-destructive">{tradeError}</p>{/if}
 	</Section>
 {/snippet}
-{#snippet printSection(form: FormState)}
+{#snippet printDetails(form: FormState)}
 	{@const editable = canEditOrderField(form, 'print_values')}
 	{@const layout = contractLayout(form)}
 	{#if layout}
-		<Section
-			name="document_details"
-			icon="lucide:file-text"
-			title={ctx.t('models.orders.fields.print_values')}
-		>
-			{#if editable}
-				<PrintDetails
-					{ctx}
-					{layout}
-					scope="order"
-					mode="edit"
-					value={printValuesOf(form.get('print_values'))}
-					on_change={(next) => form.set('print_values', next)}
-					id="order-print-values"
-					disabled={form.pending}
-				/>
-			{:else}
-				<PrintDetails
-					{ctx}
-					{layout}
-					scope="order"
-					mode="readonly"
-					value={printValuesOf(form.get('print_values'))}
-				/>
-			{/if}
-		</Section>
+		{#if editable}
+			<PrintDetails
+				{ctx}
+				{layout}
+				scope="order"
+				mode="edit"
+				value={printValuesOf(form.get('print_values'))}
+				on_change={(next) => form.set('print_values', next)}
+				id="order-print-values"
+				disabled={form.pending}
+			/>
+		{:else}
+			<PrintDetails
+				{ctx}
+				{layout}
+				scope="order"
+				mode="readonly"
+				value={printValuesOf(form.get('print_values'))}
+			/>
+		{/if}
 	{/if}
 {/snippet}
 
@@ -1098,17 +1092,17 @@
 		!form.dirty &&
 		(!quote?.warehouse || fifoCosts.length > 0)}
 	{@const attention = failure || creditWarn || orderReleases.length > 0 || costWarning}
-	<div class="flex h-8 min-w-0 items-center pointer-coarse:h-11" role="status">
-		{#if attention || showEstimate}
-			{@const label =
-				failure?.message ??
-				(creditWarn?.held
-					? ctx.t('component.order_credit_hold')
-					: creditWarn || orderReleases.length > 0
-						? ctx.t('component.review_credit')
-						: costWarning
-							? ctx.t('component.below_inventory_cost')
-							: ctx.t('stock.fifo.title'))}
+	{#if attention || showEstimate}
+		{@const label =
+			failure?.message ??
+			(creditWarn?.held
+				? ctx.t('component.order_credit_hold')
+				: creditWarn || orderReleases.length > 0
+					? ctx.t('component.review_credit')
+					: costWarning
+						? ctx.t('component.below_inventory_cost')
+						: ctx.t('stock.fifo.title'))}
+		<div class="flex h-8 min-w-0 items-center pointer-coarse:h-11" role="status">
 			<Popover.Root>
 				<Popover.Trigger
 					class={[
@@ -1262,8 +1256,8 @@
 					</Stack>
 				</Popover.Content>
 			</Popover.Root>
-		{/if}
-	</div>
+		</div>
+	{/if}
 {/snippet}
 {#snippet syncFooter()}
 	{#if view.mode !== 'create' && view.record.kingdee?.owner_verified === false && view.record.kingdee.status !== 'void'}
@@ -2014,6 +2008,20 @@
 						</Grid>
 					</Section>
 					{@render tradeSection(form)}
+					<Section
+						name="paperwork"
+						icon="lucide:file-text"
+						title={ctx.t('section.order_paperwork')}
+					>
+						<Grid gap="md" minimum="compact">
+							<Field {ctx} name="document_language" />
+							<Field {ctx} name="valid_from">
+								{#snippet editor(field)}{@render validity(form, field)}{/snippet}
+							</Field>
+						</Grid>
+						{@render printDetails(form)}
+						<Field {ctx} name="notes" wide />
+					</Section>
 				{/if}
 				<Section
 					name="lines"
@@ -2039,22 +2047,6 @@
 						{/snippet}
 					</OrderLineBook>
 				</Section>
-				{#if commercial}
-					<Section
-						name="paperwork"
-						icon="lucide:file-text"
-						title={ctx.t('section.order_paperwork')}
-					>
-						<Grid gap="md" minimum="compact">
-							<Field {ctx} name="document_language" />
-							<Field {ctx} name="valid_from">
-								{#snippet editor(field)}{@render validity(form, field)}{/snippet}
-							</Field>
-							<Field {ctx} name="notes" wide />
-						</Grid>
-					</Section>
-					{@render printSection(form)}
-				{/if}
 			{/snippet}
 		</Form>
 	</RecordShell>
