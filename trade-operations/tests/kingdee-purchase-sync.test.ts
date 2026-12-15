@@ -294,23 +294,23 @@ it.live('a Kingdee PO edit racing ours makes ours read again and land on top of 
 	})
 );
 
-it.live('an audited PO refuses a local line change, which returns to the PO’s terms', () =>
+it.live('an audited PO amends into a new Kingdee version when a line changes', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedPurchase(undefined, true);
-		// audited in Kingdee, and not read here yet
 		s.setHeader({ checker: '42', checked_on: '2026-10-11' });
+		yield* s.pull;
+		expect((yield* s.read()).orders.rows[0]?.kingdee?.status).toBe('issued');
 		yield* s.setQuantity(s.purchase.line, '15');
 		yield* s.t.deliver();
-		expect(s.entries().map((row) => sameDecimal(String(row.quantity), '10'))).toEqual([true]);
-		expect((yield* s.read()).order_lines.rows[0]?.$sync?.kingdee?.status).toBe('failed');
+		expect(s.entries().map((row) => sameDecimal(String(row.quantity), '15'))).toEqual([true]);
+		expect(
+			s.fixture.tables.POOrder?.find((row) => row.fid === s.fid() && !row.archive)?.version
+		).toBe('001');
+		expect(s.fixture.tables.ICOrderAlter).toHaveLength(1);
 		yield* s.pull;
 		const { orders, order_lines } = yield* s.read();
-		expect(sameDecimal(order_lines.rows[0]?.quantity, '10')).toBe(true);
-		// once it is, the change is refused as it is made
-		expect(orders.rows[0]?.kingdee?.status).toBe('issued');
-		expect(yield* Effect.flip(s.setQuantity(s.purchase.line, '15'))).toMatchObject({
-			key: 'errors.po_audited'
-		});
+		expect(orders.rows[0]?.kingdee?.version).toBe('001');
+		expect(sameDecimal(order_lines.rows[0]?.quantity, '15')).toBe(true);
 	})
 );
 
@@ -650,25 +650,26 @@ it.live(
 		})
 );
 
-it.live('a commercial manager cannot delete a linked PO header, and its audited lines stay', () =>
-	Effect.gen(function* () {
-		const s = yield* syncedPurchase();
-		const manager = yield* s.t.as(s.t.member(['manager']));
-		expect(
-			yield* Effect.flip(
-				manager.act({ 'orders.delete': [{ target: yield* s.t.at('orders', s.purchase.order) }] })
-			)
-		).toMatchObject({ _tag: 'ActRefused', key: 'errors.order_sealed' });
-		s.setHeader({ checker: '42', checked_on: '2026-10-11' });
-		yield* s.pull;
-		expect(
-			yield* Effect.flip(
-				manager.act({
+it.live(
+	'a commercial manager cannot delete a linked PO header, while unshipped lines can be removed',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* syncedPurchase();
+			const manager = yield* s.t.as(s.t.member(['manager']));
+			expect(
+				yield* Effect.flip(
+					manager.act({ 'orders.delete': [{ target: yield* s.t.at('orders', s.purchase.order) }] })
+				)
+			).toMatchObject({ _tag: 'ActRefused', key: 'errors.order_sealed' });
+			s.setHeader({ checker: '42', checked_on: '2026-10-11' });
+			yield* s.pull;
+			committed(
+				'order_lines',
+				yield* manager.act({
 					'order_lines.delete': [{ target: yield* s.t.at('order_lines', s.purchase.line) }]
 				})
-			)
-		).toMatchObject({ _tag: 'ActRefused', key: 'errors.po_audited' });
-	})
+			);
+		})
 );
 
 it.live(

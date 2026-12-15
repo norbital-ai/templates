@@ -1,6 +1,6 @@
 import { documentLanguages, defaultDocumentLanguage } from '../../../lib/workspace-defaults.js';
 import { deliveryOn, orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
-import { kingdeeEnded, poAudited } from '../../../lib/order-review.js';
+import { kingdeeEnded } from '../../../lib/order-review.js';
 import {
 	logisticsDocument,
 	logisticsLine,
@@ -107,9 +107,8 @@ const metadataOnly = (set: object) =>
 // what `admitParty`, the places and the floors read of an order's party and warehouse
 const partyFields = ['active', 'kind', 'source', 'name', 'address'] as const;
 const warehouseFields = ['name', 'active', 'source', 'group_code'] as const;
-// a synced order's header: Kingdee keeps its currency always, the rest once it audits the order
+// a synced order's Kingdee-mirrored header fields: editable while active; synced via Kingdee versioning
 const kingdeeHeader = ['party', 'currency', 'ordered_on', 'owner', 'payment_terms'] as const;
-const unauditedEditableHeader = new Set<string>(['party', 'ordered_on', 'owner', 'payment_terms']);
 // what a line is priced against: a change re-prices a draft's lines (and a synced order's, which Kingdee then takes)
 const pricingBasis = ['party', 'warehouse', 'currency', 'tax_inclusive', 'ordered_on'] as const;
 /** The party and warehouse an order names must be active, match its direction, and share the party's ledger. */
@@ -539,12 +538,24 @@ export default model('orders', {
 			const confirming = changes.flatMap(({ before, after }) =>
 				!before.linked && after.linked ? [before] : []
 			);
+			const amending = changes.flatMap(({ before, set, after }) =>
+				before.linked &&
+				before.write_target &&
+				((set.owner !== undefined && set.owner !== before.owner) ||
+					(set.currency !== undefined && set.currency !== before.currency) ||
+					(set.payment_terms !== undefined && set.payment_terms !== before.payment_terms))
+					? [after]
+					: []
+			);
 			const settlementIds = [
 				...new Set(
-					confirming.flatMap((order) => (order.payment_terms ? [order.payment_terms] : []))
+					[...confirming, ...amending].flatMap((order) =>
+						order.payment_terms ? [order.payment_terms] : []
+					)
 				)
 			];
-			const ledgerIds = [...new Set(confirming.map((order) => order.ledger))];
+			const ledgerIds = [...new Set([...confirming, ...amending].map((order) => order.ledger))];
+			const ownerIds = [...new Set([...confirming, ...amending].map((order) => order.owner))];
 			const [
 				{
 					parties,
@@ -615,9 +626,9 @@ export default model('orders', {
 							limit: Math.max(1, ledgerIds.length)
 						},
 						user_profiles: {
-							where: { user_id: { in: [...new Set(confirming.map((order) => order.owner))] } },
+							where: { user_id: { in: ownerIds } },
 							fields: ['user_id', 'kingdee_employee_id', 'kingdee_department_id'],
-							limit: Math.max(1, confirming.length)
+							limit: Math.max(1, ownerIds.length)
 						}
 					}),
 					staffOf(
@@ -713,27 +724,43 @@ export default model('orders', {
 					transformed.push(input);
 					continue;
 				}
-				// a linked order takes a new party, owner, date or terms until Kingdee audits it, one Kingdee has yet to accept
-				// included: the write sends them; its currency, and the rest once audited, are Kingdee's
-				const unauditedKingdee =
-					!old.kingdee || (old.kingdee.status === 'draft' && !old.kingdee.closed);
-				const header = kingdeeHeader.find(
-					(k) =>
-						old.linked &&
-						input[k] !== undefined &&
-						input[k] !== old[k] &&
-						!(unauditedKingdee && unauditedEditableHeader.has(k))
+				// Active linked orders accept header edits (Kingdee auto-versions them); void/closed Kingdee orders stay locked.
+				const changedHeader = kingdeeHeader.find(
+					(k) => old.linked && input[k] !== undefined && input[k] !== old[k]
 				);
-				if (header) return yield* ctx.refuse('errors.kingdee_header', { field: header });
+				if (changedHeader && kingdeeEnded(old))
+					return yield* ctx.refuse('errors.kingdee_ended', { field: changedHeader });
+				if (old.linked && old.write_target) {
+					if (input.owner !== undefined && input.owner !== old.owner) {
+						const profile = byOwner.get(after.owner);
+						if (!(profile?.kingdee_employee_id && profile.kingdee_department_id))
+							return yield* ctx.refuse('errors.kingdee_owner_unbound', { field: 'owner' });
+					}
+					if (
+						(input.currency !== undefined && input.currency !== old.currency) ||
+						(input.payment_terms !== undefined && input.payment_terms !== old.payment_terms)
+					) {
+						const setup = byLedger.get(old.ledger);
+						const mapping =
+							setup && !(setup.kind === 'incomplete' && setup.field === 'writeAccount')
+								? orderMapping(
+										setup,
+										old.direction,
+										after.currency,
+										after.payment_terms ? (termsById.get(after.payment_terms) ?? '') : '',
+										old.kingdee?.status === 'issued'
+									)
+								: null;
+						if (mapping?.kind === 'incomplete')
+							return yield* ctx.refuse(orderSetupMessage(mapping.field));
+					}
+				}
 				// Kingdee takes a customer's order number until the order ends
 				if (after.customer_po_no !== old.customer_po_no && kingdeeEnded(old))
 					return yield* ctx.refuse('errors.kingdee_ended', { field: 'customer_po_no' });
 				// the delivery date is Kingdee's lines' own
-				if (old.linked && deliveryOn(after.trade) !== deliveryOn(old.trade)) {
-					if (kingdeeEnded(old))
-						return yield* ctx.refuse('errors.kingdee_ended', { field: 'trade' });
-					if (poAudited(old)) return yield* ctx.refuse('errors.po_audited', { field: 'trade' });
-				}
+				if (old.linked && deliveryOn(after.trade) !== deliveryOn(old.trade) && kingdeeEnded(old))
+					return yield* ctx.refuse('errors.kingdee_ended', { field: 'trade' });
 				const party = parties.rows.find((p) => p.id === after.party);
 				const warehouse = after.warehouse ? byWarehouse.get(after.warehouse) : undefined;
 				const admitted = yield* admitParty(ctx, party, old.direction, warehouse);

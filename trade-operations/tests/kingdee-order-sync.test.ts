@@ -109,7 +109,7 @@ it.live('a Kingdee change to the SO lines updates, adds and removes the order li
 
 it.live('a local edit leaves what Kingdee changed on the order meanwhile', () =>
 	Effect.gen(function* () {
-		const { t, as, sale, pull, read, entries, setEntries } = yield* syncedSale();
+		const { t, as, sale, fixture, fid, pull, read, entries, setEntries } = yield* syncedSale();
 		committed(
 			'order_lines',
 			yield* as.act({
@@ -172,16 +172,16 @@ it.live('a local edit leaves what Kingdee changed on the order meanwhile', () =>
 		expect(
 			(yield* read()).order_lines.rows.map((row) => Number(row.total)).sort((a, b) => a - b)
 		).toEqual([13.56, 15.82, 27.12]);
-		// Even an administrator cannot remove an unshipped line from a linked SO.
+		// Removing an unshipped line from a linked SO amends Kingdee into a new version.
 		const gone = (yield* read()).order_lines.rows.find((row) => row.source_entry_id === '2');
 		if (!gone) throw new Error('The second line is required');
-		expect(
-			yield* Effect.flip(
-				as.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', gone.id) }] })
-			)
-		).toMatchObject({ key: 'errors.linked_so_line' });
+		committed(
+			'order_lines',
+			yield* as.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', gone.id) }] })
+		);
 		yield* t.deliver();
-		expect(entries()).toHaveLength(3);
+		expect(entries()).toHaveLength(2);
+		expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.version).toBe('003');
 	})
 );
 
@@ -831,20 +831,31 @@ it.live('an order Kingdee holds in no readable way stops only itself', () =>
 	})
 );
 
-it.live('a header change on a Kingdee-bound confirmed order is refused with its reason', () =>
-	Effect.gen(function* () {
-		const s = yield* syncedSale();
-		const refused = yield* Effect.flip(
-			s.as.act({
-				'orders.update': [
-					{ target: yield* s.t.at('orders', s.sale.order), set: { payment_terms: PROBE_NET60 } }
-				]
-			})
-		);
-		expect(refused.message).toContain('Kingdee keeps');
-		expect((yield* s.read()).orders.rows[0]?.payment_terms).toBe(PROBE_NET30);
-		expect((yield* s.t.deliver()).delivered).toBe(0);
-	})
+it.live(
+	'a header change on a Kingdee-bound confirmed order amends Kingdee into a new version',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* syncedSale();
+			committed(
+				'orders',
+				yield* s.as.act({
+					'orders.update': [
+						{ target: yield* s.t.at('orders', s.sale.order), set: { payment_terms: PROBE_NET60 } }
+					]
+				})
+			);
+			expect((yield* s.read()).orders.rows[0]?.payment_terms).toBe(PROBE_NET60);
+			expect((yield* s.t.deliver()).delivered).toBeGreaterThan(0);
+			expect(
+				s.fixture.tables.SEOrder?.find((row) => row.fid === s.fid && !row.archive)
+			).toMatchObject({ version: '001', settlement: 'PROBE-NET60' });
+			expect(s.fixture.tables.ICOrderAlter).toHaveLength(1);
+			yield* s.pull;
+			expect((yield* s.read()).orders.rows[0]).toMatchObject({
+				payment_terms: PROBE_NET60,
+				kingdee: { version: '001' }
+			});
+		})
 );
 
 const twoProductCatalogue = () => {
@@ -996,35 +1007,35 @@ it.live('price, discount and tax amend Kingdee while atomic line replacement is 
 		expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.version).toBe('001');
 		expect(fixture.tables.ICOrderAlter).toHaveLength(1);
 
-		// A composite write cannot smuggle in a deletion or commit the other half.
+		// Replacing an unshipped line in a composite write (add + delete) succeeds and amends Kingdee.
 		const secondProduct = (yield* as.query({
 			products: { where: { external_code: { eq: '302' } }, limit: 1 }
 		})).products.rows[0]?.id;
 		if (!secondProduct) throw new Error('Second product required');
-		expect(
-			yield* Effect.flip(
-				as.act({
-					'order_lines.create': [
-						{
-							order: sale.order,
-							product: secondProduct,
-							quantity: '4',
-							unit_price: '20',
-							discount_pct: '0',
-							tax_rate: '13'
-						}
-					],
-					'order_lines.delete': [{ target: yield* t.at('order_lines', sale.line) }]
-				})
-			)
-		).toMatchObject({ key: 'errors.linked_so_line' });
+		const replaced = committed(
+			'order_lines',
+			yield* as.act({
+				'order_lines.create': [
+					{
+						order: sale.order,
+						product: secondProduct,
+						quantity: '4',
+						unit_price: '20',
+						discount_pct: '0',
+						tax_rate: '13'
+					}
+				],
+				'order_lines.delete': [{ target: yield* t.at('order_lines', sale.line) }]
+			})
+		);
 		yield* t.deliver();
 		expect(
 			(yield* as.query({
 				order_lines: { where: { order: { eq: sale.order } } }
 			})).order_lines.rows.map((l) => l.id)
-		).toEqual([sale.line]);
-		expect(fixture.tables.ICOrderAlter).toHaveLength(1);
+		).toEqual([replaced]);
+		expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.version).toBe('002');
+		expect(fixture.tables.ICOrderAlter).toHaveLength(2);
 	})
 );
 
@@ -1512,7 +1523,7 @@ it.live(
 );
 
 it.live(
-	'pushes delivery_on (orders.trade) changes and unaudited header edits to Kingdee while locking currency and audited headers',
+	'pushes delivery_on (orders.trade) and header edits on both unaudited and audited SOs with automatic Kingdee versioning',
 	() =>
 		Effect.gen(function* () {
 			const fixture = kingdeeFixture();
@@ -1582,18 +1593,8 @@ it.live(
 			expect(writes[0]?.kind).toBe('order');
 			expect(writes[0]?.doc).toContain('FDate="2026-10-18T00:00:00"');
 			expect(writes[0]?.doc).toContain('FSettleDate="2026-12-17T00:00:00"');
-			// Currency remains locked even while unaudited
-			expect(
-				yield* Effect.flip(
-					as.act({
-						'orders.update': [
-							{ target: yield* t.at('orders', sale.order), set: { currency: 'USD' } }
-						]
-					})
-				)
-			).toMatchObject({ _tag: 'ActRefused', key: 'errors.kingdee_header' });
 
-			// 3. Audited SO: header edits are refused, while trade delivery_date pushes via amendment SQL
+			// 3. Audited SO: header edits AND trade delivery_date both push via versioned amendment SQL
 			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
 				row.fid === fid
 					? {
@@ -1606,18 +1607,25 @@ it.live(
 					: row
 			);
 			yield* t.pull('orders');
-			expect(
-				yield* Effect.flip(
-					as.act({
-						'orders.update': [
-							{
-								target: yield* t.at('orders', sale.order),
-								set: { ordered_on: PlainDate('2026-10-25') }
-							}
-						]
-					})
-				)
-			).toMatchObject({ _tag: 'ActRefused', key: 'errors.kingdee_header' });
+			writes.length = 0;
+			committed(
+				'orders',
+				yield* as.act({
+					'orders.update': [
+						{
+							target: yield* t.at('orders', sale.order),
+							set: { ordered_on: PlainDate('2026-10-25') }
+						}
+					]
+				})
+			);
+			yield* t.deliver();
+			expect(writes).toHaveLength(1);
+			expect(writes[0]?.kind).toBe('amend');
+			expect(writes[0]?.doc).toContain('FDate="2026-10-25T00:00:00"');
+			expect(fixture.tables.SEOrder?.find((row) => row.fid === fid && !row.archive)?.version).toBe(
+				'001'
+			);
 
 			writes.length = 0;
 			committed(
@@ -1635,6 +1643,9 @@ it.live(
 			expect(writes).toHaveLength(1);
 			expect(writes[0]?.kind).toBe('amend');
 			expect(writes[0]?.doc).toContain('FDate="2026-12-01T00:00:00"');
+			expect(fixture.tables.SEOrder?.find((row) => row.fid === fid && !row.archive)?.version).toBe(
+				'002'
+			);
 
 			// 4. A date moved in Kingdee reaches the order, and a line edited here never moves it back
 			const moveInKingdee = (on: string, read: boolean) => {
@@ -2026,7 +2037,7 @@ it.live('a commercial manager cannot delete an issued linked SO header', () =>
 	})
 );
 
-it.live('a commercial manager cannot remove an unshipped added line from a linked SO', () =>
+it.live('a commercial manager can remove an unshipped added line from a linked SO', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
 		const manager = yield* s.t.as(s.t.member(['manager']));
@@ -2048,20 +2059,21 @@ it.live('a commercial manager cannot remove an unshipped added line from a linke
 		yield* s.t.deliver();
 		yield* s.pull;
 		expect(s.entries()).toHaveLength(2);
-		expect(
-			yield* Effect.flip(
-				manager.act({ 'order_lines.delete': [{ target: yield* s.t.at('order_lines', added) }] })
-			)
-		).toMatchObject({ key: 'errors.linked_so_line' });
+		committed(
+			'order_lines',
+			yield* manager.act({
+				'order_lines.delete': [{ target: yield* s.t.at('order_lines', added) }]
+			})
+		);
 		yield* s.t.deliver();
-		expect(s.entries()).toHaveLength(2);
+		expect(s.entries()).toHaveLength(1);
 		yield* s.pull;
-		expect((yield* s.read()).order_lines.rows.map((r) => r.id)).toContain(added);
+		expect((yield* s.read()).order_lines.rows.map((r) => r.id)).not.toContain(added);
 	})
 );
 
 it.live(
-	'linking an SO submits directly as audited, keeps lines editable, and blocks line deletion',
+	'linking an SO submits directly as audited, keeps lines editable, and allows amending or removing unshipped lines',
 	() =>
 		Effect.gen(function* () {
 			const fixture = kingdeeFixture();
@@ -2085,10 +2097,7 @@ it.live(
 					]
 				})
 			);
-			expect(
-				yield* Effect.flip(
-					admin.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', line) }] })
-				)
-			).toMatchObject({ key: 'errors.linked_so_line' });
+			yield* t.deliver();
+			expect(fixture.tables.SEOrder?.find((row) => !row.archive)?.version).toBe('001');
 		})
 );

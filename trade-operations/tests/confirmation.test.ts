@@ -182,7 +182,7 @@ const orderOf = Effect.fnUntraced(function* (
 	return (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders.rows[0];
 });
 
-test.live('syncing once leaves Kingdee the currency; terms and lines stay editable', () =>
+test.live('syncing once keeps header terms, currency and lines freely editable', () =>
 	Effect.gen(function* () {
 		const t = yield* syncWorkspace();
 		const { as, order, line } = yield* draftWithLine(t);
@@ -195,14 +195,6 @@ test.live('syncing once leaves Kingdee the currency; terms and lines stay editab
 		const synced = yield* orderOf(as, order);
 		expect(synced).toMatchObject({ linked: true, payment_terms: NET30 });
 		expect(sameDecimal(synced?.total, '21.80')).toBe(true);
-		expect(
-			yield* Effect.flip(
-				as.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { currency: 'USD' } }]
-				})
-			)
-		).toMatchObject({ _tag: 'ActRefused', key: 'errors.kingdee_header' });
-		// Kingdee has yet to take the order: a mistake it would refuse is still mended here
 		committed(
 			'orders',
 			yield* as.act({
@@ -210,6 +202,7 @@ test.live('syncing once leaves Kingdee the currency; terms and lines stay editab
 					{
 						target: yield* t.at('orders', order),
 						set: {
+							currency: 'USD',
 							payment_terms: NET60,
 							trade: { kind: 'foreign', shipping_terms: 'fob', place_of_loading: 'Shanghai' }
 						}
@@ -228,6 +221,7 @@ test.live('syncing once leaves Kingdee the currency; terms and lines stay editab
 		const edited = yield* orderOf(as, order);
 		expect(edited).toMatchObject({
 			linked: true,
+			currency: 'USD',
 			payment_terms: NET60,
 			trade: { kind: 'foreign', shipping_terms: 'fob' }
 		});

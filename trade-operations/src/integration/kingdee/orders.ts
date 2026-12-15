@@ -628,9 +628,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				continue;
 			}
 			const person = owner(source.employee);
-			// the party, owner, date and terms Kingdee takes from here until it audits the order: one changed here stands until
-			// Kingdee has it
-			const editing = order.unsent && source.status === 'draft' && !source.closed;
+			// Header edits made here stand until Kingdee receives them (on both unaudited and audited open orders)
+			const editing = order.unsent && source.status !== 'void' && !source.closed;
 			const { kingdee, currency, ...agreed } = header(
 				source,
 				terms,
@@ -648,10 +647,10 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 					...(order.unsent || order.refused ? [order.revision] : [])
 				]),
 				kingdee,
-				currency,
 				...(editing
 					? {}
 					: {
+							currency,
 							...(party ? { party: party.id, party_name: party.name } : {}),
 							...(person && person !== order.owner ? { owner: person } : {}),
 							...agreed
@@ -1178,7 +1177,6 @@ class OrderRefusal extends Schema.TaggedError<OrderRefusal>()('OrderRefusal', {
 		'sync.refusal.branch',
 		'sync.refusal.import_so',
 		'sync.refusal.import_po',
-		'sync.refusal.audited_po',
 		'sync.refusal.owner_incomplete'
 	])
 }) {}
@@ -1333,6 +1331,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				party: before && !ours('party') ? before.party : own.party,
 				terms: before && !ours('payment_terms') ? before.payment_terms : own.terms,
 				ordered_on: before && !ours('ordered_on') ? before.ordered_on : order.ordered_on,
+				currency: before && !ours('currency') ? before.currency : order.currency,
 				// Kingdee's own salesperson stands until the owner changes here; it may hold none (0)
 				owner:
 					before && !ours('owner') && Number(before.employee) > 0 && Number(before.department) > 0
@@ -1402,7 +1401,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				direction,
 				...(header.owner ? { owner_binding: header.owner } : {}),
 				ordered_on: header.ordered_on,
-				currency: order.currency,
+				currency: header.currency,
 				tax_inclusive: order.tax_inclusive,
 				party_code: header.party,
 				payment_terms: header.terms,
@@ -1537,18 +1536,15 @@ export const orderWriter = Effect.fnUntraced(function* (
 		const termsDiffer =
 			before.party !== wanted.party ||
 			before.payment_terms !== wanted.terms ||
-			before.ordered_on !== wanted.ordered_on;
+			before.ordered_on !== wanted.ordered_on ||
+			before.currency !== wanted.currency;
 		const headerDiffers =
 			termsDiffer ||
 			(changed.includes('owner') &&
 				wanted.owner !== undefined &&
-				before.employee !== wanted.owner.employeeId);
-		if (before.currency !== order.currency)
-			return yield* defer(
-				`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
-			);
-		if ((before.status !== 'draft' || before.closed) && termsDiffer)
-			// Kingdee owns the audited/closed header: the next read brings it in
+				(before.employee !== wanted.owner.employeeId ||
+					before.department !== wanted.owner.departmentId));
+		if (!changed.includes('currency') && before.currency !== order.currency)
 			return yield* defer(
 				`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
 			);
@@ -1556,19 +1552,13 @@ export const orderWriter = Effect.fnUntraced(function* (
 			payload.lines.length === before.lines.length &&
 			payload.lines.every((line) => line.held) &&
 			(!delivery || before.lines.every((entry) => entry.delivery_on === delivery));
-		const same = (before.status === 'draft' && !before.closed ? !headerDiffers : true) && sameLines;
+		const same = !headerDiffers && sameLines;
 		// nothing to send: what was just read is what Kingdee holds
 		if (same) return yield* annotated(bound(before), before.fid, before);
 		if (before.status === 'void' || before.closed)
 			return yield* new OrderRefusal({
 				key: direction === 'sales' ? 'sync.refusal.closed_so' : 'sync.refusal.closed_po',
 				message: `The Kingdee ${bills[direction].label} is void or closed.`
-			});
-		// an unaudited order changes its lines in place, as Kingdee's own 修改 does; an audited SO takes a 订单变更
-		if (direction === 'purchasing' && before.status !== 'draft')
-			return yield* new OrderRefusal({
-				key: 'sync.refusal.audited_po',
-				message: 'Kingdee changes a PO’s lines only before it is audited; unaudit it there first.'
 			});
 		// Never fill a missing source employee or department from the routing owner's profile.
 		if (
@@ -1586,6 +1576,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				source_id: before.fid,
 				source_uuid: before.uuid,
 				source_version: before.version,
+				source_currency: before.currency,
 				source_exchange_rate: before.exchange_rate,
 				lines: before.lines.map(({ detail: _, ...entry }) => entry)
 			}

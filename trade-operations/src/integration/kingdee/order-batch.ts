@@ -45,13 +45,14 @@ export type OrderPayload = {
 	readonly customer_po_no?: string | null;
 	readonly write_target?: { readonly account: string; readonly branch: string };
 	readonly lines: readonly OrderLine[];
-	/** The Kingdee order as it was read, when this write changes its lines. */
+	/** The Kingdee order as it was read, when this write changes its header or lines. */
 	readonly previous?: {
-		/** An audited SO is amended into a new version; an unaudited order's lines are replaced. */
+		/** An audited order is amended into a new version; an unaudited order changes in place. */
 		readonly audited: boolean;
 		readonly source_id: string;
 		readonly source_uuid: string;
 		readonly source_version: string;
+		readonly source_currency?: string;
 		readonly source_exchange_rate: string;
 		readonly lines: readonly {
 			readonly entry: string;

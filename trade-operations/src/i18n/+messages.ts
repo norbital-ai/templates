@@ -70,8 +70,6 @@ export default messages({
 	'models.orders.fields.open_line_count': 'Open lines',
 	'sync.refusal.owner_incomplete':
 		'{record} — Check the employee and department on the Kingdee order before editing it.',
-	'sync.refusal.audited_po':
-		'{record}: Kingdee changes a PO’s lines only before it is audited; unaudit it there first.',
 	'sync.refusal.import_po': '{record}: The imported PO belongs to another account or branch.',
 	'sync.refusal.import_so': '{record}: The imported SO belongs to another account or branch.',
 	'sync.refusal.branch': '{record}: The order belongs to another Kingdee account or branch.',
@@ -714,12 +712,9 @@ export default messages({
 	'errors.currency_price': 'Enter a price in this order’s currency.',
 	'errors.quantity_positive': 'Quantity must be greater than zero.',
 	'errors.quantity_shipped': 'The quantity cannot go below what has shipped.',
-	'errors.linked_so_line': 'Lines on a linked sales order cannot be removed.',
 	'component.sync_kingdee_bulk_hint': 'Links selected unlinked orders to Kingdee.',
 	'errors.line_shipped': 'A line with goods shipped cannot be removed.',
 	'errors.kingdee_ended': 'Kingdee has closed or voided this order, so it takes no more changes.',
-	'errors.po_audited':
-		'Kingdee has audited this purchase order. Change it in Kingdee, or unaudit it there first.',
 	'errors.price_required': 'Enter a nonnegative unit price.',
 	'errors.percentage': 'Rates must be between 0 and 100.',
 	'errors.unit_mismatch': 'The units are incompatible. Configure an explicit conversion.',
@@ -865,8 +860,6 @@ export default messages({
 	'models.commercial_settings.fields.floor_rule.warn': 'Warn',
 	'models.commercial_settings.fields.floor_rule.approve': 'Manager approves',
 	'models.commercial_settings.fields.floor_rule.refuse': 'Refuse',
-	'errors.kingdee_header':
-		'Kingdee keeps this order’s currency, and its customer, date, salesperson and payment terms once it is audited. Change them in Kingdee; the next sync brings them here.',
 	'errors.line_basis_locked': "An order's direction and a line's product are fixed.",
 	'errors.payment_terms': 'Set payment terms to link to Kingdee.',
 	'errors.logistics_handler': 'Choose someone in the Logistics team.',

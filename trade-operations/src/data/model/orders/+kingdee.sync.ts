@@ -6,6 +6,7 @@ const held: readonly string[] = [
 	'party',
 	'owner',
 	'ordered_on',
+	'currency',
 	'payment_terms',
 	'trade',
 	'customer_po_no'

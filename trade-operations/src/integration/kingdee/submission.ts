@@ -19,6 +19,7 @@ import {
 	amendmentFingerprint,
 	moved,
 	previousOrderDocument,
+	purchaseAmendmentSql,
 	sourceAmendmentSql
 } from './amendment.js';
 import { kingdeeWriteTarget, orderMapping, orderSetup } from './configuration.js';
@@ -117,8 +118,8 @@ export const sourceOrderUuid = (orderId: string, key: string) => {
 const lookupSql = (direction: Direction) => {
 	const sales = direction === 'sales';
 	const existingRate = sales
-		? `(SELECT FExchangeRate FROM dbo.SEOrder WHERE FBrNo=@branch AND (FUUID=CAST(@correlation AS uniqueidentifier) OR (FUUID IS NULL AND @source_id<>'' AND FInterID=CAST(@source_id AS int))))`
-		: '(SELECT TOP (1) FExchangeRate FROM dbo.POOrder WHERE FBrNo=@branch AND FTplOrderID=@correlation)';
+		? `(SELECT FExchangeRate FROM dbo.SEOrder WHERE FBrNo=@branch AND FCurrencyID=CAST(@currency AS int) AND (FUUID=CAST(@correlation AS uniqueidentifier) OR (FUUID IS NULL AND @source_id<>'' AND FInterID=CAST(@source_id AS int))))`
+		: '(SELECT TOP (1) FExchangeRate FROM dbo.POOrder WHERE FBrNo=@branch AND FCurrencyID=CAST(@currency AS int) AND FTplOrderID=@correlation)';
 	return `${requireWriteAccount}
 DECLARE @lines xml=CONVERT(xml,@items);
 SELECT 'party' AS kind,'' AS local,CONVERT(varchar(32),FItemID) AS id,'' AS unit_id,'' AS unit_name,'' AS rate FROM dbo.${bills[direction].parties} WHERE FItemID=CAST(@party AS int) AND FDeleted=0
@@ -249,7 +250,7 @@ const orderSql = (direction: Direction, directApprove = false) => {
 		.filter((name) => name !== 'FEntryID')
 		.concat('FAuxStockAwaitQty' in itemTypes ? ['FAuxStockAwaitQty'] : []);
 	const lineDiffers = `EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND ${immutableItems.map((name) => `actual.${q(name)}=expected.${q(name)}`).join(' AND ')}))`;
-	const editableHeaderDiffers = `EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND (CONVERT(date,actual.FDate)<>CONVERT(date,expected.FDate) OR actual.${bill.party}<>expected.${bill.party} OR actual.FEmpID<>expected.FEmpID OR actual.FDeptID<>expected.FDeptID OR actual.FSettleID<>expected.FSettleID))`;
+	const editableHeaderDiffers = `EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND (CONVERT(date,actual.FDate)<>CONVERT(date,expected.FDate) OR actual.${bill.party}<>expected.${bill.party} OR actual.FCurrencyID<>expected.FCurrencyID OR CAST(actual.FExchangeRate AS decimal(28,10))<>expected.FExchangeRate OR actual.FEmpID<>expected.FEmpID OR actual.FDeptID<>expected.FDeptID OR actual.FSettleID<>expected.FSettleID))`;
 	const corrMatch = `(${corrCol}=${corrExpr} OR (@prev_fid IS NOT NULL AND FInterID=@prev_fid AND (${corrCol} IS NULL OR LTRIM(RTRIM(CONVERT(varchar(36),${corrCol})))='')))`;
 	return `SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
@@ -285,13 +286,13 @@ IF @remote IS NULL BEGIN
 END;
 IF @remote IS NULL OR NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND ${corrMatch}) ${fail('Source correlation was not preserved')}
 IF @created=0 AND ${editableHeaderDiffers} BEGIN
- IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0${sales ? ' OR ISNULL(FChangeMark,0)<>0' : ''})) ${fail('Kingdee changes order header only while the order is unaudited and open')}
+ IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0 OR ISNULL(FChangeMark,0)<>0)) ${fail('Kingdee changes order header only while the order is unaudited and open')}
  IF EXISTS(SELECT 1 FROM dbo.ICStockBillEntry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) OR EXISTS(SELECT 1 FROM dbo.${bill.invoice}Entry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) ${fail('Kingdee changes order header only while the order has no linked deliveries or invoices')}
- IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)) ${fail('Source order master data is unavailable')}
- UPDATE actual SET FDate=expected.FDate,${bill.party}=expected.${bill.party},FEmpID=expected.FEmpID,FDeptID=expected.FDeptID,FSettleID=expected.FSettleID,FSettleDate=expected.FSettleDate FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote;
+ IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Currency WHERE FCurrencyID=expected.FCurrencyID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)) ${fail('Source order master data is unavailable')}
+ UPDATE actual SET FDate=expected.FDate,${bill.party}=expected.${bill.party},FCurrencyID=expected.FCurrencyID,FExchangeRate=expected.FExchangeRate,FEmpID=expected.FEmpID,FDeptID=expected.FDeptID,FSettleID=expected.FSettleID,FSettleDate=expected.FSettleDate FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote;
 END;
 IF ${lineCount} OR ${lineDiffers} BEGIN
- IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0${sales ? ' OR ISNULL(FChangeMark,0)<>0' : ''})) ${fail('Kingdee changes order lines in place only while the order is unaudited and open')}
+ IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0 OR ISNULL(FChangeMark,0)<>0)) ${fail('Kingdee changes order lines in place only while the order is unaudited and open')}
  DECLARE @read TABLE (FEntryID int NOT NULL,FItemID int NOT NULL,FQty decimal(28,10) NOT NULL,FAmount decimal(28,10) NOT NULL);
  INSERT INTO @read SELECT item.value('(@FEntryID)[1]','int'),item.value('(@FItemID)[1]','int'),item.value('(@FQty)[1]','decimal(28,10)'),item.value('(@FAmount)[1]','decimal(28,10)') FROM @basis.nodes('/order/items/item') AS source(item);
  IF (SELECT COUNT(*) FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @read) OR EXISTS(SELECT 1 FROM @read expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND actual.FEntryID=expected.FEntryID AND actual.FItemID=expected.FItemID AND actual.FQty=expected.FQty AND actual.FAmount=expected.FAmount)) ${moved}
@@ -430,8 +431,12 @@ export const submitOrder = Effect.fnUntraced(function* (
 				(selected.denomination.base && !BigDecimal.equals(rate, BigDecimal.fromBigInt(1n)))
 			)
 				return invalid('currency', 'Source exchange rate is invalid for this currency binding');
+			const currencyChanged =
+				payload.previous?.source_currency !== undefined &&
+				payload.previous.source_currency !== payload.currency;
 			if (
 				payload.previous &&
+				!currencyChanged &&
 				!BigDecimal.equals(rate, BigDecimal.fromStringUnsafe(payload.previous.source_exchange_rate))
 			)
 				return invalid('currency', 'Source exchange rate changed since the previous observation');
@@ -484,8 +489,8 @@ export const submitOrder = Effect.fnUntraced(function* (
 			column: 'lines',
 			reason: 'Source order exceeds its payload bound'
 		});
-	// an audited SO is amended into a new version; anything else changes its lines in place
-	const amend = sales && payload.previous?.audited === true;
+	// an audited SO or PO is amended into a new version; an unaudited order changes in place
+	const amend = payload.previous?.audited === true;
 	const previousDocument = payload.previous
 		? amend
 			? previousOrderDocument(payload.previous, bindings.baseCurrency)
@@ -507,7 +512,9 @@ export const submitOrder = Effect.fnUntraced(function* (
 			procedure: { schema: 'sys', name: 'sp_executesql' },
 			arguments: {
 				stmt: amend
-					? sourceAmendmentSql
+					? sales
+						? sourceAmendmentSql
+						: purchaseAmendmentSql
 					: sales
 						? selected.directApprove
 							? directApprovedSalesOrderSql
@@ -538,9 +545,16 @@ export const submitOrder = Effect.fnUntraced(function* (
 							change_cause: amendmentCause(
 								payload.reference,
 								sha256_hex(
-									payload.delivery_on
-										? JSON.stringify({ lines: payload.lines, delivery_on: payload.delivery_on })
-										: JSON.stringify(payload.lines)
+									JSON.stringify({
+										party_code: payload.party_code,
+										ordered_on: payload.ordered_on,
+										currency: payload.currency,
+										payment_terms: payload.payment_terms,
+										employee: selected.person.employeeId,
+										department: selected.person.departmentId,
+										...(payload.delivery_on ? { delivery_on: payload.delivery_on } : {}),
+										lines: payload.lines
+									})
 								)
 							)
 						}
@@ -554,7 +568,8 @@ export const submitOrder = Effect.fnUntraced(function* (
 				if (err._tag !== 'FacilityFailure') return err;
 				if (
 					err.message.includes('unaudited and open') ||
-					err.message.includes('linked deliveries or invoices')
+					err.message.includes('linked deliveries or invoices') ||
+					err.message.includes('after deliveries or invoices exist')
 				)
 					return new SourceOrderConflict({ reason: 'locked', message: err.message });
 				if (err.message.includes('differs from the submission'))
@@ -651,7 +666,7 @@ export const kingdeeOrderStatusSql = (direction: Direction, action: KingdeeStatu
 	// the order this workspace holds: an SO by its FUUID, a PO by its FTplOrderID
 	const owned = sales
 		? `IF NOT EXISTS(SELECT 1 FROM dbo.SEOrder WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@remote AND ISNULL(FChangeMark,0)=0 AND (FUUID=CAST(@correlation AS uniqueidentifier) OR FUUID IS NULL))`
-		: `IF NOT EXISTS(SELECT 1 FROM dbo.POOrder WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@remote AND (FTplOrderID=@correlation OR ISNULL(FTplOrderID,'')=''))`;
+		: `IF NOT EXISTS(SELECT 1 FROM dbo.POOrder WITH (UPDLOCK,HOLDLOCK) WHERE FBrNo=@branch AND FInterID=@remote AND ISNULL(FChangeMark,0)=0 AND (FTplOrderID=@correlation OR ISNULL(FTplOrderID,'')=''))`;
 	const transition =
 		action === 'approve'
 			? `IF NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=CAST(@approver AS int)) ${fail('Kingdee approver user was not found in dbo.t_User')}

@@ -191,44 +191,35 @@ export const unlinkedOrders = (orders: readonly Pick<Row<'orders'>, 'linked' | '
 /** Kingdee voided or closed the order: it takes no more changes. */
 export const kingdeeEnded = (order: Pick<Row<'orders'>, 'kingdee'>) =>
 	order.kingdee?.status === 'void' || order.kingdee?.closed === true;
-/** Kingdee audited the PO: its lines change there alone. */
-export const poAudited = (order: Pick<Row<'orders'>, 'direction' | 'kingdee'>) =>
-	order.direction === 'purchasing' && order.kingdee?.status === 'issued';
 /** Whole-order form lock message key when archiving or Kingdee closure ends editing. */
 export const orderFormLock = (
 	order: Pick<Row<'orders'>, 'archived' | 'kingdee'>
 ): 'component.order_archived' | 'errors.kingdee_ended' | null =>
 	order.archived ? 'component.order_archived' : kingdeeEnded(order) ? 'errors.kingdee_ended' : null;
-/** Standalone line form lock message key: archived, ended in Kingdee, or adding a line to an audited PO. */
+/** Standalone line form lock message key: archived or ended in Kingdee. */
 export const orderLineFormLock = (
 	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>,
-	mode: 'create' | 'edit' | 'view'
-): 'component.order_archived' | 'errors.kingdee_ended' | 'errors.po_audited' | null =>
-	orderFormLock(order) ?? (mode === 'create' && poAudited(order) ? 'errors.po_audited' : null);
+	_mode: 'create' | 'edit' | 'view'
+): 'component.order_archived' | 'errors.kingdee_ended' | null => orderFormLock(order);
 /** A saved line's product is locked; only a new unsaved line may pick one. */
 export const lineProductEditable = (mode: 'create' | 'edit' | 'view') => mode === 'create';
-/** Line quantity, price, discount and tax are locked on archived, ended, or audited-PO orders. */
+/** Line quantity, price, discount and tax are locked only on archived or ended orders. */
 export const linePricingEditable = (
 	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>
-) => !order.archived && !kingdeeEnded(order) && !poAudited(order);
-/** Delivery date (`trade.shipment`) is locked on archived, ended, or linked audited-PO orders. */
+) => !order.archived && !kingdeeEnded(order);
+/** Delivery date (`trade.shipment`) is locked only on archived or ended orders. */
 export const orderShipmentEditable = (
 	order: Pick<Row<'orders'>, 'archived' | 'linked' | 'direction' | 'kingdee'>
-) => !order.archived && !kingdeeEnded(order) && !(order.linked && poAudited(order));
-/** New lines cannot be added to archived, ended, or audited-PO orders. */
+) => !order.archived && !kingdeeEnded(order);
+/** New lines can be added on any active order that Kingdee has not ended. */
 export const canAddOrderLines = (
 	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>
-) => !order.archived && !kingdeeEnded(order) && !poAudited(order);
-/** A line cannot be deleted on a linked SO, once shipped, or when its order is archived, ended, or an audited PO. */
+) => !order.archived && !kingdeeEnded(order);
+/** An unshipped line can be deleted on any active order that Kingdee has not ended. */
 export const canDeleteOrderLine = (
 	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee' | 'linked'>,
 	shippedQuantity: unknown
-) =>
-	!order.archived &&
-	!kingdeeEnded(order) &&
-	!poAudited(order) &&
-	!(order.direction === 'sales' && (order.linked || order.kingdee)) &&
-	!(Number(shippedQuantity ?? 0) > 0);
+) => !order.archived && !kingdeeEnded(order) && !(Number(shippedQuantity ?? 0) > 0);
 /**
  * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays (one batch read).
  */
@@ -252,14 +243,8 @@ export const lineDeletes = Effect.fnUntraced(function* (
 	// the Kingdee read removes what Kingdee did
 	if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
 	if (orders.rows.some(kingdeeEnded)) return yield* ctx.refuse('errors.kingdee_ended');
-	if (orders.rows.some(poAudited)) return yield* ctx.refuse('errors.po_audited');
 	if (lines.some((line) => Number(line.shipped_quantity) > 0))
 		return yield* ctx.refuse('errors.line_shipped');
-	if (
-		orders.rows.length !== ids.length ||
-		orders.rows.some((order) => order.direction === 'sales' && (order.linked || order.kingdee))
-	)
-		return yield* ctx.refuse('errors.linked_so_line');
 });
 const basis = ['warehouse', 'currency', 'tax_inclusive', 'ordered_on'] as const;
 /**

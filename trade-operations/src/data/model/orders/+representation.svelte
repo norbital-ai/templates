@@ -377,12 +377,6 @@
 			row['shipped_quantity'] ?? (rowId ? lineMetaById.get(rowId)?.shipped_quantity : null);
 		return canDeleteOrderLine(view.record, shipped);
 	};
-	const headerEditable = $derived(
-		draft ||
-			(view.mode !== 'create' &&
-				(!view.record.kingdee ||
-					(view.record.kingdee.status === 'draft' && !view.record.kingdee.closed)))
-	);
 	const canManageKingdeeStatus = $derived(
 		Boolean(
 			commercial &&
@@ -1921,13 +1915,12 @@
 								readonly={(view.values.direction ?? preset.direction) != null}
 							/>
 						{/if}
-						<!-- Unaudited Kingdee orders allow editing party/owner; audited ones stay Kingdee-owned -->
-						<Field {ctx} name="party" readonly={!headerEditable}>
+						<Field {ctx} name="party">
 							{#snippet editor(field)}{@render party(form, field)}{/snippet}
 						</Field>
 						<Field {ctx} name="title" />
-						<Field {ctx} name="owner" readonly={!headerEditable} />
-						<Field {ctx} name="ordered_on" readonly={!headerEditable} />
+						<Field {ctx} name="owner" />
+						<Field {ctx} name="ordered_on" />
 						{#if commercial}
 							<Field {ctx} name="customer_po_no" />
 							<Field {ctx} name="buyer_contact">
@@ -1945,7 +1938,7 @@
 				{#if commercial}
 					<Section name="pricing" icon="lucide:wallet" title={ctx.t('section.order_pricing')}>
 						<Grid gap="md" minimum="compact">
-							<Field {ctx} name="currency" readonly={!draft} />
+							<Field {ctx} name="currency" />
 							<Field {ctx} name="tax_inclusive" />
 							<Field
 								{ctx}
@@ -1953,7 +1946,6 @@
 								{...view.mode === 'create'
 									? { label: ctx.t('component.order_terms_required') }
 									: {}}
-								readonly={!headerEditable}
 							/>
 							<Field {ctx} name="payment_method" />
 						</Grid>

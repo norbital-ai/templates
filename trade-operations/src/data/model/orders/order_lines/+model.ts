@@ -1,5 +1,5 @@
 import { logisticsLine } from '../../../../lib/logistics.js';
-import { kingdeeEnded, lineDeletes, poAudited } from '../../../../lib/order-review.js';
+import { kingdeeEnded, lineDeletes } from '../../../../lib/order-review.js';
 import { type Id, model, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
@@ -228,7 +228,6 @@ const priced = Effect.fnUntraced(function* (
 				}))
 		) {
 			if (kingdeeEnded(order)) return yield* ctx.refuse('errors.kingdee_ended');
-			if (poAudited(order)) return yield* ctx.refuse('errors.po_audited');
 			if (
 				old &&
 				!sameNumber(quantity, old.quantity) &&

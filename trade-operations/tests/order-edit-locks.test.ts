@@ -46,7 +46,7 @@ describe('Kingdee order and line edit locks', () => {
 				},
 				'create'
 			)
-		).toBe('errors.po_audited');
+		).toBeNull();
 		expect(
 			orderLineFormLock(
 				{
@@ -65,22 +65,17 @@ describe('Kingdee order and line edit locks', () => {
 		expect(lineProductEditable('view')).toBe(false);
 	});
 
-	it('locks line adds, deletes, pricing cells, and delivery date on audited purchase orders', () => {
+	it('keeps active audited sales and purchase orders editable for lines, pricing, and delivery dates', () => {
 		const auditedPo = {
 			...baseOrder,
 			direction: 'purchasing' as const,
 			kingdee: { ...baseOrder.kingdee, status: 'issued' as const }
 		};
-		expect(canAddOrderLines(auditedPo)).toBe(false);
-		expect(canDeleteOrderLine(auditedPo, '0')).toBe(false);
-		expect(linePricingEditable(auditedPo)).toBe(false);
-		expect(orderShipmentEditable(auditedPo)).toBe(false);
-
-		const unauditedPo = { ...baseOrder, direction: 'purchasing' as const };
-		expect(canAddOrderLines(unauditedPo)).toBe(true);
-		expect(canDeleteOrderLine(unauditedPo, '0')).toBe(true);
-		expect(linePricingEditable(unauditedPo)).toBe(true);
-		expect(orderShipmentEditable(unauditedPo)).toBe(true);
+		expect(canAddOrderLines(auditedPo)).toBe(true);
+		expect(canDeleteOrderLine(auditedPo, '0')).toBe(true);
+		expect(canDeleteOrderLine(auditedPo, '5')).toBe(false);
+		expect(linePricingEditable(auditedPo)).toBe(true);
+		expect(orderShipmentEditable(auditedPo)).toBe(true);
 
 		const auditedSo = {
 			...baseOrder,
@@ -88,14 +83,10 @@ describe('Kingdee order and line edit locks', () => {
 			kingdee: { ...baseOrder.kingdee, status: 'issued' as const }
 		};
 		expect(canAddOrderLines(auditedSo)).toBe(true);
+		expect(canDeleteOrderLine(auditedSo, '0')).toBe(true);
+		expect(canDeleteOrderLine(auditedSo, null)).toBe(true);
+		expect(canDeleteOrderLine(auditedSo, '5')).toBe(false);
 		expect(linePricingEditable(auditedSo)).toBe(true);
 		expect(orderShipmentEditable(auditedSo)).toBe(true);
-	});
-
-	it('locks every linked SO line and preserves draft correction', () => {
-		expect(canDeleteOrderLine(baseOrder, '0')).toBe(false);
-		expect(canDeleteOrderLine({ ...baseOrder, linked: false, kingdee: null }, '0')).toBe(true);
-		expect(canDeleteOrderLine(baseOrder, null)).toBe(false);
-		expect(canDeleteOrderLine(baseOrder, '5')).toBe(false);
 	});
 });

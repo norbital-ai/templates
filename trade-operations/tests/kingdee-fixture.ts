@@ -11,7 +11,7 @@ import {
 	purchaseOrderSql,
 	sourceOrderSql
 } from '../src/integration/kingdee/submission.js';
-import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
+import { purchaseAmendmentSql, sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
 import { sourceFixture } from './source-fixture.js';
 
@@ -185,6 +185,16 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 			'PROBE-NET60': { creditDays: 60, fromMonthEnd: false }
 		})
 	});
+	const settlementsById = new Map<string, string>([
+		['1', 'PROBE-NET30'],
+		['2', 'PROBE-NET60']
+	]);
+	const settlementIdFor = (code: string) => {
+		for (const [id, known] of settlementsById) if (known === code) return id;
+		const id = String(settlementsById.size + 1);
+		settlementsById.set(id, code);
+		return id;
+	};
 	const request = Effect.fnUntraced(function* (operation: DatabaseRequest) {
 		calls.push(operation);
 		if (state.unreachable > 0) {
@@ -288,7 +298,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 								(tables[order] ?? []).flatMap((row): SqlRow[] => {
 									const version = hex(stamps.get(`${order}:${String(row.fid)}`)?.version ?? 0);
 									const key = `${direction[0]}${String(row.__key)}`;
-									if (liveOnly && order === 'SEOrder' && Number(row.archive ?? 0) !== 0) return [];
+									if (liveOnly && Number(row.archive ?? 0) !== 0) return [];
 									if (openOnly && (Boolean(row.cancelled) || Boolean(row.closed))) return [];
 									return row.branch === args.branch &&
 										version >= from &&
@@ -409,6 +419,9 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 						row === head
 							? {
 									...row,
+									party_id: header.FSupplyID ?? row.party_id ?? null,
+									ordered_on: header.FDate ? header.FDate.slice(0, 10) : (row.ordered_on ?? null),
+									exchange_rate: header.FExchangeRate ?? row.exchange_rate ?? null,
 									employee_id: header.FEmpID ?? null,
 									department_id: header.FDeptID ?? null
 								}
@@ -421,7 +434,10 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					submissions.set(correlation, { ...existing, hash, header, lines });
 					return receipt(existing.remote, hash);
 				}
-				if (statement === sourceAmendmentSql) {
+				if (statement === sourceAmendmentSql || statement === purchaseAmendmentSql) {
+					const isSales = statement === sourceAmendmentSql;
+					const orderTable = isSales ? 'SEOrder' : 'POOrder';
+					const entryTable = isSales ? 'SEOrderEntry' : 'POOrderEntry';
 					const race = state.beforeAmendment;
 					state.beforeAmendment = undefined;
 					race?.();
@@ -430,9 +446,11 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					const hash = string(args.fingerprint, 'fingerprint');
 					if (!existing) throw new Error('Owned source order is unavailable');
 					if (existing.hash === hash) return { rows: [{ remote: existing.remote, hash }] };
-					const source = tables.SEOrder?.find((row) => row.fid === existing.remote);
+					const source = tables[orderTable]?.find(
+						(row) => row.fid === existing.remote && !row.archive
+					);
 					if (!source) throw new Error('Owned source order is unavailable');
-					// another Kingdee writer amended the SO after the writer read it
+					// another Kingdee writer amended the order after the writer read it
 					if (source.version !== args.source_version) return { rows: [{ remote: 'moved', hash }] };
 					// SET XACT_ABORT: a RAISERROR anywhere rolls the whole amendment back
 					// the connection drops mid-batch: SET XACT_ABORT rolls the whole amendment back
@@ -446,37 +464,46 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					const lines = [...document.matchAll(/<item\s+([^>]*)\/>/g)].map((match) =>
 						attributes(match[1] ?? '')
 					);
-					const archiveId = String(50000 + (tables.SEOrder?.length ?? 0));
-					tables.SEOrder?.push({
+					const archiveId = String(50000 + (tables[orderTable]?.length ?? 0));
+					tables[orderTable]?.push({
 						...source,
 						__key: padded(archiveId),
 						fid: archiveId,
-						uuid: crypto.randomUUID(),
+						uuid: isSales ? crypto.randomUUID() : '',
 						cancelled: true,
 						archive: 1
 					});
 					const currentLines =
-						tables.SEOrderEntry?.filter((line) => line.fid === existing.remote) ?? [];
+						tables[entryTable]?.filter((line) => line.fid === existing.remote) ?? [];
 					for (const [index, line] of currentLines.entries()) {
 						const detail = String(Number(archiveId) * 1000 + index + 1);
-						tables.SEOrderEntry?.push({
+						tables[entryTable]?.push({
 							...line,
 							fid: archiveId,
 							__key: padded(detail),
 							detail_id: detail
 						});
 					}
-					tables.SEOrder = (tables.SEOrder ?? []).map((row) =>
+					tables[orderTable] = (tables[orderTable] ?? []).map((row) =>
 						row === source
 							? {
 									...row,
+									party_id: (isSales ? header.FCustID : header.FSupplyID) ?? row.party_id ?? null,
+									ordered_on: header.FDate ? header.FDate.slice(0, 10) : (row.ordered_on ?? null),
+									settlement:
+										(header.FSettleID ? settlementsById.get(header.FSettleID) : undefined) ??
+										row.settlement ??
+										null,
+									exchange_rate: header.FExchangeRate ?? row.exchange_rate ?? null,
+									employee_id: header.FEmpID ?? row.employee_id ?? null,
+									department_id: header.FDeptID ?? row.department_id ?? null,
 									version,
 									changed_at: '2026-10-10T00:00:00',
 									changed_by: '1'
 								}
 							: row
 					);
-					tables.SEOrderEntry = (tables.SEOrderEntry ?? []).filter(
+					tables[entryTable] = (tables[entryTable] ?? []).filter(
 						(line) => line.fid !== existing.remote
 					);
 					for (const [index, line] of lines.entries()) {
@@ -484,7 +511,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 						const detail =
 							old?.detail_id ??
 							String(Number(existing.remote) * 1000 + 100 + Number(line.FEntryID ?? index));
-						tables.SEOrderEntry.push({
+						tables[entryTable].push({
 							packaging: old?.packaging ?? null,
 							purchase_order_no: old?.purchase_order_no ?? null,
 							__key: padded(String(detail)),
@@ -494,11 +521,11 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							item_id: line.FItemID ?? '',
 							unit: 'kg',
 							quantity: line.FQty ?? '',
-							unit_price: line.Fauxprice ?? '',
-							unit_price_inclusive: line.FTaxPrice ?? '',
-							tax_rate: line.FCESS ?? '0',
+							unit_price: (isSales ? line.Fauxprice : line.FPrice) ?? '',
+							unit_price_inclusive: (isSales ? line.FTaxPrice : line.FAuxTaxPrice) ?? '',
+							tax_rate: (isSales ? line.FCESS : line.FCess) ?? '0',
 							net_amount: line.FAmount ?? '0',
-							tax_amount: line.FTaxAmt ?? '0',
+							tax_amount: (isSales ? line.FTaxAmt : line.FTaxAmount) ?? '0',
 							gross_amount: line.FAllAmount ?? '0'
 						});
 					}
@@ -645,7 +672,14 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 								unit_name: '',
 								rate: ''
 							},
-							{ kind: 'settlement', local: '', id: '1', unit_id: '', unit_name: '', rate: '' },
+							{
+								kind: 'settlement',
+								local: '',
+								id: settlementIdFor(string(args.settlement, 'settlement')),
+								unit_id: '',
+								unit_name: '',
+								rate: ''
+							},
 							{
 								kind: 'employee',
 								local: '',

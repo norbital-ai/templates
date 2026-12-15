@@ -67,7 +67,6 @@ export default messages({
 	'models.orders.fields.open_line_count': '未完成行数',
 	'sync.refusal.owner_incomplete':
 		'{record} 的金蝶职员或部门资料不完整，请先在金蝶中核实再修改订单。',
-	'sync.refusal.audited_po': '{record}：金蝶只允许修改未审核的采购订单明细。请先在金蝶中反审核。',
 	'sync.refusal.import_po': '{record}：导入的采购订单属于其他账套或分支机构。',
 	'sync.refusal.import_so': '{record}：导入的销售订单属于其他账套或分支机构。',
 	'sync.refusal.branch': '{record}：该订单属于其他金蝶账套或分支机构。',
@@ -601,11 +600,9 @@ export default messages({
 	'errors.currency_price': '请按此订单的币种填写价格。',
 	'errors.quantity_positive': '数量必须大于零。',
 	'errors.quantity_shipped': '数量不能少于已发货数量。',
-	'errors.linked_so_line': '销售订单关联后不能删除明细。',
 	'component.sync_kingdee_bulk_hint': '将选中的未关联订单关联到金蝶。',
 	'errors.line_shipped': '已发货的明细不能删除。',
 	'errors.kingdee_ended': '该订单在金蝶中已关闭或作废，不能再更改。',
-	'errors.po_audited': '该采购订单已在金蝶审核。请在金蝶中修改，或先在金蝶反审核。',
 	'errors.price_required': '请填写非负单价。',
 	'errors.percentage': '比例必须在0至100之间。',
 	'errors.unit_mismatch': '单位不兼容。请配置明确的换算关系。',
@@ -863,8 +860,6 @@ export default messages({
 	'models.commercial_settings.fields.floor_rule.warn': '提示',
 	'models.commercial_settings.fields.floor_rule.approve': '经理审批',
 	'models.commercial_settings.fields.floor_rule.refuse': '拒绝',
-	'errors.kingdee_header':
-		'币种由金蝶管理；订单在金蝶审核后，客户、日期、业务员和付款条件也由金蝶管理。请在金蝶修改，下次同步后更新。',
 	'errors.line_basis_locked': '订单方向和明细产品不可更改。',
 	'errors.payment_terms': '请先选择付款条款，再关联至金蝶。',
 	'errors.logistics_handler': '请选择物流团队的成员。',

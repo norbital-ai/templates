@@ -2,7 +2,11 @@ import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
 import type { DatabaseRequest } from '@norbital-ai/fuselage/engine';
 import { sourceEntryIds, type OrderPayload } from '../src/integration/kingdee/order-batch.js';
-import { previousOrderDocument, sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
+import {
+	previousOrderDocument,
+	purchaseAmendmentSql,
+	sourceAmendmentSql
+} from '../src/integration/kingdee/amendment.js';
 import { sourceOrderUuid, submitOrder } from '../src/integration/kingdee/submission.js';
 
 const original = {
@@ -267,4 +271,17 @@ it('does not compare Kingdee varchar FComplexQty packaging text or stale FAllStd
 	expect(sourceAmendmentSql).not.toContain('actual.[FComplexQty]=');
 	expect(sourceAmendmentSql).not.toContain('actual.FAllStdAmount=expected.standard_total');
 	expect(sourceAmendmentSql).toContain('[FComplexQty] nvarchar(255)');
+});
+
+it('supports versioned header and line amendments for both SEOrder (81) and POOrder (71)', () => {
+	expect(sourceAmendmentSql).toContain('dbo.SEOrder');
+	expect(sourceAmendmentSql).toContain("'SEOrder'");
+	expect(sourceAmendmentSql).toContain('FBillType=81');
+	expect(sourceAmendmentSql).toContain(
+		'Kingdee cannot change party or currency after deliveries or invoices exist'
+	);
+	expect(purchaseAmendmentSql).toContain('dbo.POOrder');
+	expect(purchaseAmendmentSql).toContain("'POOrder'");
+	expect(purchaseAmendmentSql).toContain('FBillType=71');
+	expect(purchaseAmendmentSql).toContain("WHEN 'FTplOrderID' THEN ''''''");
 });

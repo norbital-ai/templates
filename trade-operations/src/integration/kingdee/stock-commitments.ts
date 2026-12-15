@@ -29,7 +29,7 @@ const stockCommitments = snapshotStatement(`/* kingdee-stock-commitments */
  SELECT TOP (10001) x.branch,x.fid,x.reference,x.direction,x.item,x.unit,x.quantity FROM (
  ${openLines('out', 'SEOrder', ' AND ISNULL(o.FChangeMark,0)=0')}
  UNION ALL
- ${openLines('in', 'POOrder', '')}
+ ${openLines('in', 'POOrder', ' AND ISNULL(o.FChangeMark,0)=0')}
  ) x ORDER BY x.direction,x.branch,x.fid,x.item,x.unit
  FOR JSON PATH`);
 
