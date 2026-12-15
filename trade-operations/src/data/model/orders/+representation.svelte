@@ -1,16 +1,11 @@
 <script lang="ts">
-	import {
-		defaultDocumentLanguage,
-		documentLanguages,
-		workspaceCurrency
-	} from '../../../lib/workspace-defaults.js';
+	import { workspaceCurrency } from '../../../lib/workspace-defaults.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, DateTime, Effect, Schema } from 'effect';
 	import { id_of, type Id } from '@norbital-ai/fuselage';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { isMessageKey } from '../../../lib/message-key.js';
 	import { orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
-	import { PrintValues } from '../../../lib/print-details.js';
 	import {
 		belowInventoryCost,
 		quotationCostRead,
@@ -66,10 +61,8 @@
 		kingdeeIntegrationRead,
 		kingdeeStatusDetail
 	} from '../../../integration/kingdee/connection-status.js';
-	import PrintDetails from '../../../lib/ui/print-details.svelte';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
-	import { contractKind, currentTemplate } from '../../../lib/order-document/order-document.js';
 	import {
 		displayUnit,
 		isKgUnit,
@@ -257,7 +250,7 @@
 			).total
 		);
 	}
-	const canEditOrderField = (form: FormState, name: 'trade' | 'print_values') =>
+	const canEditOrderField = (form: FormState, name: 'trade') =>
 		recordController?.historical !== true &&
 		(form.mode === 'edit' || form.mode === 'create') &&
 		!form.locked(name) &&
@@ -353,13 +346,10 @@
 		return {
 			ordered_on: day.today,
 			...(ctx.actor?.kind === 'member' && isOwner(ctx.actor.id) ? { owner: ctx.actor.id } : {}),
-			...(sales && choice
+			...(choice
 				? {
-						tax_inclusive: choice === 'domestic',
-						document_language:
-							choice === 'domestic' && ctx.locale.startsWith('zh')
-								? ('zh' as const)
-								: ('en' as const)
+						...(sales ? { tax_inclusive: choice === 'domestic' } : {}),
+						document_language: choice === 'domestic' ? ('zh' as const) : ('en' as const)
 					}
 				: {}),
 			...supplied,
@@ -404,21 +394,6 @@
 			(ctx.actor.admin || ctx.policies.includes('manager') || ctx.policies.includes('finance'))
 		)
 	);
-	// the contract layout the order's print details belong to: its case's current version
-	const layouts = ctx.query({
-		document_templates: {
-			where: { status: { eq: 'published' } },
-			fields: ['kind', 'locale', 'status', 'version'],
-			limit: 1000
-		}
-	});
-	const contractLayout = (form: FormState) =>
-		currentTemplate(
-			layouts.current?.document_templates.rows ?? [],
-			contractKind(form.get('direction') === 'purchasing' ? 'purchasing' : 'sales'),
-			documentLanguages.find((value) => value === form.get('document_language')) ??
-				defaultDocumentLanguage
-		)?.id;
 	const ledgerRead = $derived(
 		id && commercial
 			? ctx.query({
@@ -735,8 +710,6 @@
 		const key = `models.orders.fields.${name}`;
 		return isMessageKey(key) ? tCtx.t(key) : '';
 	};
-	const printValuesOf = (raw: Value): PrintValues | null =>
-		Schema.is(PrintValues)(raw) ? raw : null;
 	function pickWarehouse(form: FormState, field: FieldEditor, next: Id<'warehouses'> | null) {
 		const before = form.id<'warehouses'>('warehouse');
 		field.on_change(next);
@@ -998,6 +971,7 @@
 							)
 								form.set('tax_inclusive', next === 'domestic');
 							form.set('trade', { kind: next });
+							form.set('document_language', next === 'domestic' ? 'zh' : 'en');
 						}}
 					/>
 				{:else}
@@ -1039,33 +1013,6 @@
 		{#if tradeError}<p class="mt-2 text-xs text-destructive">{tradeError}</p>{/if}
 	</Section>
 {/snippet}
-{#snippet printDetails(form: FormState)}
-	{@const editable = canEditOrderField(form, 'print_values')}
-	{@const layout = contractLayout(form)}
-	{#if layout}
-		{#if editable}
-			<PrintDetails
-				{ctx}
-				{layout}
-				scope="order"
-				mode="edit"
-				value={printValuesOf(form.get('print_values'))}
-				on_change={(next) => form.set('print_values', next)}
-				id="order-print-values"
-				disabled={form.pending}
-			/>
-		{:else}
-			<PrintDetails
-				{ctx}
-				{layout}
-				scope="order"
-				mode="readonly"
-				value={printValuesOf(form.get('print_values'))}
-			/>
-		{/if}
-	{/if}
-{/snippet}
-
 {#snippet confirmationNotices(form: FormState, book: LineBook)}
 	{@const failure = readError ?? book.error}
 
@@ -1986,6 +1933,10 @@
 							<Field {ctx} name="buyer_contact">
 								{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
 							</Field>
+							<Field {ctx} name="valid_from">
+								{#snippet editor(field)}{@render validity(form, field)}{/snippet}
+							</Field>
+							<Field {ctx} name="notes" wide />
 						{:else}
 							<Field {ctx} name="warehouse" />
 						{/if}
@@ -2008,20 +1959,6 @@
 						</Grid>
 					</Section>
 					{@render tradeSection(form)}
-					<Section
-						name="paperwork"
-						icon="lucide:file-text"
-						title={ctx.t('section.order_paperwork')}
-					>
-						<Grid gap="md" minimum="compact">
-							<Field {ctx} name="document_language" />
-							<Field {ctx} name="valid_from">
-								{#snippet editor(field)}{@render validity(form, field)}{/snippet}
-							</Field>
-						</Grid>
-						{@render printDetails(form)}
-						<Field {ctx} name="notes" wide />
-					</Section>
 				{/if}
 				<Section
 					name="lines"

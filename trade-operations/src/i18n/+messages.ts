@@ -68,7 +68,6 @@ export default messages({
 	'models.order_lines.fields.remaining_quantity': 'Remaining quantity',
 	'models.orders.fields.unreported_line_count': 'Lines awaiting balance',
 	'models.orders.fields.open_line_count': 'Open lines',
-	'section.order_paperwork': 'Documents and notes',
 	'sync.refusal.owner_incomplete':
 		'{record} — Check the employee and department on the Kingdee order before editing it.',
 	'sync.refusal.audited_po':

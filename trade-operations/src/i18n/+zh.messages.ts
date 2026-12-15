@@ -65,7 +65,6 @@ export default messages({
 	'models.order_lines.fields.remaining_quantity': '剩余数量',
 	'models.orders.fields.unreported_line_count': '待同步余额行数',
 	'models.orders.fields.open_line_count': '未完成行数',
-	'section.order_paperwork': '单据与备注',
 	'sync.refusal.owner_incomplete':
 		'{record} 的金蝶职员或部门资料不完整，请先在金蝶中核实再修改订单。',
 	'sync.refusal.audited_po': '{record}：金蝶只允许修改未审核的采购订单明细。请先在金蝶中反审核。',
