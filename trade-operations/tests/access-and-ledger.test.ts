@@ -6,7 +6,7 @@ import { commissionRule, WEST } from './commission-kit.js';
 import type { Id } from '@norbital-ai/fuselage';
 import { linkDrafts } from '../src/app/operations/trade/link-orders.js';
 import { Trade, shared, draft, confirm, committed, CUSTOMER, NET30 } from './kit.js';
-import { commissionOf, documentOf, quotationOf } from './reads.js';
+import { commissionOf, documentOf } from './reads.js';
 const rejects = (effect: Effect.Effect<unknown, unknown>, message?: string) =>
 	Effect.tryPromise({
 		try: () => expect(Effect.runPromise(effect)).rejects.toThrow(message),
@@ -47,7 +47,8 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
-				yield* rejects(quotationOf(as, other.order));
+				yield* rejects(documentOf(as, { order: other.order }));
+				yield* rejects(as.query({ stock_snapshots: { fields: ['unit_cost'], limit: 1 } }));
 				yield* rejects((yield* t.as(t.member(['configuration']))).query({ orders: {} }));
 				expect(
 					yield* direct(t, as.authority, {
@@ -98,7 +99,6 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				expect(shipped).not.toHaveProperty('payment_terms');
 				expect(shipped).not.toHaveProperty('commission');
 				yield* rejects(documentOf(actor, { order: foreign.order }));
-				yield* rejects(quotationOf(actor, foreign.order));
 				const personal = yield* draft(t, 'sales', fixtureId('sys_user', mixed.id), undefined, WEST);
 				yield* confirm(t, personal.order);
 				expect(yield* commissionOf(actor, {})).toMatchObject([
@@ -155,14 +155,15 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				(yield* draft(t, 'sales', owner)).order,
 				(yield* draft(t, 'sales', owner)).order
 			];
+			const admin = yield* t.as(t.admin);
 			const empty = committed(
 				'orders',
-				yield* as.act({
+				yield* admin.act({
 					'orders.create': [
 						{
-							title: 'No lines yet',
 							direction: 'sales',
 							party: CUSTOMER,
+							owner,
 							currency: 'SGD',
 							payment_terms: NET30
 						}
@@ -197,9 +198,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				const missingParty = yield* direct(t, as.authority, {
 					model: 'orders',
 					verb: 'create',
-					input: [
-						{ direction: 'sales', title: 'Missing party', currency: 'CNY', payment_terms: NET30 }
-					]
+					input: [{ direction: 'sales', currency: 'CNY', payment_terms: NET30 }]
 				});
 				expect(missingParty).toMatchObject({
 					_tag: 'ActRefused',
@@ -209,7 +208,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				const missingBoth = yield* direct(t, as.authority, {
 					model: 'orders',
 					verb: 'create',
-					input: [{ direction: 'sales', title: 'Missing party and terms', currency: 'CNY' }]
+					input: [{ direction: 'sales', currency: 'CNY' }]
 				});
 				expect(missingBoth).toMatchObject({ _tag: 'ActRefused' });
 				const missingLineRefs = yield* direct(t, as.authority, {

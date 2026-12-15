@@ -659,7 +659,7 @@ const unauditedSale = Effect.fnUntraced(function* () {
 	const edit = Effect.fnUntraced(function* (set: {
 		readonly ordered_on?: Day;
 		readonly owner?: Id<'sys_user'>;
-		readonly title?: string;
+		readonly contract_remarks?: string;
 		readonly trade?: { readonly kind: 'domestic'; readonly delivery_date: Day };
 	}) {
 		committed(
@@ -707,7 +707,7 @@ it.live('a header edit sends what it changed, and what Kingdee changed meanwhile
 		expect(s.sent().at(-1)).toContain('FDate="2026-10-11T00:00:00"');
 		expect(s.sent().at(-1)).toContain('FDeptID="602"');
 		// what Kingdee does not hold never reaches it
-		yield* s.edit({ title: 'Renamed here' });
+		yield* s.edit({ contract_remarks: 'Noted here' });
 		yield* s.t.deliver();
 		expect(s.sent().slice(before)).toHaveLength(1);
 	})
@@ -1477,7 +1477,7 @@ it.live(
 			yield* t.pull('order_lines');
 
 			const imported = (yield* as.query({
-				orders: { where: { title: { eq: 'KIS-NO-UUID' } } }
+				orders: { where: { kingdee: { contains: { reference: 'KIS-NO-UUID' } } } }
 			})).orders.rows;
 			expect(imported).toHaveLength(1);
 			const order = imported[0];
@@ -1928,7 +1928,7 @@ it.live(
 			yield* s.pull;
 			yield* s.pull;
 			const { orders } = yield* s.as.query({ orders: {} });
-			expect(orders.rows.filter((row) => row.title === own.reference)).toHaveLength(0);
+			expect(orders.rows.filter((row) => row.id !== s.sale.order)).toHaveLength(0);
 		})
 );
 

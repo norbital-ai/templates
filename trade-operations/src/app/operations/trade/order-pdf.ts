@@ -4,7 +4,8 @@ import { Effect } from 'effect';
 import {
 	documentRead,
 	documentSource,
-	orderDocument
+	orderDocument,
+	type OrderPreviewMode
 } from '../../../lib/order-document/order-document.js';
 
 /** One order's document as a PDF, from its `documentRead`; a sales document carries the seller's stamp unless `stamp` is off. */
@@ -12,10 +13,11 @@ export const orderPdf = (
 	ctx: PageContext,
 	answer: ReadAnswer<ReturnType<typeof documentRead>>,
 	order: Id<'orders'>,
-	stamp: boolean
+	stamp: boolean,
+	mode: OrderPreviewMode
 ) =>
 	Effect.gen(function* () {
-		const document = yield* orderDocument(answer, order);
+		const document = yield* orderDocument(answer, order, mode);
 		const source = yield* documentSource(
 			{ ...document, stamp: stamp ? document.stamp : null },
 			(asset) => ctx.file_bytes(asset)

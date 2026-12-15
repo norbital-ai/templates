@@ -91,24 +91,23 @@ type Header = Pick<
 	| 'tax_inclusive'
 	| 'print_values'
 	| 'trade'
-	| 'packaging'
 	| 'payment_method'
 	| 'customer_po_no'
 	| 'delivery_address'
-	| 'valid_from'
 	| 'valid_until'
-	| 'title'
 	| 'warehouse'
+	| 'contract_remarks'
 >;
-/** The names an order's references print as: its settlement method and its buyer contact. */
+/** The names an order's references print as: its settlement method, buyer contact and derived line packaging. */
 export type Named = {
 	readonly payment_terms: string;
 	readonly buyer: { readonly name: string; readonly phone: string; readonly email: string };
+	readonly packaging?: string;
 };
 export function snapshot(
 	order: Header,
 	party: Pick<Row<'parties'>, 'name' | 'external_code' | 'source_number'>,
-	lines: readonly Row<'order_lines'>[],
+	lines: readonly Omit<Row<'order_lines'>, 'packaging'>[],
 	contractVersion: string,
 	named: Named
 ) {
@@ -119,21 +118,19 @@ export function snapshot(
 	const total = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.total)));
 	return {
 		order_id: order.id,
-		title: order.title,
 		warehouse: order.warehouse ?? '',
 		party_code: party.source_number ?? party.external_code,
 		party_name: party.name,
 		direction: order.direction,
 		currency: order.currency,
 		tax_inclusive: order.tax_inclusive,
-		valid_from: order.valid_from ?? '',
 		valid_until: order.valid_until ?? '',
 		payment_terms: named.payment_terms,
 		...(order.print_values?.length ? { print_values: order.print_values } : {}),
 		shipping_terms: foreign?.shipping_terms?.toUpperCase() ?? '',
 		place_of_loading: foreign?.place_of_loading ?? '',
-		place_of_delivery: foreign?.place_of_delivery ?? domestic?.delivery_place ?? '',
-		packaging: order.packaging ?? '',
+		place_of_delivery: foreign?.place_of_delivery ?? '',
+		packaging: named.packaging ?? '',
 		shipping_mark: foreign?.shipping_mark ?? '',
 		shipment_from: foreign?.shipment?.from ?? domestic?.delivery_date ?? '',
 		shipment_to: foreign?.shipment?.to ?? foreign?.shipment?.from ?? domestic?.delivery_date ?? '',
@@ -144,6 +141,7 @@ export function snapshot(
 		buyer_email: named.buyer.email,
 		customer_po_no: order.customer_po_no ?? '',
 		delivery_address: order.delivery_address ?? '',
+		contract_remarks: order.contract_remarks ?? '',
 		contract_version: contractVersion,
 		lines: [...lines]
 			.sort((a, b) => a.id.localeCompare(b.id))
@@ -195,11 +193,11 @@ export function contract(template: string, seal: Terms, reference: string) {
 		reference,
 		party: seal.party_name,
 		currency: seal.currency,
-		valid_from: seal.valid_from ?? '',
 		valid_until: seal.valid_until ?? '',
 		payment_terms: seal.payment_terms,
 		shipping_terms: seal.shipping_terms,
 		time_of_shipment: shipmentText(seal),
+		contract_remarks: seal.contract_remarks ?? '',
 		total: seal.total,
 		lines: seal.lines
 			.map(
@@ -209,7 +207,7 @@ export function contract(template: string, seal: Terms, reference: string) {
 			.join('\n')
 	};
 	return template.replace(
-		/\{(number|party|currency|payment_terms|shipping_terms|time_of_shipment|total|lines|reference|valid_from|valid_until)\}/g,
+		/\{(number|party|currency|payment_terms|shipping_terms|time_of_shipment|contract_remarks|total|lines|reference|valid_until)\}/g,
 		(_, key: keyof typeof values) => values[key]
 	);
 }

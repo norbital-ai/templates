@@ -33,6 +33,10 @@ export const logisticsStockAvailabilityRead = {
 	commercial_settings: { ...stockAvailabilityRead.commercial_settings, output: 'logistics' },
 	stock_snapshots: { ...stockAvailabilityRead.stock_snapshots, output: 'logistics' }
 } as const;
+export const salesStockAvailabilityRead = {
+	...stockAvailabilityRead,
+	stock_snapshots: { ...stockAvailabilityRead.stock_snapshots, output: 'availability' }
+} as const;
 type Answer = ReadAnswer<typeof logisticsStockAvailabilityRead>;
 type Product = Omit<Answer['products']['rows'][number], 'source'> & { readonly source: string };
 /** One bucket of lots: a ledger's product in one warehouse and unit, and what they hold together. */

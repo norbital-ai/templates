@@ -93,6 +93,7 @@
 			{ctx}
 			of="orders"
 			where={{ party: { eq: id } }}
+			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
 			columns={[
 				'number',
 				{

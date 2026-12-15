@@ -2,7 +2,17 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
-import { CUSTOMER, PRODUCT, SETTINGS, Trade, shared, draft, committed, NET30 } from './kit.js';
+import {
+	CUSTOMER,
+	SUPPLIER,
+	PRODUCT,
+	SETTINGS,
+	Trade,
+	shared,
+	draft,
+	committed,
+	NET30
+} from './kit.js';
 import { fixtureId } from './test-runtime.js';
 const held = (outcome: NativeActAnswer) => {
 	if (outcome.kind !== 'pending_approval') throw new Error(JSON.stringify(outcome));
@@ -51,39 +61,115 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 		})
 	);
 
-	test.effect('an ordinary SO links directly and stays editable after linking', () =>
-		Effect.gen(function* () {
-			const { t, seller, sales } = yield* people;
-			const { order, line } = yield* draft(t, 'sales', fixtureId('sys_user', seller.id));
-			committed(
-				'orders',
-				yield* sales.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
-				})
-			);
-			expect(
-				(yield* sales.query({ orders: { where: { id: { eq: order } } } })).orders.rows[0]
-			).toMatchObject({ linked: true });
-			committed(
-				'order_lines',
-				yield* sales.act({
-					'order_lines.update': [
-						{ target: yield* t.at('order_lines', line), set: { quantity: '12' } }
-					]
-				})
-			);
-			committed(
-				'orders',
-				yield* sales.act({
-					'orders.update': [
-						{
-							target: yield* t.at('orders', order),
-							set: { trade: { kind: 'foreign', shipping_terms: 'cif' } }
-						}
-					]
-				})
-			);
-		})
+	test.effect(
+		'SO creation and edits to a linked SO/PO require manager approval, while linking executes directly',
+		() =>
+			Effect.gen(function* () {
+				const { t, seller, sales, manager } = yield* people;
+				const buyer = yield* t.as(t.member(['procurement'], { teams: ['procurement'] }));
+				// 1. Sales creating an SO waits for a commercial manager
+				const createRequest = held(
+					yield* sales.act({
+						'orders.create': [
+							{
+								contract_remarks: 'New SO for approval',
+								direction: 'sales',
+								party: CUSTOMER,
+								owner: fixtureId('sys_user', seller.id),
+								currency: 'SGD',
+								payment_terms: NET30,
+								lines: [{ product: PRODUCT, quantity: '10', unit_price: '4', tax_rate: '9' }]
+							}
+						]
+					})
+				);
+				yield* Effect.flip(sales.approvals.decide(createRequest, { decision: 'approve' }));
+				yield* manager.approvals.decide(createRequest, { decision: 'approve' });
+				const created = (yield* sales.query({
+					orders: {
+						where: { contract_remarks: { eq: 'New SO for approval' } },
+						fields: ['id', 'linked']
+					}
+				})).orders.rows[0];
+				if (!created) throw new Error('Expected approved SO');
+				const createdLine = (yield* sales.query({
+					order_lines: { where: { order: { eq: created.id } }, fields: ['id'] }
+				})).order_lines.rows[0];
+				if (!createdLine) throw new Error('Expected approved SO line');
+				// 2. Linking an approved SO executes directly without approval
+				committed(
+					'orders',
+					yield* sales.act({
+						'orders.update': [{ target: yield* t.at('orders', created.id), set: { linked: true } }]
+					})
+				);
+				expect(
+					(yield* sales.query({ orders: { where: { id: { eq: created.id } } } })).orders.rows[0]
+				).toMatchObject({ linked: true });
+				// 3. Editing a linked SO or its lines goes through the same manager approval flow
+				const lineEdit = held(
+					yield* sales.act({
+						'order_lines.update': [
+							{ target: yield* t.at('order_lines', createdLine.id), set: { quantity: '12' } }
+						]
+					})
+				);
+				yield* manager.approvals.decide(lineEdit, { decision: 'approve' });
+				const headerEdit = held(
+					yield* sales.act({
+						'orders.update': [
+							{
+								target: yield* t.at('orders', created.id),
+								set: { trade: { kind: 'foreign', shipping_terms: 'cif' } }
+							}
+						]
+					})
+				);
+				yield* manager.approvals.decide(headerEdit, { decision: 'approve' });
+				expect(
+					(yield* sales.query({ orders: { where: { id: { eq: created.id } } } })).orders.rows[0]
+				).toMatchObject({ trade: { kind: 'foreign', shipping_terms: 'cif' } });
+				// 4. Same creation -> direct link -> linked edit approval flow for Procurement POs
+				const poCreate = held(
+					yield* buyer.act({
+						'orders.create': [
+							{
+								contract_remarks: 'New PO for approval',
+								direction: 'purchasing',
+								party: SUPPLIER,
+								currency: 'SGD',
+								payment_terms: NET30,
+								lines: [{ product: PRODUCT, quantity: '5', unit_price: '2', tax_rate: '9' }]
+							}
+						]
+					})
+				);
+				yield* manager.approvals.decide(poCreate, { decision: 'approve' });
+				const po = (yield* buyer.query({
+					orders: { where: { contract_remarks: { eq: 'New PO for approval' } }, fields: ['id'] }
+				})).orders.rows[0];
+				if (!po) throw new Error('Expected approved PO');
+				committed(
+					'orders',
+					yield* buyer.act({
+						'orders.update': [{ target: yield* t.at('orders', po.id), set: { linked: true } }]
+					})
+				);
+				const poEdit = held(
+					yield* buyer.act({
+						'orders.update': [
+							{
+								target: yield* t.at('orders', po.id),
+								set: { contract_remarks: 'Updated delivery window' }
+							}
+						]
+					})
+				);
+				yield* manager.approvals.decide(poEdit, { decision: 'approve' });
+				expect(
+					(yield* buyer.query({ orders: { where: { id: { eq: po.id } } } })).orders.rows[0]
+				).toMatchObject({ contract_remarks: 'Updated delivery window' });
+			})
 	);
 
 	test.effect(
@@ -106,10 +192,9 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				yield* rule('approve');
 				const order = committed(
 					'orders',
-					yield* sales.act({
+					yield* manager.act({
 						'orders.create': [
 							{
-								title: 'Below floor',
 								direction: 'sales',
 								party: CUSTOMER,
 								owner: fixtureId('sys_user', seller.id),
@@ -183,13 +268,12 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					})
 				);
 				yield* rule('approve');
-				// Above floor (25 CNY/kg > 22 CNY/kg) saves directly without approval
+				// Commercial manager creates directly without waiting for approval
 				const aboveId = committed(
 					'orders',
-					yield* sales.act({
+					yield* manager.act({
 						'orders.create': [
 							{
-								title: 'Above tonne floor',
 								direction: 'sales',
 								party: CUSTOMER,
 								owner: fixtureId('sys_user', seller.id),
@@ -207,7 +291,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					sales.act({
 						'orders.create': [
 							{
-								title: 'Below tonne floor create',
+								contract_remarks: 'Below tonne floor create',
 								direction: 'sales',
 								party: CUSTOMER,
 								owner: fixtureId('sys_user', seller.id),
@@ -223,7 +307,10 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				yield* Effect.flip(sales.approvals.decide(denied, { decision: 'approve' }));
 				yield* manager.approvals.decide(denied, { decision: 'reject', reason: 'Revise the price' });
 				const matching = sales.query({
-					orders: { where: { title: { eq: 'Below tonne floor create' } }, fields: ['id', 'linked'] }
+					orders: {
+						where: { contract_remarks: { eq: 'Below tonne floor create' } },
+						fields: ['id', 'linked']
+					}
 				});
 				expect((yield* matching).orders.rows).toHaveLength(0);
 				const createRequest = held(yield* submit('20'));
@@ -262,7 +349,6 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 						sales.act({
 							'orders.create': [
 								{
-									title: 'Incompatible unit floor',
 									direction: 'sales',
 									party: CUSTOMER,
 									owner: fixtureId('sys_user', seller.id),

@@ -741,7 +741,6 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			$id: binding(direction, ctx.configuration.branchNo, source.fid, key),
 			source_order_key: key,
 			$version: hash([headerVersion(source), person, employee !== undefined, staged.has(uuid)]),
-			title: source.reference,
 			direction,
 			party: party.id,
 			party_name: party.name,

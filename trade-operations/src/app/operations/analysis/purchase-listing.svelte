@@ -301,7 +301,7 @@
 				label: ctx.t('reports.purchases.payment_status'),
 				cell: badge
 			},
-			{ field: 'note', label: ctx.t('models.orders.fields.notes') },
+			{ field: 'note', label: ctx.t('models.orders.fields.contract_remarks') },
 			...(manyLedgers ? [{ field: 'ledger_name' as const, label: ctx.t('reports.aging.ledger') }] : [])
 		]}
 		<Table

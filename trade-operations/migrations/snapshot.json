@@ -1252,6 +1252,10 @@
 				}
 			},
 			"fields": {
+				"ai_remarks": {
+					"kind": "text",
+					"optional": true
+				},
 				"archived": {
 					"default": false,
 					"kind": "bool"
@@ -1314,6 +1318,11 @@
 						"kind": "object"
 					}
 				},
+				"contract_remarks": {
+					"kind": "text",
+					"optional": true,
+					"was": "notes"
+				},
 				"currency": {
 					"kind": "currency"
 				},
@@ -1330,14 +1339,6 @@
 					"values": [
 						"sales",
 						"purchasing"
-					]
-				},
-				"document_language": {
-					"default": "en",
-					"kind": "enum",
-					"values": [
-						"en",
-						"zh"
 					]
 				},
 				"freight_treatment": {
@@ -1424,10 +1425,6 @@
 					"kind": "sum",
 					"of": "lines.net"
 				},
-				"notes": {
-					"kind": "text",
-					"optional": true
-				},
 				"number": {
 					"kind": "seq",
 					"pattern": "TR-{yyyy}-{0000}"
@@ -1453,10 +1450,6 @@
 					},
 					"kind": "ref",
 					"to": "sys_user"
-				},
-				"packaging": {
-					"kind": "text",
-					"optional": true
 				},
 				"party": {
 					"inverse": "orders",
@@ -1511,9 +1504,6 @@
 					"default": false,
 					"kind": "bool"
 				},
-				"title": {
-					"kind": "text"
-				},
 				"total": {
 					"kind": "sum",
 					"of": "lines.total"
@@ -1528,10 +1518,6 @@
 							"domestic": {
 								"delivery_date": {
 									"kind": "date",
-									"optional": true
-								},
-								"delivery_place": {
-									"kind": "text",
 									"optional": true
 								}
 							},
@@ -1588,10 +1574,6 @@
 							"is_null": true
 						}
 					}
-				},
-				"valid_from": {
-					"kind": "date",
-					"optional": true
 				},
 				"valid_until": {
 					"kind": "date",
@@ -1655,7 +1637,6 @@
 			"search": {
 				"text": [
 					"number",
-					"title",
 					"party_name"
 				]
 			},

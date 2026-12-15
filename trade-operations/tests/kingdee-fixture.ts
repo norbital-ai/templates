@@ -809,7 +809,6 @@ export const kingdeeDraft = Effect.fnUntraced(function* (
 		yield* as.act({
 			'orders.create': [
 				{
-					title: 'Kingdee integration sale',
 					direction: 'sales',
 					party: party.id,
 					currency: 'CNY',
@@ -869,7 +868,6 @@ export const kingdeePurchase = Effect.fnUntraced(function* (
 		yield* as.act({
 			'orders.create': [
 				{
-					title: 'Kingdee integration purchase',
 					direction: 'purchasing',
 					party: party.id,
 					currency: 'CNY',

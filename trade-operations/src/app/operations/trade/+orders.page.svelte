@@ -2,18 +2,9 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Effect, Schema } from 'effect';
-	import {
-		Dialog,
-		download_blob,
-		open_record,
-		sum_money,
-		Table,
-		Tabs,
-		type Row
-	} from '@norbital-ai/ui';
+	import { Dialog, open_record, sum_money, Table, Tabs, type Row } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
-	import { zip } from '../../../lib/xlsx.js';
 	import {
 		kingdeeIntegrationRead,
 		kingdeeConnectionStatus,
@@ -22,7 +13,7 @@
 	} from '../../../integration/kingdee/connection-status.js';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
-	import { documentRead } from '../../../lib/order-document/order-document.js';
+	import type { OrderPreviewMode } from '../../../lib/order-document/order-document.js';
 	import { isMessageKey } from '../../../lib/message-key.js';
 	import {
 		orderSetup,
@@ -31,7 +22,6 @@
 	} from '../../../integration/kingdee/configuration.js';
 	import { linkDrafts } from './link-orders.js';
 	import OrderDocumentDialog from './order-document-dialog.svelte';
-	import { orderPdf } from './order-pdf.js';
 
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const canCreate = (direction: 'sales' | 'purchasing') =>
@@ -77,8 +67,9 @@
 	const canSync = $derived(
 		Boolean(ctx.catalog?.orders?.update && ctx.catalog?.orders?.fields?.total)
 	);
-	let selectedOrder = $state<Id<'orders'> | null>(null);
-	const day = ctx.clock('day');
+	let preview = $state<{ readonly order: Id<'orders'>; readonly mode: OrderPreviewMode } | null>(
+		null
+	);
 	class NoDrafts extends Schema.TaggedError<NoDrafts>()('NoDrafts', { message: Schema.String }) {}
 	type Unlinked = { readonly id: Id<'orders'>; readonly number: string; readonly reason: string };
 	let unlinked = $state.raw<{
@@ -159,16 +150,6 @@
 				]
 			};
 		});
-	// one read for every selected order, then each one's PDF
-	const downloadOrderPdfs = (orderIds: readonly Id<'orders'>[], name: string) =>
-		Effect.gen(function* () {
-			const answer = yield* ctx.query(documentRead(orderIds));
-			const files = yield* Effect.forEach(orderIds, (order) => orderPdf(ctx, answer, order, true));
-			download_blob(zip(files.map(({ document, bytes }) => ({ name: document.filename, bytes }))), {
-				name,
-				mime: 'application/zip'
-			});
-		});
 </script>
 
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
@@ -192,6 +173,7 @@
 		landmark="orders"
 		where={{ direction: { eq: direction } }}
 		initial_filter={{ active: { eq: true } }}
+		order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
 		columns={[
 			'number',
 			'party',
@@ -201,7 +183,6 @@
 				cell: orderStatusCell
 			},
 			{ field: 'open_line_count', cell: balanceCell },
-			'title',
 			...(ctx.catalog?.orders?.fields?.total ? (['total'] as const) : []),
 			'owner'
 		]}
@@ -231,22 +212,31 @@
 					: []),
 				...(ctx.catalog?.document_templates && ctx.catalog?.orders?.fields?.total
 					? [
+							...(direction === 'sales'
+								? [
+										{
+											icon: 'lucide:file-text',
+											name: ctx.t('component.preview_quotation'),
+											requires_selection: true as const,
+											disabled: (ids: readonly Id<'orders'>[]) =>
+												ids.length === 1 ? null : ctx.t('component.select_one_order'),
+											run: (ids: readonly Id<'orders'>[]) => {
+												const id = ids[0];
+												if (id) preview = { order: id, mode: 'quotation' };
+											}
+										}
+									]
+								: []),
 							{
 								icon: 'lucide:eye',
-								name: ctx.t('component.preview_document'),
+								name: ctx.t('component.preview_contract'),
 								requires_selection: true as const,
 								disabled: (ids: readonly Id<'orders'>[]) =>
 									ids.length === 1 ? null : ctx.t('component.select_one_order'),
 								run: (ids: readonly Id<'orders'>[]) => {
-									selectedOrder = ids[0] ?? null;
+									const id = ids[0];
+									if (id) preview = { order: id, mode: 'contract' };
 								}
-							},
-							{
-								icon: 'lucide:file-down',
-								name: ctx.t('component.download_pdfs'),
-								requires_selection: true as const,
-								run: (ids: readonly Id<'orders'>[]) =>
-									downloadOrderPdfs(ids, `${direction}-orders-${day.today}.zip`)
 							}
 						]
 					: [])
@@ -276,8 +266,13 @@
 		/>
 	{:else}{@render sales()}{/if}
 </AppShell>
-{#if selectedOrder}
-	<OrderDocumentDialog {ctx} order={selectedOrder} on_close={() => (selectedOrder = null)} />
+{#if preview}
+	<OrderDocumentDialog
+		{ctx}
+		order={preview.order}
+		mode={preview.mode}
+		on_close={() => (preview = null)}
+	/>
 {/if}
 {#if unlinked}
 	<Dialog.Root

@@ -262,7 +262,6 @@
 		`${ctx.href('operations/analysis', 'reports')}?${new URLSearchParams({ tab, as_of: day.today })}`;
 	const orderColumns = $derived([
 		'number',
-		'title',
 		'party',
 		'direction',
 		{
@@ -330,6 +329,7 @@
 			of="orders"
 			key={`dashboard_${opened}`}
 			where={opened === 'drafts' ? draft : followUpOrders}
+			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
 			columns={orderColumns}
 			selection_matrix_aggregation={{
 				...(orders?.fields?.total ? { total: sum_money(ctx.t('models.orders.fields.total')) } : {})

@@ -21,7 +21,6 @@ export const orderTrade = {
 	by: 'kind',
 	arms: {
 		domestic: {
-			delivery_place: text,
 			delivery_date: { kind: 'date', optional: true }
 		},
 		foreign: {
@@ -36,6 +35,10 @@ export const orderTrade = {
 } as const;
 
 export type OrderTrade = Row<'orders'>['trade'];
+
+/** Document language derived from order type: domestic → Chinese, foreign → English. */
+export const orderLocale = (trade: Pick<OrderTrade, 'kind'> | null | undefined): 'zh' | 'en' =>
+	trade?.kind === 'foreign' ? 'en' : 'zh';
 
 export function deliveryOn(trade: OrderTrade) {
 	return trade.kind === 'domestic'

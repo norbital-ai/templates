@@ -16,7 +16,6 @@ test.live(
 				as.act({
 					'orders.create': [
 						{
-							title: 'Catalog defaults',
 							direction,
 							party: direction === 'sales' ? CUSTOMER : SUPPLIER,
 							currency,

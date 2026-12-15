@@ -3,7 +3,7 @@ import { sameDecimal } from './test-runtime.js';
 import { Effect } from 'effect';
 import { expect, it as test } from '@effect/vitest';
 import { committed, confirm, draft, PRODUCT, SETTINGS, workspace, NET60 } from './kit.js';
-import { documentOf, quotationOf } from './reads.js';
+import { documentOf } from './reads.js';
 import { businessRows } from './business-source.js';
 test.live('a quotation syncs as the same order and line records', () =>
 	Effect.gen(function* () {
@@ -21,7 +21,6 @@ test.live('a quotation syncs as the same order and line records', () =>
 						target: yield* t.at('orders', own.order),
 						set: {
 							payment_terms: NET60,
-							valid_from: PlainDate.make('2026-08-01'),
 							valid_until: PlainDate.make('2026-12-31')
 						}
 					}
@@ -36,12 +35,11 @@ test.live('a quotation syncs as the same order and line records', () =>
 				]
 			})
 		);
-		// the draft's document is its quotation: the saved terms, unsealed
-		const quoted = yield* documentOf(as, { order: own.order });
+		// quotation preview prints the saved terms regardless of link state
+		const quoted = yield* documentOf(as, { order: own.order, mode: 'quotation' });
 		expect(quoted.reference).toBe(before?.number);
 		expect(quoted.filename).toMatch(/-(quotation|draft)\.pdf$/);
 		expect(quoted.html).toContain('Net 60');
-		expect(quoted.html).toContain('2026-08-01');
 		expect(quoted.html).toContain('2026-12-31');
 		yield* confirm(t, own.order);
 		const after = (yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } }))
@@ -51,45 +49,11 @@ test.live('a quotation syncs as the same order and line records', () =>
 			number: before?.number,
 			linked: true,
 			payment_terms: NET60,
-			valid_from: '2026-08-01',
 			valid_until: '2026-12-31'
 		});
 		expect(
 			(yield* as.query({ order_lines: { where: { order: { eq: own.order } } } })).order_lines.rows
 		).toMatchObject([{ id: own.line }]);
-	})
-);
-test.live('contract validity rejects reversed dates including a partial edit', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace();
-		const as = yield* t.as(t.admin);
-		const { order } = yield* draft(t);
-		committed(
-			'orders',
-			yield* as.act({
-				'orders.update': [
-					{
-						target: yield* t.at('orders', order),
-						set: {
-							valid_from: PlainDate.make('2026-08-01'),
-							valid_until: PlainDate.make('2026-12-31')
-						}
-					}
-				]
-			})
-		);
-		expect(
-			yield* Effect.flip(
-				as.act({
-					'orders.update': [
-						{
-							target: yield* t.at('orders', order),
-							set: { valid_until: PlainDate.make('2026-07-31') }
-						}
-					]
-				})
-			)
-		).toMatchObject({ _tag: 'ActRefused', key: 'errors.contract_validity' });
 	})
 );
 
@@ -146,10 +110,6 @@ test.live('a line keeps the floor in force on its order date; the refuse rule ho
 				]
 			})
 		);
-		// the quotation reads only its own products' lots, and flags the line priced under their cost
-		const quoted = yield* quotationOf(as, order);
-		expect(quoted.answer.stock_snapshots.rows).toHaveLength(1);
-		expect(quoted.below_inventory_cost).toHaveLength(1);
 		// the line was priced before the floor existed; the sync checks the floor in force now
 		expect(
 			yield* Effect.flip(

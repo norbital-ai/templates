@@ -119,7 +119,7 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 						'orders.update': [
 							{
 								target: yield* t.at('orders', own.order),
-								set: { notes: 'Cannot edit archived remarks' }
+								set: { contract_remarks: 'Cannot edit archived remarks' }
 							}
 						]
 					})
@@ -151,7 +151,7 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 					'orders.update': [
 						{
 							target: yield* t.at('orders', own.order),
-							set: { notes: 'Customer may resume later' }
+							set: { contract_remarks: 'Customer may resume later' }
 						}
 					]
 				})
@@ -169,7 +169,7 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 			).toMatchObject({
 				linked: false,
 				archived: false,
-				notes: 'Customer may resume later'
+				contract_remarks: 'Customer may resume later'
 			});
 		})
 	);

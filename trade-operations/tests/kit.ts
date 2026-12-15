@@ -110,7 +110,6 @@ export const draft = Effect.fnUntraced(function* (
 		yield* as.act({
 			'orders.create': [
 				{
-					title: 'Sample order',
 					direction,
 					party: direction === 'sales' ? CUSTOMER : SUPPLIER,
 					currency: 'SGD',

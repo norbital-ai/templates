@@ -28,6 +28,7 @@
 	} from '../../../lib/xlsx.js';
 	import {
 		logisticsStockAvailabilityRead,
+		salesStockAvailabilityRead,
 		stockAvailability,
 		stockAvailabilityRead
 	} from './stock-availability.js';
@@ -61,14 +62,17 @@
 			history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
 		}
 	}
-	const logistics = $derived(ctx.catalog?.stock_snapshots?.output === 'logistics');
+	const logistics = $derived(ctx.catalog?.products?.output === 'logistics');
+	const stockOutput = $derived(ctx.catalog?.stock_snapshots?.output);
 	// each SKU per warehouse region: on hand, what open orders promise out and in, and the balance they leave;
 	// keep subscribed once visited so switching Warehouse tabs does not refetch or flash a skeleton
 	const inventory = $derived(
 		tab === 'stock' || stockVisited
-			? logistics
+			? stockOutput === 'logistics'
 				? ctx.query(logisticsStockAvailabilityRead)
-				: ctx.query(stockAvailabilityRead)
+				: stockOutput === 'availability'
+					? ctx.query(salesStockAvailabilityRead)
+					: ctx.query(stockAvailabilityRead)
 			: null
 	);
 	const answer = $derived(inventory?.current ?? null);

@@ -4,15 +4,21 @@
 	import { Checkbox, Dialog, Label, PdfPreview } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
-	import { DocumentUnavailable, documentRead } from '../../../lib/order-document/order-document.js';
+	import {
+		DocumentUnavailable,
+		documentRead,
+		type OrderPreviewMode
+	} from '../../../lib/order-document/order-document.js';
 	import { orderPdf } from './order-pdf.js';
 
 	let {
 		order,
+		mode,
 		on_close,
 		ctx
 	}: {
 		order: Id<'orders'>;
+		mode: OrderPreviewMode;
 		on_close: () => void;
 		ctx: PageContext;
 	} = $props();
@@ -25,15 +31,20 @@
 	} | null>(null);
 	// sales documents are stamped unless a clean copy is asked for
 	let includeStamp = $state(true);
+	const dialogTitle = $derived(
+		ctx.t(mode === 'quotation' ? 'component.preview_quotation' : 'component.preview_contract')
+	);
 	const pdf = $derived.by(() => {
 		const id = order;
+		const previewMode = mode;
 		const stamp = includeStamp;
 		return Effect.gen(function* () {
 			const { document, bytes } = yield* orderPdf(
 				ctx,
 				yield* ctx.query(documentRead([id])),
 				id,
-				stamp
+				stamp,
+				previewMode
 			);
 			printed = {
 				title: document.title,
@@ -63,7 +74,7 @@
 	}}
 >
 	<Dialog.Content class="max-w-4xl">
-		<Dialog.Title>{ctx.t('component.preview_document')}</Dialog.Title>
+		<Dialog.Title>{dialogTitle}</Dialog.Title>
 		<Stack gap="md">
 			{#if printed?.stampable}
 				<Inline gap="sm" align="center">
@@ -74,7 +85,7 @@
 			<PdfPreview
 				source={pdf}
 				height="70vh"
-				title={printed?.title ?? ctx.t('component.preview_document')}
+				title={printed?.title ?? dialogTitle}
 				filename={printed?.filename ?? 'document.pdf'}
 			/>
 		</Stack>

@@ -25,22 +25,20 @@ export default sync('orders', 'sheet', {
 					'party',
 					'owner',
 					'warehouse',
-					'title',
 					'direction',
 					'ordered_on',
 					'currency',
 					'tax_inclusive',
-					'valid_from',
 					'valid_until',
 					'payment_terms',
 					'trade',
-					'packaging',
 					'payment_method',
 					'buyer_contact',
 					'customer_po_no',
 					'delivery_address',
 					'logistics_handler',
-					'notes'
+					'contract_remarks',
+					'ai_remarks'
 				],
 				limit: Math.max(1, numbers.length)
 			},
@@ -182,8 +180,7 @@ export default sync('orders', 'sheet', {
 			}
 			const row: Record<string, string | boolean | OrderTrade> = {
 				party: party.id,
-				direction: record.direction,
-				title: record.title
+				direction: record.direction
 			};
 			if (terms[0]) row.payment_terms = terms[0].id;
 			if (buyers[0]) row.buyer_contact = buyers[0].id;
@@ -197,7 +194,7 @@ export default sync('orders', 'sheet', {
 				record.shipment_to ||
 				record.other_terms
 			);
-			const hasDomestic = Boolean(record.delivery_place || record.delivery_date);
+			const hasDomestic = Boolean(record.delivery_date);
 			const kind =
 				record.trade_kind ?? existing?.trade.kind ?? (hasForeign ? 'foreign' : 'domestic');
 			if (kind === 'domestic' ? hasForeign : hasDomestic) {
@@ -236,7 +233,6 @@ export default sync('orders', 'sheet', {
 				row.trade = {
 					...(prior?.kind === kind ? prior : {}),
 					kind,
-					...(record.delivery_place ? { delivery_place: record.delivery_place } : {}),
 					...(record.delivery_date ? { delivery_date: record.delivery_date } : {})
 				};
 			}
@@ -258,11 +254,16 @@ export default sync('orders', 'sheet', {
 			if (owner) row.owner = owner;
 			const handler = text(record.logistics_handler);
 			if (handler) row.logistics_handler = handler;
-			for (const field of ['packaging', 'customer_po_no', 'delivery_address', 'notes'] as const) {
+			for (const field of [
+				'customer_po_no',
+				'delivery_address',
+				'contract_remarks',
+				'ai_remarks'
+			] as const) {
 				const value = text(record[field]);
 				if (value !== undefined) row[field] = value;
 			}
-			for (const field of ['ordered_on', 'valid_from', 'valid_until'] as const) {
+			for (const field of ['ordered_on', 'valid_until'] as const) {
 				const value = record[field] == null ? undefined : String(record[field]);
 				if (value !== undefined) row[field] = value;
 			}
@@ -290,16 +291,14 @@ export default sync('orders', 'sheet', {
 					'ordered_on',
 					'currency',
 					'tax_inclusive',
-					'valid_from',
 					'valid_until',
-					'title',
 					'trade',
-					'packaging',
 					'payment_method',
 					'customer_po_no',
 					'delivery_address',
 					'logistics_handler',
-					'notes'
+					'contract_remarks',
+					'ai_remarks'
 				],
 				order_by: { number: 'asc' },
 				limit: 10000,
@@ -338,24 +337,20 @@ export default sync('orders', 'sheet', {
 			const foreign = order.trade.kind === 'foreign' ? order.trade : null;
 			exported.push({
 				trade_kind: order.trade.kind,
-				delivery_place: order.trade.kind === 'domestic' ? date(order.trade.delivery_place) : null,
 				delivery_date: order.trade.kind === 'domestic' ? date(order.trade.delivery_date) : null,
 				number: order.number,
 				direction: order.direction,
 				party_code,
-				title: order.title,
 				owner: order.owner,
 				warehouse_code,
 				ordered_on: date(order.ordered_on),
 				currency: order.currency,
 				tax_inclusive: order.tax_inclusive,
-				valid_from: date(order.valid_from),
 				valid_until: date(order.valid_until),
 				payment_terms: date(order.payment_terms?.code),
 				shipping_terms: date(foreign?.shipping_terms),
 				place_of_loading: date(foreign?.place_of_loading),
 				place_of_delivery: date(foreign?.place_of_delivery),
-				packaging: date(order.packaging),
 				shipping_mark: date(foreign?.shipping_mark),
 				shipment_from: date(foreign?.shipment?.from),
 				shipment_to: date(foreign?.shipment?.to),
@@ -365,7 +360,8 @@ export default sync('orders', 'sheet', {
 				customer_po_no: date(order.customer_po_no),
 				delivery_address: date(order.delivery_address),
 				logistics_handler: date(order.logistics_handler),
-				notes: date(order.notes)
+				contract_remarks: date(order.contract_remarks),
+				ai_remarks: date(order.ai_remarks)
 			});
 		}
 		return exported;

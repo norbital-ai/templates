@@ -1,5 +1,12 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ownProfileFields, purchasing, scopedOrders } from '../../lib/order-review.js';
+import {
+	linesOrders,
+	ownProfileFields,
+	purchasing,
+	pureLinkUpdate,
+	review,
+	scopedOrders
+} from '../../lib/order-review.js';
 
 const own = { order: { is: { direction: { eq: 'purchasing' } } } } as const;
 const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
@@ -41,19 +48,63 @@ export default policy({
 		orders: {
 			// the layers under a purchasing order (its party, lines and documents) are read with it
 			read: { where: { direction: { eq: 'purchasing' } }, history: true },
-			create: { where: { direction: { eq: 'purchasing' } }, refuse: 'errors.purchasing_scope' },
-			// procurement links its own purchase orders to Kingdee
+			create: {
+				verdict: function* (changes, ctx) {
+					const away = changes.findIndex(({ after: row }) => row.direction !== 'purchasing');
+					if (away >= 0)
+						return yield* ctx.refuse('errors.purchasing_scope', { row: away, field: 'direction' });
+					return yield* review(ctx, 'manager');
+				}
+			},
+			// procurement links its own purchase orders directly; edits to a linked PO require manager approval
 			update: {
 				verdict: function* (changes, ctx) {
-					return yield* scopedOrders(changes, ctx, purchasing, 'errors.purchasing_scope');
+					yield* scopedOrders(changes, ctx, purchasing, 'errors.purchasing_scope');
+					if (pureLinkUpdate(changes)) return ctx.allow();
+					return changes.some(({ before }) => before.linked)
+						? yield* review(ctx, 'manager')
+						: ctx.allow();
 				}
 			}
 		},
 		order_lines: {
 			read: { where: own, history: true },
-			create: { where: own, refuse: 'errors.purchasing_scope' },
-			update: { where: own, refuse: 'errors.purchasing_scope' },
-			delete: { where: own, refuse: 'errors.purchasing_scope' }
+			create: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ after }) => after.order)
+					);
+					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
+						return yield* ctx.refuse('errors.purchasing_scope');
+					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
+					return orders.some((order) => order.linked) ? yield* review(ctx, 'manager') : ctx.allow();
+				}
+			},
+			update: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ before }) => before.order)
+					);
+					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
+						return yield* ctx.refuse('errors.purchasing_scope');
+					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
+					return orders.some((order) => order.linked) ? yield* review(ctx, 'manager') : ctx.allow();
+				}
+			},
+			delete: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ before }) => before.order)
+					);
+					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
+						return yield* ctx.refuse('errors.purchasing_scope');
+					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
+					return orders.some((order) => order.linked) ? yield* review(ctx, 'manager') : ctx.allow();
+				}
+			}
 		},
 		order_files: {
 			read: { where: own, history: true },

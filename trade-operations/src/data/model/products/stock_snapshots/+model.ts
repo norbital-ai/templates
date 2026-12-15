@@ -28,6 +28,11 @@ export default model('stock_snapshots', {
 	},
 	outputs: {
 		default: { fields: 'all', product: 'all', warehouse: 'all' },
+		availability: {
+			fields: { exclude: ['currency', 'unit_cost'] },
+			product: 'all',
+			warehouse: 'all'
+		},
 		logistics: {
 			fields: { exclude: ['currency', 'unit_cost'] },
 			product: { fields: logisticsProduct },

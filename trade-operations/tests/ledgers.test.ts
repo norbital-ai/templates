@@ -106,7 +106,6 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 						yield* (yield* t.as(t.admin)).act({
 							'orders.create': [
 								{
-									title: 'Mixed product',
 									direction: 'sales',
 									party: party.id,
 									currency: 'CNY',

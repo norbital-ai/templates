@@ -7,15 +7,16 @@ type Locale = Row<'document_templates'>['locale'];
 const labels = {
 	en: {
 		reference: 'Reference',
-		date: 'Order date',
+		date: 'Estimated order date',
 		customer: 'Customer',
 		supplier: 'Supplier',
 		currency: 'Currency',
 		inclusive: 'Unit prices include VAT',
 		exclusive: 'Unit prices exclude VAT',
-		validity: 'Validity',
+		validity: 'Valid until',
 		payment: 'Payment terms',
 		shipping: 'Shipping terms',
+		remarks: 'Contract remarks',
 		product: 'Product',
 		quantity: 'Quantity',
 		unitPrice: 'Unit price',
@@ -28,16 +29,17 @@ const labels = {
 	},
 	zh: {
 		reference: '单据编号',
-		date: '单据日期',
+		date: '预计订单日期',
 		customer: '客户',
 		supplier: '供应商',
 		currency: '币种',
 		inclusive: '单价含税',
 		exclusive: '单价未税',
-		validity: '有效期',
+		validity: '有效期至',
 		payment: '付款条件',
 		shipping: '贸易条款',
-		product: '品名',
+		remarks: '合同备注',
+		product: '产品',
 		quantity: '数量',
 		unitPrice: '单价',
 		discount: '折扣',
@@ -68,15 +70,17 @@ export function paragraphs(text: string) {
 export function commercialDocument(seal: Terms, locale: Locale, reference: string, date: string) {
 	const label = labels[locale];
 	const parties = seal.direction === 'purchasing' ? label.supplier : label.customer;
-	const validity = [seal.valid_from, seal.valid_until].filter(Boolean).join(' – ');
+	const validity = seal.valid_until ?? '';
+	const estimatedDate = date ? (locale === 'zh' ? `${date} 左右` : `Approx. ${date}`) : '';
 	const terms = [
 		[label.reference, reference],
-		[label.date, date],
+		[label.date, estimatedDate],
 		[parties, seal.party_name],
 		[label.currency, seal.currency],
 		[label.validity, validity],
 		[label.payment, seal.payment_terms],
-		[label.shipping, seal.shipping_terms]
+		[label.shipping, seal.shipping_terms],
+		[label.remarks, seal.contract_remarks]
 	].filter(([, value]) => value);
 	const taxBasis = seal.tax_inclusive ? label.inclusive : label.exclusive;
 	const columns = [

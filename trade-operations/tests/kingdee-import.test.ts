@@ -66,7 +66,9 @@ const sourceSale = Effect.fnUntraced(function* () {
 		yield* t.pull('order_lines');
 	});
 	const read = () =>
-		as.query({ orders: { where: { title: { eq: 'KINGDEE-CREATED' } }, lines: {} } });
+		as.query({
+			orders: { where: { kingdee: { contains: { reference: 'KINGDEE-CREATED' } } }, lines: {} }
+		});
 	return {
 		t,
 		as,
@@ -237,10 +239,9 @@ it.live(
 			const staged = yield* kingdeeDraft(s.t, s.fixture);
 			const cfg = s.fixture.configuration();
 			yield* s.t.db.write({
-				text: 'UPDATE orders SET title = $2, source_order_key = $3, write_target = $4::jsonb WHERE id = $1',
+				text: 'UPDATE orders SET source_order_key = $2, write_target = $3::jsonb WHERE id = $1',
 				params: [
 					staged.order,
-					'KINGDEE-CREATED',
 					importedOrderKey(cfg.writeAccount, '0', s.uuid),
 					JSON.stringify({ account: cfg.writeAccount, branch: '0' })
 				]

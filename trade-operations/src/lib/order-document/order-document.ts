@@ -4,6 +4,7 @@ import { Effect, Schema } from 'effect';
 import type { AutomationCtx, Id, ReadAnswer, Row } from '@norbital-ai/fuselage';
 import * as Base64 from 'effect/encoding/Base64';
 import { contract, shipmentText, snapshot, type Terms } from '../commercial.js';
+import { orderLocale } from '../order-trade.js';
 import { commercialDocument, escape, paragraphs } from './commercial-document.js';
 
 type ConvertSource = Parameters<AutomationCtx['convert']['document']>[0];
@@ -62,12 +63,15 @@ type DocumentTemplate = Row<'document_templates'>;
 type DocumentSnapshot = Terms;
 
 type DocumentKind = DocumentTemplate['kind'];
-/** What a synced order prints as: a sales contract, or a purchase contract. */
+/** Which commercial document the user explicitly chose to preview (`quotation` or `contract`), untethered from Kingdee link state. */
+export type OrderPreviewMode = 'quotation' | 'contract';
+/** What a contract preview prints as: a sales contract, or a purchase contract. */
 export const contractKind = (direction: Row<'orders'>['direction']): DocumentKind =>
 	direction === 'purchasing' ? 'purchase_contract' : 'sales_contract';
-/** What an order prints as: a sales order is a quotation until it syncs to Kingdee. */
-const documentKind = (order: Pick<Row<'orders'>, 'direction' | 'linked'>): DocumentKind =>
-	order.direction === 'sales' && !order.linked ? 'quotation' : contractKind(order.direction);
+const templateKind = (
+	direction: Row<'orders'>['direction'],
+	mode: OrderPreviewMode
+): DocumentKind => (mode === 'quotation' ? 'quotation' : contractKind(direction));
 /** Newest version first; an upgraded workspace's equal versions order by id. */
 export const newestFirst = (
 	a: Pick<DocumentTemplate, 'id' | 'version'>,
@@ -86,7 +90,7 @@ function templateValues(
 	seal: DocumentSnapshot,
 	reference: string
 ) {
-	return { reference, title: seal.title ?? '', version: template.version };
+	return { reference, title: seal.party_name, version: template.version };
 }
 function renderTableDocument(
 	template: DocumentTemplate,
@@ -120,8 +124,8 @@ function agreementText(
 			? commercialDocument(seal, template.locale, reference, date).text
 			: contract(
 					template.locale === 'zh'
-						? '商务协议 {reference}\n往来单位：{party}\n币种：{currency}\n结算方式：{payment_terms}\n有效期：{valid_from} – {valid_until}\n贸易术语：{shipping_terms}\n交货期：{time_of_shipment}\n{lines}\n合计：{total}'
-						: 'Commercial agreement {reference}\nParty: {party}\nCurrency: {currency}\nCredit / payment: {payment_terms}\nValidity: {valid_from} – {valid_until}\nShipping terms: {shipping_terms}\nDelivery period: {time_of_shipment}\n{lines}\nTotal: {total}',
+						? '商务协议 {reference}\n往来单位：{party}\n币种：{currency}\n结算方式：{payment_terms}\n有效期至：{valid_until}\n贸易术语：{shipping_terms}\n交货期：{time_of_shipment}\n{lines}\n合计：{total}'
+						: 'Commercial agreement {reference}\nParty: {party}\nCurrency: {currency}\nCredit / payment: {payment_terms}\nValid until: {valid_until}\nShipping terms: {shipping_terms}\nDelivery period: {time_of_shipment}\n{lines}\nTotal: {total}',
 					seal,
 					reference
 				);
@@ -177,11 +181,10 @@ function printValues(
 			...amounts.fields,
 			title: template.title,
 			reference,
-			order_title: seal.title ?? '',
+			order_title: seal.party_name,
 			party: seal.party_name,
 			ordered_on: date,
 			currency: seal.currency,
-			valid_from: seal.valid_from ?? '',
 			valid_until: seal.valid_until ?? '',
 			payment_terms: seal.payment_terms,
 			shipping_terms: seal.shipping_terms,
@@ -205,6 +208,7 @@ function printValues(
 			customer_po_no: seal.customer_po_no,
 			delivery_address: seal.delivery_address,
 			delivery_date: seal.shipment_to,
+			contract_remarks: seal.contract_remarks,
 			party_code: seal.party_code,
 			party_address: context.party_address,
 			party_phone: context.party_phone,
@@ -278,25 +282,19 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 			where: { id: { in: [...orders] } },
 			fields: [
 				'number',
-				'title',
 				'direction',
-				'linked',
 				'party',
 				'warehouse',
 				'currency',
-				'document_language',
 				'ordered_on',
 				'print_values',
 				'tax_inclusive',
-				'valid_from',
 				'valid_until',
 				'trade',
-
-				'packaging',
-
 				'payment_method',
 				'customer_po_no',
 				'delivery_address',
+				'contract_remarks',
 				'owner',
 				'logistics_handler'
 			],
@@ -304,32 +302,36 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 			party: { fields: ['name', 'external_code', 'source_number', 'address', 'phone'] },
 			payment_terms: { fields: ['name'] },
 			buyer_contact: { fields: ['name', 'phone', 'email'] },
-			lines: { product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] } }
+			lines: {
+				product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] },
+				packaging: { fields: ['name'] }
+			}
 		},
 		document_templates: { where: { status: { eq: 'published' } } },
 		// the seller's people by name: every member reads the directory
 		sys_user: { output: 'directory', fields: ['name'] }
 	}) as const;
-/** An order's current terms in its published layout; a sales order may carry the seller's stamp. */
+/** An order's current terms in the chosen published layout (`quotation` or `contract`), independent of link state. */
 export const orderDocument = Effect.fnUntraced(function* (
 	answer: ReadAnswer<ReturnType<typeof documentRead>>,
-	id: Id<'orders'>
+	id: Id<'orders'>,
+	mode: OrderPreviewMode = 'contract'
 ) {
 	const order = answer.orders.rows.find((row) => row.id === id);
 	if (!order) return yield* new DocumentUnavailable({ message: 'Commercial document unavailable' });
 	const reference = order.number;
 	const purchase = order.direction === 'purchasing';
-	// the case's current layout in the order's language
-	const template = currentTemplate(
-		answer.document_templates.rows,
-		documentKind(order),
-		order.document_language
-	);
+	const kind = templateKind(order.direction, mode);
+	const locale = orderLocale(order.trade);
+	// pick the published layout for the chosen kind and derived locale (falling back to the other locale if only one is published, e.g. purchase contracts)
+	const template =
+		currentTemplate(answer.document_templates.rows, kind, locale) ??
+		currentTemplate(answer.document_templates.rows, kind, locale === 'zh' ? 'en' : 'zh');
 	if (!template)
 		return yield* new DocumentUnavailable({ message: 'errors.document_layout_unpublished' });
 	if (!order.party || !order.lines.length)
 		return yield* new DocumentUnavailable({ message: 'Draft document is incomplete' });
-	const lines = order.lines.flatMap(({ product, ...line }) =>
+	const lines = order.lines.flatMap(({ product, packaging: _packaging, ...line }) =>
 		// a customer or supplier reads the SKU's own code, never Kingdee's key for it
 		product
 			? [
@@ -343,6 +345,13 @@ export const orderDocument = Effect.fnUntraced(function* (
 	);
 	if (lines.length !== order.lines.length)
 		return yield* new DocumentUnavailable({ message: 'Draft document is incomplete' });
+	// derive printed packaging from line-level Kingdee packaging selections
+	const linePackagings = [
+		...new Set(
+			order.lines.map((line) => line.packaging?.name?.trim() ?? '').filter((name) => name !== '')
+		)
+	];
+	const packaging = linePackagings.join(template.locale === 'zh' ? '、' : ', ');
 	// documents list lines as they were entered; the snapshot keeps its own (id) order
 	const entered = new Map(order.lines.map((line) => [line.id, line.created_at]));
 	const sealed = snapshot(order, order.party, lines, template.version, {
@@ -351,7 +360,8 @@ export const orderDocument = Effect.fnUntraced(function* (
 			name: order.buyer_contact?.name ?? '',
 			phone: order.buyer_contact?.phone ?? '',
 			email: order.buyer_contact?.email ?? ''
-		}
+		},
+		packaging
 	});
 	const terms = {
 		...sealed,
@@ -368,15 +378,14 @@ export const orderDocument = Effect.fnUntraced(function* (
 		template.layout === 'table_v1'
 			? yield* renderTableDocument({ ...template, title }, terms, reference, order.ordered_on)
 			: yield* renderOrderDocument(title, '{agreement}', { agreement: text });
-	const confirmed = order.linked;
 	return {
 		title,
 		html,
-		filename: `${reference}-${confirmed ? 'contract' : !purchase ? 'quotation' : template.print_layout ? 'draft' : 'purchase-commitment'}.pdf`,
+		filename: `${reference}-${mode === 'quotation' ? 'quotation' : 'contract'}.pdf`,
 		reference,
 		template_version: template.version,
 		// the seller's stamp goes on its quotations and sales contracts, never on a purchase contract
-		stamp: purchase ? null : (template.contract_stamp ?? null),
+		stamp: kind === 'purchase_contract' ? null : (template.contract_stamp ?? null),
 		letterhead: template.letterhead ?? null,
 		print: printValues(
 			{ ...template, title },

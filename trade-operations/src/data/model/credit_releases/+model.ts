@@ -119,7 +119,7 @@ export default model('credit_releases', {
 		default: {
 			fields: 'all',
 			party: { fields: ['name', 'external_code'] },
-			order: { fields: ['number', 'title', 'owner'] },
+			order: { fields: ['number', 'owner'] },
 			delivery: { fields: ['reference', 'status'] },
 			source: { fields: ['name'] }
 		},

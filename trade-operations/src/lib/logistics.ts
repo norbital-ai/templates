@@ -1,7 +1,6 @@
 /** The price-free fields (beside `id`) of each record logistics reads, wherever it appears (as a model or as another model's layer). */
 export const logisticsOrder = [
 	'number',
-	'title',
 	'direction',
 	'party',
 	'owner',

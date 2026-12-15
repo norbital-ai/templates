@@ -207,7 +207,10 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					{
 						target: yield* t.at('orders', order),
 						set: {
+							trade: { kind: 'foreign' },
 							customer_po_no: 'PO-77',
+							contract_remarks: 'Ship with certificate of analysis.',
+							ai_remarks: 'Internal AI note never printed.',
 							print_values: [{ key: 'buyer_reference', value: 'BUY <42>\nNorth entrance' }]
 						}
 					}
@@ -222,10 +225,14 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				]
 			});
 			yield* confirm(t, order);
-			const document = yield* documentOf(admin, { order });
+			const document = yield* documentOf(admin, { order, mode: 'contract' });
 			const print = document.print;
 			expect(print?.file.id).toBe(upload.output.id);
 			if (!print) throw new Error('Print layout required');
+			expect(print.fields.contract_remarks).toBe('Ship with certificate of analysis.');
+			expect(Object.values(print.fields).join('\n')).not.toContain(
+				'Internal AI note never printed.'
+			);
 			printed.length = 0;
 			const renderedLayout = yield* renderPrintLayout(html, print.fields, print.lines);
 			expect(yield* renderPreview(t, document)).toBe(renderedLayout);
@@ -239,7 +246,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			const sealed = snapshot(
 				saved,
 				saved.party,
-				saved.lines.flatMap(({ product, ...line }) =>
+				saved.lines.flatMap(({ product, packaging: _packaging, ...line }) =>
 					product ? [{ ...line, product: product.id }] : []
 				),
 				'1',
@@ -322,6 +329,11 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			// the purchase contract published above has an HTML print layout; lines are entered a second apart
 			const start = t.clock.now();
 			const { order, line } = yield* draft(t, 'purchasing');
+			yield* admin.act({
+				'orders.update': [
+					{ target: yield* t.at('orders', order), set: { trade: { kind: 'foreign' } } }
+				]
+			});
 			const entered = [line];
 			for (const quantity of ['20', '30', '40', '50']) {
 				t.clock.advance('1s');
@@ -386,9 +398,19 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					]
 				});
 				const { order } = yield* draft(t);
-				expect((yield* documentOf(admin, { order })).title).toBe('Quotation');
+				yield* admin.act({
+					'orders.update': [
+						{ target: yield* t.at('orders', order), set: { trade: { kind: 'foreign' } } }
+					]
+				});
+				// quotation and contract previews work independently of whether the order is linked
+				expect((yield* documentOf(admin, { order, mode: 'quotation' })).title).toBe('Quotation');
+				expect((yield* documentOf(admin, { order, mode: 'contract' })).title).toBe(
+					'Sales contract'
+				);
 				yield* confirm(t, order);
-				const preview = yield* documentOf(admin, { order });
+				expect((yield* documentOf(admin, { order, mode: 'quotation' })).title).toBe('Quotation');
+				const preview = yield* documentOf(admin, { order, mode: 'contract' });
 				expect(preview.title).toBe('Sales contract');
 				const newer = committed(
 					'document_templates',
@@ -404,9 +426,16 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					})
 				);
 				const next = yield* draft(t);
+				yield* admin.act({
+					'orders.update': [
+						{ target: yield* t.at('orders', next.order), set: { trade: { kind: 'foreign' } } }
+					]
+				});
 				// an unpublished revision changes nothing
 				yield* confirm(t, next.order);
-				expect((yield* documentOf(admin, { order: next.order })).title).toBe('Sales contract');
+				expect((yield* documentOf(admin, { order: next.order, mode: 'contract' })).title).toBe(
+					'Sales contract'
+				);
 				yield* admin.act({
 					'document_templates.update': [
 						{ target: yield* t.at('document_templates', newer), set: { status: 'published' } }
@@ -419,7 +448,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				).toBe('2');
 				// a published version reaches every order, synced earlier or not
 				for (const synced of [order, next.order]) {
-					const revised = yield* documentOf(admin, { order: synced });
+					const revised = yield* documentOf(admin, { order: synced, mode: 'contract' });
 					expect(revised.title).toBe('New contract heading');
 					expect(revised.html).toContain('New contract wording');
 				}
@@ -470,27 +499,40 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					]
 				});
 				const { order } = yield* draft(t);
-				expect((yield* documentOf(admin, { order })).stamp).toBeNull();
+				yield* admin.act({
+					'orders.update': [
+						{ target: yield* t.at('orders', order), set: { trade: { kind: 'foreign' } } }
+					]
+				});
+				expect((yield* documentOf(admin, { order, mode: 'quotation' })).stamp).toBeNull();
+				expect((yield* documentOf(admin, { order, mode: 'contract' })).stamp?.id).toBe(
+					upload.output.id
+				);
 				yield* confirm(t, order);
-				expect((yield* documentOf(admin, { order })).stamp?.id).toBe(upload.output.id);
+				expect((yield* documentOf(admin, { order, mode: 'contract' })).stamp?.id).toBe(
+					upload.output.id
+				);
 				const purchase = yield* draft(t, 'purchasing');
 				yield* confirm(t, purchase.order);
-				expect((yield* documentOf(admin, { order: purchase.order })).stamp).toBeNull();
+				expect(
+					(yield* documentOf(admin, { order: purchase.order, mode: 'contract' })).stamp
+				).toBeNull();
 				converted.length = 0;
-				yield* renderPreview(t, yield* documentOf(admin, { order }));
+				yield* renderPreview(t, yield* documentOf(admin, { order, mode: 'contract' }));
 				expect(converted).toHaveLength(1);
 				expect(converted[0]).toContain('data:image/png;base64,');
 			})
 	);
 	test.effect(
-		'an order prints its case in the language of its currency, with no layout to choose',
+		'an order prints quotation or contract in the language of its trade kind, regardless of link state',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* Trade;
 				const admin = yield* t.as(t.admin);
 				const print = (
 					direction: 'sales' | 'purchasing',
-					locale: 'en' | 'zh',
+					tradeKind: 'domestic' | 'foreign',
+					mode: 'quotation' | 'contract',
 					confirmed: boolean
 				) =>
 					Effect.gen(function* () {
@@ -499,28 +541,44 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 							'orders.update': [
 								{
 									target: yield* t.at('orders', order),
-									set: { currency: 'USD', document_language: locale }
+									set: { currency: 'USD', trade: { kind: tradeKind } }
 								}
 							]
 						});
 						if (confirmed) yield* confirm(t, order);
-						return yield* documentOf(admin, { order });
+						return yield* documentOf(admin, { order, mode });
 					});
-				// the English contracts are revised by the tests beside this one; their seeded versions print in those tests
+				// domestic -> zh, foreign -> en; mode chooses quotation vs contract independently of linked state
 				const cases = [
-					['sales', 'en', false, 'Quotation', 'This quotation is valid for the period'],
-					['sales', 'zh', false, '报价单', '本报价在以上有效期内有效'],
-					['sales', 'zh', true, '销售合同', '卖方按上述数量'],
-					['purchasing', 'zh', false, '采购合同', '供应商：'],
-					['purchasing', 'zh', true, '采购合同', '供应商：']
+					[
+						'sales',
+						'foreign',
+						'quotation',
+						false,
+						'Quotation',
+						'This quotation is valid for the period'
+					],
+					[
+						'sales',
+						'foreign',
+						'quotation',
+						true,
+						'Quotation',
+						'This quotation is valid for the period'
+					],
+					['sales', 'domestic', 'quotation', false, '报价单', '本报价在以上有效期内有效'],
+					['sales', 'domestic', 'contract', false, '销售合同', '卖方按上述数量'],
+					['sales', 'domestic', 'contract', true, '销售合同', '卖方按上述数量'],
+					['purchasing', 'domestic', 'contract', false, '采购合同', '供应商：'],
+					['purchasing', 'domestic', 'contract', true, '采购合同', '供应商：']
 				] as const;
-				for (const [direction, locale, confirmed, title, clause] of cases) {
-					const document = yield* print(direction, locale, confirmed);
+				for (const [direction, tradeKind, mode, confirmed, title, clause] of cases) {
+					const document = yield* print(direction, tradeKind, mode, confirmed);
 					expect(document.title).toBe(title);
 					expect(document.html).toContain(clause);
 					if (direction === 'purchasing') expect(document.stamp).toBeNull();
 				}
-				// after the seeded cases print: a stamped quotation layout stamps the next draft
+				// after the seeded cases print: a stamped quotation layout stamps the next quotation preview
 				const stamp = yield* admin.upload('document_templates.contract_stamp', {
 					name: 'sample-mark.png',
 					mime: 'image/png',
@@ -551,7 +609,14 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					]
 				});
 				const quoted = yield* draft(t);
-				expect((yield* documentOf(admin, { order: quoted.order })).stamp?.id).toBe(stamp.output.id);
+				yield* admin.act({
+					'orders.update': [
+						{ target: yield* t.at('orders', quoted.order), set: { trade: { kind: 'foreign' } } }
+					]
+				});
+				expect(
+					(yield* documentOf(admin, { order: quoted.order, mode: 'quotation' })).stamp?.id
+				).toBe(stamp.output.id);
 			})
 	);
 	test.effect(
@@ -604,12 +669,17 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					params: ['A-110 <grade>', PRODUCT]
 				});
 				const { order } = yield* draft(t, 'purchasing', undefined, '2026-10-09');
-				const draftPdf = yield* documentOf(admin, { order });
-				expect(draftPdf.filename).toMatch(/-purchase-commitment\.pdf$/);
+				yield* admin.act({
+					'orders.update': [
+						{ target: yield* t.at('orders', order), set: { trade: { kind: 'foreign' } } }
+					]
+				});
+				const draftPdf = yield* documentOf(admin, { order, mode: 'contract' });
+				expect(draftPdf.filename).toMatch(/-contract\.pdf$/);
 				expect(draftPdf.html).toContain('A-110 &lt;grade&gt;');
-				expect(draftPdf.html).toContain('2026-10-09');
+				expect(draftPdf.html).toContain('Approx. 2026-10-09');
 				yield* confirm(t, order);
-				const original = yield* documentOf(admin, { order });
+				const original = yield* documentOf(admin, { order, mode: 'contract' });
 				expect(original.html).toContain('<thead>');
 				expect(original.html).toContain('21.80 SGD');
 				expect(original.html).toContain('Retained terms.');
@@ -621,7 +691,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					params: ['A-120', PRODUCT]
 				});
 				// a newer version reaches the synced order too; its line keeps the specification it was saved with
-				const revised = yield* documentOf(admin, { order });
+				const revised = yield* documentOf(admin, { order, mode: 'contract' });
 				expect(revised.title).toBe('New purchase layout');
 				expect(revised.html).toContain('Changed terms.');
 				expect(revised.html).toContain('A-110 &lt;grade&gt;');
@@ -633,7 +703,14 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				expect(converted[0]).not.toContain('A-120');
 				// and so does a purchase order not yet synced
 				const next = yield* draft(t, 'purchasing');
-				expect((yield* documentOf(admin, { order: next.order })).html).toContain('Changed terms.');
+				yield* admin.act({
+					'orders.update': [
+						{ target: yield* t.at('orders', next.order), set: { trade: { kind: 'foreign' } } }
+					]
+				});
+				expect((yield* documentOf(admin, { order: next.order, mode: 'contract' })).html).toContain(
+					'Changed terms.'
+				);
 			})
 	);
 });

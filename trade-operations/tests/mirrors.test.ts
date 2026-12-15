@@ -61,7 +61,6 @@ test.live(
 				yield* as.act({
 					'orders.create': [
 						{
-							title: 'Source-owned customer sale',
 							direction: 'sales',
 							party: first.id,
 							currency: 'SGD',
@@ -116,7 +115,6 @@ test.live(
 					as.act({
 						'orders.create': [
 							{
-								title: 'Inactive',
 								direction: 'sales',
 								party: first.id,
 								currency: 'SGD',

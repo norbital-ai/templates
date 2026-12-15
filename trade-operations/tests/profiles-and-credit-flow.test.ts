@@ -299,20 +299,24 @@ it.live(
 					products: { where: { source: { eq: instance }, external_code: { eq: '301' } } }
 				})).products.rows
 			);
-			const order = committed(
-				'orders',
-				yield* asA.act({
-					'orders.create': [
-						{
-							title: 'Profile-bound SO',
-							direction: 'sales',
-							party: party.id,
-							currency: 'CNY',
-							payment_terms: PROBE_NET30
-						}
-					]
-				})
-			);
+			const created = yield* asA.act({
+				'orders.create': [
+					{
+						contract_remarks: 'Profile-bound SO',
+						direction: 'sales',
+						party: party.id,
+						currency: 'CNY',
+						payment_terms: PROBE_NET30
+					}
+				]
+			});
+			if (created.kind !== 'pending_approval') throw new Error(JSON.stringify(created));
+			yield* asManager.approvals.decide(created.request_id, { decision: 'approve' });
+			const order = firstRow(
+				(yield* asA.query({
+					orders: { where: { contract_remarks: { eq: 'Profile-bound SO' } }, limit: 1 }
+				})).orders.rows
+			).id;
 			committed(
 				'order_lines',
 				yield* asA.act({
@@ -655,12 +659,12 @@ it.live(
 			);
 			const order = committed(
 				'orders',
-				yield* sellerAs.act({
+				yield* admin.act({
 					'orders.create': [
 						{
-							title: 'DO Credit Check Order',
 							direction: 'sales',
 							party: party.id,
+							owner: fixtureId('sys_user', seller.id),
 							currency: 'CNY',
 							payment_terms: PROBE_NET30
 						}

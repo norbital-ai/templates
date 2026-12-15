@@ -9,23 +9,19 @@ export const orderWorkbook = {
 	number: { kind: 'text', optional: true },
 	direction: { kind: 'enum', values: ['sales', 'purchasing'] },
 	trade_kind: { kind: 'enum', values: ['domestic', 'foreign'], optional: true },
-	delivery_place: { kind: 'text', optional: true },
 	delivery_date: { kind: 'date', optional: true },
 	party_code: { kind: 'text' },
-	title: { kind: 'text' },
 	owner: { kind: 'text', optional: true },
 	warehouse_code: { kind: 'text', optional: true },
 	ordered_on: { kind: 'date', optional: true },
 	currency: { kind: 'currency', optional: true },
 	tax_inclusive: { kind: 'bool', optional: true },
-	valid_from: { kind: 'date', optional: true },
 	valid_until: { kind: 'date', optional: true },
 	// the Kingdee settlement method's code
 	payment_terms: { kind: 'text', optional: true },
 	shipping_terms: { kind: 'enum', values: incoterms, optional: true },
 	place_of_loading: { kind: 'text', optional: true },
 	place_of_delivery: { kind: 'text', optional: true },
-	packaging: { kind: 'text', optional: true },
 	shipping_mark: { kind: 'text', optional: true },
 	shipment_from: { kind: 'date', optional: true },
 	shipment_to: { kind: 'date', optional: true },
@@ -36,7 +32,8 @@ export const orderWorkbook = {
 	customer_po_no: { kind: 'text', optional: true },
 	delivery_address: { kind: 'text', optional: true },
 	logistics_handler: { kind: 'text', optional: true },
-	notes: { kind: 'text', optional: true }
+	contract_remarks: { kind: 'text', optional: true },
+	ai_remarks: { kind: 'text', optional: true }
 } as const satisfies InputFields;
 
 export const orderLineWorkbook = {

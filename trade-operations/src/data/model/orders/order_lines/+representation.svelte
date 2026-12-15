@@ -25,6 +25,7 @@
 	import UnitPriceInput from '../../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../../lib/ui/unit-quantity-input.svelte';
 	import { contractKind, currentTemplate } from '../../../../lib/order-document/order-document.js';
+	import { orderLocale } from '../../../../lib/order-trade.js';
 	import {
 		evaluateSalesLineFloor,
 		floorFor,
@@ -90,10 +91,17 @@
 	});
 	const layout = $derived(
 		header &&
-			currentTemplate(
-				layouts.current?.document_templates.rows ?? [],
-				contractKind(header.direction),
-				header.document_language
+			(
+				currentTemplate(
+					layouts.current?.document_templates.rows ?? [],
+					contractKind(header.direction),
+					orderLocale(header.trade)
+				) ??
+				currentTemplate(
+					layouts.current?.document_templates.rows ?? [],
+					contractKind(header.direction),
+					orderLocale(header.trade) === 'zh' ? 'en' : 'zh'
+				)
 			)?.id
 	);
 	// the floor a sales line is priced against, read as the order stands: its region's newest on or before the order date

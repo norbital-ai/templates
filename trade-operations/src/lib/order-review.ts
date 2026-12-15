@@ -157,6 +157,7 @@ export const linesOrders = Effect.fnUntraced(function* (
 			fields: [
 				'direction',
 				'owner',
+				'linked',
 				'kingdee',
 				'currency',
 				'ordered_on',
@@ -168,6 +169,18 @@ export const linesOrders = Effect.fnUntraced(function* (
 	});
 	return orders.rows;
 });
+/** Pure link toggle (`linked: false -> true` with no other fields or nested line edits): links directly without approval. */
+export const pureLinkUpdate = (
+	changes: readonly {
+		readonly before: Pick<StoredRow<'orders'>, 'linked'>;
+		readonly set: UpdateInput<'orders'>;
+	}[]
+) =>
+	changes.length > 0 &&
+	changes.every(({ before, set }) => {
+		const keys = Object.keys(set);
+		return !before.linked && keys.length === 1 && keys[0] === 'linked' && set.linked === true;
+	});
 const stepNames = {
 	manager: 'approvals.manager_review',
 	finance: 'approvals.finance_review'

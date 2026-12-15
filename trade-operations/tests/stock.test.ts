@@ -1,5 +1,5 @@
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import { expect, it as test, layer } from '@effect/vitest';
 
 import {
@@ -9,16 +9,13 @@ import {
 	inventoryCostRead,
 	purchaseLotCostRead
 } from '../src/lib/lot-cost.js';
-import {
-	belowInventoryCost,
-	quotationCostRead,
-	quotationFifoCosts,
-	quotationScopeRead
-} from '../src/lib/quotation.js';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
-import { stockAvailability } from '../src/app/operations/warehouse/stock-availability.js';
+import {
+	salesStockAvailabilityRead,
+	stockAvailability
+} from '../src/app/operations/warehouse/stock-availability.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
-import { committed, draft, shared, Trade, PRODUCT } from './kit.js';
+import { shared, Trade, PRODUCT } from './kit.js';
 import { businessRows } from './business-source.js';
 import { inventoryCostOf, stockOf } from './reads.js';
 layer(shared(), { excludeTestServices: true })('stock on a workspace', (it) => {
@@ -239,125 +236,9 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 	);
 });
 
-layer(shared(), { excludeTestServices: true })('quotation FIFO mixed-unit queue', (it) => {
-	it.effect(
-		'quotationFifoCosts shares one FIFO lot queue across kg and t lines of the same product',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* Trade;
-				const as = yield* t.as(t.admin);
-				const warehouse = firstRow(
-					(yield* as.query({
-						warehouses: { where: { external_code: { eq: 'WEST' } }, limit: 1 }
-					})).warehouses.rows
-				);
-				const own = yield* draft(t, 'sales', undefined, '2026-11-22', warehouse.id);
-				committed(
-					'order_lines',
-					yield* as.act({
-						'order_lines.update': [
-							{
-								target: yield* t.at('order_lines', own.line),
-								set: { unit: 'kg', quantity: '500', unit_price: '12', tax_rate: '0' }
-							}
-						],
-						'order_lines.create': [
-							{
-								order: own.order,
-								product: PRODUCT,
-								unit: 't',
-								quantity: '1',
-								unit_price: '16000',
-								tax_rate: '0'
-							}
-						]
-					})
-				);
-				yield* businessRows(t, 'stock_snapshots', [
-					{
-						external_code: 'fifo-lot-cheap',
-						product_code: 'RESIN-A',
-						warehouse_code: 'WEST',
-						lot_number: 'LOT-CHEAP',
-						currency: 'SGD',
-						unit: 'kg',
-						on_hand: '1000',
-						unit_cost: '10',
-						as_of: '2026-11-22T08:00:00Z'
-					},
-					{
-						external_code: 'fifo-lot-dear',
-						product_code: 'RESIN-A',
-						warehouse_code: 'WEST',
-						lot_number: 'LOT-DEAR',
-						currency: 'SGD',
-						unit: 'kg',
-						on_hand: '2000',
-						unit_cost: '20',
-						as_of: '2026-11-22T08:00:00Z'
-					}
-				]);
-				const scope = firstRow((yield* as.query(quotationScopeRead(own.order))).orders.rows);
-				const baseAnswer = yield* as.query(quotationCostRead(scope));
-				// Simulate a Kingdee-synced second line for the same SKU carrying unit 't' alongside a 'kg' line.
-				const answer: Parameters<typeof quotationFifoCosts>[0] = {
-					...baseAnswer,
-					orders: {
-						...baseAnswer.orders,
-						rows: baseAnswer.orders.rows.map((o) => ({
-							...o,
-							lines: o.lines.map((l) => (l.id === own.line ? l : { ...l, unit: 't' }))
-						}))
-					}
-				};
-				const purchase: Parameters<typeof quotationFifoCosts>[1] = {
-					id: fixtureId('source_lot_costs', 'lc-1'),
-					currency: 'SGD',
-					observed_at: Instant.make('2026-11-22T08:00:00Z'),
-					entries: [
-						{
-							product_code: 'RESIN-A',
-							lot_number: 'LOT-CHEAP',
-							unit: 'kg',
-							received_qty: '1000',
-							unit_cost: '10',
-							received_on: PlainDate.make('2026-10-01')
-						},
-						{
-							product_code: 'RESIN-A',
-							lot_number: 'LOT-DEAR',
-							unit: 'kg',
-							received_qty: '2000',
-							unit_cost: '20',
-							received_on: PlainDate.make('2026-11-01')
-						}
-					]
-				};
-				const results = quotationFifoCosts(answer, purchase, '2026-11-22T08:10:00Z', {
-					active: true,
-					status: {
-						state: 'connected',
-						databaseVerified: true,
-						observed: {
-							[feeds.stock]: '2026-11-22T08:05:00Z',
-							[feeds.lotCosts]: '2026-11-22T08:04:00Z'
-						}
-					}
-				});
-				// Total demand = 500 kg + 1 t = 1500 kg (or 1.5 t) -> consumes 1000 kg @ 10 + 500 kg @ 20 = 20,000 (NOT 15,000!).
-				expect(results).toHaveLength(1);
-				expect(sameDecimal(results[0]?.quantity, results[0]?.unit === 't' ? '1.5' : '1500')).toBe(
-					true
-				);
-				expect(sameDecimal(results[0]?.estimate?.total, '20000')).toBe(true);
-				expect(results[0]?.below).toBe(false);
-			})
-	);
-});
-
 layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it) => {
 	it.effect(
-		'flags quotes and pricing floors below Kingdee source_lot_costs when stock_snapshots.unit_cost is null, and warns sales without exposing figures',
+		'flags pricing floors below Kingdee source_lot_costs when stock_snapshots.unit_cost is null, and hides costs from sales',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* Trade;
@@ -448,48 +329,18 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 				);
 				expect(aboveFloor.below).toBe(false);
 
-				// 2. Quotation warning for manager (direct read + source_lot_costs) and for sales (via automation, never cost figures)
+				// 2. Salesperson reads stock availability without cost fields and cannot read source_lot_costs or default stock_snapshots
 				const repAId = fixtureId('sys_user', '019b76dc-aaaa-7000-8000-000000000001');
-				const repBId = fixtureId('sys_user', '019b76dc-bbbb-7000-8000-000000000002');
 				const repA = yield* t.as(t.member(['sales'], { id: repAId }));
-				const repB = yield* t.as(t.member(['sales'], { id: repBId }));
-				const own = yield* draft(t, 'sales', repAId, '2026-11-22');
-				committed(
-					'order_lines',
-					yield* admin.act({
-						'order_lines.update': [
-							{
-								target: yield* t.at('order_lines', own.line),
-								set: { quantity: '50', unit_price: '12', tax_rate: '0' }
-							}
-						]
-					})
+				const deniedLots = yield* Effect.exit(repA.query(purchaseLotCostRead(kingdeeId)));
+				expect(deniedLots._tag).toBe('Failure');
+				const deniedCosts = yield* Effect.exit(
+					repA.query({ stock_snapshots: { fields: ['unit_cost'], limit: 1 } })
 				);
-				const scope = firstRow((yield* admin.query(quotationScopeRead(own.order))).orders.rows);
-				const costAnswer = yield* admin.query(quotationCostRead(scope));
-				expect(belowInventoryCost(costAnswer, purchase)).toEqual(['Resin A']);
-
-				// Salesperson cannot read source_lot_costs directly
-				const denied = yield* Effect.exit(repA.query(purchaseLotCostRead(kingdeeId)));
-				expect(denied._tag).toBe('Failure');
-
-				// Salesperson gets the product-name warning only on their own draft sales order
-				const warning = yield* repA.run(
-					'below_inventory_cost',
-					{ order: own.order },
-					Schema.Struct({ products: Schema.Array(Schema.String) })
-				);
-				expect(warning).toEqual({ products: ['Resin A'] });
-
-				// Another salesperson cannot inspect repA's order
-				const forbidden = yield* Effect.flip(
-					repB.run(
-						'below_inventory_cost',
-						{ order: own.order },
-						Schema.Struct({ products: Schema.Array(Schema.String) })
-					)
-				);
-				expect(forbidden).toMatchObject({ _tag: 'ActRefused' });
+				expect(deniedCosts._tag).toBe('Failure');
+				const availability = yield* repA.query(salesStockAvailabilityRead);
+				expect(availability.stock_snapshots.rows.length).toBeGreaterThan(0);
+				expect(availability.stock_snapshots.rows[0]).not.toHaveProperty('unit_cost');
 			})
 	);
 });

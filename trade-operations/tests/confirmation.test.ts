@@ -154,7 +154,6 @@ const draftWithLine = Effect.fnUntraced(function* (
 		yield* as.act({
 			'orders.create': [
 				{
-					title: 'Sales order',
 					trade: { kind: 'foreign' },
 					direction: 'sales',
 					party: CUSTOMER,
@@ -256,7 +255,6 @@ test.live(
 			const t = yield* syncWorkspace();
 			const as = yield* t.as(t.admin);
 			const header = {
-				title: 'Empty draft',
 				direction: 'sales',
 				party: CUSTOMER,
 				currency: 'SGD'
@@ -385,10 +383,13 @@ test.live('a domestic delivery date prints and foreign fields cannot be stored o
 		const { as, order } = yield* draftWithLine(t);
 		const trade = {
 			kind: 'domestic',
-			delivery_date: PlainDate.make('2026-11-09'),
-			delivery_place: 'Gate 2'
+			delivery_date: PlainDate.make('2026-11-09')
 		} as const;
-		yield* as.act({ 'orders.update': [{ target: yield* t.at('orders', order), set: { trade } }] });
+		yield* as.act({
+			'orders.update': [
+				{ target: yield* t.at('orders', order), set: { trade, delivery_address: 'Gate 2' } }
+			]
+		});
 		expect((yield* orderOf(as, order))?.trade).toEqual(trade);
 		yield* as.act({
 			'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]

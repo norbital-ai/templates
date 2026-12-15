@@ -102,7 +102,11 @@ it.live(
 			yield* s.t.pull('orders');
 			yield* s.pull;
 			const read = s.as.query({
-				orders: { where: { title: { eq: 'KINGDEE-PO' } }, lines: {}, limit: 2 }
+				orders: {
+					where: { kingdee: { contains: { reference: 'KINGDEE-PO' } } },
+					lines: {},
+					limit: 2
+				}
 			});
 			const [order, ...others] = (yield* read).orders.rows;
 			expect(others).toEqual([]);
@@ -422,7 +426,10 @@ const kingdeeCreatedPurchase = Effect.fnUntraced(function* (
 		yield* t.pull('orders');
 		yield* t.pull('order_lines');
 	});
-	const read = () => as.query({ orders: { where: { title: { eq: 'PO-KINGDEE' } }, lines: {} } });
+	const read = () =>
+		as.query({
+			orders: { where: { kingdee: { contains: { reference: 'PO-KINGDEE' } } }, lines: {} }
+		});
 	const setHeader = (change: SqlRow) => {
 		fixture.tables.POOrder = (fixture.tables.POOrder ?? []).map((row) =>
 			row.fid === fid ? { ...row, ...change } : row
@@ -479,7 +486,7 @@ it.live('Kingdee changes to a Kingdee-created PO’s lines and terms reach the o
 		yield* s.t.pull('orders');
 		yield* s.t.pull('order_lines');
 		const { orders, parties } = yield* s.as.query({
-			orders: { where: { title: { eq: 'PO-KINGDEE' } }, lines: {} },
+			orders: { where: { kingdee: { contains: { reference: 'PO-KINGDEE' } } }, lines: {} },
 			parties: { where: { external_code: { eq: '202' } }, limit: 1 }
 		});
 		const order = orders.rows[0];

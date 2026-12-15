@@ -470,10 +470,9 @@ it.live(
 			).id;
 			const order = committed(
 				'orders',
-				yield* s.salesAs.act({
+				yield* s.admin.act({
 					'orders.create': [
 						{
-							title: 'Credit release order',
 							direction: 'sales',
 							party,
 							owner: fixtureId('sys_user', s.seller.id),
@@ -1829,10 +1828,9 @@ it.live(
 			).id;
 			const order = committed(
 				'orders',
-				yield* s.salesAs.act({
+				yield* s.admin.act({
 					'orders.create': [
 						{
-							title: 'Linked delivery order',
 							direction: 'sales',
 							party,
 							owner: fixtureId('sys_user', s.seller.id),
@@ -1855,8 +1853,8 @@ it.live(
 			if (!soFid) throw new Error('Expected submitted SO');
 			// 5,000 other sales orders of the ledger whose ids sort ahead of the delivery's own
 			yield* s.t.db.write({
-				text: `INSERT INTO orders (id, number, title, direction, source_order_key, linked, currency, kingdee, party, owner, ledger)
-					SELECT ('00000000-0000-7000-8000-' || lpad(g::text, 12, '0'))::uuid, 'BULK-' || g, 'Bulk', 'sales', 'bulk-' || g,
+				text: `INSERT INTO orders (id, number, direction, source_order_key, linked, currency, kingdee, party, owner, ledger)
+					SELECT ('00000000-0000-7000-8000-' || lpad(g::text, 12, '0'))::uuid, 'BULK-' || g, 'sales', 'bulk-' || g,
 						false, 'CNY', jsonb_build_object('fid', (900000 + g)::text, 'reference', 'SO-BULK-' || g, 'version', '000',
 						'status', 'issued', 'closed', false, 'exchange_rate', '1'), $1::uuid, $2, $3
 					FROM generate_series(1, 5000) g`,

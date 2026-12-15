@@ -2758,7 +2758,15 @@ const localPurchaseOrdersRead = (
 						}
 					: {})
 			},
-			fields: ['number', 'ordered_on', 'currency', 'ledger', 'party', 'notes', 'kingdee'],
+			fields: [
+				'number',
+				'ordered_on',
+				'currency',
+				'ledger',
+				'party',
+				'contract_remarks',
+				'kingdee'
+			],
 			party: { fields: ['name', 'external_code', 'related_party'] },
 			payment_terms: { fields: ['name'] },
 			ledger: { fields: ['name'] },
@@ -3108,7 +3116,7 @@ function purchaseListingRows(input: {
 						invoicedQtyStr,
 						lineQtyStr
 					),
-					note: order.notes ?? null
+					note: order.contract_remarks ?? null
 				});
 			}
 		}

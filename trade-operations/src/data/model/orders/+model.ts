@@ -1,4 +1,3 @@
-import { documentLanguages, defaultDocumentLanguage } from '../../../lib/workspace-defaults.js';
 import { deliveryOn, orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
 import { kingdeeEnded } from '../../../lib/order-review.js';
 import {
@@ -59,27 +58,24 @@ const commissionShape = {
 	}
 } as const;
 const terms = [
-	'title',
 	'direction',
 	'party',
 	'owner',
 	'warehouse',
 	'ordered_on',
 	'print_values',
-	'document_language',
 	'currency',
 	'tax_inclusive',
-	'valid_from',
 	'valid_until',
 	'payment_terms',
 	'trade',
-	'packaging',
 	'payment_method',
 	'buyer_contact',
 	'customer_po_no',
 	'delivery_address',
 	'logistics_handler',
-	'notes'
+	'contract_remarks',
+	'ai_remarks'
 ] as const;
 /** The teams holding `logistics`: their active members are the only people an order's logistics handler may name. */
 const logisticsTeams = { where: { policies: { has: 'logistics' } }, fields: ['id'] } as const;
@@ -101,9 +97,9 @@ const staffOf = (ctx: WriteCtx<'orders'>, handlers: readonly Id<'sys_user'>[]) =
 				sys_team: logisticsTeams
 			})
 		: Effect.succeed(noStaff);
-/** A title, note or archive change: it touches no term, line or status. */
+/** A remark or archive change: it touches no commercial term, line or status. */
 const metadataOnly = (set: object) =>
-	Object.keys(set).every((key) => ['title', 'notes', 'archived'].includes(key));
+	Object.keys(set).every((key) => ['contract_remarks', 'ai_remarks', 'archived'].includes(key));
 // what `admitParty`, the places and the floors read of an order's party and warehouse
 const partyFields = ['active', 'kind', 'source', 'name', 'address'] as const;
 const warehouseFields = ['name', 'active', 'source', 'group_code'] as const;
@@ -151,25 +147,20 @@ function defaultPlaces(
 	before: { warehouse?: string | null | undefined; address?: string | null | undefined },
 	after: { warehouse?: string | null | undefined; address?: string | null | undefined }
 ) {
-	const site =
-		trade.kind === 'domestic'
-			? 'delivery_place'
-			: direction === 'sales'
-				? 'place_of_loading'
-				: 'place_of_delivery';
-	const source = trade.kind === 'domestic' && direction === 'sales' ? 'address' : 'warehouse';
-	const current =
-		trade.kind === 'domestic'
-			? trade.delivery_place
-			: direction === 'sales'
-				? trade.place_of_loading
-				: trade.place_of_delivery;
+	const foreignPlace =
+		trade.kind === 'foreign'
+			? (() => {
+					const site = direction === 'sales' ? 'place_of_loading' : 'place_of_delivery';
+					const current = direction === 'sales' ? trade.place_of_loading : trade.place_of_delivery;
+					return after.warehouse !== undefined &&
+						!(set.trade && Object.hasOwn(set.trade, site) && current == null) &&
+						(!current || current === before.warehouse)
+						? { trade: { ...trade, [site]: after.warehouse } }
+						: {};
+				})()
+			: {};
 	return {
-		...(after[source] !== undefined &&
-		!(set.trade && Object.hasOwn(set.trade, site) && current == null) &&
-		(!current || current === before[source])
-			? { trade: { ...trade, [site]: after[source] } }
-			: {}),
+		...foreignPlace,
 		...(direction === 'sales' &&
 		set.delivery_address === undefined &&
 		after.address !== undefined &&
@@ -187,9 +178,6 @@ export default model('orders', {
 		number: {
 			kind: 'seq',
 			pattern: 'TR-{yyyy}-{0000}'
-		},
-		title: {
-			kind: 'text'
 		},
 		direction: {
 			kind: 'enum',
@@ -216,16 +204,10 @@ export default model('orders', {
 		currency: {
 			kind: 'currency'
 		},
-		document_language: {
-			kind: 'enum',
-			values: documentLanguages,
-			default: defaultDocumentLanguage
-		},
 		tax_inclusive: {
 			kind: 'bool',
 			default: false
 		},
-		valid_from: { kind: 'date', optional: true },
 		valid_until: { kind: 'date', optional: true },
 		// Kingdee's settlement method (结算方式), written to the SO or PO
 		payment_terms: {
@@ -235,7 +217,6 @@ export default model('orders', {
 			where: { active: { eq: true } }
 		},
 		trade: { kind: 'json', shape: orderTrade, default: { kind: 'domestic' } },
-		packaging: { kind: 'text', optional: true },
 		payment_method: { kind: 'enum', values: ['wire_transfer', 'acceptance_bill'], optional: true },
 		// one of the party's contacts: its name, phone and email print on the documents
 		buyer_contact: { kind: 'ref', to: 'contacts', optional: true },
@@ -249,7 +230,12 @@ export default model('orders', {
 			optional: true,
 			where: { active: { eq: true } }
 		},
-		notes: {
+		contract_remarks: {
+			kind: 'text',
+			optional: true,
+			was: 'notes'
+		},
+		ai_remarks: {
 			kind: 'text',
 			optional: true
 		},
@@ -326,10 +312,11 @@ export default model('orders', {
 			ledger: { fields: ['name', 'active', 'status'] },
 			payment_terms: { fields: ['code', 'name', 'active'] },
 			buyer_contact: { fields: ['name', 'phone', 'email'] },
-			// documents print each product's code, brand and origin
+			// documents print each product's code, brand, origin and line packaging
 			lines: {
 				fields: 'all',
-				product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] }
+				product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] },
+				packaging: { fields: ['name'] }
 			},
 			transactions: { fields: 'all' }
 		},
@@ -345,7 +332,7 @@ export default model('orders', {
 		natural_key: { unique: ['source_order_key'], import_key: true }
 	},
 	indexes: {
-		search: { text: ['number', 'title', 'party_name'] },
+		search: { text: ['number', 'party_name'] },
 		by_direction_linked_date: { on: ['direction', 'linked', 'ordered_on'] },
 		by_party: { on: ['party'] },
 		by_owner: { on: ['owner'] },
@@ -427,8 +414,6 @@ export default model('orders', {
 			for (const { after: row, set } of changes) {
 				if (row.print_values && !validPrintValues(row.print_values))
 					return yield* ctx.refuse('errors.print_values_invalid', { field: 'print_values' });
-				if (row.valid_from && row.valid_until && row.valid_until < row.valid_from)
-					return yield* ctx.refuse('errors.contract_validity', { field: 'valid_until' });
 				// Kingdee takes no order without its settlement method, so an order starts with one
 				if (!row.payment_terms)
 					return yield* ctx.refuse('errors.payment_terms_required', { field: 'payment_terms' });
@@ -707,8 +692,6 @@ export default model('orders', {
 					return yield* ctx.refuse('errors.print_values_invalid', { field: 'print_values' });
 				if (input.direction !== undefined && input.direction !== old.direction)
 					return yield* ctx.refuse('errors.line_basis_locked', { field: 'direction' });
-				if (after.valid_from && after.valid_until && after.valid_until < after.valid_from)
-					return yield* ctx.refuse('errors.contract_validity', { field: 'valid_until' });
 				if (input.payment_terms === null)
 					return yield* ctx.refuse('errors.payment_terms_required', { field: 'payment_terms' });
 				if (

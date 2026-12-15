@@ -8,6 +8,7 @@ import {
 	ordersIn,
 	ownProfileFields,
 	ownSales,
+	pureLinkUpdate,
 	review,
 	scopedOrders
 } from '../../lib/order-review.js';
@@ -22,7 +23,7 @@ const LOCAL_CONTACT = { primary: { eq: false } } as const;
 
 export default policy({
 	description: 'sales commercial work scoped by order.',
-	capabilities: { apps: ['operations'], automations: ['below_inventory_cost'] },
+	capabilities: { apps: ['operations'] },
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: {
@@ -54,7 +55,7 @@ export default policy({
 		packagings: { read: true },
 		products: { read: true },
 		warehouses: { read: true },
-		stock_snapshots: { read: true },
+		stock_snapshots: { outputs: { availability: {} } },
 		credit_snapshots: { read: true },
 		credit_releases: {
 			read: { where: own, history: true },
@@ -107,24 +108,15 @@ export default policy({
 					);
 					if (away >= 0)
 						return yield* ctx.refuse('errors.sales_scope', { row: away, field: 'direction' });
-					const lines = changes.flatMap(({ after }) =>
-						(after.lines ?? []).map((line) => ({
-							...line,
-							order: {
-								direction: after.direction,
-								currency: after.currency,
-								ordered_on: after.ordered_on ?? ctx.today,
-								tax_inclusive: after.tax_inclusive ?? false,
-								warehouse: after.warehouse ?? null
-							}
-						}))
-					);
-					return (yield* floorReview(ctx, lines)) ? yield* review(ctx, 'manager') : ctx.allow();
+					return yield* review(ctx, 'manager');
 				}
 			},
 			update: {
 				verdict: function* (changes, ctx) {
 					yield* scopedOrders(changes, ctx, ownSales(ctx), 'errors.sales_scope');
+					// Linking an approved draft requires no further approval; editing a linked SO goes through the same manager approval as creation.
+					if (pureLinkUpdate(changes)) return ctx.allow();
+					if (changes.some(({ before }) => before.linked)) return yield* review(ctx, 'manager');
 					return (yield* floorReview(ctx, yield* orderFloorLines(ctx, changes)))
 						? yield* review(ctx, 'manager')
 						: ctx.allow();
@@ -155,6 +147,7 @@ export default policy({
 					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
 						return yield* ctx.refuse('errors.sales_scope');
 					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
+					if (orders.some((order) => order.linked)) return yield* review(ctx, 'manager');
 					const lines = changes.flatMap(({ after }) => {
 						const order = orders.find((o) => o.id === after.order);
 						return order ? [{ ...after, order }] : [];
@@ -171,6 +164,7 @@ export default policy({
 					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
 						return yield* ctx.refuse('errors.sales_scope');
 					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
+					if (orders.some((order) => order.linked)) return yield* review(ctx, 'manager');
 					const lines = changes.flatMap(({ before, after }) => {
 						const order = orders.find((o) => o.id === before.order);
 						return order ? [{ ...after, order }] : [];
@@ -178,7 +172,18 @@ export default policy({
 					return (yield* floorReview(ctx, lines)) ? yield* review(ctx, 'manager') : ctx.allow();
 				}
 			},
-			delete: { where: own, refuse: 'errors.sales_scope' }
+			delete: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ before }) => before.order)
+					);
+					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
+						return yield* ctx.refuse('errors.sales_scope');
+					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
+					return orders.some((order) => order.linked) ? yield* review(ctx, 'manager') : ctx.allow();
+				}
+			}
 		},
 		order_files: {
 			read: { where: own, history: true },

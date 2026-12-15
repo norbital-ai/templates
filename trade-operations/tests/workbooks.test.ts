@@ -8,22 +8,18 @@ const orderHeader = [
 	'Order number',
 	'Direction',
 	'Order type',
-	'Delivery place',
 	'Delivery date',
 	'Party code',
-	'Title',
 	'Salesperson id',
 	'Warehouse code',
-	'Order date',
+	'Estimated order date',
 	'Currency',
 	'Tax inclusive',
-	'Valid from',
 	'Valid until',
 	'Payment terms',
 	'Shipping terms',
 	'Place of loading',
 	'Place of delivery',
-	'Packaging',
 	'Shipping mark',
 	'Ships from',
 	'Ships by',
@@ -32,7 +28,7 @@ const orderHeader = [
 	'Buyer contact',
 	'Delivery address',
 	'Logistics handler id',
-	'Remarks'
+	'Contract remarks'
 ];
 
 const orderRow = (values: { [key: string]: string }) =>
@@ -103,14 +99,14 @@ it.live('round-trips the order workbook by sequential number', () =>
 			'Order number': number,
 			Direction: 'sales',
 			'Party code': 'C-101',
-			Title: 'Sheet title',
-			'Order date': '2026-10-10',
+			'Estimated order date': '2026-10-10',
 			Currency: 'SGD',
 			'Payment terms': 'NET60',
 			'Delivery address': '1 Sheet Road',
 			'Order type': 'foreign',
 			'Ships from': '2026-10-20',
-			'Ships by': '2026-11-01'
+			'Ships by': '2026-11-01',
+			'Contract remarks': 'Sheet remark'
 		});
 		expect(yield* load([updated])).toMatchObject([
 			{ state: 'succeeded', output: { applied: true, updated: 1 } }
@@ -118,7 +114,7 @@ it.live('round-trips the order workbook by sequential number', () =>
 		const current = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
 			.rows[0];
 		expect(current).toMatchObject({
-			title: 'Sheet title',
+			contract_remarks: 'Sheet remark',
 			payment_terms: NET60,
 			delivery_address: '1 Sheet Road',
 			trade: { kind: 'foreign', shipment: { from: '2026-10-20', to: '2026-11-01' } }
@@ -129,18 +125,18 @@ it.live('round-trips the order workbook by sequential number', () =>
 		const created = orderRow({
 			Direction: 'purchasing',
 			'Party code': 'V-101',
-			Title: 'Imported commitment',
+			'Contract remarks': 'Imported commitment',
 			'Order type': 'domestic',
 			'Delivery date': '2026-11-09',
-			'Order date': '2026-10-11',
+			'Estimated order date': '2026-10-11',
 			Currency: 'SGD',
 			'Payment terms': 'NET30'
 		});
 		const broken = orderRow({
 			Direction: 'sales',
 			'Party code': 'MISSING',
-			Title: 'Should not apply',
-			'Order date': '2026-10-11',
+			'Contract remarks': 'Should not apply',
+			'Estimated order date': '2026-10-11',
 			Currency: 'SGD',
 			'Payment terms': 'NET30'
 		});
@@ -148,13 +144,15 @@ it.live('round-trips the order workbook by sequential number', () =>
 			{ state: 'succeeded', output: { applied: false, findings: [{ at: 3 }] } }
 		]);
 		expect(
-			(yield* as.query({ orders: { where: { title: { eq: 'Imported commitment' } } } })).orders.rows
+			(yield* as.query({
+				orders: { where: { contract_remarks: { eq: 'Imported commitment' } } }
+			})).orders.rows
 		).toEqual([]);
 		expect(yield* load([created])).toMatchObject([
 			{ state: 'succeeded', output: { applied: true, created: 1 } }
 		]);
 		const imported = (yield* as.query({
-			orders: { where: { title: { eq: 'Imported commitment' } }, limit: 1 }
+			orders: { where: { contract_remarks: { eq: 'Imported commitment' } }, limit: 1 }
 		})).orders.rows[0];
 		expect(imported).toMatchObject({
 			direction: 'purchasing',
@@ -171,7 +169,7 @@ it.live('round-trips the order workbook by sequential number', () =>
 			'Order number': number,
 			Direction: 'sales',
 			'Party code': 'C-101',
-			Title: 'Sheet title',
+			'Contract remarks': 'Sheet remark',
 			Currency: 'SGD',
 			'Payment terms': 'NET99'
 		});
