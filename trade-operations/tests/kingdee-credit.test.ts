@@ -295,7 +295,7 @@ it.live(
 			const retained = (yield* s.read()).credit_snapshots.rows;
 			for (const options of [
 				[],
-				[{ mask: '255', control_range: '3', control: 1 }],
+				[{ mask: '255', control_range: '3', control: 9 }],
 				[{ mask: '255', control_range: '4', control: 2 }],
 				[{ mask: '256', control_range: '3', control: 2 }],
 				[{ mask: '2147483648', control_range: '3', control: 2 }],
@@ -591,6 +591,193 @@ it.live(
 				party: '101',
 				amount: '300000.00',
 				sync_org: '0'
+			});
+		})
+);
+
+it.live(
+	'mirrors global Kingdee credit control state and per-customer day_control / enforcement settings',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const state: {
+				creditEnabled: string;
+				options: Json[];
+				rows: Record<string, Json>[];
+				observed: string;
+			} = {
+				creditEnabled: '1',
+				options: [{ mask: '83271', control_range: '1', control: 3, credit_object: 1 }],
+				rows: [
+					{
+						customer_id: '101',
+						currency: 'CNY',
+						credit_limit: '50000.00',
+						credit_days: 30,
+						credit_object_present: true,
+						day_control: false,
+						invoices_audited: '40000.00',
+						invoices_paid: '0',
+						refunds_unsettled: '0',
+						receipts_unsettled: '0',
+						advances_unsettled: '0',
+						stock_out_audited: '0',
+						stock_out_hooked: '0',
+						oldest_days: 45,
+						invalid_terms: 0
+					}
+				],
+				observed: '2026-11-17T03:00:00.000Z'
+			};
+			const t = yield* workspace({
+				now: state.observed,
+				source: (op) => {
+					if (op.op !== 'call') return fixture.request(op);
+					const stmt = String(op.arguments.stmt);
+					if (stmt.includes('kingdee-credit-control')) {
+						const entries = JSON.stringify({
+							credit_enabled: state.creditEnabled,
+							options: state.options,
+							fields: []
+						});
+						const fingerprint = createHash('sha256').update(entries).digest('hex').toUpperCase();
+						const changed = fingerprint !== op.arguments.prior;
+						return Effect.succeed({
+							rows: [
+								{
+									fingerprint,
+									oversized: false,
+									entries: changed ? entries : null,
+									observed_at: state.observed
+								}
+							]
+						});
+					}
+					if (stmt.includes('kingdee-org-credit')) {
+						const entries = JSON.stringify({
+							credit_enabled: state.creditEnabled,
+							options: state.options,
+							fields: [],
+							customers: state.rows
+						});
+						const fingerprint = createHash('sha256').update(entries).digest('hex').toUpperCase();
+						const changed = fingerprint !== op.arguments.prior;
+						return Effect.succeed({
+							rows: [
+								{
+									fingerprint,
+									oversized: false,
+									entries: changed ? entries : null,
+									observed_at: state.observed
+								}
+							]
+						});
+					}
+					return fixture.request(op);
+				}
+			});
+			const as = yield* t.as(t.admin);
+			const instance = fixtureId('sys_integration', 'kingdee');
+			const configuration = {
+				...fixture.configuration(),
+				creditAccount: fixture.configuration().writeAccount,
+				creditPolicy: kingdeeOrgCreditPolicy
+			};
+			yield* as.act({
+				'sys_integration.update': [{ target: { id: instance }, set: { configuration } }]
+			});
+			yield* t.pull('parties');
+			const readControl = () =>
+				as.query({ credit_controls: { where: { source: { eq: instance } } } });
+			const readSnap = () =>
+				as.query({ credit_snapshots: { where: { source: { eq: instance } } } });
+
+			// 1. Hard block (3) + Amount only (1): overdue AR does NOT set credit_hold; mirrors exact config
+			yield* t.pull('credit_controls');
+			yield* t.pull('credit_snapshots');
+			expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				enforcement: 'block',
+				control_scope: 'amount',
+				customer_targeted: true
+			});
+			expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				credit_hold: false,
+				credit_managed: true,
+				credit_object_present: true,
+				day_control: false,
+				control_mode: 'block',
+				control_scope: 'amount'
+			});
+
+			// 2. Global scope = Both (3) + customer FDayControl = 0 -> customer still amount-only (not overdue held)
+			state.observed = '2026-11-17T03:05:00.000Z';
+			state.options = [{ mask: '83271', control_range: '3', control: 3, credit_object: 1 }];
+			yield* t.pull('credit_controls');
+			yield* t.pull('credit_snapshots');
+			expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				enforcement: 'block',
+				control_scope: 'both'
+			});
+			expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				credit_hold: false,
+				day_control: false,
+				control_scope: 'amount'
+			});
+
+			// 3. Turn customer FDayControl = 1 -> customer scope becomes 'both' and overdue AR sets credit_hold = true
+			state.observed = '2026-11-17T03:10:00.000Z';
+			state.rows = [{ ...state.rows[0], day_control: true }];
+			yield* t.pull('credit_snapshots');
+			expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				credit_hold: true,
+				day_control: true,
+				control_scope: 'both'
+			});
+
+			// 4. Disable global CreditEnable = '0' -> control_mode = 'disabled', scope = 'none', credit_hold = false
+			state.observed = '2026-11-17T03:15:00.000Z';
+			state.creditEnabled = '0';
+			yield* t.pull('credit_controls');
+			yield* t.pull('credit_snapshots');
+			expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				enforcement: 'disabled',
+				control_scope: 'none'
+			});
+			expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				credit_hold: false,
+				control_mode: 'disabled',
+				control_scope: 'none'
+			});
+
+			// 5. Enabled globally but FCreditControl = 1 (Warn only) -> non-blocking, credit_hold = false
+			state.observed = '2026-11-17T03:20:00.000Z';
+			state.creditEnabled = '1';
+			state.options = [{ mask: '83271', control_range: '3', control: 1, credit_object: 1 }];
+			yield* t.pull('credit_controls');
+			yield* t.pull('credit_snapshots');
+			expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				enforcement: 'warn',
+				control_scope: 'both'
+			});
+			expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				credit_hold: false,
+				control_mode: 'warn',
+				control_scope: 'both'
+			});
+
+			// 6. Customer object unchecked (FCreditObject = 0) -> customer_targeted = false, control_scope = 'none'
+			state.observed = '2026-11-17T03:25:00.000Z';
+			state.options = [{ mask: '83271', control_range: '3', control: 3, credit_object: 0 }];
+			yield* t.pull('credit_controls');
+			yield* t.pull('credit_snapshots');
+			expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				enforcement: 'block',
+				control_scope: 'none',
+				customer_targeted: false
+			});
+			expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				credit_hold: false,
+				control_scope: 'none'
 			});
 		})
 );

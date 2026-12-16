@@ -536,7 +536,14 @@
 			? ctx.query({
 					credit_snapshots: {
 						where: { party: { eq: activePartyId } },
-						fields: ['currency', 'credit_limit', 'credit_used', 'credit_hold'],
+						fields: [
+							'currency',
+							'credit_limit',
+							'credit_used',
+							'credit_hold',
+							'control_mode',
+							'control_scope'
+						],
 						limit: 5
 					}
 				})

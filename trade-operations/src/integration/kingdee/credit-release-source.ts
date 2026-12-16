@@ -2,12 +2,12 @@ import { BigDecimal, Effect, Schema } from 'effect';
 import type { Id, InstanceId, Json, PlainDate, StoredRow, SyncCtx } from '@norbital-ai/fuselage';
 import {
 	computeCreditExposure,
+	effectiveCustomerControlRange,
 	evaluateCreditBlock,
 	hashBillLines,
-	ORG_CREDIT_PLAN,
 	parseKingdeeReleaseLog,
-	planCreditFormula,
 	reconcileCreditRelease,
+	resolveGlobalCreditPolicy,
 	type BillCreditObservation,
 	type CreditBlockReason,
 	type OpenCreditRelease,
@@ -95,11 +95,12 @@ ${populateOverdueItemsSql(nativeReleaseCustomers)}
 DECLARE @data nvarchar(max) = (
  SELECT
   CONVERT(varchar(10),GETDATE(),23) AS today,
-  @credit_enabled AS credit_enabled,
+  ISNULL(@credit_enabled,'0') AS credit_enabled,
   JSON_QUERY(COALESCE((
    SELECT TOP (2) LTRIM(RTRIM(CONVERT(varchar(1000),FMainAmtCustom))) AS mask,
     LTRIM(RTRIM(CONVERT(varchar(1000),FRangeCustom))) AS control_range,
-    FCreditControl AS control
+    ISNULL(FCreditControl,0) AS control,
+    ISNULL(FCreditObject,0) AS credit_object
    FROM dbo.ICCreditOption WHERE FGroupID=2
    FOR JSON PATH, INCLUDE_NULL_VALUES
   ),'[]')) AS options,
@@ -131,6 +132,7 @@ DECLARE @data nvarchar(max) = (
     CASE WHEN u.FDeleted=0 AND u.FNumber IN ('CNY','RMB') THEN 'CNY' ELSE LTRIM(RTRIM(ISNULL(u.FNumber,''))) END AS currency,
     CONVERT(varchar(100),c.FAmount) AS credit_limit,
     ISNULL(c.FCreditDays,0) AS credit_days,
+    CONVERT(bit,CASE WHEN ISNULL(c.FDayControl,0)<>0 THEN 1 ELSE 0 END) AS day_control,
     CONVERT(varchar(100),ISNULL(x.invoices_audited,0)) AS invoices_audited,
     CONVERT(varchar(100),ISNULL(x.invoices_paid,0)) AS invoices_paid,
     CONVERT(varchar(100),ISNULL(x.refunds_unsettled,0)) AS refunds_unsettled,
@@ -189,13 +191,29 @@ SELECT @fingerprint AS fingerprint,
 // Snapshot of KIS customer-master credit (t_Organization.FIsCreditMgr / FCreditLimit), unaudited blue DOs
 // for credit-managed customers, their exposure + overdue AR (including watched DOs for post-audit bypass checks), and watched DOs.
 const orgCreditReleaseSnapshot = `${requireReadAccount}
+${READ_CREDIT_ENABLED_SQL}
 ${populateExposureSql(orgReleaseCustomers, { paramDecl: '@ids xml,@last_fid varchar(20)', paramPass: '@ids=@ids,@last_fid=@last_fid' })}
 ${populateOverdueItemsSql(orgReleaseCustomers)}
 DECLARE @data nvarchar(max) = (
  SELECT
   CONVERT(varchar(10),GETDATE(),23) AS today,
-  JSON_QUERY('[]') AS options,
-  JSON_QUERY('[]') AS fields,
+  ISNULL(@credit_enabled,'0') AS credit_enabled,
+  JSON_QUERY(COALESCE((
+   SELECT TOP (2) LTRIM(RTRIM(CONVERT(varchar(1000),FMainAmtCustom))) AS mask,
+    LTRIM(RTRIM(CONVERT(varchar(1000),FRangeCustom))) AS control_range,
+    ISNULL(FCreditControl,0) AS control,
+    ISNULL(FCreditObject,0) AS credit_object
+   FROM dbo.ICCreditOption WHERE FGroupID=2
+   FOR JSON PATH, INCLUDE_NULL_VALUES
+  ),'[]')) AS options,
+  JSON_QUERY(COALESCE((
+   SELECT TOP (65) FBitMask AS bit,
+    LTRIM(RTRIM(FCaption)) AS caption,
+    LTRIM(RTRIM(FOperator)) AS operator
+   FROM dbo.ICCreditField WHERE FPreFixPara='0'
+   ORDER BY FBitMask,FCaption
+   FOR JSON PATH, INCLUDE_NULL_VALUES
+  ),'[]')) AS fields,
   JSON_QUERY(COALESCE((
    SELECT TOP (501)
     CONVERT(varchar(20),b.FInterID) AS fid,
@@ -219,6 +237,7 @@ DECLARE @data nvarchar(max) = (
     'CNY' AS currency,
     ${orgCreditLimit} AS credit_limit,
     ISNULL(ic.FCreditDays,0) AS credit_days,
+    CONVERT(bit,CASE WHEN ISNULL(ic.FDayControl,0)<>0 THEN 1 ELSE 0 END) AS day_control,
     CONVERT(varchar(100),ISNULL(x.invoices_audited,0)) AS invoices_audited,
     CONVERT(varchar(100),ISNULL(x.invoices_paid,0)) AS invoices_paid,
     CONVERT(varchar(100),ISNULL(x.refunds_unsettled,0)) AS refunds_unsettled,
@@ -238,7 +257,7 @@ DECLARE @data nvarchar(max) = (
      FOR JSON PATH, INCLUDE_NULL_VALUES
     ),'[]')) AS overdue_invoices
    FROM dbo.t_Organization o
-   OUTER APPLY (SELECT TOP (1) c.FCreditDays FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID) ic
+   OUTER APPLY (SELECT TOP (1) c.FCreditDays, c.FDayControl FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID AND ISNULL(c.FCreditClass,0)=0) ic
    LEFT JOIN @exp x ON x.customer_id=o.FItemID
    WHERE ${orgCreditManaged}
     AND (
@@ -396,6 +415,7 @@ const CustomerExposureSchema = Schema.Struct({
 	currency: Schema.String,
 	credit_limit: Schema.String,
 	credit_days: integer,
+	day_control: Schema.optionalKey(Schema.Union([Schema.Boolean, integer])),
 	invoices_audited: precise,
 	invoices_paid: precise,
 	refunds_unsettled: precise,
@@ -418,7 +438,12 @@ const SnapshotPayload = Schema.fromJsonString(
 		today: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
 		credit_enabled: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		options: Schema.Array(
-			Schema.Struct({ mask: Schema.String, control_range: Schema.String, control: integer })
+			Schema.Struct({
+				mask: Schema.String,
+				control_range: Schema.String,
+				control: integer,
+				credit_object: Schema.optionalKey(Schema.NullOr(integer))
+			})
 		),
 		fields: Schema.Array(
 			Schema.Struct({ bit: integer, caption: Schema.String, operator: Schema.String })
@@ -697,10 +722,6 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 
 	const issues: string[] = [...logResult.unparsedLogs];
 	if (page) {
-		if (!isOrgPolicy && page.credit_enabled === '0' && page.customers.length === 0)
-			issues.push(
-				'Kingdee KIS credit management (IC/CreditEnable) is disabled (0) and ICCreditObject has no customer limits.'
-			);
 		if (page.unaudited.length > 500)
 			issues.push('Unaudited delivery orders exceed the 500-bill credit detection bound.');
 		const customerBound = isOrgPolicy ? 2000 : 1000;
@@ -989,53 +1010,46 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		}
 	}
 
-	// Validate global KIS credit option & formula (refusing detection surfaces attention health without stalling closes).
+	// Validate global KIS credit option & formula (refusing malformed options surfaces attention health without stalling closes).
+	// When Kingdee credit control is disabled or non-blocking (Off / Warn only / customer unchecked), detection is validly inactive.
 	const detection = (() => {
-		if (!page) return { ok: false as const, reason: null };
-		if (isOrgPolicy)
-			return {
-				ok: true as const,
-				today: page.today,
-				controlRange: 3,
-				plan: ORG_CREDIT_PLAN
-			};
-		const option = page.options[0];
-		if (
-			page.options.length !== 1 ||
-			!option ||
-			option.control !== 2 ||
-			!['1', '2', '3'].includes(option.control_range)
-		)
-			return {
-				ok: false as const,
-				reason:
-					'Kingdee ICCreditOption must have one blocking sales-out rule (FCreditControl=2, FRangeCustom in 1..3).'
-			};
-		const plan = planCreditFormula(option.mask, page.fields);
-		if (!plan.ok) return { ok: false as const, reason: `${plan.column}: ${plan.reason}` };
-		return {
-			ok: true as const,
-			today: page.today,
-			controlRange: Number(option.control_range),
-			plan: plan.items
-		};
+		if (!page) return { kind: 'unchanged' as const };
+		const resolved = resolveGlobalCreditPolicy({
+			isOrgPolicy,
+			creditEnabled: page.credit_enabled,
+			options: page.options,
+			fields: page.fields
+		});
+		if (!resolved.ok)
+			return { kind: 'invalid' as const, reason: `${resolved.column}: ${resolved.reason}` };
+		if (!resolved.blocking)
+			return { kind: 'inactive' as const, today: page.today, policy: resolved };
+		return { kind: 'active' as const, today: page.today, policy: resolved };
 	})();
-	if (!detection.ok && detection.reason) issues.push(detection.reason);
+	if (detection.kind === 'invalid') issues.push(detection.reason);
 
 	// Index customers from snapshot; refuse invalid/non-CNY customers individually without breaking valid CNY ones.
 	const customerById = new Map<
 		string,
-		| { readonly usable: true; readonly row: Schema.Schema.Type<typeof CustomerExposureSchema> }
+		| {
+				readonly usable: true;
+				readonly row: Schema.Schema.Type<typeof CustomerExposureSchema>;
+				readonly controlRange: number;
+		  }
 		| { readonly usable: false; readonly reason: string }
 	>();
-	if (page) {
+	if (page && detection.kind === 'active') {
 		const grouped = Map.groupBy(page.customers, (c) => c.customer_id);
 		for (const [cid, list] of grouped) {
 			const c = list[0];
 			const validLimitText = c !== undefined && PRECISE_RE.test(c.credit_limit);
 			const limit = validLimitText ? BigDecimal.fromStringUnsafe(c.credit_limit) : null;
-			const invalidTerms =
-				detection.ok && (detection.controlRange & 2) !== 0 && (c?.invalid_terms ?? 0) !== 0;
+			const dayControl = c?.day_control === undefined ? true : isFlag(c.day_control);
+			const effective = effectiveCustomerControlRange(detection.policy, {
+				creditManaged: true,
+				dayControl
+			});
+			const invalidTerms = (effective.controlRange & 2) !== 0 && (c?.invalid_terms ?? 0) !== 0;
 			if (list.length !== 1 || !c) {
 				customerById.set(cid, { usable: false, reason: 'duplicate credit profile' });
 			} else if (c.currency !== 'CNY') {
@@ -1053,7 +1067,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			} else if (invalidTerms) {
 				customerById.set(cid, { usable: false, reason: 'open invoices have invalid term dates' });
 			} else {
-				customerById.set(cid, { usable: true, row: c });
+				customerById.set(cid, { usable: true, row: c, controlRange: effective.controlRange });
 			}
 		}
 	}
@@ -1534,47 +1548,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 
 				if (audited) {
 					if (isOrgPolicy) {
-						const customer = customerById.get(bill.customer_id);
-						if ((customer && !customer.usable) || (customer?.usable && !partyId)) {
-							issues.push(
-								customer && !customer.usable
-									? `Delivery ${bill.bill_no}: customer ${bill.customer_id} post-audit check failed (${customer.reason}).`
-									: `Delivery ${bill.bill_no}: customer ${bill.customer_id} is not synchronized as an active CNY party.`
-							);
-							observation = {
-								kind: 'undetectable',
-								oper_date: bill.oper_date,
-								content_hash: contentHash
-							};
-						} else if (customer?.usable) {
-							const used = computeCreditExposure(ORG_CREDIT_PLAN, customer.row, null);
-							const verdict = evaluateCreditBlock({
-								controlRange: 3,
-								limit: customer.row.credit_limit,
-								used,
-								creditDays: customer.row.credit_days,
-								overdueInvoices: customer.row.overdue_invoices,
-								today: detection.ok ? detection.today : ''
-							});
-							observation = {
-								kind: 'audited',
-								oper_date: bill.oper_date,
-								content_hash: contentHash,
-								release: null,
-								org_audit: verdict.blocked
-									? {
-											fid,
-											over_limit: true,
-											credit_limit: customer.row.credit_limit,
-											credit_used: used,
-											over_limit_amount: verdict.over_limit,
-											overdue_days: verdict.overdue_days,
-											oldest_overdue_bill: verdict.oldest_overdue_bill,
-											block_reasons: verdict.reasons
-										}
-									: { fid, over_limit: false }
-							};
-						} else {
+						if (detection.kind === 'inactive') {
 							observation = {
 								kind: 'audited',
 								oper_date: bill.oper_date,
@@ -1582,16 +1556,86 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 								release: null,
 								org_audit: { fid, over_limit: false }
 							};
+						} else if (detection.kind !== 'active') {
+							observation = {
+								kind: 'undetectable',
+								oper_date: bill.oper_date,
+								content_hash: contentHash
+							};
+						} else {
+							const customer = customerById.get(bill.customer_id);
+							if ((customer && !customer.usable) || (customer?.usable && !partyId)) {
+								issues.push(
+									customer && !customer.usable
+										? `Delivery ${bill.bill_no}: customer ${bill.customer_id} post-audit check failed (${customer.reason}).`
+										: `Delivery ${bill.bill_no}: customer ${bill.customer_id} is not synchronized as an active CNY party.`
+								);
+								observation = {
+									kind: 'undetectable',
+									oper_date: bill.oper_date,
+									content_hash: contentHash
+								};
+							} else if (customer?.usable && customer.controlRange !== 0) {
+								const used = computeCreditExposure(detection.policy.plan, customer.row, null);
+								const verdict = evaluateCreditBlock({
+									controlRange: customer.controlRange,
+									limit: customer.row.credit_limit,
+									used,
+									creditDays: customer.row.credit_days,
+									overdueInvoices: customer.row.overdue_invoices,
+									today: detection.today
+								});
+								observation = {
+									kind: 'audited',
+									oper_date: bill.oper_date,
+									content_hash: contentHash,
+									release: null,
+									org_audit: verdict.blocked
+										? {
+												fid,
+												over_limit: true,
+												credit_limit: customer.row.credit_limit,
+												credit_used: used,
+												over_limit_amount: verdict.over_limit,
+												overdue_days: verdict.overdue_days,
+												oldest_overdue_bill: verdict.oldest_overdue_bill,
+												block_reasons: verdict.reasons
+											}
+										: { fid, over_limit: false }
+								};
+							} else {
+								observation = {
+									kind: 'audited',
+									oper_date: bill.oper_date,
+									content_hash: contentHash,
+									release: null,
+									org_audit: { fid, over_limit: false }
+								};
+							}
 						}
 					} else {
 						observation = {
 							kind: 'audited',
 							oper_date: bill.oper_date,
 							content_hash: contentHash,
-							release: relEntry?.release ?? null
+							release: detection.kind === 'inactive' ? null : (relEntry?.release ?? null)
 						};
 					}
-				} else if (!detection.ok) {
+				} else if (detection.kind === 'inactive') {
+					// Kingdee credit control is disabled or non-blocking: never raise blocked credit releases; clear open ones.
+					observation = {
+						kind: 'unaudited',
+						oper_date: bill.oper_date,
+						content_hash: contentHash,
+						bill_amount: total,
+						credit_limit: null,
+						credit_used: null,
+						verdict: { blocked: false },
+						order: orderId,
+						delivery: linkedTx?.id ?? null,
+						settlement_name: settlementName
+					};
+				} else if (detection.kind !== 'active') {
 					observation = {
 						kind: 'undetectable',
 						oper_date: bill.oper_date,
@@ -1624,9 +1668,23 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 							oper_date: bill.oper_date,
 							content_hash: contentHash
 						};
+					} else if (customer.controlRange === 0) {
+						observation = {
+							kind: 'unaudited',
+							oper_date: bill.oper_date,
+							content_hash: contentHash,
+							bill_amount: total,
+							credit_limit: customer.row.credit_limit,
+							credit_days: customer.row.credit_days,
+							credit_used: null,
+							verdict: { blocked: false },
+							order: orderId,
+							delivery: linkedTx?.id ?? null,
+							settlement_name: settlementName
+						};
 					} else {
 						const used = computeCreditExposure(
-							detection.plan,
+							detection.policy.plan,
 							{
 								invoices_audited: customer.row.invoices_audited,
 								invoices_paid: customer.row.invoices_paid,
@@ -1652,7 +1710,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 								? activeBaseline.days
 								: customer.row.credit_days;
 						const verdict = evaluateCreditBlock({
-							controlRange: detection.controlRange,
+							controlRange: customer.controlRange,
 							limit: effectiveLimit,
 							used,
 							creditDays: effectiveDays,

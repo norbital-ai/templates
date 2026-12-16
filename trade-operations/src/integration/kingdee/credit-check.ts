@@ -2,10 +2,10 @@ import { BigDecimal, Effect, Schema } from 'effect';
 import type { Id, SyncCtx } from '@norbital-ai/fuselage';
 import {
 	computeCreditExposure,
+	effectiveCustomerControlRange,
 	evaluateCreditBlock,
-	ORG_CREDIT_PLAN,
 	parseKingdeeReleaseLog,
-	planCreditFormula
+	resolveGlobalCreditPolicy
 } from '../../lib/credit-release.js';
 import { fixedDecimal } from '../../lib/purchase-listing.js';
 import {
@@ -17,7 +17,8 @@ import {
 	orgCreditLimit,
 	orgCreditManaged,
 	populateExposureSql,
-	populateOverdueItemsSql
+	populateOverdueItemsSql,
+	READ_CREDIT_ENABLED_SQL
 } from './credit-sql.js';
 import { checked } from './order-source.js';
 import { columns, Instant, query, SourceRowInvalid, type DatabaseContext } from './polling.js';
@@ -38,6 +39,7 @@ const deliveryCreditCustomers = `SELECT DISTINCT b.FSupplyID AS FItemID
  )`;
 
 const nativeDeliveryCreditSql = `${requireReadAccount}
+${READ_CREDIT_ENABLED_SQL}
 ${populateExposureSql(deliveryCreditCustomers, { paramDecl: '@ids xml', paramPass: '@ids=@ids' })}
 ${populateOverdueItemsSql(deliveryCreditCustomers)}
 DECLARE @releaseLogs TABLE (
@@ -61,10 +63,12 @@ INSERT INTO @releaseLogs SELECT TOP (500) CONVERT(varchar(30),l.FLogID),
 SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
  (SELECT
   CONVERT(varchar(10),GETDATE(),23) AS today,
+  ISNULL(@credit_enabled,'0') AS credit_enabled,
   JSON_QUERY(COALESCE((
    SELECT TOP (2) LTRIM(RTRIM(CONVERT(varchar(1000),FMainAmtCustom))) AS mask,
     LTRIM(RTRIM(CONVERT(varchar(1000),FRangeCustom))) AS control_range,
-    FCreditControl AS control
+    ISNULL(FCreditControl,0) AS control,
+    ISNULL(FCreditObject,0) AS credit_object
    FROM dbo.ICCreditOption WHERE FGroupID=2
    FOR JSON PATH, INCLUDE_NULL_VALUES
   ),'[]')) AS options,
@@ -95,6 +99,7 @@ SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
     CASE WHEN u.FDeleted=0 AND u.FNumber IN ('CNY','RMB') THEN 'CNY' ELSE LTRIM(RTRIM(ISNULL(u.FNumber,''))) END AS currency,
     CONVERT(varchar(100),c.FAmount) AS credit_limit,
     ISNULL(c.FCreditDays,0) AS credit_days,
+    CONVERT(bit,CASE WHEN ISNULL(c.FDayControl,0)<>0 THEN 1 ELSE 0 END) AS day_control,
     CONVERT(varchar(100),ISNULL(x.invoices_audited,0)) AS invoices_audited,
     CONVERT(varchar(100),ISNULL(x.invoices_paid,0)) AS invoices_paid,
     CONVERT(varchar(100),ISNULL(x.refunds_unsettled,0)) AS refunds_unsettled,
@@ -125,13 +130,29 @@ SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
  ) AS payload; /* kingdee-delivery-credit-check */`;
 
 const orgDeliveryCreditSql = `${requireReadAccount}
+${READ_CREDIT_ENABLED_SQL}
 ${populateExposureSql(deliveryCreditCustomers, { paramDecl: '@ids xml', paramPass: '@ids=@ids' })}
 ${populateOverdueItemsSql(deliveryCreditCustomers)}
 SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
  (SELECT
   CONVERT(varchar(10),GETDATE(),23) AS today,
-  JSON_QUERY('[]') AS options,
-  JSON_QUERY('[]') AS fields,
+  ISNULL(@credit_enabled,'0') AS credit_enabled,
+  JSON_QUERY(COALESCE((
+   SELECT TOP (2) LTRIM(RTRIM(CONVERT(varchar(1000),FMainAmtCustom))) AS mask,
+    LTRIM(RTRIM(CONVERT(varchar(1000),FRangeCustom))) AS control_range,
+    ISNULL(FCreditControl,0) AS control,
+    ISNULL(FCreditObject,0) AS credit_object
+   FROM dbo.ICCreditOption WHERE FGroupID=2
+   FOR JSON PATH, INCLUDE_NULL_VALUES
+  ),'[]')) AS options,
+  JSON_QUERY(COALESCE((
+   SELECT TOP (65) FBitMask AS bit,
+    LTRIM(RTRIM(FCaption)) AS caption,
+    LTRIM(RTRIM(FOperator)) AS operator
+   FROM dbo.ICCreditField WHERE FPreFixPara='0'
+   ORDER BY FBitMask,FCaption
+   FOR JSON PATH, INCLUDE_NULL_VALUES
+  ),'[]')) AS fields,
   JSON_QUERY(COALESCE((
    SELECT CONVERT(varchar(20),b.FInterID) AS fid,
     LTRIM(RTRIM(ISNULL(b.FBillNo,''))) AS bill_no,
@@ -151,6 +172,7 @@ SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
     'CNY' AS currency,
     ${orgCreditLimit} AS credit_limit,
     ISNULL(ic.FCreditDays,0) AS credit_days,
+    CONVERT(bit,CASE WHEN ISNULL(ic.FDayControl,0)<>0 THEN 1 ELSE 0 END) AS day_control,
     CONVERT(varchar(100),ISNULL(x.invoices_audited,0)) AS invoices_audited,
     CONVERT(varchar(100),ISNULL(x.invoices_paid,0)) AS invoices_paid,
     CONVERT(varchar(100),ISNULL(x.refunds_unsettled,0)) AS refunds_unsettled,
@@ -168,7 +190,7 @@ SELECT CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at,
      FOR JSON PATH, INCLUDE_NULL_VALUES
     ),'[]')) AS overdue_invoices
    FROM dbo.t_Organization o
-   OUTER APPLY (SELECT TOP (1) c.FCreditDays FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID) ic
+   OUTER APPLY (SELECT TOP (1) c.FCreditDays, c.FDayControl FROM dbo.ICCreditObject c WHERE c.FItemID=o.FItemID AND ISNULL(c.FCreditClass,0)=0) ic
    LEFT JOIN @exp x ON x.customer_id=o.FItemID
    WHERE o.FItemID IN (${deliveryCreditCustomers})
     AND ${orgCreditManaged}
@@ -184,8 +206,14 @@ const integer = Schema.Number.check(Schema.isInt());
 const DeliveryCreditPayload = Schema.fromJsonString(
 	Schema.Struct({
 		today: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
+		credit_enabled: Schema.optionalKey(Schema.NullOr(Schema.String)),
 		options: Schema.Array(
-			Schema.Struct({ mask: Schema.String, control_range: Schema.String, control: integer })
+			Schema.Struct({
+				mask: Schema.String,
+				control_range: Schema.String,
+				control: integer,
+				credit_object: Schema.optionalKey(Schema.NullOr(integer))
+			})
 		),
 		fields: Schema.Array(
 			Schema.Struct({ bit: integer, caption: Schema.String, operator: Schema.String })
@@ -207,6 +235,7 @@ const DeliveryCreditPayload = Schema.fromJsonString(
 				currency: Schema.String,
 				credit_limit: Schema.String,
 				credit_days: integer,
+				day_control: Schema.optionalKey(Schema.Union([Schema.Boolean, integer])),
 				invoices_audited: precise,
 				invoices_paid: precise,
 				refunds_unsettled: precise,
@@ -336,29 +365,12 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 			return { observedAt, payload };
 		});
 		const { observedAt, payload } = parsed;
-		const formula = (() => {
-			if (isOrgPolicy)
-				return { ok: true as const, controlRange: 3, plan: ORG_CREDIT_PLAN, reason: null };
-			const option = payload.options[0];
-			if (
-				payload.options.length !== 1 ||
-				!option ||
-				option.control !== 2 ||
-				!['1', '2', '3'].includes(option.control_range)
-			)
-				return {
-					ok: false as const,
-					reason: 'Kingdee ICCreditOption does not enforce blocking sales-out credit control'
-				};
-			const plan = planCreditFormula(option.mask, payload.fields);
-			if (!plan.ok) return { ok: false as const, reason: `${plan.column}: ${plan.reason}` };
-			return {
-				ok: true as const,
-				controlRange: Number(option.control_range),
-				plan: plan.items,
-				reason: null
-			};
-		})();
+		const resolved = resolveGlobalCreditPolicy({
+			isOrgPolicy,
+			creditEnabled: payload.credit_enabled,
+			options: payload.options,
+			fields: payload.fields
+		});
 		const customerById = new Map(payload.customers.map((c) => [c.customer_id, c]));
 		const releaseByBillNo = new Map<string, { readonly kisUser: string }>();
 		for (const log of payload.logs) {
@@ -385,10 +397,21 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 				});
 				continue;
 			}
-			if (!formula.ok) {
+			if (!resolved.ok) {
 				results.set(bill.fid, {
 					credit_check: 'unchecked',
-					credit_check_detail: formula.reason,
+					credit_check_detail: `${resolved.column}: ${resolved.reason}`,
+					credit_checked_at: observedAt
+				});
+				continue;
+			}
+			if (!resolved.blocking) {
+				results.set(bill.fid, {
+					credit_check: 'unchecked',
+					credit_check_detail:
+						resolved.enforcement === 'disabled'
+							? 'Kingdee credit control is disabled'
+							: `Kingdee credit control is non-blocking (${resolved.enforcement})`,
 					credit_checked_at: observedAt
 				});
 				continue;
@@ -402,12 +425,30 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 				});
 				continue;
 			}
+			const dayControl =
+				customer.day_control === undefined
+					? true
+					: typeof customer.day_control === 'boolean'
+						? customer.day_control
+						: customer.day_control !== 0;
+			const effective = effectiveCustomerControlRange(resolved, {
+				creditManaged: true,
+				dayControl
+			});
+			if (effective.controlRange === 0) {
+				results.set(bill.fid, {
+					credit_check: 'unchecked',
+					credit_check_detail: 'No active Kingdee credit check applies to this customer',
+					credit_checked_at: observedAt
+				});
+				continue;
+			}
 			if (
 				customer.currency !== 'CNY' ||
 				!PRECISE_RE.test(customer.credit_limit) ||
 				BigDecimal.isNegative(BigDecimal.fromStringUnsafe(customer.credit_limit)) ||
 				customer.credit_days < 0 ||
-				((formula.controlRange & 2) !== 0 && customer.invalid_terms !== 0)
+				((effective.controlRange & 2) !== 0 && customer.invalid_terms !== 0)
 			) {
 				results.set(bill.fid, {
 					credit_check: 'unchecked',
@@ -419,9 +460,9 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 			const limitFmt = fixedDecimal(BigDecimal.fromStringUnsafe(customer.credit_limit), 2);
 			const audited = bill.status !== 0;
 			if (!audited) {
-				const used = computeCreditExposure(formula.plan, customer, bill.bill_amount);
+				const used = computeCreditExposure(resolved.plan, customer, bill.bill_amount);
 				const verdict = evaluateCreditBlock({
-					controlRange: formula.controlRange,
+					controlRange: effective.controlRange,
 					limit: customer.credit_limit,
 					used,
 					creditDays: customer.credit_days,
@@ -471,18 +512,27 @@ export const evaluateDeliveriesCredit = Effect.fnUntraced(function* (
 				});
 				continue;
 			}
-			const used = computeCreditExposure(formula.plan, customer, null);
+			const used = computeCreditExposure(resolved.plan, customer, null);
 			if (isOrgPolicy) {
-				const usedBd = BigDecimal.fromStringUnsafe(used);
-				const limitBd = BigDecimal.fromStringUnsafe(customer.credit_limit);
-				if (BigDecimal.isGreaterThan(usedBd, limitBd)) {
-					const over = fixedDecimal(BigDecimal.subtract(usedBd, limitBd), 2);
+				const postVerdict = evaluateCreditBlock({
+					controlRange: effective.controlRange,
+					limit: customer.credit_limit,
+					used,
+					creditDays: customer.credit_days,
+					overdueInvoices: customer.overdue_invoices,
+					today: payload.today
+				});
+				if (postVerdict.blocked) {
 					const approved = approvedByFid.has(bill.fid);
+					const parts: string[] = [];
+					if (postVerdict.over_limit !== null)
+						parts.push(`over limit by ${postVerdict.over_limit}`);
+					if (postVerdict.overdue_days !== null) parts.push(`overdue ${postVerdict.overdue_days}d`);
 					results.set(bill.fid, {
 						credit_check: approved ? 'released' : 'bypassed',
 						credit_check_detail: approved
 							? `Audited with approval (used ${used} / limit ${limitFmt})`
-							: `Audited over limit by ${over} without approval (used ${used} / limit ${limitFmt})`,
+							: `Audited ${parts.join(', ')} without approval (used ${used} / limit ${limitFmt})`,
 						credit_checked_at: observedAt
 					});
 					continue;

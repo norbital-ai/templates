@@ -43,6 +43,11 @@
 							'credit_used',
 							'credit_available',
 							'credit_hold',
+							'credit_managed',
+							'credit_object_present',
+							'day_control',
+							'control_mode',
+							'control_scope',
 							'as_of'
 						],
 						order_by: { as_of: 'desc' },
@@ -52,6 +57,21 @@
 			: null
 	);
 	const latestCredit = $derived(creditQuery?.current?.credit_snapshots.rows[0] ?? null);
+	const creditControlQuery = $derived(
+		id && isCustomer && ctx.catalog?.credit_controls
+			? ctx.query({
+					credit_controls: {
+						...(view.mode !== 'create' && view.record.source
+							? { where: { source: { eq: view.record.source } } }
+							: {}),
+						fields: ['enforcement', 'control_scope', 'customer_targeted', 'observed_at'],
+						limit: 1
+					}
+				})
+			: null
+	);
+	const creditControl = $derived(creditControlQuery?.current?.credit_controls.rows[0] ?? null);
+	const effectiveMode = $derived(latestCredit?.control_mode ?? creditControl?.enforcement ?? null);
 	// a narrower output (logistics) carries no commercial terms
 	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
 	const canClassify = $derived(Boolean(ctx.catalog?.parties?.update));
@@ -136,6 +156,14 @@
 							<Badge variant="destructive">
 								{ctx.t('models.credit_snapshots.fields.credit_hold')}
 							</Badge>
+						{:else if effectiveMode === 'disabled' || effectiveMode === 'off' || effectiveMode === 'warn'}
+							<Badge variant="outline">
+								{ctx.t(`models.credit_controls.fields.enforcement.${effectiveMode}`)}
+							</Badge>
+						{:else if latestCredit && latestCredit.credit_managed && latestCredit.control_scope !== 'none'}
+							<Badge variant="success">
+								{ctx.t('component.credit_control_active')}
+							</Badge>
 						{/if}
 					{/snippet}
 					{#if latestCredit}
@@ -176,6 +204,56 @@
 									</span>
 								</FieldControl>
 							</Grid>
+							<Grid gap="md" minimum="compact">
+								<FieldControl
+									id="party-credit-mode-ro"
+									label={ctx.t('models.credit_snapshots.fields.control_mode')}
+									readonly
+								>
+									<span class="text-sm">
+										{ctx.t(
+											`models.credit_snapshots.fields.control_mode.${latestCredit.control_mode}`
+										)}
+									</span>
+								</FieldControl>
+								<FieldControl
+									id="party-credit-scope-ro"
+									label={ctx.t('models.credit_snapshots.fields.control_scope')}
+									readonly
+								>
+									<span class="text-sm">
+										{ctx.t(
+											`models.credit_snapshots.fields.control_scope.${latestCredit.control_scope}`
+										)}
+									</span>
+								</FieldControl>
+								<FieldControl
+									id="party-credit-day-control-ro"
+									label={ctx.t('models.credit_snapshots.fields.day_control')}
+									readonly
+								>
+									<span class="text-sm">
+										{ctx.t(
+											latestCredit.day_control
+												? 'component.credit_setting_on'
+												: 'component.credit_setting_off'
+										)}
+									</span>
+								</FieldControl>
+								<FieldControl
+									id="party-credit-profile-ro"
+									label={ctx.t('models.credit_snapshots.fields.credit_object_present')}
+									readonly
+								>
+									<span class="text-sm">
+										{ctx.t(
+											latestCredit.credit_object_present
+												? 'component.credit_profile_object'
+												: 'component.credit_profile_card_only'
+										)}
+									</span>
+								</FieldControl>
+							</Grid>
 							<p class="text-meta">
 								{ctx.t('models.credit_snapshots.fields.as_of')}: {format(
 									{ kind: 'instant' },
@@ -189,7 +267,11 @@
 							title={ctx.t('component.credit_snapshots_empty')}
 							hint={kingdeeSummary && kingdeeSummary.state !== 'connected'
 								? ctx.t('component.kingdee_empty_connect_hint')
-								: ''}
+								: creditControl &&
+									  (creditControl.enforcement === 'disabled' ||
+											creditControl.enforcement === 'off')
+									? ctx.t('component.credit_control_disabled_hint')
+									: ctx.t('component.credit_customer_unmanaged_hint')}
 						/>
 					{/if}
 				</Section>

@@ -62,6 +62,7 @@ type MockCustomer = {
 	readonly currency: string;
 	readonly credit_limit: string;
 	readonly credit_days: number;
+	readonly day_control?: boolean;
 	readonly invoices_audited: string;
 	readonly invoices_paid: string;
 	readonly refunds_unsettled: string;
@@ -88,7 +89,9 @@ const setup = Effect.fnUntraced(function* () {
 	const state: {
 		today: string;
 		observed: string;
+		creditEnabled?: string;
 		options: Json[];
+		orgOptions?: Json[];
 		bills: MockBill[];
 		customers: MockCustomer[];
 		logs: MockLog[];
@@ -179,8 +182,9 @@ const setup = Effect.fnUntraced(function* () {
 					.reduce((max, b) => Math.max(max, Number(b.fid)), 0);
 				const entries = JSON.stringify({
 					today: state.today,
-					options: [],
-					fields: [],
+					...(state.creditEnabled !== undefined ? { credit_enabled: state.creditEnabled } : {}),
+					options: state.orgOptions ?? [],
+					fields: state.orgOptions ? fields : [],
 					unaudited,
 					customers,
 					watched,
@@ -214,6 +218,7 @@ const setup = Effect.fnUntraced(function* () {
 				const watched = state.bills.filter((b) => watchedIds.has(b.fid));
 				const entries = JSON.stringify({
 					today: state.today,
+					...(state.creditEnabled !== undefined ? { credit_enabled: state.creditEnabled } : {}),
 					options: state.options,
 					fields,
 					unaudited,
@@ -1030,8 +1035,8 @@ it.live(
 	() =>
 		Effect.gen(function* () {
 			const s = yield* setup();
-			// 1. Misconfigured ICCreditOption (non-blocking control = 0) -> attention health, recovers to ready when fixed
-			s.state.options = [{ mask: '83271', control_range: '3', control: 0 }];
+			// 1. Malformed ICCreditOption (unsupported control = 9) -> attention health, recovers to ready when fixed
+			s.state.options = [{ mask: '83271', control_range: '3', control: 9 }];
 			yield* s.t.pull('credit_releases');
 			expect(yield* s.syncHealth()).toMatchObject({
 				state: 'attention',
@@ -2030,5 +2035,128 @@ it.live(
 					approval_status: 'approved'
 				}
 			]);
+		})
+);
+
+it.live(
+	'respects Kingdee global enable, non-blocking modes, hard block (3), scope bitmask, and per-customer FDayControl',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* setup();
+			yield* s.admin.act({
+				'sys_integration.update': [
+					{
+						target: { id: s.instance },
+						set: { configuration: { ...s.configuration, creditPolicy: kingdeeOrgCreditPolicy } }
+					}
+				]
+			});
+			const makeCustomer = (over: Partial<MockCustomer> = {}): MockCustomer => ({
+				customer_id: '101',
+				currency: 'CNY',
+				credit_limit: '50000.00',
+				credit_days: 30,
+				day_control: false,
+				invoices_audited: '10000.00',
+				invoices_paid: '0',
+				refunds_unsettled: '0',
+				receipts_unsettled: '0',
+				advances_unsettled: '0',
+				stock_out_audited: '0',
+				stock_out_hooked: '0',
+				invalid_terms: 0,
+				overdue_invoices: [{ bill_no: 'INV-OLD-1', basis_date: '2026-08-01', amount: '10000.00' }],
+				...over
+			});
+			const makeDo = (fid: string, amount: string, status = 0): MockBill => ({
+				fid,
+				status,
+				cancelled: false,
+				bill_no: `XOUT-${fid}`,
+				bill_on: '2026-10-15',
+				customer_id: '101',
+				oper_date: '0x0000000000000001',
+				lines: [
+					{
+						entry_id: 1,
+						item_id: '301',
+						quantity: '10',
+						amount,
+						source_type: null,
+						source_fid: null,
+						settle_name: null
+					}
+				]
+			});
+
+			// 1. CreditEnable = '0' -> over-limit DO raises ZERO credit releases and sync stays ready
+			s.state.creditEnabled = '0';
+			s.state.orgOptions = [{ mask: '83271', control_range: '3', control: 3, credit_object: 1 }];
+			s.state.customers = [makeCustomer({ day_control: true })];
+			s.state.bills = [makeDo('71001', '60000.00', 0)];
+			yield* s.t.pull('credit_releases');
+			expect((yield* s.read()).credit_releases.rows).toHaveLength(0);
+			expect(yield* s.syncHealth()).toMatchObject({ state: 'ready' });
+
+			// 2. CreditEnable = '1' but FCreditControl = 1 (Warn only) -> still ZERO credit releases
+			s.state.observed = '2026-10-15T04:05:00.000Z';
+			s.state.creditEnabled = '1';
+			s.state.orgOptions = [{ mask: '83271', control_range: '3', control: 1, credit_object: 1 }];
+			yield* s.t.pull('credit_releases');
+			expect((yield* s.read()).credit_releases.rows).toHaveLength(0);
+			expect(yield* s.syncHealth()).toMatchObject({ state: 'ready' });
+
+			// 3. Hard block (3) + Amount only (1): under-limit DO with overdue AR is NOT blocked
+			s.state.observed = '2026-10-15T04:10:00.000Z';
+			s.state.orgOptions = [{ mask: '83271', control_range: '1', control: 3, credit_object: 1 }];
+			s.state.bills = [makeDo('71001', '10000.00', 0)];
+			yield* s.t.pull('credit_releases');
+			expect((yield* s.read()).credit_releases.rows).toHaveLength(0);
+
+			// 4. Hard block (3) + Both (3) + customer FDayControl = false: under-limit DO with overdue AR is NOT blocked
+			s.state.observed = '2026-10-15T04:15:00.000Z';
+			s.state.orgOptions = [{ mask: '83271', control_range: '3', control: 3, credit_object: 1 }];
+			s.state.customers = [makeCustomer({ day_control: false })];
+			yield* s.t.pull('credit_releases');
+			expect((yield* s.read()).credit_releases.rows).toHaveLength(0);
+
+			// 5. Turn customer FDayControl = true: now overdue AR blocks the DO with ['overdue']
+			s.state.observed = '2026-10-15T04:20:00.000Z';
+			s.state.customers = [makeCustomer({ day_control: true })];
+			yield* s.t.pull('credit_releases');
+			const overdueRows = (yield* s.read()).credit_releases.rows;
+			expect(overdueRows).toMatchObject([
+				{
+					delivery_fid: '71001',
+					source_status: 'blocked',
+					block_reasons: ['overdue'],
+					oldest_overdue_bill: 'INV-OLD-1'
+				}
+			]);
+
+			// 6. Disable Kingdee CreditEnable = '0' while DO is open -> cleanly clears the open blocked release
+			s.state.observed = '2026-10-15T04:25:00.000Z';
+			s.state.creditEnabled = '0';
+			yield* s.t.pull('credit_releases');
+			expect((yield* s.read()).credit_releases.rows).toMatchObject([
+				{ delivery_fid: '71001', source_status: 'cleared' }
+			]);
+			expect(yield* s.syncHealth()).toMatchObject({ state: 'ready' });
+
+			// 7. orderCreditAssessment suppresses false warnings when credit control is disabled or off
+			expect(
+				orderCreditAssessment(
+					{
+						currency: 'CNY',
+						credit_limit: '50000.00',
+						credit_used: '80000.00',
+						credit_hold: false,
+						control_mode: 'disabled',
+						control_scope: 'none'
+					},
+					'CNY',
+					'20000.00'
+				)
+			).toBeNull();
 		})
 );

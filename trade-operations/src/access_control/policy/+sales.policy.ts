@@ -56,6 +56,7 @@ export default policy({
 		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { outputs: { availability: {} } },
+		credit_controls: { read: true },
 		credit_snapshots: { read: true },
 		credit_releases: {
 			read: { where: own, history: true },

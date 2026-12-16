@@ -32,6 +32,28 @@ export default model('credit_snapshots', {
 			kind: 'bool',
 			default: false
 		},
+		credit_managed: {
+			kind: 'bool',
+			default: true
+		},
+		credit_object_present: {
+			kind: 'bool',
+			default: false
+		},
+		day_control: {
+			kind: 'bool',
+			default: false
+		},
+		control_mode: {
+			kind: 'enum',
+			values: ['disabled', 'off', 'warn', 'password', 'block'],
+			default: 'block'
+		},
+		control_scope: {
+			kind: 'enum',
+			values: ['none', 'amount', 'term', 'both'],
+			default: 'amount'
+		},
 		as_of: {
 			kind: 'instant'
 		},

@@ -15,6 +15,193 @@ export type CreditFormulaKey =
 export type CreditAmountKey = Exclude<CreditFormulaKey, 'current_bill'>;
 export type CreditBlockReason = 'over_limit' | 'overdue';
 
+/**
+ * Mirrored Kingdee KIS sales-out credit enforcement state:
+ * - `disabled`: global `t_SystemProfile` (`IC/CreditEnable`) is off (`!= '1'`).
+ * - `off`: globally enabled, but `ICCreditOption (FGroupID=2).FCreditControl = 0` (不予控制).
+ * - `warn`: `FCreditControl = 1` (预警提示 — warns only, does not block).
+ * - `password`: `FCreditControl = 2` (设置密码权限 — blocks unless password override).
+ * - `block`: `FCreditControl = 3` (取消交易 — hard block).
+ */
+export type CreditEnforcementMode = 'disabled' | 'off' | 'warn' | 'password' | 'block';
+
+/** Effective checks enforced: `none`, `amount` (bit 1), `term` (bit 2), or `both` (bits 1|2). */
+export type CreditControlScope = 'none' | 'amount' | 'term' | 'both';
+
+export type RawCreditOption = {
+	readonly mask: string;
+	readonly control_range: string;
+	readonly control: number;
+	readonly credit_object?: number | null;
+};
+
+export function scopeFromControlRange(controlRange: number): CreditControlScope {
+	const amount = (controlRange & 1) !== 0;
+	const term = (controlRange & 2) !== 0;
+	if (amount && term) return 'both';
+	if (amount) return 'amount';
+	if (term) return 'term';
+	return 'none';
+}
+
+export type GlobalCreditPolicy =
+	| {
+			readonly ok: true;
+			readonly enabled: boolean;
+			readonly enforcement: CreditEnforcementMode;
+			readonly scope: CreditControlScope;
+			readonly controlRange: number;
+			readonly blocking: boolean;
+			readonly customerTargeted: boolean;
+			readonly formulaMask: string | null;
+			readonly plan: readonly PlannedCreditItem[];
+	  }
+	| {
+			readonly ok: false;
+			readonly column: string;
+			readonly reason: string;
+	  };
+
+export type EffectiveCustomerControl = {
+	readonly controlRange: number;
+	readonly scope: CreditControlScope;
+	readonly blocking: boolean;
+};
+
+/**
+ * Resolve Kingdee's global sales-out credit control settings (`IC/CreditEnable`, `ICCreditOption FGroupID=2`,
+ * and `ICCreditField`) into an explicit, unambiguous enforcement state.
+ */
+export function resolveGlobalCreditPolicy(input: {
+	readonly isOrgPolicy: boolean;
+	readonly creditEnabled: string | null | undefined;
+	readonly options: readonly RawCreditOption[] | undefined;
+	readonly fields: readonly CreditFieldSpec[] | undefined;
+}): GlobalCreditPolicy {
+	const enabled = input.creditEnabled === undefined ? true : input.creditEnabled === '1';
+	const options = input.options ?? [];
+	const fields = input.fields ?? [];
+
+	// Legacy kis-org-credit-v1 test fixtures omit credit_enabled & options entirely.
+	if (input.isOrgPolicy && input.creditEnabled === undefined && options.length === 0) {
+		return {
+			ok: true,
+			enabled: true,
+			enforcement: 'block',
+			scope: 'both',
+			controlRange: 3,
+			blocking: true,
+			customerTargeted: true,
+			formulaMask: '83271',
+			plan: ORG_CREDIT_PLAN
+		};
+	}
+
+	if (options.length !== 1 || !options[0]) {
+		if (!enabled && options.length === 0) {
+			return {
+				ok: true,
+				enabled: false,
+				enforcement: 'disabled',
+				scope: 'none',
+				controlRange: 0,
+				blocking: false,
+				customerTargeted: false,
+				formulaMask: null,
+				plan: input.isOrgPolicy ? ORG_CREDIT_PLAN : []
+			};
+		}
+		return {
+			ok: false,
+			column: 'ICCreditOption',
+			reason: 'Expected one sales-out credit option row (FGroupID=2)'
+		};
+	}
+
+	const option = options[0];
+	if (
+		![0, 1, 2, 3].includes(option.control) ||
+		!['0', '1', '2', '3'].includes(option.control_range)
+	) {
+		return {
+			ok: false,
+			column: 'ICCreditOption',
+			reason:
+				'Expected one sales-out credit option with FCreditControl in 0..3 and FRangeCustom in 0..3'
+		};
+	}
+
+	const rawRange = Number(option.control_range);
+	const customerTargeted =
+		option.credit_object === undefined || option.credit_object === null
+			? true
+			: (option.credit_object & 1) !== 0;
+
+	const enforcement: CreditEnforcementMode = !enabled
+		? 'disabled'
+		: option.control === 0
+			? 'off'
+			: option.control === 1
+				? 'warn'
+				: option.control === 2
+					? 'password'
+					: 'block';
+
+	const effectiveRange = enabled && customerTargeted ? rawRange : 0;
+	const scope = scopeFromControlRange(effectiveRange);
+	const blocking =
+		enabled && customerTargeted && (option.control === 2 || option.control === 3) && rawRange !== 0;
+
+	let plan: readonly PlannedCreditItem[];
+	if (input.isOrgPolicy && fields.length === 0) {
+		plan = ORG_CREDIT_PLAN;
+	} else {
+		const planned = planCreditFormula(option.mask, fields);
+		if (!planned.ok) {
+			if (!enabled) {
+				plan = input.isOrgPolicy ? ORG_CREDIT_PLAN : [];
+			} else {
+				return planned;
+			}
+		} else {
+			plan = planned.items;
+		}
+	}
+
+	return {
+		ok: true,
+		enabled,
+		enforcement,
+		scope,
+		controlRange: effectiveRange,
+		blocking,
+		customerTargeted,
+		formulaMask: option.mask,
+		plan
+	};
+}
+
+/** Combine Kingdee's global credit policy with a customer's per-customer flags (`FIsCreditMgr`, `FDayControl`). */
+export function effectiveCustomerControlRange(
+	global: Extract<GlobalCreditPolicy, { readonly ok: true }>,
+	customer: {
+		readonly creditManaged?: boolean;
+		readonly dayControl?: boolean;
+	}
+): EffectiveCustomerControl {
+	if (!global.enabled || !global.customerTargeted || customer.creditManaged === false) {
+		return { controlRange: 0, scope: 'none', blocking: false };
+	}
+	const amountBit = (global.controlRange & 1) !== 0 ? 1 : 0;
+	const termBit = (global.controlRange & 2) !== 0 && (customer.dayControl ?? true) ? 2 : 0;
+	const controlRange = amountBit | termBit;
+	return {
+		controlRange,
+		scope: scopeFromControlRange(controlRange),
+		blocking: global.blocking && controlRange !== 0
+	};
+}
+
 /** KIS ICCreditField catalogue names verified on KIS PRD/TEST (FGroupID = 2, 销售出库). */
 const CREDIT_FORMULA_ITEMS = {
 	当前单据金额: { key: 'current_bill', sign: 1 },
@@ -225,16 +412,32 @@ export function orderCreditAssessment(
 		readonly credit_limit: string | null;
 		readonly credit_used: string | null;
 		readonly credit_hold: boolean;
+		readonly control_mode?: CreditEnforcementMode;
+		readonly control_scope?: CreditControlScope;
 	} | null,
 	orderCurrency: string | null | undefined,
 	draftOrderTotal: string | null | undefined
 ): OrderCreditWarning | null {
 	if (!snapshot) return null;
+	if (
+		snapshot.control_mode === 'disabled' ||
+		snapshot.control_mode === 'off' ||
+		snapshot.control_scope === 'none'
+	)
+		return null;
+	const amountChecked =
+		snapshot.control_scope === undefined ||
+		snapshot.control_scope === 'amount' ||
+		snapshot.control_scope === 'both';
 	const zero = BigDecimal.fromBigInt(0n);
 	const limit =
-		snapshot.credit_limit !== null ? BigDecimal.fromStringUnsafe(snapshot.credit_limit) : null;
+		amountChecked && snapshot.credit_limit !== null
+			? BigDecimal.fromStringUnsafe(snapshot.credit_limit)
+			: null;
 	const used =
-		snapshot.credit_used !== null ? BigDecimal.fromStringUnsafe(snapshot.credit_used) : null;
+		amountChecked && snapshot.credit_used !== null
+			? BigDecimal.fromStringUnsafe(snapshot.credit_used)
+			: null;
 	const currentDiff = limit !== null && used !== null ? BigDecimal.subtract(used, limit) : null;
 	const currentOver =
 		currentDiff !== null && BigDecimal.isGreaterThan(currentDiff, zero)

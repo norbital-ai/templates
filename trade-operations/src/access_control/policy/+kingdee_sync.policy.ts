@@ -15,6 +15,7 @@ export default policy({
 		packagings: { read: true, create: {}, update: {} },
 		contacts: { crud: true },
 		stock_snapshots: { crud: true },
+		credit_controls: { read: true, create: {}, update: {} },
 		credit_snapshots: { read: true, create: {}, update: {} },
 		credit_releases: {
 			read: true,

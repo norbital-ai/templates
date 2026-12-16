@@ -491,6 +491,67 @@
 				]
 			}
 		},
+		"credit_controls": {
+			"audit": true,
+			"fields": {
+				"control_scope": {
+					"default": "none",
+					"kind": "enum",
+					"values": [
+						"none",
+						"amount",
+						"term",
+						"both"
+					]
+				},
+				"customer_targeted": {
+					"default": false,
+					"kind": "bool"
+				},
+				"enforcement": {
+					"default": "disabled",
+					"kind": "enum",
+					"values": [
+						"disabled",
+						"off",
+						"warn",
+						"password",
+						"block"
+					]
+				},
+				"external_code": {
+					"hidden": true,
+					"kind": "text"
+				},
+				"formula_mask": {
+					"kind": "text",
+					"optional": true
+				},
+				"observed_at": {
+					"kind": "instant"
+				},
+				"source": {
+					"kind": "ref",
+					"to": "sys_integration",
+					"where": {
+						"integration": {
+							"eq": "kingdee"
+						}
+					}
+				}
+			},
+			"record_label": "record.source.name",
+			"unique": [
+				{
+					"fields": [
+						"source",
+						"external_code"
+					],
+					"import_key": true,
+					"name": "natural_key"
+				}
+			]
+		},
 		"credit_releases": {
 			"audit": true,
 			"computed": {
@@ -771,6 +832,27 @@
 				"as_of": {
 					"kind": "instant"
 				},
+				"control_mode": {
+					"default": "block",
+					"kind": "enum",
+					"values": [
+						"disabled",
+						"off",
+						"warn",
+						"password",
+						"block"
+					]
+				},
+				"control_scope": {
+					"default": "amount",
+					"kind": "enum",
+					"values": [
+						"none",
+						"amount",
+						"term",
+						"both"
+					]
+				},
 				"credit_days": {
 					"kind": "int",
 					"optional": true
@@ -784,6 +866,14 @@
 					"kind": "money",
 					"optional": true
 				},
+				"credit_managed": {
+					"default": true,
+					"kind": "bool"
+				},
+				"credit_object_present": {
+					"default": false,
+					"kind": "bool"
+				},
 				"credit_used": {
 					"currency": "currency",
 					"kind": "money",
@@ -791,6 +881,10 @@
 				},
 				"currency": {
 					"kind": "currency"
+				},
+				"day_control": {
+					"default": false,
+					"kind": "bool"
 				},
 				"external_code": {
 					"kind": "text"

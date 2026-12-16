@@ -214,6 +214,21 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 		const statement = string(args.stmt, 'static SQL');
 		return yield* Effect.try({
 			try: (): DatabaseResult | null => {
+				if (statement.includes('kingdee-credit-control')) {
+					const empty =
+						'{"credit_enabled":"1","options":[{"mask":"83271","control_range":"3","control":2,"credit_object":1}],"fields":[]}';
+					const fingerprint = '1'.repeat(64);
+					return {
+						rows: [
+							{
+								fingerprint,
+								oversized: false,
+								entries: args.prior === fingerprint ? null : empty,
+								observed_at: '2026-10-10T00:00:00.000Z'
+							}
+						]
+					};
+				}
 				if (statement.includes('kingdee-credit-release-test')) return { rows: [] };
 				if (statement.includes('kingdee-credit-release-log-'))
 					return { rows: [{ max_log_id: '0', entries: '[]' }] };

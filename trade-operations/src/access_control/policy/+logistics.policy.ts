@@ -11,6 +11,7 @@ export default policy({
 		sys_user: { read: true },
 		source_stock_commitments: { read: true },
 		transactions: { outputs: { logistics: { history: true } } },
+		credit_controls: { read: true },
 		credit_releases: { outputs: { logistics: { history: true } } },
 		commercial_settings: { outputs: { logistics: {} } },
 		parties: { outputs: { logistics: {} } },

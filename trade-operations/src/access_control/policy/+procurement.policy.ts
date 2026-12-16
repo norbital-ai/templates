@@ -30,6 +30,7 @@ export default policy({
 		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { read: true },
+		credit_controls: { read: true },
 		credit_snapshots: { read: true },
 		commercial_settings: { read: true },
 		pricing_floors: { read: { history: true } },
