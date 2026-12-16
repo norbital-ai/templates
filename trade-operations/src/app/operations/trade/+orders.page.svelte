@@ -289,6 +289,7 @@
 			: {}}
 		row_detail={orderLinesDetail}
 		has_row_detail={(row) => inlineLinesOf(row).length > 0}
+		collapsible_detail
 		columns={[
 			'number',
 			'party',

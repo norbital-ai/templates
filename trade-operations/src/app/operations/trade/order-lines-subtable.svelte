@@ -61,7 +61,15 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
-	import { format, Icon, label, open_record, type Row } from '@norbital-ai/ui';
+	import {
+		format,
+		Icon,
+		label,
+		NestedTable,
+		open_record,
+		type NestedTableColumn,
+		type Row
+	} from '@norbital-ai/ui';
 	import { evaluateSalesLineFloor } from '../../../lib/commercial.js';
 	import { deliveredByLine, fulfillmentLine } from '../../../data/model/orders/order-delivery.js';
 	import {
@@ -220,277 +228,279 @@
 			effectiveOn
 		};
 	};
+	const stockFor = (line: InlineLine) =>
+		draft
+			? null
+			: fulfillmentLine(
+					line.quantity,
+					line.shipped_quantity,
+					delivered.get(`${line.id}/${line.unit}`),
+					ended || line.line_closed === true
+				);
+
+	const columns = $derived<readonly NestedTableColumn<InlineLine>[]>([
+		{
+			key: 'product',
+			label: label(ctx, 'order_lines', 'product'),
+			max_width: 250,
+			cell: productCell
+		},
+		{
+			key: 'quantity',
+			label: label(ctx, 'order_lines', 'quantity'),
+			align: 'end',
+			cell: quantityCell
+		},
+		{
+			key: 'unit',
+			label: label(ctx, 'order_lines', 'unit'),
+			cell: unitCell
+		},
+		...(!draft
+			? [
+					{
+						key: 'shipped_quantity',
+						label: ctx.t('component.order_fulfilled'),
+						align: 'end' as const,
+						cell: fulfilledCell
+					},
+					{
+						key: 'balance',
+						label: ctx.t('component.order_line_balance'),
+						align: 'end' as const,
+						cell: balanceCell
+					}
+				]
+			: []),
+		...(commercial
+			? [
+					{
+						key: 'unit_price',
+						label: label(ctx, 'order_lines', 'unit_price'),
+						align: 'end' as const,
+						cell: unitPriceCell
+					},
+					...(showFloors
+						? [
+								{
+									key: 'floor_net',
+									label: ctx.t('component.pricing_floor_check'),
+									max_width: 240,
+									cell: floorCell
+								},
+								{
+									key: 'floor_delta',
+									label: ctx.t('component.floor_delta'),
+									align: 'end' as const,
+									cell: floorDeltaCell
+								}
+							]
+						: []),
+					{
+						key: 'discount_pct',
+						label: label(ctx, 'order_lines', 'discount_pct'),
+						align: 'end' as const,
+						cell: discountCell
+					},
+					{
+						key: 'tax_rate',
+						label: label(ctx, 'order_lines', 'tax_rate'),
+						align: 'end' as const,
+						cell: taxRateCell
+					},
+					{
+						key: 'total',
+						label: label(ctx, 'order_lines', 'total'),
+						align: 'end' as const,
+						cell: totalCell
+					}
+				]
+			: []),
+		{
+			key: 'packaging',
+			label: label(ctx, 'order_lines', 'packaging'),
+			cell: packagingCell
+		},
+		...(commercial && isSales
+			? [
+					{
+						key: 'purchase_order_no',
+						label: label(ctx, 'order_lines', 'purchase_order_no'),
+						mono: true as const,
+						cell: poNoCell
+					}
+				]
+			: [])
+	]);
 </script>
 
+{#snippet productCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	<button
+		type="button"
+		title={line.product_name || undefined}
+		class="text-foreground hover:text-brand-text focus-visible:outline-ring inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-[3px] text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1"
+		onclick={(event) => {
+			event.stopPropagation();
+			open_record('products', line.product);
+		}}
+	>
+		<Icon name="lucide:link-2" class="text-muted-foreground size-3 shrink-0" />
+		<span class="min-w-0 truncate">{line.product_name || '—'}</span>
+	</button>
+{/snippet}
+
+{#snippet quantityCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{formatDisplayQty(line.quantity, line.unit)}
+{/snippet}
+
+{#snippet unitCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{displayUnit(line.unit, ctx.locale) || '—'}
+{/snippet}
+
+{#snippet fulfilledCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const stock = stockFor(line)}
+	{#if stock}
+		{@const unitText = displayUnit(line.unit, ctx.locale)}
+		{@const partial = BigDecimal.isPositive(stock.delivered) && !stock.complete}
+		{@const shownDel = formatDisplayQty(BigDecimal.format(stock.delivered), line.unit)}
+		{@const shownAgr = formatDisplayQty(line.quantity, line.unit)}
+		<span
+			class={stock.over
+				? 'text-warning font-medium'
+				: stock.complete
+					? 'text-success font-medium'
+					: partial
+						? 'font-medium'
+						: 'text-muted-foreground'}
+		>
+			{unitText ? `${shownDel} / ${shownAgr} ${unitText}` : `${shownDel} / ${shownAgr}`}
+		</span>
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet balanceCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const stock = stockFor(line)}
+	{#if stock}
+		{@const unitText = displayUnit(line.unit, ctx.locale)}
+		{@const open = BigDecimal.isPositive(stock.remaining)}
+		{@const shownBal = formatDisplayQty(BigDecimal.format(stock.remaining), line.unit)}
+		<span class={open ? 'font-medium' : 'text-muted-foreground'}>
+			{unitText ? `${shownBal} ${unitText}` : shownBal}
+		</span>
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet unitPriceCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const lineCurrency = orderCurrency ?? line.currency ?? null}
+	{formatDisplayPrice(line.unit_price, line.unit, lineCurrency)}
+{/snippet}
+
+{#snippet floorCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const floor = floorCheckFor(line)}
+	{#if !floor}
+		<span class="text-muted-foreground">—</span>
+	{:else if floor.status === 'no_currency'}
+		<span class="text-muted-foreground" title={ctx.t('component.floor_select_currency')}>
+			{ctx.t('component.floor_select_currency')}
+		</span>
+	{:else if floor.status === 'no_warehouse'}
+		<span class="text-muted-foreground" title={ctx.t('component.floor_select_warehouse')}>
+			{ctx.t('component.floor_select_warehouse')}
+		</span>
+	{:else if floor.status === 'missing'}
+		<span class="text-destructive font-medium">
+			{ctx.t('component.floor_status_missing')}
+		</span>
+	{:else if floor.displayFloorNet !== null}
+		{@const floorText = `${floor.currency} ${format(
+			{ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 },
+			floor.displayFloorNet,
+			{ locale: ctx.locale }
+		)}/${floor.displayFloorUnit}${floor.effectiveOn ? ` · ${floor.effectiveOn}` : ''}`}
+		<span class="text-muted-foreground font-mono tabular-nums" title={floorText}>
+			{floorText}
+		</span>
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet floorDeltaCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const floor = floorCheckFor(line)}
+	{#if floor && (floor.status === 'met' || floor.status === 'below') && floor.displayDeltaAbs !== null && floor.deltaSign !== null}
+		<span
+			class={floor.deltaSign === 'negative'
+				? 'text-destructive font-medium'
+				: 'text-success font-medium'}
+		>
+			{floor.deltaSign === 'negative'
+				? '-'
+				: floor.deltaSign === 'positive'
+					? '+'
+					: ''}{floor.currency}
+			{format({ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 }, floor.displayDeltaAbs, {
+				locale: ctx.locale
+			})}/{floor.displayFloorUnit}
+		</span>
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet discountCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{#if line.discount_pct == null}
+		<span class="text-muted-foreground">—</span>
+	{:else}
+		{format({ kind: 'decimal', scale: 2 }, line.discount_pct, { locale: ctx.locale })}
+	{/if}
+{/snippet}
+
+{#snippet taxRateCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{#if line.tax_rate == null}
+		<span class="text-muted-foreground">—</span>
+	{:else}
+		{format({ kind: 'decimal', scale: 2 }, line.tax_rate, { locale: ctx.locale })}
+	{/if}
+{/snippet}
+
+{#snippet totalCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const lineCurrency = orderCurrency ?? line.currency ?? null}
+	{#if line.total == null}
+		<span class="text-muted-foreground">—</span>
+	{:else}
+		{format({ kind: 'money' }, line.total, {
+			locale: ctx.locale,
+			...(lineCurrency ? { currency: lineCurrency } : {})
+		})}
+	{/if}
+{/snippet}
+
+{#snippet packagingCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{#if line.packaging?.name}
+		{line.packaging.name}
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet poNoCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{#if line.purchase_order_no}
+		{line.purchase_order_no}
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
 {#if lines.length > 0}
-	<div class="py-1.5 pr-3 pl-6">
-		<div class="border-l-2 border-border/70 pl-3">
-			<div class="max-h-52 overflow-auto rounded-sm border border-border/50 bg-background/40">
-				<table
-					class="w-max min-w-full border-separate border-spacing-0 text-xs [&_tbody>tr:last-child>td]:border-b-0!"
-				>
-					<thead class="sticky top-0 z-10">
-						<tr>
-							<th
-								class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-left text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-							>
-								{label(ctx, 'order_lines', 'product')}
-							</th>
-							<th
-								class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-right text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-							>
-								{label(ctx, 'order_lines', 'quantity')}
-							</th>
-							<th
-								class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-left text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-							>
-								{label(ctx, 'order_lines', 'unit')}
-							</th>
-							{#if !draft}
-								<th
-									class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-right text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-								>
-									{ctx.t('component.order_fulfilled')}
-								</th>
-								<th
-									class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-right text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-								>
-									{ctx.t('component.order_line_balance')}
-								</th>
-							{/if}
-							{#if commercial}
-								<th
-									class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-right text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-								>
-									{label(ctx, 'order_lines', 'unit_price')}
-								</th>
-								{#if showFloors}
-									<th
-										class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-left text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-									>
-										{ctx.t('component.pricing_floor_check')}
-									</th>
-									<th
-										class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-right text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-									>
-										{ctx.t('component.floor_delta')}
-									</th>
-								{/if}
-								<th
-									class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-right text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-								>
-									{label(ctx, 'order_lines', 'discount_pct')}
-								</th>
-								<th
-									class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-right text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-								>
-									{label(ctx, 'order_lines', 'tax_rate')}
-								</th>
-								<th
-									class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-right text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-								>
-									{label(ctx, 'order_lines', 'total')}
-								</th>
-							{/if}
-							<th
-								class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-left text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-							>
-								{label(ctx, 'order_lines', 'packaging')}
-							</th>
-							{#if commercial && isSales}
-								<th
-									class="h-7! border-b! border-border/50! bg-muted/45! px-3! py-0! text-left text-xs! font-medium whitespace-nowrap text-muted-foreground/85!"
-								>
-									{label(ctx, 'order_lines', 'purchase_order_no')}
-								</th>
-							{/if}
-						</tr>
-					</thead>
-					<tbody>
-						{#each lines as line (line.id)}
-							{@const unitText = displayUnit(line.unit, ctx.locale)}
-							{@const stock = !draft
-								? fulfillmentLine(
-										line.quantity,
-										line.shipped_quantity,
-										delivered.get(`${line.id}/${line.unit}`),
-										ended || line.line_closed === true
-									)
-								: null}
-							{@const floor = floorCheckFor(line)}
-							{@const lineCurrency = orderCurrency ?? line.currency ?? null}
-							<tr
-								class="cursor-pointer transition-colors hover:bg-muted/35"
-								onclick={(event) => {
-									if (event.target instanceof Element && event.target.closest('a, button')) return;
-									if (orderId) open_record('orders', orderId);
-								}}
-							>
-								<td class="h-8! border-b! border-border/40! px-3! py-0! whitespace-nowrap">
-									<button
-										type="button"
-										class="inline-flex cursor-pointer items-center gap-1.5 text-left text-xs text-foreground hover:underline"
-										onclick={(event) => {
-											event.stopPropagation();
-											open_record('products', line.product);
-										}}
-									>
-										<Icon name="lucide:link-2" class="size-3 shrink-0 text-muted-foreground" />
-										<span>{line.product_name || '—'}</span>
-									</button>
-								</td>
-								<td
-									class="h-8! border-b! border-border/40! px-3! py-0! text-right tabular-nums whitespace-nowrap"
-								>
-									{formatDisplayQty(line.quantity, line.unit)}
-								</td>
-								<td class="h-8! border-b! border-border/40! px-3! py-0! whitespace-nowrap">
-									{unitText || '—'}
-								</td>
-								{#if !draft && stock}
-									{@const partial = BigDecimal.isPositive(stock.delivered) && !stock.complete}
-									{@const shownDel = formatDisplayQty(
-										BigDecimal.format(stock.delivered),
-										line.unit
-									)}
-									{@const shownAgr = formatDisplayQty(line.quantity, line.unit)}
-									{@const open = BigDecimal.isPositive(stock.remaining)}
-									{@const shownBal = formatDisplayQty(
-										BigDecimal.format(stock.remaining),
-										line.unit
-									)}
-									<td
-										class="h-8! border-b! border-border/40! px-3! py-0! text-right whitespace-nowrap"
-									>
-										<span
-											class={stock.over
-												? 'font-medium tabular-nums text-warning'
-												: stock.complete
-													? 'font-medium tabular-nums text-success'
-													: partial
-														? 'font-medium tabular-nums'
-														: 'tabular-nums text-muted-foreground'}
-										>
-											{unitText
-												? `${shownDel} / ${shownAgr} ${unitText}`
-												: `${shownDel} / ${shownAgr}`}
-										</span>
-									</td>
-									<td
-										class="h-8! border-b! border-border/40! px-3! py-0! text-right whitespace-nowrap"
-									>
-										<span
-											class={open
-												? 'font-medium tabular-nums'
-												: 'tabular-nums text-muted-foreground'}
-										>
-											{unitText ? `${shownBal} ${unitText}` : shownBal}
-										</span>
-									</td>
-								{/if}
-								{#if commercial}
-									<td
-										class="h-8! border-b! border-border/40! px-3! py-0! text-right tabular-nums whitespace-nowrap"
-									>
-										{formatDisplayPrice(line.unit_price, line.unit, lineCurrency)}
-									</td>
-									{#if showFloors}
-										<td class="h-8! border-b! border-border/40! px-3! py-0! whitespace-nowrap">
-											{#if !floor}
-												<span class="text-muted-foreground">—</span>
-											{:else if floor.status === 'no_currency'}
-												<span class="text-muted-foreground">
-													{ctx.t('component.floor_select_currency')}
-												</span>
-											{:else if floor.status === 'no_warehouse'}
-												<span class="text-muted-foreground">
-													{ctx.t('component.floor_select_warehouse')}
-												</span>
-											{:else if floor.status === 'missing'}
-												<span class="font-medium text-destructive">
-													{ctx.t('component.floor_status_missing')}
-												</span>
-											{:else if floor.displayFloorNet !== null}
-												<span class="tabular-nums text-muted-foreground">
-													{floor.currency}
-													{format(
-														{ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 },
-														floor.displayFloorNet,
-														{ locale: ctx.locale }
-													)}/{floor.displayFloorUnit}{#if floor.effectiveOn}
-														· {floor.effectiveOn}{/if}
-												</span>
-											{:else}
-												<span class="text-muted-foreground">—</span>
-											{/if}
-										</td>
-										<td
-											class="h-8! border-b! border-border/40! px-3! py-0! text-right whitespace-nowrap"
-										>
-											{#if floor && (floor.status === 'met' || floor.status === 'below') && floor.displayDeltaAbs !== null && floor.deltaSign !== null}
-												<span
-													class={floor.deltaSign === 'negative'
-														? 'font-medium tabular-nums text-destructive'
-														: 'font-medium tabular-nums text-success'}
-												>
-													{floor.deltaSign === 'negative'
-														? '-'
-														: floor.deltaSign === 'positive'
-															? '+'
-															: ''}{floor.currency}
-													{format(
-														{ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 },
-														floor.displayDeltaAbs,
-														{ locale: ctx.locale }
-													)}/{floor.displayFloorUnit}
-												</span>
-											{:else}
-												<span class="text-muted-foreground">—</span>
-											{/if}
-										</td>
-									{/if}
-									<td
-										class="h-8! border-b! border-border/40! px-3! py-0! text-right tabular-nums whitespace-nowrap"
-									>
-										{line.discount_pct == null
-											? '—'
-											: format({ kind: 'decimal', scale: 2 }, line.discount_pct, {
-													locale: ctx.locale
-												})}
-									</td>
-									<td
-										class="h-8! border-b! border-border/40! px-3! py-0! text-right tabular-nums whitespace-nowrap"
-									>
-										{line.tax_rate == null
-											? '—'
-											: format({ kind: 'decimal', scale: 2 }, line.tax_rate, {
-													locale: ctx.locale
-												})}
-									</td>
-									<td
-										class="h-8! border-b! border-border/40! px-3! py-0! text-right tabular-nums whitespace-nowrap"
-									>
-										{line.total == null
-											? '—'
-											: format({ kind: 'money' }, line.total, {
-													locale: ctx.locale,
-													...(lineCurrency ? { currency: lineCurrency } : {})
-												})}
-									</td>
-								{/if}
-								<td class="h-8! border-b! border-border/40! px-3! py-0! whitespace-nowrap">
-									{line.packaging?.name || '—'}
-								</td>
-								{#if commercial && isSales}
-									<td class="h-8! border-b! border-border/40! px-3! py-0! whitespace-nowrap">
-										{line.purchase_order_no || '—'}
-									</td>
-								{/if}
-							</tr>
-						{/each}
-					</tbody>
-				</table>
-			</div>
-		</div>
-	</div>
+	<NestedTable
+		{columns}
+		rows={lines}
+		on_row_click={() => {
+			if (orderId) open_record('orders', orderId);
+		}}
+	/>
 {/if}
