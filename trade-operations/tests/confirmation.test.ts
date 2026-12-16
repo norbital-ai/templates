@@ -380,86 +380,88 @@ test.live('places and the buyer follow the warehouse and party until typed over'
 	})
 );
 
-test.live('warehouse address auto-populates self-pickup sales orders and purchasing orders until edited', () =>
-	Effect.gen(function* () {
-		const t = yield* syncWorkspace();
-		const as = yield* t.as(t.admin);
-		// Self-pickup sales order takes the warehouse's synced address instead of the customer's address.
-		const sale = committed(
-			'orders',
+test.live(
+	'warehouse address auto-populates self-pickup sales orders and purchasing orders until edited',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* syncWorkspace();
+			const as = yield* t.as(t.admin);
+			// Self-pickup sales order takes the warehouse's synced address instead of the customer's address.
+			const sale = committed(
+				'orders',
+				yield* as.act({
+					'orders.create': [
+						{
+							direction: 'sales',
+							party: CUSTOMER,
+							warehouse: ADDRESSED_WH,
+							currency: 'CNY',
+							payment_terms: SELF_PICKUP,
+							trade: { kind: 'domestic' }
+						}
+					]
+				})
+			);
+			expect(yield* orderOf(as, sale)).toMatchObject({
+				delivery_address: 'No. 88 Harbor Logistics Park'
+			});
+			// Switching to a warehouse with no Kingdee address falls back to the warehouse name.
 			yield* as.act({
-				'orders.create': [
+				'orders.update': [{ target: yield* t.at('orders', sale), set: { warehouse: WEST } }]
+			});
+			expect(yield* orderOf(as, sale)).toMatchObject({
+				delivery_address: 'West warehouse'
+			});
+			// Switching back to non-pickup terms flips delivery_address to the customer address.
+			yield* as.act({
+				'orders.update': [{ target: yield* t.at('orders', sale), set: { payment_terms: NET30 } }]
+			});
+			expect(yield* orderOf(as, sale)).toMatchObject({
+				delivery_address: '1 Test Road, Singapore'
+			});
+			// Switching back to self-pickup with ADDRESSED_WH restores the warehouse address, until typed over.
+			yield* as.act({
+				'orders.update': [
 					{
-						direction: 'sales',
-						party: CUSTOMER,
-						warehouse: ADDRESSED_WH,
-						currency: 'CNY',
-						payment_terms: SELF_PICKUP,
-						trade: { kind: 'domestic' }
+						target: yield* t.at('orders', sale),
+						set: { payment_terms: SELF_PICKUP, warehouse: ADDRESSED_WH }
 					}
 				]
-			})
-		);
-		expect(yield* orderOf(as, sale)).toMatchObject({
-			delivery_address: 'No. 88 Harbor Logistics Park'
-		});
-		// Switching to a warehouse with no Kingdee address falls back to the warehouse name.
-		yield* as.act({
-			'orders.update': [{ target: yield* t.at('orders', sale), set: { warehouse: WEST } }]
-		});
-		expect(yield* orderOf(as, sale)).toMatchObject({
-			delivery_address: 'West warehouse'
-		});
-		// Switching back to non-pickup terms flips delivery_address to the customer address.
-		yield* as.act({
-			'orders.update': [{ target: yield* t.at('orders', sale), set: { payment_terms: NET30 } }]
-		});
-		expect(yield* orderOf(as, sale)).toMatchObject({
-			delivery_address: '1 Test Road, Singapore'
-		});
-		// Switching back to self-pickup with ADDRESSED_WH restores the warehouse address, until typed over.
-		yield* as.act({
-			'orders.update': [
-				{
-					target: yield* t.at('orders', sale),
-					set: { payment_terms: SELF_PICKUP, warehouse: ADDRESSED_WH }
-				}
-			]
-		});
-		expect(yield* orderOf(as, sale)).toMatchObject({
-			delivery_address: 'No. 88 Harbor Logistics Park'
-		});
-		yield* as.act({
-			'orders.update': [
-				{ target: yield* t.at('orders', sale), set: { delivery_address: 'Custom Gate 3' } }
-			]
-		});
-		yield* as.act({
-			'orders.update': [{ target: yield* t.at('orders', sale), set: { warehouse: WEST } }]
-		});
-		expect(yield* orderOf(as, sale)).toMatchObject({
-			delivery_address: 'Custom Gate 3'
-		});
-		// Purchasing order also auto-populates delivery_address from the warehouse's synced address.
-		const purchase = committed(
-			'orders',
+			});
+			expect(yield* orderOf(as, sale)).toMatchObject({
+				delivery_address: 'No. 88 Harbor Logistics Park'
+			});
 			yield* as.act({
-				'orders.create': [
-					{
-						direction: 'purchasing',
-						party: SUPPLIER,
-						warehouse: ADDRESSED_WH,
-						currency: 'CNY',
-						payment_terms: NET30,
-						trade: { kind: 'domestic' }
-					}
+				'orders.update': [
+					{ target: yield* t.at('orders', sale), set: { delivery_address: 'Custom Gate 3' } }
 				]
-			})
-		);
-		expect(yield* orderOf(as, purchase)).toMatchObject({
-			delivery_address: 'No. 88 Harbor Logistics Park'
-		});
-	})
+			});
+			yield* as.act({
+				'orders.update': [{ target: yield* t.at('orders', sale), set: { warehouse: WEST } }]
+			});
+			expect(yield* orderOf(as, sale)).toMatchObject({
+				delivery_address: 'Custom Gate 3'
+			});
+			// Purchasing order also auto-populates delivery_address from the warehouse's synced address.
+			const purchase = committed(
+				'orders',
+				yield* as.act({
+					'orders.create': [
+						{
+							direction: 'purchasing',
+							party: SUPPLIER,
+							warehouse: ADDRESSED_WH,
+							currency: 'CNY',
+							payment_terms: NET30,
+							trade: { kind: 'domestic' }
+						}
+					]
+				})
+			);
+			expect(yield* orderOf(as, purchase)).toMatchObject({
+				delivery_address: 'No. 88 Harbor Logistics Park'
+			});
+		})
 );
 
 test.live('a document prints the buyer contact, payment terms and shipment window', () =>
