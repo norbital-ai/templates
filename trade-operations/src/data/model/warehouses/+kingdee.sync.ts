@@ -20,6 +20,7 @@ export default sync('warehouses', 'kingdee', {
 						external_code: r.text('external_code'),
 						source_number: r.text('source_number', null),
 						name: r.text('name'),
+						address: r.text('address', null),
 						group_code,
 						group_name: r.text('group_name', null) ?? group_code,
 						active: r.bool('active', true) && group_code !== null,

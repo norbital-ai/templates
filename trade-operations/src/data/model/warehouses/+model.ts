@@ -10,6 +10,10 @@ export default model('warehouses', {
 		name: {
 			kind: 'text'
 		},
+		address: {
+			kind: 'text',
+			optional: true
+		},
 		group_code: {
 			kind: 'text',
 			optional: true

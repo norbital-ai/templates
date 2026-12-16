@@ -1,4 +1,11 @@
-import { deliveryOn, orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
+import {
+	defaultDeliveryAddress,
+	deliveryOn,
+	isSelfPickupTerms,
+	orderTrade,
+	warehousePlace,
+	type OrderTrade
+} from '../../../lib/order-trade.js';
 import { kingdeeEnded } from '../../../lib/order-review.js';
 import {
 	logisticsDocument,
@@ -102,7 +109,7 @@ const metadataOnly = (set: object) =>
 	Object.keys(set).every((key) => ['contract_remarks', 'ai_remarks', 'archived'].includes(key));
 // what `admitParty`, the places and the floors read of an order's party and warehouse
 const partyFields = ['active', 'kind', 'source', 'name', 'address'] as const;
-const warehouseFields = ['name', 'active', 'source', 'group_code'] as const;
+const warehouseFields = ['name', 'address', 'active', 'source', 'group_code'] as const;
 // a synced order's Kingdee-mirrored header fields: editable while active; synced via Kingdee versioning
 const kingdeeHeader = ['party', 'currency', 'ordered_on', 'owner', 'payment_terms'] as const;
 // what a line is priced against: a change re-prices a draft's lines (and a synced order's, which Kingdee then takes)
@@ -144,8 +151,8 @@ function defaultPlaces(
 	trade: OrderTrade,
 	address: string | null | undefined,
 	set: { trade?: OrderTrade; delivery_address?: string | null },
-	before: { warehouse?: string | null | undefined; address?: string | null | undefined },
-	after: { warehouse?: string | null | undefined; address?: string | null | undefined }
+	before: { warehouse?: string | null | undefined; deliveryAddress?: string | null | undefined },
+	after: { warehouse?: string | null | undefined; deliveryAddress?: string | null | undefined }
 ) {
 	const foreignPlace =
 		trade.kind === 'foreign'
@@ -161,11 +168,10 @@ function defaultPlaces(
 			: {};
 	return {
 		...foreignPlace,
-		...(direction === 'sales' &&
-		set.delivery_address === undefined &&
-		after.address !== undefined &&
-		(!address || address === before.address)
-			? { delivery_address: after.address }
+		...(set.delivery_address === undefined &&
+		after.deliveryAddress !== undefined &&
+		(!address || address === before.deliveryAddress)
+			? { delivery_address: after.deliveryAddress }
 			: {})
 	};
 }
@@ -312,7 +318,7 @@ export default model('orders', {
 			ledger: { fields: ['name', 'active', 'status'] },
 			payment_terms: { fields: ['code', 'name', 'active'] },
 			buyer_contact: { fields: ['name', 'phone', 'email'] },
-			warehouse: { fields: ['name', 'group_code'] },
+			warehouse: { fields: ['name', 'address', 'group_code'] },
 			// documents print each product's code, brand, origin and line packaging
 			lines: {
 				fields: 'all',
@@ -329,7 +335,7 @@ export default model('orders', {
 				packaging: { fields: ['name'] }
 			},
 			transactions: { fields: logisticsDocument },
-			warehouse: { fields: ['name'] }
+			warehouse: { fields: ['name', 'address'] }
 		}
 	},
 	constraints: {
@@ -388,32 +394,41 @@ export default model('orders', {
 			const rows = changes.map(({ after }) => after);
 			const partyIds = [...new Set(rows.flatMap((r) => (r.party ? [r.party] : [])))];
 			const warehouseIds = [...new Set(rows.flatMap((r) => r.warehouse ?? []))];
-			const [{ parties, warehouses, contacts }, { sys_user: handlers, sys_team: teams }] =
-				yield* Effect.all(
-					[
-						ctx.query({
-							parties: {
-								where: { id: { in: partyIds } },
-								fields: partyFields,
-								limit: Math.max(1, partyIds.length)
-							},
-							warehouses: {
-								where: { id: { in: warehouseIds } },
-								fields: warehouseFields,
-								limit: Math.max(1, warehouseIds.length)
-							},
-							contacts: buyersRead(
-								partyIds,
-								rows.flatMap((r) => r.buyer_contact ?? [])
-							)
-						}),
-						staffOf(
-							ctx,
-							rows.flatMap((r) => r.logistics_handler ?? [])
-						)
-					],
-					{ concurrency: 'unbounded' }
-				);
+			const settlementIds = [...new Set(rows.flatMap((r) => r.payment_terms ?? []))];
+			const [
+				{ parties, warehouses, contacts, settlements },
+				{ sys_user: handlers, sys_team: teams }
+			] = yield* Effect.all(
+				[
+					ctx.query({
+						parties: {
+							where: { id: { in: partyIds } },
+							fields: partyFields,
+							limit: Math.max(1, partyIds.length)
+						},
+						warehouses: {
+							where: { id: { in: warehouseIds } },
+							fields: warehouseFields,
+							limit: Math.max(1, warehouseIds.length)
+						},
+						contacts: buyersRead(
+							partyIds,
+							rows.flatMap((r) => r.buyer_contact ?? [])
+						),
+						settlements: {
+							where: { id: { in: settlementIds } },
+							fields: ['name'],
+							limit: Math.max(1, settlementIds.length)
+						}
+					}),
+					staffOf(
+						ctx,
+						rows.flatMap((r) => r.logistics_handler ?? [])
+					)
+				],
+				{ concurrency: 'unbounded' }
+			);
+			const settlementNameById = new Map(settlements.rows.map((s) => [s.id, s.name]));
 			const out = [];
 			for (const { after: row, set } of changes) {
 				if (row.print_values && !validPrintValues(row.print_values))
@@ -438,6 +453,12 @@ export default model('orders', {
 					!contacts.rows.some((c) => c.id === row.buyer_contact && c.party === row.party)
 				)
 					return yield* ctx.refuse('errors.contact_party', { field: 'buyer_contact' });
+				const place = warehousePlace(warehouse);
+				const deliveryDefault = defaultDeliveryAddress(row.direction, {
+					warehouse: place,
+					partyAddress: party.address,
+					selfPickup: isSelfPickupTerms(settlementNameById.get(row.payment_terms))
+				});
 				out.push({
 					...set,
 					...(row.print_values ? { print_values: orderedPrintValues(row.print_values) } : {}),
@@ -448,8 +469,8 @@ export default model('orders', {
 						set,
 						{},
 						{
-							warehouse: warehouse?.name,
-							address: party.address
+							...(place !== null ? { warehouse: place } : {}),
+							...(deliveryDefault !== null ? { deliveryAddress: deliveryDefault } : {})
 						}
 					),
 					...(set.buyer_contact === undefined
@@ -537,11 +558,15 @@ export default model('orders', {
 					: []
 			);
 			const settlementIds = [
-				...new Set(
-					[...confirming, ...amending].flatMap((order) =>
+				...new Set([
+					...priced.flatMap(({ before, after }) => [
+						...(before.payment_terms ? [before.payment_terms] : []),
+						...(after.payment_terms ? [after.payment_terms] : [])
+					]),
+					...[...confirming, ...amending].flatMap((order) =>
 						order.payment_terms ? [order.payment_terms] : []
 					)
-				)
+				])
 			];
 			const ledgerIds = [...new Set([...confirming, ...amending].map((order) => order.ledger))];
 			const ownerIds = [...new Set([...confirming, ...amending].map((order) => order.owner))];
@@ -606,7 +631,7 @@ export default model('orders', {
 						),
 						settlements: {
 							where: { id: { in: settlementIds } },
-							fields: ['code', 'active'],
+							fields: ['code', 'name', 'active'],
 							limit: Math.max(1, settlementIds.length)
 						},
 						sys_integration: {
@@ -636,6 +661,7 @@ export default model('orders', {
 			const termsById = new Map(
 				settlements.rows.filter((row) => row.active).map((row) => [row.id, row.code])
 			);
+			const settlementNameById = new Map(settlements.rows.map((row) => [row.id, row.name]));
 			const byLedger = new Map(ledgers.rows.map((row) => [row.id, orderSetup(row.configuration)]));
 			const confirmingProducts = [...new Set(confirmingLines.map((line) => line.product))];
 			const [{ products }, floors] = yield* Effect.all(
@@ -760,6 +786,27 @@ export default model('orders', {
 					return yield* ctx.refuse('errors.contact_party', { field: 'buyer_contact' });
 				const own = byOrder.get(old.id) ?? [];
 				const movedParty = after.party !== old.party;
+				const movedWarehouse = after.warehouse !== old.warehouse;
+				const movedTerms = after.payment_terms !== old.payment_terms;
+				const movedTradeKind = old.trade.kind !== after.trade.kind;
+				const beforeWarehousePlace = warehousePlace(
+					old.warehouse ? byWarehouse.get(old.warehouse) : undefined
+				);
+				const afterWarehousePlace = warehousePlace(warehouse);
+				const beforeDeliveryDefault = defaultDeliveryAddress(old.direction, {
+					warehouse: beforeWarehousePlace,
+					partyAddress: parties.rows.find((p) => p.id === old.party)?.address,
+					selfPickup: isSelfPickupTerms(
+						old.payment_terms ? settlementNameById.get(old.payment_terms) : null
+					)
+				});
+				const afterDeliveryDefault = defaultDeliveryAddress(old.direction, {
+					warehouse: afterWarehousePlace,
+					partyAddress: admitted.address,
+					selfPickup: isSelfPickupTerms(
+						after.payment_terms ? settlementNameById.get(after.payment_terms) : null
+					)
+				});
 				const defaults = {
 					...defaultPlaces(
 						old.direction,
@@ -767,15 +814,13 @@ export default model('orders', {
 						after.delivery_address,
 						input,
 						{
-							warehouse: old.warehouse ? byWarehouse.get(old.warehouse)?.name : undefined,
-							address: parties.rows.find((p) => p.id === old.party)?.address
+							warehouse: beforeWarehousePlace,
+							deliveryAddress: beforeDeliveryDefault
 						},
 						{
-							...(after.warehouse !== old.warehouse || old.trade.kind !== after.trade.kind
-								? { warehouse: warehouse?.name ?? null }
-								: {}),
-							...(movedParty || old.trade.kind !== after.trade.kind
-								? { address: admitted.address }
+							...(movedWarehouse || movedTradeKind ? { warehouse: afterWarehousePlace } : {}),
+							...(movedParty || movedWarehouse || movedTerms || movedTradeKind
+								? { deliveryAddress: afterDeliveryDefault }
 								: {})
 						}
 					),

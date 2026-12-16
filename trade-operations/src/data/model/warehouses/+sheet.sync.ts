@@ -8,7 +8,15 @@ export default sync('warehouses', 'sheet', {
 	write: function* (_input, ctx) {
 		const { warehouses } = yield* ctx.query({
 			warehouses: {
-				fields: ['source', 'external_code', 'source_number', 'name', 'group_code', 'active'],
+				fields: [
+					'source',
+					'external_code',
+					'source_number',
+					'name',
+					'address',
+					'group_code',
+					'active'
+				],
 				order_by: { external_code: 'asc' },
 				limit: 10000
 			}
@@ -18,6 +26,7 @@ export default sync('warehouses', 'sheet', {
 			external_code: warehouse.external_code,
 			source_number: warehouse.source_number ?? '',
 			name: warehouse.name,
+			address: warehouse.address ?? '',
 			group_code: warehouse.group_code ?? '',
 			active: warehouse.active
 		}));

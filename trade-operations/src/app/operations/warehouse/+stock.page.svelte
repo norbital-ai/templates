@@ -395,6 +395,7 @@
 		columns={[
 			'source_number',
 			'name',
+			'address',
 			{
 				field: 'group_name',
 				label: ctx.t('models.warehouses.fields.group_code'),

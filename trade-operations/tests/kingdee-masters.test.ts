@@ -233,3 +233,41 @@ it.live(
 			expect(yield* readProduct()).toMatchObject({ category: null });
 		})
 );
+
+it.live('Kingdee mirrors warehouse address from t_Stock.FAddress and updates on re-sync', () =>
+	Effect.gen(function* () {
+		let address: string | null = 'No. 88 Logistics Park Road';
+		const fixture = kingdeeFixture(() => {
+			const catalogue = kingdeeCatalogue();
+			return {
+				...catalogue,
+				'/warehouses': (catalogue['/warehouses'] ?? []).map((row) =>
+					typeof row === 'object' && row !== null ? { ...row, address } : row
+				)
+			};
+		});
+		const t = yield* workspace({ source: fixture.request });
+		const as = yield* t.as(t.admin);
+		const instance = fixtureId('sys_integration', 'kingdee');
+		yield* as.act({
+			'sys_integration.update': [
+				{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+			]
+		});
+		yield* t.pull('warehouses');
+		const readWarehouse = () =>
+			as
+				.query({
+					warehouses: {
+						where: { source: { eq: instance }, external_code: { eq: '502' } },
+						fields: ['name', 'address'],
+						limit: 1
+					}
+				})
+				.pipe(Effect.map(({ warehouses }) => firstRow(warehouses.rows)));
+		expect(yield* readWarehouse()).toMatchObject({ address: 'No. 88 Logistics Park Road' });
+		address = '   ';
+		yield* t.pull('warehouses');
+		expect(yield* readWarehouse()).toMatchObject({ address: null });
+	})
+);

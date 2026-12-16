@@ -5,7 +5,14 @@
 	import { id_of, type Id } from '@norbital-ai/fuselage';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { isMessageKey } from '../../../lib/message-key.js';
-	import { orderLocale, orderTrade, type OrderTrade } from '../../../lib/order-trade.js';
+	import {
+		defaultDeliveryAddress,
+		isSelfPickupTerms,
+		orderLocale,
+		orderTrade,
+		warehousePlace,
+		type OrderTrade
+	} from '../../../lib/order-trade.js';
 	import { PrintValues } from '../../../lib/print-details.js';
 	import {
 		Popover,
@@ -671,31 +678,132 @@
 	function pickWarehouse(form: FormState, field: FieldEditor, next: Id<'warehouses'> | null) {
 		const before = form.id<'warehouses'>('warehouse');
 		field.on_change(next);
-		const site = form.get('direction') === 'purchasing' ? 'place_of_delivery' : 'place_of_loading';
+		const direction = form.get('direction') === 'purchasing' ? 'purchasing' : 'sales';
+		const site = direction === 'purchasing' ? 'place_of_delivery' : 'place_of_loading';
+		const partyId = form.id<'parties'>('party');
+		const termsId = form.id<'settlements'>('payment_terms');
 		fork(
 			ctx
 				.query({
 					warehouses: {
 						where: { id: { in: [before, next].flatMap((w) => (w ? [w] : [])) } },
-						fields: ['name'],
+						fields: ['name', 'address'],
 						limit: 2
-					}
+					},
+					...(partyId
+						? {
+								parties: {
+									where: { id: { eq: partyId } },
+									fields: ['address'],
+									limit: 1
+								}
+							}
+						: {}),
+					...(termsId
+						? {
+								settlements: {
+									where: { id: { eq: termsId } },
+									fields: ['name'],
+									limit: 1
+								}
+							}
+						: {})
 				})
 				.pipe(
-					Effect.map(({ warehouses }) => {
-						const name = (w: Id<'warehouses'> | null) =>
-							warehouses.rows.find((row) => row.id === w)?.name ?? null;
+					Effect.map((answer) => {
+						const place = (w: Id<'warehouses'> | null) =>
+							warehousePlace(answer.warehouses.rows.find((row) => row.id === w));
 						if (form.id<'warehouses'>('warehouse') === next) {
 							if (form.notice?.text === 'component.catalog_defaults_unavailable')
 								form.notice = null;
-							follow(form, site, name(before), name(next));
-							if (form.get('direction') === 'purchasing')
-								follow(form, 'delivery_address', name(before), name(next));
+							const beforePlace = place(before);
+							const afterPlace = place(next);
+							follow(form, site, beforePlace, afterPlace);
+							const partyAddress = answer.parties?.rows[0]?.address ?? null;
+							const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
+							follow(
+								form,
+								'delivery_address',
+								defaultDeliveryAddress(direction, {
+									warehouse: beforePlace,
+									partyAddress,
+									selfPickup
+								}),
+								defaultDeliveryAddress(direction, {
+									warehouse: afterPlace,
+									partyAddress,
+									selfPickup
+								})
+							);
 						}
 					})
 				),
 			() => {
 				if (form.id<'warehouses'>('warehouse') === next)
+					form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+			}
+		);
+	}
+	function pickPaymentTerms(form: FormState, field: FieldEditor, next: Id<'settlements'> | null) {
+		const before = form.id<'settlements'>('payment_terms');
+		field.on_change(next);
+		if (next === before || form.get('direction') === 'purchasing') return;
+		const partyId = form.id<'parties'>('party');
+		const warehouseId = form.id<'warehouses'>('warehouse');
+		if (!partyId && !warehouseId) return;
+		fork(
+			ctx
+				.query({
+					settlements: {
+						where: { id: { in: [before, next].flatMap((s) => (s ? [s] : [])) } },
+						fields: ['name'],
+						limit: 2
+					},
+					...(partyId
+						? {
+								parties: {
+									where: { id: { eq: partyId } },
+									fields: ['address'],
+									limit: 1
+								}
+							}
+						: {}),
+					...(warehouseId
+						? {
+								warehouses: {
+									where: { id: { eq: warehouseId } },
+									fields: ['name', 'address'],
+									limit: 1
+								}
+							}
+						: {})
+				})
+				.pipe(
+					Effect.map((answer) => {
+						if (form.id<'settlements'>('payment_terms') !== next) return;
+						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
+						const termsName = (s: Id<'settlements'> | null) =>
+							answer.settlements.rows.find((row) => row.id === s)?.name ?? null;
+						const partyAddress = answer.parties?.rows[0]?.address ?? null;
+						const whPlace = warehousePlace(answer.warehouses?.rows[0]);
+						follow(
+							form,
+							'delivery_address',
+							defaultDeliveryAddress('sales', {
+								warehouse: whPlace,
+								partyAddress,
+								selfPickup: isSelfPickupTerms(termsName(before))
+							}),
+							defaultDeliveryAddress('sales', {
+								warehouse: whPlace,
+								partyAddress,
+								selfPickup: isSelfPickupTerms(termsName(next))
+							})
+						);
+					})
+				),
+			() => {
+				if (form.id<'settlements'>('payment_terms') === next)
 					form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
 			}
 		);
@@ -710,6 +818,8 @@
 			view.mode === 'create' && (view.values.direction ?? preset.direction) === 'sales';
 		const currencyPreset = view.mode === 'create' && (view.values.currency ?? preset.currency);
 		if (next === null && !before) return;
+		const warehouseId = form.id<'warehouses'>('warehouse');
+		const termsId = form.id<'settlements'>('payment_terms');
 		fork(
 			ctx
 				.query({
@@ -722,20 +832,53 @@
 						where: { party: { in: next ? [next] : [] }, primary: { eq: true } },
 						fields: ['id'],
 						limit: 1
-					}
+					},
+					...(warehouseId
+						? {
+								warehouses: {
+									where: { id: { eq: warehouseId } },
+									fields: ['name', 'address'],
+									limit: 1
+								}
+							}
+						: {}),
+					...(termsId
+						? {
+								settlements: {
+									where: { id: { eq: termsId } },
+									fields: ['name'],
+									limit: 1
+								}
+							}
+						: {})
 				})
 				.pipe(
-					Effect.map(({ parties, contacts }) => {
+					Effect.map((answer) => {
 						if (form.id<'parties'>('party') !== next) return;
 						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
 						const address = (p: Id<'parties'> | null) =>
-							parties.rows.find((row) => row.id === p)?.address ?? null;
+							answer.parties.rows.find((row) => row.id === p)?.address ?? null;
 						if (form.get('direction') !== 'purchasing') {
-							follow(form, 'delivery_address', address(before), address(next));
+							const whPlace = warehousePlace(answer.warehouses?.rows[0]);
+							const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
+							follow(
+								form,
+								'delivery_address',
+								defaultDeliveryAddress('sales', {
+									warehouse: whPlace,
+									partyAddress: address(before),
+									selfPickup
+								}),
+								defaultDeliveryAddress('sales', {
+									warehouse: whPlace,
+									partyAddress: address(next),
+									selfPickup
+								})
+							);
 						}
 						if (creatingSale) {
-							const oldParty = parties.rows.find((row) => row.id === before);
-							const newParty = parties.rows.find((row) => row.id === next);
+							const oldParty = answer.parties.rows.find((row) => row.id === before);
+							const newParty = answer.parties.rows.find((row) => row.id === next);
 							if (
 								tradeValue(form.get('trade')).kind === 'domestic' &&
 								!currencyPreset &&
@@ -743,8 +886,8 @@
 							)
 								form.set('currency', newParty?.currency ?? workspaceCurrency);
 						}
-						if (!form.get('buyer_contact') && contacts.rows[0])
-							form.set('buyer_contact', contacts.rows[0].id);
+						if (!form.get('buyer_contact') && answer.contacts.rows[0])
+							form.set('buyer_contact', answer.contacts.rows[0].id);
 					})
 				),
 			() => {
@@ -817,6 +960,18 @@
 		disabled={field.disabled}
 		invalid={Boolean(field.error)}
 		on_change={(next) => pickWarehouse(form, field, next)}
+	/>
+{/snippet}
+{#snippet paymentTerms(form: FormState, field: FieldEditor)}
+	<Picker
+		{ctx}
+		of="settlements"
+		id={field.id}
+		value={form.id<'settlements'>('payment_terms')}
+		where={{ active: { eq: true } }}
+		disabled={field.disabled}
+		invalid={Boolean(field.error)}
+		on_change={(next) => pickPaymentTerms(form, field, next)}
 	/>
 {/snippet}
 {#snippet buyer(form: FormState, field: FieldEditor)}
@@ -1809,7 +1964,9 @@
 									{...view.mode === 'create'
 										? { label: ctx.t('component.order_terms_required') }
 										: {}}
-								/>
+								>
+									{#snippet editor(field)}{@render paymentTerms(form, field)}{/snippet}
+								</Field>
 								<Field {ctx} name="warehouse">
 									{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
 								</Field>

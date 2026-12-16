@@ -65,6 +65,7 @@ export const warehouseWorkbook = {
 	external_code: { kind: 'text' },
 	source_number: { kind: 'text', optional: true },
 	name: { kind: 'text' },
+	address: { kind: 'text', optional: true },
 	group_code: { kind: 'text', optional: true },
 	active: { kind: 'bool' }
 } as const satisfies InputFields;

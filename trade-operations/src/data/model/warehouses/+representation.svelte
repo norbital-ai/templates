@@ -16,6 +16,7 @@
 			<Field {ctx} name="group_name" />
 			<Field {ctx} name="active" />
 			<Field {ctx} name="source_updated_at" />
+			<Field {ctx} name="address" wide />
 		</Grid>
 	</Section>
 </RecordForm>

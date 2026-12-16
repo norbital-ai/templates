@@ -158,6 +158,7 @@ export const bindings = {
 			'external_code',
 			'source_number',
 			'name',
+			'address',
 			'group_code',
 			'group_name',
 			'deleted',
@@ -167,6 +168,7 @@ export const bindings = {
 			external_code: column('warehouses', 'FItemID'),
 			source_number: column('warehouses', 'FNumber'),
 			name: column('warehouses', 'FName'),
+			address: column('detail', 'FAddress'),
 			group_code: column('parent', 'FNumber'),
 			group_name: column('parent', 'FName'),
 			deleted: column('warehouses', 'FDeleted'),
@@ -456,6 +458,7 @@ export function normalizeSourceRow(
 		...row,
 		...common,
 		name: text('name'),
+		address: text('address', true),
 		group_code,
 		group_name: text('group_name', true) ?? group_code,
 		active: common.active && group_code !== null

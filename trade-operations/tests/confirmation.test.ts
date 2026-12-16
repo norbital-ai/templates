@@ -5,9 +5,12 @@ import { workspace as acquireWorkspace, fixtureId, sameDecimal } from './test-ru
 import { committed, NET30, NET60 } from './kit.js';
 import { documentOf } from './reads.js';
 const CUSTOMER = fixtureId('parties', '019b76dc-51c8-7000-a2d1-819d9cbbbf03');
+const SUPPLIER = fixtureId('parties', '019b76dc-51c8-7000-a2d1-819d9cbbbf99');
 const PRODUCT = fixtureId('products', '019b76dc-5d80-7000-b01f-e12b4af40d08');
 const EAST = fixtureId('warehouses', '019b76dc-6d20-7000-9891-d6e4d7d9cd57');
 const WEST = fixtureId('warehouses', '019b76dc-ee08-7000-9543-d61f576d4e4a');
+const ADDRESSED_WH = fixtureId('warehouses', '019b76dc-6d20-7000-9891-d6e4d7d9cd99');
+const SELF_PICKUP = fixtureId('settlements', '019b76dc-3a58-7000-91cb-3a64f6ffeff9');
 const KINGDEE_CONTACT = fixtureId('contacts', '00000000-0000-4000-8000-000000000601');
 const syncWorkspace = (floor_rule: 'warn' | 'approve' | 'refuse' = 'warn') =>
 	acquireWorkspace({
@@ -49,6 +52,15 @@ const syncWorkspace = (floor_rule: 'warn' | 'approve' | 'refuse' = 'warn') =>
 					active: true,
 					source_updated_at: '2026-10-10T00:00:00Z',
 					source: 'kingdee'
+				},
+				{
+					id: SELF_PICKUP,
+					external_code: 'JF12',
+					code: 'JF12',
+					name: '款到自提',
+					active: true,
+					source_updated_at: '2026-10-10T00:00:00Z',
+					source: 'kingdee'
 				}
 			],
 			parties: [
@@ -60,6 +72,16 @@ const syncWorkspace = (floor_rule: 'warn' | 'approve' | 'refuse' = 'warn') =>
 					currency: 'SGD',
 					active: true,
 					address: '1 Test Road, Singapore',
+					source_updated_at: '2026-10-10T00:00:00Z',
+					source: 'kingdee'
+				},
+				{
+					id: SUPPLIER,
+					external_code: 'SUPPLIER',
+					name: 'Synthetic supplier',
+					kind: 'supplier',
+					currency: 'CNY',
+					active: true,
 					source_updated_at: '2026-10-10T00:00:00Z',
 					source: 'kingdee'
 				}
@@ -89,6 +111,16 @@ const syncWorkspace = (floor_rule: 'warn' | 'approve' | 'refuse' = 'warn') =>
 					external_code: 'WEST',
 					name: 'West warehouse',
 					group_code: 'WEST',
+					active: true,
+					source_updated_at: '2026-10-10T00:00:00Z',
+					source: 'kingdee'
+				},
+				{
+					id: ADDRESSED_WH,
+					external_code: 'ADDR',
+					name: 'Harbor Logistics Warehouse',
+					address: 'No. 88 Harbor Logistics Park',
+					group_code: 'EAST',
 					active: true,
 					source_updated_at: '2026-10-10T00:00:00Z',
 					source: 'kingdee'
@@ -344,6 +376,88 @@ test.live('places and the buyer follow the warehouse and party until typed over'
 		});
 		expect(yield* orderOf(as, order)).toMatchObject({
 			trade: { kind: 'foreign', place_of_loading: 'Shanghai port' }
+		});
+	})
+);
+
+test.live('warehouse address auto-populates self-pickup sales orders and purchasing orders until edited', () =>
+	Effect.gen(function* () {
+		const t = yield* syncWorkspace();
+		const as = yield* t.as(t.admin);
+		// Self-pickup sales order takes the warehouse's synced address instead of the customer's address.
+		const sale = committed(
+			'orders',
+			yield* as.act({
+				'orders.create': [
+					{
+						direction: 'sales',
+						party: CUSTOMER,
+						warehouse: ADDRESSED_WH,
+						currency: 'CNY',
+						payment_terms: SELF_PICKUP,
+						trade: { kind: 'domestic' }
+					}
+				]
+			})
+		);
+		expect(yield* orderOf(as, sale)).toMatchObject({
+			delivery_address: 'No. 88 Harbor Logistics Park'
+		});
+		// Switching to a warehouse with no Kingdee address falls back to the warehouse name.
+		yield* as.act({
+			'orders.update': [{ target: yield* t.at('orders', sale), set: { warehouse: WEST } }]
+		});
+		expect(yield* orderOf(as, sale)).toMatchObject({
+			delivery_address: 'West warehouse'
+		});
+		// Switching back to non-pickup terms flips delivery_address to the customer address.
+		yield* as.act({
+			'orders.update': [{ target: yield* t.at('orders', sale), set: { payment_terms: NET30 } }]
+		});
+		expect(yield* orderOf(as, sale)).toMatchObject({
+			delivery_address: '1 Test Road, Singapore'
+		});
+		// Switching back to self-pickup with ADDRESSED_WH restores the warehouse address, until typed over.
+		yield* as.act({
+			'orders.update': [
+				{
+					target: yield* t.at('orders', sale),
+					set: { payment_terms: SELF_PICKUP, warehouse: ADDRESSED_WH }
+				}
+			]
+		});
+		expect(yield* orderOf(as, sale)).toMatchObject({
+			delivery_address: 'No. 88 Harbor Logistics Park'
+		});
+		yield* as.act({
+			'orders.update': [
+				{ target: yield* t.at('orders', sale), set: { delivery_address: 'Custom Gate 3' } }
+			]
+		});
+		yield* as.act({
+			'orders.update': [{ target: yield* t.at('orders', sale), set: { warehouse: WEST } }]
+		});
+		expect(yield* orderOf(as, sale)).toMatchObject({
+			delivery_address: 'Custom Gate 3'
+		});
+		// Purchasing order also auto-populates delivery_address from the warehouse's synced address.
+		const purchase = committed(
+			'orders',
+			yield* as.act({
+				'orders.create': [
+					{
+						direction: 'purchasing',
+						party: SUPPLIER,
+						warehouse: ADDRESSED_WH,
+						currency: 'CNY',
+						payment_terms: NET30,
+						trade: { kind: 'domestic' }
+					}
+				]
+			})
+		);
+		expect(yield* orderOf(as, purchase)).toMatchObject({
+			delivery_address: 'No. 88 Harbor Logistics Park'
 		});
 	})
 );

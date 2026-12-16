@@ -5357,6 +5357,10 @@
 					"default": true,
 					"kind": "bool"
 				},
+				"address": {
+					"kind": "text",
+					"optional": true
+				},
 				"external_code": {
 					"kind": "text"
 				},
