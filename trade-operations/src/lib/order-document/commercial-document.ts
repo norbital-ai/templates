@@ -1,13 +1,14 @@
 import type { Terms } from '../commercial.js';
 import type { Row } from '@norbital-ai/fuselage';
-import { numeric } from '../commercial.js';
+import { numeric, shipmentText } from '../commercial.js';
 
 type Locale = Row<'document_templates'>['locale'];
 
 const labels = {
 	en: {
 		reference: 'Reference',
-		date: 'Estimated order date',
+		date: 'Order date',
+		delivery: 'Estimated delivery date',
 		customer: 'Customer',
 		supplier: 'Supplier',
 		currency: 'Currency',
@@ -29,7 +30,8 @@ const labels = {
 	},
 	zh: {
 		reference: '单据编号',
-		date: '预计订单日期',
+		date: '订单日期',
+		delivery: '预计交货日期',
 		customer: '客户',
 		supplier: '供应商',
 		currency: '币种',
@@ -71,10 +73,16 @@ export function commercialDocument(seal: Terms, locale: Locale, reference: strin
 	const label = labels[locale];
 	const parties = seal.direction === 'purchasing' ? label.supplier : label.customer;
 	const validity = seal.valid_until ?? '';
-	const estimatedDate = date ? (locale === 'zh' ? `${date} 左右` : `Approx. ${date}`) : '';
+	const delivery = shipmentText(seal, locale === 'zh' ? ' 至 ' : ' – ');
+	const estimatedDelivery = delivery
+		? locale === 'zh'
+			? `${delivery} 左右`
+			: `Approx. ${delivery}`
+		: '';
 	const terms = [
 		[label.reference, reference],
-		[label.date, estimatedDate],
+		[label.date, date],
+		[label.delivery, estimatedDelivery],
 		[parties, seal.party_name],
 		[label.currency, seal.currency],
 		[label.validity, validity],

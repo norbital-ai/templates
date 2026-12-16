@@ -8,11 +8,11 @@ const orderHeader = [
 	'Order number',
 	'Direction',
 	'Order type',
-	'Delivery date',
+	'Estimated delivery date',
 	'Party code',
 	'Salesperson id',
 	'Warehouse code',
-	'Estimated order date',
+	'Order date',
 	'Currency',
 	'Tax inclusive',
 	'Valid until',
@@ -99,7 +99,7 @@ it.live('round-trips the order workbook by sequential number', () =>
 			'Order number': number,
 			Direction: 'sales',
 			'Party code': 'C-101',
-			'Estimated order date': '2026-10-10',
+			'Order date': '2026-10-10',
 			Currency: 'SGD',
 			'Payment terms': 'NET60',
 			'Delivery address': '1 Sheet Road',
@@ -127,8 +127,8 @@ it.live('round-trips the order workbook by sequential number', () =>
 			'Party code': 'V-101',
 			'Contract remarks': 'Imported commitment',
 			'Order type': 'domestic',
-			'Delivery date': '2026-11-09',
-			'Estimated order date': '2026-10-11',
+			'Estimated delivery date': '2026-11-09',
+			'Order date': '2026-10-11',
 			Currency: 'SGD',
 			'Payment terms': 'NET30'
 		});
@@ -136,7 +136,7 @@ it.live('round-trips the order workbook by sequential number', () =>
 			Direction: 'sales',
 			'Party code': 'MISSING',
 			'Contract remarks': 'Should not apply',
-			'Estimated order date': '2026-10-11',
+			'Order date': '2026-10-11',
 			Currency: 'SGD',
 			'Payment terms': 'NET30'
 		});

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { fixtureId, firstRow } from './test-runtime.js';
 import * as Base64 from 'effect/encoding/Base64';
 import { Schema, Effect, Layer, Result } from 'effect';
@@ -671,13 +672,25 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				const { order } = yield* draft(t, 'purchasing', undefined, '2026-10-09');
 				yield* admin.act({
 					'orders.update': [
-						{ target: yield* t.at('orders', order), set: { trade: { kind: 'foreign' } } }
+						{
+							target: yield* t.at('orders', order),
+							set: {
+								trade: {
+									kind: 'foreign',
+									shipment: {
+										from: PlainDate.make('2026-10-15'),
+										to: PlainDate.make('2026-10-20')
+									}
+								}
+							}
+						}
 					]
 				});
 				const draftPdf = yield* documentOf(admin, { order, mode: 'contract' });
 				expect(draftPdf.filename).toMatch(/-contract\.pdf$/);
 				expect(draftPdf.html).toContain('A-110 &lt;grade&gt;');
-				expect(draftPdf.html).toContain('Approx. 2026-10-09');
+				expect(draftPdf.html).toContain('Order date:</strong> 2026-10-09');
+				expect(draftPdf.html).toContain('Approx. 2026-10-15 – 2026-10-20');
 				yield* confirm(t, order);
 				const original = yield* documentOf(admin, { order, mode: 'contract' });
 				expect(original.html).toContain('<thead>');

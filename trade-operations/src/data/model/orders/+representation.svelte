@@ -924,85 +924,34 @@
 			/>{/if}
 	</FieldControl>
 {/snippet}
-{#snippet contractDetailsSection(form: FormState)}
-	{@const data = tradeValue(form.get('trade'))}
-	{@const kind = data.kind === 'foreign' ? 'foreign' : 'domestic'}
-	{@const tradeEditable = canEditOrderField(form, 'trade')}
+{#snippet orderPrintDetails(form: FormState)}
 	{@const printEditable = canEditOrderField(form, 'print_values')}
 	{@const layout = contractLayout(form)}
 	{@const busy = form.pending}
 	{@const tradeError = form.field_errors.get('trade')}
-	<Section
-		name="contract_details"
-		icon="lucide:file-text"
-		title={ctx.t('section.contract_details')}
-		default_open={false}
-	>
-		<Stack gap="md">
-			<Grid gap="md" minimum="compact">
-				<Field {ctx} name="buyer_contact">
-					{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
-				</Field>
-				<Field {ctx} name="payment_method" />
-				<Field {ctx} name="valid_until" />
-				{#if kind === 'domestic'}
-					<Field {ctx} name="logistics_handler" />
-				{/if}
-				{#if kind === 'foreign'}
-					{#each Object.entries(orderTrade.arms.foreign).filter(([n]) => n !== 'shipment') as [name, descriptor] (name)}
-						{@const fieldId = `order-trade-${name}`}
-						{@const value = data[name] ?? null}
-						{@const change = (next: Value) =>
-							form.set('trade', { ...tradeValue(form.get('trade')), [name]: next })}
-						{@const wideSub = name === 'other_terms'}
-						<FieldControl
-							id={fieldId}
-							label={tradeFieldLabel(ctx, name)}
-							readonly={!tradeEditable}
-							wide={wideSub}
-							class={wideSub ? 'col-span-full' : undefined}
-							data-field={`trade-${name}`}
-						>
-							{#if !tradeEditable}<Show {ctx} kind={descriptor} {value} readonly />
-							{:else}<Editor
-									{ctx}
-									kind={descriptor}
-									{name}
-									id={fieldId}
-									{value}
-									on_change={change}
-									disabled={busy}
-								/>{/if}
-						</FieldControl>
-					{/each}
-				{/if}
-				<Field {ctx} name="delivery_address" wide />
-			</Grid>
-			{#if tradeError}<p class="text-xs text-destructive">{tradeError}</p>{/if}
-			{#if layout}
-				{#if printEditable}
-					<PrintDetails
-						{ctx}
-						{layout}
-						scope="order"
-						mode="edit"
-						value={printValuesOf(form.get('print_values'))}
-						on_change={(next) => form.set('print_values', next)}
-						id="order-print-values"
-						disabled={busy}
-					/>
-				{:else}
-					<PrintDetails
-						{ctx}
-						{layout}
-						scope="order"
-						mode="readonly"
-						value={printValuesOf(form.get('print_values'))}
-					/>
-				{/if}
-			{/if}
-		</Stack>
-	</Section>
+	{#if tradeError}<p class="text-xs text-destructive">{tradeError}</p>{/if}
+	{#if layout}
+		{#if printEditable}
+			<PrintDetails
+				{ctx}
+				{layout}
+				scope="order"
+				mode="edit"
+				value={printValuesOf(form.get('print_values'))}
+				on_change={(next) => form.set('print_values', next)}
+				id="order-print-values"
+				disabled={busy}
+			/>
+		{:else}
+			<PrintDetails
+				{ctx}
+				{layout}
+				scope="order"
+				mode="readonly"
+				value={printValuesOf(form.get('print_values'))}
+			/>
+		{/if}
+	{/if}
 {/snippet}
 
 {#snippet confirmationNotices(form: FormState, book: LineBook)}
@@ -1024,13 +973,11 @@
 			? orderCreditAssessment(creditSnap, orderCurrency, orderTotal)
 			: null}
 	{@const attention = failure || creditWarn || orderReleases.length > 0}
-	<div class="flex h-8 min-w-0 items-center pointer-coarse:h-11" role="status">
-		{#if attention}
-			{@const label =
-				failure?.message ??
-				(creditWarn?.held
-					? ctx.t('component.order_credit_hold')
-					: ctx.t('component.review_credit'))}
+	{#if attention}
+		{@const label =
+			failure?.message ??
+			(creditWarn?.held ? ctx.t('component.order_credit_hold') : ctx.t('component.review_credit'))}
+		<div class="flex h-8 min-w-0 items-center pointer-coarse:h-11" role="status">
 			<Popover.Root>
 				<Popover.Trigger
 					class="inline-flex h-full min-w-0 max-w-full items-center gap-2 rounded-sm text-sm text-destructive hover:bg-accent"
@@ -1111,8 +1058,8 @@
 					</Stack>
 				</Popover.Content>
 			</Popover.Root>
-		{/if}
-	</div>
+		</div>
+	{/if}
 {/snippet}
 {#snippet syncFooter()}
 	{#if view.mode !== 'create' && view.record.kingdee?.owner_verified === false && view.record.kingdee.status !== 'void'}
@@ -1810,47 +1757,90 @@
 		>
 			{#snippet children(form)}
 				{@const isSalesOrder = form.get('direction') !== 'purchasing'}
+				{@const tradeData = tradeValue(form.get('trade'))}
+				{@const tradeKind = tradeData.kind === 'foreign' ? 'foreign' : 'domestic'}
+				{@const tradeEditable = canEditOrderField(form, 'trade')}
 				<Section first name="order">
-					<Grid gap="md" minimum="compact">
-						<!-- the page a new order is opened from fixes its direction (`open_record`) -->
-						{#if view.mode === 'create'}
-							<Field
-								{ctx}
-								name="direction"
-								readonly={(view.values.direction ?? preset.direction) != null}
-							/>
-						{/if}
-						<Field {ctx} name="party">
-							{#snippet editor(field)}{@render party(form, field)}{/snippet}
-						</Field>
-						<Field {ctx} name="owner" />
-						<Field {ctx} name="ordered_on" />
-						{#if commercial}
-							{@render orderTypeField(form)}
-							<Field {ctx} name="currency" />
-							<Field {ctx} name="tax_inclusive" />
-							<Field
-								{ctx}
-								name="payment_terms"
-								{...view.mode === 'create'
-									? { label: ctx.t('component.order_terms_required') }
-									: {}}
-							/>
-							<Field {ctx} name="warehouse">
-								{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
-							</Field>
-							{@render deliveryDateField(form)}
-							{#if isSalesOrder}
-								<Field {ctx} name="customer_po_no" />
+					<Stack gap="md">
+						<Grid gap="md" minimum="compact">
+							<!-- the page a new order is opened from fixes its direction (`open_record`) -->
+							{#if view.mode === 'create'}
+								<Field
+									{ctx}
+									name="direction"
+									readonly={(view.values.direction ?? preset.direction) != null}
+								/>
 							{/if}
-						{:else}
-							<Field {ctx} name="warehouse" />
-						{/if}
+							<Field {ctx} name="party">
+								{#snippet editor(field)}{@render party(form, field)}{/snippet}
+							</Field>
+							<Field {ctx} name="owner" />
+							<Field {ctx} name="ordered_on" />
+							{#if commercial}
+								{@render orderTypeField(form)}
+								<Field {ctx} name="currency" />
+								<Field {ctx} name="tax_inclusive" />
+								<Field
+									{ctx}
+									name="payment_terms"
+									{...view.mode === 'create'
+										? { label: ctx.t('component.order_terms_required') }
+										: {}}
+								/>
+								<Field {ctx} name="warehouse">
+									{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
+								</Field>
+								{@render deliveryDateField(form)}
+								{#if isSalesOrder}
+									<Field {ctx} name="customer_po_no" />
+								{/if}
+								<Field {ctx} name="buyer_contact">
+									{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
+								</Field>
+								<Field {ctx} name="payment_method" />
+								<Field {ctx} name="valid_until" />
+								{#if tradeKind === 'domestic'}
+									<Field {ctx} name="logistics_handler" />
+								{/if}
+								{#if tradeKind === 'foreign'}
+									{#each Object.entries(orderTrade.arms.foreign).filter(([n]) => n !== 'shipment') as [name, descriptor] (name)}
+										{@const fieldId = `order-trade-${name}`}
+										{@const value = tradeData[name] ?? null}
+										{@const change = (next: Value) =>
+											form.set('trade', { ...tradeValue(form.get('trade')), [name]: next })}
+										{@const wideSub = name === 'other_terms'}
+										<FieldControl
+											id={fieldId}
+											label={tradeFieldLabel(ctx, name)}
+											readonly={!tradeEditable}
+											wide={wideSub}
+											class={wideSub ? 'col-span-full' : undefined}
+											data-field={`trade-${name}`}
+										>
+											{#if !tradeEditable}<Show {ctx} kind={descriptor} {value} readonly />
+											{:else}<Editor
+													{ctx}
+													kind={descriptor}
+													{name}
+													id={fieldId}
+													{value}
+													on_change={change}
+													disabled={form.pending}
+												/>{/if}
+										</FieldControl>
+									{/each}
+								{/if}
+								<Field {ctx} name="delivery_address" wide />
+								<Field {ctx} name="contract_remarks" wide />
+								<Field {ctx} name="ai_remarks" wide />
+							{:else}
+								<Field {ctx} name="warehouse" />
+							{/if}
+						</Grid>
 						{#if commercial}
-							<Field {ctx} name="contract_remarks" wide />
-							<Field {ctx} name="ai_remarks" wide />
+							{@render orderPrintDetails(form)}
 						{/if}
-					</Grid>
+					</Stack>
 				</Section>
 				<Section
 					name="lines"
@@ -1871,14 +1861,11 @@
 						{#snippet children(book)}
 							<Stack gap="md">
 								{@render confirmationNotices(form, book)}
-								<Bound size="viewport">{@render lines(form, book)}</Bound>
+								{@render lines(form, book)}
 							</Stack>
 						{/snippet}
 					</OrderLineBook>
 				</Section>
-				{#if commercial}
-					{@render contractDetailsSection(form)}
-				{/if}
 			{/snippet}
 		</Form>
 	</RecordShell>
