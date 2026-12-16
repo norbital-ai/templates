@@ -2,11 +2,9 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Effect, Schema } from 'effect';
-	import { SvelteMap } from 'svelte/reactivity';
 	import { Dialog, open_record, sum_money, Table, Tabs, type Row } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	import { id_of, type Id } from '@norbital-ai/fuselage';
-	import { deliveredByLine } from '../../../data/model/orders/order-delivery.js';
+	import type { Id } from '@norbital-ai/fuselage';
 	import {
 		kingdeeIntegrationRead,
 		kingdeeConnectionStatus,
@@ -24,7 +22,10 @@
 	} from '../../../integration/kingdee/configuration.js';
 	import { linkDrafts } from './link-orders.js';
 	import OrderDocumentDialog from './order-document-dialog.svelte';
-	import OrderLinesSubtable, { type PreviewLine } from './order-lines-subtable.svelte';
+	import OrderLinesSubtable, {
+		inlineGroupCodeOf,
+		inlineLinesOf
+	} from './order-lines-subtable.svelte';
 
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const canCreate = (direction: 'sales' | 'purchasing') =>
@@ -67,109 +68,59 @@
 					? (kingdeeSummary.detail ?? ctx.t('component.kingdee_connection_error_sync'))
 					: null
 	);
-	const isOrderId = Schema.is(id_of('orders'));
-	const isWarehouseId = Schema.is(id_of('warehouses'));
 	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
-	const logisticsLines = $derived(ctx.catalog?.order_lines?.output === 'logistics');
-	const mountedOrders = new SvelteMap<Id<'orders'>, Row>();
-	function registerOrder(id: Id<'orders'>, row: Row) {
-		mountedOrders.set(id, row);
-		return () => {
-			if (mountedOrders.get(id) === row) mountedOrders.delete(id);
-		};
-	}
-	const mountedOrderIds = $derived([...mountedOrders.keys()].sort());
-	const mountedWarehouseIds = $derived(
-		[
-			...new Set(
-				[...mountedOrders.values()].flatMap((row) =>
-					isWarehouseId(row['warehouse']) ? [row['warehouse']] : []
-				)
-			)
-		].sort()
+	const orderInclude = $derived(
+		commercial
+			? {
+					warehouse: { fields: ['name', 'group_code'] },
+					lines: {
+						fields: [
+							'id',
+							'product',
+							'product_name',
+							'quantity',
+							'unit',
+							'shipped_quantity',
+							'line_closed',
+							'unit_price',
+							'discount_pct',
+							'tax_rate',
+							'total',
+							'currency',
+							'purchase_order_no'
+						],
+						order_by: [{ created_at: 'asc' }, { id: 'asc' }],
+						limit: 200
+					},
+					'lines.packaging': { fields: ['name'] },
+					transactions: {
+						where: { kind: { eq: 'delivery' }, status: { eq: 'issued' } },
+						fields: ['items', 'source_updated_at'],
+						limit: 50
+					}
+				}
+			: {
+					lines: {
+						fields: [
+							'id',
+							'product',
+							'product_name',
+							'quantity',
+							'unit',
+							'shipped_quantity',
+							'line_closed'
+						],
+						order_by: [{ created_at: 'asc' }, { id: 'asc' }],
+						limit: 200
+					},
+					'lines.packaging': { fields: ['name'] }
+				}
 	);
-	const mountedLinesRead = $derived(
-		mountedOrderIds.length > 0
-			? ctx.query({
-					order_lines: logisticsLines
-						? {
-								output: 'logistics' as const,
-								where: { order: { in: mountedOrderIds } },
-								fields: [
-									'order',
-									'product',
-									'quantity',
-									'unit',
-									'shipped_quantity',
-									'line_closed',
-									'packaging'
-								],
-								order_by: [{ created_at: 'asc' }, { id: 'asc' }],
-								limit: 500
-							}
-						: {
-								where: { order: { in: mountedOrderIds } },
-								fields: [
-									'order',
-									'product',
-									'quantity',
-									'unit',
-									'shipped_quantity',
-									'line_closed',
-									'unit_price',
-									'discount_pct',
-									'tax_rate',
-									'total',
-									'currency',
-									'packaging',
-									'purchase_order_no'
-								],
-								order_by: [{ created_at: 'asc' }, { id: 'asc' }],
-								limit: 500
-							},
-					...(commercial && mountedWarehouseIds.length > 0
-						? {
-								warehouses: {
-									where: { id: { in: mountedWarehouseIds } },
-									fields: ['group_code'],
-									limit: mountedWarehouseIds.length
-								}
-							}
-						: {})
-				})
-			: null
-	);
-	const allMountedLines = $derived<readonly PreviewLine[]>(
-		mountedLinesRead?.current?.order_lines.rows ?? []
-	);
-	const linesByOrder = $derived.by(() => {
-		const map = new Map<Id<'orders'>, PreviewLine[]>();
-		for (const line of allMountedLines) {
-			const bucket = map.get(line.order);
-			if (bucket) bucket.push(line);
-			else map.set(line.order, [line]);
-		}
-		return map;
-	});
-	const warehouseGroupById = $derived(
-		new Map(
-			(mountedLinesRead?.current?.warehouses?.rows ?? []).map((row) => [
-				row.id,
-				row.group_code ?? null
-			])
-		)
-	);
-	const mountedPackagingIds = $derived(
-		[...new Set(allMountedLines.flatMap((line) => (line.packaging ? [line.packaging] : [])))].sort()
-	);
+	let salesPageRows = $state.raw<readonly Row[]>([]);
 	const salesProductIds = $derived(
 		commercial && ctx.catalog?.pricing_floors
 			? [
-					...new Set(
-						allMountedLines.flatMap((line) =>
-							mountedOrders.get(line.order)?.['direction'] === 'sales' ? [line.product] : []
-						)
-					)
+					...new Set(salesPageRows.flatMap((row) => inlineLinesOf(row).map((line) => line.product)))
 				].sort()
 			: []
 	);
@@ -177,40 +128,15 @@
 		commercial && ctx.catalog?.pricing_floors
 			? [
 					...new Set(
-						[...mountedOrders.values()].flatMap((row) => {
-							if (row['direction'] !== 'sales') return [];
-							const wh = isWarehouseId(row['warehouse']) ? row['warehouse'] : null;
-							const code = wh ? warehouseGroupById.get(wh) : null;
+						salesPageRows.flatMap((row) => {
+							const code = inlineGroupCodeOf(row);
 							return code ? [code] : [];
 						})
 					)
 				].sort()
 			: []
 	);
-	const fallbackDeliveryOrderIds = $derived(
-		commercial && ctx.catalog?.transactions
-			? [
-					...new Set(
-						allMountedLines.flatMap((line) => {
-							const order = mountedOrders.get(line.order);
-							return order?.['linked'] && line.shipped_quantity == null ? [line.order] : [];
-						})
-					)
-				].sort()
-			: []
-	);
-	const mountedPackagingsRead = $derived(
-		mountedPackagingIds.length > 0 && ctx.catalog?.packagings
-			? ctx.query({
-					packagings: {
-						where: { id: { in: mountedPackagingIds } },
-						fields: ['name'],
-						limit: mountedPackagingIds.length
-					}
-				})
-			: null
-	);
-	const mountedFloorsRead = $derived(
+	const pageFloorsRead = $derived(
 		salesProductIds.length > 0 && salesGroupCodes.length > 0
 			? ctx.query({
 					pricing_floors: {
@@ -225,30 +151,15 @@
 				})
 			: null
 	);
-	const mountedDeliveriesRead = $derived(
-		fallbackDeliveryOrderIds.length > 0
-			? ctx.query({
-					transactions: {
-						where: {
-							order: { in: fallbackDeliveryOrderIds },
-							kind: { eq: 'delivery' },
-							status: { eq: 'issued' }
-						},
-						fields: ['items', 'source_updated_at'],
-						limit: 200
-					}
-				})
-			: null
-	);
-	const packagingsById = $derived(
-		new Map(
-			(mountedPackagingsRead?.current?.packagings.rows ?? []).map((row) => [row.id, row.name])
-		)
-	);
-	const mountedFloors = $derived(mountedFloorsRead?.current?.pricing_floors.rows ?? []);
-	const mountedDelivered = $derived(
-		deliveredByLine(mountedDeliveriesRead?.current?.transactions.rows ?? [])
-	);
+	type PageFloor = NonNullable<
+		NonNullable<typeof pageFloorsRead>['current']
+	>['pricing_floors']['rows'][number];
+	let settledFloors = $state.raw<readonly PageFloor[]>([]);
+	$effect(() => {
+		const next = pageFloorsRead?.current?.pricing_floors.rows;
+		if (next !== undefined) settledFloors = next;
+	});
+	const pageFloors = $derived(pageFloorsRead?.current?.pricing_floors.rows ?? settledFloors);
 	const canSync = $derived(
 		Boolean(ctx.catalog?.orders?.update && ctx.catalog?.orders?.fields?.total)
 	);
@@ -353,20 +264,12 @@
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	{#snippet orderLinesDetail(row: Row)}
-		{@const orderId = isOrderId(row['id']) ? row['id'] : null}
-		{@const whId = isWarehouseId(row['warehouse']) ? row['warehouse'] : null}
 		<OrderLinesSubtable
 			{ctx}
 			order={row}
 			{direction}
 			{commercial}
-			loading={mountedLinesRead?.current === undefined}
-			lines={orderId ? (linesByOrder.get(orderId) ?? []) : []}
-			groupCode={whId ? (warehouseGroupById.get(whId) ?? null) : null}
-			floors={mountedFloors}
-			delivered={mountedDelivered}
-			packagings={packagingsById}
-			on_mount={registerOrder}
+			floors={direction === 'sales' ? pageFloors : []}
 		/>
 	{/snippet}
 	<Table
@@ -376,8 +279,16 @@
 		where={{ direction: { eq: direction } }}
 		initial_filter={{ active: { eq: true } }}
 		order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
+		include={orderInclude}
+		{...direction === 'sales'
+			? {
+					on_rows: (rows: readonly Row[]) => {
+						salesPageRows = rows;
+					}
+				}
+			: {}}
 		row_detail={orderLinesDetail}
-		has_row_detail={(row) => Number(row['line_count'] ?? 0) > 0}
+		has_row_detail={(row) => inlineLinesOf(row).length > 0}
 		columns={[
 			'number',
 			'party',

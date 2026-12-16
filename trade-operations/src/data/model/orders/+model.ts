@@ -312,6 +312,7 @@ export default model('orders', {
 			ledger: { fields: ['name', 'active', 'status'] },
 			payment_terms: { fields: ['code', 'name', 'active'] },
 			buyer_contact: { fields: ['name', 'phone', 'email'] },
+			warehouse: { fields: ['name', 'group_code'] },
 			// documents print each product's code, brand, origin and line packaging
 			lines: {
 				fields: 'all',
@@ -323,7 +324,10 @@ export default model('orders', {
 		logistics: {
 			fields: logisticsOrder,
 			party: { fields: logisticsParty },
-			lines: { fields: logisticsLine },
+			lines: {
+				fields: logisticsLine,
+				packaging: { fields: ['name'] }
+			},
 			transactions: { fields: logisticsDocument },
 			warehouse: { fields: ['name'] }
 		}
