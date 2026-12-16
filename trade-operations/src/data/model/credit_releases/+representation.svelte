@@ -255,6 +255,7 @@
 			}}
 >
 	<Stack gap="md">
+		{@render noticesAndRequest()}
 		<Form
 			{ctx}
 			of="credit_releases"
@@ -294,6 +295,5 @@
 				</Grid>
 			</Section>
 		</Form>
-		{@render noticesAndRequest()}
 	</Stack>
 </RecordShell>

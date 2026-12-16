@@ -51,11 +51,11 @@ export default model('credit_releases', {
 			default: 'blocked',
 			transitions: {
 				blocked: ['released', 'cleared', 'superseded', 'withdrawn', 'bypassed'],
-				released: [],
-				cleared: [],
-				superseded: [],
-				withdrawn: [],
-				bypassed: []
+				released: ['blocked', 'bypassed'],
+				cleared: ['blocked', 'bypassed'],
+				superseded: ['blocked', 'bypassed'],
+				withdrawn: ['blocked', 'bypassed'],
+				bypassed: ['blocked', 'cleared', 'withdrawn']
 			}
 		},
 		approval_status: {
@@ -64,7 +64,7 @@ export default model('credit_releases', {
 			default: 'none',
 			transitions: {
 				none: ['approved'],
-				approved: []
+				approved: ['none']
 			}
 		},
 		status: {
@@ -191,8 +191,16 @@ export default model('credit_releases', {
 	update: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
+			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
 			const sets = [];
 			for (const [i, { before, set, after }] of changes.entries()) {
+				// Only Kingdee sync may change source_status or reset a prior approval when a DO is edited/re-blocked.
+				if (isSync && after.approval_status === 'none') {
+					sets.push(set);
+					continue;
+				}
+				if (!isSync && before.approval_status === 'approved' && after.approval_status === 'none')
+					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
 				if (before.approval_status === 'none' && after.approval_status === 'approved') {
 					if (before.source_status !== 'blocked')
 						return yield* ctx.refuse('errors.credit_release_not_blocked', { row: i });
@@ -234,6 +242,8 @@ export default model('credit_releases', {
 						...(after.route === 'one_time' ? { proposed_limit: null } : {}),
 						temp_bump_amount: tempBumpAmount,
 						temp_bump_days: tempBumpDays,
+						temp_bump_status: 'none' as const,
+						temp_bump_restore: null,
 						approved_content_hash: before.content_hash
 					});
 					continue;
@@ -343,7 +353,8 @@ export default model('credit_releases', {
 				if (
 					before.approval_status === 'approved' &&
 					before.source_status === 'blocked' &&
-					after.source_status === 'superseded'
+					(after.source_status === 'superseded' ||
+						(after.source_status === 'blocked' && after.approval_status === 'none'))
 				) {
 					const to: Recipient[] = [
 						{ policy: 'finance' },
@@ -361,6 +372,26 @@ export default model('credit_releases', {
 							}),
 							link: { model: 'credit_releases' as const, id: after.id },
 							once: `cr:superseded:${after.id}:${after.revision}`
+						}
+					];
+				}
+				if (before.source_status !== 'blocked' && after.source_status === 'blocked') {
+					const to: Recipient[] = [
+						{ policy: 'manager' },
+						{ policy: 'finance' },
+						...(owner ? [{ user: owner } as const] : [])
+					];
+					return [
+						{
+							to,
+							title: msg('notifications.credit_release.blocked_title', {
+								bill: after.bill_number
+							}),
+							description: msg('notifications.credit_release.blocked_body', {
+								bill: after.bill_number
+							}),
+							link: { model: 'credit_releases' as const, id: after.id },
+							once: `cr:blocked:${after.id}:${after.revision}`
 						}
 					];
 				}

@@ -82,9 +82,9 @@ ${creditCustomerLookupSql}
 ${adoptOrgCreditLimitSql}
 IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FCreditClass=0 AND FItemID=@cust)
  UPDATE dbo.ICCreditObject
-  SET FAmount = COALESCE(@amt, FAmount),
-      FCreditDays = COALESCE(@days, FCreditDays),
-      FDayControl = CASE WHEN COALESCE(@days, FCreditDays, 0) > 0 THEN 1 ELSE 0 END
+  SET FAmount = CASE WHEN @amt IS NOT NULL AND (@raise_only <> '1' OR FAmount < @amt) THEN @amt ELSE FAmount END,
+      FCreditDays = CASE WHEN @days IS NOT NULL AND (@raise_only <> '1' OR ISNULL(FCreditDays,0) < @days) THEN @days ELSE FCreditDays END,
+      FDayControl = CASE WHEN CASE WHEN @days IS NOT NULL AND (@raise_only <> '1' OR ISNULL(FCreditDays,0) < @days) THEN @days ELSE ISNULL(FCreditDays,0) END > 0 THEN 1 ELSE 0 END
   WHERE FCreditClass=0 AND FItemID=@cust;
 ELSE
  INSERT INTO dbo.ICCreditObject (FItemID, FCreditClass, FCreditLevel, FCurrencyID, FAmount, FQty, FDayControl, FCreditDays)
@@ -155,6 +155,8 @@ type WriteCreditLimitInput = {
 	readonly partyCode: string;
 	readonly limit?: string | null;
 	readonly creditDays?: number | null;
+	/** Monotonic guard: only raise when current Kingdee limit/days is below the requested target (safe under out-of-order replays). */
+	readonly raiseOnly?: boolean;
 };
 
 type ApplyTempCreditBumpInput = {
@@ -442,13 +444,14 @@ export const writeCustomerCreditLimit = Effect.fnUntraced(function* (
 		'credit limit write',
 		'SELECT, INSERT, UPDATE',
 		writeCreditLimitSql,
-		'@write_account nvarchar(73),@party varchar(20),@amount varchar(40),@credit_days varchar(20),@sync_org varchar(1)',
+		'@write_account nvarchar(73),@party varchar(20),@amount varchar(40),@credit_days varchar(20),@sync_org varchar(1),@raise_only varchar(1)',
 		{
 			write_account: target.account,
 			party,
 			amount: amountText,
 			credit_days: daysText,
-			sync_org: target.syncOrg
+			sync_org: target.syncOrg,
+			raise_only: input.raiseOnly ? '1' : '0'
 		}
 	);
 });

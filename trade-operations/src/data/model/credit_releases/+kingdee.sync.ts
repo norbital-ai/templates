@@ -141,7 +141,7 @@ export default sync('credit_releases', 'kingdee', {
 						row.id,
 						live.external_code,
 						writeCustomerCreditLimit(
-							{ partyCode: party.external_code, limit: live.proposed_limit },
+							{ partyCode: party.external_code, limit: live.proposed_limit, raiseOnly: true },
 							ctx
 						)
 					)

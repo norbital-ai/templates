@@ -32,6 +32,13 @@ export default policy({
 					'settlement_name',
 					'currency',
 					'source_status',
+					'approval_status',
+					'route',
+					'proposed_limit',
+					'temp_bump_amount',
+					'temp_bump_days',
+					'reason',
+					'approved_content_hash',
 					'bill_amount',
 					'credit_limit',
 					'credit_days',
@@ -49,7 +56,23 @@ export default policy({
 					'released_at',
 					'release_log_key',
 					'observed_at'
-				]
+				],
+				verdict: function* (changes, ctx) {
+					// Sync may clear a stale/superseded approval back to 'none', never grant 'approved'.
+					const invalid = changes.findIndex(
+						({ set }) =>
+							set.approval_status === 'approved' ||
+							(set.approval_status === 'none' &&
+								(set.route != null ||
+									set.proposed_limit != null ||
+									set.temp_bump_amount != null ||
+									set.temp_bump_days != null ||
+									set.approved_content_hash != null))
+					);
+					return invalid >= 0
+						? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
+						: ctx.allow();
+				}
 			}
 		},
 		source_lot_costs: { read: true, create: {}, update: {} },

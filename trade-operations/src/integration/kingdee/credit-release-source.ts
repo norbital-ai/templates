@@ -1095,7 +1095,17 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			.filter((row) => row.source_status === 'released' || row.source_status === 'bypassed')
 			.map((row) => row.delivery_fid)
 	);
-	const allExistingKeys = new Set(priorReleases.map((row) => row.external_code));
+	// One canonical credit_releases record per (source, delivery_fid): reuse the existing row (preferring `do:<fid>`)
+	// instead of spawning duplicate rows across un-audit/re-audit or edit cycles.
+	const existingByFid = new Map<
+		string,
+		Pick<StoredRow<'credit_releases'>, 'id' | (typeof priorFields)[number]>
+	>();
+	for (const row of priorReleases) {
+		const prev = existingByFid.get(row.delivery_fid);
+		if (!prev || row.external_code === `do:${row.delivery_fid}`)
+			existingByFid.set(row.delivery_fid, row);
+	}
 	const customerIds = new Set<string>();
 	const deliveryErpIds = new Set<string>();
 	for (const fid of allFids) {
@@ -1246,6 +1256,21 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		readonly source_oper_date: string;
 		readonly content_hash: string;
 	};
+	type SyncOutReopenBlocked = SyncOutOpenBlocked & {
+		readonly approval_status: 'none';
+		readonly route: null;
+		readonly proposed_limit: null;
+		readonly temp_bump_amount: null;
+		readonly temp_bump_days: null;
+		readonly temp_bump_status: 'none' | 'restored';
+		readonly temp_bump_restore: TempCreditRestore | null;
+		readonly reason: null;
+		readonly approved_content_hash: null;
+		readonly audit_seen_at: null;
+		readonly released_by: null;
+		readonly released_at: null;
+		readonly release_log_key: null;
+	};
 	type SyncOutOpenBypass = SyncOutBase & {
 		readonly delivery_fid: string;
 		readonly bill_number: string;
@@ -1269,6 +1294,18 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		readonly released_at: ReturnType<typeof Instant>;
 		readonly release_log_key: string;
 	};
+	type SyncOutReopenBypass = SyncOutOpenBypass & {
+		readonly approval_status: 'none';
+		readonly route: null;
+		readonly proposed_limit: null;
+		readonly temp_bump_amount: null;
+		readonly temp_bump_days: null;
+		readonly temp_bump_status: 'none';
+		readonly temp_bump_restore: null;
+		readonly reason: null;
+		readonly approved_content_hash: null;
+		readonly audit_seen_at: null;
+	};
 	type SyncOutRow =
 		| SyncOutTempBump
 		| SyncOutClose
@@ -1276,7 +1313,9 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		| SyncOutRelease
 		| SyncOutRefresh
 		| SyncOutOpenBlocked
-		| SyncOutOpenBypass;
+		| SyncOutReopenBlocked
+		| SyncOutOpenBypass
+		| SyncOutReopenBypass;
 
 	const outRows: SyncOutRow[] = [];
 	const nextWatched = new Set<string>();
@@ -1287,10 +1326,8 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		}
 	}
 
-	const nextExternalCode = (fid: string, operDate: string) => {
-		const base = `do:${fid}`;
-		return allExistingKeys.has(base) ? `${base}:${operDate.toLowerCase()}` : base;
-	};
+	const canonicalExternalCode = (fid: string) =>
+		existingByFid.get(fid)?.external_code ?? `do:${fid}`;
 
 	const closedBumpsThisTick = new Set<string>();
 	const restoredDeferredCodes = new Set<string>();
@@ -1659,6 +1696,17 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						});
 					}
 					nextWatched.add(fid);
+				} else if (observation.kind === 'unaudited' && !observation.verdict.blocked) {
+					const existing = existingByFid.get(fid);
+					if (existing?.source_status === 'bypassed') {
+						outRows.push({
+							$id: existing.external_code,
+							external_code: existing.external_code,
+							source_status: 'cleared',
+							audit_seen_at: null,
+							observed_at: snapshot.observedAt
+						});
+					}
 				}
 				break;
 			case 'close':
@@ -1746,9 +1794,49 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 					nextWatched.add(fid);
 				}
 				break;
-			case 'supersede_and_reopen':
-				if (open) {
-					const restoreState = yield* restoreIfActive(fid, 'close');
+			case 'supersede_and_reopen': {
+				const restoreState = open ? yield* restoreIfActive(fid, 'close') : bumpKept;
+				if (open && billMeta && observation.kind === 'unaudited' && observation.verdict.blocked) {
+					// Keep 1 record per DO: invalidate the prior approval in-place and re-block for the edited DO.
+					outRows.push({
+						$id: open.external_code,
+						external_code: open.external_code,
+						delivery_fid: fid,
+						bill_number: billMeta.bill_no,
+						bill_on: billMeta.bill_on,
+						party: billMeta.party,
+						order: billMeta.order,
+						delivery: billMeta.delivery,
+						settlement_name: billMeta.settlement_name,
+						currency: 'CNY',
+						source_status: 'blocked',
+						approval_status: 'none',
+						route: null,
+						proposed_limit: null,
+						temp_bump_amount: null,
+						temp_bump_days: null,
+						temp_bump_status: restoreState.state === 'restored' ? 'restored' : 'none',
+						temp_bump_restore: restoreState.state === 'restored' ? restoreState.restore : null,
+						reason: null,
+						approved_content_hash: null,
+						audit_seen_at: null,
+						released_by: null,
+						released_at: null,
+						release_log_key: null,
+						bill_amount: billMeta.bill_amount,
+						credit_limit: observation.credit_limit,
+						credit_days: observation.credit_days ?? null,
+						credit_used: observation.credit_used,
+						over_limit: observation.verdict.over_limit,
+						overdue_days: observation.verdict.overdue_days,
+						oldest_overdue_bill: observation.verdict.oldest_overdue_bill,
+						block_reasons: observation.verdict.reasons,
+						source_oper_date: billMeta.oper_date,
+						content_hash: billMeta.content_hash,
+						observed_at: snapshot.observedAt
+					});
+					nextWatched.add(fid);
+				} else if (open) {
 					outRows.push({
 						$id: open.external_code,
 						external_code: open.external_code,
@@ -1760,41 +1848,13 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						observed_at: snapshot.observedAt
 					});
 				}
-				if (billMeta && observation.kind === 'unaudited' && observation.verdict.blocked) {
-					const code = nextExternalCode(fid, billMeta.oper_date);
-					allExistingKeys.add(code);
-					outRows.push({
-						$id: code,
-						external_code: code,
-						delivery_fid: fid,
-						bill_number: billMeta.bill_no,
-						bill_on: billMeta.bill_on,
-						party: billMeta.party,
-						order: billMeta.order,
-						delivery: billMeta.delivery,
-						settlement_name: billMeta.settlement_name,
-						currency: 'CNY',
-						source_status: 'blocked',
-						bill_amount: billMeta.bill_amount,
-						credit_limit: observation.credit_limit,
-						credit_days: observation.credit_days ?? null,
-						credit_used: observation.credit_used,
-						over_limit: observation.verdict.over_limit,
-						overdue_days: observation.verdict.overdue_days,
-						oldest_overdue_bill: observation.verdict.oldest_overdue_bill,
-						block_reasons: observation.verdict.reasons,
-						source_oper_date: billMeta.oper_date,
-						content_hash: billMeta.content_hash,
-						observed_at: snapshot.observedAt
-					});
-					nextWatched.add(fid);
-				}
 				break;
+			}
 			case 'open_blocked':
 				if (billMeta && observation.kind === 'unaudited' && observation.verdict.blocked) {
-					const code = nextExternalCode(fid, billMeta.oper_date);
-					allExistingKeys.add(code);
-					outRows.push({
+					const existing = existingByFid.get(fid);
+					const code = existing?.external_code ?? canonicalExternalCode(fid);
+					const baseRow: SyncOutOpenBlocked = {
 						$id: code,
 						external_code: code,
 						delivery_fid: fid,
@@ -1817,18 +1877,39 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						source_oper_date: billMeta.oper_date,
 						content_hash: billMeta.content_hash,
 						observed_at: snapshot.observedAt
-					});
+					};
+					outRows.push(
+						existing
+							? {
+									...baseRow,
+									approval_status: 'none',
+									route: null,
+									proposed_limit: null,
+									temp_bump_amount: null,
+									temp_bump_days: null,
+									temp_bump_status: 'none',
+									temp_bump_restore: null,
+									reason: null,
+									approved_content_hash: null,
+									audit_seen_at: null,
+									released_by: null,
+									released_at: null,
+									release_log_key: null
+								}
+							: baseRow
+					);
 					nextWatched.add(fid);
 				}
 				break;
 			case 'open_bypass':
 				if (billMeta && !seenReleaseLogKeys.has(action.release_log_key)) {
-					const code = `bypass:${fid}:${action.release_log_key}`;
+					const existing = existingByFid.get(fid);
+					const code = existing?.external_code ?? canonicalExternalCode(fid);
 					const orgAudit =
 						observation.kind === 'audited' && observation.org_audit?.over_limit
 							? observation.org_audit
 							: null;
-					outRows.push({
+					const baseRow: SyncOutOpenBypass = {
 						$id: code,
 						external_code: code,
 						delivery_fid: fid,
@@ -1857,7 +1938,24 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						released_at: Instant(action.released_at),
 						release_log_key: action.release_log_key,
 						observed_at: snapshot.observedAt
-					});
+					};
+					outRows.push(
+						existing
+							? {
+									...baseRow,
+									approval_status: 'none',
+									route: null,
+									proposed_limit: null,
+									temp_bump_amount: null,
+									temp_bump_days: null,
+									temp_bump_status: 'none',
+									temp_bump_restore: null,
+									reason: null,
+									approved_content_hash: null,
+									audit_seen_at: null
+								}
+							: baseRow
+					);
 				}
 				break;
 		}

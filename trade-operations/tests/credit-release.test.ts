@@ -751,7 +751,7 @@ it.live(
 			yield* s.financeAs.approvals.decide(req, { decision: 'approve' });
 			expect(firstRow((yield* s.read()).credit_releases.rows).status).toBe('approved');
 
-			// Clerk edits DO amount in KIS (500 -> 900, oper_date bumps) -> prior approval supersedes & new blocked row opens
+			// Clerk edits DO amount in KIS (500 -> 900, oper_date bumps) -> prior approval invalidates in-place on the single DO record
 			s.state.observed = '2026-10-15T04:05:00.000Z';
 			s.state.bills = [
 				{
@@ -772,13 +772,14 @@ it.live(
 			];
 			yield* s.t.pull('credit_releases');
 			const afterEdit = (yield* s.read()).credit_releases.rows;
-			expect(afterEdit).toHaveLength(2);
-			expect(afterEdit.find((r) => r.id === initial.id)?.status).toBe('superseded');
-			const reopened = afterEdit.find((r) => r.id !== initial.id);
-			expect(reopened?.status).toBe('blocked');
-			expect(sameDecimal(reopened?.bill_amount ?? null, '900.00')).toBe(true);
+			expect(afterEdit).toHaveLength(1);
+			const reopened = firstRow(afterEdit);
+			expect(reopened.id).toBe(initial.id);
+			expect(reopened.status).toBe('blocked');
+			expect(reopened.approval_status).toBe('none');
+			expect(sameDecimal(reopened.bill_amount ?? null, '900.00')).toBe(true);
 
-			// Clerk releases the unapproved reopened DO in KIS with 特批 password -> recorded as bypassed
+			// Clerk releases the unapproved reopened DO in KIS with 特批 password -> same single record transitions to bypassed
 			s.state.observed = '2026-10-15T04:06:00.000Z';
 			s.state.bills = [{ ...firstRow(s.state.bills), status: 1 }];
 			s.state.maxLogId = '201';
@@ -791,7 +792,8 @@ it.live(
 			];
 			yield* s.t.pull('credit_releases');
 			const afterBypass = (yield* s.read()).credit_releases.rows;
-			expect(afterBypass.find((r) => r.id === reopened?.id)).toMatchObject({
+			expect(afterBypass).toHaveLength(1);
+			expect(afterBypass.find((r) => r.id === reopened.id)).toMatchObject({
 				status: 'bypassed',
 				released_by: 'bypass_user'
 			});
@@ -1769,8 +1771,14 @@ it.live(
 			expect(writes.find((w) => w.kind === 'permanent')?.args).toMatchObject({
 				party: '101',
 				amount: '8000.00',
-				sync_org: '1'
+				sync_org: '1',
+				raise_only: '1'
 			});
+			// Re-running deliver() is strictly idempotent: no duplicate Kingdee writes occur
+			yield* t.deliver();
+			expect(writes.filter((w) => w.kind === 'permanent')).toHaveLength(1);
+			expect(writes.filter((w) => w.kind === 'temp_apply')).toHaveLength(1);
+			expect(writes.filter((w) => w.kind === 'temp_restore')).toHaveLength(1);
 		})
 );
 
@@ -1872,7 +1880,7 @@ it.live(
 );
 
 it.live(
-	'opens a re-blocked delivery as a new release however much newer release history exists',
+	'reopens a re-blocked delivery in-place (one release per DO) however much newer release history exists',
 	() =>
 		Effect.gen(function* () {
 			const s = yield* setup();
@@ -1884,7 +1892,7 @@ it.live(
 				s.admin.query({
 					credit_releases: {
 						where: { delivery_fid: { eq: '70030' } },
-						fields: ['external_code', 'source_status'],
+						fields: ['external_code', 'source_status', 'approval_status'],
 						order_by: { observed_at: 'asc' }
 					}
 				});
@@ -1892,10 +1900,11 @@ it.live(
 			s.state.customers = [customer101('5000.00')];
 			s.state.bills = [unauditedDelivery('70030', null)];
 			yield* s.t.pull('credit_releases');
+			const originalId = firstRow((yield* releases()).credit_releases.rows).id;
 			s.state.customers = [customer101('50000.00')];
 			yield* s.t.pull('credit_releases');
 			expect((yield* releases()).credit_releases.rows).toMatchObject([
-				{ external_code: 'do:70030', source_status: 'cleared' }
+				{ id: originalId, external_code: 'do:70030', source_status: 'cleared' }
 			]);
 			// 5,000 newer releases of other deliveries push the cleared one out of any newest-first window
 			yield* s.t.db.write({
@@ -1905,13 +1914,121 @@ it.live(
 					FROM generate_series(1, 5000) g`,
 				params: [s.instance, party]
 			});
-			// the limit falls back: the same delivery is blocked again, beside its cleared release
+			// the limit falls back: the SAME canonical release reopens in-place (never a duplicate row)
 			s.state.observed = '2026-10-15T04:05:00.000Z';
 			s.state.customers = [customer101('5000.00')];
 			yield* s.t.pull('credit_releases');
 			expect((yield* releases()).credit_releases.rows).toMatchObject([
-				{ external_code: 'do:70030', source_status: 'cleared' },
-				{ external_code: 'do:70030:0x0000000000000001', source_status: 'blocked' }
+				{
+					id: originalId,
+					external_code: 'do:70030',
+					source_status: 'blocked',
+					approval_status: 'none'
+				}
+			]);
+		})
+);
+
+it.live(
+	'keeps strictly one credit release record per DO across repeated un-audit and re-audit cycles under kis-org-credit-v1',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* setup();
+			yield* s.admin.act({
+				'sys_integration.update': [
+					{
+						target: { id: s.instance },
+						set: { configuration: { ...s.configuration, creditPolicy: kingdeeOrgCreditPolicy } }
+					}
+				]
+			});
+			s.state.customers = [customer101('5000.00')];
+			const readDo = () =>
+				s.admin.query({
+					credit_releases: {
+						where: { delivery_fid: { eq: '70040' } },
+						fields: ['external_code', 'source_status', 'approval_status', 'release_log_key']
+					}
+				});
+
+			// Cycle 1: DO starts unaudited (blocked), then audited over-limit -> bypassed
+			s.state.bills = [unauditedDelivery('70040', null)];
+			yield* s.t.pull('credit_releases');
+			const first = firstRow((yield* readDo()).credit_releases.rows);
+			expect(first).toMatchObject({ external_code: 'do:70040', source_status: 'blocked' });
+
+			s.state.observed = '2026-10-15T04:02:00.000Z';
+			s.state.customers = [{ ...customer101('5000.00'), stock_out_audited: '13560.00' }];
+			s.state.bills = [
+				{ ...unauditedDelivery('70040', null), status: 1, oper_date: '0x0000000000000002' }
+			];
+			yield* s.t.pull('credit_releases');
+			expect((yield* readDo()).credit_releases.rows).toMatchObject([
+				{ id: first.id, external_code: 'do:70040', source_status: 'bypassed' }
+			]);
+
+			// Cycle 2: Un-audited in Kingdee (new oper_date) -> reopens SAME record to blocked; re-audited -> SAME record returns to bypassed
+			s.state.observed = '2026-10-15T04:04:00.000Z';
+			s.state.customers = [customer101('5000.00')];
+			s.state.bills = [
+				{ ...unauditedDelivery('70040', null), status: 0, oper_date: '0x0000000000000003' }
+			];
+			yield* s.t.pull('credit_releases');
+			expect((yield* readDo()).credit_releases.rows).toMatchObject([
+				{
+					id: first.id,
+					external_code: 'do:70040',
+					source_status: 'blocked',
+					approval_status: 'none'
+				}
+			]);
+
+			s.state.observed = '2026-10-15T04:06:00.000Z';
+			s.state.customers = [{ ...customer101('5000.00'), stock_out_audited: '13560.00' }];
+			s.state.bills = [
+				{ ...unauditedDelivery('70040', null), status: 1, oper_date: '0x0000000000000004' }
+			];
+			yield* s.t.pull('credit_releases');
+			expect((yield* readDo()).credit_releases.rows).toMatchObject([
+				{ id: first.id, external_code: 'do:70040', source_status: 'bypassed' }
+			]);
+
+			// Cycle 3: Un-audited again while still over-limit, then formally approved (Manager -> Finance) -> 1 record total
+			s.state.observed = '2026-10-15T04:08:00.000Z';
+			s.state.customers = [customer101('5000.00')];
+			s.state.bills = [
+				{ ...unauditedDelivery('70040', null), status: 0, oper_date: '0x0000000000000005' }
+			];
+			yield* s.t.pull('credit_releases');
+			const reopened = firstRow((yield* readDo()).credit_releases.rows);
+			expect(reopened).toMatchObject({
+				id: first.id,
+				source_status: 'blocked',
+				approval_status: 'none'
+			});
+
+			const req = held(
+				yield* s.managerAs.act({
+					'credit_releases.update': [
+						{
+							target: yield* s.t.at('credit_releases', reopened.id),
+							set: {
+								approval_status: 'approved',
+								route: 'one_time',
+								reason: 'Approved after un-audit'
+							}
+						}
+					]
+				})
+			);
+			yield* s.financeAs.approvals.decide(req, { decision: 'approve' });
+			expect((yield* readDo()).credit_releases.rows).toMatchObject([
+				{
+					id: first.id,
+					external_code: 'do:70040',
+					source_status: 'blocked',
+					approval_status: 'approved'
+				}
 			]);
 		})
 );

@@ -501,13 +501,29 @@
 							? { output: 'logistics' as const }
 							: {}),
 						where: { order: { eq: id }, source_status: { in: ['blocked', 'bypassed'] } },
-						fields: ['bill_number', 'source_status', 'approval_status'],
+						fields: [
+							'delivery_fid',
+							'bill_number',
+							'source_status',
+							'approval_status',
+							'observed_at'
+						],
+						order_by: { observed_at: 'desc' },
 						limit: 20
 					}
 				})
 			: null
 	);
-	const orderReleases = $derived(orderReleasesRead?.current?.credit_releases.rows ?? []);
+	const orderReleases = $derived.by(() => {
+		const rows = orderReleasesRead?.current?.credit_releases.rows ?? [];
+		const seen = new Set<string>();
+		return rows.filter((row) => {
+			const key = row.delivery_fid || row.bill_number;
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		});
+	});
 	let partyPick = $state<{ key: Id<'orders'> | null; id: Id<'parties'> | null } | null>(null);
 	const initialPartyId = $derived<Id<'parties'> | null>(
 		view.mode !== 'create' ? view.record.party : (view.values.party ?? preset.party ?? null)
