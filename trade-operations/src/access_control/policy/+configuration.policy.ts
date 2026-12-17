@@ -29,7 +29,7 @@ export default policy({
 		commercial_settings: {
 			read: { history: true },
 			update: {
-				fields: ['freight_treatment', 'floor_rule', 'reservation_window_days', 'overdue_stale_days']
+				fields: ['freight_treatment', 'floor_rule']
 			}
 		},
 		pricing_floors: { read: { history: true }, create: {}, update: {} },

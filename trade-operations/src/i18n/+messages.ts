@@ -195,7 +195,6 @@ export default messages({
 	'app.analysis.description': 'Sales, balances and commissions.',
 	'app.partners.description': 'Customers, suppliers and their agreements.',
 	'app.warehouse.description': 'Products, lots and stock.',
-	'stock.availability.short': 'Short',
 	'stock.availability.no_region': 'No warehouse region',
 	'stock.availability.unconfirmed':
 		'Never checked or unavailable · Projections need a completed stock and open orders check for each ledger.',
@@ -1505,10 +1504,6 @@ export default messages({
 	'models.order_lines.fields.group': 'Delivery batch',
 	'models.order_lines.fields.batch_sequence': 'Batch #',
 	'models.order_lines.fields.open_qty': 'Open quantity',
-	'models.order_lines.fields.reserved': 'Reserved',
-	'models.order_lines.fields.reserve_on_approve': 'Reserve on approval',
-	'models.commercial_settings.fields.reservation_window_days': 'Reservation window (days)',
-	'models.commercial_settings.fields.overdue_stale_days': 'Overdue stale threshold (days)',
 	'models.stock_balance_history.label': 'Stock balance history',
 	'models.stock_balance_history.singular': 'Daily stock balance',
 	'models.stock_balance_history.description':
@@ -1519,21 +1514,8 @@ export default messages({
 	'models.stock_balance_history.fields.on_date': 'Date',
 	'models.stock_balance_history.fields.closing_on_hand': 'Closing on hand',
 	'models.stock_balance_history.fields.unit': 'Unit',
-	'automations.record_stock_balances.description':
-		"Records each product's closing stock per warehouse region, for the past part of the stock forecast.",
 	'automations.ping_stock_holder.description':
 		'Sends a coordination notification to the owner of an order holding or requesting stock in the same pool.',
-	'errors.unreserve_before_edit':
-		'Unreserve the affected sales order lines before submitting this edit or archiving the order.',
-	'errors.warehouse_required_to_reserve': 'Select a warehouse on the order before reserving stock.',
-	'errors.outside_reservation_window':
-		'Stock can only be reserved for batches within the reservation window.',
-	'errors.stock_stale':
-		'Stock snapshot is stale. Wait for a fresh Kingdee stock sync before reserving inventory.',
-	'errors.insufficient_stock_to_reserve':
-		'Not enough free stock to reserve: on-hand is {available} {unit} and total committed would be {needed} {unit} (short by {shortfall} {unit}).',
-	'errors.po_cannot_reserve': 'Purchase order lines cannot reserve sales inventory.',
-	'errors.line_closed_cannot_reserve': 'Closed or fully shipped lines cannot be reserved.',
 	'errors.group_order_mismatch': 'The selected batch does not belong to this order.',
 	'errors.group_has_lines': 'Move or remove all lines from this batch before deleting it.',
 	'errors.order_not_found': 'Active order not found.',
@@ -1562,51 +1544,53 @@ export default messages({
 	'orders.groups.empty_batch': 'Add an item, or remove this batch.',
 	'orders.groups.empty_lines': 'No items in this batch yet.',
 	'orders.groups.unassigned_batch': 'Unassigned batch',
+	'errors.not_on_hand':
+		'Not enough {product}. On hand for today and tomorrow is {on_hand} {unit}, and this order would leave it {short} {unit} short. Lower the quantity, choose a later date, or move another batch.',
 	'stock.availability.actual': 'Actual',
-	'stock.availability.committed': 'Committed',
-	'stock.availability.free_now': 'Free now',
-	'stock.availability.low_30d': '30d proj. low',
-	'stock.availability.filter_all': 'All',
-	'stock.availability.filter_attention': 'Needs attention ({count})',
-	'stock.availability.over_committed': 'Over-committed',
-	'stock.availability.unreserved_soon': '{count} unreserved',
-	'stock.availability.basis_3axis':
-		'Actual on-hand from Kingdee, committed line reservations within the window, and 30-day projected low. Click any row to inspect daily history and forecast.',
-	'stock.forecast.title': 'Daily balance & forecast',
+	'stock.availability.sales_in_window': 'Sales in window',
+	'stock.availability.purchases_in_window': 'Purchases in window',
+	'stock.availability.on_hand': 'On hand',
+	'stock.availability.short_from': 'Short from',
+	'stock.availability.as_of': 'Stock as of',
+	'stock.availability.needs_clearing': 'Needs clearing',
+	'stock.availability.basis':
+		'On hand = Actual − sales due today and tomorrow + purchases due today and tomorrow. Sales past their date are not counted; they are listed as needing clearing.',
+	'stock.forecast.title': 'Stock forecast',
 	'stock.forecast.today': 'Today',
-	'stock.forecast.historical': 'Historical actual',
-	'stock.forecast.projected': 'Projected',
-	'stock.forecast.lowest': 'Lowest projected',
+	'stock.forecast.past': 'Past stock',
+	'stock.forecast.needed': 'Needed',
+	'stock.forecast.available': 'Projected available',
+	'stock.availability.all_regions': 'All regions',
 	'stock.forecast.horizon_14d': '14d',
 	'stock.forecast.horizon_30d': '30d',
 	'stock.forecast.horizon_60d': '60d',
-	'stock.forecast.include_draft_pos': 'Include draft POs',
-	'stock.forecast.exclude_stale': 'Exclude stale overdue',
-	'stock.forecast.over_committed_banner':
-		'Over-committed by {deficit} {unit}: committed reservations exceed physical stock. Release or reschedule orders to restore balance.',
-	'stock.forecast.overdue_so_banner':
-		'{count} overdue sales order line(s) ({qty} {unit}) are deducted at Today EOD.',
-	'stock.forecast.delayed_po_banner': 'Delayed POs excluded from forecast: {orders}.',
-	'stock.forecast.delayed_po_hint': 'Update arrival ETA in Kingdee so supply reflects accurately.',
-	'stock.forecast.unassigned_banner':
-		'{count} open order line(s) for this SKU have no warehouse assigned and are excluded from regional forecasts.',
-	'stock.forecast.movements_title': 'Scheduled movements',
-	'stock.forecast.filtered_day': 'Showing movements on {date}',
+	'stock.forecast.include_draft_pos': 'Include draft purchases',
+	'stock.forecast.short_banner': 'Short from {from}: {by} {unit}, and {most} {unit} at worst.',
+	'stock.forecast.late_sales_banner':
+		'Past their date and not shipped: {count} sales lines, {quantity} {unit}. They are not counted until they are shipped or given a new date.',
+	'stock.forecast.late_purchases_banner':
+		'Past their date and not received: {count} purchase lines, {quantity} {unit}. They are not counted until they get a new date.',
+	'stock.forecast.unplaced_banner':
+		'{quantity} {unit} is arriving on purchases that name no warehouse. It is counted under All regions only.',
+	'stock.forecast.to_buy': 'To buy, if every purchase arrives on its date',
+	'stock.forecast.to_buy_1': 'By tomorrow',
+	'stock.forecast.to_buy_7': 'Within 7 days',
+	'stock.forecast.to_buy_14': 'Within 14 days',
+	'stock.forecast.movements_title': 'Sales and purchases ({unit})',
+	'stock.forecast.filtered_day': 'Showing {date}',
 	'stock.forecast.show_all_days': 'Show all days',
-	'stock.forecast.movements_empty': 'No open sales or purchase movements for this period.',
+	'stock.forecast.movements_empty': 'No open sales or purchases in this period.',
 	'stock.forecast.col_date': 'Date',
 	'stock.forecast.col_delta': 'Change',
+	'stock.forecast.col_left': 'Left',
 	'stock.forecast.col_order': 'Order',
 	'stock.forecast.col_owner': 'Owner',
-	'stock.forecast.col_status': 'Status',
 	'stock.forecast.col_actions': 'Actions',
-	'stock.forecast.status_reserved': 'Reserved',
-	'stock.forecast.status_projected_warn': 'Projected · Unreserved',
-	'stock.forecast.status_stale': 'Stale overdue',
-	'stock.forecast.status_confirmed_po': 'Confirmed PO',
-	'stock.forecast.status_draft_po': 'Draft PO',
+	'stock.forecast.status_confirmed_po': 'Confirmed purchase',
+	'stock.forecast.status_draft_po': 'Draft purchase',
 	'stock.forecast.open_order': 'Open',
 	'stock.forecast.ping_holder': 'Ping',
 	'stock.forecast.ping_sent': 'Pinged {owner}',
-	'stock.forecast.no_chart_data': 'Daily forecast unavailable due to missing or incompatible units.'
+	'stock.forecast.no_chart_data':
+		'No forecast: the stock is not known yet, or the units do not convert.'
 });

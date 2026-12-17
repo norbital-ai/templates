@@ -1,6 +1,7 @@
 <script lang="ts" module>
 	import { id_of } from '@norbital-ai/fuselage';
-	import { Option, Schema } from 'effect';
+	import { BigDecimal, Option, Schema } from 'effect';
+	import { computeOpenQty } from '../../../lib/stock-on-hand.js';
 
 	const InlinePackaging = Schema.NullOr(
 		Schema.Struct({
@@ -21,6 +22,9 @@
 		total: Schema.optional(Schema.NullOr(Schema.String)),
 		currency: Schema.optional(Schema.NullOr(Schema.String)),
 		packaging: Schema.optional(InlinePackaging),
+		group: Schema.optional(
+			Schema.NullOr(Schema.Struct({ estimated_delivery_date: Schema.String }))
+		),
 		purchase_order_no: Schema.optional(Schema.NullOr(Schema.String))
 	});
 	export type InlineLine = Schema.Schema.Type<typeof InlineOrderLine>;
@@ -51,6 +55,22 @@
 	export const inlineLinesOf = (row: { readonly [key: string]: unknown }): readonly InlineLine[] =>
 		Option.getOrElse(decodeLines(row['lines']), () => []);
 
+	/** A batch's date has passed with goods still to move. */
+	export const isLateOrder = (row: { readonly [key: string]: unknown }, today: string): boolean =>
+		row['active'] === true &&
+		inlineLinesOf(row).some(
+			(line) =>
+				line.group &&
+				line.group.estimated_delivery_date < today &&
+				BigDecimal.isPositive(
+					computeOpenQty({
+						quantity: line.quantity,
+						shipped_quantity: line.shipped_quantity ?? null,
+						line_closed: line.line_closed ?? null
+					})
+				)
+		);
+
 	export const inlineGroupCodeOf = (row: { readonly [key: string]: unknown }): string | null =>
 		Option.match(decodeWarehouse(row['warehouse']), {
 			onNone: () => null,
@@ -60,7 +80,6 @@
 
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal } from 'effect';
 	import {
 		format,
 		Icon,

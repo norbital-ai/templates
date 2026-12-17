@@ -12,120 +12,121 @@
 		SegmentedControl,
 		Sheet,
 		Table,
+		format,
 		open_record,
 		use_act,
 		type Col
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { addDays, buildDailyStockCurve, formatQty } from '../../../lib/stock-reservations.js';
+	import { addDays, assessSupply, BUY_DAYS, formatQty } from '../../../lib/stock-on-hand.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
-	import type { StockAvailabilityRow } from './stock-availability.js';
+	import { scopeOf, type ProductStock, type StockScope } from './stock-availability.js';
+	import StockRegionPicker from './stock-region-picker.svelte';
+
+	/** Days of past stock left of today. */
+	const HISTORY_DAYS = 14;
 
 	let {
 		ctx,
-		row,
+		product,
+		scope,
+		on_scope,
 		on_close
 	}: {
 		ctx: PageContext;
-		row: StockAvailabilityRow;
+		product: ProductStock;
+		/** All regions together, or one. */
+		scope: StockScope;
+		on_scope: (next: StockScope) => void;
 		on_close: () => void;
 	} = $props();
 
 	const day = ctx.clock('day');
 	const today = $derived(day.today);
 	let horizon = $state<'14' | '30' | '60'>('30');
-	let includeDraftPos = $state(false);
-	let excludeStaleOverdue = $state(false);
+	let includeDraftPurchases = $state(false);
 	let selectedDate = $state<string | null>(null);
 	let pingedOwners = $state<Record<string, boolean>>({});
 
-	const horizonDays = $derived(Number(horizon));
-	const historyDays = $derived(horizon === '14' ? 14 : 30);
-	const historyStart = $derived(addDays(today, -historyDays));
+	const shown = $derived(
+		scope === 'all' ? product : product.regions.find((region) => scopeOf(region) === scope)
+	);
+	const unit = $derived(shown?.actual ? shown.unit : null);
+	const actual = $derived(shown?.actual ? BigDecimal.fromStringUnsafe(shown.actual) : null);
 
-	// Lazy-load sparse historical EOD balances ONLY when the drawer is open and a region is selected.
 	const historyRead = $derived(
-		row.region_key && ctx.catalog?.stock_balance_history
+		ctx.catalog?.stock_balance_history
 			? ctx.query({
 					stock_balance_history: {
 						where: {
-							source: { eq: row.source_id },
-							product: { eq: row.product_id },
-							region_key: { eq: row.region_key },
-							on_date: { gte: historyStart, lt: today }
+							source: { eq: product.source_id },
+							product: { eq: product.$id },
+							on_date: { lt: today }
 						},
-						fields: ['on_date', 'closing_on_hand', 'unit'],
-						order_by: { on_date: 'asc' },
-						limit: 500
-					}
-				})
-			: null
-	);
-	const anchorRead = $derived(
-		row.region_key && ctx.catalog?.stock_balance_history
-			? ctx.query({
-					stock_balance_history: {
-						where: {
-							source: { eq: row.source_id },
-							product: { eq: row.product_id },
-							region_key: { eq: row.region_key },
-							on_date: { lt: historyStart }
-						},
-						fields: ['on_date', 'closing_on_hand', 'unit'],
+						fields: ['region_key', 'on_date', 'closing_on_hand', 'unit'],
 						order_by: { on_date: 'desc' },
-						limit: 1
+						limit: 1000
 					}
 				})
 			: null
 	);
-
-	const actualBd = $derived(row.on_hand !== null ? BigDecimal.fromStringUnsafe(row.on_hand) : null);
-	const forecast = $derived(
-		buildDailyStockCurve({
+	const supply = $derived(
+		assessSupply({
 			today,
-			historyDays,
-			horizonDays,
-			windowDays: row.window_days,
-			staleDays: row.stale_days,
-			actualOnHand: actualBd,
-			stockUnit: row.unit && !row.unit.includes(' / ') ? row.unit : null,
-			historyRows: historyRead?.current?.stock_balance_history.rows ?? [],
-			anchorRow: anchorRead?.current?.stock_balance_history.rows[0] ?? null,
-			lines: row.schedule_lines,
-			includeDraftPos,
-			excludeStaleOverdue
+			horizonDays: Number(horizon),
+			historyDays: HISTORY_DAYS,
+			actual,
+			unit,
+			lines: shown?.lines ?? [],
+			includeDraftPurchases,
+			historyRows: (historyRead?.current?.stock_balance_history.rows ?? []).filter(
+				(balance) => scope === 'all' || balance.region_key === scope
+			)
 		})
 	);
 
-	const shownUnit = $derived(displayUnit(row.unit, ctx.locale) || row.unit || '');
-	const fmt = (bd: BigDecimal.BigDecimal | null) => {
-		if (bd === null) return '—';
-		const raw = formatQty(bd);
-		return qtyToDisplay(raw, row.unit) ?? raw;
+	const shownUnit = $derived(displayUnit(unit, ctx.locale) || unit || '');
+	const fmt = (value: BigDecimal.BigDecimal | null) => {
+		if (value === null) return '—';
+		const raw = formatQty(value);
+		return qtyToDisplay(raw, unit) ?? raw;
 	};
+	const total = (lines: readonly { readonly quantity: BigDecimal.BigDecimal }[]) =>
+		fmt(BigDecimal.sumAll(lines.map((line) => line.quantity)));
 
+	const point = (value: number | null) =>
+		value === null ? null : Number(qtyToDisplay(String(value), unit) ?? value);
 	const chartData = $derived(
-		forecast.points.map((pt) => ({
-			date: pt.date,
-			historical:
-				pt.historical === null
-					? null
-					: Number(qtyToDisplay(String(pt.historical), row.unit) ?? pt.historical),
-			projected:
-				pt.projected === null
-					? null
-					: Number(qtyToDisplay(String(pt.projected), row.unit) ?? pt.projected)
+		supply.points.map(({ date, past, needed, available }) => ({
+			date,
+			past: point(past),
+			needed: point(needed),
+			available: point(available)
 		}))
 	);
-
-	const hasStaleOverdue = $derived(forecast.overdueSales.some((m) => m.stale));
-	const overdueSoQty = $derived(BigDecimal.sumAll(forecast.overdueSales.map((m) => m.openQty)));
-	const visibleMovements = $derived(
-		selectedDate === null
-			? forecast.movements
-			: forecast.movements.filter((m) =>
-					selectedDate === today ? m.deliveryDate <= today : m.deliveryDate === selectedDate
-				)
+	const figures = $derived([
+		{ label: ctx.t('stock.availability.actual'), value: supply.stocked ? supply.actual : null },
+		{
+			label: ctx.t('stock.availability.sales_in_window'),
+			value: supply.known ? supply.salesInWindow : null
+		},
+		{
+			label: ctx.t('stock.availability.purchases_in_window'),
+			value: supply.known ? supply.purchasesInWindow : null
+		},
+		{ label: ctx.t('stock.availability.on_hand'), value: supply.known ? supply.onHand : null }
+	]);
+	/** Purchases arriving that no warehouse claims: one region's view cannot count them. */
+	const unplaced = $derived(
+		scope === 'all' || scope === 'none'
+			? []
+			: assessSupply({
+					today,
+					horizonDays: Number(horizon),
+					actual,
+					unit,
+					lines: product.regions.find((region) => region.region_key === null)?.lines ?? []
+				}).movements.filter((line) => line.direction === 'purchasing')
 	);
 
 	const member = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
@@ -155,105 +156,88 @@
 
 	function sendPing(m: MovementRow) {
 		if (!m.orderNumber || !canPing) return;
-		const key = `${m.orderNumber}:${m.lineId}`;
+		const label = product.regions.find((region) =>
+			region.lines.some((line) => line.lineId === m.$id)
+		)?.region;
 		pingAct.run(
 			ctx
 				.run('ping_stock_holder', {
 					order_number: m.orderNumber,
-					product: row.product_id,
-					...(row.region ? { region_label: row.region } : {})
+					product: product.$id,
+					...(label ? { region_label: label } : {})
 				})
 				.pipe(
 					Effect.tap(() =>
 						Effect.sync(() => {
-							pingedOwners = { ...pingedOwners, [key]: true };
+							pingedOwners = { ...pingedOwners, [m.$id]: true };
 						})
 					)
 				)
 		);
 	}
 
-	type MovementRow = {
-		readonly $id: string;
-		readonly lineId: string;
-		readonly orderId: string;
-		readonly orderNumber: string;
-		readonly direction: 'sales' | 'purchasing';
-		readonly linked: boolean;
-		readonly ownerId: string;
-		readonly ownerName: string;
-		readonly batchLabel: string;
-		readonly deliveryDate: string;
-		readonly qtyText: string;
-		readonly reserved: boolean;
-		readonly stale: boolean;
-	};
-	const movementRows = $derived<readonly MovementRow[]>(
-		visibleMovements.map((m) => ({
-			$id: m.lineId,
-			lineId: m.lineId,
-			orderId: m.orderId,
-			orderNumber: m.orderNumber,
-			direction: m.direction,
-			linked: m.linked,
-			ownerId: m.ownerId,
-			ownerName: m.ownerName,
-			batchLabel: m.batchLabel,
-			deliveryDate: m.deliveryDate,
-			qtyText: fmt(m.openQty),
-			reserved: m.reserved,
-			stale: m.stale
-		}))
+	const movementRows = $derived(
+		[...supply.movements, ...supply.lateSales, ...supply.latePurchases]
+			.filter(
+				({ date }) =>
+					date <= addDays(today, Number(horizon)) &&
+					(selectedDate === null || date === selectedDate)
+			)
+			.map(({ lineId, quantity, left, ...line }) => ({
+				...line,
+				$id: lineId,
+				quantity: `${line.direction === 'sales' ? '−' : '+'}${fmt(quantity)}`,
+				short: left !== null && supply.known && BigDecimal.isNegative(left),
+				left: left === null || !supply.known ? null : fmt(left)
+			}))
 	);
+	type MovementRow = (typeof movementRows)[number];
 
 	const movementColumns = $derived<readonly Col<MovementRow>[]>([
-		{ field: 'deliveryDate', label: ctx.t('stock.forecast.col_date') },
-		{
-			field: 'qtyText',
-			label: ctx.t('stock.forecast.col_delta'),
-			align: 'end',
-			cell: deltaCell
-		},
+		{ field: 'date', label: ctx.t('stock.forecast.col_date'), kind: { kind: 'date' } },
 		{ field: 'orderNumber', label: ctx.t('stock.forecast.col_order'), cell: orderCell },
 		{ field: 'ownerName', label: ctx.t('stock.forecast.col_owner') },
-		{ field: 'reserved', label: ctx.t('stock.forecast.col_status'), cell: statusCell },
-		{ field: 'lineId', label: ctx.t('stock.forecast.col_actions'), align: 'end', cell: actionsCell }
+		{ field: 'quantity', label: ctx.t('stock.forecast.col_delta'), align: 'end', cell: deltaCell },
+		{ field: 'left', label: ctx.t('stock.forecast.col_left'), align: 'end', cell: leftCell },
+		{ field: '$id', label: ctx.t('stock.forecast.col_actions'), align: 'end', cell: actionsCell }
 	]);
 </script>
 
 {#snippet deltaCell({ row: m }: { row: MovementRow })}
-	{@const sign = m.direction === 'purchasing' ? '+' : '-'}
 	<span
 		class={m.direction === 'purchasing'
 			? 'font-medium tabular-nums text-success'
 			: 'font-medium tabular-nums text-foreground'}
 	>
-		{sign}{m.qtyText}
-		{shownUnit}
+		{m.quantity}
+	</span>
+{/snippet}
+
+{#snippet leftCell({ row: m }: { row: MovementRow })}
+	<span class={m.short ? 'font-medium tabular-nums text-destructive' : 'tabular-nums'}>
+		{m.left ?? '—'}
 	</span>
 {/snippet}
 
 {#snippet orderCell({ row: m }: { row: MovementRow })}
 	<span class="font-medium tabular-nums">{m.orderNumber}</span>
-	<span class="ms-1 text-xs text-muted-foreground">({m.batchLabel})</span>
+	{#if m.batchLabel}
+		<span class="ms-1 text-xs text-muted-foreground">({m.batchLabel})</span>
+	{/if}
+	{@render status(m)}
 {/snippet}
 
-{#snippet statusCell({ row: m }: { row: MovementRow })}
-	{#if m.direction === 'purchasing'}
+{#snippet status(m: MovementRow)}
+	{#if m.late}
+		<Badge variant="destructive">{ctx.t('orders.groups.late')}</Badge>
+	{:else if m.direction === 'purchasing'}
 		<Badge variant={m.linked ? 'info' : 'outline'}>
 			{ctx.t(m.linked ? 'stock.forecast.status_confirmed_po' : 'stock.forecast.status_draft_po')}
 		</Badge>
-	{:else if m.stale}
-		<Badge variant="destructive">{ctx.t('stock.forecast.status_stale')}</Badge>
-	{:else if m.reserved}
-		<Badge variant="success">{ctx.t('stock.forecast.status_reserved')}</Badge>
-	{:else}
-		<Badge variant="warning">{ctx.t('stock.forecast.status_projected_warn')}</Badge>
 	{/if}
 {/snippet}
 
 {#snippet actionsCell({ row: m }: { row: MovementRow })}
-	{@const pingKey = `${m.orderNumber}:${m.lineId}`}
 	<Inline align="center" justify="end" gap="xs">
 		{#if canOpenMovement(m)}
 			<Button
@@ -269,12 +253,12 @@
 		{#if m.direction === 'sales' && m.ownerId && m.ownerId !== actorId && canPing}
 			<Button
 				variant="outline"
-				disabled={pingAct.pending || Boolean(pingedOwners[pingKey])}
+				disabled={pingAct.pending || Boolean(pingedOwners[m.$id])}
 				onclick={() => sendPing(m)}
 			>
 				<Icon name="lucide:bell" class="size-3.5" />
-				{pingedOwners[pingKey]
-					? ctx.t('stock.forecast.ping_sent', { owner: m.ownerName })
+				{pingedOwners[m.$id]
+					? ctx.t('stock.forecast.ping_sent', { owner: m.ownerName ?? '' })
 					: ctx.t('stock.forecast.ping_holder')}
 			</Button>
 		{/if}
@@ -283,11 +267,9 @@
 
 {#snippet drawerHeader()}
 	<Stack gap="xs">
-		<span class="text-sm font-medium text-foreground">
-			{row.product} · {row.region ?? ctx.t('stock.availability.no_region')}
-		</span>
+		<span class="text-sm font-medium text-foreground">{product.product}</span>
 		<span class="text-xs text-muted-foreground">
-			{row.code} · {ctx.t('stock.forecast.title')}
+			{product.code} · {ctx.t('stock.forecast.title')}
 		</span>
 	</Stack>
 {/snippet}
@@ -319,133 +301,103 @@
 	}}
 >
 	<Stack gap="md">
-		<!-- 3-Axis KPI Strip -->
-		<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-			<Surface tone="subtle" padding="sm" radius="control">
-				<Stack gap="xs">
-					<span class="text-xs text-muted-foreground">{ctx.t('stock.availability.actual')}</span>
-					<span class="text-base font-medium tabular-nums">
-						{fmt(actualBd)}
-						{shownUnit}
-					</span>
-				</Stack>
-			</Surface>
-			<Surface tone="subtle" padding="sm" radius="control">
-				<Stack gap="xs">
-					<span class="text-xs text-muted-foreground">{ctx.t('stock.availability.committed')}</span>
-					<span class="text-base font-medium tabular-nums">
-						{fmt(forecast.committed)}
-						{shownUnit}
-					</span>
-				</Stack>
-			</Surface>
-			<Surface tone="subtle" padding="sm" radius="control">
-				<Stack gap="xs">
-					<span class="text-xs text-muted-foreground">{ctx.t('stock.availability.free_now')}</span>
-					<span
-						class={forecast.overCommitted
-							? 'text-base font-medium tabular-nums text-destructive'
-							: 'text-base font-medium tabular-nums'}
-					>
-						{fmt(forecast.freeNow)}
-						{shownUnit}
-					</span>
-				</Stack>
-			</Surface>
-			<Surface tone="subtle" padding="sm" radius="control">
-				<Stack gap="xs">
-					<span class="text-xs text-muted-foreground">{ctx.t('stock.forecast.lowest')}</span>
-					<span
-						class={forecast.lowestProjected &&
-						BigDecimal.isNegative(forecast.lowestProjected.balance)
-							? 'text-base font-medium tabular-nums text-destructive'
-							: 'text-base font-medium tabular-nums'}
-					>
-						{fmt(forecast.lowestProjected?.balance ?? null)}
-						{shownUnit}
-						{#if forecast.lowestProjected}
-							<span class="block text-xs font-normal text-muted-foreground">
-								{forecast.lowestProjected.date}
-							</span>
-						{/if}
-					</span>
-				</Stack>
-			</Surface>
-		</div>
-
-		<!-- Operational Callout Banners -->
-		{#if forecast.overCommitted}
-			<Alert.Root variant="destructive" size="sm">
-				<Alert.Description>
-					{ctx.t('stock.forecast.over_committed_banner', {
-						deficit: fmt(BigDecimal.abs(forecast.freeNow)),
-						unit: shownUnit
-					})}
-				</Alert.Description>
-			</Alert.Root>
-		{/if}
-		{#if forecast.overdueSales.length > 0}
-			<Alert.Root variant="warning" size="sm">
-				<Alert.Description>
-					{ctx.t('stock.forecast.overdue_so_banner', {
-						count: forecast.overdueSales.length,
-						qty: fmt(overdueSoQty),
-						unit: shownUnit
-					})}
-				</Alert.Description>
-			</Alert.Root>
-		{/if}
-		{#if forecast.delayedPurchases.length > 0}
-			<Alert.Root variant="warning" size="sm">
-				<Alert.Description>
-					<Stack gap="xs">
-						<span>
-							{ctx.t('stock.forecast.delayed_po_banner', {
-								orders: forecast.delayedPurchases
-									.map(
-										(p) => `${p.orderNumber} (+${fmt(p.openQty)} ${shownUnit}, ${p.deliveryDate})`
-									)
-									.join(', ')
-							})}
-						</span>
-						<span class="text-xs text-muted-foreground">
-							{ctx.t('stock.forecast.delayed_po_hint')}
-						</span>
-					</Stack>
-				</Alert.Description>
-			</Alert.Root>
-		{/if}
-		{#if row.unassigned_lines.length > 0}
-			<Alert.Root variant="info" size="sm">
-				<Alert.Description>
-					{ctx.t('stock.forecast.unassigned_banner', { count: row.unassigned_lines.length })}
-				</Alert.Description>
-			</Alert.Root>
-		{/if}
-
-		<!-- Chart Toggles -->
 		<Cluster align="center" gap="md">
+			{#if product.regions.length > 1}
+				<StockRegionPicker {ctx} regions={product.regions} {scope} on_change={on_scope} />
+			{/if}
 			<label class="inline-flex cursor-pointer items-center gap-2 text-sm">
 				<Checkbox
-					checked={includeDraftPos}
-					on_checked_change={(checked) => (includeDraftPos = checked === true)}
+					checked={includeDraftPurchases}
+					on_checked_change={(checked) => (includeDraftPurchases = checked === true)}
 				/>
 				<span>{ctx.t('stock.forecast.include_draft_pos')}</span>
 			</label>
-			{#if hasStaleOverdue}
-				<label class="inline-flex cursor-pointer items-center gap-2 text-sm">
-					<Checkbox
-						checked={excludeStaleOverdue}
-						on_checked_change={(checked) => (excludeStaleOverdue = checked === true)}
-					/>
-					<span>{ctx.t('stock.forecast.exclude_stale')}</span>
-				</label>
-			{/if}
 		</Cluster>
 
-		<!-- Historical + Projected Step-Line Chart -->
+		<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+			{#each figures as { label, value } (label)}
+				<Surface tone="subtle" padding="sm" radius="control">
+					<Stack gap="xs">
+						<span class="text-xs text-muted-foreground">{label}</span>
+						<span
+							class={value && BigDecimal.isNegative(value)
+								? 'text-base font-medium tabular-nums text-destructive'
+								: 'text-base font-medium tabular-nums'}
+						>
+							{fmt(value)}
+							{shownUnit}
+						</span>
+					</Stack>
+				</Surface>
+			{/each}
+		</div>
+
+		<Stack gap="xs">
+			<span class="text-xs text-muted-foreground">{ctx.t('stock.forecast.to_buy')}</span>
+			<div class="grid grid-cols-3 gap-2">
+				{#each BUY_DAYS as days (days)}
+					<Surface tone="subtle" padding="sm" radius="control">
+						<Stack gap="xs">
+							<span class="text-xs text-muted-foreground">
+								{ctx.t(`stock.forecast.to_buy_${days}`)}
+							</span>
+							<span class="text-base font-medium tabular-nums">
+								{fmt(supply.known ? supply.toBuy[days] : null)}
+								{shownUnit}
+							</span>
+						</Stack>
+					</Surface>
+				{/each}
+			</div>
+		</Stack>
+
+		{#if supply.short}
+			<Alert.Root variant="destructive" size="sm">
+				<Alert.Description>
+					{ctx.t('stock.forecast.short_banner', {
+						by: fmt(supply.short.by),
+						from: format({ kind: 'date' }, supply.short.from, { locale: ctx.locale }),
+						most: fmt(supply.short.most),
+						unit: shownUnit
+					})}
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
+		{#if supply.lateSales.length > 0}
+			<Alert.Root variant="warning" size="sm">
+				<Alert.Description>
+					{ctx.t('stock.forecast.late_sales_banner', {
+						count: supply.lateSales.length,
+						quantity: total(supply.lateSales),
+						unit: shownUnit
+					})}
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
+		{#if supply.latePurchases.length > 0}
+			<Alert.Root variant="warning" size="sm">
+				<Alert.Description>
+					{ctx.t('stock.forecast.late_purchases_banner', {
+						count: supply.latePurchases.length,
+						quantity: total(supply.latePurchases),
+						unit: shownUnit
+					})}
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
+		{#if unplaced.length > 0}
+			<Alert.Root variant="info" size="sm">
+				<Alert.Description>
+					{ctx.t('stock.forecast.unplaced_banner', {
+						quantity: total(unplaced),
+						unit: shownUnit
+					})}
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
+
 		<Surface tone="card" padding="md" radius="control" class="border border-border">
-			{#if chartData.length > 0}
+			{#if supply.known}
 				<Bound height="18rem">
 					<Chart
 						{ctx}
@@ -453,11 +405,10 @@
 						interpolation="step"
 						of={chartData}
 						x="date"
-						y={['historical', 'projected']}
+						y={['past', 'available', 'needed']}
 						bucket_buttons={false}
 						selected={selectedDate}
 						reference_lines={[
-							{ axis: 'y', value: 0, tone: 'danger', dashed: true },
 							{
 								axis: 'x',
 								value: today,
@@ -467,13 +418,14 @@
 							}
 						]}
 						series_styles={{
-							historical: {
-								label: ctx.t('stock.forecast.historical'),
-								color: 'var(--color-chart-1)'
+							past: { label: ctx.t('stock.forecast.past'), color: 'var(--color-chart-1)' },
+							available: {
+								label: ctx.t('stock.forecast.available'),
+								color: 'var(--color-chart-3)'
 							},
-							projected: {
-								label: ctx.t('stock.forecast.projected'),
-								color: 'var(--color-chart-2)',
+							needed: {
+								label: ctx.t('stock.forecast.needed'),
+								color: 'var(--destructive)',
 								dashed: true
 							}
 						}}
@@ -485,14 +437,17 @@
 			{/if}
 		</Surface>
 
-		<!-- Interactive Movements Ledger -->
 		<Stack gap="sm">
 			<Inline align="center" justify="between" gap="sm">
-				<h4 class="text-sm font-medium">{ctx.t('stock.forecast.movements_title')}</h4>
+				<h4 class="text-sm font-medium">
+					{ctx.t('stock.forecast.movements_title', { unit: shownUnit })}
+				</h4>
 				{#if selectedDate !== null}
 					<Inline align="center" gap="xs">
 						<Badge variant="outline">
-							{ctx.t('stock.forecast.filtered_day', { date: selectedDate })}
+							{ctx.t('stock.forecast.filtered_day', {
+								date: format({ kind: 'date' }, selectedDate, { locale: ctx.locale })
+							})}
 						</Badge>
 						<Button variant="ghost" onclick={() => (selectedDate = null)}>
 							{ctx.t('stock.forecast.show_all_days')}

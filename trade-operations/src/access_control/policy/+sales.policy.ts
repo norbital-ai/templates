@@ -7,7 +7,6 @@ import {
 	ownProfileFields,
 	ownSales,
 	pureLinkUpdate,
-	pureReserveUpdate,
 	review,
 	scopedOrders
 } from '../../lib/order-review.js';
@@ -182,7 +181,7 @@ export default policy({
 				default: { where: own, history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			},
-			// Any line addition, edit or deletion on an existing SO requires manager approval, except pure `reserved` toggles.
+			// Any line addition, edit or deletion on an existing SO requires manager approval.
 			create: {
 				verdict: function* (changes, ctx) {
 					const orders = yield* linesOrders(
@@ -204,7 +203,6 @@ export default policy({
 					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
 						return yield* ctx.refuse('errors.sales_scope');
 					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
-					if (pureReserveUpdate(changes)) return ctx.allow();
 					return yield* review(ctx, 'manager');
 				}
 			},

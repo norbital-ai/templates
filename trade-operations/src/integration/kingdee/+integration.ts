@@ -28,6 +28,7 @@ import { testPurchases } from './purchases.js';
 import { testReceivables } from './receivables.js';
 import { bindings } from './source-bindings.js';
 import { testStockCommitments } from './stock-commitments.js';
+import { testStockHistory } from './stock-history.js';
 import { testStockLotCosts } from './stock-lot-costs.js';
 import { testDeliveryCosts } from './order-source.js';
 import { sourcePage, WRONG_ACCOUNT } from './sql.js';
@@ -141,6 +142,7 @@ export default integration('kingdee', {
 					reason: 'Stock availability requires a verified account identity'
 				});
 			yield* testStockCommitments(ctx, account);
+			yield* testStockHistory(ctx, account);
 		}
 		if (ctx.configuration.stockLotCostAccount?.trim()) {
 			const account = kingdeeStockLotCostAccount(ctx.configuration);

@@ -226,16 +226,6 @@
 						"include"
 					]
 				},
-				"overdue_stale_days": {
-					"default": 30,
-					"kind": "int",
-					"min": 1
-				},
-				"reservation_window_days": {
-					"default": 7,
-					"kind": "int",
-					"min": 1
-				},
 				"stock_fresh_minutes": {
 					"default": 30,
 					"kind": "int",
@@ -1491,15 +1481,6 @@
 					"min": 0,
 					"scale": 3
 				},
-				"reserve_on_approve": {
-					"default": false,
-					"hidden": true,
-					"kind": "bool"
-				},
-				"reserved": {
-					"default": false,
-					"kind": "bool"
-				},
 				"shipped_quantity": {
 					"kind": "decimal",
 					"optional": true,
@@ -1543,12 +1524,6 @@
 					"on": [
 						"remaining_quantity",
 						"order"
-					]
-				},
-				{
-					"on": [
-						"reserved",
-						"product"
 					]
 				}
 			],

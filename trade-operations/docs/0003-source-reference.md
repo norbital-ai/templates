@@ -43,6 +43,7 @@ Outputs fix field visibility. Policies select outputs and scope rows; write colu
 | [source_receivables](../src/data/model/source_receivables/+model.ts)                     | default             | create, update         | kingdee                  |
 | [source_sales_lines](../src/data/model/orders/source_sales_lines/+model.ts)              | default, commercial | create, update         | kingdee, invoice_only    |
 | [source_stock_commitments](../src/data/model/source_stock_commitments/+model.ts)         | default             | create, update         | kingdee                  |
+| [stock_balance_history](../src/data/model/products/stock_balance_history/+model.ts)      | default             | create, update         | kingdee                  |
 | [stock_snapshots](../src/data/model/products/stock_snapshots/+model.ts)                  | default, logistics  | create, update, delete | kingdee                  |
 | [transactions](../src/data/model/orders/transactions/+model.ts)                          | default, logistics  | create, update         | kingdee                  |
 | [user_profiles](../src/data/model/user_profiles/+model.ts)                               | default             | create, update, delete | none                     |

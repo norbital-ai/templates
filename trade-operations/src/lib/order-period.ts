@@ -1,6 +1,6 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Schema } from 'effect';
-import { addDays } from './stock-reservations.js';
+import { addDays } from './stock-on-hand.js';
 
 export const spans = ['all', 'day', 'week', 'month'] as const;
 /** Which sales orders the list shows, by the day each was created: all, or the day, week or month holding `on`. */

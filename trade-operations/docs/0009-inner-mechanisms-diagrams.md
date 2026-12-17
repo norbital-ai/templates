@@ -600,33 +600,30 @@ against `t_Log` on `kis-sales-out-v1`, or post-audit exposure/overdue reconcilia
 
 ## 8. Stock availability, commitments and FIFO lot costing
 
-Warehouse stock availability combines on-hand lot balances (`stock_snapshots`) with open ERP
-commitments (`source_stock_commitments`), while draft order cost warnings use exact uniform-cost
+What is on hand combines lot balances (`stock_snapshots`) with open order lines and the orders only Kingdee
+holds (`source_stock_commitments`), while draft order cost warnings use exact uniform-cost
 receipt lots (`source_lot_costs`) with fail-closed freshness and unit guards.
 
 ```text
-  PER-REGION STOCK AVAILABILITY (stockAvailability, src/app/operations/warehouse/stock-availability.ts)
+  ON HAND BY REGION (src/lib/stock-on-hand.ts)
   ================================================================================
-  +------------------------+          +-------------------------------+
-  | stock_snapshots        |          | source_stock_commitments      |
-  | (SKU, warehouse, lot,  |          | (SKU, region, promised_out,   |
-  |  on_hand, unit, as_of) |          |  promised_in, unit)           |
-  +-----------+------------+          +---------------+---------------+
-              |                                       |
-              | map warehouse -> region =             |
-              |   warehouse.group_code || name        |
-              +-------------------+-------------------+
-                                  v
-              Group by (product, region) [or null if unassigned]:
-                projected = on_hand + promised_in - promised_out
-                short     = (projected < 0)     [rendered as red 'Short' badge]
-                                  |
-                                  v
-              Freshness & unit gate:
-                - Units must match after normalization (exact unit equality)
-                - confirmedAt = now when ledger is connected & feed not in status.failing
-                  (avoids false staleness during quiet zero-change ticks)
-                - Fresh iff |now - confirmedAt| < commercial_settings.stock_fresh_minutes (30m)
+  +------------------+   +--------------------------+   +--------------------------+
+  | stock_snapshots  |   | order_lines on the date  |   | source_stock_commitments |
+  | = Actual         |   | of their batch           |   | (order not held here)    |
+  +--------+---------+   +------------+-------------+   +------------+-------------+
+           |                          |                              |
+           +--------------------------+------------------------------+
+                                      v
+        Per product and region (warehouse.group_code, else the warehouse):
+          past its date      -> needs clearing, counted nowhere
+          today or tomorrow  -> On hand = Actual - sales + purchases
+          later              -> the forecast only
+                                      |
+              +-----------------------+------------------------+
+              v                       v                        v
+        Stock tab row           Forecast: needed        Sales order save: refused
+        (assessSupply)          vs available            when it lowers On hand
+                                (assessSupply)          below zero (checkOnHand)
 
   FIFO & WEIGHTED-AVERAGE LOT COSTING (estimateFifoCost / averageLotCost, src/lib/lot-cost.ts)
   ===========================================================================================

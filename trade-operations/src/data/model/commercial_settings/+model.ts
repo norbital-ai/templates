@@ -16,32 +16,16 @@ export default model('commercial_settings', {
 			kind: 'int',
 			min: 1,
 			default: 30
-		},
-		reservation_window_days: {
-			kind: 'int',
-			min: 1,
-			default: 7
-		},
-		overdue_stale_days: {
-			kind: 'int',
-			min: 1,
-			default: 30
 		}
 	},
 	outputs: {
 		default: { fields: 'all' },
 		logistics: {
-			fields: ['code', 'stock_fresh_minutes', 'reservation_window_days', 'overdue_stale_days']
+			fields: ['code', 'stock_fresh_minutes']
 		}
 	},
 	constraints: { natural_key: { unique: ['code'], import_key: true } },
 	update: {
-		fields: [
-			'freight_treatment',
-			'floor_rule',
-			'stock_fresh_minutes',
-			'reservation_window_days',
-			'overdue_stale_days'
-		]
+		fields: ['freight_treatment', 'floor_rule', 'stock_fresh_minutes']
 	}
 });

@@ -1,8 +1,8 @@
 import { model } from '@norbital-ai/fuselage';
 
 /**
- * Sparse run-length-encoded end-of-day stock balances per `(source, product, region_key)`.
- * Written only when observed `SUM(stock_snapshots.on_hand)` changes for a touched pool.
+ * A product's closing stock per warehouse region, on the days it changed: between two rows the earlier one stands.
+ * The Kingdee read rebuilds the last month from its documents.
  */
 export default model('stock_balance_history', {
 	description: 'models.stock_balance_history.description',

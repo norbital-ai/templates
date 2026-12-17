@@ -1,15 +1,7 @@
 import { logisticsLine } from '../../../../lib/logistics.js';
-import { kingdeeEnded, lineDeletes, pureReserveUpdate } from '../../../../lib/order-review.js';
+import { kingdeeEnded, lineDeletes } from '../../../../lib/order-review.js';
 import { deliveryOn } from '../../../../lib/order-trade.js';
-import {
-	computeOpenQty,
-	DEFAULT_RESERVATION_WINDOW_DAYS,
-	formatQty,
-	isOrderActive,
-	isWithinReservationWindow,
-	validateReservationBatch,
-	type ReservationCandidate
-} from '../../../../lib/stock-reservations.js';
+import { checkOnHand } from '../../../../lib/stock-on-hand.js';
 import { type Id, model, msg, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
@@ -125,7 +117,7 @@ const priced = Effect.fnUntraced(function* (
 		},
 		commercial_settings: {
 			where: { code: { eq: 'default' } },
-			fields: ['floor_rule', 'reservation_window_days'],
+			fields: ['floor_rule'],
 			limit: 1
 		}
 	});
@@ -143,7 +135,6 @@ const priced = Effect.fnUntraced(function* (
 	const groupById = new Map(groups.map((g) => [g.id, g]));
 	const groupByOrderSeq = new Map(groups.map((g) => [`${g.order}:${g.sequence}`, g]));
 	const orderById = new Map(orders.map((o) => [o.id, o]));
-	const windowDays = settings.rows[0]?.reservation_window_days ?? DEFAULT_RESERVATION_WINDOW_DAYS;
 	// the Kingdee read brings lines in as Kingdee holds them
 	const refuseBelow = settings.rows[0]?.floor_rule === 'refuse' && ctx.actor.kind !== 'system';
 	// a sales order's lines are priced against the floors of its warehouse's region
@@ -351,7 +342,16 @@ const priced = Effect.fnUntraced(function* (
 			floor_on: floor?.effective_on ?? null
 		});
 	}
-	return { rows: out, orderById, groupById, groupByOrderSeq, windowDays };
+	return { rows: out, orderById, groupById, groupByOrderSeq };
+});
+
+/** Refuses a sale that promises more for today and tomorrow than is on hand once the whole save stands. */
+const refuseBeyondOnHand = Effect.fnUntraced(function* (
+	ctx: WriteCtx<'order_lines'>,
+	touched: Parameters<typeof checkOnHand>[1]
+) {
+	const refusal = yield* checkOnHand(ctx, touched);
+	if (refusal) return yield* ctx.refuse('errors.not_on_hand', { field: 'quantity', ...refusal });
 });
 
 export default model('order_lines', {
@@ -412,16 +412,6 @@ export default model('order_lines', {
 		line_closed: {
 			kind: 'bool',
 			optional: true
-		},
-		reserved: {
-			kind: 'bool',
-			default: false
-		},
-		// Deferred reservation intent set on Sales Rep SO creation until Manager approval commits it.
-		reserve_on_approve: {
-			kind: 'bool',
-			default: false,
-			hidden: true
 		},
 		unit_price: {
 			kind: 'money',
@@ -504,8 +494,7 @@ export default model('order_lines', {
 				'quantity',
 				'shipped_quantity',
 				'line_closed',
-				'open_qty',
-				'reserved'
+				'open_qty'
 			],
 			order: {
 				fields: [
@@ -544,8 +533,7 @@ export default model('order_lines', {
 	indexes: {
 		search: { text: ['product', 'product_code'] },
 		by_product: { on: ['product'] },
-		by_balance: { on: ['remaining_quantity', 'order'] },
-		by_reserved_product: { on: ['reserved', 'product'] }
+		by_balance: { on: ['remaining_quantity', 'order'] }
 	},
 	// a line created through its order's `'orders.lines'` layer runs this after the order's own `create.transform`
 	create: {
@@ -559,8 +547,6 @@ export default model('order_lines', {
 			...notes,
 			'shipped_quantity',
 			'line_closed',
-			'reserved',
-			'reserve_on_approve',
 			'print_values',
 			'source_entry_id',
 			...derived
@@ -571,20 +557,14 @@ export default model('order_lines', {
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
 			if (
 				ctx.actor.kind !== 'system' &&
-				changes.some(
-					({ set }) =>
-						set.shipped_quantity != null ||
-						set.line_closed != null ||
-						set.reserve_on_approve !== undefined
-				)
+				changes.some(({ set }) => set.shipped_quantity != null || set.line_closed != null)
 			)
 				return yield* ctx.refuse('errors.evidence_sealed');
 			const {
 				rows: computed,
 				orderById,
 				groupById,
-				groupByOrderSeq,
-				windowDays
+				groupByOrderSeq
 			} = yield* priced(
 				ctx,
 				changes.map(({ after: row }) => ({
@@ -599,9 +579,6 @@ export default model('order_lines', {
 				}))
 			);
 
-			const routedForApproval =
-				!ctx.admin && ctx.actor.kind === 'member' && !ctx.policies.includes('manager');
-			const candidates: ReservationCandidate[] = [];
 			const out = [];
 
 			for (let i = 0; i < changes.length; i++) {
@@ -616,73 +593,25 @@ export default model('order_lines', {
 					: after.batch_sequence != null
 						? groupByOrderSeq.get(`${after.order}:${after.batch_sequence}`)
 						: undefined;
-				const deliveryDate = resolvedGroup?.estimated_delivery_date ?? deliveryOn(order) ?? null;
-				const openQty = computeOpenQty({
-					quantity: derivedRow.quantity,
-					shipped_quantity: after.shipped_quantity ?? null,
-					line_closed: after.line_closed ?? false
-				});
-				const active = isOrderActive(order);
-				let reserved = Boolean(set.reserved ?? false);
-				let reserve_on_approve = false;
-
-				if (order.direction === 'purchasing' || !active || !BigDecimal.isPositive(openQty)) {
-					reserved = false;
-					reserve_on_approve = false;
-				} else if (isSync) {
-					if (
-						reserved &&
-						(!order.warehouse ||
-							!deliveryDate ||
-							!isWithinReservationWindow(deliveryDate, ctx.today, windowDays))
-					) {
-						reserved = false;
-					}
-				} else if (reserved) {
-					if (!order.warehouse)
-						return yield* ctx.refuse('errors.warehouse_required_to_reserve', { row: i });
-					if (!deliveryDate || !isWithinReservationWindow(deliveryDate, ctx.today, windowDays))
-						return yield* ctx.refuse('errors.outside_reservation_window', { row: i });
-					if (routedForApproval) {
-						// Sales Rep SO creates wait for Manager approval before committing stock.
-						reserved = false;
-						reserve_on_approve = true;
-					}
-				}
-
-				if (!isSync && reserved) {
-					candidates.push({
-						lineId: after.id,
-						orderId: after.order,
-						ledger: order.ledger,
-						direction: order.direction,
-						active,
-						warehouseId: order.warehouse,
-						product: after.product,
-						unit: derivedRow.unit,
-						deliveryDate,
-						beforeReserved: false,
-						beforeOpenQty: BigDecimal.fromBigInt(0n),
-						afterReserved: true,
-						afterOpenQty: openQty,
-						rowIndex: i
-					});
-				}
-
 				out.push({
 					...set,
 					...(resolvedGroup && !after.group ? { group: resolvedGroup.id } : {}),
 					...(!isSync && set.batch_sequence !== undefined ? { batch_sequence: null } : {}),
 					line_key: set.line_key ?? crypto.randomUUID(),
-					...derivedRow,
-					...(!isSync || set.reserved !== undefined || reserved ? { reserved } : {}),
-					...(!isSync && reserve_on_approve ? { reserve_on_approve } : {})
+					...derivedRow
 				});
 			}
 
-			if (candidates.length > 0) {
-				yield* validateReservationBatch(ctx, candidates, { asOfAct: true });
-			}
+			// what Kingdee brings in stands; a person may not promise more than is on hand for today and tomorrow
+			if (ctx.actor.kind !== 'system')
+				yield* refuseBeyondOnHand(
+					ctx,
+					changes.flatMap(({ after }, row) =>
+						orderById.get(after.order)?.direction === 'sales'
+							? [{ product: after.product, row }]
+							: []
+					)
+				);
 			return out;
 		}
 	},
@@ -696,8 +625,6 @@ export default model('order_lines', {
 			...notes,
 			'shipped_quantity',
 			'line_closed',
-			'reserved',
-			'reserve_on_approve',
 			'print_values',
 			'source_entry_id',
 			...derived
@@ -705,97 +632,6 @@ export default model('order_lines', {
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
-			const routedForApproval =
-				!ctx.admin && ctx.actor.kind === 'member' && !ctx.policies.includes('manager');
-
-			// Fast path: pure `reserved` boolean toggle executes directly without re-running price/floor checks.
-			if (pureReserveUpdate(changes)) {
-				const orderIds = [...new Set(changes.map(({ before }) => before.order))];
-				const groupIds = [
-					...new Set(changes.flatMap(({ before }) => (before.group ? [before.group] : [])))
-				];
-				const { orders, order_groups } = yield* ctx.query({
-					orders: {
-						where: { id: { in: orderIds } },
-						fields: [
-							'archived',
-							'linked',
-							'kingdee',
-							'ledger',
-							'direction',
-							'warehouse',
-							'estimated_delivery_date',
-							'trade'
-						],
-						as_of: 'act',
-						limit: Math.max(1, orderIds.length)
-					},
-					order_groups: {
-						where: { id: { in: groupIds } },
-						fields: ['order', 'estimated_delivery_date'],
-						as_of: 'act',
-						limit: Math.max(1, groupIds.length)
-					}
-				});
-				const orderById = new Map(orders.rows.map((o) => [o.id, o]));
-				const groupById = new Map(order_groups.rows.map((g) => [g.id, g]));
-				const candidates: ReservationCandidate[] = [];
-				const out = [];
-
-				for (let i = 0; i < changes.length; i++) {
-					const change = changes[i];
-					if (!change) continue;
-					const { before, set } = change;
-					const order = orderById.get(before.order);
-					if (!order || order.archived)
-						return yield* ctx.refuse('errors.order_archived', { row: i });
-					if (ctx.actor.kind !== 'system' && set.reserved === true && kingdeeEnded(order))
-						return yield* ctx.refuse('errors.kingdee_ended', { row: i });
-					if (set.reserved === true && order.direction === 'purchasing')
-						return yield* ctx.refuse('errors.po_cannot_reserve', { row: i });
-					const group = before.group ? groupById.get(before.group) : undefined;
-					const deliveryDate = group?.estimated_delivery_date ?? deliveryOn(order) ?? null;
-					const openQty = computeOpenQty(before);
-					const active = isOrderActive(order);
-					const nextReserved =
-						Boolean(set.reserved) &&
-						order.direction === 'sales' &&
-						active &&
-						BigDecimal.isPositive(openQty);
-					if (
-						set.reserved === true &&
-						!BigDecimal.isPositive(openQty) &&
-						ctx.actor.kind !== 'system'
-					)
-						return yield* ctx.refuse('errors.line_closed_cannot_reserve', { row: i });
-					candidates.push({
-						lineId: before.id,
-						orderId: before.order,
-						ledger: order.ledger,
-						direction: order.direction,
-						active,
-						warehouseId: order.warehouse,
-						product: before.product,
-						unit: before.unit,
-						deliveryDate,
-						beforeReserved: before.reserved,
-						beforeOpenQty: openQty,
-						afterReserved: nextReserved,
-						afterOpenQty: openQty,
-						rowIndex: i
-					});
-					out.push({
-						reserved: nextReserved,
-						...(!isSync && before.reserve_on_approve ? { reserve_on_approve: false } : {})
-					});
-				}
-
-				if (!isSync) {
-					yield* validateReservationBatch(ctx, candidates, { asOfAct: true });
-				}
-				return out;
-			}
-
 			if (
 				changes.some(
 					({ before, set }) => set.product !== undefined && set.product !== before.product
@@ -810,26 +646,16 @@ export default model('order_lines', {
 					({ before, set }) =>
 						(set.shipped_quantity !== undefined &&
 							set.shipped_quantity !== before.shipped_quantity) ||
-						(set.line_closed !== undefined && set.line_closed !== before.line_closed) ||
-						(set.reserve_on_approve !== undefined &&
-							set.reserve_on_approve !== before.reserve_on_approve)
+						(set.line_closed !== undefined && set.line_closed !== before.line_closed)
 				)
 			)
 				return yield* ctx.refuse('errors.evidence_sealed');
-
-			// Seal provisional approval rollback hole: approval-gated edits on a reserved line require unreserving first.
-			if (routedForApproval) {
-				const lockedRow = changes.findIndex(({ before }) => before.reserved === true);
-				if (lockedRow >= 0)
-					return yield* ctx.refuse('errors.unreserve_before_edit', { row: lockedRow });
-			}
 
 			const {
 				rows: computed,
 				orderById,
 				groupById,
-				groupByOrderSeq,
-				windowDays
+				groupByOrderSeq
 			} = yield* priced(
 				ctx,
 				changes.map(({ before, set }) => ({
@@ -845,7 +671,6 @@ export default model('order_lines', {
 				}))
 			);
 
-			const candidates: ReservationCandidate[] = [];
 			const out = [];
 
 			for (let i = 0; i < changes.length; i++) {
@@ -859,90 +684,29 @@ export default model('order_lines', {
 					set.batch_sequence != null
 						? groupByOrderSeq.get(`${before.order}:${set.batch_sequence}`)
 						: undefined;
-				const nextGroupId = set.group !== undefined ? set.group : before.group;
-				const group = added ?? (nextGroupId ? groupById.get(nextGroupId) : undefined);
-				const deliveryDate = group?.estimated_delivery_date ?? deliveryOn(order) ?? null;
-				const beforeOpen = computeOpenQty(before);
-				const afterOpen = computeOpenQty({
-					quantity: derivedRow.quantity,
-					shipped_quantity: after.shipped_quantity ?? null,
-					line_closed: after.line_closed ?? false
-				});
-				const active = isOrderActive(order);
-				let nextReserved = set.reserved !== undefined ? Boolean(set.reserved) : before.reserved;
-				let nextReserveOnApprove =
-					set.reserve_on_approve !== undefined
-						? Boolean(set.reserve_on_approve)
-						: before.reserve_on_approve;
-
-				if (order.direction === 'purchasing' || !active || !BigDecimal.isPositive(afterOpen)) {
-					nextReserved = false;
-					nextReserveOnApprove = false;
-				} else if (isSync) {
-					if (
-						nextReserved &&
-						(!order.warehouse ||
-							!deliveryDate ||
-							!isWithinReservationWindow(deliveryDate, ctx.today, windowDays))
-					) {
-						nextReserved = false;
-					}
-				} else if (nextReserved) {
-					if (!deliveryDate || !isWithinReservationWindow(deliveryDate, ctx.today, windowDays)) {
-						if (set.reserved === true) {
-							return yield* ctx.refuse('errors.outside_reservation_window', { row: i });
-						}
-						// Direct manager moving a line into a >7d group auto-clears reservation.
-						nextReserved = false;
-					}
-				}
-
-				if (!isSync && nextReserved) {
-					candidates.push({
-						lineId: before.id,
-						orderId: before.order,
-						ledger: order.ledger,
-						direction: order.direction,
-						active,
-						warehouseId: order.warehouse,
-						product: set.product ?? before.product,
-						unit: derivedRow.unit,
-						deliveryDate,
-						beforeReserved: before.reserved,
-						beforeOpenQty: beforeOpen,
-						afterReserved: nextReserved,
-						afterOpenQty: afterOpen,
-						rowIndex: i
-					});
-				}
-
 				out.push({
 					...set,
 					...(added ? { group: added.id } : {}),
 					...(set.batch_sequence !== undefined ? { batch_sequence: null } : {}),
-					...derivedRow,
-					...(!isSync || set.reserved !== undefined || nextReserved !== before.reserved
-						? { reserved: nextReserved }
-						: {}),
-					...(!isSync && nextReserveOnApprove !== before.reserve_on_approve
-						? { reserve_on_approve: nextReserveOnApprove }
-						: {})
+					...derivedRow
 				});
 			}
 
-			if (candidates.length > 0) {
-				yield* validateReservationBatch(ctx, candidates, { asOfAct: true });
-			}
+			if (ctx.actor.kind !== 'system')
+				yield* refuseBeyondOnHand(
+					ctx,
+					changes.flatMap(({ before, set }, row) =>
+						orderById.get(before.order)?.direction === 'sales' &&
+						(set.quantity !== undefined || set.group !== undefined || set.batch_sequence != null)
+							? [{ product: before.product, row }]
+							: []
+					)
+				);
 			return out;
 		}
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			const routedForApproval =
-				!ctx.admin && ctx.actor.kind === 'member' && !ctx.policies.includes('manager');
-			if (routedForApproval && changes.some(({ before }) => before.reserved === true)) {
-				return yield* ctx.refuse('errors.unreserve_before_edit');
-			}
 			yield* lineDeletes(
 				changes.map(({ before }) => before),
 				ctx

@@ -4,7 +4,6 @@ import {
 	linesOrders,
 	managerWritableOrder,
 	memberOf,
-	pureReserveUpdate,
 	review,
 	scopedOrders,
 	unlinkedOrders
@@ -179,7 +178,6 @@ export default policy({
 					);
 					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
 						return yield* ctx.refuse('errors.manager_own_so_only');
-					if (pureReserveUpdate(changes) && orders.every(anySales)) return ctx.allow();
 					return orders.every(managerWritableOrder(ctx))
 						? ctx.allow()
 						: yield* ctx.refuse('errors.manager_own_so_only');

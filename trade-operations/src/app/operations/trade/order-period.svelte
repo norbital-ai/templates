@@ -4,7 +4,7 @@
 	import { Button, Editor, Icon, SegmentedControl, format } from '@norbital-ai/ui';
 	import { Inline } from '@norbital-ai/ui/layout';
 	import { periodRange, shiftPeriod, spans, type OrderPeriod } from '../../../lib/order-period.js';
-	import { addDays } from '../../../lib/stock-reservations.js';
+	import { addDays } from '../../../lib/stock-on-hand.js';
 
 	let {
 		ctx,

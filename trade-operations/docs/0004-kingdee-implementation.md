@@ -282,12 +282,26 @@ actual signed net receivable (owed, or in credit), and the estimate leaves invoi
 
 ### Stock availability
 
-The Stock tab shows one row per SKU and warehouse region (a warehouse without a region stands alone): on hand
-across the region's lots, promised out, promised in, and projected (on hand plus in less out), marked Short when
-negative. Promised out is Kingdee's own balance of open sales lines, base-unit `FQty - FStockQty` (net of red
-returns), and promised in the same of open purchase lines (`POOrderEntry`); a voided, closed, archived or
-MRP-closed line does not count. Saved orders count before Kingdee audit. The report subtracts each source commitment once. Local orders
-waiting for delivery to Kingdee become part of availability after the source sees them.
+One calculation (`src/lib/stock-on-hand.ts`) feeds the Stock tab, its forecast and the check on every sales order save.
+The Stock tab shows one row per SKU and warehouse region (a warehouse without a region stands alone), the lowest first:
+
+`On hand = Actual − sales due today and tomorrow + purchases due today and tomorrow`
+
+- **Actual** is the region's lots as Kingdee last confirmed them.
+- A sale counts for what is still to ship, on its batch's date, from the moment it is saved. A purchase counts once it is
+  in Kingdee. An order Kingdee holds and the workspace does not counts from `source_stock_commitments`.
+- An order past its date counts nowhere. The tab lists it under **Needs clearing** until it ships or gets a new date.
+
+A sales order save is refused (`errors.not_on_hand`) when, taken as a whole, it lowers On hand and leaves it below zero.
+Purchases and Kingdee's own changes are always taken. Each region covers its own sales. A purchase that names no warehouse
+covers a shortage in any region, and a sale that names none may take what is left in any. Nothing is refused before the
+first stock read, or where units do not convert.
+
+The forecast's past comes from `stock_balance_history`. Every read takes what is in stock now and walks back through the
+audited stock documents of the last month (receipts, deliveries, other issues and receipts, transfers between
+warehouses), so a day's closing is today's stock less everything that moved after it. Nearly half of the documents are
+checked after the day they are dated; one that arrives late corrects the days after its date. A document type whose
+direction has not been verified stops the read.
 
 Set `stockAvailabilityAccount` to the verified database and recovery-fork identity on one ledger
 per account set. The connection test checks the open-order projection and account without loading
@@ -298,9 +312,9 @@ snapshot stores quantities per product and warehouse with the orders behind them
 poll keeps the previous snapshot.
 
 An order line's warehouse comes from its Trade Operations order (KIS order lines name none); an open order
-without one counts under no region. Projected is blank for a feed failing for longer than **Max age of stock data** (Data
-freshness on the Kingdee connection, default 30 minutes), a paused or unverified ledger, a missing feed and
-disagreeing units. The two feeds publish on
+without one counts under no region. On hand is blank before the first stock read and where units disagree. **Stock as of**
+is highlighted once the last read is older than **Max age of stock data** (Data freshness on the Kingdee connection,
+default 30 minutes); the check keeps using that read. The two feeds publish on
 their own schedules. They provide an inventory estimate for planning and can differ while Kingdee
 posts a shipment and the next reads catch up.
 

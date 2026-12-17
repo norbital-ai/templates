@@ -45,11 +45,6 @@ import {
 } from './order-source.js';
 import { sourceEntryIds } from './order-batch.js';
 import {
-	computeOpenQty,
-	DEFAULT_RESERVATION_WINDOW_DAYS,
-	isWithinReservationWindow
-} from '../../lib/stock-reservations.js';
-import {
 	SourceOrderConflict,
 	sourceOrderUuid,
 	submitOrder,
@@ -1017,24 +1012,13 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		localTokenPrefix: LINE_BASIS
 	});
 	if (unchanged && window.quiet) return quietOwnedPage(cursor);
-	const {
-		products: productCount,
-		packagings,
-		commercial_settings: settingsRows
-	} = yield* ctx.query({
+	const { products: productCount, packagings } = yield* ctx.query({
 		products: {
 			where: { source: { eq: instance } },
 			aggregate: { count: true }
 		},
-		packagings: { where: { source: { eq: instance } }, fields: ['external_code'], limit: 1000 },
-		commercial_settings: {
-			where: { code: { eq: 'default' } },
-			fields: ['reservation_window_days'],
-			limit: 1
-		}
+		packagings: { where: { source: { eq: instance } }, fields: ['external_code'], limit: 1000 }
 	});
-	const windowDays =
-		settingsRows.rows[0]?.reservation_window_days ?? DEFAULT_RESERVATION_WINDOW_DAYS;
 	const packagingByCode = new Map(packagings.rows.map((row) => [row.external_code, row.id]));
 	// a waiting order waits on an item or its packaging arriving, or an approval's decision
 	const { retry, close } = window.with(
@@ -1172,7 +1156,6 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		| 'discount_pct'
 		| 'floor_net'
 		| 'floor_on'
-		| 'reserved'
 	>[] = [];
 	const groupByOrderDate = new Map<string, Id<'order_groups'>>();
 	const lineStatus = new Map<string, string | undefined>();
@@ -1210,8 +1193,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 						'unit_price',
 						'discount_pct',
 						'floor_net',
-						'floor_on',
-						'reserved'
+						'floor_on'
 					],
 					limit: 1000
 				}
@@ -1317,19 +1299,6 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			const entryDate = entry.delivery_on ?? source.ordered_on;
 			// a batch not read yet leaves the line outside any, to be read again once it is
 			const matchedGroup = groupByOrderDate.get(`${order.id}\0${entryDate}`) ?? null;
-			const entryOpen = computeOpenQty({
-				quantity: entry.quantity,
-				shipped_quantity: entry.shipped_quantity,
-				line_closed: entry.line_closed
-			});
-			const outsideWindow =
-				ctx.today !== undefined && !isWithinReservationWindow(entryDate, ctx.today, windowDays);
-			const nextReserved =
-				line?.reserved === true &&
-				direction === 'sales' &&
-				!entry.line_closed &&
-				BigDecimal.isPositive(entryOpen) &&
-				!outsideWindow;
 			// the line's own transform prices it; a sync page names every field it writes
 			rows.push({
 				$id: `${id}:${entry.entry}`,
@@ -1339,10 +1308,9 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 						? hash({
 								...entry,
 								group: matchedGroup,
-								reserved: nextReserved,
 								refused: line.revision
 							})
-						: hash([lineVersion(entry, order.currency), matchedGroup, nextReserved]),
+						: hash([lineVersion(entry, order.currency), matchedGroup]),
 				order: order.id,
 				group: matchedGroup,
 				line_key: line?.line_key ?? `kingdee:${entry.entry}`,
@@ -1351,7 +1319,6 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 				quantity: fitScale(entry.quantity, 3),
 				shipped_quantity: fitScale(entry.shipped_quantity, 3),
 				line_closed: entry.line_closed,
-				reserved: nextReserved,
 				unit_price: kept ? line.unit_price : fitScale(price, 4),
 				discount_pct: kept ? line.discount_pct : '0',
 				tax_rate: fitScale(entry.tax_rate, 2),

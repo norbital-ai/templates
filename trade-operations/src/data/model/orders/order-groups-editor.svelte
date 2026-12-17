@@ -46,7 +46,7 @@
 		type Row
 	} from '@norbital-ai/ui';
 	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { addDays } from '../../../lib/stock-reservations.js';
+	import { addDays } from '../../../lib/stock-on-hand.js';
 	import { displayUnit, plainDecimal, qtyToDisplay } from '../../../lib/unit-display.js';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';

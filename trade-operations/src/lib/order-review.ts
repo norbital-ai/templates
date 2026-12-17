@@ -94,17 +94,6 @@ export const pureLinkUpdate = (
 		const keys = Object.keys(set);
 		return !before.linked && keys.length === 1 && keys[0] === 'linked' && set.linked === true;
 	});
-/** Pure line reservation toggle (`reserved` boolean only): executes directly without manager approval. */
-export const pureReserveUpdate = (
-	changes: readonly {
-		readonly set: UpdateInput<'order_lines'>;
-	}[]
-) =>
-	changes.length > 0 &&
-	changes.every(({ set }) => {
-		const keys = Object.keys(set);
-		return keys.length === 1 && keys[0] === 'reserved' && typeof set.reserved === 'boolean';
-	});
 const stepNames = {
 	crc: 'approvals.crc_review',
 	manager: 'approvals.manager_review',

@@ -1,10 +1,7 @@
-import { model, type Id } from '@norbital-ai/fuselage';
+import { model } from '@norbital-ai/fuselage';
 import { logisticsOrderGroup } from '../../../../lib/logistics.js';
 import { kingdeeEnded } from '../../../../lib/order-review.js';
-import {
-	DEFAULT_RESERVATION_WINDOW_DAYS,
-	isWithinReservationWindow
-} from '../../../../lib/stock-reservations.js';
+import { checkOnHand } from '../../../../lib/stock-on-hand.js';
 
 export default model('order_groups', {
 	description: 'models.order_groups.description',
@@ -103,38 +100,20 @@ export default model('order_groups', {
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
 				return changes.map(({ set }) => set);
 			const orderIds = [...new Set(changes.map(({ before }) => before.order))];
-			const groupIds = changes.map(({ before }) => before.id);
-			const { orders, order_lines, commercial_settings } = yield* ctx.query({
+			const { orders } = yield* ctx.query({
 				orders: {
 					where: { id: { in: orderIds } },
 					fields: ['archived', 'linked', 'direction', 'kingdee', 'source_order_key'],
 					as_of: 'act',
 					limit: Math.max(1, orderIds.length)
-				},
-				order_lines: {
-					where: { group: { in: groupIds }, reserved: { eq: true } },
-					fields: ['group', 'revision', 'reserved'],
-					limit: 10_000
-				},
-				commercial_settings: {
-					where: { code: { eq: 'default' } },
-					fields: ['reservation_window_days'],
-					limit: 1
 				}
 			});
 			const orderById = new Map(orders.rows.map((o) => [o.id, o]));
-			const reservedByGroup = Map.groupBy(order_lines.rows, (l) => l.group);
-			const windowDays =
-				commercial_settings.rows[0]?.reservation_window_days ?? DEFAULT_RESERVATION_WINDOW_DAYS;
-			const routedForApproval =
-				!ctx.admin && ctx.actor.kind === 'member' && !ctx.policies.includes('manager');
-
-			const unreserveUpdates: {
-				readonly target: { readonly id: Id<'order_lines'>; readonly revision: number };
-				readonly set: { readonly reserved: false };
+			const moved: {
+				readonly id: (typeof changes)[number]['before']['id'];
+				readonly row: number;
 			}[] = [];
-
-			for (const [row, { before, set, after }] of changes.entries()) {
+			for (const [row, { before, set }] of changes.entries()) {
 				const order = orderById.get(before.order);
 				if (!order || order.archived) return yield* ctx.refuse('errors.order_archived', { row });
 				if (
@@ -151,37 +130,30 @@ export default model('order_groups', {
 						row,
 						field: 'estimated_delivery_date'
 					});
-				if (dateChanged) {
-					const reservedLines = reservedByGroup.get(before.id) ?? [];
-					const movedOutside = !isWithinReservationWindow(
-						after.estimated_delivery_date,
-						ctx.today,
-						windowDays
-					);
-					if (reservedLines.length > 0 && movedOutside) {
-						if (routedForApproval)
-							return yield* ctx.refuse('errors.unreserve_before_edit', {
-								row,
-								field: 'estimated_delivery_date'
-							});
-						for (const line of reservedLines) {
-							unreserveUpdates.push({
-								target: { id: line.id, revision: line.revision },
-								set: { reserved: false }
-							});
-						}
+				if (dateChanged && order.direction === 'sales') moved.push({ id: before.id, row });
+			}
+			// a batch moved into today or tomorrow may not promise more than is on hand once the whole save stands
+			if (moved.length > 0 && ctx.actor.kind !== 'system') {
+				const { order_lines } = yield* ctx.query({
+					order_lines: {
+						where: { group: { in: moved.map(({ id }) => id) } },
+						fields: ['group', 'product'],
+						limit: 10_000
 					}
-				}
+				});
+				const refusal = yield* checkOnHand(
+					ctx,
+					order_lines.rows.flatMap(({ group, product }) =>
+						moved.flatMap(({ id, row }) => (id === group ? [{ product, row }] : []))
+					)
+				);
+				if (refusal)
+					return yield* ctx.refuse('errors.not_on_hand', {
+						field: 'estimated_delivery_date',
+						...refusal
+					});
 			}
-
-			const sets = changes.map(({ set }) => set);
-			if (unreserveUpdates.length > 0) {
-				return {
-					sets,
-					with: { order_lines: { update: unreserveUpdates } }
-				};
-			}
-			return sets;
+			return changes.map(({ set }) => set);
 		}
 	},
 	delete: {

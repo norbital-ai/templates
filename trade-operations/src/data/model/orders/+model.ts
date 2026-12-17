@@ -16,19 +16,7 @@ import {
 	logisticsParty,
 	resolveOrderLogisticsHandlers
 } from '../../../lib/logistics.js';
-import {
-	checkReservationBatch,
-	computeOpenQty,
-	DEFAULT_RESERVATION_WINDOW_DAYS,
-	DEFAULT_STOCK_FRESH_MINUTES,
-	isOrderActive,
-	isStockFeedFresh,
-	isWithinReservationWindow,
-	normalizeUnit,
-	poolKey,
-	regionKeyOf,
-	toBaseQty
-} from '../../../lib/stock-reservations.js';
+import { checkOnHand } from '../../../lib/stock-on-hand.js';
 import { commissionRule, commissionRuleFields } from '../../../lib/commission-expressions.js';
 import {
 	orderMapping,
@@ -488,219 +476,12 @@ export default model('orders', {
 				'purchase_order_no',
 				'print_values',
 				'line_key',
-				'source_entry_id',
-				'reserved',
-				'reserve_on_approve'
+				'source_entry_id'
 			]
 		},
 		filled: { fields: ['ledger'], lines: { fields: ['unit_price', 'tax_rate'] } },
 		transform: function* (changes, ctx) {
-			if (ctx.approving) {
-				// On Manager approval of a routed Sales Rep order create, commit deferred `reserve_on_approve`
-				// lines that still fit `Actual - Committed >= open_qty` inside the reservation window.
-				const activeSales = changes
-					.map(({ after }) => after)
-					.filter((o) => o.direction === 'sales' && isOrderActive(o));
-				if (activeSales.length === 0) return changes.map(({ set }) => set);
-				const activeOrderIds = activeSales.map((o) => o.id);
-				const { order_lines: pendingLines, order_groups: orderGroups } = yield* ctx.query({
-					order_lines: {
-						where: { order: { in: activeOrderIds }, reserve_on_approve: { eq: true } },
-						fields: [
-							'order',
-							'group',
-							'product',
-							'unit',
-							'quantity',
-							'shipped_quantity',
-							'line_closed',
-							'revision',
-							'created_at'
-						],
-						limit: 10_000
-					},
-					order_groups: {
-						where: { order: { in: activeOrderIds } },
-						fields: ['order', 'estimated_delivery_date'],
-						limit: 10_000
-					}
-				});
-				if (pendingLines.rows.length === 0) return changes.map(({ set }) => set);
-				const orderById = new Map(activeSales.map((o) => [o.id, o]));
-				const groupById = new Map(orderGroups.rows.map((g) => [g.id, g]));
-				const ledgerIds = [
-					...new Set(activeSales.flatMap((o) => (o.ledger !== undefined ? [o.ledger] : [])))
-				];
-				if (ledgerIds.length === 0) return changes.map(({ set }) => set);
-				const productIds = [...new Set(pendingLines.rows.map((l) => l.product))];
-				const { commercial_settings, sys_integration, warehouses, products } = yield* ctx.query({
-					commercial_settings: {
-						where: { code: { eq: 'default' } },
-						fields: ['stock_fresh_minutes', 'reservation_window_days'],
-						limit: 1
-					},
-					sys_integration: {
-						where: { id: { in: ledgerIds }, integration: { eq: 'kingdee' } },
-						fields: ['active', 'status'],
-						limit: Math.max(1, ledgerIds.length)
-					},
-					warehouses: {
-						where: { source: { in: ledgerIds } },
-						fields: ['source', 'group_code'],
-						limit: 10_000
-					},
-					products: {
-						where: { id: { in: productIds } },
-						fields: ['unit'],
-						limit: Math.max(1, productIds.length)
-					}
-				});
-				const windowDays =
-					commercial_settings.rows[0]?.reservation_window_days ?? DEFAULT_RESERVATION_WINDOW_DAYS;
-				const freshMinutes =
-					commercial_settings.rows[0]?.stock_fresh_minutes ?? DEFAULT_STOCK_FRESH_MINUTES;
-				const ledgerById = new Map(sys_integration.rows.map((l) => [l.id, l]));
-				const warehouseById = new Map(warehouses.rows.map((w) => [w.id, w]));
-				const productUnitById = new Map(products.rows.map((p) => [p.id, p.unit]));
-				const whByPoolRegion = new Map<string, Id<'warehouses'>[]>();
-				for (const w of warehouses.rows) {
-					const rk = regionKeyOf(w);
-					if (!rk) continue;
-					const k = JSON.stringify([w.source, rk]);
-					const list = whByPoolRegion.get(k) ?? [];
-					list.push(w.id);
-					whByPoolRegion.set(k, list);
-				}
-				const { stock_snapshots, order_lines: existingReserved } = yield* ctx.query({
-					stock_snapshots: {
-						where: { source: { in: ledgerIds }, product: { in: productIds } },
-						fields: ['source', 'product', 'warehouse', 'on_hand', 'unit'],
-						limit: 10_000
-					},
-					order_lines: {
-						where: { product: { in: productIds }, reserved: { eq: true } },
-						fields: ['order', 'product', 'unit', 'quantity', 'shipped_quantity', 'line_closed'],
-						order: { fields: ['ledger', 'direction', 'warehouse', 'archived', 'kingdee'] },
-						limit: 10_000
-					}
-				});
-
-				// Build per-pool actual and committed maps.
-				const zero = BigDecimal.fromBigInt(0n);
-				const poolState = new Map<
-					string,
-					{ unit: string; actual: BigDecimal.BigDecimal; committed: BigDecimal.BigDecimal } | null
-				>();
-				const getPool = (ledger: Id<'sys_integration'>, product: Id<'products'>, rk: string) => {
-					const pk = poolKey(ledger, product, rk);
-					if (poolState.has(pk)) return poolState.get(pk) ?? null;
-					const whSet = new Set<string>(whByPoolRegion.get(JSON.stringify([ledger, rk])) ?? []);
-					const lots = stock_snapshots.rows.filter(
-						(s) => s.source === ledger && s.product === product && whSet.has(s.warehouse)
-					);
-					const units = new Set(
-						lots.length > 0
-							? lots.map((l) => normalizeUnit(l.unit ?? productUnitById.get(product)))
-							: [normalizeUnit(productUnitById.get(product))]
-					);
-					const poolUnit =
-						units.size === 1 && !units.has(null)
-							? (lots[0]?.unit ?? productUnitById.get(product) ?? null)
-							: null;
-					if (!poolUnit) {
-						poolState.set(pk, null);
-						return null;
-					}
-					let actual = zero;
-					for (const lot of lots) {
-						const q = toBaseQty(lot.on_hand, lot.unit ?? poolUnit, poolUnit);
-						if (q === null) {
-							poolState.set(pk, null);
-							return null;
-						}
-						actual = BigDecimal.sum(actual, q);
-					}
-					let committed = zero;
-					for (const line of existingReserved.rows) {
-						if (!line.order || line.order.ledger !== ledger || line.order.direction !== 'sales')
-							continue;
-						if (!isOrderActive(line.order)) continue;
-						if (
-							regionKeyOf(
-								line.order.warehouse ? warehouseById.get(line.order.warehouse) : undefined
-							) !== rk
-						)
-							continue;
-						const open = computeOpenQty(line);
-						if (!BigDecimal.isPositive(open)) continue;
-						const q = toBaseQty(open, line.unit, poolUnit);
-						if (q === null) {
-							poolState.set(pk, null);
-							return null;
-						}
-						committed = BigDecimal.sum(committed, q);
-					}
-					const state = { unit: poolUnit, actual, committed };
-					poolState.set(pk, state);
-					return state;
-				};
-
-				const sorted = [...pendingLines.rows].sort((a, b) => {
-					const da =
-						(a.group ? groupById.get(a.group)?.estimated_delivery_date : undefined) ??
-						deliveryOn(orderById.get(a.order)) ??
-						'9999-12-31';
-					const db =
-						(b.group ? groupById.get(b.group)?.estimated_delivery_date : undefined) ??
-						deliveryOn(orderById.get(b.order)) ??
-						'9999-12-31';
-					return da === db ? a.created_at.localeCompare(b.created_at) : da.localeCompare(db);
-				});
-
-				const updates: {
-					readonly target: { readonly id: Id<'order_lines'>; readonly revision: number };
-					readonly set: { readonly reserved: boolean; readonly reserve_on_approve: false };
-				}[] = [];
-
-				for (const line of sorted) {
-					const order = orderById.get(line.order);
-					const date =
-						(line.group ? groupById.get(line.group)?.estimated_delivery_date : undefined) ??
-						deliveryOn(order) ??
-						null;
-					const rk = order?.warehouse ? regionKeyOf(warehouseById.get(order.warehouse)) : null;
-					const open = computeOpenQty(line);
-					let canReserve = false;
-					if (
-						order &&
-						order.ledger !== undefined &&
-						rk &&
-						date &&
-						BigDecimal.isPositive(open) &&
-						isWithinReservationWindow(date, ctx.today, windowDays) &&
-						isStockFeedFresh(ledgerById.get(order.ledger), freshMinutes, ctx.now)
-					) {
-						const pool = getPool(order.ledger, line.product, rk);
-						const needed = pool ? toBaseQty(open, line.unit, pool.unit) : null;
-						if (pool && needed !== null) {
-							const nextCommitted = BigDecimal.sum(pool.committed, needed);
-							if (!BigDecimal.isGreaterThan(nextCommitted, pool.actual)) {
-								pool.committed = nextCommitted;
-								canReserve = true;
-							}
-						}
-					}
-					updates.push({
-						target: { id: line.id, revision: line.revision },
-						set: { reserved: canReserve, reserve_on_approve: false }
-					});
-				}
-
-				return {
-					sets: changes.map(({ set }) => set),
-					on_approved: { order_lines: { update: updates } }
-				};
-			}
+			if (ctx.approving) return changes.map(({ set }) => set);
 			// the Kingdee read brings an SO created there in as it stands
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
 				return changes.map(({ set }) => set);
@@ -912,9 +693,7 @@ export default model('orders', {
 				'tax_rate',
 				'packaging',
 				'purchase_order_no',
-				'print_values',
-				'reserved',
-				'reserve_on_approve'
+				'print_values'
 			]
 		},
 		transform: function* (changes, ctx) {
@@ -934,12 +713,12 @@ export default model('orders', {
 				)
 			)
 				return yield* ctx.refuse('errors.evidence_sealed');
-			// a remark or archive change reads no party or warehouse; archiving still checks reserved lines
+			// a remark or archive change reads no party or warehouse; an order brought back counts its lines again
 			const priced = changes.filter(({ set }) => !metadataOnly(set));
 			const ids = [
 				...new Set([
 					...priced.map((c) => c.before.id),
-					...changes.filter(({ set }) => set.archived === true).map((c) => c.before.id)
+					...changes.filter(({ set }) => set.archived === false).map((c) => c.before.id)
 				])
 			];
 			const movedOwnerIds = [
@@ -1034,7 +813,6 @@ export default model('orders', {
 								'unit_price',
 								'shipped_quantity',
 								'line_closed',
-								'reserved',
 								'discount_pct',
 								'tax_rate'
 							]
@@ -1141,7 +919,8 @@ export default model('orders', {
 				products.rows.filter((row) => row.active).map((row) => row.id)
 			);
 			const transformed = [];
-			const warehouseRevalidate: Parameters<typeof checkReservationBatch>[1][number][] = [];
+			// sales whose goods would come from another region, or that come back from the archive
+			const restocked: Parameters<typeof checkOnHand>[1][number][] = [];
 			for (const [rowIndex, { before: old, set: input, after }] of changes.entries()) {
 				if (
 					input.kingdee !== undefined ||
@@ -1174,12 +953,11 @@ export default model('orders', {
 				if (old.archived && Object.keys(input).some((key) => key !== 'archived'))
 					return yield* ctx.refuse('errors.order_archived');
 				if (input.archived === true && !metadata) return yield* ctx.refuse('errors.order_archived');
-				if (input.archived === true && (byOrder.get(old.id) ?? []).some((l) => l.reserved))
-					return yield* ctx.refuse('errors.unreserve_before_edit', {
-						row: rowIndex,
-						field: 'archived'
-					});
 				if (metadata) {
+					if (old.archived && input.archived === false && old.direction === 'sales')
+						restocked.push(
+							...(byOrder.get(old.id) ?? []).map(({ product }) => ({ product, row: rowIndex }))
+						);
 					transformed.push(input);
 					continue;
 				}
@@ -1242,42 +1020,8 @@ export default model('orders', {
 				if (own.some((line) => line.group && dropped.has(line.group) && !leaving.has(line.id)))
 					return yield* ctx.refuse('errors.group_has_lines', { row: rowIndex });
 				const movedWarehouse = after.warehouse !== old.warehouse;
-				const reservedOwn = own.filter((l) => l.reserved);
-				const oldRegionKey = old.warehouse ? regionKeyOf(byWarehouse.get(old.warehouse)) : null;
-				const newRegionKey = after.warehouse ? regionKeyOf(warehouse) : null;
-				if (movedWarehouse && reservedOwn.length > 0) {
-					if (routedForApproval)
-						return yield* ctx.refuse('errors.unreserve_before_edit', {
-							row: rowIndex,
-							field: 'warehouse'
-						});
-					if (after.warehouse !== null && newRegionKey !== oldRegionKey) {
-						for (const line of reservedOwn) {
-							const open = computeOpenQty(line);
-							warehouseRevalidate.push({
-								lineId: line.id,
-								orderId: old.id,
-								ledger: admitted.source,
-								direction: old.direction,
-								active: isOrderActive(after),
-								warehouseId: after.warehouse,
-								product: line.product,
-								unit: line.unit,
-								deliveryDate:
-									(line.group ? groupDateById.get(line.group) : undefined) ??
-									deliveryOn(after) ??
-									null,
-								beforeReserved: false,
-								beforeOpenQty: BigDecimal.fromBigInt(0n),
-								afterReserved: true,
-								afterOpenQty: open,
-								rowIndex
-							});
-						}
-					}
-				}
-				const clearingWarehouse =
-					movedWarehouse && after.warehouse === null && reservedOwn.length > 0;
+				if (movedWarehouse && old.direction === 'sales')
+					restocked.push(...own.map(({ product }) => ({ product, row: rowIndex })));
 				const movedParty = after.party !== old.party;
 				const movedTerms = after.payment_terms !== old.payment_terms;
 				const movedTradeKind = old.trade.kind !== after.trade.kind;
@@ -1328,19 +1072,12 @@ export default model('orders', {
 								lines: {
 									...input.lines,
 									update: [
-										...(input.lines?.update ?? []).map((u) =>
-											clearingWarehouse && reservedOwn.some((l) => l.id === u.target.id)
-												? { ...u, set: { ...u.set, reserved: false } }
-												: u
-										),
+										...(input.lines?.update ?? []),
 										...own
 											.filter((l) => !input.lines?.update?.some((u) => u.target.id === l.id))
 											.map((l) => ({
 												target: { id: l.id, revision: l.revision },
-												set: {
-													quantity: l.quantity,
-													...(clearingWarehouse && l.reserved ? { reserved: false } : {})
-												}
+												set: { quantity: l.quantity }
 											}))
 									]
 								}
@@ -1438,44 +1175,15 @@ export default model('orders', {
 					commission: commissionRule(rules.rows, old.currency, old.ordered_on)
 				});
 			}
-			if (warehouseRevalidate.length > 0) {
-				const refusal = yield* checkReservationBatch(ctx, warehouseRevalidate, { asOfAct: false });
-				if (refusal) {
-					if (refusal.key === 'errors.insufficient_stock_to_reserve') {
-						return yield* ctx.refuse(refusal.key, { row: refusal.row, values: refusal.values });
-					}
-					return yield* ctx.refuse(refusal.key, { row: refusal.row });
-				}
+			if (restocked.length > 0 && ctx.actor.kind !== 'system') {
+				const refusal = yield* checkOnHand(ctx, restocked);
+				if (refusal)
+					return yield* ctx.refuse('errors.not_on_hand', { field: 'warehouse', ...refusal });
 			}
 			return transformed;
 		},
 		effect: function* (changes, ctx) {
 			if (ctx.event.kind !== 'write') return;
-			// Clear reservations on any sales order that just became voided or closed (including via Kingdee sync).
-			const deactivatedIds = changes
-				.filter(
-					({ before, after }) => before.active && !after.active && after.direction === 'sales'
-				)
-				.map(({ after }) => after.id);
-			if (deactivatedIds.length > 0) {
-				const { order_lines } = yield* ctx.query({
-					order_lines: {
-						where: { order: { in: deactivatedIds }, reserved: { eq: true } },
-						fields: ['revision'],
-						limit: 10_000
-					}
-				});
-				if (order_lines.rows.length > 0) {
-					yield* ctx
-						.act({
-							'order_lines.update': order_lines.rows.map((line) => ({
-								target: { id: line.id, revision: line.revision },
-								set: { reserved: false }
-							}))
-						})
-						.pipe(Effect.catchTag('ActConflict', () => Effect.void));
-				}
-			}
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
 			const linkedSales = changes.filter(
 				({ before, after }) =>

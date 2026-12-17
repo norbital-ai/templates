@@ -2,9 +2,18 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Effect, Schema } from 'effect';
-	import { Dialog, open_record, sum_money, Table, Tabs, type Row } from '@norbital-ai/ui';
+	import {
+		Badge,
+		Button,
+		Dialog,
+		open_record,
+		sum_money,
+		Table,
+		Tabs,
+		type Row
+	} from '@norbital-ai/ui';
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
-	import { AppShell } from '@norbital-ai/ui/layout';
+	import { AppShell, Inline } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import {
 		kingdeeIntegrationRead,
@@ -27,7 +36,8 @@
 	import OrderPeriodBar from './order-period.svelte';
 	import OrderLinesSubtable, {
 		inlineGroupCodeOf,
-		inlineLinesOf
+		inlineLinesOf,
+		isLateOrder
 	} from './order-lines-subtable.svelte';
 
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
@@ -98,6 +108,7 @@
 						limit: 200
 					},
 					'lines.packaging': { fields: ['name'] },
+					'lines.group': { fields: ['estimated_delivery_date'] },
 					transactions: {
 						where: { kind: { eq: 'delivery' }, status: { eq: 'issued' } },
 						fields: ['items', 'source_updated_at'],
@@ -118,7 +129,8 @@
 						order_by: [{ created_at: 'asc' }, { id: 'asc' }],
 						limit: 200
 					},
-					'lines.packaging': { fields: ['name'] }
+					'lines.packaging': { fields: ['name'] },
+					'lines.group': { fields: ['estimated_delivery_date'] }
 				}
 	);
 	// the sales list's period stays with the viewer; it starts with every order
@@ -129,6 +141,7 @@
 		{ schema: OrderPeriod }
 	);
 	const salesRange = $derived(periodRange(period.current, day.today));
+	let lateOnly = $state(false);
 	let salesPageRows = $state.raw<readonly Row[]>([]);
 	const salesProductIds = $derived(
 		commercial && ctx.catalog?.pricing_floors
@@ -279,7 +292,12 @@
 </script>
 
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
-	<OrderStatusBadge {ctx} {row} />
+	<Inline align="center" gap="xs">
+		<OrderStatusBadge {ctx} {row} />
+		{#if isLateOrder(row, day.today)}
+			<Badge variant="destructive">{ctx.t('orders.groups.late')}</Badge>
+		{/if}
+	</Inline>
 {/snippet}
 {#snippet balanceCell({ row }: { row: Row })}
 	{#if !row['linked'] || !row['active'] || !row['line_count']}
@@ -292,7 +310,17 @@
 		<span class="tabular-nums">{String(row['open_line_count'])} / {String(row['line_count'])}</span>
 	{/if}
 {/snippet}
+{#snippet lateToggle()}
+	<Button
+		variant={lateOnly ? 'default' : 'outline'}
+		aria-pressed={lateOnly}
+		onclick={() => (lateOnly = !lateOnly)}
+	>
+		{ctx.t('orders.groups.late')}
+	</Button>
+{/snippet}
 {#snippet salesPeriod()}
+	{@render lateToggle()}
 	<OrderPeriodBar {ctx} period={period.current} on_change={(next) => (period.current = next)} />
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
@@ -313,6 +341,16 @@
 			direction: { eq: direction },
 			...(direction === 'sales' && salesRange
 				? { ordered_on: { gte: salesRange.from, lt: salesRange.until } }
+				: {}),
+			...(lateOnly
+				? {
+						lines: {
+							some: {
+								open_qty: { gt: '0' },
+								group: { is: { estimated_delivery_date: { lt: day.today } } }
+							}
+						}
+					}
 				: {})
 		}}
 		initial_filter={{ active: { eq: true } }}
@@ -350,7 +388,7 @@
 				direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'
 			),
 			new: canCreate(direction) ? () => newOrder(direction) : false,
-			...(direction === 'sales' ? { trailing: salesPeriod } : {}),
+			trailing: direction === 'sales' ? salesPeriod : lateToggle,
 			actions: [
 				...(canSync
 					? [

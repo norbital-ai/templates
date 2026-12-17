@@ -1,23 +1,24 @@
-import { PlainDate, type Id, type ReadAnswer } from '@norbital-ai/fuselage';
-import { BigDecimal, DateTime, Duration } from 'effect';
-import { confirmedAt, feeds, type Ledger } from '../../../integration/kingdee/connection-status.js';
+import type { Id, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
+import { BigDecimal, Duration } from 'effect';
+import { confirmedAt, feeds } from '../../../integration/kingdee/connection-status.js';
 import {
-	buildDailyStockCurve,
-	DEFAULT_OVERDUE_STALE_DAYS,
-	DEFAULT_RESERVATION_WINDOW_DAYS,
+	assessSupply,
 	DEFAULT_STOCK_FRESH_MINUTES,
 	formatQty,
+	kingdeeOnlyLines,
 	normalizeUnit,
 	regionKeyOf,
 	regionLabelOf,
 	toBaseQty,
-	type ScheduleLineInput
-} from '../../../lib/stock-reservations.js';
+	type OpenLine
+} from '../../../lib/stock-on-hand.js';
+
+/** How far ahead the table looks for the first day a product runs short. */
+const HORIZON_DAYS = 30;
 
 /**
- * 3-axis stock availability read: physical `stock_snapshots` (Actual) + price-free `order_lines`
- * (`schedule` output) for Committed reservations and 30-day daily projected curves.
- * `stock_balance_history` is intentionally NOT read here — it lazy-loads only when a row is tapped.
+ * Stock by product and warehouse, and every open sales and purchase line. `stock_balance_history` is read only once a
+ * row is opened.
  */
 export const stockAvailabilityRead = {
 	sys_integration: {
@@ -30,7 +31,7 @@ export const stockAvailabilityRead = {
 	},
 	commercial_settings: {
 		where: { code: { eq: 'default' } },
-		fields: ['stock_fresh_minutes', 'reservation_window_days', 'overdue_stale_days'],
+		fields: ['stock_fresh_minutes'],
 		limit: 1
 	},
 	warehouses: { fields: ['source', 'name', 'group_code', 'group_name', 'active'], limit: 10000 },
@@ -44,20 +45,7 @@ export const stockAvailabilityRead = {
 			open_qty: { gt: '0' },
 			order: { is: { active: { eq: true } } }
 		},
-		fields: [
-			'order',
-			'group',
-			'product',
-			'product_code',
-			'product_name',
-			'unit',
-			'quantity',
-			'shipped_quantity',
-			'line_closed',
-			'open_qty',
-			'reserved',
-			'created_at'
-		],
+		fields: ['order', 'group', 'product', 'unit', 'open_qty', 'created_at'],
 		order: {
 			fields: [
 				'number',
@@ -65,8 +53,6 @@ export const stockAvailabilityRead = {
 				'ledger',
 				'warehouse',
 				'linked',
-				'archived',
-				'active',
 				'owner',
 				'owner_name',
 				'ordered_on',
@@ -97,303 +83,194 @@ export const salesStockAvailabilityRead = {
 
 export type StockAvailabilityAnswer = ReadAnswer<typeof logisticsStockAvailabilityRead>;
 type Product = StockAvailabilityAnswer['products']['rows'][number];
-type Warehouse = StockAvailabilityAnswer['warehouses']['rows'][number];
 type Lot = StockAvailabilityAnswer['stock_snapshots']['rows'][number]['key'] & {
 	readonly on_hand: string;
 };
-type ScheduleRow = StockAvailabilityAnswer['order_lines']['rows'][number];
 
 const ZERO = BigDecimal.fromBigInt(0n);
 
-export type StockAvailabilityRow = {
-	readonly $id: string;
-	readonly source_id: Id<'sys_integration'>;
-	readonly product_id: Id<'products'>;
+export type StockFigures = {
+	readonly unit: string | null;
+	/** Physically in stock, as Kingdee last confirmed it; `null` before the first read or where units do not convert. */
+	readonly actual: string | null;
+	readonly sales_in_window: string | null;
+	readonly purchases_in_window: string | null;
+	readonly on_hand: string | null;
+	readonly short_from: PlainDate | null;
+	/** The most it is short by within the horizon. */
+	readonly short_by: string | null;
+	/** Sales whose date has passed with goods still to ship. */
+	readonly late_count: number;
+	readonly late_quantity: string | null;
+	readonly lines: readonly OpenLine[];
+};
+/** One warehouse region's part; a `null` key holds the orders that name no warehouse. */
+export type RegionStock = StockFigures & {
 	readonly region_key: string | null;
-	readonly region_code: string | null;
 	readonly region: string | null;
-	readonly active: boolean;
+};
+/** One product: its figures over all regions together, and each region's own. */
+export type ProductStock = StockFigures & {
+	readonly $id: Id<'products'>;
+	readonly source_id: Id<'sys_integration'>;
 	readonly product: string;
 	readonly code: string;
-	readonly unit: string | null;
-	readonly on_hand: string | null;
-	readonly committed: string | null;
-	readonly free_now: string | null;
-	readonly low_30d: string | null;
-	readonly low_30d_date: ReturnType<typeof PlainDate.make> | null;
-	readonly unreserved_7d_count: number;
-	readonly unreserved_7d_qty: string | null;
-	readonly over_committed: boolean;
-	readonly short: boolean;
-	readonly needs_attention: boolean;
-	readonly ledger: string;
 	readonly stock_as_of: string | null;
 	readonly stock_fresh: boolean;
-	readonly window_days: number;
-	readonly stale_days: number;
-	readonly schedule_lines: readonly ScheduleLineInput[];
-	readonly unassigned_lines: readonly ScheduleLineInput[];
+	readonly regions: readonly RegionStock[];
 };
 
-/**
- * Computes the 3-axis inventory summary per `(source, product, region_key)`:
- * - **Actual:** `SUM(stock_snapshots.on_hand)`
- * - **Committed:** `SUM(open_qty)` of approved active reserved SO lines inside `<= today + windowDays`
- * - **Free Now:** `Actual - Committed`
- * - **30d Proj. Low:** minimum daily `Projected(t)` across `[today, today + 30d]`
- */
+/** What is on hand of every product, in all and in each region. */
 export function stockAvailability(
 	answer: StockAvailabilityAnswer,
-	now: number
-): readonly StockAvailabilityRow[] {
-	const settings = answer.commercial_settings.rows[0];
-	const freshMinutes = settings?.stock_fresh_minutes ?? DEFAULT_STOCK_FRESH_MINUTES;
-	const windowDays = settings?.reservation_window_days ?? DEFAULT_RESERVATION_WINDOW_DAYS;
-	const staleDays = settings?.overdue_stale_days ?? DEFAULT_OVERDUE_STALE_DAYS;
-	const freshness = Duration.toMillis(Duration.minutes(freshMinutes));
-	const today = PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.makeUnsafe(now)));
-
-	const ledgers = new Map<string, Ledger & { readonly name?: string }>(
-		answer.sys_integration.rows.map((row) => [row.id, row])
+	/** The workspace's own day, as the save check counts it. */
+	{ today, now }: { readonly today: PlainDate; readonly now: number }
+): readonly ProductStock[] {
+	const freshness = Duration.toMillis(
+		Duration.minutes(
+			answer.commercial_settings.rows[0]?.stock_fresh_minutes ?? DEFAULT_STOCK_FRESH_MINUTES
+		)
 	);
-	const confirmed = (source: string, feed: (typeof feeds)[keyof typeof feeds]) => {
-		const ledger = ledgers.get(source);
-		return ledger ? confirmedAt(ledger, feed) : null;
-	};
-	const fresh = (date: string | null) =>
-		date !== null && Math.abs(now - Date.parse(date)) < freshness;
-
+	const ledgers = new Map(answer.sys_integration.rows.map((row) => [row.id, row]));
 	const warehouses = answer.warehouses.rows;
-	const warehouseById = new Map<string, Warehouse>(warehouses.map((w) => [w.id, w]));
-	const activeRegionKeys = new Set<string>();
-	for (const w of warehouses) {
-		const rk = regionKeyOf(w);
-		if (rk && w.active) activeRegionKeys.add(rk);
-	}
+	const regionOf = new Map<string, string | null>(warehouses.map((w) => [w.id, regionKeyOf(w)]));
+	const regionFor = (warehouse: string | null | undefined) =>
+		warehouse ? (regionOf.get(warehouse) ?? null) : null;
 
-	const productsById = new Map<string, Product>(answer.products.rows.map((p) => [p.id, p]));
-	const productsByCode = new Map<string, Product>(
+	const productsById = new Map(answer.products.rows.map((p) => [p.id, p]));
+	const productsByCode = new Map(
 		answer.products.rows.map((p) => [JSON.stringify([p.source, p.external_code]), p])
 	);
-
-	type Bucket = {
-		readonly product: Product;
-		readonly lots: Lot[];
-		readonly linesByRegion: Map<string | null, ScheduleLineInput[]>;
-	};
-	const buckets = new Map<string, Bucket>();
-	const ensureBucket = (product: Product) => {
-		const id = JSON.stringify([product.source, product.id]);
-		const existing = buckets.get(id);
-		if (existing) return existing;
-		const created: Bucket = { product, lots: [], linesByRegion: new Map() };
-		buckets.set(id, created);
-		return created;
+	type Region = { readonly lots: Lot[]; readonly lines: OpenLine[] };
+	const held = new Map<Product, Map<string | null, Region>>();
+	const at = (product: Product, region: string | null) => {
+		const regions = held.get(product) ?? new Map<string | null, Region>();
+		held.set(product, regions);
+		const found = regions.get(region) ?? { lots: [], lines: [] };
+		regions.set(region, found);
+		return found;
 	};
 
-	const lots: Lot[] = answer.stock_snapshots.rows.map(({ key, sum }) => ({
-		...key,
-		on_hand: sum?.on_hand ?? '0'
-	}));
-	const listedSources = new Set<string>(lots.map((l) => l.source));
-	for (const lot of lots) {
-		const product = productsById.get(lot.product);
-		if (product?.source === lot.source) ensureBucket(product).lots.push(lot);
+	const listed = new Set(answer.stock_snapshots.rows.map(({ key }) => key.source));
+	for (const { key, sum } of answer.stock_snapshots.rows) {
+		const product = productsById.get(key.product);
+		if (product?.source === key.source)
+			at(product, regionFor(key.warehouse)).lots.push({ ...key, on_hand: sum?.on_hand ?? '0' });
 	}
+	for (const { id, order, group, open_qty, unit, created_at, product: code } of answer.order_lines
+		.rows) {
+		const product = productsById.get(code);
+		if (!product || !order || !open_qty || order.ledger !== product.source) continue;
+		at(product, regionFor(order.warehouse)).lines.push({
+			lineId: id,
+			orderId: order.id,
+			orderNumber: order.number,
+			direction: order.direction,
+			linked: order.linked,
+			ownerId: order.owner,
+			ownerName: order.owner_name ?? null,
+			batchLabel: group ? (group.label ?? `B${group.sequence}`) : '',
+			date:
+				group?.estimated_delivery_date ??
+				order.estimated_delivery_date ??
+				order.ordered_on ??
+				today,
+			openQty: open_qty,
+			unit,
+			createdAt: created_at,
+			warehouseId: order.warehouse ?? null
+		});
+	}
+	for (const { source, entries, observed_at } of answer.source_stock_commitments.rows)
+		for (const line of kingdeeOnlyLines(entries)) {
+			const product = productsByCode.get(JSON.stringify([source?.id, line.product_code]));
+			if (!product) continue;
+			at(product, regionFor(line.warehouse)).lines.push({
+				lineId: `kingdee:${line.direction}:${line.reference}:${line.date}`,
+				orderId: '',
+				orderNumber: line.reference,
+				direction: line.direction,
+				linked: true,
+				ownerId: '',
+				ownerName: 'Kingdee',
+				batchLabel: '',
+				date: line.date,
+				openQty: line.quantity,
+				unit: line.unit ?? product.unit ?? '',
+				createdAt: observed_at,
+				warehouseId: line.warehouse
+			});
+		}
 
-	const toScheduleLine = (
-		row: ScheduleRow
-	): { rk: string | null; line: ScheduleLineInput } | null => {
-		if (!row.order || !row.open_qty) return null;
-		const deliveryDate =
-			row.group?.estimated_delivery_date ??
-			row.order.estimated_delivery_date ??
-			row.order.ordered_on;
-		const wh = row.order.warehouse ? warehouseById.get(row.order.warehouse) : undefined;
-		const rk = regionKeyOf(wh);
+	const figures = (product: Product, parts: readonly Region[]): StockFigures => {
+		const lots = parts.flatMap((part) => part.lots);
+		const lines = parts.flatMap((part) => part.lines);
+		const units = new Set(
+			(lots.length > 0 ? lots.map((lot) => lot.unit ?? product.unit) : [product.unit]).map(
+				normalizeUnit
+			)
+		);
+		const unit = units.size === 1 ? (lots[0]?.unit ?? product.unit ?? null) : null;
+		const supply = assessSupply({
+			today,
+			horizonDays: HORIZON_DAYS,
+			actual:
+				unit === null || !listed.has(product.source)
+					? null
+					: lots.reduce<BigDecimal.BigDecimal | null>((total, lot) => {
+							const quantity = toBaseQty(lot.on_hand, lot.unit ?? unit, unit);
+							return total === null || quantity === null ? null : BigDecimal.sum(total, quantity);
+						}, ZERO),
+			unit,
+			lines
+		});
+		const other = lines.find((line) => unit && toBaseQty('1', line.unit, unit) === null)?.unit;
+		const shown = (value: BigDecimal.BigDecimal) => (supply.known ? formatQty(value) : null);
 		return {
-			rk,
-			line: {
-				lineId: row.id,
-				orderId: row.order.id,
-				orderNumber: row.order.number,
-				direction: row.order.direction,
-				linked: row.order.linked,
-				ownerId: row.order.owner,
-				ownerName: row.order.owner_name ?? null,
-				groupId: row.group?.id ?? null,
-				groupSequence: row.group?.sequence ?? null,
-				groupLabel: row.group?.label ?? null,
-				deliveryDate,
-				openQty: row.open_qty,
-				unit: row.unit,
-				reserved: row.reserved,
-				createdAt: row.created_at,
-				warehouseId: row.order.warehouse
-			}
+			unit: unit && other ? `${unit} / ${other}` : (unit ?? other ?? product.unit ?? null),
+			actual: supply.stocked ? formatQty(supply.actual) : null,
+			sales_in_window: shown(supply.salesInWindow),
+			purchases_in_window: shown(supply.purchasesInWindow),
+			on_hand: shown(supply.onHand),
+			short_from: supply.short?.from ?? null,
+			short_by: supply.short && shown(supply.short.most),
+			late_count: supply.lateSales.length,
+			late_quantity: shown(BigDecimal.sumAll(supply.lateSales.map((line) => line.quantity))),
+			lines
 		};
 	};
-
-	// Index active workspace order lines by product and canonical region key.
-	const seenOrderLineKeys = new Set<string>();
-	for (const row of answer.order_lines.rows) {
-		const product = productsById.get(row.product);
-		if (!product || !row.order || row.order.ledger !== product.source) continue;
-		const mapped = toScheduleLine(row);
-		if (!mapped) continue;
-		const bucket = ensureBucket(product);
-		const list = bucket.linesByRegion.get(mapped.rk) ?? [];
-		list.push(mapped.line);
-		bucket.linesByRegion.set(mapped.rk, list);
-		seenOrderLineKeys.add(`${row.order.id}:${product.id}`);
-	}
-
-	// Surface Kingdee-only unmirrored commitments (no local order_id) in their region or unassigned bucket.
-	for (const snap of answer.source_stock_commitments.rows) {
-		const sourceId = snap.source?.id;
-		if (!sourceId) continue;
-		for (const entry of snap.entries) {
-			const product = productsByCode.get(JSON.stringify([sourceId, entry.product_code]));
-			if (!product) continue;
-			const wh = entry.warehouse ? warehouseById.get(entry.warehouse) : undefined;
-			const rk = regionKeyOf(wh);
-			const rawOrders =
-				entry.orders && entry.orders.length > 0
-					? entry.orders
-					: [
-							{ reference: 'Kingdee', order_id: null, quantity: entry.quantity, delivery_on: today }
-						];
-			const unlinkedOrders = rawOrders.filter(
-				(o) => !o.order_id || !seenOrderLineKeys.has(`${o.order_id}:${product.id}`)
-			);
-			if (unlinkedOrders.length === 0) continue;
-			const bucket = ensureBucket(product);
-			const list = bucket.linesByRegion.get(rk) ?? [];
-			for (const o of unlinkedOrders) {
-				list.push({
-					lineId: `kingdee:${sourceId}:${entry.direction}:${o.reference}:${o.delivery_on ?? ''}`,
-					orderId: o.order_id ?? '',
-					orderNumber: o.reference,
-					direction: entry.direction === 'out' ? 'sales' : 'purchasing',
-					linked: true,
-					ownerId: '',
-					ownerName: 'Kingdee',
-					groupId: null,
-					groupSequence: 1,
-					groupLabel: null,
-					deliveryDate: o.delivery_on ?? today,
-					openQty: o.quantity,
-					unit: entry.unit ?? product.unit ?? '',
-					reserved: false,
-					createdAt: snap.observed_at,
-					warehouseId: entry.warehouse ?? null
-				});
-			}
-			bucket.linesByRegion.set(rk, list);
-		}
-	}
-
-	return [...buckets.values()].flatMap(({ product, lots: productLots, linesByRegion }) => {
-		const source = product.source;
-		const lotsByRegion = Map.groupBy(productLots, (lot) =>
-			regionKeyOf(warehouseById.get(lot.warehouse))
-		);
-		const regionKeys = new Set<string | null>([...lotsByRegion.keys(), ...linesByRegion.keys()]);
-		const unassignedLines = linesByRegion.get(null) ?? [];
+	return [...held].map(([product, regions]): ProductStock => {
+		const ledger = ledgers.get(product.source);
 		const stockTime =
-			productLots.length > 0 || listedSources.has(source) ? confirmed(source, feeds.stock) : null;
-		const stockIsFresh = fresh(stockTime);
-		const ledgerName = ledgers.get(source)?.name ?? source;
-
-		return [...regionKeys].map((rk) => {
-			const hereLots = lotsByRegion.get(rk) ?? [];
-			const hereLines = linesByRegion.get(rk) ?? [];
-			const stockUnits = new Set(
-				hereLots.length > 0
-					? hereLots.map((l) => normalizeUnit(l.unit ?? product.unit ?? null))
-					: [normalizeUnit(product.unit ?? null)]
-			);
-			const stockKnown = stockUnits.size === 1 && !stockUnits.has(null);
-			const stockUnit = stockKnown ? (hereLots[0]?.unit ?? product.unit ?? null) : null;
-
-			let onHand: BigDecimal.BigDecimal | null = null;
-			if (stockKnown && stockUnit) {
-				if (hereLots.length > 0) {
-					let total = ZERO;
-					let ok = true;
-					for (const lot of hereLots) {
-						const q = toBaseQty(lot.on_hand, lot.unit ?? stockUnit, stockUnit);
-						if (q === null) {
-							ok = false;
-							break;
-						}
-						total = BigDecimal.sum(total, q);
-					}
-					onHand = ok ? total : null;
-				} else if (listedSources.has(source)) {
-					onHand = ZERO;
-				}
-			}
-
-			const curve = buildDailyStockCurve({
-				today,
-				historyDays: 0,
-				horizonDays: 30,
-				windowDays,
-				staleDays,
-				actualOnHand: onHand,
-				stockUnit,
-				lines: hereLines
-			});
-
-			const incompatibleUnits = hereLines
-				.map((l) => l.unit)
-				.find((u) => stockUnit && u && toBaseQty('1', u, stockUnit) === null);
-			const displayUnitLabel =
-				stockUnit && incompatibleUnits
-					? `${stockUnit} / ${incompatibleUnits}`
-					: (stockUnit ?? incompatibleUnits ?? product.unit ?? null);
-
-			const regionLabel = regionLabelOf(rk, warehouses);
-			const regionCode = rk?.startsWith('group:') ? rk.slice('group:'.length) : rk;
-
-			return {
-				$id: JSON.stringify([source, product.id, rk]),
-				source_id: source,
-				product_id: product.id,
-				region_key: rk,
-				region_code: regionCode,
-				region: regionLabel,
-				active: rk !== null && activeRegionKeys.has(rk),
-				product: product.name,
-				code: product.source_number ?? product.external_code,
-				unit: displayUnitLabel,
-				on_hand: onHand !== null ? formatQty(onHand) : null,
-				committed: curve.unitCompatible ? formatQty(curve.committed) : null,
-				free_now: onHand !== null && curve.unitCompatible ? formatQty(curve.freeNow) : null,
-				low_30d:
-					onHand !== null && curve.unitCompatible && curve.lowestProjected !== null
-						? formatQty(curve.lowestProjected.balance)
-						: null,
-				low_30d_date:
-					onHand !== null && curve.unitCompatible ? (curve.lowestProjected?.date ?? null) : null,
-				unreserved_7d_count: curve.unreservedWithinWindowCount,
-				unreserved_7d_qty:
-					curve.unreservedWithinWindowCount > 0 && curve.unitCompatible
-						? formatQty(curve.unreservedWithinWindowQty)
-						: null,
-				over_committed: curve.overCommitted,
-				short:
-					curve.lowestProjected !== null && BigDecimal.isNegative(curve.lowestProjected.balance),
-				needs_attention: curve.needsAttention,
-				ledger: ledgerName,
-				stock_as_of: stockTime,
-				stock_fresh: stockIsFresh,
-				window_days: windowDays,
-				stale_days: staleDays,
-				schedule_lines: hereLines,
-				unassigned_lines: rk === null ? [] : unassignedLines
-			};
-		});
+			ledger && listed.has(product.source) ? confirmedAt(ledger, feeds.stock) : null;
+		return {
+			...figures(product, [...regions.values()]),
+			$id: product.id,
+			source_id: product.source,
+			product: product.name,
+			code: product.source_number ?? product.external_code,
+			stock_as_of: stockTime,
+			stock_fresh: stockTime !== null && Math.abs(now - Date.parse(stockTime)) < freshness,
+			regions: [...regions].map(([region_key, part]) => ({
+				...figures(product, [part]),
+				region_key,
+				region: regionLabelOf(region_key, warehouses)
+			}))
+		};
 	});
 }
+
+/** The lowest On hand first, and what is not known last. */
+export const byOnHand = (
+	a: Pick<ProductStock, 'on_hand' | 'code'>,
+	b: Pick<ProductStock, 'on_hand' | 'code'>
+) => {
+	const order = (row: Pick<ProductStock, 'on_hand'>) =>
+		row.on_hand === null ? Number.MAX_VALUE : Number(row.on_hand);
+	return order(a) - order(b) || a.code.localeCompare(b.code);
+};
+
+/** Every region together, or one region's key; orders that name no warehouse are `none`. */
+export type StockScope = 'all' | 'none' | (string & {});
+export const scopeOf = (region: Pick<RegionStock, 'region_key'>): StockScope =>
+	region.region_key ?? 'none';
