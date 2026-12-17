@@ -24,7 +24,7 @@ state, formula, error code, and constraint below is verified directly against `s
 ## 1. System topology and runtime architecture
 
 The workspace mounts two isolated capability surfaces (`operations` with 5 apps, and
-`trade_configuration`), 2 automations (`source_health`, `kingdee_order_status`), workbook syncs
+`trade_configuration`), 4 job and status automations (`source_health`, `kingdee_order_status`, `stock_checks`, `receivable_checks`), workbook syncs
 (XLSX/CSV), and Kingdee KIS SQL Server syncs over TDS (`sqlserver`). No triggers, staging tables, or
 CDC jobs are installed in Kingdee.
 

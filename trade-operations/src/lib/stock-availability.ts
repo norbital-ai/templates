@@ -1,6 +1,6 @@
 import type { Id, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal, Duration } from 'effect';
-import { confirmedAt, feeds } from '../../../integration/kingdee/connection-status.js';
+import { confirmedAt, feeds } from '../integration/kingdee/connection-status.js';
 import {
 	assessSupply,
 	DEFAULT_STOCK_FRESH_MINUTES,
@@ -11,7 +11,7 @@ import {
 	regionLabelOf,
 	toBaseQty,
 	type OpenLine
-} from '../../../lib/stock-on-hand.js';
+} from './stock-on-hand.js';
 
 /** How far ahead the table looks for the first day a product runs short. */
 const HORIZON_DAYS = 30;
@@ -120,17 +120,25 @@ export type ProductStock = StockFigures & {
 	readonly regions: readonly RegionStock[];
 };
 
-/** What is on hand of every product, in all and in each region. */
-export function stockAvailability(
+/** A product's stock and open lines, all together or in one region, in one unit. */
+export type StockPart = {
+	/** `null` where the lots do not share a unit, or none is known. */
+	readonly unit: string | null;
+	/** `null` before the ledger's first stock read or without a unit. */
+	readonly actual: BigDecimal.BigDecimal | null;
+	readonly lines: readonly OpenLine[];
+};
+export type ProductParts = StockPart & {
+	readonly product: Product;
+	readonly stock_as_of: string | null;
+	readonly regions: readonly (StockPart & Pick<RegionStock, 'region_key' | 'region'>)[];
+};
+/** What the page, its forecast and the daily checks all start from: every product that is held, needed or coming. */
+export function stockParts(
 	answer: StockAvailabilityAnswer,
 	/** The workspace's own day, as the save check counts it. */
-	{ today, now }: { readonly today: PlainDate; readonly now: number }
-): readonly ProductStock[] {
-	const freshness = Duration.toMillis(
-		Duration.minutes(
-			answer.commercial_settings.rows[0]?.stock_fresh_minutes ?? DEFAULT_STOCK_FRESH_MINUTES
-		)
-	);
+	today: PlainDate
+): readonly ProductParts[] {
 	const ledgers = new Map(answer.sys_integration.rows.map((row) => [row.id, row]));
 	const warehouses = answer.warehouses.rows;
 	const regionOf = new Map<string, string | null>(warehouses.map((w) => [w.id, regionKeyOf(w)]));
@@ -187,11 +195,11 @@ export function stockAvailability(
 			if (!product) continue;
 			at(product, regionFor(line.warehouse)).lines.push({
 				lineId: `kingdee:${line.direction}:${line.reference}:${line.date}`,
-				orderId: '',
+				orderId: null,
 				orderNumber: line.reference,
 				direction: line.direction,
 				linked: true,
-				ownerId: '',
+				ownerId: null,
 				ownerName: 'Kingdee',
 				batchLabel: '',
 				date: line.date,
@@ -202,18 +210,16 @@ export function stockAvailability(
 			});
 		}
 
-	const figures = (product: Product, parts: readonly Region[]): StockFigures => {
-		const lots = parts.flatMap((part) => part.lots);
-		const lines = parts.flatMap((part) => part.lines);
+	const part = (product: Product, held: readonly Region[]): StockPart => {
+		const lots = held.flatMap((region) => region.lots);
 		const units = new Set(
 			(lots.length > 0 ? lots.map((lot) => lot.unit ?? product.unit) : [product.unit]).map(
 				normalizeUnit
 			)
 		);
 		const unit = units.size === 1 ? (lots[0]?.unit ?? product.unit ?? null) : null;
-		const supply = assessSupply({
-			today,
-			horizonDays: HORIZON_DAYS,
+		return {
+			unit,
 			actual:
 				unit === null || !listed.has(product.source)
 					? null
@@ -221,9 +227,36 @@ export function stockAvailability(
 							const quantity = toBaseQty(lot.on_hand, lot.unit ?? unit, unit);
 							return total === null || quantity === null ? null : BigDecimal.sum(total, quantity);
 						}, ZERO),
-			unit,
-			lines
-		});
+			lines: held.flatMap((region) => region.lines)
+		};
+	};
+	return [...held].map(([product, regions]) => {
+		const ledger = ledgers.get(product.source);
+		return {
+			...part(product, [...regions.values()]),
+			product,
+			stock_as_of: ledger && listed.has(product.source) ? confirmedAt(ledger, feeds.stock) : null,
+			regions: [...regions].map(([region_key, region]) => ({
+				...part(product, [region]),
+				region_key,
+				region: regionLabelOf(region_key, warehouses)
+			}))
+		};
+	});
+}
+
+/** What is on hand of every product, in all and in each region, as the page shows it. */
+export function stockAvailability(
+	answer: StockAvailabilityAnswer,
+	{ today, now }: { readonly today: PlainDate; readonly now: number }
+): readonly ProductStock[] {
+	const freshness = Duration.toMillis(
+		Duration.minutes(
+			answer.commercial_settings.rows[0]?.stock_fresh_minutes ?? DEFAULT_STOCK_FRESH_MINUTES
+		)
+	);
+	const figures = (product: Product, { unit, actual, lines }: StockPart): StockFigures => {
+		const supply = assessSupply({ today, horizonDays: HORIZON_DAYS, actual, unit, lines });
 		const other = lines.find((line) => unit && toBaseQty('1', line.unit, unit) === null)?.unit;
 		const shown = (value: BigDecimal.BigDecimal) => (supply.known ? formatQty(value) : null);
 		return {
@@ -239,25 +272,20 @@ export function stockAvailability(
 			lines
 		};
 	};
-	return [...held].map(([product, regions]): ProductStock => {
-		const ledger = ledgers.get(product.source);
-		const stockTime =
-			ledger && listed.has(product.source) ? confirmedAt(ledger, feeds.stock) : null;
-		return {
-			...figures(product, [...regions.values()]),
-			$id: product.id,
-			source_id: product.source,
-			product: product.name,
-			code: product.source_number ?? product.external_code,
-			stock_as_of: stockTime,
-			stock_fresh: stockTime !== null && Math.abs(now - Date.parse(stockTime)) < freshness,
-			regions: [...regions].map(([region_key, part]) => ({
-				...figures(product, [part]),
-				region_key,
-				region: regionLabelOf(region_key, warehouses)
-			}))
-		};
-	});
+	return stockParts(answer, today).map(({ product, stock_as_of, regions, ...whole }) => ({
+		...figures(product, whole),
+		$id: product.id,
+		source_id: product.source,
+		product: product.name,
+		code: product.source_number ?? product.external_code,
+		stock_as_of,
+		stock_fresh: stock_as_of !== null && Math.abs(now - Date.parse(stock_as_of)) < freshness,
+		regions: regions.map(({ region_key, region, ...part }) => ({
+			...figures(product, part),
+			region_key,
+			region
+		}))
+	}));
 }
 
 /** The lowest On hand first, and what is not known last. */

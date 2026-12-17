@@ -148,12 +148,13 @@ export const stockWasRead = (ledger: { readonly status: unknown } | undefined) =
 /** One sales or purchase order line with goods still to move, on its batch's date. */
 export type OpenLine = {
 	readonly lineId: string;
-	readonly orderId: string;
+	/** `null` for an order only Kingdee holds, which has no owner here either. */
+	readonly orderId: Id<'orders'> | null;
 	readonly orderNumber: string;
 	readonly direction: 'sales' | 'purchasing';
 	/** In Kingdee. Every sale counts, linked or not; a purchase counts once it is. */
 	readonly linked: boolean;
-	readonly ownerId: string;
+	readonly ownerId: Id<'sys_user'> | null;
 	readonly ownerName: string | null;
 	readonly batchLabel: string;
 	readonly date: FuselagePlainDate;

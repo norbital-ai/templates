@@ -141,7 +141,10 @@
 		{ schema: OrderPeriod }
 	);
 	const salesRange = $derived(periodRange(period.current, day.today));
-	let lateOnly = $state(false);
+	// a morning notice about late orders opens the list on them
+	let lateOnly = $state(
+		typeof location !== 'undefined' && new URL(location.href).searchParams.get('late') === '1'
+	);
 	let salesPageRows = $state.raw<readonly Row[]>([]);
 	const salesProductIds = $derived(
 		commercial && ctx.catalog?.pricing_floors

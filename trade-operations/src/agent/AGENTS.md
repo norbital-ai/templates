@@ -9,6 +9,7 @@ This is the coding-agent map for this workspace. Norbius reads [`+agent.md`](./+
 `src/data/model/` mirrors ownership. A child model sits inside its owner's folder; only the leaf folder names the model.
 
 ```text
+check_alerts/
 commercial_settings/
   commission_rules/
   document_templates/
@@ -46,8 +47,8 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 - Apps: `operations/analysis`, `operations/dashboard`, `operations/partners`, `operations/trade`, `operations/warehouse`, `trade_configuration`
 - Kiosks: none
-- Automations: `kingdee_order_status`, `source_health`
-- Policies: `configuration`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `sales`, `source_health`
+- Automations: `kingdee_order_status`, `receivable_checks`, `source_health`, `stock_checks`
+- Policies: `configuration`, `daily_checks`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `sales`, `source_health`
 - Custom fields: none
 - Integrations: `kingdee`
 

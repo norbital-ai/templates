@@ -20,7 +20,7 @@
 	import { Bound, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { addDays, assessSupply, BUY_DAYS, formatQty } from '../../../lib/stock-on-hand.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
-	import { scopeOf, type ProductStock, type StockScope } from './stock-availability.js';
+	import { scopeOf, type ProductStock, type StockScope } from '../../../lib/stock-availability.js';
 	import StockRegionPicker from './stock-region-picker.svelte';
 
 	/** Days of past stock left of today. */
@@ -244,7 +244,7 @@
 				variant="ghost"
 				onclick={() => {
 					on_close();
-					open_record('orders', m.orderId);
+					if (m.orderId) open_record('orders', m.orderId);
 				}}
 			>
 				{ctx.t('stock.forecast.open_order')}

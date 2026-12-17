@@ -266,7 +266,7 @@
 				mode="update"
 				id={settingsRow.id}
 				record={settingsRow}
-				fields={['stock_fresh_minutes']}
+				fields={['stock_fresh_minutes', 'remind_days', 'old_stock_days', 'overdue_days']}
 			/>
 		</RecordShell>
 	{:else if settings.error}

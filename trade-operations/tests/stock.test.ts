@@ -10,10 +10,7 @@ import {
 	purchaseLotCostRead
 } from '../src/lib/lot-cost.js';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
-import {
-	salesStockAvailabilityRead,
-	stockAvailability
-} from '../src/app/operations/warehouse/stock-availability.js';
+import { salesStockAvailabilityRead, stockAvailability } from '../src/lib/stock-availability.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { shared, Trade, PRODUCT } from './kit.js';
 import { businessRows } from './business-source.js';

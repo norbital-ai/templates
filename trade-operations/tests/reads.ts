@@ -14,7 +14,7 @@ import { numeric } from '../src/lib/commercial.js';
 import {
 	logisticsStockAvailabilityRead,
 	stockAvailabilityRead
-} from '../src/app/operations/warehouse/stock-availability.js';
+} from '../src/lib/stock-availability.js';
 import {
 	arAging,
 	commissionCalculation,

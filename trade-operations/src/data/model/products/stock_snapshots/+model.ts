@@ -23,6 +23,8 @@ export default model('stock_snapshots', {
 		as_of: {
 			kind: 'instant'
 		},
+		// the lot's first receipt into the company, wherever it has moved since; none known for a lot without a document
+		received_on: { kind: 'date', optional: true },
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		product: { kind: 'ref', to: 'products' },
 		warehouse: { kind: 'ref', to: 'warehouses' }

@@ -38,6 +38,8 @@ export type SourceProjection = {
 	readonly texts?: readonly string[];
 	readonly decimals?: readonly string[];
 	readonly dates?: readonly string[];
+	/** Raised when the same columns must be read again in full: the read around them fills something new. */
+	readonly revision?: number;
 };
 type Window = { readonly from: string; readonly to: string };
 const q = (name: string) => `[${name.replaceAll(']', ']]')}]`;

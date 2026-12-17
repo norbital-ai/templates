@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox } from '@norbital-ai/ui';
-	import { scopeOf, type RegionStock, type StockScope } from './stock-availability.js';
+	import { scopeOf, type RegionStock, type StockScope } from '../../../lib/stock-availability.js';
 
 	let {
 		ctx,

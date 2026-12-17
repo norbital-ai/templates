@@ -1,4 +1,5 @@
-import type { Id } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import type { EffectCtx, Id, Row } from '@norbital-ai/fuselage';
 
 /** The price-free fields (beside `id`) of each record logistics reads, wherever it appears (as a model or as another model's layer). */
 export const logisticsOrder = [
@@ -151,3 +152,81 @@ export function resolveOrderLogisticsHandlers(
 	}
 	return out;
 }
+
+/** The teams holding `logistics`: their active members are the only people an order's logistics handler may name. */
+export const logisticsTeams = {
+	where: { policies: { has: 'logistics' } },
+	fields: ['id']
+} as const;
+export const logisticsStaff = (
+	users: readonly Pick<Row<'sys_user'>, 'id' | 'team' | 'active'>[],
+	teams: readonly Pick<Row<'sys_team'>, 'id'>[],
+	id: Id<'sys_user'>
+) => users.some((u) => u.id === id && u.active && teams.some((team) => team.id === u.team));
+
+/** Resolve distinct active logistics handlers for a batch of orders from their line products and brand mappings. */
+export const orderLogisticsTargets = Effect.fnUntraced(function* (
+	ctx: Pick<EffectCtx<'orders'>, 'query'>,
+	orders: readonly {
+		readonly id: Id<'orders'>;
+		readonly logistics_handler: Id<'sys_user'> | null;
+	}[]
+) {
+	if (!orders.length) return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>();
+	const orderIds = orders.map((o) => o.id);
+	const { order_lines, brand_logistics } = yield* ctx.query({
+		order_lines: {
+			where: { order: { in: orderIds } },
+			fields: ['order', 'product'],
+			limit: 10_000
+		},
+		brand_logistics: {
+			fields: ['brand', 'logistics_handler'],
+			limit: 1000
+		}
+	});
+	const productIds = [...new Set(order_lines.rows.map((l) => l.product))];
+	const { products } = productIds.length
+		? yield* ctx.query({
+				products: {
+					where: { id: { in: productIds } },
+					fields: ['brand', 'brand_en', 'logistics_handler'],
+					limit: productIds.length
+				}
+			})
+		: { products: { rows: [] } };
+	const byProduct = new Map(products.rows.map((p) => [p.id, p]));
+	const brandMap = buildBrandLogisticsMap(brand_logistics.rows);
+	const linesByOrder = Map.groupBy(order_lines.rows, (l) => l.order);
+	const rawByOrder = new Map<Id<'orders'>, Id<'sys_user'>[]>();
+	const candidateIds = new Set<Id<'sys_user'>>();
+	for (const order of orders) {
+		const orderProducts = (linesByOrder.get(order.id) ?? []).flatMap((l) => {
+			const p = byProduct.get(l.product);
+			return p ? [p] : [];
+		});
+		const matched = resolveOrderLogisticsHandlers(orderProducts, brandMap);
+		if (order.logistics_handler && !matched.includes(order.logistics_handler))
+			matched.unshift(order.logistics_handler);
+		rawByOrder.set(order.id, matched);
+		for (const uid of matched) candidateIds.add(uid);
+	}
+	if (!candidateIds.size) return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>();
+	const { sys_user, sys_team } = yield* ctx.query({
+		sys_user: {
+			where: { id: { in: [...candidateIds] } },
+			fields: ['team', 'active'],
+			limit: candidateIds.size
+		},
+		sys_team: logisticsTeams
+	});
+	const activeHandlers = new Set(
+		[...candidateIds].filter((uid) => logisticsStaff(sys_user.rows, sys_team.rows, uid))
+	);
+	return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>(
+		orders.map((order) => [
+			order.id,
+			(rawByOrder.get(order.id) ?? []).filter((uid) => activeHandlers.has(uid))
+		])
+	);
+});

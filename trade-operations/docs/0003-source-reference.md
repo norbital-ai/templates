@@ -20,6 +20,7 @@ Outputs fix field visibility. Policies select outputs and scope rows; write colu
 | Model                                                                                    | Read outputs        | Writes                 | Syncs                    |
 | ---------------------------------------------------------------------------------------- | ------------------- | ---------------------- | ------------------------ |
 | [activities](../src/data/model/orders/activities/+model.ts)                              | default             | create, update         | none                     |
+| [check_alerts](../src/data/model/check_alerts/+model.ts)                                 | default             | create, update, delete | none                     |
 | [commercial_settings](../src/data/model/commercial_settings/+model.ts)                   | default, logistics  | update                 | none                     |
 | [commission_rules](../src/data/model/commercial_settings/commission_rules/+model.ts)     | default             | create, update         | sheet                    |
 | [commission_statements](../src/data/model/commission_statements/+model.ts)               | default             | create                 | none                     |
@@ -55,16 +56,18 @@ Import is available on a model with an `import_key` constraint; it matches by th
 
 All named runs use the reserved system identity and the listed policies. A manual-start grant controls who may start a run; cron/webhook/schedules use their declared trigger path. Model effects run as their writer and are separate from these named automations.
 
-| Automation                                                                    | Trigger                                          | Policies      | Purpose                                                                                                                                     |
-| ----------------------------------------------------------------------------- | ------------------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| [source_health](../src/automation/+source_health.automation.ts)               | [{"model":"sys_integration","verbs":["update"]}] | source_health | Notifies workspace administrators when an accounting ledger's reads succeed but need attention.                                             |
-| [kingdee_order_status](../src/automation/+kingdee_order_status.automation.ts) | `mode: 'call'` (page RPC)                        | kingdee_sync  | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the updated `kingdee` state. |
+| Automation                                                                    | Trigger                                                                                     | Policies              | Purpose                                                                                                                                     |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| [source_health](../src/automation/+source_health.automation.ts)               | [{"model":"sys_integration","verbs":["update"]}]                                            | source_health         | Notifies workspace administrators when an accounting ledger's reads succeed but need attention.                                             |
+| [stock_checks](../src/automation/+stock_checks.automation.ts)                 | 08:00 daily; `stock_snapshots`, `order_groups`, `order_lines`, `orders` writes (10 s batch) | manager, daily_checks | Tells the people concerned about deliveries due, late orders, stock clashes, coming shortages and old lots.                                 |
+| [receivable_checks](../src/automation/+receivable_checks.automation.ts)       | 08:00 daily                                                                                 | manager, daily_checks | Tells order owners and finance which unpaid invoices have passed a late-payment limit.                                                      |
+| [kingdee_order_status](../src/automation/+kingdee_order_status.automation.ts) | `mode: 'call'` (page RPC)                                                                   | kingdee_sync          | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the updated `kingdee` state. |
 
 ## Integrations and source roles
 
 - Integration definitions: `kingdee`.
 - Named connections: none; each Kingdee ledger is a `sys_integration` row an administrator adds at run time.
-- Source policies: `configuration`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `sales`, `source_health`.
+- Source policies: `configuration`, `daily_checks`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `sales`, `source_health`.
 - Custom datatypes: none.
 
 Pairing and credentials belong to the host's Connections surface; defining a connection does not mean it is paired.

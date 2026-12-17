@@ -24,7 +24,7 @@
 		scopeOf,
 		type ProductStock,
 		type StockScope
-	} from './stock-availability.js';
+	} from '../../../lib/stock-availability.js';
 	import StockForecastDrawer from './stock-forecast-drawer.svelte';
 	import StockRegionPicker from './stock-region-picker.svelte';
 	import { displayUnit, priceToDisplay, qtyToDisplay } from '../../../lib/unit-display.js';
@@ -49,7 +49,10 @@
 	let tab = $state(initialTab);
 	let stockVisited = $state(initialTab === 'stock');
 	let scope = $state<StockScope>('all');
-	let opened = $state<string | null>(null);
+	// a clash notice opens the page on its product's forecast
+	let opened = $state<string | null>(
+		typeof location === 'undefined' ? null : new URL(location.href).searchParams.get('product')
+	);
 
 	function selectTab(next: string) {
 		tab = next;

@@ -1592,5 +1592,45 @@ export default messages({
 	'stock.forecast.ping_holder': 'Ping',
 	'stock.forecast.ping_sent': 'Pinged {owner}',
 	'stock.forecast.no_chart_data':
-		'No forecast: the stock is not known yet, or the units do not convert.'
+		'No forecast: the stock is not known yet, or the units do not convert.',
+	'models.check_alerts.label': 'Daily check alerts',
+	'models.check_alerts.singular': 'Daily check alert',
+	'models.check_alerts.description':
+		'What the daily checks have already told people about, for as long as it lasts.',
+	'models.check_alerts.fields.check': 'Check',
+	'models.check_alerts.fields.check.reminder': 'Delivery reminder',
+	'models.check_alerts.fields.check.clash_now': 'Stock clash',
+	'models.check_alerts.fields.check.clash_coming': 'Coming shortage',
+	'models.check_alerts.fields.check.old_stock': 'Old stock',
+	'models.check_alerts.fields.check.old_money': 'Overdue invoice',
+	'models.check_alerts.fields.subject': 'About',
+	'models.check_alerts.fields.stage': 'Stage',
+	'models.stock_snapshots.fields.received_on': 'First received',
+	'models.commercial_settings.fields.remind_days': 'Remind about deliveries (days ahead)',
+	'models.commercial_settings.fields.old_stock_days': 'Old stock after (days)',
+	'models.commercial_settings.fields.overdue_days': 'Overdue invoices after (days late)',
+	'automations.stock_checks.description':
+		'Every morning, and when stock or orders change, warns the people concerned about deliveries due, late orders, stock clashes and old stock.',
+	'automations.receivable_checks.description':
+		'Every morning, tells order owners and finance which unpaid invoices have just passed a limit.',
+	'notifications.checks.reminder_title': 'Deliveries coming up: {count}',
+	'notifications.checks.reminder_body': 'Stock and confirmed purchases cover them all.\n{items}',
+	'notifications.checks.reminder_marked':
+		'⚠ is not covered by stock and confirmed purchases. ? could not be checked.\n{items}',
+	'notifications.checks.clash_now_title': 'Not enough stock for today and tomorrow: {count}',
+	'notifications.checks.clash_now_body':
+		'These sales need more than is on hand. Agree which one to reduce or move.\n{items}',
+	'notifications.checks.clash_coming_title': 'Stock will run short: {count}',
+	'notifications.checks.clash_coming_body': 'Buy in time, or move a delivery.\n{items}',
+	'notifications.checks.late_title': 'Late deliveries to clear: {count}',
+	'notifications.checks.late_body':
+		'Ship them, give them a new date, or close them in Kingdee.\n{items}',
+	'notifications.checks.late_total_title': 'Late deliveries, by salesperson',
+	'notifications.checks.late_total_body':
+		'Deliveries past their date and not fully shipped.\n{items}',
+	'notifications.checks.old_stock_title': 'Stock getting old: {count}',
+	'notifications.checks.old_stock_body': 'Counted from the first receipt.\n{items}',
+	'notifications.checks.old_money_title': 'Unpaid invoices: {count}',
+	'notifications.checks.old_money_body':
+		'Past their due date, or past a later limit, and still unpaid.\n{items}'
 });

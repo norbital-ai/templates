@@ -1,7 +1,7 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { BigDecimal, Effect, Result } from 'effect';
-import { stockAvailability } from '../src/app/operations/warehouse/stock-availability.js';
+import { stockAvailability } from '../src/lib/stock-availability.js';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
 import { assessSupply, formatQty, type OpenLine } from '../src/lib/stock-on-hand.js';
 import { businessRows } from './business-source.js';
@@ -303,11 +303,11 @@ test('the forecast looks forward from today and shows what is needed against wha
 		over: Partial<OpenLine> = {}
 	): OpenLine => ({
 		lineId: `${direction}-${date}-${openQty}`,
-		orderId: 'order',
+		orderId: null,
 		orderNumber: 'SO-1',
 		direction,
 		linked: true,
-		ownerId: 'member',
+		ownerId: null,
 		ownerName: null,
 		batchLabel: 'B1',
 		date: PlainDate.unsafe(date),

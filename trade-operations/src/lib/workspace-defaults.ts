@@ -1,3 +1,9 @@
 /** Authoring defaults shared by the workspace, new orders and empty price books. */
 export const workspaceCurrency = 'SGD';
 export const documentLanguages = ['en', 'zh'] as const;
+/** What the daily checks look for until an administrator sets otherwise, in days. */
+export const DEFAULT_CHECKS = {
+	remind_days: 14,
+	old_stock_days: [90, 180],
+	overdue_days: [0, 30, 60, 90]
+} as const;

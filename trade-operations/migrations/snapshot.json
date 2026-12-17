@@ -198,6 +198,38 @@
 				}
 			]
 		},
+		"check_alerts": {
+			"audit": true,
+			"fields": {
+				"check": {
+					"kind": "enum",
+					"values": [
+						"reminder",
+						"clash_now",
+						"clash_coming",
+						"old_stock",
+						"old_money"
+					]
+				},
+				"stage": {
+					"kind": "text"
+				},
+				"subject": {
+					"kind": "text"
+				}
+			},
+			"record_label": "record.check + ' · ' + record.subject",
+			"unique": [
+				{
+					"fields": [
+						"check",
+						"subject"
+					],
+					"import_key": true,
+					"name": "one_per_subject"
+				}
+			]
+		},
 		"commercial_settings": {
 			"audit": true,
 			"fields": {
@@ -225,6 +257,30 @@
 						"deduct",
 						"include"
 					]
+				},
+				"old_stock_days": {
+					"default": [
+						90,
+						180
+					],
+					"kind": "int",
+					"many": true
+				},
+				"overdue_days": {
+					"default": [
+						0,
+						30,
+						60,
+						90
+					],
+					"kind": "int",
+					"many": true
+				},
+				"remind_days": {
+					"default": 14,
+					"kind": "int",
+					"max": 60,
+					"min": 2
 				},
 				"stock_fresh_minutes": {
 					"default": 30,
@@ -3796,6 +3852,10 @@
 				"product": {
 					"kind": "ref",
 					"to": "products"
+				},
+				"received_on": {
+					"kind": "date",
+					"optional": true
 				},
 				"source": {
 					"kind": "ref",

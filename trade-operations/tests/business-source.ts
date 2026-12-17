@@ -52,6 +52,7 @@ const fields = {
 		'currency',
 		'unit',
 		'on_hand',
+		'received_on',
 		'as_of'
 	],
 	credit_snapshots: [

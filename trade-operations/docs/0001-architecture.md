@@ -178,10 +178,12 @@ linked order and the floor rule are enforced by the model and policies, not by a
 
 ## 7. Automations and effects
 
-| Name                   | Trigger                   | Policy          | What it does                                                                                                               |
-| ---------------------- | ------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `source_health`        | `sys_integration` updates | `source_health` | Notifies workspace administrators when a ledger's reads succeed but need attention                                         |
-| `kingdee_order_status` | `mode: 'call'` (page RPC) | `kingdee_sync`  | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the outcome |
+| Name                   | Trigger                                | Policy                    | What it does                                                                                                                                       |
+| ---------------------- | -------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source_health`        | `sys_integration` updates              | `source_health`           | Notifies workspace administrators when a ledger's reads succeed but need attention                                                                 |
+| `stock_checks`         | 08:00 daily, and stock or order writes | `manager`, `daily_checks` | Tells the people concerned about deliveries due, late orders, stock clashes, coming shortages and old lots; `check_alerts` remembers what was told |
+| `receivable_checks`    | 08:00 daily                            | `manager`, `daily_checks` | Tells order owners and finance which unpaid invoices have passed a late-payment limit                                                              |
+| `kingdee_order_status` | `mode: 'call'` (page RPC)              | `kingdee_sync`            | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the outcome                         |
 
 `credit_releases` declares `create.effect` and `update.effect` to emit deduped native `ctx.notify` alerts when
 a blocked delivery is detected, approved for KIS release (to Finance, Logistics and the order owner),
