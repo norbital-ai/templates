@@ -883,7 +883,7 @@
 														}}
 													/>
 												</td>
-												<td class="w-32 py-2 pe-2">
+												<td class="min-w-32 py-2 pe-2">
 													<UnitQuantityInput
 														{ctx}
 														value={line.quantity}
@@ -898,7 +898,7 @@
 												<td class="py-2 pe-2 text-xs text-muted-foreground">
 													{displayUnit(unit, ctx.locale) || '—'}
 												</td>
-												<td class="w-36 py-2 pe-2">
+												<td class="min-w-36 py-2 pe-2">
 													<UnitPriceInput
 														{ctx}
 														value={line.unit_price}
@@ -926,7 +926,7 @@
 														<td class="py-2 pe-2">{@render price(shown, 'floor')}</td>
 														<td class="py-2 pe-2 text-right">{@render price(shown, 'delta')}</td>
 													{/if}
-													<td class="w-24 py-2 pe-2">
+													<td class="min-w-24 py-2 pe-2">
 														<Input
 															class="text-right tabular-nums"
 															inputmode="decimal"
@@ -935,7 +935,7 @@
 															bind:value={line.discount_pct}
 														/>
 													</td>
-													<td class="w-24 py-2 pe-2">
+													<td class="min-w-24 py-2 pe-2">
 														<Input
 															class="text-right tabular-nums"
 															inputmode="decimal"
@@ -955,7 +955,7 @@
 														/>
 													</td>
 													{#if isSales}
-														<td class="w-36 py-2 pe-2">
+														<td class="min-w-36 py-2 pe-2">
 															<Input
 																aria-label={ctx.t('models.order_lines.fields.purchase_order_no')}
 																disabled={form.pending}
