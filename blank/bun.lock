@@ -5,7 +5,7 @@
     "": {
       "name": "@template/blank",
       "dependencies": {
-        "@norbital-ai/fuselage": "0.0.67",
+        "@norbital-ai/fuselage": "0.0.68",
         "@norbital-ai/ui": "0.0.50",
         "effect": "4.1.7",
         "svelte": "5.59.2",
@@ -13,7 +13,7 @@
       },
       "devDependencies": {
         "@effect/vitest": "4.1.7",
-        "@norbital-ai/fuselage-cli": "0.0.67",
+        "@norbital-ai/fuselage-cli": "0.0.68",
         "@sveltejs/vite-plugin-svelte": "7.3.2",
         "@types/node": "26.6.11",
         "@typescript/native": "npm:typescript@7.0.2",
@@ -151,9 +151,9 @@
 
     "@napi-rs/canvas-win32-x64-msvc": ["@napi-rs/canvas-win32-x64-msvc@1.2.1", "", { "os": "win32", "cpu": "x64" }, "sha512-oPzPLrFlox/NAcqVVT8mHaXF0FsQ2XXX3nWy/l5yV/NksxBf9V/nnCes+O5fz+xzzwDNVjL5EOk7+siz5HmfCA=="],
 
-    "@norbital-ai/fuselage": ["@norbital-ai/fuselage@0.0.67", "https://npm.pkg.github.com/download/@norbital-ai/fuselage/0.0.67/b658d236fe5a646df351d6529c8b2c3d5acf78c8", { "dependencies": { "@cfworker/json-schema": "4.1.7", "@effect/platform-node": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@iconify/svelte": "^5.2.4", "@jridgewell/trace-mapping": "^0.3.31", "@norbital-ai/host-api": "0.0.21", "@norbital-ai/store": "0.0.11", "@norbital-ai/ui": "0.0.50", "@xyflow/svelte": "2.0.3", "fflate": "0.8.3", "tailwindcss": "4.3.5" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.0.0" } }, "sha512-+u7w6HqkCJi4SvLTP32pGLuA11802hEpCED88mKQSxA1H7pFfILZlyhPiQSz9pM5qP75lQlFigr6xpQ92fQlSw=="],
+    "@norbital-ai/fuselage": ["@norbital-ai/fuselage@0.0.68", "https://npm.pkg.github.com/download/@norbital-ai/fuselage/0.0.68/b42d61f494384fac616c9d235e39aa694c272a98", { "dependencies": { "@cfworker/json-schema": "4.1.7", "@effect/platform-node": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@iconify/svelte": "^5.2.4", "@jridgewell/trace-mapping": "^0.3.31", "@norbital-ai/host-api": "0.0.21", "@norbital-ai/store": "0.0.11", "@norbital-ai/ui": "0.0.50", "@xyflow/svelte": "2.0.3", "fflate": "0.8.3", "tailwindcss": "4.3.5" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.0.0" } }, "sha512-IurJrCs+RUDu+80/+fMIGu4Z4IWvDlZpXCCwqq62RXDWu65mN/rimcfEyTkN+WJ/WzHh5LyQoHKKMZ86Vbhhcw=="],
 
-    "@norbital-ai/fuselage-cli": ["@norbital-ai/fuselage-cli@0.0.67", "https://npm.pkg.github.com/download/@norbital-ai/fuselage-cli/0.0.67/f512ac46d3e6caf6f8834502ace9d506187b9323", { "dependencies": { "@effect/platform-node": "4.1.7", "@effect/vitest": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@iconify-json/lucide": "1.2.161", "@iconify/svelte": "^5.2.4", "@norbital-ai/fuselage": "0.0.67", "@norbital-ai/host-api": "0.0.21", "@norbital-ai/store": "0.0.11", "@norbital-ai/ui": "0.0.50", "@sveltejs/vite-plugin-svelte": "^7.3.2", "@tailwindcss/vite": "4.3.5", "tailwindcss": "4.3.5", "typescript": "6.0.3", "vite": "^8.4.0" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.0.0" }, "bin": { "fuselage": "build/cli/main.js" } }, "sha512-VJ5ne85fHA9dBVb3zizAcq4X6ycMQoWdPn1JjMMa5oXPxMF4Eh+PSF3Avl/fWoBja3xRvHXbFy1f0wUiawMf0A=="],
+    "@norbital-ai/fuselage-cli": ["@norbital-ai/fuselage-cli@0.0.68", "https://npm.pkg.github.com/download/@norbital-ai/fuselage-cli/0.0.68/0a0c2250511e1e3c9e9fcdea199168ecc4268a7f", { "dependencies": { "@effect/platform-node": "4.1.7", "@effect/vitest": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@iconify-json/lucide": "1.2.161", "@iconify/svelte": "^5.2.4", "@norbital-ai/fuselage": "0.0.68", "@norbital-ai/host-api": "0.0.21", "@norbital-ai/store": "0.0.11", "@norbital-ai/ui": "0.0.50", "@sveltejs/vite-plugin-svelte": "^7.3.2", "@tailwindcss/vite": "4.3.5", "tailwindcss": "4.3.5", "typescript": "6.0.3", "vite": "^8.4.0" }, "peerDependencies": { "effect": "4.1.7", "svelte": "^5.0.0" }, "bin": { "fuselage": "build/cli/main.js" } }, "sha512-gbte7vToTqR/zVzIxPLbEd6xn6MrnSubxzoR5qFRkBbGUzUW4dtWUc4k84G5EgpquygGj+QAu6qoEruZDUgMFg=="],
 
     "@norbital-ai/host-api": ["@norbital-ai/host-api@0.0.21", "https://npm.pkg.github.com/download/@norbital-ai/host-api/0.0.21/bf0cdf8d6c176341ab6b73a0ee2150ebe7561d32", { "dependencies": { "@effect/platform-node": "4.1.7", "@electric-sql/pglite": "^0.6.1", "@electric-sql/pglite-pgvector": "^0.1.1", "@jridgewell/trace-mapping": "^0.3.31", "@modelcontextprotocol/client": "2.4.0", "@norbital-ai/store": "0.0.11", "@typescript/native": "npm:typescript@7.0.2", "effect": "4.1.7", "exceljs": "4.4.0", "exifr": "7.1.3", "fast-png": "8.0.0", "jpeg-js": "0.4.4", "libheif-js": "1.23.5", "mammoth": "1.13.0", "pdfjs-dist": "6.5.438", "pdq-wasm": "0.3.9", "rolldown": "1.3.4", "svelte2tsx": "0.7.63", "typescript": "6.0.3" }, "peerDependencies": { "svelte": "^5.0.0" } }, "sha512-HgTMQ0c8wNQoyUzluqoSs3b33gityX+d8bHhhnLY+4koLj4Sjf7fDEd4RSW4wTupXwyy5tKqhAVvLu64yZVe6g=="],
 
