@@ -25,7 +25,7 @@
 </script>
 
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { new_id, PlainDate as PlainDateCodec } from '@norbital-ai/fuselage';
 	import { BigDecimal, Effect } from 'effect';
@@ -163,6 +163,7 @@
 										'reserved',
 										'reserve_on_approve',
 										'unit_price',
+										'currency',
 										'discount_pct',
 										'tax_rate',
 										'total',
@@ -282,8 +283,7 @@
 
 	// Write sibling nested `groups` + `lines` (linked via transient `batch_sequence`) into `orders.create`
 	// so one atomic `orders.create` commits (or routes to a single Manager approval request for Sales Reps).
-	$effect(() => {
-		if (mode !== 'create') return;
+	const draftWrites = $derived.by(() => {
 		const seqByGroupId = new Map<string, number>();
 		const groupCreates = draftGroups.map((g, idx) => {
 			const seq = idx + 1;
@@ -318,8 +318,16 @@
 				}
 			];
 		});
-		form.set('groups', groupCreates);
-		form.set('lines', lineCreates);
+		return { groups: groupCreates, lines: lineCreates };
+	});
+	$effect(() => {
+		if (mode !== 'create') return;
+		const { groups, lines } = draftWrites;
+		// the form reads a value it is given: tracked, this would answer its own write for ever
+		untrack(() => {
+			form.set('groups', groups);
+			form.set('lines', lines);
+		});
 	});
 
 	// ── Actions (Create & Edit modes) ──
@@ -655,6 +663,9 @@
 		)
 	);
 
+	/** A line with goods left to ship: a delivered or closed one holds no stock. */
+	const isOpen = (line: (typeof savedLines)[number]) =>
+		BigDecimal.isPositive(BigDecimal.fromStringUnsafe(line.open_qty ?? '0'));
 	const ungroupedSavedLines = $derived(
 		mode === 'create' ? [] : savedLines.filter((l) => l.group === null)
 	);
@@ -673,6 +684,7 @@
 						index: i + 1,
 						date: g.estimated_delivery_date,
 						count: gLines.length,
+						openCount: gLines.length,
 						reservedCount,
 						inWindow
 					};
@@ -681,13 +693,14 @@
 		return savedGroups.map((g, i) => {
 			const gLines = savedLines.filter((l) => l.group === g.id);
 			const inWindow = isWithinReservationWindow(g.estimated_delivery_date, today, windowDays);
-			const reservedCount = gLines.filter((l) => l.reserved).length;
+			const open = gLines.filter(isOpen);
 			return {
 				id: g.id,
 				index: i + 1,
 				date: g.estimated_delivery_date,
 				count: gLines.length,
-				reservedCount,
+				openCount: open.length,
+				reservedCount: open.filter((l) => l.reserved).length,
 				inWindow
 			};
 		});
@@ -720,13 +733,13 @@
 						<span class="font-medium">({batch.index})</span>
 						<span class="tabular-nums">{batch.date}</span>
 						<span class="text-muted-foreground">· {batch.count}</span>
-						{#if isSales && batch.count > 0}
+						{#if isSales && batch.openCount > 0}
 							{#if !batch.inWindow}
 								<Badge variant="warning">{ctx.t('orders.groups.projected_warn')}</Badge>
-							{:else if batch.reservedCount === batch.count}
-								<Badge variant="success">{batch.reservedCount}/{batch.count}</Badge>
+							{:else if batch.reservedCount === batch.openCount}
+								<Badge variant="success">{batch.reservedCount}/{batch.openCount}</Badge>
 							{:else}
-								<Badge variant="warning">{batch.reservedCount}/{batch.count}</Badge>
+								<Badge variant="warning">{batch.reservedCount}/{batch.openCount}</Badge>
 							{/if}
 						{/if}
 					</button>
@@ -1078,14 +1091,20 @@
 								</span>
 							</Button>
 							{#if isSales}
-								{#if !inWindow}
+								{#if !inWindow && (gLines.length === 0 || gLines.some(isOpen))}
 									<Badge variant="warning">{ctx.t('orders.groups.projected_outside')}</Badge>
 								{:else if unreservedCount > 0}
 									<Badge variant="warning">
 										{ctx.t('orders.groups.unreserved_count', { count: unreservedCount })}
 									</Badge>
 								{:else if gLines.length > 0}
-									<Badge variant="success">{ctx.t('orders.groups.all_reserved')}</Badge>
+									<Badge variant="success">
+										{ctx.t(
+											gLines.some(isOpen)
+												? 'orders.groups.all_reserved'
+												: 'component.order_balance_complete'
+										)}
+									</Badge>
 								{/if}
 							{/if}
 						</Inline>
@@ -1189,12 +1208,13 @@
 												{#if commercial}
 													<td class="py-2 pe-2 text-right tabular-nums">
 														{#if 'unit_price' in line && line.unit_price}
-															<Show
+															<UnitPriceInput
 																{ctx}
-																kind={{ kind: 'money' }}
 																value={line.unit_price}
-																row={currency ? { currency } : {}}
+																unit={line.unit}
+																currency={line.currency}
 																readonly
+																dense
 															/>
 														{:else}
 															—
