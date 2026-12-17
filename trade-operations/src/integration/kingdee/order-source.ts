@@ -1251,7 +1251,13 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 	});
 	const latest = orderWatermark.max?.updated_at ?? '';
 	const localToken = yield* local;
-	const { retry, close } = window.with(`${latest}|${localToken}`);
+	// What arrives here during a sweep is news to the orders its earlier pages held: it ends on what its first page saw,
+	// so the next read tries them again.
+	const swept =
+		window.ownedAfter !== null && window.before !== null
+			? window.before.slice(window.before.indexOf('|') + 1)
+			: localToken;
+	const { retry, close } = window.with(`${latest}|${localToken}`, `${latest}|${swept}`);
 	const before = window.before?.split('|')[0] ?? '';
 	// commits can land out of their timestamps' order: orders stamped a little before the last read are read again
 	const since =
@@ -1445,7 +1451,7 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 				drafts,
 				nextOwnedAfter === undefined
 					? undefined
-					: { after: nextOwnedAfter, holdToken: `${before}|${localToken}` },
+					: { after: nextOwnedAfter, holdToken: `${before}|${swept}` },
 				reviewAttention(review),
 				undefined,
 				retry.filter(
@@ -1728,8 +1734,11 @@ export const orderWindow = Effect.fnUntraced(function* (
 			!more &&
 			ownedAfter === null &&
 			pendingStaged.length === 0,
-		/** The waiting orders `token` sends again, and the cursor this page leaves with the orders still waiting. */
-		with: (token: string) => {
+		/**
+		 * The waiting orders `token` sends again, and the cursor this page leaves, marked `left`, with the orders still
+		 * waiting.
+		 */
+		with: (token: string, left = token) => {
 			const retry = first && previous?.token !== token ? kept : [];
 			return {
 				retry,
@@ -1766,7 +1775,7 @@ export const orderWindow = Effect.fnUntraced(function* (
 						...(nextStaged.length ? { staged: nextStaged } : {}),
 						...(resolved ? { attention: resolved } : {}),
 						...(options?.extent === undefined ? {} : { extent: options.extent }),
-						token: ownedPage?.holdToken ?? token
+						token: ownedPage?.holdToken ?? left
 					};
 					if (ownedPage !== undefined) {
 						return {

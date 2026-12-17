@@ -942,7 +942,8 @@ test.effect(
 					makeCtx(),
 					false,
 					undefined,
-					Effect.succeed('cost:abc')
+					// more arrives here once the first page is read
+					Effect.succeed(graphPages === 0 ? 'cost:abc' : 'cost:later')
 				);
 				expect(graph).not.toBeNull();
 				if (graph === null) break;
@@ -972,6 +973,17 @@ test.effect(
 			});
 			expect(graphCursor).not.toHaveProperty('ownedAfter');
 			expect(graphCursor).toHaveProperty('waiting', [expect.any(String)]);
+			// what arrived during the read is news to the order held on its first page: it is tried again
+			const retried = yield* readOrderGraph(
+				['sales'],
+				inst,
+				graphCursor,
+				makeCtx(),
+				false,
+				undefined,
+				Effect.succeed('cost:later')
+			);
+			expect(retried?.affected).toEqual(new Set([[...visited][0]]));
 
 			// A bulk edit can put every existing order inside the ten-minute overlap window.
 			// Resume from an already committed page, even if its old page size differed.
@@ -1095,7 +1107,7 @@ test.effect(
 				message: '46 orders waiting'
 			});
 			const seedGraph = yield* baseWin
-				.with('2026-10-10T00:00:00.000Z|offsets:100')
+				.with('2026-10-10T00:00:00.000Z|offsets:100:')
 				.close(waiting, undefined, undefined, {
 					code: 'documentReview',
 					message: 'held for review'

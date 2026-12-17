@@ -556,15 +556,20 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 	ctx: OrderSourceContext,
 	unchanged: boolean
 ) {
-	// a settlement waits for its invoice to arrive here; count with a single aggregate instead of loading all invoices
-	const invoiceCount = Effect.suspend(() =>
+	// a settlement waits for its invoice to arrive or change here; one aggregate instead of loading all invoices
+	const invoicesHere = Effect.suspend(() =>
 		ctx.query({
 			transactions: {
 				where: { source: { eq: instance }, kind: { eq: 'invoice' } },
-				aggregate: { count: true }
+				aggregate: { count: true, max: ['updated_at'] }
 			}
 		})
-	).pipe(Effect.map(({ transactions }) => 'offsets:' + String(transactions.count ?? 0)));
+	).pipe(
+		Effect.map(
+			({ transactions }) =>
+				`offsets:${transactions.count ?? 0}:${transactions.max?.updated_at ?? ''}`
+		)
+	);
 	// Re-read owned settlements once when the cursor predates hand-entered invoices and what an offset settled against.
 	const namesOffsets =
 		Predicate.hasProperty(cursor, 'token') &&
@@ -577,7 +582,7 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 		ctx,
 		unchanged,
 		undefined,
-		invoiceCount
+		invoicesHere
 	);
 	if (graph === null) return quietOwnedPage(cursor);
 	if (graph.affected.size === 0 && graph.invoices.length === 0) return yield* graph.page([]);
