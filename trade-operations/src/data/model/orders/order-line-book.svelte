@@ -24,8 +24,7 @@
 <script lang="ts">
 	// Reads only what the form's lines name: their products' units and floors, in its currency and warehouse region.
 	import type { Snippet } from 'svelte';
-	import { BigDecimal, Option, Schema } from 'effect';
-	import { plainDecimal } from '../../../lib/unit-display.js';
+	import { Option, Schema } from 'effect';
 	import { id_of, PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
@@ -150,21 +149,6 @@
 			}
 		} else if (current !== null && current === lastAutoLogistics) {
 			lastAutoLogistics = null;
-		}
-	});
-	// The inline grid uses the same VAT default as a standalone line. The existing unit
-	// lookup already covers every selected SKU. A typed rate, including zero, wins.
-	$effect(() => {
-		const products = productsRead?.current?.products.rows;
-		if (!products?.length) return;
-		const rates = new Map(products.map((row) => [row.id, row.tax_rate]));
-		for (const [key, child] of form.child_forms) {
-			if (!key.startsWith('lines:') || child.mode !== 'create' || child.locked('tax_rate'))
-				continue;
-			const product = child.id<'products'>('product');
-			const rate = product ? rates.get(product) : null;
-			if (rate != null && child.get('tax_rate') == null)
-				child.set('tax_rate', plainDecimal(BigDecimal.fromStringUnsafe(String(rate))));
 		}
 	});
 	const sales = $derived(priced && form.get('direction') === 'sales');

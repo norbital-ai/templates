@@ -26,7 +26,6 @@
 		type Value,
 		Table,
 		TableSkeleton,
-		ChildGrid,
 		Button,
 		format,
 		Show,
@@ -66,8 +65,6 @@
 		kingdeeStatusDetail
 	} from '../../../integration/kingdee/connection-status.js';
 	import PrintDetails from '../../../lib/ui/print-details.svelte';
-	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
-	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
 	import { contractKind, currentTemplate } from '../../../lib/order-document/order-document.js';
 	import {
 		displayUnit,
@@ -82,7 +79,6 @@
 		canDeleteOrderLine,
 		kingdeeEnded,
 		linePricingEditable,
-		lineProductEditable,
 		orderFormLock,
 		orderShipmentEditable
 	} from '../../../lib/order-review.js';
@@ -99,7 +95,7 @@
 		type OrderHistoryEvent
 	} from './order-history.js';
 	import OrderLineBook, { isCurrency, type LineBook } from './order-line-book.svelte';
-	import OrderGroupsEditor from './order-groups-editor.svelte';
+	import OrderGroupsEditor, { type LineFigure } from './order-groups-editor.svelte';
 	import ReportTotals from '../../../app/operations/analysis/report-totals.svelte';
 
 	const DateBounds = Schema.Struct({
@@ -118,13 +114,6 @@
 	// a narrower output (logistics) carries no commercial terms
 	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
 	const recordController = use_record_controller();
-	/** A line's unit: its own once stored, else the unit of the product the unsaved line names. */
-	const lineUnitOf = (book: LineBook, row: Row): string | null => {
-		const stored = row['unit'];
-		if (typeof stored === 'string' && stored.trim() !== '') return stored;
-		const productId = row['product'];
-		return typeof productId === 'string' ? (book.units.get(productId) ?? null) : null;
-	};
 	const roundDisplayDecimal = (value: string | null, unit: string | null): string | null => {
 		if (value === null) return null;
 		const parsed = BigDecimal.fromString(value.trim());
@@ -158,8 +147,7 @@
 		if (direction !== 'sales') return null;
 		const floors = book.floors;
 		if (!floors) return null;
-		const childForm = form.child_forms.get(`lines:${row.id}`);
-		const productVal = childForm ? childForm.get('product') : row['product'];
+		const productVal = row['product'];
 		const productId = typeof productVal === 'string' && productVal !== '' ? productVal : null;
 		if (!productId) return null;
 		const groupCode = book.group_code;
@@ -188,9 +176,9 @@
 			(typeof row['unit'] === 'string' && row['unit'].trim() !== '' ? row['unit'] : null) ??
 			book.units.get(productId) ??
 			null;
-		const rawPrice = childForm ? childForm.get('unit_price') : row['unit_price'];
-		const rawDiscount = childForm ? childForm.get('discount_pct') : row['discount_pct'];
-		const rawTax = childForm ? childForm.get('tax_rate') : row['tax_rate'];
+		const rawPrice = row['unit_price'];
+		const rawDiscount = row['discount_pct'];
+		const rawTax = row['tax_rate'];
 		const evaluation = evaluateSalesLineFloor({
 			order: {
 				direction: 'sales',
@@ -244,25 +232,13 @@
 		const parsed = BigDecimal.fromString(text);
 		return text === '' || parsed._tag === 'None' ? null : parsed.value;
 	};
-	/**
-	 * A line's total as its save will leave it: priced from the cells being typed, as the line's own transform prices
-	 * them. A line of a linked order whose cells stand keeps the amount Kingdee holds.
-	 */
+	/** A line's total: the stored one while its pricing stands, else what its save will price it at. */
 	function lineTotal(form: FormState, row: Row): string | null {
 		const stored = decimalOf(row['total']);
-		const childForm = form.child_forms.get(`lines:${row.id}`);
-		// a new order's line has no form of its own: its row is what is typed
-		if (!childForm && stored) return BigDecimal.format(stored);
-		const typed = pricingCells.map((cell) =>
-			decimalOf(childForm ? childForm.get(cell) : row[cell])
+		if (stored) return BigDecimal.format(stored);
+		const [quantity, unit_price, discount, tax_rate] = pricingCells.map((cell) =>
+			decimalOf(row[cell])
 		);
-		const [quantity, unit_price, discount, tax_rate] = typed;
-		const stands = pricingCells.every((cell, i) => {
-			const now = typed[i];
-			const kept = decimalOf(row[cell]);
-			return now != null && kept !== null && BigDecimal.equals(now, kept);
-		});
-		if (stored && !draft && stands) return BigDecimal.format(stored);
 		const currency = form.get('currency');
 		if (!isCurrency(currency) || !quantity || !unit_price || !tax_rate) return null;
 		return BigDecimal.format(
@@ -295,22 +271,6 @@
 		value === 'unchecked'
 			? value
 			: null;
-	const canEditChildField = (
-		parentForm: FormState,
-		childForm: FormState | undefined,
-		field: string
-	) => {
-		if (
-			recordController?.historical === true ||
-			(parentForm.mode !== 'edit' && parentForm.mode !== 'create') ||
-			childForm === undefined ||
-			childForm.locked(field)
-		)
-			return false;
-		if (childForm.capabilities === undefined) return true;
-		const capability = childForm.capabilities?.fields[field];
-		return Boolean(capability?.writable || capability?.proposal);
-	};
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
 	const activityWords: { t(key: string): string } = ctx;
 	let timelineFilter = $state<'all' | 'changes' | 'fulfillment' | 'financial' | 'activities'>(
@@ -906,10 +866,7 @@
 	const lineAddsAllowed = $derived(view.mode === 'create' || canAddOrderLines(view.record));
 	const canDeleteLine = (row: Row) => {
 		if (view.mode === 'create') return true;
-		const rowId = typeof row['id'] === 'string' ? row['id'] : null;
-		const shipped =
-			row['shipped_quantity'] ?? (rowId ? lineMetaById.get(rowId)?.shipped_quantity : null);
-		return canDeleteOrderLine(view.record, shipped);
+		return canDeleteOrderLine(view.record, row['shipped_quantity']);
 	};
 	const actorId = $derived(ctx.actor?.kind === 'member' ? ctx.actor.id : null);
 	const isAdmin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
@@ -996,16 +953,6 @@
 	// a line a commercial manager has yet to decide holds the sync; confirmed orders also track fulfilled qty
 	const linesRead = $derived(
 		id ? ctx.query(fulfillmentLines(id, ctx.catalog?.order_lines?.output === 'logistics')) : null
-	);
-	const lineMetaById = $derived(
-		new Map<
-			string,
-			NonNullable<typeof linesRead>['current'] extends infer C
-				? C extends { order_lines: { rows: readonly (infer R)[] } }
-					? R
-					: never
-				: never
-		>((linesRead?.current?.order_lines.rows ?? []).map((row) => [String(row.id), row]))
 	);
 	const linesPending = $derived(
 		Boolean(linesRead?.current?.order_lines.rows.some((line) => line.$approval))
@@ -1909,8 +1856,10 @@
 		{/if}
 	{/if}
 {/snippet}
-{#snippet priceCell(form: FormState, book: LineBook, row: Row, show: 'floor' | 'delta' | 'total')}
-	{#if show === 'floor'}
+{#snippet lineFigure(form: FormState, book: LineBook, row: Row, show: LineFigure)}
+	{#if show === 'posted' || show === 'open'}
+		{@render stockFigure(row, show)}
+	{:else if show === 'floor'}
 		{@const floor = lineFloorCheck(form, book, row)}
 		{#if !floor}
 			<span class="text-xs text-muted-foreground">—</span>
@@ -1970,9 +1919,48 @@
 		</span>
 	{/if}
 {/snippet}
+{#snippet stockFigure(row: Row, show: 'posted' | 'open')}
+	{@const unit = typeof row['unit'] === 'string' ? row['unit'] : null}
+	{@const agreed = row['quantity'] == null ? null : String(row['quantity'])}
+	{@const {
+		delivered,
+		remaining: left,
+		complete,
+		over
+	} = fulfillmentLine(
+		agreed,
+		typeof row['shipped_quantity'] === 'string' ? row['shipped_quantity'] : null,
+		unit ? deliveredMap.get(`${row.id}/${unit}`) : undefined,
+		ended || row['line_closed'] === true
+	)}
+	{@const unitText = displayUnit(unit, ctx.locale)}
+	{#if show === 'posted'}
+		<span
+			class={over
+				? 'font-medium tabular-nums text-warning'
+				: complete
+					? 'font-medium tabular-nums text-success'
+					: BigDecimal.isPositive(delivered)
+						? 'font-medium tabular-nums'
+						: 'tabular-nums text-muted-foreground'}
+		>
+			{formatDisplayQty(BigDecimal.format(delivered), unit)}
+			{unitText}
+		</span>
+	{:else}
+		<span
+			class={BigDecimal.isPositive(left)
+				? 'font-medium tabular-nums'
+				: 'tabular-nums text-muted-foreground'}
+		>
+			{formatDisplayQty(BigDecimal.format(left), unit)}
+			{unitText}
+		</span>
+	{/if}
+{/snippet}
 {#snippet batches(form: FormState, book: LineBook, locked: boolean)}
-	{#snippet price(row: Row, show: 'floor' | 'delta' | 'total')}
-		{@render priceCell(form, book, row, show)}
+	{#snippet figure(row: Row, show: LineFigure)}
+		{@render lineFigure(form, book, row, show)}
 	{/snippet}
 	<OrderGroupsEditor
 		{ctx}
@@ -1984,339 +1972,13 @@
 		shipment_editable={shipmentEditable}
 		pricing_editable={pricingEditable}
 		can_add_lines={lineAddsAllowed}
-		can_delete_line={view.mode === 'create' ? true : canDeleteOrderLine(view.record, 0)}
-		{price}
+		can_delete_line={canDeleteLine}
+		{figure}
 		floors={commercial && Boolean(ctx.catalog?.pricing_floors)}
+		stock={!draft}
 		on_latest_date={(date) => {
 			latestBatchDate = date;
 		}}
-	/>
-{/snippet}
-{#snippet lines(form: FormState, book: LineBook)}
-	{#snippet batchCell({ row }: { field: string; row: Row })}
-		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
-		{@const group = childForm
-			? childForm.id<'order_groups'>('group')
-			: typeof row['group'] === 'string'
-				? (row['group'] as Id<'order_groups'>)
-				: null}
-		{@const error = childForm?.field_errors.get('group')}
-		<Stack gap="xs">
-			{#if id && childForm && shipmentEditable && canEditChildField(form, childForm, 'group')}
-				<Picker
-					{ctx}
-					of="order_groups"
-					value={group}
-					where={{ order: { eq: id } }}
-					disabled={form.pending || childForm.pending}
-					invalid={Boolean(error)}
-					on_change={(next) => childForm.set('group', next)}
-				/>
-			{:else}
-				<Show {ctx} kind={{ kind: 'ref', to: 'order_groups' }} value={group} readonly />
-			{/if}
-			{#if error}<p class="text-xs text-destructive">{error}</p>{/if}
-		</Stack>
-	{/snippet}
-	{#snippet productCell({ row }: { field: string; row: Row })}
-		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
-		{@const editable =
-			childForm !== undefined &&
-			lineProductEditable(childForm.mode) &&
-			canEditChildField(form, childForm, 'product')}
-		{@const error = childForm?.field_errors.get('product')}
-		{@const productId = childForm
-			? childForm.id<'products'>('product')
-			: typeof row['product'] === 'string'
-				? (row['product'] as Id<'products'>)
-				: null}
-		<Stack gap="xs">
-			{#if editable}
-				<Picker
-					{ctx}
-					of="products"
-					value={productId}
-					where={{ active: { eq: true } }}
-					disabled={form.pending || Boolean(childForm?.pending)}
-					invalid={Boolean(error)}
-					on_change={(next) => {
-						if (!childForm || productId === next) return;
-						childForm.set('product', next);
-						if (productId && !childForm.locked('tax_rate')) childForm.set('tax_rate', null);
-					}}
-				/>
-			{:else}
-				<Show {ctx} kind={{ kind: 'ref', to: 'products' }} value={productId} readonly />
-			{/if}
-			{#if error}<p class="text-xs text-destructive">{error}</p>{/if}
-		</Stack>
-	{/snippet}
-	{#snippet readonlyDecimalCell({ field, row }: { field: string; row: Row })}
-		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
-		<Show
-			{ctx}
-			kind={{ kind: 'decimal', scale: 2 }}
-			value={childForm ? childForm.get(field) : (row[field] ?? null)}
-			readonly
-		/>
-	{/snippet}
-	{#snippet quantityCell({ row }: { field: string; row: Row })}
-		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
-		{@const rowUnit = lineUnitOf(book, row)}
-		{@const editable = pricingEditable && canEditChildField(form, childForm, 'quantity')}
-		{@const error = childForm?.field_errors.get('quantity')}
-		<Stack gap="xs">
-			{#if editable}
-				<UnitQuantityInput
-					{ctx}
-					value={childForm ? childForm.get('quantity') : (row['quantity'] ?? null)}
-					unit={rowUnit}
-					disabled={form.pending || Boolean(childForm?.pending)}
-					invalid={Boolean(error)}
-					dense
-					aria_label={label(ctx, 'order_lines', 'quantity')}
-					on_change={(next) => childForm?.set('quantity', next)}
-				/>
-			{:else}
-				<UnitQuantityInput
-					{ctx}
-					value={childForm ? childForm.get('quantity') : (row['quantity'] ?? null)}
-					unit={rowUnit}
-					readonly
-					dense
-				/>
-			{/if}
-			{#if error}<p class="text-xs text-destructive">{error}</p>{/if}
-		</Stack>
-	{/snippet}
-	{#snippet unitCell({ row }: { field: string; row: Row })}
-		<span>{displayUnit(lineUnitOf(book, row), ctx.locale) || '—'}</span>
-	{/snippet}
-	{#snippet fulfilledCell({ row }: { field: string; row: Row })}
-		{@render stockCell(row, 'posted')}
-	{/snippet}
-	{#snippet balanceCell({ row }: { field: string; row: Row })}
-		{@render stockCell(row, 'open')}
-	{/snippet}
-	{#snippet stockCell(row: Row, mode: 'posted' | 'open')}
-		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
-		{@const rowId = typeof row['id'] === 'string' ? row['id'] : null}
-		{@const meta = rowId ? lineMetaById.get(rowId) : undefined}
-		{@const rowUnit = lineUnitOf(book, row)}
-		{@const rawAgreed = childForm ? childForm.get('quantity') : row['quantity']}
-		{@const agreedText = rawAgreed == null ? null : String(rawAgreed)}
-		{@const rawShipped =
-			typeof row['shipped_quantity'] === 'string'
-				? row['shipped_quantity']
-				: (meta?.shipped_quantity ?? null)}
-		{@const {
-			delivered: deliveredBd,
-			remaining: remainingBd,
-			complete,
-			over
-		} = fulfillmentLine(
-			agreedText,
-			rawShipped,
-			rowId && rowUnit ? deliveredMap.get(`${rowId}/${rowUnit}`) : undefined,
-			ended || row['line_closed'] === true || meta?.line_closed === true
-		)}
-		{@const unitText = displayUnit(rowUnit, ctx.locale)}
-		{#if mode === 'posted'}
-			{@const partial = BigDecimal.isPositive(deliveredBd) && !complete}
-			{@const shownDel = formatDisplayQty(BigDecimal.format(deliveredBd), rowUnit)}
-			{@const shownAgr = formatDisplayQty(agreedText, rowUnit)}
-			<span
-				class={over
-					? 'text-xs font-medium tabular-nums text-warning'
-					: complete
-						? 'text-xs font-medium tabular-nums text-success'
-						: partial
-							? 'text-xs font-medium tabular-nums'
-							: 'text-xs tabular-nums text-muted-foreground'}
-			>
-				{unitText ? `${shownDel} / ${shownAgr} ${unitText}` : `${shownDel} / ${shownAgr}`}
-			</span>
-		{:else}
-			{@const open = BigDecimal.isPositive(remainingBd)}
-			{@const shownBal = formatDisplayQty(BigDecimal.format(remainingBd), rowUnit)}
-			<span
-				class={open
-					? 'text-xs font-medium tabular-nums'
-					: 'text-xs tabular-nums text-muted-foreground'}
-			>
-				{unitText ? `${shownBal} ${unitText}` : shownBal}
-			</span>
-		{/if}
-	{/snippet}
-	{#snippet unitPriceCell({ row }: { field: string; row: Row })}
-		{@const childForm = form.child_forms.get(`lines:${row.id}`)}
-		{@const rowUnit = lineUnitOf(book, row)}
-		{@const rawCurrency = form.get('currency') ?? row['currency']}
-		{@const rowCurrency =
-			typeof rawCurrency === 'string' && rawCurrency !== '' ? rawCurrency : undefined}
-		{@const editable = pricingEditable && canEditChildField(form, childForm, 'unit_price')}
-		{@const error = childForm?.field_errors.get('unit_price')}
-		{@const floor = lineFloorCheck(form, book, row)}
-		{@const floorRefused = Boolean(floor?.flagged && floor.rule === 'refuse')}
-		<Stack gap="xs">
-			{#if editable}
-				<UnitPriceInput
-					{ctx}
-					value={childForm ? childForm.get('unit_price') : (row['unit_price'] ?? null)}
-					unit={rowUnit}
-					{...rowCurrency ? { currency: rowCurrency } : {}}
-					disabled={form.pending || Boolean(childForm?.pending)}
-					invalid={Boolean(error) || floorRefused}
-					dense
-					on_change={(next) => childForm?.set('unit_price', next)}
-				/>
-			{:else}
-				<UnitPriceInput
-					{ctx}
-					value={childForm ? childForm.get('unit_price') : (row['unit_price'] ?? null)}
-					unit={rowUnit}
-					{...rowCurrency ? { currency: rowCurrency } : {}}
-					readonly
-					dense
-				/>
-			{/if}
-			{#if error}
-				<p class="text-xs text-destructive">{error}</p>
-			{:else if floorRefused && floor}
-				<p class="text-xs text-destructive">
-					{ctx.t(floor.status === 'missing' ? 'errors.floor_missing' : 'errors.floor_below')}
-				</p>
-			{/if}
-		</Stack>
-	{/snippet}
-	{#snippet totalCell({ row }: { field: string; row: Row })}
-		{@render priceCell(form, book, row, 'total')}
-	{/snippet}
-	{#snippet floorCell({ row }: { field: string; row: Row })}
-		{@render priceCell(form, book, row, 'floor')}
-	{/snippet}
-	{#snippet floorDeltaCell({ row }: { field: string; row: Row })}
-		{@render priceCell(form, book, row, 'delta')}
-	{/snippet}
-	{@const isSales = form.get('direction') === 'sales'}
-	{@const lineColumns: readonly Col<Row>[] = commercial
-		? [
-				{
-					field: 'product',
-					label: label(ctx, 'order_lines', 'product'),
-					cell: productCell
-				},
-				{ field: 'group', label: label(ctx, 'order_lines', 'group'), cell: batchCell },
-				{
-					field: 'quantity',
-					label: label(ctx, 'order_lines', 'quantity'),
-					align: 'end',
-					cell: quantityCell
-				},
-				{ field: 'unit', label: label(ctx, 'order_lines', 'unit'), cell: unitCell },
-				...(!draft
-					? [
-							{
-								field: 'shipped_quantity',
-								label: ctx.t('component.order_fulfilled'),
-								align: 'end' as const,
-								cell: fulfilledCell
-							},
-							{
-								field: 'balance',
-								label: ctx.t('component.order_line_balance'),
-								align: 'end' as const,
-								cell: balanceCell
-							}
-						]
-					: []),
-				{
-					field: 'unit_price',
-					label: label(ctx, 'order_lines', 'unit_price'),
-					align: 'end',
-					cell: unitPriceCell
-				},
-				...(isSales
-					? [
-							{
-								field: 'floor_net',
-								label: ctx.t('component.pricing_floor_check'),
-								cell: floorCell
-							},
-							{
-								field: 'floor_delta',
-								label: ctx.t('component.floor_delta'),
-								align: 'end' as const,
-								cell: floorDeltaCell
-							}
-						]
-					: []),
-				...(pricingEditable
-					? (['discount_pct', 'tax_rate'] as const)
-					: [
-							{
-								field: 'discount_pct',
-								label: label(ctx, 'order_lines', 'discount_pct'),
-								align: 'end' as const,
-								cell: readonlyDecimalCell
-							},
-							{
-								field: 'tax_rate',
-								label: label(ctx, 'order_lines', 'tax_rate'),
-								align: 'end' as const,
-								cell: readonlyDecimalCell
-							}
-						]),
-				// calculated on save, never typed
-				{
-					field: 'total',
-					label: label(ctx, 'order_lines', 'total'),
-					align: 'end',
-					cell: totalCell
-				},
-				'packaging',
-				...(isSales ? ['purchase_order_no'] : [])
-			]
-		: [
-				{
-					field: 'product',
-					label: label(ctx, 'order_lines', 'product'),
-					cell: productCell
-				},
-				{ field: 'group', label: label(ctx, 'order_lines', 'group'), cell: batchCell },
-				{
-					field: 'quantity',
-					label: label(ctx, 'order_lines', 'quantity'),
-					align: 'end',
-					cell: quantityCell
-				},
-				{ field: 'unit', label: label(ctx, 'order_lines', 'unit'), cell: unitCell },
-				...(!draft
-					? [
-							{
-								field: 'shipped_quantity',
-								label: ctx.t('component.order_fulfilled'),
-								align: 'end' as const,
-								cell: fulfilledCell
-							},
-							{
-								field: 'balance',
-								label: ctx.t('component.order_line_balance'),
-								align: 'end' as const,
-								cell: balanceCell
-							}
-						]
-					: []),
-				'packaging'
-			]}
-	<ChildGrid
-		{ctx}
-		of="orders"
-		relation="lines"
-		{...id ? { id } : {}}
-		columns={lineColumns}
-		create={lineAddsAllowed}
-		delete={canDeleteLine}
 	/>
 {/snippet}
 {#snippet deliveriesTab()}{#if id}
@@ -2906,13 +2568,9 @@
 				</Section>
 				<Section
 					name="lines"
-					{...fulfillmentSummary
-						? {
-								icon: 'lucide:list',
-								title: ctx.t('section.order_fulfillment'),
-								actions: linesActions
-							}
-						: {}}
+					icon="lucide:calendar-days"
+					title={label(ctx, 'order_groups')}
+					actions={linesActions}
 				>
 					<OrderLineBook
 						{ctx}
@@ -2926,18 +2584,7 @@
 						{#snippet children(book)}
 							<Stack gap="md">
 								{@render confirmationNotices(form, book)}
-								{#if view.mode === 'create'}
-									{@render batches(form, book, locked)}
-								{:else}
-									{@render lines(form, book)}
-									<Section
-										name="batches"
-										icon="lucide:calendar-days"
-										title={label(ctx, 'order_groups')}
-									>
-										{@render batches(form, book, locked)}
-									</Section>
-								{/if}
+								{@render batches(form, book, locked)}
 							</Stack>
 						{/snippet}
 					</OrderLineBook>

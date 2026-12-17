@@ -60,7 +60,6 @@ export default messages({
 	'component.kingdee_status_unavailable': 'Reconnect Kingdee to update this order.',
 	'component.cancel': 'Cancel',
 	'component.order_terms_required': 'Payment terms (required)',
-	'section.order_fulfillment': 'Fulfillment',
 	'component.price_book_empty_edit':
 		'No prices this month. Import an XLSX workbook or add a price with New.',
 	'component.order_balance_complete': 'None open',
@@ -1600,11 +1599,11 @@ export default messages({
 	'notifications.stock.ping_body_note_team':
 		'A teammate asked to coordinate stock allocation for {product} on {number}: “{note}”.',
 	'orders.derive.latest_batch': 'Latest batch',
-	'orders.groups.auto_badge': 'Auto',
 	'orders.groups.delivery_flow': 'Delivery flow',
 	'orders.groups.batch_default': 'Batch {index}',
 	'orders.groups.add_batch': 'Add batch',
 	'orders.groups.remove_batch': 'Remove batch',
+	'orders.groups.remove_line': 'Remove line',
 	'orders.groups.add_line': 'Add line',
 	'orders.groups.estimated_delivery_date': 'Est. delivery date',
 	'orders.groups.estimated_arrival_date': 'Est. arrival date (ETA)',

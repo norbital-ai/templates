@@ -22,13 +22,16 @@
 		reserved: boolean;
 		reservedOverridden: boolean;
 	};
+
+	/** What the order's form works out for a line: its pricing floor, distance from it, total, and stock posted or open. */
+	export type LineFigure = 'floor' | 'delta' | 'total' | 'posted' | 'open';
 </script>
 
 <script lang="ts">
 	import { untrack, type Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { new_id, PlainDate as PlainDateCodec } from '@norbital-ai/fuselage';
-	import { BigDecimal, Effect } from 'effect';
+	import { id_of, new_id, PlainDate as PlainDateCodec } from '@norbital-ai/fuselage';
+	import { BigDecimal, Effect, Schema } from 'effect';
 	import {
 		Alert,
 		Badge,
@@ -42,6 +45,7 @@
 		Input,
 		Picker,
 		Show,
+		format,
 		Tooltip,
 		use_act,
 		type FormState,
@@ -70,8 +74,9 @@
 		pricing_editable,
 		can_add_lines,
 		can_delete_line,
-		price,
+		figure,
 		floors,
+		stock,
 		on_latest_date
 	}: {
 		ctx: PageContext;
@@ -83,11 +88,12 @@
 		shipment_editable: boolean;
 		pricing_editable: boolean;
 		can_add_lines: boolean;
-		can_delete_line: boolean;
-		/** A line's floor, its distance from that floor, or its total, as the order's line grid shows them. */
-		price: Snippet<[Row, 'floor' | 'delta' | 'total']>;
+		can_delete_line: (line: Row) => boolean;
+		figure: Snippet<[Row, LineFigure]>;
 		/** The reader sees the pricing floors. */
 		floors: boolean;
+		/** The order is with Kingdee, which posts stock against its lines. */
+		stock: boolean;
 		on_latest_date: (date: PlainDate | null) => void;
 	} = $props();
 
@@ -202,6 +208,9 @@
 			: null
 	);
 
+	const savedGroups = $derived(storedGroupsRead?.current?.order_groups.rows ?? []);
+	const savedLines = $derived(storedLinesRead?.current?.order_lines.rows ?? []);
+
 	// ── Create-mode draft batches & lines (submitted atomically via Form `acts` + `create_id`) ──
 	let draftGroups = $state<DraftGroup[]>([
 		{
@@ -228,7 +237,219 @@
 			expandedIds = { [gId]: true };
 			duplicateDateError = null;
 		}
+		// a created order's lines are stored now: kept here, Edit would add them again
+		if (mode !== 'create' && lastMode === 'create') draftLines = [];
 		lastMode = mode;
+	});
+
+	// ── Edit mode: what the form's own Save will change on the stored batches and lines ──
+	type SavedLine = (typeof savedLines)[number];
+	type LineField =
+		| 'group'
+		| 'quantity'
+		| 'unit_price'
+		| 'discount_pct'
+		| 'tax_rate'
+		| 'packaging'
+		| 'purchase_order_no';
+	type LineDraft = {
+		/** The line as it stood when it was first changed here. */
+		readonly from: Row;
+		readonly set: { readonly [F in LineField]?: Value };
+		readonly removed: boolean;
+	};
+	const isProduct = Schema.is(id_of('products'));
+	const isPackaging = Schema.is(id_of('packagings'));
+	const required: readonly LineField[] = ['quantity', 'unit_price'];
+	let lineDrafts = $state.raw<Readonly<Record<string, LineDraft>>>({});
+	let dateDrafts = $state.raw<
+		Readonly<Record<string, { readonly from: Row; readonly date: PlainDate }>>
+	>({});
+	const editing = $derived(mode === 'edit' && !locked);
+	const lineInput = $derived(editing ? form.spec.children?.['lines'] : undefined);
+	const groupInput = $derived(editing ? form.spec.children?.['groups'] : undefined);
+	const canEditLine = (field: LineField) =>
+		pricing_editable && lineInput?.update?.columns.includes(field) === true;
+	const same = (a: Value | undefined, b: Value | undefined) =>
+		(a === null || a === undefined ? '' : String(a)) ===
+		(b === null || b === undefined ? '' : String(b));
+	/** A stored line as the save will leave it; what its save prices is unknown until then. */
+	const shownLine = (line: SavedLine): Row => {
+		const draft = lineDrafts[line.id];
+		return draft && Object.keys(draft.set).length > 0
+			? { ...line, ...draft.set, total: null }
+			: { ...line };
+	};
+	const groupOf = (line: SavedLine) => shownLine(line)['group'] ?? null;
+	const dateOf = (group: (typeof savedGroups)[number]) =>
+		dateDrafts[group.id]?.date ?? group.estimated_delivery_date;
+	const incomplete = (line: SavedLine, field: LineField) => {
+		const set = lineDrafts[line.id]?.set;
+		return (
+			set !== undefined &&
+			required.includes(field) &&
+			field in set &&
+			same(set[field] ?? null, null)
+		);
+	};
+	function editLine(line: SavedLine, field: LineField, next: Value) {
+		const draft: LineDraft = lineDrafts[line.id] ?? {
+			from: { ...line },
+			set: {},
+			removed: false
+		};
+		const set = { ...draft.set, [field]: next === '' ? null : next };
+		if (same(next, draft.from[field])) delete set[field];
+		lineDrafts = {
+			...lineDrafts,
+			[line.id]: { ...draft, set }
+		};
+	}
+	const removeLine = (line: SavedLine) => {
+		lineDrafts = { ...lineDrafts, [line.id]: { from: { ...line }, set: {}, removed: true } };
+	};
+	/**
+	 * The revision a changed record is saved against: the newest one while nobody else touched what is changed here, else
+	 * the one first changed, which the save then refuses as out of date.
+	 */
+	const revisionFor = (
+		live: Row & { readonly revision: number },
+		from: Row,
+		fields: readonly string[]
+	) =>
+		fields.every((field) => same(live[field], from[field])) || typeof from['revision'] !== 'number'
+			? live.revision
+			: from['revision'];
+	type LineOperation = Parameters<FormState['queue_children']>[1][number];
+	const lineOperations = $derived<readonly LineOperation[]>([
+		...savedLines.flatMap((line): LineOperation[] => {
+			const draft = lineDrafts[line.id];
+			if (!draft) return [];
+			if (draft.removed)
+				return [{ action: 'delete' as const, id: line.id, revision: line.revision }];
+			const fields = Object.keys(draft.set);
+			return fields.length === 0
+				? []
+				: [
+						{
+							action: 'update' as const,
+							id: line.id,
+							revision: revisionFor({ ...line }, draft.from, fields),
+							set: draft.set
+						}
+					];
+		}),
+		...draftLines.map((line) => ({
+			action: 'create' as const,
+			values: {
+				group: line.groupId,
+				...lineValues(
+					line,
+					savedGroups.find((g) => g.id === line.groupId)
+				)
+			}
+		}))
+	]);
+	const groupOperations = $derived(
+		savedGroups.flatMap((group) => {
+			const draft = dateDrafts[group.id];
+			return !draft || draft.date === group.estimated_delivery_date
+				? []
+				: [
+						{
+							action: 'update' as const,
+							id: group.id,
+							revision: revisionFor({ ...group }, draft.from, ['estimated_delivery_date']),
+							set: { estimated_delivery_date: draft.date }
+						}
+					];
+		})
+	);
+	/** A draft the form restored brings back what it had queued for the batches and lines. */
+	function restoreDrafts() {
+		const text = (value: Value | undefined) =>
+			value === null || value === undefined ? '' : String(value);
+		for (const operation of form.children['groups'] ?? []) {
+			if (operation.action !== 'update') continue;
+			const group = savedGroups.find((g) => g.id === operation.id);
+			const date = PlainDateCodec.parse(text(operation.set['estimated_delivery_date']));
+			if (group && date)
+				dateDrafts = {
+					...dateDrafts,
+					[group.id]: { from: { ...group, revision: operation.revision }, date }
+				};
+		}
+		for (const operation of form.children['lines'] ?? []) {
+			if (operation.action === 'create') {
+				const { values } = operation;
+				const group = savedGroups.find((g) => g.id === values['group']);
+				if (!group) continue;
+				draftLines.push({
+					...blankLine(group.id, group.estimated_delivery_date),
+					product: isProduct(values['product']) ? values['product'] : null,
+					quantity: text(values['quantity']),
+					unit_price: text(values['unit_price']),
+					discount_pct: text(values['discount_pct']),
+					tax_rate: text(values['tax_rate']),
+					packaging: isPackaging(values['packaging']) ? values['packaging'] : null,
+					purchase_order_no: text(values['purchase_order_no']),
+					reserved: values['reserved'] === true,
+					reservedOverridden: true
+				});
+				continue;
+			}
+			const line = savedLines.find((l) => l.id === operation.id);
+			if (!line) continue;
+			lineDrafts = {
+				...lineDrafts,
+				[line.id]: {
+					from: { ...line, revision: operation.revision },
+					set: operation.action === 'update' ? operation.set : {},
+					removed: operation.action === 'delete'
+				}
+			};
+		}
+	}
+	let restored = false;
+	$effect(() => {
+		if (!editing) restored = false;
+		if (!editing || !storedGroupsRead?.current || !storedLinesRead?.current) return;
+		const lines = lineOperations;
+		const groups = groupOperations;
+		untrack(() => {
+			if (!restored) {
+				restored = true;
+				restoreDrafts();
+				return;
+			}
+			if (lineInput) form.queue_children('lines', lines);
+			if (groupInput) form.queue_children('groups', groups);
+		});
+	});
+	$effect(() => {
+		const owner = form;
+		const clear = () => {
+			lineDrafts = {};
+			dateDrafts = {};
+			if (mode !== 'create') draftLines = [];
+		};
+		const stops = [
+			owner.on_reset(clear),
+			owner.before_outcome((outcome) => {
+				if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') clear();
+			}),
+			owner.before_submit(() =>
+				Effect.sync(
+					() =>
+						mode === 'create' ||
+						(!savedLines.some((line) => required.some((field) => incomplete(line, field))) &&
+							!draftLines.some((line) => line.product === null || line.quantity.trim() === ''))
+				)
+			)
+		];
+		return () => {
+			for (const stop of stops) stop();
+		};
 	});
 
 	// Resolve product units/tax rates for unsaved draft lines in Create mode.
@@ -236,7 +457,7 @@
 		...new Set(draftLines.flatMap((l) => (l.product ? [l.product] : [])))
 	]);
 	const draftProductsRead = $derived(
-		mode === 'create' && draftProductIds.length > 0
+		draftProductIds.length > 0
 			? ctx.query({
 					products: {
 						where: { id: { in: draftProductIds } },
@@ -266,20 +487,42 @@
 	});
 
 	// Keep latest batch date reported upward for `<Form derive={{ estimated_delivery_date }}>` and edit hint.
-	const savedGroups = $derived(storedGroupsRead?.current?.order_groups.rows ?? []);
-	const savedLines = $derived(storedLinesRead?.current?.order_lines.rows ?? []);
 
 	const latestBatchDate = $derived.by<PlainDate | null>(() => {
 		const dates =
 			mode === 'create'
 				? draftGroups.map((g) => g.estimated_delivery_date)
-				: savedGroups.map((g) => g.estimated_delivery_date);
+				: savedGroups.map(dateOf);
 		if (dates.length === 0) return null;
 		return [...dates].sort().at(-1) ?? null;
 	});
 	$effect(() => {
 		on_latest_date(latestBatchDate);
 	});
+
+	/** What a line being typed writes: blanks are left out, and only a batch due soon reserves stock. */
+	function lineValues(
+		line: DraftLine,
+		group: { readonly estimated_delivery_date: PlainDate } | undefined
+	) {
+		return {
+			...(line.product ? { product: line.product } : {}),
+			...(line.quantity.trim() !== '' ? { quantity: line.quantity } : {}),
+			...(line.unit_price.trim() !== '' ? { unit_price: line.unit_price } : {}),
+			...(line.discount_pct.trim() !== '' ? { discount_pct: line.discount_pct } : {}),
+			...(line.tax_rate.trim() !== '' ? { tax_rate: line.tax_rate } : {}),
+			...(line.packaging ? { packaging: line.packaging } : {}),
+			...(isSales && line.purchase_order_no.trim() !== ''
+				? { purchase_order_no: line.purchase_order_no.trim() }
+				: {}),
+			reserved:
+				isSales &&
+				Boolean(warehouseId) &&
+				line.reserved &&
+				group !== undefined &&
+				isWithinReservationWindow(group.estimated_delivery_date, today, windowDays)
+		};
+	}
 
 	// Write sibling nested `groups` + `lines` (linked via transient `batch_sequence`) into `orders.create`
 	// so one atomic `orders.create` commits (or routes to a single Manager approval request for Sales Reps).
@@ -296,25 +539,14 @@
 		});
 		const lineCreates = draftLines.flatMap((l) => {
 			if (l.product === null || l.quantity.trim() === '') return [];
-			const grp = draftGroups.find((g) => g.id === l.groupId);
 			const seq = seqByGroupId.get(l.groupId);
-			const inWindow =
-				grp !== undefined &&
-				isWithinReservationWindow(grp.estimated_delivery_date, today, windowDays);
-			const shouldReserve = isSales && Boolean(warehouseId) && inWindow && l.reserved;
 			return [
 				{
 					...(seq !== undefined ? { batch_sequence: seq } : {}),
-					product: l.product,
-					quantity: l.quantity,
-					...(l.unit_price.trim() !== '' ? { unit_price: l.unit_price } : {}),
-					...(l.discount_pct.trim() !== '' ? { discount_pct: l.discount_pct } : {}),
-					...(l.tax_rate.trim() !== '' ? { tax_rate: l.tax_rate } : {}),
-					...(l.packaging ? { packaging: l.packaging } : {}),
-					...(isSales && l.purchase_order_no.trim() !== ''
-						? { purchase_order_no: l.purchase_order_no.trim() }
-						: {}),
-					reserved: shouldReserve
+					...lineValues(
+						l,
+						draftGroups.find((g) => g.id === l.groupId)
+					)
 				}
 			];
 		});
@@ -404,47 +636,35 @@
 		});
 	}
 
-	function addDraftLine(groupId: Id<'order_groups'>) {
-		const grp = draftGroups.find((g) => g.id === groupId);
-		const inWindow =
-			grp !== undefined &&
-			isWithinReservationWindow(grp.estimated_delivery_date, today, windowDays);
-		draftLines = [
-			...draftLines,
-			{
-				key: crypto.randomUUID(),
-				groupId,
-				product: null,
-				quantity: '',
-				unit_price: '',
-				discount_pct: '0',
-				tax_rate: '',
-				packaging: null,
-				purchase_order_no: '',
-				reserved: isSales && inWindow && Boolean(warehouseId),
-				reservedOverridden: false
-			}
-		];
-	}
+	const blankLine = (groupId: Id<'order_groups'>, due: PlainDate): DraftLine => ({
+		key: crypto.randomUUID(),
+		groupId,
+		product: null,
+		quantity: '',
+		unit_price: '',
+		discount_pct: '0',
+		tax_rate: '',
+		packaging: null,
+		purchase_order_no: '',
+		reserved: isSales && Boolean(warehouseId) && isWithinReservationWindow(due, today, windowDays),
+		reservedOverridden: false
+	});
+	const addDraftLine = (groupId: Id<'order_groups'>, due: PlainDate) => {
+		draftLines = [...draftLines, blankLine(groupId, due)];
+	};
 
 	function updateSavedGroupDate(group: (typeof savedGroups)[number], nextRaw: Value) {
 		const next = typeof nextRaw === 'string' ? PlainDateCodec.parse(nextRaw) : undefined;
-		if (!next || next === group.estimated_delivery_date) return;
-		if (savedGroups.some((g) => g.id !== group.id && g.estimated_delivery_date === next)) {
+		if (!next) return;
+		if (savedGroups.some((g) => g.id !== group.id && dateOf(g) === next)) {
 			duplicateDateError = ctx.t('orders.groups.duplicate_date');
 			return;
 		}
 		duplicateDateError = null;
-		action.run(
-			ctx.act({
-				'order_groups.update': [
-					{
-						target: { id: group.id, revision: group.revision },
-						set: { estimated_delivery_date: next }
-					}
-				]
-			})
-		);
+		dateDrafts = {
+			...dateDrafts,
+			[group.id]: { from: dateDrafts[group.id]?.from ?? { ...group }, date: next }
+		};
 	}
 
 	function deleteSavedGroup(group: (typeof savedGroups)[number]) {
@@ -515,14 +735,6 @@
 						})
 					)
 				)
-		);
-	}
-
-	function deleteSavedLine(line: (typeof savedLines)[number]) {
-		action.run(
-			ctx.act({
-				'order_lines.delete': [{ target: { id: line.id, revision: line.revision } }]
-			})
 		);
 	}
 
@@ -667,7 +879,9 @@
 	const isOpen = (line: (typeof savedLines)[number]) =>
 		BigDecimal.isPositive(BigDecimal.fromStringUnsafe(line.open_qty ?? '0'));
 	const ungroupedSavedLines = $derived(
-		mode === 'create' ? [] : savedLines.filter((l) => l.group === null)
+		mode === 'create'
+			? []
+			: savedLines.filter((l) => groupOf(l) === null && !lineDrafts[l.id]?.removed)
 	);
 
 	// Build unified flow pills for 2+ batches.
@@ -691,13 +905,13 @@
 				});
 		}
 		return savedGroups.map((g, i) => {
-			const gLines = savedLines.filter((l) => l.group === g.id);
-			const inWindow = isWithinReservationWindow(g.estimated_delivery_date, today, windowDays);
+			const gLines = savedLines.filter((l) => groupOf(l) === g.id && !lineDrafts[l.id]?.removed);
+			const inWindow = isWithinReservationWindow(dateOf(g), today, windowDays);
 			const open = gLines.filter(isOpen);
 			return {
 				id: g.id,
 				index: i + 1,
-				date: g.estimated_delivery_date,
+				date: dateOf(g),
 				count: gLines.length,
 				openCount: open.length,
 				reservedCount: open.filter((l) => l.reserved).length,
@@ -748,7 +962,6 @@
 		</Surface>
 	{/if}
 
-	<!-- CREATE MODE: Interactive Batches + Inline Draft Lines -->
 	{#if mode === 'create'}
 		{#each draftGroups as group, idx (group.id)}
 			{@const gLines = draftLines.filter((l) => l.groupId === group.id)}
@@ -757,602 +970,667 @@
 				today,
 				windowDays
 			)}
-			{@const unreservedCount = isSales
-				? gLines.filter((l) => !(l.reserved && inWindow && Boolean(warehouseId))).length
-				: 0}
-			{@const open = isExpanded(group.id, idx)}
-			<Surface tone="card" padding="md" radius="control" class="border border-border">
-				<Stack gap="sm">
-					<!-- Batch Card Header: Batch Title + Status on LHS, Estimated Delivery Date FLUSHED TO RHS -->
-					<div class="flex flex-wrap items-center justify-between gap-3">
-						<Inline align="center" gap="sm">
-							<Button type="button" variant="ghost" onclick={() => toggleExpanded(group.id, idx)}>
-								<Icon name={open ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="size-4" />
-								<span class="font-medium">
-									{group.label || ctx.t('orders.groups.batch_default', { index: idx + 1 })}
-								</span>
-							</Button>
-							{#if isSales}
-								{#if !inWindow}
-									<Badge variant="warning">
-										{ctx.t('orders.groups.outside_window', { days: windowDays })}
-									</Badge>
-								{:else if unreservedCount > 0}
-									<Badge variant="warning">
-										{ctx.t('orders.groups.unreserved_count', { count: unreservedCount })}
-									</Badge>
-								{:else if gLines.length > 0}
-									<Badge variant="success">{ctx.t('orders.groups.all_reserved')}</Badge>
-								{:else}
-									<Badge variant="outline">
-										{ctx.t('orders.groups.within_window', { days: windowDays })}
-									</Badge>
-								{/if}
-							{/if}
-						</Inline>
-
-						<!-- RHS-flushed Batch Delivery Date -->
-						<div class="ms-auto flex items-center gap-2">
-							<span class="text-xs font-medium text-muted-foreground">{dateFieldLabel}</span>
-							<div class="w-40">
-								<Editor
-									{ctx}
-									kind={{ kind: 'date' }}
-									name={`draft_group_date_${group.id}`}
-									id={`draft-group-date-${group.id}`}
-									value={group.estimated_delivery_date}
-									on_change={(val) => updateDraftGroupDate(group.id, val)}
-									disabled={form.pending}
-								/>
-							</div>
-							{#if draftGroups.length > 1}
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon"
-									onclick={() => removeDraftBatch(group.id)}
-									aria-label={ctx.t('orders.groups.remove_batch')}
-								>
-									<Icon name="lucide:trash-2" class="size-4" />
-								</Button>
-							{/if}
-						</div>
-					</div>
-
-					{#if open}
-						{#if gLines.length === 0}
-							<p class="text-sm text-muted-foreground">{ctx.t('orders.groups.empty_lines')}</p>
-						{:else}
-							<div class="overflow-x-auto">
-								<table class="w-full text-sm">
-									<thead>
-										<tr class="border-b border-border text-left text-xs text-muted-foreground">
-											<th class="py-1.5 pe-2">{ctx.t('models.order_lines.fields.product')}</th>
-											<th class="py-1.5 pe-2 text-right">
-												{ctx.t('models.order_lines.fields.quantity')}
-											</th>
-											<th class="py-1.5 pe-2">{ctx.t('models.order_lines.fields.unit')}</th>
-											<th class="py-1.5 pe-2 text-right">
-												{ctx.t('models.order_lines.fields.unit_price')}
-											</th>
-											{#if commercial}
-												{#if isSales && floors}
-													<th class="py-1.5 pe-2">{ctx.t('component.pricing_floor_check')}</th>
-													<th class="py-1.5 pe-2 text-right">{ctx.t('component.floor_delta')}</th>
-												{/if}
-												<th class="py-1.5 pe-2 text-right">
-													{ctx.t('models.order_lines.fields.discount_pct')}
-												</th>
-												<th class="py-1.5 pe-2 text-right">
-													{ctx.t('models.order_lines.fields.tax_rate')}
-												</th>
-												<th class="py-1.5 pe-2 text-right">
-													{ctx.t('models.order_lines.fields.total')}
-												</th>
-												<th class="py-1.5 pe-2">{ctx.t('models.order_lines.fields.packaging')}</th>
-												{#if isSales}
-													<th class="py-1.5 pe-2">
-														{ctx.t('models.order_lines.fields.purchase_order_no')}
-													</th>
-												{/if}
-											{/if}
-											{#if isSales}
-												<th class="py-1.5 pe-2">{ctx.t('orders.groups.reserve')}</th>
-												<th class="py-1.5 pe-2">{ctx.t('stock.forecast.col_status')}</th>
-											{/if}
-											<th class="py-1.5 text-right"></th>
-										</tr>
-									</thead>
-									<tbody>
-										{#each gLines as line (line.key)}
-											{@const unit = line.product
-												? (draftProductsMap[line.product]?.unit ?? null)
-												: null}
-											{@const canCheckReserve = isSales && inWindow && Boolean(warehouseId)}
-											<tr class="border-b border-border/60 last:border-b-0">
-												<td class="min-w-44 py-2 pe-2">
-													<Picker
-														{ctx}
-														of="products"
-														value={line.product}
-														where={{ active: { eq: true } }}
-														disabled={form.pending}
-														on_change={(next) => {
-															line.product = next;
-															line.tax_rate = '';
-														}}
-													/>
-												</td>
-												<td class="min-w-32 py-2 pe-2">
-													<UnitQuantityInput
-														{ctx}
-														value={line.quantity}
-														{unit}
-														dense
-														disabled={form.pending}
-														on_change={(next) =>
-															(line.quantity =
-																typeof next === 'string' ? next : next == null ? '' : String(next))}
-													/>
-												</td>
-												<td class="py-2 pe-2 text-xs text-muted-foreground">
-													{displayUnit(unit, ctx.locale) || '—'}
-												</td>
-												<td class="min-w-36 py-2 pe-2">
-													<UnitPriceInput
-														{ctx}
-														value={line.unit_price}
-														{unit}
-														{...currency ? { currency } : {}}
-														dense
-														disabled={form.pending}
-														on_change={(next) =>
-															(line.unit_price =
-																typeof next === 'string' ? next : next == null ? '' : String(next))}
-													/>
-												</td>
-												{#if commercial}
-													{@const shown: Row = {
-														id: line.key,
-														product: line.product,
-														unit,
-														currency: currency ?? null,
-														quantity: line.quantity || null,
-														unit_price: line.unit_price || null,
-														discount_pct: line.discount_pct || null,
-														tax_rate: line.tax_rate || null
-													}}
-													{#if isSales && floors}
-														<td class="py-2 pe-2">{@render price(shown, 'floor')}</td>
-														<td class="py-2 pe-2 text-right">{@render price(shown, 'delta')}</td>
-													{/if}
-													<td class="min-w-24 py-2 pe-2">
-														<Input
-															class="text-right tabular-nums"
-															inputmode="decimal"
-															aria-label={ctx.t('models.order_lines.fields.discount_pct')}
-															disabled={form.pending}
-															bind:value={line.discount_pct}
-														/>
-													</td>
-													<td class="min-w-24 py-2 pe-2">
-														<Input
-															class="text-right tabular-nums"
-															inputmode="decimal"
-															aria-label={ctx.t('models.order_lines.fields.tax_rate')}
-															disabled={form.pending}
-															bind:value={line.tax_rate}
-														/>
-													</td>
-													<td class="py-2 pe-2 text-right">{@render price(shown, 'total')}</td>
-													<td class="min-w-36 py-2 pe-2">
-														<Picker
-															{ctx}
-															of="packagings"
-															value={line.packaging}
-															disabled={form.pending}
-															on_change={(next) => (line.packaging = next)}
-														/>
-													</td>
-													{#if isSales}
-														<td class="min-w-36 py-2 pe-2">
-															<Input
-																aria-label={ctx.t('models.order_lines.fields.purchase_order_no')}
-																disabled={form.pending}
-																bind:value={line.purchase_order_no}
-															/>
-														</td>
-													{/if}
-												{/if}
-												{#if isSales}
-													<td class="py-2 pe-2">
-														<Tooltip
-															text={!warehouseId
-																? ctx.t('orders.groups.reserve_disabled_warehouse')
-																: !inWindow
-																	? ctx.t('orders.groups.reserve_disabled_window', {
-																			days: windowDays
-																		})
-																	: ctx.t('orders.groups.reserve')}
-														>
-															{#snippet trigger({ props })}
-																<span {...props} class="inline-flex items-center gap-1.5">
-																	<Checkbox
-																		checked={canCheckReserve && line.reserved}
-																		disabled={!canCheckReserve || form.pending}
-																		on_checked_change={(checked) => {
-																			line.reserved = checked === true;
-																			line.reservedOverridden = true;
-																		}}
-																	/>
-																	{#if canCheckReserve && !line.reservedOverridden}
-																		<span class="text-xs text-muted-foreground">
-																			{ctx.t('orders.groups.auto_badge')}
-																		</span>
-																	{/if}
-																</span>
-															{/snippet}
-														</Tooltip>
-													</td>
-													<td class="py-2 pe-2">
-														{#if !inWindow}
-															<Badge variant="warning">
-																{ctx.t('orders.groups.projected_warn')}
-															</Badge>
-														{:else if canCheckReserve && line.reserved}
-															<Badge variant="success">
-																{ctx.t(
-																	isSalesRepOnly
-																		? 'orders.groups.reserve_on_approve_badge'
-																		: 'orders.groups.reserved_badge'
-																)}
-															</Badge>
-														{:else}
-															<Badge variant="warning">
-																{ctx.t('orders.groups.unreserved_warn')}
-															</Badge>
-														{/if}
-													</td>
-												{/if}
-												<td class="py-2 text-right">
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon"
-														onclick={() =>
-															(draftLines = draftLines.filter((l) => l.key !== line.key))}
-													>
-														<Icon name="lucide:x" class="size-4" />
-													</Button>
-												</td>
-											</tr>
-										{/each}
-									</tbody>
-								</table>
-							</div>
-						{/if}
-
-						<Inline align="center" justify="between" gap="sm">
-							<Button
-								type="button"
-								variant="outline"
-								disabled={form.pending}
-								onclick={() => addDraftLine(group.id)}
-							>
-								<Icon name="lucide:plus" class="size-3.5" />
-								{ctx.t('orders.groups.add_line')}
-							</Button>
-							{#if isSales && isSalesRepOnly}
-								<span class="text-xs text-muted-foreground">
-									{ctx.t('orders.groups.reserve_approval_hint')}
-								</span>
-							{/if}
-						</Inline>
+			{@const unreservedCount = gLines.filter(
+				(l) => !(l.reserved && inWindow && Boolean(warehouseId))
+			).length}
+			{#snippet badge()}
+				{#if isSales}
+					{#if !inWindow}
+						<Badge variant="warning">
+							{ctx.t('orders.groups.outside_window', { days: windowDays })}
+						</Badge>
+					{:else if unreservedCount > 0}
+						<Badge variant="warning">
+							{ctx.t('orders.groups.unreserved_count', { count: unreservedCount })}
+						</Badge>
+					{:else if gLines.length > 0}
+						<Badge variant="success">{ctx.t('orders.groups.all_reserved')}</Badge>
+					{:else}
+						<Badge variant="outline">
+							{ctx.t('orders.groups.within_window', { days: windowDays })}
+						</Badge>
 					{/if}
-				</Stack>
-			</Surface>
+				{/if}
+			{/snippet}
+			{@render batch({
+				id: group.id,
+				index: idx,
+				title: group.label,
+				date: group.estimated_delivery_date,
+				badge,
+				stored: [],
+				drafted: gLines,
+				on_date: (next) => updateDraftGroupDate(group.id, next),
+				on_remove: draftGroups.length > 1 ? () => removeDraftBatch(group.id) : null,
+				on_add: () => addDraftLine(group.id, group.estimated_delivery_date)
+			})}
 		{/each}
-
-		<Inline align="center" gap="sm">
-			<Button type="button" variant="outline" disabled={form.pending} onclick={addBatch}>
-				<Icon name="lucide:calendar-plus" class="size-3.5" />
-				{ctx.t('orders.groups.add_batch')}
-			</Button>
-		</Inline>
 	{:else}
-		<!-- EDIT / VIEW MODE: Persisted Batches + Direct Reserve Toggle + Inline Split -->
 		{#if savedGroups.length === 0 && savedLines.length === 0}
 			<EmptyState title={ctx.t('orders.groups.empty_lines')} />
 		{/if}
-
 		{#each savedGroups as group, idx (group.id)}
-			{@const gLines = savedLines.filter((l) => l.group === group.id)}
-			{@const inWindow = isWithinReservationWindow(
-				group.estimated_delivery_date,
-				today,
-				windowDays
+			{@const due = dateOf(group)}
+			{@const gLines = savedLines.filter(
+				(l) => groupOf(l) === group.id && !lineDrafts[l.id]?.removed
 			)}
-			{@const unreservedCount = isSales
-				? gLines.filter(
-						(l) =>
-							!l.reserved && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(l.open_qty ?? '0'))
-					).length
-				: 0}
-			{@const open = isExpanded(group.id, idx)}
-			<Surface tone="card" padding="md" radius="control" class="border border-border">
-				<Stack gap="sm">
-					<!-- Batch Card Header with RHS-flushed Estimated Delivery Date -->
-					<div class="flex flex-wrap items-center justify-between gap-3">
-						<Inline align="center" gap="sm">
-							<Button type="button" variant="ghost" onclick={() => toggleExpanded(group.id, idx)}>
-								<Icon name={open ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="size-4" />
-								<span class="font-medium">
-									{group.label || ctx.t('orders.groups.batch_default', { index: idx + 1 })}
-								</span>
-							</Button>
-							{#if isSales}
-								{#if !inWindow && (gLines.length === 0 || gLines.some(isOpen))}
-									<Badge variant="warning">{ctx.t('orders.groups.projected_outside')}</Badge>
-								{:else if unreservedCount > 0}
-									<Badge variant="warning">
-										{ctx.t('orders.groups.unreserved_count', { count: unreservedCount })}
-									</Badge>
-								{:else if gLines.length > 0}
-									<Badge variant="success">
-										{ctx.t(
-											gLines.some(isOpen)
-												? 'orders.groups.all_reserved'
-												: 'component.order_balance_complete'
-										)}
-									</Badge>
-								{/if}
-							{/if}
-						</Inline>
+			{@const added = draftLines.filter((l) => l.groupId === group.id)}
+			{@const inWindow = isWithinReservationWindow(due, today, windowDays)}
+			{@const unreservedCount = gLines.filter((l) => !l.reserved && isOpen(l)).length}
+			{#snippet badge()}
+				{#if isSales}
+					{#if !inWindow && (gLines.length === 0 || gLines.some(isOpen))}
+						<Badge variant="warning">{ctx.t('orders.groups.projected_outside')}</Badge>
+					{:else if unreservedCount > 0}
+						<Badge variant="warning">
+							{ctx.t('orders.groups.unreserved_count', { count: unreservedCount })}
+						</Badge>
+					{:else if gLines.length > 0}
+						<Badge variant="success">
+							{ctx.t(
+								gLines.some(isOpen)
+									? 'orders.groups.all_reserved'
+									: 'component.order_balance_complete'
+							)}
+						</Badge>
+					{/if}
+				{/if}
+			{/snippet}
+			{@render batch({
+				id: group.id,
+				index: idx,
+				title: group.label,
+				date: due,
+				badge,
+				stored: gLines,
+				drafted: added,
+				on_date:
+					shipment_editable && groupInput?.update?.columns.includes('estimated_delivery_date')
+						? (next) => updateSavedGroupDate(group, next)
+						: null,
+				on_remove:
+					editing &&
+					gLines.length === 0 &&
+					added.length === 0 &&
+					savedGroups.length > 1 &&
+					Boolean(ctx.catalog?.order_groups?.delete)
+						? () => deleteSavedGroup(group)
+						: null,
+				on_add:
+					!can_add_lines || locked
+						? null
+						: editing
+							? lineInput?.create
+								? () => addDraftLine(group.id, due)
+								: null
+							: ctx.catalog?.order_lines?.create
+								? () => openAddSavedLine(group)
+								: null
+			})}
+		{/each}
 
-						<!-- RHS-flushed Delivery Date -->
-						<div class="ms-auto flex items-center gap-2">
-							<span class="text-xs font-medium text-muted-foreground">{dateFieldLabel}</span>
-							{#if shipment_editable && !locked && Boolean(ctx.catalog?.order_groups?.update)}
-								<div class="w-40">
-									<Editor
+		{#if ungroupedSavedLines.length > 0}
+			<Surface tone="subtle" padding="none" radius="control" class="border border-border">
+				<div class="px-3 py-1.5 text-sm font-medium">
+					{ctx.t('orders.groups.unassigned_batch')}
+				</div>
+				{@render lineTable(ungroupedSavedLines, [], null)}
+			</Surface>
+		{/if}
+	{/if}
+
+	{#if mode === 'create' || (can_add_lines && shipment_editable && !locked && Boolean(ctx.catalog?.order_groups?.create))}
+		<Inline align="center" gap="sm">
+			<Button
+				type="button"
+				variant="outline"
+				disabled={form.pending || action.pending}
+				onclick={addBatch}
+			>
+				<Icon name="lucide:calendar-plus" class="size-3.5" />
+				{ctx.t('orders.groups.add_batch')}
+			</Button>
+			{#if mode === 'create' && isSalesRepOnly}
+				<span class="text-xs text-muted-foreground">
+					{ctx.t('orders.groups.reserve_approval_hint')}
+				</span>
+			{/if}
+		</Inline>
+	{/if}
+</Stack>
+
+<!-- One batch: a single row naming it, its stock and its date, over its lines. -->
+{#snippet batch(shown: {
+	id: Id<'order_groups'>;
+	index: number;
+	title: string | null;
+	date: PlainDate;
+	badge: Snippet;
+	stored: readonly SavedLine[];
+	drafted: readonly DraftLine[];
+	on_date: ((next: Value) => void) | null;
+	on_remove: (() => void) | null;
+	on_add: (() => void) | null;
+})}
+	{@const open = isExpanded(shown.id, shown.index)}
+	<Surface tone="card" padding="none" radius="control" class="border border-border">
+		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1">
+			<button
+				type="button"
+				class="inline-flex h-8 items-center gap-1.5 text-sm font-medium"
+				aria-expanded={open}
+				onclick={() => toggleExpanded(shown.id, shown.index)}
+			>
+				<Icon name={open ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="size-4" />
+				{shown.title || ctx.t('orders.groups.batch_default', { index: shown.index + 1 })}
+			</button>
+			{@render shown.badge()}
+			<div class="ms-auto flex items-center gap-2 text-sm">
+				<span class="text-xs text-muted-foreground">{dateFieldLabel}</span>
+				{#if shown.on_date}
+					<div class="w-40">
+						<Editor
+							{ctx}
+							kind={{ kind: 'date' }}
+							name={`batch_date_${shown.id}`}
+							id={`batch-date-${shown.id}`}
+							value={shown.date}
+							on_change={shown.on_date}
+							disabled={form.pending}
+						/>
+					</div>
+				{:else}
+					<span class="tabular-nums">
+						{format({ kind: 'date' }, shown.date, { locale: ctx.locale })}
+					</span>
+				{/if}
+				{#if shown.on_remove}
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon"
+						disabled={form.pending || action.pending}
+						onclick={shown.on_remove}
+						aria-label={ctx.t('orders.groups.remove_batch')}
+					>
+						<Icon name="lucide:trash-2" class="size-4" />
+					</Button>
+				{/if}
+			</div>
+		</div>
+		{#if open}
+			{#if shown.stored.length + shown.drafted.length === 0}
+				<p class="border-t border-border px-3 py-2 text-sm text-muted-foreground">
+					{ctx.t('orders.groups.empty_lines')}
+				</p>
+			{:else}
+				{@render lineTable(shown.stored, shown.drafted, shown.date)}
+			{/if}
+			{#if shown.on_add}
+				<div class="border-t border-border px-1.5 py-1">
+					<Button
+						type="button"
+						variant="ghost"
+						disabled={form.pending || action.pending}
+						onclick={shown.on_add}
+					>
+						<Icon name="lucide:plus" class="size-3.5" />
+						{ctx.t('orders.groups.add_line')}
+					</Button>
+				</div>
+			{/if}
+		{/if}
+	</Surface>
+{/snippet}
+
+{#snippet head(text: string, end = false)}
+	<th class={end ? 'px-2 py-1.5 text-right font-medium' : 'px-2 py-1.5 font-medium'}>{text}</th>
+{/snippet}
+
+{#snippet reservation(status: 'reserved' | 'on_approval' | 'projected' | 'unreserved' | null)}
+	{#if status === 'reserved'}
+		<Badge variant="success">{ctx.t('orders.groups.reserved_badge')}</Badge>
+	{:else if status === 'on_approval'}
+		<Badge variant="info">{ctx.t('orders.groups.reserve_on_approve_badge')}</Badge>
+	{:else if status === 'projected'}
+		<Badge variant="warning">{ctx.t('orders.groups.projected_warn')}</Badge>
+	{:else if status === 'unreserved'}
+		<Badge variant="warning">{ctx.t('orders.groups.unreserved_warn')}</Badge>
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+<!-- The only list of an order's items: stored lines, then the ones being typed. -->
+{#snippet lineTable(
+	stored: readonly SavedLine[],
+	drafted: readonly DraftLine[],
+	due: PlainDate | null
+)}
+	{@const inWindow = due !== null && isWithinReservationWindow(due, today, windowDays)}
+	{@const canReserve = isSales && inWindow && Boolean(warehouseId)}
+	{@const typing = editing || mode === 'create'}
+	{@const posted = stock && mode !== 'create'}
+	{@const moving = editing && canEditLine('group') && (savedGroups.length > 1 || due === null)}
+	{@const filled = (field: string) =>
+		typing || stored.some((line) => !same(shownLine(line)[field], null))}
+	{@const discounted =
+		typing || stored.some((line) => Number(shownLine(line)['discount_pct'] ?? 0) !== 0)}
+	{@const packed = filled('packaging')}
+	{@const ordered = isSales && filled('purchase_order_no')}
+	<div class="overflow-x-auto border-t border-border">
+		<table class="w-full text-sm">
+			<thead>
+				<tr class="text-left text-xs text-muted-foreground">
+					<th class="py-1.5 ps-3 pe-2 font-medium">
+						{ctx.t('models.order_lines.fields.product')}
+					</th>
+					{#if moving}{@render head(ctx.t('models.order_lines.fields.group'))}{/if}
+					{@render head(ctx.t('models.order_lines.fields.quantity'), true)}
+					{#if posted}
+						{@render head(ctx.t('component.order_fulfilled'), true)}
+						{@render head(ctx.t('component.order_line_balance'), true)}
+					{/if}
+					{#if commercial}
+						{@render head(ctx.t('models.order_lines.fields.unit_price'), true)}
+						{#if isSales && floors}
+							{@render head(ctx.t('component.pricing_floor_check'))}
+							{@render head(ctx.t('component.floor_delta'), true)}
+						{/if}
+						{#if discounted}
+							{@render head(ctx.t('models.order_lines.fields.discount_pct'), true)}
+						{/if}
+						{@render head(ctx.t('models.order_lines.fields.tax_rate'), true)}
+						{@render head(ctx.t('models.order_lines.fields.total'), true)}
+					{/if}
+					{#if packed}{@render head(ctx.t('models.order_lines.fields.packaging'))}{/if}
+					{#if commercial && ordered}
+						{@render head(ctx.t('models.order_lines.fields.purchase_order_no'))}
+					{/if}
+					{#if isSales}{@render head(ctx.t('orders.groups.reserve'))}{/if}
+					<th class="w-0 py-1.5 pe-3"></th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each stored as line (line.id)}
+					{@const now = shownLine(line)}
+					{@const changed = Object.keys(lineDrafts[line.id]?.set ?? {}).length > 0}
+					{@const unit = displayUnit(line.unit, ctx.locale) || line.unit}
+					{@const hasOpen = isOpen(line)}
+					{@const canToggle =
+						mode === 'view' && canToggleReserveDirectly && hasOpen && (line.reserved || canReserve)}
+					<tr class="border-t border-border/60">
+						<td class="min-w-44 py-1.5 ps-3 pe-2">
+							<Show {ctx} kind={{ kind: 'ref', to: 'products' }} value={line.product} readonly />
+						</td>
+						{#if moving}
+							<td class="min-w-40 px-2 py-1.5">
+								<Combobox
+									options={savedGroups.map((g, i) => ({
+										value: g.id,
+										label: `${g.label || ctx.t('orders.groups.batch_default', { index: i + 1 })} · ${dateOf(g)}`
+									}))}
+									value={groupOf(line) === null ? null : String(groupOf(line))}
+									on_change={(next) => {
+										if (next) editLine(line, 'group', next);
+									}}
+								/>
+							</td>
+						{/if}
+						<td class="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">
+							{#if canEditLine('quantity')}
+								<div class="flex min-w-32 items-center gap-1.5">
+									<UnitQuantityInput
 										{ctx}
-										kind={{ kind: 'date' }}
-										name={`saved_group_date_${group.id}`}
-										id={`saved-group-date-${group.id}`}
-										value={group.estimated_delivery_date}
-										on_change={(val) => updateSavedGroupDate(group, val)}
-										disabled={action.pending}
+										value={now['quantity'] ?? null}
+										unit={line.unit}
+										dense
+										disabled={form.pending}
+										invalid={incomplete(line, 'quantity')}
+										aria_label={ctx.t('models.order_lines.fields.quantity')}
+										on_change={(next) => editLine(line, 'quantity', next)}
 									/>
+									<span class="text-xs text-muted-foreground">{unit}</span>
 								</div>
 							{:else}
-								<span class="text-sm font-medium tabular-nums">
-									{group.estimated_delivery_date}
-								</span>
+								{@render amount(now['quantity'] ?? null, line.unit)}
 							{/if}
-							{#if !locked && gLines.length === 0 && savedGroups.length > 1 && Boolean(ctx.catalog?.order_groups?.delete)}
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon"
-									disabled={action.pending}
-									onclick={() => deleteSavedGroup(group)}
-									aria-label={ctx.t('orders.groups.remove_batch')}
-								>
-									<Icon name="lucide:trash-2" class="size-4" />
-								</Button>
-							{/if}
-						</div>
-					</div>
-
-					{#if open}
-						{#if gLines.length === 0}
-							<p class="text-sm text-muted-foreground">{ctx.t('orders.groups.empty_lines')}</p>
-						{:else}
-							<div class="overflow-x-auto">
-								<table class="w-full text-sm">
-									<thead>
-										<tr class="border-b border-border text-left text-xs text-muted-foreground">
-											<th class="py-1.5 pe-2">{ctx.t('models.order_lines.fields.product')}</th>
-											<th class="py-1.5 pe-2 text-right">
-												{ctx.t('models.order_lines.fields.quantity')}
-											</th>
-											<th class="py-1.5 pe-2 text-right">
-												{ctx.t('models.order_lines.fields.open_qty')}
-											</th>
-											{#if commercial}
-												<th class="py-1.5 pe-2 text-right">
-													{ctx.t('models.order_lines.fields.unit_price')}
-												</th>
-											{/if}
-											{#if isSales}
-												<th class="py-1.5 pe-2">{ctx.t('orders.groups.reserve')}</th>
-												<th class="py-1.5 pe-2">{ctx.t('stock.forecast.col_status')}</th>
-											{/if}
-											<th class="py-1.5 text-right">{ctx.t('stock.forecast.col_actions')}</th>
-										</tr>
-									</thead>
-									<tbody>
-										{#each gLines as line (line.id)}
-											{@const openBd = computeOpenQty({
-												quantity: line.quantity,
-												shipped_quantity: line.shipped_quantity,
-												line_closed: line.line_closed
-											})}
-											{@const hasOpen = BigDecimal.isPositive(openBd)}
-											{@const canSplit =
-												pricing_editable &&
-												can_add_lines &&
-												!locked &&
-												hasOpen &&
-												Boolean(ctx.catalog?.order_lines?.create)}
-											{@const canToggle =
-												canToggleReserveDirectly &&
-												hasOpen &&
-												(line.reserved || (inWindow && Boolean(warehouseId)))}
-											{@const shownUnit = displayUnit(line.unit, ctx.locale) || line.unit}
-											<tr class="border-b border-border/60 last:border-b-0">
-												<td class="py-2 pe-2">
-													<span class="font-medium">{line.product_name}</span>
-													<span class="ms-1 text-xs text-muted-foreground">
-														{line.product_code}
-													</span>
-												</td>
-												<td class="py-2 pe-2 text-right tabular-nums">
-													{qtyToDisplay(line.quantity, line.unit) ?? line.quantity}
-													{shownUnit}
-												</td>
-												<td class="py-2 pe-2 text-right tabular-nums">
-													{qtyToDisplay(formatQty(openBd), line.unit) ?? formatQty(openBd)}
-													{shownUnit}
-												</td>
-												{#if commercial}
-													<td class="py-2 pe-2 text-right tabular-nums">
-														{#if 'unit_price' in line && line.unit_price}
-															<UnitPriceInput
-																{ctx}
-																value={line.unit_price}
-																unit={line.unit}
-																currency={line.currency}
-																readonly
-																dense
-															/>
-														{:else}
-															—
-														{/if}
-													</td>
-												{/if}
-												{#if isSales}
-													<td class="py-2 pe-2">
-														<Tooltip
-															text={!warehouseId
-																? ctx.t('orders.groups.reserve_disabled_warehouse')
-																: !inWindow
-																	? ctx.t('orders.groups.reserve_disabled_window', {
-																			days: windowDays
-																		})
-																	: ctx.t('orders.groups.reserve')}
-														>
-															{#snippet trigger({ props })}
-																<span {...props} class="inline-flex items-center">
-																	<Checkbox
-																		checked={line.reserved}
-																		disabled={!canToggle || action.pending}
-																		on_checked_change={(checked) =>
-																			toggleSavedLineReserve(line, checked === true)}
-																	/>
-																</span>
-															{/snippet}
-														</Tooltip>
-													</td>
-													<td class="py-2 pe-2">
-														{#if line.reserved}
-															<Badge variant="success">
-																{ctx.t('orders.groups.reserved_badge')}
-															</Badge>
-														{:else if 'reserve_on_approve' in line && line.reserve_on_approve}
-															<Badge variant="info">
-																{ctx.t('orders.groups.reserve_on_approve_badge')}
-															</Badge>
-														{:else if !inWindow}
-															<Badge variant="warning">
-																{ctx.t('orders.groups.projected_warn')}
-															</Badge>
-														{:else if hasOpen}
-															<Badge variant="warning">
-																{ctx.t('orders.groups.unreserved_warn')}
-															</Badge>
-														{:else}
-															<Badge variant="outline">—</Badge>
-														{/if}
-													</td>
-												{/if}
-												<td class="py-2 text-right">
-													<Inline align="center" justify="end" gap="xs">
-														{#if canSplit}
-															<Button
-																type="button"
-																variant="outline"
-																disabled={action.pending}
-																onclick={() => openSplitModal(line)}
-															>
-																{ctx.t('orders.groups.split')}
-															</Button>
-														{/if}
-														{#if can_delete_line && !locked && Boolean(ctx.catalog?.order_lines?.delete)}
-															<Button
-																type="button"
-																variant="ghost"
-																size="icon"
-																disabled={action.pending || line.reserved}
-																onclick={() => deleteSavedLine(line)}
-															>
-																<Icon name="lucide:trash-2" class="size-3.5" />
-															</Button>
-														{/if}
-													</Inline>
-												</td>
-											</tr>
-										{/each}
-									</tbody>
-								</table>
-							</div>
+						</td>
+						{#if posted}
+							<td class="px-2 py-1.5 text-right whitespace-nowrap">
+								{@render figure(now, 'posted')}
+							</td>
+							<td class="px-2 py-1.5 text-right whitespace-nowrap">
+								{@render figure(now, 'open')}
+							</td>
 						{/if}
-
-						{#if can_add_lines && !locked && Boolean(ctx.catalog?.order_lines?.create)}
-							<Inline align="center" gap="sm">
+						{#if commercial}
+							<td class="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">
+								{#if canEditLine('unit_price')}
+									<div class="min-w-36">
+										<UnitPriceInput
+											{ctx}
+											value={now['unit_price'] ?? null}
+											unit={line.unit}
+											{...currency ? { currency } : {}}
+											dense
+											disabled={form.pending}
+											invalid={incomplete(line, 'unit_price')}
+											on_change={(next) => editLine(line, 'unit_price', next)}
+										/>
+									</div>
+								{:else}
+									<UnitPriceInput
+										{ctx}
+										value={now['unit_price'] ?? null}
+										unit={line.unit}
+										{...currency ? { currency } : {}}
+										readonly
+										dense
+									/>
+								{/if}
+							</td>
+							{#if isSales && floors}
+								<td class="px-2 py-1.5 whitespace-nowrap">{@render figure(now, 'floor')}</td>
+								<td class="px-2 py-1.5 text-right whitespace-nowrap">
+									{@render figure(now, 'delta')}
+								</td>
+							{/if}
+							{#if discounted}
+								<td class="px-2 py-1.5 text-right tabular-nums">
+									{@render percent(line, now, 'discount_pct')}
+								</td>
+							{/if}
+							<td class="px-2 py-1.5 text-right tabular-nums">
+								{@render percent(line, now, 'tax_rate')}
+							</td>
+							<td class="px-2 py-1.5 text-right whitespace-nowrap">
+								{@render figure(now, 'total')}
+							</td>
+						{/if}
+						{#if packed}
+							<td class={canEditLine('packaging') ? 'min-w-36 px-2 py-1.5' : 'px-2 py-1.5'}>
+								{#if canEditLine('packaging')}
+									<Picker
+										{ctx}
+										of="packagings"
+										value={typeof now['packaging'] === 'string' ? now['packaging'] : null}
+										disabled={form.pending}
+										on_change={(next) => editLine(line, 'packaging', next)}
+									/>
+								{:else}
+									<Show
+										{ctx}
+										kind={{ kind: 'ref', to: 'packagings' }}
+										value={line.packaging}
+										readonly
+									/>
+								{/if}
+							</td>
+						{/if}
+						{#if commercial && ordered}
+							<td class={canEditLine('purchase_order_no') ? 'min-w-36 px-2 py-1.5' : 'px-2 py-1.5'}>
+								{#if canEditLine('purchase_order_no')}
+									<Input
+										aria-label={ctx.t('models.order_lines.fields.purchase_order_no')}
+										disabled={form.pending}
+										value={String(now['purchase_order_no'] ?? '')}
+										oninput={(event) =>
+											editLine(line, 'purchase_order_no', event.currentTarget.value)}
+									/>
+								{:else}
+									{now['purchase_order_no'] ?? '—'}
+								{/if}
+							</td>
+						{/if}
+						{#if isSales}
+							<td class="px-2 py-1.5 whitespace-nowrap">
+								<span class="inline-flex items-center gap-2">
+									{#if canToggle}
+										<Checkbox
+											aria-label={ctx.t('orders.groups.reserve')}
+											checked={line.reserved}
+											disabled={action.pending}
+											on_checked_change={(checked) =>
+												toggleSavedLineReserve(line, checked === true)}
+										/>
+									{/if}
+									<span
+										title={!line.reserved && hasOpen
+											? !warehouseId
+												? ctx.t('orders.groups.reserve_disabled_warehouse')
+												: !inWindow
+													? ctx.t('orders.groups.reserve_disabled_window', { days: windowDays })
+													: undefined
+											: undefined}
+									>
+										{@render reservation(
+											line.reserved
+												? 'reserved'
+												: 'reserve_on_approve' in line && line.reserve_on_approve
+													? 'on_approval'
+													: !hasOpen
+														? null
+														: inWindow
+															? 'unreserved'
+															: 'projected'
+										)}
+									</span>
+								</span>
+							</td>
+						{/if}
+						<td class="py-1.5 pe-3 text-right">
+							{#if editing}
+								{#if lineInput?.delete && !line.reserved && can_delete_line(now)}
+									<Button
+										type="button"
+										variant="ghost"
+										size="icon"
+										aria-label={ctx.t('orders.groups.remove_line')}
+										disabled={form.pending}
+										onclick={() => removeLine(line)}
+									>
+										<Icon name="lucide:trash-2" class="size-3.5" />
+									</Button>
+								{/if}
+							{:else if pricing_editable && can_add_lines && !locked && hasOpen && !changed && Boolean(ctx.catalog?.order_lines?.create)}
 								<Button
 									type="button"
 									variant="outline"
 									disabled={action.pending}
-									onclick={() => openAddSavedLine(group)}
+									onclick={() => openSplitModal(line)}
 								>
-									<Icon name="lucide:plus" class="size-3.5" />
-									{ctx.t('orders.groups.add_line')}
+									{ctx.t('orders.groups.split')}
 								</Button>
-							</Inline>
-						{/if}
-					{/if}
-				</Stack>
-			</Surface>
-		{/each}
-
-		{#if ungroupedSavedLines.length > 0}
-			<Surface tone="subtle" padding="md" radius="control" class="border border-border">
-				<Stack gap="sm">
-					<span class="text-sm font-medium">{ctx.t('orders.groups.unassigned_batch')}</span>
-					{#each ungroupedSavedLines as line (line.id)}
-						{@const shownUnit = displayUnit(line.unit, ctx.locale) || line.unit}
-						<Inline align="center" justify="between" gap="sm">
-							<span class="text-sm">
-								{line.product_name} ({line.product_code}) · {qtyToDisplay(
-									line.quantity,
-									line.unit
-								) ?? line.quantity}
-								{shownUnit}
-							</span>
-							{#if isSales}
-								<Badge variant={line.reserved ? 'success' : 'warning'}>
-									{ctx.t(
-										line.reserved ? 'orders.groups.reserved_badge' : 'orders.groups.unreserved_warn'
-									)}
-								</Badge>
 							{/if}
-						</Inline>
-					{/each}
-				</Stack>
-			</Surface>
-		{/if}
+						</td>
+					</tr>
+				{/each}
+				{#each drafted as line (line.key)}
+					{@const unit = line.product ? (draftProductsMap[line.product]?.unit ?? null) : null}
+					{@const now: Row = {
+						id: line.key,
+						product: line.product,
+						unit,
+						currency: currency ?? null,
+						quantity: line.quantity || null,
+						unit_price: line.unit_price || null,
+						discount_pct: line.discount_pct || null,
+						tax_rate: line.tax_rate || null
+					}}
+					<tr class="border-t border-border/60">
+						<td class="min-w-44 py-1.5 ps-3 pe-2">
+							<Picker
+								{ctx}
+								of="products"
+								value={line.product}
+								where={{ active: { eq: true } }}
+								disabled={form.pending}
+								on_change={(next) => {
+									line.product = next;
+									line.tax_rate = '';
+								}}
+							/>
+						</td>
+						{#if moving}<td class="px-2 py-1.5 text-muted-foreground">—</td>{/if}
+						<td class="px-2 py-1.5">
+							<div class="flex min-w-32 items-center gap-1.5">
+								<UnitQuantityInput
+									{ctx}
+									value={line.quantity}
+									{unit}
+									dense
+									disabled={form.pending}
+									aria_label={ctx.t('models.order_lines.fields.quantity')}
+									on_change={(next) =>
+										(line.quantity =
+											typeof next === 'string' ? next : next == null ? '' : String(next))}
+								/>
+								<span class="text-xs text-muted-foreground">
+									{displayUnit(unit, ctx.locale) || '—'}
+								</span>
+							</div>
+						</td>
+						{#if posted}
+							<td class="px-2 py-1.5 text-right text-muted-foreground">—</td>
+							<td class="px-2 py-1.5 text-right text-muted-foreground">—</td>
+						{/if}
+						{#if commercial}
+							<td class="min-w-36 px-2 py-1.5">
+								<UnitPriceInput
+									{ctx}
+									value={line.unit_price}
+									{unit}
+									{...currency ? { currency } : {}}
+									dense
+									disabled={form.pending}
+									on_change={(next) =>
+										(line.unit_price =
+											typeof next === 'string' ? next : next == null ? '' : String(next))}
+								/>
+							</td>
+							{#if isSales && floors}
+								<td class="px-2 py-1.5 whitespace-nowrap">{@render figure(now, 'floor')}</td>
+								<td class="px-2 py-1.5 text-right whitespace-nowrap">
+									{@render figure(now, 'delta')}
+								</td>
+							{/if}
+							<td class="min-w-24 px-2 py-1.5">
+								<Input
+									class="text-right tabular-nums"
+									inputmode="decimal"
+									aria-label={ctx.t('models.order_lines.fields.discount_pct')}
+									disabled={form.pending}
+									bind:value={line.discount_pct}
+								/>
+							</td>
+							<td class="min-w-24 px-2 py-1.5">
+								<Input
+									class="text-right tabular-nums"
+									inputmode="decimal"
+									aria-label={ctx.t('models.order_lines.fields.tax_rate')}
+									disabled={form.pending}
+									bind:value={line.tax_rate}
+								/>
+							</td>
+							<td class="px-2 py-1.5 text-right whitespace-nowrap">
+								{@render figure(now, 'total')}
+							</td>
+						{/if}
+						<td class="min-w-36 px-2 py-1.5">
+							<Picker
+								{ctx}
+								of="packagings"
+								value={line.packaging}
+								disabled={form.pending}
+								on_change={(next) => (line.packaging = next)}
+							/>
+						</td>
+						{#if commercial && isSales}
+							<td class="min-w-36 px-2 py-1.5">
+								<Input
+									aria-label={ctx.t('models.order_lines.fields.purchase_order_no')}
+									disabled={form.pending}
+									bind:value={line.purchase_order_no}
+								/>
+							</td>
+						{/if}
+						{#if isSales}
+							<td class="px-2 py-1.5 whitespace-nowrap">
+								<Tooltip
+									text={!warehouseId
+										? ctx.t('orders.groups.reserve_disabled_warehouse')
+										: !inWindow
+											? ctx.t('orders.groups.reserve_disabled_window', { days: windowDays })
+											: ctx.t('orders.groups.reserve')}
+								>
+									{#snippet trigger({ props })}
+										<span {...props} class="inline-flex items-center gap-2">
+											<Checkbox
+												aria-label={ctx.t('orders.groups.reserve')}
+												checked={canReserve && line.reserved}
+												disabled={!canReserve || form.pending}
+												on_checked_change={(checked) => {
+													line.reserved = checked === true;
+													line.reservedOverridden = true;
+												}}
+											/>
+											{@render reservation(
+												!inWindow
+													? 'projected'
+													: canReserve && line.reserved
+														? isSalesRepOnly
+															? 'on_approval'
+															: 'reserved'
+														: 'unreserved'
+											)}
+										</span>
+									{/snippet}
+								</Tooltip>
+							</td>
+						{/if}
+						<td class="py-1.5 pe-3 text-right">
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon"
+								aria-label={ctx.t('orders.groups.remove_line')}
+								disabled={form.pending}
+								onclick={() => (draftLines = draftLines.filter((l) => l.key !== line.key))}
+							>
+								<Icon name="lucide:trash-2" class="size-3.5" />
+							</Button>
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	</div>
+{/snippet}
 
-		{#if can_add_lines && shipment_editable && !locked && Boolean(ctx.catalog?.order_groups?.create)}
-			<Inline align="center" gap="sm">
-				<Button type="button" variant="outline" disabled={action.pending} onclick={addBatch}>
-					<Icon name="lucide:calendar-plus" class="size-3.5" />
-					{ctx.t('orders.groups.add_batch')}
-				</Button>
-			</Inline>
-		{/if}
+{#snippet amount(value: Value, unit: string)}
+	{@const shown = qtyToDisplay(value === null ? null : String(value), unit)}
+	{shown === null
+		? '—'
+		: `${format({ kind: 'decimal', scale: Math.min(6, shown.split('.')[1]?.length ?? 0) }, shown, { locale: ctx.locale })} ${displayUnit(unit, ctx.locale) || unit}`}
+{/snippet}
+
+{#snippet percent(line: SavedLine, now: Row, field: 'discount_pct' | 'tax_rate')}
+	{#if canEditLine(field)}
+		<div class="min-w-24">
+			<Input
+				class="text-right tabular-nums"
+				inputmode="decimal"
+				aria-label={ctx.t(`models.order_lines.fields.${field}`)}
+				disabled={form.pending}
+				value={String(now[field] ?? '')}
+				oninput={(event) => editLine(line, field, event.currentTarget.value)}
+			/>
+		</div>
+	{:else}
+		<Show {ctx} kind={{ kind: 'decimal', scale: 2 }} value={now[field] ?? null} readonly />
 	{/if}
-</Stack>
+{/snippet}
 
 <!-- Inline `[Split]` Modal -->
 {#if splitModal}
