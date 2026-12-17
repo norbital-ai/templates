@@ -41,6 +41,13 @@ const cursorSchema = Schema.Struct({
 	fingerprint: snapshotFingerprint,
 	ordersWatermark: Schema.optionalKey(Schema.String)
 });
+/** The bookmark before entries carried a delivery date: the same ledger's is read again in full, once. */
+const isUndatedCursor = Schema.is(
+	Schema.Struct({
+		protocol: Schema.Literal('kingdee-open-stock-v3'),
+		account: Schema.String
+	})
+);
 const entriesSchema = Schema.fromJsonString(
 	Schema.Array(
 		Schema.Struct({
@@ -74,7 +81,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			reason: 'Stock availability requires a verified account identity'
 		});
 	const prior =
-		cursor === null
+		cursor === null || (isUndatedCursor(cursor) && cursor.account === account)
 			? null
 			: yield* Schema.decodeUnknownEffect(cursorSchema)(cursor).pipe(
 					Effect.mapError((cause) => invalid('$cursor', String(cause)))
