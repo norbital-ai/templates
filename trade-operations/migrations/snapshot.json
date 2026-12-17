@@ -3835,6 +3835,10 @@
 		"stock_snapshots": {
 			"audit": true,
 			"fields": {
+				"arrived_on": {
+					"kind": "date",
+					"optional": true
+				},
 				"as_of": {
 					"kind": "instant"
 				},
@@ -3858,6 +3862,10 @@
 					"to": "products"
 				},
 				"received_on": {
+					"kind": "date",
+					"optional": true
+				},
+				"shipped_on": {
 					"kind": "date",
 					"optional": true
 				},

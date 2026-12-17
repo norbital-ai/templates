@@ -201,8 +201,8 @@ export const bindings = {
 		texts: ['external_code']
 	},
 	stock_snapshots: {
-		// 2: each lot's first receipt
-		revision: 2,
+		// 2: each lot's first receipt; 3: its arrival in the warehouse and last delivery
+		revision: 3,
 		table: { schema: 'dbo', name: 'ICInventory' },
 		alias: 'stock_snapshots',
 		key: 'external_code',

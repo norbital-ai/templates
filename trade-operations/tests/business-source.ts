@@ -53,6 +53,8 @@ const fields = {
 		'unit',
 		'on_hand',
 		'received_on',
+		'arrived_on',
+		'shipped_on',
 		'as_of'
 	],
 	credit_snapshots: [

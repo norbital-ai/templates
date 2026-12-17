@@ -20,6 +20,7 @@
 	import PayablesAging from './payables-aging.svelte';
 	import CommissionBoard from './commission-board.svelte';
 	import CreditReport from './credit-report.svelte';
+	import StockAging from './stock-aging.svelte';
 	let { ctx }: { ctx: PageContext } = $props();
 	const DateBounds = Schema.Struct({
 		from: Schema.NullOr(Schema.String),
@@ -65,7 +66,7 @@
 			: null;
 	const salesThrough = $derived(monthEndOf(salesTo));
 	const purchaseThrough = $derived(monthEndOf(purchaseTo));
-	// each report shows to whoever reads its root: sales lines, purchase orders, AR/AP, credit, commission
+	// each report shows to whoever reads its root: sales lines, purchase orders, AR/AP, credit, stock, commission
 	const seesCommission = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
 			ctx.policies.some((policy) => ['sales', 'manager', 'finance'].includes(policy))
@@ -92,9 +93,18 @@
 				ctx.catalog?.source_receivables ||
 				(ctx.catalog?.transactions && ctx.catalog?.source_payments))
 		),
+		stock: Boolean(ctx.catalog?.stock_snapshots),
 		commission: seesCommission
 	});
-	const tabNames = ['sales', 'purchases', 'aging', 'payables', 'credit', 'commission'] as const;
+	const tabNames = [
+		'sales',
+		'purchases',
+		'aging',
+		'payables',
+		'credit',
+		'stock',
+		'commission'
+	] as const;
 	let chosenTab = $state<string | null>(linked.get('tab'));
 	const tab = $derived(
 		tabNames.find((name) => name === chosenTab && shown[name]) ??
@@ -239,6 +249,7 @@
 		scope={payablesControls}
 	/>{/snippet}
 {#snippet credit()}<CreditReport {ctx} />{/snippet}
+{#snippet stock()}<StockAging {ctx} />{/snippet}
 {#snippet commission()}<CommissionBoard
 		{ctx}
 		period={commissionMonth ?? currentMonth}
@@ -273,6 +284,9 @@
 						: []),
 					...(shown.credit
 						? [{ name: 'credit', title: ctx.t('reports.credit.title'), body: credit }]
+						: []),
+					...(shown.stock
+						? [{ name: 'stock', title: ctx.t('component.stock_aging'), body: stock }]
 						: []),
 					...(shown.commission
 						? [{ name: 'commission', title: ctx.t('component.commission'), body: commission }]

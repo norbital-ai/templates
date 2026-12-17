@@ -111,27 +111,31 @@
 	const stockColumns = $derived<readonly Col<StockRow>[]>([
 		{ field: 'code', label: ctx.t('models.products.fields.source_number') },
 		{ field: 'product', label: ctx.t('models.stock_snapshots.fields.product') },
-		{ field: 'unit', label: ctx.t('models.stock_snapshots.fields.unit') },
+		{ field: 'unit', hide: 'narrow', label: ctx.t('models.stock_snapshots.fields.unit') },
 		{
 			field: 'actual',
+			card_label: ctx.t('stock.availability.actual'),
 			label: ctx.t('stock.availability.actual'),
 			kind: quantityKind,
 			align: 'end'
 		},
 		{
 			field: 'sales_in_window',
+			hide: 'narrow',
 			label: ctx.t('stock.availability.sales_in_window'),
 			kind: quantityKind,
 			align: 'end'
 		},
 		{
 			field: 'purchases_in_window',
+			hide: 'narrow',
 			label: ctx.t('stock.availability.purchases_in_window'),
 			kind: quantityKind,
 			align: 'end'
 		},
 		{
 			field: 'on_hand',
+			card_label: ctx.t('stock.availability.on_hand'),
 			label: ctx.t('stock.availability.on_hand'),
 			kind: quantityKind,
 			align: 'end',
@@ -139,18 +143,21 @@
 		},
 		{
 			field: 'short_from',
+			hide: 'narrow',
 			label: ctx.t('stock.availability.short_from'),
 			kind: { kind: 'date', optional: true },
 			cell: shortCell
 		},
 		{
 			field: 'late_count',
+			hide: 'narrow',
 			label: ctx.t('stock.availability.needs_clearing'),
 			kind: { kind: 'int' },
 			cell: lateCell
 		},
 		{
 			field: 'stock_as_of',
+			hide: 'narrow',
 			label: ctx.t('stock.availability.as_of'),
 			kind: { kind: 'instant', optional: true },
 			cell: asOfCell
@@ -323,7 +330,6 @@
 	{:else}
 		<Table
 			{ctx}
-			layout="grid"
 			of={rows}
 			key="stock_on_hand"
 			columns={stockColumns}

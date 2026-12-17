@@ -48,6 +48,7 @@
 		{ field: 'owner_name', label: label(ctx, 'orders', 'owner_name') },
 		{
 			field: 'invoices',
+			card_label: ctx.t('reports.commission.invoices'),
 			label: ctx.t('reports.commission.invoices'),
 			kind: { kind: 'int' },
 			align: 'end'
@@ -83,7 +84,6 @@
 		{@const rows = state.current}
 		<Table
 			{ctx}
-			layout="grid"
 			of={rows}
 			key="monthly_commission"
 			{columns}

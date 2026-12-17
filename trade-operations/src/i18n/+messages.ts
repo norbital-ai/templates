@@ -1569,6 +1569,23 @@ export default messages({
 	'notifications.checks.old_money_title': 'Unpaid invoices: {count}',
 	'notifications.checks.old_money_body':
 		'Past their due date, or past a later limit, and still unpaid.\n{items}',
+	'component.stock_aging': 'Inventory aging',
+	'models.stock_snapshots.fields.arrived_on': 'Arrived in warehouse',
+	'models.stock_snapshots.fields.shipped_on': 'Last shipped',
+	'reports.stock.days_held': 'Days held',
+	'reports.stock.value': 'Value',
+	'reports.stock.lots': 'lots: {count}',
+	'reports.stock.age.0_30': '0–30 days',
+	'reports.stock.age.31_90': '31–90 days',
+	'reports.stock.age.91_180': '91–180 days',
+	'reports.stock.age.over_180': 'Over 180 days',
+	'reports.stock.age.unknown': 'No receipt date',
+	'reports.stock.scope':
+		'Every lot in stock now, oldest first. Age counts from the first receipt into the company, even if the lot has moved warehouse since.',
+	'reports.stock.value_scope':
+		'Value uses the purchase price of the lot and is blank where Kingdee has no single price.',
+	'reports.stock.empty': 'No stock recorded',
+	'reports.stock.incomplete': 'Could not load all stock. Refresh to try again.',
 	'reports.commission.invoices': 'Invoices paid in time',
 	'reports.commission.unresolved': '{count} not calculated',
 	'reports.commission.rule':

@@ -64,7 +64,7 @@ In scope:
 - price floors and commission rules;
 - document layouts per case and language, previews and PDFs;
 - Kingdee SQL Server read mirrors and the verified sales- and purchase-order write path;
-- stock, AR/AP aging, sales analysis, purchase listing and order/commission reports;
+- stock and its age, AR/AP aging, sales analysis, purchase listing and order/commission reports;
 - English and Chinese workspace copy.
 
 Out of scope for the starter:

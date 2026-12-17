@@ -7,7 +7,7 @@ import {
 } from '../../../../integration/kingdee/polling.js';
 import { checked } from '../../../../integration/kingdee/order-source.js';
 import { bindings } from '../../../../integration/kingdee/source-bindings.js';
-import { lotKey, readLotReceipts } from '../../../../integration/kingdee/lot-receipts.js';
+import { readLotDates } from '../../../../integration/kingdee/lot-dates.js';
 
 export default sync('stock_snapshots', 'kingdee', {
 	with: 'kingdee',
@@ -38,7 +38,7 @@ export default sync('stock_snapshots', 'kingdee', {
 			}
 		});
 		const productByCode = new Map(products.rows.map((p) => [p.external_code, p.id]));
-		const receipts = yield* readLotReceipts(ctx);
+		const datesOf = yield* readLotDates(ctx);
 		const warehouseByCode = new Map(warehouses.rows.map((w) => [w.external_code, w.id]));
 		const rows = yield* checked(() =>
 			page.rows.map((row) => {
@@ -59,8 +59,7 @@ export default sync('stock_snapshots', 'kingdee', {
 					unit: r.text('unit', null),
 					on_hand: r.decimalText('on_hand'),
 					as_of: r.instant('as_of'),
-					received_on:
-						receipts.get(lotKey(r.text('product_code'), r.text('lot_number', null) ?? '')) ?? null,
+					...datesOf(r.text('product_code'), r.text('lot_number', null), r.text('warehouse_code')),
 					product,
 					warehouse
 				};

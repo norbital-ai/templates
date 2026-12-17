@@ -25,6 +25,9 @@ export default model('stock_snapshots', {
 		},
 		// the lot's first receipt into the company, wherever it has moved since; none known for a lot without a document
 		received_on: { kind: 'date', optional: true },
+		// when it first reached the warehouse it is in now, and when any of it was last delivered to a customer
+		arrived_on: { kind: 'date', optional: true },
+		shipped_on: { kind: 'date', optional: true },
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		product: { kind: 'ref', to: 'products' },
 		warehouse: { kind: 'ref', to: 'warehouses' }
