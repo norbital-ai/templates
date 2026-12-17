@@ -245,6 +245,13 @@ export default messages({
 	'errors.order_archived': 'Unarchive the order before changing it.',
 	'component.order_unarchived': 'Unarchived',
 	'component.order_archived': 'Archived',
+	'component.period_label': 'Orders created in',
+	'component.period_all': 'All',
+	'component.period_day': 'Day',
+	'component.period_week': 'Week',
+	'component.period_month': 'Month',
+	'component.period_previous': 'Earlier',
+	'component.period_next': 'Later',
 	'component.order_status': 'Status',
 	'component.contract_pending': 'Kingdee draft',
 	'component.kingdee_version': 'Kingdee version',
@@ -1512,8 +1519,8 @@ export default messages({
 	'models.stock_balance_history.fields.on_date': 'Date',
 	'models.stock_balance_history.fields.closing_on_hand': 'Closing on hand',
 	'models.stock_balance_history.fields.unit': 'Unit',
-	'automations.auto_reserve_stock.description':
-		'Auto-reserves eligible sales order lines within the reservation window in FIFO order, releases expired unlinked drafts, and raises shortage or over-committed alerts.',
+	'automations.record_stock_balances.description':
+		"Records each product's closing stock per warehouse region, for the past part of the stock forecast.",
 	'automations.ping_stock_holder.description':
 		'Sends a coordination notification to the owner of an order holding or requesting stock in the same pool.',
 	'errors.unreserve_before_edit':
@@ -1530,20 +1537,6 @@ export default messages({
 	'errors.group_order_mismatch': 'The selected batch does not belong to this order.',
 	'errors.group_has_lines': 'Move or remove all lines from this batch before deleting it.',
 	'errors.order_not_found': 'Active order not found.',
-	'notifications.stock.unreserved_do_title':
-		'Critical: unreserved shipment on {number} ({product})',
-	'notifications.stock.unreserved_do_body':
-		'Kingdee posted a shipment of {delta} {unit} for {product} on {number} while the line was UNRESERVED. Review stock commitments immediately.',
-	'notifications.stock.assign_warehouse_title': 'Assign warehouse for {number}',
-	'notifications.stock.assign_warehouse_body':
-		'{number} ({product}) is inside the reservation window but has no warehouse assigned, so stock cannot be reserved.',
-	'notifications.stock.shortage_title': 'Stock shortage: {number} ({product})',
-	'notifications.stock.shortage_body':
-		'Could not auto-reserve {needed} {unit} of {product} for {number} (due {date}). Free stock is {available} {unit} (short by {shortfall} {unit}).',
-	'notifications.stock.over_committed_title':
-		'Critical: over-committed stock for {product} ({region})',
-	'notifications.stock.over_committed_body':
-		'Committed reservations ({committed} {unit}) exceed physical on-hand stock ({actual} {unit}) in {region} by {deficit} {unit}. Release or reschedule reservations.',
 	'notifications.stock.ping_title': '{sender} pinged you about stock on {number}',
 	'notifications.stock.ping_title_team': 'Stock coordination request on {number}',
 	'notifications.stock.ping_body':
@@ -1555,7 +1548,6 @@ export default messages({
 	'notifications.stock.ping_body_note_team':
 		'A teammate asked to coordinate stock allocation for {product} on {number}: “{note}”.',
 	'orders.derive.latest_batch': 'Latest batch',
-	'orders.groups.delivery_flow': 'Delivery flow',
 	'orders.groups.batch_default': 'Batch {index}',
 	'orders.groups.add_batch': 'Add batch',
 	'orders.groups.remove_batch': 'Remove batch',
@@ -1563,34 +1555,11 @@ export default messages({
 	'orders.groups.add_line': 'Add line',
 	'orders.groups.estimated_delivery_date': 'Est. delivery date',
 	'orders.groups.estimated_arrival_date': 'Est. arrival date (ETA)',
-	'orders.groups.within_window': 'Within {days}d window',
-	'orders.groups.outside_window': 'Outside {days}d window',
 	'orders.groups.sync_header_hint': 'Latest batch is {date}.',
 	'orders.groups.sync_header_action': 'Sync date',
-	'orders.groups.unreserved_count': '{count} unreserved',
-	'orders.groups.all_reserved': 'All reserved',
-	'orders.groups.projected_outside': 'Projected (> window)',
-	'orders.groups.reserve': 'Reserve',
-	'orders.groups.reserved_badge': 'Reserved',
-	'orders.groups.reserve_on_approve_badge': 'Reserve on approval',
-	'orders.groups.unreserved_warn': 'Unreserved',
-	'orders.groups.projected_warn': 'Projected',
-	'orders.groups.reserve_disabled_window': 'Available within {days} days of delivery',
-	'orders.groups.reserve_disabled_warehouse': 'Select a warehouse first',
-	'orders.groups.reserve_approval_hint':
-		'Sales order creations lock reservations once approved by a commercial manager.',
-	'orders.groups.split': 'Split',
-	'orders.groups.split_title': 'Split order line across batches',
-	'orders.groups.split_description':
-		'Split open quantity of {product} (up to {max} {unit}) into another delivery batch.',
-	'orders.groups.split_quantity': 'Quantity to move',
-	'orders.groups.split_target_batch': 'Target batch',
-	'orders.groups.split_new_date': 'New batch date',
-	'orders.groups.split_confirm': 'Split line',
-	'orders.groups.split_invalid_qty':
-		'Enter a positive quantity strictly less than the open balance.',
-	'orders.groups.split_invalid_date': 'Choose a different batch date than the current batch.',
 	'orders.groups.duplicate_date': 'Another batch already uses this date.',
+	'orders.groups.late': 'Late',
+	'orders.groups.empty_batch': 'Add an item, or remove this batch.',
 	'orders.groups.empty_lines': 'No items in this batch yet.',
 	'orders.groups.unassigned_batch': 'Unassigned batch',
 	'stock.availability.actual': 'Actual',

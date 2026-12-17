@@ -3,6 +3,7 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Effect, Schema } from 'effect';
 	import { Dialog, open_record, sum_money, Table, Tabs, type Row } from '@norbital-ai/ui';
+	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import {
@@ -22,6 +23,8 @@
 	} from '../../../integration/kingdee/configuration.js';
 	import { linkDrafts } from './link-orders.js';
 	import OrderDocumentDialog from './order-document-dialog.svelte';
+	import { OrderPeriod, periodRange } from '../../../lib/order-period.js';
+	import OrderPeriodBar from './order-period.svelte';
 	import OrderLinesSubtable, {
 		inlineGroupCodeOf,
 		inlineLinesOf
@@ -118,6 +121,14 @@
 					'lines.packaging': { fields: ['name'] }
 				}
 	);
+	// the sales list's period stays with the viewer; it starts with every order
+	const day = ctx.clock('day');
+	const period = new PersistedState<OrderPeriod>(
+		'trade:sales-period',
+		{ span: 'all', on: null },
+		{ schema: OrderPeriod }
+	);
+	const salesRange = $derived(periodRange(period.current, day.today));
 	let salesPageRows = $state.raw<readonly Row[]>([]);
 	const salesProductIds = $derived(
 		commercial && ctx.catalog?.pricing_floors
@@ -281,6 +292,9 @@
 		<span class="tabular-nums">{String(row['open_line_count'])} / {String(row['line_count'])}</span>
 	{/if}
 {/snippet}
+{#snippet salesPeriod()}
+	<OrderPeriodBar {ctx} period={period.current} on_change={(next) => (period.current = next)} />
+{/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	{#snippet orderLinesDetail(row: Row)}
 		<OrderLinesSubtable
@@ -295,7 +309,12 @@
 		{ctx}
 		of="orders"
 		landmark="orders"
-		where={{ direction: { eq: direction } }}
+		where={{
+			direction: { eq: direction },
+			...(direction === 'sales' && salesRange
+				? { ordered_on: { gte: salesRange.from, lt: salesRange.until } }
+				: {})
+		}}
 		initial_filter={{ active: { eq: true } }}
 		order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
 		include={orderInclude}
@@ -331,6 +350,7 @@
 				direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'
 			),
 			new: canCreate(direction) ? () => newOrder(direction) : false,
+			...(direction === 'sales' ? { trailing: salesPeriod } : {}),
 			actions: [
 				...(canSync
 					? [

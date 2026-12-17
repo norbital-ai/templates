@@ -1132,7 +1132,7 @@
 	{@const busy = form.pending}
 	{@const currentHeaderDate = form.get('estimated_delivery_date')}
 	{@const staleHeaderDate =
-		view.mode !== 'create' &&
+		form.mode === 'edit' &&
 		shipmentEditable &&
 		latestBatchDate !== null &&
 		currentHeaderDate !== latestBatchDate}

@@ -9,6 +9,7 @@ import { Convert } from '@norbital-ai/fuselage/engine';
 import { cnyInWords, printAmounts } from '../src/lib/order-document/print-amounts.js';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import {
+	batchDates,
 	documentRead,
 	documentSource,
 	renderOrderDocument,
@@ -17,6 +18,21 @@ import {
 } from '../src/lib/order-document/order-document.js';
 import { documentOf } from './reads.js';
 import { snapshot } from '../src/lib/commercial.js';
+it('a contract prints each delivery date with its quantity only where the order ships on several', () => {
+	const groups = [
+		{ id: 'a', estimated_delivery_date: '2026-12-04' },
+		{ id: 'b', estimated_delivery_date: '2026-12-11' },
+		{ id: 'empty', estimated_delivery_date: '2026-12-20' }
+	];
+	const lines = [
+		{ group: 'a', quantity: '1990000', unit: 'KG' },
+		{ group: 'b', quantity: '2500', unit: 'KG' },
+		{ group: 'b', quantity: '2500', unit: 'KG' }
+	];
+	expect(batchDates(groups, lines, 'en')).toBe('2026-12-04 (1,990 MT), 2026-12-11 (5 MT)');
+	expect(batchDates(groups, lines, 'zh')).toBe('2026-12-04（1,990 吨）、2026-12-11（5 吨）');
+	expect(batchDates(groups, lines.slice(0, 1), 'en')).toBeNull();
+});
 it.effect('document templates keep agreement content and escape all substituted text', () =>
 	Effect.gen(function* () {
 		expect(yield* Effect.flip(validateDocumentTemplate('{title}'))).toMatchObject({

@@ -272,7 +272,7 @@ SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
  CONVERT(varchar(100),line.${bill.price.rate}) AS tax_rate,CONVERT(varchar(100),line.FAmount) AS net_amount,
  CONVERT(varchar(100),line.${bill.price.tax}) AS tax_amount,CONVERT(varchar(100),line.FAllAmount) AS gross_amount,
  CONVERT(varchar(10),line.FDate,23) AS delivery_on,
- ${textId(`line.${bill.notes.packaging}`)} AS packaging${bill.notes.purchaseOrder === null ? '' : `,line.${bill.notes.purchaseOrder} AS purchase_order_no`}${bill.direction === 'sales' ? ',line.FNote AS note' : ''}
+ ${textId(`line.${bill.notes.packaging}`)} AS packaging${bill.notes.purchaseOrder === null ? '' : `,line.${bill.notes.purchaseOrder} AS purchase_order_no`}
 FROM dbo.${bill.order}Entry line LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
 WHERE line.FBrNO=@branch AND line.FInterID IN ${ids}`
 });
@@ -615,8 +615,7 @@ export const kingdeeOrder = (family: SourceFamily, direction: Direction = 'sales
 						line['packaging'] == null || !flag(line, 'packaging')
 							? null
 							: exactId(line, 'packaging'),
-					purchase_order_no: nullableText(line, 'purchase_order_no'),
-					note: nullableText(line, 'note')
+					purchase_order_no: nullableText(line, 'purchase_order_no')
 				};
 			})
 			.sort((a, b) => Number(a.entry) - Number(b.entry))

@@ -3,7 +3,6 @@ import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
 import { BigDecimal, Effect, Schema } from 'effect';
 import { expect, it as test } from '@effect/vitest';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
-import { orderNotesSql } from '../src/integration/kingdee/submission.js';
 import { buildDailyStockCurve, formatQty } from '../src/lib/stock-reservations.js';
 import { businessRows } from './business-source.js';
 import { CUSTOMER, NET30, PRODUCT, SUPPLIER, committed, workspace, type T } from './kit.js';
@@ -293,17 +292,6 @@ test('buildDailyStockCurve joins historical balances, deducts overdue SOs at tod
 	expect(adjusted.points.find((p) => p.date === '2026-12-19')?.projected).toBe(75);
 });
 
-test('orderNotesSql writes version-free [RESERVED]/[UNRESERVED] prefixes safely within nvarchar(100)', () => {
-	const sql = orderNotesSql('sales');
-	expect(sql).toContain("N'[RESERVED]'");
-	expect(sql).toContain("N'[UNRESERVED]'");
-	expect(sql).toContain('LEFT(note.reserved_tag+');
-	expect(sql).toContain(',100)');
-	expect(sql).toContain("(@reserved_tag)[1]','nvarchar(20)'");
-	const poSql = orderNotesSql('purchasing');
-	expect(poSql).not.toContain('FNote=');
-});
-
 test.live(
 	'supports atomic multi-batch SO & PO creates, enforces unique dates, group ownership, non-empty delete guard, and ended PO lock',
 	() =>
@@ -386,14 +374,14 @@ test.live(
 			);
 			expect(dup._tag).toBe('ActRefused');
 
-			// 3. Deleting a non-empty batch is refused (`errors.group_has_lines`)
+			// 3. Deleting a batch on its own while lines still sit in it is refused
 			expect(
 				yield* Effect.flip(
 					manager.act({
 						'order_groups.delete': [{ target: yield* t.at('order_groups', g1Id) }]
 					})
 				)
-			).toMatchObject({ _tag: 'ActRefused', key: 'errors.group_has_lines' });
+			).toMatchObject({ _tag: 'ActRefused', code: 'restricted' });
 
 			// 4. Symmetric PO with 2 batches + cross-order group mismatch refusal + audited PO date lock
 			const poId = committed(
@@ -955,7 +943,7 @@ test.live(
 );
 
 test.live(
-	'auto_reserve_stock runs FIFO Skip & Warn on stock replenishment, releases expired unlinked drafts, alerts over-committed & unreserved DOs, and ping_stock_holder coordinates across reps',
+	'a stock change reserves nothing and warns no one, and one salesperson can ask another about an order they cannot read',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace({ now: '2026-10-10T08:00:00Z' });
@@ -963,137 +951,41 @@ test.live(
 			const repA = t.member(['sales'], { teams: ['sales'], email: 'repa@test.example' });
 			const repB = t.member(['sales'], { teams: ['sales'], email: 'repb@test.example' });
 			const salesA = yield* t.as(repA);
-
 			yield* setStockFresh(t, '2026-10-10T08:00:00Z');
-			// Initial 10 kg stock
+			const due = PlainDate.make('2026-10-12');
+			const order = committed(
+				'orders',
+				yield* admin.act({
+					'orders.create': [
+						{
+							direction: 'sales',
+							party: CUSTOMER,
+							warehouse: WAREHOUSE,
+							owner: fixtureId('sys_user', repB.id),
+							currency: 'SGD',
+							payment_terms: NET30,
+							estimated_delivery_date: due,
+							groups: [{ sequence: 1, estimated_delivery_date: due }],
+							lines: [
+								{
+									batch_sequence: 1,
+									product: PRODUCT,
+									quantity: '8',
+									unit_price: '4',
+									tax_rate: '9'
+								}
+							]
+						}
+					]
+				})
+			);
+			const before = (yield* readNotices(t)).length;
 			yield* businessRows(t, 'stock_snapshots', [
 				{
-					external_code: 'auto-lot-1',
+					external_code: 'plain-lot-1',
 					product_code: 'RESIN-A',
 					warehouse_code: 'WEST',
-					lot_number: 'AL-1',
-					currency: 'SGD',
-					unit: 'kg',
-					on_hand: '10',
-					unit_cost: '2',
-					as_of: '2026-10-10T08:00:00Z'
-				}
-			]);
-
-			// 1. Expired unlinked Draft SO (due yesterday `2026-10-09`) holding 10 kg reserved
-			const draftSo = fixtureId('orders', crypto.randomUUID());
-			const draftGrp = fixtureId('order_groups', crypto.randomUUID());
-			yield* admin.act({
-				'orders.create': [
-					{
-						id: draftSo,
-						direction: 'sales',
-						party: CUSTOMER,
-						warehouse: WAREHOUSE,
-						owner: fixtureId('sys_user', repA.id),
-						currency: 'SGD',
-						payment_terms: NET30,
-						estimated_delivery_date: PlainDate.make('2026-10-09')
-					}
-				],
-				'order_groups.create': [
-					{
-						id: draftGrp,
-						order: draftSo,
-						sequence: 1,
-						estimated_delivery_date: PlainDate.make('2026-10-09')
-					}
-				],
-				'order_lines.create': [
-					{
-						order: draftSo,
-						group: draftGrp,
-						product: PRODUCT,
-						quantity: '10',
-						unit_price: '4',
-						tax_rate: '9',
-						reserved: true
-					}
-				]
-			});
-
-			// 2. Two unreserved linked SOs inside 7d window:
-			//    - Big SO (due Oct 11, 15 kg): exceeds 11 kg -> MUST be skipped with Shortage Warning!
-			//    - Small SO (due Oct 12, 8 kg, owned by Rep B): fits 11 kg -> MUST win FIFO Skip & Warn reservation!
-			const bigSo = fixtureId('orders', crypto.randomUUID());
-			const bigGrp = fixtureId('order_groups', crypto.randomUUID());
-			const smallSo = fixtureId('orders', crypto.randomUUID());
-			const smallGrp = fixtureId('order_groups', crypto.randomUUID());
-			yield* admin.act({
-				'orders.create': [
-					{
-						id: bigSo,
-						direction: 'sales',
-						party: CUSTOMER,
-						warehouse: WAREHOUSE,
-						owner: fixtureId('sys_user', repA.id),
-						currency: 'SGD',
-						payment_terms: NET30,
-						estimated_delivery_date: PlainDate.make('2026-10-11')
-					},
-					{
-						id: smallSo,
-						direction: 'sales',
-						party: CUSTOMER,
-						warehouse: WAREHOUSE,
-						owner: fixtureId('sys_user', repB.id),
-						currency: 'SGD',
-						payment_terms: NET30,
-						estimated_delivery_date: PlainDate.make('2026-10-12')
-					}
-				],
-				'order_groups.create': [
-					{
-						id: bigGrp,
-						order: bigSo,
-						sequence: 1,
-						estimated_delivery_date: PlainDate.make('2026-10-11')
-					},
-					{
-						id: smallGrp,
-						order: smallSo,
-						sequence: 1,
-						estimated_delivery_date: PlainDate.make('2026-10-12')
-					}
-				],
-				'order_lines.create': [
-					{
-						order: bigSo,
-						group: bigGrp,
-						product: PRODUCT,
-						quantity: '15',
-						unit_price: '4',
-						tax_rate: '9',
-						reserved: false
-					},
-					{
-						order: smallSo,
-						group: smallGrp,
-						product: PRODUCT,
-						quantity: '8',
-						unit_price: '4',
-						tax_rate: '9',
-						reserved: false
-					}
-				]
-			});
-			yield* t.db.write({
-				text: 'UPDATE orders SET linked = true WHERE id IN ($1, $2)',
-				params: [bigSo, smallSo]
-			});
-
-			// Trigger write-driven `auto_reserve_stock` via a stock_snapshots write (10 kg -> 10 kg refresh or 11 kg)
-			yield* businessRows(t, 'stock_snapshots', [
-				{
-					external_code: 'auto-lot-1',
-					product_code: 'RESIN-A',
-					warehouse_code: 'WEST',
-					lot_number: 'AL-1',
+					lot_number: 'PL-1',
 					currency: 'SGD',
 					unit: 'kg',
 					on_hand: '11',
@@ -1102,99 +994,147 @@ test.live(
 				}
 			]);
 			yield* t.run_due();
-
-			const lineStates = (yield* admin.query({
-				order_lines: {
-					where: { order: { in: [draftSo, bigSo, smallSo] } },
-					fields: ['order', 'reserved', 'line_key']
-				}
+			const [line] = (yield* admin.query({
+				order_lines: { where: { order: { eq: order } }, fields: ['reserved', 'order'] }
 			})).order_lines.rows;
-			const byOrder = new Map(lineStates.map((l) => [l.order, l.reserved]));
-			// Overdue unlinked draft was auto-released!
-			expect(byOrder.get(draftSo)).toBe(false);
-			// Oversized 15 kg line was skipped (with Shortage Warning)
-			expect(byOrder.get(bigSo)).toBe(false);
-			// Smaller 8 kg line was auto-reserved via Skip & Warn!
-			expect(byOrder.get(smallSo)).toBe(true);
+			expect(line?.reserved).toBe(false);
+			expect(yield* readNotices(t)).toHaveLength(before);
 
-			const afterAutoNotices = yield* readNotices(t);
-			expect(afterAutoNotices.some((n) => n.title.includes('Stock shortage:'))).toBe(true);
-
-			// 3. Critical Unreserved DO Alert: Kingdee sync posting positive `shipped_quantity` on the UNRESERVED `bigSo` line alerts!
-			const bigLine = lineStates.find((l) => l.order === bigSo);
-			if (!bigLine) throw new Error('Expected bigSo line');
-			yield* t.syncs.write('order_lines.sync.kingdee', [
-				{
-					order: bigSo,
-					line_key: bigLine.line_key,
-					source_entry_id: '1',
-					product: PRODUCT,
-					product_code: 'RESIN-A',
-					product_name: 'Resin A',
-					product_spec: null,
-					unit: 'kg',
-					currency: 'SGD',
-					quantity: '15',
-					unit_price: '4',
-					discount_pct: '0',
-					tax_rate: '9',
-					net: '60',
-					tax: '5.4',
-					total: '65.4',
-					floor_net: null,
-					floor_on: null,
-					shipped_quantity: '3'
-				}
-			]);
-			yield* t.run_due();
-			const afterDoNotices = yield* readNotices(t);
-			expect(afterDoNotices.some((n) => n.title.includes('unreserved shipment'))).toBe(true);
-
-			// 4. Critical Over-Committed Alert: physical stock drops from 11 kg -> 4 kg while 8 kg is reserved
-			yield* businessRows(t, 'stock_snapshots', [
-				{
-					external_code: 'auto-lot-1',
-					product_code: 'RESIN-A',
-					warehouse_code: 'WEST',
-					lot_number: 'AL-1',
-					currency: 'SGD',
-					unit: 'kg',
-					on_hand: '4',
-					unit_cost: '2',
-					as_of: '2026-10-10T08:10:00Z'
-				}
-			]);
-			yield* t.run_due();
-			const afterOverNotices = yield* readNotices(t);
-			expect(afterOverNotices.some((n) => n.title.includes('over-committed stock'))).toBe(true);
-
-			// 5. Cross-rep `ping_stock_holder` RPC: Rep A pings Rep B by `order_number` + `product` without reading Rep B's order
-			const smallOrderRow = (yield* admin.query({
-				orders: { where: { id: { eq: smallSo } }, fields: ['number'] }
-			})).orders.rows[0];
-			if (!smallOrderRow) throw new Error('Expected smallSo order row');
-			// Rep A cannot directly read Rep B's full order
+			const [named] = (yield* admin.query({
+				orders: { where: { id: { eq: order } }, fields: ['number'] }
+			})).orders.rows;
+			if (!named) throw new Error('Expected the order');
 			expect(
-				(yield* salesA.query({ orders: { where: { id: { eq: smallSo } }, fields: ['number'] } }))
+				(yield* salesA.query({ orders: { where: { id: { eq: order } }, fields: ['number'] } }))
 					.orders.rows
 			).toEqual([]);
-			// But Rep A CAN ping Rep B via `ping_stock_holder`!
-			const pingResult = yield* salesA.run(
-				'ping_stock_holder',
-				{
-					order_number: smallOrderRow.number,
-					product: PRODUCT,
-					region_label: 'WEST',
-					note: 'Urgent customer deadline tomorrow'
-				},
-				Schema.Struct({ notified: Schema.Boolean })
-			);
-			expect(pingResult).toEqual({ notified: true });
-			const afterPing = yield* readNotices(t);
 			expect(
-				afterPing.some(
+				yield* salesA.run(
+					'ping_stock_holder',
+					{
+						order_number: named.number,
+						product: PRODUCT,
+						region_label: 'WEST',
+						note: 'Urgent customer deadline tomorrow'
+					},
+					Schema.Struct({ notified: Schema.Boolean })
+				)
+			).toEqual({ notified: true });
+			expect(
+				(yield* readNotices(t)).some(
 					(n) => n.member === repB.id && n.body?.includes('Urgent customer deadline tomorrow')
 				)
 			).toBe(true);
+		})
+);
+
+test.live(
+	'one order save adds a batch with its lines, moves a line into it, and drops the batch that leaves empty',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
+			const first = PlainDate.make('2026-10-14');
+			const order = committed(
+				'orders',
+				yield* manager.act({
+					'orders.create': [
+						{
+							direction: 'sales',
+							party: CUSTOMER,
+							warehouse: WAREHOUSE,
+							currency: 'SGD',
+							payment_terms: NET30,
+							estimated_delivery_date: first,
+							groups: [{ sequence: 1, estimated_delivery_date: first }],
+							lines: [
+								{
+									batch_sequence: 1,
+									product: PRODUCT,
+									quantity: '5',
+									unit_price: '4',
+									tax_rate: '9'
+								}
+							]
+						}
+					]
+				})
+			);
+			const stored = Effect.gen(function* () {
+				const { order_groups, order_lines } = yield* manager.query({
+					order_groups: {
+						where: { order: { eq: order } },
+						fields: ['sequence', 'estimated_delivery_date', 'revision'],
+						order_by: { sequence: 'asc' }
+					},
+					order_lines: {
+						where: { order: { eq: order } },
+						fields: ['group', 'quantity', 'batch_sequence', 'revision'],
+						order_by: { created_at: 'asc' }
+					}
+				});
+				return { groups: order_groups.rows, lines: order_lines.rows };
+			});
+			const was = yield* stored;
+			const [group] = was.groups;
+			const [line] = was.lines;
+			if (!group || !line) throw new Error('Expected one batch and one line');
+			const later = PlainDate.make('2026-10-28');
+
+			// a batch still holding its line cannot go, and nothing else of that save stands
+			expect(
+				yield* Effect.flip(
+					manager.act({
+						'orders.update': [
+							{
+								target: yield* t.at('orders', order),
+								set: {
+									groups: {
+										create: [{ sequence: 2, estimated_delivery_date: later }],
+										delete: [{ id: group.id, revision: group.revision }]
+									}
+								}
+							}
+						]
+					})
+				)
+			).toMatchObject({ _tag: 'ActRefused', key: 'errors.group_has_lines' });
+			expect((yield* stored).groups).toHaveLength(1);
+
+			yield* manager.act({
+				'orders.update': [
+					{
+						target: yield* t.at('orders', order),
+						set: {
+							groups: {
+								create: [{ sequence: 2, estimated_delivery_date: later }],
+								delete: [{ id: group.id, revision: group.revision }]
+							},
+							lines: {
+								update: [
+									{
+										target: { id: line.id, revision: line.revision },
+										set: { batch_sequence: 2, quantity: '3' }
+									}
+								],
+								create: [
+									{
+										batch_sequence: 2,
+										product: PRODUCT,
+										quantity: '2',
+										unit_price: '4',
+										tax_rate: '9'
+									}
+								]
+							}
+						}
+					}
+				]
+			});
+			const now = yield* stored;
+			expect(now.groups).toMatchObject([{ sequence: 2, estimated_delivery_date: later }]);
+			expect(now.lines.map((l) => Number(l.quantity)).sort()).toEqual([2, 3]);
+			expect(now.lines.every((l) => l.group === now.groups[0]?.id)).toBe(true);
+			expect(now.lines.every((l) => l.batch_sequence === null)).toBe(true);
 		})
 );

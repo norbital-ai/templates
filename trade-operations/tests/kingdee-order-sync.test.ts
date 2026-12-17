@@ -718,6 +718,63 @@ it.live('a header edit sends what it changed, and what Kingdee changed meanwhile
 	})
 );
 
+it.live(
+	'one save that changes a line and adds a batch with its own line reaches Kingdee once',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* unauditedSale();
+			const writes = () =>
+				s.fixture.calls.flatMap((call) =>
+					call.op === 'call' && String(call.arguments.stmt).startsWith('SET XACT_ABORT ON')
+						? [String(call.arguments.document)]
+						: []
+				);
+			const before = writes().length;
+			const later = PlainDate('2026-12-08');
+			const [sold] = (yield* s.read()).order_lines.rows;
+			if (!sold) throw new Error('Expected the sale to hold a line');
+			expect(
+				yield* s.as.act({
+					'orders.update': [
+						{
+							target: yield* s.t.at('orders', s.sale.order),
+							set: {
+								groups: { create: [{ sequence: 2, estimated_delivery_date: later }] },
+								lines: {
+									update: [
+										{
+											target: yield* s.t.at('order_lines', s.sale.line),
+											set: { quantity: '6' }
+										}
+									],
+									create: [
+										{
+											batch_sequence: 2,
+											product: sold.product,
+											quantity: '4',
+											unit_price: '5',
+											tax_rate: '9'
+										}
+									]
+								}
+							}
+						}
+					]
+				})
+			).toMatchObject({ kind: 'committed' });
+			yield* s.t.deliver();
+			const made = writes().slice(before);
+			expect(made).toHaveLength(1);
+			expect(made[0]).toContain(later);
+			expect(
+				s
+					.entries()
+					.map((row) => Number(row.quantity))
+					.sort()
+			).toEqual([4, 6]);
+		})
+);
+
 it.live('a header edit Kingdee has not taken survives the read between', () =>
 	Effect.gen(function* () {
 		const s = yield* unauditedSale();

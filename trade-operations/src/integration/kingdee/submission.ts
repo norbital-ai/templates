@@ -592,13 +592,11 @@ export const submitOrder = Effect.fnUntraced(function* (
 	return receipt.remote;
 });
 
-/** One line's entry, with what the order's people note on it: its packaging (`t_Item`), PO reference, and reservation tag. */
+/** One line's entry, with what the order's people note on it: its packaging (`t_Item`) and its PO reference. */
 export type LineNote = {
 	readonly entry: string;
 	readonly packaging: string | null;
 	readonly purchase_order_no: string | null;
-	/** On sales lines, prefixes `SEOrderEntry.FNote` with `[RESERVED]` or `[UNRESERVED]` while preserving clerk text. */
-	readonly reserved_tag?: '[RESERVED]' | '[UNRESERVED]' | null;
 };
 /**
  * Kingdee's staff fill these in on an order they have already audited, and Kingdee saves them in place: an amendment
@@ -606,21 +604,16 @@ export type LineNote = {
  */
 export const orderNotesSql = (direction: Direction) => {
 	const { order, notes } = bills[direction];
-	const stripped = `LTRIM(RTRIM(REPLACE(REPLACE(ISNULL(line.FNote,N''),N'[RESERVED]',N''),N'[UNRESERVED]',N'')))`;
-	const noteUpdate =
-		direction === 'sales'
-			? `,FNote=CASE WHEN note.reserved_tag=N'' THEN line.FNote ELSE LEFT(note.reserved_tag+CASE WHEN ${stripped}=N'' THEN N'' ELSE N' '+${stripped} END,100) END`
-			: '';
 	return `/* kingdee-order-notes */
 SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
 ${requireWriteAccount}
 DECLARE @payload xml=CONVERT(xml,@document),@noted int;
-DECLARE @notes TABLE (entry int NOT NULL PRIMARY KEY,packaging int NOT NULL,purchase_order nvarchar(255) NOT NULL,reserved_tag nvarchar(20) NOT NULL);
-INSERT INTO @notes SELECT item.value('(@entry)[1]','int'),item.value('(@packaging)[1]','int'),item.value('(@purchase_order)[1]','nvarchar(255)'),ISNULL(item.value('(@reserved_tag)[1]','nvarchar(20)'),N'') FROM @payload.nodes('/notes/line') AS source(item);
+DECLARE @notes TABLE (entry int NOT NULL PRIMARY KEY,packaging int NOT NULL,purchase_order nvarchar(255) NOT NULL);
+INSERT INTO @notes SELECT item.value('(@entry)[1]','int'),item.value('(@packaging)[1]','int'),item.value('(@purchase_order)[1]','nvarchar(255)') FROM @payload.nodes('/notes/line') AS source(item);
 IF EXISTS(SELECT 1 FROM @notes WHERE packaging<>0 AND packaging NOT IN (SELECT FItemID FROM dbo.t_Item WHERE FItemClassID=3001 AND FDeleted=0 AND FUnUsed=0)) ${fail('Kingdee no longer uses this packaging.')}
 ${notes.customerOrder === null ? '' : `UPDATE dbo.${order} SET ${notes.customerOrder}=@customer_order WHERE FBrNo=@branch AND FInterID=CAST(@remote AS int) AND @customer_order IS NOT NULL;`}
-UPDATE line SET ${notes.packaging}=note.packaging${notes.purchaseOrder === null ? '' : `,${notes.purchaseOrder}=note.purchase_order`}${noteUpdate} FROM dbo.${order}Entry line JOIN @notes note ON note.entry=line.FEntryID WHERE line.FBrNO=@branch AND line.FInterID=CAST(@remote AS int);
+UPDATE line SET ${notes.packaging}=note.packaging${notes.purchaseOrder === null ? '' : `,${notes.purchaseOrder}=note.purchase_order`} FROM dbo.${order}Entry line JOIN @notes note ON note.entry=line.FEntryID WHERE line.FBrNO=@branch AND line.FInterID=CAST(@remote AS int);
 SET @noted=@@ROWCOUNT;
 ${movesHeader(order)}
 SELECT CASE WHEN @noted=(SELECT COUNT(*) FROM @notes) THEN 'noted' ELSE 'moved' END AS outcome;`;
@@ -649,7 +642,7 @@ export const writeOrderNotes = Effect.fnUntraced(function* (
 					'@document nvarchar(max),@branch nvarchar(20),@remote varchar(32),@write_account nvarchar(73),@customer_order nvarchar(255)',
 				customer_order:
 					notes.customer_po_no === undefined ? null : (notes.customer_po_no ?? NO_CUSTOMER_PO),
-				document: `<notes>${notes.lines.map((note) => `<line entry="${escape(note.entry)}" packaging="${escape(note.packaging ?? '0')}" purchase_order="${escape(note.purchase_order_no ?? '')}" reserved_tag="${escape(note.reserved_tag ?? '')}"/>`).join('')}</notes>`,
+				document: `<notes>${notes.lines.map((note) => `<line entry="${escape(note.entry)}" packaging="${escape(note.packaging ?? '0')}" purchase_order="${escape(note.purchase_order_no ?? '')}"/>`).join('')}</notes>`,
 				branch: target.branch,
 				remote: fid,
 				write_account: target.account

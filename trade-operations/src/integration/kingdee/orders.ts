@@ -1451,7 +1451,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 	/** What changed of each line written here, by line. */
 	edits: ReadonlyMap<string, readonly string[]> = new Map()
 ) {
-	const notes: readonly string[] = ['packaging', 'purchase_order_no', 'reserved'];
+	const notes: readonly string[] = ['packaging', 'purchase_order_no'];
 	const noted = (line: string) => edits.get(line)?.some((field) => notes.includes(field)) === true;
 	const onlyNoted = (line: string) =>
 		noted(line) && edits.get(line)?.every((field) => notes.includes(field)) === true;
@@ -1649,7 +1649,6 @@ export const orderWriter = Effect.fnUntraced(function* (
 				net: line.net,
 				tax: line.tax,
 				total: line.total,
-				...(direction === 'sales' ? { reserved: line.reserved } : {}),
 				...(lineDue ? { delivery_on: lineDue } : {})
 			};
 		};
@@ -1750,38 +1749,19 @@ export const orderWriter = Effect.fnUntraced(function* (
 						})).packagings.rows;
 			const notes = own
 				.map(({ line, entry }) => {
-					const held = before?.lines.find((l) => l.entry === entry);
-					const desiredTag: '[RESERVED]' | '[UNRESERVED]' | null =
-						direction === 'sales' ? (line.reserved ? '[RESERVED]' : '[UNRESERVED]') : null;
-					const currentTag = held?.note?.startsWith('[RESERVED]')
-						? '[RESERVED]'
-						: held?.note?.startsWith('[UNRESERVED]')
-							? '[UNRESERVED]'
-							: null;
-					// Initial `submitOrder` writes FNote via `order-batch.ts`; only send `reserved_tag` via `orderNotesSql`
-					// when updating an existing Kingdee order or when its observed tag differs.
-					const tagDiffers =
-						before !== null &&
-						direction === 'sales' &&
-						desiredTag !== null &&
-						desiredTag !== currentTag;
 					return {
 						entry,
 						packaging: packagings.find((row) => row.id === line.packaging)?.external_code ?? null,
-						purchase_order_no: direction === 'sales' ? line.purchase_order_no : null,
-						reserved_tag: tagDiffers ? desiredTag : null,
-						tagDiffers
+						purchase_order_no: direction === 'sales' ? line.purchase_order_no : null
 					};
 				})
 				.filter((note) => {
 					const held = before?.lines.find((line) => line.entry === note.entry);
 					return (
-						note.tagDiffers ||
 						note.packaging !== (held?.packaging ?? null) ||
 						note.purchase_order_no !== (held?.purchase_order_no ?? null)
 					);
-				})
-				.map(({ tagDiffers: _, ...note }) => note);
+				});
 			const renumbered =
 				before !== null &&
 				direction === 'sales' &&

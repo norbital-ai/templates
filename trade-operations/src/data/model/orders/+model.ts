@@ -904,6 +904,7 @@ export default model('orders', {
 		lines: {
 			fields: [
 				'group',
+				'batch_sequence',
 				'product',
 				'quantity',
 				'unit_price',
@@ -1230,6 +1231,16 @@ export default model('orders', {
 				)
 					return yield* ctx.refuse('errors.contact_party', { field: 'buyer_contact' });
 				const own = byOrder.get(old.id) ?? [];
+				// a batch goes only with nothing left in it: this save may move or drop its lines first
+				const leaving = new Set([
+					...(input.lines?.delete ?? []).map((line) => line.id),
+					...(input.lines?.update ?? []).flatMap(({ target, set }) =>
+						set.group !== undefined || set.batch_sequence != null ? [target.id] : []
+					)
+				]);
+				const dropped = new Set((input.groups?.delete ?? []).map((group) => group.id));
+				if (own.some((line) => line.group && dropped.has(line.group) && !leaving.has(line.id)))
+					return yield* ctx.refuse('errors.group_has_lines', { row: rowIndex });
 				const movedWarehouse = after.warehouse !== old.warehouse;
 				const reservedOwn = own.filter((l) => l.reserved);
 				const oldRegionKey = old.warehouse ? regionKeyOf(byWarehouse.get(old.warehouse)) : null;

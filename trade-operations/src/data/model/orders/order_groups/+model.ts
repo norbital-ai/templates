@@ -1,5 +1,4 @@
 import { model, type Id } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
 import { logisticsOrderGroup } from '../../../../lib/logistics.js';
 import { kingdeeEnded } from '../../../../lib/order-review.js';
 import {
@@ -189,30 +188,16 @@ export default model('order_groups', {
 		transform: function* (changes, ctx) {
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
 			const orderIds = [...new Set(changes.map(({ before }) => before.order))];
-			const groupIds = changes.map(({ before }) => before.id);
-			const [{ orders }, { order_lines }] = yield* Effect.all(
-				[
-					ctx.query({
-						orders: {
-							where: { id: { in: orderIds } },
-							fields: ['archived', 'linked', 'direction', 'kingdee'],
-							limit: Math.max(1, orderIds.length)
-						}
-					}),
-					ctx.query({
-						order_lines: {
-							where: { group: { in: groupIds } },
-							fields: ['group', 'reserved'],
-							limit: 10_000
-						}
-					})
-				],
-				{ concurrency: 'unbounded' }
-			);
+			const { orders } = yield* ctx.query({
+				orders: {
+					where: { id: { in: orderIds } },
+					fields: ['archived', 'linked', 'direction', 'kingdee'],
+					limit: Math.max(1, orderIds.length)
+				}
+			});
 			if (orders.rows.some((o) => o.archived)) return yield* ctx.refuse('errors.order_archived');
 			if (ctx.actor.kind !== 'system' && orders.rows.some(kingdeeEnded))
 				return yield* ctx.refuse('errors.kingdee_ended');
-			if (order_lines.rows.length > 0) return yield* ctx.refuse('errors.group_has_lines');
 		}
 	}
 });

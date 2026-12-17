@@ -121,8 +121,10 @@
 			</FieldControl>
 		{/each}
 	</Cluster>
-{:else if props.mode === 'edit'}
-	<p class="text-sm text-muted-foreground">{props.ctx.t('component.no_print_details')}</p>
-{:else}
-	<span class="text-muted-foreground">—</span>
+{:else if props.scope === 'line'}
+	{#if props.mode === 'edit'}
+		<p class="text-sm text-muted-foreground">{props.ctx.t('component.no_print_details')}</p>
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
 {/if}

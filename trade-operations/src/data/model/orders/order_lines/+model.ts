@@ -689,6 +689,8 @@ export default model('order_lines', {
 	update: {
 		fields: [
 			'group',
+			// a batch the same save adds, by its number: the line takes its id
+			'batch_sequence',
 			'product',
 			...cells,
 			...notes,
@@ -826,12 +828,15 @@ export default model('order_lines', {
 				rows: computed,
 				orderById,
 				groupById,
+				groupByOrderSeq,
 				windowDays
 			} = yield* priced(
 				ctx,
 				changes.map(({ before, set }) => ({
 					order: before.order,
-					group: set.group !== undefined ? set.group : before.group,
+					group:
+						set.batch_sequence != null ? null : set.group !== undefined ? set.group : before.group,
+					batch_sequence: set.batch_sequence ?? null,
 					product: set.product ?? before.product,
 					cells: set,
 					before,
@@ -850,8 +855,12 @@ export default model('order_lines', {
 				const { before, set, after } = change;
 				const order = orderById.get(before.order);
 				if (!order) return yield* ctx.refuse('errors.order_archived', { row: i });
+				const added =
+					set.batch_sequence != null
+						? groupByOrderSeq.get(`${before.order}:${set.batch_sequence}`)
+						: undefined;
 				const nextGroupId = set.group !== undefined ? set.group : before.group;
-				const group = nextGroupId ? groupById.get(nextGroupId) : undefined;
+				const group = added ?? (nextGroupId ? groupById.get(nextGroupId) : undefined);
 				const deliveryDate = group?.estimated_delivery_date ?? deliveryOn(order) ?? null;
 				const beforeOpen = computeOpenQty(before);
 				const afterOpen = computeOpenQty({
@@ -909,6 +918,8 @@ export default model('order_lines', {
 
 				out.push({
 					...set,
+					...(added ? { group: added.id } : {}),
+					...(set.batch_sequence !== undefined ? { batch_sequence: null } : {}),
 					...derivedRow,
 					...(!isSync || set.reserved !== undefined || nextReserved !== before.reserved
 						? { reserved: nextReserved }
@@ -923,56 +934,6 @@ export default model('order_lines', {
 				yield* validateReservationBatch(ctx, candidates, { asOfAct: true });
 			}
 			return out;
-		},
-		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write') return;
-			// Critical Safety Net: detect new positive `shipped_quantity` increments arriving on UNRESERVED sales lines.
-			const violations = changes.filter(({ before, after }) => {
-				if (before.reserved || after.reserved) return false;
-				const prev = BigDecimal.fromStringUnsafe(before.shipped_quantity ?? '0');
-				const next = BigDecimal.fromStringUnsafe(after.shipped_quantity ?? '0');
-				return BigDecimal.isGreaterThan(next, prev);
-			});
-			if (violations.length === 0) return;
-			const orderIds = [...new Set(violations.map(({ after }) => after.order))];
-			const { orders } = yield* ctx.query({
-				orders: {
-					where: { id: { in: orderIds } },
-					fields: ['number', 'direction', 'owner', 'party_name'],
-					limit: Math.max(1, orderIds.length)
-				}
-			});
-			const orderById = new Map(orders.rows.map((o) => [o.id, o]));
-			const notices = violations.flatMap(({ before, after }) => {
-				const order = orderById.get(after.order);
-				if (!order || order.direction !== 'sales') return [];
-				const delta = BigDecimal.subtract(
-					BigDecimal.fromStringUnsafe(after.shipped_quantity ?? '0'),
-					BigDecimal.fromStringUnsafe(before.shipped_quantity ?? '0')
-				);
-				return [
-					{
-						to: [
-							{ user: order.owner },
-							{ policy: 'manager' as const },
-							{ policy: 'logistics' as const }
-						],
-						title: msg('notifications.stock.unreserved_do_title', {
-							number: order.number,
-							product: after.product_name
-						}),
-						description: msg('notifications.stock.unreserved_do_body', {
-							number: order.number,
-							product: after.product_name,
-							delta: formatQty(delta),
-							unit: after.unit
-						}),
-						link: { model: 'orders' as const, id: order.id },
-						once: `critical:unreserved_do:${after.id}:${after.shipped_quantity}`
-					}
-				];
-			});
-			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	},
 	delete: {
