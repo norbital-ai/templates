@@ -35,10 +35,7 @@
 		EmptyState,
 		Tooltip,
 		Icon,
-		SegmentedControl,
 		TimeRangeInput,
-		Timeline,
-		enum_text,
 		label,
 		create_values,
 		open_record,
@@ -50,10 +47,9 @@
 		type InsertOf,
 		type Kind,
 		type RecordView,
-		type Row,
-		type TimelineEntry
+		type Row
 	} from '@norbital-ai/ui';
-	import { Bound, Grid, Inline, Scroll, Stack, Surface, Cluster } from '@norbital-ai/ui/layout';
+	import { Bound, Grid, Inline, Stack, Surface, Cluster } from '@norbital-ai/ui/layout';
 	import {
 		orderMapping,
 		orderSetup,
@@ -89,11 +85,7 @@
 		orderDeliveries,
 		orderFulfillmentTotals
 	} from './order-delivery.js';
-	import {
-		buildOrderFinancialLedger,
-		buildOrderHistory,
-		type OrderHistoryEvent
-	} from './order-history.js';
+	import { buildOrderFinancialLedger } from './order-history.js';
 	import OrderLineBook, { isCurrency, type LineBook } from './order-line-book.svelte';
 	import OrderGroupsEditor, { type LineFigure } from './order-groups-editor.svelte';
 	import ReportTotals from '../../../app/operations/analysis/report-totals.svelte';
@@ -272,74 +264,6 @@
 			? value
 			: null;
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
-	const activityWords: { t(key: string): string } = ctx;
-	let timelineFilter = $state<'all' | 'changes' | 'fulfillment' | 'financial' | 'activities'>(
-		'all'
-	);
-	let timelineDirection = $state<'desc' | 'asc'>('desc');
-	const orderActivities = $derived(
-		id === null
-			? null
-			: ctx.query({
-					activities: {
-						where: { order: { eq: id } },
-						fields: ['title', 'kind', 'due_on', 'done', 'notes'],
-						order_by: [{ due_on: 'desc' }, { id: 'desc' }],
-						limit: 200
-					}
-				})
-	);
-	const orderAmendmentsRead = $derived(
-		id !== null && ctx.catalog?.order_amendments
-			? ctx.query(
-					ctx.catalog.order_amendments.output === 'logistics'
-						? {
-								order_amendments: {
-									output: 'logistics' as const,
-									where: { order: { eq: id } },
-									fields: [
-										'version',
-										'changed_on',
-										'changed_by',
-										'change_type',
-										'scope',
-										'field_name',
-										'item_code',
-										'item_name',
-										'line_no',
-										'before_value',
-										'after_value',
-										'commercial'
-									],
-									order_by: [{ changed_on: 'desc' }, { id: 'desc' }],
-									limit: 200
-								}
-							}
-						: {
-								order_amendments: {
-									where: { order: { eq: id } },
-									fields: [
-										'version',
-										'changed_on',
-										'changed_by',
-										'change_type',
-										'scope',
-										'field_name',
-										'item_code',
-										'item_name',
-										'line_no',
-										'before_value',
-										'after_value',
-										'reason',
-										'commercial'
-									],
-									order_by: [{ changed_on: 'desc' }, { id: 'desc' }],
-									limit: 200
-								}
-							}
-				)
-			: null
-	);
 	const orderTransactionsRead = $derived(
 		id !== null && ctx.catalog?.transactions
 			? ctx.query(
@@ -423,391 +347,6 @@
 				})
 			: null
 	);
-	const orderFilesRead = $derived(
-		id !== null && commercial && ctx.catalog?.order_files
-			? ctx.query({
-					order_files: {
-						where: { order: { eq: id } },
-						fields: ['title', 'created_at'],
-						order_by: { created_at: 'desc' },
-						limit: 100
-					}
-				})
-			: null
-	);
-	const historyEvents = $derived.by<OrderHistoryEvent[]>(() => {
-		if (view.mode === 'create') return [];
-		const rec = view.record;
-		return buildOrderHistory({
-			order: {
-				direction: rec.direction,
-				number: rec.number,
-				ordered_on: rec.ordered_on,
-				updated_at: rec.updated_at,
-				linked: rec.linked,
-				archived: rec.archived,
-				currency: 'currency' in rec ? rec.currency : null,
-				kingdee: rec.kingdee
-			},
-			amendments: orderAmendmentsRead?.current?.order_amendments.rows ?? [],
-			transactions: orderTransactionsRead?.current?.transactions.rows ?? [],
-			payments: orderPaymentsRead?.current?.source_payments.rows ?? [],
-			creditReleases: orderReleasesRead?.current?.credit_releases.rows ?? [],
-			activities: orderActivities?.current?.activities.rows ?? [],
-			files: orderFilesRead?.current?.order_files.rows ?? [],
-			commercial,
-			direction: timelineDirection
-		});
-	});
-	const matchesTimelineFilter = (
-		event: OrderHistoryEvent,
-		filter: typeof timelineFilter
-	): boolean => {
-		if (filter === 'all') return true;
-		if (filter === 'changes')
-			return event.category === 'lifecycle' || event.category === 'amendment';
-		if (filter === 'fulfillment')
-			return event.category === 'fulfillment' || event.category === 'credit';
-		if (filter === 'financial')
-			return event.category === 'billing' || event.category === 'settlement';
-		return event.category === 'activity' || event.category === 'file';
-	};
-	const timelineFilterOptions = $derived([
-		{
-			value: 'all' as const,
-			label: ctx.t('component.order_history_all'),
-			count: historyEvents.length
-		},
-		{
-			value: 'changes' as const,
-			label: ctx.t('component.order_history_changes'),
-			count: historyEvents.filter((e) => matchesTimelineFilter(e, 'changes')).length
-		},
-		{
-			value: 'fulfillment' as const,
-			label: ctx.t('component.order_history_fulfillment'),
-			count: historyEvents.filter((e) => matchesTimelineFilter(e, 'fulfillment')).length
-		},
-		...(commercial
-			? [
-					{
-						value: 'financial' as const,
-						label: ctx.t('component.order_history_financial'),
-						count: historyEvents.filter((e) => matchesTimelineFilter(e, 'financial')).length
-					}
-				]
-			: []),
-		{
-			value: 'activities' as const,
-			label: ctx.t('component.order_history_activities'),
-			count: historyEvents.filter((e) => matchesTimelineFilter(e, 'activities')).length
-		}
-	]);
-	const formatOrderMoney = (value: string, curr: string) =>
-		format({ kind: 'money' }, value, { locale: ctx.locale, currency: curr });
-	const timelineTone = (tone: OrderHistoryEvent['tone']): NonNullable<TimelineEntry['tone']> =>
-		tone === 'neutral' ? 'default' : tone;
-	const historyTimelineEntries = $derived.by<TimelineEntry[]>(() => {
-		if (view.mode === 'create') return [];
-		const isSales = view.record.direction === 'sales';
-		return historyEvents
-			.filter((event) => matchesTimelineFilter(event, timelineFilter))
-			.map((event): TimelineEntry => {
-				const group = format({ kind: 'date' }, event.date, { locale: ctx.locale });
-				const interaction = event.target
-					? {
-							kind: 'pick' as const,
-							onpick: () => {
-								if (!event.target) return;
-								open_record(event.target.model, event.target.id);
-							}
-						}
-					: undefined;
-				switch (event.category) {
-					case 'lifecycle': {
-						const titleKey =
-							event.kind === 'order_created'
-								? 'component.order_history_created'
-								: event.kind === 'order_synced_draft'
-									? 'component.order_history_synced_draft'
-									: event.kind === 'order_audited'
-										? 'component.order_history_audited'
-										: event.kind === 'order_closed'
-											? 'component.order_history_closed'
-											: event.kind === 'order_void'
-												? 'component.order_history_void'
-												: 'component.order_history_archived';
-						const line = [event.reference, event.actor].filter((part): part is string =>
-							Boolean(part)
-						);
-						return {
-							key: event.id,
-							group,
-							icon: event.icon,
-							tone: timelineTone(event.tone),
-							title: ctx.t(titleKey),
-							...(line.length ? { line } : {}),
-							...(event.version && event.version !== '000'
-								? { mark: { text: `v${event.version}`, variant: 'outline' as const } }
-								: {})
-						};
-					}
-					case 'amendment': {
-						const reasons = [...new Set(event.diffs.flatMap((d) => (d.reason ? [d.reason] : [])))];
-						return {
-							key: event.id,
-							group,
-							icon: event.icon,
-							tone: timelineTone(event.tone),
-							title: ctx.t('component.order_history_amended', { version: event.version }),
-							...(event.actor ? { line: [event.actor] } : {}),
-							mark: { text: `v${event.version}`, variant: 'warning' as const },
-							notes: event.diffs.map((diff) => {
-								const changeLabel = ctx.t(
-									`models.order_amendments.fields.change_type.${diff.change_type}`
-								);
-								const itemLabel = [diff.item_name, diff.item_code].filter(Boolean).join(' ');
-								const valueChange =
-									diff.before_value != null && diff.after_value != null
-										? `${diff.before_value} → ${diff.after_value}`
-										: (diff.after_value ?? diff.before_value ?? '');
-								const text = [`${changeLabel} · ${diff.field_name}`, valueChange, itemLabel]
-									.filter(Boolean)
-									.join(' · ');
-								return { kind: 'amendment', text };
-							}),
-							...(reasons.length ? { quote: reasons.join(' · ') } : {})
-						};
-					}
-					case 'fulfillment': {
-						const titleKey =
-							event.kind === 'delivery_draft'
-								? isSales
-									? 'component.order_history_delivery_draft_sales'
-									: 'component.order_history_delivery_draft_purchasing'
-								: event.kind === 'delivery_void'
-									? isSales
-										? 'component.order_history_delivery_void_sales'
-										: 'component.order_history_delivery_void_purchasing'
-									: event.kind === 'return'
-										? isSales
-											? 'component.order_history_return_sales'
-											: 'component.order_history_return_purchasing'
-										: isSales
-											? 'component.order_history_delivery_sales'
-											: 'component.order_history_delivery_purchasing';
-						const line: string[] = [];
-						if (event.quantity !== null) {
-							const qtyText = formatDisplayQty(event.quantity, event.unit);
-							const unitText = displayUnit(event.unit, ctx.locale);
-							line.push(unitText ? `${qtyText} ${unitText}` : qtyText);
-						} else if (event.lineCount > 0) {
-							line.push(ctx.t('component.order_history_lines_count', { count: event.lineCount }));
-						}
-						if (event.creditCheck) {
-							line.push(ctx.t(`models.transactions.fields.credit_check.${event.creditCheck}`));
-						}
-						const mark =
-							event.kind === 'delivery_void'
-								? {
-										text: ctx.t('component.order_ledger_void_suffix'),
-										variant: 'destructive' as const
-									}
-								: event.kind === 'delivery_draft'
-									? {
-											text: ctx.t('models.transactions.fields.status.draft'),
-											variant: 'outline' as const
-										}
-									: event.kind === 'return'
-										? {
-												text: ctx.t('models.source_sales_lines.fields.kind.return'),
-												variant: 'warning' as const
-											}
-										: undefined;
-						return {
-							key: event.id,
-							group,
-							icon: event.icon,
-							tone: timelineTone(event.tone),
-							title: ctx.t(titleKey, { reference: event.reference }),
-							...(line.length ? { line } : {}),
-							...(mark ? { mark } : {}),
-							...(interaction ? { interaction } : {})
-						};
-					}
-					case 'credit': {
-						const titleKey =
-							event.status === 'blocked'
-								? 'component.order_history_credit_blocked'
-								: event.status === 'approved'
-									? 'component.order_history_credit_approved'
-									: event.status === 'released'
-										? 'component.order_history_credit_released'
-										: event.status === 'cleared'
-											? 'component.order_history_credit_cleared'
-											: event.status === 'withdrawn'
-												? 'component.order_history_credit_withdrawn'
-												: event.status === 'bypassed'
-													? 'component.order_history_credit_bypassed'
-													: 'component.order_history_credit_superseded';
-						const line = [
-							event.actor,
-							event.route ? ctx.t(`models.credit_releases.fields.route.${event.route}`) : null
-						].filter((part): part is string => Boolean(part));
-						const variant =
-							event.status === 'blocked' || event.status === 'bypassed'
-								? ('destructive' as const)
-								: event.status === 'released' ||
-									  event.status === 'approved' ||
-									  event.status === 'cleared'
-									? ('success' as const)
-									: ('outline' as const);
-						return {
-							key: event.id,
-							group,
-							icon: event.icon,
-							tone: timelineTone(event.tone),
-							title: ctx.t(titleKey, { reference: event.reference }),
-							...(line.length ? { line } : {}),
-							mark: {
-								text: ctx.t(`models.credit_releases.fields.status.${event.status}`),
-								variant
-							},
-							...(event.reasons.length
-								? {
-										notes: event.reasons.map((reason) => {
-											const reasonKey = `models.credit_releases.fields.block_reasons.${reason}`;
-											return {
-												kind: 'credit',
-												text: isMessageKey(reasonKey) ? ctx.t(reasonKey) : reason,
-												warn: event.status === 'blocked' || event.status === 'bypassed'
-											};
-										})
-									}
-								: {}),
-							...(interaction ? { interaction } : {})
-						};
-					}
-					case 'billing': {
-						const titleKey =
-							event.kind === 'invoice_void'
-								? 'component.order_history_invoice_void'
-								: event.kind === 'credit_note'
-									? 'component.order_history_credit_note'
-									: 'component.order_history_invoice';
-						const line: string[] = [];
-						if (event.amount !== null) {
-							line.push(formatOrderMoney(event.amount, event.currency));
-						}
-						if (event.dueOn) {
-							line.push(
-								ctx.t('component.order_history_due', {
-									date: format({ kind: 'date' }, event.dueOn, { locale: ctx.locale })
-								})
-							);
-						}
-						const mark =
-							event.kind === 'invoice_void'
-								? {
-										text: ctx.t('component.order_ledger_void_suffix'),
-										variant: 'destructive' as const
-									}
-								: event.status === 'draft'
-									? {
-											text: ctx.t('models.transactions.fields.status.draft'),
-											variant: 'outline' as const
-										}
-									: event.kind === 'credit_note'
-										? {
-												text: ctx.t('component.order_ledger_kind_credit_note'),
-												variant: 'warning' as const
-											}
-										: undefined;
-						return {
-							key: event.id,
-							group,
-							icon: event.icon,
-							tone: timelineTone(event.tone),
-							title: ctx.t(titleKey, { reference: event.reference }),
-							...(line.length ? { line } : {}),
-							...(mark ? { mark } : {}),
-							...(interaction ? { interaction } : {})
-						};
-					}
-					case 'settlement': {
-						const titleKey =
-							event.kind === 'offset'
-								? 'component.order_history_offset'
-								: event.kind === 'refund'
-									? 'component.order_history_refund'
-									: event.kind === 'payment'
-										? 'component.order_history_payment'
-										: 'component.order_history_receipt';
-						const line: string[] = [formatOrderMoney(event.amount, event.currency)];
-						if (event.invoiceReference) {
-							line.push(
-								ctx.t('component.order_history_applies_to', {
-									invoice: event.invoiceReference
-								})
-							);
-						}
-						const variant =
-							event.kind === 'offset'
-								? ('info' as const)
-								: event.kind === 'refund'
-									? ('warning' as const)
-									: ('success' as const);
-						return {
-							key: event.id,
-							group,
-							icon: event.icon,
-							tone: timelineTone(event.tone),
-							title: ctx.t(titleKey, { reference: event.reference }),
-							line,
-							mark: {
-								text: ctx.t(`component.order_ledger_kind_${event.kind}`),
-								variant
-							},
-							...(interaction ? { interaction } : {})
-						};
-					}
-					case 'activity':
-						return {
-							key: event.id,
-							group,
-							icon: event.icon,
-							tone: timelineTone(event.tone),
-							title: event.title,
-							line: [
-								enum_text(event.activityKind, {
-									t: (key) => activityWords.t(key),
-									model: 'activities',
-									field: 'kind'
-								})
-							],
-							...(event.done
-								? {
-										mark: {
-											text: ctx.t('models.activities.fields.done'),
-											variant: 'success' as const
-										}
-									}
-								: {}),
-							...(event.notes ? { quote: event.notes } : {}),
-							...(interaction ? { interaction } : {})
-						};
-					case 'file':
-						return {
-							key: event.id,
-							group,
-							icon: event.icon,
-							tone: timelineTone(event.tone),
-							title: ctx.t('component.order_history_file_added', { title: event.title }),
-							...(interaction ? { interaction } : {})
-						};
-				}
-			});
-	});
 	const financialLedgerLoading = $derived(
 		commercial &&
 			((orderTransactionsRead !== null && orderTransactionsRead.current === undefined) ||
@@ -1040,11 +579,8 @@
 		linesRead?.error ??
 			deliveriesRead?.error ??
 			orderReleasesRead?.error ??
-			orderAmendmentsRead?.error ??
 			orderTransactionsRead?.error ??
 			orderPaymentsRead?.error ??
-			orderActivities?.error ??
-			orderFilesRead?.error ??
 			partyCreditRead?.error ??
 			null
 	);
@@ -1600,58 +1136,53 @@
 		shipmentEditable &&
 		latestBatchDate !== null &&
 		currentHeaderDate !== latestBatchDate}
-	<!-- Estimated delivery date flushed cleanly to the RHS column -->
-	<div class="col-span-full flex flex-wrap items-end justify-end gap-4">
-		{#if kind === 'foreign'}
-			{@const descriptor = orderTrade.arms.foreign.shipment}
-			{@const fieldId = 'order-trade-shipment'}
-			{@const value = data['shipment'] ?? null}
-			{@const change = (next: Value) =>
-				form.set('trade', { ...tradeValue(form.get('trade')), shipment: next })}
-			<div class="min-w-64 flex-1">
-				<FieldControl
-					id={fieldId}
-					label={tradeFieldLabel(ctx, 'shipment')}
-					readonly={!editable}
-					wide={editable}
-					data-field="trade-shipment"
-				>
-					{#if !editable}
-						<Show {ctx} kind={descriptor} {value} readonly />
-					{:else}
-						{@render shipment(form, busy, value, change, fieldId)}
-					{/if}
-				</FieldControl>
-			</div>
-		{/if}
-		<div class="ms-auto w-full sm:w-64">
-			<Field
-				{ctx}
-				name="estimated_delivery_date"
-				label={ctx.t(
-					isSalesOrder
-						? 'orders.groups.estimated_delivery_date'
-						: 'orders.groups.estimated_arrival_date'
-				)}
-				readonly={!shipmentEditable}
-			/>
-			{#if staleHeaderDate && latestBatchDate}
-				<Inline align="center" justify="end" gap="xs" class="mt-1">
-					<span class="text-xs text-muted-foreground">
-						{ctx.t('orders.groups.sync_header_hint', { date: latestBatchDate })}
-					</span>
-					<Button
-						type="button"
-						variant="link"
-						class="h-auto p-0 text-xs"
-						onclick={() => form.set('estimated_delivery_date', latestBatchDate)}
-					>
-						{ctx.t('orders.groups.sync_header_action')}
-					</Button>
-				</Inline>
+	{#if kind === 'foreign'}
+		{@const descriptor = orderTrade.arms.foreign.shipment}
+		{@const fieldId = 'order-trade-shipment'}
+		{@const value = data['shipment'] ?? null}
+		{@const change = (next: Value) =>
+			form.set('trade', { ...tradeValue(form.get('trade')), shipment: next })}
+		<FieldControl
+			id={fieldId}
+			label={tradeFieldLabel(ctx, 'shipment')}
+			readonly={!editable}
+			wide={editable}
+			data-field="trade-shipment"
+		>
+			{#if !editable}
+				<Show {ctx} kind={descriptor} {value} readonly />
+			{:else}
+				{@render shipment(form, busy, value, change, fieldId)}
 			{/if}
-		</div>
-	</div>
+		</FieldControl>
+	{/if}
+	<Stack gap="xs">
+		<Field
+			{ctx}
+			name="estimated_delivery_date"
+			label={ctx.t(
+				isSalesOrder
+					? 'orders.groups.estimated_delivery_date'
+					: 'orders.groups.estimated_arrival_date'
+			)}
+			readonly={!shipmentEditable}
+		/>
+		{#if staleHeaderDate && latestBatchDate}
+			<Inline align="center" gap="xs">
+				<span class="text-xs text-muted-foreground">
+					{ctx.t('orders.groups.sync_header_hint', { date: latestBatchDate })}
+				</span>
+				<Button
+					type="button"
+					variant="link"
+					class="h-auto p-0 text-xs"
+					onclick={() => form.set('estimated_delivery_date', latestBatchDate)}
+				>
+					{ctx.t('orders.groups.sync_header_action')}
+				</Button>
+			</Inline>
+		{/if}
+	</Stack>
 {/snippet}
 {#snippet orderPrintDetails(form: FormState)}
 	{@const printEditable = canEditOrderField(form, 'print_values')}
@@ -2184,76 +1715,6 @@
 						: false
 			}}
 		/>{/if}{/snippet}
-{#snippet timelineTab()}{#if id}
-		<Scroll name={ctx.t('section.order_timeline')} size="fill" inset>
-			<Stack gap="md">
-				{#if financialLedger && !financialLedgerTruncated && !financialLedger.summary.hasForeignCurrency}
-					{@const summary = financialLedger.summary}
-					<ReportTotals>
-						<div>
-							<dt>{ctx.t('component.order_ledger_ordered')}</dt>
-							<dd><Show {ctx} kind={ledgerMoneyKind} value={summary.ordered} row={summary} /></dd>
-						</div>
-						<div>
-							<dt>{ctx.t('component.order_ledger_invoiced_net')}</dt>
-							<dd>
-								<Show {ctx} kind={ledgerMoneyKind} value={summary.invoicedNet} row={summary} />
-							</dd>
-						</div>
-						<div>
-							<dt>{ctx.t('component.order_ledger_settled')}</dt>
-							<dd>
-								<Show {ctx} kind={ledgerMoneyKind} value={summary.totalSettled} row={summary} />
-							</dd>
-						</div>
-						<div>
-							<dt>{ctx.t('component.order_ledger_open')}</dt>
-							<dd>
-								<Show {ctx} kind={ledgerMoneyKind} value={summary.openBalance} row={summary} />
-							</dd>
-						</div>
-					</ReportTotals>
-				{/if}
-				<Cluster align="center" justify="between" gap="sm">
-					<SegmentedControl
-						label={ctx.t('component.order_history_filter')}
-						options={timelineFilterOptions}
-						value={timelineFilter}
-						on_change={(next) => (timelineFilter = next)}
-					/>
-					<Inline align="center" gap="xs">
-						<Button
-							variant="ghost"
-							onclick={() => (timelineDirection = timelineDirection === 'desc' ? 'asc' : 'desc')}
-						>
-							<Icon
-								name={timelineDirection === 'desc'
-									? 'lucide:arrow-down-wide-narrow'
-									: 'lucide:arrow-up-narrow-wide'}
-							/>
-							{ctx.t(
-								timelineDirection === 'desc'
-									? 'component.order_history_newest'
-									: 'component.order_history_oldest'
-							)}
-						</Button>
-						{#if ctx.catalog?.activities?.create && !archived}
-							<Button
-								variant="outline"
-								onclick={() => open_record('activities', 'new', { values: { order: id } })}
-							>
-								{ctx.t('component.new_activity')}
-							</Button>
-						{/if}
-					</Inline>
-				</Cluster>
-				<Timeline entries={historyTimelineEntries} label={ctx.t('section.order_timeline')}>
-					{#snippet empty()}
-						<EmptyState title={ctx.t('component.order_history_empty')} />
-					{/snippet}
-				</Timeline>
-			</Stack>
-		</Scroll>{/if}{/snippet}
 {#snippet linesActions()}
 	{#if fulfillmentSummary}
 		<Badge
@@ -2425,7 +1886,6 @@
 		}}
 		tabs={id
 			? [
-					{ name: 'timeline', title: ctx.t('section.order_timeline'), body: timelineTab },
 					{
 						name: 'deliveries',
 						title: ctx.t(
@@ -2474,7 +1934,12 @@
 				{@const tradeEditable = canEditOrderField(form, 'trade')}
 				<Section first name="order">
 					<Stack gap="md">
-						<Grid gap="md" minimum="compact">
+						<!-- fields stretch to fill each row, whatever an order's type adds or hides -->
+						<Cluster
+							gap="md"
+							align="start"
+							class="[&>*]:min-w-0 [&>*]:grow [&>*]:basis-[clamp(9rem,calc(50%-0.5rem),12rem)] [&>[data-field-large]]:basis-full"
+						>
 							<!-- the page a new order is opened from fixes its direction (`open_record`) -->
 							{#if view.mode === 'create'}
 								<Field
@@ -2560,7 +2025,7 @@
 							{:else}
 								<Field {ctx} name="warehouse" />
 							{/if}
-						</Grid>
+						</Cluster>
 						{#if commercial}
 							{@render orderPrintDetails(form)}
 						{/if}

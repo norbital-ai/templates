@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, FieldControl, Input, Textarea } from '@norbital-ai/ui';
-	import { Grid } from '@norbital-ai/ui/layout';
+	import { Cluster } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import {
 		type PrintValues,
@@ -15,7 +15,6 @@
 		scope: 'order' | 'line';
 		value: PrintValues | null | undefined;
 		id?: string;
-		tracks?: string;
 		ctx: PageContext;
 	};
 	type Props =
@@ -71,7 +70,11 @@
 {#if selection?.error}
 	<p role="alert" class="text-sm text-destructive">{selection.error.message}</p>
 {:else if fields.length}
-	<Grid {...props.tracks ? { tracks: props.tracks } : { minimum: 'compact' }} gap="md">
+	<Cluster
+		gap="md"
+		align="start"
+		class="[&>*]:min-w-0 [&>*]:grow [&>*]:basis-[clamp(9rem,calc(50%-0.5rem),12rem)] [&>[data-field-large]]:basis-full"
+	>
 		{#each fields as field (field.key)}
 			{@const fieldId = `${props.id ?? fallbackId}-${field.key}`}
 			{@const text = saved.get(field.key) ?? field.default_value ?? ''}
@@ -80,7 +83,6 @@
 				label={label(field)}
 				readonly={props.mode !== 'edit'}
 				wide={Boolean(field.multiline)}
-				class={field.multiline ? 'col-span-full' : undefined}
 			>
 				{#if props.mode === 'edit'}
 					{@const disabled = props.disabled ?? false}
@@ -118,7 +120,7 @@
 				{/if}
 			</FieldControl>
 		{/each}
-	</Grid>
+	</Cluster>
 {:else if props.mode === 'edit'}
 	<p class="text-sm text-muted-foreground">{props.ctx.t('component.no_print_details')}</p>
 {:else}
