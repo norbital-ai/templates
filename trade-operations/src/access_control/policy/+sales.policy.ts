@@ -39,16 +39,6 @@ export default policy({
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: own, history: true } },
 		order_amendments: { read: { where: own, history: true } },
-		commission_payouts: {
-			outputs: {
-				marker: {
-					where: { or: [own, { statement: { is: { owner: { eq: { var: 'actor.id' } } } } }] }
-				}
-			}
-		},
-		commission_statements: {
-			read: { where: { owner: { eq: { var: 'actor.id' } } }, history: true }
-		},
 		parties: { read: true },
 		settlements: { read: true },
 		packagings: { read: true },

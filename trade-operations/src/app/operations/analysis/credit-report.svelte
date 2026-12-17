@@ -41,7 +41,7 @@
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
-	let { ctx, reset }: { ctx: PageContext; reset: () => void } = $props();
+	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
 	const hasSnapshots = $derived(Boolean(ctx.catalog?.credit_snapshots));
 	const creditWatermark = $derived(
@@ -449,9 +449,7 @@
 	<ReportScope label={ctx.t('reports.scope.filters')}>
 		<span class="text-sm">
 			{ctx.t('reports.scope.today', { date: day.today })}
-		</span>{@render filterControl()}<Button variant="ghost" onclick={reset}>
-			{ctx.t('reports.scope.reset')}
-		</Button>
+		</span>{@render filterControl()}
 	</ReportScope><Cover
 		size="fill"
 		min_height="18rem"

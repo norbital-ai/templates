@@ -61,7 +61,7 @@ In scope:
 - customer and supplier masters, contacts, credit evidence and credit-release approvals/audit trail;
 - quotations, sales agreements and supplier purchase orders;
 - native approval, archive and history;
-- price floors, commission rules and commission statements;
+- price floors and commission rules;
 - document layouts per case and language, previews and PDFs;
 - Kingdee SQL Server read mirrors and the verified sales- and purchase-order write path;
 - stock, AR/AP aging, sales analysis, purchase listing and order/commission reports;

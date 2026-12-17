@@ -292,7 +292,7 @@
 <Sheet
 	open
 	side="right"
-	class="w-full max-w-3xl sm:max-w-3xl"
+	class="[--sheet-w:48rem]"
 	memory="stock-forecast"
 	header={drawerHeader}
 	actions={drawerActions}

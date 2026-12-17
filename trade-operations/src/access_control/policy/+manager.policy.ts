@@ -33,8 +33,8 @@ export default policy({
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { history: true } },
 		order_amendments: { read: { history: true } },
-		commission_payouts: { read: { history: true }, create: {} },
-		commission_statements: { read: { history: true }, create: {} },
+		commission_payouts: { read: { history: true } },
+		commission_statements: { read: { history: true } },
 		parties: {
 			read: { history: true },
 			// related_party belongs to Finance; managers maintain partner profile locally

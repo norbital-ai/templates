@@ -1107,7 +1107,7 @@ test.effect(
 				message: '46 orders waiting'
 			});
 			const seedGraph = yield* baseWin
-				.with('2026-10-10T00:00:00.000Z|offsets:100:')
+				.with('2026-10-10T00:00:00.000Z|received:offsets:100:')
 				.close(waiting, undefined, undefined, {
 					code: 'documentReview',
 					message: 'held for review'

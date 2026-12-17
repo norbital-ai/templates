@@ -321,13 +321,14 @@ const further: Readonly<Record<Remembered, (was: string, now: string) => boolean
 	old_stock: (was, now) => Number(now) > Number(was),
 	old_money: (was, now) => Number(now) > Number(was)
 };
-/** Where a notice opens. The inbox keeps one line per place, so a clash opens its worst product and stays apart. */
+/** Where a notice opens. The inbox keeps one line per place, so a clash opens its worst product, and late deliveries
+ * their oldest order, and each stays apart. */
 const pathOf = (check: Check, worst: string) =>
 	paths[check] + (paths[check].endsWith('=') ? worst : '');
 const paths: Readonly<Record<Check, string>> = {
 	reminder: '/app/operations/trade/orders',
-	late: '/app/operations/trade/orders?late=1',
-	late_total: '/app/operations/trade/orders?late=1',
+	late: '/app/operations/trade/orders',
+	late_total: '/app/operations/trade/orders',
 	clash_now: '/app/operations/warehouse/stock?tab=stock&product=',
 	clash_coming: '/app/operations/warehouse/stock?tab=stock&product=',
 	old_stock: '/app/operations/warehouse/stock?tab=stock',
@@ -404,7 +405,7 @@ const notify = Effect.fnUntraced(function* (
 				to: [{ user }],
 				...notices[check]({ count: found.length, items: items.join('\n') }),
 				link:
-					found.length === 1 && only?.order
+					only?.order && (found.length === 1 || check === 'late')
 						? { model: 'orders' as const, id: only.order }
 						: { path: pathOf(check, only?.subject ?? '') },
 				// a retried run says it once

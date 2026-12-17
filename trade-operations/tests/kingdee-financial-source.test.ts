@@ -60,6 +60,7 @@ const payment = (set: SqlRow = {}): SqlRow => ({
 	invoice_entry: '1',
 	receipt_id: '30',
 	settled_on: '2026-10-26',
+	received_on: '2026-10-24',
 	amount: '9007199254740993.12',
 	entry_amount: set.amount ?? '9007199254740993.12',
 	contact_invoice: '20',
@@ -97,6 +98,7 @@ test('a settlement spanning invoice lines adds its entries up without precision 
 		reference: 'RC30/100',
 		kind: 'receipt',
 		settled_on: '2026-10-26',
+		received_on: '2026-10-24',
 		currency: 'CNY',
 		active: true
 	});

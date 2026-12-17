@@ -17,38 +17,38 @@ An inventory of this template's source, not a declaration that a deployed tenant
 
 Outputs fix field visibility. Policies select outputs and scope rows; write columns and checks constrain mutations. Each row links to its owning declaration.
 
-| Model                                                                                    | Read outputs        | Writes                 | Syncs                    |
-| ---------------------------------------------------------------------------------------- | ------------------- | ---------------------- | ------------------------ |
-| [activities](../src/data/model/orders/activities/+model.ts)                              | default             | create, update         | none                     |
-| [check_alerts](../src/data/model/check_alerts/+model.ts)                                 | default             | create, update, delete | none                     |
-| [commercial_settings](../src/data/model/commercial_settings/+model.ts)                   | default, logistics  | update                 | none                     |
-| [commission_rules](../src/data/model/commercial_settings/commission_rules/+model.ts)     | default             | create, update         | sheet                    |
-| [commission_statements](../src/data/model/commission_statements/+model.ts)               | default             | create                 | none                     |
-| [contacts](../src/data/model/parties/contacts/+model.ts)                                 | default             | create, update, delete | kingdee                  |
-| [credit_releases](../src/data/model/credit_releases/+model.ts)                           | default, logistics  | create, update         | kingdee, kingdee_restore |
-| [credit_snapshots](../src/data/model/parties/credit_snapshots/+model.ts)                 | default             | create, update         | kingdee                  |
-| [document_templates](../src/data/model/commercial_settings/document_templates/+model.ts) | default             | create, update         | none                     |
-| [order_files](../src/data/model/orders/order_files/+model.ts)                            | default             | create                 | none                     |
-| [order_lines](../src/data/model/orders/order_lines/+model.ts)                            | default, logistics  | create, update, delete | kingdee                  |
-| [orders](../src/data/model/orders/+model.ts)                                             | default, logistics  | create, update, delete | lines, sheet, kingdee    |
-| [packagings](../src/data/model/packagings/+model.ts)                                     | default             | create, update         | kingdee                  |
-| [parties](../src/data/model/parties/+model.ts)                                           | default             | create, update         | kingdee, sheet           |
-| [pricing_floors](../src/data/model/products/pricing_floors/+model.ts)                    | default             | create, update         | price_book               |
-| [products](../src/data/model/products/+model.ts)                                         | default, logistics  | create, update         | kingdee                  |
-| [settlements](../src/data/model/settlements/+model.ts)                                   | default             | create, update         | kingdee                  |
-| [source_lot_costs](../src/data/model/source_lot_costs/+model.ts)                         | default             | create, update         | kingdee                  |
-| [source_payables](../src/data/model/source_payables/+model.ts)                           | default             | create, update         | kingdee                  |
-| [source_payments](../src/data/model/orders/source_payments/+model.ts)                    | default             | create, update         | kingdee                  |
-| [source_purchase_lines](../src/data/model/source_purchase_lines/+model.ts)               | default             | create, update         | receipts, invoices       |
-| [source_purchase_orders](../src/data/model/source_purchase_orders/+model.ts)             | default             | create, update         | kingdee                  |
-| [source_receivables](../src/data/model/source_receivables/+model.ts)                     | default             | create, update         | kingdee                  |
-| [source_sales_lines](../src/data/model/orders/source_sales_lines/+model.ts)              | default, commercial | create, update         | kingdee, invoice_only    |
-| [source_stock_commitments](../src/data/model/source_stock_commitments/+model.ts)         | default             | create, update         | kingdee                  |
-| [stock_balance_history](../src/data/model/products/stock_balance_history/+model.ts)      | default             | create, update         | kingdee                  |
-| [stock_snapshots](../src/data/model/products/stock_snapshots/+model.ts)                  | default, logistics  | create, update, delete | kingdee                  |
-| [transactions](../src/data/model/orders/transactions/+model.ts)                          | default, logistics  | create, update         | kingdee                  |
-| [user_profiles](../src/data/model/user_profiles/+model.ts)                               | default             | create, update, delete | none                     |
-| [warehouses](../src/data/model/warehouses/+model.ts)                                     | default             | create, update         | kingdee, sheet           |
+| Model                                                                                    | Read outputs        | Writes                  | Syncs                    |
+| ---------------------------------------------------------------------------------------- | ------------------- | ----------------------- | ------------------------ |
+| [activities](../src/data/model/orders/activities/+model.ts)                              | default             | create, update          | none                     |
+| [check_alerts](../src/data/model/check_alerts/+model.ts)                                 | default             | create, update, delete  | none                     |
+| [commercial_settings](../src/data/model/commercial_settings/+model.ts)                   | default, logistics  | update                  | none                     |
+| [commission_rules](../src/data/model/commercial_settings/commission_rules/+model.ts)     | default             | create, update          | sheet                    |
+| [commission_statements](../src/data/model/commission_statements/+model.ts)               | default             | none (kept as a record) | none                     |
+| [contacts](../src/data/model/parties/contacts/+model.ts)                                 | default             | create, update, delete  | kingdee                  |
+| [credit_releases](../src/data/model/credit_releases/+model.ts)                           | default, logistics  | create, update          | kingdee, kingdee_restore |
+| [credit_snapshots](../src/data/model/parties/credit_snapshots/+model.ts)                 | default             | create, update          | kingdee                  |
+| [document_templates](../src/data/model/commercial_settings/document_templates/+model.ts) | default             | create, update          | none                     |
+| [order_files](../src/data/model/orders/order_files/+model.ts)                            | default             | create                  | none                     |
+| [order_lines](../src/data/model/orders/order_lines/+model.ts)                            | default, logistics  | create, update, delete  | kingdee                  |
+| [orders](../src/data/model/orders/+model.ts)                                             | default, logistics  | create, update, delete  | lines, sheet, kingdee    |
+| [packagings](../src/data/model/packagings/+model.ts)                                     | default             | create, update          | kingdee                  |
+| [parties](../src/data/model/parties/+model.ts)                                           | default             | create, update          | kingdee, sheet           |
+| [pricing_floors](../src/data/model/products/pricing_floors/+model.ts)                    | default             | create, update          | price_book               |
+| [products](../src/data/model/products/+model.ts)                                         | default, logistics  | create, update          | kingdee                  |
+| [settlements](../src/data/model/settlements/+model.ts)                                   | default             | create, update          | kingdee                  |
+| [source_lot_costs](../src/data/model/source_lot_costs/+model.ts)                         | default             | create, update          | kingdee                  |
+| [source_payables](../src/data/model/source_payables/+model.ts)                           | default             | create, update          | kingdee                  |
+| [source_payments](../src/data/model/orders/source_payments/+model.ts)                    | default             | create, update          | kingdee                  |
+| [source_purchase_lines](../src/data/model/source_purchase_lines/+model.ts)               | default             | create, update          | receipts, invoices       |
+| [source_purchase_orders](../src/data/model/source_purchase_orders/+model.ts)             | default             | create, update          | kingdee                  |
+| [source_receivables](../src/data/model/source_receivables/+model.ts)                     | default             | create, update          | kingdee                  |
+| [source_sales_lines](../src/data/model/orders/source_sales_lines/+model.ts)              | default, commercial | create, update          | kingdee, invoice_only    |
+| [source_stock_commitments](../src/data/model/source_stock_commitments/+model.ts)         | default             | create, update          | kingdee                  |
+| [stock_balance_history](../src/data/model/products/stock_balance_history/+model.ts)      | default             | create, update          | kingdee                  |
+| [stock_snapshots](../src/data/model/products/stock_snapshots/+model.ts)                  | default, logistics  | create, update, delete  | kingdee                  |
+| [transactions](../src/data/model/orders/transactions/+model.ts)                          | default, logistics  | create, update          | kingdee                  |
+| [user_profiles](../src/data/model/user_profiles/+model.ts)                               | default             | create, update, delete  | none                     |
+| [warehouses](../src/data/model/warehouses/+model.ts)                                     | default             | create, update          | kingdee, sheet           |
 
 Import is available on a model with an `import_key` constraint; it matches by that key and names its conflict rule (`on_conflict`). Writes listed on a source mirror are the sync’s path (`kingdee_sync`), not a member permission: policies grant members read-only access, except a party's local profile fields (`related_party`, `tax_id`, `bank_name`, `bank_account`, `profile_notes`), dual-approved credit targets (`credit_limit_target`, `credit_days_target`), and its contacts other than its primary one.
 

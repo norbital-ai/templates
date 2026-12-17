@@ -2868,6 +2868,10 @@
 					"kind": "ref",
 					"to": "orders"
 				},
+				"received_on": {
+					"kind": "date",
+					"optional": true
+				},
 				"reference": {
 					"kind": "text"
 				},

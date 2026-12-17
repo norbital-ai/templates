@@ -141,10 +141,6 @@
 		{ schema: OrderPeriod }
 	);
 	const salesRange = $derived(periodRange(period.current, day.today));
-	// a morning notice about late orders opens the list on them
-	let lateOnly = $state(
-		typeof location !== 'undefined' && new URL(location.href).searchParams.get('late') === '1'
-	);
 	let salesPageRows = $state.raw<readonly Row[]>([]);
 	const salesProductIds = $derived(
 		commercial && ctx.catalog?.pricing_floors
@@ -313,17 +309,7 @@
 		<span class="tabular-nums">{String(row['open_line_count'])} / {String(row['line_count'])}</span>
 	{/if}
 {/snippet}
-{#snippet lateToggle()}
-	<Button
-		variant={lateOnly ? 'default' : 'outline'}
-		aria-pressed={lateOnly}
-		onclick={() => (lateOnly = !lateOnly)}
-	>
-		{ctx.t('orders.groups.late')}
-	</Button>
-{/snippet}
 {#snippet salesPeriod()}
-	{@render lateToggle()}
 	<OrderPeriodBar {ctx} period={period.current} on_change={(next) => (period.current = next)} />
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
@@ -344,16 +330,6 @@
 			direction: { eq: direction },
 			...(direction === 'sales' && salesRange
 				? { ordered_on: { gte: salesRange.from, lt: salesRange.until } }
-				: {}),
-			...(lateOnly
-				? {
-						lines: {
-							some: {
-								open_qty: { gt: '0' },
-								group: { is: { estimated_delivery_date: { lt: day.today } } }
-							}
-						}
-					}
 				: {})
 		}}
 		initial_filter={{ active: { eq: true } }}
@@ -391,7 +367,7 @@
 				direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'
 			),
 			new: canCreate(direction) ? () => newOrder(direction) : false,
-			trailing: direction === 'sales' ? salesPeriod : lateToggle,
+			...(direction === 'sales' ? { trailing: salesPeriod } : {}),
 			actions: [
 				...(canSync
 					? [

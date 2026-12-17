@@ -9,7 +9,7 @@ import type {
 	readPurchaseListingAt,
 	readSalesAnalysis
 } from './reports.js';
-import type { completeCommissionBoardFromPeriod } from './monthly-commission.js';
+import type { CommissionRow } from './monthly-commission.js';
 import { createReportCache } from './report-cache.svelte.js';
 
 export type OverdueTotalRow = {
@@ -47,10 +47,6 @@ export type PayablesAgingResult = {
 export type CreditSnapshotRow = Effect.Success<ReturnType<typeof readCreditSnapshots>>[number];
 export type PurchaseListingResult = Effect.Success<ReturnType<typeof readPurchaseListingAt>>;
 export type SalesAnalysisRow = Effect.Success<ReturnType<typeof readSalesAnalysis>>[number];
-export type CommissionBoardRow = Effect.Success<
-	ReturnType<typeof completeCommissionBoardFromPeriod>
->[number];
-
 export const overdueTotalsCache = createReportCache<readonly OverdueTotalRow[]>();
 /** Shared by Receivables Aging and Credit Report so switching tabs never re-fetches aging. */
 export const receivablesAgingCache = createReportCache<ReceivablesAgingResult>();
@@ -58,7 +54,7 @@ export const payablesAgingCache = createReportCache<PayablesAgingResult>();
 export const creditSnapshotsCache = createReportCache<readonly CreditSnapshotRow[]>();
 export const purchaseListingCache = createReportCache<PurchaseListingResult>();
 export const salesAnalysisCache = createReportCache<readonly SalesAnalysisRow[]>();
-export const commissionBoardCache = createReportCache<readonly CommissionBoardRow[]>();
+export const commissionBoardCache = createReportCache<readonly CommissionRow[]>();
 
 type WireAgingBase = {
 	readonly order?: Id<'orders'> | null;

@@ -1,7 +1,7 @@
 import { DEFAULT_COMMISSION_EXPRESSION } from '../src/lib/commission-expressions.js';
 import { decimalText, firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { PlainDate, type Cursor } from '@norbital-ai/fuselage';
-import { DateTime, Effect, Schema } from 'effect';
+import { BigDecimal, DateTime, Effect, Schema } from 'effect';
 import { sourceOrder, sourceTransaction, sourcePayment } from './synced-kit.js';
 import { expect, it as test } from '@effect/vitest';
 import { committed, workspace, draft, confirm } from './kit.js';
@@ -9,7 +9,7 @@ import { agingOf } from './reads.js';
 import {
 	agingDetails,
 	agingSummary,
-	commissionCalculation,
+	commissionLines,
 	creditPositionTotals,
 	creditScope,
 	creditPositions,
@@ -28,11 +28,7 @@ import {
 	type AgingUnapplied,
 	type ReportReader
 } from '../src/lib/reports.js';
-import {
-	boardRead,
-	calculateBoard,
-	completeCommissionBoard
-} from '../src/lib/monthly-commission.js';
+import { commissionRead, readCommission } from '../src/lib/monthly-commission.js';
 import { businessRows } from './business-source.js';
 test.live(
 	'AR separates applied payments, unapplied deposits, overdue buckets and overpayments',
@@ -364,7 +360,7 @@ test.effect(
 			// Commission handles case-insensitive/synonym units ('KG' vs 'kg') and zero-qty price adjustments.
 			const orderId = fixtureId('orders', 'comm-1');
 			const lineId = fixtureId('order_lines', 'comm-line-1');
-			const calc = yield* commissionCalculation(
+			const [priced] = commissionLines(
 				{
 					id: orderId,
 					number: 'TR-2026-9999',
@@ -417,12 +413,8 @@ test.effect(
 					}
 				]
 			);
-			expect(calc.unresolved_lines).toBe(0);
-			expect(calc.snapshot.lines[0]).toMatchObject({
-				reason: 'resolved',
-				spread: null,
-				amount: '100.00'
-			});
+			expect(priced).toMatchObject({ reason: 'resolved', spread: null });
+			expect(priced?.amount && BigDecimal.format(priced.amount)).toBe('100');
 		})
 );
 
@@ -666,339 +658,6 @@ const fixtureDate = (value: string) =>
 	Schema.decodeUnknownSync(
 		Schema.declare<PlainDate>((input): input is PlainDate => typeof input === 'string')
 	)(value);
-
-test.effect(
-	'calculateBoard stays O(N+M) on large invoice and payment volumes while preserving multi-month settlement math',
-	() =>
-		Effect.gen(function* () {
-			const seller = fixtureId('sys_user', 'seller-bench');
-			const ruleId = fixtureId('commission_rules', 'rule-bench');
-			const productId = fixtureId('products', 'prod-bench');
-			const totalInvoices = 2000;
-			const invoices: Parameters<typeof calculateBoard>[3][number][] = [];
-			const payments: Parameters<typeof calculateBoard>[4][number][] = [];
-			const facts: Parameters<typeof calculateBoard>[0][number][] = [];
-			for (let i = 0; i < totalInvoices; i++) {
-				const orderId = fixtureId('orders', `ord-${i}`);
-				const lineId = fixtureId('order_lines', `line-${i}`);
-				const invId = fixtureId('transactions', `inv-${i}`);
-				const reference = `INV-${i}`;
-				const isSettledInNov = i < 20;
-				const isRefundedInDec = i === 20;
-				const isOverpaidInNov = i === 21;
-				invoices.push({
-					id: invId,
-					order: orderId,
-					erp_id: `invoice:${i}`,
-					total: '1000.00',
-					currency: 'SGD',
-					issued_on: fixtureDate('2026-10-15')
-				});
-				if (isSettledInNov) {
-					// Earlier-month partial (600 in Oct) + final settlement (400 in Nov) -> counts in Nov
-					payments.push(
-						{
-							id: fixtureId('source_payments', `pay-${i}-a`),
-							order: orderId,
-							invoice: invId,
-							kind: 'receipt',
-							amount: '600.00',
-							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '600.00' }],
-							settled_on: fixtureDate('2026-10-20'),
-							active: true
-						},
-						{
-							id: fixtureId('source_payments', `pay-${i}-b`),
-							order: orderId,
-							invoice: invId,
-							kind: 'receipt',
-							amount: '400.00',
-							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '400.00' }],
-							settled_on: fixtureDate('2026-11-10'),
-							active: true
-						}
-					);
-				} else if (isRefundedInDec) {
-					// November earns the full amount. The refund belongs to December.
-					payments.push(
-						{
-							id: fixtureId('source_payments', `pay-${i}-a`),
-							order: orderId,
-							invoice: invId,
-							kind: 'receipt',
-							amount: '1000.00',
-							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '1000.00' }],
-							settled_on: fixtureDate('2026-11-05'),
-							active: true
-						},
-						{
-							id: fixtureId('source_payments', `pay-${i}-b`),
-							order: orderId,
-							invoice: invId,
-							kind: 'refund',
-							amount: '-100.00',
-							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '-100.00' }],
-							settled_on: fixtureDate('2026-12-01'),
-							active: true
-						}
-					);
-				} else if (isOverpaidInNov) {
-					// Already settled in Oct, later overpayment in Nov -> must stay in Oct, NOT Nov
-					payments.push(
-						{
-							id: fixtureId('source_payments', `pay-${i}-a`),
-							order: orderId,
-							invoice: invId,
-							kind: 'receipt',
-							amount: '1000.00',
-							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '1000.00' }],
-							settled_on: fixtureDate('2026-10-25'),
-							active: true
-						},
-						{
-							id: fixtureId('source_payments', `pay-${i}-b`),
-							order: orderId,
-							invoice: invId,
-							kind: 'receipt',
-							amount: '50.00',
-							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '50.00' }],
-							settled_on: fixtureDate('2026-11-03'),
-							active: true
-						}
-					);
-				} else {
-					// Historical invoices settled in earlier months (2 payments each -> ~4,000 total payments)
-					payments.push(
-						{
-							id: fixtureId('source_payments', `pay-${i}-a`),
-							order: orderId,
-							invoice: invId,
-							kind: 'receipt',
-							amount: '500.00',
-							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '500.00' }],
-							settled_on: fixtureDate('2026-08-10'),
-							active: true
-						},
-						{
-							id: fixtureId('source_payments', `pay-${i}-b`),
-							order: orderId,
-							invoice: invId,
-							kind: 'receipt',
-							amount: '500.00',
-							allocations: [{ line: `invoice:${i}:1`, gross: '1000', amount: '500.00' }],
-							settled_on: fixtureDate('2026-09-12'),
-							active: true
-						}
-					);
-				}
-				if (i <= 25) {
-					facts.push({
-						booked_cost: null,
-						booked_cost_currency: null,
-						freight: '0',
-						id: fixtureId('source_sales_lines', `fact-${i}`),
-						order_line: lineId,
-						external_code: `invoice:${i}:1`,
-						tax_amount: '0',
-						kind: 'invoice',
-						reference: `${reference}/1`,
-						unit: 'kg',
-						quantity: '500',
-						currency: 'SGD',
-						net_amount: '1000.00',
-						active: true,
-						business_on: fixtureDate('2026-10-15'),
-						order: {
-							commission_payouts: [],
-							id: orderId,
-							number: `TR-2026-${String(i).padStart(4, '0')}`,
-							direction: 'sales',
-							linked: true,
-							kingdee: {
-								fid: String(i + 1),
-								reference,
-								version: '1',
-								status: 'issued',
-								closed: false,
-								exchange_rate: '1',
-								owner_verified: true
-							},
-							owner: seller,
-							warehouse: null,
-							currency: 'SGD',
-							ordered_on: fixtureDate('2026-10-01'),
-							freight_treatment: 'include',
-							commission: {
-								rule_id: ruleId,
-								currency: 'SGD',
-								effective_on: '2026-10-01',
-								basis_unit: 't',
-								fixed_rate: '0',
-								spread_pct: '0',
-								eligibility_expression: 'true',
-								amount_expression: 'net * 0.1',
-								engine_version: 'cel-decimal-v1',
-								parameters: []
-							},
-							party: { id: fixtureId('parties', 'cust-bench'), external_code: 'C-BENCH' },
-							lines: [
-								{
-									id: lineId,
-									product: productId,
-									product_code: 'P-BENCH',
-									product_name: 'Resin Bench',
-									unit: 'kg',
-									quantity: '500',
-									net: '1000.00',
-									floor_net: '1.50'
-								}
-							]
-						}
-					});
-				}
-			}
-
-			let visited = 0;
-			const counted = payments.map((payment) => ({
-				...payment,
-				get active() {
-					visited++;
-					return payment.active;
-				}
-			}));
-			const board = yield* calculateBoard(
-				facts,
-				[],
-				[{ id: seller, name: 'Bench Seller' }],
-				invoices,
-				counted,
-				{ floors: [], warehouses: [] },
-				PlainDate.make('2026-11-01')
-			);
-
-			const firstFact = firstRow(facts);
-			// The plan boundary applies to unsealed orders only and never authorizes a retroactive rate.
-			if (!firstFact.order?.commission) throw new Error('fixture requires a saved formula');
-			const order = firstFact.order;
-			const missing = { ...firstFact, order: { ...order, commission: null } };
-			const withPlan = (fact: typeof firstFact, currency: string, on: string) =>
-				calculateBoard(
-					[fact],
-					[],
-					[],
-					invoices.slice(0, 1),
-					payments.slice(0, 1),
-					{ floors: [], warehouses: [], planStarts: new Map([[currency, on]]) },
-					PlainDate.make('2026-10-01')
-				);
-			expect(yield* withPlan(missing, 'SGD', '2026-10-02')).toEqual([]);
-			for (const currency of ['SGD', 'USD']) {
-				const result = yield* withPlan(missing, currency, '2026-10-01');
-				expect(result).toMatchObject([
-					{ amount: null, state: 'unresolved', lines: [{ reason: 'rule_missing' }] }
-				]);
-			}
-			expect(yield* withPlan(missing, 'USD', '2026-10-02')).toMatchObject([{ amount: null }]);
-			expect(yield* withPlan(firstFact, 'SGD', '2026-10-02')).toMatchObject([{ amount: '60.00' }]);
-			const needsFloor = {
-				...firstFact,
-				order: {
-					...order,
-					commission: {
-						...firstFact.order.commission,
-						amount_expression: DEFAULT_COMMISSION_EXPRESSION,
-						fixed_rate: '5',
-						spread_pct: '10'
-					}
-				}
-			};
-			expect(yield* withPlan(needsFloor, 'SGD', '2026-10-01')).toMatchObject([
-				{ amount: null, lines: [{ reason: 'floor_missing', amount: null }] }
-			]);
-
-			const split = [
-				{ ...firstFact, net_amount: '100' },
-				{
-					...firstFact,
-					id: fixtureId('source_sales_lines', 'unpaid-detail'),
-					external_code: 'invoice:0:2',
-					reference: 'INV-0/2',
-					net_amount: '900'
-				}
-			];
-			const scoped = (amount: string, line: string, allocated = amount) =>
-				calculateBoard(
-					split,
-					[],
-					[],
-					invoices.slice(0, 1),
-					[
-						{
-							...firstRow(payments),
-							amount,
-							allocations: [{ line, amount: allocated, gross: '100' }]
-						}
-					],
-					{ floors: [], warehouses: [] },
-					PlainDate.make('2026-10-01')
-				);
-			const paid = yield* scoped('40', 'invoice:0:1');
-			expect(firstRow(paid).lines).toHaveLength(1);
-			expect(firstRow(firstRow(paid).lines)).toMatchObject({ invoice: 'INV-0/1' });
-			expect(yield* Effect.flip(scoped('40', 'invoice:1:1'))).toMatchObject({
-				_tag: 'ReportRowsChanged'
-			});
-			expect(yield* Effect.flip(scoped('40', 'invoice:0:1', '39'))).toMatchObject({
-				_tag: 'ReportRowsChanged'
-			});
-			expect(yield* Effect.flip(scoped('40', 'invoice:0:2'))).toMatchObject({
-				_tag: 'ReportRowsChanged'
-			});
-			expect(board).toHaveLength(1);
-			expect(board[0]).toMatchObject({
-				owner: seller,
-				owner_name: 'Bench Seller',
-				currency: 'SGD',
-				order_count: 21,
-				amount: '900.00',
-				unresolved_lines: 0
-			});
-			expect(board[0]?.lines.filter((line) => line.settled_on === '2026-11-10')).toHaveLength(20);
-			const recalc = (rows: typeof facts, month: string) =>
-				calculateBoard(
-					rows,
-					[],
-					[],
-					invoices,
-					payments,
-					{ floors: [], warehouses: [] },
-					PlainDate.unsafe(month)
-				);
-			expect(yield* recalc(facts, '2026-12-01')).toMatchObject([
-				{ amount: '-10.00', order_count: 1 }
-			]);
-			for (const state of ['unlinked_local', 'unlinked', 'void']) {
-				const invalid = facts.map((fact) => ({
-					...fact,
-					order: fact.order && {
-						...fact.order,
-						linked: state !== 'unlinked_local',
-						kingdee:
-							state === 'unlinked'
-								? null
-								: fact.order.kingdee && {
-										...fact.order.kingdee,
-										status: state === 'void' ? ('void' as const) : ('issued' as const)
-									}
-					}
-				}));
-				expect(yield* recalc(invalid, '2026-11-01')).toEqual([]);
-			}
-			// One pass to index payments and at most one more visit in each payment's own invoice.
-			expect(visited).toBeGreaterThanOrEqual(payments.length);
-			expect(visited).toBeLessThanOrEqual(2 * payments.length);
-		})
-);
 
 test('salesCollection follows each delivery to the invoices that bill it, through a reversal and its replacement', () => {
 	type SalesRow = ReturnType<typeof salesDetail>[number];
@@ -1315,7 +974,7 @@ test.effect(
 );
 
 test.live(
-	'readSalesAnalysis, readPurchaseListingAt and completeCommissionBoard scope lookups, enrich POs, and paginate cleanly',
+	'readSalesAnalysis, readPurchaseListingAt and readCommission scope lookups, enrich POs, and paginate cleanly',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace();
@@ -1432,13 +1091,14 @@ test.live(
 
 			// 3) Commission Board scopes reads by settled_on when multi-page pagination triggers.
 			const commSpy = spy(finance);
-			const commReq = boardRead(PlainDate.make('2026-10-01'), false, undefined, 1);
-			const commFirst = yield* commSpy.reader.query(commReq);
-			const commBoard = yield* completeCommissionBoard(
+			const october = PlainDate.make('2026-10-01');
+			const commReq = commissionRead(october, false, 1);
+			const commBoard = yield* readCommission(
 				commSpy.reader,
 				commReq,
-				commFirst,
-				PlainDate.make('2026-10-01')
+				yield* commSpy.reader.query(commReq),
+				october,
+				false
 			);
 			expect(Array.isArray(commBoard)).toBe(true);
 		})

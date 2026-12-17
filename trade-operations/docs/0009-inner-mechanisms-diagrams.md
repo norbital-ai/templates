@@ -15,7 +15,7 @@ state, formula, error code, and constraint below is verified directly against `s
 | 7   | Credit exposure, release approvals and `t_Log` check     | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit_releases/`          |
 | 8   | Stock availability, commitments and FIFO lot costing     | `src/app/operations/warehouse/stock-availability.ts`, `src/lib/lot-cost.ts`, `src/lib/quotation.ts` |
 | 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/lib/order-document/`                 |
-| 10  | Commission rule lock, CEL evaluation and sign-off        | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`, `commission_statements/`      |
+| 10  | Commission rule lock, CEL evaluation and 30-day rule     | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`                                |
 | 11  | Financial analysis, as-at AR/AP aging and expense split  | `src/lib/reports.ts`, `src/lib/receivables.ts`, `src/lib/payables.ts`, `purchase-listing.ts`        |
 | 12  | Access control, output masking and separation of duties  | `seed/public/sys_team.json`, `src/access_control/policy/+*.policy.ts`                               |
 
@@ -504,7 +504,7 @@ transforms (for `refuse`).
                                          - missing floor -> errors.floor_missing
                                          - below floor   -> errors.floor_below
                                         AND orders draft->confirmed re-checks LIVE floors on ordered_on
-                                         (ordered_on is the anchor reference; commission_statements seal outputs)
+                                         (ordered_on is the anchor reference)
 
   PRICE-BOOK XLSX/CSV OPTIMISTIC CONCURRENCY (+price_book.sync.ts & pricing_floors/+model.ts)
   ===========================================================================================
@@ -707,11 +707,11 @@ demand in memory without creating stored file rows unless a user files a signed 
 
 ---
 
-## 10. Commission rule lock, CEL evaluation and sign-off
+## 10. Commission rule lock, CEL evaluation and the 30-day rule
 
 Commission rules are never applied retroactively to confirmed orders: confirming an order stamps
-the active rule and freight treatment permanently onto `orders.commission`. Monthly sign-off uses
-optimistic content hashing so managers cannot acknowledge stale numbers.
+the active rule and freight treatment permanently onto `orders.commission`. The
+month's table is calculated live from the records.
 
 ```text
   1. ORDER CONFIRMATION SNAPSHOT (orders/+model.ts)
@@ -726,13 +726,13 @@ optimistic content hashing so managers cannot acknowledge stale numbers.
 
   2. MONTHLY COMMISSION EVALUATION (monthly-commission.ts & commission-expressions.ts)
   ====================================================================================
-  Receipt-month attribution:
-   - Match active cash receipts and refunds to each issued, linked sales invoice.
-   - Exclude offsets, drafts, voids and unmatched payments. Cap cumulative net
-     cash at 0–100% of the invoice before the month and through its end.
-   - Apply both fractions to the full commission below. Round each cumulative
-     entitlement in the invoice currency and subtract the opening amount.
-   - Keep draft and linked estimates separate, grouped by order month.
+  What counts:
+   - Active receipts and refunds matched to an issued invoice of a linked, non-void sales order.
+   - A receipt counts when received_on <= invoice date + 30 days. Later money earns nothing.
+   - A refund always takes its share back. Offsets are not money.
+   - The month is the one Kingdee matched the payment in (settled_on).
+   - Cap the money of each line at 0-100% of it, before the month and through its end. Apply both
+     shares to the full commission below, round each, and subtract the opening amount.
        |
        v
   For each invoiced line, build CEL context (engine: cel-decimal-v1, exact BigDecimal, min/max):
@@ -754,26 +754,8 @@ optimistic content hashing so managers cannot acknowledge stale numbers.
        |
        v
   Aggregate per (owner, currency):
-   - Any unresolved line --> row.amount = null, state = 'unresolved' (blocks acknowledgement)
-   - Pending line $approval --> state = 'awaiting_approval'
-   - Hash = SHA-256({ owner, period, currency, snapshot })
-   - Compare against latest commission_statements row:
-       none -> 'unacknowledged' | same hash -> 'current' | newer hash -> 'changed'
-
-  3. OPTIMISTIC HASH ACKNOWLEDGEMENT (commission_statements/+model.ts)
-  ====================================================================
-  Manager or Finance submits { owner, period (YYYY-MM-01), currency, calculation_hash }
-       |
-       v
-  create.transform (server-side re-verification):
-   1. Actor must be member (commission_member); period day == '01' (commission_month)
-   2. Re-read ALL pages via reportPages() -> catch ReportRowsChanged (commission_incomplete)
-   3. Re-run calculateBoard() from scratch on server
-   4. Assert: row exists (commission_nothing), amount != null (commission_unresolved),
-              recomputed hash == input.calculation_hash (commission_changed),
-              not already acknowledged with same hash (commission_unchanged)
-   5. Insert immutable CS-{yyyy}-{0000} row (UK: owner, period, currency, calculation_hash)
-      Prior statements remain intact; later shipment/return edits produce a new superseding row
+   - amount     = the resolved lines added up
+   - unresolved = how many lines could not be calculated, shown beside the amount
 ```
 
 ---
@@ -855,7 +837,7 @@ policies (`kingdee_sync` and `source_health`) execute background syncs and healt
 | Sales             | operations         | READ: own sales orders + children (direction='sales'|
 | -> sales          |                    |   & owner==actor.id); own user_profiles row;        |
 |                   |                    |   source_sales_lines via 'commercial' output; own   |
-|                   |                    |   commission_statements & credit_releases;          |
+|                   |                    |   credit_releases;                                  |
 |                   |                    |   published document_templates; masters/stock;      |
 |                   |                    |   sys_user limited to self + logistics team.        |
 |                   |                    | WRITE: own user_profiles; own SOs & lines           |
@@ -879,12 +861,12 @@ policies (`kingdee_sync` and `source_health`) execute background syncs and healt
 |                   |                    |   fields; parties.credit_limit_target / days_target |
 |                   |                    |   -> requires Finance sign-off; direct SO/PO CRUD;  |
 |                   |                    |   approves Sales floor & draft-delete holds;        |
-|                   |                    |   creates commission_statements; non-primary contacts|
+|                   |                    |   non-primary contacts;                             |
 |                   |                    |   credit_releases.update -> requires Finance signoff|
 +-------------------+--------------------+-----------------------------------------------------+
 | Finance           | operations         | READ: ALL orders, lines, files (read-only) + ALL    |
 | -> finance        |                    |   financial & ERP mirrors; own user_profiles.       |
-|                   |                    | WRITE: own user_profiles; commission_statements;    |
+|                   |                    | WRITE: own user_profiles;                           |
 |                   |                    |   order audit/void/close in Kingdee;                |
 |                   |                    |   parties.related_party & extra profile fields;     |
 |                   |                    |   parties.credit_limit_target / days_target ->      |

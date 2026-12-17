@@ -1,9 +1,9 @@
 <script lang="ts">
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, Editor, Icon, SegmentedControl, format } from '@norbital-ai/ui';
+	import { Button, Editor, Icon, format } from '@norbital-ai/ui';
 	import { Inline } from '@norbital-ai/ui/layout';
-	import { periodRange, shiftPeriod, spans, type OrderPeriod } from '../../../lib/order-period.js';
+	import { periodRange, shiftPeriod, type OrderPeriod } from '../../../lib/order-period.js';
 	import { addDays } from '../../../lib/stock-on-hand.js';
 
 	let {
@@ -15,6 +15,8 @@
 		period: OrderPeriod;
 		on_change: (next: OrderPeriod) => void;
 	} = $props();
+	/** With none chosen the list shows every order; choosing the same one again goes back to that. */
+	const choices = ['day', 'week', 'month'] as const;
 	const day = ctx.clock('day');
 	const range = $derived(periodRange(period, day.today));
 	const shown = (date: PlainDate) => format({ kind: 'date' }, date, { locale: ctx.locale });
@@ -58,10 +60,17 @@
 			<Icon name="lucide:chevron-right" class="size-4" />
 		</Button>
 	{/if}
-	<SegmentedControl
-		label={ctx.t('component.period_label')}
-		value={period.span}
-		on_change={(span) => on_change({ span, on: period.on })}
-		options={spans.map((span) => ({ value: span, label: ctx.t(`component.period_${span}`) }))}
-	/>
+	<div role="group" aria-label={ctx.t('component.period_label')}>
+		<Inline gap="xs">
+			{#each choices as span (span)}
+				<Button
+					variant={period.span === span ? 'default' : 'ghost'}
+					aria-pressed={period.span === span}
+					onclick={() => on_change({ span: period.span === span ? 'all' : span, on: period.on })}
+				>
+					{ctx.t(`component.period_${span}`)}
+				</Button>
+			{/each}
+		</Inline>
+	</div>
 </Inline>

@@ -1,8 +1,5 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
-	'reports.commission.paid_amount': 'Paid amount',
-	'reports.commission.outstanding': 'Unpaid calculation',
-	'reports.commission.recorded_on': 'Payment recorded',
 	'dashboard.no_follow_up': 'No Kingdee follow-up required',
 	'reports.scope.filters': 'Report filters',
 
@@ -10,7 +7,6 @@ export default messages({
 	'reports.sales.covered_margin': 'Margin on costed lines',
 	'reports.sales.covered_rate': 'Margin % on costed lines',
 	'reports.purchases.unmatched': 'Lines without invoice amount',
-	'reports.scope.reset': 'Reset',
 	'dashboard.no_drafts': 'No drafts awaiting action',
 	'reports.scope.today': 'As of {date}',
 	'reports.aging.unaged_help':
@@ -27,34 +23,8 @@ export default messages({
 	'models.commission_payouts.fields.paid_at': 'Payment recorded',
 	'models.commission_statements.fields.payouts': 'Payments',
 	'models.orders.fields.commission_payouts': 'Commission payments',
-	'errors.payout_invalid': 'Select the complete approved statement with a positive amount.',
-	'errors.payout_changed':
-		'Already paid or calculation changed. Refresh and review before recording payment.',
-	'reports.commission_ack.paid': 'Paid',
-	'reports.commission.mark_paid': 'Mark paid',
-	'reports.commission.paid_confirm':
-		'{name} · {currency} {amount} · {count} orders. Confirm after paying this statement in full. Only new receipts can earn further commission. No funds will be transferred.',
-	'reports.commission.no_lines': 'No order lines',
 	'reports.aging.unaged': 'Other / unaged',
 
-	'reports.commission.review_approve': 'Confirm review and approve',
-	'reports.commission.review_guidance':
-		'Check these invoice lines with finance. The saved commission formula still applies. Approval records this calculation without transferring funds.',
-	'reports.commission.review_reason': 'Margin review',
-	'reports.commission.review_lines': 'Lines to review',
-	'reports.commission.unknown_margin': 'Margin unverified',
-	'reports.commission.missing_cost': 'Booked cost missing',
-	'reports.commission.loss': 'Negative gross margin',
-	'reports.commission.empty_estimates': 'No orders to estimate in this month',
-	'reports.commission.last_cash': 'Last cash allocation',
-	'reports.commission.invoice_line': 'Invoice line',
-	'reports.commission.estimate': 'Estimate only',
-	'reports.commission.drafts': 'Draft estimates',
-	'reports.commission.estimates': 'Linked estimates by order month',
-	'reports.commission.cash_lines': 'Receipt details',
-	'reports.commission.approval_review':
-		'Check the matched receipts, returns and actual margin. Commission uses the pricing floor. Review losses or missing costs with finance before approving.',
-	'reports.commission.payouts': 'Commission by cash allocation month',
 	'component.price_book_issue.missing_terms':
 		'set the product unit and tax rate, or add the first price manually with its terms',
 	'component.kingdee_status_unavailable': 'Reconnect Kingdee to update this order.',
@@ -245,7 +215,6 @@ export default messages({
 	'component.order_unarchived': 'Unarchived',
 	'component.order_archived': 'Archived',
 	'component.period_label': 'Orders created in',
-	'component.period_all': 'All',
 	'component.period_day': 'Day',
 	'component.period_week': 'Week',
 	'component.period_month': 'Month',
@@ -262,15 +231,6 @@ export default messages({
 		'Awaiting confirmation from Kingdee. Keep this order until the next check.',
 	'component.readonly': 'Read-only',
 	'component.kingdee_readonly': 'Kept in Kingdee; it syncs here read-only.',
-	'component.commission_previous': 'Previously approved amount',
-	'component.commission_acknowledge': 'Approve statement',
-	'reports.commission_ack.unacknowledged': 'Not approved',
-	'reports.commission.statement_status': 'Statement status',
-	'reports.commission.calculation_status': 'Calculation status',
-	'reports.commission_ack.current': 'Approved',
-	'reports.commission_ack.changed': 'Calculation changed',
-	'reports.commission_ack.unresolved': 'Needs review',
-	'reports.commission_ack.not_applicable': 'Not applicable',
 	'models.transactions.fields.issued_on': 'Issued on',
 	'models.transactions.fields.due_on': 'Due on',
 	'models.transactions.fields.total': 'Total',
@@ -378,15 +338,8 @@ export default messages({
 	'component.partners': 'Partners',
 	'component.warehouse': 'Warehouse',
 	'component.analysis': 'Analysis',
-	'errors.commission_member': 'A signed-in member must record a commission acknowledgment.',
-	'errors.commission_unresolved': 'Resolve every missing commission input before acknowledgment.',
 	'errors.commission_incomplete':
-		'Invoice lines or cash allocations are incomplete. Check Kingdee sync and refresh before approving.',
-	'errors.commission_changed':
-		'The commission calculation changed. Review the current result before acknowledging.',
-	'errors.commission_unchanged': 'This SO calculation has already been acknowledged.',
-	'errors.commission_nothing':
-		'There is no earlier acknowledgment to reconcile for this cancelled SO.',
+		'Some payments have arrived before their invoice lines. Check the Kingdee sync, then refresh.',
 	'models.source_sales_lines.label': 'Sales records',
 	'models.source_sales_lines.fields.kind.shipment': 'Shipment',
 	'models.source_sales_lines.fields.kind.return': 'Return',
@@ -453,11 +406,6 @@ export default messages({
 	'reports.aging.empty': 'No open receivables or unallocated payments recorded for this date',
 	'reports.aging.incomplete':
 		'This cutoff exceeds the report’s record limit. Totals are unavailable.',
-	'reports.commission.resolved': 'Calculated',
-	'reports.commission.owner_unverified': 'On hold · Verify Kingdee order owner',
-	'reports.commission.rule_missing': 'Commission rule unavailable',
-	'reports.commission.floor_missing': 'On hold · Historical floor required',
-	'reports.commission.unit_mismatch': 'Incompatible units',
 	'component.reports_access': 'No reports are available with your current access.',
 	'models.activities.label': 'Activities',
 	'models.order_files.label': 'Filed documents',
@@ -690,11 +638,6 @@ export default messages({
 	'models.commission_statements.fields.acknowledged_by': 'Approved by',
 	'models.commission_statements.fields.acknowledged_at': 'Approved on',
 	'models.commission_statements.fields.snapshot': 'Order calculations',
-	'component.monthly_commission_items': 'Order details',
-	'component.monthly_commission_statement': 'Statement',
-	'component.monthly_commission_evidence': 'Earned commission for each order.',
-	'component.monthly_commission_from_board': 'Open a statement from the monthly commission board.',
-	'errors.commission_month': 'Choose the first day of the business month.',
 	'models.commission_rules.fields.eligibility_expression': 'Applies when',
 	'models.commission_rules.fields.amount_expression': 'Commission formula',
 	'models.commission_rules.fields.parameters': 'Formula values',
@@ -702,8 +645,6 @@ export default messages({
 		'CEL code for eligibility and per-line commission. Facts: quantity, net, floor_net, basis_quantity, spread, product, order, rule, params. Decimal helpers: +, -, *, /, comparisons, min, max, decimal("0.05"). Floors resolve from the price book by signing date; acknowledged monthly statements are sealed.',
 	'errors.commission_expression_invalid':
 		'The commission expression or named parameters are invalid. Review the CEL source and unique decimal parameters.',
-	'reports.commission.expression_error': 'Expression could not be evaluated',
-	'reports.commission.ineligible': 'Excluded: the rule does not apply',
 	'component.commission_rules_hint':
 		'Only allocated cash on an issued invoice line of a linked sales order earns commission. Receipts and refunds count in the month Kingdee applies them. Offsets and order estimates are excluded. The calculation uses net invoice prices and the floor in effect on the signing date. Approved statements stay sealed.',
 	'section.lines': 'Items',
@@ -751,7 +692,6 @@ export default messages({
 	'models.orders.fields.basis_unit': 'Commission unit',
 	'models.orders.fields.amount': 'Commission',
 	'errors.warehouse_inactive': 'Choose an active warehouse before syncing.',
-	'component.commission_unresolved_items': 'Unresolved items',
 	'errors.sales_scope': 'You can only work on your own sales orders.',
 	'errors.purchasing_scope': 'You can only work on purchasing orders.',
 	'errors.report_range': 'The end date must be on or after the start date.',
@@ -788,8 +728,6 @@ export default messages({
 	'reports.aging.overdue': 'Overdue',
 	'reports.aging.oldest_overdue': 'Oldest overdue (days)',
 	'reports.aging.days_overdue': 'Days overdue',
-	'reports.commission.basis_quantity': 'Basis quantity',
-	'reports.commission.spread': 'Spread over floor',
 	'component.credit_exceptions': 'Credit release',
 	'reports.credit.held': 'Held in Kingdee',
 	'reports.credit.over_limit': 'Over limit',
@@ -1212,8 +1150,6 @@ export default messages({
 	'component.products_empty': 'No products yet',
 	'component.warehouses_empty': 'No warehouses yet',
 	'component.stock_empty': 'No stock snapshots yet',
-	'reports.commission.no_eligible_cash':
-		'No eligible cash for this month. Orders before the first rule for their currency are excluded.',
 	'reports.commission.empty': 'No commission records in this month',
 	'dashboard.kingdee_not_configured': 'Not set up',
 	'models.orders.fields.lines': 'Order items',
@@ -1632,5 +1568,9 @@ export default messages({
 	'notifications.checks.old_stock_body': 'Counted from the first receipt.\n{items}',
 	'notifications.checks.old_money_title': 'Unpaid invoices: {count}',
 	'notifications.checks.old_money_body':
-		'Past their due date, or past a later limit, and still unpaid.\n{items}'
+		'Past their due date, or past a later limit, and still unpaid.\n{items}',
+	'reports.commission.invoices': 'Invoices paid in time',
+	'reports.commission.unresolved': '{count} not calculated',
+	'reports.commission.rule':
+		'Paid on invoices whose money arrived within {days} days of the invoice date. Later money earns nothing. Each month shows the payments Kingdee matched to invoices in that month. Not calculated means the line has no floor price, commission rule or confirmed salesperson.'
 });

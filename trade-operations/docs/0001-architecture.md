@@ -115,7 +115,7 @@ product · group_code · currency · effective_on
 - A row is the single floor for that exact day, SKU and warehouse region (same-day revisions live in native record history). Blank days have no typed price.
 - Orders anchor on their **Signing date** (`ordered_on`) and reference the newest `pricing_floors` row on or before that date in the order's currency and warehouse region. Compatible mass units (`kg` / `吨`) convert automatically via `unitRatio`. `floorFor` in
   `src/lib/commercial.ts` is the one lookup.
-- Pricing floors are never frozen onto orders: `ordered_on` stays the reference anchor into the dated price book, and generated monthly `commission_statements` are what are sealed (immutable once acknowledged; later adjustments surface as a `changed` delta for a new statement revision).
+- Pricing floors are never frozen onto orders: `ordered_on` stays the reference anchor into the dated price book.
 - **Monthly price book** is the single unnested view under **Trade configuration → Pricing**: one row per product and one column per day, edited like a spreadsheet (`DateMatrix`: fill, paste from a workbook, one Save; a day at a time on a phone), `+ New` floor entry, and `.xlsx` matrix download/upload (`每日基准价格汇总`). Individual product floor history charts remain on the **Products** record drawer.
 - `commercial_settings.floor_rule` decides what happens to a sales line below its floor, or with none: `warn`
   (a hint; the default), `approve` (a sales rep's write waits for a Commercial Manager) or `refuse` (refused at
@@ -129,14 +129,15 @@ product · group_code · currency · effective_on
 ### Commission
 
 `commission_rules` are versioned CEL code expressions, presented in a catalog-style table (`+commission.page.svelte`) with syntax-highlighted CEL columns and a two-section drawer with open-by-default CEL code editors (`eligibility_expression`, `amount_expression`, `parameters`). At link time the order stamps the rule in force on its signing date: its expressions,
-engine version, currency, basis unit, fixed rate and spread. Commission resolves each line's floor from `pricing_floors` by the order's signing date (`ordered_on`), and acknowledged `commission_statements` seal the generated payouts.
+engine version, currency, basis unit, fixed rate and spread. Commission resolves each line's floor from `pricing_floors` by the order's signing date (`ordered_on`).
 
-`commission_statements` is the one monthly salesperson review and approval workflow. There is no parallel
-per-order acknowledgment table. The commission board and statement retain their calculation basis.
+**Analysis → Commission** is one table: each salesperson's commission for a month, per currency. It is calculated live from
+the records; nothing is approved, locked or marked as paid, so a corrected floor or a reassigned order changes past months
+too. `commission_statements` and `commission_payouts` hold what was approved and paid before this and are read only.
 
 ### Choices
 
-- **Commission follows cash.** Estimates use the order month and distinguish linked orders from drafts. Payouts use active receipts and refunds on issued invoices for linked, non-void sales orders. For each line, evaluate the sealed rule and order-date floor on the full invoiced line. Subtract rounded entitlement before the month from rounded entitlement through month end, capping net cash at 0–100% of the invoice. Exclude offsets. A later refund reduces its own month. A corrected source record can require a new statement.
+- **Commission follows money that comes in time.** Commission is earned on money that arrives within 30 days of the invoice date. Later money earns nothing. The day the money arrived decides (`source_payments.received_on`), not the day Kingdee matched it to the invoice (`settled_on`), because matching often takes weeks. The amount shows in the month it was matched, so a closed month does not gain late entries. Only receipts and refunds on issued invoices of linked, non-void sales orders count; offsets are not money. For each line, evaluate the order's rule and order-date floor on the full invoiced line, then take the share paid in time, capped at the invoice. A refund takes its share back whenever it happens. A line without a rule, floor or verified salesperson is counted beside the amount as not calculated.
 - **Below-floor is a setting.** The floor rule chooses a hint, a Commercial Manager's approval or a refusal.
 - **Kingdee mirrors store Kingdee's base unit (`KG`), while pricing and user surfaces present tonnes (`吨` / `MT`).** `pricing_floors` default to `吨` (`元/吨`), commission rules use `t`, and order lines, stock, pricing history and sales analysis convert `KG ↔ 吨` at the presentation/input boundary via `src/lib/unit-display.ts` and `unitRatio`.
 - **Freight is not deducted by default.** No Kingdee feed carries it; a workspace that records freight chooses
@@ -166,7 +167,7 @@ The starting teams are seed rows (`seed/public/sys_team.json`) an administrator 
 | ------------------- | --------------- | -------------------------------------------------------------------------------------- |
 | Sales               | `sales`         | Own sales orders, lines, activities and files; own commission                          |
 | Procurement         | `procurement`   | Supplier commitments and their changes                                                 |
-| Commercial Managers | `manager`       | Both directions, approvals, commission statements, order audit/void/close in Kingdee   |
+| Commercial Managers | `manager`       | Both directions, approvals, order audit/void/close in Kingdee                          |
 | Finance             | `finance`       | Payments, invoices, credit, receivables and reports, order audit/void/close in Kingdee |
 | Logistics           | `logistics`     | Operational quantities; commercial fields masked via an output                         |
 | Configurators       | `configuration` | Business defaults, floors, rules and layouts                                           |

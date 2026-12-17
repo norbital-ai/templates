@@ -110,13 +110,12 @@ const sameUnit = (a: string, b: string) => {
 const formatExact = (value: BigDecimal.BigDecimal, scale = Math.max(0, value.scale)) =>
 	fixedDecimal(value, scale);
 /** Commission per line of a confirmed sales order: its quoted lines, or the `actual` source facts against them. */
-function commissionLines(
+export function commissionLines(
 	order: ReportOrder,
 	actual?: readonly CommissionFact[],
-	book?: CommissionFloorBook,
-	mode: 'statement' | 'estimate' = 'statement'
+	book?: CommissionFloorBook
 ) {
-	if (order.direction !== 'sales' || (mode === 'statement' && !order.linked)) return [];
+	if (order.direction !== 'sales' || !order.linked) return [];
 	const rule = order.commission;
 	const entries = actual
 		? actual.map((fact) => ({
@@ -257,65 +256,6 @@ function commissionLines(
 		};
 	});
 }
-/** This path cannot produce a statement hash. Missing inputs are shown rather than summed as zero. */
-export function orderEstimate(order: ReportOrder, book: CommissionFloorBook) {
-	const lines = commissionLines(order, undefined, book, 'estimate');
-	const issue = lines.find((l) => l.amount === null);
-	return {
-		id: order.id,
-		number: order.number,
-		ordered_on: order.ordered_on,
-		currency: order.currency,
-		amount:
-			issue || !lines.length
-				? null
-				: fixedDecimal(
-						BigDecimal.sumAll(lines.flatMap((l) => l.amount ?? [])),
-						currencyDigits(order.currency)
-					),
-		issue: issue?.reason ?? null
-	};
-}
-export const commissionCalculation = (
-	order: ReportOrder,
-	actual?: readonly CommissionFact[],
-	book?: CommissionFloorBook
-) =>
-	Effect.sync(() => {
-		const lines = commissionLines(order, actual, book);
-		const unresolved_lines = lines.filter((line) => line.amount === null).length;
-		const amount = unresolved_lines
-			? null
-			: BigDecimal.scale(
-					BigDecimal.round(
-						BigDecimal.sumAll(lines.flatMap((line) => (line.amount === null ? [] : [line.amount]))),
-						{ scale: currencyDigits(order.currency) }
-					),
-					currencyDigits(order.currency)
-				);
-		const snapshot = {
-			eligible: order.linked,
-			lines: lines.map((line) => ({
-				order_line: line.order_line,
-				product: line.product,
-				quantity: line.quantity,
-				basis_unit: line.basis_unit,
-				spread: line.spread && formatExact(line.spread, 8),
-				amount: line.amount && formatExact(line.amount),
-				reason: line.reason
-			}))
-		};
-		return {
-			calculation_hash: hash({
-				snapshot,
-				rule: order.commission,
-				...(actual ? { actual } : {})
-			}),
-			amount,
-			unresolved_lines,
-			snapshot
-		};
-	});
 /**
  * The sales read: active source sales lines, each with its confirmed sales order (party name and lines), product and
  * salesperson names.

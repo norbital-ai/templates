@@ -160,7 +160,7 @@ read through an order, party, product, stock or report surface. The table name i
 and a line change writes the order's SO or PO.
 
 Local-only tables (never written by Kingdee): `user_profiles`, `order_files`, `activities`, `commercial_settings`,
-`document_templates`, `pricing_floors`, `commission_rules`, `commission_statements`. A party's workspace profile
+`document_templates`, `pricing_floors`, `commission_rules`. A party's workspace profile
 fields (`related_party`, `tax_id`, `bank_name`, `bank_account`, `profile_notes`) and non-primary contacts are
 local too; only its Kingdee master fields and primary contact come from Kingdee.
 

@@ -5,7 +5,6 @@ import { commercialSalesFields, validSalesOrigin } from '../../../../lib/sales-f
 const order = {
 	fields: 'all',
 	party: { fields: 'all' },
-	commission_payouts: { fields: ['paid_at', 'sequence', 'allocations'] },
 	lines: { fields: 'all' }
 } as const;
 export default model('source_sales_lines', {

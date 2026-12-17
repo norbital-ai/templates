@@ -3,7 +3,6 @@
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Button,
 		Combobox,
 		EmptyState,
 		InputGroup,
@@ -52,7 +51,6 @@
 	let as_of = $state<PlainDate | null>(parseOptDate(linked.get('as_of')) ?? day.today);
 	let payablesAsOf = $state<PlainDate | null>(parseOptDate(linked.get('as_of')) ?? day.today);
 	let commissionMonth = $state<PlainDate | null>(month('month') ?? currentMonth);
-	let resetEpoch = $state(0);
 	const invalidSalesRange = $derived(Boolean(salesFrom && salesTo && salesFrom > salesTo));
 	const invalidPurchaseRange = $derived(
 		Boolean(purchaseFrom && purchaseTo && purchaseFrom > purchaseTo)
@@ -67,12 +65,14 @@
 			: null;
 	const salesThrough = $derived(monthEndOf(salesTo));
 	const purchaseThrough = $derived(monthEndOf(purchaseTo));
-	// each report shows to whoever reads its root: sales lines, purchase orders, AR/AP, statements, credit
+	// each report shows to whoever reads its root: sales lines, purchase orders, AR/AP, credit, commission
+	const seesCommission = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
+			ctx.policies.some((policy) => ['sales', 'manager', 'finance'].includes(policy))
+	);
 	const procurementOnly = $derived(
 		Boolean(
-			ctx.catalog?.source_purchase_orders &&
-			!ctx.catalog?.source_receivables &&
-			!ctx.catalog?.commission_statements
+			ctx.catalog?.source_purchase_orders && !ctx.catalog?.source_receivables && !seesCommission
 		)
 	);
 	const shown = $derived({
@@ -92,7 +92,7 @@
 				ctx.catalog?.source_receivables ||
 				(ctx.catalog?.transactions && ctx.catalog?.source_payments))
 		),
-		commission: Boolean(ctx.catalog?.commission_statements)
+		commission: seesCommission
 	});
 	const tabNames = ['sales', 'purchases', 'aging', 'payables', 'credit', 'commission'] as const;
 	let chosenTab = $state<string | null>(linked.get('tab'));
@@ -103,17 +103,6 @@
 	);
 	function selectTab(next: string) {
 		chosenTab = next;
-	}
-	function reset() {
-		if (tab === 'sales') {
-			salesBasis = 'invoice';
-			salesFrom = salesTo = currentMonth;
-		}
-		if (tab === 'purchases') purchaseFrom = purchaseTo = currentMonth;
-		if (tab === 'aging') as_of = day.today;
-		if (tab === 'payables') payablesAsOf = day.today;
-		if (tab === 'commission') commissionMonth = currentMonth;
-		resetEpoch++;
 	}
 	$effect(() => {
 		if (!tab || typeof history === 'undefined' || typeof location === 'undefined') return;
@@ -163,9 +152,7 @@
 			/>
 		</InputGroup>
 	</div>
-	<div class="order-last">
-		<Button variant="ghost" onclick={reset}>{ctx.t('reports.scope.reset')}</Button>
-	</div>{/snippet}
+{/snippet}
 {#snippet purchaseControls()}
 	<InputGroup label={ctx.t('reports.period')} for="purchase-range">
 		<TimeRangeInput
@@ -181,9 +168,7 @@
 			}}
 		/>
 	</InputGroup>
-	<div class="order-last">
-		<Button variant="ghost" onclick={reset}>{ctx.t('reports.scope.reset')}</Button>
-	</div>{/snippet}
+{/snippet}
 {#snippet agingControls()}
 	<InputGroup label={ctx.t('component.aging_as_of')} for="ar-aging-date">
 		<TimeInput
@@ -193,9 +178,7 @@
 			on_change={(value: string | null) => (as_of = parseOptDate(value))}
 		/>
 	</InputGroup>
-	<div class="order-last">
-		<Button variant="ghost" onclick={reset}>{ctx.t('reports.scope.reset')}</Button>
-	</div>{/snippet}
+{/snippet}
 {#snippet payablesControls()}
 	<InputGroup label={ctx.t('component.aging_as_of')} for="ap-aging-date">
 		<TimeInput
@@ -205,9 +188,7 @@
 			on_change={(value: string | null) => (payablesAsOf = parseOptDate(value))}
 		/>
 	</InputGroup>
-	<div class="order-last">
-		<Button variant="ghost" onclick={reset}>{ctx.t('reports.scope.reset')}</Button>
-	</div>{/snippet}
+{/snippet}
 {#snippet commissionControls()}
 	<InputGroup label={ctx.t('component.price_book_month')} for="commission-month">
 		<TimeInput
@@ -220,9 +201,7 @@
 				(commissionMonth = value ? parseOptDate(value.slice(0, 7) + '-01') : null)}
 		/>
 	</InputGroup>
-	<div class="order-last">
-		<Button variant="ghost" onclick={reset}>{ctx.t('reports.scope.reset')}</Button>
-	</div>{/snippet}
+{/snippet}
 {#snippet invalidRange(trailing: Snippet)}
 	<Stack size="fill" gap="sm">
 		<div class="flex flex-wrap gap-2">{@render trailing()}</div>
@@ -259,7 +238,7 @@
 		as_of={payablesAsOf ?? day.today}
 		scope={payablesControls}
 	/>{/snippet}
-{#snippet credit()}<CreditReport {ctx} {reset} />{/snippet}
+{#snippet credit()}<CreditReport {ctx} />{/snippet}
 {#snippet commission()}<CommissionBoard
 		{ctx}
 		period={commissionMonth ?? currentMonth}
@@ -276,30 +255,29 @@
 		<KingdeeStatusBadge {ctx} />
 	{/snippet}
 	{#if tab !== null}<Stack size="fill" gap="sm">
-			{#key resetEpoch}<Tabs
-					value={tab}
-					on_value_change={selectTab}
-					tabs={[
-						...(shown.sales
-							? [{ name: 'sales', title: ctx.t('component.sales_analysis'), body: sales }]
-							: []),
-						...(shown.purchases
-							? [{ name: 'purchases', title: ctx.t('component.purchase_listing'), body: purchases }]
-							: []),
-						...(shown.aging
-							? [{ name: 'aging', title: ctx.t('component.ar_aging'), body: aging }]
-							: []),
-						...(shown.payables
-							? [{ name: 'payables', title: ctx.t('component.ap_aging'), body: payables }]
-							: []),
-						...(shown.credit
-							? [{ name: 'credit', title: ctx.t('reports.credit.title'), body: credit }]
-							: []),
-						...(shown.commission
-							? [{ name: 'commission', title: ctx.t('component.commission'), body: commission }]
-							: [])
-					]}
-				/>
-			{/key}
+			<Tabs
+				value={tab}
+				on_value_change={selectTab}
+				tabs={[
+					...(shown.sales
+						? [{ name: 'sales', title: ctx.t('component.sales_analysis'), body: sales }]
+						: []),
+					...(shown.purchases
+						? [{ name: 'purchases', title: ctx.t('component.purchase_listing'), body: purchases }]
+						: []),
+					...(shown.aging
+						? [{ name: 'aging', title: ctx.t('component.ar_aging'), body: aging }]
+						: []),
+					...(shown.payables
+						? [{ name: 'payables', title: ctx.t('component.ap_aging'), body: payables }]
+						: []),
+					...(shown.credit
+						? [{ name: 'credit', title: ctx.t('reports.credit.title'), body: credit }]
+						: []),
+					...(shown.commission
+						? [{ name: 'commission', title: ctx.t('component.commission'), body: commission }]
+						: [])
+				]}
+			/>
 		</Stack>{:else}<EmptyState title={ctx.t('component.reports_access')} />{/if}
 </AppShell>

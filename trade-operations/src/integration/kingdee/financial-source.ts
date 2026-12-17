@@ -348,7 +348,7 @@ SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),ce.FDetailID),20) AS __key,
  CONVERT(varchar(30),ce.FType_SRC) AS source_type,
  CONVERT(varchar(30),ce.FBillID) AS invoice_id,CONVERT(varchar(30),ce.FEntryID) AS invoice_entry,
  CONVERT(varchar(30),ce.FBillID_SRC) AS receipt_id,
- CONVERT(varchar(10),checkhead.FCheckDate,23) AS settled_on,CONVERT(varchar(100),checkhead.FCheckAmountFor) AS amount,
+ CONVERT(varchar(10),checkhead.FCheckDate,23) AS settled_on,CONVERT(varchar(10),receipt.FDate,23) AS received_on,CONVERT(varchar(100),checkhead.FCheckAmountFor) AS amount,
  CONVERT(varchar(100),ce.FCheckAmountFor) AS entry_amount,cur.FNumber AS currency,
  CONVERT(varchar(30),contact.FInvoiceID) AS contact_invoice,
  receipt.FNumber AS receipt_reference,counterpart.FBillNo AS counterpart_reference,
@@ -374,6 +374,7 @@ type PaymentFact = Pick<
 	| 'reference'
 	| 'offset_against'
 	| 'settled_on'
+	| 'received_on'
 	| 'source_updated_at'
 	| 'currency'
 	| 'amount'
@@ -425,6 +426,7 @@ export function mapPayments(
 				readonly slice: FinancialDocument;
 				/** The receipt it came from; `null` for an offset. */
 				readonly receipt: string | null;
+				readonly received_on: PlainDate | null;
 				readonly allocations: { line: string; gross: string; amount: string }[];
 				readonly reference: string;
 				/** The invoices an offset settled against: a credit note's, or the credit notes an invoice's. */
@@ -492,6 +494,7 @@ export function mapPayments(
 				slice,
 				allocations,
 				receipt: held ? held.receipt : offset ? null : id(row, 'receipt_id'),
+				received_on: held ? held.received_on : columns(row).date('received_on', null),
 				reference,
 				counterparts: new Set([
 					...(held?.counterparts ?? []),
@@ -507,6 +510,7 @@ export function mapPayments(
 		for (const {
 			slice,
 			receipt,
+			received_on,
 			reference,
 			counterparts,
 			allocations,
@@ -535,6 +539,7 @@ export function mapPayments(
 				reference,
 				offset_against: counterparts.size ? [...counterparts].sort().join(', ') : null,
 				settled_on: settledOn,
+				received_on,
 				source_updated_at: observed,
 				currency: currency(slice.currency),
 				amount: new Intl.NumberFormat('en', {
@@ -567,18 +572,18 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 	).pipe(
 		Effect.map(
 			({ transactions }) =>
-				`offsets:${transactions.count ?? 0}:${transactions.max?.updated_at ?? ''}`
+				`received:offsets:${transactions.count ?? 0}:${transactions.max?.updated_at ?? ''}`
 		)
 	);
-	// Re-read owned settlements once when the cursor predates hand-entered invoices and what an offset settled against.
-	const namesOffsets =
+	// Re-read owned settlements once when the cursor predates the day the money of a receipt came in.
+	const namesReceipts =
 		Predicate.hasProperty(cursor, 'token') &&
 		typeof cursor.token === 'string' &&
-		cursor.token.includes('|offsets:');
+		cursor.token.includes('|received:');
 	const graph = yield* readOrderGraph(
 		directionsOf(ctx.configuration),
 		instance,
-		namesOffsets ? cursor : null,
+		namesReceipts ? cursor : null,
 		ctx,
 		unchanged,
 		undefined,

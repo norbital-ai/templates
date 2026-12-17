@@ -4,7 +4,8 @@ import { BigDecimal, Effect, Schema } from 'effect';
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import type { Typed } from './test-runtime.js';
 import { inventoryCost, inventoryCostRead } from '../src/lib/lot-cost.js';
-import { boardRead, completeCommissionBoard, monthOf } from '../src/lib/monthly-commission.js';
+import { commissionRead, monthOf, readCommission } from '../src/lib/monthly-commission.js';
+import { fixedDecimal } from '../src/lib/purchase-listing.js';
 import {
 	documentRead,
 	orderDocument,
@@ -17,7 +18,7 @@ import {
 } from '../src/lib/stock-availability.js';
 import {
 	arAging,
-	commissionCalculation,
+	commissionLines,
 	commissionFloorFields,
 	commercialSalesRead,
 	readAging,
@@ -58,23 +59,18 @@ export const commissionOf = Effect.fnUntraced(function* (
 		pricing_floors: { fields: commissionFloorFields },
 		warehouses: { fields: ['group_code'] }
 	});
-	return yield* Effect.forEach(orders.rows, (order) =>
-		commissionCalculation(order, undefined, {
+	return orders.rows.map((order) => {
+		const lines = commissionLines(order, undefined, {
 			floors: pricing_floors.rows,
 			warehouses: warehouses.rows
-		}).pipe(
-			Effect.map(({ amount }) => ({
-				order: order.id,
-				amount:
-					amount &&
-					new Intl.NumberFormat('en', {
-						useGrouping: false,
-						minimumFractionDigits: amount.scale,
-						maximumFractionDigits: amount.scale
-					}).format(numeric(BigDecimal.format(amount)))
-			}))
-		)
-	);
+		});
+		return {
+			order: order.id,
+			amount: lines.some((line) => line.amount === null)
+				? null
+				: fixedDecimal(BigDecimal.sumAll(lines.flatMap((line) => line.amount ?? [])), 2)
+		};
+	});
 });
 export const salesDetailOf = Effect.fnUntraced(function* (
 	as: Reader,
@@ -98,13 +94,15 @@ export const stockOf = Effect.fnUntraced(function* (as: Reader, logistics = fals
 export const agingOf = Effect.fnUntraced(function* (as: Reader, input: { as_of: PlainDate }) {
 	return arAging(yield* readAging(as, input.as_of), input.as_of);
 });
-export const boardOf = Effect.fnUntraced(function* (
+/** A month's commission table, as the analysis page reads it. */
+export const commissionTableOf = Effect.fnUntraced(function* (
 	as: Reader,
-	input: { period: string; commercial?: boolean }
+	input: { period: string; commercial?: boolean; limit?: number }
 ) {
 	const period = monthOf(input.period);
-	const request = boardRead(period, input.commercial);
-	return yield* completeCommissionBoard(as, request, yield* as.query(request), period);
+	const commercial = input.commercial ?? false;
+	const request = commissionRead(period, commercial, input.limit);
+	return yield* readCommission(as, request, yield* as.query(request), period, commercial);
 });
 export const inventoryCostOf = Effect.fnUntraced(function* (
 	as: Reader,
