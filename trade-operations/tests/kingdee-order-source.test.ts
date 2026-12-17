@@ -1,3 +1,4 @@
+import { notedLines } from '../src/integration/kingdee/noted-invoices.js';
 import { bills } from '../src/integration/kingdee/bills.js';
 import { expect, it as test } from '@effect/vitest';
 import { BigDecimal, Effect, Predicate, Schema } from 'effect';
@@ -134,7 +135,9 @@ function fixture(records: Readonly<Record<string, readonly SqlRow[]>>) {
 				throw new Error('Expected the existing parameterized SQL call');
 			const statement = request.arguments.stmt;
 			if (typeof statement !== 'string') throw new Error('Static source SQL required');
-			const table = Object.keys(records).find((name) => statement.includes(`FROM dbo.${name} `));
+			// the lookup behind a hand-entered invoice line names tables of its own
+			const read = statement.replaceAll(notedLines, '');
+			const table = Object.keys(records).find((name) => read.includes(`FROM dbo.${name} `));
 			if (!table) throw new Error('Unexpected physical source table');
 			const after = request.arguments.after;
 			if (typeof after !== 'string') throw new Error('Bound source key required');
@@ -576,6 +579,29 @@ test.effect(
 		})
 );
 
+test.effect('only a sales invoice line may name its order by its note alone', () =>
+	Effect.gen(function* () {
+		for (const bill of [bills.sales, bills.purchasing]) {
+			const ctx = fixture({ [bill.invoice + 'Entry']: [], [bill.invoice]: [] });
+			const owned = {
+				direction: bill.direction,
+				fid: '101',
+				order,
+				currency: 'CNY',
+				status: 'issued' as const,
+				reference: 'SO101',
+				lines: []
+			};
+			yield* readSalesDocuments(bill, [owned], ctx, 'invoice');
+			expect(
+				ctx.calls.some(
+					(call) => call.op === 'call' && String(call.arguments.stmt).includes(notedLines)
+				)
+			).toBe(bill.direction === 'sales');
+		}
+	})
+);
+
 test.effect(
 	'cold-start order windows push live and open filters into SQL and skip history scans when requested',
 	() =>
@@ -797,6 +823,7 @@ test.effect(
 								)
 						};
 					}
+					if ('order_groups' in req) out['order_groups'] = { rows: [] };
 					if ('packagings' in req) out['packagings'] = { rows: [] };
 					if ('products' in req) {
 						const p = req['products'];
@@ -1068,7 +1095,7 @@ test.effect(
 				message: '46 orders waiting'
 			});
 			const seedGraph = yield* baseWin
-				.with('2026-10-10T00:00:00.000Z|lines:100')
+				.with('2026-10-10T00:00:00.000Z|offsets:100')
 				.close(waiting, undefined, undefined, {
 					code: 'documentReview',
 					message: 'held for review'
@@ -1097,11 +1124,20 @@ test.effect(
 			const migratedToken = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }))(
 				migrated.cursor
 			).token;
-			expect(migratedToken).toContain('|schedule:');
+			expect(migratedToken).toContain('|noted:');
 			const seedTx = yield* baseWin.with(migratedToken).close(waiting, undefined, undefined, {
 				code: 'documentReview',
 				message: 'held for review'
 			});
+
+			// Lines read before delivery batches existed are read once more, to take the batch each is due in.
+			recordedQueries.length = 0;
+			const batched = yield* readKingdeeOrderLines(inst, seedOrders.cursor, makeCtx(), true);
+			expect(recordedQueries.some((q) => 'orders' in q)).toBe(true);
+			const lineToken = Schema.decodeUnknownSync(Schema.Struct({ token: Schema.String }))(
+				batched.cursor
+			).token;
+			const seedLines = { ...seedOrders.cursor, token: lineToken };
 
 			// Even with no writes since the last read, an old owner cursor must check the bindings once.
 			recordedQueries.length = 0;
@@ -1127,10 +1163,11 @@ test.effect(
 				makeCtx(),
 				true
 			);
-			const quietLines = yield* readKingdeeOrderLines(inst, seedOrders.cursor, makeCtx(), true);
+			const quietLines = yield* readKingdeeOrderLines(inst, seedLines, makeCtx(), true);
 			const quietTx = yield* readTransactions(inst, seedTx.cursor, makeCtx(), true);
 			const quietPay = yield* readPaymentSource(inst, seedGraph.cursor, makeCtx(), true);
-			const quietSales = yield* readSalesFactSource(inst, seedSales.cursor, makeCtx(), true);
+			const salesCursor = { ...seedSales.cursor, token: '2026-10-10T00:00:00.000Z|noted:' };
+			const quietSales = yield* readSalesFactSource(inst, salesCursor, makeCtx(), true);
 			expect(recordedQueries).toHaveLength(0);
 			expect(kingdeeStmts).toHaveLength(5);
 			expect(kingdeeStmts.every((stmt) => stmt.includes('database_guid'))).toBe(true);
@@ -1221,7 +1258,7 @@ test.effect(
 			});
 
 			recordedQueries.length = 0;
-			const idleSales = yield* readSalesFactSource(inst, seedSales.cursor, makeCtx(), false);
+			const idleSales = yield* readSalesFactSource(inst, salesCursor, makeCtx(), false);
 			expect(idleSales.rows).toEqual([]);
 			expect(idleSales.health).toEqual({
 				state: 'attention',
@@ -1413,13 +1450,13 @@ test.effect('a write batch reads its orders and their owners once, whatever its 
 		};
 		const other = fixtureId('orders', '22222222-2222-4222-8222-222222222222');
 		const writer = yield* orderWriter([order, other, order], ctx);
-		expect(reads).toEqual(['orders', 'order_lines', 'user_profiles']);
+		expect(reads).toEqual(['orders', 'order_groups', 'order_lines', 'user_profiles']);
 		// a line the import created answers its identity from the batch's orders, with no further read
 		expect(writer.importedLineId({ order, source_entry_id: '1' })).toBe(
 			`sales:0:34135:${sourceKey}:1`
 		);
 		expect(writer.importedLineId({ order: other, source_entry_id: '1' })).toBeNull();
-		expect(reads).toHaveLength(3);
+		expect(reads).toHaveLength(4);
 	})
 );
 

@@ -6,15 +6,15 @@ import {
 	DEFAULT_COMMISSION_EXPRESSION,
 	COMMISSION_ENGINE
 } from './commission-expressions.js';
-import type {
-	Cursor,
-	Id,
+import {
 	PlainDate,
-	Page,
-	ReadAnswer,
-	ReadRequest,
-	ReadRequestBase,
-	Row
+	type Cursor,
+	type Id,
+	type Page,
+	type ReadAnswer,
+	type ReadRequest,
+	type ReadRequestBase,
+	type Row
 } from '@norbital-ai/fuselage';
 import { floorFor, floorNetInUnit, hash, unitRatio } from './commercial.js';
 import { commercialSalesFields, salesOrigin } from './sales-fact-fields.js';
@@ -798,7 +798,7 @@ export const salesCollectionRead = (orders: readonly Id<'orders'>[]) =>
 type CollectionAnswer = ReadAnswer<ReturnType<typeof salesCollectionRead>>;
 export type Collection = 'uninvoiced' | 'unpaid' | 'partial' | 'paid';
 /**
- * Each sales line with its invoices (an invoice line's own; a delivery's, by its order line and lot), their latest
+ * Each sales line with its invoices (an invoice line's own; a delivery's, by the delivery each bills), their latest
  * dates and how far they are collected. A line with no order has no invoice to follow.
  */
 export function salesCollection<R extends ReturnType<typeof salesDetail>[number]>(
@@ -824,111 +824,36 @@ export function salesCollection<R extends ReturnType<typeof salesDetail>[number]
 		const slash = ref.lastIndexOf('/');
 		return slash >= 0 ? ref.slice(0, slash) : ref;
 	};
-	type InvoiceRow = CollectionAnswer['transactions']['rows'][number];
-	type InvoicePool = {
-		readonly invoice: InvoiceRow;
-		readonly lot: string | null;
-		readonly issuedOn: PlainDate | null;
-		remaining: BigDecimal.BigDecimal;
-	};
-	// Attribute delivery lines to invoices FIFO by quantity within (order, order_line, sign), preferring exact lot and
-	// on-or-after invoice date so partial deliveries sharing (order_line, lot) never double-count unrelated invoices.
-	const deliveryInvoices = new Map<number, InvoiceRow[]>();
-	const deliveryGroups = new Map<string, { readonly index: number; readonly row: R }[]>();
-	for (let index = 0; index < rows.length; index++) {
-		const row = rows[index];
-		if (!row || !row.order || !row.order_line) continue;
-		if (row.kind === 'invoice' || row.kind === 'invoice_only') continue;
-		const negative =
-			row.kind === 'return' || BigDecimal.isNegative(BigDecimal.fromStringUnsafe(row.quantity));
-		const key = `${row.order}\0${row.order_line}\0${negative ? '-' : '+'}`;
-		const group = deliveryGroups.get(key);
-		if (group) group.push({ index, row });
-		else deliveryGroups.set(key, [{ index, row }]);
-	}
-	for (const entries of deliveryGroups.values()) {
-		const sample = entries[0]?.row;
-		if (!sample?.order || !sample.order_line) continue;
-		const negative =
-			sample.kind === 'return' ||
-			BigDecimal.isNegative(BigDecimal.fromStringUnsafe(sample.quantity));
-		const orderInvoices = (byOrder.get(sample.order) ?? []).toSorted(
-			(a, b) =>
-				(a.issued_on ?? '').localeCompare(b.issued_on ?? '') ||
-				a.reference.localeCompare(b.reference) ||
-				a.id.localeCompare(b.id)
-		);
-		const pools: InvoicePool[] = [];
-		for (const invoice of orderInvoices) {
-			for (const item of invoice.items ?? []) {
-				if (item.order_line_id !== sample.order_line) continue;
-				const qty = BigDecimal.fromStringUnsafe(item.quantity);
-				if (BigDecimal.isZero(qty) || BigDecimal.isNegative(qty) !== negative) continue;
-				pools.push({
-					invoice,
-					lot: item.lot_number ?? null,
-					issuedOn: invoice.issued_on,
-					remaining: BigDecimal.abs(qty)
-				});
-			}
-		}
-		const ordered = entries.toSorted(
-			(a, b) =>
-				a.row.business_on.localeCompare(b.row.business_on) ||
-				a.row.reference.localeCompare(b.row.reference) ||
-				a.row.external_code.localeCompare(b.row.external_code)
-		);
-		const state = ordered.map(({ index, row }) => ({
-			index,
-			row,
-			need: BigDecimal.abs(BigDecimal.fromStringUnsafe(row.quantity)),
-			matched: new Map<string, InvoiceRow>()
-		}));
-		const allocatePass = (exactLot: boolean, onOrAfter: boolean) => {
-			for (const entry of state) {
-				if (!BigDecimal.isPositive(entry.need)) continue;
-				const rowLot = entry.row.lot_number ?? null;
-				for (const pool of pools) {
-					if (!BigDecimal.isPositive(pool.remaining)) continue;
-					if (onOrAfter && pool.issuedOn !== null && pool.issuedOn < entry.row.business_on)
-						continue;
-					if (exactLot) {
-						if (!rowLot || !pool.lot || pool.lot !== rowLot) continue;
-					} else {
-						if (rowLot && pool.lot && pool.lot !== rowLot) continue;
-					}
-					const take = BigDecimal.isLessThan(entry.need, pool.remaining)
-						? entry.need
-						: pool.remaining;
-					entry.need = BigDecimal.subtract(entry.need, take);
-					pool.remaining = BigDecimal.subtract(pool.remaining, take);
-					entry.matched.set(pool.invoice.id, pool.invoice);
-					if (!BigDecimal.isPositive(entry.need)) break;
-				}
-			}
-		};
-		allocatePass(true, true);
-		allocatePass(false, true);
-		allocatePass(true, false);
-		allocatePass(false, false);
-		for (const entry of state) {
-			if (BigDecimal.isZero(BigDecimal.fromStringUnsafe(entry.row.quantity))) {
-				const rowLot = entry.row.lot_number ?? null;
-				for (const pool of pools) {
-					if (!rowLot || !pool.lot || pool.lot === rowLot)
-						entry.matched.set(pool.invoice.id, pool.invoice);
-				}
-			}
-			deliveryInvoices.set(entry.index, [...entry.matched.values()]);
-		}
-	}
-	return rows.map((row, index) => {
-		const invoices =
+	return rows.map((row) => {
+		const orderInvoices = row.order ? (byOrder.get(row.order) ?? []) : [];
+		// a delivery's bills: its invoice, what reversed it and what replaced it
+		const own =
 			row.kind === 'invoice' || row.kind === 'invoice_only'
-				? (row.order ? (byOrder.get(row.order) ?? []) : []).filter(
-						(invoice) => invoice.reference === refBase(row.reference)
+				? orderInvoices.filter((invoice) => invoice.reference === refBase(row.reference))
+				: orderInvoices.filter((invoice) =>
+						invoice.items?.some((item) => item.delivery === row.reference)
+					);
+		const standing = BigDecimal.sumAll(
+			own.flatMap((invoice) =>
+				(invoice.items ?? []).flatMap((item) =>
+					item.delivery === row.reference ? [BigDecimal.fromStringUnsafe(item.quantity)] : []
+				)
+			)
+		);
+		// a bill that names only the order line stands for a shipment no bill of its own still covers
+		const invoices =
+			row.kind === 'shipment' && BigDecimal.isZero(standing)
+				? orderInvoices.filter(
+						(invoice) =>
+							own.includes(invoice) ||
+							invoice.items?.some((item) => !item.delivery && item.order_line_id === row.order_line)
 					)
-				: (deliveryInvoices.get(index) ?? []);
+				: own;
+		const bills = invoices.filter(
+			(invoice) =>
+				invoice.total && !BigDecimal.isNegative(BigDecimal.fromStringUnsafe(invoice.total))
+		);
+		const dated = bills.length ? bills : invoices;
 		const billed = BigDecimal.sumAll(
 			invoices.flatMap((invoice) =>
 				invoice.total ? [BigDecimal.fromStringUnsafe(invoice.total)] : []
@@ -940,9 +865,12 @@ export function salesCollection<R extends ReturnType<typeof salesDetail>[number]
 				return paid ? [paid.amount] : [];
 			})
 		);
+		// reversed and not billed again
+		const reversed =
+			BigDecimal.isZero(billed) && BigDecimal.isZero(collected) && bills.length < invoices.length;
 		const collection: Collection | null = !row.order
 			? null
-			: invoices.length === 0
+			: invoices.length === 0 || reversed
 				? 'uninvoiced'
 				: BigDecimal.isNegative(billed)
 					? !BigDecimal.isNegative(collected)
@@ -964,8 +892,8 @@ export function salesCollection<R extends ReturnType<typeof salesDetail>[number]
 			invoiced_on:
 				row.kind === 'invoice_only'
 					? row.business_on
-					: latest(invoices.map((invoice) => invoice.issued_on)),
-			due_on: latest(invoices.map((invoice) => invoice.due_on)),
+					: latest(dated.map((invoice) => invoice.issued_on)),
+			due_on: latest(dated.map((invoice) => invoice.due_on)),
 			collection,
 			collected_on:
 				collection === 'paid'
@@ -1909,6 +1837,15 @@ export function receivablesDetails(
 					}
 				];
 			}
+			const isCredit = BigDecimal.isNegative(amount);
+			const offsets = isCredit
+				? (entry.offsets ?? [])
+						.filter((offset) => offset.on > as_of)
+						.map((offset) => ({
+							target_contact_id: offset.target_contact_id,
+							amount: offset.amount
+						}))
+				: [];
 			return [
 				{
 					...base,
@@ -1916,12 +1853,17 @@ export function receivablesDetails(
 					settlement: entry.settlement ?? null,
 					delivered_on: entry.delivered_on ?? null,
 					order_number: entry.order_number ?? '',
+					...(isCredit && entry.linked_contact_id
+						? { linked_contact_id: entry.linked_contact_id }
+						: {}),
+					...(!isCredit && entry.standalone ? { standalone: true } : {}),
+					...(offsets.length ? { offsets } : {}),
 					invoice: null,
 					issued_on: entry.business_on,
 					due_on: entry.kingdee_due_on ?? entry.due_on ?? null,
 					kingdee_due_on: entry.kingdee_due_on ?? null,
-					balance: BigDecimal.isNegative(amount) ? zero : formatExact(amount),
-					credit: BigDecimal.isNegative(amount) ? formatExact(BigDecimal.negate(amount)) : zero,
+					balance: isCredit ? zero : formatExact(amount),
+					credit: isCredit ? formatExact(BigDecimal.negate(amount)) : zero,
 					unapplied: zero,
 					bucket: agingBucket(entry.kingdee_due_on ?? entry.due_on ?? null, as_of)
 				}
@@ -1976,6 +1918,10 @@ type AgingDetailBase = {
 	credit: string;
 	unapplied: string;
 };
+export type AgingOffsetTarget = {
+	readonly target_contact_id: string;
+	readonly amount: string;
+};
 export type AgingOpenItem = AgingDetailBase & {
 	kind: 'open_item';
 	invoice: Id<'transactions'> | null;
@@ -1985,6 +1931,12 @@ export type AgingOpenItem = AgingDetailBase & {
 	/** An account-wide entry's own settlement method and first delivery; a linked invoice has neither here. */
 	settlement: string | null;
 	delivered_on: PlainDate | null;
+	/** Original invoice contact reversed by a red credit note. */
+	linked_contact_id?: string | null;
+	/** True when the Kingdee invoice has no upstream delivery or invoice (e.g. standalone VAT replacement). */
+	standalone?: boolean;
+	/** Recorded invoice-to-invoice offsets posted after `as_of`, giving exact historical matching. */
+	offsets?: readonly AgingOffsetTarget[];
 	bucket: AgingBucket;
 };
 export type AgingUnapplied = AgingDetailBase & {
@@ -2000,45 +1952,223 @@ type AgingEstimate = {
 	estimated_balance: string | null;
 };
 
-/** Apply the estimate to complete account snapshots within one customer, ledger and currency. */
+/**
+ * Two-phase adjustment-aware aging estimator within each `(ledger, party, currency)` group:
+ *
+ * Phase 1 (explicit adjustment netting) applies each open credit note to its exact target invoice(s)
+ * before touching unrelated invoices:
+ *   1a. Recorded Kingdee invoice-to-invoice offsets posted after `as_of` (`offsets`),
+ *   1b. Direct reversed original invoice (`linked_contact_id`) for non-accrual-reversal credit notes,
+ *   1c. Unique 1-to-1 (then exact-total split) standalone VAT replacement invoice(s) within 45 days
+ *       for month-start accrual reversals (where the original accrual is already closed or dated the prior day),
+ *   1d. Direct reversed original invoice (`linked_contact_id`) fallback for unmatched accrual reversals,
+ *   1e. Open invoices on the same `order_number` (oldest due first).
+ *
+ * Phase 2 (deterministic FIFO) pools any remaining unlinked credit + signed unapplied cash + overpayments
+ * (`max(0, remainingCredit + unapplied + overpaid)`) and applies oldest due date first (undated last,
+ * tie-broken by contact id). This preserves exact `net` and `sum(buckets) + unaged = owed` for all inputs.
+ */
 export function estimateAging<R extends AgingDetail>(details: readonly R[]): (R & AgingEstimate)[] {
+	type InvoiceSlot = {
+		readonly row: AgingOpenItem;
+		readonly contactId: string;
+		readonly initial: BigDecimal.BigDecimal;
+		remaining: BigDecimal.BigDecimal;
+	};
+	type CreditSlot = {
+		readonly row: AgingOpenItem;
+		readonly contactId: string;
+		remaining: BigDecimal.BigDecimal;
+	};
+	const zeroDec = BigDecimal.fromBigInt(0n);
+	const compareContactId = (a: string, b: string) => {
+		const aNum = /^\d+$/.test(a);
+		const bNum = /^\d+$/.test(b);
+		if (aNum && bNum) {
+			const ai = BigInt(a);
+			const bi = BigInt(b);
+			return ai < bi ? -1 : ai > bi ? 1 : 0;
+		}
+		return a.localeCompare(b);
+	};
+	const byInvoiceOrder = (
+		a: { row: AgingOpenItem; contactId: string },
+		b: { row: AgingOpenItem; contactId: string }
+	) => {
+		if (a.row.due_on !== b.row.due_on) {
+			if (a.row.due_on === null) return 1;
+			if (b.row.due_on === null) return -1;
+			return a.row.due_on.localeCompare(b.row.due_on);
+		}
+		return compareContactId(a.contactId, b.contactId);
+	};
+	const byCreditOrder = (a: CreditSlot, b: CreditSlot) => {
+		const ad = a.row.issued_on ?? '9999-12-31';
+		const bd = b.row.issued_on ?? '9999-12-31';
+		if (ad !== bd) return ad.localeCompare(bd);
+		return compareContactId(a.contactId, b.contactId);
+	};
+	const isMonthStartAccrualReversal = (credit: CreditSlot, orig: InvoiceSlot | undefined) => {
+		if (!orig) return true;
+		if (!credit.row.issued_on || !orig.row.issued_on) return false;
+		if (!credit.row.issued_on.endsWith('-01')) return false;
+		return PlainDate.diffDays(credit.row.issued_on, orig.row.issued_on) === 1;
+	};
+	const standaloneCandidates = (invoices: readonly InvoiceSlot[], minDate: PlainDate | null) =>
+		invoices.filter(
+			(inv) =>
+				inv.row.standalone === true &&
+				BigDecimal.isPositive(inv.remaining) &&
+				(minDate === null ||
+					(inv.row.issued_on !== null &&
+						inv.row.issued_on >= minDate &&
+						PlainDate.diffDays(inv.row.issued_on, minDate) <= 45))
+		);
 	const groups = new Map<
 		string,
-		{ invoices: { row: AgingOpenItem; id: bigint }[]; available: BigDecimal.BigDecimal }
+		{
+			invoices: InvoiceSlot[];
+			byContactId: Map<string, InvoiceSlot>;
+			credits: CreditSlot[];
+			pool: BigDecimal.BigDecimal;
+		}
 	>();
 	for (const row of details) {
 		if (row.contact_id === null) continue;
 		const key = agingGroup(row);
-		const group = groups.get(key) ?? { invoices: [], available: BigDecimal.fromBigInt(0n) };
-		if (row.kind === 'open_item' && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.balance)))
-			group.invoices.push({ row, id: BigInt(row.contact_id) });
-		group.available = BigDecimal.sum(
-			BigDecimal.sum(group.available, BigDecimal.fromStringUnsafe(row.unapplied)),
-			BigDecimal.fromStringUnsafe(row.credit)
+		const group = groups.get(key) ?? {
+			invoices: [],
+			byContactId: new Map<string, InvoiceSlot>(),
+			credits: [],
+			pool: zeroDec
+		};
+		const bal = BigDecimal.fromStringUnsafe(row.balance);
+		const cred = BigDecimal.fromStringUnsafe(row.credit);
+		if (row.kind === 'open_item' && BigDecimal.isPositive(bal)) {
+			const slot: InvoiceSlot = {
+				row,
+				contactId: row.contact_id,
+				initial: bal,
+				remaining: bal
+			};
+			group.invoices.push(slot);
+			group.byContactId.set(row.contact_id, slot);
+		}
+		if (row.kind === 'open_item' && BigDecimal.isPositive(cred)) {
+			group.credits.push({ row, contactId: row.contact_id, remaining: cred });
+		} else if (BigDecimal.isPositive(cred)) {
+			// Unapplied-row credit (e.g. non-open_item credit edge case) joins the general pool.
+			group.pool = BigDecimal.sum(group.pool, cred);
+		}
+		group.pool = BigDecimal.sum(
+			BigDecimal.sum(group.pool, BigDecimal.fromStringUnsafe(row.unapplied)),
+			BigDecimal.fromStringUnsafe(row.overpaid)
 		);
 		groups.set(key, group);
 	}
+	const applyTo = (
+		credit: CreditSlot,
+		target: InvoiceSlot,
+		cap: BigDecimal.BigDecimal = credit.remaining
+	) => {
+		if (
+			!BigDecimal.isPositive(credit.remaining) ||
+			!BigDecimal.isPositive(target.remaining) ||
+			!BigDecimal.isPositive(cap)
+		)
+			return;
+		const bound = BigDecimal.isLessThan(credit.remaining, cap) ? credit.remaining : cap;
+		const applied = BigDecimal.isLessThan(target.remaining, bound) ? target.remaining : bound;
+		if (!BigDecimal.isPositive(applied)) return;
+		credit.remaining = BigDecimal.subtract(credit.remaining, applied);
+		target.remaining = BigDecimal.subtract(target.remaining, applied);
+	};
 	const estimates = new Map<AgingDetail, AgingEstimate>();
 	for (const group of groups.values()) {
-		let available = BigDecimal.isNegative(group.available)
-			? BigDecimal.fromBigInt(0n)
-			: group.available;
-		group.invoices.sort((a, b) => {
-			if (a.row.due_on !== b.row.due_on) {
-				if (a.row.due_on === null) return 1;
-				if (b.row.due_on === null) return -1;
-				return a.row.due_on.localeCompare(b.row.due_on);
+		group.invoices.sort(byInvoiceOrder);
+		group.credits.sort(byCreditOrder);
+
+		// 1a. Recorded Kingdee invoice-to-invoice offsets posted after cutoff (highest confidence).
+		for (const credit of group.credits) {
+			for (const offset of credit.row.offsets ?? []) {
+				if (!BigDecimal.isPositive(credit.remaining)) break;
+				const target = group.byContactId.get(offset.target_contact_id);
+				if (!target) continue;
+				applyTo(credit, target, BigDecimal.fromStringUnsafe(offset.amount));
 			}
-			return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-		});
-		for (const { row: invoice } of group.invoices) {
-			const balance = BigDecimal.fromStringUnsafe(invoice.balance);
-			const applied = BigDecimal.isLessThan(balance, available) ? balance : available;
-			available = BigDecimal.subtract(available, applied);
-			const remaining = BigDecimal.subtract(balance, applied);
-			estimates.set(invoice, {
-				estimated_applied: formatExact(applied),
-				estimated_balance: formatExact(remaining)
+		}
+
+		// 1b. Direct reversed original invoice for regular red credit notes (not month-start accrual reversals).
+		for (const credit of group.credits) {
+			if (!BigDecimal.isPositive(credit.remaining) || !credit.row.linked_contact_id) continue;
+			const orig = group.byContactId.get(credit.row.linked_contact_id);
+			if (orig && !isMonthStartAccrualReversal(credit, orig)) {
+				applyTo(credit, orig);
+			}
+		}
+
+		// 1c-single. Unique 1-to-1 standalone VAT replacement within 45 days for month-start accrual reversals.
+		for (const credit of group.credits) {
+			if (!BigDecimal.isPositive(credit.remaining) || !credit.row.linked_contact_id) continue;
+			const orig = group.byContactId.get(credit.row.linked_contact_id);
+			if (!isMonthStartAccrualReversal(credit, orig)) continue;
+			const exactSingle = standaloneCandidates(group.invoices, credit.row.issued_on).filter((inv) =>
+				BigDecimal.equals(inv.remaining, credit.remaining)
+			);
+			if (exactSingle.length === 1 && exactSingle[0]) {
+				applyTo(credit, exactSingle[0]);
+			}
+		}
+
+		// 1c-split. Exact total match across remaining standalone VAT replacements in the 45-day window.
+		for (const credit of group.credits) {
+			if (!BigDecimal.isPositive(credit.remaining) || !credit.row.linked_contact_id) continue;
+			const orig = group.byContactId.get(credit.row.linked_contact_id);
+			if (!isMonthStartAccrualReversal(credit, orig)) continue;
+			const standalones = standaloneCandidates(group.invoices, credit.row.issued_on);
+			if (standalones.length > 1) {
+				const standaloneSum = BigDecimal.sumAll(standalones.map((inv) => inv.remaining));
+				if (BigDecimal.equals(standaloneSum, credit.remaining)) {
+					for (const inv of standalones) applyTo(credit, inv);
+				}
+			}
+		}
+
+		// 1d. Fallback to direct reversed original invoice for accrual reversals with no matching replacement.
+		for (const credit of group.credits) {
+			if (!BigDecimal.isPositive(credit.remaining) || !credit.row.linked_contact_id) continue;
+			const orig = group.byContactId.get(credit.row.linked_contact_id);
+			if (orig) applyTo(credit, orig);
+		}
+
+		// 1e. Same-order positive invoices (e.g. return-DO red credit note), oldest due first.
+		for (const credit of group.credits) {
+			if (BigDecimal.isPositive(credit.remaining) && credit.row.order_number) {
+				for (const inv of group.invoices) {
+					if (!BigDecimal.isPositive(credit.remaining)) break;
+					if (inv.row.order_number === credit.row.order_number) applyTo(credit, inv);
+				}
+			}
+			// Unlinked or excess credit spills into Phase 2's general pool.
+			if (BigDecimal.isPositive(credit.remaining)) {
+				group.pool = BigDecimal.sum(group.pool, credit.remaining);
+			}
+		}
+
+		// Phase 2: apply remaining pool (unlinked credits + signed unapplied cash + overpayments) FIFO.
+		let available = BigDecimal.isNegative(group.pool) ? zeroDec : group.pool;
+		for (const invoice of group.invoices) {
+			if (BigDecimal.isPositive(available) && BigDecimal.isPositive(invoice.remaining)) {
+				const applied = BigDecimal.isLessThan(invoice.remaining, available)
+					? invoice.remaining
+					: available;
+				available = BigDecimal.subtract(available, applied);
+				invoice.remaining = BigDecimal.subtract(invoice.remaining, applied);
+			}
+			const totalApplied = BigDecimal.subtract(invoice.initial, invoice.remaining);
+			estimates.set(invoice.row, {
+				estimated_applied: formatExact(totalApplied),
+				estimated_balance: formatExact(invoice.remaining)
 			});
 		}
 	}
@@ -2205,13 +2335,48 @@ export function creditPositions(
 		];
 	});
 	const byCustomer = Map.groupBy(openInvoices, (row) => row.customer);
+	const zeroDec = BigDecimal.fromBigInt(0n);
+	const netByCustomer = new Map<
+		string,
+		{
+			readonly first: AgingDetail;
+			net: BigDecimal.BigDecimal;
+		}
+	>();
+	for (const row of aging) {
+		const customerKey = `${row.ledger}:${row.party}:${row.currency}`;
+		const entry = netByCustomer.get(customerKey) ?? { first: row, net: zeroDec };
+		const delta = [row.unapplied, row.overpaid, row.credit].reduce(
+			(acc, amount) => BigDecimal.subtract(acc, BigDecimal.fromStringUnsafe(amount)),
+			BigDecimal.fromStringUnsafe(row.balance)
+		);
+		entry.net = BigDecimal.sum(entry.net, delta);
+		netByCustomer.set(customerKey, entry);
+	}
+	const unagedByCustomer = new Map<string, BigDecimal.BigDecimal>();
+	for (const [customerKey, { net }] of netByCustomer) {
+		const open = byCustomer.get(customerKey) ?? [];
+		const openSum = open.length
+			? BigDecimal.sumAll(open.map((inv) => BigDecimal.fromStringUnsafe(inv.balance)))
+			: zeroDec;
+		const unaged = BigDecimal.subtract(net, openSum);
+		if (BigDecimal.isPositive(unaged)) unagedByCustomer.set(customerKey, unaged);
+	}
 	const credit = snapshots.map((snapshot) => {
-		const keys = [snapshot.party?.id, snapshot.party?.external_code].flatMap((id) =>
-			id ? [`${snapshot.source}:${id}:${snapshot.currency}`] : []
-		);
-		const partyKeys = [snapshot.party?.id, snapshot.party?.external_code].flatMap((id) =>
-			id ? [`${snapshot.source}:${id}`] : []
-		);
+		const keys = [
+			...new Set(
+				[snapshot.party?.id, snapshot.party?.external_code].flatMap((id) =>
+					id ? [`${snapshot.source}:${id}:${snapshot.currency}`] : []
+				)
+			)
+		];
+		const partyKeys = [
+			...new Set(
+				[snapshot.party?.id, snapshot.party?.external_code].flatMap((id) =>
+					id ? [`${snapshot.source}:${id}`] : []
+				)
+			)
+		];
 		const over =
 			snapshot.credit_limit !== null && snapshot.credit_used !== null
 				? BigDecimal.subtract(
@@ -2242,32 +2407,42 @@ export function creditPositions(
 		};
 	});
 	const named = new Set(credit.flatMap((row) => row.keys));
-	const uncovered = [...byCustomer].flatMap(([key, [first]]) =>
-		named.has(key) || !first
-			? []
-			: [
-					{
-						keys: [key],
-						party_id: null,
-						party_name: first.party_name,
-						related_party: Boolean(relatedKeys?.has(`${first.ledger}:${first.party}`)),
-						currency: first.currency,
-						held: false,
-						credit_limit: null,
-						credit_used: null,
-						credit_available: null,
-						over_limit: null
-					}
-				]
-	);
+	const uncoveredKeys = new Set([...byCustomer.keys(), ...unagedByCustomer.keys()]);
+	const uncovered = [...uncoveredKeys].flatMap((key) => {
+		if (named.has(key)) return [];
+		const first = byCustomer.get(key)?.[0] ?? netByCustomer.get(key)?.first;
+		if (!first) return [];
+		return [
+			{
+				keys: [key],
+				party_id: null,
+				party_name: first.party_name,
+				related_party: Boolean(relatedKeys?.has(`${first.ledger}:${first.party}`)),
+				currency: first.currency,
+				held: false,
+				credit_limit: null,
+				credit_used: null,
+				credit_available: null,
+				over_limit: null
+			}
+		];
+	});
 	const customers = [...credit, ...uncovered]
 		.map((row) => {
 			const open = row.keys.flatMap((key) => byCustomer.get(key) ?? []);
+			const unagedParts = row.keys.flatMap((key) => {
+				const value = unagedByCustomer.get(key);
+				return value ? [value] : [];
+			});
 			const overdueRows = open.filter((invoice) => invoice.days_overdue > 0);
-			const notDueRows = open.filter((invoice) => invoice.days_overdue === 0);
-			const totalOwed = open.length
-				? BigDecimal.sumAll(open.map((invoice) => BigDecimal.fromStringUnsafe(invoice.balance)))
-				: null;
+			const notDueRows = open.filter(
+				(invoice) => invoice.due_on !== null && invoice.days_overdue === 0
+			);
+			const owedParts = [
+				...open.map((invoice) => BigDecimal.fromStringUnsafe(invoice.balance)),
+				...unagedParts
+			];
+			const totalOwed = owedParts.length ? BigDecimal.sumAll(owedParts) : null;
 			const notDueSum = notDueRows.length
 				? BigDecimal.sumAll(
 						notDueRows.map((invoice) => BigDecimal.fromStringUnsafe(invoice.balance))
@@ -2515,6 +2690,15 @@ export function payablesDetails(
 					}
 				];
 			}
+			const isCredit = BigDecimal.isNegative(amount);
+			const offsets = isCredit
+				? (entry.offsets ?? [])
+						.filter((offset) => offset.on > as_of)
+						.map((offset) => ({
+							target_contact_id: offset.target_contact_id,
+							amount: offset.amount
+						}))
+				: [];
 			return [
 				{
 					...base,
@@ -2523,12 +2707,17 @@ export function payablesDetails(
 					settlement: entry.settlement ?? null,
 					delivered_on: entry.received_on ?? null,
 					order_number: entry.order_number ?? '',
+					...(isCredit && entry.linked_contact_id
+						? { linked_contact_id: entry.linked_contact_id }
+						: {}),
+					...(!isCredit && entry.standalone ? { standalone: true } : {}),
+					...(offsets.length ? { offsets } : {}),
 					invoice: null,
 					issued_on: entry.business_on,
 					due_on: entry.kingdee_due_on ?? entry.due_on ?? null,
 					kingdee_due_on: entry.kingdee_due_on ?? null,
-					balance: BigDecimal.isNegative(amount) ? zero : formatted(amount),
-					credit: BigDecimal.isNegative(amount) ? formatted(BigDecimal.negate(amount)) : zero,
+					balance: isCredit ? zero : formatted(amount),
+					credit: isCredit ? formatted(BigDecimal.negate(amount)) : zero,
 					unapplied: zero,
 					bucket: agingBucket(entry.kingdee_due_on ?? entry.due_on ?? null, as_of)
 				}
@@ -3114,7 +3303,8 @@ function purchaseListingRows(input: {
 						statusMin,
 						statusMax,
 						invoicedQtyStr,
-						lineQtyStr
+						lineQtyStr,
+						invoiceAmount ? fixedDecimal(invoiceAmount, digits) : null
 					),
 					note: order.contract_remarks ?? null
 				});

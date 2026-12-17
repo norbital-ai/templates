@@ -64,6 +64,7 @@ const payment = (set: SqlRow = {}): SqlRow => ({
 	entry_amount: set.amount ?? '9007199254740993.12',
 	contact_invoice: '20',
 	receipt_reference: 'RC30',
+	counterpart_reference: null,
 	receipt_direction: '1',
 	verified_cash: 1,
 	currency: 'RMB',
@@ -131,6 +132,7 @@ test('several receipts settling one invoice are a payment each, and a credit not
 				source_type: '3',
 				receipt_id: '21',
 				receipt_reference: null,
+				counterpart_reference: 'INVR21',
 				receipt_direction: null,
 				entry_amount: '10'
 			})
@@ -140,16 +142,17 @@ test('several receipts settling one invoice are a payment each, and a credit not
 		bills.sales
 	);
 	expect(
-		facts.map(({ external_code, kind, reference, amount }) => [
+		facts.map(({ external_code, kind, reference, offset_against, amount }) => [
 			external_code,
 			kind,
 			reference,
+			offset_against,
 			Number(amount)
 		])
 	).toEqual([
-		['receipt:100:30', 'receipt', 'RC30/100', 41.7],
-		['receipt:100:31', 'receipt', 'RC31/100', 61.3],
-		['receipt:100:offset', 'offset', 'INV20/100', 10]
+		['receipt:100:30', 'receipt', 'RC30/100', null, 41.7],
+		['receipt:100:31', 'receipt', 'RC31/100', null, 61.3],
+		['receipt:100:offset', 'offset', 'INV20/100', 'INVR21', 10]
 	]);
 	// the credit note settles under a header of its own
 	const credit = mapPayments(
@@ -160,6 +163,8 @@ test('several receipts settling one invoice are a payment each, and a credit not
 				source_type: '3',
 				invoice_id: '21',
 				receipt_id: '20',
+				receipt_reference: null,
+				counterpart_reference: 'INV20',
 				contact_invoice: '21',
 				receipt_direction: null
 			})
@@ -168,7 +173,9 @@ test('several receipts settling one invoice are a payment each, and a credit not
 		observed,
 		bills.sales
 	);
-	expect(credit).toMatchObject([{ kind: 'offset', invoiceFid: '21', reference: 'INVR21/100' }]);
+	expect(credit).toMatchObject([
+		{ kind: 'offset', invoiceFid: '21', reference: 'INVR21/100', offset_against: 'INV20' }
+	]);
 	expect(Number(credit[0]?.amount)).toBe(-10);
 });
 

@@ -317,8 +317,7 @@ it.live(
 					orders: { where: { contract_remarks: { eq: 'Profile-bound SO' } }, limit: 1 }
 				})).orders.rows
 			).id;
-			committed(
-				'order_lines',
+			const lineReq = held(
 				yield* asA.act({
 					'order_lines.create': [
 						{
@@ -332,6 +331,7 @@ it.live(
 					]
 				})
 			);
+			yield* asManager.approvals.decide(lineReq, { decision: 'approve' });
 			yield* confirm(t, order);
 			yield* t.deliver();
 			expect(fixture.submissions.size).toBe(1);
@@ -391,9 +391,9 @@ it.live(
 				}
 			});
 			const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-			const finance = t.member(['finance'], { teams: ['finance'] });
+			const crc = t.member(['crc'], { teams: ['crc'] });
 			const asManager = yield* t.as(manager);
-			const asFinance = yield* t.as(finance);
+			const asCrc = yield* t.as(crc);
 			const admin = yield* t.as(t.admin);
 			const instance = fixtureId('sys_integration', 'kingdee');
 			const cfg = fixture.configuration();
@@ -493,7 +493,7 @@ it.live(
 					]
 				})
 			);
-			yield* asFinance.approvals.decide(raiseReq, { decision: 'approve' });
+			yield* asCrc.approvals.decide(raiseReq, { decision: 'approve' });
 			yield* t.deliver();
 			expect(creditWrites).toEqual([{ party: '101', amount: '250000.00', days: '' }]);
 
@@ -659,12 +659,12 @@ it.live(
 			);
 			const order = committed(
 				'orders',
-				yield* admin.act({
+				yield* sellerAs.act({
 					'orders.create': [
 						{
+							contract_remarks: 'DO Credit Check Order',
 							direction: 'sales',
 							party: party.id,
-							owner: fixtureId('sys_user', seller.id),
 							currency: 'CNY',
 							payment_terms: PROBE_NET30
 						}
@@ -933,9 +933,9 @@ it.live(
 				}
 			});
 			const admin = yield* t.as(t.admin);
-			const finance = t.member(['finance'], { teams: ['finance'] });
+			const crc = t.member(['crc'], { teams: ['crc'] });
 			const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-			const financeAs = yield* t.as(finance);
+			const crcAs = yield* t.as(crc);
 			const managerAs = yield* t.as(manager);
 			const instance = fixtureId('sys_integration', 'kingdee');
 			const cfg = fixture.configuration();
@@ -967,7 +967,7 @@ it.live(
 
 			// 2) Finance requests one_time release; Manager approves -> temporary bump applied (+500 limit, +15 days).
 			const releaseReq = held(
-				yield* financeAs.act({
+				yield* crcAs.act({
 					'credit_releases.update': [
 						{
 							target: yield* t.at('credit_releases', blocked.id),

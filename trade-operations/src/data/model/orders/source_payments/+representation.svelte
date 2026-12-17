@@ -13,6 +13,7 @@
 			<Field {ctx} name="invoice" />
 			<Field {ctx} name="reference" />
 			<Field {ctx} name="kind" />
+			<Field {ctx} name="offset_against" />
 			<Field {ctx} name="currency" />
 			<Field {ctx} name="amount" />
 			<Field {ctx} name="settled_on" />

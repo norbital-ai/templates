@@ -1,5 +1,38 @@
-import { model } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import { model, type Id, type Row, type WriteCtx } from '@norbital-ai/fuselage';
 import { logisticsProduct } from '../../../lib/logistics.js';
+
+const logisticsTeams = { where: { policies: { has: 'logistics' } }, fields: ['id'] } as const;
+
+const validateLogisticsHandlers = Effect.fnUntraced(function* (
+	ctx: WriteCtx<'products'>,
+	changes: readonly {
+		readonly set: { readonly logistics_handler?: Id<'sys_user'> | null | undefined };
+	}[]
+) {
+	const handlers = [
+		...new Set(changes.flatMap(({ set }) => (set.logistics_handler ? [set.logistics_handler] : [])))
+	];
+	if (!handlers.length) return;
+	const { sys_user, sys_team } = yield* ctx.query({
+		sys_user: {
+			where: { id: { in: handlers } },
+			fields: ['team', 'active'],
+			limit: handlers.length
+		},
+		sys_team: logisticsTeams
+	});
+	const isLogistics = (id: Id<'sys_user'>) =>
+		sys_user.rows.some(
+			(u: Pick<Row<'sys_user'>, 'id' | 'team' | 'active'>) =>
+				u.id === id && u.active && sys_team.rows.some((team) => team.id === u.team)
+		);
+	for (const [i, { set }] of changes.entries()) {
+		if (set.logistics_handler && !isLogistics(set.logistics_handler))
+			return yield* ctx.refuse('errors.logistics_handler', { row: i, field: 'logistics_handler' });
+	}
+});
+
 export default model('products', {
 	description: 'models.products.description',
 	record_label: 'record.name',
@@ -19,6 +52,12 @@ export default model('products', {
 		producing_area: { kind: 'text', optional: true },
 		brand: { kind: 'text', optional: true },
 		brand_en: { kind: 'text', optional: true },
+		logistics_handler: {
+			kind: 'ref',
+			to: 'sys_user',
+			optional: true,
+			where: { active: { eq: true } }
+		},
 		unit: {
 			kind: 'text',
 			optional: true
@@ -80,6 +119,30 @@ export default model('products', {
 		}
 	},
 	indexes: { search: { text: ['name', 'external_code', 'source_number'] } },
-	create: { fields: 'all' },
-	update: { fields: 'all' }
+	create: {
+		fields: [
+			'external_code',
+			'source_number',
+			'name',
+			'spec',
+			'category',
+			'producing_area',
+			'brand',
+			'brand_en',
+			'unit',
+			'currency',
+			'unit_price',
+			'tax_rate',
+			'active',
+			'source_updated_at',
+			'source'
+		]
+	},
+	update: {
+		fields: 'all',
+		transform: function* (changes, ctx) {
+			if (ctx.actor.kind !== 'system') yield* validateLogisticsHandlers(ctx, changes);
+			return changes.map(({ set }) => set);
+		}
+	}
 });

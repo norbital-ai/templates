@@ -25,6 +25,7 @@ import {
 	kingdeeWriteTarget
 } from './configuration.js';
 import { evaluateDeliveriesCredit, type DeliveryCreditVerdict } from './credit-check.js';
+import { notedLines } from './noted-invoices.js';
 import { termDueOn } from './order-batch.js';
 import {
 	columns,
@@ -271,7 +272,7 @@ SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
  CONVERT(varchar(100),line.${bill.price.rate}) AS tax_rate,CONVERT(varchar(100),line.FAmount) AS net_amount,
  CONVERT(varchar(100),line.${bill.price.tax}) AS tax_amount,CONVERT(varchar(100),line.FAllAmount) AS gross_amount,
  CONVERT(varchar(10),line.FDate,23) AS delivery_on,
- ${textId(`line.${bill.notes.packaging}`)} AS packaging${bill.notes.purchaseOrder === null ? '' : `,line.${bill.notes.purchaseOrder} AS purchase_order_no`}
+ ${textId(`line.${bill.notes.packaging}`)} AS packaging${bill.notes.purchaseOrder === null ? '' : `,line.${bill.notes.purchaseOrder} AS purchase_order_no`}${bill.direction === 'sales' ? ',line.FNote AS note' : ''}
 FROM dbo.${bill.order}Entry line LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
 WHERE line.FBrNO=@branch AND line.FInterID IN ${ids}`
 });
@@ -288,15 +289,19 @@ WHERE line.FInterID IN ${ids}`
 });
 export const testDeliveryCosts = (ctx: DatabaseContext, account: string) =>
 	readNativeRows(ctx, deliveryLineProjection(true), { account });
+/** A source column of an invoice line: a hand-entered sales line's is the one its note leads to. */
+const billedSource = (bill: Bill, native: string, noted: string) =>
+	textId(bill.direction === 'sales' ? `COALESCE(noted.${noted},line.${native})` : `line.${native}`);
 const invoiceLineProjection = (bill: Bill): NativeProjection => ({
 	sql: `
 SELECT ${padded('line.FDetailID')} AS __key,${textId('line.FInterID')} AS fid,
  ${textId('line.FDetailID')} AS detail_id,${textId('line.FEntryID')} AS entry_id,
- ${textId('line.FSourceTranType')} AS source_type,${textId('line.FSourceInterId')} AS source_fid,
- ${textId('line.FSourceEntryID')} AS source_entry,${textId('line.FItemID')} AS item_id,unit.FName AS unit,
+ ${billedSource(bill, 'FSourceTranType', 'source_type')} AS source_type,${billedSource(bill, 'FSourceInterId', 'source_fid')} AS source_fid,
+ ${billedSource(bill, 'FSourceEntryID', 'source_entry')} AS source_entry,${textId('line.FItemID')} AS item_id,unit.FName AS unit,
  CONVERT(varchar(100),line.FQty) AS quantity,CONVERT(varchar(100),line.FAmount) AS net_amount,
  CONVERT(varchar(100),CASE WHEN head.FTranType=${bill.ordinaryInvoice} THEN line.FAmount ELSE ${bill.invoiceGross} END) AS gross_amount
 FROM dbo.${bill.invoice}Entry line LEFT JOIN dbo.${bill.invoice} head ON head.FInterID=line.FInterID LEFT JOIN dbo.t_Item unit ON unit.FItemID=line.FUnitID AND unit.FItemClassID=7
+ ${bill.direction === 'sales' ? `LEFT JOIN (${notedLines}) noted ON noted.fid=line.FInterID AND noted.entry=line.FEntryID` : ''}
 WHERE line.FInterID IN ${ids}`
 });
 /** The document types a red document names when it reverses one: a return its delivery, a credit note its invoice. */
@@ -315,7 +320,13 @@ FROM dbo.${lines} red
 JOIN dbo.${lines} original ON original.FInterID=red.FSourceInterId
  AND original.FEntryID=red.FSourceEntryID
 ${kind === 'delivery' ? `JOIN dbo.ICStockBill moved ON moved.FInterID=red.FInterID AND moved.FTranType=${bill.movement}` : ''}
-WHERE red.FSourceTranType IN (${reversible(bill, kind).join(',')}) AND original.FSourceTranType=${source} AND original.FSourceInterId IN ${ids}`;
+WHERE red.FSourceTranType IN (${reversible(bill, kind).join(',')}) AND original.FSourceTranType=${source} AND original.FSourceInterId IN ${ids}${
+		bill.direction === 'sales' && directFromOrder
+			? `
+UNION
+SELECT noted.fid FROM (${notedLines}) noted WHERE noted.order_fid IN ${ids}`
+			: ''
+	}`;
 };
 const documentHeaderProjection = (
 	bill: Bill,
@@ -362,17 +373,21 @@ const familyColumns = (bill: Bill) => `${textId('head.FInterID')} AS fid,head.FB
  head.FVersionNo AS version,head.FCancellation AS cancelled,head.FChangeMark AS archive,
  CASE WHEN head.FClosed<>0 OR head.FStatus=3 THEN 1 ELSE 0 END AS closed,
  ${textId('head.FCheckerID')} AS checker,CONVERT(varchar(10),head.FCheckDate,23) AS checked_on,
+ CONVERT(varchar(10),head.FChangeDate,23) AS amended_on,
+ biller_u.FName AS biller_name,checker_u.FName AS checker_name,
  ${textId('head.FEmpID')} AS employee_id,${textId('head.FDeptID')} AS department_id,${textId(`head.${bill.party}`)} AS party_id,party.FName AS party_name,
  CONVERT(varchar(10),head.FDate,23) AS ordered_on,settlement.FNumber AS settlement,
  CONVERT(varchar(100),CAST(head.FExchangeRate AS decimal(28,10))) AS exchange_rate,
  CASE WHEN EXISTS(SELECT 1 FROM dbo.${bill.order}Entry priced WHERE priced.FBrNO=head.FBrNo AND priced.FInterID=head.FInterID AND priced.${bill.price.inclusive}<>ROUND(priced.${bill.price.inclusive},4)) THEN 0 ELSE 1 END AS tax_inclusive,
- (SELECT CASE WHEN MIN(due.FDate)=MAX(due.FDate) THEN CONVERT(varchar(10),MIN(due.FDate),23) END FROM dbo.${bill.order}Entry due WHERE due.FBrNO=head.FBrNo AND due.FInterID=head.FInterID) AS delivery_on,
+ (SELECT CONVERT(varchar(10),MAX(due.FDate),23) FROM dbo.${bill.order}Entry due WHERE due.FBrNO=head.FBrNo AND due.FInterID=head.FInterID) AS delivery_on,
  ${bill.notes.customerOrder === null ? 'NULL' : `NULLIF(head.${bill.notes.customerOrder},'${NO_CUSTOMER_PO}')`} AS customer_po_no,
  CONVERT(varchar(18),CONVERT(binary(8),head.FOperDate),1) AS rowversion
 FROM dbo.${bill.order} head
  LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=head.FCurrencyID
  LEFT JOIN dbo.${bill.parties} party ON party.FItemID=head.${bill.party}
- LEFT JOIN dbo.t_Settle settlement ON settlement.FItemID=head.FSettleID`;
+ LEFT JOIN dbo.t_Settle settlement ON settlement.FItemID=head.FSettleID
+ LEFT JOIN dbo.t_User biller_u ON biller_u.FUserID=head.FBillerID
+ LEFT JOIN dbo.t_User checker_u ON checker_u.FUserID=head.FCheckerID`;
 /** Keep both indexed columns native. KIS stores SO UUIDs as GUIDs and PO correlations as text. */
 export const familyProjection =
 	(bill: Bill) =>
@@ -561,6 +576,10 @@ export const kingdeeOrder = (family: SourceFamily, direction: Direction = 'sales
 		version: text(header, 'version'),
 		status: sourceStatus(header),
 		closed: header['closed'] != null && flag(header, 'closed'),
+		checked_on: sourceDate(header, 'checked_on'),
+		biller: nullableText(header, 'biller_name'),
+		checker: nullableText(header, 'checker_name'),
+		amended_on: sourceDate(header, 'amended_on'),
 		exchange_rate: columns(header).decimalText('exchange_rate'),
 		// Kingdee's clerks enter the price with its tax: without it only where that price is the one it computed
 		tax_inclusive: flag(header, 'tax_inclusive'),
@@ -596,7 +615,8 @@ export const kingdeeOrder = (family: SourceFamily, direction: Direction = 'sales
 						line['packaging'] == null || !flag(line, 'packaging')
 							? null
 							: exactId(line, 'packaging'),
-					purchase_order_no: nullableText(line, 'purchase_order_no')
+					purchase_order_no: nullableText(line, 'purchase_order_no'),
+					note: nullableText(line, 'note')
 				};
 			})
 			.sort((a, b) => Number(a.entry) - Number(b.entry))
@@ -643,6 +663,7 @@ const ownedFields = [
 	'currency',
 	'tax_inclusive',
 	'trade',
+	'estimated_delivery_date',
 	'updated_at',
 	'line_count',
 	'revision'
@@ -1513,7 +1534,7 @@ const missingDraftOrdersArm = `UNION ALL
 SELECT n.value('@d','varchar(20)') AS direction,
  LEFT(n.value('@d','varchar(20)'),1)+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),n.value('@f','int')),20) AS __key,
  CONVERT(varchar(30),n.value('@f','int')) AS fid,@branch AS branch,NULL AS uuid,NULL AS reference,NULL AS currency,
- '000' AS version,1 AS cancelled,0 AS archive,0 AS closed,'0' AS checker,NULL AS checked_on,NULL AS employee_id,
+ '000' AS version,1 AS cancelled,0 AS archive,0 AS closed,'0' AS checker,NULL AS checked_on,NULL AS amended_on,NULL AS biller_name,NULL AS checker_name,NULL AS employee_id,
  NULL AS department_id,NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS tax_inclusive,NULL AS delivery_on,NULL AS customer_po_no,NULL AS rowversion
 FROM @ids.nodes('/ids/r') AS watched(n)
 WHERE (n.value('@d','varchar(20)')='sales' AND NOT EXISTS (SELECT 1 FROM dbo.SEOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int') AND h.FChangeMark=0))
@@ -1564,6 +1585,11 @@ ${directions
  WHERE line.FSourceTranType=${movement} AND delivery.FSourceTranType=${type} AND ${where}
  UNION SELECT '${direction}',line.FSourceInterId FROM dbo.${moved} ${lines}
  WHERE line.FSourceTranType=${type} AND ${where}`
+				)
+				.concat(
+					direction === 'sales'
+						? ` UNION SELECT '${direction}',noted.order_fid FROM dbo.${moved} JOIN (${notedLines}) noted ON noted.fid=${invoiceId} WHERE ${where}`
+						: []
 				)
 				.join('\n');
 		return ` SELECT '${direction}' AS direction,line.FSourceInterId AS fid FROM dbo.ICStockBill head JOIN dbo.ICStockBillEntry line ON line.FInterID=head.FInterID
@@ -1847,9 +1873,9 @@ export const readTransactions = Effect.fnUntraced(function* (
 				]);
 			})
 		: Effect.succeed('');
-	// Revisit linked invoices once when upgrading the date basis or changing fallback terms.
+	// Revisit linked invoices once when changing fallback terms, or where the cursor predates hand-entered ones.
 	const rules = yield* kingdeeSettlementRules(ctx.configuration);
-	const schedule = 'schedule:' + hash(rules) + ':';
+	const schedule = 'noted:' + hash(rules) + ':';
 	const graph = yield* readOrderGraph(
 		directions,
 		instance,
@@ -1911,6 +1937,9 @@ export const readTransactions = Effect.fnUntraced(function* (
 	const known = existing.rows.map((row) => row.erp_id);
 	// Only derive a date if no posted schedule or applicable ledger date exists.
 	const delivered = new Map(graph.deliveries.map((document) => [document.fid, document.issuedOn]));
+	const deliveryNames = new Map(
+		graph.deliveries.map((document) => [document.fid, document.reference])
+	);
 	const dueOf = (document: SalesDocument) => {
 		if (document.dueOn !== null) return document.dueOn;
 		const rule = document.terms ? rules[document.terms.code] : undefined;
@@ -1983,6 +2012,7 @@ export const readTransactions = Effect.fnUntraced(function* (
 				string,
 				{
 					order_line_id: string;
+					delivery: string | null;
 					product_name: string;
 					unit: string;
 					quantity: BigDecimal.BigDecimal;
@@ -1991,7 +2021,12 @@ export const readTransactions = Effect.fnUntraced(function* (
 				}
 			>();
 			for (const line of document.lines) {
-				const identity = `${line.localLine.id}/${line.lotNumber ?? ''}`;
+				const billed =
+					kind === 'invoice' && line.upstream && line.upstream.kind !== 'order'
+						? deliveryNames.get(line.upstream.fid)
+						: undefined;
+				const delivery = billed && line.upstream ? `${billed}/${line.upstream.entryId}` : null;
+				const identity = `${line.localLine.id}/${line.lotNumber ?? ''}/${delivery ?? ''}`;
 				const previous = items.get(identity);
 				if (
 					previous &&
@@ -2001,9 +2036,9 @@ export const readTransactions = Effect.fnUntraced(function* (
 						'FEntryID',
 						'Grouped source document rows disagree on their order line or unit'
 					);
-				// A merged invoice can contain several deliveries of the same order line and lot.
 				items.set(identity, {
 					order_line_id: line.localLine.id,
+					delivery,
 					product_name: line.localLine.product_name,
 					unit: line.unit,
 					quantity: previous ? BigDecimal.sum(previous.quantity, line.quantity) : line.quantity,

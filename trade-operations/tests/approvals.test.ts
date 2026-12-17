@@ -192,9 +192,10 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				yield* rule('approve');
 				const order = committed(
 					'orders',
-					yield* manager.act({
+					yield* admin.act({
 						'orders.create': [
 							{
+								contract_remarks: 'Below floor',
 								direction: 'sales',
 								party: CUSTOMER,
 								owner: fixtureId('sys_user', seller.id),
@@ -268,15 +269,35 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					})
 				);
 				yield* rule('approve');
-				// Commercial manager creates directly without waiting for approval
+				// Commercial manager creates their own SO directly without waiting for approval,
+				// but cannot create an SO owned by another salesperson.
+				expect(
+					yield* Effect.flip(
+						manager.act({
+							'orders.create': [
+								{
+									contract_remarks: 'Other rep SO',
+									direction: 'sales',
+									party: CUSTOMER,
+									owner: fixtureId('sys_user', seller.id),
+									warehouse: west,
+									currency: 'CNY',
+									tax_inclusive: false,
+									payment_terms: NET30,
+									lines: [{ product: PRODUCT, quantity: '4000', unit_price: '25', tax_rate: '13' }]
+								}
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
 				const aboveId = committed(
 					'orders',
 					yield* manager.act({
 						'orders.create': [
 							{
+								contract_remarks: 'Above tonne floor',
 								direction: 'sales',
 								party: CUSTOMER,
-								owner: fixtureId('sys_user', seller.id),
 								warehouse: west,
 								currency: 'CNY',
 								tax_inclusive: false,
@@ -349,6 +370,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 						sales.act({
 							'orders.create': [
 								{
+									contract_remarks: 'Incompatible unit floor',
 									direction: 'sales',
 									party: CUSTOMER,
 									owner: fixtureId('sys_user', seller.id),
@@ -364,6 +386,181 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.unit_mismatch' });
 
 				yield* rule('warn');
+			})
+	);
+
+	test.effect(
+		'unlinked SO and PO edits require manager approval, while manager cannot edit or link another salesperson’s SO',
+		() =>
+			Effect.gen(function* () {
+				const { t, seller, sales, manager } = yield* people;
+				const buyer = yield* t.as(t.member(['procurement'], { teams: ['procurement'] }));
+				// Sales creates an SO -> manager approves
+				const createReq = held(
+					yield* sales.act({
+						'orders.create': [
+							{
+								contract_remarks: 'Unlinked approval SO',
+								direction: 'sales',
+								party: CUSTOMER,
+								owner: fixtureId('sys_user', seller.id),
+								currency: 'SGD',
+								payment_terms: NET30,
+								lines: [{ product: PRODUCT, quantity: '10', unit_price: '10', tax_rate: '9' }]
+							}
+						]
+					})
+				);
+				yield* manager.approvals.decide(createReq, { decision: 'approve' });
+				const created = (yield* sales.query({
+					orders: {
+						where: { contract_remarks: { eq: 'Unlinked approval SO' } },
+						fields: ['id', 'linked']
+					}
+				})).orders.rows[0];
+				if (!created) throw new Error('Expected approved SO');
+				const createdLine = (yield* sales.query({
+					order_lines: { where: { order: { eq: created.id } }, fields: ['id'] }
+				})).order_lines.rows[0];
+				if (!createdLine) throw new Error('Expected approved SO line');
+
+				// Item 12: Editing an UNLINKED SO header or lines still requires manager approval
+				const unlinkedHeaderEdit = held(
+					yield* sales.act({
+						'orders.update': [
+							{
+								target: yield* t.at('orders', created.id),
+								set: { contract_remarks: 'Changed before link' }
+							}
+						]
+					})
+				);
+				yield* manager.approvals.decide(unlinkedHeaderEdit, { decision: 'approve' });
+
+				const unlinkedLineEdit = held(
+					yield* sales.act({
+						'order_lines.update': [
+							{ target: yield* t.at('order_lines', createdLine.id), set: { quantity: '15' } }
+						]
+					})
+				);
+				yield* manager.approvals.decide(unlinkedLineEdit, { decision: 'approve' });
+
+				const unlinkedLineAdd = held(
+					yield* sales.act({
+						'order_lines.create': [
+							{
+								order: created.id,
+								product: PRODUCT,
+								quantity: '5',
+								unit_price: '10',
+								tax_rate: '9'
+							}
+						]
+					})
+				);
+				yield* manager.approvals.decide(unlinkedLineAdd, { decision: 'approve' });
+				const extraLine = (yield* sales.query({
+					order_lines: {
+						where: { order: { eq: created.id }, id: { ne: createdLine.id } },
+						fields: ['id']
+					}
+				})).order_lines.rows[0];
+				if (!extraLine) throw new Error('Expected extra SO line');
+
+				const unlinkedLineDelete = held(
+					yield* sales.act({
+						'order_lines.delete': [{ target: yield* t.at('order_lines', extraLine.id) }]
+					})
+				);
+				yield* manager.approvals.decide(unlinkedLineDelete, { decision: 'approve' });
+
+				// Item 5: Manager cannot edit, add/edit/delete lines on, or link another salesperson's SO
+				expect(
+					yield* Effect.flip(
+						manager.act({
+							'orders.update': [
+								{
+									target: yield* t.at('orders', created.id),
+									set: { contract_remarks: 'Manager hijack' }
+								}
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+				expect(
+					yield* Effect.flip(
+						manager.act({
+							'orders.update': [
+								{ target: yield* t.at('orders', created.id), set: { linked: true } }
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+				expect(
+					yield* Effect.flip(
+						manager.act({
+							'order_lines.update': [
+								{ target: yield* t.at('order_lines', createdLine.id), set: { quantity: '99' } }
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+
+				// Manager CAN create, edit, and link their OWN SO
+				const ownSo = committed(
+					'orders',
+					yield* manager.act({
+						'orders.create': [
+							{
+								contract_remarks: 'Manager own SO',
+								direction: 'sales',
+								party: CUSTOMER,
+								currency: 'SGD',
+								payment_terms: NET30,
+								lines: [{ product: PRODUCT, quantity: '5', unit_price: '10', tax_rate: '9' }]
+							}
+						]
+					})
+				);
+				committed(
+					'orders',
+					yield* manager.act({
+						'orders.update': [{ target: yield* t.at('orders', ownSo), set: { linked: true } }]
+					})
+				);
+
+				// Item 12: Unlinked PO edits also require manager approval
+				const poCreate = held(
+					yield* buyer.act({
+						'orders.create': [
+							{
+								contract_remarks: 'Unlinked approval PO',
+								direction: 'purchasing',
+								party: SUPPLIER,
+								currency: 'SGD',
+								payment_terms: NET30,
+								lines: [{ product: PRODUCT, quantity: '8', unit_price: '3', tax_rate: '9' }]
+							}
+						]
+					})
+				);
+				yield* manager.approvals.decide(poCreate, { decision: 'approve' });
+				const po = (yield* buyer.query({
+					orders: { where: { contract_remarks: { eq: 'Unlinked approval PO' } }, fields: ['id'] }
+				})).orders.rows[0];
+				if (!po) throw new Error('Expected approved PO');
+				const unlinkedPoEdit = held(
+					yield* buyer.act({
+						'orders.update': [
+							{
+								target: yield* t.at('orders', po.id),
+								set: { contract_remarks: 'Edited before PO link' }
+							}
+						]
+					})
+				);
+				yield* manager.approvals.decide(unlinkedPoEdit, { decision: 'approve' });
 			})
 	);
 });

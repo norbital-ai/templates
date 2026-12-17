@@ -12,7 +12,8 @@ export default policy({
 			'kingdee_order_status',
 			'overdue_receivables',
 			'receivables_aging',
-			'payables_aging'
+			'payables_aging',
+			'ping_stock_holder'
 		]
 	},
 	grants: {
@@ -38,15 +39,17 @@ export default policy({
 		},
 		settlements: { read: true },
 		packagings: { read: true },
+		brand_logistics: { read: true },
 		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { read: true },
 		credit_controls: { read: true },
+		stock_balance_history: { read: true },
 		credit_snapshots: { read: true },
 		credit_releases: {
 			read: { history: true },
 			update: {
-				fields: ['approval_status', 'route', 'proposed_limit', 'reason'],
+				fields: ['approval_status', 'route', 'proposed_limit', 'reason', 'ageing_note'],
 				verdict: function* (changes, ctx) {
 					const invalid = changes.findIndex(
 						({ before, after }) =>
@@ -56,7 +59,7 @@ export default policy({
 					);
 					return invalid >= 0
 						? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
-						: yield* review(ctx, 'manager');
+						: yield* review(ctx, 'crc', 'manager');
 				}
 			}
 		},
@@ -65,7 +68,19 @@ export default policy({
 		commission_rules: { read: true },
 		sys_user: { read: true },
 		orders: { read: { history: true } },
-		order_lines: { read: { history: true } },
+		order_groups: {
+			outputs: {
+				default: { history: true },
+				schedule: { where: { order: { is: { active: { eq: true } } } } }
+			}
+		},
+		order_lines: {
+			outputs: {
+				default: { history: true },
+				schedule: { where: { order: { is: { active: { eq: true } } } } }
+			}
+		},
+		order_amendments: { read: { history: true } },
 		order_files: { read: { history: true } },
 		activities: { read: { history: true }, create: {}, update: {} },
 		contacts: {

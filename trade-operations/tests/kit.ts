@@ -30,6 +30,7 @@ export function committed<C extends ModelName>(model: C, outcome: NativeActAnswe
 /** The models the `kingdee` sync reads. */
 export type Synced =
 	| 'orders'
+	| 'order_groups'
 	| 'order_lines'
 	| 'parties'
 	| 'products'

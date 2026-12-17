@@ -2715,6 +2715,32 @@
 					"kind": "instant"
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"owner",
+						"updated_at",
+						"id"
+					],
+					"where": {
+						"archived_at": {
+							"is_null": true
+						},
+						"envoy": {
+							"is_null": true
+						},
+						"integration": {
+							"is_null": true
+						},
+						"parent": {
+							"is_null": true
+						},
+						"run": {
+							"is_null": true
+						}
+					}
+				}
+			],
 			"key": "text",
 			"record_label": "record.title"
 		},
@@ -3395,6 +3421,22 @@
 			},
 			"identity": "seq",
 			"indexes": [
+				{
+					"on": [
+						"created_at"
+					],
+					"where": {
+						"meta": {
+							"contains": {
+								"learned": {},
+								"tag": "reply"
+							}
+						},
+						"role": {
+							"eq": "assistant"
+						}
+					}
+				},
 				{
 					"on": [
 						"conversation",

@@ -86,6 +86,10 @@ type WireAgingRow =
 			readonly kingdee_due_on?: PlainDate | null;
 			readonly settlement?: string | null;
 			readonly delivered_on?: PlainDate | null;
+			readonly linked_contact_id?: string | null;
+			readonly standalone?: boolean | null;
+			readonly offsets?:
+				readonly { readonly target_contact_id: string; readonly amount: string }[] | null;
 			readonly bucket: 'not_due' | '1_30' | '31_60' | '61_90' | 'over_90' | 'undated';
 	  })
 	| (WireAgingBase & {
@@ -129,6 +133,9 @@ function normalizeAgingRow(row: WireAgingRow): AgingDetail {
 				kingdee_due_on: row.kingdee_due_on ?? null,
 				settlement: row.settlement ?? null,
 				delivered_on: row.delivered_on ?? null,
+				...(row.linked_contact_id ? { linked_contact_id: row.linked_contact_id } : {}),
+				...(row.standalone ? { standalone: true } : {}),
+				...(row.offsets?.length ? { offsets: row.offsets } : {}),
 				bucket: row.bucket
 			}
 		: {

@@ -3,6 +3,17 @@ import { BigDecimal, DateTime } from 'effect';
 
 export const earliestReceivablesCutoff = '2024-12-31';
 
+export const contactOffsetShape = {
+	kind: 'object',
+	fields: {
+		on: { kind: 'date' },
+		target_contact_id: { kind: 'text' },
+		amount: { kind: 'text' }
+	},
+	optional: true,
+	many: true
+} as const;
+
 export const receivableEntries = {
 	kind: 'json',
 	shape: {
@@ -20,12 +31,18 @@ export const receivableEntries = {
 			settlement: { kind: 'text', optional: true },
 			delivered_on: { kind: 'date', optional: true },
 			order_number: { kind: 'text', optional: true },
+			// Original invoice contact reversed by a red credit note (ICSaleEntry.FSourceInterID -> t_RP_Contact.FID)
+			linked_contact_id: { kind: 'text', optional: true },
+			// True for invoices entered with no upstream DO or invoice (e.g. standalone VAT replacement invoices)
+			standalone: { kind: 'bool', optional: true },
 			remaining: { kind: 'text' },
 			settlements: {
 				kind: 'object',
 				fields: { on: { kind: 'date' }, amount: { kind: 'text' } },
 				many: true
-			}
+			},
+			// Recorded invoice-to-invoice offsets (t_rp_CheckEntry FType=3, FType_SRC=3) on credit notes
+			offsets: contactOffsetShape
 		}
 	},
 	many: true
@@ -46,6 +63,13 @@ export function projectRecentEntries<
 	E extends {
 		readonly remaining: string;
 		readonly settlements: readonly { readonly on: PlainDate; readonly amount: string }[];
+		readonly offsets?:
+			| readonly {
+					readonly on: PlainDate;
+					readonly target_contact_id: string;
+					readonly amount: string;
+			  }[]
+			| null;
 	}
 >(entries: readonly E[], cutoff: PlainDate): E[] {
 	const out: E[] = [];
@@ -53,7 +77,11 @@ export function projectRecentEntries<
 		const open = !BigDecimal.isZero(BigDecimal.fromStringUnsafe(entry.remaining));
 		const recentSettlements = entry.settlements.filter((settlement) => settlement.on > cutoff);
 		if (!open && recentSettlements.length === 0) continue;
-		out.push({ ...entry, settlements: recentSettlements });
+		out.push({
+			...entry,
+			settlements: recentSettlements,
+			...(entry.offsets ? { offsets: entry.offsets.filter((offset) => offset.on > cutoff) } : {})
+		});
 	}
 	return out;
 }

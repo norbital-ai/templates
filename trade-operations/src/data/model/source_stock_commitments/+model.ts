@@ -25,6 +25,7 @@ export default model('source_stock_commitments', {
 						fields: {
 							reference: { kind: 'text' },
 							order_id: { kind: 'text', optional: true },
+							delivery_on: { kind: 'date', optional: true },
 							quantity: { kind: 'text' }
 						}
 					}

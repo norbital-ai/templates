@@ -242,6 +242,7 @@
 			const relatedOwed = BigDecimal.sumAll(
 				rows.filter((row) => row.related_party).map((row) => BigDecimal.fromStringUnsafe(row.owed))
 			);
+			const unaged = BigDecimal.sumAll(rows.map((row) => BigDecimal.fromStringUnsafe(row.unaged)));
 			return {
 				currency,
 				figures: [
@@ -254,6 +255,9 @@
 						: []),
 					...(relation === 'all' && BigDecimal.isPositive(relatedOwed)
 						? [{ field: 'related_receivable' as const, value: BigDecimal.format(relatedOwed) }]
+						: []),
+					...(BigDecimal.isPositive(unaged)
+						? [{ field: 'unaged' as const, value: BigDecimal.format(unaged) }]
 						: [])
 				]
 			};
@@ -316,6 +320,7 @@
 	const daysKind: Kind = { kind: 'int', optional: true };
 	const money = <
 		F extends
+			| 'unaged'
 			| 'owed'
 			| 'in_credit'
 			| 'balance'
@@ -395,7 +400,11 @@
 						</dd>
 					</div>
 				{/each}
-			</ReportTotals>
+			</ReportTotals>{#if total.figures.some((f) => f.field === 'unaged')}<p
+					class="text-sm text-muted-foreground"
+				>
+					{ctx.t('reports.aging.unaged_help')}
+				</p>{/if}
 		{/each}
 	</Stack>
 {/snippet}
@@ -407,6 +416,7 @@
 		money('in_credit'),
 		...(estimated ? [money('estimated_balance')] : []),
 		...agingBuckets.filter(field=>field!=='undated'||entryRows.some(row=>row.bucket==='undated')).map((field) => money(field)),
+		...(nonZero(shownCustomers, (row) => row.unaged) ? [money('unaged')] : []),
 		{
 			field: 'oldest_overdue',
 			label: ctx.t('reports.aging.oldest_overdue'),
@@ -433,7 +443,8 @@
 			'1_30': sum_money(ctx.t('reports.aging.1_30')),
 			'31_60': sum_money(ctx.t('reports.aging.31_60')),
 			'61_90': sum_money(ctx.t('reports.aging.61_90')),
-			over_90: sum_money(ctx.t('reports.aging.over_90'))
+			over_90: sum_money(ctx.t('reports.aging.over_90')),
+			unaged: sum_money(ctx.t('reports.aging.unaged'))
 		}}
 		on_open={(row) => {
 			customer = {

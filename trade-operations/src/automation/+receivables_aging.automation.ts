@@ -30,6 +30,17 @@ const agingRowShape = {
 			kingdee_due_on: { kind: 'date', optional: true },
 			settlement: { kind: 'text', optional: true },
 			delivered_on: { kind: 'date', optional: true },
+			linked_contact_id: { kind: 'text', optional: true },
+			standalone: { kind: 'bool', optional: true },
+			offsets: {
+				kind: 'object',
+				fields: {
+					target_contact_id: { kind: 'text' },
+					amount: { kind: 'text' }
+				},
+				optional: true,
+				many: true
+			},
 			bucket: { kind: 'enum', values: ['not_due', '1_30', '31_60', '61_90', 'over_90', 'undated'] }
 		},
 		unapplied: {

@@ -35,7 +35,7 @@ export type AssetMappingRef = {
 	readonly confidence?: string | null;
 	readonly cleanup_note?: string | null;
 	readonly picture?: FileRef | null;
-	readonly $approval?: { readonly request_id: string } | null;
+	readonly $approval?: { readonly request_id: string; readonly revision: number } | null;
 	readonly item_id: {
 		readonly id: Id<'item_matrix'>;
 		readonly code: string;

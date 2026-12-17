@@ -497,16 +497,18 @@ test.live('a domestic delivery date prints and foreign fields cannot be stored o
 	Effect.gen(function* () {
 		const t = yield* syncWorkspace();
 		const { as, order } = yield* draftWithLine(t);
-		const trade = {
-			kind: 'domestic',
-			delivery_date: PlainDate.make('2026-11-09')
-		} as const;
+		const trade = { kind: 'domestic' } as const;
+		const deliveryDate = PlainDate.make('2026-11-09');
 		yield* as.act({
 			'orders.update': [
-				{ target: yield* t.at('orders', order), set: { trade, delivery_address: 'Gate 2' } }
+				{
+					target: yield* t.at('orders', order),
+					set: { trade, estimated_delivery_date: deliveryDate, delivery_address: 'Gate 2' }
+				}
 			]
 		});
 		expect((yield* orderOf(as, order))?.trade).toEqual(trade);
+		expect((yield* orderOf(as, order))?.estimated_delivery_date).toBe(deliveryDate);
 		yield* as.act({
 			'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 		});

@@ -247,10 +247,12 @@ const setup = Effect.fnUntraced(function* () {
 	const seller = t.member(['sales'], { teams: ['sales'] });
 	const manager = t.member(['manager'], { teams: ['commercial_managers'] });
 	const finance = t.member(['finance'], { teams: ['finance'] });
+	const crc = t.member(['crc'], { teams: ['crc'] });
 	const logistics = t.member(['logistics'], { teams: ['logistics'] });
 	const salesAs = yield* t.as(seller);
 	const managerAs = yield* t.as(manager);
 	const financeAs = yield* t.as(finance);
+	const crcAs = yield* t.as(crc);
 	const logisticsAs = yield* t.as(logistics);
 
 	const instance = fixtureId('sys_integration', 'kingdee');
@@ -301,10 +303,12 @@ const setup = Effect.fnUntraced(function* () {
 		seller,
 		manager,
 		finance,
+		crc,
 		logistics,
 		salesAs,
 		managerAs,
 		financeAs,
+		crcAs,
 		logisticsAs,
 		read,
 		notices,
@@ -478,6 +482,7 @@ it.live(
 				yield* s.admin.act({
 					'orders.create': [
 						{
+							contract_remarks: 'Credit release order',
 							direction: 'sales',
 							party,
 							owner: fixtureId('sys_user', s.seller.id),
@@ -627,7 +632,7 @@ it.live(
 				)
 			).toMatchObject({ _tag: 'ActRefused', key: 'errors.credit_proposed_limit' });
 
-			// Sales requests one-time special release -> held for 2-step approval (commercial_managers -> finance)
+			// Sales requests one-time special release -> held for 2-step approval (crc -> commercial_managers)
 			const reqId = held(
 				yield* s.salesAs.act({
 					'credit_releases.update': [
@@ -642,11 +647,11 @@ it.live(
 					]
 				})
 			);
-			// Requester cannot approve own request; Finance cannot jump Step 1 before Commercial Manager
+			// Requester cannot approve own request; Sales Manager cannot jump Step 1 before CRC
 			yield* Effect.flip(s.salesAs.approvals.decide(reqId, { decision: 'approve' }));
-			yield* Effect.flip(s.financeAs.approvals.decide(reqId, { decision: 'approve' }));
+			yield* Effect.flip(s.managerAs.approvals.decide(reqId, { decision: 'approve' }));
+			yield* s.crcAs.approvals.decide(reqId, { decision: 'approve' });
 			yield* s.managerAs.approvals.decide(reqId, { decision: 'approve' });
-			yield* s.financeAs.approvals.decide(reqId, { decision: 'approve' });
 			yield* s.t.run_due();
 
 			const approved = firstRow((yield* s.read()).credit_releases.rows);
@@ -655,12 +660,12 @@ it.live(
 				route: 'one_time',
 				approved_content_hash: blocked.content_hash
 			});
-			// Notifications reached Finance, Logistics and the order's salesperson on approval
+			// Notifications reached CRC, Finance, Logistics and the order's salesperson on approval
 			const approvedNotices = (yield* s.notices()).filter(
 				(n) => n.title === 'Credit release approved: XOUT-BLK-2'
 			);
 			expect(approvedNotices.map((n) => n.member).sort()).toEqual(
-				[s.finance.id, s.logistics.id, s.seller.id].sort()
+				[s.crc.id, s.finance.id, s.logistics.id, s.seller.id].sort()
 			);
 
 			// Tick 1 after KIS audit BEFORE t_Log arrives: 1-tick grace stamps audit_seen_at without closing
@@ -753,7 +758,7 @@ it.live(
 					]
 				})
 			);
-			yield* s.financeAs.approvals.decide(req, { decision: 'approve' });
+			yield* s.crcAs.approvals.decide(req, { decision: 'approve' });
 			expect(firstRow((yield* s.read()).credit_releases.rows).status).toBe('approved');
 
 			// Clerk edits DO amount in KIS (500 -> 900, oper_date bumps) -> prior approval invalidates in-place on the single DO record
@@ -851,7 +856,7 @@ it.live(
 				(n) => n.title === 'Unapproved Kingdee credit release: XOUT-DIRECT-2'
 			);
 			expect(bypassNotices.map((n) => n.member).sort()).toEqual(
-				[s.finance.id, s.manager.id].sort()
+				[s.crc.id, s.finance.id, s.manager.id].sort()
 			);
 		})
 );
@@ -992,7 +997,7 @@ it.live(
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 
-			// Approve XOUT-CLR-3 (manager -> finance)
+			// Approve XOUT-CLR-3 (manager -> crc)
 			const req = held(
 				yield* s.managerAs.act({
 					'credit_releases.update': [
@@ -1003,7 +1008,7 @@ it.live(
 					]
 				})
 			);
-			yield* s.financeAs.approvals.decide(req, { decision: 'approve' });
+			yield* s.crcAs.approvals.decide(req, { decision: 'approve' });
 
 			// 1) Customer pays 500 -> XOUT-PAY-1 (300 + 500 <= 1000) clears while still unaudited
 			// 2) XOUT-DEL-2 is deleted in KIS -> withdraws
@@ -1354,7 +1359,7 @@ it.live(
 				'XOUT-ORG-CLR'
 			]);
 
-			// Approve XOUT-ORG-APP (manager -> finance)
+			// Approve XOUT-ORG-APP (manager -> crc)
 			const appRow = opened.find((r) => r.bill_number === 'XOUT-ORG-APP');
 			if (!appRow) throw new Error('Expected XOUT-ORG-APP');
 			const req = held(
@@ -1367,7 +1372,7 @@ it.live(
 					]
 				})
 			);
-			yield* s.financeAs.approvals.decide(req, { decision: 'approve' });
+			yield* s.crcAs.approvals.decide(req, { decision: 'approve' });
 
 			// In Kingdee:
 			// - XOUT-ORG-APP (approved) audits while over limit -> released
@@ -1632,9 +1637,9 @@ it.live(
 
 			const admin = yield* t.as(t.admin);
 			const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-			const finance = t.member(['finance'], { teams: ['finance'] });
+			const crc = t.member(['crc'], { teams: ['crc'] });
 			const managerAs = yield* t.as(manager);
-			const financeAs = yield* t.as(finance);
+			const crcAs = yield* t.as(crc);
 			const instance = fixtureId('sys_integration', 'kingdee');
 			const configuration = {
 				...fixture.configuration(),
@@ -1711,7 +1716,7 @@ it.live(
 					]
 				})
 			);
-			yield* financeAs.approvals.decide(reqBump, { decision: 'approve' });
+			yield* crcAs.approvals.decide(reqBump, { decision: 'approve' });
 			yield* t.deliver();
 
 			expect(writes.filter((w) => w.kind === 'temp_apply')).toHaveLength(1);
@@ -1769,7 +1774,7 @@ it.live(
 					]
 				})
 			);
-			yield* financeAs.approvals.decide(reqPerm, { decision: 'approve' });
+			yield* crcAs.approvals.decide(reqPerm, { decision: 'approve' });
 			yield* t.deliver();
 
 			expect(writes.filter((w) => w.kind === 'permanent')).toHaveLength(1);
@@ -1844,6 +1849,7 @@ it.live(
 				yield* s.admin.act({
 					'orders.create': [
 						{
+							contract_remarks: 'Linked delivery order',
 							direction: 'sales',
 							party,
 							owner: fixtureId('sys_user', s.seller.id),
@@ -2026,7 +2032,7 @@ it.live(
 					]
 				})
 			);
-			yield* s.financeAs.approvals.decide(req, { decision: 'approve' });
+			yield* s.crcAs.approvals.decide(req, { decision: 'approve' });
 			expect((yield* readDo()).credit_releases.rows).toMatchObject([
 				{
 					id: first.id,

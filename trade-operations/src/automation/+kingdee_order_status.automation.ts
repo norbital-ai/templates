@@ -58,6 +58,28 @@ export default automation({
 		)
 			return yield* ctx.refuse('errors.kingdee_status_order_unlinked');
 
+		// Managers may only transition Kingdee status on their own sales orders (or POs); Finance/Admin remain unrestricted.
+		if (
+			order.direction === 'sales' &&
+			ctx.trigger.kind === 'person' &&
+			ctx.trigger.actor.kind === 'member' &&
+			!ctx.trigger.actor.admin &&
+			order.owner !== ctx.trigger.actor.id
+		) {
+			const teams = ctx.trigger.actor.teams;
+			const { sys_team } = teams.length
+				? yield* ctx.query({
+						sys_team: {
+							where: { id: { in: [...teams] } },
+							fields: ['policies'],
+							limit: teams.length
+						}
+					})
+				: { sys_team: { rows: [] } };
+			const isFinance = sys_team.rows.some((team) => team.policies.includes('finance'));
+			if (!isFinance) return yield* ctx.refuse('errors.manager_own_so_only');
+		}
+
 		const validTransition =
 			input.action === 'approve' || input.action === 'void'
 				? order.kingdee.status === 'draft' && !order.kingdee.closed

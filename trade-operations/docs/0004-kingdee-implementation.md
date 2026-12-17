@@ -184,11 +184,17 @@ No document links or PDFs are fabricated from SQL rows. Unaudited deliveries syn
 draft again. An unaudited invoice waits; one un-audited after it was read is held for review, and what was read stays.
 Discovery returns only distinct document IDs. The reader then verifies headers and loads the
 complete lines of issued documents. A header missing after discovery fails that observation.
-An invoice may merge multiple deliveries of the same order line/lot; its local items aggregate
-quantity and net amount while financial facts retain exact upstream lineage. A document that also covers other orders,
-or lines of no order, gives each order here its own lines.
+An invoice may merge multiple deliveries of the same order line and lot; each of its items names the delivery it
+bills (`<document>/<entry>`), and Sales Analysis follows a delivery to its invoices by that name. A document that also
+covers other orders, or lines of no order, gives each order here its own lines.
 A credit note that names the invoice it reverses rather than a delivery (how a month-end estimate is
 taken back once the real invoice is issued) is read through that invoice, onto the same delivery lines.
+The VAT invoice that replaces the estimate is entered by hand and names no source document
+(`ICSaleEntry.FSourceTranType` 0): its line note is the SO number, with `-NN` the SO's NNth delivery. `noted-invoices.ts`
+reads that note as the line's source where the SO is the invoice customer's own and one delivery, or one order line, fits
+its product and quantity. Any other note leaves the line in account-wide reports only. KIS offsets the credit note
+against the replacement and leaves the estimate to take the cash, so an order shows the true billing only with all three;
+a `source_payments` offset names the document it was settled against (`offset_against`).
 An ordinary invoice (普通发票, type 86 or 76) bills like a VAT one; its lines carry no amount with tax, so their
 `FAmount` is the total. A purchase invoice's total is its net plus tax. A warehouse transfer (type 41) made from a receipt names it as a return does and is not read.
 An amended SO or PO archives the version it replaces (`FChangeMark=1`) under the same bill number.
@@ -236,12 +242,12 @@ Account-wide Aging uses `t_RP_Contact.FRemainAmount` in the verified base curren
 AR contact ID, customer and business date, and for an invoice its settlement method (`t_Settle`)
 and first delivery date, which the entries view shows. It restores past balances by adding signed
 `t_RP_NewCheckInfo` movements dated after the selected cutoff. Cutoffs start on 31 December 2024. Open and recently settled invoice and receipt positions include opening invoices, credit
-notes and unapplied cash. An invoice whose settlement method has a rule falls due by it; for any other the reader
-chooses the earliest open plan date, then the last plan date, then the AR contact date.
+notes and unapplied cash. An invoice falls due by its earliest open plan date, then the last plan date, then the AR
+contact date; only one with none of them falls due by its settlement method's rule.
 
 The first read, and one after the account, base currency or exclusions change, lists the kept ledger
 whole in bounded pages and publishes it only if a second checkpoint matches the first. After that the
-ledger is kept current an open item at a time. Each hourly run asks one checkpoint: the rowversion
+ledger is kept current an open item at a time. Each run asks one checkpoint: the rowversion
 ceiling, the guards, and for 64 buckets of open items (by id) their count, id and due-date sums and
 remaining balance, and the count, date sum and amount of their dated settlements, all computed in SQL.
 Then:
@@ -260,16 +266,18 @@ matches, the run exits after that one request; when only PO/receipt/invoice/paym
 (and masters/expenses digests are unchanged), only the dirty `YYYY-MM` period(s) are queried from `POOrderEntry`
 and invoice-number projections, then verified against a second checkpoint before publishing only changed periods.
 
-More than 5,000 moved items in one hour read the ledger whole instead. An undated settlement, an
+A ledger of more than 5,000 items is stored in eight shards, and only a shard with such a change is written. More than
+5,000 moved items between two runs read the ledger whole instead. An undated settlement, an
 unclassified balance or a failed account pin retains the previous snapshot. The atomic publish limit is
 5 MiB. A renamed settlement method shows on an invoice when that invoice next moves.
 
 Aging uses the local account snapshot for enabled ledgers once it has been published. Linked
 transaction and payment rows remain the evidence on their orders. Other ledgers and order-scoped
 users use the linked calculation. For an account snapshot, the report can show the original
-open-invoice buckets or estimate allocation using unapplied cash and credits. The estimate
-allocates to the oldest due invoice first, puts invoices with no due date last and breaks ties
-by numeric Kingdee contact ID. An invoice with no due date ages as not due. Both views show the
+open-invoice buckets or estimate allocation using unapplied cash and credits. The estimate nets a credit note first:
+against what Kingdee offset it with after the cutoff, else the invoice it reverses or the one that replaced it. The
+rest, with unapplied cash, goes to the oldest due invoice first, puts invoices with no due date last and breaks ties
+by numeric Kingdee contact ID. An invoice with no due date ages as undated. Both views show the
 actual signed net receivable (owed, or in credit), and the estimate leaves invoice and payment facts intact.
 
 ### Stock availability

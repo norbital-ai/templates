@@ -71,9 +71,9 @@ it.live(
 				}
 			});
 			const admin = yield* t.as(t.admin);
-			const finance = t.member(['finance'], { teams: ['finance'] });
+			const crc = t.member(['crc'], { teams: ['crc'] });
 			const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-			const financeAs = yield* t.as(finance);
+			const crcAs = yield* t.as(crc);
 			const managerAs = yield* t.as(manager);
 			const instance = fixtureId('sys_integration', 'kingdee');
 			const cfg = fixture.configuration();
@@ -120,7 +120,7 @@ it.live(
 				})).credit_releases.rows
 			);
 			const req = held(
-				yield* financeAs.act({
+				yield* crcAs.act({
 					'credit_releases.update': [
 						{
 							target: yield* t.at('credit_releases', release.id),
@@ -280,9 +280,9 @@ it.live(
 				}
 			});
 			const admin = yield* t.as(t.admin);
-			const finance = t.member(['finance'], { teams: ['finance'] });
+			const crc = t.member(['crc'], { teams: ['crc'] });
 			const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-			const financeAs = yield* t.as(finance);
+			const crcAs = yield* t.as(crc);
 			const managerAs = yield* t.as(manager);
 			const instance = fixtureId('sys_integration', 'kingdee');
 			const cfg = fixture.configuration();
@@ -306,7 +306,7 @@ it.live(
 
 			const blocked = firstRow((yield* admin.query({ credit_releases: {} })).credit_releases.rows);
 			const req = held(
-				yield* financeAs.act({
+				yield* crcAs.act({
 					'credit_releases.update': [
 						{
 							target: yield* t.at('credit_releases', blocked.id),
@@ -484,9 +484,9 @@ it.live(
 				}
 			});
 			const admin = yield* t.as(t.admin);
-			const finance = t.member(['finance'], { teams: ['finance'] });
+			const crc = t.member(['crc'], { teams: ['crc'] });
 			const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-			const financeAs = yield* t.as(finance);
+			const crcAs = yield* t.as(crc);
 			const managerAs = yield* t.as(manager);
 			const instance = fixtureId('sys_integration', 'kingdee');
 			const cfg = fixture.configuration();
@@ -513,7 +513,7 @@ it.live(
 			expect(do1.credit_limit).toBe('100.00');
 			expect(do1.over_limit).toBe('200.00');
 			const req1 = held(
-				yield* financeAs.act({
+				yield* crcAs.act({
 					'credit_releases.update': [
 						{
 							target: yield* t.at('credit_releases', do1.id),
@@ -537,7 +537,7 @@ it.live(
 
 			// 3) Approve DO-2 -> cumulative headroom target 100 + 200 + 150 = 450!
 			const req2 = held(
-				yield* financeAs.act({
+				yield* crcAs.act({
 					'credit_releases.update': [
 						{
 							target: yield* t.at('credit_releases', do2.id),
@@ -659,12 +659,14 @@ it.live(
 				contacts: SqlRow[];
 				movedIds: number[];
 				failBucket: number | null;
+				bucketReads: number;
 			} = {
 				upper: '0x0000000000000010',
 				observed: '2026-10-15T04:00:00.000Z',
 				contacts: [makeContact(1, '100.00'), makeContact(9, '200.00')],
 				movedIds: [],
-				failBucket: null
+				failBucket: null,
+				bucketReads: 0
 			};
 			const checkpointRow = () => {
 				const byBucket = new Map<number, SqlRow[]>();
@@ -708,6 +710,7 @@ it.live(
 						if (stmt.includes('kingdee-ar-moved'))
 							return page(state.movedIds.map((id) => ({ __key: padded(id), contact_id: id })));
 						if (stmt.includes('kingdee-ar-entries by bucket')) {
+							state.bucketReads++;
 							const idsXml = String(op.arguments.ids ?? '');
 							const buckets = [...idsXml.matchAll(/<id>(\d+)<\/id>/g)].map((m) => Number(m[1]));
 							if (state.failBucket !== null && buckets.includes(state.failBucket)) {
@@ -724,6 +727,12 @@ it.live(
 						if (stmt.includes('kingdee-ar-entries by id')) {
 							const idsXml = String(op.arguments.ids ?? '');
 							const ids = [...idsXml.matchAll(/<id>(\d+)<\/id>/g)].map((m) => Number(m[1]));
+							if (ids.some((id) => id % 64 === state.failBucket)) {
+								state.failBucket = null;
+								return Effect.fail(
+									new FacilityFailure({ kind: 'upstream', message: 'Mid-shard TCP drop' })
+								);
+							}
 							return page(state.contacts.filter((c) => ids.includes(Number(c.contact_id))));
 						}
 					}
@@ -781,6 +790,8 @@ it.live(
 			expect(afterWhole.bookmark).toBe('0x0000000000000020');
 
 			// Now dirty BOTH shard 1 (contact 9, bucket 9) and shard 5 (contact 41, bucket 41), dropping right before shard 5.
+			// Only the moved contacts are read again, by id.
+			const wholeBuckets = state.bucketReads;
 			state.contacts = [
 				makeContact(1, '100.00'),
 				makeContact(9, '250.00'),
@@ -806,6 +817,7 @@ it.live(
 			const shards = (yield* admin.query({ source_receivables: {} })).source_receivables.rows;
 			const shard5 = shards.find((s) => s.shard === 5);
 			expect(shard5?.entries.map((e) => [e.contact_id, e.remaining])).toEqual([['41', '50.00']]);
+			expect(state.bucketReads).toBe(wholeBuckets);
 		})
 );
 

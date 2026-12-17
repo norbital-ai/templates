@@ -1,7 +1,16 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
-	import { Chart, EmptyState, Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
+	import {
+		Chart,
+		EmptyState,
+		Field,
+		Picker,
+		RecordForm,
+		Section,
+		type FieldEditor,
+		type RecordView
+	} from '@norbital-ai/ui';
 	import { Bound, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { commercialSalesRead, salesDetail, salesRead } from '../../../lib/reports.js';
 	import { displayUnit, priceToDisplay } from '../../../lib/unit-display.js';
@@ -13,6 +22,22 @@
 		ctx: PageContext;
 	} = $props();
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
+	const canAssignLogistics = $derived(Boolean(ctx.catalog?.products?.update));
+	const logisticsTeamsQuery = $derived(
+		ctx.catalog?.sys_team
+			? ctx.query({
+					sys_team: { where: { policies: { has: 'logistics' } }, fields: ['id'], limit: 100 }
+				})
+			: null
+	);
+	const logisticsTeamIds = $derived(
+		logisticsTeamsQuery?.current?.sys_team.rows.map((team) => team.id) ?? []
+	);
+	const logisticsWhere = $derived(
+		logisticsTeamIds.length > 0
+			? { active: { eq: true }, team: { in: logisticsTeamIds } }
+			: { active: { eq: true } }
+	);
 	// the product's own order lines: its shipments are theirs, filtered in the read
 	const linesRead = $derived(
 		id && ctx.catalog?.source_sales_lines && ctx.catalog.order_lines
@@ -218,30 +243,44 @@
 		</Stack>
 	</Scroll>
 {/snippet}
-<!-- a Kingdee mirror: only its sync writes it -->
+{#snippet logisticsPicker(field: FieldEditor)}
+	<Picker
+		{ctx}
+		of="sys_user"
+		where={logisticsWhere}
+		id={field.id}
+		value={typeof field.value === 'string' ? field.value : null}
+		on_change={field.on_change}
+		disabled={field.disabled}
+		invalid={Boolean(field.error)}
+	/>
+{/snippet}
+
+<!-- Kingdee owns master fields; logistics_handler lives locally and survives re-sync -->
 <RecordForm
 	{ctx}
 	{view}
-	lock={ctx.t('component.kingdee_readonly')}
+	{...canAssignLogistics ? {} : { lock: ctx.t('component.kingdee_readonly') }}
 	tabs={id && (ctx.catalog?.pricing_floors || ctx.catalog?.source_sales_lines)
 		? [{ name: 'pricing', title: ctx.t('component.pricing_history'), body: pricing }]
 		: []}
 >
 	<Section first name="product">
 		<Grid gap="md" minimum="compact">
-			<Field {ctx} name="external_code" />
-			<Field {ctx} name="source_number" />
-			<Field {ctx} name="name" />
-			<Field {ctx} name="category" />
-			<Field {ctx} name="spec" />
-			<Field {ctx} name="brand" />
-			<Field {ctx} name="brand_en" />
-			<Field {ctx} name="producing_area" />
-			<Field {ctx} name="unit" />
-			<Field {ctx} name="currency" />
-			<Field {ctx} name="unit_price" />
-			<Field {ctx} name="tax_rate" />
-			<Field {ctx} name="active" />
+			<Field {ctx} name="external_code" readonly />
+			<Field {ctx} name="source_number" readonly />
+			<Field {ctx} name="name" readonly />
+			<Field {ctx} name="category" readonly />
+			<Field {ctx} name="spec" readonly />
+			<Field {ctx} name="brand" readonly />
+			<Field {ctx} name="brand_en" readonly />
+			<Field {ctx} name="logistics_handler" editor={logisticsPicker} />
+			<Field {ctx} name="producing_area" readonly />
+			<Field {ctx} name="unit" readonly />
+			<Field {ctx} name="currency" readonly />
+			<Field {ctx} name="unit_price" readonly />
+			<Field {ctx} name="tax_rate" readonly />
+			<Field {ctx} name="active" readonly />
 		</Grid>
 	</Section>
 </RecordForm>

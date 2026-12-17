@@ -16,6 +16,7 @@ import { readChangedSnapshot, snapshotFingerprint, snapshotStatement } from './c
 const openLines = (direction: 'out' | 'in', order: string, archive: string) => `
  SELECT o.FBrNo AS branch, CONVERT(varchar(20),o.FInterID) AS fid, o.FBillNo AS reference, '${direction}' AS direction,
   CONVERT(varchar(20),e.FItemID) AS item, u.FName AS unit,
+  CONVERT(varchar(10),e.FDate,23) AS delivery_on,
   CONVERT(varchar(100),CONVERT(decimal(38,3),SUM(e.FQty-ISNULL(e.FStockQty,0)))) AS quantity
  FROM dbo.${order} o
  JOIN dbo.${order}Entry e ON e.FBrNO=o.FBrNo AND e.FInterID=o.FInterID
@@ -24,17 +25,17 @@ const openLines = (direction: 'out' | 'in', order: string, archive: string) => `
  WHERE @probe=0 AND o.FCancellation=0 AND o.FStatus IN (0,1,2)
   AND ISNULL(o.FClosed,0)=0${archive} AND ISNULL(e.FMrpClosed,0)=0
   AND e.FQty-ISNULL(e.FStockQty,0)>0
- GROUP BY o.FBrNo,o.FInterID,o.FBillNo,e.FItemID,u.FName`;
+ GROUP BY o.FBrNo,o.FInterID,o.FBillNo,e.FItemID,u.FName,CONVERT(varchar(10),e.FDate,23)`;
 const stockCommitments = snapshotStatement(`/* kingdee-stock-commitments */
- SELECT TOP (10001) x.branch,x.fid,x.reference,x.direction,x.item,x.unit,x.quantity FROM (
+ SELECT TOP (10001) x.branch,x.fid,x.reference,x.direction,x.item,x.unit,x.delivery_on,x.quantity FROM (
  ${openLines('out', 'SEOrder', ' AND ISNULL(o.FChangeMark,0)=0')}
  UNION ALL
  ${openLines('in', 'POOrder', ' AND ISNULL(o.FChangeMark,0)=0')}
- ) x ORDER BY x.direction,x.branch,x.fid,x.item,x.unit
+ ) x ORDER BY x.direction,x.branch,x.fid,x.item,x.unit,x.delivery_on
  FOR JSON PATH`);
 
 const cursorSchema = Schema.Struct({
-	protocol: Schema.Literal('kingdee-open-stock-v3'),
+	protocol: Schema.Literal('kingdee-open-stock-v4'),
 	account: Schema.String,
 	warehouseDigest: Schema.String,
 	fingerprint: snapshotFingerprint,
@@ -49,6 +50,7 @@ const entriesSchema = Schema.fromJsonString(
 			direction: Schema.Literals(['out', 'in']),
 			item: Schema.String.check(Schema.isPattern(/^[1-9]\d*$/)),
 			unit: Schema.optionalKey(Schema.String),
+			delivery_on: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			quantity: Schema.String.check(Schema.isPattern(/^\d+\.\d{3}$/))
 		})
 	)
@@ -154,7 +156,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 		prior?.warehouseDigest === warehouseDigest ? prior.fingerprint : ''
 	);
 	const checkpoint = {
-		protocol: 'kingdee-open-stock-v3' as const,
+		protocol: 'kingdee-open-stock-v4' as const,
 		account,
 		warehouseDigest,
 		fingerprint: current.fingerprint,
@@ -199,7 +201,12 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 				quantity: BigDecimal.BigDecimal;
 				orders: Map<
 					string,
-					{ reference: string; order_id: string | null; quantity: BigDecimal.BigDecimal }
+					{
+						reference: string;
+						order_id: string | null;
+						delivery_on: string | null;
+						quantity: BigDecimal.BigDecimal;
+					}
 				>;
 			}
 		>();
@@ -225,10 +232,22 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 				};
 				totals.set(key, bucket);
 			}
-			const orderKey = `${row.branch}:${row.fid}`;
+			const deliveryOnRaw =
+				row.delivery_on &&
+				/^\d{4}-\d{2}-\d{2}$/.test(row.delivery_on) &&
+				row.delivery_on > '1901-01-01'
+					? row.delivery_on
+					: null;
+			const orderKey = `${row.branch}:${row.fid}:${deliveryOnRaw ?? ''}`;
 			const existingOrder = bucket.orders.get(orderKey);
 			if (existingOrder) existingOrder.quantity = BigDecimal.sum(existingOrder.quantity, quantity);
-			else bucket.orders.set(orderKey, { reference, order_id: orderId, quantity });
+			else
+				bucket.orders.set(orderKey, {
+					reference,
+					order_id: orderId,
+					delivery_on: deliveryOnRaw,
+					quantity
+				});
 		}
 		return [...totals.values()].map((entry) => ({
 			direction: entry.direction,
@@ -237,10 +256,15 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			unit: entry.unit,
 			quantity: formatDecimal(entry.quantity),
 			orders: [...entry.orders.values()]
-				.sort((a, b) => a.reference.localeCompare(b.reference))
+				.sort((a, b) =>
+					a.reference === b.reference
+						? (a.delivery_on ?? '').localeCompare(b.delivery_on ?? '')
+						: a.reference.localeCompare(b.reference)
+				)
 				.map((order) => ({
 					reference: order.reference,
 					order_id: order.order_id,
+					...(order.delivery_on ? { delivery_on: order.delivery_on } : {}),
 					quantity: formatDecimal(order.quantity)
 				}))
 		}));

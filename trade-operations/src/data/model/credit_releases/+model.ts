@@ -7,7 +7,8 @@ import {
 } from '../../../lib/logistics.js';
 
 type Recipient =
-	{ readonly policy: 'manager' | 'finance' | 'logistics' } | { readonly user: Id<'sys_user'> };
+	| { readonly policy: 'manager' | 'finance' | 'crc' | 'logistics' }
+	| { readonly user: Id<'sys_user'> };
 
 const APPROVAL_FIELDS = [
 	'approval_status',
@@ -16,6 +17,7 @@ const APPROVAL_FIELDS = [
 	'temp_bump_amount',
 	'temp_bump_days',
 	'reason',
+	'ageing_note',
 	'approved_content_hash'
 ] as const;
 
@@ -106,6 +108,7 @@ export default model('credit_releases', {
 			}
 		},
 		reason: { kind: 'text', optional: true },
+		ageing_note: { kind: 'text', optional: true },
 		source_oper_date: { kind: 'text', hidden: true, optional: true },
 		content_hash: { kind: 'text', hidden: true, optional: true },
 		approved_content_hash: { kind: 'text', hidden: true, optional: true },
@@ -144,7 +147,7 @@ export default model('credit_releases', {
 			);
 			const notices = changes.flatMap(({ after }) => {
 				if (after.source_status === 'bypassed') {
-					const to: Recipient[] = [{ policy: 'manager' }, { policy: 'finance' }];
+					const to: Recipient[] = [{ policy: 'manager' }, { policy: 'crc' }, { policy: 'finance' }];
 					return [
 						{
 							to,
@@ -167,6 +170,7 @@ export default model('credit_releases', {
 				if (after.source_status === 'blocked') {
 					const owner = after.order ? owners.get(after.order) : undefined;
 					const to: Recipient[] = [
+						{ policy: 'crc' },
 						{ policy: 'manager' },
 						{ policy: 'finance' },
 						...(owner ? [{ user: owner } as const] : [])
@@ -248,6 +252,8 @@ export default model('credit_releases', {
 					});
 					continue;
 				}
+				if (!isSync && set.ageing_note !== undefined && before.approval_status === 'approved')
+					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
 				const decisionChanged =
 					set.route !== undefined ||
 					set.proposed_limit !== undefined ||
@@ -303,6 +309,7 @@ export default model('credit_releases', {
 				const owner = after.order ? owners.get(after.order) : undefined;
 				if (before.approval_status === 'none' && after.approval_status === 'approved') {
 					const to: Recipient[] = [
+						{ policy: 'crc' },
 						{ policy: 'finance' },
 						{ policy: 'logistics' },
 						...(owner ? [{ user: owner } as const] : [])
@@ -330,7 +337,7 @@ export default model('credit_releases', {
 					];
 				}
 				if (before.source_status !== 'bypassed' && after.source_status === 'bypassed') {
-					const to: Recipient[] = [{ policy: 'manager' }, { policy: 'finance' }];
+					const to: Recipient[] = [{ policy: 'manager' }, { policy: 'crc' }, { policy: 'finance' }];
 					return [
 						{
 							to,
@@ -357,6 +364,7 @@ export default model('credit_releases', {
 						(after.source_status === 'blocked' && after.approval_status === 'none'))
 				) {
 					const to: Recipient[] = [
+						{ policy: 'crc' },
 						{ policy: 'finance' },
 						{ policy: 'logistics' },
 						...(owner ? [{ user: owner } as const] : [])
@@ -377,6 +385,7 @@ export default model('credit_releases', {
 				}
 				if (before.source_status !== 'blocked' && after.source_status === 'blocked') {
 					const to: Recipient[] = [
+						{ policy: 'crc' },
 						{ policy: 'manager' },
 						{ policy: 'finance' },
 						...(owner ? [{ user: owner } as const] : [])

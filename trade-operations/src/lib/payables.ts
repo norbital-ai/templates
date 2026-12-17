@@ -1,3 +1,5 @@
+import { contactOffsetShape } from './receivables.js';
+
 export const earliestPayablesCutoff = '2024-12-31';
 
 /**
@@ -22,12 +24,15 @@ export const payableEntries = {
 		settlement: { kind: 'text', optional: true },
 		received_on: { kind: 'date', optional: true },
 		order_number: { kind: 'text', optional: true },
+		linked_contact_id: { kind: 'text', optional: true },
+		standalone: { kind: 'bool', optional: true },
 		remaining: { kind: 'text' },
 		settlements: {
 			kind: 'object',
 			fields: { on: { kind: 'date' }, amount: { kind: 'text' } },
 			many: true
-		}
+		},
+		offsets: contactOffsetShape
 	},
 	many: true
 } as const;

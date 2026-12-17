@@ -20,9 +20,7 @@ export const orderTrade = {
 	kind: 'union',
 	by: 'kind',
 	arms: {
-		domestic: {
-			delivery_date: { kind: 'date', optional: true }
-		},
+		domestic: {},
 		foreign: {
 			shipping_terms: { kind: 'enum', values: incoterms, optional: true },
 			place_of_loading: text,
@@ -40,16 +38,30 @@ export type OrderTrade = Row<'orders'>['trade'];
 export const orderLocale = (trade: Pick<OrderTrade, 'kind'> | null | undefined): 'zh' | 'en' =>
 	trade?.kind === 'foreign' ? 'en' : 'zh';
 
-export function deliveryOn(trade: OrderTrade) {
-	return trade.kind === 'domestic'
-		? trade.delivery_date
-		: (trade.shipment?.to ?? trade.shipment?.from);
+/**
+ * The order's delivery date: top-level `estimated_delivery_date` first, falling back to a foreign
+ * order's shipment range when present.
+ */
+export function deliveryOn(
+	order:
+		| {
+				readonly estimated_delivery_date?: PlainDate | null | undefined;
+				readonly trade?: OrderTrade | null | undefined;
+		  }
+		| null
+		| undefined
+): PlainDate | undefined {
+	if (!order) return undefined;
+	if (order.estimated_delivery_date) return order.estimated_delivery_date;
+	if (order.trade?.kind === 'foreign')
+		return order.trade.shipment?.to ?? order.trade.shipment?.from;
+	return undefined;
 }
 
-/** `trade` with its goods due on the day Kingdee's lines share. */
+/** Updates a foreign order's shipment window to end on `on`; domestic orders store the date on `orders.estimated_delivery_date`. */
 export const dueOn = (trade: OrderTrade, on: PlainDate): OrderTrade =>
 	trade.kind === 'domestic'
-		? { ...trade, delivery_date: on }
+		? trade
 		: {
 				...trade,
 				shipment: {

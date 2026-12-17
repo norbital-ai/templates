@@ -41,7 +41,9 @@
 			actor &&
 			!actor.admin &&
 			ctx.policies.includes('procurement') &&
-			!ctx.policies.some((policy) => ['sales', 'manager', 'finance', 'logistics'].includes(policy))
+			!ctx.policies.some((policy) =>
+				['sales', 'manager', 'finance', 'crc', 'logistics'].includes(policy)
+			)
 		)
 	);
 	const showPurchase = $derived(
@@ -179,7 +181,15 @@
 				...kingdeeIntegrationRead,
 				orders: {
 					where: { id: { in: [...ids] }, linked: { eq: false }, archived: { eq: false } },
-					fields: ['revision', 'number', 'direction', 'currency', 'ledger', 'payment_terms'],
+					fields: [
+						'revision',
+						'number',
+						'direction',
+						'owner',
+						'currency',
+						'ledger',
+						'payment_terms'
+					],
 					ledger: { fields: ['active', 'status'] },
 					payment_terms: { fields: ['code', 'active'] },
 					limit: ids.length
@@ -202,19 +212,28 @@
 					payment_terms?.active ? payment_terms.code : ''
 				);
 				const state = ledger && kingdeeConnectionStatus(ledger);
-				const reason = draft.$approval
-					? ctx.t('component.sync_pending_approval')
-					: !ledger
-						? ctx.t('component.kingdee_not_configured_sync')
-						: state === 'off'
-							? ctx.t('component.kingdee_off_sync')
-							: state === 'connection_error'
-								? (kingdeeStatusDetail(ledger) ?? ctx.t('component.kingdee_connection_error_sync'))
-								: !payment_terms
-									? ctx.t('errors.payment_terms')
-									: mapping.kind === 'incomplete'
-										? ctx.t(orderSetupMessage(mapping.field))
-										: null;
+				const managerOtherSo =
+					draft.direction === 'sales' &&
+					actor !== null &&
+					!actor.admin &&
+					ctx.policies.includes('manager') &&
+					draft.owner !== actor.id;
+				const reason = managerOtherSo
+					? ctx.t('errors.manager_own_so_only')
+					: draft.$approval
+						? ctx.t('component.sync_pending_approval')
+						: !ledger
+							? ctx.t('component.kingdee_not_configured_sync')
+							: state === 'off'
+								? ctx.t('component.kingdee_off_sync')
+								: state === 'connection_error'
+									? (kingdeeStatusDetail(ledger) ??
+										ctx.t('component.kingdee_connection_error_sync'))
+									: !payment_terms
+										? ctx.t('errors.payment_terms')
+										: mapping.kind === 'incomplete'
+											? ctx.t(orderSetupMessage(mapping.field))
+											: null;
 				if (reason === null) return true;
 				blocked.push({ id: draft.id, number: draft.number, reason });
 				return false;

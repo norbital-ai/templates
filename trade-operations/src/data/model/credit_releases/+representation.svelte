@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { BigDecimal } from 'effect';
 	import {
+		Badge,
 		Button,
 		Combobox,
 		Field,
@@ -20,6 +22,13 @@
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
 	import { isAdvanceSettlement } from '../../../lib/credit-release.js';
+	import {
+		agingSummary,
+		estimateAging,
+		receivablesDetails,
+		recentReceivablesRead,
+		recentSnapshots
+	} from '../../../lib/reports.js';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 
 	let {
@@ -31,9 +40,52 @@
 	} = $props();
 
 	const commercial = $derived(ctx.catalog?.credit_releases?.output === undefined);
+	const day = ctx.clock('day');
+	const isCrc = $derived(ctx.policies.includes('crc'));
 	const kingdeeRead = $derived(
 		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
 	);
+	const partyRead = $derived(
+		view.mode !== 'create' && ctx.catalog?.parties
+			? ctx.query({
+					parties: {
+						where: { id: { eq: view.record.party } },
+						fields: ['external_code', 'name'],
+						limit: 1
+					}
+				})
+			: null
+	);
+	const recentReceivables = $derived(
+		view.mode !== 'create' && commercial && ctx.catalog?.source_receivables
+			? ctx.query(recentReceivablesRead)
+			: null
+	);
+	const partyAging = $derived.by(() => {
+		if (view.mode === 'create') return null;
+		const partyCode = partyRead?.current?.parties.rows[0]?.external_code;
+		const recAnswer = recentReceivables?.current?.source_receivables;
+		if (!partyCode || !recAnswer || recAnswer.next) return null;
+		const sourceId = view.record.source;
+		const sourceRows = recAnswer.rows.filter((r) => r.source?.id === sourceId);
+		if (!sourceRows.length) return null;
+		const snapshots = recentSnapshots(sourceRows, [sourceId], day.today);
+		if (!snapshots?.length) return null;
+		const details = receivablesDetails(snapshots, day.today).filter(
+			(row) => row.party === partyCode && row.ledger === sourceId
+		);
+		if (!details.length) return null;
+		const summaries = agingSummary(estimateAging(details));
+		return summaries.find((s) => s.currency === view.record.currency) ?? summaries[0] ?? null;
+	});
+	const nonZeroAmount = (value: string | null | undefined) =>
+		value != null && !BigDecimal.isZero(BigDecimal.fromStringUnsafe(value));
+	const hasOverdueAging = $derived.by(() => {
+		if (!partyAging) return false;
+		return (['1_30', '31_60', '61_90', 'over_90'] as const).some((bucket) =>
+			BigDecimal.isPositive(BigDecimal.fromStringUnsafe(partyAging[bucket]))
+		);
+	});
 	const kingdeeSummary = $derived.by(() => {
 		const rows = kingdeeRead?.current?.sys_integration.rows;
 		if (!rows) return null;
@@ -57,6 +109,31 @@
 	let route = $state<'one_time' | 'permanent'>('one_time');
 	let proposedLimit = $state('');
 	let reason = $state('');
+	let ageingNote = $state('');
+	let syncedNoteFor = $state<string | null>(null);
+	$effect(() => {
+		if (view.mode === 'create') return;
+		const key = `${view.record.id}:${view.record.revision}`;
+		if (syncedNoteFor !== key) {
+			syncedNoteFor = key;
+			ageingNote = view.record.ageing_note ?? '';
+		}
+	});
+
+	function saveAgeingNote() {
+		if (view.mode === 'create' || !canRequest || !isCrc || save.pending) return;
+		save.run(
+			ctx.act({
+				'credit_releases.update': [
+					{
+						target: { id: view.record.id, revision: view.record.revision },
+						set: { ageing_note: ageingNote.trim() || null }
+					}
+				]
+			}),
+			{ saved: ctx.t('component.credit_release_ageing_note_saved') }
+		);
+	}
 
 	function submitRelease() {
 		if (view.mode === 'create' || !canRequest || save.pending) return;
@@ -69,7 +146,8 @@
 							approval_status: 'approved',
 							route,
 							proposed_limit: route === 'permanent' ? proposedLimit.trim() || null : null,
-							reason: reason.trim() || null
+							reason: reason.trim() || null,
+							ageing_note: ageingNote.trim() || null
 						}
 					}
 				]
@@ -165,6 +243,99 @@
 				</Surface>
 			{/if}
 
+			{#if partyAging}
+				<Surface tone="subtle" padding="md" radius="control">
+					<Stack gap="sm">
+						<Inline align="center" justify="between">
+							<h3 class="text-heading">{ctx.t('component.credit_release_ar_ageing')}</h3>
+							{#if hasOverdueAging}
+								<Badge variant="warning">
+									{ctx.t('component.credit_release_ar_ageing_overdue')}
+								</Badge>
+							{/if}
+						</Inline>
+						<Grid gap="sm" minimum="compact">
+							<div>
+								<p class="text-meta">{ctx.t('reports.aging.not_due')}</p>
+								<p class="text-body tabular-nums">
+									{format({ kind: 'money' }, partyAging.not_due, {
+										locale: ctx.locale,
+										currency: partyAging.currency
+									})}
+								</p>
+							</div>
+							<div>
+								<p class="text-meta">{ctx.t('reports.aging.1_30')}</p>
+								<p class="text-body tabular-nums">
+									{format({ kind: 'money' }, partyAging['1_30'], {
+										locale: ctx.locale,
+										currency: partyAging.currency
+									})}
+								</p>
+							</div>
+							<div>
+								<p class="text-meta">{ctx.t('reports.aging.31_60')}</p>
+								<p class="text-body tabular-nums">
+									{format({ kind: 'money' }, partyAging['31_60'], {
+										locale: ctx.locale,
+										currency: partyAging.currency
+									})}
+								</p>
+							</div>
+							<div>
+								<p class="text-meta">{ctx.t('reports.aging.61_90')}</p>
+								<p class="text-body tabular-nums">
+									{format({ kind: 'money' }, partyAging['61_90'], {
+										locale: ctx.locale,
+										currency: partyAging.currency
+									})}
+								</p>
+							</div>
+							<div>
+								<p class="text-meta">{ctx.t('reports.aging.over_90')}</p>
+								<p class="text-body tabular-nums">
+									{format({ kind: 'money' }, partyAging.over_90, {
+										locale: ctx.locale,
+										currency: partyAging.currency
+									})}
+								</p>
+							</div>
+							<div>
+								<p class="text-meta">{ctx.t('reports.aging.unapplied')}</p>
+								<p class="text-body tabular-nums">
+									{format({ kind: 'money' }, partyAging.unapplied, {
+										locale: ctx.locale,
+										currency: partyAging.currency
+									})}
+								</p>
+							</div>
+							{#if nonZeroAmount(partyAging.undated)}
+								<div>
+									<p class="text-meta">{ctx.t('reports.aging.undated')}</p>
+									<p class="text-body tabular-nums">
+										{format({ kind: 'money' }, partyAging.undated, {
+											locale: ctx.locale,
+											currency: partyAging.currency
+										})}
+									</p>
+								</div>
+							{/if}
+							{#if nonZeroAmount(partyAging.unaged)}
+								<div>
+									<p class="text-meta">{ctx.t('reports.aging.unaged')}</p>
+									<p class="text-body tabular-nums">
+										{format({ kind: 'money' }, partyAging.unaged, {
+											locale: ctx.locale,
+											currency: partyAging.currency
+										})}
+									</p>
+								</div>
+							{/if}
+						</Grid>
+					</Stack>
+				</Surface>
+			{/if}
+
 			{#if canRequest}
 				<Surface tone="subtle" padding="md" radius="control">
 					<Stack gap="md">
@@ -222,12 +393,24 @@
 						>
 							<Textarea id="credit-release-reason" bind:value={reason} />
 						</FieldControl>
-						<Inline>
+						<FieldControl
+							id="credit-release-ageing-note"
+							label={ctx.t('models.credit_releases.fields.ageing_note')}
+							wide
+						>
+							<Textarea id="credit-release-ageing-note" bind:value={ageingNote} />
+						</FieldControl>
+						<Inline gap="sm">
 							<Button disabled={save.pending} onclick={submitRelease}>
 								{save.pending
 									? ctx.t('component.credit_release_submitting')
 									: ctx.t('component.credit_release_submit')}
 							</Button>
+							{#if isCrc}
+								<Button variant="outline" disabled={save.pending} onclick={saveAgeingNote}>
+									{ctx.t('component.credit_release_save_ageing_note')}
+								</Button>
+							{/if}
 						</Inline>
 					</Stack>
 				</Surface>
@@ -292,6 +475,7 @@
 					<Field {ctx} name="released_at" />
 					<Field {ctx} name="observed_at" />
 					<Field {ctx} name="reason" wide />
+					<Field {ctx} name="ageing_note" wide />
 				</Grid>
 			</Section>
 		</Form>

@@ -155,6 +155,49 @@
 				}
 			]
 		},
+		"brand_logistics": {
+			"audit": true,
+			"fields": {
+				"brand": {
+					"kind": "text"
+				},
+				"logistics_handler": {
+					"kind": "ref",
+					"to": "sys_user",
+					"where": {
+						"active": {
+							"eq": true
+						}
+					}
+				},
+				"notes": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"logistics_handler"
+					]
+				}
+			],
+			"record_label": "record.brand",
+			"search": {
+				"text": [
+					"brand"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"brand"
+					],
+					"import_key": true,
+					"name": "unique_brand"
+				}
+			]
+		},
 		"commercial_settings": {
 			"audit": true,
 			"fields": {
@@ -182,6 +225,16 @@
 						"deduct",
 						"include"
 					]
+				},
+				"overdue_stale_days": {
+					"default": 30,
+					"kind": "int",
+					"min": 1
+				},
+				"reservation_window_days": {
+					"default": 7,
+					"kind": "int",
+					"min": 1
 				},
 				"stock_fresh_minutes": {
 					"default": 30,
@@ -588,6 +641,10 @@
 				}
 			},
 			"fields": {
+				"ageing_note": {
+					"kind": "text",
+					"optional": true
+				},
 				"approval_status": {
 					"default": "none",
 					"kind": "enum",
@@ -1057,6 +1114,107 @@
 				]
 			}
 		},
+		"order_amendments": {
+			"audit": true,
+			"fields": {
+				"after_value": {
+					"kind": "text",
+					"optional": true
+				},
+				"before_value": {
+					"kind": "text",
+					"optional": true
+				},
+				"change_type": {
+					"kind": "enum",
+					"values": [
+						"add",
+						"edit",
+						"delete"
+					]
+				},
+				"changed_by": {
+					"kind": "text",
+					"optional": true
+				},
+				"changed_on": {
+					"kind": "date"
+				},
+				"commercial": {
+					"default": false,
+					"kind": "bool"
+				},
+				"external_code": {
+					"hidden": true,
+					"kind": "text"
+				},
+				"field_name": {
+					"kind": "text"
+				},
+				"item_code": {
+					"kind": "text",
+					"optional": true
+				},
+				"item_name": {
+					"kind": "text",
+					"optional": true
+				},
+				"line_no": {
+					"kind": "text",
+					"optional": true
+				},
+				"order": {
+					"inverse": "amendments",
+					"kind": "ref",
+					"to": "orders"
+				},
+				"reason": {
+					"kind": "text",
+					"optional": true
+				},
+				"scope": {
+					"kind": "enum",
+					"values": [
+						"header",
+						"line"
+					]
+				},
+				"source": {
+					"kind": "ref",
+					"to": "sys_integration",
+					"where": {
+						"integration": {
+							"eq": "kingdee"
+						}
+					}
+				},
+				"source_updated_at": {
+					"kind": "instant"
+				},
+				"version": {
+					"kind": "text"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"order",
+						"changed_on"
+					]
+				}
+			],
+			"record_label": "record.field_name",
+			"unique": [
+				{
+					"fields": [
+						"source",
+						"external_code"
+					],
+					"import_key": true,
+					"name": "natural_key"
+				}
+			]
+		},
 		"order_files": {
 			"audit": true,
 			"fields": {
@@ -1080,6 +1238,57 @@
 			},
 			"record_label": "record.title"
 		},
+		"order_groups": {
+			"audit": true,
+			"fields": {
+				"estimated_delivery_date": {
+					"kind": "date"
+				},
+				"label": {
+					"kind": "text",
+					"optional": true
+				},
+				"notes": {
+					"kind": "text",
+					"optional": true
+				},
+				"order": {
+					"inverse": "groups",
+					"kind": "ref",
+					"owned": true,
+					"to": "orders"
+				},
+				"sequence": {
+					"default": 1,
+					"kind": "int",
+					"min": 1
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"order",
+						"estimated_delivery_date"
+					]
+				},
+				{
+					"on": [
+						"estimated_delivery_date"
+					]
+				}
+			],
+			"record_label": "(record.label != null ? record.label : 'B' + string(record.sequence)) + ' (' + string(record.estimated_delivery_date) + ')'",
+			"unique": [
+				{
+					"fields": [
+						"order",
+						"estimated_delivery_date"
+					],
+					"import_key": true,
+					"name": "one_batch_per_date"
+				}
+			]
+		},
 		"order_lines": {
 			"audit": true,
 			"check": {
@@ -1090,6 +1299,57 @@
 				}
 			},
 			"computed": {
+				"open_qty": {
+					"expr": {
+						"when": [
+							{
+								"or": [
+									{
+										"coalesce": [
+											{
+												"field": "line_closed"
+											},
+											false
+										]
+									},
+									{
+										"lte": [
+											{
+												"field": "quantity"
+											},
+											{
+												"coalesce": [
+													{
+														"field": "shipped_quantity"
+													},
+													0
+												]
+											}
+										]
+									}
+								]
+							},
+							0,
+							{
+								"minus": [
+									{
+										"field": "quantity"
+									},
+									{
+										"coalesce": [
+											{
+												"field": "shipped_quantity"
+											},
+											0
+										]
+									}
+								]
+							}
+						]
+					},
+					"kind": "decimal",
+					"scale": 3
+				},
 				"remaining_quantity": {
 					"expr": {
 						"when": [
@@ -1133,6 +1393,12 @@
 				}
 			},
 			"fields": {
+				"batch_sequence": {
+					"hidden": true,
+					"kind": "int",
+					"min": 1,
+					"optional": true
+				},
 				"currency": {
 					"kind": "currency"
 				},
@@ -1152,6 +1418,13 @@
 				"floor_on": {
 					"kind": "date",
 					"optional": true
+				},
+				"group": {
+					"inverse": "lines",
+					"kind": "ref",
+					"on_delete": "restrict",
+					"optional": true,
+					"to": "order_groups"
 				},
 				"line_closed": {
 					"kind": "bool",
@@ -1218,6 +1491,15 @@
 					"min": 0,
 					"scale": 3
 				},
+				"reserve_on_approve": {
+					"default": false,
+					"hidden": true,
+					"kind": "bool"
+				},
+				"reserved": {
+					"default": false,
+					"kind": "bool"
+				},
 				"shipped_quantity": {
 					"kind": "decimal",
 					"optional": true,
@@ -1261,6 +1543,12 @@
 					"on": [
 						"remaining_quantity",
 						"order"
+					]
+				},
+				{
+					"on": [
+						"reserved",
+						"product"
 					]
 				}
 			],
@@ -1435,6 +1723,10 @@
 						"purchasing"
 					]
 				},
+				"estimated_delivery_date": {
+					"kind": "date",
+					"optional": true
+				},
 				"freight_treatment": {
 					"default": "deduct",
 					"kind": "enum",
@@ -1449,6 +1741,22 @@
 					"optional": true,
 					"shape": {
 						"fields": {
+							"amended_on": {
+								"kind": "date",
+								"optional": true
+							},
+							"biller": {
+								"kind": "text",
+								"optional": true
+							},
+							"checked_on": {
+								"kind": "date",
+								"optional": true
+							},
+							"checker": {
+								"kind": "text",
+								"optional": true
+							},
 							"closed": {
 								"kind": "bool"
 							},
@@ -1545,6 +1853,10 @@
 					"kind": "ref",
 					"to": "sys_user"
 				},
+				"owner_name": {
+					"kind": "text",
+					"optional": true
+				},
 				"party": {
 					"inverse": "orders",
 					"kind": "ref",
@@ -1609,12 +1921,7 @@
 					"kind": "json",
 					"shape": {
 						"arms": {
-							"domestic": {
-								"delivery_date": {
-									"kind": "date",
-									"optional": true
-								}
-							},
+							"domestic": {},
 							"foreign": {
 								"other_terms": {
 									"kind": "text",
@@ -2047,6 +2354,16 @@
 				"external_code": {
 					"kind": "text"
 				},
+				"logistics_handler": {
+					"kind": "ref",
+					"optional": true,
+					"to": "sys_user",
+					"where": {
+						"active": {
+							"eq": true
+						}
+					}
+				},
 				"name": {
 					"kind": "text"
 				},
@@ -2263,6 +2580,26 @@
 								"kind": "date",
 								"optional": true
 							},
+							"linked_contact_id": {
+								"kind": "text",
+								"optional": true
+							},
+							"offsets": {
+								"fields": {
+									"amount": {
+										"kind": "text"
+									},
+									"on": {
+										"kind": "date"
+									},
+									"target_contact_id": {
+										"kind": "text"
+									}
+								},
+								"kind": "object",
+								"many": true,
+								"optional": true
+							},
 							"order_number": {
 								"kind": "text",
 								"optional": true
@@ -2292,6 +2629,10 @@
 								},
 								"kind": "object",
 								"many": true
+							},
+							"standalone": {
+								"kind": "bool",
+								"optional": true
 							},
 							"supplier": {
 								"kind": "text"
@@ -2334,6 +2675,26 @@
 								"kind": "date",
 								"optional": true
 							},
+							"linked_contact_id": {
+								"kind": "text",
+								"optional": true
+							},
+							"offsets": {
+								"fields": {
+									"amount": {
+										"kind": "text"
+									},
+									"on": {
+										"kind": "date"
+									},
+									"target_contact_id": {
+										"kind": "text"
+									}
+								},
+								"kind": "object",
+								"many": true,
+								"optional": true
+							},
 							"order_number": {
 								"kind": "text",
 								"optional": true
@@ -2363,6 +2724,10 @@
 								},
 								"kind": "object",
 								"many": true
+							},
+							"standalone": {
+								"kind": "bool",
+								"optional": true
 							},
 							"supplier": {
 								"kind": "text"
@@ -2462,6 +2827,10 @@
 						"refund",
 						"offset"
 					]
+				},
+				"offset_against": {
+					"kind": "text",
+					"optional": true
 				},
 				"order": {
 					"inverse": "source_payments",
@@ -2943,6 +3312,26 @@
 									"kind": "date",
 									"optional": true
 								},
+								"linked_contact_id": {
+									"kind": "text",
+									"optional": true
+								},
+								"offsets": {
+									"fields": {
+										"amount": {
+											"kind": "text"
+										},
+										"on": {
+											"kind": "date"
+										},
+										"target_contact_id": {
+											"kind": "text"
+										}
+									},
+									"kind": "object",
+									"many": true,
+									"optional": true
+								},
 								"order_number": {
 									"kind": "text",
 									"optional": true
@@ -2968,6 +3357,10 @@
 									},
 									"kind": "object",
 									"many": true
+								},
+								"standalone": {
+									"kind": "bool",
+									"optional": true
 								}
 							},
 							"kind": "object"
@@ -3016,6 +3409,26 @@
 									"kind": "date",
 									"optional": true
 								},
+								"linked_contact_id": {
+									"kind": "text",
+									"optional": true
+								},
+								"offsets": {
+									"fields": {
+										"amount": {
+											"kind": "text"
+										},
+										"on": {
+											"kind": "date"
+										},
+										"target_contact_id": {
+											"kind": "text"
+										}
+									},
+									"kind": "object",
+									"many": true,
+									"optional": true
+								},
 								"order_number": {
 									"kind": "text",
 									"optional": true
@@ -3041,6 +3454,10 @@
 									},
 									"kind": "object",
 									"many": true
+								},
+								"standalone": {
+									"kind": "bool",
+									"optional": true
 								}
 							},
 							"kind": "object"
@@ -3263,6 +3680,10 @@
 							},
 							"orders": {
 								"fields": {
+									"delivery_on": {
+										"kind": "date",
+										"optional": true
+									},
 									"order_id": {
 										"kind": "text",
 										"optional": true
@@ -3318,6 +3739,61 @@
 					],
 					"import_key": true,
 					"name": "one_per_source"
+				}
+			]
+		},
+		"stock_balance_history": {
+			"audit": true,
+			"fields": {
+				"closing_on_hand": {
+					"kind": "decimal",
+					"scale": 3
+				},
+				"on_date": {
+					"kind": "date"
+				},
+				"product": {
+					"kind": "ref",
+					"to": "products"
+				},
+				"region_key": {
+					"kind": "text"
+				},
+				"source": {
+					"kind": "ref",
+					"to": "sys_integration",
+					"where": {
+						"integration": {
+							"eq": "kingdee"
+						}
+					}
+				},
+				"unit": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"source",
+						"product",
+						"region_key",
+						"on_date"
+					]
+				}
+			],
+			"record_label": "record.region_key + ' · ' + string(record.on_date)",
+			"unique": [
+				{
+					"fields": [
+						"source",
+						"product",
+						"region_key",
+						"on_date"
+					],
+					"import_key": true,
+					"name": "one_per_pool_day"
 				}
 			]
 		},
@@ -3592,6 +4068,32 @@
 					"kind": "instant"
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"owner",
+						"updated_at",
+						"id"
+					],
+					"where": {
+						"archived_at": {
+							"is_null": true
+						},
+						"envoy": {
+							"is_null": true
+						},
+						"integration": {
+							"is_null": true
+						},
+						"parent": {
+							"is_null": true
+						},
+						"run": {
+							"is_null": true
+						}
+					}
+				}
+			],
 			"key": "text",
 			"record_label": "record.title"
 		},
@@ -4272,6 +4774,22 @@
 			},
 			"identity": "seq",
 			"indexes": [
+				{
+					"on": [
+						"created_at"
+					],
+					"where": {
+						"meta": {
+							"contains": {
+								"learned": {},
+								"tag": "reply"
+							}
+						},
+						"role": {
+							"eq": "assistant"
+						}
+					}
+				},
 				{
 					"on": [
 						"conversation",
@@ -5177,6 +5695,10 @@
 					"optional": true,
 					"shape": {
 						"fields": {
+							"delivery": {
+								"kind": "text",
+								"optional": true
+							},
 							"lot_number": {
 								"kind": "text",
 								"optional": true

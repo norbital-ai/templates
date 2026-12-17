@@ -335,22 +335,26 @@
 	]);
 
 	const requestOf = (item: ClassifyRowItem) =>
-		item.status === 'proposal' ? item.mapping?.$approval?.request_id : undefined;
+		item.status === 'proposal' ? item.mapping?.$approval : undefined;
 	const decide = (
 		request: NonNullable<ReturnType<typeof requestOf>>,
 		decision: 'approve' | 'reject'
 	) =>
-		ctx.approvals.decide(
-			request,
-			decision === 'approve'
-				? { decision }
-				: { decision, reason: t('bim_step.rejected_in_workbench') }
-		);
+		ctx.approvals.decide(request.request_id, {
+			revision: request.revision,
+			decision,
+			...(decision === 'reject' ? { reason: t('bim_step.rejected_in_workbench') } : {})
+		});
 	/** The requests holding the selected proposals. */
 	const requestsIn = (selected: readonly string[]) => [
-		...new Set(
-			allRows.flatMap((item) => (selected.includes(item.id) ? (requestOf(item) ?? []) : []))
-		)
+		...new Map(
+			allRows.flatMap((item) => {
+				const request = requestOf(item);
+				return request && selected.includes(item.id)
+					? [[request.request_id, request] as const]
+					: [];
+			})
+		).values()
 	];
 	const noProposals = (selected: readonly string[]) =>
 		requestsIn(selected).length === 0 ? t('bim_bench.select_proposals_hint') : null;

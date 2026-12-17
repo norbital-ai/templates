@@ -209,28 +209,31 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 				const east = rows.find((r) => r.region === 'East Region');
 				const west = rows.find((r) => r.region === 'WEST-ONLY');
 				const unassigned = rows.find((r) => r.region === null);
-				// Region WEST-ONLY mismatch must NOT blank Region East's projected balance.
+				// Region WEST-ONLY mismatch must NOT blank Region East's 30d projected low.
 				expect(east).toMatchObject({
 					region_code: 'EAST',
 					active: true,
 					unit: 'kg',
 					on_hand: '100',
-					promised_out: '30',
-					projected: '70',
-					promised_out_orders: [{ reference: 'SEORD0001', order_id: null, quantity: '30' }]
+					committed: '0',
+					free_now: '100',
+					low_30d: '70',
+					unreserved_7d_count: 1,
+					needs_attention: true
 				});
-				// Region WEST-ONLY has 0 lots (fallback to product.unit 'kg') vs 'box' commitment -> 'kg / box' and projected null.
+				expect(east?.schedule_lines).toMatchObject([
+					{ orderNumber: 'SEORD0001', direction: 'sales', openQty: '30' }
+				]);
+				// Region WEST-ONLY has 0 lots (fallback to product.unit 'kg') vs 'box' commitment -> 'kg / box' and low_30d null.
 				expect(west).toMatchObject({
 					active: true,
 					unit: 'kg / box',
 					on_hand: '0',
-					promised_out: '5',
-					projected: null
+					low_30d: null
 				});
 				expect(unassigned).toMatchObject({
 					active: false,
-					promised_in: '12',
-					promised_in_orders: [{ reference: 'POORD0001', order_id: null, quantity: '12' }]
+					schedule_lines: [{ orderNumber: 'POORD0001', direction: 'purchasing', openQty: '12' }]
 				});
 			})
 	);

@@ -19,6 +19,8 @@ type OrderLine = {
 	readonly held?: { readonly exclusive: string; readonly inclusive: string };
 	/** The line's own delivery date, where the order names none. */
 	readonly delivery_on?: string;
+	/** Sales line stock reservation state, tagged into `SEOrderEntry.FNote` on initial creation. */
+	readonly reserved?: boolean;
 };
 /** What KIS puts in 客户订单号 on an order that names none. */
 export const NO_CUSTOMER_PO = '-';
@@ -573,7 +575,12 @@ export function sourceOrderBatch(
 			}).format(numeric(BigDecimal.format(actual.tax))),
 			FDate: deliveredOn,
 			FAdviceConsignDate: deliveredOn,
-			FNote: '',
+			FNote:
+				payload.direction === 'sales' && line.reserved !== undefined
+					? line.reserved
+						? '[RESERVED]'
+						: '[UNRESERVED]'
+					: '',
 			FICPrcPly_FName: '',
 			FTplExtendKey1: '',
 			FMapModel: '',

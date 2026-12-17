@@ -27,6 +27,7 @@ export default sync('orders', 'sheet', {
 					'warehouse',
 					'direction',
 					'ordered_on',
+					'estimated_delivery_date',
 					'currency',
 					'tax_inclusive',
 					'valid_until',
@@ -229,12 +230,12 @@ export default sync('orders', 'sheet', {
 						? { shipment: { from: record.shipment_from, to: record.shipment_to ?? null } }
 						: {})
 				};
+				if (record.shipment_to || record.shipment_from) {
+					row.estimated_delivery_date = String(record.shipment_to ?? record.shipment_from);
+				}
 			} else {
-				row.trade = {
-					...(prior?.kind === kind ? prior : {}),
-					kind,
-					...(record.delivery_date ? { delivery_date: record.delivery_date } : {})
-				};
+				row.trade = { kind };
+				if (record.delivery_date) row.estimated_delivery_date = String(record.delivery_date);
 			}
 			if (record.currency) row.currency = record.currency;
 			if (existing) {
@@ -289,6 +290,7 @@ export default sync('orders', 'sheet', {
 					'owner',
 					'warehouse',
 					'ordered_on',
+					'estimated_delivery_date',
 					'currency',
 					'tax_inclusive',
 					'valid_until',
@@ -337,7 +339,7 @@ export default sync('orders', 'sheet', {
 			const foreign = order.trade.kind === 'foreign' ? order.trade : null;
 			exported.push({
 				trade_kind: order.trade.kind,
-				delivery_date: order.trade.kind === 'domestic' ? date(order.trade.delivery_date) : null,
+				delivery_date: order.trade.kind === 'domestic' ? date(order.estimated_delivery_date) : null,
 				number: order.number,
 				direction: order.direction,
 				party_code,

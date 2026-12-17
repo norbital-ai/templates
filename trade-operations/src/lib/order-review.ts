@@ -10,7 +10,6 @@ import type {
 	UpdateInput,
 	WorkspaceQuery
 } from '@norbital-ai/fuselage';
-import { floorFor, floorNetInUnit, quoteBelowFloor, scopedFloors } from './commercial.js';
 type Scope = Pick<Row<'orders'>, 'direction' | 'owner' | 'kingdee'>;
 /** The writer's member id; a system or visitor writer owns no order. */
 export const memberOf = (ctx: Pick<Clock, 'actor'>) =>
@@ -22,8 +21,13 @@ export const ownSales = (ctx: Pick<Clock, 'actor'>) => (order: Scope) =>
 	order.direction === 'sales' &&
 	order.owner === memberOf(ctx) &&
 	(!order.kingdee || order.kingdee.owner_verified === true);
+/** A sales order (any owner). */
+export const anySales = (order: Scope) => order.direction === 'sales';
 /** A purchasing order. */
 export const purchasing = (order: Scope) => order.direction === 'purchasing';
+/** An order a manager may write directly: any purchasing order, or a sales order the manager owns. */
+export const managerWritableOrder = (ctx: Pick<Clock, 'actor'>) => (order: Scope) =>
+	order.direction === 'purchasing' || ownSales(ctx)(order);
 /** Whether every order the batch names is in `scope` (one read for the whole batch). */
 export const ordersIn = Effect.fnUntraced(function* (
 	ctx: { readonly query: WorkspaceQuery['query'] },
@@ -49,103 +53,12 @@ export const scopedOrders = Effect.fnUntraced(function* (
 	changes: readonly OrderChange[],
 	ctx: PolicyCtx<'orders', 'update'>,
 	scope: (order: Scope) => boolean,
-	outside: 'errors.purchasing_scope' | 'errors.sales_scope'
+	outside: 'errors.purchasing_scope' | 'errors.sales_scope' | 'errors.manager_own_so_only'
 ) {
 	const away = changes.findIndex(({ before, after }) => !scope(before) || !scope(after));
 	return away >= 0 ? yield* ctx.refuse(outside, { row: away }) : ctx.allow();
 });
-type Basis = Pick<
-	Row<'orders'>,
-	'direction' | 'currency' | 'ordered_on' | 'tax_inclusive' | 'warehouse'
->;
-/** A sales line as a write leaves it: blank price cells take the product's, as the line's own transform fills them. */
-type FloorLine = {
-	readonly order: Basis;
-	readonly product: Id<'products'>;
-	readonly quantity?: string | null | undefined;
-	readonly unit_price?: string | null | undefined;
-	readonly discount_pct?: string | null | undefined;
-	readonly tax_rate?: string | null | undefined;
-};
-/**
- * Whether the commercial settings send a write to a commercial manager because a sales line in it is below its floor,
- * or has none (`floor_rule: 'approve'`). One batch of reads for the whole write.
- */
-export const floorReview = Effect.fnUntraced(function* (
-	ctx: { readonly query: WorkspaceQuery['query'] },
-	lines: readonly FloorLine[]
-) {
-	const sales = lines.filter((line) => line.order.direction === 'sales');
-	if (!sales.length) return false;
-	const products = [...new Set(sales.map((line) => line.product))];
-	const warehouseIds = [...new Set(sales.flatMap((line) => line.order.warehouse ?? []))];
-	const {
-		commercial_settings: settings,
-		products: catalog,
-		warehouses
-	} = yield* ctx.query({
-		commercial_settings: { where: { code: { eq: 'default' } }, fields: ['floor_rule'], limit: 1 },
-		products: {
-			where: { id: { in: products } },
-			fields: ['unit', 'unit_price', 'tax_rate'],
-			limit: products.length
-		},
-		warehouses: {
-			where: { id: { in: warehouseIds } },
-			fields: ['group_code'],
-			limit: Math.max(1, warehouseIds.length)
-		}
-	});
-	if (settings.rows[0]?.floor_rule !== 'approve') return false;
-	const groupOf = (warehouse: Id<'warehouses'> | null) =>
-		warehouses.rows.find((w) => w.id === warehouse)?.group_code;
-	const floors = yield* scopedFloors(
-		ctx,
-		sales.flatMap((line) => {
-			const group = groupOf(line.order.warehouse);
-			return group
-				? [
-						{
-							currency: line.order.currency,
-							group_code: group,
-							on: line.order.ordered_on,
-							products: [line.product]
-						}
-					]
-				: [];
-		})
-	);
-	return sales.some((line) => {
-		const product = catalog.rows.find((p) => p.id === line.product);
-		const unit_price = line.unit_price ?? product?.unit_price;
-		const tax_rate = line.tax_rate ?? product?.tax_rate;
-		const lineUnit = product?.unit;
-		if (line.quantity == null || unit_price == null || tax_rate == null) return false;
-		const floor = floorFor(
-			line.order,
-			groupOf(line.order.warehouse),
-			{ product: line.product, quantity: line.quantity, ...(lineUnit ? { unit: lineUnit } : {}) },
-			floors
-		);
-		const floor_net =
-			floor && lineUnit ? floorNetInUnit(floor, lineUnit) : (floor?.floor_net ?? null);
-		return (
-			!floor ||
-			floor_net === null ||
-			quoteBelowFloor(
-				{
-					unit_price,
-					// the field's `default: 0` reaches policy callbacks as a number, not its decimal text
-					discount_pct: String(line.discount_pct ?? '0'),
-					tax_rate,
-					floor_net
-				},
-				line.order.tax_inclusive
-			)
-		);
-	});
-});
-/** The orders a line batch names, with the basis its lines are priced on (one read). */
+/** The orders a line batch names (one read). */
 export const linesOrders = Effect.fnUntraced(function* (
 	ctx: { readonly query: WorkspaceQuery['query'] },
 	ids: readonly Id<'orders'>[]
@@ -181,7 +94,19 @@ export const pureLinkUpdate = (
 		const keys = Object.keys(set);
 		return !before.linked && keys.length === 1 && keys[0] === 'linked' && set.linked === true;
 	});
+/** Pure line reservation toggle (`reserved` boolean only): executes directly without manager approval. */
+export const pureReserveUpdate = (
+	changes: readonly {
+		readonly set: UpdateInput<'order_lines'>;
+	}[]
+) =>
+	changes.length > 0 &&
+	changes.every(({ set }) => {
+		const keys = Object.keys(set);
+		return keys.length === 1 && keys[0] === 'reserved' && typeof set.reserved === 'boolean';
+	});
 const stepNames = {
+	crc: 'approvals.crc_review',
 	manager: 'approvals.manager_review',
 	finance: 'approvals.finance_review'
 } as const;
@@ -258,48 +183,4 @@ export const lineDeletes = Effect.fnUntraced(function* (
 	if (orders.rows.some(kingdeeEnded)) return yield* ctx.refuse('errors.kingdee_ended');
 	if (lines.some((line) => Number(line.shipped_quantity) > 0))
 		return yield* ctx.refuse('errors.line_shipped');
-});
-const basis = ['warehouse', 'currency', 'tax_inclusive', 'ordered_on'] as const;
-/**
- * The sales lines an order write leaves to price: lines it creates or changes through its own layer, and every stored
- * line when its pricing basis moves (one read).
- */
-export const orderFloorLines = Effect.fnUntraced(function* (
-	ctx: { readonly query: WorkspaceQuery['query'] },
-	changes: readonly {
-		readonly before: StoredTree<'orders', 'update'>;
-		readonly set: UpdateInput<'orders'>;
-		readonly after: Basis;
-	}[]
-) {
-	const moved = changes
-		.filter(({ before, after }) => basis.some((k) => after[k] !== before[k]))
-		.map(({ before }) => before.id);
-	const named = changes.flatMap(({ set }) => (set.lines?.update ?? []).map((u) => u.target.id));
-	const stored =
-		moved.length || named.length
-			? (yield* ctx.query({
-					order_lines: {
-						where: { or: [{ order: { in: moved } }, { id: { in: named } }] },
-						fields: ['order', 'product', 'quantity', 'unit_price', 'discount_pct', 'tax_rate']
-					}
-				})).order_lines.rows
-			: [];
-	return changes.flatMap(({ before, set, after }): FloorLine[] => {
-		const updates = set.lines?.update ?? [];
-		return [
-			...(set.lines?.create ?? []).map((line) => ({ ...line, order: after })),
-			...stored
-				.filter((line) =>
-					moved.includes(before.id)
-						? line.order === before.id
-						: updates.some((u) => u.target.id === line.id)
-				)
-				.map((line) => ({
-					...line,
-					...updates.find((u) => u.target.id === line.id)?.set,
-					order: after
-				}))
-		];
-	});
 });

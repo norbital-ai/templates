@@ -177,12 +177,19 @@ it.live(
 			});
 			expect(sameDecimal(invoice.total, '22.60')).toBe(true);
 			if (!invoice.items) throw new Error('Visible invoice items required');
-			expect(invoice.items).toHaveLength(1);
-			const item = invoice.items[0];
-			if (!item) throw new Error('Grouped invoice item required');
-			expect(item).toMatchObject({ order_line_id: line, unit: 'kg', lot_number: 'LOT-A' });
-			expect(sameDecimal(item.quantity, '10')).toBe(true);
-			expect(sameDecimal(item.net_amount, '20')).toBe(true);
+			// one order line and lot, delivered twice: each delivery is billed by name
+			expect(
+				invoice.items.map((item) => [
+					item.order_line_id,
+					item.lot_number,
+					item.delivery,
+					Number(item.quantity),
+					Number(item.net_amount)
+				])
+			).toEqual([
+				[line, 'LOT-A', 'DO-20001/1', 5, 10],
+				[line, 'LOT-A', 'DO-20002/1', 5, 10]
+			]);
 			const facts = (yield* as.query({ source_sales_lines: { where: { order: { eq: order } } } }))
 				.source_sales_lines.rows;
 			expect(facts).toHaveLength(4);

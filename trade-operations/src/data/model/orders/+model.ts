@@ -8,19 +8,43 @@ import {
 } from '../../../lib/order-trade.js';
 import { kingdeeEnded } from '../../../lib/order-review.js';
 import {
+	buildBrandLogisticsMap,
 	logisticsDocument,
 	logisticsLine,
 	logisticsOrder,
-	logisticsParty
+	logisticsOrderGroup,
+	logisticsParty,
+	resolveOrderLogisticsHandlers
 } from '../../../lib/logistics.js';
+import {
+	checkReservationBatch,
+	computeOpenQty,
+	DEFAULT_RESERVATION_WINDOW_DAYS,
+	DEFAULT_STOCK_FRESH_MINUTES,
+	isOrderActive,
+	isStockFeedFresh,
+	isWithinReservationWindow,
+	normalizeUnit,
+	poolKey,
+	regionKeyOf,
+	toBaseQty
+} from '../../../lib/stock-reservations.js';
 import { commissionRule, commissionRuleFields } from '../../../lib/commission-expressions.js';
 import {
 	orderMapping,
 	orderSetup,
 	orderSetupMessage
 } from '../../../integration/kingdee/configuration.js';
-import { model, type Id, type Row, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
+import {
+	model,
+	msg,
+	type EffectCtx,
+	type Id,
+	type Row,
+	type StoredRow,
+	type WriteCtx
+} from '@norbital-ai/fuselage';
+import { BigDecimal, Effect } from 'effect';
 import {
 	floorFor,
 	floorNetInUnit,
@@ -70,6 +94,7 @@ const terms = [
 	'owner',
 	'warehouse',
 	'ordered_on',
+	'estimated_delivery_date',
 	'print_values',
 	'currency',
 	'tax_inclusive',
@@ -104,6 +129,72 @@ const staffOf = (ctx: WriteCtx<'orders'>, handlers: readonly Id<'sys_user'>[]) =
 				sys_team: logisticsTeams
 			})
 		: Effect.succeed(noStaff);
+/** Resolve distinct active logistics handlers for a batch of orders from their line products and brand mappings. */
+const orderLogisticsTargets = Effect.fnUntraced(function* (
+	ctx: Pick<EffectCtx<'orders'>, 'query'>,
+	orders: readonly {
+		readonly id: Id<'orders'>;
+		readonly logistics_handler: Id<'sys_user'> | null;
+	}[]
+) {
+	if (!orders.length) return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>();
+	const orderIds = orders.map((o) => o.id);
+	const { order_lines, brand_logistics } = yield* ctx.query({
+		order_lines: {
+			where: { order: { in: orderIds } },
+			fields: ['order', 'product'],
+			limit: 10_000
+		},
+		brand_logistics: {
+			fields: ['brand', 'logistics_handler'],
+			limit: 1000
+		}
+	});
+	const productIds = [...new Set(order_lines.rows.map((l) => l.product))];
+	const { products } = productIds.length
+		? yield* ctx.query({
+				products: {
+					where: { id: { in: productIds } },
+					fields: ['brand', 'brand_en', 'logistics_handler'],
+					limit: productIds.length
+				}
+			})
+		: { products: { rows: [] } };
+	const byProduct = new Map(products.rows.map((p) => [p.id, p]));
+	const brandMap = buildBrandLogisticsMap(brand_logistics.rows);
+	const linesByOrder = Map.groupBy(order_lines.rows, (l) => l.order);
+	const rawByOrder = new Map<Id<'orders'>, Id<'sys_user'>[]>();
+	const candidateIds = new Set<Id<'sys_user'>>();
+	for (const order of orders) {
+		const orderProducts = (linesByOrder.get(order.id) ?? []).flatMap((l) => {
+			const p = byProduct.get(l.product);
+			return p ? [p] : [];
+		});
+		const matched = resolveOrderLogisticsHandlers(orderProducts, brandMap);
+		if (order.logistics_handler && !matched.includes(order.logistics_handler))
+			matched.unshift(order.logistics_handler);
+		rawByOrder.set(order.id, matched);
+		for (const uid of matched) candidateIds.add(uid);
+	}
+	if (!candidateIds.size) return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>();
+	const { sys_user, sys_team } = yield* ctx.query({
+		sys_user: {
+			where: { id: { in: [...candidateIds] } },
+			fields: ['team', 'active'],
+			limit: candidateIds.size
+		},
+		sys_team: logisticsTeams
+	});
+	const activeHandlers = new Set(
+		[...candidateIds].filter((uid) => logisticsStaff(sys_user.rows, sys_team.rows, uid))
+	);
+	return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>(
+		orders.map((order) => [
+			order.id,
+			(rawByOrder.get(order.id) ?? []).filter((uid) => activeHandlers.has(uid))
+		])
+	);
+});
 /** A remark or archive change: it touches no commercial term, line or status. */
 const metadataOnly = (set: object) =>
 	Object.keys(set).every((key) => ['contract_remarks', 'ai_remarks', 'archived'].includes(key));
@@ -207,6 +298,10 @@ export default model('orders', {
 			kind: 'date',
 			default: { var: 'today' }
 		},
+		estimated_delivery_date: {
+			kind: 'date',
+			optional: true
+		},
 		currency: {
 			kind: 'currency'
 		},
@@ -236,17 +331,23 @@ export default model('orders', {
 			optional: true,
 			where: { active: { eq: true } }
 		},
+		// printed at the bottom of contracts above the signing block
 		contract_remarks: {
 			kind: 'text',
 			optional: true,
 			was: 'notes'
 		},
+		// internal remarks written by Norbius when keying in an order and a detail cannot map to a structured field; never printed
 		ai_remarks: {
 			kind: 'text',
 			optional: true
 		},
 		print_values: printValueKind,
 		party_name: {
+			kind: 'text',
+			optional: true
+		},
+		owner_name: {
 			kind: 'text',
 			optional: true
 		},
@@ -303,7 +404,11 @@ export default model('orders', {
 					employee_id: { kind: 'text', optional: true },
 					department_id: { kind: 'text', optional: true },
 					owner_verified: { kind: 'bool', optional: true },
-					exchange_rate: { kind: 'text' }
+					exchange_rate: { kind: 'text' },
+					checked_on: { kind: 'date', optional: true },
+					biller: { kind: 'text', optional: true },
+					checker: { kind: 'text', optional: true },
+					amended_on: { kind: 'date', optional: true }
 				}
 			}
 		},
@@ -319,10 +424,14 @@ export default model('orders', {
 			payment_terms: { fields: ['code', 'name', 'active'] },
 			buyer_contact: { fields: ['name', 'phone', 'email'] },
 			warehouse: { fields: ['name', 'address', 'group_code'] },
+			groups: { fields: 'all' },
 			// documents print each product's code, brand, origin and line packaging
 			lines: {
 				fields: 'all',
-				product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] },
+				group: { fields: ['sequence', 'label', 'estimated_delivery_date'] },
+				product: {
+					fields: ['source_number', 'brand', 'brand_en', 'producing_area', 'logistics_handler']
+				},
 				packaging: { fields: ['name'] }
 			},
 			transactions: { fields: 'all' }
@@ -330,8 +439,10 @@ export default model('orders', {
 		logistics: {
 			fields: logisticsOrder,
 			party: { fields: logisticsParty },
+			groups: { fields: logisticsOrderGroup },
 			lines: {
 				fields: logisticsLine,
+				group: { fields: ['sequence', 'label', 'estimated_delivery_date'] },
 				packaging: { fields: ['name'] }
 			},
 			transactions: { fields: logisticsDocument },
@@ -358,10 +469,16 @@ export default model('orders', {
 			'ledger',
 			'write_target',
 			'kingdee',
-			'party_name'
+			'party_name',
+			'owner_name'
 		],
+		groups: {
+			fields: ['sequence', 'label', 'estimated_delivery_date', 'notes']
+		},
 		lines: {
 			fields: [
+				'group',
+				'batch_sequence',
 				'product',
 				'quantity',
 				'unit_price',
@@ -371,12 +488,219 @@ export default model('orders', {
 				'purchase_order_no',
 				'print_values',
 				'line_key',
-				'source_entry_id'
+				'source_entry_id',
+				'reserved',
+				'reserve_on_approve'
 			]
 		},
 		filled: { fields: ['ledger'], lines: { fields: ['unit_price', 'tax_rate'] } },
 		transform: function* (changes, ctx) {
-			if (ctx.approving) return changes.map(({ set }) => set);
+			if (ctx.approving) {
+				// On Manager approval of a routed Sales Rep order create, commit deferred `reserve_on_approve`
+				// lines that still fit `Actual - Committed >= open_qty` inside the reservation window.
+				const activeSales = changes
+					.map(({ after }) => after)
+					.filter((o) => o.direction === 'sales' && isOrderActive(o));
+				if (activeSales.length === 0) return changes.map(({ set }) => set);
+				const activeOrderIds = activeSales.map((o) => o.id);
+				const { order_lines: pendingLines, order_groups: orderGroups } = yield* ctx.query({
+					order_lines: {
+						where: { order: { in: activeOrderIds }, reserve_on_approve: { eq: true } },
+						fields: [
+							'order',
+							'group',
+							'product',
+							'unit',
+							'quantity',
+							'shipped_quantity',
+							'line_closed',
+							'revision',
+							'created_at'
+						],
+						limit: 10_000
+					},
+					order_groups: {
+						where: { order: { in: activeOrderIds } },
+						fields: ['order', 'estimated_delivery_date'],
+						limit: 10_000
+					}
+				});
+				if (pendingLines.rows.length === 0) return changes.map(({ set }) => set);
+				const orderById = new Map(activeSales.map((o) => [o.id, o]));
+				const groupById = new Map(orderGroups.rows.map((g) => [g.id, g]));
+				const ledgerIds = [
+					...new Set(activeSales.flatMap((o) => (o.ledger !== undefined ? [o.ledger] : [])))
+				];
+				if (ledgerIds.length === 0) return changes.map(({ set }) => set);
+				const productIds = [...new Set(pendingLines.rows.map((l) => l.product))];
+				const { commercial_settings, sys_integration, warehouses, products } = yield* ctx.query({
+					commercial_settings: {
+						where: { code: { eq: 'default' } },
+						fields: ['stock_fresh_minutes', 'reservation_window_days'],
+						limit: 1
+					},
+					sys_integration: {
+						where: { id: { in: ledgerIds }, integration: { eq: 'kingdee' } },
+						fields: ['active', 'status'],
+						limit: Math.max(1, ledgerIds.length)
+					},
+					warehouses: {
+						where: { source: { in: ledgerIds } },
+						fields: ['source', 'group_code'],
+						limit: 10_000
+					},
+					products: {
+						where: { id: { in: productIds } },
+						fields: ['unit'],
+						limit: Math.max(1, productIds.length)
+					}
+				});
+				const windowDays =
+					commercial_settings.rows[0]?.reservation_window_days ?? DEFAULT_RESERVATION_WINDOW_DAYS;
+				const freshMinutes =
+					commercial_settings.rows[0]?.stock_fresh_minutes ?? DEFAULT_STOCK_FRESH_MINUTES;
+				const ledgerById = new Map(sys_integration.rows.map((l) => [l.id, l]));
+				const warehouseById = new Map(warehouses.rows.map((w) => [w.id, w]));
+				const productUnitById = new Map(products.rows.map((p) => [p.id, p.unit]));
+				const whByPoolRegion = new Map<string, Id<'warehouses'>[]>();
+				for (const w of warehouses.rows) {
+					const rk = regionKeyOf(w);
+					if (!rk) continue;
+					const k = JSON.stringify([w.source, rk]);
+					const list = whByPoolRegion.get(k) ?? [];
+					list.push(w.id);
+					whByPoolRegion.set(k, list);
+				}
+				const { stock_snapshots, order_lines: existingReserved } = yield* ctx.query({
+					stock_snapshots: {
+						where: { source: { in: ledgerIds }, product: { in: productIds } },
+						fields: ['source', 'product', 'warehouse', 'on_hand', 'unit'],
+						limit: 10_000
+					},
+					order_lines: {
+						where: { product: { in: productIds }, reserved: { eq: true } },
+						fields: ['order', 'product', 'unit', 'quantity', 'shipped_quantity', 'line_closed'],
+						order: { fields: ['ledger', 'direction', 'warehouse', 'archived', 'kingdee'] },
+						limit: 10_000
+					}
+				});
+
+				// Build per-pool actual and committed maps.
+				const zero = BigDecimal.fromBigInt(0n);
+				const poolState = new Map<
+					string,
+					{ unit: string; actual: BigDecimal.BigDecimal; committed: BigDecimal.BigDecimal } | null
+				>();
+				const getPool = (ledger: Id<'sys_integration'>, product: Id<'products'>, rk: string) => {
+					const pk = poolKey(ledger, product, rk);
+					if (poolState.has(pk)) return poolState.get(pk) ?? null;
+					const whSet = new Set<string>(whByPoolRegion.get(JSON.stringify([ledger, rk])) ?? []);
+					const lots = stock_snapshots.rows.filter(
+						(s) => s.source === ledger && s.product === product && whSet.has(s.warehouse)
+					);
+					const units = new Set(
+						lots.length > 0
+							? lots.map((l) => normalizeUnit(l.unit ?? productUnitById.get(product)))
+							: [normalizeUnit(productUnitById.get(product))]
+					);
+					const poolUnit =
+						units.size === 1 && !units.has(null)
+							? (lots[0]?.unit ?? productUnitById.get(product) ?? null)
+							: null;
+					if (!poolUnit) {
+						poolState.set(pk, null);
+						return null;
+					}
+					let actual = zero;
+					for (const lot of lots) {
+						const q = toBaseQty(lot.on_hand, lot.unit ?? poolUnit, poolUnit);
+						if (q === null) {
+							poolState.set(pk, null);
+							return null;
+						}
+						actual = BigDecimal.sum(actual, q);
+					}
+					let committed = zero;
+					for (const line of existingReserved.rows) {
+						if (!line.order || line.order.ledger !== ledger || line.order.direction !== 'sales')
+							continue;
+						if (!isOrderActive(line.order)) continue;
+						if (
+							regionKeyOf(
+								line.order.warehouse ? warehouseById.get(line.order.warehouse) : undefined
+							) !== rk
+						)
+							continue;
+						const open = computeOpenQty(line);
+						if (!BigDecimal.isPositive(open)) continue;
+						const q = toBaseQty(open, line.unit, poolUnit);
+						if (q === null) {
+							poolState.set(pk, null);
+							return null;
+						}
+						committed = BigDecimal.sum(committed, q);
+					}
+					const state = { unit: poolUnit, actual, committed };
+					poolState.set(pk, state);
+					return state;
+				};
+
+				const sorted = [...pendingLines.rows].sort((a, b) => {
+					const da =
+						(a.group ? groupById.get(a.group)?.estimated_delivery_date : undefined) ??
+						deliveryOn(orderById.get(a.order)) ??
+						'9999-12-31';
+					const db =
+						(b.group ? groupById.get(b.group)?.estimated_delivery_date : undefined) ??
+						deliveryOn(orderById.get(b.order)) ??
+						'9999-12-31';
+					return da === db ? a.created_at.localeCompare(b.created_at) : da.localeCompare(db);
+				});
+
+				const updates: {
+					readonly target: { readonly id: Id<'order_lines'>; readonly revision: number };
+					readonly set: { readonly reserved: boolean; readonly reserve_on_approve: false };
+				}[] = [];
+
+				for (const line of sorted) {
+					const order = orderById.get(line.order);
+					const date =
+						(line.group ? groupById.get(line.group)?.estimated_delivery_date : undefined) ??
+						deliveryOn(order) ??
+						null;
+					const rk = order?.warehouse ? regionKeyOf(warehouseById.get(order.warehouse)) : null;
+					const open = computeOpenQty(line);
+					let canReserve = false;
+					if (
+						order &&
+						order.ledger !== undefined &&
+						rk &&
+						date &&
+						BigDecimal.isPositive(open) &&
+						isWithinReservationWindow(date, ctx.today, windowDays) &&
+						isStockFeedFresh(ledgerById.get(order.ledger), freshMinutes, ctx.now)
+					) {
+						const pool = getPool(order.ledger, line.product, rk);
+						const needed = pool ? toBaseQty(open, line.unit, pool.unit) : null;
+						if (pool && needed !== null) {
+							const nextCommitted = BigDecimal.sum(pool.committed, needed);
+							if (!BigDecimal.isGreaterThan(nextCommitted, pool.actual)) {
+								pool.committed = nextCommitted;
+								canReserve = true;
+							}
+						}
+					}
+					updates.push({
+						target: { id: line.id, revision: line.revision },
+						set: { reserved: canReserve, reserve_on_approve: false }
+					});
+				}
+
+				return {
+					sets: changes.map(({ set }) => set),
+					on_approved: { order_lines: { update: updates } }
+				};
+			}
 			// the Kingdee read brings an SO created there in as it stands
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
 				return changes.map(({ set }) => set);
@@ -387,7 +711,8 @@ export default model('orders', {
 						set.write_target ||
 						set.kingdee ||
 						set.ledger ||
-						set.party_name
+						set.party_name ||
+						set.owner_name
 				)
 			)
 				return yield* ctx.refuse('errors.save_before_confirm');
@@ -395,9 +720,18 @@ export default model('orders', {
 			const partyIds = [...new Set(rows.flatMap((r) => (r.party ? [r.party] : [])))];
 			const warehouseIds = [...new Set(rows.flatMap((r) => r.warehouse ?? []))];
 			const settlementIds = [...new Set(rows.flatMap((r) => r.payment_terms ?? []))];
+			const ownerIds = [...new Set(rows.flatMap((r) => (r.owner ? [r.owner] : [])))];
+			const lineProductIds = [
+				...new Set(
+					changes.flatMap(({ after, set }) =>
+						!after.logistics_handler && set.lines?.length ? set.lines.map((l) => l.product) : []
+					)
+				)
+			];
 			const [
-				{ parties, warehouses, contacts, settlements },
-				{ sys_user: handlers, sys_team: teams }
+				{ parties, warehouses, contacts, settlements, sys_user: ownerUsers },
+				autoLookup,
+				explicitStaff
 			] = yield* Effect.all(
 				[
 					ctx.query({
@@ -419,8 +753,26 @@ export default model('orders', {
 							where: { id: { in: settlementIds } },
 							fields: ['name'],
 							limit: Math.max(1, settlementIds.length)
+						},
+						sys_user: {
+							where: { id: { in: ownerIds } },
+							fields: ['name'],
+							limit: Math.max(1, ownerIds.length)
 						}
 					}),
+					lineProductIds.length
+						? ctx.query({
+								products: {
+									where: { id: { in: lineProductIds } },
+									fields: ['brand', 'brand_en', 'logistics_handler'],
+									limit: lineProductIds.length
+								},
+								brand_logistics: {
+									fields: ['brand', 'logistics_handler'],
+									limit: 1000
+								}
+							})
+						: Effect.succeed({ products: { rows: [] }, brand_logistics: { rows: [] } }),
 					staffOf(
 						ctx,
 						rows.flatMap((r) => r.logistics_handler ?? [])
@@ -429,6 +781,20 @@ export default model('orders', {
 				{ concurrency: 'unbounded' }
 			);
 			const settlementNameById = new Map(settlements.rows.map((s) => [s.id, s.name]));
+			const ownerNameById = new Map(ownerUsers.rows.map((u) => [u.id, u.name]));
+			const productById = new Map(autoLookup.products.rows.map((p) => [p.id, p]));
+			const brandLogisticsMap = buildBrandLogisticsMap(autoLookup.brand_logistics.rows);
+			const autoCandidates = changes.flatMap(({ after, set }) => {
+				if (after.logistics_handler || !set.lines?.length) return [];
+				const prods = set.lines.flatMap((l) => {
+					const p = productById.get(l.product);
+					return p ? [p] : [];
+				});
+				return resolveOrderLogisticsHandlers(prods, brandLogisticsMap);
+			});
+			const autoStaff = autoCandidates.length ? yield* staffOf(ctx, autoCandidates) : noStaff;
+			const handlers = { rows: [...explicitStaff.sys_user.rows, ...autoStaff.sys_user.rows] };
+			const teams = { rows: [...explicitStaff.sys_team.rows, ...autoStaff.sys_team.rows] };
 			const out = [];
 			for (const { after: row, set } of changes) {
 				if (row.print_values && !validPrintValues(row.print_values))
@@ -441,6 +807,16 @@ export default model('orders', {
 					!logisticsStaff(handlers.rows, teams.rows, row.logistics_handler)
 				)
 					return yield* ctx.refuse('errors.logistics_handler', { field: 'logistics_handler' });
+				const autoLogisticsHandler =
+					!row.logistics_handler && set.lines?.length
+						? (resolveOrderLogisticsHandlers(
+								set.lines.flatMap((l) => {
+									const p = productById.get(l.product);
+									return p ? [p] : [];
+								}),
+								brandLogisticsMap
+							).find((uid) => logisticsStaff(handlers.rows, teams.rows, uid)) ?? null)
+						: null;
 				const warehouse = warehouses.rows.find((w) => w.id === row.warehouse);
 				const party = yield* admitParty(
 					ctx,
@@ -461,6 +837,7 @@ export default model('orders', {
 				});
 				out.push({
 					...set,
+					...(autoLogisticsHandler ? { logistics_handler: autoLogisticsHandler } : {}),
 					...(row.print_values ? { print_values: orderedPrintValues(row.print_values) } : {}),
 					...defaultPlaces(
 						row.direction,
@@ -478,10 +855,34 @@ export default model('orders', {
 						: {}),
 					source_order_key: row.source_order_key ?? crypto.randomUUID(),
 					ledger: party.source,
-					party_name: party.name
+					party_name: party.name,
+					owner_name: row.owner ? (ownerNameById.get(row.owner) ?? null) : null
 				});
 			}
 			return out;
+		},
+		effect: function* (changes, ctx) {
+			if (ctx.event.kind !== 'write') return;
+			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
+			const sales = changes
+				.map(({ after }) => after)
+				.filter((order) => order.direction === 'sales' && !order.archived);
+			if (!sales.length) return;
+			const targets = yield* orderLogisticsTargets(ctx, sales);
+			const notices = sales.flatMap((order) => {
+				const recipients = targets.get(order.id) ?? [];
+				return recipients.map((user) => ({
+					to: [{ user }],
+					title: msg('notifications.order_logistics.assigned_title', { number: order.number }),
+					description: msg('notifications.order_logistics.assigned_body', {
+						number: order.number,
+						party: order.party_name ?? ''
+					}),
+					link: { model: 'orders' as const, id: order.id },
+					once: `order:logistics:created:${order.id}:${user}`
+				}));
+			});
+			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	},
 	update: {
@@ -493,11 +894,16 @@ export default model('orders', {
 			'source_order_key',
 			'kingdee',
 			'party_name',
+			'owner_name',
 			'commission',
 			'freight_treatment'
 		],
+		groups: {
+			fields: ['sequence', 'label', 'estimated_delivery_date', 'notes']
+		},
 		lines: {
 			fields: [
+				'group',
 				'product',
 				'quantity',
 				'unit_price',
@@ -505,7 +911,9 @@ export default model('orders', {
 				'tax_rate',
 				'packaging',
 				'purchase_order_no',
-				'print_values'
+				'print_values',
+				'reserved',
+				'reserve_on_approve'
 			]
 		},
 		transform: function* (changes, ctx) {
@@ -525,9 +933,19 @@ export default model('orders', {
 				)
 			)
 				return yield* ctx.refuse('errors.evidence_sealed');
-			// a title, note or archive change reads no party, warehouse or line
+			// a remark or archive change reads no party or warehouse; archiving still checks reserved lines
 			const priced = changes.filter(({ set }) => !metadataOnly(set));
-			const ids = priced.map((c) => c.before.id);
+			const ids = [
+				...new Set([
+					...priced.map((c) => c.before.id),
+					...changes.filter(({ set }) => set.archived === true).map((c) => c.before.id)
+				])
+			];
+			const movedOwnerIds = [
+				...new Set(
+					priced.flatMap(({ before, after }) => (after.owner !== before.owner ? [after.owner] : []))
+				)
+			];
 			const partyIds = [
 				...new Set(
 					priced.flatMap(({ before, after }) => [
@@ -574,13 +992,15 @@ export default model('orders', {
 				{
 					parties,
 					order_lines: lines,
+					order_groups: orderGroups,
 					commercial_settings: settings,
 					commission_rules: rules,
 					warehouses,
 					contacts,
 					sys_integration: ledgers,
 					settlements,
-					user_profiles: profiles
+					user_profiles: profiles,
+					sys_user: movedOwners
 				},
 				{ sys_user: handlers, sys_team: teams }
 			] = yield* Effect.all(
@@ -605,15 +1025,23 @@ export default model('orders', {
 							where: { order: { in: ids } },
 							fields: [
 								'order',
+								'group',
 								'revision',
 								'product',
 								'quantity',
 								'unit',
 								'unit_price',
 								'shipped_quantity',
+								'line_closed',
+								'reserved',
 								'discount_pct',
 								'tax_rate'
 							]
+						},
+						order_groups: {
+							where: { order: { in: ids } },
+							fields: ['order', 'revision', 'estimated_delivery_date'],
+							limit: 10_000
 						},
 						commercial_settings: {
 							where: { code: { eq: 'default' } },
@@ -643,6 +1071,11 @@ export default model('orders', {
 							where: { user_id: { in: ownerIds } },
 							fields: ['user_id', 'kingdee_employee_id', 'kingdee_department_id'],
 							limit: Math.max(1, ownerIds.length)
+						},
+						sys_user: {
+							where: { id: { in: movedOwnerIds } },
+							fields: ['name'],
+							limit: Math.max(1, movedOwnerIds.length)
 						}
 					}),
 					staffOf(
@@ -652,6 +1085,11 @@ export default model('orders', {
 				],
 				{ concurrency: 'unbounded' }
 			);
+			const movedOwnerNameById = new Map(movedOwners.rows.map((u) => [u.id, u.name]));
+			const groupDateById = new Map(orderGroups.rows.map((g) => [g.id, g.estimated_delivery_date]));
+			const groupsOf = Map.groupBy(orderGroups.rows, (group) => group.order);
+			const routedForApproval =
+				!ctx.admin && ctx.actor.kind === 'member' && !ctx.policies.includes('manager');
 			const config = settings.rows[0];
 			// what a confirmation checks: each line's product still active and, under `refuse`, at or above its floor
 			const byOrder = Map.groupBy(lines.rows, (line) => line.order);
@@ -702,10 +1140,12 @@ export default model('orders', {
 				products.rows.filter((row) => row.active).map((row) => row.id)
 			);
 			const transformed = [];
-			for (const { before: old, set: input, after } of changes) {
+			const warehouseRevalidate: Parameters<typeof checkReservationBatch>[1][number][] = [];
+			for (const [rowIndex, { before: old, set: input, after }] of changes.entries()) {
 				if (
 					input.kingdee !== undefined ||
 					input.party_name !== undefined ||
+					input.owner_name !== undefined ||
 					input.commission !== undefined ||
 					input.freight_treatment !== undefined
 				)
@@ -733,6 +1173,11 @@ export default model('orders', {
 				if (old.archived && Object.keys(input).some((key) => key !== 'archived'))
 					return yield* ctx.refuse('errors.order_archived');
 				if (input.archived === true && !metadata) return yield* ctx.refuse('errors.order_archived');
+				if (input.archived === true && (byOrder.get(old.id) ?? []).some((l) => l.reserved))
+					return yield* ctx.refuse('errors.unreserve_before_edit', {
+						row: rowIndex,
+						field: 'archived'
+					});
 				if (metadata) {
 					transformed.push(input);
 					continue;
@@ -772,8 +1217,8 @@ export default model('orders', {
 				if (after.customer_po_no !== old.customer_po_no && kingdeeEnded(old))
 					return yield* ctx.refuse('errors.kingdee_ended', { field: 'customer_po_no' });
 				// the delivery date is Kingdee's lines' own
-				if (old.linked && deliveryOn(after.trade) !== deliveryOn(old.trade) && kingdeeEnded(old))
-					return yield* ctx.refuse('errors.kingdee_ended', { field: 'trade' });
+				if (old.linked && deliveryOn(after) !== deliveryOn(old) && kingdeeEnded(old))
+					return yield* ctx.refuse('errors.kingdee_ended', { field: 'estimated_delivery_date' });
 				const party = parties.rows.find((p) => p.id === after.party);
 				const warehouse = after.warehouse ? byWarehouse.get(after.warehouse) : undefined;
 				const admitted = yield* admitParty(ctx, party, old.direction, warehouse);
@@ -785,8 +1230,44 @@ export default model('orders', {
 				)
 					return yield* ctx.refuse('errors.contact_party', { field: 'buyer_contact' });
 				const own = byOrder.get(old.id) ?? [];
-				const movedParty = after.party !== old.party;
 				const movedWarehouse = after.warehouse !== old.warehouse;
+				const reservedOwn = own.filter((l) => l.reserved);
+				const oldRegionKey = old.warehouse ? regionKeyOf(byWarehouse.get(old.warehouse)) : null;
+				const newRegionKey = after.warehouse ? regionKeyOf(warehouse) : null;
+				if (movedWarehouse && reservedOwn.length > 0) {
+					if (routedForApproval)
+						return yield* ctx.refuse('errors.unreserve_before_edit', {
+							row: rowIndex,
+							field: 'warehouse'
+						});
+					if (after.warehouse !== null && newRegionKey !== oldRegionKey) {
+						for (const line of reservedOwn) {
+							const open = computeOpenQty(line);
+							warehouseRevalidate.push({
+								lineId: line.id,
+								orderId: old.id,
+								ledger: admitted.source,
+								direction: old.direction,
+								active: isOrderActive(after),
+								warehouseId: after.warehouse,
+								product: line.product,
+								unit: line.unit,
+								deliveryDate:
+									(line.group ? groupDateById.get(line.group) : undefined) ??
+									deliveryOn(after) ??
+									null,
+								beforeReserved: false,
+								beforeOpenQty: BigDecimal.fromBigInt(0n),
+								afterReserved: true,
+								afterOpenQty: open,
+								rowIndex
+							});
+						}
+					}
+				}
+				const clearingWarehouse =
+					movedWarehouse && after.warehouse === null && reservedOwn.length > 0;
+				const movedParty = after.party !== old.party;
 				const movedTerms = after.payment_terms !== old.payment_terms;
 				const movedTradeKind = old.trade.kind !== after.trade.kind;
 				const beforeWarehousePlace = warehousePlace(
@@ -836,13 +1317,37 @@ export default model('orders', {
 								lines: {
 									...input.lines,
 									update: [
-										...(input.lines?.update ?? []),
+										...(input.lines?.update ?? []).map((u) =>
+											clearingWarehouse && reservedOwn.some((l) => l.id === u.target.id)
+												? { ...u, set: { ...u.set, reserved: false } }
+												: u
+										),
 										...own
 											.filter((l) => !input.lines?.update?.some((u) => u.target.id === l.id))
 											.map((l) => ({
 												target: { id: l.id, revision: l.revision },
-												set: { quantity: l.quantity }
+												set: {
+													quantity: l.quantity,
+													...(clearingWarehouse && l.reserved ? { reserved: false } : {})
+												}
 											}))
+									]
+								}
+							}
+						: {};
+				// an order shipping in one batch moves it with its own date; several batches keep theirs
+				const batches = groupsOf.get(old.id) ?? [];
+				const [only] = batches;
+				const due = deliveryOn(after);
+				const rebatched =
+					only && batches.length === 1 && due && due !== deliveryOn(old) && !input.groups
+						? {
+								groups: {
+									update: [
+										{
+											target: { id: only.id, revision: only.revision },
+											set: { estimated_delivery_date: due }
+										}
 									]
 								}
 							}
@@ -851,9 +1356,13 @@ export default model('orders', {
 					...input,
 					...defaults,
 					...repriced,
+					...rebatched,
 					// A changed owner needs a fresh match from Kingdee before commission is payable.
 					...(old.kingdee && old.owner !== after.owner
 						? { kingdee: { ...old.kingdee, owner_verified: false } }
+						: {}),
+					...(old.owner !== after.owner
+						? { owner_name: movedOwnerNameById.get(after.owner) ?? null }
 						: {}),
 					ledger: admitted.source,
 					...(movedParty ? { party_name: admitted.name } : {}),
@@ -918,7 +1427,92 @@ export default model('orders', {
 					commission: commissionRule(rules.rows, old.currency, old.ordered_on)
 				});
 			}
+			if (warehouseRevalidate.length > 0) {
+				const refusal = yield* checkReservationBatch(ctx, warehouseRevalidate, { asOfAct: false });
+				if (refusal) {
+					if (refusal.key === 'errors.insufficient_stock_to_reserve') {
+						return yield* ctx.refuse(refusal.key, { row: refusal.row, values: refusal.values });
+					}
+					return yield* ctx.refuse(refusal.key, { row: refusal.row });
+				}
+			}
 			return transformed;
+		},
+		effect: function* (changes, ctx) {
+			if (ctx.event.kind !== 'write') return;
+			// Clear reservations on any sales order that just became voided or closed (including via Kingdee sync).
+			const deactivatedIds = changes
+				.filter(
+					({ before, after }) => before.active && !after.active && after.direction === 'sales'
+				)
+				.map(({ after }) => after.id);
+			if (deactivatedIds.length > 0) {
+				const { order_lines } = yield* ctx.query({
+					order_lines: {
+						where: { order: { in: deactivatedIds }, reserved: { eq: true } },
+						fields: ['revision'],
+						limit: 10_000
+					}
+				});
+				if (order_lines.rows.length > 0) {
+					yield* ctx
+						.act({
+							'order_lines.update': order_lines.rows.map((line) => ({
+								target: { id: line.id, revision: line.revision },
+								set: { reserved: false }
+							}))
+						})
+						.pipe(Effect.catchTag('ActConflict', () => Effect.void));
+				}
+			}
+			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
+			const linkedSales = changes.filter(
+				({ before, after }) =>
+					after.direction === 'sales' && !after.archived && !before.linked && after.linked
+			);
+			const reassignedSales = changes.filter(
+				({ before, after }) =>
+					after.direction === 'sales' &&
+					!after.archived &&
+					!(before.linked === false && after.linked === true) &&
+					after.logistics_handler !== null &&
+					after.logistics_handler !== before.logistics_handler
+			);
+			const notices = [];
+			if (linkedSales.length > 0) {
+				const targets = yield* orderLogisticsTargets(
+					ctx,
+					linkedSales.map(({ after }) => after)
+				);
+				for (const { after: order } of linkedSales) {
+					for (const user of targets.get(order.id) ?? []) {
+						notices.push({
+							to: [{ user }],
+							title: msg('notifications.order_logistics.linked_title', { number: order.number }),
+							description: msg('notifications.order_logistics.linked_body', {
+								number: order.number,
+								party: order.party_name ?? ''
+							}),
+							link: { model: 'orders' as const, id: order.id },
+							once: `order:logistics:linked:${order.id}:${user}`
+						});
+					}
+				}
+			}
+			for (const { after: order } of reassignedSales) {
+				if (!order.logistics_handler) continue;
+				notices.push({
+					to: [{ user: order.logistics_handler }],
+					title: msg('notifications.order_logistics.assigned_title', { number: order.number }),
+					description: msg('notifications.order_logistics.assigned_body', {
+						number: order.number,
+						party: order.party_name ?? ''
+					}),
+					link: { model: 'orders' as const, id: order.id },
+					once: `order:logistics:assigned:${order.id}:${order.revision}:${order.logistics_handler}`
+				});
+			}
+			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	},
 	// an own draft's delete is judged by its holders' policies; its lines go with it

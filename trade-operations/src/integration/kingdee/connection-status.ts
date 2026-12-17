@@ -136,7 +136,9 @@ export const feeds = {
 	stock: 'stock_snapshots.sync.kingdee',
 	commitments: 'source_stock_commitments.sync.kingdee',
 	lotCosts: 'source_lot_costs.sync.kingdee',
-	credit: 'credit_snapshots.sync.kingdee'
+	credit: 'credit_snapshots.sync.kingdee',
+	orders: 'orders.sync.kingdee',
+	orderLines: 'order_lines.sync.kingdee'
 } as const;
 const Observed = Schema.Struct({ observed: Schema.Record(Schema.String, Schema.String) });
 export type Ledger = { readonly active: boolean; readonly status: unknown };

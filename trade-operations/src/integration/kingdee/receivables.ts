@@ -17,6 +17,7 @@ import {
 	kingdeeSettlementRules,
 	type SettlementRules
 } from './configuration.js';
+import { notedLines } from './noted-invoices.js';
 import { termDueOn } from './order-batch.js';
 import {
 	checked,
@@ -48,6 +49,9 @@ const arCheck = `k.FRP=1 AND k.FCheckDate>=CONVERT(datetime,'${from}',112)`;
 const kept = `(c.FRemainAmount<>0 OR EXISTS (SELECT 1 FROM dbo.t_RP_NewCheckInfo k WHERE k.FContactID=c.FID AND ${arCheck}))`;
 
 const plans = paymentPlans(1);
+/** Unique AR invoice contact per (FInvoiceID, FCustomer) to prevent Cartesian fan-out on multi-installment bills. */
+const uniqueArTargets =
+	'(SELECT FInvoiceID,FCustomer,MIN(FID) AS FID FROM dbo.t_RP_Contact WHERE FRP=1 AND FType=3 AND FInvoiceID>0 GROUP BY FInvoiceID,FCustomer HAVING COUNT(*)=1)';
 const dueOn = `CASE WHEN c.FType=3 THEN COALESCE(p.open_due,p.last_due,${validDate('c.FRPDate')}) END`;
 const within = (column: string) =>
 	`${column}>=CONVERT(binary(8),@from,1) AND ${column}<CONVERT(binary(8),@to,1)`;
@@ -87,6 +91,16 @@ SELECT 'ar' AS __key,
    WHERE ${arCheck} AND c.FRP=1 AND c.FType IN (3,5) AND ${excluded} AND ${kept}
    GROUP BY k.FContactID,CONVERT(date,k.FCheckDate) HAVING SUM(k.FCheckAmount)<>0) g
   GROUP BY g.bucket ORDER BY g.bucket FOR JSON PATH) AS settlements,
+ (SELECT g.bucket,COUNT_BIG(*) AS n,SUM(CAST(g.FContactID AS bigint)*DATEDIFF(day,'20000101',g.[on])) AS days,
+   SUM(CAST(g.target_id AS bigint)) AS targets,CONVERT(varchar(100),SUM(g.amount)) AS amount
+  FROM (SELECT k.FContactID,k.FContactID%${BUCKETS} AS bucket,CONVERT(date,k.FCheckDate) AS [on],tgt.FID AS target_id,SUM(-ce.FCheckAmount) AS amount
+   FROM dbo.t_RP_NewCheckInfo k
+   JOIN dbo.t_RP_Contact c ON c.FID=k.FContactID
+   JOIN dbo.t_rp_CheckEntry ce ON ce.FInterID=k.FInterID AND ce.FBillID=c.FInvoiceID AND ce.FType=3 AND ce.FType_SRC=3
+   JOIN ${uniqueArTargets} tgt ON tgt.FInvoiceID=ce.FBillID_SRC AND tgt.FCustomer=c.FCustomer AND tgt.FID<>c.FID
+   WHERE ${arCheck} AND c.FRP=1 AND c.FType=3 AND c.FAmount<0 AND ${excluded} AND ${kept}
+   GROUP BY k.FContactID,CONVERT(date,k.FCheckDate),tgt.FID HAVING SUM(-ce.FCheckAmount)>0) g
+  GROUP BY g.bucket ORDER BY g.bucket FOR JSON PATH) AS [offsets],
  (SELECT system_type_id FROM sys.columns WHERE object_id=OBJECT_ID('dbo.t_RP_Contact') AND name='FModifyTime') AS marker_type,
  CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at`
 };
@@ -103,6 +117,14 @@ SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),moved.FID),20) AS __key,moved
   JOIN dbo.ICSaleEntry e ON e.FSourceInterID=k.FInterID AND e.FSourceTranType=21
   JOIN dbo.t_RP_Contact c ON c.FInvoiceID=e.FInterID AND c.FRP=1 AND c.FType=3
   WHERE k.FTranType=21 AND ${within('k.FOperDate')}
+ UNION SELECT c.FID FROM dbo.ICSale orig
+  JOIN dbo.ICSaleEntry e ON e.FSourceInterID=orig.FInterID AND e.FSourceTranType IN (80,86)
+  JOIN dbo.t_RP_Contact c ON c.FInvoiceID=e.FInterID AND c.FRP=1 AND c.FType=3
+  WHERE ${within('orig.FOperDate')}
+ UNION SELECT c.FID FROM dbo.SEOrder so
+  JOIN dbo.ICSaleEntry e ON e.FSourceInterID=so.FInterID AND e.FSourceTranType=81
+  JOIN dbo.t_RP_Contact c ON c.FInvoiceID=e.FInterID AND c.FRP=1 AND c.FType=3
+  WHERE ${within('so.FOperDate')}
 ) moved`
 };
 /** Open items as the report keeps them, selected by `where`; `kept` says whether each still belongs in it. */
@@ -116,26 +138,72 @@ SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),c.FID),20) AS __key,
  CASE WHEN c.FType=3 THEN st.FName END AS settlement,CASE WHEN c.FType=3 THEN st.FNumber END AS settlement_code,
  CONVERT(varchar(10),CASE WHEN c.FType=3 THEN d.delivered_on END,23) AS delivered_on,
  CASE WHEN c.FType=3 THEN d.order_number END AS order_number,
+ CASE WHEN c.FType=3 AND c.FAmount<0 THEN CONVERT(varchar(30),lnk.linked_contact_id) END AS linked_contact_id,
+ CONVERT(bit,CASE WHEN c.FType=3 AND c.FAmount>0 AND s.FInterID IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM dbo.ICSaleEntry se0 WHERE se0.FInterID=s.FInterID AND ISNULL(se0.FSourceTranType,0)<>0)
+  THEN 1 ELSE 0 END) AS standalone,
  CONVERT(varchar(100),c.FRemainAmount) AS remaining,
  CONVERT(bit,CASE WHEN ${kept} THEN 1 ELSE 0 END) AS kept,
  (SELECT CONVERT(varchar(10),k.FCheckDate,23) AS [on],
    CONVERT(varchar(100),SUM(k.FCheckAmount)) AS amount
   FROM dbo.t_RP_NewCheckInfo k WHERE k.FContactID=c.FID AND ${arCheck}
   GROUP BY CONVERT(varchar(10),k.FCheckDate,23)
-  HAVING SUM(k.FCheckAmount)<>0 ORDER BY [on] FOR JSON PATH) AS settlements
+  HAVING SUM(k.FCheckAmount)<>0 ORDER BY [on] FOR JSON PATH) AS settlements,
+ CASE WHEN c.FType=3 AND c.FAmount<0 THEN (
+  SELECT CONVERT(varchar(10),k.FCheckDate,23) AS [on],
+   CONVERT(varchar(30),tgt.FID) AS target_contact_id,
+   CONVERT(varchar(100),SUM(-ce.FCheckAmount)) AS amount
+  FROM dbo.t_RP_NewCheckInfo k
+  JOIN dbo.t_rp_CheckEntry ce ON ce.FInterID=k.FInterID AND ce.FBillID=c.FInvoiceID AND ce.FType=3 AND ce.FType_SRC=3
+  JOIN ${uniqueArTargets} tgt ON tgt.FInvoiceID=ce.FBillID_SRC
+   AND tgt.FCustomer=c.FCustomer AND tgt.FID<>c.FID
+  WHERE k.FContactID=c.FID AND ${arCheck}
+  GROUP BY CONVERT(varchar(10),k.FCheckDate,23),tgt.FID
+  HAVING SUM(-ce.FCheckAmount)>0 ORDER BY [on],tgt.FID FOR JSON PATH
+ ) END AS offset_targets
 FROM dbo.t_RP_Contact c
 LEFT JOIN dbo.ICSale s ON c.FType=3 AND s.FInterID=c.FInvoiceID
 LEFT JOIN dbo.t_Organization o ON o.FItemID=c.FCustomer
 LEFT JOIN dbo.t_Settle st ON st.FItemID=s.FSettleID
--- the invoice's first delivery and linked sales order: a grouped table, far faster than OUTER APPLY on KIS
+-- the invoice's first delivery and linked sales order across delivery (21), direct SO (81), and red credit note (80/86) paths, and the order a hand-entered line's note names
 LEFT JOIN (
- SELECT e.FInterID, MIN(k.FDate) AS delivered_on, MIN(so.FBillNo) AS order_number
- FROM dbo.ICSaleEntry e
- JOIN dbo.ICStockBill k ON k.FInterID=e.FSourceInterID AND k.FTranType=21
- LEFT JOIN dbo.ICStockBillEntry de ON de.FInterID=e.FSourceInterID AND de.FEntryID=e.FSourceEntryID AND de.FSourceTranType=81
- LEFT JOIN dbo.SEOrder so ON so.FInterID=de.FSourceInterID
- WHERE e.FSourceTranType=21 GROUP BY e.FInterID
+ SELECT src.FInterID, MIN(src.delivered_on) AS delivered_on,
+  CASE WHEN COUNT(DISTINCT src.order_number)=1 THEN MIN(src.order_number) END AS order_number
+ FROM (
+  SELECT e.FInterID, k.FDate AS delivered_on, so.FBillNo AS order_number
+  FROM dbo.ICSaleEntry e
+  JOIN dbo.ICStockBill k ON k.FInterID=e.FSourceInterID AND k.FTranType=21
+  LEFT JOIN dbo.ICStockBillEntry de ON de.FInterID=e.FSourceInterID AND de.FEntryID=e.FSourceEntryID AND de.FSourceTranType=81
+  LEFT JOIN dbo.SEOrder so ON so.FInterID=de.FSourceInterID
+  WHERE e.FSourceTranType=21
+  UNION ALL
+  SELECT e.FInterID, NULL AS delivered_on, so.FBillNo AS order_number
+  FROM dbo.ICSaleEntry e
+  JOIN dbo.SEOrder so ON so.FInterID=e.FSourceInterID
+  WHERE e.FSourceTranType=81
+  UNION ALL
+  SELECT e.FInterID, k.FDate AS delivered_on, COALESCE(so.FBillNo, so3.FBillNo, so2.FBillNo) AS order_number
+  FROM dbo.ICSaleEntry e
+  JOIN dbo.ICSaleEntry orig ON orig.FInterID=e.FSourceInterID AND orig.FEntryID=e.FSourceEntryID
+  LEFT JOIN dbo.ICStockBill k ON orig.FSourceTranType=21 AND k.FInterID=orig.FSourceInterID AND k.FTranType=21
+  LEFT JOIN dbo.ICStockBillEntry de ON orig.FSourceTranType=21 AND de.FInterID=orig.FSourceInterID AND de.FEntryID=orig.FSourceEntryID AND de.FSourceTranType=81
+  LEFT JOIN dbo.SEOrder so ON so.FInterID=de.FSourceInterID
+  LEFT JOIN dbo.SEOrder so3 ON orig.FSourceTranType=81 AND so3.FInterID=orig.FSourceInterID
+  LEFT JOIN dbo.SEOrder so2 ON e.FOrderInterID>0 AND so2.FInterID=e.FOrderInterID
+  WHERE e.FSourceTranType IN (80,86)
+  UNION ALL
+  SELECT noted.fid, noted.delivered_on, noted.order_number FROM (${notedLines}) noted
+ ) src
+ GROUP BY src.FInterID
 ) d ON d.FInterID=s.FInterID
+LEFT JOIN (
+ SELECT e.FInterID, orig_c.FCustomer, MIN(orig_c.FID) AS linked_contact_id
+ FROM dbo.ICSaleEntry e
+ JOIN dbo.t_RP_Contact orig_c ON orig_c.FRP=1 AND orig_c.FType=3 AND orig_c.FInvoiceID=e.FSourceInterID
+ WHERE e.FSourceTranType IN (80,86) AND e.FSourceInterID>0
+ GROUP BY e.FInterID, orig_c.FCustomer
+ HAVING COUNT(DISTINCT orig_c.FID)=1
+) lnk ON c.FType=3 AND c.FAmount<0 AND lnk.FInterID=s.FInterID AND lnk.FCustomer=c.FCustomer
 LEFT JOIN ${plans} p ON p.FInterID=s.FInterID
 WHERE c.FRP=1 AND c.FType IN (3,5) AND ${where}`
 });
@@ -148,6 +216,15 @@ const entriesByBucket = entriesOf('by bucket', `${kept} AND c.FID%${BUCKETS} IN 
 const invalid = (column: string, reason: string) => new SourceRowInvalid({ column, reason });
 const settlementsSchema = Schema.fromJsonString(
 	Schema.Array(Schema.Struct({ on: Schema.String, amount: Schema.String }))
+);
+const offsetsSchema = Schema.fromJsonString(
+	Schema.Array(
+		Schema.Struct({
+			on: Schema.String,
+			target_contact_id: Schema.String,
+			amount: Schema.String
+		})
+	)
 );
 const clean = (value: string) => value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
 const exclusions = (value: string | null | undefined) => {
@@ -176,6 +253,15 @@ const Settled = Schema.Array(
 		amount: Schema.String
 	})
 );
+const Offsets = Schema.Array(
+	Schema.Struct({
+		bucket: Schema.Number,
+		n: Schema.Number,
+		days: Schema.Number,
+		targets: Schema.Number,
+		amount: Schema.String
+	})
+);
 const plainDecimal = (value: string) =>
 	BigDecimal.format(BigDecimal.normalize(BigDecimal.fromStringUnsafe(value)));
 const EPOCH_2000 = FuselagePlainDate.make('2000-01-01');
@@ -192,7 +278,11 @@ function digestsOf(entries: readonly Entry[]) {
 		remaining: BigDecimal.fromBigInt(0n),
 		sn: 0,
 		days: 0,
-		amount: BigDecimal.fromBigInt(0n)
+		amount: BigDecimal.fromBigInt(0n),
+		on: 0,
+		odays: 0,
+		otargets: 0,
+		oamount: BigDecimal.fromBigInt(0n)
 	}));
 	for (const entry of entries) {
 		const id = Number(entry.contact_id);
@@ -210,11 +300,27 @@ function digestsOf(entries: readonly Entry[]) {
 			bucket.days += id * epochDays(check.on);
 			bucket.amount = BigDecimal.sum(bucket.amount, BigDecimal.fromStringUnsafe(check.amount));
 		}
+		for (const offset of entry.offsets ?? []) {
+			bucket.on++;
+			bucket.odays += id * epochDays(offset.on);
+			bucket.otargets += Number(offset.target_contact_id);
+			bucket.oamount = BigDecimal.sum(bucket.oamount, BigDecimal.fromStringUnsafe(offset.amount));
+		}
 	}
 	return sums.map((sum) =>
-		[sum.n, sum.ids, sum.due, plainDecimal(BigDecimal.format(sum.remaining)), sum.sn, sum.days]
-			.concat(plainDecimal(BigDecimal.format(sum.amount)))
-			.join('|')
+		[
+			sum.n,
+			sum.ids,
+			sum.due,
+			plainDecimal(BigDecimal.format(sum.remaining)),
+			sum.sn,
+			sum.days,
+			plainDecimal(BigDecimal.format(sum.amount)),
+			sum.on,
+			sum.odays,
+			sum.otargets,
+			plainDecimal(BigDecimal.format(sum.oamount))
+		].join('|')
 	);
 }
 const sourceCheckpoint = Effect.fnUntraced(function* (
@@ -233,6 +339,9 @@ const sourceCheckpoint = Effect.fnUntraced(function* (
 		const settled = Schema.decodeUnknownSync(Schema.fromJsonString(Settled))(
 			r.text('settlements', '[]')
 		);
+		const offsets = Schema.decodeUnknownSync(Schema.fromJsonString(Offsets))(
+			r.text('offsets', '[]')
+		);
 		const upper = r.text('upper').toLowerCase();
 		if (!/^0x[0-9a-f]{16}$/.test(upper))
 			throw invalid('upper', 'The rowversion ceiling is unavailable');
@@ -245,6 +354,7 @@ const sourceCheckpoint = Effect.fnUntraced(function* (
 			digests: Array.from({ length: BUCKETS }, (_, bucket) => {
 				const c = contacts.find((sum) => sum.bucket === bucket);
 				const k = settled.find((sum) => sum.bucket === bucket);
+				const o = offsets.find((sum) => sum.bucket === bucket);
 				return [
 					c?.n ?? 0,
 					c?.ids ?? 0,
@@ -252,7 +362,11 @@ const sourceCheckpoint = Effect.fnUntraced(function* (
 					plainDecimal(c?.remaining ?? '0'),
 					k?.n ?? 0,
 					k?.days ?? 0,
-					plainDecimal(k?.amount ?? '0')
+					plainDecimal(k?.amount ?? '0'),
+					o?.n ?? 0,
+					o?.days ?? 0,
+					o?.targets ?? 0,
+					plainDecimal(o?.amount ?? '0')
 				].join('|');
 			})
 		};
@@ -283,6 +397,22 @@ function mapEntry(row: SqlRow, rules: typeof SettlementRules.Type) {
 	const delivered_on = sourceDate(row, 'delivered_on');
 	const order_number =
 		kind === 'invoice' ? clean(nullableText(row, 'order_number') ?? '') || null : null;
+	const linked_contact_id =
+		kind === 'invoice' ? clean(nullableText(row, 'linked_contact_id') ?? '') || null : null;
+	const standalone =
+		kind === 'invoice' &&
+		(row['standalone'] === true || row['standalone'] === 1 || row['standalone'] === '1');
+	const offsets =
+		kind === 'invoice'
+			? Schema.decodeUnknownSync(offsetsSchema)(r.text('offset_targets', '[]')).map((offset) => {
+					const amount = BigDecimal.fromStringUnsafe(offset.amount);
+					return {
+						on: PlainDate(offset.on),
+						target_contact_id: offset.target_contact_id,
+						amount: fixedDecimal(amount, Math.max(0, amount.scale))
+					};
+				})
+			: [];
 	const remainingAmount = r.decimal('remaining');
 	const remaining = fixedDecimal(remainingAmount, Math.max(0, remainingAmount.scale));
 	return {
@@ -299,6 +429,8 @@ function mapEntry(row: SqlRow, rules: typeof SettlementRules.Type) {
 		settlement,
 		delivered_on,
 		...(order_number ? { order_number } : {}),
+		...(linked_contact_id ? { linked_contact_id } : {}),
+		...(standalone ? { standalone: true } : {}),
 		remaining,
 		settlements: Schema.decodeUnknownSync(settlementsSchema)(r.text('settlements', '[]')).map(
 			(check) => {
@@ -308,7 +440,8 @@ function mapEntry(row: SqlRow, rules: typeof SettlementRules.Type) {
 					amount: fixedDecimal(amount, Math.max(0, amount.scale))
 				};
 			}
-		)
+		),
+		...(offsets.length ? { offsets } : {})
 	};
 }
 const cursorBase = {
@@ -395,7 +528,7 @@ export const readReceivables = Effect.fnUntraced(function* (
 	// the term rules date what is due: a change to them reads the ledger whole
 	const rules = yield* kingdeeSettlementRules(ctx.configuration);
 	const scope = sha256_hex(
-		JSON.stringify(['posted-schedule', account, denomination, excludedContacts, rules])
+		JSON.stringify(['posted-schedule-v3', account, denomination, excludedContacts, rules])
 	);
 	const before = yield* sourceCheckpoint(ctx, account, ids);
 	if (before.unclassified !== '0' || before.undated !== '0')
@@ -438,16 +571,19 @@ export const readReceivables = Effect.fnUntraced(function* (
 				more: false
 			};
 		});
+	const listed = (rows: readonly SqlRow[]) =>
+		checked(() =>
+			rows
+				.map((row) => mapEntry(row, rules))
+				.filter((entry) => !excludedContacts.includes(entry.contact_id))
+		);
 	const buildShardRows = (
 		shard: number,
-		rows: readonly SqlRow[],
+		position: readonly Entry[],
 		priorBuckets: readonly string[]
 	) =>
 		Effect.gen(function* () {
 			const idsForShard = shardBuckets(shard);
-			const position = (yield* checked(() => rows.map((row) => mapEntry(row, rules)))).filter(
-				(entry) => !excludedContacts.includes(entry.contact_id)
-			);
 			const sorted = [...position].sort((a, b) => Number(a.contact_id) - Number(b.contact_id));
 			if (new TextEncoder().encode(JSON.stringify(sorted)).byteLength > 5 * 1024 * 1024)
 				return yield* invalid(
@@ -487,79 +623,85 @@ export const readReceivables = Effect.fnUntraced(function* (
 		});
 	const publishWholeShard = (
 		shard: number,
-		rows: readonly SqlRow[],
+		position: readonly Entry[],
 		priorBuckets: readonly string[],
 		anchorUpper: string
 	) =>
-		Effect.map(buildShardRows(shard, rows, priorBuckets), ({ rows: outRows, mergedBuckets }) => {
-			const nextShard = shard + 1 < SHARDS ? shard + 1 : undefined;
-			const common = {
-				protocol: 'kingdee-ar-v2' as const,
-				account,
-				scope,
-				buckets: mergedBuckets,
-				observed_at: before.observed_at
-			};
-			return {
-				rows: outRows,
-				cursor:
-					nextShard !== undefined
-						? {
-								...common,
-								mode: 'sharded_whole' as const,
-								bookmark: before.upper,
-								next_shard: nextShard,
-								whole_upper: anchorUpper
-							}
-						: {
-								...common,
-								mode: 'sharded_idle' as const,
-								// Preserve shard 0's rowversion ceiling until the final shard finishes so updates on earlier shards aren't skipped.
-								bookmark: anchorUpper
-							},
-				more: nextShard !== undefined
-			};
-		});
+		Effect.map(
+			buildShardRows(shard, position, priorBuckets),
+			({ rows: outRows, mergedBuckets }) => {
+				const nextShard = shard + 1 < SHARDS ? shard + 1 : undefined;
+				const common = {
+					protocol: 'kingdee-ar-v2' as const,
+					account,
+					scope,
+					buckets: mergedBuckets,
+					observed_at: before.observed_at
+				};
+				return {
+					rows: outRows,
+					cursor:
+						nextShard !== undefined
+							? {
+									...common,
+									mode: 'sharded_whole' as const,
+									bookmark: before.upper,
+									next_shard: nextShard,
+									whole_upper: anchorUpper
+								}
+							: {
+									...common,
+									mode: 'sharded_idle' as const,
+									// Preserve shard 0's rowversion ceiling until the final shard finishes so updates on earlier shards aren't skipped.
+									bookmark: anchorUpper
+								},
+					more: nextShard !== undefined
+				};
+			}
+		);
 	const publishDirtyShard = (
 		shard: number,
-		rows: readonly SqlRow[],
+		position: readonly Entry[],
 		priorBuckets: readonly string[],
 		priorBookmark: string,
 		remaining: readonly number[]
 	) =>
-		Effect.map(buildShardRows(shard, rows, priorBuckets), ({ rows: outRows, mergedBuckets }) => {
-			const common = {
-				protocol: 'kingdee-ar-v2' as const,
-				account,
-				scope,
-				buckets: mergedBuckets,
-				observed_at: before.observed_at
-			};
-			return {
-				rows: outRows,
-				cursor:
-					remaining.length > 0
-						? {
-								...common,
-								mode: 'sharded_dirty' as const,
-								bookmark: priorBookmark,
-								pending_shards: [...remaining]
-							}
-						: {
-								...common,
-								mode: 'sharded_idle' as const,
-								bookmark: before.upper
-							},
-				more: remaining.length > 0
-			};
-		});
+		Effect.map(
+			buildShardRows(shard, position, priorBuckets),
+			({ rows: outRows, mergedBuckets }) => {
+				const common = {
+					protocol: 'kingdee-ar-v2' as const,
+					account,
+					scope,
+					buckets: mergedBuckets,
+					observed_at: before.observed_at
+				};
+				return {
+					rows: outRows,
+					cursor:
+						remaining.length > 0
+							? {
+									...common,
+									mode: 'sharded_dirty' as const,
+									bookmark: priorBookmark,
+									pending_shards: [...remaining]
+								}
+							: {
+									...common,
+									mode: 'sharded_idle' as const,
+									bookmark: before.upper
+								},
+					more: remaining.length > 0
+				};
+			}
+		);
 	const whole = Effect.gen(function* () {
 		if (before.total > SHARD_THRESHOLD || (prior !== null && prior.mode !== 'unsharded')) {
 			const buckets = shardBuckets(0).map(String);
 			const rows = yield* selectByIds(ctx, entriesByBucket, buckets, '', account);
 			return yield* publishWholeShard(
 				0,
-				rows,
+				yield* listed(rows),
 				Array.from({ length: BUCKETS }, () => ''),
 				before.upper
 			);
@@ -582,6 +724,53 @@ export const readReceivables = Effect.fnUntraced(function* (
 			});
 		return yield* publish(position);
 	});
+	/**
+	 * A shard's held entries made current: its moved items read again by id, then whole any bucket that still disagrees
+	 * with the checkpoint. The link is metered, so what did not change is never read again.
+	 */
+	const refreshed = Effect.fnUntraced(function* (shard: number, movedIds: readonly string[]) {
+		const buckets =
+			prior?.mode === 'unsharded'
+				? Array.from({ length: BUCKETS }, (_, b) => b)
+				: shardBuckets(shard);
+		const { source_receivables: local } = yield* ctx.query({
+			source_receivables: {
+				where: { source: { eq: instance }, shard: { eq: shard } },
+				fields: ['entries'],
+				limit: 1
+			}
+		});
+		const held = new Map((local.rows[0]?.entries ?? []).map((entry) => [entry.contact_id, entry]));
+		const merge = (rows: readonly SqlRow[]) =>
+			checked(() => {
+				for (const row of rows) {
+					const entry = mapEntry(row, rules);
+					if (excludedContacts.includes(entry.contact_id)) continue;
+					if (columns(row).bool('kept')) held.set(entry.contact_id, entry);
+					else held.delete(entry.contact_id);
+				}
+			});
+		const disagreeing = () => {
+			const digests = digestsOf([...held.values()]);
+			return buckets.filter((bucket) => digests[bucket] !== before.digests[bucket]);
+		};
+		const changed = movedIds.filter((id) => buckets.includes(Number(id) % BUCKETS));
+		// a moved item that no longer exists, or no longer counts, leaves the report
+		for (const id of changed) held.delete(id);
+		if (changed.length) yield* merge(yield* selectByIds(ctx, entriesById, changed, '', account));
+		const stale = disagreeing();
+		if (stale.length) {
+			for (const id of held.keys()) if (stale.includes(Number(id) % BUCKETS)) held.delete(id);
+			yield* merge(yield* selectByIds(ctx, entriesByBucket, stale.map(String), '', account));
+			if (disagreeing().length)
+				return yield* new FacilityFailure({
+					kind: 'upstream',
+					message:
+						'The receivables ledger changed during incremental reconciliation. The previous snapshot is retained.'
+				});
+		}
+		return [...held.values()];
+	});
 	if (prior === null || prior.scope !== scope) return yield* whole;
 	if (prior.mode === 'sharded_whole') {
 		const shard = prior.next_shard;
@@ -592,20 +781,7 @@ export const readReceivables = Effect.fnUntraced(function* (
 			'',
 			account
 		);
-		return yield* publishWholeShard(shard, rows, prior.buckets, prior.whole_upper);
-	}
-	if (prior.mode === 'sharded_dirty') {
-		const [shard, ...rest] = prior.pending_shards;
-		if (shard !== undefined) {
-			const rows = yield* selectByIds(
-				ctx,
-				entriesByBucket,
-				shardBuckets(shard).map(String),
-				'',
-				account
-			);
-			return yield* publishDirtyShard(shard, rows, prior.buckets, prior.bookmark, rest);
-		}
+		return yield* publishWholeShard(shard, yield* listed(rows), prior.buckets, prior.whole_upper);
 	}
 	// Transitioning from unsharded (<= threshold) to sharded (> threshold) must rebuild all 8 shards cleanly.
 	if (prior.mode === 'unsharded' && before.total > SHARD_THRESHOLD) return yield* whole;
@@ -621,6 +797,17 @@ export const readReceivables = Effect.fnUntraced(function* (
 		(id) => !excludedContacts.includes(id)
 	);
 	if (changed.length > MOVED) return yield* whole;
+	if (prior.mode === 'sharded_dirty') {
+		const [shard, ...rest] = prior.pending_shards;
+		if (shard !== undefined)
+			return yield* publishDirtyShard(
+				shard,
+				yield* refreshed(shard, changed),
+				prior.buckets,
+				prior.bookmark,
+				rest
+			);
+	}
 	// an unchanged ledger is neither read nor written: the tenant database is not woken for it
 	if (
 		changed.length === 0 &&
@@ -647,50 +834,13 @@ export const readReceivables = Effect.fnUntraced(function* (
 				},
 				more: false
 			};
-		const rows = yield* selectByIds(
-			ctx,
-			entriesByBucket,
-			shardBuckets(nextDirty).map(String),
-			'',
-			account
+		return yield* publishDirtyShard(
+			nextDirty,
+			yield* refreshed(nextDirty, changed),
+			prior.buckets,
+			prior.bookmark,
+			remainingDirty
 		);
-		return yield* publishDirtyShard(nextDirty, rows, prior.buckets, prior.bookmark, remainingDirty);
 	}
-	const { source_receivables: local } = yield* ctx.query({
-		source_receivables: {
-			where: { source: { eq: instance }, shard: { eq: 0 } },
-			fields: ['entries'],
-			limit: 1
-		}
-	});
-	const held = new Map((local.rows[0]?.entries ?? []).map((entry) => [entry.contact_id, entry]));
-	const merge = (rows: readonly SqlRow[]) =>
-		checked(() => {
-			for (const row of rows) {
-				const entry = mapEntry(row, rules);
-				if (excludedContacts.includes(entry.contact_id)) continue;
-				if (columns(row).bool('kept')) held.set(entry.contact_id, entry);
-				else held.delete(entry.contact_id);
-			}
-		});
-	// a moved item that no longer exists, or no longer counts, leaves the report
-	for (const id of changed) held.delete(id);
-	if (changed.length) yield* merge(yield* selectByIds(ctx, entriesById, changed, '', account));
-	const disagreeing = digestsOf([...held.values()]).flatMap((digest, bucket) =>
-		digest === before.digests[bucket] ? [] : [String(bucket)]
-	);
-	if (disagreeing.length) {
-		const disagreeingSet = new Set(disagreeing);
-		for (const id of held.keys())
-			if (disagreeingSet.has(String(Number(id) % BUCKETS))) held.delete(id);
-		yield* merge(yield* selectByIds(ctx, entriesByBucket, disagreeing, '', account));
-		const finalDigests = digestsOf([...held.values()]);
-		if (finalDigests.some((digest, bucket) => digest !== before.digests[bucket]))
-			return yield* new FacilityFailure({
-				kind: 'upstream',
-				message:
-					'The receivables ledger changed during incremental reconciliation. The previous snapshot is retained.'
-			});
-	}
-	return yield* publish([...held.values()]);
+	return yield* publish(yield* refreshed(0, changed));
 });

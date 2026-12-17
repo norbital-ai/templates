@@ -341,7 +341,7 @@ const idsSql = "(SELECT n.value('.', 'nvarchar(100)') FROM @ids.nodes('/ids/id')
  * opening balance's an invoice that shares its number: only the item under the header says whose settlement it is, and
  * `FBillID` its document. KIS stores each link twice, invoice→receipt and receipt→invoice: only the invoice side is read.
  */
-const paymentProjection = ({ settlement }: Bill): NativeProjection => ({
+const paymentProjection = ({ settlement, invoice }: Bill): NativeProjection => ({
 	sql: `/* kingdee-settlement-entries */
 SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),ce.FDetailID),20) AS __key,
  CONVERT(varchar(30),ce.FDetailID) AS detail_id,CONVERT(varchar(30),ce.FInterID) AS check_id,
@@ -351,7 +351,7 @@ SELECT RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),ce.FDetailID),20) AS __key,
  CONVERT(varchar(10),checkhead.FCheckDate,23) AS settled_on,CONVERT(varchar(100),checkhead.FCheckAmountFor) AS amount,
  CONVERT(varchar(100),ce.FCheckAmountFor) AS entry_amount,cur.FNumber AS currency,
  CONVERT(varchar(30),contact.FInvoiceID) AS contact_invoice,
- receipt.FNumber AS receipt_reference,
+ receipt.FNumber AS receipt_reference,counterpart.FBillNo AS counterpart_reference,
  CASE WHEN receipt.FChecker>0 AND receipt.FCurrencyID=contact.FCurrencyID
    AND receipt.FDate<DATEADD(day,1,CONVERT(date,checkhead.FCheckDate))
    AND ISNULL(checkhead.FDiscountFor,0)=0 AND ISNULL(receipt.FDiscountAmountFor,0)=0
@@ -362,6 +362,7 @@ FROM dbo.t_rp_CheckEntry ce
 JOIN dbo.t_RP_NewCheckInfo checkhead ON checkhead.FInterID=ce.FInterID
 JOIN dbo.t_RP_Contact contact ON contact.FID=checkhead.FContactID AND contact.FType=ce.FType
 LEFT JOIN dbo.t_RP_NewReceiveBill receipt ON ce.FType_SRC=${settlement.source} AND receipt.FBillID=ce.FBillID_SRC
+LEFT JOIN dbo.${invoice} counterpart ON ce.FType_SRC=${settlement.type} AND ce.FIsinit_SRC=0 AND counterpart.FInterID=ce.FBillID_SRC
 LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=contact.FCurrencyID
 WHERE contact.FRP=${settlement.rp} AND contact.FType=${settlement.type} AND contact.FInvoiceID IN ${idsSql}`
 });
@@ -371,6 +372,7 @@ type PaymentFact = Pick<
 	| 'order'
 	| 'kind'
 	| 'reference'
+	| 'offset_against'
 	| 'settled_on'
 	| 'source_updated_at'
 	| 'currency'
@@ -425,6 +427,8 @@ export function mapPayments(
 				readonly receipt: string | null;
 				readonly allocations: { line: string; gross: string; amount: string }[];
 				readonly reference: string;
+				/** The invoices an offset settled against: a credit note's, or the credit notes an invoice's. */
+				readonly counterparts: ReadonlySet<string>;
 				readonly amount: BigDecimal.BigDecimal;
 			}
 		>();
@@ -489,6 +493,10 @@ export function mapPayments(
 				allocations,
 				receipt: held ? held.receipt : offset ? null : id(row, 'receipt_id'),
 				reference,
+				counterparts: new Set([
+					...(held?.counterparts ?? []),
+					...(offset ? [columns(row).text('counterpart_reference', '').trim()].filter(Boolean) : [])
+				]),
 				amount: held ? BigDecimal.sum(held.amount, part) : part
 			});
 		}
@@ -496,7 +504,14 @@ export function mapPayments(
 			return invalid('FCheckAmount', 'The settlement entries do not add up to their header');
 		const receipts = new Set([...settled.values()].map(({ receipt }) => receipt));
 		const named = receipts.size > 1 || receipts.has(null);
-		for (const { slice, receipt, reference, allocations, amount: value } of settled.values()) {
+		for (const {
+			slice,
+			receipt,
+			reference,
+			counterparts,
+			allocations,
+			amount: value
+		} of settled.values()) {
 			if (BigDecimal.isZero(value)) continue;
 			const external = [
 				bill.ids.settlement,
@@ -518,6 +533,7 @@ export function mapPayments(
 							? 'refund'
 							: bill.ids.settlement,
 				reference,
+				offset_against: counterparts.size ? [...counterparts].sort().join(', ') : null,
 				settled_on: settledOn,
 				source_updated_at: observed,
 				currency: currency(slice.currency),
@@ -548,16 +564,16 @@ export const readPaymentSource = Effect.fnUntraced(function* (
 				aggregate: { count: true }
 			}
 		})
-	).pipe(Effect.map(({ transactions }) => 'lines:' + String(transactions.count ?? 0)));
-	// Re-read owned settlements once when the cursor predates per-line cash evidence.
-	const hasLines =
+	).pipe(Effect.map(({ transactions }) => 'offsets:' + String(transactions.count ?? 0)));
+	// Re-read owned settlements once when the cursor predates hand-entered invoices and what an offset settled against.
+	const namesOffsets =
 		Predicate.hasProperty(cursor, 'token') &&
 		typeof cursor.token === 'string' &&
-		cursor.token.includes('|lines:');
+		cursor.token.includes('|offsets:');
 	const graph = yield* readOrderGraph(
 		directionsOf(ctx.configuration),
 		instance,
-		hasLines ? cursor : null,
+		namesOffsets ? cursor : null,
 		ctx,
 		unchanged,
 		undefined,
@@ -698,14 +714,15 @@ export const readSalesFactSource = Effect.fnUntraced(function* (
 		? yield* checked(() => currency(ctx.configuration.baseCurrency))
 		: undefined;
 	// The cursor's token remembers the cost account it read with. Switching booked cost on, or to another account,
-	// reads every owned order's documents once more, as the feed's first read did, so retained deliveries gain it.
-	const costing = costAccount ? `cost:${costAccount}` : '';
+	// reads every owned order's documents once more, as the feed's first read did, so retained deliveries gain it. A
+	// cursor from before hand-entered invoices were linked does too.
+	const costing = `noted:${costAccount ?? ''}`;
 	const token =
 		Predicate.hasProperty(cursor, 'token') && typeof cursor.token === 'string' ? cursor.token : '';
 	const graph = yield* readOrderGraph(
 		['sales'],
 		instance,
-		costing && token.slice(token.indexOf('|') + 1) !== costing ? null : cursor,
+		token.slice(token.indexOf('|') + 1) === costing ? cursor : null,
 		ctx,
 		unchanged,
 		costAccount ?? undefined,

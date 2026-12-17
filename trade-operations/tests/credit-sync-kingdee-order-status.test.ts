@@ -38,6 +38,7 @@ const statusSetup = Effect.fnUntraced(function* (
 			return fixture.request(op);
 		}
 	});
+	const finance = yield* t.as(t.member(['finance'], { teams: ['finance'] }));
 	const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 	const admin = yield* t.as(t.admin);
 	const sale = yield* kingdeeSale(t, fixture);
@@ -52,7 +53,7 @@ const statusSetup = Effect.fnUntraced(function* (
 		admin
 			.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } })
 			.pipe(Effect.map(({ orders }) => orders.rows[0]?.kingdee));
-	return { fixture, statusCalls, manager, admin, sale, kingdee };
+	return { fixture, statusCalls, finance, manager, admin, sale, kingdee };
 });
 
 it.live(
@@ -70,7 +71,7 @@ it.live(
 				]
 			});
 			const refused = yield* Effect.flip(
-				s.manager.run(
+				s.finance.run(
 					'kingdee_order_status',
 					{ order: s.sale.order, action: 'approve' },
 					Schema.Unknown
@@ -92,7 +93,7 @@ it.live(
 			// Kingdee commits the audit, then answers a row without the order's columns
 			const s = yield* statusSetup((updated) => [{ fid: String(updated.fid) }]);
 			const exit = yield* Effect.exit(
-				s.manager.run(
+				s.finance.run(
 					'kingdee_order_status',
 					{ order: s.sale.order, action: 'approve' },
 					Schema.Unknown
@@ -117,7 +118,7 @@ it.live('gives Kingdee’s own reason when it refuses the transition', () =>
 			})
 		);
 		const refused = yield* Effect.flip(
-			s.manager.run(
+			s.finance.run(
 				'kingdee_order_status',
 				{ order: s.sale.order, action: 'approve' },
 				Schema.Unknown

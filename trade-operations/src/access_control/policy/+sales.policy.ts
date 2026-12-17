@@ -1,14 +1,13 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
 	unlinkedOrders,
-	floorReview,
 	linesOrders,
 	memberOf,
-	orderFloorLines,
 	ordersIn,
 	ownProfileFields,
 	ownSales,
 	pureLinkUpdate,
+	pureReserveUpdate,
 	review,
 	scopedOrders
 } from '../../lib/order-review.js';
@@ -23,7 +22,7 @@ const LOCAL_CONTACT = { primary: { eq: false } } as const;
 
 export default policy({
 	description: 'sales commercial work scoped by order.',
-	capabilities: { apps: ['operations'] },
+	capabilities: { apps: ['operations'], automations: ['ping_stock_holder'] },
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: {
@@ -40,6 +39,7 @@ export default policy({
 		source_stock_commitments: { read: true },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: own, history: true } },
+		order_amendments: { read: { where: own, history: true } },
 		commission_payouts: {
 			outputs: {
 				marker: {
@@ -53,15 +53,17 @@ export default policy({
 		parties: { read: true },
 		settlements: { read: true },
 		packagings: { read: true },
+		brand_logistics: { read: true },
 		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { outputs: { availability: {} } },
 		credit_controls: { read: true },
+		stock_balance_history: { read: true },
 		credit_snapshots: { read: true },
 		credit_releases: {
 			read: { where: own, history: true },
 			update: {
-				fields: ['approval_status', 'route', 'proposed_limit', 'reason'],
+				fields: ['approval_status', 'route', 'proposed_limit', 'reason', 'ageing_note'],
 				verdict: function* (changes, ctx) {
 					const orderIds = changes.flatMap(({ before }) => (before.order ? [before.order] : []));
 					if (
@@ -77,7 +79,7 @@ export default policy({
 					);
 					return invalid >= 0
 						? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
-						: yield* review(ctx, 'manager', 'finance');
+						: yield* review(ctx, 'crc', 'manager');
 				}
 			}
 		},
@@ -115,12 +117,9 @@ export default policy({
 			update: {
 				verdict: function* (changes, ctx) {
 					yield* scopedOrders(changes, ctx, ownSales(ctx), 'errors.sales_scope');
-					// Linking an approved draft requires no further approval; editing a linked SO goes through the same manager approval as creation.
+					// Linking an approved draft executes directly; any other edit to an existing SO (unlinked or linked) requires manager approval.
 					if (pureLinkUpdate(changes)) return ctx.allow();
-					if (changes.some(({ before }) => before.linked)) return yield* review(ctx, 'manager');
-					return (yield* floorReview(ctx, yield* orderFloorLines(ctx, changes)))
-						? yield* review(ctx, 'manager')
-						: ctx.allow();
+					return yield* review(ctx, 'manager');
 				}
 			},
 			// an own unlinked order is deleted once a commercial manager agrees
@@ -136,9 +135,11 @@ export default policy({
 				}
 			}
 		},
-		order_lines: {
-			read: { where: own, history: true },
-			// a line below its floor, or with none, may need a commercial manager (the floor rule)
+		order_groups: {
+			outputs: {
+				default: { where: own, history: true },
+				schedule: { where: { order: { is: { active: { eq: true } } } } }
+			},
 			create: {
 				verdict: function* (changes, ctx) {
 					const orders = yield* linesOrders(
@@ -148,12 +149,7 @@ export default policy({
 					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
 						return yield* ctx.refuse('errors.sales_scope');
 					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
-					if (orders.some((order) => order.linked)) return yield* review(ctx, 'manager');
-					const lines = changes.flatMap(({ after }) => {
-						const order = orders.find((o) => o.id === after.order);
-						return order ? [{ ...after, order }] : [];
-					});
-					return (yield* floorReview(ctx, lines)) ? yield* review(ctx, 'manager') : ctx.allow();
+					return yield* review(ctx, 'manager');
 				}
 			},
 			update: {
@@ -165,12 +161,7 @@ export default policy({
 					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
 						return yield* ctx.refuse('errors.sales_scope');
 					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
-					if (orders.some((order) => order.linked)) return yield* review(ctx, 'manager');
-					const lines = changes.flatMap(({ before, after }) => {
-						const order = orders.find((o) => o.id === before.order);
-						return order ? [{ ...after, order }] : [];
-					});
-					return (yield* floorReview(ctx, lines)) ? yield* review(ctx, 'manager') : ctx.allow();
+					return yield* review(ctx, 'manager');
 				}
 			},
 			delete: {
@@ -182,7 +173,51 @@ export default policy({
 					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
 						return yield* ctx.refuse('errors.sales_scope');
 					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
-					return orders.some((order) => order.linked) ? yield* review(ctx, 'manager') : ctx.allow();
+					return yield* review(ctx, 'manager');
+				}
+			}
+		},
+		order_lines: {
+			outputs: {
+				default: { where: own, history: true },
+				schedule: { where: { order: { is: { active: { eq: true } } } } }
+			},
+			// Any line addition, edit or deletion on an existing SO requires manager approval, except pure `reserved` toggles.
+			create: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ after }) => after.order)
+					);
+					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
+						return yield* ctx.refuse('errors.sales_scope');
+					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
+					return yield* review(ctx, 'manager');
+				}
+			},
+			update: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ before }) => before.order)
+					);
+					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
+						return yield* ctx.refuse('errors.sales_scope');
+					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
+					if (pureReserveUpdate(changes)) return ctx.allow();
+					return yield* review(ctx, 'manager');
+				}
+			},
+			delete: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ before }) => before.order)
+					);
+					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
+						return yield* ctx.refuse('errors.sales_scope');
+					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
+					return yield* review(ctx, 'manager');
 				}
 			}
 		},

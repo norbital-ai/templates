@@ -1000,7 +1000,7 @@ test.effect(
 		})
 );
 
-test('salesCollection attributes partial deliveries sharing (order_line_id, lot_number) FIFO without double-counting or cross-sign collision', () => {
+test('salesCollection follows each delivery to the invoices that bill it, through a reversal and its replacement', () => {
 	type SalesRow = ReturnType<typeof salesDetail>[number];
 	const source = Schema.decodeUnknownSync(
 		Schema.declare<SalesRow['source']>(
@@ -1071,6 +1071,7 @@ test('salesCollection attributes partial deliveries sharing (order_line_id, lot_
 		items: [
 			{
 				order_line_id: lineId,
+				delivery: 'DO-1/1',
 				lot_number: 'LOT-SHARED',
 				product_name: 'Resin A',
 				unit: 'kg',
@@ -1088,6 +1089,7 @@ test('salesCollection attributes partial deliveries sharing (order_line_id, lot_
 		items: [
 			{
 				order_line_id: lineId,
+				delivery: 'DO-2/1',
 				lot_number: 'LOT-SHARED',
 				product_name: 'Resin A',
 				unit: 'kg',
@@ -1105,6 +1107,7 @@ test('salesCollection attributes partial deliveries sharing (order_line_id, lot_
 		items: [
 			{
 				order_line_id: lineId,
+				delivery: 'RET-1/1',
 				lot_number: 'LOT-SHARED',
 				product_name: 'Resin A',
 				unit: 'kg',
@@ -1119,7 +1122,7 @@ test('salesCollection attributes partial deliveries sharing (order_line_id, lot_
 		settled_on: fixtureDate('2026-10-06')
 	};
 
-	// Input is sorted newest-first (as `salesDetail` emits); FIFO still pairs oldest delivery -> oldest invoice.
+	// Both deliveries share an order line and a lot: only the delivery an invoice line names tells them apart.
 	const rowsDesc = [
 		makeDelivery('RET-1/1', '2026-10-18', '-10', 'return'),
 		makeDelivery('DO-2/1', '2026-10-15', '60', 'shipment'),
@@ -1162,7 +1165,45 @@ test('salesCollection attributes partial deliveries sharing (order_line_id, lot_
 		['DO-1/1', 'INV-1', 'paid', '2026-10-06']
 	]);
 
-	// 3) Consolidated invoice covering both DO-1 (40) and DO-2 (60): both deliveries attribute to INV-ALL.
+	// 3) INV-1 was a provisional bill: CN-R reverses it and VAT-1, entered by hand, replaces it. DO-1 is billed once by the
+	// three and stays paid, before Kingdee offsets the pair and after; DO-2 keeps its own invoice.
+	const reversal = {
+		...cn1,
+		id: fixtureId('transactions', 'cn-r'),
+		reference: 'CN-R',
+		issued_on: fixtureDate('2026-10-16'),
+		total: '-400.00',
+		items: inv1.items.map((item) => ({ ...item, quantity: '-40' }))
+	};
+	const replacement = {
+		...inv1,
+		id: fixtureId('transactions', 'vat-1'),
+		reference: 'VAT-1',
+		issued_on: fixtureDate('2026-10-17')
+	};
+	const offset = (invoice: typeof replacement.id, amount: string) => ({
+		id: fixtureId('source_payments', `offset-${amount}`),
+		invoice,
+		amount,
+		settled_on: fixtureDate('2026-10-31')
+	});
+	for (const offsets of [[], [offset(reversal.id, '-400.00'), offset(replacement.id, '400.00')]]) {
+		const replaced = salesCollection(rowsDesc.slice(1), {
+			transactions: { rows: [inv1, reversal, replacement, inv2], total: 4, next: null },
+			source_payments: { rows: [pay1, ...offsets], total: 1 + offsets.length, next: null }
+		});
+		expect(replaced.map((r) => [r.reference, r.invoice_numbers, r.collection])).toEqual([
+			['DO-2/1', 'INV-2', 'unpaid'],
+			['DO-1/1', 'INV-1, CN-R, VAT-1', 'paid']
+		]);
+	}
+	const [, unreplaced] = salesCollection(rowsDesc.slice(1), {
+		transactions: { rows: [{ ...inv1 }, reversal], total: 2, next: null },
+		source_payments: { rows: [], total: 0, next: null }
+	});
+	expect(unreplaced?.collection).toBe('uninvoiced');
+
+	// 4) Consolidated invoice covering both DO-1 (40) and DO-2 (60): both deliveries attribute to INV-ALL.
 	const invAllId = fixtureId('transactions', 'inv-all');
 	const consolidated = salesCollection(rowsDesc.slice(1), {
 		transactions: {
@@ -1177,10 +1218,19 @@ test('salesCollection attributes partial deliveries sharing (order_line_id, lot_
 					items: [
 						{
 							order_line_id: lineId,
+							delivery: 'DO-1/1',
 							lot_number: 'LOT-SHARED',
 							product_name: 'Resin A',
 							unit: 'kg',
-							quantity: '100'
+							quantity: '40'
+						},
+						{
+							order_line_id: lineId,
+							delivery: 'DO-2/1',
+							lot_number: 'LOT-SHARED',
+							product_name: 'Resin A',
+							unit: 'kg',
+							quantity: '60'
 						}
 					]
 				}

@@ -3,7 +3,9 @@ export default policy({
 	description: 'The Kingdee syncs mirror ledger rows.',
 	grants: {
 		sys_user: { read: true },
+		sys_team: { read: true },
 		user_profiles: { read: true },
+		brand_logistics: { read: true },
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// an SO created in Kingdee is confirmed here under the rule and freight treatment in force
 		commission_rules: { read: true },
@@ -16,6 +18,7 @@ export default policy({
 		contacts: { crud: true },
 		stock_snapshots: { crud: true },
 		credit_controls: { read: true, create: {}, update: {} },
+		stock_balance_history: { read: true, create: {}, update: {} },
 		credit_snapshots: { read: true, create: {}, update: {} },
 		credit_releases: {
 			read: true,
@@ -39,6 +42,7 @@ export default policy({
 					'temp_bump_amount',
 					'temp_bump_days',
 					'reason',
+					'ageing_note',
 					'approved_content_hash',
 					'bill_amount',
 					'credit_limit',
@@ -85,7 +89,9 @@ export default policy({
 		source_payments: { read: true, create: {}, update: {} },
 		source_purchase_lines: { read: true, create: {}, update: {} },
 		transactions: { read: true, create: {}, update: {} },
+		order_amendments: { read: true, create: {}, update: {} },
 		orders: { read: true, create: {}, update: {} },
+		order_groups: { crud: true },
 		order_lines: { crud: true }
 	}
 });

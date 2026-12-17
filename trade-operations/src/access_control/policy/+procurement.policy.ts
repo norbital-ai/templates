@@ -14,7 +14,7 @@ const LOCAL_CONTACT = { primary: { eq: false } } as const;
 
 export default policy({
 	description: 'procurement commercial work scoped by order.',
-	capabilities: { apps: ['operations'] },
+	capabilities: { apps: ['operations'], automations: ['ping_stock_holder'] },
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// order owners and logistics handlers
@@ -24,13 +24,16 @@ export default policy({
 		source_purchase_orders: { read: { history: true } },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: own, history: true } },
+		order_amendments: { read: { where: own, history: true } },
 		parties: { read: true },
 		settlements: { read: true },
 		packagings: { read: true },
+		brand_logistics: { read: true },
 		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { read: true },
 		credit_controls: { read: true },
+		stock_balance_history: { read: true },
 		credit_snapshots: { read: true },
 		commercial_settings: { read: true },
 		pricing_floors: { read: { history: true } },
@@ -57,19 +60,20 @@ export default policy({
 					return yield* review(ctx, 'manager');
 				}
 			},
-			// procurement links its own purchase orders directly; edits to a linked PO require manager approval
+			// procurement links its own purchase orders directly; any other edit to an existing PO (unlinked or linked) requires manager approval
 			update: {
 				verdict: function* (changes, ctx) {
 					yield* scopedOrders(changes, ctx, purchasing, 'errors.purchasing_scope');
 					if (pureLinkUpdate(changes)) return ctx.allow();
-					return changes.some(({ before }) => before.linked)
-						? yield* review(ctx, 'manager')
-						: ctx.allow();
+					return yield* review(ctx, 'manager');
 				}
 			}
 		},
-		order_lines: {
-			read: { where: own, history: true },
+		order_groups: {
+			outputs: {
+				default: { where: own, history: true },
+				schedule: { where: { order: { is: { active: { eq: true } } } } }
+			},
 			create: {
 				verdict: function* (changes, ctx) {
 					const orders = yield* linesOrders(
@@ -79,7 +83,7 @@ export default policy({
 					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
 						return yield* ctx.refuse('errors.purchasing_scope');
 					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
-					return orders.some((order) => order.linked) ? yield* review(ctx, 'manager') : ctx.allow();
+					return yield* review(ctx, 'manager');
 				}
 			},
 			update: {
@@ -91,7 +95,7 @@ export default policy({
 					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
 						return yield* ctx.refuse('errors.purchasing_scope');
 					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
-					return orders.some((order) => order.linked) ? yield* review(ctx, 'manager') : ctx.allow();
+					return yield* review(ctx, 'manager');
 				}
 			},
 			delete: {
@@ -103,7 +107,49 @@ export default policy({
 					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
 						return yield* ctx.refuse('errors.purchasing_scope');
 					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
-					return orders.some((order) => order.linked) ? yield* review(ctx, 'manager') : ctx.allow();
+					return yield* review(ctx, 'manager');
+				}
+			}
+		},
+		order_lines: {
+			outputs: {
+				default: { where: own, history: true },
+				schedule: { where: { order: { is: { active: { eq: true } } } } }
+			},
+			create: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ after }) => after.order)
+					);
+					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
+						return yield* ctx.refuse('errors.purchasing_scope');
+					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
+					return yield* review(ctx, 'manager');
+				}
+			},
+			update: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ before }) => before.order)
+					);
+					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
+						return yield* ctx.refuse('errors.purchasing_scope');
+					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
+					return yield* review(ctx, 'manager');
+				}
+			},
+			delete: {
+				verdict: function* (changes, ctx) {
+					const orders = yield* linesOrders(
+						ctx,
+						changes.map(({ before }) => before.order)
+					);
+					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
+						return yield* ctx.refuse('errors.purchasing_scope');
+					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
+					return yield* review(ctx, 'manager');
 				}
 			}
 		},

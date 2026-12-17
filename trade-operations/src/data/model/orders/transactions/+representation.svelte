@@ -35,6 +35,14 @@
 						of={view.record.items}
 						columns={[
 							{ field: 'product_name', label: ctx.t('models.order_lines.fields.product_name') },
+							...(view.record.items.some((item) => item.delivery != null)
+								? [
+										{
+											field: 'delivery' as const,
+											label: ctx.t('models.transactions.fields.kind.delivery')
+										}
+									]
+								: []),
 							...(view.record.items.some((item) => item.lot_number != null)
 								? [
 										{

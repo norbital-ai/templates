@@ -154,10 +154,16 @@ SELECT 'pl' AS __key,
     SELECT oe.FSourceInterID, vh.FInterID, vh.FOperDate, ve.FStdAmount, ve.FStdTaxAmount
     FROM dbo.ICPurchaseEntry ve
     JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID
-    JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType=75 AND b.FInterID=ve.FSourceInterID
+    JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType IN (75,76) AND b.FInterID=ve.FSourceInterID
      AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=1
     JOIN ${orderReceipts} oe ON oe.FInterID=b.FSourceInterID
      AND oe.FEntryID=b.FSourceEntryID
+    UNION ALL
+    SELECT b.FSourceInterID, vh.FInterID, vh.FOperDate, ve.FStdAmount, ve.FStdTaxAmount
+    FROM dbo.ICPurchaseEntry ve
+    JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID
+    JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType IN (75,76) AND b.FInterID=ve.FSourceInterID
+     AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=71
    ) u
    JOIN dbo.POOrder o ON o.FInterID=u.oid
    LEFT JOIN (
@@ -169,8 +175,12 @@ SELECT 'pl' AS __key,
     FROM dbo.t_RP_Plan_Ap WHERE FRP=0 GROUP BY FInterID
    ) pl ON pl.FInterID=u.inv
    LEFT JOIN (
-    SELECT FInvoiceID, MAX(FInterID) AS m
-    FROM dbo.t_rp_CheckEntry WHERE FType=4 AND FType_SRC=6 GROUP BY FInvoiceID
+    SELECT payable.FInvoiceID, MAX(ce.FInterID) AS m
+    FROM dbo.t_RP_Contact payable
+    JOIN dbo.t_RP_NewCheckInfo ch ON ch.FContactID=payable.FID
+    JOIN dbo.t_rp_CheckEntry ce ON ce.FInterID=ch.FInterID AND ce.FType=4 AND ce.FType_SRC=6
+    WHERE payable.FRP=0 AND payable.FType=4 AND payable.FInvoiceID>0
+    GROUP BY payable.FInvoiceID
    ) ck ON ck.FInvoiceID=u.inv
    WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)
    GROUP BY CONVERT(varchar(7),o.FDate,23)
@@ -286,10 +296,13 @@ LEFT JOIN (
  GROUP BY pe.FSourceInterID, pe.FSourceEntryID
 ) rc ON rc.oid=e.FInterID AND rc.oentry=e.FEntryID
 LEFT JOIN (
- SELECT il.oid, il.oentry, COUNT(*) AS lines, MAX(il.inv_date) AS invoice_date, SUM(il.qty) AS qty,
+ SELECT il.oid, il.oentry, COUNT(*) AS lines,
+  COALESCE(MAX(CASE WHEN il.net+il.tax>0 THEN il.inv_date END),MAX(il.inv_date)) AS invoice_date,
+  SUM(il.qty) AS qty,
   SUM(il.net) AS net, SUM(il.tax) AS tax, SUM(${settledShare}) AS paid,
   MIN(ct.status) AS status_min, MAX(ct.status) AS status_max,
-  MAX(COALESCE(pl.open_due,pl.last_due)) AS due_date, MAX(pd.d) AS pay_date
+  COALESCE(MAX(CASE WHEN il.net+il.tax>0 THEN COALESCE(pl.open_due,pl.last_due) END),MAX(COALESCE(pl.open_due,pl.last_due))) AS due_date,
+  MAX(pd.d) AS pay_date
  FROM (
   SELECT oe.FSourceInterID AS oid, oe.FSourceEntryID AS oentry, ve.FInterID AS inv,
    vh.FDate AS inv_date, ve.FQty AS qty, ve.FStdAmount AS net, ve.FStdTaxAmount AS tax
@@ -306,10 +319,16 @@ LEFT JOIN (
   SELECT oe.FSourceInterID, oe.FSourceEntryID, ve.FInterID, vh.FDate, ve.FQty, ve.FStdAmount, ve.FStdTaxAmount
   FROM dbo.ICPurchaseEntry ve
   JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID AND vh.FCancellation=0 AND vh.FCheckDate IS NOT NULL
-  JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType=75 AND b.FInterID=ve.FSourceInterID
+  JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType IN (75,76) AND b.FInterID=ve.FSourceInterID
    AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=1
   JOIN ${orderReceipts} oe ON oe.FInterID=b.FSourceInterID
    AND oe.FEntryID=b.FSourceEntryID
+  UNION ALL
+  SELECT b.FSourceInterID, b.FSourceEntryID, ve.FInterID, vh.FDate, ve.FQty, ve.FStdAmount, ve.FStdTaxAmount
+  FROM dbo.ICPurchaseEntry ve
+  JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID AND vh.FCancellation=0 AND vh.FCheckDate IS NOT NULL
+  JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType IN (75,76) AND b.FInterID=ve.FSourceInterID
+   AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=71
  ) il
  LEFT JOIN (
   SELECT c.FInvoiceID, SUM(c.FAmount) AS a, SUM(c.FRemainAmount) AS r,
@@ -351,10 +370,16 @@ FROM (
   SELECT oe.FSourceInterID, oe.FSourceEntryID, vh.FInterID, vh.FBillNo
   FROM dbo.ICPurchaseEntry ve
   JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID AND vh.FCancellation=0 AND vh.FCheckDate IS NOT NULL
-  JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType=75 AND b.FInterID=ve.FSourceInterID
+  JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType IN (75,76) AND b.FInterID=ve.FSourceInterID
    AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=1
   JOIN ${orderReceipts} oe ON oe.FInterID=b.FSourceInterID
    AND oe.FEntryID=b.FSourceEntryID
+  UNION ALL
+  SELECT b.FSourceInterID, b.FSourceEntryID, vh.FInterID, vh.FBillNo
+  FROM dbo.ICPurchaseEntry ve
+  JOIN dbo.ICPurchase vh ON vh.FInterID=ve.FInterID AND vh.FCancellation=0 AND vh.FCheckDate IS NOT NULL
+  JOIN dbo.ICPurchaseEntry b ON ve.FSourceTranType IN (75,76) AND b.FInterID=ve.FSourceInterID
+   AND b.FEntryID=ve.FSourceEntryID AND b.FSourceTranType=71
  ) u
  JOIN dbo.POOrder o ON o.FInterID=u.oid
  WHERE o.FCancellation=0 AND o.FDate>=CONVERT(datetime,'${fromDate}',112)${orderWhere}
@@ -558,7 +583,8 @@ export function mapPurchaseListingEntry(
 			statusMin,
 			statusMax,
 			invoiced_qty,
-			quantity
+			quantity,
+			invoice_amount
 		),
 		note: cleanOrNull(nullableText(row, 'note'))
 	};

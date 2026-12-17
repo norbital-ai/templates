@@ -230,6 +230,34 @@ it('uses no SQL a Kingdee account set at compatibility level 100 refuses', () =>
 		);
 });
 
+it('brackets every alias T-SQL reserves', () => {
+	// the scripted source of these tests parses no SQL: an alias like OFFSETS fails only on the server
+	const reserved = new Set(
+		`add all alter and any as asc authorization backup begin between break browse bulk
+			by cascade case check checkpoint close clustered coalesce collate column commit compute constraint contains
+			containstable continue convert create cross current current_date current_time current_timestamp current_user cursor database dbcc deallocate
+			declare default delete deny desc disk distinct distributed double drop dump else end errlvl
+			escape except exec execute exists exit external fetch file fillfactor for foreign freetext freetexttable
+			from full function goto grant group having holdlock identity identity_insert identitycol if in index
+			inner insert intersect into is join key kill left like lineno load merge national
+			nocheck nonclustered not null nullif of off offsets on open opendatasource openquery openrowset openxml
+			option or order outer over percent pivot plan precision primary print proc procedure public
+			raiserror read readtext reconfigure references replication restore restrict return revert revoke right rollback rowcount
+			rowguidcol rule save schema securityaudit select semantickeyphrasetable semanticsimilaritydetailstable semanticsimilaritytable session_user set setuser shutdown some
+			statistics system_user table tablesample textsize then to top tran transaction trigger truncate tsequal union
+			unique unpivot update updatetext use user values varying view waitfor when where while with
+			within writetext`.split(/\s+/)
+	);
+	const directory = new URL('../src/integration/kingdee/', import.meta.url);
+	for (const file of readdirSync(directory).filter((name) => name.endsWith('.ts')))
+		expect(
+			[...readFileSync(new URL(file, directory), 'utf8').matchAll(/(?<=[)\w\]'] )AS (\w+)/g)]
+				.map(([, alias]) => alias ?? '')
+				.filter((alias) => reserved.has(alias.toLowerCase())),
+			file
+		).toEqual([]);
+});
+
 it.effect('keeps unpinned and retargeted orders out of the SQL connection', () =>
 	Effect.gen(function* () {
 		const ctx = context();

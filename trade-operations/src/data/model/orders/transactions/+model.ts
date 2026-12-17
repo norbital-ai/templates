@@ -9,6 +9,8 @@ const transactionItems = {
 		unit_cost: { kind: 'decimal', scale: 8, optional: true },
 		net_amount: { kind: 'decimal', scale: 8, optional: true },
 		order_line_id: { kind: 'text' },
+		// an invoice line's delivery, as `<document>/<entry>`
+		delivery: { kind: 'text', optional: true },
 		product_name: { kind: 'text' },
 		unit: { kind: 'text' },
 		quantity: { kind: 'decimal', scale: 3 },
@@ -100,9 +102,10 @@ const settle = Effect.fnUntraced(function* (
 			yield* ctx.refuse('errors.evidence_sealed', { row: i });
 		const seen = new Set<string>();
 		for (const item of value.items ?? []) {
+			const identity = `${item.order_line_id}/${item.lot_number ?? ''}/${item.delivery ?? ''}`;
 			const line = lines.rows.find((line) => line.id === item.order_line_id);
 			if (
-				seen.has(`${item.order_line_id}/${item.lot_number ?? ''}`) ||
+				seen.has(identity) ||
 				!line ||
 				line.unit !== item.unit ||
 				!BigDecimal.isPositive(
@@ -119,7 +122,7 @@ const settle = Effect.fnUntraced(function* (
 					))
 			)
 				yield* ctx.refuse('errors.evidence_sealed', { row: i });
-			seen.add(`${item.order_line_id}/${item.lot_number ?? ''}`);
+			seen.add(identity);
 		}
 		for (const document of value.documents ?? []) {
 			const url = new URL(document.url);

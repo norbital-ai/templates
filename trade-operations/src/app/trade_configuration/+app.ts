@@ -29,6 +29,7 @@ export default app({
 			}
 		},
 		commission: { title: 'section.commission', icon: 'lucide:percent' },
+		logistics: { title: 'section.brand_logistics', icon: 'lucide:truck' },
 		profiles: { title: 'section.profiles', icon: 'lucide:id-card' }
 	}
 });

@@ -313,9 +313,18 @@ export function purchasePaymentStatus(
 	statusMin: number | null,
 	statusMax: number | null,
 	invoicedQty: string | null,
-	orderedQty: string | null
+	orderedQty: string | null,
+	invoicedAmount?: string | null
 ): PurchasePaymentStatus | null {
 	if (invoiceLines === 0) return 'uninvoiced';
+	if (
+		invoicedQty !== null &&
+		invoicedAmount !== undefined &&
+		invoicedAmount !== null &&
+		!BigDecimal.isPositive(BigDecimal.fromStringUnsafe(invoicedQty)) &&
+		BigDecimal.isZero(BigDecimal.fromStringUnsafe(invoicedAmount))
+	)
+		return 'uninvoiced';
 	if (statusMin === null || statusMax === null) return null;
 	const status = statusMin === statusMax ? (statusByCode[statusMin] ?? null) : 'partial';
 	return status === 'paid' && coversLess(invoicedQty, orderedQty) ? 'partial' : status;

@@ -287,6 +287,7 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 				'warehouse',
 				'currency',
 				'ordered_on',
+				'estimated_delivery_date',
 				'print_values',
 				'tax_inclusive',
 				'valid_until',

@@ -18,15 +18,19 @@ export default policy({
 			read: { history: true },
 			update: { fields: ['tax_id', 'bank_name', 'bank_account', 'profile_notes'] }
 		},
-		products: { read: true },
+		brand_logistics: { crud: true, read: { history: true } },
+		products: { read: true, update: { fields: ['logistics_handler'] } },
 		warehouses: { read: true },
 		stock_snapshots: { read: true },
 		credit_controls: { read: true },
+		stock_balance_history: { read: true },
 		credit_snapshots: { read: true },
 		credit_releases: { read: { history: true } },
 		commercial_settings: {
 			read: { history: true },
-			update: { fields: ['freight_treatment', 'floor_rule'] }
+			update: {
+				fields: ['freight_treatment', 'floor_rule', 'reservation_window_days', 'overdue_stale_days']
+			}
 		},
 		pricing_floors: { read: { history: true }, create: {}, update: {} },
 		commission_rules: { read: { history: true }, create: {}, update: {} }

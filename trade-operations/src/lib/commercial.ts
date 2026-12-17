@@ -96,6 +96,7 @@ type Header = Pick<
 	| 'delivery_address'
 	| 'valid_until'
 	| 'warehouse'
+	| 'estimated_delivery_date'
 	| 'contract_remarks'
 >;
 /** The names an order's references print as: its settlement method, buyer contact and derived line packaging. */
@@ -112,7 +113,6 @@ export function snapshot(
 	named: Named
 ) {
 	const foreign = order.trade.kind === 'foreign' ? order.trade : null;
-	const domestic = order.trade.kind === 'domestic' ? order.trade : null;
 	const net = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.net)));
 	const tax = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.tax)));
 	const total = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.total)));
@@ -132,8 +132,9 @@ export function snapshot(
 		place_of_delivery: foreign?.place_of_delivery ?? '',
 		packaging: named.packaging ?? '',
 		shipping_mark: foreign?.shipping_mark ?? '',
-		shipment_from: foreign?.shipment?.from ?? domestic?.delivery_date ?? '',
-		shipment_to: foreign?.shipment?.to ?? foreign?.shipment?.from ?? domestic?.delivery_date ?? '',
+		shipment_from: foreign?.shipment?.from ?? order.estimated_delivery_date ?? '',
+		shipment_to:
+			foreign?.shipment?.to ?? foreign?.shipment?.from ?? order.estimated_delivery_date ?? '',
 		other_terms: foreign?.other_terms ?? '',
 		payment_method: order.payment_method ?? '',
 		buyer_contact: named.buyer.name,

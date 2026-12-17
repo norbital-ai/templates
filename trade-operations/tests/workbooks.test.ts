@@ -157,7 +157,8 @@ it.live('round-trips the order workbook by sequential number', () =>
 		expect(imported).toMatchObject({
 			direction: 'purchasing',
 			currency: 'SGD',
-			trade: { kind: 'domestic', delivery_date: '2026-11-09' }
+			estimated_delivery_date: '2026-11-09',
+			trade: { kind: 'domestic' }
 		});
 		const exported = yield* exportRun(t)('orders');
 		expect(exported.name).toContain('orders-sheet');

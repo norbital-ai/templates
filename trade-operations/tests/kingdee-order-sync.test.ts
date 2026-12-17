@@ -34,6 +34,7 @@ const syncedSale = Effect.fnUntraced(function* () {
 	);
 	const pull = Effect.gen(function* () {
 		yield* t.pull('orders');
+		yield* t.pull('order_groups');
 		yield* t.pull('order_lines');
 	});
 	yield* pull;
@@ -660,7 +661,7 @@ const unauditedSale = Effect.fnUntraced(function* () {
 		readonly ordered_on?: Day;
 		readonly owner?: Id<'sys_user'>;
 		readonly contract_remarks?: string;
-		readonly trade?: { readonly kind: 'domestic'; readonly delivery_date: Day };
+		readonly estimated_delivery_date?: Day;
 	}) {
 		committed(
 			'orders',
@@ -689,10 +690,14 @@ it.live(
 			const s = yield* unauditedSale();
 			const before = s.sent().length;
 			s.kingdee({ department_id: null });
-			yield* s.edit({ trade: { kind: 'domestic', delivery_date: PlainDate('2026-12-01') } });
+			yield* s.edit({ estimated_delivery_date: PlainDate('2026-12-01') });
 			yield* s.t.deliver();
 			expect(s.sent()).toHaveLength(before);
-			expect((yield* s.read()).orders.rows[0]?.$sync?.kingdee?.status).toBe('failed');
+			// the order's one batch carries its date to Kingdee, so the refusal is the batch's
+			const { order_groups } = yield* s.as.query({
+				order_groups: { where: { order: { eq: s.sale.order } } }
+			});
+			expect(order_groups.rows.map((row) => row.$sync?.kingdee?.status)).toEqual(['failed']);
 		})
 );
 it.live('a header edit sends what it changed, and what Kingdee changed meanwhile stands', () =>
@@ -701,7 +706,7 @@ it.live('a header edit sends what it changed, and what Kingdee changed meanwhile
 		const before = s.sent().length;
 		// a clerk gives the order another date and department; no read has seen it
 		s.kingdee({ ordered_on: '2026-10-11', department_id: '602' });
-		yield* s.edit({ trade: { kind: 'domestic', delivery_date: PlainDate('2026-12-01') } });
+		yield* s.edit({ estimated_delivery_date: PlainDate('2026-12-01') });
 		yield* s.t.deliver();
 		expect(s.sent().slice(before)).toHaveLength(1);
 		expect(s.sent().at(-1)).toContain('FDate="2026-10-11T00:00:00"');
@@ -1243,9 +1248,9 @@ it.live('an idle read asks Kingdee only for its rowversion ceiling and skips emp
 		const idle = s.fixture.calls
 			.slice(before)
 			.map((call) => (call.op === 'call' ? String(call.arguments.stmt) : ''));
-		// two feeds (orders, lines), each one ceiling probe only: empty `[bookmark, bookmark)` windows are skipped
-		expect(idle).toHaveLength(2);
-		expect(idle.filter((stmt) => stmt.includes('MIN_ACTIVE_ROWVERSION'))).toHaveLength(2);
+		// three feeds (orders, batches, lines), each one ceiling probe only: empty `[bookmark, bookmark)` windows are skipped
+		expect(idle).toHaveLength(3);
+		expect(idle.filter((stmt) => stmt.includes('MIN_ACTIVE_ROWVERSION'))).toHaveLength(3);
 		expect(idle.filter((stmt) => stmt.includes('kingdee-order-window'))).toHaveLength(0);
 		// a Kingdee edit moves its header: only then is the SO read
 		kingdeeQuantity(s, '12');
@@ -1553,14 +1558,14 @@ it.live(
 			yield* t.pull('order_lines');
 			writes.length = 0;
 
-			// 1. Unaudited SO: editing orders.trade.delivery_date pushes updated FDate/FAdviceConsignDate (no longer silent no-op!)
+			// 1. Unaudited SO: editing orders.estimated_delivery_date pushes updated FDate/FAdviceConsignDate (no longer silent no-op!)
 			committed(
 				'orders',
 				yield* as.act({
 					'orders.update': [
 						{
 							target: yield* t.at('orders', sale.order),
-							set: { trade: { kind: 'domestic', delivery_date: PlainDate('2026-11-20') } }
+							set: { estimated_delivery_date: PlainDate('2026-11-20') }
 						}
 					]
 				})
@@ -1634,7 +1639,7 @@ it.live(
 					'orders.update': [
 						{
 							target: yield* t.at('orders', sale.order),
-							set: { trade: { kind: 'domestic', delivery_date: PlainDate('2026-12-01') } }
+							set: { estimated_delivery_date: PlainDate('2026-12-01') }
 						}
 					]
 				})
@@ -1664,7 +1669,8 @@ it.live(
 				orders: { where: { id: { eq: sale.order } }, limit: 1 },
 				order_lines: { where: { order: { eq: sale.order } } }
 			});
-			expect(orders.rows[0]?.trade).toEqual({ kind: 'domestic', delivery_date: '2027-01-05' });
+			expect(orders.rows[0]?.estimated_delivery_date).toBe('2027-01-05');
+			expect(orders.rows[0]?.trade).toEqual({ kind: 'domestic' });
 			const line = order_lines.rows[0];
 			if (!line) throw new Error('Expected the order line');
 			moveInKingdee('2027-01-20', false);
@@ -1674,6 +1680,179 @@ it.live(
 			expect(writes).toHaveLength(1);
 			expect(writes[0]?.doc).toContain('FDate="2027-01-20T00:00:00"');
 		})
+);
+
+it.live(
+	'lines an upgrade put in one batch keep their own Kingdee dates, return to their own batches, and move only with them',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* syncedSale();
+			const [entry] = s.entries();
+			if (!entry) throw new Error('SO entry required');
+			const second: SqlRow = {
+				...entry,
+				__key: '00000000000000099999',
+				detail_id: '99999',
+				entry_id: '2',
+				delivery_on: '2026-12-20'
+			};
+			s.setEntries([{ ...entry, delivery_on: '2026-11-10' }, second]);
+			yield* s.pull;
+			// as the upgrade leaves them: every line in one batch on the order's latest date, read before batches existed
+			yield* s.t.db.write({
+				text: `UPDATE order_lines SET "group" = (SELECT id FROM order_groups WHERE "order" = $1 AND estimated_delivery_date = '2026-12-20') WHERE "order" = $1`,
+				params: [s.sale.order]
+			});
+			yield* s.t.db.write({
+				text: `DELETE FROM order_groups WHERE "order" = $1 AND estimated_delivery_date = '2026-11-10'`,
+				params: [s.sale.order]
+			});
+			yield* s.t.db.write({
+				text: `DELETE FROM sys_sync_row WHERE sync LIKE 'order_groups%'`,
+				params: []
+			});
+			yield* s.t.db.write({
+				text: `UPDATE sys_sync SET cursor = CASE WHEN sync LIKE 'order_lines%' THEN jsonb_set(cursor, '{token}', '"[0,0,null]"') END WHERE sync LIKE 'order_lines%' OR sync LIKE 'order_groups%'`,
+				params: []
+			});
+			/** Each Kingdee line's delivery date in the last order sent, by entry. */
+			const sentDates = () => {
+				const document = s.fixture.calls
+					.flatMap((call) =>
+						call.op === 'call' &&
+						(call.arguments.stmt === sourceOrderSql || call.arguments.stmt === sourceAmendmentSql)
+							? [String(call.arguments.document)]
+							: []
+					)
+					.at(-1);
+				return Object.fromEntries(
+					[...(document ?? '').matchAll(/<item [^>]*>/g)].map(([line]) => [
+						/FEntryID="(\d+)"/.exec(line)?.[1],
+						/FDate="(\d{4}-\d{2}-\d{2})/.exec(line)?.[1]
+					])
+				);
+			};
+			yield* setQuantity(s.t, s.sale.line, '7');
+			yield* s.t.deliver();
+			expect(sentDates()).toEqual({ '1': '2026-11-10', '2': '2026-12-20' });
+			// the fixture keeps no line date, which SQL Server does
+			const dates: Readonly<Record<string, string>> = { '1': '2026-11-10', '2': '2026-12-20' };
+			s.setEntries(
+				s.entries().map((row) => ({ ...row, delivery_on: dates[String(row.entry_id)] ?? null }))
+			);
+
+			yield* s.pull;
+			const placed = () =>
+				Effect.gen(function* () {
+					const { order_lines } = yield* s.as.query({
+						order_lines: {
+							where: { order: { eq: s.sale.order } },
+							group: { fields: ['estimated_delivery_date'] }
+						}
+					});
+					return Object.fromEntries(
+						order_lines.rows.map((line) => [
+							line.source_entry_id,
+							line.group?.estimated_delivery_date
+						])
+					);
+				});
+			expect(yield* placed()).toEqual({ '1': '2026-11-10', '2': '2026-12-20' });
+
+			const { order_groups } = yield* s.as.query({
+				order_groups: {
+					where: { order: { eq: s.sale.order }, estimated_delivery_date: { eq: '2026-11-10' } }
+				}
+			});
+			const first = order_groups.rows[0];
+			if (!first) throw new Error('Expected the first batch');
+			committed(
+				'order_groups',
+				yield* s.as.act({
+					'order_groups.update': [
+						{
+							target: yield* s.t.at('order_groups', first.id),
+							set: { estimated_delivery_date: PlainDate('2026-11-15') }
+						}
+					]
+				})
+			);
+			yield* s.t.deliver();
+			expect(sentDates()).toEqual({ '1': '2026-11-15', '2': '2026-12-20' });
+		})
+);
+
+it.live(
+	'a delivery date moved in Kingdee takes its lines to that batch and drops the empty one',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* syncedSale();
+			const due = (on: string) =>
+				Effect.gen(function* () {
+					s.setEntries(s.entries().map((row) => ({ ...row, delivery_on: on })));
+					yield* s.pull;
+					// the lines leave first; the batch they left goes with the next read
+					yield* s.pull;
+					const { order_groups } = yield* s.as.query({
+						order_groups: {
+							where: { order: { eq: s.sale.order } },
+							lines: { fields: ['source_entry_id'] },
+							order_by: { estimated_delivery_date: 'asc' }
+						}
+					});
+					return order_groups.rows.map((row) => [
+						row.estimated_delivery_date,
+						row.lines.map((line) => line.source_entry_id)
+					]);
+				});
+			expect(yield* due('2026-11-10')).toEqual([['2026-11-10', ['1']]]);
+			expect(yield* due('2026-11-25')).toEqual([['2026-11-25', ['1']]]);
+			expect(yield* due('2026-11-10')).toEqual([['2026-11-10', ['1']]]);
+			// a batch someone adds here waits for its lines
+			yield* s.as.act({
+				'order_groups.create': [
+					{
+						order: s.sale.order,
+						sequence: 2,
+						estimated_delivery_date: PlainDate('2026-12-24')
+					}
+				]
+			});
+			expect(yield* due('2026-11-12')).toEqual([
+				['2026-11-12', ['1']],
+				['2026-12-24', []]
+			]);
+		})
+);
+
+it.live('an order shipping in one batch moves it with its own delivery date', () =>
+	Effect.gen(function* () {
+		const s = yield* syncedSale();
+		committed(
+			'orders',
+			yield* s.as.act({
+				'orders.update': [
+					{
+						target: yield* s.t.at('orders', s.sale.order),
+						set: { estimated_delivery_date: PlainDate('2026-12-01') }
+					}
+				]
+			})
+		);
+		const { order_groups } = yield* s.as.query({
+			order_groups: { where: { order: { eq: s.sale.order } } }
+		});
+		expect(order_groups.rows.map((row) => row.estimated_delivery_date)).toEqual(['2026-12-01']);
+		yield* s.t.deliver();
+		const sent = s.fixture.calls
+			.flatMap((call) =>
+				call.op === 'call' && call.arguments.stmt === sourceAmendmentSql
+					? [String(call.arguments.document)]
+					: []
+			)
+			.at(-1);
+		expect(sent).toContain('FDate="2026-12-01T00:00:00"');
+	})
 );
 
 it.live(
@@ -1758,10 +1937,21 @@ it.live(
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 
-			// Cannot close an unaudited SO
+			// Manager cannot invoke kingdee_order_status on another user's SO
 			expect(
 				yield* Effect.flip(
 					manager.run(
+						'kingdee_order_status',
+						{ order: sale1.order, action: 'approve' },
+						Schema.Unknown
+					)
+				)
+			).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+
+			// Cannot close an unaudited SO
+			expect(
+				yield* Effect.flip(
+					finance.run(
 						'kingdee_order_status',
 						{ order: sale1.order, action: 'close' },
 						Schema.Unknown
@@ -1769,8 +1959,8 @@ it.live(
 				)
 			).toMatchObject({ _tag: 'ActRefused', key: 'errors.kingdee_status_action_invalid' });
 
-			// Manager approves unaudited SO -> status becomes issued
-			yield* manager.run(
+			// Finance approves unaudited SO -> status becomes issued
+			yield* finance.run(
 				'kingdee_order_status',
 				{ order: sale1.order, action: 'approve' },
 				Schema.Unknown
@@ -1791,7 +1981,7 @@ it.live(
 					.rows[0]?.kingdee
 			).toMatchObject({ fid: fid1, status: 'issued', closed: true });
 
-			// Second unaudited SO voided by manager -> status becomes void
+			// Second unaudited SO voided by finance -> status becomes void
 			const sale2 = yield* kingdeeSale(t, fixture);
 			yield* t.deliver();
 			// Simulate an existing order unaudited outside the workspace.
@@ -1801,7 +1991,7 @@ it.live(
 			const fid2 = [...fixture.submissions.values()].at(-1)?.remote;
 			if (!fid2) throw new Error('Expected second SO');
 			yield* t.pull('orders');
-			yield* manager.run(
+			yield* finance.run(
 				'kingdee_order_status',
 				{ order: sale2.order, action: 'void' },
 				Schema.Unknown
@@ -2032,18 +2222,17 @@ it.live('a commercial manager cannot delete an issued linked SO header', () =>
 			yield* Effect.flip(
 				manager.act({ 'orders.delete': [{ target: yield* s.t.at('orders', s.sale.order) }] })
 			)
-		).toMatchObject({ _tag: 'ActRefused', key: 'errors.order_sealed' });
+		).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
 		expect((yield* s.read()).orders.rows[0]?.kingdee?.fid).toBe(s.fid);
 	})
 );
 
-it.live('a commercial manager can remove an unshipped added line from a linked SO', () =>
+it.live('an unshipped added line can be removed from a linked SO', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
-		const manager = yield* s.t.as(s.t.member(['manager']));
 		const added = committed(
 			'order_lines',
-			yield* manager.act({
+			yield* s.as.act({
 				'order_lines.create': [
 					{
 						order: s.sale.order,
@@ -2061,7 +2250,7 @@ it.live('a commercial manager can remove an unshipped added line from a linked S
 		expect(s.entries()).toHaveLength(2);
 		committed(
 			'order_lines',
-			yield* manager.act({
+			yield* s.as.act({
 				'order_lines.delete': [{ target: yield* s.t.at('order_lines', added) }]
 			})
 		);
