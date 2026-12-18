@@ -1,21 +1,25 @@
 <script lang="ts">
-	// What needs the viewer now: drafts to sync, approvals, Kingdee follow-up, overdue receivables and credit releases.
+	// What needs the viewer now: drafts to sync, approvals, Kingdee follow-up, overdue receivables and credit releases,
+	// and the month's commission for whoever a policy lets read it (their own, or their team's).
 	// A tile shows only what the viewer's policies read and opens the table or report it counts; money stays in its own
 	// currency. The outer page stays fixed while only the active drill-down table scrolls internally.
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		EmptyState,
 		Icon,
+		InputGroup,
 		Show,
 		Table,
+		TimeInput,
 		open_record,
 		singular,
 		sum_money,
 		type Kind,
 		type Row
 	} from '@norbital-ai/ui';
-	import { Effect } from 'effect';
+	import { BigDecimal, Effect } from 'effect';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -27,12 +31,14 @@
 		recentReceivablesRead,
 		recentSnapshots
 	} from '../../../lib/reports.js';
+	import { commissionReport } from '../../../lib/commission-report.svelte.js';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { overdueTotalsCache } from '../../../lib/report-caches.js';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
+	import CommissionBoard from '../../../lib/ui/commission-board.svelte';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
 	import { failedOrders, followUpOrders } from './kingdee-follow-up.js';
@@ -88,8 +94,32 @@
 		approvals: Boolean(orders || ctx.catalog?.credit_releases || ctx.catalog?.parties),
 		kingdee: Boolean(orders),
 		overdue: ages,
-		credit: Boolean(ctx.catalog?.credit_releases)
+		credit: Boolean(ctx.catalog?.credit_releases),
+		// whose commission is the policies' to say: the page shows it to whoever holds the output they grant, and to an
+		// administrator, who reads every output
+		commission: Boolean(
+			ctx.catalog?.source_payments &&
+			((ctx.actor?.kind === 'member' && ctx.actor.admin) ||
+				ctx.catalog.source_payments.output === 'commission' ||
+				ctx.catalog.source_payments.outputs?.includes('commission'))
+		)
 	});
+	let commissionMonth = $state<PlainDate | null>(null);
+	const commission = commissionReport(
+		ctx,
+		() => commissionMonth ?? PlainDate.unsafe(`${day.today.slice(0, 7)}-01`),
+		() => (shown.commission ? 'own' : null)
+	);
+	const commissionTotals = $derived(
+		commission.rows &&
+			[...Map.groupBy(commission.rows, (row) => row.currency)].map(([currency, rows]) => ({
+				currency,
+				amount: BigDecimal.format(
+					BigDecimal.sumAll(rows.map((row) => BigDecimal.fromStringUnsafe(row.amount)))
+				),
+				note: `${ctx.t('reports.commission.invoices')} ${rows.reduce((count, row) => count + row.invoices, 0)}`
+			}))
+	);
 
 	const draft = { linked: { eq: false }, archived: { eq: false } } as const;
 	const drafts = $derived(
@@ -137,6 +167,7 @@
 	// mirror (~16 KB br, ~20 ms, live SSE delta-synced & shared with AR Aging and Credit Report).
 	// Falls back to the server-side `overdue_receivables` automation only if a shard lacks the mirror,
 	// and keeps row-scoped reads for sales/procurement.
+	// whoever reads the receivables ledger opens its aging report; anyone else's own figure opens nothing
 	const hasAccountReceivables = $derived(Boolean(ctx.catalog?.source_receivables));
 	const recentReceivables = $derived(
 		ages && hasAccountReceivables ? ctx.query(recentReceivablesRead) : null
@@ -242,31 +273,24 @@
 		creditReleases?.current ? blockedReleases + bypassedReleases : undefined
 	);
 
-	type Opens = 'drafts' | 'approvals' | 'kingdee';
-	let chosen = $state<Opens | null>(null);
+	const opens = ['drafts', 'approvals', 'kingdee', 'commission'] as const;
+	let chosen = $state<(typeof opens)[number] | null>(null);
 	const opened = $derived(
-		(['drafts', 'approvals', 'kingdee'] as const).find((name) => name === chosen && shown[name]) ??
-			(['drafts', 'approvals', 'kingdee'] as const).find((name) => shown[name]) ??
+		opens.find((name) => name === chosen && shown[name]) ??
+			opens.find((name) => shown[name]) ??
 			null
 	);
 	const viewToggle = create_toggle_group({
-		items: () => (['drafts', 'approvals', 'kingdee'] as const).filter((name) => shown[name]),
+		items: () => opens.filter((name) => shown[name]),
 		mode: 'single',
 		value: () => (opened !== null ? [opened] : []),
 		on_change: (values) => {
-			const next = values[0];
-			if (next === 'drafts' || next === 'approvals' || next === 'kingdee') chosen = next;
+			const next = opens.find((name) => name === values[0]);
+			if (next) chosen = next;
 		}
 	});
 	const analysis = (tab: 'aging') =>
 		`${ctx.href('operations/analysis', 'reports')}?${new URLSearchParams({ tab, as_of: day.today })}`;
-	// Analysis is a manager's: a salesperson's own figure stays on this page and opens nothing
-	const reports = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-			ctx.policies.some((policy) =>
-				['manager', 'finance', 'crc', 'logistics', 'procurement'].includes(policy)
-			)
-	);
 	const orderColumns = $derived([
 		'number',
 		'party',
@@ -315,6 +339,19 @@
 	{/if}
 {/snippet}
 
+{#snippet commissionPicker()}
+	<InputGroup label={ctx.t('component.price_book_month')} for="dashboard-commission-month">
+		<TimeInput
+			{ctx}
+			id="dashboard-commission-month"
+			of="date"
+			precision="month"
+			value={commission.period}
+			on_change={(value: string | null) =>
+				(commissionMonth = value === null ? null : (PlainDate.parse(value) ?? null))}
+		/>
+	</InputGroup>
+{/snippet}
 {#snippet table()}
 	{#if opened === 'approvals'}
 		<Table
@@ -330,6 +367,8 @@
 			on_open={(row) => open_record(row.model, row.record)}
 			toolbar={{ title: ctx.t('dashboard.approvals'), new: false, delete: false }}
 		/>
+	{:else if opened === 'commission'}
+		<CommissionBoard {ctx} period={commission.period} own scope={commissionPicker} />
 	{:else if opened}
 		<Table
 			{ctx}
@@ -464,7 +503,7 @@
 							ctx.t('reports.scope.today', { date: day.today })
 						].join(' · ')}
 						icon="lucide:clock-alert"
-						{...reports ? { href: analysis('aging') } : {}}
+						{...hasAccountReceivables ? { href: analysis('aging') } : {}}
 					>
 						{#if kingdeeRead?.error || (kingdeeRead && (!kingdeeSummary || kingdeeSummary.state !== 'connected' || kingdeeSummary.health.status !== 'healthy'))}
 							<span class="text-meta">
@@ -479,6 +518,17 @@
 								})) ?? null,
 								overdueError
 							)}{/if}
+					</Tile>
+				{/if}
+				{#if shown.commission}
+					<Tile
+						{...viewToggle.item_attrs('commission')}
+						{@attach viewToggle.item('commission')}
+						title={`${ctx.t('component.commission')} · ${commission.period.slice(0, 7)}`}
+						icon="lucide:hand-coins"
+						selected={opened === 'commission'}
+					>
+						{@render money(commissionTotals, commission.failed)}
 					</Tile>
 				{/if}
 				{#if shown.credit}

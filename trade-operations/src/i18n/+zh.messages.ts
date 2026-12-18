@@ -121,6 +121,7 @@ export default messages({
 	'component.period_day': '日',
 	'component.period_week': '周',
 	'component.period_month': '月',
+	'component.period_year': '年',
 	'component.period_previous': '更早',
 	'component.period_next': '更晚',
 	'component.order_goods': '型号与数量',

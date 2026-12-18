@@ -62,8 +62,7 @@ layer(shared(), { excludeTestServices: true })('sales summary', (test) => {
 					quantity: [{ unit: 'MT', quantity: '0.02' }],
 					revenue: [{ currency: 'SGD', revenue: '43.6' }]
 				});
-				// with neither side given, every sale
-				expect(yield* totals({ from: null, until: null })).toMatchObject({
+				expect(yield* totals(range('2026-10-01', '2026-11-01'))).toMatchObject({
 					orders: 3,
 					quantity: [{ unit: 'MT', quantity: '0.03' }]
 				});

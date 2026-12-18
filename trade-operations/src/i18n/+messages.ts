@@ -218,6 +218,7 @@ export default messages({
 	'component.period_day': 'Day',
 	'component.period_week': 'Week',
 	'component.period_month': 'Month',
+	'component.period_year': 'Year',
 	'component.period_previous': 'Earlier',
 	'component.period_next': 'Later',
 	'component.order_goods': 'Model and quantity',

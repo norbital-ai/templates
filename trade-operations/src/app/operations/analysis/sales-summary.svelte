@@ -1,12 +1,23 @@
 <script lang="ts">
 	// The sales orders written in a period, counted the way the reader asks: by product, customer, salesperson or day.
 	// By product it tells what is on hand of each now: how fast a product goes against how much is left decides its price.
-	import type { Snippet } from 'svelte';
-	import type { PlainDate } from '@norbital-ai/fuselage';
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { EmptyState, Table, TableSkeleton, Tabs, format, label, type Col } from '@norbital-ai/ui';
+	import {
+		Combobox,
+		EmptyState,
+		InputGroup,
+		Table,
+		TableSkeleton,
+		Tabs,
+		TimeInput,
+		format,
+		label,
+		type Col
+	} from '@norbital-ai/ui';
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { Stack } from '@norbital-ai/ui/layout';
+	import { stepRange, steps, type PeriodStep } from '../../../lib/order-period.js';
 	import { SalesGroup, salesBy, salesGroups, salesLinesRead } from '../../../lib/sales-summary.js';
 	import {
 		logisticsStockAvailabilityRead,
@@ -14,21 +25,20 @@
 		stockAvailability,
 		stockAvailabilityRead
 	} from '../../../lib/stock-availability.js';
-	import { addDays } from '../../../lib/stock-on-hand.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
 	import SalesTotals from '../../../lib/ui/sales-totals.svelte';
 
 	let {
 		ctx,
-		from,
-		to,
-		scope
+		step,
+		on,
+		on_change
 	}: {
 		ctx: PageContext;
-		/** The first and the last day counted; a side left open has no bound. */
-		from: PlainDate | null;
-		to: PlainDate | null;
-		scope?: Snippet;
+		/** How long the period is, and a day inside it: today's, until one is picked. */
+		step: PeriodStep;
+		on: PlainDate | null;
+		on_change: (next: { readonly step: PeriodStep; readonly on: PlainDate | null }) => void;
 	} = $props();
 	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
@@ -44,7 +54,14 @@
 					'orders',
 					name === 'customer' ? 'party' : name === 'salesperson' ? 'owner' : 'ordered_on'
 				);
-	const read = $derived(ctx.query(salesLinesRead({ from, until: to && addDays(to, 1) })));
+	// One row a day says nothing of a single day, so by order date the period is a week at least. The step kept is the
+	// reader's own; what is shown is worked out from it, so no tab leaves a period it cannot show.
+	const offered = $derived(
+		group.current === 'date' ? steps.filter((name) => name !== 'day') : steps
+	);
+	const chosen = $derived(offered.find((name) => name === step) ?? 'week');
+	const range = $derived(stepRange(chosen, on ?? day.today));
+	const read = $derived(ctx.query(salesLinesRead(range)));
 	// a period with more lines than one read holds is refused: half its lines would add up to a wrong figure
 	const failure = $derived(
 		read.error
@@ -149,6 +166,34 @@
 		{format({ kind: 'decimal', scale: 3 }, value, { locale: ctx.locale })} {row.unit}
 	{/if}
 {/snippet}
+<!-- how long, then which one: the picker is the step's own (a day, a week, a month or a year) -->
+{#snippet period()}
+	<InputGroup aria-label={ctx.t('reports.period')}>
+		{#snippet prefix()}
+			<Combobox
+				id="sales-summary-step"
+				value={chosen}
+				options={offered.map((name) => ({ value: name, label: ctx.t(`component.period_${name}`) }))}
+				on_change={(next) => {
+					const picked = offered.find((name) => name === next);
+					if (picked) on_change({ step: picked, on });
+				}}
+			/>
+		{/snippet}
+		<!-- a picker made anew for its step: nothing typed for a month lingers in a year -->
+		{#key chosen}
+			<TimeInput
+				{ctx}
+				id="sales-summary-on"
+				of="date"
+				precision={chosen}
+				value={range.from}
+				on_change={(next: string | null) =>
+					on_change({ step, on: next === null ? null : (PlainDate.parse(next) ?? null) })}
+			/>
+		{/key}
+	</InputGroup>
+{/snippet}
 <!-- the same sales under each tab: only the counting changes, so one body serves them all -->
 {#snippet report()}
 	<Stack size="fill" min_height="18rem" gap="sm">
@@ -158,7 +203,7 @@
 			of={rows ?? []}
 			key="sales_summary"
 			{columns}
-			toolbar={{ title: false, new: false, export: true, ...(scope ? { trailing: scope } : {}) }}
+			toolbar={{ title: false, new: false, export: true, trailing: period }}
 		>
 			{#snippet empty()}
 				{#if failure !== null}

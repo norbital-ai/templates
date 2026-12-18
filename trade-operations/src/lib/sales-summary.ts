@@ -2,16 +2,14 @@ import type { PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal, Schema } from 'effect';
 import { displayUnit, plainDecimal, qtyToDisplay } from './unit-display.js';
 
-/** From a day up to another; a side left open has no bound. */
-type Range = { readonly from: PlainDate | null; readonly until: PlainDate | null };
+/** From a day up to another. */
+type Range = { readonly from: PlainDate; readonly until: PlainDate };
 /** A sale: an order to a customer written in the range, never one archived here or voided in Kingdee. */
 const sold = ({ from, until }: Range) =>
 	({
 		direction: { eq: 'sales' },
 		voided: { eq: false },
-		...(from || until
-			? { ordered_on: { ...(from ? { gte: from } : {}), ...(until ? { lt: until } : {}) } }
-			: {})
+		ordered_on: { gte: from, lt: until }
 	}) as const;
 
 /** What a range's sales orders add up to. */

@@ -227,7 +227,10 @@ export default policy({
 			create: { where: own, refuse: 'errors.sales_scope' },
 			update: { where: own, refuse: 'errors.sales_scope' }
 		},
-		source_payments: { read: { where: own, history: true } },
+		// a salesperson's commission is their own
+		source_payments: {
+			outputs: { default: { where: own, history: true }, commission: { where: own } }
+		},
 		source_sales_lines: { outputs: { commercial: { where: own, history: true } } },
 		user_profiles: {
 			read: { where: OWN_PROFILE, history: true },

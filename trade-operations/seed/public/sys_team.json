@@ -1,7 +1,11 @@
 [
-	{ "id": "sales", "name": "Sales", "policies": ["sales"] },
+	{ "id": "sales", "name": "Sales", "parent": "commercial_managers", "policies": ["sales"] },
 	{ "id": "procurement", "name": "Procurement", "policies": ["procurement"] },
-	{ "id": "commercial_managers", "name": "Commercial Managers", "policies": ["manager"] },
+	{
+		"id": "commercial_managers",
+		"name": "Commercial Managers",
+		"policies": ["manager", "team_commission"]
+	},
 	{ "id": "finance", "name": "Finance", "policies": ["finance"] },
 	{ "id": "crc", "name": "Credit Risk Control (CRC)", "policies": ["crc"] },
 	{ "id": "logistics", "name": "Logistics", "policies": ["logistics"] },
