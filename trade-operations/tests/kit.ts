@@ -95,6 +95,12 @@ export const workspace = Effect.fnUntraced(function* <P extends TestPorts = neve
 	};
 });
 export type T = Effect.Success<ReturnType<typeof workspace>>;
+/**
+ * Puts the administrator, who owns the kit's orders, in the Sales team: a manager reads the sales orders of their own
+ * team and of every team under it, and Sales is under Commercial Managers.
+ */
+export const ownedBySales = (t: T) =>
+	t.db.write({ text: `UPDATE sys_user SET team = 'sales' WHERE admin`, params: [] });
 /** The workspace a file's tests share: `layer(shared(...), { excludeTestServices: true })`, then `yield* Trade`. */
 export class Trade extends Context.Service<Trade, T>()('trade-operations/Trade') {}
 export const shared = <P extends TestPorts = never>(

@@ -10,9 +10,19 @@ import {
 } from '../../lib/order-review.js';
 
 const LOCAL_CONTACT = { primary: { eq: false } } as const;
+// A manager's sales orders are their team's and those of every team under it: the team graph says who answers to
+// whom, and a salesperson still reads only their own. Purchasing is the managers' own desk.
+const teamOrder = {
+	or: [
+		{ direction: { eq: 'purchasing' } },
+		{ owner: { is: { team: { in: { var: 'actor.team_tree' } } } } }
+	]
+} as const;
+const team = { order: { is: teamOrder } } as const;
 
 export default policy({
-	description: 'Commercial manager with both sales and purchasing access.',
+	description:
+		'Commercial manager: the sales orders of their team and of every team under it, and all purchasing.',
 	capabilities: {
 		apps: ['operations'],
 		automations: [
@@ -31,8 +41,8 @@ export default policy({
 		source_stock_commitments: { read: true },
 		source_purchase_lines: { read: true },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
-		transactions: { read: { history: true } },
-		order_amendments: { read: { history: true } },
+		transactions: { read: { where: team, history: true } },
+		order_amendments: { read: { where: team, history: true } },
 		commission_payouts: { read: { history: true } },
 		commission_statements: { read: { history: true } },
 		parties: {
@@ -72,7 +82,7 @@ export default policy({
 		pricing_floors: { read: { history: true } },
 		commission_rules: { read: true },
 		orders: {
-			read: { history: true },
+			read: { where: teamOrder, history: true },
 			// Managers approve others' SOs and may create/edit/link their own SOs (and POs), never update/link others' SOs.
 			create: {
 				verdict: function* (changes, ctx) {
@@ -109,7 +119,7 @@ export default policy({
 		},
 		order_groups: {
 			outputs: {
-				default: { history: true },
+				default: { where: team, history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			},
 			create: {
@@ -154,7 +164,7 @@ export default policy({
 		},
 		order_lines: {
 			outputs: {
-				default: { history: true },
+				default: { where: team, history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			},
 			create: {
@@ -197,8 +207,8 @@ export default policy({
 				}
 			}
 		},
-		order_files: { read: { history: true }, create: {} },
-		activities: { read: { history: true }, create: {}, update: {} },
+		order_files: { read: { where: team, history: true }, create: {} },
+		activities: { read: { where: team, history: true }, create: {}, update: {} },
 		contacts: {
 			read: { history: true },
 			create: { fields: ['party', 'name', 'email', 'phone', 'job_title'] },
@@ -210,11 +220,11 @@ export default policy({
 			},
 			delete: { where: LOCAL_CONTACT, refuse: 'errors.kingdee_contact' }
 		},
-		source_payments: { read: { history: true } },
+		source_payments: { read: { where: team, history: true } },
 		source_receivables: { read: { history: true } },
 		source_payables: { read: { history: true } },
 		source_purchase_orders: { read: { history: true } },
-		source_sales_lines: { read: { history: true } },
+		source_sales_lines: { read: { where: team, history: true } },
 		user_profiles: { crud: true, read: { history: true } }
 	}
 });

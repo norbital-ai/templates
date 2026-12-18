@@ -7,7 +7,7 @@ import { DEFAULT_CHECKS } from '../lib/workspace-defaults.js';
 export default automation({
 	description: 'automations.receivable_checks.description',
 	on: [{ cron: '0 8 * * *' }],
-	policies: ['manager', 'daily_checks'],
+	policies: ['reports', 'daily_checks'],
 	run: function* (_input, ctx) {
 		const aging = yield* readAgingAt(ctx, ctx.today, true, {
 			transactions: true,

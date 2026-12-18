@@ -117,11 +117,6 @@ export default model('source_payments', {
 			fields: 'all',
 			order: { fields: 'all', ledger: { fields: ['name'] }, party: { fields: 'all' } },
 			invoice: { fields: 'all' }
-		},
-		// the money a reader's commission is counted from; each policy says whose that is
-		commission: {
-			fields: ['kind', 'active', 'invoice', 'settled_on'],
-			order: { fields: ['direction', 'linked', 'owner'] }
 		}
 	},
 	constraints: {

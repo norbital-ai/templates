@@ -1,5 +1,5 @@
 <script lang="ts">
-	// A month's commission, one row a salesperson. `own` shows only what the reader's `commission` output admits.
+	// A month's commission, one row a salesperson: everyone the reader's policies let them see.
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -21,19 +21,17 @@
 	let {
 		ctx,
 		period: month,
-		own = false,
 		scope
 	}: {
 		ctx: PageContext;
 		period: PlainDate;
-		own?: boolean;
 		/** The month's picker, at the end of the table's toolbar. */
 		scope?: Snippet;
 	} = $props();
 	const report = commissionReport(
 		ctx,
 		() => month,
-		() => (own ? 'own' : 'all')
+		() => true
 	);
 	const moneyKind: Kind = { kind: 'money', currency: 'currency' };
 	const columns = $derived<readonly Col<CommissionRow>[]>([

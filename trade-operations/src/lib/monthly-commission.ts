@@ -274,14 +274,8 @@ export const monthOf = (on: string): PlainDate => PlainDate.unsafe(on.slice(0, 7
 /**
  * What a month's table starts from: the money matched in it, and what tells that anything behind the amounts changed.
  * A receipt can arrive one read before its invoice lines, and a corrected floor changes a month without another receipt.
- * `own` reads that money through the `commission` output: only what the reader's own commission is counted from.
  */
-export const commissionRead = (
-	period: PlainDate,
-	commercial: boolean,
-	limit = 200,
-	own = false
-) => {
+export const commissionRead = (period: PlainDate, commercial: boolean, limit = 200) => {
 	const order = {
 		is: { direction: { eq: 'sales' as const }, linked: { eq: true } }
 	};
@@ -300,7 +294,6 @@ export const commissionRead = (
 		sys_user: { output: 'directory' as const, fields: ['name'] as const, limit },
 		warehouses: { fields: ['group_code'] as const, limit },
 		source_payments: {
-			...(own ? { output: 'commission' as const } : {}),
 			where: {
 				active: { eq: true },
 				kind: { in: ['receipt', 'refund'] as const },

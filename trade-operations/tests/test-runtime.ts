@@ -38,10 +38,25 @@ export const workspace = Effect.fnUntraced(function* <P extends TestPorts = neve
 		});
 		return { id, revision };
 	});
+	/**
+	 * A caller as a sign-in resolves them: the kit's holders carry no team tree, and a signed-in member's is their team
+	 * and every team under it.
+	 */
+	const as = Effect.fnUntraced(function* (who: Parameters<Kit['as']>[0]) {
+		if (!('id' in who) || typeof who.id !== 'string') return typed(yield* t.as(who));
+		const teamTree = (yield* t.db.rows(Schema.Struct({ id: Schema.String }), {
+			text: `WITH RECURSIVE tree AS (
+				SELECT team AS id FROM sys_user WHERE id = $1 AND team IS NOT NULL
+				UNION SELECT below.id FROM sys_team below JOIN tree ON below.parent = tree.id
+			) SELECT id FROM tree`,
+			params: [who.id]
+		})).map((team) => team.id);
+		return typed(yield* t.as({ ...who, teamTree }));
+	});
 	return {
 		...t,
 		at,
-		as: (who: Parameters<Kit['as']>[0]) => Effect.map(t.as(who), typed),
+		as,
 		visitor: (...args: Parameters<Kit['visitor']>) => Effect.map(t.visitor(...args), typed)
 	};
 });

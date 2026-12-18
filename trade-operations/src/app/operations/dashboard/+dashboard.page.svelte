@@ -1,6 +1,6 @@
 <script lang="ts">
 	// What needs the viewer now: drafts to sync, approvals, Kingdee follow-up, overdue receivables and credit releases,
-	// and the month's commission for whoever a policy lets read it (their own, or their team's).
+	// and the month's commission of everyone the viewer's policies let them see.
 	// A tile shows only what the viewer's policies read and opens the table or report it counts; money stays in its own
 	// currency. The outer page stays fixed while only the active drill-down table scrolls internally.
 	import { PlainDate } from '@norbital-ai/fuselage';
@@ -95,20 +95,16 @@
 		kingdee: Boolean(orders),
 		overdue: ages,
 		credit: Boolean(ctx.catalog?.credit_releases),
-		// whose commission is the policies' to say: the page shows it to whoever holds the output they grant, and to an
-		// administrator, who reads every output
+		// commission shows to whoever reads what it is counted from; whose it is, their policies say
 		commission: Boolean(
-			ctx.catalog?.source_payments &&
-			((ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-				ctx.catalog.source_payments.output === 'commission' ||
-				ctx.catalog.source_payments.outputs?.includes('commission'))
+			ctx.catalog?.source_payments && ctx.catalog.source_sales_lines && ctx.catalog.commission_rules
 		)
 	});
 	let commissionMonth = $state<PlainDate | null>(null);
 	const commission = commissionReport(
 		ctx,
 		() => commissionMonth ?? PlainDate.unsafe(`${day.today.slice(0, 7)}-01`),
-		() => (shown.commission ? 'own' : null)
+		() => shown.commission
 	);
 	const commissionTotals = $derived(
 		commission.rows &&
@@ -368,7 +364,7 @@
 			toolbar={{ title: ctx.t('dashboard.approvals'), new: false, delete: false }}
 		/>
 	{:else if opened === 'commission'}
-		<CommissionBoard {ctx} period={commission.period} own scope={commissionPicker} />
+		<CommissionBoard {ctx} period={commission.period} scope={commissionPicker} />
 	{:else if opened}
 		<Table
 			{ctx}

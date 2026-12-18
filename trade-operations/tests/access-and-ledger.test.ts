@@ -127,6 +127,43 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				expect(logisticsUsers.map((u) => u.id)).toEqual([salesUserId]);
 			})
 	);
+	test.effect(
+		'a manager reads the sales orders of their team and of every team under it, a salesperson only their own',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				// Sales is under Commercial Managers in the seed; Procurement answers to no one
+				const seller = t.member(['sales'], { teams: ['sales'] });
+				const colleague = t.member(['sales'], { teams: ['sales'] });
+				const apart = t.member(['sales'], { teams: ['procurement'] });
+				const manager = t.member(['manager'], { teams: ['commercial_managers'] });
+				const sold = (who: { readonly id: string }) =>
+					draft(t, 'sales', fixtureId('sys_user', who.id)).pipe(Effect.map((own) => own.order));
+				const [theirs, colleagues, others, managers, bought] = [
+					yield* sold(seller),
+					yield* sold(colleague),
+					yield* sold(apart),
+					yield* sold(manager),
+					(yield* draft(t, 'purchasing')).order
+				];
+				const all = [theirs, colleagues, others, managers, bought];
+				const reads = (who: Parameters<typeof t.as>[0]) =>
+					t.as(who).pipe(
+						Effect.flatMap((as) =>
+							as.query({ orders: { where: { id: { in: all } }, fields: ['direction'] } })
+						),
+						Effect.map((answer) => new Set(answer.orders.rows.map((row) => row.id)))
+					);
+				expect(yield* reads(seller)).toEqual(new Set([theirs]));
+				// purchasing is the managers' own desk, whoever wrote the order
+				expect(yield* reads(manager)).toEqual(new Set([theirs, colleagues, managers, bought]));
+				// the lines and whatever else hangs on an order follow it
+				const lines = (yield* (yield* t.as(manager)).query({
+					order_lines: { where: { order: { in: all } }, fields: ['order'] }
+				})).order_lines.rows.map((row) => row.order);
+				expect(new Set(lines)).toEqual(new Set([theirs, colleagues, managers, bought]));
+			})
+	);
 	test.effect('linking a selection links the ready drafts and names each other one with why', () =>
 		Effect.gen(function* () {
 			const t = yield* Trade;

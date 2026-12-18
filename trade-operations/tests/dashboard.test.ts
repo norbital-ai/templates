@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
-import { confirm, draft, workspace } from './kit.js';
+import { confirm, draft, ownedBySales, workspace } from './kit.js';
 import { kingdeeDraft, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 import { fixtureId } from './test-runtime.js';
 import { failedOrders, followUpOrders } from '../src/app/operations/dashboard/kingdee-follow-up.js';
@@ -81,7 +81,8 @@ test.live('Kingdee follow-up counts every failed and unaudited order, for logist
 		});
 		yield* t.deliver();
 		yield* draft(t);
-		const manager = yield* t.as(t.member(['manager']));
+		yield* ownedBySales(t);
+		const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 		const logistics = yield* t.as(t.member(['logistics']));
 		for (const read of [
 			manager.query({ orders: { where: followUpOrders, fields: ['number'], limit: 1 } }),

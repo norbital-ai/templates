@@ -10,6 +10,7 @@ import {
 	bindKingdeeOwner,
 	committed,
 	confirm,
+	ownedBySales,
 	workspace,
 	PROBE_NET30,
 	PROBE_NET60,
@@ -1968,6 +1969,7 @@ it.live(
 					return fixture.request(op);
 				}
 			});
+			yield* ownedBySales(t);
 			const sales = yield* t.as(t.member(['sales'], { teams: ['sales'] }));
 			const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 			const finance = yield* t.as(t.member(['finance'], { teams: ['finance'] }));
@@ -2274,7 +2276,8 @@ it.live(
 it.live('a commercial manager cannot delete an issued linked SO header', () =>
 	Effect.gen(function* () {
 		const s = yield* syncedSale();
-		const manager = yield* s.t.as(s.t.member(['manager']));
+		yield* ownedBySales(s.t);
+		const manager = yield* s.t.as(s.t.member(['manager'], { teams: ['commercial_managers'] }));
 		expect(
 			yield* Effect.flip(
 				manager.act({ 'orders.delete': [{ target: yield* s.t.at('orders', s.sale.order) }] })

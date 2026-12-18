@@ -25,7 +25,7 @@ export default automation({
 			}
 		}
 	},
-	policies: ['manager'],
+	policies: ['reports'],
 	run: function* (input, ctx) {
 		const aging = yield* readAgingAt(ctx, input.as_of, true, {
 			transactions: false,

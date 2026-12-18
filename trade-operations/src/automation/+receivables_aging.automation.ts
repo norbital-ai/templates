@@ -85,7 +85,7 @@ export default automation({
 			related_keys: { kind: 'text', many: true }
 		}
 	},
-	policies: ['manager'],
+	policies: ['reports'],
 	run: function* (input, ctx) {
 		const aging = yield* readAgingAt(ctx, input.as_of, true, {
 			transactions: true,

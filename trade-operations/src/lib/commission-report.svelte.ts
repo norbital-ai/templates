@@ -8,20 +8,16 @@ import { cachedReport, viewerCacheKey, watermarkOf } from './report-cache.svelte
 import { commissionBoardCache } from './report-caches.js';
 
 /**
- * `scope` says whose commission: `all` is everyone's the reader's policies admit, `own` only what their `commission`
- * output admits (their own as a salesperson, their team's and every team's under it as its lead), `null` reads nothing.
+ * The commission of everyone the reader's policies let them see: their own as a salesperson, their team's and that of
+ * every team under it as a manager. Nothing is read while `shown` says no.
  */
-export function commissionReport(
-	ctx: PageContext,
-	month: () => PlainDate,
-	scope: () => 'all' | 'own' | null
-) {
+export function commissionReport(ctx: PageContext, month: () => PlainDate, shown: () => boolean) {
 	const period = $derived(monthOf(month()));
 	const commercial = $derived(ctx.catalog?.source_sales_lines?.output === 'commercial');
-	const request = $derived(commissionRead(period, commercial, 200, scope() === 'own'));
-	const first = $derived(scope() === null ? null : ctx.query(request));
+	const request = $derived(commissionRead(period, commercial));
+	const first = $derived(shown() ? ctx.query(request) : null);
 	const state = cachedReport(commissionBoardCache, {
-		key: () => (first?.current ? `commission:${viewerCacheKey(ctx)}:${scope()}:${period}` : null),
+		key: () => (first?.current ? `commission:${viewerCacheKey(ctx)}:${period}` : null),
 		watermark: () => watermarkOf(first?.current),
 		load: () =>
 			first?.current

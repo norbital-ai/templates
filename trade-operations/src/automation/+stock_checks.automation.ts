@@ -24,7 +24,7 @@ export default automation({
 	],
 	// one save or one Kingdee page writes many rows: they are looked at together
 	batch: '10s',
-	policies: ['manager', 'daily_checks'],
+	policies: ['reports', 'daily_checks'],
 	run: function* (_input, ctx) {
 		const morning = ctx.trigger.kind === 'system' && ctx.trigger.cause === 'cron';
 		const products = stockParts(yield* ctx.query(stockAvailabilityRead), ctx.today);
