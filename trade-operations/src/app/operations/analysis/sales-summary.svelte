@@ -166,20 +166,19 @@
 		{format({ kind: 'decimal', scale: 3 }, value, { locale: ctx.locale })} {row.unit}
 	{/if}
 {/snippet}
-<!-- how long, then which one: the picker is the step's own (a day, a week, a month or a year) -->
+<!-- how long, then which one: the picker is the step's own (a day, a week, a month or a year). Both sit straight in
+     the group, which gives them its one frame -->
 {#snippet period()}
 	<InputGroup aria-label={ctx.t('reports.period')}>
-		{#snippet prefix()}
-			<Combobox
-				id="sales-summary-step"
-				value={chosen}
-				options={offered.map((name) => ({ value: name, label: ctx.t(`component.period_${name}`) }))}
-				on_change={(next) => {
-					const picked = offered.find((name) => name === next);
-					if (picked) on_change({ step: picked, on });
-				}}
-			/>
-		{/snippet}
+		<Combobox
+			id="sales-summary-step"
+			value={chosen}
+			options={offered.map((name) => ({ value: name, label: ctx.t(`component.period_${name}`) }))}
+			on_change={(next) => {
+				const picked = offered.find((name) => name === next);
+				if (picked) on_change({ step: picked, on });
+			}}
+		/>
 		<!-- a picker made anew for its step: nothing typed for a month lingers in a year -->
 		{#key chosen}
 			<TimeInput
