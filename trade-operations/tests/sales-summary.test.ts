@@ -54,7 +54,7 @@ layer(shared(), { excludeTestServices: true })('sales summary', (test) => {
 				);
 				yield* draft(t, 'purchasing', undefined, '2026-10-06');
 
-				const totals = (within: ReturnType<typeof range> | null) =>
+				const totals = (within: Parameters<typeof salesTotalsRead>[0]) =>
 					as.query(salesTotalsRead(within)).pipe(Effect.map((answer) => salesTotals(answer, 'en')));
 				// kilograms read as tonnes, as every quantity on the pages does
 				expect(yield* totals(range('2026-10-06', '2026-10-07'))).toEqual({
@@ -62,7 +62,8 @@ layer(shared(), { excludeTestServices: true })('sales summary', (test) => {
 					quantity: [{ unit: 'MT', quantity: '0.02' }],
 					revenue: [{ currency: 'SGD', revenue: '43.6' }]
 				});
-				expect(yield* totals(null)).toMatchObject({
+				// with neither side given, every sale
+				expect(yield* totals({ from: null, until: null })).toMatchObject({
 					orders: 3,
 					quantity: [{ unit: 'MT', quantity: '0.03' }]
 				});

@@ -3,8 +3,8 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Editor, Icon, format } from '@norbital-ai/ui';
 	import { Cluster, Inline } from '@norbital-ai/ui/layout';
-	import { periodRange, shiftPeriod, type OrderPeriod } from '../order-period.js';
-	import { addDays } from '../stock-on-hand.js';
+	import { periodRange, shiftPeriod, type OrderPeriod } from '../../../lib/order-period.js';
+	import { addDays } from '../../../lib/stock-on-hand.js';
 
 	let {
 		ctx,

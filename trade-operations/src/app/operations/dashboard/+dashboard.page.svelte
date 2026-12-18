@@ -260,6 +260,13 @@
 	});
 	const analysis = (tab: 'aging') =>
 		`${ctx.href('operations/analysis', 'reports')}?${new URLSearchParams({ tab, as_of: day.today })}`;
+	// Analysis is a manager's: a salesperson's own figure stays on this page and opens nothing
+	const reports = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
+			ctx.policies.some((policy) =>
+				['manager', 'finance', 'crc', 'logistics', 'procurement'].includes(policy)
+			)
+	);
 	const orderColumns = $derived([
 		'number',
 		'party',
@@ -457,7 +464,7 @@
 							ctx.t('reports.scope.today', { date: day.today })
 						].join(' · ')}
 						icon="lucide:clock-alert"
-						href={analysis('aging')}
+						{...reports ? { href: analysis('aging') } : {}}
 					>
 						{#if kingdeeRead?.error || (kingdeeRead && (!kingdeeSummary || kingdeeSummary.state !== 'connected' || kingdeeSummary.health.status !== 'healthy'))}
 							<span class="text-meta">

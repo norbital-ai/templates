@@ -227,7 +227,6 @@ export default messages({
 	'component.sales_summary_failed': 'The sales summary could not be read.',
 	'component.sales_summary_too_large':
 		'This period holds too many order lines to count. Choose a shorter one.',
-	'component.sales_group_by': 'Group by',
 	'component.sales_total_quantity': 'Total quantity',
 	'component.sales_total_revenue': 'Total revenue',
 	'component.sales_model': 'Model',

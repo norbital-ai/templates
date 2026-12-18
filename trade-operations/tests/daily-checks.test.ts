@@ -2,6 +2,7 @@ import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
+import { noticeLink, type Finding } from '../src/lib/daily-checks.js';
 import { businessRows } from './business-source.js';
 import { CUSTOMER, NET30, PRODUCT, committed, workspace, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
@@ -291,3 +292,26 @@ test.live('a run that dies after telling people, before it remembers, tells nobo
 		expect((yield* heard).who).toEqual([]);
 	})
 );
+
+test('a list of unpaid invoices opens the report for finance and their first order for whoever owns them', () => {
+	const member = (last: string) =>
+		fixtureId('sys_user', `019b76dc-0000-7000-8000-00000000000${last}`);
+	const [seller, other, finance] = [member('1'), member('2'), member('3')];
+	const unpaid = (last: string, owner: Id<'sys_user'>): Finding => ({
+		subject: last,
+		stage: '0',
+		lines: [],
+		people: [owner, finance],
+		order: fixtureId('orders', `019b76dc-0000-7000-9000-00000000000${last}`),
+		owner
+	});
+	const theirs = [unpaid('1', seller), unpaid('2', seller)];
+	const report = { path: '/app/operations/analysis/reports?tab=aging' };
+	// Analysis is a manager's: a salesperson is taken to an order, which they can open
+	expect(noticeLink('old_money', seller, theirs)).toEqual({
+		model: 'orders',
+		id: theirs[0]?.order
+	});
+	expect(noticeLink('old_money', finance, theirs)).toEqual(report);
+	expect(noticeLink('old_money', seller, [...theirs, unpaid('3', other)])).toEqual(report);
+});

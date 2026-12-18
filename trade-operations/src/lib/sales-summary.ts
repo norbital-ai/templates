@@ -2,17 +2,20 @@ import type { PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal, Schema } from 'effect';
 import { displayUnit, plainDecimal, qtyToDisplay } from './unit-display.js';
 
-type Range = { readonly from: PlainDate; readonly until: PlainDate };
-/** A sale: an order to a customer written from a day up to another, never one archived here or voided in Kingdee. */
-const sold = (range: Range | null) =>
+/** From a day up to another; a side left open has no bound. */
+type Range = { readonly from: PlainDate | null; readonly until: PlainDate | null };
+/** A sale: an order to a customer written in the range, never one archived here or voided in Kingdee. */
+const sold = ({ from, until }: Range) =>
 	({
 		direction: { eq: 'sales' },
 		voided: { eq: false },
-		...(range ? { ordered_on: { gte: range.from, lt: range.until } } : {})
+		...(from || until
+			? { ordered_on: { ...(from ? { gte: from } : {}), ...(until ? { lt: until } : {}) } }
+			: {})
 	}) as const;
 
-/** What a range's sales orders add up to (every one, without a range). */
-export const salesTotalsRead = (range: Range | null) =>
+/** What a range's sales orders add up to. */
+export const salesTotalsRead = (range: Range) =>
 	({
 		orders: { where: sold(range), aggregate: { count: true } },
 		order_lines: {

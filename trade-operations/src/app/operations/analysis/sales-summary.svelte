@@ -1,19 +1,12 @@
 <script lang="ts">
 	// The sales orders written in a period, counted the way the reader asks: by product, customer, salesperson or day.
 	// By product it tells what is on hand of each now: how fast a product goes against how much is left decides its price.
+	import type { Snippet } from 'svelte';
+	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		EmptyState,
-		SegmentedControl,
-		Table,
-		TableSkeleton,
-		format,
-		label,
-		type Col
-	} from '@norbital-ai/ui';
+	import { EmptyState, Table, TableSkeleton, Tabs, format, label, type Col } from '@norbital-ai/ui';
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import { DatedPeriod, datedRange } from '../../../lib/order-period.js';
 	import { SalesGroup, salesBy, salesGroups, salesLinesRead } from '../../../lib/sales-summary.js';
 	import {
 		logisticsStockAvailabilityRead,
@@ -21,20 +14,25 @@
 		stockAvailability,
 		stockAvailabilityRead
 	} from '../../../lib/stock-availability.js';
+	import { addDays } from '../../../lib/stock-on-hand.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
-	import OrderPeriodBar from '../../../lib/ui/order-period.svelte';
 	import SalesTotals from '../../../lib/ui/sales-totals.svelte';
-	import ReportScope from './report-scope.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let {
+		ctx,
+		from,
+		to,
+		scope
+	}: {
+		ctx: PageContext;
+		/** The first and the last day counted; a side left open has no bound. */
+		from: PlainDate | null;
+		to: PlainDate | null;
+		scope?: Snippet;
+	} = $props();
 	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
-	// the period and the grouping stay with the viewer
-	const period = new PersistedState<DatedPeriod>(
-		'trade:sales-summary-period',
-		{ span: 'month', on: null },
-		{ schema: DatedPeriod }
-	);
+	// the grouping stays with the viewer
 	const group = new PersistedState<SalesGroup>('trade:sales-summary-group', 'model', {
 		schema: SalesGroup
 	});
@@ -46,7 +44,7 @@
 					'orders',
 					name === 'customer' ? 'party' : name === 'salesperson' ? 'owner' : 'ordered_on'
 				);
-	const read = $derived(ctx.query(salesLinesRead(datedRange(period.current, day.today))));
+	const read = $derived(ctx.query(salesLinesRead({ from, until: to && addDays(to, 1) })));
 	// a period with more lines than one read holds is refused: half its lines would add up to a wrong figure
 	const failure = $derived(
 		read.error
@@ -151,47 +149,39 @@
 		{format({ kind: 'decimal', scale: 3 }, value, { locale: ctx.locale })} {row.unit}
 	{/if}
 {/snippet}
-<Stack size="fill" min_height="18rem" gap="sm">
-	<ReportScope label={ctx.t('reports.scope.filters')}>
-		<SegmentedControl
-			label={ctx.t('component.sales_group_by')}
-			value={group.current}
-			on_change={(next) => {
-				const chosen = salesGroups.find((name) => name === next);
-				if (chosen) group.current = chosen;
-			}}
-			options={salesGroups.map((name) => ({ value: name, label: groupLabel(name) }))}
-		/>
-		<!-- a report always counts a period: choosing the one already chosen keeps it -->
-		<OrderPeriodBar
+<!-- the same sales under each tab: only the counting changes, so one body serves them all -->
+{#snippet report()}
+	<Stack size="fill" min_height="18rem" gap="sm">
+		<!-- the table stays while a period loads, so the period chosen in its toolbar never moves -->
+		<Table
 			{ctx}
-			period={period.current}
-			on_change={(next) => {
-				if (next.span !== 'all') period.current = { span: next.span, on: next.on };
-			}}
-		/>
-	</ReportScope>
-	{#if failure === null}
-		<SalesTotals {ctx} summary={sales?.totals ?? null} failed={false} />
-	{/if}
-	<!-- the table stays while a period loads, so nothing above it moves -->
-	<Table
-		{ctx}
-		of={rows ?? []}
-		key="sales_summary"
-		{columns}
-		toolbar={{ title: false, new: false, export: true }}
-	>
-		{#snippet empty()}
-			{#if failure !== null}
-				<EmptyState tone="danger" title={failure} />
-			{:else if !rows}
-				<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}>
-					<TableSkeleton />
-				</div>
-			{:else}
-				<EmptyState title={ctx.t('component.sales_summary_empty')} />
-			{/if}
-		{/snippet}
-	</Table>
-</Stack>
+			of={rows ?? []}
+			key="sales_summary"
+			{columns}
+			toolbar={{ title: false, new: false, export: true, ...(scope ? { trailing: scope } : {}) }}
+		>
+			{#snippet empty()}
+				{#if failure !== null}
+					<EmptyState tone="danger" title={failure} />
+				{:else if !rows}
+					<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}>
+						<TableSkeleton />
+					</div>
+				{:else}
+					<EmptyState title={ctx.t('component.sales_summary_empty')} />
+				{/if}
+			{/snippet}
+		</Table>
+		{#if failure === null}
+			<SalesTotals {ctx} summary={sales?.totals ?? null} failed={false} />
+		{/if}
+	</Stack>
+{/snippet}
+<Tabs
+	value={group.current}
+	on_value_change={(next) => {
+		const chosen = salesGroups.find((name) => name === next);
+		if (chosen) group.current = chosen;
+	}}
+	tabs={salesGroups.map((name) => ({ name, title: groupLabel(name), body: report }))}
+/>

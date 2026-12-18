@@ -36,7 +36,7 @@
 	import { OrderPeriod, periodRange } from '../../../lib/order-period.js';
 	import { salesTotals, salesTotalsRead } from '../../../lib/sales-summary.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
-	import OrderPeriodBar from '../../../lib/ui/order-period.svelte';
+	import OrderPeriodBar from './order-period.svelte';
 	import SalesTotals from '../../../lib/ui/sales-totals.svelte';
 	import OrderLinesSubtable, {
 		inlineGroupCodeOf,

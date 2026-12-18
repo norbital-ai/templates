@@ -19,17 +19,12 @@ const firstOfMonth = (day: PlainDate, shift = 0) =>
 const monday = (day: PlainDate) =>
 	addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
-/** A period that always names its days: what a report counts. */
-export const DatedPeriod = Schema.Struct({
-	span: Schema.Literals(['day', 'week', 'month']),
-	on: Schema.NullOr(Schema.String)
-});
-export type DatedPeriod = typeof DatedPeriod.Type;
-
-/** The period's first day and the day after its last. */
-export function datedRange(period: DatedPeriod, today: PlainDate) {
+/** The period's first day and the day after its last, or `null` for every order. */
+export function periodRange(period: OrderPeriod, today: PlainDate) {
 	const on = (period.on === null ? undefined : PlainDate.parse(period.on)) ?? today;
 	switch (period.span) {
+		case 'all':
+			return null;
 		case 'day':
 			return { from: on, until: addDays(on, 1) };
 		case 'week':
@@ -38,9 +33,6 @@ export function datedRange(period: DatedPeriod, today: PlainDate) {
 			return { from: firstOfMonth(on), until: firstOfMonth(on, 1) };
 	}
 }
-/** The period's first day and the day after its last, or `null` for every order. */
-export const periodRange = (period: OrderPeriod, today: PlainDate) =>
-	period.span === 'all' ? null : datedRange({ span: period.span, on: period.on }, today);
 /** The same span one earlier (`-1`) or later (`1`). */
 export function shiftPeriod(period: OrderPeriod, today: PlainDate, by: -1 | 1): OrderPeriod {
 	const range = periodRange(period, today);

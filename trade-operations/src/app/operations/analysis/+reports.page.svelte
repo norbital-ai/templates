@@ -37,6 +37,15 @@
 		linked.get(k) === 'all'
 			? null
 			: (parseOptDate(linked.get(k)?.slice(0, 7) + '-01') ?? currentMonth);
+	// the summary counts days: this month so far, unless a link names its own
+	let summaryFrom = $state<PlainDate | null>(
+		linked.get('tab') === 'summary' && linked.has('from')
+			? parseOptDate(linked.get('from'))
+			: currentMonth
+	);
+	let summaryTo = $state<PlainDate | null>(
+		linked.get('tab') === 'summary' && linked.has('to') ? parseOptDate(linked.get('to')) : day.today
+	);
 	let salesBasis = $state<SalesBasis>(linked.get('basis') === 'delivery' ? 'delivery' : 'invoice');
 	let salesFrom = $state<PlainDate | null>(
 		linked.get('tab') === 'purchases' ? currentMonth : month('from')
@@ -53,6 +62,9 @@
 	let as_of = $state<PlainDate | null>(parseOptDate(linked.get('as_of')) ?? day.today);
 	let payablesAsOf = $state<PlainDate | null>(parseOptDate(linked.get('as_of')) ?? day.today);
 	let commissionMonth = $state<PlainDate | null>(month('month') ?? currentMonth);
+	const invalidSummaryRange = $derived(
+		Boolean(summaryFrom && summaryTo && summaryFrom > summaryTo)
+	);
 	const invalidSalesRange = $derived(Boolean(salesFrom && salesTo && salesFrom > salesTo));
 	const invalidPurchaseRange = $derived(
 		Boolean(purchaseFrom && purchaseTo && purchaseFrom > purchaseTo)
@@ -133,6 +145,10 @@
 		if (tab === 'aging' || tab === 'payables')
 			q.set('as_of', (tab === 'aging' ? as_of : payablesAsOf) ?? day.today);
 		if (tab === 'commission') q.set('month', commissionMonth ?? currentMonth);
+		if (tab === 'summary') {
+			q.set('from', summaryFrom ?? 'all');
+			q.set('to', summaryTo ?? 'all');
+		}
 		if (tab === 'sales') q.set('basis', salesBasis);
 		if (tab === 'sales' || tab === 'purchases') {
 			q.set('from', (tab === 'sales' ? salesFrom : purchaseFrom) ?? 'all');
@@ -142,6 +158,21 @@
 	});
 </script>
 
+{#snippet summaryControls()}
+	<InputGroup label={ctx.t('reports.period')} for="summary-range">
+		<TimeRangeInput
+			{ctx}
+			id="summary-range"
+			of="date"
+			value={{ from: summaryFrom, to: summaryTo }}
+			on_change={(range) => {
+				const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
+				summaryFrom = parseOptDate(bounds.from);
+				summaryTo = parseOptDate(bounds.to);
+			}}
+		/>
+	</InputGroup>
+{/snippet}
 {#snippet salesControls()}
 	<div class="flex min-w-0 max-w-full flex-wrap items-end gap-2 [&>*]:min-w-0 [&>*]:max-w-full">
 		<InputGroup label={ctx.t('reports.sales.date_basis')} for="sales-date-basis">
@@ -229,7 +260,10 @@
 	</Stack>
 {/snippet}
 
-{#snippet summary()}<SalesSummary {ctx} />{/snippet}
+{#snippet summary()}
+	{#if invalidSummaryRange}{@render invalidRange(summaryControls)}
+	{:else}<SalesSummary {ctx} from={summaryFrom} to={summaryTo} scope={summaryControls} />{/if}
+{/snippet}
 {#snippet sales()}
 	{#if invalidSalesRange}{@render invalidRange(salesControls)}
 	{:else}<SalesAnalysis

@@ -35,6 +35,8 @@ export type Finding = {
 	readonly people: readonly Member[];
 	/** The one order it is about, which its notice then opens. */
 	readonly order?: Id<'orders'>;
+	/** Whose order that is: their list opens its first order, since the report behind it is a manager's. */
+	readonly owner?: Member;
 };
 
 const ZERO = BigDecimal.fromBigInt(0n);
@@ -306,7 +308,8 @@ export function oldMoney(input: {
 					`${row.reference} · ${row.party_name} · ${row.currency} ${money.format(numeric(BigDecimal.format(owed)))} · ${due_on} (${age}d)`
 				],
 				people: [...(owner ? [owner] : []), ...input.staff('finance')],
-				...(row.order ? { order: row.order } : {})
+				...(row.order ? { order: row.order } : {}),
+				...(owner ? { owner } : {})
 			};
 		});
 }
@@ -376,6 +379,18 @@ const notices: Readonly<
 	})
 };
 
+/**
+ * Where a person's notice opens: the order when it is about one, the first order of a list of their own (late
+ * deliveries likewise), and otherwise the page that lists them all.
+ */
+export const noticeLink = (check: Check, user: Member, found: readonly Finding[]) => {
+	const [only] = found;
+	return only?.order &&
+		(found.length === 1 || check === 'late' || found.every(({ owner }) => owner === user))
+		? { model: 'orders' as const, id: only.order }
+		: { path: pathOf(check, only?.subject ?? '') };
+};
+
 type ChecksCtx = Pick<AutomationCtx, 'query' | 'act' | 'notify'> & {
 	readonly trigger: { readonly id: Id<'sys_run'> };
 };
@@ -400,14 +415,10 @@ const notify = Effect.fnUntraced(function* (
 				written += 1;
 			}
 			if (written < found.length) items.push(`… +${found.length - written}`);
-			const [only] = found;
 			return {
 				to: [{ user }],
 				...notices[check]({ count: found.length, items: items.join('\n') }),
-				link:
-					only?.order && (found.length === 1 || check === 'late')
-						? { model: 'orders' as const, id: only.order }
-						: { path: pathOf(check, only?.subject ?? '') },
+				link: noticeLink(check, user, found),
 				// a retried run says it once
 				once: `${ctx.trigger.id}:${check}:${user}`
 			};

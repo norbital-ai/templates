@@ -21,7 +21,16 @@ const LOCAL_CONTACT = { primary: { eq: false } } as const;
 
 export default policy({
 	description: 'sales commercial work scoped by order.',
-	capabilities: { apps: ['operations'], automations: ['ping_stock_holder'] },
+	// Analysis is a manager's: a salesperson works from the dashboard, partners, their own orders and the warehouse
+	capabilities: {
+		apps: [
+			'operations/dashboard',
+			'operations/partners',
+			'operations/trade',
+			'operations/warehouse'
+		],
+		automations: ['ping_stock_holder']
+	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: {
