@@ -3,13 +3,10 @@
 	// height while it loads.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { format } from '@norbital-ai/ui';
-	import type { SalesSummary } from '../../../lib/sales-summary.js';
+	import type { SalesTotals } from '../sales-summary.js';
 
-	let {
-		ctx,
-		summary,
-		failed
-	}: { ctx: PageContext; summary: SalesSummary | null; failed: boolean } = $props();
+	let { ctx, summary, failed }: { ctx: PageContext; summary: SalesTotals | null; failed: boolean } =
+		$props();
 	const shown = <R,>(rows: readonly R[] | undefined, text: (row: R) => string) =>
 		rows?.length ? rows.map(text).join(' · ') : summary ? '0' : '—';
 </script>

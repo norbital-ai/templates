@@ -128,6 +128,8 @@ export default messages({
 	'component.sales_summary': '销售统计',
 	'component.sales_summary_empty': '该期间没有销售',
 	'component.sales_summary_failed': '无法读取销售统计。',
+	'component.sales_summary_too_large': '该期间订单行过多，无法统计，请选择更短的期间。',
+	'component.sales_group_by': '分组方式',
 	'component.sales_total_quantity': '数量合计',
 	'component.sales_total_revenue': '营业额合计',
 	'component.sales_model': '型号',

@@ -34,11 +34,10 @@
 	import { linkDrafts } from './link-orders.js';
 	import OrderDocumentDialog from './order-document-dialog.svelte';
 	import { OrderPeriod, periodRange } from '../../../lib/order-period.js';
-	import { salesSummary, salesSummaryRead } from '../../../lib/sales-summary.js';
+	import { salesTotals, salesTotalsRead } from '../../../lib/sales-summary.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
-	import OrderPeriodBar from './order-period.svelte';
-	import SalesSummary from './sales-summary.svelte';
-	import SalesTotals from './sales-totals.svelte';
+	import OrderPeriodBar from '../../../lib/ui/order-period.svelte';
+	import SalesTotals from '../../../lib/ui/sales-totals.svelte';
 	import OrderLinesSubtable, {
 		inlineGroupCodeOf,
 		inlineLinesOf,
@@ -148,23 +147,17 @@
 		{ schema: OrderPeriod }
 	);
 	const salesRange = $derived(periodRange(period.current, day.today));
-	// what the period's sales add up to, for whoever reads sales orders with their prices
-	const summarized = $derived(
+	// what a period's sales add up to, under their list, for whoever reads sales orders with their prices
+	const totalled = $derived(
 		commercial &&
 			!purchaseOnly &&
 			ctx.catalog?.order_lines !== undefined &&
 			ctx.catalog.order_lines.output === undefined
 	);
-	let tab = $state<string | null>(null);
-	// read while its figures are on screen: under the sales list of a period, or as the summary
-	const summaryRead = $derived(
-		summarized && (tab === 'summary' || (tab !== 'purchasing' && salesRange !== null))
-			? ctx.query(salesSummaryRead(salesRange))
-			: null
+	const totalsRead = $derived(
+		totalled && salesRange !== null ? ctx.query(salesTotalsRead(salesRange)) : null
 	);
-	const summary = $derived(
-		summaryRead?.current ? salesSummary(summaryRead.current, ctx.locale) : null
-	);
+	const totals = $derived(totalsRead?.current ? salesTotals(totalsRead.current, ctx.locale) : null);
 	let salesPageRows = $state.raw<readonly Row[]>([]);
 	const salesProductIds = $derived(
 		commercial && ctx.catalog?.pricing_floors
@@ -474,41 +467,32 @@
 	{/key}
 {/snippet}
 {#snippet sales()}
-	{#if summarized}
+	{#if totalled}
 		<Stack size="fill" min_height="18rem" gap="sm">
 			{@render orders('sales')}
 			{#if salesRange}
-				<SalesTotals {ctx} {summary} failed={Boolean(summaryRead?.error)} />
+				<SalesTotals {ctx} summary={totals} failed={Boolean(totalsRead?.error)} />
 			{/if}
 		</Stack>
 	{:else}{@render orders('sales')}{/if}
 {/snippet}
 {#snippet purchases()}{@render orders('purchasing')}{/snippet}
-{#snippet salesSummaryTab()}
-	<SalesSummary {ctx} {summary} failed={Boolean(summaryRead?.error)} period={salesPeriod} />
-{/snippet}
 <AppShell
 	description={ctx.t('app.trade.description')}
 	icon="lucide:clipboard-list"
 	title={ctx.t('component.orders')}
-	variant={showPurchase || summarized ? 'full' : 'page'}
+	variant={showPurchase ? 'full' : 'page'}
 >
 	{#snippet actions()}
 		<KingdeeStatusBadge {ctx} read={kingdeeRead} orders />
 	{/snippet}
-	{#if showPurchase || summarized}
+	{#if showPurchase}
 		<Tabs
-			on_value_change={(next) => (tab = next)}
 			tabs={[
 				...(purchaseOnly
 					? []
 					: [{ name: 'sales', title: ctx.t('component.sales_orders'), body: sales }]),
-				...(showPurchase
-					? [{ name: 'purchasing', title: ctx.t('component.purchase_orders'), body: purchases }]
-					: []),
-				...(summarized
-					? [{ name: 'summary', title: ctx.t('component.sales_summary'), body: salesSummaryTab }]
-					: [])
+				{ name: 'purchasing', title: ctx.t('component.purchase_orders'), body: purchases }
 			]}
 		/>
 	{:else}{@render sales()}{/if}

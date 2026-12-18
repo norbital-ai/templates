@@ -15,6 +15,7 @@
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import type { SalesBasis } from '../../../lib/reports.js';
 	import SalesAnalysis from './sales-analysis.svelte';
+	import SalesSummary from './sales-summary.svelte';
 	import PurchaseListing from './purchase-listing.svelte';
 	import ReceivablesAging from './receivables-aging.svelte';
 	import PayablesAging from './payables-aging.svelte';
@@ -77,6 +78,14 @@
 		)
 	);
 	const shown = $derived({
+		// sales orders as they are written, for whoever reads them with their prices
+		summary: Boolean(
+			!procurementOnly &&
+			ctx.catalog?.orders &&
+			ctx.catalog.orders.output === undefined &&
+			ctx.catalog.order_lines &&
+			ctx.catalog.order_lines.output === undefined
+		),
 		sales: Boolean(ctx.catalog?.source_sales_lines && !procurementOnly),
 		purchases: Boolean(ctx.catalog?.source_purchase_orders),
 		aging: Boolean(
@@ -97,6 +106,7 @@
 		commission: seesCommission
 	});
 	const tabNames = [
+		'summary',
 		'sales',
 		'purchases',
 		'aging',
@@ -219,6 +229,7 @@
 	</Stack>
 {/snippet}
 
+{#snippet summary()}<SalesSummary {ctx} />{/snippet}
 {#snippet sales()}
 	{#if invalidSalesRange}{@render invalidRange(salesControls)}
 	{:else}<SalesAnalysis
@@ -270,6 +281,9 @@
 				value={tab}
 				on_value_change={selectTab}
 				tabs={[
+					...(shown.summary
+						? [{ name: 'summary', title: ctx.t('component.sales_summary'), body: summary }]
+						: []),
 					...(shown.sales
 						? [{ name: 'sales', title: ctx.t('component.sales_analysis'), body: sales }]
 						: []),
