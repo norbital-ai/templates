@@ -12,6 +12,7 @@
 		id: id_of('order_lines'),
 		product: id_of('products'),
 		product_name: Schema.optional(Schema.NullOr(Schema.String)),
+		product_spec: Schema.optional(Schema.NullOr(Schema.String)),
 		quantity: Schema.String,
 		unit: Schema.String,
 		shipped_quantity: Schema.optional(Schema.NullOr(Schema.String)),

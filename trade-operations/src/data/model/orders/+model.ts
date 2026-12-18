@@ -212,6 +212,11 @@ export default model('orders', {
 			computed:
 				'!archived && coalesce(json_text(kingdee, "status"), "") != "void" && coalesce(json_text(kingdee, "closed"), "false") != "true"'
 		},
+		/** Archived here or voided in Kingdee: never a sale or a purchase. */
+		voided: {
+			kind: 'bool',
+			computed: 'archived || coalesce(json_text(kingdee, "status"), "") == "void"'
+		},
 		ordered_on: {
 			kind: 'date',
 			default: { var: 'today' }

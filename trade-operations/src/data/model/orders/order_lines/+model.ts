@@ -476,7 +476,9 @@ export default model('order_lines', {
 					'linked',
 					'warehouse',
 					'archived',
+					'voided',
 					'kingdee',
+					'ordered_on',
 					'estimated_delivery_date',
 					'trade'
 				]

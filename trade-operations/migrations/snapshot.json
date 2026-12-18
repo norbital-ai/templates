@@ -1662,6 +1662,34 @@
 						]
 					},
 					"kind": "text"
+				},
+				"voided": {
+					"expr": {
+						"or": [
+							{
+								"field": "archived"
+							},
+							{
+								"eq": [
+									{
+										"coalesce": [
+											{
+												"json_text": [
+													{
+														"field": "kingdee"
+													},
+													"status"
+												]
+											},
+											""
+										]
+									},
+									"void"
+								]
+							}
+						]
+					},
+					"kind": "bool"
 				}
 			},
 			"fields": {
