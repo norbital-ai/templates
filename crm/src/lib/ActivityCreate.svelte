@@ -30,6 +30,7 @@
 		clearRecordingDraft,
 		loadRecordingDraft,
 		recordingDraftKey,
+		RecordingUnreadable,
 		saveRecordingDraft,
 		type DraftStoreFailed,
 		type DraftStoreUnavailable,
@@ -124,7 +125,8 @@
 				DraftStoreUnavailable: () => Effect.void,
 				DraftStoreFailed: (error) =>
 					Effect.sync(() => {
-						problem = error.message;
+						problem =
+							error.code === 'corrupted' ? t('errors.recording_draft_corrupted') : error.message;
 					})
 			})
 		);
@@ -460,7 +462,10 @@
 				handleOutcome(outcome);
 			}),
 			(error) => {
-				problem = error.message;
+				problem =
+					error instanceof RecordingUnreadable && error.code === 'empty'
+						? t('errors.recording_empty')
+						: error.message;
 				captureState =
 					savedDraft !== null ? { kind: 'draft', draft: savedDraft } : { kind: 'idle' };
 			}

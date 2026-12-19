@@ -38,7 +38,7 @@ const WORDS = {
 		note: '备注',
 		checks: '检查',
 		pass: '通过',
-		warn: '请再看',
+		warn: '需复核',
 		fail: '未通过',
 		yes: '是',
 		no: '否',

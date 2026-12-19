@@ -250,6 +250,7 @@
 								y="usd"
 								kind="bar"
 								title={t('fx.overview.ladder')}
+								series_styles={{ usd: { label: t('models.drawdown.fields.amount_usd') } }}
 							/>
 						</Bound>
 						{#if ladderUnvalued > 0}

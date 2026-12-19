@@ -40,6 +40,7 @@
 		return ctx.preview_pdf(
 			{
 				html: buildPodReceiptHtml({
+					locale: ctx.locale,
 					delivery_number: record.delivery_number,
 					do_reference: record.do_reference,
 					tracking_token: record.tracking_token,

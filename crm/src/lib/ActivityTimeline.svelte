@@ -206,7 +206,10 @@
 				DraftStoreUnavailable: () => Effect.void,
 				DraftStoreFailed: (error) =>
 					Effect.sync(() => {
-						if (storageKey === key) toast.error(error.message);
+						if (storageKey === key)
+							toast.error(
+								error.code === 'corrupted' ? t('errors.recording_draft_corrupted') : error.message
+							);
 					})
 			})
 		)
@@ -296,7 +299,11 @@
 																	DraftStoreUnavailable: () => Effect.void,
 																	DraftStoreFailed: (error) =>
 																		Effect.sync(() => {
-																			toast.error(error.message);
+																			toast.error(
+																				error.code === 'corrupted'
+																					? t('errors.recording_draft_corrupted')
+																					: error.message
+																			);
 																		})
 																})
 															)

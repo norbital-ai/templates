@@ -154,6 +154,7 @@
 								y="pnl"
 								kind="line"
 								title={t('models.holding.fields.pnl_history')}
+								series_styles={{ pnl: { label: t('component.dashboard.pnl') } }}
 							/>
 						</Bound>
 					{/if}

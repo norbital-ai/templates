@@ -680,6 +680,8 @@ export default messages({
 		'This project has no BIM takeoff yet: open its BIM costing and take the model off in the browser.',
 	'errors.bim_takeoff_unreadable':
 		'The stored BIM takeoff could not be read; take the model off again.',
+	'errors.bim_takeoff_fetch_failed': 'Failed to fetch BIM takeoff (HTTP {status}).',
+	'errors.bim_ifc_fetch_failed': 'Failed to fetch IFC file (HTTP {status}).',
 	'errors.bim_ai_unavailable':
 		'System 1 could not classify the BIM assets ({reason}); nothing was priced. Run the costing again once it is available.',
 	'errors.invalid_bim_settings': 'Invalid BIM settings map ({field}).',

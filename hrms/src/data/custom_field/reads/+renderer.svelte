@@ -51,7 +51,7 @@
 			'ctx.subject.employment.entity_id'
 		],
 		validate: (text) =>
-			text.trim().startsWith('ctx.') ? undefined : 'A variable names a ctx.… fact.'
+			text.trim().startsWith('ctx.') ? undefined : t('component.reads_variable_ctx')
 	};
 	const asJson = (value: unknown): JsonObject => Schema.decodeUnknownSync(JsonObject)(value);
 	function layerOf(value: Value): Layer {

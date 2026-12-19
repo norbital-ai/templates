@@ -2,15 +2,16 @@ import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
 	'app.configuration.ratings': '客户评分',
-	'app.configuration.share_help': '仅在工作区时区内的服务人员工作日和工作时段共享，休假时暂停。',
-	'app.configuration.rating_help': '在已验证客户的预约页面显示最近符合条件的服务。',
+	'app.configuration.share_help':
+		'仅在服务人员的工作日与工作时段（按工作区时区）共享定位，休假期间自动暂停。',
+	'app.configuration.rating_help': '在已验证客户的“我的预约”页面显示最近一次可评分的服务。',
 	'app.configuration.google_help':
 		'可填入 Google 商家资料的评价链接，所有客户均可打开，与评分无关。',
 	'models.scheduling_settings.fields.share_location': '工作时间共享定位',
 	'models.scheduling_settings.fields.rating_prompt': '邀请评分',
 	'models.scheduling_settings.fields.rating_prompt.off': '关闭',
-	'models.scheduling_settings.fields.rating_prompt.top': '预约页面顶部',
-	'models.scheduling_settings.fields.rating_prompt.history': '已完成的预约中',
+	'models.scheduling_settings.fields.rating_prompt.top': '“我的预约”顶部',
+	'models.scheduling_settings.fields.rating_prompt.history': '已完成服务列表中',
 	'models.scheduling_settings.fields.rating_delay_hours': '完成后等待小时数',
 	'models.scheduling_settings.fields.google_review_url': 'Google 评价链接',
 	'models.appointments.fields.rating': '客户评分（1–5）',
@@ -22,7 +23,7 @@ export default messages({
 	'app.portal.rated': '谢谢，您给本次服务评了 {score} 分（满分 5 分）。',
 	'app.portal.submit_rating': '提交评分',
 	'app.portal.google_review': '在 Google 上评价',
-	'app.provider.location_error': '无法获取定位。请在设置中允许定位后返回我的一天。',
+	'app.provider.location_error': '无法获取定位。请在设置中开启定位权限后返回“今日行程”。',
 	'app.provider.locating': '正在获取定位…',
 	'app.provider.sharing_paused': '已暂停共享定位。',
 
@@ -69,7 +70,7 @@ export default messages({
 	'app.provider.guide_route': '按顺序查看各站点：导航、开始并完成服务',
 	'app.provider.today_title': '今日行程',
 	'app.provider.today_description': '查看当日排班、预计路程并确认出勤。',
-	'app.provider.greeting': '你好，{name}',
+	'app.provider.greeting': '您好，{name}',
 	'app.provider.date': '排班日期',
 	'app.provider.sharing_on': '正在向调度台共享实时位置。',
 	'app.provider.not_a_provider': '您的账号未关联有效的服务人员档案。',
@@ -134,7 +135,7 @@ export default messages({
 	'app.portal.row_where': '服务地址',
 	'app.portal.row_provider': '服务人员',
 	'app.portal.row_reference': '预约编号',
-	'app.portal.add_to_calendar': '添加到日历 (.ics)',
+	'app.portal.add_to_calendar': '添加到日历（.ics）',
 	'app.portal.my_bookings': '查看我的预约',
 	'app.portal.another': '继续预约其他服务',
 	'app.portal.appointments_upcoming': '即将到来的预约',
@@ -163,9 +164,9 @@ export default messages({
 	'app.schedule.cancel_appointment_confirm':
 		'确认取消并通知客户？在免费变更窗口内取消将标记为临期取消。',
 	'app.schedule.bookings_title': '预约管理',
-	'app.schedule.bookings_description': '全部有效预约及待人工跟进的门户预约申请。',
+	'app.schedule.bookings_description': '全部有效预约及待人工跟进的自助预约申请。',
 	'app.schedule.all_bookings': '全部预约',
-	'app.schedule.portal_requests': '门户申请',
+	'app.schedule.portal_requests': '自助预约申请',
 	'app.schedule.cancel_booking': '取消整个预约',
 	'app.schedule.cancel_booking_description': '取消所选预约及其所有未开始的排程。',
 	'app.schedule.cancel_booking_confirm': '确认取消预约及所有未开始的排程，并通知客户？',
@@ -257,7 +258,7 @@ export default messages({
 	'section.where': '服务地点',
 	'summary.pinned': '已标注',
 	'summary.not_set': '未设置',
-	'summary.last_seen': '最后更新 {at}',
+	'summary.last_seen': '最近更新 {at}',
 	'summary.no_location': '暂无定位',
 	'summary.completed': '完成于 {at}',
 	'summary.started': '开始于 {at}',
@@ -303,7 +304,7 @@ export default messages({
 	'models.appointments.fields.status.completed': '已完成',
 	'models.appointments.fields.status.cancelled': '已取消',
 	'models.appointments.fields.shift_check': '班前确认',
-	'models.appointments.fields.shift_check.not_due': '未到期',
+	'models.appointments.fields.shift_check.not_due': '未到确认时间',
 	'models.appointments.fields.shift_check.asked': '已询问',
 	'models.appointments.fields.shift_check.confirmed': '已确认',
 	'models.appointments.fields.shift_check.no_response': '未回复',
@@ -323,8 +324,8 @@ export default messages({
 	'models.appointments.fields.completion_notes': '完工备注',
 	'models.appointments.fields.late_cancellation': '临期取消',
 
-	'models.availability_requests.label': '档期询价',
-	'models.availability_requests.singular': '档期询价',
+	'models.availability_requests.label': '档期查询',
+	'models.availability_requests.singular': '档期查询',
 	'models.availability_requests.fields.phone': '手机号',
 	'models.availability_requests.fields.address': '地址',
 	'models.availability_requests.fields.service': '服务项目',
@@ -342,8 +343,8 @@ export default messages({
 	'models.booking_providers.fields.provider': '服务人员',
 	'models.booking_providers.fields.rank': '优先级',
 
-	'models.booking_requests.label': '门户申请',
-	'models.booking_requests.singular': '门户申请',
+	'models.booking_requests.label': '自助预约申请',
+	'models.booking_requests.singular': '自助预约申请',
 	'models.booking_requests.fields.number': '编号',
 	'models.booking_requests.fields.name': '客户姓名',
 	'models.booking_requests.fields.phone': '手机号',
@@ -357,7 +358,7 @@ export default messages({
 	'models.booking_requests.fields.repeat.fortnightly': '每两周',
 	'models.booking_requests.fields.repeat.monthly': '每月',
 	'models.booking_requests.fields.notes': '备注',
-	'models.booking_requests.fields.availability': '档期询价',
+	'models.booking_requests.fields.availability': '档期查询',
 	'models.booking_requests.fields.booking': '生成预约',
 	'models.booking_requests.fields.status': '状态',
 	'models.booking_requests.fields.status.received': '已收到',
@@ -463,7 +464,7 @@ export default messages({
 	'models.providers.fields.status.active': '在岗',
 	'models.providers.fields.status.inactive': '停用',
 	'models.providers.fields.inactive_since': '停用日期',
-	'models.providers.fields.last_location': '最后 GPS 位置',
+	'models.providers.fields.last_location': '最新 GPS 位置',
 	'models.providers.fields.last_location_at': '定位更新时间',
 
 	'models.scheduling_settings.label': '排程规则',
@@ -519,11 +520,11 @@ export default messages({
 	'errors.other_number': '请使用当前会话已验证的手机号。',
 	'errors.provider.inactive': '{name} 已停用。',
 	'errors.provider.skill': '{name} 不具备该服务所需的技能。',
-	'errors.provider.day': '{name} 在该星期不上班。',
+	'errors.provider.day': '{name} 当天非工作日。',
 	'errors.provider.hours': '该时段超出 {name} 的工作时间。',
 	'errors.provider.time_off': '{name} 当天正在休假。',
 	'errors.provider.booked': '计入路程与周转缓冲后，{name} 在该时段与已有预约冲突。',
-	'errors.request_not_follow_up': '仅待跟进的门户申请可在此预约。',
+	'errors.request_not_follow_up': '仅待跟进的自助预约申请可在此预约。',
 	'errors.schedule_too_large': '一次需要核对的预约过多。请减少预约数量或缩短时间范围后重试。',
 
 	// ── Connections ──
@@ -534,18 +535,19 @@ export default messages({
 
 	// ── Model descriptions ──
 	'models.availability_requests.description': '向门户客户提供的可选开始时间列表，供预约选用。',
-	'models.booking_requests.description': '客户门户提交的自助预约请求及其处理结果。',
+	'models.booking_requests.description': '客户门户提交的自助预约申请及其处理结果。',
 	'models.bookings.description': '一条预约记录，包含客户、服务、地址、人员偏好与重复周期。',
 	'models.appointments.description':
 		'一条已排程预约：时段、地点、指派人员、班次确认与预计到达时间。',
 	'models.booking_providers.description': '按优先级关联至预约的偏好服务人员。',
 	'models.customers.description': '一位客户：联系方式与默认服务地址。',
 	'models.customer_notices.description': '一条客户通知，记录 WhatsApp 发送状态与邮件送达情况。',
-	'models.drive_times.description': '用于排程计算的 ~1 公里网格间 Google Routes 车程缓存（分钟）。',
+	'models.drive_times.description':
+		'用于排程计算的约 1 公里网格间 Google Routes 车程缓存（分钟）。',
 	'models.providers.description': '一位服务人员：技能、工作日程、常驻地点与实时 GPS 位置。',
 	'models.provider_time_off.description': '服务人员无法接单的休假日期区间。',
 	'models.scheduling_settings.description':
-		'排程规则：时段间隔、路程缓冲、可约周期、ETA 阈值、班次确认与改期截止时间。',
+		'排程规则：时段间隔、路程缓冲、提前可约天数、到达预警阈值、班前确认与免费变更窗口。',
 	'models.services.description': '一项可预约的服务：分类、所需技能、时长与价格。',
 	'models.openings.description': '某项服务在单个日历日对外开放的可预约开始时间。',
 
@@ -553,7 +555,7 @@ export default messages({
 	'automations.appointments_accept_proposal.description':
 		'在重新核验实时空闲与车程后，批准推荐的替补服务人员。',
 	'automations.appointments_cancel.description':
-		'取消一条或多条已排程预约；处于免费改期截止时间内的取消将标记为临近取消。',
+		'取消一条或多条已排程预约；处于免费变更窗口内的取消将标记为临期取消。',
 	'automations.appointments_confirm_shift.description': '服务人员确认将出勤执行当日已排程预约。',
 	'automations.appointments_decline_shift.description':
 		'服务人员上报无法执行当日排程，由调度生成替补人选建议。',
@@ -565,19 +567,21 @@ export default messages({
 	'automations.appointments_report_unavailable.description':
 		'记录指派人员当日不可出勤，并触发替补人选建议。',
 	'automations.booking_requests_convert.description':
-		'在有合格人员空闲时，按客户要求时间自动预约待跟进的门户请求；其余保留待跟进并记录原因。',
+		'在有合格人员空闲时，按客户要求时间自动预约待跟进的自助预约申请；其余保留待跟进并记录原因。',
 	'automations.bookings_book.description':
-		'结合路程匹配服务人员，创建单次或重复预约并办结对应门户请求；若任一期次无合适人选则整单不创建。',
+		'结合路程匹配服务人员，创建单次或重复预约并办结对应自助预约申请；若任一期次无合适人选则整单不创建。',
 	'automations.bookings_cancel.description':
-		'取消预约及所有后续已排程场次，处于免费改期截止时间内的场次标记为临近取消。',
+		'取消预约及所有后续已排程场次，处于免费变更窗口内的场次标记为临期取消。',
 	'automations.check_drives.description':
 		'缓存后续行程的 Google Routes 车程，改派无法按时到达的预约，并优化可调整预约的分配。',
 	'automations.deliver_notices.description':
 		'通过 WhatsApp 发送排队中的客户通知，并记录消息或失败原因。',
-	'automations.eta_check.description': '检查单条预约的实时 GPS 预计到达时间，迟到风险时提醒运营。',
+	'automations.eta_check.description':
+		'检查单条预约的实时 GPS 预计到达时间，存在迟到风险时提醒运营。',
 	'automations.eta_watch.description':
 		'当预约进入预设提前检查窗口或服务人员位置变更时，检查实时 GPS 预计到达时间。',
-	'automations.portal_intake.description': '有服务人员空闲时自动预约门户请求，否则转交运营跟进。',
+	'automations.portal_intake.description':
+		'有服务人员空闲时自动预约自助预约申请，否则转交运营跟进。',
 	'automations.portal_quote.description':
 		'根据服务技能、人员偏好、地址车程与重复周期，向门户客户返回可预约的开始时间。',
 	'automations.providers_deactivate.description':
@@ -594,7 +598,7 @@ export default messages({
 	'notifications.eta_check.title': '请向 {provider} 确认预约 {number}',
 	'notifications.eta_check.no_gps': '其移动端应用在过去 15 分钟内未上报 GPS 位置。',
 	'notifications.eta_check.late': '预计车程为 {eta} 分钟。若无法按时到达，请改派该预约。',
-	'notifications.portal_intake.title': '门户请求 {number} 需要跟进',
+	'notifications.portal_intake.title': '自助预约申请 {number} 需要跟进',
 	'notifications.portal_intake.description': '{reason}',
 	'notifications.shift_watch.title': '请确认今日班次',
 	'notifications.shift_watch.description':

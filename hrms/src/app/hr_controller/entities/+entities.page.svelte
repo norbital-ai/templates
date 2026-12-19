@@ -24,7 +24,7 @@
 
 	const unread = (model: string) =>
 		new WorkbookImportError({
-			message: `Too many ${model} records to check this file against. Nothing was imported.`,
+			message: ctx.t('component.workbook_records_cut', { models: model }),
 			detail: []
 		});
 

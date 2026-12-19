@@ -109,6 +109,30 @@
 			: format({ kind: 'money' }, value, { locale: ctx.locale, currency: latest.base_currency });
 	const signed = (value: string) => `${value.startsWith('-') ? '' : '+'}${money(value)}`;
 	const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+	const ASSET_CLASS_KEYS = {
+		equity: 'models.holding.fields.asset_class.equity',
+		structured: 'models.holding.fields.asset_class.structured',
+		fund: 'models.holding.fields.asset_class.fund',
+		bond: 'models.holding.fields.asset_class.bond',
+		metal: 'models.holding.fields.asset_class.metal',
+		cash: 'models.holding.fields.asset_class.cash',
+		loan: 'models.holding.fields.asset_class.loan',
+		other: 'models.holding.fields.asset_class.other'
+	} as const;
+	const CALL_KEYS = {
+		buy: 'models.holding.fields.call.buy',
+		sell: 'models.holding.fields.call.sell',
+		hold: 'models.holding.fields.call.hold',
+		watch: 'models.holding.fields.call.watch'
+	} as const;
+	const isKeyOf = <T extends Record<string, string>>(
+		obj: T,
+		key: string
+	): key is keyof T & string => Object.hasOwn(obj, key);
+	const assetClassLabel = (value: string) =>
+		isKeyOf(ASSET_CLASS_KEYS, value) ? ctx.t(ASSET_CLASS_KEYS[value]) : label(value);
+	const callLabel = (value: string) =>
+		isKeyOf(CALL_KEYS, value) ? ctx.t(CALL_KEYS[value]) : label(value);
 	const callVariant = (value: string): BadgeVariant =>
 		value === 'buy'
 			? 'success'
@@ -224,7 +248,7 @@ accumulator's mark, keeps its row) -->
 {/snippet}
 {#snippet callBadge({ value }: { value: ShowProps['value'] })}
 	{#if typeof value === 'string'}
-		<Badge variant={callVariant(value)}>{label(value)}</Badge>
+		<Badge variant={callVariant(value)}>{callLabel(value)}</Badge>
 	{/if}
 {/snippet}
 {#snippet analysis({ value }: { value: ShowProps['value'] })}
@@ -317,6 +341,11 @@ accumulator's mark, keeps its row) -->
 									x="date"
 									y={['net_assets', 'invested', 'cash']}
 									kind="line"
+									series_styles={{
+										net_assets: { label: ctx.t('component.dashboard.net_assets') },
+										invested: { label: ctx.t('component.dashboard.invested') },
+										cash: { label: ctx.t('component.dashboard.cash') }
+									}}
 								/>
 							</Bound>
 						{:else}
@@ -329,7 +358,7 @@ accumulator's mark, keeps its row) -->
 						{@render shares(
 							ctx.t('component.dashboard.allocation'),
 							latest.allocation ?? [],
-							label
+							assetClassLabel
 						)}
 					</section>
 					<section class="rounded-md border border-border bg-card p-5 text-card-foreground">
@@ -362,6 +391,9 @@ accumulator's mark, keeps its row) -->
 								y="profit_and_loss"
 								kind="bar"
 								orientation="horizontal"
+								series_styles={{
+									profit_and_loss: { label: ctx.t('component.dashboard.pnl') }
+								}}
 							/>
 						</Bound>
 					{:else}

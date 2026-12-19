@@ -13,6 +13,7 @@
 	"capabilities": ["data_modeling", "gps_geospatial", "third_party_saas", "scheduled_automations"],
 	"tags": ["Fleet", "GPS", "Telemetry", "Routing", "Logistics"],
 	"name_zh": "车队管理",
+	"industry_zh": "物流与车队",
 	"description_zh": "在一个调度看板上把停靠点规划成路线并实时跟进：GPS 追踪、电子签收、电子围栏、车辆合规与保养，以及公开的配送追踪。",
 	"tags_zh": ["车队", "GPS", "遥测", "路线", "物流"]
 }

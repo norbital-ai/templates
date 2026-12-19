@@ -26,12 +26,16 @@ export class DraftStoreUnavailable extends Schema.TaggedError<DraftStoreUnavaila
 ) {}
 /** IndexedDB refused a read or a write, or a stored draft no longer decodes. */
 export class DraftStoreFailed extends Schema.TaggedError<DraftStoreFailed>()('DraftStoreFailed', {
+	code: Schema.optional(Schema.Literals(['corrupted'])),
 	message: Schema.String
 }) {}
 /** The recorded audio could not be turned into one file. */
 export class RecordingUnreadable extends Schema.TaggedError<RecordingUnreadable>()(
 	'RecordingUnreadable',
-	{ message: Schema.String }
+	{
+		code: Schema.optional(Schema.Literals(['empty'])),
+		message: Schema.String
+	}
 ) {}
 
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -109,7 +113,11 @@ export const loadRecordingDraft = (key: string) =>
 				? Effect.succeed(null)
 				: Schema.decodeUnknownEffect(PersistedRecordingSchema)(raw).pipe(
 						Effect.mapError(
-							() => new DraftStoreFailed({ message: 'Saved recording draft is corrupted.' })
+							() =>
+								new DraftStoreFailed({
+									code: 'corrupted',
+									message: 'Saved recording draft is corrupted.'
+								})
 						)
 					)
 		)
@@ -164,7 +172,10 @@ export const buildRecordingFile = Effect.fnUntraced(function* (
 	const nonEmpty = draft.segments.filter((seg) => seg.length > 0);
 	const [only, ...later] = nonEmpty;
 	if (only === undefined)
-		return yield* new RecordingUnreadable({ message: 'No recorded audio available' });
+		return yield* new RecordingUnreadable({
+			code: 'empty',
+			message: 'No recorded audio available.'
+		});
 	if (later.length === 0) {
 		const type = draft.mimeType.split(';')[0] || 'audio/webm';
 		const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';

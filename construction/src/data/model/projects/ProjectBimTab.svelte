@@ -367,7 +367,7 @@
 							try: () => res.text(),
 							catch: (cause) => new Error(String(cause))
 						})
-					: Effect.fail(new Error(`Failed to fetch BIM takeoff (HTTP ${res.status}).`))
+					: Effect.fail(new Error(t('errors.bim_takeoff_fetch_failed', { status: res.status })))
 			),
 			Effect.flatMap(decodeTakeoff),
 			Effect.mapError((err) => ('message' in err ? err.message : String(err))),
@@ -425,7 +425,7 @@
 								try: () => res.text(),
 								catch: (cause) => new Error(String(cause))
 							})
-						: Effect.fail(new Error('Failed to fetch IFC file'))
+						: Effect.fail(new Error(t('errors.bim_ifc_fetch_failed', { status: res.status })))
 				),
 				Effect.flatMap((rawIfc) => {
 					const cleaned = cleanAndOrganizeIfcStep(rawIfc, input.extracted, input.overrides);

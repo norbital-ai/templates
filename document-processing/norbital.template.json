@@ -4,8 +4,9 @@
 	"name": "Document Processing",
 	"name_zh": "文档处理",
 	"industry": "General",
+	"industry_zh": "通用",
 	"description": "Reads any kind of document into checked data: say what to read and what to check, add the files, and review each value beside the page it came from. Formulas and lookup tables check what was read, AI answers questions with evidence from the page, and people correct, approve and export.",
-	"description_zh": "把任何类型的文档读成经过检查的数据：设定要读取和检查的内容，添加文件，然后对照原页逐项审核。公式和对照表检查读取结果，AI 依据页面回答问题，由人更正、批准并导出。",
+	"description_zh": "将各类文档解析为经过核验的结构化数据：只需设定要读取的字段与检查规则，上传文件后即可对照原页逐项审核。系统通过公式和对照表自动校验读取结果，由 AI 依据页面证据回答判断问题，最后由人工更正、批准并导出。",
 	"visibility": "public",
 	"counts": {
 		"models": 5,

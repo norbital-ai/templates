@@ -445,6 +445,8 @@ export default messages({
 	'errors.voice_confirm': 'This voice needs a person to confirm the speaker.',
 	'errors.voice_consent': 'Confirm the contact’s consent before saving their voiceprint.',
 	'errors.voice_too_short': 'Not enough speech to save a voiceprint.',
+	'errors.recording_draft_corrupted': 'Saved recording draft is corrupted.',
+	'errors.recording_empty': 'No recorded audio available.',
 	'models.potential_projects.singular': 'Potential project',
 	'models.potential_projects.plural': 'Potential projects',
 	'models.potential_projects.fields.summary': 'Project',

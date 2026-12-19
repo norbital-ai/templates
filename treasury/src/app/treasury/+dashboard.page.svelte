@@ -506,7 +506,14 @@
 						<Stack gap="sm">
 							<h2 class="text-heading">{t('app.dashboard.ladder')}</h2>
 							<Bound height="18rem">
-								<Chart {ctx} of={ladder} x="month" y="amount" kind="bar" />
+								<Chart
+									{ctx}
+									of={ladder}
+									x="month"
+									y="amount"
+									kind="bar"
+									series_styles={{ amount: { label: t('app.line.amount') } }}
+								/>
 							</Bound>
 						</Stack>
 					</section>
@@ -515,7 +522,17 @@
 						<Stack gap="sm">
 							<h2 class="text-heading">{t('app.dashboard.trend')}</h2>
 							<Bound height="18rem">
-								<Chart {ctx} of={trend} x="month" y={['weighted', 'simple']} kind="line" />
+								<Chart
+									{ctx}
+									of={trend}
+									x="month"
+									y={['weighted', 'simple']}
+									kind="line"
+									series_styles={{
+										weighted: { label: t('app.month_end.weighted') },
+										simple: { label: t('app.dashboard.simple_average') }
+									}}
+								/>
 							</Bound>
 						</Stack>
 					</section>

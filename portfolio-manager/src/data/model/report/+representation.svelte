@@ -102,7 +102,7 @@
 						move(one.change_pct),
 						decimal(one.pnl),
 						move(one.pnl_pct),
-						word(one.call)
+						callLabel(one.call)
 					].join(' | ')} |`
 			)
 		].join('\n');
@@ -111,6 +111,44 @@
 		value == null ? '—' : `${value.startsWith('-') ? '▼' : '▲'} ${value.replace(/^-/, '')}%`;
 	const word = (value: string | null | undefined) =>
 		value == null ? '—' : value.charAt(0).toUpperCase() + value.slice(1);
+	const ASSET_CLASS_KEYS = {
+		equity: 'models.holding.fields.asset_class.equity',
+		structured: 'models.holding.fields.asset_class.structured',
+		fund: 'models.holding.fields.asset_class.fund',
+		bond: 'models.holding.fields.asset_class.bond',
+		metal: 'models.holding.fields.asset_class.metal',
+		cash: 'models.holding.fields.asset_class.cash',
+		loan: 'models.holding.fields.asset_class.loan',
+		other: 'models.holding.fields.asset_class.other'
+	} as const;
+	const CALL_KEYS = {
+		buy: 'models.holding.fields.call.buy',
+		sell: 'models.holding.fields.call.sell',
+		hold: 'models.holding.fields.call.hold',
+		watch: 'models.holding.fields.call.watch'
+	} as const;
+	const TREND_KEYS = {
+		up: 'models.holding.fields.trend.up',
+		sideways: 'models.holding.fields.trend.sideways',
+		down: 'models.holding.fields.trend.down'
+	} as const;
+	const PRESSURE_KEYS = {
+		buying: 'models.holding.fields.pressure.buying',
+		balanced: 'models.holding.fields.pressure.balanced',
+		selling: 'models.holding.fields.pressure.selling'
+	} as const;
+	const isKeyOf = <T extends Record<string, string>>(
+		obj: T,
+		key: string
+	): key is keyof T & string => Object.hasOwn(obj, key);
+	const callLabel = (value: string | null | undefined) =>
+		value == null ? '—' : isKeyOf(CALL_KEYS, value) ? t(CALL_KEYS[value]) : word(value);
+	const trendLabel = (value: string | null | undefined) =>
+		value == null ? '—' : isKeyOf(TREND_KEYS, value) ? t(TREND_KEYS[value]) : word(value);
+	const pressureLabel = (value: string | null | undefined) =>
+		value == null ? '—' : isKeyOf(PRESSURE_KEYS, value) ? t(PRESSURE_KEYS[value]) : word(value);
+	const assetClassLabel = (value: string) =>
+		isKeyOf(ASSET_CLASS_KEYS, value) ? t(ASSET_CLASS_KEYS[value]) : word(value);
 	/** The markets as a plain Markdown table: the level, the move over a day, week, month and year, trend and pressure. */
 	const marketTable = (rows: NonNullable<ReportRecord['markets']>) =>
 		[
@@ -134,8 +172,8 @@
 						move(one.change_1w_pct),
 						move(one.change_1m_pct),
 						move(one.change_1y_pct),
-						word(one.trend),
-						word(one.pressure)
+						trendLabel(one.trend),
+						pressureLabel(one.pressure)
 					].join(' | ')} |`
 			)
 		].join('\n');
@@ -171,7 +209,7 @@
 				? [
 						{
 							title: item.headline,
-							over: `${item.symbol ?? item.instrument} · ${item.call}`,
+							over: `${item.symbol ?? item.instrument} · ${callLabel(item.call)}`,
 							body: item.analysis
 						}
 					]
@@ -280,6 +318,7 @@
 						y="net_assets"
 						kind="line"
 						title={t('component.report_trend')}
+						series_styles={{ net_assets: { label: t('component.dashboard.net_assets') } }}
 					/>
 				{/if}
 				{#if (report.allocation ?? []).length > 0}
@@ -287,13 +326,14 @@
 						{ctx}
 						of={(report.allocation ?? []).map((one) => ({
 							...one,
-							label: one.label.charAt(0).toUpperCase() + one.label.slice(1)
+							label: assetClassLabel(one.label)
 						}))}
 						x="label"
 						y="weight"
 						kind="bar"
 						orientation="horizontal"
 						title={t('component.report_allocation')}
+						series_styles={{ weight: { label: t('component.report_share') } }}
 					/>
 				{/if}
 				{#if (report.positions ?? []).length > 0}
@@ -308,6 +348,7 @@
 						kind="bar"
 						orientation="horizontal"
 						title={t('component.report_pnl', { currency: report.base_currency })}
+						series_styles={{ profit_and_loss: { label: t('component.dashboard.pnl') } }}
 					/>
 				{/if}
 			</section>

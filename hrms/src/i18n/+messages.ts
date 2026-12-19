@@ -1287,6 +1287,7 @@ export default messages({
 	'component.row_limit': 'Row limit',
 	'component.fields_comma': 'Fields (comma separated)',
 	'component.add_model_read': 'Add a model to read',
+	'component.reads_variable_ctx': 'A variable names a ctx.… fact.',
 	'component.no_reads': 'No reads.',
 	'component.rows': '{count} rows',
 	'component.fields': 'fields',

@@ -293,13 +293,28 @@ const STAGE_LABELS: Readonly<Record<string, string>> = {
 	a4_a5: 'A4–A5'
 };
 
-const AUTHORITY_LABELS: Readonly<Record<string, string>> = {
-	corenet_x: 'CORENET X',
-	bca: 'BCA',
-	scdf: 'SCDF',
-	pub: 'PUB',
-	ura: 'URA',
-	company_sop: 'Company SOP'
+const AUTHORITY_LABELS: Readonly<Record<string, { en: string; zh: string }>> = {
+	corenet_x: { en: 'CORENET X', zh: 'CORENET X' },
+	bca: { en: 'BCA', zh: 'BCA' },
+	scdf: { en: 'SCDF', zh: 'SCDF' },
+	pub: { en: 'PUB', zh: 'PUB' },
+	ura: { en: 'URA', zh: 'URA' },
+	company_sop: { en: 'Company SOP', zh: '企业 SOP' }
+};
+
+const DISCIPLINE_LABELS: Readonly<Record<string, { en: string; zh: string }>> = {
+	architecture: { en: 'ARCHITECTURE', zh: '建筑' },
+	structural: { en: 'STRUCTURAL', zh: '结构' },
+	mep: { en: 'MEP', zh: '机电' },
+	civil: { en: 'CIVIL', zh: '土建市政' },
+	preliminaries: { en: 'PRELIMINARIES', zh: '措施费' },
+	general: { en: 'GENERAL', zh: '通用' }
+};
+
+const FINDING_STATUS_LABELS: Readonly<Record<string, { en: string; zh: string }>> = {
+	pass: { en: 'PASS', zh: '通过' },
+	warning: { en: 'WARNING', zh: '警告' },
+	fail: { en: 'FAIL', zh: '未通过' }
 };
 
 export function summarizeSiteSustainability(
@@ -396,7 +411,9 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		template.standard_ref?.trim() ||
 		(kind === 'sustainability_report'
 			? 'BCA Green Mark 2021 (CN1.1) · EN 15978 · ISO 21930 · SGX / GRI 301–306'
-			: 'BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA / SCDF / PUB / URA · Company SOP');
+			: locale === 'zh'
+				? 'BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA / SCDF / PUB / URA · 企业 SOP'
+				: 'BCA CORENET X (IFC+SG) · ISO 19650-2 · BCA / SCDF / PUB / URA · Company SOP');
 	const { intro, closing } = yield* renderTemplateNotes(template, reference);
 
 	const zh = locale === 'zh';
@@ -439,7 +456,7 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		const disciplines: PrintFields[] = [...disciplineTotals.entries()]
 			.sort((a, b) => b[1] - a[1])
 			.map(([disc, kg]) => ({
-				discipline: disc.toUpperCase(),
+				discipline: DISCIPLINE_LABELS[disc]?.[locale] ?? disc.toUpperCase(),
 				carbon_kg: kg.toFixed(1),
 				carbon_t: (kg / 1000).toFixed(2),
 				share_pct: embodiedKgNum > 0 ? `${((kg / embodiedKgNum) * 100).toFixed(1)}%` : '0%'
@@ -451,7 +468,7 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 				index: String(idx + 1),
 				code: r.code,
 				name: r.name,
-				discipline: r.discipline.toUpperCase(),
+				discipline: DISCIPLINE_LABELS[r.discipline]?.[locale] ?? r.discipline.toUpperCase(),
 				stage: STAGE_LABELS[meta?.carbon_stage ?? 'a1_a3'] ?? 'A1–A3',
 				quantity: `${r.quantity} ${r.unit}`,
 				carbon_factor: r.carbon_factor,
@@ -521,8 +538,8 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 			<div class="meta">
 				<div><strong>${zh ? '项目名称' : 'Project'}:</strong> ${escapeHtml(project.project_name)} (${escapeHtml(reference)})</div>
 				<div><strong>${zh ? '报告日期' : 'Report Date'}:</strong> ${escapeHtml(generatedOn)}</div>
-				<div><strong>${zh ? '业主 / 客户' : 'Client'}:</strong> ${escapeHtml(clientName)}</div>
-				<div><strong>${zh ? '绿色建筑目标' : 'Green Mark Target'}:</strong> ${escapeHtml(gmTargetText)}</div>
+				<div><strong>${zh ? '业主' : 'Client'}:</strong> ${escapeHtml(clientName)}</div>
+				<div><strong>${zh ? '绿色建筑认证目标 (Green Mark)' : 'Green Mark Target'}:</strong> ${escapeHtml(gmTargetText)}</div>
 				<div><strong>${zh ? '总建筑面积 (GFA)' : 'Gross Floor Area (GFA)'}:</strong> ${escapeHtml(fields.gfa_m2 ?? '—')}</div>
 				<div><strong>${zh ? '建筑类型' : 'Typology'}:</strong> ${escapeHtml(typologyText)}</div>
 				<div><strong>${zh ? 'GMAP / 评估师' : 'GMAP / Assessor'}:</strong> ${escapeHtml(fields.sustainability_assessor ?? '—')}</div>
@@ -532,10 +549,10 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 			<div class="kpis">
 				<div class="kpi"><div class="kpi-label">${zh ? 'A1–A3 隐含碳排' : 'Upfront Embodied (A1–A3)'}</div><div class="kpi-value">${escapeHtml(fields.embodied_tco2e ?? '0')} tCO₂e</div></div>
 				<div class="kpi"><div class="kpi-label">${zh ? '碳排强度 vs BCA 基准' : 'Intensity vs BCA Baseline'}</div><div class="kpi-value">${escapeHtml(fields.carbon_intensity ?? '—')} (${escapeHtml(fields.baseline_reduction ?? '—')})</div></div>
-				<div class="kpi"><div class="kpi-label">${zh ? 'A4–A5 施工阶段 (Scope 1+2)' : 'Site A4–A5 (Scope 1 & 2)'}</div><div class="kpi-value">${escapeHtml(site.a4_a5_tco2e)} tCO₂e</div></div>
+				<div class="kpi"><div class="kpi-label">${zh ? 'A4–A5 施工阶段 (范围 1+2)' : 'Site A4–A5 (Scope 1 & 2)'}</div><div class="kpi-value">${escapeHtml(site.a4_a5_tco2e)} tCO₂e</div></div>
 				<div class="kpi"><div class="kpi-label">${zh ? '建筑垃圾回收率 (GRI 306)' : 'C&D Waste Diverted (GRI 306)'}</div><div class="kpi-value">${escapeHtml(site.waste_diversion_pct)}%</div></div>
 			</div>
-			<h2>${zh ? '2. 按专业汇总 (Embodied Carbon by Discipline)' : '2. Embodied Carbon by Discipline'}</h2>
+			<h2>${zh ? '2. 按专业汇总隐含碳排' : '2. Embodied Carbon by Discipline'}</h2>
 			<table><thead><tr><th>${zh ? '专业' : 'Discipline'}</th><th class="num">kgCO₂e</th><th class="num">tCO₂e</th><th class="num">${zh ? '占比' : 'Share'}</th></tr></thead><tbody>
 				${disciplines.map((d) => `<tr><td>${escapeHtml(d.discipline ?? '')}</td><td class="num">${escapeHtml(d.carbon_kg ?? '')}</td><td class="num">${escapeHtml(d.carbon_t ?? '')}</td><td class="num">${escapeHtml(d.share_pct ?? '')}</td></tr>`).join('') || `<tr><td colspan="4">—</td></tr>`}
 			</tbody></table>
@@ -579,7 +596,8 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 
 	let revisionsRequired = 0;
 	let cleanupResolvable = 0;
-	const findings: PrintFields[] = (compliance?.findings ?? []).map((f, idx) => {
+	const rawFindings = compliance?.findings ?? [];
+	const findings: PrintFields[] = rawFindings.map((f, idx) => {
 		const res = classifyFindingResolution(f, ruleByCode.get(f.rule_code) ?? null);
 		if (f.status !== 'pass') {
 			if (res.requiresBimRevision) revisionsRequired += 1;
@@ -587,8 +605,8 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		}
 		return {
 			index: String(idx + 1),
-			status: f.status.toUpperCase(),
-			authority: AUTHORITY_LABELS[f.authority] ?? f.authority.toUpperCase(),
+			status: FINDING_STATUS_LABELS[f.status]?.[locale] ?? f.status.toUpperCase(),
+			authority: AUTHORITY_LABELS[f.authority]?.[locale] ?? f.authority.toUpperCase(),
 			rule_code: f.rule_code,
 			rule_name: f.rule_name,
 			clause_ref: f.clause_ref ?? '—',
@@ -658,7 +676,7 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 			<div><strong>${zh ? '报告日期' : 'Report Date'}:</strong> ${escapeHtml(generatedOn)}</div>
 			<div><strong>${zh ? 'BCA / CORENET X 编号' : 'BCA / CORENET X Ref'}:</strong> ${escapeHtml(fields.bca_project_ref ?? '—')}</div>
 			<div><strong>${zh ? '申报关口' : 'Submission Gateway'}:</strong> ${escapeHtml(gatewayText)}</div>
-			<div><strong>${zh ? '合格人士 (QP / PE)' : 'Lead Qualified Person (QP / PE)'}:</strong> ${escapeHtml(fields.qualified_person ?? '—')}</div>
+			<div><strong>${zh ? '首席合格人士 (QP / PE)' : 'Lead Qualified Person (QP / PE)'}:</strong> ${escapeHtml(fields.qualified_person ?? '—')}</div>
 			<div><strong>${zh ? 'ISO 19650 BIM 经理' : 'ISO 19650 BIM Manager'}:</strong> ${escapeHtml(fields.bim_manager ?? '—')}</div>
 			<div><strong>${zh ? 'BEP / EIR 版本' : 'BEP / EIR Reference'}:</strong> ${escapeHtml(fields.bep_version ?? '—')}</div>
 			<div><strong>${zh ? '整合 IFC 模型' : 'Federated IFC Model'}:</strong> ${escapeHtml(fields.bim_file_name ?? '—')} (${escapeHtml(fields.ifc_schema ?? '—')} · ${escapeHtml(fields.bim_version ?? '—')})</div>
@@ -672,7 +690,14 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		</div>
 		<h2>${zh ? '2. BIM 模型与 CORENET X / BCA / SCDF / PUB 自动核验明细' : '2. Automated CORENET X, BCA, SCDF, PUB & SOP Verification Findings'}</h2>
 		<table><thead><tr><th>${zh ? '状态' : 'Status'}</th><th>${zh ? '机构' : 'Authority'}</th><th>${zh ? '规则与条款' : 'Rule & Clause'}</th><th>${zh ? '现状' : 'Actual'}</th><th>${zh ? '规范要求' : 'Required'}</th><th>${zh ? '整改结论' : 'Resolution'}</th></tr></thead><tbody>
-			${findings.map((f) => `<tr><td class="${f.status === 'PASS' ? 'badge-pass' : f.status === 'WARNING' ? 'badge-warn' : 'badge-fail'}">${escapeHtml(f.status ?? '')}</td><td>${escapeHtml(f.authority ?? '')}</td><td>${escapeHtml(f.rule_code ?? '')} · ${escapeHtml(f.rule_name ?? '')}<br><small>${escapeHtml(f.clause_ref ?? '')}</small></td><td>${escapeHtml(f.actual ?? '')}</td><td>${escapeHtml(f.expected ?? '')}</td><td>${escapeHtml(f.resolution ?? '')}</td></tr>`).join('') || `<tr><td colspan="6">—</td></tr>`}
+			${
+				findings
+					.map((f, idx) => {
+						const rawStatus = rawFindings[idx]?.status;
+						return `<tr><td class="${rawStatus === 'pass' ? 'badge-pass' : rawStatus === 'warning' ? 'badge-warn' : 'badge-fail'}">${escapeHtml(f.status ?? '')}</td><td>${escapeHtml(f.authority ?? '')}</td><td>${escapeHtml(f.rule_code ?? '')} · ${escapeHtml(f.rule_name ?? '')}<br><small>${escapeHtml(f.clause_ref ?? '')}</small></td><td>${escapeHtml(f.actual ?? '')}</td><td>${escapeHtml(f.expected ?? '')}</td><td>${escapeHtml(f.resolution ?? '')}</td></tr>`;
+					})
+					.join('') || `<tr><td colspan="6">—</td></tr>`
+			}
 		</tbody></table>
 		${closing ? paragraphs(closing) : ''}
 		<div class="signoff">
