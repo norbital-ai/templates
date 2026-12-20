@@ -258,45 +258,47 @@
 					ended || line.line_closed === true
 				);
 
+	// every width is fixed: no line table is measured and drawn again, so nothing moves as the orders open
 	const columns = $derived<readonly NestedTableColumn<InlineLine>[]>([
 		{
 			key: 'product',
 			label: label(ctx, 'order_lines', 'product'),
-			max_width: 250,
+			width: 210,
 			cell: productCell
 		},
-		{
-			key: 'quantity',
-			label: label(ctx, 'order_lines', 'quantity'),
-			align: 'end',
-			cell: quantityCell
-		},
-		{
-			key: 'unit',
-			label: label(ctx, 'order_lines', 'unit'),
-			cell: unitCell
-		},
-		...(!draft
+		// in Kingdee, what has shipped reads out of what was agreed, so the agreed quantity needs no column of its own
+		...(draft
 			? [
+					{
+						key: 'quantity',
+						label: label(ctx, 'order_lines', 'quantity'),
+						align: 'end' as const,
+						width: 130,
+						cell: quantityCell
+					}
+				]
+			: [
 					{
 						key: 'shipped_quantity',
 						label: ctx.t('component.order_fulfilled'),
+						width: 160,
 						align: 'end' as const,
 						cell: fulfilledCell
 					},
 					{
 						key: 'balance',
 						label: ctx.t('component.order_line_balance'),
+						width: 112,
 						align: 'end' as const,
 						cell: balanceCell
 					}
-				]
-			: []),
+				]),
 		...(commercial
 			? [
 					{
 						key: 'unit_price',
 						label: label(ctx, 'order_lines', 'unit_price'),
+						width: 124,
 						align: 'end' as const,
 						cell: unitPriceCell
 					},
@@ -305,12 +307,13 @@
 								{
 									key: 'floor_net',
 									label: ctx.t('component.pricing_floor_check'),
-									max_width: 240,
+									width: 150,
 									cell: floorCell
 								},
 								{
 									key: 'floor_delta',
 									label: ctx.t('component.floor_delta'),
+									width: 110,
 									align: 'end' as const,
 									cell: floorDeltaCell
 								}
@@ -319,18 +322,21 @@
 					{
 						key: 'discount_pct',
 						label: label(ctx, 'order_lines', 'discount_pct'),
+						width: 92,
 						align: 'end' as const,
 						cell: discountCell
 					},
 					{
 						key: 'tax_rate',
 						label: label(ctx, 'order_lines', 'tax_rate'),
+						width: 76,
 						align: 'end' as const,
 						cell: taxRateCell
 					},
 					{
 						key: 'total',
 						label: label(ctx, 'order_lines', 'total'),
+						width: 148,
 						align: 'end' as const,
 						cell: totalCell
 					}
@@ -339,6 +345,7 @@
 		{
 			key: 'packaging',
 			label: label(ctx, 'order_lines', 'packaging'),
+			width: 104,
 			cell: packagingCell
 		},
 		...(commercial && isSales
@@ -346,6 +353,7 @@
 					{
 						key: 'purchase_order_no',
 						label: label(ctx, 'order_lines', 'purchase_order_no'),
+						width: 134,
 						mono: true as const,
 						cell: poNoCell
 					}
@@ -359,11 +367,9 @@
 {/snippet}
 
 {#snippet quantityCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	{formatDisplayQty(line.quantity, line.unit)}
-{/snippet}
-
-{#snippet unitCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	{displayUnit(line.unit, ctx.locale) || '—'}
+	{[formatDisplayQty(line.quantity, line.unit), displayUnit(line.unit, ctx.locale)]
+		.filter(Boolean)
+		.join(' ')}
 {/snippet}
 
 {#snippet fulfilledCell({ row: line }: { readonly row: InlineLine; readonly index: number })}

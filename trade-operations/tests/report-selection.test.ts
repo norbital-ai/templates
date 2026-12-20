@@ -48,9 +48,15 @@ it('returning to a cached report cancels late successes and failures, including 
 		const [unknown, fresh] = requests;
 		if (!unknown || !fresh) throw new Error('Expected two independent revisions');
 		unknown(Effect.succeed('unknown'));
-		expect(view.current).toBeUndefined();
+		// what was told stands while it is read again, and gives way to the new answer or to why there is none
+		expect(view.current).toBe('cached A');
 		fresh(Effect.succeed('new'));
 		expect(view.current).toBe('new');
+		view.select('A', '3');
+		expect(view.current).toBe('new');
+		requests.at(-1)?.(Effect.fail('broken'));
+		expect(view.current).toBeUndefined();
+		expect(view.error).toBe('broken');
 	} finally {
 		view.dispose();
 		await close();

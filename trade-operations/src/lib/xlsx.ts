@@ -236,9 +236,8 @@ type ReportColumn = {
 };
 const currencyColumnLabel = (field: string) => {
 	if (field === 'currency') return 'Currency';
-	if (field === 'base_currency') return 'Base currency';
+	if (field === 'billed_currency') return 'Invoice currency';
 	if (field === 'cost_currency') return 'Cost currency';
-	if (field === 'purchase_price_currency') return 'Purchase currency';
 	return field;
 };
 /** Maps report table columns into XLSX columns, appending explicit currency columns for money fields that lack one. */

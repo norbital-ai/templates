@@ -12,12 +12,11 @@ A quotation and the sale linked to Kingdee are one order. Linking happens once. 
 - the salesperson's Kingdee employee and department IDs (**Dashboard → Kingdee profile**), when the connection can
   write.
 
-It stamps the commission rule in force on the signing date (`ordered_on`), the freight treatment and the account set
-and branch to write (`write_target`). A manager first approves the SO or PO in Norbital. It stays unlinked until a user explicitly chooses **Link to Kingdee**. Each new order is audited in the same Kingdee transaction. Historical drafts remain unchanged. An order linked while the connection could not write stays here, and setting a write account later
+It stamps the commission rule in force on the signing date (`ordered_on`) and the account set and branch to write
+(`write_target`). A manager first approves the SO or PO in Norbital. It stays unlinked until a user explicitly chooses **Link to Kingdee**. Each new order is audited in the same Kingdee transaction. Historical drafts remain unchanged. An order linked while the connection could not write stays here, and setting a write account later
 does not send it. A PO is sent once the ledger's purchase documents are verified too.
 
-An order entered in Kingdee arrives as a draft. The next read links it under the rule and freight treatment in
-force. Orders arrive only while the connection can write. An order already void or closed is skipped.
+An order entered in Kingdee arrives as a draft. The next read links it under the rule in force. Orders arrive only while the connection can write. An order already void or closed is skipped.
 
 Trade keeps the employee and department from each Kingdee order. Exactly one active member must match the
 employee ID to verify ownership. A new order without a match can be routed via `defaultEmployeeId` if it
@@ -36,8 +35,8 @@ to every available local order. Scheduled reads run independently. When orders a
 stock read refreshes the links even if Kingdee quantities are unchanged.
 
 A sales order is never refused for stock: the projection says whether each delivery will have goods, and a reservation
-keeps goods for it. The rules are in [0004](./0004-kingdee-implementation.md#stock-availability). What Kingdee sends is
-always taken.
+keeps goods for it. The rules are in [stock projection and reservation](0008-stock-projection-and-reservation.md). What
+Kingdee sends is always taken.
 
 ## Who owns what
 
@@ -103,7 +102,8 @@ while the connection can write. Audit and void take an order not yet audited, cl
 deliveries or invoices cannot be voided. The order shows its new state at once. Archiving is local: it voids nothing in
 Kingdee.
 
-Local approval and Kingdee's audit are separate. Deliveries are always audited in Kingdee.
+Local approval and Kingdee's audit are separate. Deliveries are audited in Kingdee, but for the one DO an approved
+credit release lets through where the connection allows it ([credit](0002-integration.md#limits-written-to-kingdee-and-the-do-audited)).
 
 ## Verify a connection
 

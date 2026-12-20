@@ -7,8 +7,7 @@ export default policy({
 	description:
 		'Credit Risk Control (Finance): reviews customer credit limits and AR ageing, records ageing notes, and performs first-line credit release approval before Sales Manager sign-off.',
 	capabilities: {
-		apps: ['operations'],
-		automations: ['overdue_receivables', 'receivables_aging']
+		apps: ['operations']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -18,8 +17,8 @@ export default policy({
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { history: true } },
 		source_payments: { read: { history: true } },
-		source_sales_lines: { read: { history: true } },
-		source_receivables: { read: { history: true } },
+		trade_lines: { read: true },
+		account_entries: { read: { where: { direction: { eq: 'sales' } } } },
 		parties: { read: { history: true } },
 		settlements: { read: true },
 		packagings: { read: true },
@@ -32,7 +31,14 @@ export default policy({
 		credit_releases: {
 			read: { history: true },
 			update: {
-				fields: ['approval_status', 'route', 'proposed_limit', 'reason', 'ageing_note'],
+				fields: [
+					'approval_status',
+					'route',
+					'proposed_limit',
+					'reason',
+					'ageing_note',
+					'audit_asked_at'
+				],
 				verdict: function* (changes, ctx) {
 					// CRC may record an AR ageing / credit verification note directly on an open blocked release.
 					const noteOnly = changes.every(({ before, set }) => {

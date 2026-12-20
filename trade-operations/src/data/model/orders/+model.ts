@@ -6,7 +6,7 @@ import {
 	warehousePlace,
 	type OrderTrade
 } from '../../../lib/order-trade.js';
-import { kingdeeEnded } from '../../../lib/order-review.js';
+import { kingdeeEnded } from '../../../lib/order-state.js';
 import {
 	orderLogisticsTargets,
 	logisticsTeams,
@@ -199,7 +199,6 @@ export default model('orders', {
 	description: 'models.orders.description',
 	record_label: 'record.number',
 	fields: {
-		freight_treatment: { kind: 'enum', values: ['deduct', 'include'], default: 'deduct' },
 		number: {
 			kind: 'seq',
 			pattern: 'TR-{yyyy}-{0000}'
@@ -339,13 +338,8 @@ export default model('orders', {
 					status: { kind: 'enum', values: ['draft', 'issued', 'void'] },
 					closed: { kind: 'bool' },
 					employee_id: { kind: 'text', optional: true },
-					department_id: { kind: 'text', optional: true },
 					owner_verified: { kind: 'bool', optional: true },
-					exchange_rate: { kind: 'text' },
-					checked_on: { kind: 'date', optional: true },
-					biller: { kind: 'text', optional: true },
-					checker: { kind: 'text', optional: true },
-					amended_on: { kind: 'date', optional: true }
+					exchange_rate: { kind: 'text' }
 				}
 			}
 		},
@@ -630,8 +624,7 @@ export default model('orders', {
 			'kingdee',
 			'party_name',
 			'owner_name',
-			'commission',
-			'freight_treatment'
+			'commission'
 		],
 		groups: {
 			fields: ['sequence', 'label', 'estimated_delivery_date', 'notes']
@@ -785,7 +778,7 @@ export default model('orders', {
 						},
 						commercial_settings: {
 							where: { code: { eq: 'default' } },
-							fields: ['floor_rule', 'freight_treatment'],
+							fields: ['floor_rule'],
 							limit: 1
 						},
 						warehouses: {
@@ -887,8 +880,7 @@ export default model('orders', {
 					input.kingdee !== undefined ||
 					input.party_name !== undefined ||
 					input.owner_name !== undefined ||
-					input.commission !== undefined ||
-					input.freight_treatment !== undefined
+					input.commission !== undefined
 				)
 					return yield* ctx.refuse('errors.evidence_sealed');
 				if (
@@ -1132,7 +1124,6 @@ export default model('orders', {
 					...common,
 					source_order_key: old.source_order_key ?? crypto.randomUUID(),
 					party_name: admitted.name,
-					freight_treatment: config.freight_treatment,
 					write_target,
 					commission: commissionRule(rules.rows, old.currency, old.ordered_on)
 				});

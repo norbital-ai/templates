@@ -14,8 +14,6 @@ const APPROVAL_FIELDS = [
 	'approval_status',
 	'route',
 	'proposed_limit',
-	'temp_bump_amount',
-	'temp_bump_days',
 	'reason',
 	'ageing_note',
 	'approved_content_hash'
@@ -49,15 +47,15 @@ export default model('credit_releases', {
 		currency: { kind: 'currency' },
 		source_status: {
 			kind: 'enum',
-			values: ['blocked', 'released', 'cleared', 'superseded', 'withdrawn', 'bypassed'],
+			values: ['blocked', 'released', 'cleared', 'withdrawn', 'bypassed'],
 			default: 'blocked',
+			// a DO un-audited or changed in Kingdee can be blocked again, whatever its release came to
 			transitions: {
-				blocked: ['released', 'cleared', 'superseded', 'withdrawn', 'bypassed'],
-				released: ['blocked', 'bypassed'],
-				cleared: ['blocked', 'bypassed'],
-				superseded: ['blocked', 'bypassed'],
-				withdrawn: ['blocked', 'bypassed'],
-				bypassed: ['blocked', 'cleared', 'withdrawn']
+				blocked: ['released', 'cleared', 'withdrawn', 'bypassed'],
+				released: ['blocked'],
+				cleared: ['blocked'],
+				withdrawn: ['blocked'],
+				bypassed: ['blocked']
 			}
 		},
 		approval_status: {
@@ -84,38 +82,15 @@ export default model('credit_releases', {
 		block_reasons: { kind: 'enum', values: ['over_limit', 'overdue'], many: true, optional: true },
 		route: { kind: 'enum', values: ['one_time', 'permanent'], optional: true },
 		proposed_limit: { kind: 'money', currency: 'currency', optional: true },
-		temp_bump_amount: { kind: 'money', currency: 'currency', optional: true },
-		temp_bump_days: { kind: 'int', optional: true },
-		temp_bump_status: {
-			kind: 'enum',
-			values: ['none', 'active', 'restored'],
-			default: 'none'
-		},
-		// the Kingdee restore a closing one-time bump asks for; `+kingdee_restore.sync.ts` writes it through the outbox
-		temp_bump_restore: {
-			kind: 'json',
-			optional: true,
-			hidden: true,
-			shape: {
-				kind: 'object',
-				fields: {
-					party: { kind: 'text' },
-					floor_amount: { kind: 'text' },
-					bump_amount: { kind: 'text' },
-					floor_days: { kind: 'text' },
-					bump_days: { kind: 'text' }
-				}
-			}
-		},
+		/** When someone last asked for the audit again: each asking sends the release to Kingdee once more. */
+		audit_asked_at: { kind: 'instant', optional: true },
 		reason: { kind: 'text', optional: true },
 		ageing_note: { kind: 'text', optional: true },
 		source_oper_date: { kind: 'text', hidden: true, optional: true },
 		content_hash: { kind: 'text', hidden: true, optional: true },
 		approved_content_hash: { kind: 'text', hidden: true, optional: true },
-		audit_seen_at: { kind: 'instant', hidden: true, optional: true },
 		released_by: { kind: 'text', optional: true },
 		released_at: { kind: 'instant', optional: true },
-		release_log_key: { kind: 'text', hidden: true, optional: true },
 		observed_at: { kind: 'instant' }
 	},
 	outputs: {
@@ -228,73 +203,23 @@ export default model('credit_releases', {
 								field: 'proposed_limit'
 							});
 					}
-					const tempBumpAmount =
-						after.route === 'one_time' &&
-						before.over_limit != null &&
-						BigDecimal.isGreaterThan(
-							BigDecimal.fromStringUnsafe(before.over_limit),
-							BigDecimal.fromBigInt(0n)
-						)
-							? before.over_limit
-							: null;
-					const tempBumpDays =
-						after.route === 'one_time' && before.overdue_days != null && before.overdue_days > 0
-							? before.overdue_days
-							: null;
 					sets.push({
 						...set,
 						...(after.route === 'one_time' ? { proposed_limit: null } : {}),
-						temp_bump_amount: tempBumpAmount,
-						temp_bump_days: tempBumpDays,
-						temp_bump_status: 'none' as const,
-						temp_bump_restore: null,
 						approved_content_hash: before.content_hash
 					});
 					continue;
 				}
 				if (!isSync && set.ageing_note !== undefined && before.approval_status === 'approved')
 					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-				const decisionChanged =
-					set.route !== undefined ||
-					set.proposed_limit !== undefined ||
-					set.temp_bump_amount !== undefined ||
-					set.temp_bump_days !== undefined;
-				if (decisionChanged) {
-					if (before.approval_status === 'approved')
-						return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-					if (after.route === null) {
-						if (
-							after.proposed_limit != null ||
-							after.temp_bump_amount != null ||
-							after.temp_bump_days != null
-						)
-							return yield* ctx.refuse('errors.credit_route_required', { row: i, field: 'route' });
-					} else if (after.route === 'one_time') {
-						if (after.proposed_limit != null)
-							return yield* ctx.refuse('errors.credit_proposed_limit', {
-								row: i,
-								field: 'proposed_limit'
-							});
-					} else if (after.route === 'permanent') {
-						if (after.temp_bump_amount != null || after.temp_bump_days != null)
-							return yield* ctx.refuse('errors.credit_route_required', { row: i, field: 'route' });
-						if (after.proposed_limit != null) {
-							const proposed = BigDecimal.fromStringUnsafe(after.proposed_limit);
-							const current =
-								before.credit_limit == null
-									? null
-									: BigDecimal.fromStringUnsafe(before.credit_limit);
-							if (
-								BigDecimal.isNegative(proposed) ||
-								(current !== null && !BigDecimal.isGreaterThan(proposed, current))
-							)
-								return yield* ctx.refuse('errors.credit_proposed_limit', {
-									row: i,
-									field: 'proposed_limit'
-								});
-						}
-					}
-				}
+				if (!isSync && (set.route !== undefined || set.proposed_limit !== undefined))
+					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
+				if (
+					!isSync &&
+					set.audit_asked_at !== undefined &&
+					(before.approval_status !== 'approved' || before.source_status !== 'blocked')
+				)
+					return yield* ctx.refuse('errors.credit_release_not_approved', { row: i });
 				sets.push(set);
 			}
 			return sets;
@@ -360,8 +285,8 @@ export default model('credit_releases', {
 				if (
 					before.approval_status === 'approved' &&
 					before.source_status === 'blocked' &&
-					(after.source_status === 'superseded' ||
-						(after.source_status === 'blocked' && after.approval_status === 'none'))
+					after.source_status === 'blocked' &&
+					after.approval_status === 'none'
 				) {
 					const to: Recipient[] = [
 						{ policy: 'crc' },

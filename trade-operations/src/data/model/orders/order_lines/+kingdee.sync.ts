@@ -1,8 +1,10 @@
 import { type Id, sync } from '@norbital-ai/fuselage';
 import type { Effect } from 'effect';
 import { orderWriter, readKingdeeOrderLines } from '../../../../integration/kingdee/orders.js';
+import { keepStockLocks } from '../../../../integration/kingdee/stock-locks.js';
 
-// The Kingdee SO's or PO's lines: the read mirrors each entry, a write sends the whole order.
+// The Kingdee SO's or PO's lines: the read mirrors each entry, a write sends the whole order. What is reserved for a
+// line goes to Kingdee as its own stock lock, where the connection asks for that (`keepStockLocks`).
 export default sync('order_lines', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
@@ -12,14 +14,17 @@ export default sync('order_lines', 'kingdee', {
 	// Each amendment can observe a family, submit and annotate it within the guest call budget.
 	batch: 3,
 	read: function* ({ cursor, instance, local_unchanged }, ctx) {
-		return yield* readKingdeeOrderLines(instance, cursor, ctx, local_unchanged);
+		const page = yield* readKingdeeOrderLines(instance, cursor, ctx, local_unchanged);
+		if (page.more) return page;
+		const locks = yield* keepStockLocks(instance, ctx);
+		return locks === null || locks.checked
+			? page
+			: { ...page, health: { state: 'attention', code: 'lockOff' } as const };
 	},
 	write: function* (all, ctx) {
-		// what is reserved for a line is this workspace's own: Kingdee holds it as a stock lock, never on its SO
 		const local = (change: (typeof all)[number]) =>
 			change.op === 'update' && change.changed.every((field) => field === 'reserved');
 		const changes = all.filter((change) => !local(change));
-		if (changes.length === 0) return all.map(() => null);
 		const removed = new Map<Id<'orders'>, Set<string>>();
 		for (const { op, row } of changes)
 			if (op === 'delete' && row.source_entry_id)
@@ -32,6 +37,7 @@ export default sync('order_lines', 'kingdee', {
 		);
 		// an order's lines go once, together
 		const orders = new Map<string, Effect.Success<ReturnType<(typeof writer)['send']>>>();
+		const placed = new Map<string, { readonly order: string; readonly entry: string }>();
 		const acks = [];
 		for (const change of all) {
 			if (local(change)) {
@@ -54,6 +60,8 @@ export default sync('order_lines', 'kingdee', {
 				sent !== null && 'lines' in sent
 					? sent.lines.find((line) => line.line === row.id)
 					: undefined;
+			if (sent !== null && 'fid' in sent && entry)
+				placed.set(row.id, { order: sent.fid, entry: entry.entry });
 			acks.push(
 				sent !== null && 'failed' in sent
 					? { id: row.id, failed: sent.failed }
@@ -62,6 +70,12 @@ export default sync('order_lines', 'kingdee', {
 						: { id: row.id, $id: `${sent.$id}:${entry.entry}` }
 			);
 		}
+		const reserves = all.some(({ op, row, changed }) =>
+			op === 'update' ? changed.includes('reserved') : Number(row.reserved) > 0
+		);
+		if (reserves)
+			for (const ledger of new Set(all.map(({ instance }) => instance)))
+				yield* keepStockLocks(ledger, ctx, placed);
 		return acks;
 	}
 });

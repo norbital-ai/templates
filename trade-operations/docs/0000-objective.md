@@ -24,8 +24,9 @@ with its Kingdee PO, as a sales order does with its SO.
 | ------------------- | -------------------------------------------------------------------------------------------------- |
 | Sales               | Customer quotations, agreements, activities, own financial facts                                   |
 | Procurement         | Supplier purchase orders and their changes                                                         |
-| Commercial Managers | Below-floor, draft-delete and credit approvals; both directions; order audit, void and close       |
-| Finance             | Payments, invoices, credit approvals, statements and reports; order audit, void and close          |
+| Commercial Managers | Approval of orders, edits, draft deletions and credit releases; order audit, void and close        |
+| Credit Risk Control | First approval of a credit release; credit and aging notes                                         |
+| Finance             | Payments, invoices and reports; order audit, void and close                                        |
 | Logistics           | Operational quantities, delivery evidence and credit-release status, with commercial values masked |
 | Configurators       | Pricing floors, commission rules, document layouts and commercial settings                         |
 
@@ -35,14 +36,14 @@ with its Kingdee PO, as a sales order does with its SO.
    one order record. The order holds its terms; native history keeps every earlier value.
 2. **Sync once, then stay in step.** Syncing an order to Kingdee happens once and stamps the commission rule in
    force on its order date. A synced order never returns to draft; what can still change here
-   [follows to its Kingdee order](0005-kingdee-order-lifecycle.md), and a change there comes back. Approval is for
-   exceptions, such as a sales line below its floor.
+   [follows to its Kingdee order](0005-kingdee-order-lifecycle.md), and a change there comes back. A Commercial Manager
+   approves what Sales and Procurement write; linking an approved order needs no second approval.
 3. **Use the ERP as evidence, not as the workflow.** Kingdee supplies observed
    deliveries, receipts, invoices, payments, stock and AR facts, read-only here. Staff work in Trade
    Operations; the source system remains the authority for what it issued and for credit enforcement.
 4. **Price with a dated floor book.** Pricing floors are per product, warehouse region, currency and effective
-   day. The floor rule warns about a sales line below its floor or with none, sends it to a
-   Commercial Manager, or refuses it.
+   day. The floor rule warns about a sales line below its floor or with none,
+   or refuses it.
 5. **Calculate commission from stamped facts.** A commission rule is a versioned CEL expression. Syncing stamps
    the rule in force on the order date and its parameters; a line's floor is the price book's on that date.
 6. **Generate the document from the order.** The order's terms in its document case's newest published layout
@@ -64,7 +65,8 @@ In scope:
 - price floors and commission rules;
 - document layouts per case and language, previews and PDFs;
 - Kingdee SQL Server read mirrors and the verified sales- and purchase-order write path;
-- stock and its age, AR/AP aging, sales analysis, purchase listing and order/commission reports;
+- the stock projection of every delivery, reservations, and Kingdee's own stock lock for them;
+- stock and its age, AR/AP aging, sales, purchases and commission reports;
 - English and Chinese workspace copy.
 
 Out of scope for the starter:
@@ -89,7 +91,7 @@ Out of scope for the starter:
 ## Success
 
 A salesperson can quote, revise and sync an agreement to Kingdee; a procurement user can sync a supplier purchase
-order; a manager can approve an exception; finance can see the invoice, payment and commission evidence; logistics
+order; a manager can approve what they wrote; finance can see the invoice, payment and commission evidence; logistics
 can see what to ship without seeing commercial values; and an auditor can name the floor and rule behind every
 synced figure. The ERP can pause, reconnect or replay without creating duplicate local records or losing
 the place it reached.

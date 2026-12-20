@@ -5,8 +5,10 @@ const guid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const imported = new RegExp(`^kingdee:(${guid}/${guid}):([^:]+):(${guid})$`, 'i');
 const fallbackPattern = /^4b495330-(0081|0071)-8000-8000-([0-9a-f]{12})$/i;
 
+/** How the key of an order Kingdee made begins. */
+export const IMPORTED = 'kingdee:';
 export const importedOrderKey = (account: string, branch: string, uuid: string) =>
-	`kingdee:${account.toLowerCase()}:${encodeURIComponent(branch)}:${uuid.toLowerCase()}`;
+	`${IMPORTED}${account.toLowerCase()}:${encodeURIComponent(branch)}:${uuid.toLowerCase()}`;
 
 export function importedOrderIdentity(key: string): {
 	readonly account: string;

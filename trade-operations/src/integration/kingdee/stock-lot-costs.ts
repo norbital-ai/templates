@@ -7,22 +7,21 @@ import { checked } from './order-source.js';
 import { SourceRowInvalid, SourceUnavailable, type DatabaseContext } from './polling.js';
 import { numeric } from '../../lib/commercial.js';
 
-const price = `CONVERT(decimal(28,10),e.FAmount)/NULLIF(CONVERT(decimal(28,10),e.FQty),0)`;
+// What was paid for a lot over what came, for every lot in stock: receipts of one lot differ by a rounding, and a later
+// one may be dearer. A lot with a receipt not priced yet has no cost.
 const lotCosts = snapshotStatement(`/* kingdee-stock-lot-costs */
- SELECT TOP (10001) CONVERT(varchar(20),e.FItemID) AS product_code, e.FBatchNo AS lot_number,
+ SELECT TOP (10001) CONVERT(varchar(20),held.FItemID) AS product_code, held.FBatchNo AS lot_number,
   u.FName AS unit, CONVERT(varchar(10),MIN(h.FDate),23) AS received_on,
   CONVERT(varchar(100),SUM(e.FQty)) AS received_qty, CONVERT(varchar(100),SUM(e.FAmount)) AS received_amount
- FROM dbo.ICStockBillEntry e
- JOIN dbo.ICStockBill h ON h.FInterID=e.FInterID
- JOIN dbo.t_ICItem d ON d.FItemID=e.FItemID AND d.FDeleted=0
+ FROM (SELECT DISTINCT i.FItemID,i.FBatchNo FROM dbo.ICInventory i
+  WHERE @probe=0 AND i.FQty>0 AND NULLIF(LTRIM(RTRIM(i.FBatchNo)),N'') IS NOT NULL) held
+ JOIN dbo.ICStockBillEntry e ON e.FItemID=held.FItemID AND e.FBatchNo=held.FBatchNo
+ JOIN dbo.ICStockBill h ON h.FInterID=e.FInterID AND h.FTranType=1 AND h.FCancellation=0 AND h.FCheckDate>'19010101'
+ JOIN dbo.t_ICItem d ON d.FItemID=held.FItemID AND d.FDeleted=0
  JOIN dbo.t_Item u ON u.FItemID=d.FUnitID AND u.FItemClassID=7
- WHERE @probe=0 AND h.FTranType=1 AND h.FCancellation=0 AND h.FCheckDate>'19010101'
-  AND NULLIF(LTRIM(RTRIM(e.FBatchNo)),N'') IS NOT NULL
-  AND EXISTS (SELECT 1 FROM dbo.ICInventory i WHERE i.FItemID=e.FItemID AND i.FBatchNo=e.FBatchNo AND i.FQty>0)
- GROUP BY e.FItemID,e.FBatchNo,u.FName
- HAVING MIN(CASE WHEN h.FROB=1 AND h.FDate>'19010101' AND e.FQty>0 AND e.FAmount>0 THEN 1 ELSE 0 END)=1
-  AND MIN(${price})=MAX(${price})
- ORDER BY e.FItemID,e.FBatchNo,u.FName
+ GROUP BY held.FItemID,held.FBatchNo,u.FName
+ HAVING MIN(e.FQty*e.FAmount)>0 AND SUM(e.FQty)>0
+ ORDER BY held.FItemID,held.FBatchNo,u.FName
  FOR JSON PATH`);
 
 const cursorSchema = Schema.Struct({

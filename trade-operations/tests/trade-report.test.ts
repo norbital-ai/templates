@@ -1,0 +1,346 @@
+import { PlainDate } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import { expect, it, layer } from '@effect/vitest';
+import {
+	shownGroups,
+	tradeTotals,
+	unpaidOfOrders,
+	linesWithoutCost,
+	type TradeBasis,
+	type TradeBy,
+	type TradeGroup
+} from '../src/lib/reports/trade.js';
+import { salesTotals, salesTotalsRead } from '../src/lib/sales-summary.js';
+import { businessRows } from './business-source.js';
+import { CUSTOMER, PRODUCT, SUPPLIER, Trade, committed, confirm, draft, shared } from './kit.js';
+import { tradeOf } from './reads.js';
+import { fixtureId } from './test-runtime.js';
+
+const until = (from: string, until: string) => ({
+	from: PlainDate.unsafe(from),
+	until: PlainDate.unsafe(until)
+});
+const days = (from: string, to: string) => ({
+	from: PlainDate.unsafe(from),
+	to: PlainDate.unsafe(to)
+});
+// each `draft` is 10 kg of the test resin at 2.00 with 9% tax: 0.01 tonnes for 20.00 without it
+
+layer(shared(), { excludeTestServices: true })('what was sold in a period', (test) => {
+	test.effect(
+		'a period counts every sales order written in it, a closed one too, and never a voided one',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const as = yield* t.as(t.admin);
+				const sell = Effect.fnUntraced(function* (on: string) {
+					const { order } = yield* draft(t, 'sales', undefined, on);
+					yield* confirm(t, order);
+					return order;
+				});
+				const kingdee = (order: string, status: 'issued' | 'void', closed: boolean) =>
+					t.db.write({
+						text: 'UPDATE orders SET kingdee = $1::jsonb WHERE id = $2',
+						params: [
+							JSON.stringify({
+								fid: order,
+								reference: order,
+								status,
+								closed,
+								version: '1',
+								exchange_rate: '1'
+							}),
+							order
+						]
+					});
+				yield* sell('2026-10-05');
+				yield* sell('2026-10-06');
+				yield* kingdee(yield* sell('2026-10-06'), 'issued', true);
+				yield* kingdee(yield* sell('2026-10-06'), 'void', false);
+				const archived = yield* draft(t, 'sales', undefined, '2026-10-06');
+				committed(
+					'orders',
+					yield* as.act({
+						'orders.update': [
+							{ target: yield* t.at('orders', archived.order), set: { archived: true } }
+						]
+					})
+				);
+				yield* confirm(t, (yield* draft(t, 'purchasing', undefined, '2026-10-06')).order);
+
+				// the summary on the dashboard and the report say the same of the same days
+				const summary = (within: Parameters<typeof salesTotalsRead>[0]) =>
+					as.query(salesTotalsRead(within)).pipe(Effect.map((answer) => salesTotals(answer, 'en')));
+				expect(yield* summary(until('2026-10-06', '2026-10-07'))).toMatchObject({
+					orders: 2,
+					quantity: [{ unit: 'MT', quantity: '0.020' }]
+				});
+				const told = yield* tradeOf(
+					as,
+					{ ...days('2026-10-06', '2026-10-06'), direction: 'sales', basis: 'order' },
+					'date'
+				);
+				expect(tradeTotals(told, 'en')).toMatchObject([
+					{
+						currency: 'SGD',
+						orders: 2,
+						net: '40.00',
+						quantity: [{ unit: 'MT', quantity: '0.02' }]
+					}
+				]);
+			})
+	);
+
+	test.effect(
+		'the same orders count by model, customer, salesperson or day, and add up alike',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const as = yield* t.as(t.admin);
+				const seller = t.member(['sales']);
+				const other = t.member(['sales']);
+				const sell = Effect.fnUntraced(function* (owner: string, on: string) {
+					const { order } = yield* draft(t, 'sales', fixtureId('sys_user', owner), on);
+					yield* confirm(t, order);
+				});
+				yield* sell(other.id, '2026-10-12');
+				yield* sell(seller.id, '2026-10-12');
+				yield* sell(seller.id, '2026-10-13');
+				// an order still being written here is in no report
+				yield* draft(t, 'sales', undefined, '2026-10-13');
+				const week = {
+					...days('2026-10-12', '2026-10-18'),
+					direction: 'sales',
+					basis: 'order'
+				} as const;
+				const by = (group: TradeBy) =>
+					Effect.map(tradeOf(as, week, group), (rows) =>
+						shownGroups(rows, group, 'week', 'en').map((row) => [
+							row.key,
+							row.orders,
+							row.quantity,
+							row.net,
+							row.share
+						])
+					);
+
+				expect(yield* by('model')).toEqual([[PRODUCT, null, '0.03', '60.00', '100.0']]);
+				expect(yield* by('party')).toEqual([[expect.any(String), 3, '0.03', '60.00', '100.0']]);
+				// the most sold first
+				expect((yield* by('staff')).map(([, ...rest]) => rest)).toEqual([
+					[2, '0.02', '40.00', '66.7'],
+					[1, '0.01', '20.00', '33.3']
+				]);
+				// days in their order
+				expect(yield* by('date')).toEqual([
+					['2026-10-12', 2, '0.02', '40.00', '66.7'],
+					['2026-10-13', 1, '0.01', '20.00', '33.3']
+				]);
+			})
+	);
+
+	test.effect('a salesperson is told of their own orders only', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const sales = t.member(['sales']);
+			for (const owner of [fixtureId('sys_user', sales.id), undefined])
+				yield* confirm(t, (yield* draft(t, 'sales', owner, '2026-10-08')).order);
+			const day = {
+				...days('2026-10-08', '2026-10-08'),
+				direction: 'sales',
+				basis: 'order'
+			} as const;
+			const told = (as: Effect.Success<ReturnType<typeof t.as>>) =>
+				Effect.map(tradeOf(as, day, 'date'), (rows) => tradeTotals(rows, 'en')[0]?.orders);
+			expect(yield* told(yield* t.as(sales))).toBe(1);
+			expect(yield* told(yield* t.as(t.admin))).toBe(2);
+		})
+	);
+
+	test.effect('what was invoiced of the orders and is not paid yet', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const as = yield* t.as(t.admin);
+			const sale = yield* draft(t, 'sales', undefined, '2026-08-03');
+			yield* confirm(t, sale.order);
+			yield* t.syncs.write(
+				'account_entries.sync.kingdee',
+				[
+					// what Kingdee says is left of the invoice and of the credit note; money no invoice names is not the order's
+					{ external_code: '1', kind: 'invoice', remaining: '16.80' },
+					{ external_code: '2', kind: 'invoice', remaining: '-2.00' },
+					{ external_code: '3', kind: 'receipt', remaining: '9.00' }
+				].map((entry) => ({
+					...entry,
+					source: 'kingdee',
+					direction: 'sales',
+					party: CUSTOMER,
+					order: entry.kind === 'invoice' ? sale.order : null,
+					reference: entry.external_code,
+					dated_on: '2026-09-01',
+					currency: 'CNY',
+					settlements: []
+				}))
+			);
+			const august = {
+				...days('2026-08-01', '2026-08-31'),
+				direction: 'sales',
+				basis: 'order',
+				parties: null
+			} as const;
+			expect([...(yield* unpaidOfOrders.read(as, august))]).toEqual([
+				['SGD', { currency: 'CNY', amount: '14.80' }]
+			]);
+		})
+	);
+
+	test.effect(
+		'deliveries and invoices count by their own date, with their margin to whoever may read it',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const as = yield* t.as(t.admin);
+				const boss = t.member(['manager']);
+				const sale = yield* draft(t, 'sales', undefined, '2026-07-01');
+				yield* confirm(t, sale.order);
+				const party = (yield* as.query({
+					orders: { where: { id: { eq: sale.order } }, fields: ['party'], limit: 1 }
+				})).orders.rows[0]?.party;
+				const line = (external_code: string, over: object = {}) => ({
+					external_code,
+					direction: 'sales',
+					kind: 'delivery',
+					reference: 'DO-1',
+					dated_on: '2026-07-10',
+					order: sale.order,
+					order_line: sale.line,
+					party: party ?? null,
+					product: PRODUCT,
+					unit: 'kg',
+					quantity: '5000',
+					currency: 'USD',
+					net: '1000.00',
+					tax: '90.00',
+					cost_currency: 'CNY',
+					cost: '6000.00',
+					margin: '1500.00',
+					...over
+				});
+				yield* businessRows(t, 'trade_lines', [
+					line('delivery:1:1'),
+					// sent back
+					line('delivery:2:2', {
+						dated_on: '2026-07-20',
+						quantity: '-1000',
+						net: '-200.00',
+						cost: '-1200.00',
+						margin: '-300.00'
+					}),
+					// Kingdee has not costed it yet
+					line('delivery:3:3', {
+						dated_on: '2026-07-21',
+						cost_currency: null,
+						cost: null,
+						margin: null
+					}),
+					line('invoice:4:4', { kind: 'invoice', dated_on: '2026-08-02' }),
+					// of no order here
+					line('delivery:5:5', { order: null, order_line: null, net: null, tax: null }),
+					line('receipt:6:6', {
+						direction: 'purchasing',
+						party: SUPPLIER,
+						order: null,
+						order_line: null,
+						cost_currency: null,
+						cost: null,
+						margin: null
+					})
+				]);
+				const july = (basis: TradeBasis, direction: 'sales' | 'purchasing' = 'sales') =>
+					({ ...days('2026-07-01', '2026-07-31'), direction, basis, parties: null }) as const;
+				const total = (rows: readonly TradeGroup[]) => tradeTotals(rows, 'en');
+				expect(total(yield* tradeOf(as, july('delivery'), 'date'))).toMatchObject([
+					{
+						currency: 'USD',
+						quantity: [{ unit: 'MT', quantity: '14' }],
+						net: '1800.00',
+						cost: '10800.00',
+						cost_currency: 'CNY',
+						margin: '2700.00',
+						// over the goods whose cost is known
+						margin_rate: '20.0'
+					}
+				]);
+				expect(yield* linesWithoutCost.read(as, july('delivery'))).toBe(1);
+				expect(total(yield* tradeOf(as, july('invoice'), 'date'))).toEqual([]);
+				expect(total(yield* tradeOf(as, july('delivery', 'purchasing'), 'date'))).toMatchObject([
+					{ quantity: [{ quantity: '5' }], net: '1000.00', margin: null }
+				]);
+				// however they are counted they come to the same
+				for (const by of ['party', 'model', 'staff'] as const)
+					expect(total(yield* tradeOf(as, july('delivery'), by)), by).toMatchObject([
+						{ net: '1800.00', margin: '2700.00' }
+					]);
+				// a manager is told of every purchase and of their team's sales, this order being nobody's of theirs
+				const manager = yield* t.as(boss);
+				expect(total(yield* tradeOf(manager, july('delivery'), 'date'))).toEqual([]);
+				expect(total(yield* tradeOf(manager, july('delivery', 'purchasing'), 'date'))).toHaveLength(
+					1
+				);
+				// a salesperson never reads a cost
+				const seller = yield* t.as(t.member(['sales']));
+				expect(
+					(yield* Effect.exit(seller.query({ trade_lines: { fields: ['cost'], limit: 1 } })))._tag
+				).toBe('Failure');
+			})
+	);
+});
+
+it('a year shows its months, an amount never crosses currencies, and nothing prints raw digits', () => {
+	const row = (key: string, over: Partial<TradeGroup> = {}): TradeGroup => ({
+		key,
+		name: key,
+		party: null,
+		product: null,
+		currency: 'CNY',
+		unit: 'KG',
+		quantity: '1000',
+		net: '100.00',
+		orders: 1,
+		cost: null,
+		cost_currency: null,
+		margin: null,
+		...over
+	});
+	const rows = [
+		row('2026-01-31'),
+		row('2026-01-02', { net: '200.00', cost: '190.00', cost_currency: 'CNY', margin: '10.00' }),
+		row('2026-02-01', { net: '33.33' }),
+		row('2026-01-05', { currency: 'USD', net: '7.00' })
+	];
+	const told = (step: 'month' | 'year') =>
+		shownGroups(rows, 'date', step, 'en').map((shown) => [
+			shown.key,
+			shown.currency,
+			shown.orders,
+			shown.net,
+			shown.share,
+			shown.margin_rate
+		]);
+	expect(told('year')).toEqual([
+		['2026-01-01', 'CNY', 2, '300.00', '90.0', '5.0'],
+		['2026-01-01', 'USD', 1, '7.00', '100.0', null],
+		['2026-02-01', 'CNY', 1, '33.33', '10.0', null]
+	]);
+	expect(told('month').map(([key]) => key)).toEqual([
+		'2026-01-02',
+		'2026-01-05',
+		'2026-01-31',
+		'2026-02-01'
+	]);
+	// the larger currency first
+	expect(tradeTotals(rows, 'en').map(({ currency, net }) => [currency, net])).toEqual([
+		['CNY', '333.33'],
+		['USD', '7.00']
+	]);
+});

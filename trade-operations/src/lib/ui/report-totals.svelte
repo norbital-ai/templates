@@ -7,8 +7,10 @@
 </script>
 
 <script lang="ts">
-	// What a report adds up to, a row a currency or unit. The figures stand in fixed columns, and while a report loads the
-	// row stays with dashes in their place, so nothing moves when they arrive.
+	// What a report adds up to: each figure under its label, a line a currency or unit. While a report loads its lines
+	// stay with dashes in their place, so nothing moves when they arrive.
+	import { cn } from '@norbital-ai/ui';
+
 	let {
 		rows,
 		labels
@@ -26,20 +28,33 @@
 			? last.map((row) => ({ ...row, figures: row.figures.map(({ label }) => ({ label, value })) }))
 			: [{ key: '', figures: labels.map((label) => ({ label, value })) }];
 	});
+	const across = $derived(Math.max(...shown.map(({ figures }) => figures.length)));
 </script>
 
 <div
 	aria-busy={rows === null}
-	class="min-w-0 shrink-0 divide-y rounded-control border border-border bg-surface-card"
+	class="min-w-0 shrink-0 rounded-control border border-border bg-surface-card px-4 py-2"
+	style:--across={across}
 >
-	{#each shown as row (row.key)}
-		<dl class="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-4 gap-y-2 px-4 py-2.5">
+	{#each shown as row, index (row.key)}
+		<dl
+			class={cn(
+				'grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-[repeat(var(--across),minmax(0,1fr))]',
+				index > 0 && 'mt-1 max-sm:border-t max-sm:pt-1'
+			)}
+		>
 			{#each row.figures as figure (figure.label)}
 				<div class="min-w-0">
-					<dt class="truncate text-xs text-muted-foreground" title={figure.label}>
+					<!-- said once, over the first line -->
+					<dt
+						class={cn('truncate text-xs text-muted-foreground', index > 0 && 'sm:sr-only')}
+						title={figure.label}
+					>
 						{figure.label}
 					</dt>
-					<dd class="font-medium wrap-anywhere tabular-nums">{figure.value}</dd>
+					<dd class="truncate text-sm font-medium tabular-nums" title={figure.value}>
+						{figure.value}
+					</dd>
 				</div>
 			{/each}
 		</dl>

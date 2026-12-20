@@ -27,7 +27,6 @@ export default policy({
 		// order owners and logistics handlers
 		sys_user: { read: true },
 		source_stock_commitments: { read: true },
-		source_purchase_lines: { read: true },
 		source_purchase_orders: { read: { history: true } },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: own, history: true } },
@@ -104,7 +103,11 @@ export default policy({
 			update: { where: own, refuse: 'errors.purchasing_scope' }
 		},
 		source_payments: { read: { where: own, history: true } },
-		source_sales_lines: { outputs: { commercial: { where: own, history: true } } },
+		trade_lines: { read: { where: { direction: { eq: 'purchasing' } } } },
+		// the invoices of purchase orders: what else a supplier is owed is Finance's
+		account_entries: {
+			read: { where: { direction: { eq: 'purchasing' }, order: { is_null: false } } }
+		},
 		user_profiles: {
 			read: { where: OWN_PROFILE, history: true },
 			create: {

@@ -28,12 +28,8 @@ const EXPOSURE_TABLE_DECL = `DECLARE @exp TABLE (
 
 /**
  * Populates `@exp` for the distinct `FItemID` set produced by `customerSourceSql`.
- * Optional `paramDecl` / `paramPass` forward outer parameters (e.g. `@ids xml`) into `sp_executesql`.
  */
-export function populateExposureSql(
-	customerSourceSql: string,
-	options?: { readonly paramDecl: string; readonly paramPass: string }
-): string {
+export function populateExposureSql(customerSourceSql: string): string {
 	const query = `CREATE TABLE #cust (FItemID int PRIMARY KEY);
 INSERT INTO #cust SELECT DISTINCT FItemID FROM (${customerSourceSql}) src WHERE FItemID IS NOT NULL;
 IF NOT EXISTS (SELECT 1 FROM #cust) RETURN;
@@ -122,10 +118,9 @@ LEFT JOIN (
  GROUP BY b.FSupplyID
 ) d ON d.customer_id=c.FItemID`;
 
-	const execArgs = options ? `, N'${options.paramDecl}', ${options.paramPass}` : '';
 	return `${EXPOSURE_TABLE_DECL}
 DECLARE @expSql nvarchar(max) = ${sqlLiteral(query)};
-INSERT INTO @exp EXEC sys.sp_executesql @expSql${execArgs};`;
+INSERT INTO @exp EXEC sys.sp_executesql @expSql;`;
 }
 
 const OVERDUE_SUMMARY_TABLE_DECL = `DECLARE @ovSummary TABLE (

@@ -18,21 +18,16 @@
 		sum_money,
 		type Row
 	} from '@norbital-ai/ui';
-	import { BigDecimal, Effect } from 'effect';
+	import { BigDecimal } from 'effect';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
-		agingSummary,
-		estimateAging,
-		overdueTotals,
-		readAgingAt,
-		receivablesDetails,
-		recentReceivablesRead,
-		recentSnapshots
-	} from '../../../lib/reports.js';
+		accountTotals,
+		accountsRead,
+		agedAccounts,
+		agedEntries
+	} from '../../../lib/reports/accounts.js';
 	import { commissionReport } from '../../../lib/commission-report.svelte.js';
-	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
-	import { overdueTotalsCache } from '../../../lib/report-caches.js';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
@@ -86,7 +81,7 @@
 	const orders = $derived(ctx.catalog?.orders);
 	// a narrower output (logistics) carries no commercial terms: drafts and sales are commercial work
 	const commercial = $derived(Boolean(orders && orders.output === undefined));
-	const ages = $derived(Boolean(ctx.catalog?.transactions && ctx.catalog?.source_payments));
+	const ages = $derived(Boolean(ctx.catalog?.account_entries));
 	const shown = $derived({
 		drafts: commercial,
 		approvals: Boolean(orders || ctx.catalog?.credit_releases || ctx.catalog?.parties),
@@ -95,7 +90,7 @@
 		credit: Boolean(ctx.catalog?.credit_releases),
 		// commission shows to whoever reads what it is counted from; whose it is, their policies say
 		commission: Boolean(
-			ctx.catalog?.source_payments && ctx.catalog.source_sales_lines && ctx.catalog.commission_rules
+			ctx.catalog?.source_payments && ctx.catalog.trade_lines && ctx.catalog.commission_rules
 		)
 	});
 	let commissionMonth = $state<PlainDate | null>(null);
@@ -157,92 +152,23 @@
 			}))
 	);
 
-	// receivables on today: workspace-wide viewers subscribe directly to the compact `recent_entries`
-	// mirror (~16 KB br, ~20 ms, live SSE delta-synced & shared with AR Aging and Credit Report).
-	// Falls back to the server-side `overdue_receivables` automation only if a shard lacks the mirror,
-	// and keeps row-scoped reads for sales/procurement.
-	// whoever reads the receivables ledger opens its aging report; anyone else's own figure opens nothing
-	const hasAccountReceivables = $derived(Boolean(ctx.catalog?.source_receivables));
-	const recentReceivables = $derived(
-		ages && hasAccountReceivables ? ctx.query(recentReceivablesRead) : null
+	// whoever reads the whole receivables ledger opens its report; anyone else's own figure opens nothing
+	const seesLedger = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
+			ctx.policies.some((policy) => ['manager', 'finance', 'crc'].includes(policy))
 	);
-	const recentMirror = $derived(
-		hasAccountReceivables &&
-			recentReceivables?.current &&
-			!recentReceivables.current.source_receivables.next &&
-			kingdeeInstances !== null
-			? recentSnapshots(
-					recentReceivables.current.source_receivables.rows,
-					kingdeeInstances.map((row) => row.id),
-					day.today
+	// what customers the viewer may see owe past its due date, on the receivables report's own figures
+	const owing = $derived(ages ? ctx.query(accountsRead('sales', day.today)) : null);
+	const overdue = $derived(
+		owing?.current
+			? accountTotals(
+					agedAccounts(agedEntries(owing.current.account_entries.rows, day.today)).filter(
+						(account) => account.overdue !== null
+					),
+					['overdue']
 				)
 			: null
 	);
-	const directOverdue = $derived(
-		recentMirror
-			? overdueTotals(agingSummary(estimateAging(receivablesDetails(recentMirror, day.today))))
-			: null
-	);
-	const needsFallbackOverdue = $derived(
-		ages &&
-			(!hasAccountReceivables ||
-				(recentReceivables?.current !== undefined &&
-					kingdeeInstances !== null &&
-					recentMirror === null))
-	);
-	const overdueWatermark = $derived(
-		!needsFallbackOverdue
-			? null
-			: hasAccountReceivables
-				? ctx.query({
-						source_receivables: { aggregate: { count: true, max: ['updated_at'] as const } },
-						...(ctx.catalog?.sys_integration
-							? {
-									sys_integration: {
-										where: { integration: { eq: 'kingdee' } },
-										fields: ['active'] as const
-									}
-								}
-							: {})
-					})
-				: ctx.query({
-						transactions: { aggregate: { count: true, max: ['updated_at'] as const } },
-						source_payments: { aggregate: { count: true, max: ['updated_at'] as const } }
-					})
-	);
-	const overdueState = cachedReport(overdueTotalsCache, {
-		key: () =>
-			needsFallbackOverdue
-				? `dash-overdue:${viewerCacheKey(ctx)}:${hasAccountReceivables ? 'acct' : 'own'}:${day.today}`
-				: null,
-		watermark: () => watermarkOf(overdueWatermark?.current),
-		load: () =>
-			hasAccountReceivables
-				? Effect.map(
-						ctx.run('overdue_receivables', { as_of: day.today }),
-						(result) => result.totals
-					)
-				: Effect.map(
-						readAgingAt(ctx, day.today, false, {
-							// the tile sums per customer: it shows no invoice links and no related parties
-							transactions: false,
-							integrations: false,
-							parties: false
-						}),
-						(result) =>
-							overdueTotals(
-								agingSummary(
-									result.rows
-										? result.heads.length
-											? estimateAging(result.rows)
-											: result.rows
-										: []
-								)
-							)
-					)
-	});
-	const overdue = $derived(directOverdue ?? overdueState.current ?? null);
-	const overdueError = $derived(recentReceivables?.error ?? overdueState.error);
 	// how many releases stand blocked or bypassed in Kingdee, counted per status in the read
 	const creditReleases = $derived(
 		ctx.catalog?.credit_releases
@@ -494,17 +420,16 @@
 					<Tile
 						title={ctx.t('dashboard.overdue')}
 						icon="lucide:clock-alert"
-						{...hasAccountReceivables ? { href: analysis('aging') } : {}}
+						{...seesLedger ? { href: analysis('aging') } : {}}
 						{...moneyed(
-							kingdeeRead && !kingdeeSummary && !kingdeeRead.error
-								? null
-								: (overdue?.map((row) => ({
-										currency: row.currency,
-										amount: row.overdue,
-										note: ctx.t('dashboard.customers_count', { count: row.customers })
-									})) ?? null),
-							overdueError ?? kingdeeRead?.error ?? kingdeeTrouble
+							overdue?.map(({ currency, accounts, figures }) => ({
+								currency,
+								amount: figures[0]?.value ?? null,
+								note: ctx.t('dashboard.customers_count', { count: accounts })
+							})) ?? null,
+							owing?.error ?? owing?.current?.account_entries.next
 						)}
+						{...kingdeeTrouble ? { note: kingdeeTrouble, alert: true } : {}}
 					/>
 				{/if}
 				{#if shown.commission}

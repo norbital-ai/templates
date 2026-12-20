@@ -7,13 +7,19 @@ configured integration, without replacing the ERP's accounting and fulfillment l
 ## Commercial records
 
 A draft quotation and the sales agreement synced to Kingdee keep one order identity. The order holds
-its terms; a change to a synced order [follows to its Kingdee order](0005-kingdee-order-lifecycle.md), a sales line
-below its floor may wait for a Commercial Manager under the floor rule, and record history keeps every earlier value.
+its terms; a change to a synced order [follows to its Kingdee order](0005-kingdee-order-lifecycle.md), what Sales and
+Procurement write waits for a Commercial Manager, and record history keeps every earlier value.
 Supplier purchase orders use the same agreement model and editor. Supporting customer
 POs and signed returns remain attached to the order.
 
-Dated price floors guide pricing. Commission rules and
-statements use the retained commercial facts. Reports must keep date basis, currency and permission
+Dated price floors guide pricing. Commission rules use the retained commercial facts.
+
+## Stock
+
+An order is never refused for stock. The projection says of every delivery whether goods will be there on its date,
+and a salesperson can reserve goods that are in stock now, in the region the order ships from; reserved goods are never
+taken from them. Where the connection asks for it, Kingdee's own stock lock holds the reservation there too.
+[Stock projection and reservation](0008-stock-projection-and-reservation.md) has the rules. Reports must keep date basis, currency and permission
 scope explicit so a total can be reconciled with its underlying records.
 
 ## Documents

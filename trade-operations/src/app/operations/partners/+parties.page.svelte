@@ -33,7 +33,6 @@
 			columns={[
 				'name',
 				'kind',
-				'region',
 				'related_party',
 				'external_code',
 				'source_number',

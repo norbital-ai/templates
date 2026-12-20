@@ -20,10 +20,8 @@ export const stock = (t: T, on_hand: string, warehouse_code = 'WEST') =>
 				product_code: 'RESIN-A',
 				warehouse_code,
 				lot_number: 'LOT-1',
-				currency: 'SGD',
 				unit: 'kg',
 				on_hand,
-				unit_cost: '2',
 				as_of: t.clock.now()
 			}
 		]);

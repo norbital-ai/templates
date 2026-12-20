@@ -23,13 +23,7 @@
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
 	import { isAdvanceSettlement } from '../../../lib/credit-release.js';
-	import {
-		agingSummary,
-		estimateAging,
-		receivablesDetails,
-		recentReceivablesRead,
-		recentSnapshots
-	} from '../../../lib/reports.js';
+	import { accountsRead, agedAccounts, agedEntries } from '../../../lib/reports/accounts.js';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 
@@ -47,46 +41,16 @@
 	const kingdeeRead = $derived(
 		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
 	);
-	const partyRead = $derived(
-		view.mode !== 'create' && ctx.catalog?.parties
-			? ctx.query({
-					parties: {
-						where: { id: { eq: view.record.party } },
-						fields: ['external_code', 'name'],
-						limit: 1
-					}
-				})
+	const owing = $derived(
+		view.mode !== 'create' && commercial && ctx.catalog?.account_entries
+			? ctx.query(accountsRead('sales', day.today, view.record.party))
 			: null
 	);
-	const recentReceivables = $derived(
-		view.mode !== 'create' && commercial && ctx.catalog?.source_receivables
-			? ctx.query(recentReceivablesRead)
-			: null
-	);
-	const partyAging = $derived.by(() => {
-		if (view.mode === 'create') return null;
-		const partyCode = partyRead?.current?.parties.rows[0]?.external_code;
-		const recAnswer = recentReceivables?.current?.source_receivables;
-		if (!partyCode || !recAnswer || recAnswer.next) return null;
-		const sourceId = view.record.source;
-		const sourceRows = recAnswer.rows.filter((r) => r.source?.id === sourceId);
-		if (!sourceRows.length) return null;
-		const snapshots = recentSnapshots(sourceRows, [sourceId], day.today);
-		if (!snapshots?.length) return null;
-		const details = receivablesDetails(snapshots, day.today).filter(
-			(row) => row.party === partyCode && row.ledger === sourceId
-		);
-		if (!details.length) return null;
-		const summaries = agingSummary(estimateAging(details));
-		return summaries.find((s) => s.currency === view.record.currency) ?? summaries[0] ?? null;
-	});
-	const nonZeroAmount = (value: string | null | undefined) =>
-		value != null && !BigDecimal.isZero(BigDecimal.fromStringUnsafe(value));
-	const hasOverdueAging = $derived.by(() => {
-		if (!partyAging) return false;
-		return (['1_30', '31_60', '61_90', 'over_90'] as const).some((bucket) =>
-			BigDecimal.isPositive(BigDecimal.fromStringUnsafe(partyAging[bucket]))
-		);
+	const account = $derived.by(() => {
+		if (view.mode === 'create' || !owing?.current) return null;
+		const { currency } = view.record;
+		const accounts = agedAccounts(agedEntries(owing.current.account_entries.rows, day.today));
+		return accounts.find((one) => one.currency === currency) ?? accounts[0] ?? null;
 	});
 	const kingdeeSummary = $derived.by(() => {
 		const rows = kingdeeRead?.current?.sys_integration.rows;
@@ -95,25 +59,20 @@
 		const matched = sourceId ? rows.filter((r) => r.id === sourceId) : rows;
 		return workspaceKingdeeSummary(matched);
 	});
-	const agingLoading = $derived(
-		recentReceivables !== null &&
-			!recentReceivables.error &&
-			(recentReceivables.current === undefined || partyRead?.current === undefined)
-	);
-	const agingBuckets = ['not_due', '1_30', '31_60', '61_90', 'over_90', 'unapplied'] as const;
+	const ages = ['not_due', '1_30', '31_60', '61_90', 'over_90'] as const;
 	const agingFigures = $derived.by(() => {
-		if (agingLoading) return null;
-		if (!partyAging) return [];
-		const { currency } = partyAging;
+		if (!owing?.current) return null;
+		if (!account) return [];
+		const { currency } = account;
 		return [
 			{
 				key: currency,
 				figures: [
-					...agingBuckets,
-					...(['undated', 'unaged'] as const).filter((bucket) => nonZeroAmount(partyAging[bucket]))
-				].map((bucket) => ({
-					label: ctx.t(`reports.aging.${bucket}`),
-					value: format({ kind: 'money' }, partyAging[bucket], { locale: ctx.locale, currency })
+					...ages,
+					...(['undated', 'unaged'] as const).filter((age) => account[age] !== null)
+				].map((age) => ({
+					label: ctx.t(`reports.aging.${age}`),
+					value: format({ kind: 'money' }, account[age] ?? '0', { locale: ctx.locale, currency })
 				}))
 			}
 		];
@@ -122,8 +81,7 @@
 	const notices = $derived.by(() => {
 		if (view.mode === 'create') return [];
 		const rec = view.record;
-		const sync = rec.$sync?.kingdee,
-			restore = rec.$sync?.kingdee_restore;
+		const sync = rec.$sync?.kingdee;
 		const bad = (text: string) => ({ tone: 'destructive' as const, text });
 		const told = (text: string) => ({ tone: 'info' as const, text });
 		const standing = rec.$approval
@@ -147,7 +105,7 @@
 								: ctx.t('component.credit_release_kis_limit', { bill: rec.bill_number })
 							: ctx.t(
 									written
-										? 'component.credit_release_kis_temp_bump'
+										? 'component.credit_release_kis_audit'
 										: 'component.credit_release_kis_one_time',
 									{ bill: rec.bill_number }
 								)
@@ -159,9 +117,7 @@
 								user: rec.released_by ?? '—'
 							})
 						)
-					: rec.status === 'superseded'
-						? told(ctx.t('component.credit_release_superseded_notice', { bill: rec.bill_number }))
-						: null;
+					: null;
 		return [
 			sync?.status === 'failed' && sync.message
 				? bad(sync.message)
@@ -171,11 +127,6 @@
 					  kingdeeSummary &&
 					  kingdeeSummary.state !== 'connected'
 					? told(ctx.t('component.credit_release_sync_queued'))
-					: null,
-			restore?.status === 'failed'
-				? bad(ctx.t('component.credit_release_not_restored', { reason: restore.message ?? '' }))
-				: rec.temp_bump_restore && restore?.status === 'pending'
-					? told(ctx.t('component.credit_release_restoring'))
 					: null,
 			standing
 		].filter((notice) => notice !== null);
@@ -219,6 +170,30 @@
 				]
 			}),
 			{ saved: ctx.t('component.credit_release_ageing_note_saved') }
+		);
+	}
+
+	/** Approved, and Kingdee still holds it unaudited: it would not audit it, for lack of stock say. */
+	const canAuditAgain = $derived(
+		view.mode !== 'create' &&
+			view.record.status === 'approved' &&
+			!view.record.$approval &&
+			view.record.$sync?.kingdee?.status === 'failed' &&
+			written &&
+			Boolean(ctx.catalog?.credit_releases?.update)
+	);
+	function auditAgain() {
+		if (view.mode === 'create' || !canAuditAgain || save.pending) return;
+		save.run(
+			ctx.act({
+				'credit_releases.update': [
+					{
+						target: { id: view.record.id, revision: view.record.revision },
+						set: { audit_asked_at: ctx.clock('minute').now }
+					}
+				]
+			}),
+			{ saved: ctx.t('component.credit_release_audit_asked') }
 		);
 	}
 
@@ -320,10 +295,15 @@
 {/snippet}
 
 {#snippet requestActions()}
+	{@const idleLabel = ctx.t('component.credit_release_submit')}
+	{@const pendingLabel = ctx.t('component.credit_release_submitting')}
 	<Button disabled={save.pending} onclick={submitRelease}>
-		{save.pending
-			? ctx.t('component.credit_release_submitting')
-			: ctx.t('component.credit_release_submit')}
+		<span class="inline-flex flex-col items-center">
+			<span>{save.pending ? pendingLabel : idleLabel}</span><span
+				aria-hidden="true"
+				data-reserve={save.pending ? idleLabel : pendingLabel}
+			></span>
+		</span>
 	</Button>
 	{#if isCrc}
 		<Button variant="outline" disabled={save.pending} onclick={saveAgeingNote}>
@@ -331,11 +311,16 @@
 		</Button>
 	{/if}
 {/snippet}
+{#snippet auditActions()}
+	<Button disabled={save.pending} onclick={auditAgain}>
+		{ctx.t('component.credit_release_audit_again')}
+	</Button>
+{/snippet}
 {#snippet creditTab()}
 	{#if view.mode !== 'create'}
 		<Form {ctx} of="credit_releases" mode="view" readonly id={view.record.id} record={view.record}>
 			<Stack gap="md">
-				{#if hasOverdueAging}<div>
+				{#if account?.overdue}<div>
 						<Badge variant="warning">{ctx.t('component.credit_release_ar_ageing_overdue')}</Badge>
 					</div>{/if}
 				<Grid gap="md" minimum="compact">
@@ -345,14 +330,14 @@
 					<Field {ctx} name="oldest_overdue_bill" />
 				</Grid>
 				<!-- the customer's receivables by age, in a row that keeps its place while they are read -->
-				{#if recentReceivables && !recentReceivables.error}
+				{#if owing && !owing.error}
 					<Stack gap="xs">
 						<span class="text-xs text-muted-foreground">
 							{ctx.t('component.credit_release_ar_ageing')}
 						</span>
 						<ReportTotals
 							rows={agingFigures}
-							labels={agingBuckets.map((bucket) => ctx.t(`reports.aging.${bucket}`))}
+							labels={ages.map((age) => ctx.t(`reports.aging.${age}`))}
 						/>
 					</Stack>
 				{/if}
@@ -376,7 +361,11 @@
 					? ctx.t('component.credit_release_waiting', { bill: view.record.bill_number })
 					: ctx.t('component.readonly')
 			}}
-	{...canRequest ? { footer_actions: requestActions } : {}}
+	{...canRequest
+		? { footer_actions: requestActions }
+		: canAuditAgain
+			? { footer_actions: auditActions }
+			: {}}
 	tabs={view.mode === 'create'
 		? []
 		: [{ name: 'credit', title: ctx.t('section.credit'), body: creditTab }]}
@@ -422,9 +411,6 @@
 					<Grid gap="md" minimum="compact">
 						<Field {ctx} name="route" />
 						<Field {ctx} name="proposed_limit" />
-						<Field {ctx} name="temp_bump_amount" />
-						<Field {ctx} name="temp_bump_days" />
-						<Field {ctx} name="temp_bump_status" />
 						<Field {ctx} name="released_by" />
 						<Field {ctx} name="released_at" />
 						<Field {ctx} name="observed_at" />
@@ -447,3 +433,18 @@
 		{/if}
 	</Stack>
 </RecordShell>
+
+<style>
+	[data-reserve] {
+		display: block;
+		height: 0;
+		visibility: hidden;
+		overflow: hidden;
+		white-space: nowrap;
+		pointer-events: none;
+		user-select: none;
+	}
+	[data-reserve]::after {
+		content: attr(data-reserve);
+	}
+</style>

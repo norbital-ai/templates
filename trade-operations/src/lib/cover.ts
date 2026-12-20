@@ -1,26 +1,20 @@
-import { type Id } from '@norbital-ai/fuselage';
+import { deliveryMoves } from './delivery-state.js';
+import type { Id, Row } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { format } from '@norbital-ai/ui';
 import { BigDecimal, Effect } from 'effect';
 import type { Reason } from './delivery-risks.js';
 import type { Answer, Delivery, Flag } from './projection.js';
-import {
-	logisticsStockAvailabilityRead,
-	salesStockAvailabilityRead,
-	stockAvailabilityRead
-} from './stock-availability.js';
+import { logisticsStockAvailabilityRead, stockAvailabilityRead } from './stock-availability.js';
 import { pastLinesRead } from './past-orders.js';
 import { formatQty, toBaseQty } from './quantities.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
 /** The stock read a page may make: each role reads stock through its own output. */
 export const stockReadFor = (ctx: PageContext) => {
-	const output = ctx.catalog?.stock_snapshots?.output;
-	return output === 'logistics'
+	return ctx.catalog?.stock_snapshots?.output === 'logistics'
 		? ctx.query(logisticsStockAvailabilityRead)
-		: output === 'availability'
-			? ctx.query(salesStockAvailabilityRead)
-			: ctx.query(stockAvailabilityRead);
+		: ctx.query(stockAvailabilityRead);
 };
 
 /** The lines planned on past days, as far as the reader may open their orders. */
@@ -30,6 +24,37 @@ export const pastLinesFor = (ctx: PageContext, ...asked: Parameters<typeof pastL
 		? ctx.query({ order_lines: { ...read, output: 'logistics' } })
 		: ctx.query({ order_lines: read });
 };
+
+/**
+ * What each order comes to in all, of every product on it: for those the reader may read with their prices. An order
+ * of others stays a number.
+ */
+export const orderTotalsFor = (ctx: PageContext, ids: readonly Id<'orders'>[]) => {
+	const readable = ctx.catalog?.orders;
+	return ids.length > 0 && readable && readable.output === undefined
+		? ctx.query({
+				orders: {
+					where: { id: { in: ids.slice(0, 500) } },
+					fields: ['total', 'currency', 'line_count'],
+					limit: 500
+				}
+			})
+		: null;
+};
+export const orderInAll = (
+	ctx: Pick<PageContext, 't' | 'locale'>,
+	order: Pick<Row<'orders'>, 'total' | 'currency' | 'line_count'> | undefined
+) => ({
+	order_total:
+		order && order.total !== null
+			? format({ kind: 'money' }, order.total, { locale: ctx.locale, currency: order.currency })
+			: null,
+	// one item is the one the row is about
+	order_items:
+		order && (order.line_count ?? 0) > 1
+			? ctx.t('plan.day.items', { count: order.line_count ?? 0 })
+			: null
+});
 
 /** A quantity in the stock's unit, as a screen shows it; its unit is named beside it. */
 export const shownQty = (value: BigDecimal.BigDecimal | null, unit: string | null) => {
@@ -130,7 +155,7 @@ export const wantsFrom = (delivery: Delivery, regionKey: string | null) =>
 	delivery.line.orderId !== null &&
 	delivery.line.regionKey === regionKey &&
 	delivery.line.date !== null &&
-	!delivery.line.held &&
+	deliveryMoves[delivery.state].includes('reserve') &&
 	BigDecimal.isPositive(delivery.rest);
 /** The look of the row whose actions stand at the foot of the sheet, in a table and on a phone's card. */
 export const PICKED_ROW =
@@ -147,14 +172,13 @@ export const reservationActions = (
 ) => {
 	const { ownerId, orderId, regionKey } = delivery.line;
 	if (orderId === null || actorId === null) return [];
-	const held = BigDecimal.isPositive(delivery.reserved);
 	if (ownerId !== actorId)
-		return held &&
+		return BigDecimal.isPositive(delivery.reserved) &&
 			deliveries.some((own) => own.line.ownerId === actorId && wantsFrom(own, regionKey))
 			? (['ask'] as const)
 			: [];
 	return [
 		...(wantsFrom(delivery, regionKey) ? (['reserve'] as const) : []),
-		...(held && !delivery.line.held ? (['release', 'give'] as const) : [])
+		...(['release', 'give'] as const).filter((move) => deliveryMoves[delivery.state].includes(move))
 	];
 };

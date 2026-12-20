@@ -20,10 +20,6 @@ export default model('credit_controls', {
 			kind: 'bool',
 			default: false
 		},
-		formula_mask: {
-			kind: 'text',
-			optional: true
-		},
 		observed_at: {
 			kind: 'instant'
 		}

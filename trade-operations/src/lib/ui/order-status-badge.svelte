@@ -1,59 +1,62 @@
 <script lang="ts">
+	// Where an order of a list stands. The sheet shows the same state, with more to say about it.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Schema } from 'effect';
+	import { Option, Schema } from 'effect';
 	import { Badge, Tooltip, type Row } from '@norbital-ai/ui';
+	import { orderState, orderStateLook } from '../order-state.js';
 
 	let { ctx, row }: { ctx: PageContext; row: Row } = $props();
 
-	const KingdeeMirror = Schema.Struct({
-		status: Schema.Literals(['draft', 'issued', 'void']),
-		closed: Schema.Boolean,
-		owner_verified: Schema.optionalKey(Schema.Boolean)
-	});
-	const RowSync = Schema.Struct({
+	const Facts = Schema.Struct({
+		linked: Schema.Boolean,
+		archived: Schema.optionalKey(Schema.Boolean),
 		kingdee: Schema.optionalKey(
+			Schema.NullOr(
+				Schema.Struct({
+					status: Schema.Literals(['draft', 'issued', 'void']),
+					closed: Schema.Boolean,
+					owner_verified: Schema.optionalKey(Schema.NullOr(Schema.Boolean))
+				})
+			)
+		),
+		$sync: Schema.optionalKey(
 			Schema.Struct({
-				status: Schema.Literals(['pending', 'ok', 'failed']),
-				message: Schema.optionalKey(Schema.String)
+				kingdee: Schema.optionalKey(
+					Schema.Struct({
+						status: Schema.Literals(['pending', 'ok', 'failed']),
+						message: Schema.optionalKey(Schema.String)
+					})
+				)
 			})
 		)
 	});
-	const decodeKingdee = Schema.decodeUnknownOption(KingdeeMirror);
-	const decodeSync = Schema.decodeUnknownOption(RowSync);
-
-	const syncState = $derived.by(() => {
-		const decoded = decodeSync(row['$sync']);
-		return decoded._tag === 'Some' ? decoded.value.kingdee : undefined;
-	});
-	const mirror = $derived(decodeKingdee(row['kingdee']));
+	const facts = $derived(Option.getOrNull(Schema.decodeUnknownOption(Facts)(row)));
+	const sync = $derived(facts?.$sync?.kingdee);
+	const state = $derived(
+		facts &&
+			orderState({
+				linked: facts.linked,
+				archived: facts.archived ?? false,
+				// who is not shown what Kingdee holds of an order is told that it is there
+				kingdee: ctx.catalog?.orders?.fields?.kingdee
+					? facts.kingdee
+						? { ...facts.kingdee, owner_verified: facts.kingdee.owner_verified ?? null }
+						: null
+					: { status: 'issued', closed: false, owner_verified: null },
+				sync: sync?.status
+			})
+	);
 </script>
 
-{#if !row['linked']}
-	<Badge variant="outline">{ctx.t('component.order_unlinked')}</Badge>
-{:else if syncState?.status === 'failed'}
-	<Tooltip text={syncState.message?.trim() || ctx.t('component.confirmation_error')}>
-		{#snippet trigger({ props })}
-			<Badge {...props} tabindex={0} variant="destructive">
-				{ctx.t('component.confirmation_error')}
-			</Badge>
-		{/snippet}
-	</Tooltip>
-{:else if syncState?.status === 'pending'}
-	<Badge variant="warning">{ctx.t('component.kingdee_sending')}</Badge>
-{:else if mirror._tag === 'Some'}
-	{@const so = mirror.value}
-	{@const badge = so.closed
-		? { label: ctx.t('component.kingdee_status_closed'), variant: 'outline' as const }
-		: so.status === 'issued' && so.owner_verified === false
-			? { label: ctx.t('component.kingdee_owner_review'), variant: 'warning' as const }
-			: so.status === 'issued'
-				? { label: ctx.t('component.confirmation_confirmed'), variant: 'success' as const }
-				: so.status === 'void'
-					? { label: ctx.t('component.kingdee_status_void'), variant: 'destructive' as const }
-					: { label: ctx.t('component.contract_pending'), variant: 'warning' as const }}
-	<Badge variant={badge.variant}>{badge.label}</Badge>
-{:else if ctx.catalog?.orders?.fields?.kingdee}
-	<Badge variant="outline">{ctx.t('component.kingdee_unknown')}</Badge>
-{:else}
-	<Badge variant="success">{ctx.t('component.confirmation_confirmed')}</Badge>
+{#if state}
+	{@const look = orderStateLook[state]}
+	{#if state === 'refused'}
+		<Tooltip text={sync?.message?.trim() || ctx.t(look.label)}>
+			{#snippet trigger({ props })}
+				<Badge {...props} tabindex={0} variant={look.variant}>{ctx.t(look.label)}</Badge>
+			{/snippet}
+		</Tooltip>
+	{:else}
+		<Badge variant={look.variant}>{ctx.t(look.label)}</Badge>
+	{/if}
 {/if}

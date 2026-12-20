@@ -14,102 +14,46 @@ export const purchaseLotCostRead = (source: Id<'sys_integration'>) =>
 export type PurchaseLotCosts = ReadAnswer<
 	ReturnType<typeof purchaseLotCostRead>
 >['source_lot_costs']['rows'][number];
-type PurchaseBasis = {
-	readonly source?: string;
-	readonly productCode: string;
-	readonly purchase: PurchaseLotCosts;
-};
-/** Weighted cost of remaining stock in compatible units and currency; missing prices stay unknown. */
+type LotCost = PurchaseLotCosts['entries'][number];
+/**
+ * What a product's remaining stock cost on average: each lot's cost, weighted by what is left of it. Unknown while any
+ * of it has no cost, or is counted in a unit that cannot be read in this one.
+ */
 export function averageLotCost(
-	rows: readonly {
-		product: string;
-		source?: string;
-		lot_number?: string | null;
-		unit: string | null;
-		currency: string | null;
-		on_hand: string;
-		unit_cost: string | null;
+	lots: readonly {
+		readonly lot_number: string | null;
+		readonly unit: string | null;
+		readonly on_hand: string;
 	}[],
-	product: string,
-	unit: string,
-	currency: string,
-	purchase?: PurchaseBasis
+	costs: readonly Pick<LotCost, 'lot_number' | 'unit' | 'unit_cost'>[],
+	unit: string
 ) {
-	if (
-		rows.some(
-			(r) =>
-				r.product === product &&
-				r.unit === null &&
-				BigDecimal.isPositive(BigDecimal.fromStringUnsafe(r.on_hand))
-		)
-	)
-		return null;
-	const purchaseEntries =
-		purchase && purchase.purchase.currency === currency
-			? new Map(
-					purchase.purchase.entries
-						.filter((entry) => entry.product_code === purchase.productCode)
-						.map((entry) => [entry.lot_number, entry])
+	const costOf = new Map(costs.map((cost) => [cost.lot_number, cost]));
+	const held = lots.filter(({ on_hand }) =>
+		BigDecimal.isPositive(BigDecimal.fromStringUnsafe(on_hand))
+	);
+	const known = held.flatMap(({ lot_number, unit: from, on_hand }) => {
+		const cost = lot_number ? costOf.get(lot_number) : undefined;
+		const ratio = from && unitRatio(from, unit);
+		const toCost = from && cost ? unitRatio(from, cost.unit) : null;
+		if (!cost || !ratio || !toCost) return [];
+		const left = BigDecimal.fromStringUnsafe(on_hand);
+		return [
+			{
+				quantity: BigDecimal.multiply(left, ratio),
+				value: BigDecimal.multiply(
+					BigDecimal.multiply(left, toCost),
+					BigDecimal.fromStringUnsafe(cost.unit_cost)
 				)
-			: null;
-	const lots = rows.flatMap((r) => {
-		if (
-			r.product !== product ||
-			r.unit === null ||
-			!BigDecimal.isPositive(BigDecimal.fromStringUnsafe(r.on_hand))
-		)
-			return [];
-		const ratio = unitRatio(r.unit, unit);
-		if (ratio === null) return [];
-		if (r.currency !== null && r.currency !== currency) return [];
-		if (r.currency === null) {
-			if (
-				!purchase ||
-				purchase.purchase.currency !== currency ||
-				(purchase.source !== undefined && r.source !== purchase.source)
-			)
-				return [];
-		}
-		return [{ row: r, ratio }];
-	});
-	const valued = lots.flatMap(({ row: r }) => {
-		if (r.unit_cost !== null && r.currency === currency) {
-			return [
-				BigDecimal.multiply(
-					BigDecimal.fromStringUnsafe(r.on_hand),
-					BigDecimal.fromStringUnsafe(r.unit_cost)
-				)
-			];
-		}
-		if (
-			purchaseEntries &&
-			r.lot_number &&
-			r.unit !== null &&
-			(purchase?.source === undefined || r.source === purchase.source)
-		) {
-			const entry = purchaseEntries.get(r.lot_number);
-			const toEntryUnit = entry ? unitRatio(r.unit, entry.unit) : null;
-			if (entry && toEntryUnit !== null) {
-				return [
-					BigDecimal.multiply(
-						BigDecimal.multiply(BigDecimal.fromStringUnsafe(r.on_hand), toEntryUnit),
-						BigDecimal.fromStringUnsafe(entry.unit_cost)
-					)
-				];
 			}
-		}
-		return [];
+		];
 	});
-	if (!lots.length || valued.length < lots.length) return null;
+	if (held.length === 0 || known.length < held.length) return null;
 	return BigDecimal.scale(
 		BigDecimal.round(
 			BigDecimal.divideUnsafe(
-				BigDecimal.sumAll(valued),
-				BigDecimal.sumAll(
-					lots.map(({ row: r, ratio }) =>
-						BigDecimal.multiply(BigDecimal.fromStringUnsafe(r.on_hand), ratio)
-					)
-				)
+				BigDecimal.sumAll(known.map(({ value }) => value)),
+				BigDecimal.sumAll(known.map(({ quantity }) => quantity))
 			),
 			{ scale: 8 }
 		),
@@ -128,7 +72,7 @@ export const inventoryCostRead = (product: Id<'products'>, group = '') =>
 		warehouses: { where: { group_code: { eq: group } }, fields: ['source'], limit: 10000 },
 		stock_snapshots: {
 			where: { product: { eq: product } },
-			fields: ['product', 'source', 'lot_number', 'unit', 'on_hand', 'currency', 'unit_cost'],
+			fields: ['lot_number', 'unit', 'on_hand'],
 			limit: 10000
 		}
 	}) as const;
@@ -136,7 +80,6 @@ export const inventoryCostRead = (product: Id<'products'>, group = '') =>
 export function inventoryCost(
 	answer: ReadAnswer<ReturnType<typeof inventoryCostRead>>,
 	floor: {
-		product: string;
 		unit: string;
 		currency: string;
 		price: string;
@@ -145,17 +88,15 @@ export function inventoryCost(
 	},
 	purchase?: PurchaseLotCosts
 ) {
-	const productRow = answer.products.rows[0];
-	const sourceId = productRow?.source?.id;
-	const average = averageLotCost(
-		answer.stock_snapshots.rows,
-		floor.product,
-		floor.unit,
-		floor.currency,
-		purchase && sourceId && productRow?.external_code
-			? { source: sourceId, productCode: productRow.external_code, purchase }
-			: undefined
-	);
+	const code = answer.products.rows[0]?.external_code;
+	const average =
+		purchase && purchase.currency === floor.currency
+			? averageLotCost(
+					answer.stock_snapshots.rows,
+					purchase.entries.filter((entry) => entry.product_code === code),
+					floor.unit
+				)
+			: null;
 	return {
 		below: average !== null && BigDecimal.isLessThan(floorNetPrice(floor), average),
 		average

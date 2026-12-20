@@ -88,30 +88,39 @@ const answer = <R extends ReadRequestBase>(m: EngineManifest, request: R) => {
 		created_by: Schema.NullOr(Schema.String),
 		updated_by: Schema.NullOr(Schema.String)
 	};
+	/** A model's own fields and references, as a row holds them. */
+	const ownOf = (model: string): [string, Schema.Top][] => [
+		...Object.entries(m.models[model]?.fields ?? {}).map(([name, kind]): [string, Schema.Top] => [
+			name,
+			value(kind)
+		]),
+		...Object.entries(m.relationships).flatMap(([key, spec]): [string, Schema.Top][] =>
+			key.startsWith(`${model}.`) && typeof spec.to === 'string'
+				? [
+						[
+							key.slice(model.length + 1),
+							spec.optional === true ? Schema.NullOr(Schema.String) : Schema.String
+						]
+					]
+				: []
+		)
+	];
 	const row = (model: string, node: unknown): Schema.Top => {
 		const layer = Predicate.isObject(node) ? node : {};
 		const named = Array.isArray(layer['fields']) ? new Set(layer['fields'].map(String)) : undefined;
 		const columns: Record<string, Schema.Top> = { id: Schema.String };
-		const own: [string, Schema.Top][] = [
-			...Object.entries(m.models[model]?.fields ?? {}).map(([name, kind]): [string, Schema.Top] => [
-				name,
-				value(kind)
-			]),
-			...Object.entries(m.relationships).flatMap(([key, spec]): [string, Schema.Top][] =>
-				key.startsWith(`${model}.`) && typeof spec.to === 'string'
-					? [
-							[
-								key.slice(model.length + 1),
-								spec.optional === true ? Schema.NullOr(Schema.String) : Schema.String
-							]
-						]
-					: []
-			)
-		];
+		const own = ownOf(model);
 		if (Predicate.isObject(layer['aggregate'])) {
 			const aggregate = layer['aggregate'];
 			const fields = new Map(own);
-			const field = (name: string) => {
+			const field = (name: string): Schema.Top => {
+				// a field of a record this one names
+				const [relation = '', hop] = name.split('.');
+				const target = m.relationships[`${model}.${relation}`]?.to;
+				if (hop !== undefined && typeof target === 'string') {
+					const schema = new Map(ownOf(target)).get(hop);
+					if (schema) return Schema.NullOr(schema);
+				}
 				const systemField = Object.hasOwn(system, name) ? system[name] : undefined;
 				const schema = fields.get(name) ?? (systemField ? Schema.NullOr(systemField) : undefined);
 				if (!schema) throw new Error(`${model}.${name}: no aggregate field`);

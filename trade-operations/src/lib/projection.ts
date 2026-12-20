@@ -1,5 +1,6 @@
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, Order } from 'effect';
+import { deliveryState, type DeliveryState } from './delivery-state.js';
 import { addDays, formatQty, toBaseQty } from './quantities.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
@@ -67,6 +68,7 @@ export type Arrival = {
 /** One sales line in the projection. Quantities are in the stock's unit. */
 export type Delivery = {
 	readonly line: OpenLine;
+	readonly state: DeliveryState;
 	/** The day it counts on: its own, or today when it names none. */
 	readonly day: PlainDate;
 	readonly open: BigDecimal.BigDecimal;
@@ -162,11 +164,18 @@ export function project(input: ProjectionInput): Projection {
 		const open = inUnit(line.openQty, line.unit);
 		if (open !== null && !BigDecimal.isPositive(open)) continue;
 		if (buys && !line.linked && !input.includeDraftPurchases) continue;
-		if (line.date !== null && line.date < today) {
+		const kept = inUnit(line.reserved, line.unit);
+		const wants = open ?? ZERO;
+		const reserved =
+			line.date === null || line.regionKey === null ? ZERO : least(over(kept ?? ZERO), wants);
+		const state = deliveryState(
+			{ quantity: wants, shipped: ZERO, reserved, date: line.date, held: line.held, ended: false },
+			today
+		);
+		if (state === 'passed') {
 			uncounted.push({ line, why: 'passed' });
 			continue;
 		}
-		const kept = inUnit(line.reserved, line.unit);
 		// a quantity that cannot be read leaves the whole product unknown; its delivery is still listed
 		if (open === null || kept === null) known = false;
 		if (buys) {
@@ -174,11 +183,9 @@ export function project(input: ProjectionInput): Projection {
 			else if (open !== null) coming.push({ line, day: line.date, quantity: open });
 			continue;
 		}
-		const wants = open ?? ZERO;
-		const reserved =
-			line.date === null || line.regionKey === null ? ZERO : least(over(kept ?? ZERO), wants);
 		wanting.push({
 			line,
+			state,
 			day: line.date ?? today,
 			open: wants,
 			reserved,

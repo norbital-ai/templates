@@ -127,10 +127,10 @@ it.live("Kingdee's settlement methods mirror read-only, and a deleted one goes i
 );
 
 it.live(
-	'Kingdee mirrors customer region and product category while local related_party belongs to finance and survives re-sync',
+	'Kingdee mirrors a party’s phone, its mobile where it has no other, and product category while local related_party belongs to finance and survives re-sync',
 	() =>
 		Effect.gen(function* () {
-			let region: string | null = 'South China';
+			let mobile = '13800000000';
 			let category: string | null = 'Polymers';
 			const fixture = kingdeeFixture(() => {
 				const catalogue = kingdeeCatalogue();
@@ -138,7 +138,7 @@ it.live(
 					...catalogue,
 					'/parties': (catalogue['/parties'] ?? []).map((row) =>
 						typeof row === 'object' && row !== null && 'item_class' in row && row.item_class === 1
-							? { ...row, customer_region: region }
+							? { ...row, customer_mobile: mobile }
 							: row
 					),
 					'/products': (catalogue['/products'] ?? []).map((row) =>
@@ -168,7 +168,7 @@ it.live(
 					.query({
 						parties: {
 							where: { source: { eq: instance }, external_code: { eq: code } },
-							fields: ['name', 'region', 'related_party'],
+							fields: ['name', 'phone', 'related_party'],
 							limit: 1
 						}
 					})
@@ -186,8 +186,8 @@ it.live(
 
 			const customer = yield* readParty('101');
 			const supplier = yield* readParty('201');
-			expect(customer).toMatchObject({ region: 'South China', related_party: false });
-			expect(supplier).toMatchObject({ region: null, related_party: false });
+			expect(customer).toMatchObject({ phone: '13800000000', related_party: false });
+			expect(supplier).toMatchObject({ phone: null, related_party: false });
 			expect(yield* readProduct()).toMatchObject({ category: 'Polymers' });
 
 			// Finance marks supplier as a related party, but cannot touch Kingdee-mirrored fields.
@@ -204,7 +204,7 @@ it.live(
 				yield* Effect.flip(
 					finance.act({
 						'parties.update': [
-							{ target: yield* t.at('parties', customer.id), set: { region: 'Edited' } }
+							{ target: yield* t.at('parties', customer.id), set: { name: 'Edited' } }
 						]
 					})
 				)
@@ -223,12 +223,12 @@ it.live(
 				).toMatchObject({ _tag: 'ActRefused' });
 			}
 
-			// Re-syncing Kingdee updates region and clears '*' category while preserving local related_party.
-			region = 'East China';
+			// Re-syncing Kingdee updates the phone and clears '*' category while preserving local related_party.
+			mobile = '13900000000';
 			category = '*';
 			yield* t.pull('parties');
 			yield* t.pull('products');
-			expect(yield* readParty('101')).toMatchObject({ region: 'East China', related_party: false });
+			expect(yield* readParty('101')).toMatchObject({ phone: '13900000000', related_party: false });
 			expect(yield* readParty('201')).toMatchObject({ related_party: true });
 			expect(yield* readProduct()).toMatchObject({ category: null });
 		})

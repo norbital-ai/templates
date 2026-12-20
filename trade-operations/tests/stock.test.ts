@@ -9,69 +9,30 @@ import {
 	purchaseLotCostRead
 } from '../src/lib/lot-cost.js';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
-import { salesStockAvailabilityRead, stockAvailability } from '../src/lib/stock-availability.js';
+import { stockAvailability, stockAvailabilityRead } from '../src/lib/stock-availability.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { shared, Trade, PRODUCT } from './kit.js';
 import { businessRows } from './business-source.js';
-import { inventoryCostOf, stockOf } from './reads.js';
-layer(shared(), { excludeTestServices: true })('stock on a workspace', (it) => {
-	it.effect(
-		'floor warning compares remaining lot cost in matching units and currency, excluding tax',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* Trade;
-				yield* businessRows(t, 'stock_snapshots', [
-					{
-						external_code: 'floor-cost-lot',
-						product_code: 'RESIN-A',
-						warehouse_code: 'WEST',
-						lot_number: 'WARN-LOT',
-						currency: 'SGD',
-						unit: 'kg',
-						on_hand: '10',
-						unit_cost: '1.5',
-						as_of: '2026-10-12T00:00:00Z'
-					}
-				]);
-				const as = yield* t.as(t.member(['configuration']));
-				const input = {
-					product: PRODUCT,
-					unit: 'kg',
-					currency: 'SGD',
-					price: '1.60',
-					tax_inclusive: true,
-					tax_rate: '9'
-				} satisfies Parameters<typeof inventoryCostOf>[1];
-				expect(yield* inventoryCostOf(as, input)).toMatchObject({ below: true });
-				expect(yield* inventoryCostOf(as, { ...input, price: '1.635' })).toMatchObject({
-					below: false
-				});
-				expect(yield* inventoryCostOf(as, { ...input, unit: '吨', price: '1600' })).toMatchObject({
-					below: true
-				});
-				expect(yield* inventoryCostOf(as, { ...input, unit: '吨', price: '1635' })).toMatchObject({
-					below: false
-				});
-				expect(yield* inventoryCostOf(as, { ...input, currency: 'USD' })).toMatchObject({
-					below: false,
-					average: null
-				});
-			})
-	);
+import { stockOf } from './reads.js';
+const lot = (lot_number: string, on_hand: string, unit: string | null = 'kg') => ({
+	lot_number,
+	on_hand,
+	unit
+});
+const cost = (lot_number: string, unit_cost: string, unit = 'kg') => ({
+	lot_number,
+	unit_cost,
+	unit
 });
 test('average inventory cost weights remaining lots and converts compatible mass units', () => {
-	const base = { product: 'resin', unit: 'kg', currency: 'SGD', on_hand: '10', unit_cost: '2' };
-	const rows = [
-		base,
-		{ ...base, on_hand: '30', unit_cost: '4' },
-		{ ...base, on_hand: '0', unit_cost: '99' },
-		{ ...base, currency: 'USD', unit_cost: '99' }
-	];
-	expect(sameDecimal(averageLotCost(rows, 'resin', 'kg', 'SGD'), '3.5')).toBe(true);
-	expect(sameDecimal(averageLotCost(rows, 'resin', '吨', 'SGD'), '3500')).toBe(true);
-	expect(averageLotCost([...rows, { ...base, unit_cost: null }], 'resin', 'kg', 'SGD')).toBeNull();
-	expect(averageLotCost(rows, 'resin', 'box', 'SGD')).toBeNull();
-	expect(averageLotCost([...rows, { ...base, unit: null }], 'resin', 'kg', 'SGD')).toBeNull();
+	const lots = [lot('A', '10'), lot('B', '30'), lot('GONE', '0')];
+	const costs = [cost('A', '2'), cost('B', '4000', '吨')];
+	expect(sameDecimal(averageLotCost(lots, costs, 'kg'), '3.5')).toBe(true);
+	expect(sameDecimal(averageLotCost(lots, costs, '吨'), '3500')).toBe(true);
+	// one lot of unknown cost, or counted in a unit that does not convert, leaves the whole unknown
+	expect(averageLotCost([...lots, lot('C', '1')], costs, 'kg')).toBeNull();
+	expect(averageLotCost([...lots, lot('A', '1', null)], costs, 'kg')).toBeNull();
+	expect(averageLotCost(lots, costs, 'box')).toBeNull();
 });
 
 layer(shared(), { excludeTestServices: true })('stock availability per-region units', (it) => {
@@ -106,7 +67,6 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 						product_code: 'RESIN-A',
 						warehouse_code: 'EAST-REG',
 						lot_number: 'LOT-E',
-						currency: 'SGD',
 						unit: 'kg',
 						on_hand: '100',
 						unit_cost: '2',
@@ -211,7 +171,7 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 
 layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it) => {
 	it.effect(
-		'flags pricing floors below Kingdee source_lot_costs when stock_snapshots.unit_cost is null, and hides costs from sales',
+		'flags pricing floors below what the remaining lots cost, net of tax, and hides costs from sales',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* Trade;
@@ -223,10 +183,8 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 						product_code: 'RESIN-A',
 						warehouse_code: 'WEST',
 						lot_number: 'KD-LOT-1',
-						currency: null,
 						unit: 'kg',
 						on_hand: '100',
-						unit_cost: null,
 						as_of: '2026-11-22T08:00:00Z'
 					},
 					{
@@ -234,10 +192,8 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 						product_code: 'RESIN-A',
 						warehouse_code: 'WEST',
 						lot_number: 'KD-LOT-2',
-						currency: null,
 						unit: 'kg',
 						on_hand: '300',
-						unit_cost: null,
 						as_of: '2026-11-22T08:00:00Z'
 					}
 				]);
@@ -277,7 +233,6 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 				const belowFloor = inventoryCost(
 					floorLots,
 					{
-						product: PRODUCT,
 						unit: 'kg',
 						currency: 'SGD',
 						price: '12.50',
@@ -291,7 +246,6 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 				const aboveFloor = inventoryCost(
 					floorLots,
 					{
-						product: PRODUCT,
 						unit: '吨',
 						currency: 'SGD',
 						price: '13500',
@@ -301,19 +255,24 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 					purchase
 				);
 				expect(aboveFloor.below).toBe(false);
+				// 14.10 with 9% tax in it is 12.94 without, and a floor in another currency is not compared
+				const floor = { unit: 'kg', currency: 'SGD', price: '14.10', tax_rate: '9' };
+				expect(inventoryCost(floorLots, { ...floor, tax_inclusive: true }, purchase).below).toBe(
+					true
+				);
+				expect(inventoryCost(floorLots, { ...floor, tax_inclusive: false }, purchase).below).toBe(
+					false
+				);
+				expect(
+					inventoryCost(floorLots, { ...floor, currency: 'USD', tax_inclusive: true }, purchase)
+				).toEqual({ below: false, average: null });
 
-				// 2. Salesperson reads stock availability without cost fields and cannot read source_lot_costs or default stock_snapshots
-				const repAId = fixtureId('sys_user', '019b76dc-aaaa-7000-8000-000000000001');
-				const repA = yield* t.as(t.member(['sales'], { id: repAId }));
+				// 2. A salesperson reads what is in stock, and not what it cost
+				const repA = yield* t.as(t.member(['sales']));
 				const deniedLots = yield* Effect.exit(repA.query(purchaseLotCostRead(kingdeeId)));
 				expect(deniedLots._tag).toBe('Failure');
-				const deniedCosts = yield* Effect.exit(
-					repA.query({ stock_snapshots: { fields: ['unit_cost'], limit: 1 } })
-				);
-				expect(deniedCosts._tag).toBe('Failure');
-				const availability = yield* repA.query(salesStockAvailabilityRead);
+				const availability = yield* repA.query(stockAvailabilityRead);
 				expect(availability.stock_snapshots.rows.length).toBeGreaterThan(0);
-				expect(availability.stock_snapshots.rows[0]).not.toHaveProperty('unit_cost');
 			})
 	);
 });

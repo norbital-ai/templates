@@ -37,11 +37,10 @@ export const stockAvailabilityRead = {
 	order_lines: {
 		output: 'schedule' as const,
 		where: {
-			// a line of no quantity wants nothing: it is read to be listed as one to put right
-			or: [{ open_qty: { gt: '0' } }, { quantity: { eq: '0' } }],
+			open_qty: { gt: '0' },
 			order: { is: { active: { eq: true } } }
 		},
-		fields: ['order', 'group', 'product', 'unit', 'quantity', 'open_qty', 'reserved', 'created_at'],
+		fields: ['order', 'group', 'product', 'unit', 'open_qty', 'reserved', 'created_at'],
 		order: {
 			fields: [
 				'number',
@@ -72,24 +71,13 @@ export const logisticsStockAvailabilityRead = {
 	stock_snapshots: { ...stockAvailabilityRead.stock_snapshots, output: 'logistics' }
 } as const;
 
-export const salesStockAvailabilityRead = {
-	...stockAvailabilityRead,
-	stock_snapshots: { ...stockAvailabilityRead.stock_snapshots, output: 'availability' }
-} as const;
-
 export type StockAvailabilityAnswer = ReadAnswer<typeof logisticsStockAvailabilityRead>;
 type Product = StockAvailabilityAnswer['products']['rows'][number];
 
 const ZERO = BigDecimal.fromBigInt(0n);
 
-/** A row that cannot be placed in any product's list, or wants nothing: it is listed, never dropped. */
-export type Unplaced = {
-	readonly reference: string;
-	readonly orderId: Id<'orders'> | null;
-	readonly ownerId: Id<'sys_user'> | null;
-	readonly product: string;
-	readonly why: 'unknown_product' | 'no_quantity';
-};
+/** An order open in Kingdee for a product not known here: it is listed, never dropped. */
+export type Unplaced = { readonly reference: string; readonly product: string };
 /** A product's stock by region and its open lines over all regions, in one unit. */
 export type ProductParts = {
 	readonly product: Product;
@@ -162,17 +150,7 @@ export function stockParts(
 		const { order, group } = line;
 		const product = productsById.get(line.product);
 		// a line is saved only with its order and a product of that order's ledger
-		if (!product || !order) continue;
-		if (!line.open_qty || BigDecimal.isZero(BigDecimal.fromStringUnsafe(line.quantity))) {
-			unplaced.push({
-				reference: order.number,
-				orderId: order.id,
-				ownerId: order.owner,
-				product: product.name,
-				why: 'no_quantity'
-			});
-			continue;
-		}
+		if (!product || !order || !line.open_qty) continue;
 		at(product).lines.push({
 			lineId: line.id,
 			line: line.id,
@@ -201,13 +179,7 @@ export function stockParts(
 				const product = productsByCode.get(JSON.stringify([source?.id, entry.product_code]));
 				if (!product) {
 					if (only) continue;
-					unplaced.push({
-						reference: open.reference,
-						orderId: null,
-						ownerId: null,
-						product: entry.product_code,
-						why: 'unknown_product'
-					});
+					unplaced.push({ reference: open.reference, product: entry.product_code });
 					continue;
 				}
 				const direction = entry.direction === 'out' ? 'sales' : 'purchasing';

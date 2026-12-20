@@ -3,7 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Show, Table, label, type Col, type Kind } from '@norbital-ai/ui';
+	import { Badge, Show, Table, type Col, type Kind } from '@norbital-ai/ui';
 	import { Bound, Inline } from '@norbital-ai/ui/layout';
 	import { commissionReport } from '../commission-report.svelte.js';
 	import { PAID_WITHIN_DAYS, type CommissionRow } from '../monthly-commission.js';
@@ -27,7 +27,7 @@
 	);
 	const moneyKind: Kind = { kind: 'money', currency: 'currency' };
 	const columns = $derived<readonly Col<CommissionRow>[]>([
-		{ field: 'owner_name', label: label(ctx, 'orders', 'owner_name') },
+		{ field: 'owner_name', label: ctx.t('reports.trade.staff.sales') },
 		{
 			field: 'invoices',
 			card_label: ctx.t('reports.commission.invoices'),
@@ -75,7 +75,20 @@
 						{
 							icon: 'lucide:file-spreadsheet',
 							name: ctx.t('component.export_xlsx'),
-							run: () => downloadXlsx('commission', report.period, columns, report.rows ?? [])
+							run: () =>
+								downloadXlsx(
+									'commission',
+									report.period.slice(0, 7),
+									[
+										...columns,
+										{
+											field: 'unresolved',
+											label: ctx.t('reports.commission.left_out'),
+											kind: { kind: 'int' }
+										}
+									],
+									report.rows ?? []
+								)
 						}
 					]
 				: []

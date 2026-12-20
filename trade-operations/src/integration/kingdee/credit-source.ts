@@ -455,7 +455,6 @@ export const readCreditControlSource = Effect.fnUntraced(function* (
 				enforcement: resolved.enforcement,
 				control_scope: resolved.scope,
 				customer_targeted: resolved.customerTargeted,
-				formula_mask: resolved.formulaMask,
 				observed_at: current.observed_at
 			}
 		],

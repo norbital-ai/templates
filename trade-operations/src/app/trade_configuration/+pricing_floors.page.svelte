@@ -44,7 +44,7 @@
 		type PriceEdit,
 		type PriceRow
 	} from './price-book.js';
-	import { readAllPages, reportPages } from '../../lib/reports.js';
+	import { readAllPages, reportPages } from '../../lib/reports/reader.js';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import { downloadWorkbook } from '../../lib/xlsx.js';
 

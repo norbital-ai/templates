@@ -18,7 +18,6 @@
 			<Field {ctx} name="amount" />
 			<Field {ctx} name="settled_on" />
 			<Field {ctx} name="active" />
-			<Field {ctx} name="source_updated_at" />
 		</Grid>
 	</Section>
 </RecordForm>

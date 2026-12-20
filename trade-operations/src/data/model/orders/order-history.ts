@@ -1,5 +1,5 @@
 import { BigDecimal } from 'effect';
-import { PlainDate, type Id, type Instant } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { fixedDecimal, currencyDigits } from '../../../lib/purchase-listing.js';
 
 /**
@@ -66,14 +66,12 @@ type HistoryTransactionBase = {
 	readonly kind: 'delivery' | 'invoice';
 	readonly reference: string;
 	readonly status: 'draft' | 'issued' | 'void';
-	readonly credit_check: 'passed' | 'failed' | 'released' | 'bypassed' | 'unchecked' | null;
-	readonly source_updated_at: Instant | null;
+	readonly issued_on: PlainDate | null;
 };
 
 export type HistoryTransactionInput =
 	| HistoryTransactionBase
 	| (HistoryTransactionBase & {
-			readonly issued_on: PlainDate | null;
 			readonly due_on: PlainDate | null;
 			readonly total: string | null;
 			readonly currency: string;
@@ -93,8 +91,6 @@ export type HistoryPaymentInput = {
 	readonly active: boolean;
 };
 
-const txIssuedOn = (tx: HistoryTransactionInput): PlainDate | null =>
-	'issued_on' in tx ? tx.issued_on : null;
 const txDueOn = (tx: HistoryTransactionInput): PlainDate | null =>
 	'due_on' in tx ? tx.due_on : null;
 const txTotal = (tx: HistoryTransactionInput): string | null => ('total' in tx ? tx.total : null);
@@ -196,7 +192,7 @@ export function buildOrderFinancialLedger(input: {
 		const invOpen = inv.status === 'issued' ? BigDecimal.subtract(total, invSettled) : null;
 		rows.push({
 			id: `inv:${inv.id}`,
-			date: txIssuedOn(inv),
+			date: inv.issued_on,
 			rowKind: isCreditNote ? 'credit_note' : 'invoice',
 			status: inv.status,
 			reference: inv.reference,

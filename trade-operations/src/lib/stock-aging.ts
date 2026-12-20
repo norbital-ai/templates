@@ -23,9 +23,6 @@ const lots = {
 	limit: 10_000
 } as const;
 export const stockAgingRead = { stock_snapshots: lots } as const;
-export const salesStockAgingRead = {
-	stock_snapshots: { ...lots, output: 'availability' }
-} as const;
 export const logisticsStockAgingRead = {
 	stock_snapshots: { ...lots, output: 'logistics' }
 } as const;
@@ -106,10 +103,11 @@ export const stockAgeTotals = (rows: readonly StockAgingRow[]) =>
 						{
 							age,
 							lots: aged.length,
-							quantity: BigDecimal.format(
+							quantity: fixedDecimal(
 								BigDecimal.sumAll(
 									aged.map((row) => BigDecimal.fromStringUnsafe(row.quantity ?? '0'))
-								)
+								),
+								3
 							)
 						}
 					];

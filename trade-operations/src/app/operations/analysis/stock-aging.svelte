@@ -1,12 +1,11 @@
 <script lang="ts">
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Table, sum_money, sum_quantity_by_unit, type Col, format } from '@norbital-ai/ui';
+	import { Table, format, label, sum_money, sum_quantity_by_unit, type Col } from '@norbital-ai/ui';
 	import { Bound, Stack } from '@norbital-ai/ui/layout';
 	import {
 		logisticsStockAgingRead,
 		lotPricesRead,
-		salesStockAgingRead,
 		stockAgeTotals,
 		stockAges,
 		stockAging,
@@ -15,16 +14,14 @@
 	} from '../../../lib/stock-aging.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
+	import Quantity from '../../../lib/ui/quantity.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
-	const output = $derived(ctx.catalog?.stock_snapshots?.output);
 	const stock = $derived(
-		output === 'logistics'
+		ctx.catalog?.stock_snapshots?.output === 'logistics'
 			? ctx.query(logisticsStockAgingRead)
-			: output === 'availability'
-				? ctx.query(salesStockAgingRead)
-				: ctx.query(stockAgingRead)
+			: ctx.query(stockAgingRead)
 	);
 	const seesCosts = $derived(Boolean(ctx.catalog?.source_lot_costs));
 	const prices = $derived(seesCosts ? ctx.query(lotPricesRead) : null);
@@ -71,12 +68,12 @@
 		{ field: 'region', hide: 'narrow', label: ctx.t('models.warehouses.fields.group_code') },
 		{
 			field: 'quantity',
-			card_label: ctx.t('reports.sales.total_quantity'),
-			label: ctx.t('reports.sales.total_quantity'),
+			card_label: label(ctx, 'orders', 'quantity'),
+			label: label(ctx, 'orders', 'quantity'),
 			kind: quantityKind,
-			align: 'end'
+			align: 'end',
+			cell: quantityCell
 		},
-		{ field: 'unit', hide: 'narrow', label: ctx.t('models.stock_snapshots.fields.unit') },
 		{
 			field: 'days_held',
 			card_label: ctx.t('reports.stock.days_held'),
@@ -115,6 +112,10 @@
 	]);
 </script>
 
+{#snippet quantityCell({ row }: { row: StockAgingRow })}
+	<Quantity {ctx} value={row.quantity} unit={row.unit} />
+{/snippet}
+
 <Stack size="fill" gap="sm">
 	<ReportTotals
 		rows={failure === null ? totals : null}
@@ -127,11 +128,13 @@
 			key="stock_aging"
 			{columns}
 			selection_matrix_aggregation={{
-				quantity: sum_quantity_by_unit(ctx.t('reports.sales.total_quantity')),
+				quantity: sum_quantity_by_unit(label(ctx, 'orders', 'quantity')),
 				...(seesCosts ? { value: sum_money(ctx.t('reports.stock.value')) } : {})
 			}}
 			toolbar={{
-				title: ctx.t('reports.scope.today', { date: day.today }),
+				title: ctx.t('reports.scope.today', {
+					date: format({ kind: 'date' }, day.today, { locale: ctx.locale })
+				}),
 				description: [
 					ctx.t('reports.stock.scope'),
 					...(seesCosts ? [ctx.t('reports.stock.value_scope')] : [])

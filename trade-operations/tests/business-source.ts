@@ -48,8 +48,6 @@ const fields = {
 	stock_snapshots: [
 		'external_code',
 		'lot_number',
-		'unit_cost',
-		'currency',
 		'unit',
 		'on_hand',
 		'received_on',
@@ -65,23 +63,25 @@ const fields = {
 		'credit_hold',
 		'as_of'
 	],
-	source_sales_lines: [
+	trade_lines: [
 		'external_code',
-		'lot_number',
-		'unit_cost',
-		'booked_cost',
-		'booked_cost_currency',
+		'direction',
 		'kind',
 		'reference',
-		'business_on',
-		'source_updated_at',
+		'dated_on',
+		'order',
+		'order_line',
+		'party',
+		'product',
+		'lot_number',
 		'unit',
 		'quantity',
 		'currency',
-		'net_amount',
-		'tax_amount',
-		'freight',
-		'active'
+		'net',
+		'tax',
+		'cost_currency',
+		'cost',
+		'margin'
 	]
 } as const;
 type Model = keyof typeof fields;
@@ -150,14 +150,6 @@ export const businessRows = Effect.fnUntraced(function* (
 							reason: 'Business credit evidence requires its existing source-scoped party'
 						});
 					value.party = party.id;
-				}
-				if (model === 'source_sales_lines') {
-					if (typeof row.order_id !== 'string' || typeof row.order_line_id !== 'string')
-						throw new BusinessFixtureInvalid({
-							reason: 'Sales evidence requires the existing order and line identities'
-						});
-					value.order = row.order_id;
-					value.order_line = row.order_line_id;
 				}
 				return value;
 			}),

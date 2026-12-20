@@ -9,6 +9,7 @@ This is the coding-agent map for this workspace. Norbius reads [`+agent.md`](./+
 `src/data/model/` mirrors ownership. A child model sits inside its owner's folder; only the leaf folder names the model.
 
 ```text
+account_entries/
 brand_logistics/
 check_alerts/
 commercial_settings/
@@ -19,10 +20,7 @@ commission_statements/
 credit_controls/
 credit_releases/
 source_lot_costs/
-source_payables/
-source_purchase_lines/
 source_purchase_orders/
-source_receivables/
 source_stock_commitments/
 orders/
   activities/
@@ -31,7 +29,6 @@ orders/
   order_groups/
   order_lines/
   source_payments/
-  source_sales_lines/
   transactions/
 packagings/
 parties/
@@ -42,6 +39,7 @@ products/
   stock_balance_history/
   stock_snapshots/
 settlements/
+trade_lines/
 user_profiles/
 warehouses/
 ```
@@ -52,8 +50,8 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 - Apps: `operations/analysis`, `operations/dashboard`, `operations/partners`, `operations/trade`, `operations/warehouse`, `trade_configuration`
 - Kiosks: none
-- Automations: `kingdee_choices`, `kingdee_order_status`, `kingdee_stock_locks`, `overdue_receivables`, `payables_aging`, `ask_for_goods`, `receivable_checks`, `receivables_aging`, `source_health`, `stock_checks`
-- Policies: `configuration`, `crc`, `daily_checks`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `reports`, `sales`, `source_health`
+- Automations: `warnings` (the one background job: it tells, and clears reservations whose date passed), and the page calls `ask_for_goods`, `kingdee_choices`, `kingdee_order_status`
+- Policies: `configuration`, `crc`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `reports`, `sales`, `warnings`
 - Custom fields: none
 - Integrations: `kingdee`
 
@@ -66,8 +64,9 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 - An order holds its own terms; there are no contract versions. Linking it to Kingdee (`linked: true`, displayed as **Linked**) happens once — stamping its signing-date (`ordered_on`) commission rule and syncing both ways with its Kingdee SO or PO (`orders` and `order_lines` `kingdee` syncs) with record history as its audit trail. Pricing floors are referenced live by the order's signing date (`ordered_on`); only linked, non-void sales orders with issued invoices earn commission, on receipts whose `received_on` is within 30 days of the invoice date (`PAID_WITHIN_DAYS`); refunds always take their share back. Use Kingdee’s matching month (`settled_on`) and the exact invoice detail for each receipt or refund. Cap each line at its signed gross and exclude non-cash offsets. Never infer cash from an invoice total or a delivery. An account invoice without a linked order counts in invoice analysis only, never commission. `commission_statements` and `commission_payouts` are read-only history.
 - A linked order stays linked. Its currency is Kingdee's; the rest stays editable within Kingdee's rules until Kingdee voids or closes it ([order lifecycle](../../docs/0005-kingdee-order-lifecycle.md)). Never delete a line with goods shipped. A Commercial Manager reviews what Sales and Procurement write (`review` in `src/lib/order-review.ts`), and a credit-release request goes to `crc` and then `manager` (`credit_releases`: one-time bypass release or permanent limit increase; the sole path that mutates Kingdee credit).
 - Settlement methods and each party's primary contact are Kingdee's (`settlements`, `contacts` `kingdee` syncs); members add other contacts, manage partner profile metadata (`tax_id`, `bank_name`, `bank_account`, `profile_notes`), and maintain their own `user_profiles` Kingdee IDs.
-- Source confirmations, transactions (`draft` unaudited DOs + `issued`/`void`, with deterministic `credit_check`), payments, receivables/payables snapshots, stock facts and `credit_releases.source_status` are read-only to members (written only by sync).
+- Source confirmations, transactions (`draft` unaudited documents + `issued`/`void`), payments, `account_entries`, `trade_lines`, stock facts and `credit_releases.source_status` are read-only to members (written only by sync).
 - There is one delivery/invoice ledger and one payment ledger; do not create a parallel one.
+- An order is never refused for stock. The projection (`src/lib/projection.ts`) keeps nothing and is worked out from stock, open lines and `order_lines.reserved`; reserved goods are never taken, only given by the salesperson who reserved them. One background job (`warnings`); Kingdee's stock locks follow the reservations in the `order_lines` `kingdee` sync ([stock projection and reservation](../../docs/0008-stock-projection-and-reservation.md)).
 - Money is a value and a currency together; never add or convert across currencies. Table matrix aggregations stay explicit via `selection_matrix_aggregation` using `@norbital-ai/ui` (`sum_money`, `sum_quantity_by_unit`) so currencies, units, prices, rates, and percentages are never summed implicitly.
 
 ## Read next

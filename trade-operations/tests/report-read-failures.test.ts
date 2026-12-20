@@ -4,14 +4,10 @@ import { Effect, Schema } from 'effect';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { workspace } from './kit.js';
-import {
-	readAgingAt,
-	readCreditSnapshots,
-	readPayablesAgingAt,
-	readPurchaseListingAt,
-	readSalesAnalysis,
-	type ReportReader
-} from '../src/lib/reports.js';
+import { type ReportReader } from '../src/lib/reports/reader.js';
+import { readOrderLines } from '../src/lib/reports/orders.js';
+import { readPurchaseOrderLines } from '../src/lib/reports/purchases.js';
+import { tradeBases, tradeGroups } from '../src/lib/reports/trade.js';
 
 class ReadRefused extends Schema.TaggedError<ReadRefused>()('ReadRefused', {
 	root: Schema.String
@@ -24,22 +20,20 @@ const reports: readonly {
 	readonly name: string;
 	readonly read: <E>(reader: ReportReader<E>) => Effect.Effect<unknown, unknown>;
 }[] = [
-	{ name: 'credit', read: (reader) => readCreditSnapshots(reader) },
-	{ name: 'receivables aging', read: (reader) => readAgingAt(reader, on, true) },
-	{ name: 'payables aging', read: (reader) => readPayablesAgingAt(reader, on, true) },
+	{ name: 'sales order listing', read: (reader) => readOrderLines(reader, 'sales', range) },
 	{
-		name: 'sales analysis',
-		read: (reader) =>
-			readSalesAnalysis(reader, { ...range, basis: 'delivery' }, false, {
-				collection: true,
-				purchases: false
-			})
+		name: 'purchase order listing',
+		read: (reader) => readPurchaseOrderLines(reader, range, { orders: true })
 	},
-	{
-		name: 'purchase listing',
-		read: (reader) =>
-			readPurchaseListingAt(reader, range, { sourcePurchaseOrders: true, localOrders: true })
-	}
+	...(['sales', 'purchasing'] as const).flatMap((direction) =>
+		tradeBases.map((basis) => ({
+			name: `${direction} by ${basis}`,
+			read: <E>(reader: ReportReader<E>) => {
+				const scope = { ...range, direction, basis, parties: null };
+				return tradeGroups(scope, 'party').read(reader, scope);
+			}
+		}))
+	)
 ];
 const watched = <E>(base: ReportReader<E>, roots: Set<string>): ReportReader<E> => ({
 	query: (request) => {

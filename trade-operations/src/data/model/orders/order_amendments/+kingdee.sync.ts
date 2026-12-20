@@ -6,7 +6,7 @@ export default sync('order_amendments', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
 	every: '15min',
-	read: function* ({ cursor, instance, local_unchanged }, ctx) {
-		return fromSource(yield* readOrderAmendments(instance, cursor, ctx, local_unchanged), instance);
+	read: function* ({ cursor, instance }, ctx) {
+		return fromSource(yield* readOrderAmendments(instance, cursor, ctx), instance);
 	}
 });

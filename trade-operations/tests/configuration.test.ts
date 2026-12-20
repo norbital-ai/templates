@@ -94,6 +94,9 @@ it.effect(
 			const t = yield* workspace({
 				source: (operation) => {
 					const statement = operation.op === 'call' ? operation.arguments.stmt : undefined;
+					// the documents and payments are asked of a month with none
+					if (typeof statement === 'string' && /kingdee-(?:documents|payments) /.test(statement))
+						return Effect.succeed({ rows: [] });
 					if (typeof statement !== 'string' || !statement.startsWith('SELECT TOP 0 '))
 						return metadata(operation);
 					reads.push(statement);

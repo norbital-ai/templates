@@ -8,7 +8,6 @@ export default policy({
 		user_profiles: { crud: true, read: { history: true } },
 		source_lot_costs: { read: true },
 		source_stock_commitments: { read: true },
-		source_purchase_lines: { read: true },
 		document_templates: {
 			read: { history: true },
 			create: {},
@@ -29,7 +28,7 @@ export default policy({
 		commercial_settings: {
 			read: { history: true },
 			update: {
-				fields: ['freight_treatment', 'floor_rule']
+				fields: ['floor_rule']
 			}
 		},
 		pricing_floors: { read: { history: true }, create: {}, update: {} },

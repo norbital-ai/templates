@@ -1,6 +1,169 @@
 {
 	"currency": "SGD",
 	"tables": {
+		"account_entries": {
+			"audit": true,
+			"fields": {
+				"currency": {
+					"kind": "currency"
+				},
+				"dated_on": {
+					"kind": "date"
+				},
+				"delivered_on": {
+					"kind": "date",
+					"optional": true
+				},
+				"direction": {
+					"kind": "enum",
+					"values": [
+						"sales",
+						"purchasing"
+					]
+				},
+				"due_on": {
+					"kind": "date",
+					"optional": true
+				},
+				"external_code": {
+					"hidden": true,
+					"kind": "text"
+				},
+				"kind": {
+					"kind": "enum",
+					"values": [
+						"invoice",
+						"expense",
+						"receipt",
+						"payment",
+						"accrual"
+					]
+				},
+				"offsets": {
+					"hidden": true,
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"against": {
+								"kind": "text"
+							},
+							"amount": {
+								"kind": "decimal",
+								"scale": 8
+							},
+							"on": {
+								"kind": "date"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"order": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "orders"
+				},
+				"party": {
+					"kind": "ref",
+					"optional": true,
+					"to": "parties"
+				},
+				"reference": {
+					"kind": "text"
+				},
+				"remaining": {
+					"currency": "currency",
+					"kind": "money"
+				},
+				"reverses": {
+					"hidden": true,
+					"kind": "text",
+					"optional": true
+				},
+				"settled_on": {
+					"kind": "date",
+					"optional": true
+				},
+				"settlement": {
+					"kind": "text",
+					"optional": true
+				},
+				"settlements": {
+					"hidden": true,
+					"kind": "json",
+					"shape": {
+						"fields": {
+							"amount": {
+								"kind": "decimal",
+								"scale": 8
+							},
+							"on": {
+								"kind": "date"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"source": {
+					"kind": "ref",
+					"to": "sys_integration",
+					"where": {
+						"integration": {
+							"eq": "kingdee"
+						}
+					}
+				},
+				"standalone": {
+					"default": false,
+					"hidden": true,
+					"kind": "bool"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"direction",
+						"remaining"
+					]
+				},
+				{
+					"on": [
+						"direction",
+						"settled_on"
+					]
+				},
+				{
+					"on": [
+						"party"
+					]
+				},
+				{
+					"on": [
+						"order"
+					]
+				}
+			],
+			"record_label": "record.reference",
+			"search": {
+				"text": [
+					"reference"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"source",
+						"external_code"
+					],
+					"import_key": true,
+					"name": "natural_key"
+				}
+			]
+		},
 		"activities": {
 			"audit": true,
 			"fields": {
@@ -207,9 +370,6 @@
 						"reminder",
 						"short",
 						"reserved_short",
-						"unplaced",
-						"unreadable",
-						"lock_off",
 						"old_stock",
 						"old_money"
 					]
@@ -251,14 +411,6 @@
 						"warn",
 						"approve",
 						"refuse"
-					]
-				},
-				"freight_treatment": {
-					"default": "deduct",
-					"kind": "enum",
-					"values": [
-						"deduct",
-						"include"
 					]
 				},
 				"old_stock_days": {
@@ -625,10 +777,6 @@
 					"hidden": true,
 					"kind": "text"
 				},
-				"formula_mask": {
-					"kind": "text",
-					"optional": true
-				},
 				"observed_at": {
 					"kind": "instant"
 				},
@@ -707,8 +855,7 @@
 					"kind": "text",
 					"optional": true
 				},
-				"audit_seen_at": {
-					"hidden": true,
+				"audit_asked_at": {
 					"kind": "instant",
 					"optional": true
 				},
@@ -801,11 +948,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"release_log_key": {
-					"hidden": true,
-					"kind": "text",
-					"optional": true
-				},
 				"released_at": {
 					"kind": "instant",
 					"optional": true
@@ -847,52 +989,8 @@
 						"blocked",
 						"released",
 						"cleared",
-						"superseded",
 						"withdrawn",
 						"bypassed"
-					]
-				},
-				"temp_bump_amount": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"temp_bump_days": {
-					"kind": "int",
-					"optional": true
-				},
-				"temp_bump_restore": {
-					"hidden": true,
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"fields": {
-							"bump_amount": {
-								"kind": "text"
-							},
-							"bump_days": {
-								"kind": "text"
-							},
-							"floor_amount": {
-								"kind": "text"
-							},
-							"floor_days": {
-								"kind": "text"
-							},
-							"party": {
-								"kind": "text"
-							}
-						},
-						"kind": "object"
-					}
-				},
-				"temp_bump_status": {
-					"default": "none",
-					"kind": "enum",
-					"values": [
-						"none",
-						"active",
-						"restored"
 					]
 				}
 			},
@@ -1816,42 +1914,14 @@
 					"kind": "date",
 					"optional": true
 				},
-				"freight_treatment": {
-					"default": "deduct",
-					"kind": "enum",
-					"values": [
-						"deduct",
-						"include"
-					]
-				},
 				"kingdee": {
 					"hidden": true,
 					"kind": "json",
 					"optional": true,
 					"shape": {
 						"fields": {
-							"amended_on": {
-								"kind": "date",
-								"optional": true
-							},
-							"biller": {
-								"kind": "text",
-								"optional": true
-							},
-							"checked_on": {
-								"kind": "date",
-								"optional": true
-							},
-							"checker": {
-								"kind": "text",
-								"optional": true
-							},
 							"closed": {
 								"kind": "bool"
-							},
-							"department_id": {
-								"kind": "text",
-								"optional": true
 							},
 							"employee_id": {
 								"kind": "text",
@@ -2225,10 +2295,6 @@
 					"optional": true
 				},
 				"profile_notes": {
-					"kind": "text",
-					"optional": true
-				},
-				"region": {
 					"kind": "text",
 					"optional": true
 				},
@@ -2621,249 +2687,6 @@
 				}
 			]
 		},
-		"source_payables": {
-			"audit": true,
-			"fields": {
-				"accruals": {
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"fields": {
-							"amount": {
-								"kind": "text"
-							},
-							"period": {
-								"kind": "text"
-							}
-						},
-						"kind": "object",
-						"many": true
-					}
-				},
-				"currency": {
-					"kind": "currency"
-				},
-				"entries": {
-					"kind": "json",
-					"shape": {
-						"fields": {
-							"business_on": {
-								"kind": "date"
-							},
-							"contact_id": {
-								"kind": "text"
-							},
-							"due_on": {
-								"kind": "date",
-								"optional": true
-							},
-							"kind": {
-								"kind": "enum",
-								"values": [
-									"invoice",
-									"expense",
-									"payment"
-								]
-							},
-							"kingdee_due_on": {
-								"kind": "date",
-								"optional": true
-							},
-							"linked_contact_id": {
-								"kind": "text",
-								"optional": true
-							},
-							"offsets": {
-								"fields": {
-									"amount": {
-										"kind": "text"
-									},
-									"on": {
-										"kind": "date"
-									},
-									"target_contact_id": {
-										"kind": "text"
-									}
-								},
-								"kind": "object",
-								"many": true,
-								"optional": true
-							},
-							"order_number": {
-								"kind": "text",
-								"optional": true
-							},
-							"received_on": {
-								"kind": "date",
-								"optional": true
-							},
-							"reference": {
-								"kind": "text"
-							},
-							"remaining": {
-								"kind": "text"
-							},
-							"settlement": {
-								"kind": "text",
-								"optional": true
-							},
-							"settlements": {
-								"fields": {
-									"amount": {
-										"kind": "text"
-									},
-									"on": {
-										"kind": "date"
-									}
-								},
-								"kind": "object",
-								"many": true
-							},
-							"standalone": {
-								"kind": "bool",
-								"optional": true
-							},
-							"supplier": {
-								"kind": "text"
-							},
-							"supplier_id": {
-								"kind": "text"
-							}
-						},
-						"kind": "object",
-						"many": true
-					}
-				},
-				"observed_at": {
-					"kind": "instant"
-				},
-				"recent_entries": {
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"fields": {
-							"business_on": {
-								"kind": "date"
-							},
-							"contact_id": {
-								"kind": "text"
-							},
-							"due_on": {
-								"kind": "date",
-								"optional": true
-							},
-							"kind": {
-								"kind": "enum",
-								"values": [
-									"invoice",
-									"expense",
-									"payment"
-								]
-							},
-							"kingdee_due_on": {
-								"kind": "date",
-								"optional": true
-							},
-							"linked_contact_id": {
-								"kind": "text",
-								"optional": true
-							},
-							"offsets": {
-								"fields": {
-									"amount": {
-										"kind": "text"
-									},
-									"on": {
-										"kind": "date"
-									},
-									"target_contact_id": {
-										"kind": "text"
-									}
-								},
-								"kind": "object",
-								"many": true,
-								"optional": true
-							},
-							"order_number": {
-								"kind": "text",
-								"optional": true
-							},
-							"received_on": {
-								"kind": "date",
-								"optional": true
-							},
-							"reference": {
-								"kind": "text"
-							},
-							"remaining": {
-								"kind": "text"
-							},
-							"settlement": {
-								"kind": "text",
-								"optional": true
-							},
-							"settlements": {
-								"fields": {
-									"amount": {
-										"kind": "text"
-									},
-									"on": {
-										"kind": "date"
-									}
-								},
-								"kind": "object",
-								"many": true
-							},
-							"standalone": {
-								"kind": "bool",
-								"optional": true
-							},
-							"supplier": {
-								"kind": "text"
-							},
-							"supplier_id": {
-								"kind": "text"
-							}
-						},
-						"kind": "object",
-						"many": true
-					}
-				},
-				"recent_since": {
-					"kind": "date",
-					"optional": true
-				},
-				"shard": {
-					"default": 0,
-					"kind": "int"
-				},
-				"shard_count": {
-					"default": 1,
-					"kind": "int",
-					"min": 1
-				},
-				"source": {
-					"kind": "ref",
-					"to": "sys_integration",
-					"where": {
-						"integration": {
-							"eq": "kingdee"
-						}
-					}
-				}
-			},
-			"record_label": "record.source.name",
-			"unique": [
-				{
-					"fields": [
-						"source",
-						"shard"
-					],
-					"import_key": true,
-					"name": "one_per_source"
-				}
-			]
-		},
 		"source_payments": {
 			"audit": true,
 			"fields": {
@@ -2944,9 +2767,6 @@
 							"eq": "kingdee"
 						}
 					}
-				},
-				"source_updated_at": {
-					"kind": "instant"
 				}
 			},
 			"indexes": [
@@ -2970,202 +2790,6 @@
 				}
 			],
 			"record_label": "record.reference",
-			"unique": [
-				{
-					"fields": [
-						"source",
-						"external_code"
-					],
-					"import_key": true,
-					"name": "natural_key"
-				},
-				{
-					"fields": [
-						"order",
-						"reference"
-					],
-					"name": "one_source_receipt_per_order"
-				}
-			]
-		},
-		"source_purchase_lines": {
-			"audit": true,
-			"check": {
-				"invoice_no_order_reference": {
-					"or": [
-						{
-							"kind": {
-								"eq": "receipt"
-							}
-						},
-						{
-							"order_reference": {
-								"is_null": true
-							}
-						}
-					]
-				},
-				"receipt_no_payable": {
-					"or": [
-						{
-							"kind": {
-								"eq": "invoice"
-							}
-						},
-						{
-							"billed_amount": {
-								"is_null": true
-							},
-							"due_on": {
-								"is_null": true
-							},
-							"open_amount": {
-								"is_null": true
-							},
-							"paid_on": {
-								"is_null": true
-							}
-						}
-					]
-				}
-			},
-			"fields": {
-				"active": {
-					"default": true,
-					"kind": "bool"
-				},
-				"billed_amount": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"business_on": {
-					"kind": "date"
-				},
-				"currency": {
-					"kind": "currency"
-				},
-				"due_on": {
-					"hidden": true,
-					"kind": "date",
-					"optional": true
-				},
-				"external_code": {
-					"kind": "text"
-				},
-				"kind": {
-					"kind": "enum",
-					"values": [
-						"receipt",
-						"invoice"
-					]
-				},
-				"lot_number": {
-					"kind": "text",
-					"optional": true
-				},
-				"net_amount": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"open_amount": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"order_reference": {
-					"kind": "text",
-					"optional": true
-				},
-				"paid_on": {
-					"kind": "date",
-					"optional": true
-				},
-				"product_code": {
-					"kind": "text"
-				},
-				"product_name": {
-					"kind": "text",
-					"optional": true
-				},
-				"quantity": {
-					"kind": "decimal",
-					"scale": 3
-				},
-				"reference": {
-					"kind": "text"
-				},
-				"source": {
-					"kind": "ref",
-					"to": "sys_integration",
-					"where": {
-						"integration": {
-							"eq": "kingdee"
-						}
-					}
-				},
-				"source_updated_at": {
-					"kind": "instant"
-				},
-				"supplier_code": {
-					"kind": "text",
-					"optional": true
-				},
-				"supplier_name": {
-					"kind": "text",
-					"optional": true
-				},
-				"tax_amount": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"unit": {
-					"kind": "text"
-				},
-				"upstream": {
-					"kind": "text",
-					"optional": true
-				},
-				"warehouse_code": {
-					"kind": "text",
-					"optional": true
-				}
-			},
-			"indexes": [
-				{
-					"on": [
-						"lot_number",
-						"active",
-						"kind"
-					]
-				},
-				{
-					"on": [
-						"source",
-						"product_code",
-						"lot_number"
-					]
-				},
-				{
-					"on": [
-						"source",
-						"kind",
-						"reference"
-					]
-				}
-			],
-			"record_label": "record.reference",
-			"search": {
-				"text": [
-					"reference",
-					"supplier_name",
-					"product_name",
-					"lot_number",
-					"order_reference"
-				]
-			},
 			"unique": [
 				{
 					"fields": [
@@ -3361,402 +2985,6 @@
 				}
 			]
 		},
-		"source_receivables": {
-			"audit": true,
-			"fields": {
-				"currency": {
-					"kind": "currency"
-				},
-				"entries": {
-					"kind": "json",
-					"shape": {
-						"kind": "json",
-						"many": true,
-						"shape": {
-							"fields": {
-								"business_on": {
-									"kind": "date"
-								},
-								"contact_id": {
-									"kind": "text"
-								},
-								"customer": {
-									"kind": "text"
-								},
-								"customer_id": {
-									"kind": "text"
-								},
-								"delivered_on": {
-									"kind": "date",
-									"optional": true
-								},
-								"due_on": {
-									"kind": "date",
-									"optional": true
-								},
-								"kind": {
-									"kind": "enum",
-									"values": [
-										"invoice",
-										"receipt"
-									]
-								},
-								"kingdee_due_on": {
-									"kind": "date",
-									"optional": true
-								},
-								"linked_contact_id": {
-									"kind": "text",
-									"optional": true
-								},
-								"offsets": {
-									"fields": {
-										"amount": {
-											"kind": "text"
-										},
-										"on": {
-											"kind": "date"
-										},
-										"target_contact_id": {
-											"kind": "text"
-										}
-									},
-									"kind": "object",
-									"many": true,
-									"optional": true
-								},
-								"order_number": {
-									"kind": "text",
-									"optional": true
-								},
-								"reference": {
-									"kind": "text"
-								},
-								"remaining": {
-									"kind": "text"
-								},
-								"settlement": {
-									"kind": "text",
-									"optional": true
-								},
-								"settlements": {
-									"fields": {
-										"amount": {
-											"kind": "text"
-										},
-										"on": {
-											"kind": "date"
-										}
-									},
-									"kind": "object",
-									"many": true
-								},
-								"standalone": {
-									"kind": "bool",
-									"optional": true
-								}
-							},
-							"kind": "object"
-						}
-					}
-				},
-				"observed_at": {
-					"kind": "instant"
-				},
-				"recent_entries": {
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"kind": "json",
-						"many": true,
-						"shape": {
-							"fields": {
-								"business_on": {
-									"kind": "date"
-								},
-								"contact_id": {
-									"kind": "text"
-								},
-								"customer": {
-									"kind": "text"
-								},
-								"customer_id": {
-									"kind": "text"
-								},
-								"delivered_on": {
-									"kind": "date",
-									"optional": true
-								},
-								"due_on": {
-									"kind": "date",
-									"optional": true
-								},
-								"kind": {
-									"kind": "enum",
-									"values": [
-										"invoice",
-										"receipt"
-									]
-								},
-								"kingdee_due_on": {
-									"kind": "date",
-									"optional": true
-								},
-								"linked_contact_id": {
-									"kind": "text",
-									"optional": true
-								},
-								"offsets": {
-									"fields": {
-										"amount": {
-											"kind": "text"
-										},
-										"on": {
-											"kind": "date"
-										},
-										"target_contact_id": {
-											"kind": "text"
-										}
-									},
-									"kind": "object",
-									"many": true,
-									"optional": true
-								},
-								"order_number": {
-									"kind": "text",
-									"optional": true
-								},
-								"reference": {
-									"kind": "text"
-								},
-								"remaining": {
-									"kind": "text"
-								},
-								"settlement": {
-									"kind": "text",
-									"optional": true
-								},
-								"settlements": {
-									"fields": {
-										"amount": {
-											"kind": "text"
-										},
-										"on": {
-											"kind": "date"
-										}
-									},
-									"kind": "object",
-									"many": true
-								},
-								"standalone": {
-									"kind": "bool",
-									"optional": true
-								}
-							},
-							"kind": "object"
-						}
-					}
-				},
-				"recent_since": {
-					"kind": "date",
-					"optional": true
-				},
-				"shard": {
-					"default": 0,
-					"kind": "int"
-				},
-				"shard_count": {
-					"default": 1,
-					"kind": "int",
-					"min": 1
-				},
-				"source": {
-					"kind": "ref",
-					"to": "sys_integration",
-					"where": {
-						"integration": {
-							"eq": "kingdee"
-						}
-					}
-				}
-			},
-			"record_label": "record.source.name",
-			"unique": [
-				{
-					"fields": [
-						"source",
-						"shard"
-					],
-					"import_key": true,
-					"name": "one_per_source"
-				}
-			]
-		},
-		"source_sales_lines": {
-			"audit": true,
-			"fields": {
-				"active": {
-					"default": true,
-					"kind": "bool"
-				},
-				"booked_cost": {
-					"kind": "decimal",
-					"optional": true,
-					"scale": 10
-				},
-				"booked_cost_currency": {
-					"kind": "currency",
-					"optional": true
-				},
-				"business_on": {
-					"kind": "date"
-				},
-				"currency": {
-					"kind": "currency"
-				},
-				"external_code": {
-					"kind": "text"
-				},
-				"freight": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"kind": {
-					"kind": "enum",
-					"values": [
-						"shipment",
-						"return",
-						"invoice_only",
-						"invoice"
-					]
-				},
-				"lot_number": {
-					"kind": "text",
-					"optional": true
-				},
-				"net_amount": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"order": {
-					"inverse": "source_sales_lines",
-					"kind": "ref",
-					"optional": true,
-					"to": "orders"
-				},
-				"order_line": {
-					"hidden": true,
-					"kind": "text",
-					"optional": true
-				},
-				"quantity": {
-					"kind": "decimal",
-					"scale": 3
-				},
-				"reference": {
-					"kind": "text"
-				},
-				"source": {
-					"kind": "ref",
-					"to": "sys_integration",
-					"where": {
-						"integration": {
-							"eq": "kingdee"
-						}
-					}
-				},
-				"source_dimensions": {
-					"hidden": true,
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"fields": {
-							"customer": {
-								"kind": "text",
-								"optional": true
-							},
-							"customer_id": {
-								"kind": "text",
-								"optional": true
-							},
-							"customer_region": {
-								"kind": "text",
-								"optional": true
-							},
-							"employee": {
-								"kind": "text",
-								"optional": true
-							},
-							"employee_id": {
-								"kind": "text",
-								"optional": true
-							},
-							"product": {
-								"kind": "text",
-								"optional": true
-							},
-							"product_category": {
-								"kind": "text",
-								"optional": true
-							},
-							"product_code": {
-								"kind": "text",
-								"optional": true
-							}
-						},
-						"kind": "object"
-					}
-				},
-				"source_updated_at": {
-					"kind": "instant"
-				},
-				"tax_amount": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"unit": {
-					"kind": "text"
-				},
-				"unit_cost": {
-					"kind": "decimal",
-					"optional": true,
-					"scale": 8
-				}
-			},
-			"indexes": [
-				{
-					"on": [
-						"active",
-						"kind",
-						"business_on"
-					]
-				},
-				{
-					"on": [
-						"order"
-					]
-				},
-				{
-					"on": [
-						"lot_number"
-					]
-				}
-			],
-			"record_label": "record.reference",
-			"unique": [
-				{
-					"fields": [
-						"source",
-						"external_code"
-					],
-					"import_key": true,
-					"name": "natural_key"
-				}
-			]
-		},
 		"source_stock_commitments": {
 			"audit": true,
 			"fields": {
@@ -3890,10 +3118,6 @@
 				"as_of": {
 					"kind": "instant"
 				},
-				"currency": {
-					"kind": "currency",
-					"optional": true
-				},
 				"external_code": {
 					"kind": "text"
 				},
@@ -3929,11 +3153,6 @@
 				"unit": {
 					"kind": "text",
 					"optional": true
-				},
-				"unit_cost": {
-					"kind": "decimal",
-					"optional": true,
-					"scale": 8
 				},
 				"warehouse": {
 					"kind": "ref",
@@ -5780,49 +4999,139 @@
 			"key": "text",
 			"record_label": "record.name"
 		},
-		"transactions": {
+		"trade_lines": {
 			"audit": true,
 			"fields": {
-				"credit_check": {
-					"kind": "enum",
-					"optional": true,
-					"values": [
-						"passed",
-						"failed",
-						"released",
-						"bypassed",
-						"unchecked"
-					]
-				},
-				"credit_check_detail": {
-					"kind": "text",
+				"cost": {
+					"currency": "cost_currency",
+					"kind": "money",
 					"optional": true
 				},
-				"credit_checked_at": {
-					"kind": "instant",
+				"cost_currency": {
+					"kind": "currency",
 					"optional": true
 				},
 				"currency": {
 					"kind": "currency"
 				},
-				"documents": {
-					"kind": "json",
+				"dated_on": {
+					"kind": "date"
+				},
+				"direction": {
+					"kind": "enum",
+					"values": [
+						"sales",
+						"purchasing"
+					]
+				},
+				"external_code": {
+					"hidden": true,
+					"kind": "text"
+				},
+				"kind": {
+					"kind": "enum",
+					"values": [
+						"delivery",
+						"invoice"
+					]
+				},
+				"lot_number": {
+					"kind": "text",
+					"optional": true
+				},
+				"margin": {
+					"currency": "cost_currency",
+					"kind": "money",
+					"optional": true
+				},
+				"net": {
+					"currency": "currency",
+					"kind": "money",
+					"optional": true
+				},
+				"order": {
+					"kind": "ref",
+					"on_delete": "set_null",
 					"optional": true,
-					"shape": {
-						"fields": {
-							"name": {
-								"kind": "text"
-							},
-							"sha256": {
-								"kind": "text"
-							},
-							"url": {
-								"kind": "text"
-							}
-						},
-						"kind": "object",
-						"many": true
+					"to": "orders"
+				},
+				"order_line": {
+					"hidden": true,
+					"kind": "text",
+					"optional": true
+				},
+				"party": {
+					"kind": "ref",
+					"optional": true,
+					"to": "parties"
+				},
+				"product": {
+					"kind": "ref",
+					"optional": true,
+					"to": "products"
+				},
+				"quantity": {
+					"kind": "decimal",
+					"scale": 3
+				},
+				"reference": {
+					"kind": "text"
+				},
+				"source": {
+					"kind": "ref",
+					"to": "sys_integration",
+					"where": {
+						"integration": {
+							"eq": "kingdee"
+						}
 					}
+				},
+				"tax": {
+					"currency": "currency",
+					"kind": "money",
+					"optional": true
+				},
+				"unit": {
+					"kind": "text"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"direction",
+						"kind",
+						"dated_on"
+					]
+				},
+				{
+					"on": [
+						"order"
+					]
+				}
+			],
+			"record_label": "record.reference",
+			"search": {
+				"text": [
+					"reference",
+					"lot_number"
+				]
+			},
+			"unique": [
+				{
+					"fields": [
+						"source",
+						"external_code"
+					],
+					"import_key": true,
+					"name": "natural_key"
+				}
+			]
+		},
+		"transactions": {
+			"audit": true,
+			"fields": {
+				"currency": {
+					"kind": "currency"
 				},
 				"due_on": {
 					"kind": "date",
@@ -5866,16 +5175,6 @@
 							},
 							"unit": {
 								"kind": "text"
-							},
-							"unit_cost": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 8
-							},
-							"unit_price": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 4
 							}
 						},
 						"kind": "object",
@@ -5905,10 +5204,6 @@
 							"eq": "kingdee"
 						}
 					}
-				},
-				"source_updated_at": {
-					"kind": "instant",
-					"optional": true
 				},
 				"status": {
 					"default": "issued",

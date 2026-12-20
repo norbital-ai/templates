@@ -61,14 +61,21 @@ export default policy({
 		brand_logistics: { read: true },
 		products: { read: true },
 		warehouses: { read: true },
-		stock_snapshots: { outputs: { availability: {} } },
+		stock_snapshots: { read: true },
 		credit_controls: { read: true },
 		stock_balance_history: { read: true },
 		credit_snapshots: { read: true },
 		credit_releases: {
 			read: { where: own, history: true },
 			update: {
-				fields: ['approval_status', 'route', 'proposed_limit', 'reason', 'ageing_note'],
+				fields: [
+					'approval_status',
+					'route',
+					'proposed_limit',
+					'reason',
+					'ageing_note',
+					'audit_asked_at'
+				],
 				verdict: function* (changes, ctx) {
 					const orderIds = changes.flatMap(({ before }) => (before.order ? [before.order] : []));
 					if (
@@ -176,7 +183,8 @@ export default policy({
 			update: { where: own, refuse: 'errors.sales_scope' }
 		},
 		source_payments: { read: { where: own, history: true } },
-		source_sales_lines: { outputs: { commercial: { where: own, history: true } } },
+		trade_lines: { outputs: { commercial: { where: own } } },
+		account_entries: { read: { where: own } },
 		user_profiles: {
 			read: { where: OWN_PROFILE, history: true },
 			create: {

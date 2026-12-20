@@ -1,22 +1,13 @@
 import { model } from '@norbital-ai/fuselage';
 
-/** What the daily checks have told people about and still holds, so nobody is told the same thing twice. */
+/** What the warnings have told people about and still holds, so nobody is told the same thing twice. */
 export default model('check_alerts', {
 	description: 'models.check_alerts.description',
 	record_label: "record.check + ' · ' + record.subject",
 	fields: {
 		check: {
 			kind: 'enum',
-			values: [
-				'reminder',
-				'short',
-				'reserved_short',
-				'unplaced',
-				'unreadable',
-				'lock_off',
-				'old_stock',
-				'old_money'
-			]
+			values: ['reminder', 'short', 'reserved_short', 'old_stock', 'old_money']
 		},
 		// a delivery, a product in a region, a row, a lot or an invoice, as its check names it
 		subject: { kind: 'text' },

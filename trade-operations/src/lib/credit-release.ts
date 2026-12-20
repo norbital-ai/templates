@@ -459,302 +459,63 @@ export function orderCreditAssessment(
 	};
 }
 
-const RELEASE_LOG_RE = /^销售出库 - (\S+) 由 (.+?) 授信通过信用检查$/;
-const BILL_NO_RE = /^[A-Za-z0-9._/-]{1,40}$/;
-
-export type ParsedReleaseLog = {
-	readonly logId: string;
-	readonly billNo: string;
-	readonly kisUser: string;
-	readonly releasedAt: string;
-};
-
-/** Parse a Kingdee `t_Log` `FFunctionID = 'XS100016'` credit-release audit entry. */
-export function parseKingdeeReleaseLog(entry: {
-	readonly log_id: string;
-	readonly description: string;
-	readonly logged_at: string;
-}): ParsedReleaseLog | null {
-	const match = RELEASE_LOG_RE.exec(entry.description.trim());
-	if (!match?.[1] || !match[2]) return null;
-	const billNo = match[1].trim();
-	const kisUser = match[2].trim();
-	if (!BILL_NO_RE.test(billNo) || !kisUser || !/^\d+$/.test(entry.log_id)) return null;
-	return { logId: entry.log_id, billNo, kisUser, releasedAt: entry.logged_at };
-}
-
 /** Advance-payment settlements (`款到` / `预付`) — helps Finance distinguish payment-pending vs credit-limit blocks. */
 export function isAdvanceSettlement(name: string | null | undefined): boolean {
 	if (!name) return false;
 	return name.startsWith('款到') || name.includes('预付');
 }
 
-export type OpenCreditRelease<O = string, D = string> = {
-	readonly external_code: string;
-	readonly delivery_fid: string;
-	readonly status: 'blocked' | 'approved';
-	readonly bill_amount: string | null;
-	readonly credit_limit: string | null;
-	readonly credit_days?: number | null;
-	readonly credit_used: string | null;
-	readonly over_limit: string | null;
-	readonly overdue_days: number | null;
-	readonly oldest_overdue_bill: string | null;
-	readonly block_reasons: readonly CreditBlockReason[] | null;
-	readonly source_oper_date: string | null;
-	readonly content_hash: string | null;
-	readonly approved_content_hash: string | null;
-	readonly audit_seen_at: string | null;
-	readonly order: O | null;
-	readonly delivery: D | null;
-	readonly settlement_name: string | null;
-	/** True when an approved one-time pass is using a temporary Kingdee ICCreditObject bump awaiting DO audit. */
-	readonly temp_bump_active?: boolean;
+/** Where a release stands, in one word: with its approvers, approved and not audited yet, or what it came to. */
+export const releaseStatus = <S extends string>(release: {
+	readonly source_status: S;
+	readonly approval_status: 'none' | 'approved';
+	readonly $approval?: unknown;
+}) =>
+	release.source_status !== 'blocked' || release.approval_status !== 'approved'
+		? release.source_status
+		: release.$approval === undefined
+			? ('approved' as const)
+			: ('awaiting' as const);
+
+/** A DO that Kingdee would refuse to audit, as Kingdee holds it now. */
+export type DeliveryNow =
+	| { readonly kind: 'void' }
+	| { readonly kind: 'audited'; readonly content_hash: string }
+	/** Its customer's credit cannot be worked out: whatever was said of it stands. */
+	| { readonly kind: 'unjudged' }
+	| { readonly kind: 'unaudited'; readonly content_hash: string; readonly blocked: boolean };
+/** Its release here, while it is open. */
+export type OpenRelease =
+	| { readonly state: 'blocked' }
+	| { readonly state: 'approved'; readonly approved_content_hash: string | null };
+export type ReleaseMove =
+	| 'none'
+	/** Open a release, or bring an open one to what Kingdee now says. */
+	| 'block'
+	/** It was changed after its approval and is still blocked: it needs another. */
+	| 'block_again'
+	/** It can be audited as it stands. */
+	| 'clear'
+	| 'withdraw'
+	/** It was audited as approved. */
+	| 'release'
+	/** It was audited without an approval here. */
+	| 'bypass';
+
+/**
+ * What becomes of a DO's release. Kingdee never says that it refused an audit, so a release is opened for a DO that is
+ * unaudited and that its settings would refuse; an audited DO closes the one it has, and never opens one.
+ */
+export const releaseMove = (open: OpenRelease | null, now: DeliveryNow): ReleaseMove => {
+	if (now.kind === 'unjudged') return 'none';
+	if (open === null) return now.kind === 'unaudited' && now.blocked ? 'block' : 'none';
+	if (now.kind === 'void') return 'withdraw';
+	const asApproved = open.state === 'approved' && open.approved_content_hash === now.content_hash;
+	if (now.kind === 'audited') return asApproved ? 'release' : 'bypass';
+	// an approval stands until the DO is audited, even once a raised limit lets it through
+	if (asApproved) return 'none';
+	return !now.blocked ? 'clear' : open.state === 'approved' ? 'block_again' : 'block';
 };
-
-export type OrgAuditObservation =
-	| { readonly fid: string; readonly over_limit: false }
-	| {
-			readonly fid: string;
-			readonly over_limit: true;
-			readonly credit_limit: string;
-			readonly credit_used: string;
-			readonly over_limit_amount: string | null;
-			readonly overdue_days: number | null;
-			readonly oldest_overdue_bill: string | null;
-			readonly block_reasons: readonly CreditBlockReason[];
-	  };
-
-export type BillCreditObservation<O = string, D = string> =
-	| { readonly kind: 'gone' }
-	| { readonly kind: 'undetectable'; readonly oper_date: string; readonly content_hash: string }
-	| {
-			readonly kind: 'audited';
-			readonly oper_date: string;
-			readonly content_hash: string;
-			readonly release: ParsedReleaseLog | null;
-			readonly org_audit?: OrgAuditObservation | null;
-	  }
-	| {
-			readonly kind: 'unaudited';
-			readonly oper_date: string;
-			readonly content_hash: string;
-			readonly bill_amount: string;
-			readonly credit_limit: string | null;
-			readonly credit_days?: number | null;
-			readonly credit_used: string | null;
-			readonly verdict: CreditBlockVerdict;
-			readonly order: O | null;
-			readonly delivery: D | null;
-			readonly settlement_name: string | null;
-	  };
-
-export type ReconcileAction<O = string, D = string> =
-	| { readonly op: 'none' }
-	| { readonly op: 'close'; readonly status: 'withdrawn' | 'cleared' | 'superseded' }
-	| {
-			readonly op: 'release';
-			readonly status: 'released' | 'bypassed';
-			readonly released_by: string;
-			readonly released_at: string;
-			readonly release_log_key: string;
-			readonly content_hash: string;
-			readonly source_oper_date: string;
-	  }
-	| { readonly op: 'mark_audit_seen'; readonly audit_seen_at: string }
-	| { readonly op: 'clear_audit_seen' }
-	| {
-			readonly op: 'refresh';
-			readonly bill_amount: string;
-			readonly credit_limit: string | null;
-			readonly credit_used: string | null;
-			readonly over_limit: string | null;
-			readonly overdue_days: number | null;
-			readonly oldest_overdue_bill: string | null;
-			readonly block_reasons: readonly CreditBlockReason[];
-			readonly source_oper_date: string;
-			readonly content_hash: string;
-			readonly order: O | null;
-			readonly delivery: D | null;
-			readonly settlement_name: string | null;
-			readonly audit_seen_at: null;
-	  }
-	| { readonly op: 'supersede_and_reopen' }
-	| { readonly op: 'open_blocked' }
-	| {
-			readonly op: 'open_bypass';
-			readonly released_by: string;
-			readonly released_at: string;
-			readonly release_log_key: string;
-	  };
-
-function sameReasons(
-	a: readonly CreditBlockReason[] | null,
-	b: readonly CreditBlockReason[]
-): boolean {
-	if (!a || a.length !== b.length) return false;
-	return a.every((item, index) => item === b[index]);
-}
-
-function sameDecimalOrNull(a: string | null, b: string | null): boolean {
-	if (a === null || b === null) return a === b;
-	return BigDecimal.equals(BigDecimal.fromStringUnsafe(a), BigDecimal.fromStringUnsafe(b));
-}
-
-/** Exhaustive reconciliation of one DO's open credit-release row against Kingdee's current state. */
-export function reconcileCreditRelease<O = string, D = string>(
-	open: OpenCreditRelease<O, D> | null,
-	observation: BillCreditObservation<O, D>,
-	observedAt: string
-): ReconcileAction<O, D> {
-	if (observation.kind === 'gone')
-		return open ? { op: 'close', status: 'withdrawn' } : { op: 'none' };
-
-	if (observation.kind === 'undetectable') {
-		if (
-			open?.status === 'approved' &&
-			(open.source_oper_date !== observation.oper_date ||
-				open.approved_content_hash !== observation.content_hash)
-		)
-			return { op: 'close', status: 'superseded' };
-		return { op: 'none' };
-	}
-
-	if (observation.kind === 'audited') {
-		const release = observation.release;
-		if (release) {
-			if (!open)
-				return {
-					op: 'open_bypass',
-					released_by: release.kisUser,
-					released_at: release.releasedAt,
-					release_log_key: release.logId
-				};
-			const validApproval =
-				open.status === 'approved' &&
-				open.approved_content_hash !== null &&
-				open.approved_content_hash === observation.content_hash;
-			return {
-				op: 'release',
-				status: validApproval ? 'released' : 'bypassed',
-				released_by: release.kisUser,
-				released_at: release.releasedAt,
-				release_log_key: release.logId,
-				content_hash: observation.content_hash,
-				source_oper_date: observation.oper_date
-			};
-		}
-		if (observation.org_audit) {
-			const releaseKey = `org:${observation.org_audit.fid}:${observation.oper_date.toLowerCase()}`;
-			if (!open) {
-				return observation.org_audit.over_limit
-					? {
-							op: 'open_bypass',
-							released_by: 'kingdee-audit',
-							released_at: observedAt,
-							release_log_key: releaseKey
-						}
-					: { op: 'none' };
-			}
-			const validApproval =
-				open.status === 'approved' &&
-				open.approved_content_hash !== null &&
-				open.approved_content_hash === observation.content_hash;
-			if (validApproval)
-				return {
-					op: 'release',
-					status: 'released',
-					released_by: 'kingdee-audit',
-					released_at: observedAt,
-					release_log_key: releaseKey,
-					content_hash: observation.content_hash,
-					source_oper_date: observation.oper_date
-				};
-			if (observation.org_audit.over_limit)
-				return {
-					op: 'release',
-					status: 'bypassed',
-					released_by: 'kingdee-audit',
-					released_at: observedAt,
-					release_log_key: releaseKey,
-					content_hash: observation.content_hash,
-					source_oper_date: observation.oper_date
-				};
-			return { op: 'close', status: 'cleared' };
-		}
-		if (!open) return { op: 'none' };
-		if (open.status === 'approved' && open.temp_bump_active) {
-			const validApproval =
-				open.approved_content_hash !== null &&
-				open.approved_content_hash === observation.content_hash;
-			return validApproval
-				? {
-						op: 'release',
-						status: 'released',
-						released_by: 'trade-ops-temp-bump',
-						released_at: observedAt,
-						release_log_key: `temp-bump:${open.delivery_fid}:${observation.oper_date.toLowerCase()}`,
-						content_hash: observation.content_hash,
-						source_oper_date: observation.oper_date
-					}
-				: { op: 'close', status: 'superseded' };
-		}
-		if (open.audit_seen_at === null) return { op: 'mark_audit_seen', audit_seen_at: observedAt };
-		return { op: 'close', status: 'cleared' };
-	}
-
-	// observation.kind === 'unaudited'
-	if (!open) return observation.verdict.blocked ? { op: 'open_blocked' } : { op: 'none' };
-
-	if (open.status === 'approved') {
-		const edited =
-			open.source_oper_date !== observation.oper_date ||
-			(open.approved_content_hash !== null &&
-				open.approved_content_hash !== observation.content_hash);
-		if (edited)
-			return observation.verdict.blocked
-				? { op: 'supersede_and_reopen' }
-				: { op: 'close', status: 'superseded' };
-		// While an approved temporary credit bump is active, passing credit control is expected until warehouse audits the DO.
-		if (!observation.verdict.blocked)
-			return open.temp_bump_active ? { op: 'none' } : { op: 'close', status: 'cleared' };
-		return open.audit_seen_at !== null ? { op: 'clear_audit_seen' } : { op: 'none' };
-	}
-
-	// open.status === 'blocked'
-	if (!observation.verdict.blocked) return { op: 'close', status: 'cleared' };
-	const changed =
-		!sameDecimalOrNull(open.bill_amount, observation.bill_amount) ||
-		!sameDecimalOrNull(open.credit_limit, observation.credit_limit) ||
-		!sameDecimalOrNull(open.credit_used, observation.credit_used) ||
-		!sameDecimalOrNull(open.over_limit, observation.verdict.over_limit) ||
-		open.overdue_days !== observation.verdict.overdue_days ||
-		open.oldest_overdue_bill !== observation.verdict.oldest_overdue_bill ||
-		!sameReasons(open.block_reasons, observation.verdict.reasons) ||
-		open.source_oper_date !== observation.oper_date ||
-		open.content_hash !== observation.content_hash ||
-		open.order !== observation.order ||
-		open.delivery !== observation.delivery ||
-		open.settlement_name !== observation.settlement_name ||
-		open.audit_seen_at !== null;
-	if (!changed) return { op: 'none' };
-	return {
-		op: 'refresh',
-		bill_amount: observation.bill_amount,
-		credit_limit: observation.credit_limit,
-		credit_used: observation.credit_used,
-		over_limit: observation.verdict.over_limit,
-		overdue_days: observation.verdict.overdue_days,
-		oldest_overdue_bill: observation.verdict.oldest_overdue_bill,
-		block_reasons: observation.verdict.reasons,
-		source_oper_date: observation.oper_date,
-		content_hash: observation.content_hash,
-		order: observation.order,
-		delivery: observation.delivery,
-		settlement_name: observation.settlement_name,
-		audit_seen_at: null
-	};
-}
 
 const sumLineAmounts = (lines: readonly CreditBillLine[]): string =>
 	fixedDecimal(BigDecimal.sumAll(lines.map((line) => BigDecimal.fromStringUnsafe(line.amount))), 2);

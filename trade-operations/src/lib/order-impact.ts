@@ -4,7 +4,7 @@
 // It is one function of two things, and keeps nothing: what is committed, and the order as it stands now. The order as it
 // stands now is the committed one, or what its form would leave of it. So however many changes came since it was last
 // worked out, working it out once gives the same as working it out after each; and what a form shows before its save is
-// what the saved order shows after it. `.agent/rfcs/0008-proof.lean`, part 3, proves both.
+// what the saved order shows after it. `docs/0008-proof.lean`, part 3, proves both.
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
 import { impact, project, type Delivery, type OpenLine } from './projection.js';

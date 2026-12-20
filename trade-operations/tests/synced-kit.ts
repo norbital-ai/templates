@@ -1,7 +1,7 @@
 import { Array, Effect, Schema } from 'effect';
 import type { Authority, Json } from '@norbital-ai/fuselage/engine';
 import { randomUUID } from 'node:crypto';
-import { type T } from './kit.js';
+import { confirm as linkToKingdee, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
 import type { Id } from '@norbital-ai/fuselage';
 /** A committed sync page's record of `model`, by the remote identity its first row named. */
@@ -30,7 +30,7 @@ const remote = {
 	warehouses: 'external_code',
 	stock_snapshots: 'external_code',
 	credit_snapshots: 'external_code',
-	source_sales_lines: 'external_code',
+	trade_lines: 'external_code',
 	transactions: 'erp_id',
 	source_payments: 'external_code'
 } as const;
@@ -119,13 +119,7 @@ export const sourceTransaction = Effect.fnUntraced(function* (
 		issued_on: '2026-08-01',
 		due_on: '2026-08-10',
 		total: '21.80',
-		source_updated_at: '2026-10-10T00:00:00Z',
-		items: [
-			{ order_line_id: own.line, product_name: 'Resin A', unit: 'kg', quantity, unit_price: '2' }
-		],
-		documents: [
-			{ name: `${kind}.pdf`, url: `https://example.test/${kind}.pdf`, sha256: 'a'.repeat(64) }
-		],
+		items: [{ order_line_id: own.line, product_name: 'Resin A', unit: 'kg', quantity }],
 		...overrides
 	};
 	return {
@@ -150,7 +144,6 @@ export const sourcePayment = Effect.fnUntraced(function* (
 		amount,
 		currency: parent.input.currency,
 		settled_on: '2026-10-09',
-		source_updated_at: '2026-10-10T00:00:00Z',
 		active: true,
 		...overrides
 	};
@@ -159,3 +152,82 @@ export const sourcePayment = Effect.fnUntraced(function* (
 		input
 	};
 });
+/** One line of an order as Kingdee's read writes it: the whole row, with what differs. */
+export const fromKingdee = (
+	t: T,
+	order: Id<'orders'>,
+	over: Readonly<Record<string, string | boolean>>
+) =>
+	Effect.gen(function* () {
+		const { order_lines } = yield* (yield* t.as(t.admin)).query({
+			order_lines: { where: { order: { eq: order } }, limit: 1 }
+		});
+		const [line] = order_lines.rows;
+		if (!line) throw new Error('Expected one line');
+		yield* t.syncs.write('order_lines.sync.kingdee', [
+			{
+				order,
+				line_key: line.line_key,
+				source_entry_id: '1',
+				shipped_quantity: line.shipped_quantity,
+				quantity: line.quantity,
+				unit_price: line.unit_price,
+				discount_pct: line.discount_pct,
+				tax_rate: line.tax_rate,
+				product_code: line.product_code,
+				product_name: line.product_name,
+				product_spec: line.product_spec,
+				unit: line.unit,
+				currency: line.currency,
+				net: line.net,
+				tax: line.tax,
+				total: line.total,
+				floor_net: line.floor_net,
+				floor_on: line.floor_on,
+				...over
+			}
+		]);
+	});
+/** The order as Kingdee's read finds it there. */
+export const inKingdee = (
+	t: T,
+	order: Id<'orders'>,
+	over: Parameters<typeof kingdeeOrder>[2] = {}
+) =>
+	Effect.gen(function* () {
+		const { orders } = yield* (yield* t.as(t.admin)).query({
+			orders: { where: { id: { eq: order } }, fields: ['linked', 'source_order_key'], limit: 1 }
+		});
+		if (!orders.rows[0]?.linked) yield* linkToKingdee(t, order);
+		const { orders: linked } = yield* (yield* t.as(t.admin)).query({
+			orders: { where: { id: { eq: order } }, fields: ['source_order_key'], limit: 1 }
+		});
+		yield* kingdeeOrder(t, linked.rows[0]?.source_order_key ?? '', over);
+	});
+const kingdeeOrder = (
+	t: T,
+	source_order_key: string,
+	over: {
+		readonly fid?: string;
+		readonly status?: 'draft' | 'issued' | 'void';
+		readonly closed?: boolean;
+		readonly owner?: string;
+	}
+) => {
+	const { fid = '9001', status = 'issued', closed = false, owner } = over;
+	return t.syncs.write('orders.sync.kingdee', [
+		{
+			source_order_key,
+			...(owner === undefined ? {} : { owner }),
+			kingdee: {
+				fid,
+				reference: `SO-${fid}`,
+				version: '000',
+				status,
+				closed,
+				owner_verified: true,
+				exchange_rate: '1'
+			}
+		}
+	]);
+};

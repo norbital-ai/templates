@@ -3,7 +3,6 @@ import { sourceState, SourceUnavailable } from './polling.js';
 import {
 	kingdeeConfiguration,
 	orderSetup,
-	kingdeeDeliveryCostAccount,
 	kingdeeInvoiceAnalysisAccount,
 	kingdeePayablesAccount,
 	kingdeePurchaseAccount,
@@ -15,22 +14,22 @@ import {
 } from './configuration.js';
 import {
 	kingdeeCreditAccount,
-	kingdeeCreditPolicy,
+	kingdeeOrgCreditPolicy,
 	kingdeeCreditPolicyOf
 } from './configuration.js';
 import { testCreditLimitWrite } from './credit-limit-write.js';
 import { testCreditReleaseSource } from './credit-release-source.js';
 import { testCreditSource } from './credit-source.js';
-import { invoiceAnalysisProjection } from './invoice-analysis.js';
-import { testPayables } from './payables.js';
 import { testPurchaseListing } from './purchase-listing.js';
-import { testPurchases } from './purchases.js';
-import { testReceivables } from './receivables.js';
+import { testAccounts } from './accounts.js';
+import { directionsOf } from './bills.js';
+import { testDocuments } from './documents.js';
+import { testPayments } from './payments.js';
 import { bindings } from './source-bindings.js';
 import { testStockDays } from './stock-days.js';
+import { testTradeLines } from './trade-lines.js';
 import { testStockCommitments } from './stock-commitments.js';
 import { testStockLotCosts } from './stock-lot-costs.js';
-import { testDeliveryCosts } from './order-source.js';
 import { sourcePage, WRONG_ACCOUNT } from './sql.js';
 import { testDirectApproveOrder } from './submission.js';
 
@@ -60,8 +59,15 @@ export default integration('kingdee', {
 						'Credit requires a supported KIS credit policy, CNY and a verified account identity'
 				});
 			yield* testCreditSource(ctx, account, policy);
-			if (policy === kingdeeCreditPolicy) yield* testCreditReleaseSource(ctx, account);
+			yield* testCreditReleaseSource(
+				ctx,
+				account,
+				policy === kingdeeOrgCreditPolicy ? 'card' : 'table'
+			);
 		}
+		const directions = directionsOf(ctx.configuration);
+		yield* testDocuments(ctx, directions);
+		yield* testPayments(ctx, directions);
 		for (const source of Object.values(bindings)) {
 			const state = yield* sourceState(ctx, source);
 			if (
@@ -98,18 +104,11 @@ export default integration('kingdee', {
 		}
 		if (ctx.configuration.invoiceAnalysisAccount?.trim()) {
 			const account = kingdeeInvoiceAnalysisAccount(ctx.configuration);
-			const state = yield* sourceState(ctx, invoiceAnalysisProjection);
-			if (account === null || state.account !== account)
-				return yield* new SourceUnavailable({ reason: WRONG_ACCOUNT });
-			yield* sourcePage(ctx, invoiceAnalysisProjection, { limit: 0, account });
-		}
-		if (ctx.configuration.purchaseAccount?.trim()) {
-			const account = kingdeePurchaseAccount(ctx.configuration);
 			if (account === null)
 				return yield* new SourceUnavailable({
-					reason: 'Purchase documents require a verified account identity'
+					reason: 'Delivery and invoice lines require a verified account identity'
 				});
-			yield* testPurchases(ctx, account);
+			yield* testTradeLines(ctx, account);
 		}
 		if (ctx.configuration.purchaseListingAccount?.trim()) {
 			const account = kingdeePurchaseListingAccount(ctx.configuration);
@@ -125,7 +124,7 @@ export default integration('kingdee', {
 				return yield* new SourceUnavailable({
 					reason: 'Receivables aging requires a verified account identity'
 				});
-			yield* testReceivables(ctx, account);
+			yield* testAccounts(ctx, 'sales', account);
 		}
 		if (ctx.configuration.payablesAccount?.trim()) {
 			const account = kingdeePayablesAccount(ctx.configuration);
@@ -133,7 +132,7 @@ export default integration('kingdee', {
 				return yield* new SourceUnavailable({
 					reason: 'Payables aging requires a verified account identity'
 				});
-			yield* testPayables(ctx, account, ctx.configuration.baseCurrency);
+			yield* testAccounts(ctx, 'purchasing', account);
 		}
 		if (ctx.configuration.stockAvailabilityAccount?.trim()) {
 			const account = kingdeeStockAvailabilityAccount(ctx.configuration);
@@ -151,14 +150,6 @@ export default integration('kingdee', {
 					reason: 'Purchase lot costs require a verified account identity'
 				});
 			yield* testStockLotCosts(ctx, account);
-		}
-		if (ctx.configuration.deliveryCostAccount?.trim()) {
-			const account = kingdeeDeliveryCostAccount(ctx.configuration);
-			if (account === null)
-				return yield* new SourceUnavailable({
-					reason: 'Booked delivery cost requires a verified account identity'
-				});
-			yield* testDeliveryCosts(ctx, account);
 		}
 	}
 });

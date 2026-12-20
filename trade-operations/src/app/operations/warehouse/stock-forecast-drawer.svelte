@@ -26,20 +26,24 @@
 	import {
 		PICKED_ROW,
 		flagText,
+		orderInAll,
+		orderTotalsFor,
 		reservationActions,
 		shownText,
 		shownUnit,
 		type ReservationKind
 	} from '../../../lib/cover.js';
 	import {
+		closingOn,
 		firstShort,
+		leftBy,
 		project,
 		supplyPoints,
 		toBuyBy,
 		type Delivery
 	} from '../../../lib/projection.js';
 	import { knownThrough } from '../../../lib/past-orders.js';
-	import { addDays } from '../../../lib/quantities.js';
+	import { addDays, toBaseQty } from '../../../lib/quantities.js';
 	import { qtyToDisplay } from '../../../lib/unit-display.js';
 	import type { ProductStock, StockFigures } from '../../../lib/stock-availability.js';
 	import CoverAnswer from '../../../lib/ui/cover-answer.svelte';
@@ -48,6 +52,7 @@
 	} from '../../../lib/ui/reservation-dialog.svelte';
 	import DeliveryActions from '../../../lib/ui/delivery-actions.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
+	import DayTotals from './day-totals.svelte';
 	import PastDay from './past-day.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
 
@@ -264,14 +269,49 @@
 					a.index - b.index
 			)
 			.map(({ row }) => row);
+		// what is late counts for nothing until it has a new date, so it comes first; a past day tells its own
+		const late = projection.uncounted.map(({ line }) => ({
+			$id: line.lineId,
+			day: line.date ?? today,
+			arrival: line.direction === 'purchasing',
+			held: false,
+			...lineOf({ line }),
+			quantity: `${line.direction === 'sales' ? '−' : '+'}${fmt(unit ? toBaseQty(line.openQty, line.unit, unit) : null)}`,
+			left: '—',
+			short: false,
+			flags: line.date === null ? (['no_date'] as const) : []
+		}));
 		// what is reserved is always listed: whoever asks for goods looks for who holds them
 		return [
+			...late,
 			...held.map((delivery) => of(delivery, true)),
 			// a day picked on the timeline may lie further ahead
 			...walked.filter((row) => selectedDate !== null || row.day <= until)
 		].filter((row) => selectedDate === null || row.day === selectedDate);
 	});
 	type SheetRow = (typeof rows)[number];
+	const totals = $derived(
+		orderTotalsFor(ctx, [...new Set(rows.flatMap(({ orderId }) => orderId ?? []))])
+	);
+	const totalOf = $derived(new Map(totals?.current?.orders.rows.map((order) => [order.id, order])));
+	const shownRows = $derived(
+		rows.map((row) => ({
+			...row,
+			...orderInAll(ctx, row.orderId === null ? undefined : totalOf.get(row.orderId))
+		}))
+	);
+	/** What is there at the end of a day: in stock on one that has passed, left by the projection from today on. */
+	const balance = (on: PlainDate) =>
+		on < today
+			? closingOn(historyRead?.current?.stock_balance_history.rows ?? [], on, {
+					unit,
+					known_through: knownThrough(product.parts.days_read_at, ctx.tz)
+				})
+			: leftBy(projection, on);
+	/** A picked day from today on. */
+	const nextDay = $derived(
+		selectedDate !== null && selectedDate >= today ? PlainDate.parse(selectedDate) : undefined
+	);
 
 	/** The row whose actions stand at the foot of the sheet. */
 	let pickedId = $state<string | null>(null);
@@ -284,27 +324,33 @@
 		if (row.orderId) open_record('orders', row.orderId);
 	};
 	const inUnit = (text: string) => (unitName ? `${text} (${unitName})` : text);
-	const columns = $derived<readonly Col<SheetRow>[]>([
+	const columns = $derived<readonly Col<(typeof shownRows)[number]>[]>([
 		{ field: 'orderNumber', label: ctx.t('stock.forecast.col_order'), cell: orderCell },
-		{ field: 'date', label: ctx.t('stock.forecast.col_date'), cell: dateCell },
+		{
+			field: 'held',
+			card_label: ctx.t('cover.answer.label'),
+			label: ctx.t('cover.answer.label'),
+			cell: answerCell
+		},
 		{
 			field: 'quantity',
-			label: inUnit(ctx.t('stock.forecast.col_delta')),
+			label: inUnit(ctx.t('cover.column.quantity')),
 			align: 'end',
 			cell: deltaCell
 		},
+		{
+			field: 'order_total',
+			label: ctx.t('plan.day.order_total'),
+			kind: { kind: 'text', optional: true },
+			align: 'end'
+		},
+		{ field: 'date', label: ctx.t('stock.forecast.col_date'), cell: dateCell },
 		{
 			field: 'left',
 			hide: 'narrow',
 			label: inUnit(ctx.t('stock.forecast.col_left')),
 			align: 'end',
 			cell: leftCell
-		},
-		{
-			field: 'held',
-			card_label: ctx.t('cover.answer.label'),
-			label: ctx.t('cover.answer.label'),
-			cell: answerCell
 		}
 	]);
 </script>
@@ -333,10 +379,13 @@
 	</span>
 {/snippet}
 
-{#snippet orderCell({ row }: { row: SheetRow })}
+{#snippet orderCell({ row }: { row: (typeof shownRows)[number] })}
 	<span class="font-medium tabular-nums">{row.orderNumber}</span>
 	{#if row.batchLabel}
 		<span class="ms-1 text-xs text-muted-foreground">({row.batchLabel})</span>
+	{/if}
+	{#if row.order_items}
+		<span class="ms-1 text-xs text-muted-foreground">{row.order_items}</span>
 	{/if}
 	{#if row.ownerName}
 		<span class="ms-1 text-xs text-muted-foreground">{row.ownerName}</span>
@@ -355,6 +404,10 @@
 	{@const answer = answerOf(row)}
 	{#if answer}
 		<CoverAnswer {ctx} {answer} {unit} />
+	{:else if row.date !== null && row.date < today}
+		<Badge inline variant="destructive">
+			{ctx.t(row.arrival ? 'plan.risk.overdue_purchase' : 'plan.risk.overdue_sale')}
+		</Badge>
 	{/if}
 {/snippet}
 
@@ -503,13 +556,32 @@
 {/snippet}
 {#snippet movements()}
 	{#if pastDay}
-		<PastDay {ctx} product={product.$id} on={pastDay} controls={pickedDay} on_leave={on_close} />
+		<PastDay {ctx} {product} on={pastDay} {balance} controls={pickedDay} on_leave={on_close} />
+	{:else if nextDay}
+		<Stack size="fill" gap="sm">
+			<DayTotals
+				{ctx}
+				{unit}
+				before={balance(addDays(nextDay, -1))}
+				out={BigDecimal.sumAll(
+					projection.deliveries.flatMap((one) => (one.day === nextDay ? [one.open] : []))
+				)}
+				in={BigDecimal.sumAll(
+					projection.arrivals.flatMap((one) => (one.day === nextDay ? [one.quantity] : []))
+				)}
+				after={balance(nextDay)}
+				affected={projection.deliveries.filter(
+					({ day: on, answer }) => on >= nextDay && answer.kind === 'short'
+				).length}
+			/>
+			{@render planned()}
+		</Stack>
 	{:else}{@render planned()}{/if}
 {/snippet}
 {#snippet planned()}
 	<Table
 		{ctx}
-		of={rows}
+		of={shownRows}
 		key="stock_forecast_movements"
 		{columns}
 		on_open={(row) => {

@@ -32,6 +32,7 @@ export type Synced =
 	| 'orders'
 	| 'order_groups'
 	| 'order_lines'
+	| 'order_amendments'
 	| 'parties'
 	| 'products'
 	| 'warehouses'
@@ -46,9 +47,8 @@ export type Synced =
 	| 'credit_releases'
 	| 'transactions'
 	| 'source_payments'
-	| 'source_sales_lines'
-	| 'source_receivables'
-	| 'source_payables'
+	| 'trade_lines'
+	| 'account_entries'
 	| 'source_purchase_orders';
 export const workspace = Effect.fnUntraced(function* <P extends TestPorts = never>(
 	over: Omit<Extract<TestOptions<P>, { root: string }>, 'root'> & {

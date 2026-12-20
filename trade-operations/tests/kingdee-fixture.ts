@@ -50,6 +50,10 @@ export function kingdeeCatalogue(name = 'Kingdee'): KingdeeRecords {
 				customer_deleted: 0,
 				customer_address: null,
 				customer_phone: null,
+				customer_mobile: null,
+				supplier_address: null,
+				supplier_phone: null,
+				supplier_mobile: null,
 				supplier_name: null,
 				supplier_deleted: null
 			},
@@ -63,6 +67,10 @@ export function kingdeeCatalogue(name = 'Kingdee'): KingdeeRecords {
 				customer_deleted: null,
 				customer_address: null,
 				customer_phone: null,
+				customer_mobile: null,
+				supplier_address: null,
+				supplier_phone: null,
+				supplier_mobile: null,
 				supplier_name: `${name} supplier`,
 				supplier_deleted: 0
 			}
@@ -116,14 +124,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 		SEOrderEntry: [],
 		POOrder: [],
 		POOrderEntry: [],
-		ICOrderAlter: [],
-		ICStockBill: [],
-		ICStockBillEntry: [],
-		t_rp_CheckEntry: [],
-		ICSale: [],
-		ICSaleEntry: [],
-		ICPurchase: [],
-		ICPurchaseEntry: []
+		ICOrderAlter: []
 	};
 	const state: {
 		unreachable: number;
@@ -147,22 +148,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 				]);
 				if (stamps.get(fid)?.image !== image) stamps.set(fid, { image, version: ++clock });
 			}
-		// a document that moves is followed to its order; here any document change names every order
-		const image = JSON.stringify(
-			[
-				'ICStockBill',
-				'ICStockBillEntry',
-				'ICSale',
-				'ICSaleEntry',
-				'ICPurchase',
-				'ICPurchaseEntry',
-				't_rp_CheckEntry'
-			].map((name) => tables[name] ?? [])
-		);
-		if (documents.image !== image) documents = { image, version: ++clock };
 		return clock + 1;
 	};
-	let documents = { image: '', version: 0 };
 	let reinserted = 0;
 	const receipt = (remote: string, hash: string) => {
 		if (state.loseNextReceipt) {
@@ -229,10 +216,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 						]
 					};
 				}
-				if (statement.includes('kingdee-credit-release-test')) return { rows: [] };
-				if (statement.includes('kingdee-credit-release-log-'))
-					return { rows: [{ max_log_id: '0', entries: '[]' }] };
-				if (statement.includes('kingdee-credit-release-bills')) return { rows: [{ bills: '[]' }] };
+				// a DO approved for release is audited as asked
+				if (statement.includes('kingdee-delivery-audit')) return { rows: [{ outcome: 'audited' }] };
 				if (statement.includes('kingdee-credit-release')) {
 					const empty =
 						'{"today":"2026-10-10","options":[],"fields":[],"unaudited":[],"customers":[],"watched":[]}';
@@ -259,41 +244,9 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							}
 						]
 					};
-				if (statement.includes('kingdee-document-window')) {
-					const version = hex(documents.version);
-					const movedOrders =
-						version >= string(args.from, 'window start') && version < string(args.to, 'window end')
-							? ['sales', 'purchasing'].flatMap((direction) =>
-									statement.includes(`'${direction}' AS direction`)
-										? (tables[direction === 'sales' ? 'SEOrder' : 'POOrder'] ?? []).map((row) => ({
-												direction,
-												__key: direction[0] + String(row.__key),
-												fid: String(row.fid)
-											}))
-										: []
-								)
-							: [];
-					// Watch-list arm: a watched draft DO that vanished (deleted or cancelled) wakes its order.
-					const watchedXml = typeof args.ids === 'string' ? args.ids : '';
-					const missingWatched = [...watchedXml.matchAll(/<r\s+([^>]*)\/>/g)].flatMap((match) => {
-						const attrs = attributes(match[1] ?? '');
-						const live = (tables.ICStockBill ?? []).some(
-							(row) => String(row.fid) === attrs.f && !row.cancelled
-						);
-						return !live && attrs.d && attrs.o
-							? [{ direction: attrs.d, __key: padded(attrs.o), fid: attrs.o }]
-							: [];
-					});
-					const combined = new Map<string, SqlRow>();
-					for (const row of [...movedOrders, ...missingWatched])
-						combined.set(`${row.direction}:${row.fid}`, row);
-					return {
-						rows: [...combined.values()]
-							.filter((row) => String(row.__key) > string(args.after, 'window continuation'))
-							.sort((a, b) => String(a.__key).localeCompare(String(b.__key)))
-							.slice(0, Number(/TOP (\d+)/.exec(statement)?.[1] ?? 1000))
-					};
-				}
+				// this Kingdee holds no delivery, invoice or payment
+				if (/kingdee-(?:documents|payments)-checkpoint/.test(statement))
+					return { rows: [{ __key: 'none', months: '[]' }] };
 				if (statement.includes('kingdee-order-window')) {
 					const from = string(args.from, 'window start'),
 						to = string(args.to, 'window end'),
@@ -744,25 +697,6 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					for (const [key, value] of Object.entries(args))
 						if (/^k\d+$/.test(key)) ids.add(string(value, 'order key'));
 					const after = string(args.after, 'native continuation');
-					if (statement.includes('kingdee-document-headers')) {
-						const sourceType = /WHERE line\.FSourceTranType=(\d+)/.exec(statement)?.[1];
-						if (!sourceType) throw new Error('Expected native document source type');
-						const fids = new Set(
-							tables[table]
-								.filter((row) => row.source_type === sourceType && ids.has(String(row.source_fid)))
-								.map((row) => String(row.fid))
-						);
-						return {
-							rows: [...fids]
-								.map((fid) => {
-									const head = tables[table.replace(/Entry$/, '')]?.find((row) => row.fid === fid);
-									return { ...head, __key: padded(fid), fid, header_id: head?.fid ?? null };
-								})
-								.filter((row) => row.__key > after)
-								.sort((a, b) => a.__key.localeCompare(b.__key))
-								.slice(0, 1000)
-						};
-					}
 					return {
 						rows: tables[table]
 							.filter((row) => {

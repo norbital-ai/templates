@@ -1,6 +1,8 @@
 import { expect, it as test } from '@effect/vitest';
 import { BigDecimal, Effect, Schema } from 'effect';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { DatabaseRequest } from '@norbital-ai/fuselage/engine';
+import { feeds } from '../src/integration/kingdee/connection-status.js';
 import type { DatabaseContext } from '../src/integration/kingdee/polling.js';
 import {
 	planLocks,
@@ -10,6 +12,11 @@ import {
 	type StockLock
 } from '../src/integration/kingdee/stock-locks.js';
 import { formatQty } from '../src/lib/quantities.js';
+import { businessRows } from './business-source.js';
+import { workspace } from './kit.js';
+import { kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
+import { WEST } from './stock-kit.js';
+import { fixtureId } from './test-runtime.js';
 
 const quantity = (text: string) => BigDecimal.fromStringUnsafe(text);
 const lot = (name: string, held: string, warehouse = '10') => ({
@@ -162,4 +169,113 @@ test.effect('one read of what Kingdee holds, and one write of what differs', () 
 			'<locks><lock remove="1" order="1" entry="1" item="7" warehouse="10" place="0" lot="A" quantity="60"/></locks>'
 		);
 	})
+);
+
+test.live(
+	'a reservation reaches Kingdee as it is made, and each read puts right what moved there',
+	() =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			const asked: string[] = [];
+			/** The lock Kingdee holds on the one lot. */
+			let locked = '0';
+			let holder = '';
+			const locks = (op: Parameters<typeof fixture.request>[0]) => {
+				const sent = op.op === 'call' ? (op.arguments ?? {}) : {};
+				const document = String(sent['document']);
+				if (sent['stmt'] === stockLocksWriteSql) {
+					asked.push(document);
+					[, holder = '', locked = '0'] =
+						/remove="0" order="(\d+)".* quantity="([0-9.]+)"/.exec(document) ?? [];
+					return { rows: [{ refused: 0 }] };
+				}
+				if (sent['stmt'] !== stockLocksReadSql) return null;
+				const none = { order_id: null, entry_id: null, item_id: null, warehouse_id: null };
+				const at = { item_id: '301', warehouse_id: 'WEST', place_id: '0', lot: 'A' };
+				const nowhere = { ...none, place_id: null, lot: null };
+				const order = /order="(\d+)" entry="1"/.exec(document)?.[1];
+				const entry = { ...nowhere, order_id: order ?? null, entry_id: '1', item_id: '301' };
+				return {
+					rows: [
+						{ kind: 'setting', ...nowhere, quantity: '1' },
+						...(order ? [{ kind: 'entry', ...entry, quantity: '1' }] : []),
+						{ kind: 'lot', ...none, ...at, quantity: '50' },
+						...(locked === '0'
+							? []
+							: [{ kind: 'lock', ...at, order_id: holder, entry_id: '1', quantity: locked }])
+					]
+				};
+			};
+			const t = yield* workspace({
+				source: (op) => {
+					const answer = locks(op);
+					return answer ? Effect.succeed(answer) : fixture.request(op);
+				}
+			});
+			const as = yield* t.as(t.admin);
+			const sale = yield* kingdeeSale(t, fixture);
+			yield* t.deliver();
+			yield* t.pull('orders');
+			yield* t.pull('order_lines');
+			yield* businessRows(t, 'stock_snapshots', [
+				{
+					external_code: 'lot-a',
+					product_code: '301',
+					warehouse_code: 'WEST',
+					lot_number: 'A',
+					unit: 'kg',
+					on_hand: '50',
+					as_of: t.clock.now()
+				}
+			]);
+			yield* t.db.write({
+				text: "UPDATE sys_integration SET status = status || jsonb_build_object('observed',$1::jsonb) WHERE integration = 'kingdee'",
+				params: [
+					JSON.stringify({ [feeds.stock]: t.clock.now(), [feeds.commitments]: t.clock.now() })
+				]
+			});
+			yield* as.act({
+				'orders.update': [
+					{
+						target: yield* t.at('orders', sale.order),
+						set: { warehouse: WEST, estimated_delivery_date: PlainDate.make('2026-10-20') }
+					}
+				]
+			});
+			yield* t.deliver();
+			const reserve = (reserved: string) =>
+				Effect.gen(function* () {
+					yield* as.act({
+						'order_lines.update': [
+							{ target: yield* t.at('order_lines', sale.line), set: { reserved } }
+						]
+					});
+					yield* t.deliver();
+				});
+			// switched off: Kingdee is never asked
+			yield* reserve('4');
+			expect(asked).toEqual([]);
+
+			yield* as.act({
+				'sys_integration.update': [
+					{
+						target: { id: fixtureId('sys_integration', 'kingdee') },
+						set: { configuration: { ...fixture.configuration(), stockLocks: true } }
+					}
+				]
+			});
+			yield* reserve('6');
+			expect(locked).toBe('6');
+			// someone took it off in Kingdee: the next read puts it back, and the one after finds nothing to do
+			locked = '0';
+			yield* t.pull('order_lines');
+			expect(locked).toBe('6');
+			const written = asked.length;
+			yield* t.pull('order_lines');
+			expect(asked).toHaveLength(written);
+			// its day has passed: the reservation counts for nothing, so the lock comes off
+			t.clock.set('2026-10-21T00:00:30Z');
+			yield* t.pull('order_lines');
+			expect(locked).toBe('0');
+		})
 );

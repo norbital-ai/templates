@@ -31,13 +31,7 @@ export default policy({
 		'Commercial manager: the sales orders of their team and of every team under it, and all purchasing.',
 	capabilities: {
 		apps: ['operations'],
-		automations: [
-			'kingdee_order_status',
-			'overdue_receivables',
-			'receivables_aging',
-			'payables_aging',
-			'ask_for_goods'
-		]
+		automations: ['kingdee_order_status', 'ask_for_goods']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -45,7 +39,6 @@ export default policy({
 		sys_user: { read: true },
 		source_lot_costs: { read: true },
 		source_stock_commitments: { read: true },
-		source_purchase_lines: { read: true },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: team, history: true } },
 		order_amendments: { read: { where: team, history: true } },
@@ -70,7 +63,14 @@ export default policy({
 		credit_releases: {
 			read: { history: true },
 			update: {
-				fields: ['approval_status', 'route', 'proposed_limit', 'reason', 'ageing_note'],
+				fields: [
+					'approval_status',
+					'route',
+					'proposed_limit',
+					'reason',
+					'ageing_note',
+					'audit_asked_at'
+				],
 				verdict: function* (changes, ctx) {
 					return yield* reviewRelease(changes, ctx, 'crc');
 				}
@@ -159,10 +159,10 @@ export default policy({
 			delete: { where: LOCAL_CONTACT, refuse: 'errors.kingdee_contact' }
 		},
 		source_payments: { read: { where: team, history: true } },
-		source_receivables: { read: { history: true } },
-		source_payables: { read: { history: true } },
+		account_entries: { read: true },
 		source_purchase_orders: { read: { history: true } },
-		source_sales_lines: { read: { where: team, history: true } },
+		// every purchase, and the sales of their team
+		trade_lines: { read: { where: { or: [{ direction: { eq: 'purchasing' } }, team] } } },
 		user_profiles: { crud: true, read: { history: true } }
 	}
 });

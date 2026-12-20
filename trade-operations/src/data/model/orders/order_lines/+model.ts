@@ -1,5 +1,6 @@
 import { logisticsLine } from '../../../../lib/logistics.js';
-import { kingdeeEnded, lineDeletes } from '../../../../lib/order-review.js';
+import { lineDeletes } from '../../../../lib/order-review.js';
+import { kingdeeEnded } from '../../../../lib/order-state.js';
 import { checkReserve, reservedGone, type Reserving } from '../../../../lib/reservation.js';
 import { computeOpenQty, fixedQty3 } from '../../../../lib/quantities.js';
 import { type Id, model, msg, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
@@ -518,6 +519,7 @@ export default model('order_lines', {
 					'warehouse',
 					'archived',
 					'voided',
+					'active',
 					'kingdee',
 					'ordered_on',
 					'estimated_delivery_date',
@@ -569,6 +571,7 @@ export default model('order_lines', {
 					'linked',
 					'archived',
 					'voided',
+					'active',
 					'owner_name',
 					'estimated_delivery_date'
 				]

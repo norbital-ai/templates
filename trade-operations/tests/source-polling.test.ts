@@ -1,7 +1,6 @@
 import { Effect, Schema } from 'effect';
 import { expect, it as test } from '@effect/vitest';
 import { columns, readSource, type SqlRow } from '../src/integration/kingdee/polling.js';
-import { lineKey } from '../src/integration/kingdee/reconciliation.js';
 import { DatabaseRequest } from '@norbital-ai/fuselage/engine';
 import {
 	sourcePage,
@@ -207,11 +206,6 @@ test.effect('a feed whose columns changed begins again; one whose database chang
 		).toMatchObject({ _tag: 'CheckpointInvalid' });
 	})
 );
-test('a line kept here is found in Kingdee by the key its projection gives it', () => {
-	// SQL Server spells an nvarchar out as UTF-16, low byte first
-	expect(lineKey('receipt:16:1')).toBe('V31003600:V3100');
-	expect(lineKey('invoice-only:51001')).toBe('51001');
-});
 test.effect('empty incremental windows advance without fabricating deletes', () =>
 	Effect.gen(function* () {
 		const start = yield* baseline();

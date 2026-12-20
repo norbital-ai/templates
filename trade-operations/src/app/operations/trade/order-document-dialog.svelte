@@ -84,7 +84,7 @@
 			{/if}
 			<PdfPreview
 				source={pdf}
-				height="70vh"
+				height="70dvh"
 				title={printed?.title ?? dialogTitle}
 				filename={printed?.filename ?? 'document.pdf'}
 			/>

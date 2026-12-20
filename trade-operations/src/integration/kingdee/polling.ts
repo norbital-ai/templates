@@ -43,7 +43,10 @@ export function sanitizePhone(raw: string | null): string | null {
 		.replace(/（/g, '(')
 		.replace(/）/g, ')')
 		.trim();
-	const primary = ascii.split(/[/、;,*]|转|分机|ext\.?/i)[0]?.trim() ?? '';
+	// an area code in brackets comes first: its brackets go
+	const primary = (ascii.split(/[/、;,*]|转|分机|ext\.?/i)[0] ?? '')
+		.trim()
+		.replace(/^\(([0-9]+)\)/, '$1-');
 	if (PHONE_RE.test(primary)) return primary;
 	const stripped = primary
 		.replace(/[^+0-9 ()\-.]/g, '')

@@ -20,9 +20,12 @@ export const bindings = {
 			'customer_deleted',
 			'customer_address',
 			'customer_phone',
-			'customer_region',
+			'customer_mobile',
 			'supplier_name',
-			'supplier_deleted'
+			'supplier_deleted',
+			'supplier_address',
+			'supplier_phone',
+			'supplier_mobile'
 		],
 		fields: {
 			external_code: column('parties', 'FItemID'),
@@ -34,9 +37,12 @@ export const bindings = {
 			customer_deleted: column('customer', 'FDeleted'),
 			customer_address: column('customer', 'FAddress'),
 			customer_phone: column('customer', 'FPhone'),
-			customer_region: column('region', 'FName'),
+			customer_mobile: column('customer', 'FMobilePhone'),
 			supplier_name: column('supplier', 'FName'),
-			supplier_deleted: column('supplier', 'FDeleted')
+			supplier_deleted: column('supplier', 'FDeleted'),
+			supplier_address: column('supplier', 'FAddress'),
+			supplier_phone: column('supplier', 'FPhone'),
+			supplier_mobile: column('supplier', 'FMobilePhone')
 		},
 		joins: [
 			{
@@ -44,14 +50,6 @@ export const bindings = {
 				table: { schema: 'dbo', name: 't_Organization' },
 				alias: 'customer',
 				on: [{ left: ref('parties', 'FItemID'), right: ref('customer', 'FItemID') }]
-			},
-			// KIS auxiliary list 26 (区域): a customer re-tagged moves its own marker; a region renamed shows when its customers next move
-			{
-				kind: 'left',
-				table: { schema: 'dbo', name: 't_SubMessage' },
-				alias: 'region',
-				on: [{ left: ref('customer', 'FRegionID'), right: ref('region', 'FInterID') }],
-				where: { FTypeID: 26 }
 			},
 			{
 				kind: 'left',
@@ -405,8 +403,6 @@ export function normalizeSourceRow(
 			warehouse_code: integer('warehouse_id').toString(),
 			lot_number: text('lot_number', true),
 			unit: text('unit', true),
-			unit_cost: null,
-			currency: null,
 			as_of: observed
 		};
 	let baseCurrency: string;
@@ -426,18 +422,16 @@ export function normalizeSourceRow(
 		const itemClass = integer('item_class');
 		if (itemClass !== 1n && itemClass !== 8n)
 			return invalid('item_class', 'Expected a Kingdee customer or supplier class');
-		const customer = itemClass === 1n;
-		const rawRegion = customer ? text('customer_region', true) : null;
+		const side = itemClass === 1n ? 'customer' : 'supplier';
 		return {
 			...row,
 			...common,
-			name: text(customer ? 'customer_name' : 'supplier_name'),
-			kind: customer ? 'customer' : 'supplier',
+			name: text(`${side}_name`),
+			kind: side,
 			currency: baseCurrency,
-			active: common.active && !flag(customer ? 'customer_deleted' : 'supplier_deleted'),
-			region: rawRegion === '*' ? null : rawRegion,
-			address: customer ? text('customer_address', true) : null,
-			phone: customer ? text('customer_phone', true) : null
+			active: common.active && !flag(`${side}_deleted`),
+			address: text(`${side}_address`, true),
+			phone: text(`${side}_phone`, true) ?? text(`${side}_mobile`, true)
 		};
 	}
 	if (alias === 'products') {

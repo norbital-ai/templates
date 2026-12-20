@@ -62,9 +62,8 @@ export function cachedReport<T>(
 		const key = params.key();
 		if (key === null) return null;
 		const watermark = params.watermark();
-		const entry = cache.get(key);
-		const hit = entry?.watermark === watermark ? entry : undefined;
-		return { key, watermark, hit };
+		const held = cache.get(key);
+		return { key, watermark, held, hit: held?.watermark === watermark ? held : undefined };
 	});
 	const request = observe_once(() => {
 		const selected = selection;
@@ -82,7 +81,11 @@ export function cachedReport<T>(
 		get current() {
 			if (selection?.hit) return selection.hit.value;
 			const answer = request.current;
-			return answer?.selected === selection ? answer.value : undefined;
+			// what was told before something behind it changed stands until it is read again, or cannot be
+			if (answer?.selected === selection) return answer.value;
+			return selection?.watermark != null && this.error === undefined
+				? selection.held?.value
+				: undefined;
 		},
 		get loading() {
 			return (

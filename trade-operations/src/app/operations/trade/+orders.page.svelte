@@ -116,7 +116,7 @@
 					'lines.group': { fields: ['estimated_delivery_date'] },
 					transactions: {
 						where: { kind: { eq: 'delivery' }, status: { eq: 'issued' } },
-						fields: ['items', 'source_updated_at'],
+						fields: ['items'],
 						limit: 50
 					}
 				}

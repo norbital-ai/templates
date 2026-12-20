@@ -283,7 +283,7 @@ it.live('packaging and order numbers sync both ways, with no new version', () =>
 			['2720', 'PO-3'],
 			['2722', 'PO-4']
 		]);
-		// so does the customer's own number for the order, which Kingdee's `-` leaves alone
+		// so does the customer's own number for the order, and its removal
 		const numbered = (customer_po_no: string | null) => {
 			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
 				row.fid === fid ? { ...row, customer_po_no } : row
@@ -294,7 +294,7 @@ it.live('packaging and order numbers sync both ways, with no new version', () =>
 		expect((yield* read()).orders.rows[0]?.customer_po_no).toBe('CUST-1');
 		numbered(null);
 		yield* pull;
-		expect((yield* read()).orders.rows[0]?.customer_po_no).toBe('CUST-1');
+		expect((yield* read()).orders.rows[0]?.customer_po_no).toBeNull();
 		for (const customer_po_no of ['CUST-2', null]) {
 			committed(
 				'orders',
@@ -1285,7 +1285,7 @@ it.live('a salesperson changed on the Kingdee SO moves the order to the bound ow
 		yield* s.t.pull('orders');
 		expect((yield* s.read()).orders.rows[0]).toMatchObject({
 			owner: third,
-			kingdee: { owner_verified: true, employee_id: '999', department_id: '601' }
+			kingdee: { owner_verified: true, employee_id: '999' }
 		});
 		const duplicate = fixtureId('sys_user', s.t.member(['sales']).id);
 		yield* bindKingdeeOwner(s.t, duplicate, '999');

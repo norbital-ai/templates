@@ -69,14 +69,16 @@
 		priceToDisplay,
 		qtyToDisplay
 	} from '../../../lib/unit-display.js';
-	import { orderCreditAssessment } from '../../../lib/credit-release.js';
+	import { orderCreditAssessment, releaseStatus } from '../../../lib/credit-release.js';
 	import { evaluateSalesLineFloor, price } from '../../../lib/commercial.js';
 	import {
 		canDeleteOrderLine,
-		kingdeeEnded,
-		orderEditable,
-		orderFormLock
-	} from '../../../lib/order-review.js';
+		orderAllows,
+		orderFormLock,
+		orderState,
+		orderStateLook,
+		worstSync
+	} from '../../../lib/order-state.js';
 	import {
 		deliveredByLine,
 		fulfillmentLine,
@@ -256,16 +258,6 @@
 			Boolean(
 				form.capabilities.fields[name]?.writable || form.capabilities.fields[name]?.proposal
 			));
-	const creditCheckStatusOf = (
-		value: unknown
-	): 'passed' | 'failed' | 'released' | 'bypassed' | 'unchecked' | null =>
-		value === 'passed' ||
-		value === 'failed' ||
-		value === 'released' ||
-		value === 'bypassed' ||
-		value === 'unchecked'
-			? value
-			: null;
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
 	const orderTransactionsRead = $derived(
 		id !== null && ctx.catalog?.transactions
@@ -275,8 +267,8 @@
 								transactions: {
 									output: 'logistics' as const,
 									where: { order: { eq: id } },
-									fields: ['kind', 'reference', 'status', 'credit_check', 'source_updated_at'],
-									order_by: [{ source_updated_at: 'desc' }, { id: 'desc' }],
+									fields: ['kind', 'reference', 'status', 'issued_on'],
+									order_by: [{ issued_on: 'desc' }, { id: 'desc' }],
 									limit: 200
 								}
 							}
@@ -291,8 +283,6 @@
 										'due_on',
 										'total',
 										'currency',
-										'credit_check',
-										'source_updated_at',
 										'items'
 									],
 									order_by: [{ issued_on: 'desc' }, { id: 'desc' }],
@@ -332,6 +322,7 @@
 							: {}),
 						where: { order: { eq: id } },
 						fields: [
+							'delivery',
 							'delivery_fid',
 							'bill_number',
 							'bill_on',
@@ -431,10 +422,8 @@
 	const draft = $derived(view.mode === 'create' || !view.record.linked);
 	const archived = $derived(view.mode !== 'create' && view.record.archived);
 	const orderLock = $derived(view.mode !== 'create' ? orderFormLock(view.record) : null);
-	const ended = $derived(
-		view.mode !== 'create' && (view.record.archived || kingdeeEnded(view.record))
-	);
-	const changeable = $derived(view.mode === 'create' || orderEditable(view.record));
+	const changeable = $derived(view.mode === 'create' || orderAllows(view.record, 'edit'));
+	const ended = $derived(!changeable);
 	const canDeleteLine = (row: Row) => {
 		if (view.mode === 'create') return true;
 		return canDeleteOrderLine(view.record, row['shipped_quantity']);
@@ -625,75 +614,72 @@
 			save.pending
 		)
 	);
+	/** Where the order stands, its lines' own writes with it. */
+	const stands = $derived(
+		view.mode === 'create'
+			? null
+			: orderState({
+					...view.record,
+					sync: worstSync([
+						view.record.$sync?.kingdee?.status,
+						...(linesRead?.current?.order_lines.rows ?? []).map(
+							(line) => line.$sync?.kingdee?.status
+						)
+					])
+				})
+	);
+	/** Why an order that is to be in Kingdee is not there yet, where the connection is the reason. */
+	const unsent = $derived.by(() => {
+		if (sourceState === 'connection_error')
+			return {
+				label: ctx.t('component.kingdee_connection_error'),
+				variant: 'destructive' as const,
+				detail: sourceDetail ?? ctx.t('component.kingdee_connection_error_sync')
+			};
+		if (sourceState === 'off')
+			return {
+				label: ctx.t('component.kingdee_off'),
+				variant: 'outline' as const,
+				detail: ctx.t('component.kingdee_off_sync')
+			};
+		if (sourceState === 'not_configured')
+			return {
+				label: ctx.t('component.kingdee_not_configured'),
+				variant: 'outline' as const,
+				detail: ctx.t('component.kingdee_not_configured_sync')
+			};
+		return view.mode !== 'create' && !view.record.write_target
+			? {
+					label: ctx.t('component.kingdee_not_sent'),
+					variant: 'destructive' as const,
+					detail: ctx.t('component.kingdee_not_sent_detail')
+				}
+			: null;
+	});
 	// the Kingdee SO or PO as last read, or why there is none yet
 	const kingdee = $derived.by(() => {
-		if (view.mode === 'create' || draft) return null;
+		if (view.mode === 'create' || stands === null || !view.record.linked) return null;
 		const so = view.record.kingdee;
-		const sync = view.record.$sync?.kingdee;
-		const items = linesRead?.current?.order_lines.rows ?? [];
-		// a line's own write is refused, or waits, apart from its order's
-		const refused = items.find((line) => line.$sync?.kingdee?.status === 'failed');
-		const reason =
-			sync?.status === 'failed'
-				? (sync.message ?? '')
-				: refused && `${refused.product_name}: ${refused.$sync?.kingdee?.message ?? ''}`;
-		if (reason !== undefined)
-			return {
-				label: ctx.t('component.confirmation_error'),
-				variant: 'destructive' as const,
-				detail: ctx.t('component.kingdee_refused_detail', { reason })
-			};
-		if (!so)
-			return sourceState === 'connection_error'
-				? {
-						label: ctx.t('component.kingdee_connection_error'),
-						variant: 'destructive' as const,
-						detail: sourceDetail ?? ctx.t('component.kingdee_connection_error_sync')
-					}
-				: sourceState === 'off'
-					? {
-							label: ctx.t('component.kingdee_off'),
-							variant: 'outline' as const,
-							detail: ctx.t('component.kingdee_off_sync')
-						}
-					: sourceState === 'not_configured'
-						? {
-								label: ctx.t('component.kingdee_not_configured'),
-								variant: 'outline' as const,
-								detail: ctx.t('component.kingdee_not_configured_sync')
-							}
-						: view.record.write_target
-							? {
-									label: ctx.t('component.kingdee_sending'),
-									variant: 'warning' as const,
-									detail: ctx.t('component.kingdee_waiting')
-								}
-							: {
-									label: ctx.t('component.kingdee_not_sent'),
-									variant: 'destructive' as const,
-									detail: ctx.t('component.kingdee_not_sent_detail')
-								};
-		if (
-			sync?.status === 'pending' ||
-			items.some((line) => line.$sync?.kingdee?.status === 'pending')
-		)
-			return {
-				label: ctx.t('component.kingdee_sending'),
-				variant: 'warning' as const,
-				detail: ctx.t('component.kingdee_waiting')
-			};
-		const presentation = so.closed
-			? { label: ctx.t('component.kingdee_status_closed'), variant: 'outline' as const }
-			: so.status === 'issued'
-				? { label: ctx.t('component.confirmation_confirmed'), variant: 'success' as const }
-				: so.status === 'void'
-					? { label: ctx.t('component.kingdee_status_void'), variant: 'destructive' as const }
-					: { label: ctx.t('component.contract_pending'), variant: 'warning' as const };
+		const { label, variant } = orderStateLook[stands];
+		const look = { label: ctx.t(label), variant };
+		if (stands === 'refused') {
+			const refused = linesRead?.current?.order_lines.rows.find(
+				(line) => line.$sync?.kingdee?.status === 'failed'
+			);
+			const own = view.record.$sync?.kingdee;
+			const reason =
+				own?.status === 'failed'
+					? (own.message ?? '')
+					: `${refused?.product_name ?? ''}: ${refused?.$sync?.kingdee?.message ?? ''}`;
+			return { ...look, detail: ctx.t('component.kingdee_refused_detail', { reason }) };
+		}
+		if (!so) return unsent ?? { ...look, detail: ctx.t('component.kingdee_waiting') };
+		if (stands === 'sending') return { ...look, detail: ctx.t('component.kingdee_waiting') };
 		return {
-			...presentation,
+			...look,
 			detail: [
 				`${ctx.t('component.kingdee')} · ${so.reference} · ${ctx.t('component.kingdee_version')} ${so.version}`,
-				...(!so.closed && so.status === 'draft' ? [ctx.t('component.kingdee_draft_detail')] : [])
+				...(stands === 'unaudited' ? [ctx.t('component.kingdee_draft_detail')] : [])
 			].join(' · ')
 		};
 	});
@@ -1343,12 +1329,7 @@
 						{#if orderReleases.length > 0}
 							<Stack gap="xs">
 								{#each orderReleases as rel (rel.id)}
-									{@const relStatus =
-										rel.source_status !== 'blocked' || rel.approval_status !== 'approved'
-											? rel.source_status
-											: rel.$approval
-												? 'awaiting'
-												: 'approved'}
+									{@const relStatus = releaseStatus(rel)}
 									<Inline align="center" justify="between" gap="sm">
 										<p class="text-sm text-destructive">
 											{ctx.t('component.order_credit_releases_alert', {
@@ -1381,18 +1362,18 @@
 		</p>
 	{/if}
 	{#if canManageKingdeeStatus && view.mode !== 'create' && view.record.kingdee}
-		{@const so = view.record.kingdee}
-		{#if !so.closed && so.status !== 'void' && sourceState !== 'connected'}
+		{@const ends = (['void', 'close'] as const).find((move) => orderAllows(view.record, move))}
+		{#if ends && sourceState !== 'connected'}
 			<span class="text-meta whitespace-normal" role="status">
 				{ctx.t(!ledgerLoaded ? 'dashboard.loading' : 'component.kingdee_status_unavailable')}
 			</span>
-		{:else if so.status === 'draft' && !so.closed}
-			<Button variant="ghost" {disabled} onclick={() => runKingdeeStatus('void')}>
-				{ctx.t('component.kingdee_void')}
-			</Button>
-		{:else if so.status === 'issued' && !so.closed}
-			<Button variant="outline" {disabled} onclick={() => runKingdeeStatus('close')}>
-				{ctx.t('component.kingdee_close')}
+		{:else if ends}
+			<Button
+				variant={ends === 'void' ? 'ghost' : 'outline'}
+				{disabled}
+				onclick={() => runKingdeeStatus(ends)}
+			>
+				{ctx.t(`component.kingdee_${ends}`)}
 			</Button>
 		{/if}
 	{/if}
@@ -1567,30 +1548,29 @@
 {/snippet}
 {#snippet deliveriesTab()}{#if id}
 		{@const isSalesOrder = view.mode !== 'create' && view.record.direction === 'sales'}
-		{#snippet creditCheckCell({ row }: { field: string; row: Row })}
-			{@const status = creditCheckStatusOf(row['credit_check'])}
-			{@const detail =
-				typeof row['credit_check_detail'] === 'string' ? row['credit_check_detail'] : null}
-			{#if status}
-				{@const variant =
-					status === 'passed' || status === 'released'
-						? ('success' as const)
-						: status === 'failed' || status === 'bypassed'
-							? ('destructive' as const)
-							: ('outline' as const)}
-				{@const text = ctx.t(`models.transactions.fields.credit_check.${status}`)}
-				{#if detail}
-					<Tooltip text={detail}>
-						{#snippet trigger({ props })}
-							<Badge {...props} tabindex={0} {variant}>{text}</Badge>
-						{/snippet}
-					</Tooltip>
-				{:else}
-					<Badge {variant}>{text}</Badge>
+		<!-- what credit says of a delivery is its release's: one Kingdee would audit as it stands has none -->
+		{#snippet deliveryStatus({ row }: { field: string; row: Row })}
+			{@const release = orderReleasesRead?.current?.credit_releases.rows.find(
+				({ delivery }) => delivery === row['id']
+			)}
+			<Inline align="center" gap="xs">
+				{#if row['status'] === 'draft' || row['status'] === 'issued' || row['status'] === 'void'}
+					<span>{ctx.t(`models.transactions.fields.status.${row['status']}`)}</span>
 				{/if}
-			{:else}
-				<span class="text-xs text-muted-foreground">—</span>
-			{/if}
+				{#if release && release.source_status !== 'cleared' && release.source_status !== 'withdrawn'}
+					{@const stands = releaseStatus(release)}
+					<Badge
+						inline
+						variant={stands === 'blocked' || stands === 'bypassed'
+							? 'destructive'
+							: stands === 'awaiting'
+								? 'warning'
+								: 'success'}
+					>
+						{ctx.t(`models.credit_releases.fields.status.${stands}`)}
+					</Badge>
+				{/if}
+			</Inline>
 		{/snippet}
 		<Table
 			{ctx}
@@ -1598,21 +1578,11 @@
 			where={{ order: { eq: id }, kind: { eq: 'delivery' } }}
 			columns={[
 				'reference',
-				'status',
-				...(commercial ? ['issued_on' as const] : []),
-				...(isSalesOrder
-					? [
-							{
-								field: 'credit_check' as const,
-								label: label(ctx, 'transactions', 'credit_check'),
-								cell: creditCheckCell
-							}
-						]
-					: []),
-				'source_updated_at'
+				{ field: 'status', label: label(ctx, 'transactions', 'status'), cell: deliveryStatus },
+				'issued_on'
 			]}
-			order_by={commercial ? { issued_on: 'desc' } : { source_updated_at: 'desc' }}
-			toolbar={{ new: false }}
+			order_by={{ issued_on: 'desc' }}
+			toolbar={{ new: false, title: false }}
 		>
 			{#snippet empty()}
 				<EmptyState
@@ -1733,7 +1703,7 @@
 		</Tooltip>
 	{/if}
 {/snippet}
-{#snippet orderState()}
+{#snippet stateBadges()}
 	{#if view.mode === 'create' && choice !== null}
 		<Button variant="ghost" type="button" onclick={() => (choice = null)}>
 			<Icon name="lucide:arrow-left" />
@@ -1812,7 +1782,7 @@
 		mode={view.mode}
 		{...newTitle === null ? {} : { title: newTitle, eyebrow: false }}
 		{...view.mode === 'create' ? { values: creationValues } : { id: view.record.id }}
-		trailing={orderState}
+		trailing={stateBadges}
 		footer_actions={coverBar ?? syncFooter}
 		{...kingdee ? { footer: connectionBadge } : {}}
 		on_done={(o) => {
@@ -1866,7 +1836,6 @@
 								'order_amendments',
 								'transactions',
 								'source_payments',
-								'source_sales_lines',
 								'order_files'
 							]
 						: ['activities']

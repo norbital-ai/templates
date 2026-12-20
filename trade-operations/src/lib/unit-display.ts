@@ -1,4 +1,5 @@
 import { BigDecimal, Option } from 'effect';
+import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 
 const KILOGRAMS = new Set(['kg', 'kgs', '公斤', '千克']);
 const TONNES = new Set(['t', 'mt', 'tonne', 'tonnes', '吨', '公吨']);
@@ -83,6 +84,16 @@ export function priceToDisplay(
 	return plainDecimal(
 		BigDecimal.scale(BigDecimal.round(BigDecimal.multiply(parsed.value, THOUSAND), { scale: 8 }), 8)
 	);
+}
+
+/** A price as a report tells it: for one of the unit people read, to the currency's cents. */
+export function shownPrice(
+	stored: string | null | undefined,
+	unit: string | null | undefined,
+	currency: string
+): string | null {
+	const price = priceToDisplay(stored, unit);
+	return price && fixedDecimal(BigDecimal.fromStringUnsafe(price), currencyDigits(currency));
 }
 
 /** Converts a user-entered unit price (per tonne for kg products) back to storage price (per KG, scale 4). */

@@ -3,21 +3,23 @@ import { BigDecimal, DateTime, Effect } from 'effect';
 import { cashShare, type CashShare } from './commission-cash.js';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 import {
-	chunked,
 	commissionFactFields,
 	commissionFloorFields,
 	commissionLines,
-	readAllPages,
 	reportFields,
 	reportLayers,
-	reportPages,
-	ReportRowsChanged,
 	type CommissionFact,
 	type CommissionFloor,
 	type CommissionFloorBook,
-	type ReportOrder,
+	type ReportOrder
+} from './reports/commission.js';
+import {
+	chunked,
+	readAllPages,
+	reportPages,
+	ReportRowsChanged,
 	type ReportReader
-} from './reports.js';
+} from './reports/reader.js';
 import { addDays } from './quantities.js';
 
 /** Commission is paid only on money that arrives within this many days of its invoice; later money earns nothing. */
@@ -55,7 +57,7 @@ const paymentFields = [
 type Invoice = Pick<Row<'transactions'>, 'id' | (typeof invoiceFields)[number]>;
 type Payment = Pick<Row<'source_payments'>, 'id' | (typeof paymentFields)[number]>;
 type Fact = Omit<CommissionFact, 'order'> &
-	Pick<Row<'source_sales_lines'>, 'external_code' | 'tax_amount'> & {
+	Pick<Row<'trade_lines'>, 'external_code' | 'tax'> & {
 		readonly order: ReportOrder | null;
 	};
 
@@ -77,7 +79,7 @@ function lineShares(
 ) {
 	const issued = new Map(invoices.map((invoice) => [invoice.id, invoice]));
 	const byLine = new Map(facts.map((fact) => [`${fact.order?.id}:${fact.external_code}`, fact]));
-	const paid = new Map<Id<'source_sales_lines'>, { gross: string; parts: Payment[] }>();
+	const paid = new Map<Id<'trade_lines'>, { gross: string; parts: Payment[] }>();
 	for (const payment of payments) {
 		const invoice = payment.invoice && issued.get(payment.invoice);
 		if (!invoice || payment.settled_on.slice(0, 7) > month) continue;
@@ -92,26 +94,26 @@ function lineShares(
 			if (
 				!fact ||
 				!entry.line.startsWith(`${bill}:`) ||
-				fact.net_amount === null ||
-				fact.tax_amount === null ||
+				fact.net === null ||
+				fact.tax === null ||
 				fact.currency !== invoice.currency ||
 				!BigDecimal.equals(
 					BigDecimal.fromStringUnsafe(entry.gross),
 					BigDecimal.sum(
-						BigDecimal.fromStringUnsafe(fact.net_amount),
-						BigDecimal.fromStringUnsafe(fact.tax_amount)
+						BigDecimal.fromStringUnsafe(fact.net),
+						BigDecimal.fromStringUnsafe(fact.tax)
 					)
 				)
 			)
 				return null;
-			if (payment.kind !== 'refund' && !paidInTime(payment, fact.business_on)) continue;
+			if (payment.kind !== 'refund' && !paidInTime(payment, fact.dated_on)) continue;
 			const line = paid.get(fact.id) ?? { gross: entry.gross, parts: [] };
 			line.parts.push({ ...payment, amount: entry.amount });
 			paid.set(fact.id, line);
 		}
 	}
 	return new Map(
-		[...paid].flatMap(([id, { gross, parts }]): [Id<'source_sales_lines'>, CashShare][] => {
+		[...paid].flatMap(([id, { gross, parts }]): [Id<'trade_lines'>, CashShare][] => {
 			const share = cashShare(gross, parts, month);
 			return share ? [[id, share]] : [];
 		})
@@ -285,9 +287,9 @@ export const commissionRead = (period: PlainDate, commercial: boolean, limit = 2
 	return {
 		orders: { where: order.is, aggregate: { count: true, max: ['updated_at'] as const } },
 		pricing_floors: { aggregate: { count: true, max: ['updated_at'] as const } },
-		source_sales_lines: {
+		trade_lines: {
 			...(commercial ? { output: 'commercial' as const } : {}),
-			where: { active: { eq: true }, kind: { eq: 'invoice' as const }, order },
+			where: { direction: { eq: 'sales' as const }, kind: { eq: 'invoice' as const }, order },
 			aggregate: { count: true, max: ['updated_at'] as const }
 		},
 		commission_rules: { fields: ['currency', 'effective_on'] as const, limit },
@@ -412,10 +414,10 @@ export const readCommission = <E>(
 				readAllPages((after) =>
 					Effect.map(
 						reader.query({
-							source_sales_lines: {
+							trade_lines: {
 								...(commercial ? { output: 'commercial' as const } : {}),
 								where: {
-									active: { eq: true },
+									direction: { eq: 'sales' as const },
 									kind: { eq: 'invoice' as const },
 									order: { in: batch }
 								},
@@ -425,7 +427,7 @@ export const readCommission = <E>(
 								...(after ? { after } : {})
 							}
 						}),
-						(page) => page.source_sales_lines
+						(page) => page.trade_lines
 					)
 				),
 			{ concurrency: 4 }

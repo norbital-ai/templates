@@ -7,8 +7,6 @@ export default model('stock_snapshots', {
 		"record.product.name + ' · ' + record.warehouse.name + (record.lot_number != null ? ' · ' + record.lot_number : '')",
 	fields: {
 		lot_number: { kind: 'text', optional: true },
-		currency: { kind: 'currency', optional: true },
-		unit_cost: { kind: 'decimal', scale: 8, optional: true },
 		external_code: {
 			kind: 'text'
 		},
@@ -34,13 +32,8 @@ export default model('stock_snapshots', {
 	},
 	outputs: {
 		default: { fields: 'all', product: 'all', warehouse: 'all' },
-		availability: {
-			fields: { exclude: ['currency', 'unit_cost'] },
-			product: 'all',
-			warehouse: 'all'
-		},
 		logistics: {
-			fields: { exclude: ['currency', 'unit_cost'] },
+			fields: 'all',
 			product: { fields: logisticsProduct },
 			warehouse: 'all'
 		}

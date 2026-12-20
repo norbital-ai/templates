@@ -15,7 +15,7 @@ export type Reason =
 	/** It cannot be counted properly until this is put right. */
 	| {
 			readonly kind: 'details';
-			readonly missing: Exclude<Flag, 'held'> | Unplaced['why'] | 'unreadable';
+			readonly missing: Exclude<Flag, 'held'> | 'unknown_product' | 'unreadable';
 	  };
 
 type Counted = Pick<ProductStock, 'product' | 'code' | 'projection'> & { readonly $id: string };
@@ -92,16 +92,16 @@ export function risksOf<P extends Counted>(supply: {
 			];
 		}),
 		...supply.unplaced.map(
-			({ reference, orderId, ownerId, product, why }) =>
+			({ reference, product }) =>
 				({
-					$id: `${reference}:${product}:${why}`,
+					$id: `${reference}:${product}`,
 					name: reference,
-					orderId,
-					ownerId,
+					orderId: null,
+					ownerId: null,
 					productName: product,
 					product: null,
 					line: null,
-					reasons: [{ kind: 'details', missing: why }]
+					reasons: [{ kind: 'details', missing: 'unknown_product' }]
 				}) as const
 		)
 	];

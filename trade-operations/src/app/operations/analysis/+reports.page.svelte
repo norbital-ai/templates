@@ -1,118 +1,50 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Combobox,
-		EmptyState,
-		InputGroup,
-		Tabs,
-		TimeInput,
-		TimeRangeInput
-	} from '@norbital-ai/ui';
+	import { EmptyState, InputGroup, Tabs, TimeInput } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import { DateTime, Schema } from 'effect';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
-	import { steps, type PeriodStep } from '../../../lib/order-period.js';
-	import type { SalesBasis } from '../../../lib/reports.js';
-	import SalesAnalysis from './sales-analysis.svelte';
-	import SalesSummary from './sales-summary.svelte';
-	import PurchaseListing from './purchase-listing.svelte';
-	import ReceivablesAging from './receivables-aging.svelte';
-	import PayablesAging from './payables-aging.svelte';
+	import { steps } from '../../../lib/order-period.js';
+	import { tradeBases } from '../../../lib/reports/trade.js';
+	import TradeReport from './trade-report.svelte';
+	import { basesFor, buysOnly, type TradePeriod } from './trade-period.js';
+	import AgingReport from './aging-report.svelte';
 	import CommissionBoard from '../../../lib/ui/commission-board.svelte';
 	import CreditReport from './credit-report.svelte';
 	import StockAging from './stock-aging.svelte';
 	let { ctx }: { ctx: PageContext } = $props();
-	const DateBounds = Schema.Struct({
-		from: Schema.NullOr(Schema.String),
-		to: Schema.NullOr(Schema.String)
-	});
 	const day = ctx.clock('day');
 	const parseOptDate = (value: string | null): PlainDate | null =>
 		value ? (PlainDate.parse(value) ?? null) : null;
 	const currentMonth = PlainDate.unsafe(day.today.slice(0, 7) + '-01');
 	const linked =
 		typeof location === 'undefined' ? new URLSearchParams() : new URL(location.href).searchParams;
-	const month = (k: string) =>
-		linked.get(k) === 'all'
-			? null
-			: (parseOptDate(linked.get(k)?.slice(0, 7) + '-01') ?? currentMonth);
-	// the summary counts one day, week, month or year: this month, unless a link names another
-	let summaryStep = $state<PeriodStep>(
-		steps.find((name) => name === linked.get('step')) ?? 'month'
-	);
-	let summaryOn = $state<PlainDate | null>(parseOptDate(linked.get('on')));
-	let salesBasis = $state<SalesBasis>(linked.get('basis') === 'delivery' ? 'delivery' : 'invoice');
-	let salesFrom = $state<PlainDate | null>(
-		linked.get('tab') === 'purchases' ? currentMonth : month('from')
-	);
-	let salesTo = $state<PlainDate | null>(
-		linked.get('tab') === 'purchases' ? currentMonth : month('to')
-	);
-	let purchaseFrom = $state<PlainDate | null>(
-		linked.get('tab') === 'purchases' ? month('from') : currentMonth
-	);
-	let purchaseTo = $state<PlainDate | null>(
-		linked.get('tab') === 'purchases' ? month('to') : currentMonth
-	);
-	let as_of = $state<PlainDate | null>(parseOptDate(linked.get('as_of')) ?? day.today);
-	let payablesAsOf = $state<PlainDate | null>(parseOptDate(linked.get('as_of')) ?? day.today);
+	const month = (key: string) => parseOptDate(`${linked.get(key)?.slice(0, 7)}-01`);
+	// both sides are read for one period: this month, as orders were written, unless a link names another
+	let period = $state.raw<TradePeriod>({
+		basis: tradeBases.find((name) => name === linked.get('basis')) ?? 'order',
+		step: steps.find((name) => name === linked.get('step')) ?? 'month',
+		on: parseOptDate(linked.get('on'))
+	});
+	let as_of = $state<PlainDate>(parseOptDate(linked.get('as_of')) ?? day.today);
 	let commissionMonth = $state<PlainDate | null>(month('month') ?? currentMonth);
-	const invalidSalesRange = $derived(Boolean(salesFrom && salesTo && salesFrom > salesTo));
-	const invalidPurchaseRange = $derived(
-		Boolean(purchaseFrom && purchaseTo && purchaseFrom > purchaseTo)
-	);
-	const monthEndOf = (month: PlainDate | null): PlainDate | null =>
-		month
-			? PlainDate.unsafe(
-					DateTime.formatIsoDateUtc(
-						DateTime.endOf(DateTime.makeUnsafe(`${month.slice(0, 7)}-01`), 'month')
-					)
-				)
-			: null;
-	const salesThrough = $derived(monthEndOf(salesTo));
-	const purchaseThrough = $derived(monthEndOf(purchaseTo));
 	// each report shows to whoever reads its root: sales lines, purchase orders, AR/AP, credit, stock, commission
 	const seesCommission = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
 			ctx.policies.some((policy) => ['sales', 'manager', 'finance'].includes(policy))
 	);
-	const procurementOnly = $derived(
-		Boolean(
-			ctx.catalog?.source_purchase_orders && !ctx.catalog?.source_receivables && !seesCommission
-		)
-	);
+	const procurementOnly = $derived(buysOnly(ctx));
+	const ages = $derived(Boolean(ctx.catalog?.account_entries));
 	const shown = $derived({
-		// sales orders as they are written, for whoever reads them with their prices
-		summary: Boolean(
-			!procurementOnly &&
-			ctx.catalog?.orders &&
-			ctx.catalog.orders.output === undefined &&
-			ctx.catalog.order_lines &&
-			ctx.catalog.order_lines.output === undefined
-		),
-		sales: Boolean(ctx.catalog?.source_sales_lines && !procurementOnly),
-		purchases: Boolean(ctx.catalog?.source_purchase_orders),
-		aging: Boolean(
-			ctx.catalog?.source_receivables ||
-			(!procurementOnly && ctx.catalog?.transactions && ctx.catalog?.source_payments)
-		),
-		payables: Boolean(
-			ctx.catalog?.source_payables ||
-			(procurementOnly && ctx.catalog?.transactions && ctx.catalog?.source_payments)
-		),
-		credit: Boolean(
-			!procurementOnly &&
-			(ctx.catalog?.credit_snapshots ||
-				ctx.catalog?.source_receivables ||
-				(ctx.catalog?.transactions && ctx.catalog?.source_payments))
-		),
+		sales: basesFor(ctx, 'sales').length > 0,
+		purchases: basesFor(ctx, 'purchasing').length > 0,
+		aging: ages && !procurementOnly,
+		payables: ages,
+		credit: !procurementOnly && (ages || Boolean(ctx.catalog?.credit_snapshots)),
 		stock: Boolean(ctx.catalog?.stock_snapshots),
 		commission: seesCommission
 	});
 	const tabNames = [
-		'summary',
 		'sales',
 		'purchases',
 		'aging',
@@ -136,89 +68,17 @@
 			q = url.searchParams;
 		for (const key of ['as_of', 'month', 'from', 'to', 'basis', 'step', 'on']) q.delete(key);
 		q.set('tab', tab);
-		if (tab === 'aging' || tab === 'payables')
-			q.set('as_of', (tab === 'aging' ? as_of : payablesAsOf) ?? day.today);
+		if (tab === 'aging' || tab === 'payables') q.set('as_of', as_of);
 		if (tab === 'commission') q.set('month', commissionMonth ?? currentMonth);
-		if (tab === 'summary') {
-			q.set('step', summaryStep);
-			if (summaryOn) q.set('on', summaryOn);
-		}
-		if (tab === 'sales') q.set('basis', salesBasis);
 		if (tab === 'sales' || tab === 'purchases') {
-			q.set('from', (tab === 'sales' ? salesFrom : purchaseFrom) ?? 'all');
-			q.set('to', (tab === 'sales' ? salesTo : purchaseTo) ?? 'all');
+			q.set('basis', period.basis);
+			q.set('step', period.step);
+			if (period.on) q.set('on', period.on);
 		}
 		if (url.href !== location.href) history.replaceState(history.state, '', url);
 	});
 </script>
 
-{#snippet salesControls()}
-	<div class="flex min-w-0 max-w-full flex-wrap items-end gap-2 [&>*]:min-w-0 [&>*]:max-w-full">
-		<InputGroup label={ctx.t('reports.sales.date_basis')} for="sales-date-basis">
-			<Combobox
-				id="sales-date-basis"
-				value={salesBasis}
-				options={[
-					{ value: 'invoice', label: ctx.t('reports.sales.date_invoice') },
-					{ value: 'delivery', label: ctx.t('reports.sales.date_delivery') }
-				]}
-				on_change={(value) => {
-					if (value !== null) salesBasis = value;
-				}}
-			/>
-		</InputGroup>
-		<InputGroup label={ctx.t('reports.period')} for="sales-range">
-			<TimeRangeInput
-				{ctx}
-				id="sales-range"
-				of="date"
-				precision="month"
-				value={{ from: salesFrom, to: salesTo }}
-				on_change={(range) => {
-					const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
-					salesFrom = parseOptDate(bounds.from);
-					salesTo = parseOptDate(bounds.to);
-				}}
-			/>
-		</InputGroup>
-	</div>
-{/snippet}
-{#snippet purchaseControls()}
-	<InputGroup label={ctx.t('reports.period')} for="purchase-range">
-		<TimeRangeInput
-			{ctx}
-			id="purchase-range"
-			of="date"
-			precision="month"
-			value={{ from: purchaseFrom, to: purchaseTo }}
-			on_change={(range) => {
-				const bounds = Schema.is(DateBounds)(range) ? range : { from: null, to: null };
-				purchaseFrom = parseOptDate(bounds.from);
-				purchaseTo = parseOptDate(bounds.to);
-			}}
-		/>
-	</InputGroup>
-{/snippet}
-{#snippet agingControls()}
-	<InputGroup label={ctx.t('component.aging_as_of')} for="ar-aging-date">
-		<TimeInput
-			{ctx}
-			id="ar-aging-date"
-			value={as_of}
-			on_change={(value: string | null) => (as_of = parseOptDate(value))}
-		/>
-	</InputGroup>
-{/snippet}
-{#snippet payablesControls()}
-	<InputGroup label={ctx.t('component.aging_as_of')} for="ap-aging-date">
-		<TimeInput
-			{ctx}
-			id="ap-aging-date"
-			value={payablesAsOf}
-			on_change={(value: string | null) => (payablesAsOf = parseOptDate(value))}
-		/>
-	</InputGroup>
-{/snippet}
 {#snippet commissionControls()}
 	<InputGroup label={ctx.t('component.price_book_month')} for="commission-month">
 		<TimeInput
@@ -232,51 +92,28 @@
 		/>
 	</InputGroup>
 {/snippet}
-{#snippet invalidRange(trailing: Snippet)}
-	<Stack size="fill" gap="sm">
-		<div class="flex flex-wrap gap-2">{@render trailing()}</div>
-		<EmptyState tone="danger" title={ctx.t('errors.report_range')} />
-	</Stack>
-{/snippet}
-
-{#snippet summary()}<SalesSummary
+{#snippet sales()}<TradeReport
 		{ctx}
-		step={summaryStep}
-		on={summaryOn}
-		on_change={(next) => {
-			summaryStep = next.step;
-			summaryOn = next.on;
-		}}
+		direction="sales"
+		{period}
+		on_change={(next) => (period = next)}
 	/>{/snippet}
-{#snippet sales()}
-	{#if invalidSalesRange}{@render invalidRange(salesControls)}
-	{:else}<SalesAnalysis
-			{ctx}
-			basis={salesBasis}
-			from={salesFrom}
-			to={salesThrough}
-			scope={salesControls}
-		/>{/if}
-{/snippet}
-{#snippet purchases()}
-	{#if invalidPurchaseRange}{@render invalidRange(purchaseControls)}
-	{:else}<PurchaseListing
-			{ctx}
-			from={purchaseFrom}
-			to={purchaseThrough}
-			scope={purchaseControls}
-		/>{/if}
-{/snippet}
-{#snippet aging()}<ReceivablesAging
+{#snippet purchases()}<TradeReport
 		{ctx}
-		as_of={as_of ?? day.today}
-		scope={agingControls}
+		direction="purchasing"
+		{period}
+		on_change={(next) => (period = next)}
 	/>{/snippet}
-{#snippet payables()}<PayablesAging
+{#snippet aging(direction: 'sales' | 'purchasing')}
+	<AgingReport
 		{ctx}
-		as_of={payablesAsOf ?? day.today}
-		scope={payablesControls}
-	/>{/snippet}
+		{direction}
+		on={as_of}
+		on_change={(value) => (as_of = parseOptDate(value) ?? day.today)}
+	/>
+{/snippet}
+{#snippet receivables()}{@render aging('sales')}{/snippet}
+{#snippet payables()}{@render aging('purchasing')}{/snippet}
 {#snippet credit()}<CreditReport {ctx} />{/snippet}
 {#snippet stock()}<StockAging {ctx} />{/snippet}
 {#snippet commission()}<CommissionBoard
@@ -299,17 +136,14 @@
 				value={tab}
 				on_value_change={selectTab}
 				tabs={[
-					...(shown.summary
-						? [{ name: 'summary', title: ctx.t('component.sales_summary'), body: summary }]
-						: []),
 					...(shown.sales
-						? [{ name: 'sales', title: ctx.t('component.sales_analysis'), body: sales }]
+						? [{ name: 'sales', title: ctx.t('reports.trade.sales'), body: sales }]
 						: []),
 					...(shown.purchases
-						? [{ name: 'purchases', title: ctx.t('component.purchase_listing'), body: purchases }]
+						? [{ name: 'purchases', title: ctx.t('reports.trade.purchases'), body: purchases }]
 						: []),
 					...(shown.aging
-						? [{ name: 'aging', title: ctx.t('component.ar_aging'), body: aging }]
+						? [{ name: 'aging', title: ctx.t('component.ar_aging'), body: receivables }]
 						: []),
 					...(shown.payables
 						? [{ name: 'payables', title: ctx.t('component.ap_aging'), body: payables }]

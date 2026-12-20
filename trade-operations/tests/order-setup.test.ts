@@ -1,6 +1,5 @@
 import { expect, it } from '@effect/vitest';
 import { orderMapping, orderSetup } from '../src/integration/kingdee/configuration.js';
-import { validSalesOrigin } from '../src/lib/sales-fact-fields.js';
 
 const account = '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222';
 const ready = {
@@ -41,19 +40,4 @@ it('read access does not imply a sales, purchase or approval mapping', () => {
 	expect(
 		orderMapping(orderSetup({ ...ready, purchaseAccount: account }), 'purchasing', 'JPY', 'NET')
 	).toMatchObject({ kind: 'ready' });
-});
-it('standalone invoice dimensions cannot be confused with linked order data', () => {
-	for (const kind of ['shipment', 'invoice', 'return', 'invoice_only']) {
-		for (const linked of [true, false])
-			for (const dimensions of [true, false]) {
-				const row = {
-					kind,
-					order: linked ? 'example' : null,
-					source_dimensions: dimensions ? { product: 'Example' } : null
-				};
-				expect(validSalesOrigin(row), JSON.stringify(row)).toBe(
-					kind === 'invoice_only' ? dimensions && !linked : !dimensions
-				);
-			}
-	}
 });

@@ -276,21 +276,9 @@ it.live('an imported Kingdee SO keeps the commission rule in force on its order 
 				]
 			})
 		);
-		yield* s.as.act({
-			'commercial_settings.update': [
-				{
-					target: yield* s.t.at(
-						'commercial_settings',
-						fixtureId('commercial_settings', '019b76dc-3670-7000-9684-acb01c0f3440')
-					),
-					set: { freight_treatment: 'include' }
-				}
-			]
-		});
 		yield* s.pull;
 		expect((yield* s.read()).orders.rows[0]).toMatchObject({
 			linked: true,
-			freight_treatment: 'include',
 			commission: { rule_id: rule, currency: 'CNY', fixed_rate: '10' }
 		});
 	})

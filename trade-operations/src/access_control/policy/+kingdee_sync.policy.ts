@@ -7,9 +7,8 @@ export default policy({
 		user_profiles: { read: true },
 		brand_logistics: { read: true },
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
-		// an SO created in Kingdee is confirmed here under the rule and freight treatment in force
+		// an SO created in Kingdee is confirmed here under the commission rule in force
 		commission_rules: { read: true },
-		commercial_settings: { read: true },
 		parties: { read: true, create: {}, update: {} },
 		products: { read: true, create: {}, update: {} },
 		warehouses: { read: true, create: {}, update: {} },
@@ -39,8 +38,6 @@ export default policy({
 					'approval_status',
 					'route',
 					'proposed_limit',
-					'temp_bump_amount',
-					'temp_bump_days',
 					'reason',
 					'ageing_note',
 					'approved_content_hash',
@@ -54,24 +51,18 @@ export default policy({
 					'block_reasons',
 					'source_oper_date',
 					'content_hash',
-					'audit_seen_at',
-					'temp_bump_status',
-					'temp_bump_restore',
 					'released_by',
 					'released_at',
-					'release_log_key',
 					'observed_at'
 				],
 				verdict: function* (changes, ctx) {
-					// Sync may clear a stale/superseded approval back to 'none', never grant 'approved'.
+					// Sync may take back the approval of a DO changed since, never grant one.
 					const invalid = changes.findIndex(
 						({ set }) =>
 							set.approval_status === 'approved' ||
 							(set.approval_status === 'none' &&
 								(set.route != null ||
 									set.proposed_limit != null ||
-									set.temp_bump_amount != null ||
-									set.temp_bump_days != null ||
 									set.approved_content_hash != null))
 					);
 					return invalid >= 0
@@ -82,12 +73,10 @@ export default policy({
 		},
 		source_lot_costs: { read: true, create: {}, update: {} },
 		source_stock_commitments: { read: true, create: {}, update: {} },
-		source_receivables: { read: true, create: {}, update: {} },
-		source_payables: { read: true, create: {}, update: {} },
+		account_entries: { crud: true },
 		source_purchase_orders: { read: true, create: {}, update: {} },
-		source_sales_lines: { read: true, create: {}, update: {} },
+		trade_lines: { crud: true },
 		source_payments: { read: true, create: {}, update: {} },
-		source_purchase_lines: { read: true, create: {}, update: {} },
 		transactions: { read: true, create: {}, update: {} },
 		order_amendments: { read: true, create: {}, update: {} },
 		orders: { read: true, create: {}, update: {} },

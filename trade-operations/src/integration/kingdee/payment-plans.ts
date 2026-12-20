@@ -8,3 +8,7 @@ export const paymentPlans = (rp: 0 | 1) => `(
   MAX(${validDate('FDate')}) AS last_due
  FROM dbo.${rp === 1 ? 't_RP_Plan_Ar' : 't_RP_Plan_Ap'} WHERE FRP=${rp} GROUP BY FInterID
 )`;
+
+/** A hand-keyed due date no one can mean, 3290 for 2029, is none. */
+export const safeDueDate = <T extends string>(value: T | null): T | null =>
+	value === null || value < '1900-01-01' || value > '2999-12-31' ? null : value;

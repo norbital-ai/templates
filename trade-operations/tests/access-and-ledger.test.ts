@@ -48,7 +48,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				yield* rejects(documentOf(as, { order: other.order }));
-				yield* rejects(as.query({ stock_snapshots: { fields: ['unit_cost'], limit: 1 } }));
+				yield* rejects(as.query({ source_lot_costs: { fields: ['currency'], limit: 1 } }));
 				yield* rejects((yield* t.as(t.member(['configuration']))).query({ orders: {} }));
 				expect(
 					yield* direct(t, as.authority, {

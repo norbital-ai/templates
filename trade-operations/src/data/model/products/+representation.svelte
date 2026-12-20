@@ -12,8 +12,9 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { commercialSalesRead, salesDetail, salesRead } from '../../../lib/reports.js';
-	import { displayUnit, priceToDisplay } from '../../../lib/unit-display.js';
+	import { fixedDecimal } from '../../../lib/purchase-listing.js';
+	import { addDays } from '../../../lib/quantities.js';
+	import { displayUnit, shownPrice } from '../../../lib/unit-display.js';
 	let {
 		view,
 		ctx
@@ -38,48 +39,51 @@
 			? { active: { eq: true }, team: { in: logisticsTeamIds } }
 			: { active: { eq: true } }
 	);
-	// the product's own order lines: its shipments are theirs, filtered in the read
-	const linesRead = $derived(
-		id && ctx.catalog?.source_sales_lines && ctx.catalog.order_lines
+	const day = ctx.clock('day');
+	// what it was sold at in the last year, order by order, against the floor of its day
+	const sales = $derived(
+		id && ctx.catalog?.order_lines && ctx.catalog.order_lines.output === undefined
 			? ctx.query({
-					order_lines: { where: { product: { eq: id } }, fields: ['id'], limit: 10_000 }
+					order_lines: {
+						where: {
+							product: { eq: id },
+							order: {
+								is: {
+									direction: { eq: 'sales' },
+									linked: { eq: true },
+									voided: { eq: false },
+									ordered_on: { gte: addDays(day.today, -365) }
+								}
+							}
+						},
+						fields: ['net', 'quantity', 'unit', 'currency', 'floor_net'],
+						order: { fields: ['ordered_on'] },
+						limit: 1000
+					}
 				})
 			: null
 	);
-	const lineIds = $derived(linesRead?.current?.order_lines.rows.map((row) => row.id) ?? []);
-	const sales = $derived.by(() => {
-		if (!id || lineIds.length === 0 || !ctx.catalog?.source_sales_lines) return null;
-		const read =
-			ctx.catalog.source_sales_lines.output === 'commercial' ? commercialSalesRead : salesRead;
-		return ctx.query({
-			products: { ...read.products, where: { id: { eq: id } }, limit: 1 },
-			source_sales_lines: {
-				...read.source_sales_lines,
-				where: {
-					active: { eq: true },
-					kind: { eq: 'shipment' },
-					order_line: { in: lineIds }
-				},
-				order_by: { business_on: 'desc' },
-				limit: 100
-			}
-		});
-	});
-	const salesFailure = $derived(linesRead?.error ?? sales?.error);
-	// the chart names no salesperson
 	const rows = $derived(
-		(sales?.current
-			? salesDetail({ ...sales.current, sys_user: { rows: [], next: null, total: 0 } })
-			: []
-		)
-			.filter((row) => row.product === id)
-			.map((row) => ({
-				...row,
-				display_unit: displayUnit(row.unit, ctx.locale),
-				sold_price: priceToDisplay(row.sold_price, row.unit),
-				floor_net: priceToDisplay(row.floor_net, row.unit)
-			}))
-			.sort((a, b) => a.business_on.localeCompare(b.business_on))
+		(sales?.current?.order_lines.rows ?? [])
+			.flatMap(({ order, net, quantity, unit, currency, floor_net }) => {
+				const goods = BigDecimal.fromStringUnsafe(quantity);
+				return order && !BigDecimal.isZero(goods)
+					? [
+							{
+								on: order.ordered_on,
+								currency,
+								display_unit: displayUnit(unit, ctx.locale),
+								sold_price: shownPrice(
+									fixedDecimal(BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(net), goods), 8),
+									unit,
+									currency
+								),
+								floor_net: shownPrice(floor_net, unit, currency)
+							}
+						]
+					: [];
+			})
+			.sort((a, b) => a.on.localeCompare(b.on))
 	);
 	const floors = $derived(
 		id && ctx.catalog?.pricing_floors
@@ -143,7 +147,7 @@
 					currency: floor.currency,
 					unit: displayUnit(floor.unit, ctx.locale),
 					group: regionNames.get(floor.group_code) ?? floor.group_code,
-					price: priceToDisplay(net, floor.unit) ?? net
+					price: shownPrice(net, floor.unit, floor.currency) ?? net
 				};
 			})
 			.reverse() ?? []
@@ -188,7 +192,7 @@
 							of={rows
 								.filter((r) => `${r.currency}/${r.display_unit}` === group)
 								.map((r) => ({
-									on: r.business_on,
+									on: r.on,
 									[ctx.t('component.sold_price')]: r.sold_price,
 									[ctx.t('models.pricing_floors.fields.floor_price')]: r.floor_net
 								}))}
@@ -206,17 +210,17 @@
 						/>
 					</Bound>
 				{/each}
-				{#if salesFailure}<EmptyState
+				{#if sales?.error}<EmptyState
 						variant="inset"
 						tone="danger"
-						title={salesFailure.message}
+						title={sales.error.message}
 					/>{/if}
 				{#if floors?.error}<EmptyState
 						variant="inset"
 						tone="danger"
 						title={floors.error.message}
 					/>{/if}
-				{#if linesRead?.current?.order_lines.next || sales?.current?.source_sales_lines.next || floors?.current?.pricing_floors.next}
+				{#if sales?.current?.order_lines.next || floors?.current?.pricing_floors.next}
 					<p class="text-sm text-muted-foreground">{ctx.t('reports.product.recent_prices')}</p>
 				{/if}
 				{#each floorCharts as chart (chart.unitKey)}
@@ -232,11 +236,11 @@
 						/>
 					</Bound>
 				{/each}
-				{#if (linesRead?.loading || sales?.loading || floors?.loading) && rows.length === 0 && rates.length === 0}
+				{#if (sales?.loading || floors?.loading) && rows.length === 0 && rates.length === 0}
 					<p class="text-sm text-muted-foreground" role="status">
 						{ctx.t('component.pricing_history_loading')}
 					</p>
-				{:else if !linesRead?.error && !sales?.error && !floors?.error && rows.length === 0 && rates.length === 0}
+				{:else if !sales?.error && !floors?.error && rows.length === 0 && rates.length === 0}
 					<EmptyState variant="inset" title={ctx.t('component.pricing_history_empty')} />
 				{/if}
 			{/if}
@@ -261,7 +265,7 @@
 	{ctx}
 	{view}
 	{...canAssignLogistics ? {} : { lock: ctx.t('component.kingdee_readonly') }}
-	tabs={id && (ctx.catalog?.pricing_floors || ctx.catalog?.source_sales_lines)
+	tabs={id && (ctx.catalog?.pricing_floors || ctx.catalog?.order_lines)
 		? [{ name: 'pricing', title: ctx.t('component.pricing_history'), body: pricing }]
 		: []}
 >

@@ -10,43 +10,34 @@ import {
 	type ExpenseSharePair
 } from '../src/lib/purchase-listing.js';
 import { DatabaseSync } from 'node:sqlite';
-import {
-	orderReceipts,
-	mapPurchaseListingEntry
-} from '../src/integration/kingdee/purchase-listing.js';
-import { purchaseListingTotals, readPurchaseListingAt } from '../src/lib/reports.js';
+import { mapPurchaseListingEntry, received } from '../src/integration/kingdee/purchase-listing.js';
+import { readPurchaseOrderLines } from '../src/lib/reports/purchases.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
 import { committed, confirm, draft, SUPPLIER, workspace } from './kit.js';
 import { kingdeeFixture } from './kingdee-fixture.js';
 import { sourceOrder, sourcePayment, sourceTransaction } from './synced-kit.js';
 import { decimalText, firstRow, fixtureId } from './test-runtime.js';
 
-it('resolves signed receipts and their invoice keys to the exact PO entry, never a sibling or an orphan', () => {
+it('adds up what each order line received, less what went back, and only what is audited', () => {
 	const db = new DatabaseSync(':memory:');
 	try {
+		// receipts of lines 3 and 4 of order 5; a return, one of no order, an unaudited, a cancelled and a sale's
 		db.exec(`ATTACH DATABASE ':memory:' AS dbo;
-  CREATE TABLE dbo.ICStockBill(FInterID,FTranType,FROB,FCancellation,FCheckDate);
-  CREATE TABLE dbo.ICStockBillEntry(FInterID,FEntryID,FQty,FAmount,FSourceInterID,FSourceEntryID,FSourceTranType,FItemID);
-  INSERT INTO dbo.ICStockBill VALUES (10,1,1,0,1),(11,1,-1,0,1),(12,21,-1,0,1),(13,1,-1,1,1),(14,1,-1,0,NULL);
-  INSERT INTO dbo.ICStockBillEntry VALUES (10,1,20,200,5,3,71,7),(10,2,30,300,5,4,71,7),
-   (11,1,-4,-40,10,2,1,7),(11,2,-6,-60,10,99,1,7),(11,3,-2,-20,10,1,1,8),
-   (12,1,-7,-70,10,1,1,7),(13,1,-9,-90,10,2,1,7),(14,1,-1,-10,10,2,1,7);`);
-		const rows = db
-			.prepare(
-				`SELECT m.FSourceEntryID AS line,SUM(m.FQty) AS qty FROM ${orderReceipts} m JOIN dbo.ICStockBill h ON h.FInterID=m.FInterID WHERE h.FCancellation=0 AND h.FCheckDate IS NOT NULL GROUP BY m.FSourceEntryID ORDER BY line`
-			)
-			.all();
-		expect(rows).toEqual([
-			{ line: 3, qty: 20 },
-			{ line: 4, qty: 26 }
-		]);
+  CREATE TABLE dbo.ICStockBill(FInterID,FTranType,FCancellation,FCheckDate,FDate,FOperDate);
+  CREATE TABLE dbo.ICStockBillEntry(FInterID,FOrderInterID,FOrderEntryID,FQty,FAmount);
+  INSERT INTO dbo.ICStockBill VALUES (10,1,0,1,1,1),(11,1,0,1,2,2),(12,1,0,NULL,3,3),(13,1,1,1,4,4),(14,21,0,1,5,5);
+  INSERT INTO dbo.ICStockBillEntry VALUES (10,5,3,20,200),(10,5,4,30,300),(11,5,4,-4,-40),(11,0,0,-6,-60),
+   (12,5,4,9,90),(13,5,4,9,90),(14,5,4,9,90);`);
 		expect(
 			db
 				.prepare(
-					`SELECT FSourceInterID AS po,FSourceEntryID AS line FROM ${orderReceipts} m WHERE FInterID=11 AND FEntryID=1`
+					`SELECT r.oid,r.oentry,SUM(r.qty) AS qty,SUM(r.amount) AS amount FROM ${received} r GROUP BY r.oid,r.oentry ORDER BY r.oentry`
 				)
-				.get()
-		).toEqual({ po: 5, line: 4 });
+				.all()
+		).toEqual([
+			{ oid: 5, oentry: 3, qty: 20, amount: 200 },
+			{ oid: 5, oentry: 4, qty: 26, amount: 260 }
+		]);
 	} finally {
 		db.close();
 	}
@@ -254,7 +245,7 @@ it.live(
 		Effect.gen(function* () {
 			const fixture = kingdeeFixture();
 			const state: {
-				digest: string;
+				version: string;
 				observed: string;
 				lines: SqlRow[];
 				invoiceNumbers: SqlRow[];
@@ -263,7 +254,7 @@ it.live(
 				checkpointCalls: number;
 				listingCalls: number;
 			} = {
-				digest: 'v1',
+				version: 'v1',
 				observed: '2025-04-01T01:00:00.000Z',
 				lines: [
 					{
@@ -425,7 +416,18 @@ it.live(
 						Effect.succeed({ rows: rows.filter((row) => String(row.__key) > after) });
 					if (stmt.includes('kingdee-purchase-listing-checkpoint')) {
 						state.checkpointCalls++;
-						return page([{ __key: 'pl', observed_at: state.observed, digest: state.digest }]);
+						return page([
+							{
+								__key: 'pl',
+								observed_at: state.observed,
+								shared: 's1',
+								months: JSON.stringify(
+									[...new Set(state.lines.map((row) => String(row.ordered_on).slice(0, 7)))].map(
+										(p) => ({ p, version: state.version })
+									)
+								)
+							}
+						]);
 					}
 					if (stmt.includes('kingdee-purchase-listing-lines')) {
 						state.listingCalls++;
@@ -503,30 +505,35 @@ it.live(
 				})
 			);
 
-			const report = yield* readPurchaseListingAt(
-				finance,
-				{ from: PlainDate.make('2025-01-01'), to: PlainDate.make('2025-12-31') },
-				{ sourcePurchaseOrders: true, localOrders: true }
-			);
-			expect(report.rows).toHaveLength(2);
-			const feb = report.rows.find((r) => r.order_number === 'PO-FEB-1');
-			const mar = report.rows.find((r) => r.order_number === 'PO-MAR-1');
+			const year = { from: PlainDate.make('2025-01-01'), to: PlainDate.make('2025-12-31') };
+			const report = yield* readPurchaseOrderLines(finance, year, { orders: true });
+			expect(report.lines).toHaveLength(2);
+			const feb = report.lines.find((line) => line.order_number === 'PO-FEB-1');
+			const mar = report.lines.find((line) => line.order_number === 'PO-MAR-1');
 			expect(feb).toMatchObject({
+				party_name: 'Kingdee supplier',
 				related_party: true,
+				total: '200.00',
+				unmoved_qty: '0.000',
 				due_on: '2025-03-24',
-				unreceived_qty: '0.000',
-				unpaid_amount: '0.00',
-				payment_status: 'paid'
+				invoiced: '200.00',
+				paid: '200.00',
+				unpaid: '0.00',
+				payment: 'paid',
+				duty: null,
+				import_vat: null
 			});
 			// PO-MAR-1 gets 30.00 duty (3/4 of 40.00), 35.10 import VAT (3/4 of 46.80), and R14 partial status (5 < 8)
 			expect(mar).toMatchObject({
 				related_party: false,
+				currency: 'USD',
+				billed_currency: 'CNY',
 				invoice_numbers: 'PINV-301',
 				duty: '30.00',
-				vat_amount: '35.10',
-				unreceived_qty: '3.000',
-				unpaid_amount: '260.00',
-				payment_status: 'partial'
+				import_vat: '35.10',
+				unmoved_qty: '3.000',
+				unpaid: '260.00',
+				payment: 'partial'
 			});
 			// Notice combines pre-start group 30 (1 line, 80.00) + off-report shares on 50/1 from group 10 (2 lines, 10.00 + 11.70 = 21.70)
 			expect(report.notices).toMatchObject([
@@ -538,18 +545,8 @@ it.live(
 					before_start_amount: '101.70'
 				}
 			]);
-			expect(purchaseListingTotals(report.rows)).toMatchObject([
-				{
-					currency: 'CNY',
-					lines: 2,
-					quantity: '18',
-					received_qty: '15',
-					unreceived_qty: '3'
-				}
-			]);
-
-			// Emptying the later month (2025-03) moves expense_notice onto 2025-02; readPurchaseListingAt still surfaces it
-			state.digest = 'v2';
+			// Emptying the later month (2025-03) moves expense_notice onto 2025-02; the report still surfaces it
+			state.version = 'v2';
 			state.observed = '2025-04-02T01:00:00.000Z';
 			state.lines = state.lines.slice(0, 1);
 			state.invoiceNumbers = state.invoiceNumbers.slice(0, 1);
@@ -575,12 +572,8 @@ it.live(
 			];
 			state.hookWeights = [];
 			yield* t.pull('source_purchase_orders');
-			const afterCancel = yield* readPurchaseListingAt(
-				finance,
-				{ from: PlainDate.make('2025-01-01'), to: PlainDate.make('2025-12-31') },
-				{ sourcePurchaseOrders: true, localOrders: true }
-			);
-			expect(afterCancel.rows.map((r) => r.order_number)).toEqual(['PO-FEB-1']);
+			const afterCancel = yield* readPurchaseOrderLines(finance, year, { orders: true });
+			expect(afterCancel.lines.map((line) => line.order_number)).toEqual(['PO-FEB-1']);
 			expect(afterCancel.notices).toMatchObject([
 				{ unattached_rows: 2, unattached_amount: '25.00', before_start_rows: 0 }
 			]);
@@ -599,7 +592,7 @@ it.live(
 );
 
 it.live(
-	'falls back to local confirmed purchasing orders, receipts, invoices and payments when Kingdee purchase listing is disabled',
+	'reads the purchase orders held here, their receipts, invoices and payments where Kingdee keeps no list of them',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace();
@@ -627,30 +620,32 @@ it.live(
 			});
 			yield* sourcePayment(t, parent, inv.id, '5.00', 'PAY-1', { settled_on: '2026-09-20' });
 
-			const report = yield* readPurchaseListingAt(
+			const report = yield* readPurchaseOrderLines(
 				finance,
-				{ from: PlainDate.make('2026-09-01'), to: PlainDate.make('2026-09-30') },
-				{ sourcePurchaseOrders: true, localOrders: true }
+				{
+					from: PlainDate.make('2026-09-01'),
+					to: PlainDate.make('2026-09-30')
+				},
+				{ orders: true }
 			);
-			expect(report.rows).toHaveLength(1);
-			expect(report.rows[0]).toMatchObject({
+			expect(report.lines).toHaveLength(1);
+			expect(report.lines[0]).toMatchObject({
 				order: purchase.order,
 				related_party: true,
-				quantity: '10.000',
-				received_qty: '6.000',
-				unreceived_qty: '4.000',
-				last_received_on: '2026-09-15',
+				quantity: decimalText('10'),
+				net: '20.00',
+				tax: '1.80',
+				total: '21.80',
+				moved_qty: '6.000',
+				unmoved_qty: '4.000',
+				moved_on: '2026-09-15',
 				invoice_numbers: 'PINV-1',
-				invoiced_qty: '6.000',
 				due_on: '2026-10-18',
-				paid_amount: decimalText('5.00'),
-				payment_status: 'partial'
+				invoiced: '13.08',
+				paid: '5.00',
+				unpaid: '8.08',
+				payment: 'partial'
 			});
-
-			// Local fallback keeps amount_base equal to order total in order.currency (never multiplied by foreign FX rate).
-			expect(report.rows[0]?.base_currency).toBe(report.rows[0]?.currency);
-			expect(report.rows[0]?.amount_base).toBe(report.rows[0]?.amount);
-			expect(report.rows[0]?.exchange_rate).toBeNull();
 		})
 );
 
@@ -705,20 +700,14 @@ it.live(
 			const fixture = kingdeeFixture();
 			const listingStatements: string[] = [];
 			const state: {
-				digest: string;
 				observed: string;
-				mastersDigest: string;
-				expensesDigest: string;
-				periodDigests: { p: string; d: string }[];
+				months: { p: string; version: string }[];
 				lines: SqlRow[];
 			} = {
-				digest: 'd1',
 				observed: '2025-04-01T01:00:00.000Z',
-				mastersDigest: 'm1',
-				expensesDigest: 'e1',
-				periodDigests: [
-					{ p: '2025-02', d: 'feb-v1' },
-					{ p: '2025-03', d: 'mar-v1' }
+				months: [
+					{ p: '2025-02', version: '1' },
+					{ p: '2025-03', version: '1' }
 				],
 				lines: [
 					{
@@ -801,10 +790,8 @@ it.live(
 							{
 								__key: 'pl',
 								observed_at: state.observed,
-								digest: state.digest,
-								masters_digest: state.mastersDigest,
-								expenses_digest: state.expensesDigest,
-								period_digests: JSON.stringify(state.periodDigests)
+								shared: 's1',
+								months: JSON.stringify(state.months)
 							}
 						]);
 					if (stmt.includes('kingdee-purchase-listing-lines')) {
@@ -846,11 +833,10 @@ it.live(
 			expect(listingStatements[0]).not.toContain('CONVERT(varchar(7),o.FDate,23) IN');
 
 			// Update only March (2025-03): incremental read queries ONLY 2025-03 and preserves 2025-02
-			state.digest = 'd2';
 			state.observed = '2025-04-01T02:00:00.000Z';
-			state.periodDigests = [
-				{ p: '2025-02', d: 'feb-v1' },
-				{ p: '2025-03', d: 'mar-v2' }
+			state.months = [
+				{ p: '2025-02', version: '1' },
+				{ p: '2025-03', version: '2' }
 			];
 			const marchLine = state.lines[1];
 			if (marchLine) state.lines[1] = { ...marchLine, received_qty: '8' };
@@ -858,13 +844,16 @@ it.live(
 			expect(listingStatements).toHaveLength(2);
 			expect(listingStatements[1]).toContain("CONVERT(varchar(7),o.FDate,23) IN ('2025-03')");
 
-			const report = yield* readPurchaseListingAt(
+			const report = yield* readPurchaseOrderLines(
 				finance,
-				{ from: PlainDate.make('2025-01-01'), to: PlainDate.make('2025-12-31') },
-				{ sourcePurchaseOrders: true, localOrders: false }
+				{
+					from: PlainDate.make('2025-01-01'),
+					to: PlainDate.make('2025-12-31')
+				},
+				{ orders: true }
 			);
-			expect(report.rows).toHaveLength(2);
-			expect(report.rows.find((r) => r.order_number === 'PO-FEB-1')?.received_qty).toBe('10.000');
-			expect(report.rows.find((r) => r.order_number === 'PO-MAR-1')?.received_qty).toBe('8.000');
+			expect(
+				Object.fromEntries(report.lines.map((line) => [line.order_number, line.moved_qty]))
+			).toEqual({ 'PO-FEB-1': '10.000', 'PO-MAR-1': '8.000' });
 		})
 );

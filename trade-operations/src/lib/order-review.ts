@@ -10,6 +10,7 @@ import type {
 	UpdateInput,
 	WorkspaceQuery
 } from '@norbital-ai/fuselage';
+import { kingdeeEnded } from './order-state.js';
 type Scope = Pick<Row<'orders'>, 'direction' | 'owner' | 'kingdee'>;
 /** The writer's member id; a system or visitor writer owns no order. */
 export const memberOf = (ctx: Pick<Clock, 'actor'>) =>
@@ -138,15 +139,28 @@ export const review = Effect.fnUntraced(function* (
 	});
 	return ctx.approve({ steps: [step(first), ...rest.map(step)] });
 });
-/** A credit release is only ever approved, once, while its order is blocked: the approval is what is reviewed. */
+/**
+ * A credit release is only ever approved, once, while its DO is blocked: the approval is what is reviewed. Asking Kingdee
+ * again to audit one already approved decides nothing new.
+ */
 export const reviewRelease = Effect.fnUntraced(function* (
 	changes: readonly {
 		readonly before: Pick<StoredRow<'credit_releases'>, 'source_status' | 'approval_status'>;
 		readonly after: Pick<StoredRow<'credit_releases'>, 'approval_status'>;
+		readonly set: object;
 	}[],
 	ctx: PolicyCtx<'credit_releases', 'update'>,
 	...steps: Parameters<typeof review> extends readonly [unknown, ...infer Steps] ? Steps : never
 ) {
+	if (
+		changes.every(
+			({ before, set }) =>
+				before.source_status === 'blocked' &&
+				before.approval_status === 'approved' &&
+				Object.keys(set).every((field) => field === 'audit_asked_at')
+		)
+	)
+		return ctx.allow();
 	const invalid = changes.findIndex(
 		({ before, after }) =>
 			before.source_status !== 'blocked' ||
@@ -160,24 +174,8 @@ export const reviewRelease = Effect.fnUntraced(function* (
 /** Only an unarchived unlinked order is deleted. */
 export const unlinkedOrders = (orders: readonly Pick<Row<'orders'>, 'linked' | 'archived'>[]) =>
 	orders.findIndex((order) => order.linked || order.archived);
-/** Kingdee voided or closed the order: it takes no more changes. */
-export const kingdeeEnded = (order: Pick<Row<'orders'>, 'kingdee'>) =>
-	order.kingdee?.status === 'void' || order.kingdee?.closed === true;
-/** Whole-order form lock message key when archiving or Kingdee closure ends editing. */
-export const orderFormLock = (
-	order: Pick<Row<'orders'>, 'archived' | 'kingdee'>
-): 'component.order_archived' | 'errors.kingdee_ended' | null =>
-	order.archived ? 'component.order_archived' : kingdeeEnded(order) ? 'errors.kingdee_ended' : null;
 /** A saved line's product is locked; only a new unsaved line may pick one. */
 export const lineProductEditable = (mode: 'create' | 'edit' | 'view') => mode === 'create';
-/** An order's lines, prices and dates change until it is archived or Kingdee ends it. */
-export const orderEditable = (order: Pick<Row<'orders'>, 'archived' | 'kingdee'>) =>
-	orderFormLock(order) === null;
-/** An unshipped line can be deleted on any active order that Kingdee has not ended. */
-export const canDeleteOrderLine = (
-	order: Pick<Row<'orders'>, 'archived' | 'kingdee'>,
-	shippedQuantity: unknown
-) => orderEditable(order) && !(Number(shippedQuantity ?? 0) > 0);
 /**
  * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays (one batch read).
  */

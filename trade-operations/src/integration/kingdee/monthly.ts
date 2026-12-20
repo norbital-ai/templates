@@ -1,0 +1,168 @@
+// Reads a Kingdee book a month at a time. One checkpoint says what every month adds up to; only a month that adds up to
+// something else than when it was last read is read again, whole, the newest first.
+import { Effect, Option, Schema } from 'effect';
+import type { InstanceId, Json, SyncCtx } from '@norbital-ai/fuselage';
+import { inChunks } from './order-source.js';
+
+const Cursor = Schema.Struct({
+	protocol: Schema.String,
+	account: Schema.String,
+	scope: Schema.String,
+	/** What each month read added up to then. */
+	months: Schema.Record(Schema.String, Schema.String),
+	/** The last month this pass tried. */
+	after: Schema.NullOr(Schema.String)
+});
+/** What a month of a book adds up to, and how many rows that is. Its key begins with the month. */
+export type Month = { readonly n: number; readonly digest: string };
+
+export const readMonths = Effect.fnUntraced(function* <
+	Row extends { readonly $id: string },
+	Gone extends { readonly $id: string },
+	E,
+	R
+>(input: {
+	readonly cursor: Json | null;
+	readonly protocol: string;
+	readonly account: string;
+	/** Another version of the read begins it again. */
+	readonly scope: string;
+	readonly now: ReadonlyMap<string, Month>;
+	/** About as many rows as one page reads: whole months of them. */
+	readonly page: number;
+	readonly read: (months: readonly string[]) => Effect.Effect<
+		{
+			/** The codes of these months' rows held here. */
+			readonly held: readonly string[];
+			/** What Kingdee has now. What names something not here yet is not `whole`, and without it may have no row. */
+			readonly found: readonly {
+				readonly month: string;
+				readonly whole: boolean;
+				readonly row: Row | null;
+			}[];
+		},
+		E,
+		R
+	>;
+	/** What is told of a row held here that Kingdee has no longer. */
+	readonly gone: (code: string) => Gone;
+	readonly waits: (months: readonly string[]) => string;
+}) {
+	const { protocol, account, scope, now } = input;
+	const held = Option.getOrNull(Schema.decodeUnknownOption(Cursor)(input.cursor));
+	const prior =
+		held?.protocol === protocol && held.account === account && held.scope === scope ? held : null;
+	const moved = [...new Set([...now.keys(), ...Object.keys(prior?.months ?? {})])]
+		.filter((key) => prior?.months[key] !== now.get(key)?.digest)
+		.sort()
+		.reverse()
+		.filter((key) => prior?.after == null || key < prior.after);
+	const page: string[] = [];
+	let size = 0;
+	for (const key of moved) {
+		const n = now.get(key)?.n ?? 0;
+		if (page.length > 0 && size + n > input.page) break;
+		page.push(key);
+		size += n;
+	}
+	const left = (months: Readonly<Record<string, string>>, after: string | null) => ({
+		protocol,
+		account,
+		scope,
+		months,
+		after
+	});
+	if (page.length === 0)
+		return {
+			rows: [],
+			cursor: prior && prior.after === null ? input.cursor : left(prior?.months ?? {}, null),
+			more: false
+		};
+	const answer = yield* input.read(page);
+	const waiting = new Set(answer.found.flatMap(({ month, whole }) => (whole ? [] : [month])));
+	const months = Object.fromEntries([
+		...Object.entries(prior?.months ?? {}).filter(([key]) => !page.includes(key)),
+		...page.flatMap((key) => {
+			const digest = now.get(key)?.digest;
+			return digest === undefined || waiting.has(key) ? [] : [[key, digest] as const];
+		})
+	]);
+	const rows = answer.found.flatMap(({ row }) => row ?? []);
+	const present = new Set(rows.map(({ $id }) => $id));
+	const more = moved.length > page.length;
+	// once the pass is over, whatever month is not as Kingdee has it waits: one of any page
+	const behind = more
+		? []
+		: [...now].flatMap(([key, { digest }]) => (months[key] === digest ? [] : [key]));
+	return {
+		rows: [
+			...rows,
+			...answer.held.flatMap((code) => (present.has(code) ? [] : [input.gone(code)]))
+		],
+		cursor: left(months, more ? (page.at(-1) ?? null) : null),
+		more,
+		...(behind.length > 0
+			? {
+					health: {
+						state: 'attention' as const,
+						code: 'monthsWaiting',
+						message: input.waits(behind.sort().reverse().slice(0, 3))
+					}
+				}
+			: {})
+	};
+});
+
+/** A row Kingdee has no longer goes. */
+export const deleted = (code: string) => ({
+	$id: code,
+	external_code: code,
+	$deleted: true as const
+});
+/** Months as a list SQL compares with. */
+export const monthsIn = (months: readonly string[]) =>
+	months.map((month) => `'${month.replaceAll("'", '')}'`).join(',');
+
+type Reader = Pick<SyncCtx<'kingdee'>, 'query'>;
+/** The orders held here by `<direction>:<Kingdee id>`, of those ids. */
+export const ordersHere = Effect.fnUntraced(function* (
+	ctx: Reader,
+	instance: InstanceId<'kingdee'>,
+	ids: readonly string[]
+) {
+	const answers = yield* Effect.forEach(inChunks([...new Set(ids)]), (fids) =>
+		ctx.query({
+			orders: {
+				where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
+				fields: ['direction', 'kingdee_fid'],
+				limit: 2 * fids.length
+			}
+		})
+	);
+	return new Map(
+		answers.flatMap(({ orders }) =>
+			orders.rows.map((order) => [`${order.direction}:${order.kingdee_fid}`, order.id] as const)
+		)
+	);
+});
+/** The customers and suppliers held here by their Kingdee ids, of those ids. */
+export const partiesHere = Effect.fnUntraced(function* (
+	ctx: Reader,
+	instance: InstanceId<'kingdee'>,
+	ids: readonly string[]
+) {
+	const answers = yield* Effect.forEach(inChunks([...new Set(ids)]), (codes) =>
+		ctx.query({
+			parties: {
+				where: { source: { eq: instance }, external_code: { in: codes } },
+				fields: ['external_code'],
+				limit: codes.length
+			}
+		})
+	);
+	return new Map(
+		answers.flatMap(({ parties }) =>
+			parties.rows.map(({ id, external_code }) => [external_code, id] as const)
+		)
+	);
+});

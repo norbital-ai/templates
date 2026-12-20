@@ -1,10 +1,6 @@
 import { describe, expect, it } from '@effect/vitest';
-import {
-	canDeleteOrderLine,
-	lineProductEditable,
-	orderEditable,
-	orderFormLock
-} from '../src/lib/order-review.js';
+import { lineProductEditable } from '../src/lib/order-review.js';
+import { canDeleteOrderLine, orderAllows, orderFormLock } from '../src/lib/order-state.js';
 
 const baseOrder = {
 	direction: 'sales' as const,
@@ -44,7 +40,7 @@ describe('Kingdee order and line edit locks', () => {
 			direction: 'purchasing' as const,
 			kingdee: { ...baseOrder.kingdee, status: 'issued' as const }
 		};
-		expect(orderEditable(auditedPo)).toBe(true);
+		expect(orderAllows(auditedPo, 'edit')).toBe(true);
 		expect(canDeleteOrderLine(auditedPo, '0')).toBe(true);
 		expect(canDeleteOrderLine(auditedPo, '5')).toBe(false);
 
@@ -53,7 +49,7 @@ describe('Kingdee order and line edit locks', () => {
 			direction: 'sales' as const,
 			kingdee: { ...baseOrder.kingdee, status: 'issued' as const }
 		};
-		expect(orderEditable(auditedSo)).toBe(true);
+		expect(orderAllows(auditedSo, 'edit')).toBe(true);
 		expect(canDeleteOrderLine(auditedSo, '0')).toBe(true);
 		expect(canDeleteOrderLine(auditedSo, null)).toBe(true);
 		expect(canDeleteOrderLine(auditedSo, '5')).toBe(false);

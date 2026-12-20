@@ -12,7 +12,6 @@ export default policy({
 		sys_user: { read: true },
 		source_lot_costs: { read: true },
 		source_stock_commitments: { read: true },
-		source_purchase_lines: { read: true },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: true },
 		order_amendments: { read: true },
@@ -39,10 +38,9 @@ export default policy({
 		activities: { read: true },
 		contacts: { read: true },
 		source_payments: { read: true },
-		source_receivables: { read: true },
-		source_payables: { read: true },
+		account_entries: { read: true },
 		source_purchase_orders: { read: true },
-		source_sales_lines: { read: true },
+		trade_lines: { read: true },
 		user_profiles: { read: true }
 	}
 });

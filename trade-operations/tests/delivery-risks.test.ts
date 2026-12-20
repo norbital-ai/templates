@@ -40,9 +40,7 @@ const told = (lines: readonly OpenLine[], stock = '100') =>
 				})
 			}
 		],
-		unplaced: [
-			{ reference: 'Z', orderId: null, ownerId: null, product: 'X-9', why: 'unknown_product' }
-		]
+		unplaced: [{ reference: 'Z', product: 'X-9' }]
 	}).map(({ name, reasons }) => [
 		name,
 		...reasons.map((reason) => (reason.kind === 'details' ? reason.missing : reason.kind))

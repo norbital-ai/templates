@@ -23,10 +23,6 @@ export default model('parties', {
 			kind: 'bool',
 			default: true
 		},
-		region: {
-			kind: 'text',
-			optional: true
-		},
 		// workspace-owned profile fields (never overwritten by Kingdee polling)
 		related_party: {
 			kind: 'bool',
@@ -77,7 +73,6 @@ export default model('parties', {
 			'kind',
 			'currency',
 			'active',
-			'region',
 			'address',
 			'phone',
 			'source_updated_at',
@@ -92,7 +87,6 @@ export default model('parties', {
 			'kind',
 			'currency',
 			'active',
-			'region',
 			'related_party',
 			'tax_id',
 			'bank_name',

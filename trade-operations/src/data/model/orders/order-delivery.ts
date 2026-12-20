@@ -15,8 +15,7 @@ export const orderDeliveries = (order: Id<'orders'>) =>
 	({
 		transactions: {
 			where: { order: { eq: order }, kind: { eq: 'delivery' }, status: { eq: 'issued' } },
-			// A corrected source sweep refreshes the first live page even if its quantities stayed the same.
-			fields: ['items', 'source_updated_at'],
+			fields: ['items'],
 			limit: 100
 		}
 	}) as const;

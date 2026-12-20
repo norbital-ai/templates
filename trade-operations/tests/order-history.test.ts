@@ -75,8 +75,6 @@ describe('Kingdee amendment fields & order ledger', () => {
 					due_on: PlainDate.make('2026-11-12'),
 					total: '1200.00',
 					currency: 'CNY',
-					credit_check: null,
-					source_updated_at: Instant.make('2026-10-12T10:00:00Z'),
 					items: null
 				},
 				{
@@ -88,8 +86,6 @@ describe('Kingdee amendment fields & order ledger', () => {
 					due_on: PlainDate.make('2026-10-16'),
 					total: '-200.00',
 					currency: 'CNY',
-					credit_check: null,
-					source_updated_at: Instant.make('2026-10-16T10:00:00Z'),
 					items: null
 				},
 				{
@@ -101,8 +97,6 @@ describe('Kingdee amendment fields & order ledger', () => {
 					due_on: null,
 					total: '500.00',
 					currency: 'CNY',
-					credit_check: null,
-					source_updated_at: Instant.make('2026-10-11T10:00:00Z'),
 					items: null
 				}
 			],
@@ -195,8 +189,6 @@ describe('Kingdee amendment fields & order ledger', () => {
 					due_on: null,
 					total: '15000',
 					currency: 'JPY',
-					credit_check: null,
-					source_updated_at: Instant.make('2026-10-12T10:00:00Z'),
 					items: null
 				}
 			],

@@ -6,7 +6,6 @@ import { readLotDates } from '../src/integration/kingdee/lot-dates.js';
 import {
 	logisticsStockAgingRead,
 	lotPricesRead,
-	salesStockAgingRead,
 	stockAgeOf,
 	stockAgeTotals,
 	stockAging,
@@ -24,7 +23,6 @@ const lot = (lot_number: string, on_hand: string, dates: Record<string, string> 
 	currency: null,
 	unit: 'KG',
 	on_hand,
-	unit_cost: null,
 	as_of: '2026-10-27T00:00:00Z',
 	...dates
 });
@@ -100,16 +98,16 @@ layer(shared(), { excludeTestServices: true })('inventory aging on a workspace',
 					{
 						unit: 'MT',
 						groups: [
-							{ age: '0_30', lots: 1, quantity: '1.5' },
-							{ age: 'over_180', lots: 1, quantity: '2.0005' },
-							{ age: 'unknown', lots: 1, quantity: '1.25' }
+							{ age: '0_30', lots: 1, quantity: '1.500' },
+							{ age: 'over_180', lots: 1, quantity: '2.001' },
+							{ age: 'unknown', lots: 1, quantity: '1.250' }
 						]
 					}
 				]);
 
 				const sales = yield* t.as(t.member(['sales']));
 				const logistics = yield* t.as(t.member(['logistics']));
-				expect((yield* sales.query(salesStockAgingRead)).stock_snapshots.rows).toHaveLength(3);
+				expect((yield* sales.query(stockAgingRead)).stock_snapshots.rows).toHaveLength(3);
 				expect((yield* logistics.query(logisticsStockAgingRead)).stock_snapshots.rows).toHaveLength(
 					3
 				);

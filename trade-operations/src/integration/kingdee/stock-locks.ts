@@ -1,5 +1,7 @@
+import type { Id, InstanceId, PlainDate, WorkspaceQuery } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Schema } from 'effect';
-import { formatQty } from '../../lib/quantities.js';
+import { formatQty, regionKeyOf } from '../../lib/quantities.js';
+import { kingdeeLockTarget } from './configuration.js';
 import { query, SourceRowInvalid, type DatabaseContext } from './polling.js';
 import { requireWriteAccount } from './sql.js';
 
@@ -282,4 +284,76 @@ export const syncStockLocks = Effect.fnUntraced(function* (
 		)
 	);
 	return { switched_on, unlocked: plan.unlocked.length, refused: Number(text(written.refused)) };
+});
+
+/**
+ * Makes Kingdee's locks equal to what this workspace has reserved, where the connection asks for it, so the Kingdee
+ * program refuses a DO that would take reserved goods for another order. It runs with every read and write of the order
+ * lines: a reservation is locked as it is sent, and each read puts right what moved in Kingdee or ended here. It owns
+ * every sales-order lock of the ledger, so one workspace of each Kingdee database switches it on.
+ *
+ * It answers `null` where nothing is asked, else whether Kingdee checks its locks at all.
+ */
+export const keepStockLocks = Effect.fnUntraced(function* (
+	ledger: InstanceId<'kingdee'>,
+	ctx: DatabaseContext &
+		Pick<WorkspaceQuery, 'query'> & {
+			readonly configuration: unknown;
+			readonly today: PlainDate;
+		},
+	/** The Kingdee rows of lines sent just now, which no read has brought back yet. */
+	sent: ReadonlyMap<string, { readonly order: string; readonly entry: string }> = new Map()
+) {
+	const target = kingdeeLockTarget(ctx.configuration);
+	if (!target) return null;
+	const { order_lines, warehouses } = yield* ctx.query({
+		order_lines: {
+			where: {
+				reserved: { gt: '0' },
+				// a reservation counts while its day, its batch's or else its order's, is today or later
+				or: [
+					{ group: { is: { estimated_delivery_date: { gte: ctx.today } } } },
+					{
+						group: { is_null: true },
+						order: { is: { estimated_delivery_date: { gte: ctx.today } } }
+					}
+				],
+				order: { is: { ledger: { eq: ledger }, voided: { eq: false } } }
+			},
+			fields: ['reserved', 'source_entry_id'],
+			order: { fields: ['warehouse', 'kingdee'] },
+			limit: 10_000
+		},
+		warehouses: {
+			where: { source: { eq: ledger } },
+			fields: ['external_code', 'group_code'],
+			limit: 10_000
+		}
+	});
+	const regionOf = new Map<Id<'warehouses'>, string | null>(
+		warehouses.rows.map((row) => [row.id, regionKeyOf(row)])
+	);
+	const wanted = order_lines.rows.flatMap(
+		({ id, reserved, source_entry_id, order }): readonly Wanted[] => {
+			const at =
+				sent.get(id) ??
+				(source_entry_id && order?.kingdee && !order.kingdee.closed
+					? { order: order.kingdee.fid, entry: source_entry_id }
+					: null);
+			const region = order?.warehouse ? regionOf.get(order.warehouse) : undefined;
+			return at && region
+				? [
+						{
+							...at,
+							quantity: reserved,
+							warehouses: warehouses.rows
+								.filter((row) => regionOf.get(row.id) === region)
+								.map((row) => row.external_code)
+						}
+					]
+				: [];
+		}
+	);
+	const { switched_on } = yield* syncStockLocks(ctx, target, wanted);
+	return { checked: switched_on || wanted.length === 0 };
 });

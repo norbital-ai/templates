@@ -47,8 +47,7 @@ export const logisticsDocument = [
 	'kind',
 	'reference',
 	'status',
-	'credit_check',
-	'source_updated_at'
+	'issued_on'
 ] as const;
 export const logisticsCreditRelease = [
 	'delivery_fid',
@@ -89,7 +88,6 @@ export const logisticsParty = [
 	'kind',
 	'currency',
 	'active',
-	'region',
 	'address',
 	'phone',
 	'source_updated_at'

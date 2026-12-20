@@ -313,7 +313,6 @@
 			<Field {ctx} name="external_code" readonly />
 			<Field {ctx} name="source_number" readonly />
 			<Field {ctx} name="kind" readonly />
-			<Field {ctx} name="region" readonly />
 			<Field {ctx} name="currency" readonly />
 			<Field {ctx} name="phone" readonly />
 			<Field {ctx} name="active" readonly />

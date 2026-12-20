@@ -28,6 +28,7 @@ import {
 	headerUuidWindow,
 	headerWindow,
 	kingdeeOrder,
+	nextOwned,
 	nullableText,
 	orderWindow,
 	distinctOrders,
@@ -53,6 +54,11 @@ import {
 } from './submission.js';
 
 type KingdeeLine = KingdeeOrder['lines'][number];
+// What one page of the orders feed takes, inside the processing time a read has: Kingdee headers that moved,
+// imported drafts to confirm, and orders held here that a sweep goes through.
+const HEADERS = 200;
+const STAGED = 100;
+const ORDERS_BATCH = 100;
 type Terms = Pick<
 	Row<'order_lines'>,
 	| 'product_code'
@@ -143,10 +149,7 @@ const REASONS_SAID = 3;
  * What the read holds back, once per reason with its first orders: a sentence per order outgrows the connection's
  * health line and every notice that quotes it.
  */
-export const sourceAttention = (
-	issues: readonly Waiting[],
-	backlog: boolean
-): CursorAttention | undefined => {
+export const sourceAttention = (issues: readonly Waiting[]): CursorAttention | undefined => {
 	const reasons = [...Map.groupBy(issues, (issue) => issue.reason)];
 	const said = reasons.slice(0, REASONS_SAID).map(([reason, held]) => {
 		const named = held
@@ -159,8 +162,7 @@ export const sourceAttention = (
 	const rest = reasons.length - REASONS_SAID;
 	const all = [
 		...said,
-		...(rest > 0 ? [`${rest} more reason${rest === 1 ? '' : 's'} hold other orders.`] : []),
-		...(backlog ? ['More Kingdee orders are waiting than this ledger retries.'] : [])
+		...(rest > 0 ? [`${rest} more reason${rest === 1 ? '' : 's'} hold other orders.`] : [])
 	];
 	return all.length ? { code: 'orderSource', message: all.join(' ') } : undefined;
 };
@@ -204,11 +206,11 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const window = yield* orderWindow(
 		ctx,
 		cursor,
-		500,
+		HEADERS,
 		(initial) => headerWindow(directions, initial),
-		// POs switched on, or orders let in, begin the read again: the open ones Kingdee already holds arrive
+		// POs switched on, or orders let in, begin the read again: every one Kingdee already holds arrives
 		{
-			extent: `${directions.join('+')}${kingdeeWriteTarget(ctx.configuration) === null ? '' : ':orders'}`
+			extent: `${directions.join('+')}${kingdeeWriteTarget(ctx.configuration) === null ? '' : ':orders:all:names'}`
 		}
 	);
 	// An older cursor has no binding fingerprint. Upgrade the mirrors even on a quiet ledger.
@@ -227,7 +229,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				source_order_key: { is_null: false }
 			},
 			fields: ['source_order_key'],
-			limit: 1000
+			limit: STAGED
 		},
 		parties: {
 			where: { source: { eq: instance }, active: { eq: true } },
@@ -288,9 +290,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		staged.size === 0 &&
 		retry.length === 0
 	) {
-		const closed = yield* close([], window.drafts, undefined, (backlog) =>
-			sourceAttention([], backlog)
-		);
+		const closed = yield* close([], window.drafts);
 		return {
 			rows: [],
 			cursor: closed.cursor,
@@ -301,8 +301,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const { settlements } = yield* ctx.query({
 		settlements: { where: { source: { eq: instance } }, fields: ['code'], limit: 10_000 }
 	});
-	// an order confirmed here keeps the commission rule and freight treatment in force, as a local confirmation does
-	const { commission_rules, commercial_settings } =
+	// an order confirmed here keeps the commission rule in force, as a local confirmation does
+	const { commission_rules } =
 		staged.size > 0
 			? yield* ctx.query({
 					commission_rules: {
@@ -310,14 +310,9 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 						fields: commissionRuleFields,
 						order_by: { effective_on: 'desc' },
 						limit: 1000
-					},
-					commercial_settings: {
-						where: { code: { eq: 'default' } },
-						fields: ['freight_treatment'],
-						limit: 1
 					}
 				})
-			: { commission_rules: { rows: [] }, commercial_settings: { rows: [] } };
+			: { commission_rules: { rows: [] } };
 	const target = kingdeeWriteTarget(ctx.configuration);
 	const sentinelDeletedFids = new Set<string>();
 	const realWindowHeaders: SqlRow[] = [];
@@ -334,31 +329,33 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const forced = window.first ? [...staged.keys(), ...retry] : [];
 	// the owned orders this page can name: every one on the initial window; else those the window holds (by FInterID,
 	// or not read back yet), the drafts Kingdee may delete, and on the first page those waiting by UUID
-	const initialSweep = window.initial && window.first;
 	const windowFids = yield* checked(() => window.headers.map((row) => exactId(row, 'fid')));
-	const named =
-		initialSweep || rebind
-			? yield* readOwned(ctx, instance, directions, {})
-			: yield* readOwned(ctx, instance, directions, {
-					or: [
-						...inChunks([...new Set(windowFids)]).map((fids) => ({ kingdee_fid: { in: fids } })),
-						{ kingdee: { is_null: true } },
-						{ kingdee: { contains: { status: 'draft' } } }
-					]
-				});
-	const ownedOrders =
-		initialSweep || rebind
-			? named
-			: distinctOrders([
-					...named,
-					...(yield* ownedByUuid(
-						ctx,
-						instance,
-						directions,
-						retry.filter((uuid) => !staged.has(uuid) && !moved.includes(uuid)),
-						named
-					))
-				]);
+	const named = yield* readOwned(ctx, instance, directions, {
+		or: [
+			...inChunks([...new Set(windowFids)]).map((fids) => ({ kingdee_fid: { in: fids } })),
+			{ kingdee: { is_null: true } },
+			{ kingdee: { contains: { status: 'draft' } } }
+		]
+	});
+	// a first read, and one after a salesperson's binding changed, go through every order held here, a page at a time
+	const swept =
+		(window.initial && window.first) || rebind
+			? yield* readOwned(ctx, instance, directions, {}, undefined, {
+					after: window.ownedAfter,
+					size: ORDERS_BATCH + 1
+				})
+			: [];
+	const ownedOrders = distinctOrders([
+		...named,
+		...swept,
+		...(yield* ownedByUuid(
+			ctx,
+			instance,
+			directions,
+			retry.filter((uuid) => !staged.has(uuid) && !moved.includes(uuid)),
+			[...named, ...swept]
+		))
+	]);
 	const sides = directions.map((direction) => {
 		const owned = ownedOrders.filter((order) => order.direction === direction);
 		return {
@@ -377,7 +374,6 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			)
 			.flatMap((order) => own.find((a) => a.order === order.id)?.uuid ?? [])
 	);
-	const initialOwned = initialSweep || rebind ? anchors.map((anchor) => anchor.uuid) : [];
 	// an edit Kingdee refused is over: its own terms return
 	const refusedOwned = window.first
 		? ownedOrders.flatMap((order) =>
@@ -389,7 +385,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			...moved.flatMap((uuid) => uuid ?? []),
 			...forced,
 			...deletedDraftUuids,
-			...initialOwned,
+			...swept.map((order) => order.uuid),
 			...refusedOwned
 		])
 	];
@@ -400,12 +396,16 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const issues: Waiting[] = [];
 	const waiting: string[] = [];
 	const newlyStaged: string[] = [];
+	let confirmed = false;
 	const rows = [];
 	const byEmployee = Map.groupBy(profiles, (p) => p.kingdee_employee_id);
 	const owner = (employee: string | null) => {
 		const people = employee ? byEmployee.get(employee) : undefined;
 		return people?.length === 1 ? people[0]?.user_id : undefined;
 	};
+	/** Who sold or bought it: the member whose employee Kingdee names, else the name Kingdee gives them. */
+	const soldBy = (source: KingdeeOrder, person: Id<'sys_user'> | undefined) =>
+		person === undefined ? source.employee_name : (ownerNameById.get(person) ?? null);
 	// a settlement method lookup for headers being synced
 	const settlement = (code: string) => settlements.rows.find((row) => row.code === code)?.id;
 	const header = (
@@ -420,36 +420,23 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			status: source.status,
 			closed: source.closed,
 			...(source.employee === null ? {} : { employee_id: source.employee }),
-			...(source.department === null ? {} : { department_id: source.department }),
 			owner_verified,
-			exchange_rate: source.exchange_rate,
-			...(source.checked_on === null ? {} : { checked_on: source.checked_on }),
-			...(source.biller === null ? {} : { biller: source.biller }),
-			...(source.checker === null ? {} : { checker: source.checker }),
-			...(source.amended_on === null ? {} : { amended_on: source.amended_on })
+			exchange_rate: source.exchange_rate
 		},
 		currency: source.currency,
 		payment_terms,
 		ordered_on: source.ordered_on
 	});
-	const ORDERS_BATCH = 250;
-	const allWantedAnchors = sides
-		.flatMap(({ bill, anchors: own }) =>
-			own
-				.filter((anchor) => wanted.includes(anchor.uuid))
-				.map((anchor) => ({ direction: bill.direction, anchor }))
-		)
-		.sort((a, b) =>
-			a.anchor.order < b.anchor.order ? -1 : a.anchor.order > b.anchor.order ? 1 : 0
-		);
-	const ownedAfter = window.ownedAfter;
-	const remainingAnchors =
-		ownedAfter === null
-			? allWantedAnchors
-			: allWantedAnchors.filter(({ anchor }) => anchor.order > ownedAfter);
-	const anchorBatch = remainingAnchors.slice(0, ORDERS_BATCH);
-	const ownedMore = remainingAnchors.length > ORDERS_BATCH;
-	const nextOwnedAfter = ownedMore ? anchorBatch.at(-1)?.anchor.order : undefined;
+	const { batch: due, next: nextOwnedAfter } = nextOwned(
+		ownedOrders.filter((order) => wanted.includes(order.uuid)),
+		window.ownedAfter,
+		ORDERS_BATCH
+	);
+	const ownedMore = nextOwnedAfter !== undefined;
+	const anchorBatch = due.map((order) => ({
+		direction: order.direction,
+		anchor: { order: order.id, uuid: order.uuid }
+	}));
 	const lives: (readonly [Direction, SqlRow])[] = yield* checked(() =>
 		realWindowHeaders.map(
 			(row) => [columns(row).one('direction', ['sales', 'purchasing']), row] as const
@@ -539,7 +526,6 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			parties: {
 				where: {
 					source: { eq: instance },
-					active: { eq: true },
 					external_code: { in: codes }
 				},
 				fields: ['external_code', 'name', 'kind'],
@@ -655,6 +641,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 					headerVersion(source),
 					kingdee.owner_verified,
 					person ?? null,
+					soldBy(source, person),
 					...(order.unsent || order.refused ? [order.revision] : [])
 				]),
 				kingdee,
@@ -663,9 +650,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 					: {
 							currency,
 							...(party ? { party: party.id, party_name: party.name } : {}),
-							...(person && person !== order.owner
-								? { owner: person, owner_name: ownerNameById.get(person) ?? null }
-								: {}),
+							...(person && person !== order.owner ? { owner: person } : {}),
+							owner_name: soldBy(source, person),
 							...agreed
 						}),
 				// a date set here and not yet sent stands
@@ -677,9 +663,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 								? { trade: dueOn(order.trade, source.delivery_on) }
 								: {})
 						}),
-				...(source.customer_po_no === null || order.unsent
-					? {}
-					: { customer_po_no: source.customer_po_no })
+				...(order.unsent ? {} : { customer_po_no: source.customer_po_no })
 			});
 		}
 	}
@@ -689,13 +673,12 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	// a live row in the bill family of an order here (an amendment that archived the original) is that order's: the
 	// orders holding the bill numbers of the rows no order holds by UUID
 	const unheld: string[] = [];
-	if (!initialSweep)
-		for (const [direction, live] of importable) {
-			const uuid = yield* uuidOf(live, direction);
-			const reference = live['reference'];
-			if (uuid && !known.has(uuid) && typeof reference === 'string' && reference.trim())
-				unheld.push(reference.trim());
-		}
+	for (const [direction, live] of importable) {
+		const uuid = yield* uuidOf(live, direction);
+		const reference = live['reference'];
+		if (uuid && !known.has(uuid) && typeof reference === 'string' && reference.trim())
+			unheld.push(reference.trim());
+	}
 	const byReference =
 		unheld.length > 0
 			? yield* readOwned(ctx, instance, directions, {
@@ -714,11 +697,9 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			!uuid ||
 			known.has(uuid) ||
 			!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(uuid) ||
-			// a void or completed order no order here holds (history, or the archived copy an amendment leaves) is
-			// nothing to import: only open Kingdee orders arrive, so a first read does not import the account's history
+			// every order arrives, whatever its age or state, but the copy an amendment leaves of one held here
 			(!staged.has(uuid) &&
-				((yield* checked(() => flag(live, 'cancelled') || flag(live, 'closed'))) ||
-					families.has(`${direction}:${yield* checked(() => text(live, 'reference'))}`)))
+				families.has(`${direction}:${yield* checked(() => text(live, 'reference'))}`))
 		)
 			continue;
 		known.add(uuid);
@@ -752,16 +733,23 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			continue;
 		}
 		const key = staged.get(uuid) ?? importedOrderKey(target.account, target.branch, uuid);
-		if (!staged.has(uuid)) newlyStaged.push(uuid);
+		if (staged.has(uuid)) confirmed = true;
+		else newlyStaged.push(uuid);
 		rows.push({
 			$id: binding(direction, ctx.configuration.branchNo, source.fid, key),
 			source_order_key: key,
-			$version: hash([headerVersion(source), person, employee !== undefined, staged.has(uuid)]),
+			$version: hash([
+				headerVersion(source),
+				person,
+				employee !== undefined,
+				soldBy(source, employee),
+				staged.has(uuid)
+			]),
 			direction,
 			party: party.id,
 			party_name: party.name,
 			owner: person,
-			owner_name: ownerNameById.get(person) ?? null,
+			owner_name: soldBy(source, employee),
 			ledger: instance,
 			write_target: target,
 			tax_inclusive: source.tax_inclusive,
@@ -769,10 +757,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			...(staged.has(uuid)
 				? {
 						linked: true,
-						commission: commissionRule(commission_rules.rows, source.currency, source.ordered_on),
-						...(commercial_settings.rows[0]
-							? { freight_treatment: commercial_settings.rows[0].freight_treatment }
-							: {})
+						commission: commissionRule(commission_rules.rows, source.currency, source.ordered_on)
 					}
 				: {
 						linked: false,
@@ -800,8 +785,11 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		nextOwnedAfter === undefined
 			? undefined
 			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) },
-		(backlog) => sourceAttention(issues, backlog),
-		newlyStaged,
+		sourceAttention(issues),
+		// more drafts than one read confirms: the read goes on while it gets some done
+		confirmed && drafts.rows.length >= STAGED
+			? [...newlyStaged, ...[...staged.keys()].slice(0, 1)]
+			: newlyStaged,
 		retry.filter(
 			(uuid) =>
 				anchors.some((anchor) => anchor.uuid === uuid) &&
@@ -816,6 +804,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	};
 });
 
+/** How many orders one page of the delivery batches takes. */
+const GROUPS_ORDER_BATCH = 60;
 /**
  * Syncs dated delivery/arrival batches (`order_groups`) for confirmed Kingdee orders from their entries' `FDate`.
  * Each distinct `(order, FDate)` upserts 1:1 via `unique(order, estimated_delivery_date)`; a batch left empty on a date
@@ -838,8 +828,9 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 	const moved = yield* Effect.forEach(window.headers, (row) => uuidOf(row));
 	const initialSweep = window.initial && window.first;
 	const windowFids = yield* checked(() => window.headers.map((row) => exactId(row, 'fid')));
+	const page = { after: window.ownedAfter, size: GROUPS_ORDER_BATCH + 1 };
 	const named = initialSweep
-		? yield* readOwned(ctx, instance, directions, {})
+		? yield* readOwned(ctx, instance, directions, {}, undefined, page)
 		: windowFids.length > 0
 			? yield* readOwned(ctx, instance, directions, {
 					or: [
@@ -850,7 +841,14 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 			: [];
 	const ungrouped =
 		window.first && !initialSweep
-			? yield* readOwned(ctx, instance, directions, { groups: { count: { eq: 0 } } })
+			? yield* readOwned(
+					ctx,
+					instance,
+					directions,
+					{ groups: { count: { eq: 0 } } },
+					undefined,
+					page
+				)
 			: [];
 	// batches no line is left in, but those a person added to fill: gone once Kingdee holds no line due on their date
 	const vacated = new Map<Id<'orders'>, PlainDate[]>();
@@ -859,7 +857,10 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 			{
 				order_groups: {
 					where: {
-						order: { is: { ledger: { eq: instance }, linked: { eq: true } } },
+						// only an order still open has its lines moved between batches
+						order: {
+							is: { ledger: { eq: instance }, linked: { eq: true }, active: { eq: true } }
+						},
 						lines: { none: {} },
 						created_by: { is_null: true }
 					},
@@ -899,24 +900,15 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 		...emptied.map((order) => order.uuid),
 		...(window.first ? retry : [])
 	]);
-	const GROUPS_ORDER_BATCH = 60;
-	const allWantedAnchors = ownedOrders
-		.filter((order) => wanted.has(order.uuid))
-		.map((order) => ({
-			direction: order.direction,
-			anchor: { order: order.id, uuid: order.uuid }
-		}))
-		.sort((a, b) =>
-			a.anchor.order < b.anchor.order ? -1 : a.anchor.order > b.anchor.order ? 1 : 0
-		);
-	const ownedAfter = window.ownedAfter;
-	const remainingAnchors =
-		ownedAfter === null
-			? allWantedAnchors
-			: allWantedAnchors.filter(({ anchor }) => anchor.order > ownedAfter);
-	const anchorBatch = remainingAnchors.slice(0, GROUPS_ORDER_BATCH);
-	const ownedMore = anchorBatch.length < remainingAnchors.length;
-	const nextOwnedAfter = ownedMore ? anchorBatch.at(-1)?.anchor.order : undefined;
+	const { batch, next: nextOwnedAfter } = nextOwned(
+		ownedOrders.filter((order) => wanted.has(order.uuid)),
+		window.ownedAfter,
+		GROUPS_ORDER_BATCH
+	);
+	const anchorBatch = batch.map((order) => ({
+		direction: order.direction,
+		anchor: { order: order.id, uuid: order.uuid }
+	}));
 	const issues: Waiting[] = [];
 	const waiting: string[] = [];
 	const rows = [];
@@ -974,7 +966,7 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 		nextOwnedAfter === undefined
 			? undefined
 			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) },
-		(backlog) => sourceAttention(issues, backlog),
+		sourceAttention(issues),
 		undefined,
 		retry.filter(
 			(uuid) =>
@@ -990,6 +982,9 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 	};
 });
 
+/** How many orders, and about how many lines, one page of the lines takes. */
+const LINES_ORDER_BATCH = 60;
+const LINES_ESTIMATE_CAP = 200;
 /** What a line holds of Kingdee: a change reads every order's lines once more. `batched`: the batch its entry is due in. */
 const LINE_BASIS = 'batched:';
 
@@ -1033,8 +1028,9 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	// or not read back yet), and on the first page the unsettled ones and those waiting by UUID
 	const initialSweep = window.initial && window.first;
 	const windowFids = yield* checked(() => window.headers.map((row) => exactId(row, 'fid')));
+	const page = { after: window.ownedAfter, size: LINES_ORDER_BATCH + 1 };
 	const named = initialSweep
-		? yield* readOwned(ctx, instance, directions, {})
+		? yield* readOwned(ctx, instance, directions, {}, undefined, page)
 		: windowFids.length > 0
 			? yield* readOwned(ctx, instance, directions, {
 					or: [
@@ -1051,7 +1047,13 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			{
 				order_lines: {
 					where: {
-						order: { is: { ledger: { eq: instance }, direction: { in: [...directions] } } }
+						order: {
+							is: {
+								ledger: { eq: instance },
+								direction: { in: [...directions] },
+								active: { eq: true }
+							}
+						}
 					},
 					fields: ['currency'],
 					order: { fields: ['currency'] },
@@ -1066,23 +1068,30 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		);
 	const unsettled =
 		window.first && !initialSweep
-			? yield* readOwned(ctx, instance, directions, {
-					or: [
-						{ lines: { count: { eq: 0 } } },
-						{
-							lines: {
-								some: {
-									or: [
-										{ source_entry_id: { is_null: true } },
-										{ shipped_quantity: { is_null: true } },
-										{ group: { is_null: true } }
-									]
+			? yield* readOwned(
+					ctx,
+					instance,
+					directions,
+					{
+						or: [
+							{ lines: { count: { eq: 0 } } },
+							{
+								lines: {
+									some: {
+										or: [
+											{ source_entry_id: { is_null: true } },
+											{ shipped_quantity: { is_null: true } },
+											{ group: { is_null: true } }
+										]
+									}
 								}
-							}
-						},
-						...inChunks([...behind]).map((ids) => ({ id: { in: ids } }))
-					]
-				})
+							},
+							...inChunks([...behind]).map((ids) => ({ id: { in: ids } }))
+						]
+					},
+					undefined,
+					page
+				)
 			: [];
 	const found = distinctOrders([...named, ...unsettled]);
 	const ownedOrders =
@@ -1104,37 +1113,23 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		...unsettled.map((order) => order.uuid),
 		...(window.first ? retry : [])
 	]);
-	const LINES_ORDER_BATCH = 60;
-	const LINES_ESTIMATE_CAP = 200;
-	const allWantedAnchors = ownedOrders
-		.filter((order) => wanted.has(order.uuid))
-		.map((order) => ({
-			direction: order.direction,
-			anchor: { order: order.id, uuid: order.uuid },
-			lineCount: Math.max(1, order.line_count ?? 1)
-		}))
-		.sort((a, b) =>
-			a.anchor.order < b.anchor.order ? -1 : a.anchor.order > b.anchor.order ? 1 : 0
-		);
-	const ownedAfter = window.ownedAfter;
-	const remainingAnchors =
-		ownedAfter === null
-			? allWantedAnchors
-			: allWantedAnchors.filter(({ anchor }) => anchor.order > ownedAfter);
-	const anchorBatch: typeof remainingAnchors = [];
+	const { batch: due, next } = nextOwned(
+		ownedOrders.filter((order) => wanted.has(order.uuid)),
+		window.ownedAfter,
+		LINES_ORDER_BATCH
+	);
+	// orders with many lines end the page sooner
 	let estimatedLines = 0;
-	for (const entry of remainingAnchors) {
-		if (
-			anchorBatch.length > 0 &&
-			(anchorBatch.length >= LINES_ORDER_BATCH ||
-				estimatedLines + entry.lineCount > LINES_ESTIMATE_CAP)
-		)
-			break;
-		anchorBatch.push(entry);
-		estimatedLines += entry.lineCount;
-	}
-	const ownedMore = anchorBatch.length < remainingAnchors.length;
-	const nextOwnedAfter = ownedMore ? anchorBatch.at(-1)?.anchor.order : undefined;
+	const fitting = due.findIndex(
+		(order, i) =>
+			(estimatedLines += Math.max(1, order.line_count ?? 1)) > LINES_ESTIMATE_CAP && i > 0
+	);
+	const taken = fitting === -1 ? due : due.slice(0, fitting);
+	const nextOwnedAfter = fitting === -1 ? next : taken.at(-1)?.source_order_key;
+	const anchorBatch = taken.map((order) => ({
+		direction: order.direction,
+		anchor: { order: order.id, uuid: order.uuid }
+	}));
 	const issues: Waiting[] = [];
 	const waiting: string[] = [];
 	const rows = [];
@@ -1362,7 +1357,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		nextOwnedAfter === undefined
 			? undefined
 			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) },
-		(backlog) => sourceAttention(issues, backlog),
+		sourceAttention(issues),
 		undefined,
 		retry.filter(
 			(uuid) =>
@@ -1683,11 +1678,13 @@ export const orderWriter = Effect.fnUntraced(function* (
 			const written = pairLines(lines, so.lines);
 			return {
 				$id: binding(direction, ctx.configuration.branchNo, so.fid, key),
+				fid: so.fid,
 				lines: so.lines.map((entry) => ({ line: written.get(entry.entry)?.id, entry: entry.entry }))
 			};
 		};
 		const committed = (fid: string, payload: OrderPayload) => ({
 			$id: binding(direction, ctx.configuration.branchNo, fid, key),
+			fid,
 			lines: sourceEntryIds(payload).map((entry) => ({
 				line: entry.local_line_id,
 				entry: entry.entry_id

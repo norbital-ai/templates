@@ -83,7 +83,6 @@ test.live('a line keeps the floor in force on its order date; the refuse rule ho
 				currency: 'SGD',
 				unit: 'kg',
 				on_hand: '10',
-				unit_cost: '2.5',
 				as_of: '2026-08-01T00:00:00Z'
 			}))
 		);

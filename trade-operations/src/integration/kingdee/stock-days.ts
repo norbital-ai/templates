@@ -3,7 +3,7 @@
 // Kingdee's books go by the date written on a document, not by the day it was audited, and one audited today may be dated
 // weeks ago. So a day that has passed can still change. Each read works every day out anew: what is in stock now, less
 // every audited document dated after that day. Whatever was added, dated back, undone or deleted since the last read is in
-// that sum, and only the days that come out different are written. `.agent/rfcs/0008-proof.lean`, part 4, proves that a
+// that sum, and only the days that come out different are written. `docs/0008-proof.lean`, part 4, proves that a
 // day then says what Kingdee's books say of it.
 import {
 	PlainDate,

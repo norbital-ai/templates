@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { logisticsOrderGroup } from '../../../../lib/logistics.js';
-import { kingdeeEnded } from '../../../../lib/order-review.js';
+import { kingdeeEnded } from '../../../../lib/order-state.js';
 
 export default model('order_groups', {
 	description: 'models.order_groups.description',

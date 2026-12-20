@@ -28,14 +28,14 @@ at the read mirrors and the two-way order sync (SO and PO).
 
 ## 2. Application surfaces
 
-| App                    | Page(s)                                  | Owns                                                                                                                                                                                                                                                                                                                                                        |
-| ---------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operations → Dashboard | Dashboard                                | What needs attention: drafts to sync, order approvals, every confirmed order that failed to sync or awaits its Kingdee audit, overdue receivables and blocked/bypassed credit releases; non-scrolling overview with internally scrolling drill-down table and a header **Kingdee profile** sheet for reviewing ERP bindings and editing contact information |
-| Operations → Orders    | Sales orders; Purchase orders            | Draft, single-order and multi-select bulk **Link to Kingdee**, unified local + Kingdee **Status** column (`OrderStatusBadge` with inline sync-failure badges), change, approve exceptions, print, archive and read one agreement, with its transactions, payments and filed documents                                                                       |
-| Operations → Partners  | Partners; Credit release                 | Parties, contacts, each customer's credit releases and snapshots, orders, agreement fulfilment, and dual-approved credit releases for blocked deliveries                                                                                                                                                                                                    |
-| Operations → Warehouse | Products; Stock; Warehouses              | Product master, the projection and what can be reserved, warehouse regions                                                                                                                                                                                                                                                                                  |
-| Operations → Analysis  | Reports                                  | Sales analysis, purchase listing, AR and AP aging, credit report, inventory aging, and commission board — each tab places its period/date controls inline in its table header RHS (`toolbar.trailing`) with explicit currency-/unit-safe matrix aggregations                                                                                                |
-| Trade configuration    | Documents, Pricing, Commission, Profiles | Each document case's layout per language; single unnested monthly price book board with floor rule and `.xlsx` matrix import/export; code-first CEL commission rules catalog; centralized workspace member Kingdee profile bindings                                                                                                                         |
+| App                    | Page(s)                                                              | Owns                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operations → Dashboard | Dashboard                                                            | What needs attention: drafts to sync, order approvals, every linked order that failed to sync or awaits its Kingdee audit, overdue receivables and blocked/bypassed credit releases; non-scrolling overview with internally scrolling drill-down table and a header **Kingdee profile** sheet for reviewing ERP bindings and editing contact information |
+| Operations → Orders    | Sales orders; Purchase orders; Delivery plan                         | Draft, single-order and multi-select bulk **Link to Kingdee**, unified local + Kingdee **Status** column (`OrderStatusBadge` with inline sync-failure badges), change, approve, print, archive and read one agreement, with its batches, Impact tab, transactions, payments and filed documents; the Delivery plan's timeline and what is at risk        |
+| Operations → Partners  | Partners; Credit release                                             | Parties, contacts, each customer's credit releases and snapshots, orders, agreement fulfilment, and dual-approved credit releases for blocked deliveries                                                                                                                                                                                                 |
+| Operations → Warehouse | Products; Stock; Warehouses                                          | Product master, the projection and what can be reserved, warehouse regions                                                                                                                                                                                                                                                                               |
+| Operations → Analysis  | Reports                                                              | Sales, purchases, AR and AP aging, credit report, inventory aging, and commission board — each tab places its period/date controls inline in its table header RHS (`toolbar.trailing`) with explicit currency-/unit-safe matrix aggregations                                                                                                             |
+| Trade configuration    | Documents, Pricing, Commission, Brand logistics, Profiles, Reminders | Each document case's layout per language; single unnested monthly price book board with floor rule and `.xlsx` matrix import/export; code-first CEL commission rules catalog; who handles each brand; centralized workspace member Kingdee profile bindings; reminder limits and when stock counts as out of date                                        |
 
 The navigation is one shell; apps are capability-scoped. `operations` is the commercial application family;
 `trade_configuration` is separate and grants no commercial records.
@@ -45,32 +45,37 @@ The navigation is one shell; apps are capability-scoped. `operations` is the com
 ### The order is the agreement
 
 `orders` is one record for a quotation, sales agreement or supplier commitment. `direction` is fixed at
-creation (`sales` or `purchasing`). `order_lines` are owned contract lines.
+creation (`sales` or `purchasing`). `order_lines` are owned contract lines. Lines ship in dated batches
+(`order_groups`: a sequence, a label and an `estimated_delivery_date`); each line names its batch.
+
+Editing an order is one save. The order, its batches and its lines are saved together, or not at all: a new batch and
+its lines go in the same save (a line names an added batch by `batch_sequence`), a batch needs at least one line, and
+**Cancel** drops everything. Nothing is written before **Save**.
 
 The order and its lines hold the terms: header terms on `orders`, contract SKU, quantity, price, tax and floor
 on `order_lines`. There are no contract versions; native record history is the
-audit trail of every change. Linking to Kingdee (`status: confirmed`) stamps the commission rule in force on the
-signing date (`ordered_on` → `commission`), the freight treatment (`freight_treatment`) and, for an order written to Kingdee, the
-account set and branch (`write_target`); the order also keeps the SO or PO as last read (`kingdee`). The Orders list and Dashboard drill-down merge `status`, `$sync.kingdee`, and `kingdee` into one **Status** column (`OrderStatusBadge`): `Draft`, `Going to Kingdee`, `Pending Kingdee audit`, `Linked`, `Closed`, `Void`, or `Not accepted by Kingdee` with its reason. Both Sales and Purchase Orders tables also expose a multi-select bulk **Link to Kingdee** action that confirms the selected active drafts in one act; when some cannot go, the rest are linked and those are listed with why. A stamp is a record of the basis, not a lock.
+audit trail of every change. Linking to Kingdee (`linked: true`) stamps the commission rule in force on the
+signing date (`ordered_on` → `commission`) and, for an order written to Kingdee, the
+account set and branch (`write_target`); the order also keeps the SO or PO as last read (`kingdee`). The Orders list and Dashboard drill-down merge `linked`, `$sync.kingdee`, and `kingdee` into one **Status** column (`OrderStatusBadge`): `Draft`, `Going to Kingdee`, `Pending Kingdee audit`, `Linked`, `Closed`, `Void`, or `Not accepted by Kingdee` with its reason. Both Sales and Purchase Orders tables also expose a multi-select bulk **Link to Kingdee** action that confirms the selected active drafts in one act; when some cannot go, the rest are linked and those are listed with why. A stamp is a record of the basis, not a lock.
 
 A linked order is the shadow of its Kingdee SO or PO, and the `orders` and `order_lines` `kingdee` syncs keep the two
-equal. Its currency is Kingdee's; its party, owner, date and payment terms can be changed here until Kingdee audits
-it, and are Kingdee's after (`errors.kingdee_header`). Its lines stay editable, within Kingdee's own rules. Every other
+equal. Its currency is Kingdee's. Its party, owner, date, payment terms and lines can be changed here until Kingdee voids or
+closes it, within Kingdee's own rules. Every other
 term prints on the documents and is not sent. [The order lifecycle](0005-kingdee-order-lifecycle.md) has the rules.
 
 ### Lifecycle
 
 ```text
-draft --(Link to Kingdee, once)--> confirmed --(saved change: follows to Kingdee)--> confirmed
+draft --(Link to Kingdee, once)--> linked --(saved change: follows to Kingdee)--> linked
   ^                                   |
   +-----------------------------------+ archive (reversible)
 ```
 
-- Sales syncs its own orders and Procurement its purchase orders directly. An order with a line awaiting
-  approval cannot sync (`errors.lines_pending`; Fuselage locks a held record). A sales rep's delete of an own draft
-  waits for a Commercial Manager.
-- A synced order never returns to draft. A later change to it or its lines is direct, unless the floor rule
-  sends a sales line to a Commercial Manager; a Kingdee change applies directly.
+- What Sales and Procurement write (a new order, an edit, a sales draft's delete) waits for a Commercial Manager.
+  Linking an approved order does not. An order with a line awaiting approval cannot sync (`errors.lines_pending`;
+  Fuselage locks a held record).
+- A synced order never returns to draft. A later change to it or its lines is approved the same way; a Kingdee change
+  applies directly.
 - A change to the warehouse, currency, tax basis, order date or party re-prices the order's lines through its
   lines layer. On create, and when the warehouse or party changes, a blank or still-default place of loading
   (sales) or delivery (purchases) takes the warehouse name, a sale's delivery address the party address, and a
@@ -79,7 +84,7 @@ draft --(Link to Kingdee, once)--> confirmed --(saved change: follows to Kingdee
 
 ### Parties, products and warehouses
 
-- `parties` holds customers and suppliers (`customer`, `supplier`, `both`), their Kingdee ID (`external_code`), Kingdee customer/supplier code (`source_number`), Kingdee region (`t_SubMessage` list 26), local profile fields (`related_party`, `tax_id`, `bank_name`, `bank_account`, `profile_notes`), dual-approved credit targets (`credit_limit_target`, `credit_days_target`), and source evidence.
+- `parties` holds customers and suppliers (`customer`, `supplier`, `both`), their Kingdee ID (`external_code`), Kingdee customer/supplier code (`source_number`), Kingdee region (`t_SubMessage` list 26), local profile fields (`related_party`, `tax_id`, `bank_name`, `bank_account`, `profile_notes`), and source evidence.
 - `user_profiles` stores each member's workspace profile and Kingdee identifiers (`kingdee_employee_id`, `kingdee_department_id`, `kingdee_biller_id`, `kingdee_customer_id`, phone, notes), with contact details editable by the member via **Dashboard → Kingdee profile**. Administrators, managers and configuration staff maintain ERP bindings under **Trade configuration → Profiles**. Orders take their Kingdee salesperson from it and give theirs back by it, so where the connection can write, an order links only once its owner has an employee and a department ID.
 - `contacts` are many per party. The `contacts` `kingdee` sync keeps the one contact on the party's Kingdee
   customer or supplier master as its `primary` contact, listed first and read-only to members
@@ -88,19 +93,40 @@ draft --(Link to Kingdee, once)--> confirmed --(saved change: follows to Kingdee
 - `settlements` mirrors Kingdee's settlement methods (`t_Settle`), read-only; an order's `payment_terms` names
   one.
 - `packagings` mirrors Kingdee's packaging list (包装规格), read-only; an order line's `packaging` names one.
-- `transactions` mirrors deliveries and receipts (`draft` until Kingdee audits them, then `issued`, or `void`) and invoices, with a `credit_check` verdict on each sales delivery.
-- `source_payments` mirrors the receipts and payments against those invoices. An order's Payments tab lists them.
+- `transactions` mirrors each order's deliveries, receipts and returns (`kind: delivery`) and its invoices and credit
+  notes (`kind: invoice`): `draft` until Kingdee audits them, then `issued`, or `void`. A document that names several
+  orders is each order's own share.
+- `source_payments` mirrors the receipts, payments, refunds and offsets Kingdee matched to those invoices, with what
+  each settled of every invoice line (`allocations`). An order's Payments tab lists them.
+- `account_entries` is each customer's and supplier's account as Kingdee keeps it (`t_RP_Contact`): every audited
+  invoice, expense, receipt and payment with something left on it or settled since the history starts, and the
+  month-end accrual of goods received and not yet invoiced. The receivables and payables reports, credit, the Dashboard
+  and the morning check of unpaid invoices read it.
+- `trade_lines` is every audited delivery and invoice line of the account set, sales and purchases alike, with cost and
+  margin where Kingdee has costed it. The sales and purchases reports and commission read it.
 - `credit_snapshots` is read-only: each customer's limit, used and available credit in Kingdee. A sales order warns
   (`orderCreditAssessment`) when the customer is on hold or over the limit, or a draft would take it over.
 - `credit_releases` holds each delivery Kingdee's credit control blocks. Its sync owns `source_status` (`blocked`,
-  `released`, `cleared`, `superseded`, `withdrawn`, `bypassed`); members own the request (`approval_status`, `route`,
-  `proposed_limit`, `reason`), which a Commercial Manager and Finance both approve. Logistics reads it through the
+  `released`, `cleared`, `withdrawn`, `bypassed`; a DO changed or un-audited in Kingdee is `blocked` again); members own
+  the request (`approval_status`, `route`, `proposed_limit`, `reason`), which CRC and then a Commercial Manager approve. Logistics reads it through the
   price-free `logistics` output. [Credit](0002-integration.md#9-credit) has the policies and what is written to Kingdee.
 - `products` holds the SKU, code, category (`FComCategoryID`, class 2037), base unit, tax rate and optional price.
 - `warehouses` holds warehouse rows, their `group_code` and `group_name`; a price floor is keyed by the region (`group_code`), not a single
   warehouse.
-- `stock_snapshots` is the remaining-lot mirror. `source_stock_commitments` holds open source sales and purchase
-  quantities, from which the Stock tab counts the orders only Kingdee holds; `source_lot_costs` holds audited purchase cost for a lot. They are read-only.
+- `stock_snapshots` is the remaining-lot mirror: each lot's quantity, first receipt, arrival in its warehouse and last
+  shipment. `stock_balance_history` holds what was in stock at the end of each past day. `source_stock_commitments`
+  holds open source sales and purchase quantities, from which the projection counts the orders only Kingdee holds;
+  `source_lot_costs` holds audited purchase cost for a lot; `source_purchase_orders` is a purchase ledger's own list,
+  with the duty and import VAT it shares out. They are read-only.
+
+### Stock, projection and reservation
+
+An order is never refused for stock. For each product the projection says of every delivery whether goods will be there
+on its date, from Kingdee's stock, the open order lines and what is reserved; it keeps nothing. A sales line reserves
+goods in stock now in the region its order ships from (`order_lines.reserved`), within what is Available there. The
+Delivery plan, the Stock tab, each product's sheet, an order's Impact tab and the `warnings` job all read the same
+calculation. [Stock projection and reservation](0008-stock-projection-and-reservation.md) has the rules, the states and
+what is guaranteed.
 
 ## 4. Pricing and commission
 
@@ -118,8 +144,8 @@ product · group_code · currency · effective_on
 - Pricing floors are never frozen onto orders: `ordered_on` stays the reference anchor into the dated price book.
 - **Monthly price book** is the single unnested view under **Trade configuration → Pricing**: one row per product and one column per day, edited like a spreadsheet (`DateMatrix`: fill, paste from a workbook, one Save; a day at a time on a phone), `+ New` floor entry, and `.xlsx` matrix download/upload (`每日基准价格汇总`). Individual product floor history charts remain on the **Products** record drawer.
 - `commercial_settings.floor_rule` decides what happens to a sales line below its floor, or with none: `warn`
-  (a hint; the default), `approve` (a sales rep's write waits for a Commercial Manager) or `refuse` (refused at
-  write; linking also refuses a line below the floor in force then).
+  (a hint; the default) or `refuse` (refused at write; linking also refuses a line below the floor in force then).
+  `approve` shows that a manager decides; every line a salesperson writes goes to one under any rule.
 - Both the inline order lines grid and the line editor/viewer evaluate each sales line live against the
   pricing floor for the signing date (`evaluateSalesLineFloor` in `src/lib/commercial.ts`), displaying directional
   delta indicators (green up-chevron when at/above floor, red down-chevron when below floor) alongside
@@ -138,10 +164,27 @@ too. `commission_statements` and `commission_payouts` hold what was approved and
 ### Choices
 
 - **Commission follows money that comes in time.** Commission is earned on money that arrives within 30 days of the invoice date. Later money earns nothing. The day the money arrived decides (`source_payments.received_on`), not the day Kingdee matched it to the invoice (`settled_on`), because matching often takes weeks. The amount shows in the month it was matched, so a closed month does not gain late entries. Only receipts and refunds on issued invoices of linked, non-void sales orders count; offsets are not money. For each line, evaluate the order's rule and order-date floor on the full invoiced line, then take the share paid in time, capped at the invoice. A refund takes its share back whenever it happens. A line without a rule, floor or verified salesperson is counted beside the amount as not calculated.
-- **Below-floor is a setting.** The floor rule chooses a hint, a Commercial Manager's approval or a refusal.
+- **Below-floor is a setting.** The floor rule chooses a hint or a refusal.
 - **Kingdee mirrors store Kingdee's base unit (`KG`), while pricing and user surfaces present tonnes (`吨` / `MT`).** `pricing_floors` default to `吨` (`元/吨`), commission rules use `t`, and order lines, stock, pricing history and sales analysis convert `KG ↔ 吨` at the presentation/input boundary via `src/lib/unit-display.ts` and `unitRatio`.
-- **Freight is not deducted by default.** No Kingdee feed carries it; a workspace that records freight chooses
-  `deduct` in its commercial settings.
+
+### Reports
+
+**Operations → Analysis** reads what the syncs keep; nothing in it is stored a second time.
+
+- **Sales** and **Purchases** count a period by the order, the delivery (or receipt) or the invoice, by party, model,
+  person or day, a currency at a time. Orders come from the orders here; goods and invoices from `trade_lines`. Cost and
+  margin show to those who may see costs. **Unpaid** is what is left on the invoices of the period's orders, as their
+  accounts stand now.
+- **Receivables** and **Payables** are one report in two directions over `account_entries`, on any day: a past day's
+  balance is what is left now plus what was settled after that day. Each credit note is taken off the invoice it belongs
+  to, the surest sign first (Kingdee's own offsets, the invoice it reverses, the one standalone VAT invoice of the same
+  amount within 45 days, the same order); what is left over, with receipts no invoice names, pays the oldest due first.
+  **Not taken off** shows the invoices as billed. Buckets: not due, 1–30, 31–60, 61–90, over 90 and undated days past
+  due.
+- **Credit** sets each customer's Kingdee limit beside what it owes, from the same read.
+- **Inventory aging** lists every lot oldest first. Age counts from the lot's first receipt into the company, not its
+  arrival in its current warehouse, which shows beside it.
+- **Commission** is described above.
 
 ## 5. Documents and files
 
@@ -154,7 +197,7 @@ contract) and language. A layout carries:
   labelled in the layout's language with a translation for the other;
 - optional letterhead and company-stamp artwork.
 
-An order stores its document language separately from currency. A sales order prints its quotation while draft and its sales contract once linked, a purchase order its purchase
+A domestic order prints in Chinese and a foreign one in English (`orderLocale`), whatever its currency. A sales order prints its quotation while draft and its sales contract once linked, a purchase order its purchase
 contract, each in its case's newest published version. No version is kept per order: the signed copy the customer
 returns, filed on the order (`order_files`), is the evidence of what was signed.
 [Print layouts](0007-print-layouts.md) covers layouts, preview and download.
@@ -163,14 +206,15 @@ returns, filed on the order (`order_files`), is the evidence of what was signed.
 
 The starting teams are seed rows (`seed/public/sys_team.json`) an administrator edits; each holds one policy:
 
-| Team                | Policy          | Scope                                                                                  |
-| ------------------- | --------------- | -------------------------------------------------------------------------------------- |
-| Sales               | `sales`         | Own sales orders, lines, activities and files; own commission                          |
-| Procurement         | `procurement`   | Supplier commitments and their changes                                                 |
-| Commercial Managers | `manager`       | Both directions, approvals, order audit/void/close in Kingdee                          |
-| Finance             | `finance`       | Payments, invoices, credit, receivables and reports, order audit/void/close in Kingdee |
-| Logistics           | `logistics`     | Operational quantities; commercial fields masked via an output                         |
-| Configurators       | `configuration` | Business defaults, floors, rules and layouts                                           |
+| Team                | Policy          | Scope                                                                                            |
+| ------------------- | --------------- | ------------------------------------------------------------------------------------------------ |
+| Sales               | `sales`         | Own sales orders, lines, activities and files; own commission                                    |
+| Procurement         | `procurement`   | Supplier commitments and their changes                                                           |
+| Commercial Managers | `manager`       | Their team's sales orders and every purchase order, approvals, order audit/void/close in Kingdee |
+| Credit Risk Control | `crc`           | Customer credit and aging; first approval of a credit release                                    |
+| Finance             | `finance`       | Payments, invoices, credit, receivables and reports, order audit/void/close in Kingdee           |
+| Logistics           | `logistics`     | Operational quantities; commercial fields masked via an output                                   |
+| Configurators       | `configuration` | Business defaults, floors, rules, layouts, brand logistics and member profiles                   |
 
 Policies filter rows and choose read outputs; they never reshape a model. The `logistics` output removes
 commercial prices and totals while preserving quantities, dates and references. Direct permission executes; a
@@ -179,18 +223,24 @@ linked order and the floor rule are enforced by the model and policies, not by a
 
 ## 7. Automations and effects
 
-| Name                   | Trigger                                              | Policy                         | What it does                                                                                                                                                                                                                         |
-| ---------------------- | ---------------------------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `source_health`        | `sys_integration` updates                            | `source_health`                | Notifies workspace administrators when a ledger's reads succeed but need attention                                                                                                                                                   |
-| `stock_checks`         | 08:00 daily, and stock or order writes               | `manager`, `daily_checks`      | Works out every projection again and tells the people concerned about short deliveries, missing reserved goods, deliveries due, what was not fulfilled by its date, rows to fix and old lots; `check_alerts` remembers what was told |
-| `receivable_checks`    | 08:00 daily                                          | `manager`, `daily_checks`      | Tells order owners and finance which unpaid invoices have passed a late-payment limit                                                                                                                                                |
-| `kingdee_stock_locks`  | reservation, order and stock writes, and 00:10 daily | `kingdee_sync`, `daily_checks` | Keeps Kingdee's own stock locks equal to the reservations, so Kingdee refuses a DO that would take reserved goods for another order                                                                                                  |
-| `kingdee_order_status` | `mode: 'call'` (page RPC)                            | `kingdee_sync`                 | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the outcome                                                                                                           |
+One job runs in the background, and it only tells; the other automations are called from a page.
+
+| Name                   | Trigger                                                                  | Policy                | What it does                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `warnings`             | 08:00 daily, and writes to stock, batches, lines and orders (10 s batch) | `reports`, `warnings` | Works out every projection again. At once: deliveries that became short, and regions where reserved goods are missing. Every morning: deliveries coming up, what was not fulfilled by its date, rows to put right, old lots and unpaid invoices past a limit; it clears reservations whose date has passed. It also tells administrators what a ledger's reads ask for. `check_alerts` remembers what was told |
+| `kingdee_order_status` | `mode: 'call'` (page RPC)                                                | `kingdee_sync`        | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the outcome                                                                                                                                                                                                                                                                                     |
+| `ask_for_goods`        | `mode: 'call'` (page RPC)                                                | `kingdee_sync`        | Asks the salesperson who reserved goods to give some to another order                                                                                                                                                                                                                                                                                                                                          |
+| `kingdee_choices`      | `mode: 'call'` (page RPC)                                                | `kingdee_sync`        | Lists the users, employees, currencies and terms a connection's settings are picked from                                                                                                                                                                                                                                                                                                                       |
+
+Kingdee's own stock locks follow the reservations inside the `order_lines` `kingdee` sync, where the connection switches
+them on ([0008](0008-stock-projection-and-reservation.md#6-what-a-reservation-stops)).
 
 `credit_releases` declares `create.effect` and `update.effect` to emit deduped native `ctx.notify` alerts when
-a blocked delivery is detected, approved for KIS release (to Finance, Logistics and the order owner),
-superseded after an edit in KIS, or bypassed (either via an unapproved `XS100016` password release under
-`kis-sales-out-v1` or an unapproved over-limit audit under `kis-org-credit-v1`). Other models declare no
+a blocked delivery is detected, approved for KIS release (to Finance, Logistics and the order owner), blocked again
+after an edit in KIS, or bypassed (either via an unapproved `XS100016` password release under
+`kis-sales-out-v1` or an unapproved over-limit audit under `kis-org-credit-v1`). `orders` tells the logistics handler of
+a new or linked sale, and the salesperson of an order Kingdee voided, closed or gave to someone else. `order_lines`
+lowers a reservation as its goods ship and tells of a DO for more than the order says. Other models declare no
 post-commit effects; ordinary writes, approvals and syncs own their own follow-up.
 
 ## 8. Storage and runtime
@@ -217,12 +267,14 @@ The output/write inventory is [the source reference](0003-source-reference.md); 
 
 1. An order holds its own terms; a linked order never returns to draft, Kingdee keeps its currency and, once audited,
    its header, and its history is the audit trail.
-2. Kingdee transactions, payments, receivables, credit, stock and cost facts are read-only.
+2. Kingdee transactions, payments, account entries, trade lines, credit, stock and cost facts are read-only.
 3. There is one delivery/invoice ledger and one payment ledger; no parallel manual ledger.
 4. A remaining source commitment cannot be released locally while its external order is active.
 5. Missing source facts stay missing; never fill a price, cost, credit limit or exchange rate.
 6. Money and currency travel together.
 7. A price floor's unit must match the line unit; a missing compatible floor never becomes zero.
 8. A linked order keeps the commission rule in force on its signing date, and its floors are that day's, not today's.
+9. No order is refused for stock, and reserved goods are never taken: only the order's own salesperson releases or
+   gives them ([0008](0008-stock-projection-and-reservation.md)).
 
 Next: [integration](0002-integration.md) · [source reference](0003-source-reference.md)

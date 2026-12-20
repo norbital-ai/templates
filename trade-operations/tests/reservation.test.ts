@@ -18,7 +18,7 @@ import {
 	stock,
 	type Actor
 } from './stock-kit.js';
-import { setKingdeeOrder } from './synced-kit.js';
+import { fromKingdee, setKingdeeOrder } from './synced-kit.js';
 import { fixtureId } from './test-runtime.js';
 
 const refused = (key: string) => ({ _tag: 'ActRefused', key });
@@ -33,39 +33,9 @@ const lineOf = (t: T, order: Id<'orders'>) =>
 		if (!line) throw new Error('Expected one line');
 		return line;
 	});
-/** Kingdee's read of the line once a DO for so much of it is audited: the whole row, as its sync writes it. */
+/** Kingdee's read of the line once a DO for so much of it is audited. */
 const shipped = (t: T, order: Id<'orders'>, shipped_quantity: string) =>
-	Effect.gen(function* () {
-		const { order_lines } = yield* (yield* t.as(t.admin)).query({
-			order_lines: { where: { order: { eq: order } }, limit: 1 }
-		});
-		const [line] = order_lines.rows;
-		if (!line) throw new Error('Expected one line');
-		yield* t.syncs.write('order_lines.sync.kingdee', [
-			{
-				order,
-				line_key: line.line_key,
-				source_entry_id: '1',
-				shipped_quantity,
-				quantity: line.quantity,
-				unit_price: line.unit_price,
-				discount_pct: line.discount_pct,
-				tax_rate: line.tax_rate,
-				product_code: line.product_code,
-				product_name: line.product_name,
-				product_spec: line.product_spec,
-				unit: line.unit,
-				currency: line.currency,
-				net: line.net,
-				tax: line.tax,
-				total: line.total,
-				floor_net: line.floor_net,
-				floor_on: line.floor_on
-			}
-		]);
-		// what follows the read's write
-		yield* t.run_due();
-	});
+	Effect.andThen(fromKingdee(t, order, { shipped_quantity }), t.run_due());
 const reservedOf = (t: T, order: Id<'orders'>) =>
 	Effect.map(lineOf(t, order), ({ reserved }) => Number(reserved));
 /** Sets what is reserved for the one line of each order, in one write. */
@@ -382,12 +352,16 @@ test.live(
 				const { order_lines } = yield* (yield* t.as(t.admin)).query({
 					order_lines: {
 						fields: ['revision', 'quantity', 'reserved'],
-						order: { fields: ['warehouse', 'archived', 'revision'] },
+						order: { fields: ['number', 'warehouse', 'archived', 'revision'] },
 						group: { fields: ['estimated_delivery_date', 'revision'] },
 						limit: 200
 					}
 				});
-				return order_lines.rows.flatMap(({ order, group, ...line }) =>
+				// in the order they were made, so every run does the same
+				const made = order_lines.rows.toSorted((a, b) =>
+					(a.order?.number ?? '').localeCompare(b.order?.number ?? '')
+				);
+				return made.flatMap(({ order, group, ...line }) =>
 					order && group && !order.archived
 						? [
 								{

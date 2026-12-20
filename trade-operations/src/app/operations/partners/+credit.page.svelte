@@ -27,9 +27,6 @@
 					'over_limit',
 					'overdue_days',
 					'route',
-					'temp_bump_status',
-					'temp_bump_amount',
-					'temp_bump_days',
 					'proposed_limit',
 					'released_by',
 					'observed_at'

@@ -56,8 +56,6 @@ export default sync('stock_snapshots', 'kingdee', {
 					$id: row.$id,
 					external_code: r.text('external_code'),
 					lot_number: r.text('lot_number', null),
-					unit_cost: r.decimalText('unit_cost', null),
-					currency: r.currency('currency', null),
 					unit: r.text('unit', null),
 					on_hand: r.decimalText('on_hand'),
 					as_of: r.instant('as_of'),

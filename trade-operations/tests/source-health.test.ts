@@ -11,12 +11,12 @@ const Notice = Schema.Struct({
 });
 const notices = (t: T) =>
 	t.db.rows(Notice, {
-		text: 'SELECT member, title, body FROM sys_notification ORDER BY at',
+		text: "SELECT member, title, body FROM sys_notification WHERE title LIKE '%needs attention' ORDER BY at",
 		params: []
 	});
 
 it.live(
-	'a read that succeeds but reports attention tells the workspace administrator only, once',
+	'a read that succeeds but reports attention tells the workspace administrator only, once a day',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace();
@@ -25,7 +25,7 @@ it.live(
 			t.member([], { teams: ['configurators'], email: 'configuration@test.example' });
 			const ledger = fixtureId('sys_integration', 'kingdee');
 			/** The ledger's status as Fuselage writes it after a read, and the update that carries it. */
-			const reports = Effect.fnUntraced(function* (status: string, name: string) {
+			const reports = Effect.fnUntraced(function* (status: string, name: string, morning: string) {
 				yield* t.db.write({
 					text: 'UPDATE sys_integration SET status = $1::jsonb WHERE id = $2',
 					params: [status, ledger]
@@ -33,11 +33,13 @@ it.live(
 				yield* (yield* t.as(t.admin)).act({
 					'sys_integration.update': [{ target: { id: ledger }, set: { name } }]
 				});
+				t.clock.set(`2026-10-${morning}T00:00:30Z`);
 				yield* t.run_due();
 			});
 			yield* reports(
 				'{"state":"connected","health":{"state":"attention","code":"windowLag"},"failing":{}}',
-				'Head office'
+				'Head office',
+				'11'
 			);
 			const told = [
 				{
@@ -52,9 +54,10 @@ it.live(
 			const failing = '"failing":{"products.sync.kingdee":"2026-10-10T00:00:00Z"}';
 			yield* reports(
 				`{"state":"connected","health":{"state":"attention","message":"Login failed."},${failing}}`,
-				'Branch A'
+				'Branch A',
+				'12'
 			);
-			yield* reports('{"state":"error","error":"SQL TCP refused"}', 'Branch B');
+			yield* reports('{"state":"error","error":"SQL TCP refused"}', 'Branch B', '13');
 			expect(yield* notices(t)).toEqual(told);
 		})
 );
@@ -66,8 +69,6 @@ it.live('a failed read is left to Fuselage', () =>
 		});
 		yield* Effect.ignore(t.pull('products'));
 		yield* t.run_due();
-		expect((yield* notices(t)).filter(({ title }) => title.includes('needs attention'))).toEqual(
-			[]
-		);
+		expect(yield* notices(t)).toEqual([]);
 	})
 );

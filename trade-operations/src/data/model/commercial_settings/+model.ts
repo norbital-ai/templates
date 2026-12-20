@@ -5,7 +5,6 @@ export default model('commercial_settings', {
 	description: 'models.commercial_settings.description',
 	record_label: "'Commercial settings'",
 	fields: {
-		freight_treatment: { kind: 'enum', values: ['deduct', 'include'], default: 'deduct' },
 		code: {
 			kind: 'enum',
 			values: ['default'],
@@ -32,13 +31,6 @@ export default model('commercial_settings', {
 	},
 	constraints: { natural_key: { unique: ['code'], import_key: true } },
 	update: {
-		fields: [
-			'freight_treatment',
-			'floor_rule',
-			'stock_fresh_minutes',
-			'remind_days',
-			'old_stock_days',
-			'overdue_days'
-		]
+		fields: ['floor_rule', 'stock_fresh_minutes', 'remind_days', 'old_stock_days', 'overdue_days']
 	}
 });

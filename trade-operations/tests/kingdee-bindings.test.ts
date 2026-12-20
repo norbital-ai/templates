@@ -39,10 +39,8 @@ test('parties bind one stable item identity across the customer and supplier det
 	});
 	expect(bindings.parties.joins.map((join) => join.table.name)).toEqual([
 		't_Organization',
-		't_SubMessage',
 		't_Supplier'
 	]);
-	// t_SubMessage carries no FModifyTime column; customer edits move t_Organization.FModifyTime instead
 	expect(bindings.parties.rowversions).toEqual([
 		{ tableAlias: 'parties', name: 'FModifyTime' },
 		{ tableAlias: 'customer', name: 'FModifyTime' },
@@ -58,7 +56,7 @@ test('customers use the configured account currency and observation instant, pre
 	expect(
 		normalizeSourceRow(
 			'parties',
-			{ ...customer, customer_region: ' East China ' },
+			{ ...customer, customer_mobile: '13800000000' },
 			configuration,
 			observedAt
 		)
@@ -73,17 +71,16 @@ test('customers use the configured account currency and observation instant, pre
 		active: true,
 		address: 'Shanghai',
 		phone: '12345678',
-		region: 'East China',
 		source_updated_at: observedAt
 	});
 	expect(
 		normalizeSourceRow(
 			'parties',
-			{ ...customer, customer_region: ' * ' },
+			{ ...customer, customer_phone: ' ', customer_mobile: '13800000000' },
 			configuration,
 			observedAt
 		)
-	).toMatchObject({ region: null });
+	).toMatchObject({ phone: '13800000000' });
 	expect(
 		normalizeSourceRow('parties', { ...customer, customer_deleted: -1 }, configuration, observedAt)
 	).toMatchObject({ active: false });
@@ -224,8 +221,6 @@ test('stock sums each product, warehouse and lot grain and leaves unverified acc
 		warehouse_code: '45',
 		lot_number: null,
 		on_hand: '9007199254740993.123',
-		unit_cost: null,
-		currency: null,
 		as_of: observedAt
 	});
 });

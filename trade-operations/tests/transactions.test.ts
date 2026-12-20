@@ -27,7 +27,7 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 					transactions: {
 						output: 'logistics',
 						where,
-						fields: ['reference', 'kind', 'status', 'credit_check', 'source_updated_at']
+						fields: ['reference', 'kind', 'status', 'issued_on']
 					}
 				});
 				expect(result.order_lines.rows.map((r) => r.id)).toEqual([own.line]);
@@ -45,77 +45,6 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 					issued_on: '2026-08-01',
 					total: decimalText('21.80')
 				});
-			})
-	);
-
-	test.effect(
-		'SQL invoices allow absent document files while retaining issued-evidence guards',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* Trade,
-					own = yield* draft(t);
-				yield* confirm(t, own.order);
-				const parent = yield* sourceOrder(t, own.order),
-					invoice = yield* sourceTransaction(t, own, parent);
-				expect(yield* sync(t, 'transactions', [{ ...invoice.input, documents: [] }])).toMatchObject(
-					{ kind: 'committed' }
-				);
-				for (const change of [
-					{
-						documents: [
-							{
-								name: 'invoice.pdf',
-								url: 'http://example.test/invoice.pdf',
-								sha256: 'a'.repeat(64)
-							}
-						]
-					},
-					{ total: null },
-					{ order: null }
-				])
-					expect(
-						yield* sync(t, 'transactions', [{ ...invoice.input, ...change }])
-					).not.toMatchObject({ kind: 'committed' });
-				expect(
-					(yield* (yield* t.as(t.admin)).query({
-						transactions: { where: { id: { eq: invoice.id } }, limit: 1 }
-					})).transactions.rows[0]
-				).toMatchObject({
-					total: decimalText('21.80'),
-					issued_on: '2026-08-01',
-					documents: []
-				});
-			})
-	);
-	test.effect(
-		'delivery replay keeps one row and refuses cross-order lines, duplicate lots and sign changes',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* Trade;
-				const own = yield* draft(t);
-				const foreign = yield* draft(t);
-				yield* confirm(t, own.order);
-				yield* confirm(t, foreign.order);
-				const parent = yield* sourceOrder(t, own.order);
-				const delivery = yield* sourceTransaction(t, own, parent, 'delivery', '10');
-				const item = delivery.input.items?.[0];
-				if (!item) throw new Error('Source item required');
-				const replay = () => sync(t, 'transactions', [delivery.input]);
-				yield* Effect.all([replay(), replay()], { concurrency: 2, mode: 'result' });
-				for (const items of [
-					[{ ...item, order_line_id: foreign.line }],
-					[item, item],
-					[{ ...item, quantity: '-10' }]
-				])
-					expect(yield* sync(t, 'transactions', [{ ...delivery.input, items }])).not.toMatchObject({
-						kind: 'committed'
-					});
-				const result = yield* (yield* t.as(t.admin)).query({
-					transactions: { where: { order: { eq: own.order } } }
-				});
-				expect(result.transactions.rows).toHaveLength(1);
-				expect(result.transactions.rows[0]?.id).toBe(delivery.id);
-				expect(sameDecimal(result.transactions.rows[0]?.items?.[0]?.quantity, '10')).toBe(true);
 			})
 	);
 

@@ -14,7 +14,7 @@
 <dl
 	aria-busy={summary === null && !failed}
 	class="rounded-control border-border bg-surface-card grid min-w-0 shrink-0 items-baseline gap-x-6 gap-y-1 border px-4 py-2 text-sm sm:grid-cols-3
-	[&_dd]:font-medium [&_dd]:[overflow-wrap:anywhere] [&_dd]:tabular-nums [&_dt]:text-muted-foreground [&_dt]:text-xs
+	[&_dd]:min-w-0 [&_dd]:break-words [&_dd]:font-medium [&_dd]:tabular-nums [&_dt]:shrink-0 [&_dt]:text-muted-foreground [&_dt]:text-xs
 	[&>div]:flex [&>div]:min-w-0 [&>div]:items-baseline [&>div]:gap-2"
 >
 	{#if failed}

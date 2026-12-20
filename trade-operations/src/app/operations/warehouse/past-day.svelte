@@ -4,24 +4,30 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Snippet } from 'svelte';
 	import { Badge, Table, open_record, type Col } from '@norbital-ai/ui';
-	import { pastLinesFor } from '../../../lib/cover.js';
+	import { Stack } from '@norbital-ai/ui/layout';
+	import { BigDecimal } from 'effect';
+	import { orderInAll, orderTotalsFor, pastLinesFor } from '../../../lib/cover.js';
 	import { lastMovedOn, outcomeOf } from '../../../lib/past-orders.js';
-	import { addDays } from '../../../lib/quantities.js';
+	import { addDays, toBaseQty } from '../../../lib/quantities.js';
 	import type { ProductStock } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
+	import DayTotals from './day-totals.svelte';
 
 	let {
 		ctx,
 		product,
 		on,
+		balance,
 		controls,
 		on_leave
 	}: {
 		ctx: PageContext;
-		product: ProductStock['$id'];
+		product: ProductStock;
 		on: PlainDate;
+		/** What was in stock at the end of a day. */
+		balance: (on: PlainDate) => BigDecimal.BigDecimal | null;
 		/** The picked day, which lets go of it. */
 		controls: Snippet;
 		/** Before an order opens. */
@@ -29,7 +35,9 @@
 	} = $props();
 
 	const day = ctx.clock('day');
-	const read = $derived(pastLinesFor(ctx, day.today, { from: on, until: addDays(on, 1) }, product));
+	const read = $derived(
+		pastLinesFor(ctx, day.today, { from: on, until: addDays(on, 1) }, product.$id)
+	);
 	// the papers name prices, so whoever reads no prices sees what became of a line without the day
 	const dated = $derived(ctx.catalog?.transactions?.fields?.items !== undefined);
 	const orders = $derived([
@@ -51,13 +59,15 @@
 				})
 			: null
 	);
+	const totals = $derived(orderTotalsFor(ctx, orders));
+	const totalOf = $derived(new Map(totals?.current?.orders.rows.map((order) => [order.id, order])));
 	const rows = $derived.by(() => {
 		if (!read.current || (moved && !moved.current)) return null;
 		const movedOn = lastMovedOn(moved?.current?.transactions.rows ?? []);
 		return read.current.order_lines.rows.flatMap((line) => {
 			const { group, order, unit } = line;
 			if (!order) return [];
-			const outcome = outcomeOf(line);
+			const outcome = outcomeOf(line, day.today);
 			const sign = order.direction === 'sales' ? '−' : '+';
 			return [
 				{
@@ -71,12 +81,21 @@
 					quantity: qtyToDisplay(line.quantity, unit) ?? line.quantity,
 					moved: qtyToDisplay(line.shipped_quantity ?? '0', unit) ?? line.shipped_quantity,
 					unit: displayUnit(unit, ctx.locale) || unit,
+					...orderInAll(ctx, totalOf.get(order.id)),
 					owner: order.owner_name ?? null
 				}
 			];
 		});
 	});
 	type PastRow = NonNullable<typeof rows>[number];
+	const moving = (direction: 'sales' | 'purchasing') =>
+		BigDecimal.sumAll(
+			(read.current?.order_lines.rows ?? []).flatMap((line) =>
+				line.order?.direction === direction && product.parts.unit
+					? [toBaseQty(line.quantity, line.unit, product.parts.unit) ?? BigDecimal.fromBigInt(0n)]
+					: []
+			)
+		);
 	const tones = {
 		fulfilled: 'success',
 		part: 'destructive',
@@ -86,7 +105,7 @@
 	const words = { kind: 'text', optional: true } as const;
 	const amount = { kind: 'decimal', scale: 3, optional: true } as const;
 	const columns = $derived<readonly Col<PastRow>[]>([
-		{ field: 'name', label: ctx.t('cover.column.order'), kind: words },
+		{ field: 'name', label: ctx.t('cover.column.order'), kind: words, cell: nameCell },
 		{
 			field: 'status',
 			card_label: ctx.t('cover.answer.label'),
@@ -96,11 +115,12 @@
 		},
 		{
 			field: 'quantity',
-			label: ctx.t('cover.past.planned'),
+			label: ctx.t('cover.column.quantity'),
 			kind: amount,
 			align: 'end',
 			cell: plannedCell
 		},
+		{ field: 'order_total', label: ctx.t('plan.day.order_total'), kind: words, align: 'end' },
 		{
 			field: 'moved',
 			label: ctx.t('cover.past.moved'),
@@ -121,6 +141,12 @@
 	]);
 </script>
 
+{#snippet nameCell({ row }: { row: PastRow })}
+	{row.name}
+	{#if row.order_items}
+		<span class="ms-1 text-xs text-muted-foreground">{row.order_items}</span>
+	{/if}
+{/snippet}
 {#snippet statusCell({ row }: { row: PastRow })}
 	<Badge inline variant={tones[row.outcome]}>{row.status}</Badge>
 {/snippet}
@@ -132,23 +158,35 @@
 {#snippet movedCell({ row }: { row: PastRow })}
 	<Quantity {ctx} value={row.moved} unit={row.unit} />
 {/snippet}
-<Table
-	{ctx}
-	of={rows ?? []}
-	key="product_past_day"
-	{columns}
-	on_open={(row) => {
-		on_leave();
-		open_record('orders', row.order);
-	}}
-	toolbar={{ title: false, new: false, export: true, controls }}
->
-	{#snippet empty()}
-		<ListState
-			{ctx}
-			failure={read.error?.message ?? moved?.error?.message ?? null}
-			loading={!rows}
-			title={ctx.t('cover.past.empty')}
-		/>
-	{/snippet}
-</Table>
+<Stack size="fill" gap="sm">
+	<DayTotals
+		{ctx}
+		unit={product.parts.unit}
+		before={balance(addDays(on, -1))}
+		out={moving('sales')}
+		in={moving('purchasing')}
+		after={balance(on)}
+		affected={rows?.filter(({ outcome }) => outcome === 'none' || outcome === 'part').length ??
+			null}
+	/>
+	<Table
+		{ctx}
+		of={rows ?? []}
+		key="product_past_day"
+		{columns}
+		on_open={(row) => {
+			on_leave();
+			open_record('orders', row.order);
+		}}
+		toolbar={{ title: false, new: false, export: true, controls }}
+	>
+		{#snippet empty()}
+			<ListState
+				{ctx}
+				failure={read.error?.message ?? moved?.error?.message ?? null}
+				loading={!rows}
+				title={ctx.t('cover.past.empty')}
+			/>
+		{/snippet}
+	</Table>
+</Stack>

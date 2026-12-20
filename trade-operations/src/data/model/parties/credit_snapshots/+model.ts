@@ -63,7 +63,7 @@ export default model('credit_snapshots', {
 	outputs: {
 		default: {
 			fields: 'all',
-			party: { fields: ['name', 'external_code'], orders: { fields: ['id'] } }
+			party: { fields: ['name', 'external_code', 'related_party'], orders: { fields: ['id'] } }
 		}
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },

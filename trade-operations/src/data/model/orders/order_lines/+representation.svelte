@@ -40,11 +40,8 @@
 		plainDecimal,
 		priceToDisplay
 	} from '../../../../lib/unit-display.js';
-	import {
-		lineProductEditable,
-		orderEditable,
-		orderFormLock
-	} from '../../../../lib/order-review.js';
+	import { lineProductEditable } from '../../../../lib/order-review.js';
+	import { orderAllows, orderFormLock } from '../../../../lib/order-state.js';
 	let {
 		view,
 		ctx
@@ -70,7 +67,7 @@
 	const impact = orderImpact(ctx, () => (covered ? { order: covered, written: null } : null));
 	const reviewed = $derived(view.mode !== 'create' && Boolean(view.record.$approval));
 	const lineLock = $derived(header ? orderFormLock(header) : null);
-	const pricingLocked = $derived(header != null && !orderEditable(header));
+	const pricingLocked = $derived(header != null && !orderAllows(header, 'edit'));
 	const productLocked = $derived(!lineProductEditable(view.mode));
 	let chosenProduct = $state<Id<'products'> | null>(null);
 	const currency = $derived(view.mode !== 'create' ? view.record.currency : header?.currency);

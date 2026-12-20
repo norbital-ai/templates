@@ -14,7 +14,6 @@
 <RecordForm {ctx} {view}>
 	<Section first name="controls" icon="lucide:sliders-horizontal" title={ctx.t('section.general')}>
 		<Grid gap="md" minimum="compact">
-			<Field {ctx} name="freight_treatment" />
 			<Field {ctx} name="floor_rule" />
 		</Grid>
 	</Section>

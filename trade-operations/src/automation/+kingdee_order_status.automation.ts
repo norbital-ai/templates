@@ -5,6 +5,7 @@ import {
 	kingdeeStatusTransition,
 	transitionKingdeeOrderStatus
 } from '../integration/kingdee/submission.js';
+import { orderAllows } from '../lib/order-state.js';
 
 /**
  * Guarded Kingdee order status transitions (`approve`, `void`, `close`) invoked explicitly from the UI
@@ -80,11 +81,8 @@ export default automation({
 			if (!isFinance) return yield* ctx.refuse('errors.manager_own_so_only');
 		}
 
-		const validTransition =
-			input.action === 'approve' || input.action === 'void'
-				? order.kingdee.status === 'draft' && !order.kingdee.closed
-				: order.kingdee.status === 'issued' && !order.kingdee.closed;
-		if (!validTransition) return yield* ctx.refuse('errors.kingdee_status_action_invalid');
+		if (!orderAllows(order, input.action))
+			return yield* ctx.refuse('errors.kingdee_status_action_invalid');
 
 		const { sys_integration, user_profiles } = yield* ctx.query({
 			sys_integration: {

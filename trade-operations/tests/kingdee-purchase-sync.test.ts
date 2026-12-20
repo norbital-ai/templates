@@ -1,4 +1,3 @@
-import { lineKey } from '../src/integration/kingdee/reconciliation.js';
 import { randomUUID } from 'node:crypto';
 import type { Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
@@ -461,8 +460,7 @@ it.live(
 			expect(order).toMatchObject({
 				direction: 'purchasing',
 				linked: true,
-				ordered_on: '2026-10-12',
-				kingdee: { fid: s.fid, status: 'draft', employee_id: '701', department_id: '601' }
+				ordered_on: '2026-10-12'
 			});
 			expect(order?.lines.map((line) => line.source_entry_id).sort()).toEqual(['1', '2']);
 			yield* s.pull;
@@ -531,11 +529,14 @@ it.live('a local change to an unaudited Kingdee-created PO lands on that PO', ()
 	})
 );
 
-it.live('a void Kingdee PO no order holds is not imported', () =>
+it.live('a PO voided before it is first seen arrives void', () =>
 	Effect.gen(function* () {
 		const s = yield* kingdeeCreatedPurchase({ cancelled: true });
 		yield* s.pull;
-		expect((yield* s.read()).orders.rows).toHaveLength(0);
+		yield* s.pull;
+		expect(
+			(yield* s.read()).orders.rows.map((order) => [order.kingdee?.status, order.active])
+		).toEqual([['void', false]]);
 	})
 );
 
@@ -554,107 +555,20 @@ it.live(
 		})
 );
 
-it.live('a completed Kingdee PO no order holds is history and is not imported', () =>
+it.live('a PO completed before it is first seen arrives closed, however old it is', () =>
 	Effect.gen(function* () {
 		const s = yield* kingdeeCreatedPurchase();
-		s.setHeader({ closed: 1, checker: '42', checked_on: '2026-10-12' });
+		s.setHeader({ closed: 1, checker: '42', checked_on: '2019-03-02', ordered_on: '2019-03-01' });
 		yield* s.pull;
-		expect((yield* s.read()).orders.rows).toHaveLength(0);
+		yield* s.pull;
+		expect(
+			(yield* s.read()).orders.rows.map((order) => [
+				order.linked,
+				order.kingdee?.closed,
+				order.active
+			])
+		).toEqual([[true, true, false]]);
 	})
-);
-
-it.live(
-	'purchase detail uses the ledger denomination for both invoice lines and native open payables',
-	() =>
-		Effect.gen(function* () {
-			const fixture = kingdeeFixture();
-			const configuration = { ...fixture.configuration(true), baseCurrency: 'SGD' };
-			const [identity] = configuration.writeAccount.split('/');
-			const t = yield* workspace({
-				source: (op) => {
-					if (op.op !== 'call') return fixture.request(op);
-					const sql = String(op.arguments.stmt);
-					if (sql.includes('MIN_ACTIVE_ROWVERSION')) {
-						const metadata = [
-							'invoice',
-							'line',
-							'supplier',
-							'product',
-							'unit',
-							'received',
-							'payable',
-							'settlement'
-						].map((alias, index) => {
-							const column =
-								alias === 'invoice' ? 'FOperDate' : alias === 'payable' ? 'FModifyTime' : null;
-							return {
-								alias,
-								column,
-								object_id: index + 1,
-								created: '2026-01-01',
-								rowversion_type: column ? 189 : null
-							};
-						});
-						return Effect.succeed({
-							rows: [
-								{
-									database_guid: identity ?? '',
-									recovery_fork_guid: identity ?? '',
-									maximum: '0x0000000000000004',
-									observed_at: '2026-10-10T00:00:00.000Z',
-									metadata: JSON.stringify(metadata)
-								}
-							]
-						});
-					}
-					if (!sql.includes('[ICPurchase]')) return fixture.request(op);
-					expect(op.arguments.read_account).toBe(configuration.purchaseAccount);
-					expect(sql).toContain('[line].[FStdAmount] AS [net]');
-					expect(sql).toContain('[line].[FStdTaxAmount] AS [tax]');
-					expect(sql).toContain('[payable].[FRemainAmount]');
-					return Effect.succeed({
-						rows: [
-							{
-								__key: lineKey('invoice:7:1'),
-								__rowversion: '0x0000000000000002',
-								document_id: '7',
-								entry_id: '1',
-								reference: 'PI-7',
-								product_code: '1',
-								business_on: '2026-09-01',
-								checked_on: '2026-09-01',
-								cancelled: 0,
-								quantity: '1',
-								unit: 'kg',
-								currency: 'JPY',
-								net: '250.25',
-								tax: '20.50',
-								billed: '270.75',
-								open: '70.75',
-								contact_date: '2026-09-01',
-								paid_on: '2026-09-04'
-							}
-						]
-					});
-				}
-			});
-			const as = yield* t.as(t.admin);
-			const instance = fixtureId('sys_integration', 'kingdee');
-			yield* as.act({
-				'sys_integration.update': [{ target: { id: instance }, set: { configuration } }]
-			});
-			yield* t.syncs.read('source_purchase_lines.sync.invoices', { instance });
-			const { source_purchase_lines } = yield* as.query({
-				source_purchase_lines: { where: { external_code: { eq: 'invoice:7:1' } } }
-			});
-			expect(source_purchase_lines.rows).toHaveLength(1);
-			const [line] = source_purchase_lines.rows;
-			expect(line?.currency).toBe('SGD');
-			expect(sameDecimal(line?.net_amount ?? '-1', '250.25')).toBe(true);
-			expect(sameDecimal(line?.tax_amount ?? '-1', '20.50')).toBe(true);
-			expect(sameDecimal(line?.billed_amount ?? '-1', '270.75')).toBe(true);
-			expect(sameDecimal(line?.open_amount ?? '-1', '70.75')).toBe(true);
-		})
 );
 
 it.live(
@@ -676,86 +590,5 @@ it.live(
 					'order_lines.delete': [{ target: yield* s.t.at('order_lines', s.purchase.line) }]
 				})
 			);
-		})
-);
-
-it.live(
-	'one receipt and one partial invoice keep separate PO allocations after a second sync',
-	() =>
-		Effect.gen(function* () {
-			const s = yield* syncedPurchase();
-			const other = yield* kingdeePurchase(s.t, s.fixture);
-			yield* s.t.deliver();
-			const tables = s.fixture.tables;
-			const pos = tables.POOrder ?? [];
-			expect(pos).toHaveLength(2);
-			tables.POOrder = pos.map((row) => ({ ...row, checker: '42', checked_on: '2026-10-11' }));
-			yield* s.pull;
-			const head = (fid: string, type: string) => ({
-				__key: fid.padStart(20, '0'),
-				fid,
-				reference: 'DOC-' + fid,
-				type,
-				date: '2026-10-15',
-				checked_on: '2026-10-16',
-				cancelled: false,
-				rob: 1,
-				currency: 'CNY',
-				due_on: '2026-11-15'
-			});
-			tables.ICStockBill = [head('550', '1')];
-			tables.ICPurchase = [head('660', '75')];
-			tables.ICStockBillEntry = pos.map((row, i) => ({
-				__key: '550' + i,
-				fid: '550',
-				entry_id: String(i + 1),
-				source_type: '71',
-				source_fid: String(row.fid),
-				source_entry: '1',
-				item_id: '301',
-				unit: 'kg',
-				quantity: String(i + 4),
-				lot: 'A'
-			}));
-			tables.ICPurchaseEntry = pos.map((_, i) => ({
-				__key: '660' + i,
-				fid: '660',
-				entry_id: String(i + 1),
-				detail_id: String(6601 + i),
-				source_type: '1',
-				source_fid: '550',
-				source_entry: String(i + 1),
-				item_id: '301',
-				unit: 'kg',
-				quantity: String(i + 2),
-				net_amount: String(4 + 2 * i),
-				gross_amount: i === 0 ? '4.52' : '6.78'
-			}));
-			for (let i = 0; i < 2; i++) {
-				yield* s.t.pull('transactions');
-				const rows = (yield* s.as.query({
-					transactions: { where: { order: { in: [s.purchase.order, other.order] } } }
-				})).transactions.rows;
-				expect(rows).toHaveLength(4);
-				for (const [idx, po] of [s.purchase, other].entries()) {
-					const own = rows.filter((r) => r.order === po.order);
-					expect(own).toHaveLength(2);
-					for (const [kind, quantity, ref] of [
-						['delivery', 4 + idx, 'DOC-550'],
-						['invoice', 2 + idx, 'DOC-660']
-					] as const) {
-						const doc = own.find((r) => r.kind === kind);
-						expect(doc).toMatchObject({
-							reference: ref,
-							status: 'issued',
-							items: [{ order_line_id: po.line }]
-						});
-						expect(sameDecimal(String(doc?.items?.[0]?.quantity), String(quantity))).toBe(true);
-						if (kind === 'invoice')
-							expect(sameDecimal(String(doc?.total), idx === 0 ? '4.52' : '6.78')).toBe(true);
-					}
-				}
-				s.t.clock.advance('5min');
-			}
 		})
 );

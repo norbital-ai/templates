@@ -1,6 +1,5 @@
 import { BigDecimal } from 'effect';
-
-export const earliestPurchaseListingDate = '2025-01-01';
+import { historyFrom } from './history.js';
 
 export type PurchasePaymentStatus = 'uninvoiced' | 'unpaid' | 'partial' | 'paid';
 
@@ -135,7 +134,7 @@ export function summarizeExpenses(
 	let beforeStartAmount = BigDecimal.fromBigInt(0n);
 	for (const line of lines) {
 		const groupWeights = weightsByGroup.get(line.group_id);
-		const datedInWindow = line.dated_on >= earliestPurchaseListingDate;
+		const datedInWindow = line.dated_on >= historyFrom;
 		if (!groupWeights || groupWeights.length === 0) {
 			if (datedInWindow) {
 				unattachedRows++;

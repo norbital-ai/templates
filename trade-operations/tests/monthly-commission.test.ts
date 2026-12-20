@@ -116,18 +116,16 @@ const sale = (i: number) => {
 	const line = fixtureId('order_lines', `line-${i}`);
 	const invoice = fixtureId('transactions', `invoice-${i}`);
 	const fact: Input['facts'][number] = {
-		id: fixtureId('source_sales_lines', `fact-${i}`),
+		id: fixtureId('trade_lines', `fact-${i}`),
 		external_code: `invoice:${i}:1`,
 		order_line: line,
-		kind: 'invoice',
-		reference: `INV-${i}/1`,
+		reference: `INV-${i}`,
 		unit: 'kg',
 		quantity: '500',
 		currency: 'SGD',
-		net_amount: '1000.00',
-		tax_amount: '0',
-		active: true,
-		business_on: PlainDate.make('2026-10-15'),
+		net: '1000.00',
+		tax: '0',
+		dated_on: PlainDate.make('2026-10-15'),
 		order: {
 			id: order,
 			number: `TR-${i}`,
@@ -146,7 +144,6 @@ const sale = (i: number) => {
 			warehouse: null,
 			currency: 'SGD',
 			ordered_on: PlainDate.make('2026-10-01'),
-			freight_treatment: 'include',
 			commission: {
 				rule_id: fixtureId('commission_rules', 'rule'),
 				currency: 'SGD',
@@ -245,7 +242,29 @@ it('leaves out what earns nothing, counts what it cannot calculate, and refuses 
 			facts: [fact],
 			...over
 		});
-	expect(october({})).toMatchObject([{ amount: '60.00', unresolved: 0 }]);
+	expect(october({})).toMatchObject([{ invoices: 1, amount: '60.00', unresolved: 0 }]);
+	// an invoice of two lines is one invoice
+	const other = {
+		...fact,
+		id: fixtureId('trade_lines', 'second-line'),
+		external_code: 'invoice:0:2',
+		reference: 'INV-0'
+	};
+	expect(
+		october({
+			facts: [fact, other],
+			payments: [
+				{
+					...pays('600.00', '2026-10-20'),
+					allocations: [fact, other].map(({ external_code }) => ({
+						line: external_code,
+						gross: '1000',
+						amount: '300.00'
+					}))
+				}
+			]
+		})
+	).toMatchObject([{ invoices: 1, amount: '60.00' }]);
 	for (const changed of [
 		{ ...order, linked: false },
 		{ ...order, kingdee: { ...order.kingdee, status: 'void' as const } }
@@ -302,8 +321,7 @@ it.live(
 				sourcePayment(t, parent, (n === 1 ? first : second).id, amount, `R-${n}-${settled_on}`, {
 					allocations: [{ line: `invoice:${n}:${n}`, gross: '1000', amount }],
 					received_on,
-					settled_on,
-					source_updated_at: `${settled_on}T00:00:00Z`
+					settled_on
 				});
 			const earned = (period: string) =>
 				Effect.map(commissionTableOf(finance, { period }), (rows) =>
@@ -316,22 +334,20 @@ it.live(
 			expect(yield* Effect.flip(earned('2026-10-01'))).toMatchObject({ _tag: 'ReportRowsChanged' });
 			yield* businessRows(
 				t,
-				'source_sales_lines',
+				'trade_lines',
 				[1, 2].map((n) => ({
 					external_code: `invoice:${n}:${n}`,
-					order_id: own.order,
-					order_line_id: own.line,
+					direction: 'sales',
 					kind: 'invoice',
-					reference: `INV-${n}/1`,
-					business_on: '2026-10-15',
-					source_updated_at: '2026-10-15T00:00:00Z',
+					order: own.order,
+					order_line: own.line,
+					reference: `INV-${n}`,
+					dated_on: '2026-10-15',
 					unit: 'kg',
 					quantity: '500',
 					currency: 'SGD',
-					net_amount: '1000',
-					tax_amount: '0',
-					freight: '0',
-					active: true
+					net: '1000',
+					tax: '0'
 				}))
 			);
 			expect(yield* earned('2026-10-01')).toEqual(['63.00']);
