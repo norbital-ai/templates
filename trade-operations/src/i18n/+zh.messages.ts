@@ -1494,6 +1494,7 @@ export default messages({
 	'plan.risks.how':
 		'所有可能出问题的项目，最紧急的在前：到期时货不到位、日期已过、信息不全的订单。',
 	'plan.risks.empty': '没有风险。',
+	'plan.risks.no_match': '所选类型和日期内没有。',
 	'plan.risk': '风险',
 	'plan.risk.all': '全部风险',
 	'plan.risk.shortage': '缺货',

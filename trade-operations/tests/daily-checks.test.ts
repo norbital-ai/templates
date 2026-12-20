@@ -195,6 +195,50 @@ test.live(
 );
 
 test.live(
+	'a shortage names the order that makes it, and never one that only happened to change',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace({ now: '2026-10-09T10:00:00Z' });
+			const people = staff(t);
+			const heard = listener(t, people);
+			yield* stock(t, '50');
+			const past = yield* sell(t, people.anna, '5', '2026-10-05');
+			yield* sell(t, people.ben, '40', '2026-10-20');
+			t.clock.advance('15s');
+			expect((yield* heard).who).toEqual([]);
+
+			// Anna's new order leaves too little for Ben's
+			const earlier = yield* sell(t, people.anna, '30', '2026-10-12');
+			t.clock.advance('15s');
+			const admin = yield* t.as(t.admin);
+			const { orders } = yield* admin.query({
+				orders: { where: { id: { in: [past, earlier] } }, fields: ['number', 'revision'] }
+			});
+			const of = (id: Id<'orders'>) => {
+				const found = orders.rows.find((row) => row.id === id);
+				if (!found) throw new Error('Expected the order');
+				return found;
+			};
+			const told = yield* heard;
+			expect(told.who).toEqual(['ben: Deliveries with a shortage: 1']);
+			expect(told.body('ben: Deliveries with a shortage: 1')).toContain(`← ${of(earlier).number}`);
+
+			// as on the first day of the checks, nothing has been told yet. An order that takes nothing from Ben's is archived:
+			// his shortage is told, and that order is not blamed for it
+			yield* t.db.write({ text: 'DELETE FROM check_alerts', params: [] });
+			yield* admin.act({
+				'orders.update': [
+					{ target: { id: past, revision: of(past).revision }, set: { archived: true } }
+				]
+			});
+			t.clock.advance('15s');
+			const first = yield* heard;
+			expect(first.who).toEqual(['ben: Deliveries with a shortage: 1']);
+			expect(first.body('ben: Deliveries with a shortage: 1')).not.toContain('←');
+		})
+);
+
+test.live(
 	'reserved goods that go missing are told at once, every morning while it lasts, and again if it comes back',
 	() =>
 		Effect.gen(function* () {

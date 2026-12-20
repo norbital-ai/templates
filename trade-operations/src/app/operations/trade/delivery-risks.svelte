@@ -146,7 +146,12 @@
 		}}
 	>
 		{#snippet empty()}
-			<ListState {ctx} {failure} loading={!rows} title={ctx.t('plan.risks.empty')} />
+			<ListState
+				{ctx}
+				{failure}
+				loading={!rows}
+				title={ctx.t(risks?.length ? 'plan.risks.no_match' : 'plan.risks.empty')}
+			/>
 		{/snippet}
 	</Table>
 </Stack>

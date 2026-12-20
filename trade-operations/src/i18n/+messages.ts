@@ -1556,6 +1556,7 @@ export default messages({
 	'plan.risks.how':
 		'Everything that might fail, the most urgent first: goods that will not be there in time, dates that have passed, and orders with details missing.',
 	'plan.risks.empty': 'Nothing is at risk.',
+	'plan.risks.no_match': 'Nothing of this kind on these dates.',
 	'plan.risk': 'Risk',
 	'plan.risk.all': 'All risks',
 	'plan.risk.shortage': 'Shortage',

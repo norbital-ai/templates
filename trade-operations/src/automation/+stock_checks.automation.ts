@@ -1,6 +1,14 @@
 import { automation, msg } from '@norbital-ai/fuselage';
-import { oldStock, staffOf, stockFindings, tell, tellDaily } from '../lib/daily-checks.js';
+import {
+	oldStock,
+	staffOf,
+	stockFindings,
+	tell,
+	tellDaily,
+	type Shortage
+} from '../lib/daily-checks.js';
 import { orderLogisticsTargets } from '../lib/logistics.js';
+import { orderImpactOf } from '../lib/order-impact.js';
 import { datedBefore } from '../lib/past-orders.js';
 import { stockAvailabilityRead, stockParts } from '../lib/stock-availability.js';
 import { addDays } from '../lib/quantities.js';
@@ -18,7 +26,8 @@ export default automation({
 	on: [
 		{ cron: '0 8 * * *' },
 		{ model: 'stock_snapshots', changed: ['on_hand'] },
-		{ model: 'order_groups', changed: ['estimated_delivery_date'] },
+		// a new batch says nothing until it has lines, and those start a run that knows them
+		{ model: 'order_groups', verbs: ['update'], changed: ['estimated_delivery_date'] },
 		{
 			model: 'order_lines',
 			changed: ['product', 'quantity', 'shipped_quantity', 'line_closed', 'group', 'reserved']
@@ -33,12 +42,14 @@ export default automation({
 		const morning = trigger.kind === 'system' && trigger.cause === 'cron';
 		const written =
 			trigger.kind === 'system' && trigger.cause === 'write' && !trigger.overflow ? trigger : null;
-		const parts = stockParts(yield* ctx.query(stockAvailabilityRead));
+		const book = yield* ctx.query(stockAvailabilityRead);
+		const parts = stockParts(book);
 		const {
 			commercial_settings,
 			sys_user,
 			sys_team,
-			orders: changed
+			orders: changed,
+			stock_snapshots: restocked
 		} = yield* ctx.query({
 			commercial_settings: {
 				where: { code: { eq: 'default' } },
@@ -47,7 +58,7 @@ export default automation({
 			},
 			sys_user: { where: { active: { eq: true } }, fields: ['team', 'admin'], limit: 10_000 },
 			sys_team: { fields: ['policies'], limit: 1000 },
-			// the orders whose change started this run: a delivery that became short is told with them
+			// what started this run: a delivery that became short is told with what took its goods
 			orders: {
 				where:
 					written?.model === 'orders'
@@ -57,8 +68,14 @@ export default automation({
 							: written?.model === 'order_groups'
 								? { groups: { some: { id: { in: [...written.records] } } } }
 								: { id: { in: [] } },
-				fields: ['number'],
+				fields: ['number', 'direction'],
+				lines: { fields: ['product'], limit: 1000 },
 				limit: 20
+			},
+			stock_snapshots: {
+				where: { id: { in: written?.model === 'stock_snapshots' ? [...written.records] : [] } },
+				fields: ['product'],
+				limit: 10_000
 			}
 		});
 		const settings = commercial_settings.rows[0] ?? DEFAULT_CHECKS;
@@ -95,19 +112,38 @@ export default automation({
 				return named.length > 0 ? named : staff('logistics');
 			}
 		});
-		const cause =
-			written?.model === 'stock_snapshots'
-				? 'Kingdee'
-				: changed.rows.map(({ number }) => number).join(', ');
+		// a shortage may be older than what started this run, so only what can have made it is named: a sales order that
+		// leaves it short, or a purchase or a lot of its product
+		const causes = changed.rows.map(({ id, number, direction, lines }) => {
+			const made: ReadonlySet<string> = new Set(
+				direction === 'sales'
+					? orderImpactOf(
+							book,
+							{ order: id, written: null },
+							{ today: ctx.today, now: Date.parse(ctx.now) }
+						).affected.flatMap(({ part, delivery }) =>
+							part === 'short' ? delivery.line.lineId : []
+						)
+					: lines.map(({ product }) => product)
+			);
+			return { name: number, made };
+		});
+		// a lot that is gone cannot say of which product it was
+		const gone =
+			written?.model === 'stock_snapshots' && restocked.rows.length < written.records.length;
+		const lots = new Set(restocked.rows.map(({ product }) => product));
+		const causeOf = ({ subject, product }: Shortage) =>
+			[
+				...(gone || lots.has(product) ? ['Kingdee'] : []),
+				...causes.flatMap(({ name, made }) => (made.has(subject) || made.has(product) ? name : []))
+			].join(', ');
 		yield* tell(
 			ctx,
 			'short',
-			cause
-				? found.short.map((finding) => ({
-						...finding,
-						lines: [...finding.lines, `    ← ${cause}`]
-					}))
-				: found.short,
+			found.short.map((shortage) => {
+				const cause = causeOf(shortage);
+				return cause ? { ...shortage, lines: [...shortage.lines, `    ← ${cause}`] } : shortage;
+			}),
 			false
 		);
 		yield* tell(ctx, 'reserved_short', found.reserved_short, morning);

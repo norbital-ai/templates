@@ -31,6 +31,8 @@ export type Finding = {
 	/** Whose order that is: their list opens its first order, since the report behind it is a manager's. */
 	readonly owner?: Member;
 };
+/** A delivery that is short: its `subject` is the line. */
+export type Shortage = Finding & { readonly product: Id<'products'> };
 
 const ZERO = BigDecimal.fromBigInt(0n);
 /** How much of a notice's list is written out; the rest is a count. */
@@ -96,7 +98,7 @@ export function stockFindings(input: {
 	const { today, staff, parts } = input;
 	const until = addDays(today, input.remindDays);
 	const due = new Map<string, Due>();
-	const short: Finding[] = [];
+	const short: Shortage[] = [];
 	const reservedShort: Finding[] = [];
 	const latePurchases: Finding[] = [];
 	const unreadable: Finding[] = [];
@@ -162,6 +164,7 @@ export function stockFindings(input: {
 						`${name} · ${line.date ?? ''} · −${amount(answer.by, unit)}${answer.until ? ` → ${answer.until}` : ''}`
 					],
 					people: theirs(line),
+					product: product.id,
 					...about(line)
 				});
 			isDue(line, answer.kind);
