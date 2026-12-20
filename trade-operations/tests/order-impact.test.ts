@@ -304,3 +304,43 @@ test.live('an order waiting for approval has the impact it keeps once it is appr
 		expect(later).toBeTruthy();
 	})
 );
+
+test.live(
+	'an order of several products tells its own shortage first, whichever product it is of',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const as = yield* seller(t);
+			const bare = yield* second(t);
+			yield* stock(t, '100');
+			yield* place(as, '70', addDays(TODAY, 9));
+			yield* place(as, '10', addDays(TODAY, 4));
+			const date = addDays(TODAY, 3);
+			const { affected } = orderImpactOf(
+				yield* book(as),
+				{
+					order: null,
+					written: {
+						warehouse: WEST,
+						lines: [
+							{ id: null, product: PRODUCT, open: '60', date },
+							{ id: null, product: bare, open: '5', date }
+						]
+					}
+				},
+				at(t)
+			);
+			expect(
+				affected.map(({ part, product, delivery }) => [
+					part,
+					product.$id === bare ? 'bare' : 'stocked',
+					delivery.answer.kind
+				])
+			).toEqual([
+				['own', 'bare', 'short'],
+				['own', 'stocked', 'ok'],
+				['short', 'stocked', 'short'],
+				['less', 'stocked', 'ok']
+			]);
+		})
+);

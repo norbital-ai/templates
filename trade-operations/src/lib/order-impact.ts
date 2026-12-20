@@ -40,6 +40,10 @@ export type Affected = {
 	readonly was: Delivery | null;
 };
 
+/** What is told first: the order's own shortages, the rest of it, whom it leaves short, then whom it leaves less. */
+const turn = ({ part, delivery }: Affected) =>
+	part === 'own' ? (delivery.answer.kind === 'short' ? 0 : 1) : part === 'short' ? 2 : 3;
+
 /** A line that is not saved yet is the last of its day, as it will be when it is: every saved one came before it. */
 const NOT_YET = '9999-12-31T23:59:59Z';
 
@@ -114,7 +118,7 @@ export function orderImpactOf(
 				.map(({ was, becomes }) => ({ part: 'less' as const, product, delivery: becomes, was }))
 		];
 	});
-	return { affected, passed };
+	return { affected: affected.toSorted((a, b) => turn(a) - turn(b)), passed };
 }
 
 /** What a line of `quantity` leaves to ship, as the saved line works it out (`order_lines.open_qty`). */

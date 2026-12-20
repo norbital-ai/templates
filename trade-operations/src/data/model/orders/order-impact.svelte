@@ -55,9 +55,10 @@
 		on_bar?.(bar);
 		return () => on_bar?.(null);
 	});
-	// what decides comes first and stays in view: the status, and what it was without this order
+	// what decides comes first and stays in view: which product, its status, and what that was without this order
 	const columns = $derived<readonly Col<ImpactRow>[]>([
-		{ field: 'name', label: ctx.t('cover.column.order'), kind: text, width: 148 },
+		{ field: 'name', label: ctx.t('cover.column.order'), kind: text, width: 136 },
+		{ field: 'product', label: ctx.t('cover.column.product'), kind: text, width: 130 },
 		{
 			field: 'answer',
 			card_label: ctx.t('cover.answer.label'),
@@ -87,7 +88,6 @@
 			align: 'end',
 			cell: quantityCell
 		},
-		{ field: 'product', hide: 'narrow', label: ctx.t('cover.column.product'), kind: text },
 		{ field: 'owner', hide: 'narrow', label: ctx.t('cover.column.owner'), kind: text }
 	]);
 </script>

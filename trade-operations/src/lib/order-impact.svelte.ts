@@ -57,13 +57,16 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 				quantity: shownQty(delivery.open, unit),
 				unit: shownUnit(ctx, unit),
 				left: shownQty(delivery.left, unit),
-				was: was
-					? ctx.t('cover.impact.was_left', {
-							answer: answerText(ctx, was.answer, unit),
-							left: shownText(ctx, was.left, unit) ?? '—',
-							unit: shownUnit(ctx, unit)
-						})
-					: null,
+				was:
+					was === null
+						? null
+						: was.answer.kind === 'short'
+							? answerText(ctx, was.answer, unit) // it says how much already
+							: ctx.t('cover.impact.was_left', {
+									answer: answerText(ctx, was.answer, unit),
+									left: shownText(ctx, was.left, unit) ?? '—',
+									unit: shownUnit(ctx, unit)
+								}),
 				answer: answerText(ctx, delivery.answer, unit),
 				short: delivery.answer.kind === 'short',
 				tone: answerTone(delivery.answer)
