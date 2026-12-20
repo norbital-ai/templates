@@ -45,18 +45,20 @@ local. Who owns each part of a linked order, what a write sends and what a read 
 
 ### Feed cadence
 
-| Feed                                               | Cadence | Mechanism                                                                                    |
-| -------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------- |
-| Parties, contacts, products, warehouses, packaging | 10 min  | Master rowversions (`FModifyTime`), joined columns included                                  |
-| Settlement methods (`t_Settle`)                    | 10 min  | Full listing only when its fingerprint moves                                                 |
-| Orders and lines                                   | 5 min   | `SEOrder` / `POOrder.FOperDate` window, with the unaudited orders watched for deletion       |
-| Deliveries, receipts, invoices; payments           | 5 min   | Document header rowversions, with the `draft` deliveries watched for deletion                |
-| Purchase receipt and invoice lines                 | 5 min   | Header rowversions (opt-in)                                                                  |
-| Sales lines, lot costs, stock (`ICInventory`)      | 15 min  | Header rowversions; fingerprinted listings                                                   |
-| Stock at the end of each day                       | Daily   | Stock, and the documents audited since the last closed day, at the first read after midnight |
-| Open order commitments                             | 5 min   | Fingerprinted SQL snapshot (opt-in)                                                          |
-| Credit position and credit releases                | 10 min  | Fingerprinted SQL snapshot, with an incremental `t_Log.FLogID` seek (opt-in)                 |
-| AR aging, AP aging, purchase listing               | 10 min  | Rowversion delta and bucket reconciliation; fingerprinted period snapshots                   |
+| Feed                                               | Cadence | Mechanism                                                                              |
+| -------------------------------------------------- | ------- | -------------------------------------------------------------------------------------- |
+| Parties, contacts, products, warehouses, packaging | 10 min  | Master rowversions (`FModifyTime`), joined columns included                            |
+| Settlement methods (`t_Settle`)                    | 10 min  | Full listing only when its fingerprint moves                                           |
+| Orders and lines                                   | 5 min   | `SEOrder` / `POOrder.FOperDate` window, with the unaudited orders watched for deletion |
+| Deliveries, receipts, invoices; payments           | 5 min   | Document header rowversions, with the `draft` deliveries watched for deletion          |
+| Purchase receipt and invoice lines                 | 5 min   | Header rowversions (opt-in)                                                            |
+| Stock (`ICInventory`)                              | 5 min   | Fingerprinted listing, as often as the deliveries that take from it                    |
+| Sales lines                                        | 5 min   | Header rowversions                                                                     |
+| Lot costs                                          | 15 min  | Fingerprinted listing                                                                  |
+| Stock at the end of each past day                  | 15 min  | Fingerprinted: the stock, and the documents dated in the last 92 days                  |
+| Open order commitments                             | 5 min   | Fingerprinted SQL snapshot (opt-in)                                                    |
+| Credit position and credit releases                | 10 min  | Fingerprinted SQL snapshot, with an incremental `t_Log.FLogID` seek (opt-in)           |
+| AR aging, AP aging, purchase listing               | 10 min  | Rowversion delta and bucket reconciliation; fingerprinted period snapshots             |
 
 ## 3. How a read works
 
@@ -138,7 +140,7 @@ read through an order, party, product, stock or report surface. The table name i
 | `parties`                  | `t_Item`, `t_Organization`, `t_SubMessage` (list 26), `t_Supplier`; opt-in write to `ICCreditObject`                                                                                                                                           | 10 min read + outbox write (when a credit target changes)                           | Partners list/record, partner profile and credit targets, order party picker                           |
 | `products`                 | `t_Item`, `t_ICItem`, unit, brand (class 2038) and category (class 2037) `t_Item`                                                                                                                                                              | 10 min                                                                              | Warehouse products, order line picker, price book, reports                                             |
 | `warehouses`               | `t_Item`, `t_Stock`, parent `t_Item`                                                                                                                                                                                                           | 10 min                                                                              | Warehouse tab, order warehouse picker, price group                                                     |
-| `stock_snapshots`          | `ICInventory`, `t_ICItem`, unit `t_Item`; a lot's first receipt, arrival in its warehouse and last delivery from `ICStockBill`, `ICStockBillEntry`                                                                                             | 15 min; listed when its fingerprint moved                                           | Warehouse → Stock; availability                                                                        |
+| `stock_snapshots`          | `ICInventory`, `t_ICItem`, unit `t_Item`; a lot's first receipt, arrival in its warehouse and last delivery from `ICStockBill`, `ICStockBillEntry`                                                                                             | 5 min; listed when its fingerprint moved                                            | Warehouse → Stock; availability                                                                        |
 | `stock_balance_history`    | `ICInventory`, `ICStockBill` (`FDate`), `ICStockBillEntry`, `t_ICItem`, `t_Item`                                                                                                                                                               | 15 min; sent when its fingerprint moved                                             | Orders → Delivery plan; a product's past stock                                                         |
 | `credit_snapshots`         | `ICCreditOption` / `ICCreditField` / `ICCreditObject`, `ICSale`/`ICSaleEntry`, `t_Rp_BegData`, `t_RP_ARPBill`, `t_RP_NewReceiveBill`/`t_rp_ARBillOfSH`, `ICStockBill`/`ICStockBillEntry`, `v_IC_CreditPlan_AR`                                 | 10 min, opt-in `creditPolicy` + `creditAccount`                                     | Partner limit, used, available, hold and observation time                                              |
 | `credit_releases`          | `ICCreditOption`/`ICCreditField`/`ICCreditObject`, unaudited `ICStockBill` (21), full KIS exposure & `v_IC_CreditPlan_AR`, `t_Log` (`XS100016` by `FLogID`); opt-in `ICCreditObject` bump/restore                                              | 10 min, opt-in `creditPolicy` + `creditAccount` (+ opt-in `directWriteCreditLimit`) | Partners → Credit release, the customer's Credit releases tab; formal release approvals & bypass trail |

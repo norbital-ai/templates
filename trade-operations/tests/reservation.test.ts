@@ -1,6 +1,9 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { Effect, Result } from 'effect';
+import deliveries from '../src/data/model/orders/transactions/+kingdee.sync.js';
+import lines from '../src/data/model/orders/order_lines/+kingdee.sync.js';
+import stockRead from '../src/data/model/products/stock_snapshots/+kingdee.sync.js';
 import { committed, confirm, workspace, type T } from './kit.js';
 import {
 	LAST_WEEK,
@@ -498,3 +501,8 @@ test.live(
 			expect(Math.min(tally.yes, tally.no)).toBeGreaterThan(10);
 		})
 );
+
+test('the stock is read as often as what leaves it, so goods that have left are not reserved again', () => {
+	expect(stockRead.spec.every).toBe(lines.spec.every);
+	expect(stockRead.spec.every).toBe(deliveries.spec.every);
+});
