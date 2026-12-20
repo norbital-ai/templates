@@ -83,7 +83,7 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Minification, opaque helpers and copied orchestration are rejected.
 - A rule or effect validates nothing the model's own write boundary already checks (the agreed rate, normal time, category, work region and shift length). Seed JSON holds law, not guards.
 - The statutory parameter declarations are authored in the seed, on each law's first change. After a change to a row param, update the matching family schema under `src/data/model/jurisdiction/service/params/`: `fuselage check` does not regenerate schemas, and `tests/configuration/configuration_ownership.test.ts` fails until they match.
-- Run-level `payroll_run` effects (including payslip / wage-slip delivery duties such as `SG/ITEMISED_PAYSLIP` and `ID/PAYSLIP_ISSUE`) raise one entity-level `obligation` per paid payroll run with an O(1) `occurrence_key` lookup (`limit: 1`) rather than looping per payslip against all obligations.
+- An effect on `payroll_run` raises one company `obligation` for its duty. It looks the task up by `occurrence_key` (`limit: 1`) and never loops per payslip.
 - An employer filing shared by several pay groups or several months has a single key for the employer and filing period. Its title identifies the work and period. The first run cannot know the final amount. Keep single-run amounts out of these titles and reconcile the paid runs before filing. Preserve existing tasks, titles and evidence on a retry.
 - A closing run groups all its annual employer duties that set `lookup.form` into one task, keeping each deadline. For example, Malaysia groups EA and CP8D. One duty in each jurisdiction holds `year_of` (`PERIOD`: pay counts in the year it was earned for; `PAY_DATE`: in the year it was paid), `boxes` (each box's pay items, by code or, for the rest of a kind, by the payslip line's source; `left_out` for items the form leaves out), `earlier_years` (the box pay for an earlier year goes in instead) and `limits` (what some items may come to in a year, and the box for the rest). Use `review` for items requiring classification. Only explicitly mapped `employer_` boxes take employer contributions. The shape is `FormRules` in `src/data/model/obligation/service/tax_return.ts`.
 - A seed edit or audit across the law packs is one agent per jurisdiction, each with the same brief.
@@ -115,7 +115,7 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Review the URL and reference wording against the hosts below when maintaining a public pack. The
   offline mechanism tests validate invented rule changes and leave reference review to pack maintenance.
 
-The seed cited 579 URLs on 18 November 2026 and 115 did not open for a plain reader. The hosts that refused, and what the seed cites instead:
+These hosts refuse a plain reader. The seed cites the copy on the right instead:
 
 | Host                                           | Law | How it refuses   | Cited instead                                                                                                    |
 | ---------------------------------------------- | --- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -137,9 +137,7 @@ The seed cited 579 URLs on 18 November 2026 and 115 did not open for a plain rea
 | `www.dole.gov.ph`, `car.`, `query.`            | PH  | bot challenge    | archive; `chanrobles.com` for the OSH Standards; `nwpc.dole.gov.ph` opens                                        |
 | `privacy.gov.ph`                               | PH  | bot challenge    | archive                                                                                                          |
 
-Single pages that had moved or gone were repointed the same way (LHDN Public Ruling 2/2026, MOM's Employment Pass conditions, the Shanghai housing fund notice, a Yunnan compilation, a Taipei worked example), and four press pages behind a challenge were replaced by the instrument itself or an archived copy.
-
-Nine citations had no copy that opens (two Indonesian regional wage pages, a Kalimantan Tengah notice on Facebook, a BPS table, two WeChat articles and three Kunming pages): their links were removed and the instruments stay named. `web.archive.org` throttles bursts: one request every few seconds.
+`web.archive.org` throttles bursts: one request every few seconds.
 
 ## 6. Acceptance
 

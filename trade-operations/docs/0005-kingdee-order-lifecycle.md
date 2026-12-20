@@ -13,8 +13,7 @@ A quotation and the sale linked to Kingdee are one order. Linking happens once. 
   write.
 
 It stamps the commission rule in force on the signing date (`ordered_on`), the freight treatment and the account set
-and branch to write (`write_target`). A manager first approves the SO or PO in Norbital. It stays unlinked until a user explicitly chooses **Link to Kingdee**. Each new order is audited in the same Kingdee transaction. Historical drafts remain unchanged. Linked SO lines cannot be deleted.
-An approved PO must be edited in Kingdee. An order linked while the connection could not write stays here, and setting a write account later
+and branch to write (`write_target`). A manager first approves the SO or PO in Norbital. It stays unlinked until a user explicitly chooses **Link to Kingdee**. Each new order is audited in the same Kingdee transaction. Historical drafts remain unchanged. An order linked while the connection could not write stays here, and setting a write account later
 does not send it. A PO is sent once the ledger's purchase documents are verified too.
 
 An order entered in Kingdee arrives as a draft. The next read links it under the rule and freight treatment in
@@ -45,22 +44,21 @@ always taken.
 | Part of a linked order                                                   | Changed here                                                   |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------- |
 | Currency                                                                 | Never: Kingdee's                                               |
-| Party, owner, date, payment terms                                        | Until Kingdee audits the order; after that Kingdee's           |
-| Lines, and the delivery date they share                                  | A sale until it is void or closed; a purchase until audit      |
+| Party, owner, date, payment terms                                        | Until it is void or closed                                     |
+| Lines, and the delivery date they share                                  | Until it is void or closed                                     |
 | Packaging; a sale's purchase order numbers and customer order number     | Until it is void or closed, audited or not                     |
 | Shipped quantities, closed lines, audit, void and close, document number | By Kingdee; see [Audit, void and close](#audit-void-and-close) |
 | Every other term                                                         | Always: it prints on the documents and is not sent             |
 
-Party, owner, date and payment terms also change while Kingdee has yet to accept the order, so a refused first link can
-be mended. A quantity never goes below what shipped, and a line with goods shipped is not removed.
+A refused first link can be mended the same way. A quantity never goes below what shipped, and a line with goods shipped is not removed.
 
 ## What a write sends
 
 - **A header edit** sends only the fields that changed here. Every other one, the department included, stays as Kingdee
   holds it.
 - **A line edit** takes the SO or PO as Kingdee holds it now, with the lines edited, added and deleted here over it. A
-  line nobody changed here goes back as it was. An unaudited order's lines change in place; an audited SO is amended
-  into a new version; an audited PO refuses.
+  line nobody changed here goes back as it was. An unaudited order's lines change in place; an audited order is
+  amended into a new version.
 - **A packaging or order-number edit** (包装规格备注, 采购订单号, 客户订单号) sends only that note, with no new version: the
   line's quantity and price stay as Kingdee has them.
 - **Every write**, notes included, needs the write account. It also moves the Kingdee header's rowversion, so the next

@@ -1,6 +1,6 @@
-# Architecture
+# How Document Processing works
 
-How `norbital-document-processing` turns files into checked data. Source: [`src/`](../src/).
+People copy values out of invoices, reports and certificates by hand, and then check them by eye. Here a document type says once what to read and what must hold. The workspace reads the files, checks the values, and shows a person where each one came from. Where the code is: the [coding-agent guide](../src/agent/AGENTS.md).
 
 ## Models
 
@@ -60,5 +60,5 @@ budget also fails the run, so administrators hear of it.
 
 ## Seed
 
-`seed/public` sets up two examples, a three-way match (purchase order, delivery order, invoice) and a
-soil investigation report, with three sample documents. Their files, companies and figures are invented.
+`seed/public` sets up the three teams and two examples: a three-way match (purchase order, delivery order,
+invoice) and a soil investigation report, with three sample documents. Their files, companies and figures are invented.

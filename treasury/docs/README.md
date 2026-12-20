@@ -1,39 +1,40 @@
-# Treasury Technical Documentation
+# Treasury — Technical Documentation
 
-![Treasury application](screenshots/application.webp)
+For developers working on the `norbital-treasury` template. The [README](../README.md) ([中文](../README.zh.md)) describes
+what the workspace does for its users.
 
-Technical documentation and developer guide for the `templates/treasury` Norbital Fuselage workspace (`norbital-treasury`).
+| Document                                   | Read it for                                                                        |
+| ------------------------------------------ | ---------------------------------------------------------------------------------- |
+| [Architecture](architecture.md)            | Records, a line's life, advice approval, purchasing, month-end, hedging and access |
+| [Domain reference](reference.md)           | Terms, the 37 products, and the rules behind every figure                          |
+| [Coding-agent map](../src/agent/AGENTS.md) | What an edit must not break                                                        |
+| [Norbius brief](../src/agent/+agent.md)    | What the workspace assistant is told                                               |
 
-## Documentation Index
+## Run it
 
-- **[Business overview (English)](../README.md)** — Executive scope, business impact, roles, apps, automations, and boundaries.
-- **[业务概览（简体中文）](../README.zh.md)** — Customer-facing Simplified Chinese overview.
-- **[Architecture and inner mechanisms](architecture.md)** — Deep technical guide with 10 pure-ASCII diagrams covering runtime topology (4 apps, 12 pages), 26-model ownership ER graph, drawdown state machine & atomic bill conversion, bank-advice AI & approval pipeline, purchasing/CSV-import/PDF-pack flow, `BigDecimal` calculation engines, month-end locking & export sync, FX hedging (`fixing_rate` extraction & 3,000-path bootstrap simulation), attention and its morning notice, and access-control authority matrix.
-- **[Domain and calculation reference](reference.md)** — Glossary, 37-product catalogue, interest/charge/month-end formulas, invoice cross-check tolerances, FX hedging mechanics, and attention criteria.
-- **[Source reference](source-reference.md)** — Verified inventory of all 26 models, 4 applications (12 pages), 10 custom record views, 16 automations, 11 policies, 4 teams, 1 integration, 2 file syncs, 1 remote sync, and 9 shared libraries.
-- **[App media credits](../assets/app-media/CREDITS.md)** — Attribution for application banner photography.
-
-## Developer Quickstart
-
-Run commands inside the `templates/treasury` directory:
+From this template's directory. Installing reads `@norbital-ai/*` from GitHub Packages, which needs a `NODE_AUTH_TOKEN` with
+`read:packages`.
 
 ```bash
-bun install --frozen-lockfile   # Install pinned Fuselage toolchain and workspace deps
-bunx fuselage check             # Validate discovery, schema history, rules, and TypeScript types
-bun run test                    # Execute the workspace Vitest / Fuselage test suite
-bunx fuselage build             # Compile .norbital/, generate next SQL migration if schema changed, and pack release
-bun run format                  # Format workspace source with Prettier
+bun install --frozen-lockfile   # install the locked dependencies
+bunx fuselage check             # discovery, schema history, rules and types
+bun run test                    # unit and workspace tests, on PGlite
+bunx fuselage build             # write .norbital/ and the release artifact
 ```
 
-### Schema & Migration Workflow
+`bun run dev` rebuilds while you edit.
 
-- Schema definitions live under `src/data/model/**/+model.ts`.
-- Running `bunx fuselage build` after a schema edit generates the next numbered SQL migration under `migrations/` (`0001_initial.sql` through `0006_schema.sql`) and replays the migration chain against a scratch database.
-- Always commit `migrations/*.sql`, `migrations/snapshot.json`, `migrations/migrations.lock.json`, and `migrations/physical.json` together. Never commit `.norbital/`.
-- `bunx fuselage check` verifies schema history and physical definitions across every migration prefix.
+## Set up a workspace
 
-### Workspace Configuration & External Connections
+A new workspace starts with its four teams and no banks. An operator:
 
-- A fresh workspace starts with its teams and no business rows: configure banks, facilities, sub-limits, fee rules, business partners, and reporting exchange rates under **Configuration**, and assign members to the four seeded teams (`seed/public/sys_team.json`: Treasury, Finance, Purchasing, View).
-- To enable the official daily exchange rates (the `fx_rate` `mas_rates` sync, with **Sync now** on **Configuration → Exchange rates**), connect an organization-wide `mas_rates` integration instance with a Monetary Authority of Singapore API key under **Settings → Integrations → Connections** (credentials stay in the host's sealed store and are never seeded).
-- Optional demonstration data is loaded out-of-band via `fuselage seed` using `seed/+seeder.ts` (which also kicks off initial document reading for unread advices, FX documents, and proposals).
+1. Puts each user in a team: Treasury, Finance, Purchasing or View.
+2. Adds banks, facilities, sub-limits and fee rules, and business partners in **Configuration**.
+3. Connects the official exchange rates in **Settings → Integrations → Connections** with a Monetary Authority of Singapore
+   API key, or types rates in under **Configuration → Exchange rates**.
+
+## Seeds and migrations
+
+- Tests create their own rows.
+- After a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
+  `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.

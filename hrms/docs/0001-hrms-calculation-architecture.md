@@ -366,7 +366,7 @@ Each family may read only its declared context roots, listed in [the model speci
 
 The engine is one pure pass per person. It reads nothing beyond its input and writes nothing.
 
-What does not change within a run is worked out once: parsed expression ASTs, a time zone's date formatter, a row's decoded object and lookup, a period's list of days, holidays indexed by date (`indexHolidays`), per-terms-reference day/hour rate caches (`enrichWorkDays`), single-pass copy-on-write decimal coercion (`jsonValues`), and the catalogue maps. A roster day's intervals are kept as epoch milliseconds, and `buildWorkDays` / `enrichWorkDays` are shared by payroll calculation and the overtime report. Across an 80-run chronological multi-country replay (1,953 payslips), peak single-run guest CPU stays under 1.0 s (well within the 2 s budget for ~80 people).
+What does not change within a run is worked out once: parsed expression ASTs, a time zone's date formatter, a row's decoded object and lookup, a period's list of days, holidays indexed by date (`indexHolidays`), per-terms-reference day/hour rate caches (`enrichWorkDays`), single-pass copy-on-write decimal coercion (`jsonValues`), and the catalogue maps. A roster day's intervals are kept as epoch milliseconds, and `buildWorkDays` / `enrichWorkDays` are shared by payroll calculation and the overtime report.
 
 ### Conversions
 
@@ -478,7 +478,7 @@ Sync takes old periods off the balance through dated movements: a month total mo
 - **The employment in a rule.** A rule or effect on `employment` runs on a write to a stint, to its `contract_terms` or to its `statutory_parameters`. Its entry is the employment on the written row's day (the stint's first day for the stint itself): on the terms and parameters in force that day, with `effective_range` from the first day those terms stood to the stint's last day. `ctx.before` is the employment as it stood without the write, and is null for a hire. `exit` runs when a stint becomes an exit; its entry is the employment on the last day. A declared read of `employment` answers the stints as they stand on the reading row's own day.
 - **The company in a rule.** A rule or effect on `entity_change` reads, as its entry, the folded company on the change's date, with an `effective_range` from that date to the day before the next change. One on `entity` reads an update of the company's own fields. Every other rule reads the company through `ctx.subject.employer`, as it stands on the row's own day.
 
-A leave or claim entry's effects run in the `registered_effects` automation, under the system identity, once the entry is not waiting for approval. A check with a deadline ahead, such as a permit or a retirement date, sits on the payslip and runs at every run; its `occurrence_key` keeps it to one task. A run effect looks up its own task by `occurrence_key` (`limit: 1`) before raising it; run-level payslip delivery duties (`SG/ITEMISED_PAYSLIP`, `ID/PAYSLIP_ISSUE`, matching `CN`/`JP`/`MY`/`TW`) raise one entity-level obligation per paid payroll run rather than looping per payslip.
+A leave or claim entry's effects run in the `registered_effects` automation, under the system identity, once the entry is not waiting for approval. A check with a deadline ahead, such as a permit or a retirement date, sits on the payslip and runs at every run; its `occurrence_key` keeps it to one task. A run effect looks up its own task by `occurrence_key` (`limit: 1`) before raising it, so a paid run raises one company task per duty, never one per payslip.
 
 ## 8. Automations
 
@@ -509,10 +509,10 @@ All run as the system identity under their declared policy. Each is safe to run 
 | HQ Payroll HR, Manager (HR Controller) | `employee`, `hr_controller`        | HR Controller, Self-service, Work | All HR records of non-confidential companies, configuration, loans and payroll runs. With the Entity HR Controller alone: manual balance rows                                         |
 | Entity HR Controller                   | `employee`, `entity_hr_controller` | HR Controller, Self-service, Work | Operate only explicitly assigned companies, including a confidential company if assigned. Cannot create a company, change the law or assign access                                    |
 | HR Manager                             | `hr_manager`                       | HR Controller, Self-service, Work | All HR records, configuration, loans and payroll runs. May decide a request in place of its steps                                                                                     |
-| Senior Management                      | `senior_management`                | None                              | Retired. The legacy policy grants no access                                                                                                                                           |
+| Senior Management                      | `senior_management`                | None                              | Nothing: the policy grants no access. The team is the parent of L1 Manager and HR Manager                                                                                             |
 | Attendance Kiosk                       | `kiosk`                            | Attendance Kiosk                  | Record clock times for people of non-confidential companies                                                                                                                           |
 
-HR policies may start `ledger`, `statutory_research`, `annual_particulars_notice`, `contract_renewal` and `late_notice` by hand.
+An HR controller may start `statutory_research` and `annual_particulars_notice` by hand. HR Manager may also start `ledger`, `contract_renewal` and `late_notice`.
 
 Employee and Team Leader report to Production Manager. Supervisor and Production Manager report to HR Manager. The seeded employee policy grants no leave or claim submission. If a team is also given `requester`, the approval route looks up eligible managers in its company. Confidential requests go to HR Manager. A member cannot approve their own request.
 
@@ -565,7 +565,6 @@ src/data/model/
     registration_context.ts rule/effect subject & context builder
     rule_reads.ts           typed batch reads for declared `reads`
     programs.ts             per-family allowed `ctx.*` root contracts
-    taps.ts                 post-commit effect tap helper
   entity/service/           company.ts (folded entity), holiday_kind.ts, holiday_workbook.ts
   roster_entry/service/     attendance.ts (scheduled, holidaysForDay, buildWorkDays),
                             time_evidence.ts, roster_warnings.ts, roster_workbook.ts
@@ -590,4 +589,4 @@ src/app/                    HR controller apps, Work, employee self-service, att
 - Dated facts are a line of time, newest first: each change is a row with its day, and opens in place on the facts as they stand from that day, several to a row. A day is written once, on its row; only an edit shows it again, to move it. A change is stored as typed: the facts of one date are one change row, and an emptied value takes the fact away from its day. A stint is named by its company and employee number; the day the person joined is its first change, and holds the stint's own answers (number, credited service, life events); its last day is a row that opens on the exit answers. A company's pay methods are a fact each. The view has one Save. Hire or Rehire, Transfer and Terminate are single sheets on the Contract tab, each one write.
 - A rule's or effect's `reads` show the record id as a variable chip and the rest of the filter in the shared filter editor; every expression is a read-only code block.
 - Each page but the kiosk's declares in its `+app.ts` the controls a Norbius walkthrough may point at (its company picker, tabs, list, New and actions menu), each a `landmark` on the control itself.
-- Self-service opens the linked profile for review, contact details, bank details, personal documents, face enrolment and annual confirmation. Leave and claim submissions require a separate grant and are absent from this page.
+- Self-service opens the linked profile for review, contact details, bank details, personal documents, tax statements, face enrolment and annual confirmation. Leave and claim submissions require a separate grant and are absent from this page.

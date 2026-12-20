@@ -1,7 +1,7 @@
 # Job assignments import CSV
 
-The dispatch page's **Import** button (the `job_assignments_import_work_orders` automation) reads a CSV or xlsx in this
-shape and creates one job assignment per row. The first row is the header; column order does not
+The dispatch page's **Import** button (the `job_assignments_import_work_orders` automation) reads a CSV or Excel sheet of 1 to
+5,000 rows, up to 5 MiB, in this shape and creates one job assignment per row. The first row is the header; column order does not
 matter and blank cells are ignored.
 
 ## Columns
@@ -32,11 +32,12 @@ To import work without coordinates, first add the site by selecting its required
 the app, optionally enter its **Unit number**, and then use its site code or matching address and
 unit in the sheet.
 
-The whole sheet is checked before anything is written: a bad day, an
-`external_ref` repeated within the sheet, or missing/invalid coordinates for a new site refuses
-the import and names every row at fault. A row
-already filed — its `external_ref` is taken, or, without one, the same title on the same day at the
-same site exists — is skipped, so importing the same sheet twice files nothing twice.
+The whole sheet is checked before anything is written. A bad day, an empty title or address, or an
+`external_ref` repeated within the sheet refuses the import and says which row to fix. A row for a new
+site without valid coordinates is left out and listed while the other rows are filed; the import is
+refused only when no row can be filed. A row already filed (its `external_ref` is taken or, without one,
+the same title on the same day at the same site exists) is skipped, so importing the same sheet twice
+files nothing twice.
 
 `assignee_contact` names a **person** by email or phone number (a Singapore number with or without
 `+65`). A job filed with a contact no member holds stays pending without a contractor, and the board

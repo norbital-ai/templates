@@ -1,41 +1,26 @@
-# CRM Technical Documentation
+# CRM: technical documentation
 
-![CRM application](screenshots/application.webp)
+| Document                                           | Read it for                                                         |
+| -------------------------------------------------- | ------------------------------------------------------------------- |
+| [Overview](../README.md) ([中文](../README.zh.md)) | What the workspace does, in business terms                          |
+| [Operator guide](operator-guide.md)                | Setting it up, daily jobs and fixing what does not work             |
+| [How it works](architecture.md)                    | The records, the main flows, who may do what, and where the code is |
+| [Norbius's brief](../src/agent/+agent.md)          | What the assistant is told about this workspace                     |
+| [Coding-agent guide](../src/agent/AGENTS.md)       | The rules an edit must keep                                         |
 
-Technical documentation and developer quickstart for the CRM Fuselage template workspace (`norbital-hq`).
+## Run it
 
-## Documentation Index
-
-- **[Template Overview (English)](../README.md)** / **[模板概览（简体中文）](../README.zh.md)** — Business-focused Scope of Work covering workflows, expected impact, roles, apps, automations, and scope boundaries.
-- **[Architecture & Inner Mechanisms](architecture.md)** — Deep technical guide with 10 ASCII diagrams covering runtime topology, 23-model ownership ER schema, state machines & commitment gating, fair multi-channel message intake & System 1 classification, two-way Google Calendar sync, meeting diarization & in-browser CAM++ voiceprints, lead research & SOW merge engine, PDF layout/signing, Apollo outreach cohorts, and access control.
-- **[Source Reference](source-reference.md)** — Verified inventory of all 2 apps (6 pages), 23 models, 3 syncs, 18 automations, 2 custom integrations (+ 7 built-in channel integrations), 1 team, 6 policies, and domain libraries.
-- **[Operator Guide](operator-guide.md)** — Operational walkthrough for pairing Gmail, WhatsApp, Google Calendar, and Apollo, configuring import start boundaries and intake rules, managing meeting recordings and voice profiles, running outreach cohorts, issuing signed agreements, and troubleshooting.
-- **[Activity Timeline Design](design/activity-timeline.md)** — Conversation slicing rules, typed activity creation, meeting capture UX, and A4 `DocumentPaper` rendering behavior.
-
-## Developer Quickstart
-
-Run all commands from this template directory (`templates/crm/`):
+From this directory:
 
 ```bash
-# Install exact locked dependencies
-bun install --frozen-lockfile
-
-# Validate discovery, schema history, rules, i18n keys, and strict TypeScript types
-bunx fuselage check
-
-# Run the Vitest workspace test suite (uses synthetic fixtures in seed/test/ against PGlite)
-bun run test
-
-# Compile .norbital/, generate/verify SQL migrations, and build the release artifact
-bunx fuselage build
-
-# Format source and docs with Prettier
-bun run format
+bun install --frozen-lockfile   # the exact versions in bun.lock
+bunx fuselage check             # declarations, migration history and types
+bun run test                    # the workspace's tests, on the fixtures in seed/test/
+bunx fuselage build             # the release in .norbital/, and the next migration when the schema changed
 ```
 
-## Migrations & Seeding Workflow
+Installing needs access to the `@norbital-ai` packages: see [Working with a template](../../README.md#working-with-a-template).
 
-- **Schema & migrations:** Record models under `src/data/model/**/+model.ts` are the source of truth. Running `bunx fuselage build` generates any required SQL migration under `migrations/` and replays the full history against a scratch database. Commit SQL migration files together with `migrations/snapshot.json`, `migrations/migrations.lock.json`, and `migrations/physical.json`. Never commit `.norbital/`.
-- **Workspace startup state:** A fresh workspace starts empty; runtime catalogues (products, seller/research focus, templates, signatory details, outreach settings, sequences) are configured under **Configuration**, while personal connections live in **`/connections`** and shared workspace channels & Apollo live in **Settings → Integrations → Connections**.
-- **Test fixtures:** Synthetic fixtures in `seed/test/` serve `bun run test` only and never ship in a production release. Private demo seeding is wired through `seed/+seeder.ts` at environment reset time without embedding private data in this repository.
-- **Coding-agent map:** See [src/agent/AGENTS.md](../src/agent/AGENTS.md) for source layout invariants and [src/agent/+agent.md](../src/agent/+agent.md) for the Norbius assistant brief.
+After a schema change, commit the new SQL under `migrations/` with `snapshot.json`, `migrations.lock.json` and `physical.json`. `.norbital/` is generated and never committed.
+
+A new workspace starts with the **Sales** team and no other rows: no leads, templates, products or sequences. Private demo rows are loaded by an operator through [`seed/+seeder.ts`](../seed/+seeder.ts). The [operator guide](operator-guide.md#set-up-once) says what to add first.

@@ -1,7 +1,7 @@
 # Designing and building on Blank
 
-Blank holds one read-only model (`notes`) and nothing else: no app, policy, automation or integration. This page is how to
-grow it into a workspace people use. The full rules are the Fuselage skills
+Blank holds one read-only model (`notes`) and no app, policy, automation or integration. This page shows how to grow it
+into a workspace people use. The full rules are the Fuselage skills
 [product-ux](https://github.com/norbital-ai/oss/tree/main/skills/product-ux) (design),
 [authoring-tenant-workspace](https://github.com/norbital-ai/oss/tree/main/skills/authoring-tenant-workspace) (mechanics) and
 [workspace-eval](https://github.com/norbital-ai/oss/tree/main/skills/workspace-eval) (review).
@@ -33,13 +33,16 @@ Answer these four for each person who will open the workspace:
 | --------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Models                | `src/data/model/<name>/+model.ts`                 | A model only for what has its own identity, lifecycle, permissions or history; else a field on its owner |
 | Policies              | `src/access_control/policy/+<name>.policy.ts`     | One per kind of person; approvals are part of the grant                                                  |
+| Starting teams        | `seed/public/sys_team.json`                       | Each names the policies its members hold; an administrator edits them in Settings                        |
 | Automations and syncs | `src/automation/`, `+<sync>.sync.ts` by its model | External systems sync in; deadlines are time triggers; nothing polls                                     |
 | Record views          | `+representation.svelte` beside the model         | The record, its children and its evidence in one place                                                   |
+| Integrations          | `src/integration/<name>/+integration.ts`          | Only for a system Norbital has no built-in connection to; accounts are connected in Settings             |
 | Apps and pages        | `src/app/<app>/+app.ts`, `+<page>.page.svelte`    | One page per job, from native views (`Table`, `Board`, `Map`, `RecordShell`)                             |
 | Words                 | `src/i18n/+messages.ts`, `+zh.messages.ts`        | The person's own terms, one name per thing                                                               |
 | Tests                 | `tests/*.test.ts`                                 | Every automation and every refusal                                                                       |
 
-Delete `src/data/model/notes/` when the first real model exists.
+A child model sits inside its owner's folder, and only the last folder names the model. Delete `src/data/model/notes/` when the first real model exists. The declaration contract is in the
+[`@norbital-ai/fuselage`](https://github.com/norbital-ai/oss/tree/main/packages/fuselage) package.
 
 ## 3. Review before publishing
 
@@ -50,3 +53,16 @@ A workspace is ready when each of these is true:
 - **One loop, one place.** A normal piece of work never hops between sidebar pages.
 - **It holds up on a bad day.** Many at once, or one failing, is handled where the work is.
 - **No residue.** Sources sit beside what was read from them; nothing unused or renamed from elsewhere is left.
+
+## 4. What Blank declares
+
+| Source                                       | What it holds                                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [`src/+workspace.ts`](../src/+workspace.ts)  | Time zone `Asia/Singapore`, locale `en-SG`, English and Simplified Chinese                        |
+| [`notes`](../src/data/model/notes/+model.ts) | `title` and an optional `body`. No write verb and no policy, so only administrators read its rows |
+| [`src/i18n/`](../src/i18n/)                  | The model's names in both languages                                                               |
+| [`src/agent/`](../src/agent/)                | Norbius's brief and the coding-agent guide                                                        |
+| [`seed/+seeder.ts`](../seed/+seeder.ts)      | No public rows                                                                                    |
+| [`migrations/`](../migrations/)              | The schema's SQL history                                                                          |
+
+![The empty workspace](screenshots/workspace-overview.webp)

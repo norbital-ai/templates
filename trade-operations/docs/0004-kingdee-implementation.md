@@ -115,7 +115,7 @@ salesperson's `kingdee_employee_id` and `kingdee_department_id` in `user_profile
 `settlementRules` (source settlement number to credit days/month-end rule, which also dates an invoice due). Optional
 write toggles:
 
-- Manager approval in Norbital does not write to Kingdee. The subsequent explicit link writes a new SO or PO already audited. The connection checks the configured `approverId` (or the biller) against `dbo.t_User`. Purchasing requires matching verified purchase and write accounts. Audited PO lines are locked here.
+- Manager approval in Norbital does not write to Kingdee. The subsequent explicit link writes a new SO or PO already audited. The connection checks the configured `approverId` (or the biller) against `dbo.t_User`. Purchasing requires matching verified purchase and write accounts.
 - `stockLocks` (bool, default `false`): keeps Kingdee's sales-order stock locks equal to the reservations here. The job takes off every such lock it did not make, so switch it on in one workspace only for each Kingdee database. Release the reservations before switching it off: what is locked then stays locked.
 - `directWriteCreditLimit` (bool, default `false`): writes [approved credit limits](0002-integration.md#limits-written-to-kingdee). The connection test checks its grants.
 
@@ -389,15 +389,15 @@ state, entry ids) as the same values, never as a change that bounces back.
 
 A new order's write creates its SO or PO; a later one reads it first. Several local changes before the write runs
 are sent as one change of the latest terms, so it lands whole or not at all. A change refused as it is saved, with no
-write: on an order Kingdee voided or closed, to an audited PO, and a quantity or a removal below what shipped. A line
+write: on an order Kingdee voided or closed, and a quantity or a removal below what shipped. A line
 write that meets a Kingdee header the read has not brought in yet waits for it.
 
 An SO created in Kingdee is priced as its clerks priced it: with tax when every line's price with tax has at most four
 decimals, else without. Its lines keep Kingdee's own net, tax and total.
 
 Linking creates the order header and its entries in `SEOrder` and `SEOrderEntry` for sales, or `POOrder` and
-`POOrderEntry` for purchases. By default the order awaits audit in Kingdee. With the relevant approval setting
-enabled, the same transaction writes `FStatus=1`, `FCheckerID` and `FCheckDate`. Existing drafts keep their status.
+`POOrderEntry` for purchases. The same transaction audits it: it writes
+`FStatus=1`, `FCheckerID` and `FCheckDate`.
 Each line's delivery date (`SEOrderEntry.FDate` and
 `FAdviceConsignDate`; `POOrderEntry.FDate`) is the domestic delivery date or the last day of the foreign shipment window. It defaults to the order date
 when unspecified, and is sent with the order and whenever it changes here.
@@ -407,10 +407,10 @@ independently of the nonunique bill number. A missing previously linked order st
 source header, line cardinality and financial values before acknowledging the existing order.
 A lost response therefore retries the same order rather than creating a duplicate.
 
-Amendments use the existing Kingdee SO lineage. The source batch verifies the expected current
+A change to an audited SO or PO amends it. The source batch verifies the expected current
 version and lines under lock, preserves the previous source header/lines as an amendment archive,
-increments FVersionNo and updates the permitted live lines. A header change and
-a quantity below existing fulfillment are refused before committing. A newer source version than
+increments FVersionNo and updates the live header and lines. A quantity below
+existing fulfillment is refused before committing. A newer source version than
 the one just read is a conflict, never permission to overwrite a direct Kingdee edit. Each
 amendment records a change cause naming the order and its target lines, so a replay after a lost
 response recognises its own amendment.

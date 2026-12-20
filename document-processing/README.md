@@ -18,7 +18,7 @@ Add a PDF, a photo, a scan, or a Word, Excel or text file. The workspace reads t
 - **Lookups** compare a value with a list you keep: the supplier is approved, the price is within the price list.
 - **Questions** are for the things only reading can tell: is the delivery signed for? AI answers, and quotes what shows it.
 
-Rules and lookups are calculated, so the same values always get the same answer. A value that is missing is a failed check, never a guess.
+Rules and lookups are calculated, so the same values always get the same answer. A value that is missing is a failed check, never a guess. A page that cannot be made out gets a warning of its own, and is never counted as proof of a “yes”.
 
 ### Shows its evidence
 
@@ -52,6 +52,7 @@ Values go out as Excel or CSV, one row each with the file and page it came from.
 - Reading PDF, Word and Excel files needs a host with a document converter, as Norbital has.
 - An envoy with the **intake** policy takes files by WhatsApp or email and adds them as documents.
 
-More: [documentation](docs/README.md).
+## Read more
 
-A reported unreadable page cannot verify an affirmative check. Repeated gaps for the same file and page appear once with their distinct reasons. An image-only citation must name a supplied page. Open the source and review the evidence before accepting a field.
+- [Technical documentation](docs/README.md): install, check, test and build.
+- [How it works](docs/architecture.md): the records, how a document is read and checked, and who may do what.

@@ -57,12 +57,12 @@ What to expect:
 
 ## 2. Hire
 
-| HR does                                                                                                                                                                               | The system writes                                                                                                                                                                                                                                                                                                              | Where it shows                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| Creates the person, or invites them and lets the accepted invitation create the profile                                                                                               | An `employee_profile`, with the particulars that never change: date of birth, identity number, gender, bank                                                                                                                                                                                                                    | People                                       |
-| On the profile's Contract tab chooses Hire: first day 16 June, 3,000 monthly, normal hours and days, shift pattern, agreed allowances, and what the law asks to be told of the person | In one write: an `employment` from 16 June with its first `contract_terms` and `statutory_parameters` rows, both dated 16 June. The write checks the terms against the law in force that day (minimum wage, hours, category). The law's effects raise the new-hire tasks. The `ledger` automation is scheduled for this person | People; Obligations                          |
-| In the profile's Family section adds a spouse, and a child with a date of birth                                                                                                       | `dependant` rows. Every count a scheme reads comes from them                                                                                                                                                                                                                                                                   | People                                       |
-| Nothing                                                                                                                                                                               | The sync opens the person's `employee_balance` and posts each leave row's `entitled` and each limited claim row's `limit` for the current window. A child's birth date opens the leave rows that name `CHILD_BIRTH`                                                                                                            | The employee profile's balance; self-service |
+| HR does                                                                                                                                                                               | The system writes                                                                                                                                                                                                                                                                                                              | Where it shows                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| Creates the person, or invites them and lets the accepted invitation create the profile                                                                                               | An `employee_profile`, with the particulars that never change: date of birth, identity number, gender, bank                                                                                                                                                                                                                    | People                         |
+| On the profile's Contract tab chooses Hire: first day 16 June, 3,000 monthly, normal hours and days, shift pattern, agreed allowances, and what the law asks to be told of the person | In one write: an `employment` from 16 June with its first `contract_terms` and `statutory_parameters` rows, both dated 16 June. The write checks the terms against the law in force that day (minimum wage, hours, category). The law's effects raise the new-hire tasks. The `ledger` automation is scheduled for this person | People; Obligations            |
+| In the profile's Family section adds a spouse, and a child with a date of birth                                                                                                       | `dependant` rows. Every count a scheme reads comes from them                                                                                                                                                                                                                                                                   | People                         |
+| Nothing                                                                                                                                                                               | The sync opens the person's `employee_balance` and posts each leave row's `entitled` and each limited claim row's `limit` for the current window. A child's birth date opens the leave rows that name `CHILD_BIRTH`                                                                                                            | The employee profile's balance |
 
 What to expect:
 
@@ -90,11 +90,11 @@ What the run will do with it:
 
 ## 4. Leave
 
-The employee asks for two days of annual leave, 8 and 9 July.
+The employee asks for two days of annual leave, 8 and 9 July. No seeded team lets staff submit leave or claims: give the team the `requester` policy, or HR keys the entry and it posts at once.
 
 | Step                             | The system writes                                                                                                                               | Where it shows                                |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| The employee submits the request | A `leave_catalog_entry` with four half-day slots, held for approval. Nothing on the ledger                                                      | Self-service; the reviewer's approvals        |
+| The employee submits the request | A `leave_catalog_entry` with four half-day slots, held for approval. Nothing on the ledger                                                      | The reviewer's approvals                      |
 | While it waits                   | The four slots are held: a second request for the same days is refused, and the days count against what is left when another request is checked | —                                             |
 | Their manager approves           | On the decision, in one statement: the request is approved and `leave/ANNUAL_LEAVE/<window>/used +2` posts                                      | Events → Payroll entries → Leave; the balance |
 | Nothing                          | The law's effects on the entry run now, under the system identity                                                                               | Obligations                                   |
@@ -183,7 +183,7 @@ In June, the joining month, `PRORATED` was 1,500.00: 15 of 30 calendar days from
 | The amendment rows it took  | `payroll_run_id` on each `pay_amendment` row it carried; one new row where a recovery is carried forward                             |
 | Ledger rows                 | Each checkpoint as `pay/…/total`, each scheme as `statutory/…/paid`, for the year and where named the month                          |
 
-The law's run effects then raise the period's tasks: remittances, filings, payslip issue. See Obligations. HR marks a task as done on its own screen, or several at once with Edit on the list; a done task is dated that day unless HR gives another, and locked.
+The law's run effects then raise the period's tasks: remittances, filings and yearly returns. See Obligations. HR marks a task as done on its own screen, or several at once with Edit on the list; a done task is dated that day unless HR gives another, and locked.
 
 **The run refuses**, and writes nothing, when: no law is in force on its pay date; a later cycle of the group has already run; or the group already ran this period. What waits for approval does not stop it: it pays the approved figure. A loan recovery past someone's pay is carried forward, never refused ("Recovery carried forward").
 
@@ -230,7 +230,7 @@ While the run is `UNPAID` it can be deleted, newest first; while it stands, noth
 | --------------------- | ----------------------------------------------------------------------------------------------------------------- | -------------- |
 | Marks the run as paid | The run moves to `PAID`. The paid date is the moment of this move. The entitlement sync is scheduled for everyone | Payroll        |
 
-A paid run cannot be deleted and its payslips never change. The employee sees the payslip in self-service. What the run priced can still be corrected at its source: see the next section.
+A paid run cannot be deleted and its payslips never change. What the run priced can still be corrected at its source: see the next section.
 
 ## 10. Correcting a paid month
 
@@ -247,7 +247,7 @@ HR keys no amount and picks no period: the correction is the record itself, with
 
 ## 11. Balances and the ledger
 
-Each person has one balance. What a person or HR reads:
+Each person has one balance:
 
 | Shown                    | Comes from                                                             |
 | ------------------------ | ---------------------------------------------------------------------- |
@@ -257,7 +257,7 @@ Each person has one balance. What a person or HR reads:
 | Left                     | `entitled + carried + limit − used`, worked out, never stored          |
 | Pay and statutory totals | Payslips                                                               |
 
-An employee reads their own balance and ledger in self-service; HR reads them on the employee profile, where it adds manual adjustments. How the ledger is keyed and written is in [the architecture](0001-hrms-calculation-architecture.md#6-ledger-and-balance). How each figure is worked out and when, and how a leave request is checked against it, is in [leave entitlements](0014-leave-entitlements.md).
+HR reads the balance and the ledger on the employee profile, where it adds manual adjustments. How the ledger is keyed and written is in [the architecture](0001-hrms-calculation-architecture.md#6-ledger-and-balance). How each figure is worked out and when, and how a leave request is checked against it, is in [leave entitlements](0014-leave-entitlements.md).
 
 When the law changes an entitlement, the balance moves by the difference. If the law raises the example's 14 days to 18, the sync posts `entitled +4`. Days already taken stay taken.
 

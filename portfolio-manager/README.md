@@ -2,81 +2,66 @@
 
 ![Portfolio Manager application](docs/screenshots/application.webp)
 
-Portfolio Manager is a unified investment book and daily research workspace built for family offices, treasury committees, and private finance teams. Instead of reconciling monthly bank statements across disconnected spreadsheets, chasing currency conversions by hand, and manually scanning financial news every morning, the workspace brings every asset, cash account, and credit facility into one structured book and publishes a cited morning briefing automatically.
+Portfolio Manager is an investment book with a daily research report, built for family offices, treasury committees and private finance teams. Every security, cash account and credit facility sits in one multi-currency book.
 
-Each morning—or whenever a portfolio owner clicks **Run report**—a built-in research agent revalues listed securities at current market quotes, translates multi-currency balances and unquoted holdings into the portfolio's base currency, measures trading momentum and volume activity, reviews relevant market and position news, and compiles a clean, immutable daily report. Every analytical claim links directly to its source, unverified claims are excluded, and the finished briefing is delivered as a formatted PDF to subscribed stakeholders in the app and over their connected messaging channel.
+Each morning, or whenever an owner clicks **Run report**, a research agent revalues the book at current quotes and exchange rates, measures how each listed security is trading, reads the news on the market and the positions, and files one report for the day. Every paragraph of commentary links its source; a section without one is left out. Subscribers receive the report as a PDF in the app and on their connected chat channel.
 
 [![Watch the Portfolio Manager demo](https://img.youtube.com/vi/E7g99wjaX3c/maxresdefault.jpg)](https://www.youtube.com/watch?v=E7g99wjaX3c)
 
 ## Expected Business Impact
 
-- **Eliminate daily spreadsheet reconciliation:** Consolidate equities, funds, bonds, structured products, precious metals, cash accounts, and credit facilities into one multi-currency book with bulk CSV/XLSX statement import and automatic valuation arithmetic: cost, market value, base value and unrealised P&L are worked out from quantity, unit cost, unit price and FX rate on save.
-- **Cut morning preparation time:** Replace manual quote checks, foreign-exchange lookups, and headline scanning with an automated 08:00 briefing that summarises portfolio totals, benchmark moves, and position-level calls in a one-minute read.
-- **Enforce research discipline and transparent run health:** Every commentary sentence in the daily briefing must cite a verified source, published daily reports are locked against manual edits, and owners see what a run could not fetch, read or deliver on the report itself.
-- **Spot unusual market activity early:** Automatic trading signals highlight multi-period returns, trend direction, buying versus selling pressure, momentum, volatility, and sudden trading-volume surges (more than double the 20-session average) without requiring separate charting tools.
-- **Keep stakeholders aligned without manual forwarding:** Principals and viewers can self-subscribe to receive the same formatted PDF briefing every morning inside the workspace or directly on WhatsApp, Telegram, Slack, or Discord.
+- **No spreadsheet reconciliation:** One book holds equities, funds, bonds, structured products, metals, cash and credit facilities. Statements import in bulk from CSV or XLSX, and cost, market value, base value and unrealised P&L are worked out on save.
+- **Shorter mornings:** The 08:00 report gives the totals, benchmark moves and a call on each position in a one-minute read.
+- **Research you can check:** Every commentary paragraph cites what the agent read, nobody can edit a filed report, and owners see what a run could not fetch, read or deliver.
+- **Early warning of unusual trading:** Each listed security shows its returns, trend, buying or selling pressure, momentum, volatility and volume. Owners are notified when volume reaches twice its 20-session average.
+- **No manual forwarding:** Owners and viewers subscribe themselves and receive the same PDF in the app or on WhatsApp, Telegram, Slack or Discord.
 
 ## Roles & Access
 
-The workspace separates daily operations from setup and distribution through two business roles plus a dedicated background research agent:
-
-- **Portfolio Owners (`investors` / `portfolio_manage`):** Access both the **Portfolio** and **Configuration** apps. Manage the entire investment book—adding/updating holdings manually or via bulk CSV/XLSX statement import, attaching supporting documents, setting per-position `research_direction` and book-wide `report_focus`, configuring base currency, benchmarks, outbound delivery channel, and the subscriber roster, deleting obsolete reports, and triggering **Run report** on demand. Even portfolio owners cannot edit a published daily report, preserving snapshot integrity.
-- **Portfolio Viewers (`portfolio_viewers` / `portfolio_read`):** Access the **Portfolio** app only (**Dashboard**, **Holdings**, **Reports**) on a read-only basis, with a narrow viewer-safe `currency` output on `portfolio_settings` so base-currency amounts format cleanly without exposing setup or delivery channels. Viewers cannot access **Configuration**, modify positions, view other subscribers, or trigger runs, but can download any report as a PDF and subscribe or unsubscribe themselves directly from **Reports**.
-- **Daily Research Agent (`portfolio_automation`):** Operates in the background with scoped authority to read holdings, settings, subscribers, and active Envoy messaging accounts, update calculated market metrics and daily P&L history on each position, and publish the day's report. It cannot add or delete holdings or change workspace settings.
+- **Portfolio owners** (`portfolio_manage`) use both apps. They maintain holdings by hand or by statement import, attach documents, say what to research, set the base currency, benchmarks and delivery channel, manage subscribers, run the report and delete reports. They cannot edit a filed report.
+- **Portfolio viewers** (`portfolio_read`) use the **Portfolio** app to read the book and the reports, download a report as a PDF, and subscribe or unsubscribe themselves. They cannot change holdings, run the report, or see the settings or other subscribers.
+- **The daily research agent** (`portfolio_automation`) reads the book, settings and subscribers, updates the prices, signals and research on each line, and files the report. It cannot add or delete holdings or change settings.
 
 ## Apps & Functionality
 
-The workspace is organised into two applications — **Portfolio** for daily monitoring and book maintenance, and **Configuration** (restricted to Portfolio Owners) for setup and distribution — supported by the built-in **Norbius** assistant.
-
 ### Portfolio
 
-| Page / Module               | Functionality                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Dashboard**               | Executive view of the latest daily snapshot: net assets and change since the prior report, invested capital, cash, liabilities, and unrealised P&L; 90-report net-asset trend line; asset-class allocation and currency-exposure breakdowns (with exchange rates used); position-by-position P&L bar chart; **Positions and calls** table whose rows open their holding; and header **Open report** and, for owners, **Run report** with live run status.                                                                                                                                                                        |
-| **Holdings**                | Complete multi-currency ledger covering equities, structured products, funds, bonds, metals, cash accounts, and credit facilities (enforced as zero or negative values). Displays statement values alongside live valuation, multi-period returns, trend, pressure, volume movement, and last-researched timestamp. The actions menu imports a statement over the book (CSV or XLSX, with a template), exports it and runs the report. Opening a holding shows its **Position**, **Valuation** (totals worked out on save) and **What to research**, then, for reading only, **Market now** (with a P&L chart) and **Research**. |
-| **Reports**                 | Chronological archive of immutable daily reports showing report date, lead, net assets, daily change, and market view. Includes a one-click **Subscribe / Unsubscribe** button for every reader, and **Run report** in the actions menu for portfolio owners.                                                                                                                                                                                                                                                                                                                                                                    |
-| **Daily Report View & PDF** | Client-ready read-only layout for any single day's report: PDF download, lead headline, executive bullets, net-asset trend chart, allocation and P&L charts, currency-exposure and exchange-rate table, benchmark and quoted-holdings market table, full positions summary, and cited per-position analyses (_What happened_, _Why it matters for the book_, _Call_). This layout is rendered to PDF for distribution; what the run could not do is shown above it to owners only, never in the PDF.                                                                                                                             |
+| Page          | What you do there                                                                                                                                                                                                                                                                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Dashboard** | Read the latest report at a glance: net assets and the change since the last report, invested, cash, owed and unrealised P&L, the trend over 90 reports, allocation and currency shares, P&L by position, and **Positions and calls**, whose rows open their holding. Owners run the report here and follow its progress.                              |
+| **Holdings**  | Keep the book: every line with its statement value, live value, day and month change, trend, pressure and volume. Owners import a statement (CSV or XLSX, with a template), export the book and run the report. A holding shows **Position**, **Valuation** and **What to research**, then what the agent found under **Market now** and **Research**. |
+| **Reports**   | Open any past report, subscribe or unsubscribe.                                                                                                                                                                                                                                                                                                        |
+| **A report**  | Read or download one day's report: the lead, the contents, charts of net assets, allocation and P&L, the currency, market and position tables, and a cited section per position (_What happened_, _Why it matters for the book_, _Call_). The PDF is this same view. Only owners see the run's warnings, and the PDF leaves them out.                  |
 
-### Configuration (Portfolio Owners Only)
+### Configuration (owners only)
 
-| Page / Module | Functionality                                                                                                                                                                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Settings**  | Two tabs: **Book and report** edits the settings in one Save — base currency (defaults to USD), market benchmarks (e.g., `^GSPC`, `^STI`), standing report focus, and the delivery channel with where tomorrow's report will go; **Subscribers** manages who receives it. |
+| Page         | What you do there                                                                                                                                                                                                                             |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Settings** | **Book and report** sets the base currency (USD by default), the benchmarks (such as `^GSPC` or `^STI`), the standing report focus and the delivery channel, and says where the next report will go. **Subscribers** manages who receives it. |
 
 ### Norbius Assistant
 
-Conversational assistant briefed on the workspace's investment rules: answers book and report questions using recorded figures and cited sources, refers to holdings by name or ticker, and can update per-line `research_direction` or book-wide `report_focus` before running a fresh report.
+Norbius answers questions about the book and the reports from recorded figures and cited sources. It can set what to research on a line (`research_direction`) or across the book (`report_focus`) and then run a fresh report.
 
 ## Automations & Connections
 
-- **Daily Valuation, Research & Briefing Run (`portfolio_agent`):** Runs automatically every morning at 08:00 (workspace time zone) and can be triggered on demand via **Run report**—including an optional `send: false` dry-run mode that refreshes the book and files the report without messaging subscribers. What it could not do (FX, quotes, benchmarks, research, AI, delivery) is kept on the report for its owners.
-- **Automated Market & FX Revaluation:** Pulls free, keyless foreign-exchange rates and 1-year daily market price/volume histories for quoted securities and benchmarks (including minor-unit quotes such as `GBp` and cross-currency precious-metal quotes). Unquoted assets and deposits retain their latest statement snapshot plus accrued interest, revalued daily at current exchange rates.
-- **Bulk Statement Import (`holding.statement`):** CSV/XLSX file sync that matches existing positions by ticker (`symbol`), `isin`, or `(instrument, currency)` and upserts them in bulk, leaving what an empty cell does not say, working out the totals, and refusing a positive loan or a foreign line whose rate is unknown.
-- **Report Download (`report_pdf`):** **Download PDF** on any report hands an owner or viewer the same document its subscribers were sent, charts included.
-- **Web Research & Source Verification:** Researches overall market developments and the largest portfolio positions via automated web browsing (with Google News RSS fallback) plus any investor-relations or filing URLs saved on individual holdings, guided by standing `report_focus` and line-level `research_direction`. Every generated paragraph is checked for inline source citations; any unsupported claim is discarded before publication.
-- **PDF Distribution & Volume Alerts:** Renders the day's report to PDF and sends it to every subscriber's in-app inbox and through the selected Envoy chat channel (`portfolio_settings.report_channel` — WhatsApp, Telegram, Slack, or Discord; auto-selected only when a single connected Envoy channel exists, otherwise in-app only until chosen in **Configuration → Settings → Book and report**). Portfolio owners also receive a summary alert and dedicated notifications whenever any holding trades above twice its 20-session average volume.
+- **Daily report (`portfolio_agent`):** Runs at 08:00 in the workspace time zone, or on demand. A run with `send: false` files the report without sending it to subscribers. A rate, quote, page, AI answer or channel that fails is recorded on the report for its owners.
+- **Prices and rates:** Come from free public feeds that need no key, including quotes in pence and metals priced in another currency. Each quote shows its feed, currency and market time, and a quote older than the statement never replaces it. A line with no quote keeps its statement value plus accrued interest, revalued at the day's exchange rate.
+- **Statement import (`holding.statement`):** Matches each row to a line by ticker, ISIN or name, in the same currency. An empty cell keeps the current value. The import refuses a loan with a positive value and a foreign line whose rate is unknown.
+- **Research:** Searches the web for the market and the six largest positions, reads a news feed for the rest, and reads any pages saved on a holding.
+- **Delivery:** Sends the PDF to each subscriber's app inbox and through the chosen chat channel (WhatsApp, Telegram, Slack or Discord). With none chosen, it uses the only connected channel; with several connected, it stays in the app until an owner chooses one.
+- **PDF download (`report_pdf`):** Gives owners and viewers the same document subscribers receive.
 
 ## Scope & Boundaries
 
-**Included out of the box:**
+The workspace does not:
 
-- Unified tracking of quoted and unquoted holdings, cash balances, accrued interest, and negative-value credit facilities in any reporting currency, with automatic valuation derivation and bulk CSV/XLSX statement import/export.
-- Automated daily valuation, technical trading signals, 90-day per-position P&L tracking, cited research summaries, run warnings for owners, immutable daily reports, PDF generation, and multi-channel briefing delivery.
-- Clear role separation between portfolio owners (**Portfolio** + **Configuration**) and read-only viewers (**Portfolio** with viewer-safe currency formatting and self-service report subscriptions).
-
-**Outside the software boundary:**
-
-- **Trade execution and brokerage routing:** The workspace records holdings and produces cited research calls, but does not place orders, connect to broker execution desks, or move cash.
-- **Automated bank custody feeds:** Statement quantities, cost basis, accrued interest, and unquoted valuations are maintained from periodic bank statements (manually or via CSV/XLSX upload) rather than live custodian APIs.
-- **Regulated investment advice and fiduciary sign-off:** AI-synthesised calls and summaries support human review and decision-making; investment approvals, suitability assessments, and fiduciary decisions remain the responsibility of the family office or licensed advisors.
-- **Statutory accounting, tax, and real-time trading:** Realised tax-lot accounting, general-ledger entries, regulatory filings, and tick-by-tick intraday trading analytics sit outside this workspace.
+- **Trade.** It records holdings and gives cited calls. It places no orders and moves no cash.
+- **Connect to a custodian bank.** Quantities, costs, accrued interest and unquoted values come from statements you enter or import.
+- **Give regulated advice.** The calls support a person's decision. Approval and suitability stay with the family office or its licensed advisers.
+- **Keep statutory books.** Tax lots, ledger entries, regulatory filings and intraday trading analysis are out of scope.
 
 ## Documentation
 
-- [Technical Documentation Index & Developer Quickstart](docs/README.md) — local setup, verification commands, workspace configuration, and migration/seed workflows.
-- [System Architecture & Inner Mechanisms](docs/architecture.md) — deep technical walkthrough with ASCII diagrams covering runtime topology, data model ownership, auto-derived valuation and FX formulas, technical signal calculations, research and citation gating, run warnings, report rendering, and access control.
-- [Source Reference](docs/source-reference.md) — complete inventory of models, fields, constraints, bulk statement sync, shared calculation modules, automation hooks, app pages, record representations, policies, teams, and localisation keys.
-
-## Read the last quote
-
-A holding separates its statement date, the reported market time and the time the report calculated its value. The quote details identify the feed and quote currency. A closing price uses the timestamp of its own bar. Older holdings may lack these details. Unknown market time is shown explicitly. A quote known to predate the statement cannot replace it. A saved quote value with a different base currency cannot be reused as the new base.
+- [Technical documentation](docs/README.md): set up, run and test the template.
+- [Architecture](docs/architecture.md): the records, valuation, daily run, access rules and where the code is.

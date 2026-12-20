@@ -1,37 +1,28 @@
-# Construction Operations — Technical Documentation
+# Construction Operations: technical documentation
 
-![Construction Operations application](screenshots/application.webp)
+| Document                                           | Read it for                                                         |
+| -------------------------------------------------- | ------------------------------------------------------------------- |
+| [Overview](../README.md) ([中文](../README.zh.md)) | What the workspace does, in business terms                          |
+| [How it works](architecture.md)                    | The records, the main flows, who may do what, and where the code is |
+| [Norbius's brief](../src/agent/+agent.md)          | What the assistant is told about this workspace                     |
+| [Coding-agent guide](../src/agent/AGENTS.md)       | The rules an edit must keep                                         |
 
-Technical guide and developer reference for the `norbital-construction` Fuselage template (`templates/construction`). For a business-facing overview of roles, capabilities, and scope, see the root [README](../README.md) ([简体中文](../README.zh.md)).
+## Run it
 
-## Documentation Index
-
-| Document                                       | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **[architecture.md](architecture.md)**         | System topology, full 16-model ER diagram, state machines & locks, single-model browser BIM takeoff & unified 3D/5-lens visual AI workbench with remembered asset mappings and bulk proposal approval, 3D viewer two-tier `.frag` cache with proportional zoom & asset visibility controls, catalog-wired commercial & cashflow ledger engine with project-wide 3-way variance view, sustainability/compliance reporting, WhatsApp/email intake via `file_project_messages` with one queue of messages needing attention, schedule/Autodesk syncs, and RBAC matrix (all illustrated with ASCII diagrams). |
-| **[source-reference.md](source-reference.md)** | Complete file-by-file inventory of workspace config, secrets, i18n, 4 custom fields, 16 models, 4 syncs, 1 custom integration, 2 apps / 5 pages, 4 automations, 4 seeded teams, 5 policies, `src/lib/` modules, migrations, seed data, and tests.                                                                                                                                                                                                                                                                                                                                                         |
-
-## Developer Quickstart
-
-Run all commands from the template root (`templates/construction`):
+From this directory:
 
 ```bash
-bun install --frozen-lockfile   # Install pinned Fuselage & toolchain dependencies
-bunx fuselage check                 # Type-check, compile manifest, and verify migration history
-bun run test                    # Run Vitest + @effect/vitest suites against PGlite
-bunx fuselage build                 # Build release bundle, generate next SQL migration if schema changed
+bun install --frozen-lockfile   # the exact versions in bun.lock
+bunx fuselage check             # declarations, migration history and types
+bun run test                    # the workspace's tests
+bunx fuselage build             # the release in .norbital/, and the next migration when the schema changed
 ```
 
-### Schema Migrations & Seed Workflow
+Installing needs access to the `@norbital-ai` packages: see [Working with a template](../../README.md#working-with-a-template).
 
-- **Schema changes:** Edit model declarations under `src/data/model/**` or custom fields under `src/data/custom_field/**`, then run `bunx fuselage build` to generate the next sequential SQL migration under `migrations/` and verify full replay against a scratch database. Commit SQL files together with `migrations/snapshot.json`, `migrations/migrations.lock.json`, and `migrations/physical.json`. Never commit `.norbital/`.
-- **Demo seeding:** `seed/+seeder.ts` defines the template's demo dataset binding for `fuselage seed --bank=<path>` during environment reset or provisioning. A fresh workspace without seed data starts empty and ready to configure partners, item matrix rates, and connections.
-- **Autodesk ACC secrets:** Configure `AUTODESK_CLIENT_ID` and `AUTODESK_CLIENT_SECRET` in the host's sealed secret store before pairing the `autodesk_acc` integration under **Settings → Integrations → Connections**.
+After a schema change, commit the new SQL under `migrations/` with `snapshot.json`, `migrations.lock.json` and `physical.json`. `.norbital/` is generated and never committed.
 
-## Core Architectural Highlights
+## Set it up
 
-1. **Single Federated BIM Model (`projects.bim_file`) & 1:1 `cost_estimates`:** Each project stores one `.ifc` model (`bim_file`, `bim_version`, `bim_costing_dirty`, `bim_summary`) and its browser takeoff (`bim_takeoff`, `bim_takeoff_views`), paired 1:1 (`unique: ['project_id']`) with `cost_estimates`. Replacing `bim_file` clears the takeoff, marks `bim_costing_dirty = true` and automatically transitions any non-void estimate to `void`. Non-BIM drawings, specifications, schedules, and handover records are filed in the hub's **Documents** tab (`project_files`).
-2. **Unified 3D BIM Workbench & 5 Live Lenses:** Uploading or running classification takes the model off in the browser (`src/data/model/projects/takeoff.worker.ts` + `geometry-pass.ts`): it streams the `.ifc` in 4 MiB slices into unique archetypes, measures every element from its mesh, auto-cleans generic proxies/classes, deduplicates, and renders 4-angle pictures. Once classified, **BIM** (`ProjectBimTab.svelte`) pairs one persistent `keep_alive` 3D `<IfcViewer>` with 5 focused RHS lenses: **Classify** (`BimClassifyLens.svelte`, supporting 3D element tap reclassification, inline Item Matrix creation, bulk approve/reject of AI proposals, and cleaned `.ifc` download), **Costing** (`BimCostingLens.svelte`, debounced auto-save BOQ table with discipline filter and CSV export), **Tasks** (Activity ID list with 1-click 3D tap binding on classification-agnostic `bim_global_ids`), **Checks** (`BimComplianceLens.svelte`, BCA/CORENET X/company SOP lints with 3D isolation and PDF export), and **Carbon** (`BimSustainabilityLens.svelte`, embodied carbon, site logs, and PDF export). The server never parses IFC.
-3. **Client-Side 3D Viewer & Two-Tier `.frag` Cache:** `src/lib/viewer/IfcViewer.svelte` (backed by `engine.ts`) boots Three.js + `@thatopen/components` in parallel with a two-tier fragment cache (in-memory LRU-4 + persistent browser `CacheStorage` `norbital-ifc-fragments-v2`), converting raw IFC files once inside a disposable `web-ifc` WASM Web Worker. Includes Orbit / Pan / Inspect modes, proportional wheel and trackpad-pinch zoom, keyboard navigation, `Iso`/`Top`/`Front`/`Side` presets, X/Y/Z section planes, an **Asset visibility** panel (hide/isolate selected elements, toggle IFC categories, unhide/show all), and isolation of a selected BIM task's or the 4D slice's elements (brand colour, rest translucent).
-4. **Catalog-Wired Commercial Ledger, 3-Way Variance View & Standalone Ad-hoc Costs:** Every line item on client contracts, subcontracts, Variation Orders (`contracts`), and Purchase Orders / Delivery Orders / Invoices / Claims (`commercial_documents`) must reference a valid `item_matrix` code (or project BIM takeoff bucket) via `resolveCatalogLines` — zero free-text money lines. Non-BIM site costs live in standalone `adhoc_costs` with a mandatory `catalog_item_id` (`on_delete: 'restrict'`). Everything reconciles per catalog code in **Finance → Cashflow & Budget** (`computeCatalogCashflowBreakdown`) using exact Effect `BigDecimal` math, while **Finance → Commercial Documents** (linked from a variance alert on **Finance → Overview**) aggregates every project PO, DO, Invoice, Claim, and Credit Note with one-click **3-way variances** and **Pending** filters.
-5. **Simplified Programme & Tasks, Project Activity & Multi-Channel AI Intake:** All project progression is tracked via **Programme & Tasks** (4D timeline nested by `wbs_path`, table, and board behind an icon-only view toggle, backed by Primavera P6 `.xer`, MS Project `.xml`, XLSX/CSV, and two-way Autodesk ACC sync). Each task (`bim` or `adhoc`) uses a borderless Linear-style Markdown `description` (floating bubble & `/` slash menus, `images: 'attachments'`) and an **Activity** tab; the Project Hub also includes a top-level **Activity** tab rolling up project, task, and contract `activities`. WhatsApp and email messages are mirrored into `project_messages` as they arrive (`sync_messages`) and scheduled into `file_project_messages`, which runs a 30-message windowed System 1 classifier and batches useful project messages into one System Agent (`ctx.ai.sys_2.task`, with `ctx.ai.sys_2.infer` fallback) to file tasks, activities, variations, and commercial documents. Unrouted or failed messages surface in **Projects → Messages needing attention** with a bulk retry.
+- A new workspace starts with four teams and four published report templates (two reports, each in English and Chinese), and no rates, rules, partners or projects. Import the rate card on **Item matrix** first: estimates and priced lines need it. Add the rules your models must pass on **BIM Compliance**.
+- To sync with Autodesk Construction Cloud, set `AUTODESK_CLIENT_ID` and `AUTODESK_CLIENT_SECRET` in **Settings → Secrets**, then connect `autodesk_acc` in **Settings → Integrations → Connections** and fill in each project's Autodesk project ID.

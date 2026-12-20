@@ -37,5 +37,5 @@ Use a bounded RecordShell and the native Form, Grid and Field controls for conta
 bank and document details. Keep the single form usable at narrow widths. Show an explicit loading,
 error or unlinked state. Use a Sheet for face enrolment and disable it during suspension.
 
-The page queries only the linked profile. Leave requests, pay information, employment terms,
+The page queries only the linked profile and the person's own tax statements. Leave requests, pay information, employment terms,
 other people and work calendars are outside employee access.

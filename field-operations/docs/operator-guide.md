@@ -1,166 +1,83 @@
 # Field Operations operator guide
 
-Step-by-step operating walkthrough for preparing roles, dispatching sites and jobs, importing dispatch
-sheets, reviewing photo integrity findings, exporting site handovers, and pairing the WhatsApp Envoy.
+How to set up the workspace and run each job. [How it works](architecture.md) explains what happens behind each step.
 
-## Workflow summary
+## 1. Prepare people
 
-| Flow                      | Operator                         | Entry and outcome                                                                                                                                                                                     |
-| ------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Prepare people            | Administrator                    | **System → Command center → People**: admit active members, assign a team, and save a mobile number for WhatsApp.                                                                                     |
-| File a site and job       | Controller                       | **Sites → New** or **Dispatched jobs → New**: locate the site, then create the dated assignment.                                                                                                      |
-| Dispatch and progress     | Controller, then contractor      | **Dispatch schedule** and the job's **Progress** section: assign the contractor, report work, and complete it.                                                                                        |
-| Import dispatch work      | Controller                       | **Dispatch schedule → Import**: upload a CSV/XLSX to commit valid work orders and read which new-site rows it left out, in the same sheet.                                                            |
-| File and inspect evidence | Contractor, Envoy and controller | In-app **Upload photo evidence** sheet on the job record or WhatsApp report, then inspect the job's **Conversation** and **Suspicion logs** tabs.                                                     |
-| Review and resolve        | Controller                       | **Suspicion review** (on Dispatch schedule or the job's **Suspicion logs** tab), then **Resolve**: inspect evidence facts (including unreadable photos) and record the controller's final conclusion. |
-| Hand over sites           | Controller                       | **Sites → Site handover** or the site record's **Site handover** button: download JSON and CSV outputs from its run status (on the site record, its **Runs** tab).                                    |
-| Configure the Envoy       | Administrator                    | **Settings → Integrations → Envoys**: create the Envoy, connect WhatsApp from its card, and inspect its messages.                                                                                     |
+An administrator opens **Command center → People**, invites each person and picks a team: **Field Operations Controllers**, **Contractor (Controller)** or **Contractor**. Teams are edited in **Settings → Organization → Teams**.
 
-## 1. Prepare people and teams
+For WhatsApp reports, save each contractor's mobile number in international format. The same number, or their email, links them to imported jobs.
 
-An administrator opens **System → Command center → People** (`/command-center/people`), invites members by
-email or international mobile number, and selects an existing team (**Field Operations Controllers**,
-**Contractor**, or **Contractor (Controller)** — teams themselves are edited under **Settings → Organization
-→ Teams**). Keep the member **Active**.
+## 2. Add a site and a job
 
-For WhatsApp reporting, save the member's **Mobile number** in international format. A job links to that
-member by matching the email or phone number entered as `assignee_contact` rather than by a separate
-contractor table.
-
-![Invite a member into the Contractor role](screenshots/19-member-setup.webp)
-
-## 2. Locate a site and file its first assignment
-
-Open **Dispatch → Sites** (`/app/field_ops_controller/sites`) and choose **New**. Set **Location
-(required)** using address search, map pin, coordinates or device location, and add an optional **Unit
-number**. Saving the same address/unit twice is refused.
+1. Open **Dispatch → Sites** and choose **New**.
+2. Set **Location** by address, map pin, coordinates or device. Add a **Unit number** if there is one. A second site at the same address and unit is refused.
+3. Open **Dispatch → Dispatch schedule**, pick the day and add the job. **New site by location** adds a site from the same form.
+4. Choose the contractor: pick a member, or **Match by email or phone instead**.
 
 ![New site fields, including location and optional unit](screenshots/new-site.webp)
 
-![Location is required by the native site form](screenshots/site-validation.webp)
+A job whose contact matches no member is filed without a contractor, and its card says so.
 
-Open **Contractor Workspace → Dispatched jobs** (`/app/field_ops_contractor/jobs`) as a controller and
-choose **New** to create an assignment (using **New site by location** inline if needed). Every new job
-starts **Pending**; use the unified **Contractor** selector to either pick a **Workspace member**
-directly or switch to **Match by email or phone** so entering a member's email or phone links the
-contractor and stamps **Dispatched at** (an unmatched contact warns **No contractor linked**).
+## 3. Import a day's work
 
-## 3. Dispatch the day and report progress
+On **Dispatch schedule**, choose **Import** and upload a CSV or Excel sheet. Start from the [sample file](../assets/job-assignments-import.template.csv); the [column guide](../assets/job-assignments-import.README.md) explains each column.
 
-Open **Dispatch → Dispatch schedule** (`/app/field_ops_controller/dispatch`) and select a date. The board
-groups that day's work into **Pending** and **Completed** linked bidirectionally with the live site map:
-click a job card to show only its site on the map, or a site pin to show only that site's jobs on the
-board. **Open** opens the focused record; click it again or choose **Show all** to clear the focus. A job
-whose site has no place on the map opens at once. Use **Plan route** to order up to five stops and open turn-by-turn directions in Google Maps.
+![The work-order import sheet](screenshots/dispatch-import.webp)
 
-![Planning a multi-stop site route](screenshots/route.webp)
+Valid rows are filed and jobs already filed are skipped. Rows for new sites without coordinates are listed: add the coordinates and import the sheet again.
 
-[View the route planner in dark mode](screenshots/route-dark.webp).
+## 4. Run the day
 
-![Job scope, contractor and progress on the record](screenshots/job-record.webp)
+On **Dispatch schedule**, click a job to see its site on the map, or a site to see its jobs. **Open** opens the record, and **Show all** clears the choice. **Plan route** orders up to five stops and opens them in Google Maps.
 
-A contractor handed a job is told in their inbox, and the notice opens it. They open
-**Contractor Workspace → Dispatched jobs** to see only their own assignments,
-record **Value charged**, **Completion / visit summary** and **Reported location**, and mark **Status**
-as **Completed** (which stamps `completed_at` and makes the job eligible for evidence review).
+![Planning a route of several sites](screenshots/route.webp)
 
-![Jobs in the controller view; contractor permissions scope the same page to assigned work](screenshots/contractor-jobs.webp)
+A contractor is notified of a new job and finds it in **Contractor Workspace → Dispatched jobs**. They open it, choose **Upload photo evidence** (JPEG, PNG or HEIC, up to 20 MB each), fill the summary, charge and reported location, and set **Status** to **Completed**.
 
-## 4. Review a site's upcoming work and history
+![Dispatched jobs as a controller sees them; a contractor sees only their own](screenshots/contractor-jobs.webp)
 
-Opening a site from **Sites** or the dispatch map shows **Upcoming jobs** (future and overdue unfinished
-work) alongside **Activity history** (dispatch/completion timestamps, charged value, reported location
-and summary).
+![A job's scope, contractor and progress](screenshots/job-record.webp)
 
-![The site record and its activity history](screenshots/site-history.webp)
+A site's record shows its **Upcoming jobs** and **Activity history**.
 
-## 5. Import a dispatch sheet
+![A site and its activity history](screenshots/site-history.webp)
 
-On **Dispatch schedule**, choose **Import** and upload a CSV or XLSX using the
-[CSV template](../assets/job-assignments-import.template.csv) and
-[column reference](../assets/job-assignments-import.README.md). Each row requires `site`, `scheduled_for`
-(`YYYY-MM-DD`) and `title`; new sites also need `latitude` and `longitude`. Structural sheet issues refuse
-the file before writing, and re-imports skip existing `external_ref` (or `(site, scheduled_for, title)`)
-entries without creating duplicates. The sheet follows the run; once it is done, the valid rows are filed
-and it lists any new-site rows that lacked coordinates, so you can fix those rows and import the sheet again
-(refused only when every row is unlocated).
+## 5. Review photos and findings
 
-![The native dispatch import sheet](screenshots/dispatch-import.webp)
+Photos are inspected and jobs reviewed without anyone starting it. Controllers are notified of each new finding. To review now, choose **Suspicion review** on **Dispatch schedule** or on one job.
 
-## 6. File photos and inspect evidence
+1. Open the job's **Suspicion logs**.
+2. Read **Evidence facts**: what was measured in each photo, and any photo that could not be read. A missing GPS tag is normal for photos sent by WhatsApp.
+3. Compare **Similar photos in other assignments**.
+4. Under **Judgements**, write your conclusion and choose **Resolve**. It cannot be changed afterwards.
 
-On any job record (including a contractor's own assignment in **Contractor Workspace → Dispatched jobs**),
-click **Upload photo evidence** in the footer to attach one or more JPEG, PNG, or HEIC photos (up to 20 MiB
-each) in a single batch — or submit photos through WhatsApp. The photo's file, parent and provenance are
-immutable once filed. Filing automatically schedules `inspect_photo_evidence`, which records deterministic
-facts:
+To raise a finding yourself, ask Norbius to raise one on the job, and say why.
 
-- **Exact & perceptual duplicates:** SHA-256 (`exact_duplicate`) and 256-bit Meta PDQ perceptual hash
-  vector search within Hamming distance 31 (`visual_duplicate`), plus cosine similarity on `scene`
-  embeddings (`scene_embedding`) across other assignments.
-- **Geolocation:** EXIF GPS checked against the site coordinates within 500 m (`missing_geolocation` or
-  `location_mismatch`).
-- **Metadata & quality:** `metadata_anomaly`, `edited_metadata`, `low_quality`.
+## 6. Hand over a site
 
-Flags are recorded as neutral evidence facts (missing EXIF GPS is common over WhatsApp); only a suspicion
-review raises a judgement.
+On **Sites**, select one or more rows and choose **Site handover**, or use the same button on a site's record. Download the files from the run under the table or on the site's **Runs**. Each site gives a JSON file and two CSV files, for its jobs and its photos.
 
-![A Contractor's filed photo: the assignment and file only, summarised as Workspace upload](screenshots/09-photo-filed.webp)
+![Sites](screenshots/sites.webp)
 
-![The controller's view of the same photo after inspection](screenshots/10-photo-inspection.webp)
+## 7. Connect the WhatsApp assistant
 
-## 7. Review evidence and resolve findings
+1. Open **Settings → Integrations → Envoys** and choose **New envoy**.
+2. Choose WhatsApp, set **Audience** to private and **Policies** to `field_ops_whatsapp`, and paste the instructions below.
+3. Pair it: scan the QR code from **Linked devices** on the phone, or enter the pairing code.
+4. Under **Channels & scope**, choose which direct messages and groups it listens to.
 
-Run **Suspicion review** on **Dispatch schedule** or directly inside a job's **Suspicion logs** tab
-(which runs the review for that assignment; reviews also run by themselves after a job or its evidence
-changes). `review_job_assignment_suspicion` inspects pending photos, evaluates up
-to 3 signal-weighted photos (capped at 4 MiB) plus site/job facts and `communication_logs` using the
-workspace's `default` model, writes an immutable `suspicion_reviews` audit row for every verdict
-(including clear ones), and appends a `suspicious_activity_logs` row only when judged suspicious.
+```text
+You answer questions about job assignments on WhatsApp and keep them up to date from what people report. Handle messages in the order they arrived. When a message needs work (a report, a photo, an update), first reply with one short line saying what you are about to do, e.g. "Got it, attaching this to the 12 Sample Avenue job.", then do the work, then confirm briefly, one line per job.
 
-Controllers inspect **Evidence facts** (including any **Unreadable** photo whose inspection failed, shown
-with its failure reason) and **Similar photos in other assignments** on the job's **Suspicion logs** tab,
-then record their conclusion and click **Resolve** (immutable once closed).
+Find the job with one read of sites (where address like the words they name) with its job_assignments layer (order_by scheduled_for). Take the site's job scheduled today, else its nearest pending job. Ask only when two sites or two jobs fit equally, and never invent one. One photo goes to exactly one job.
 
-## 8. Hand over sites
+Then make one job_assignments.update on that job carrying everything the report says:
+- status completed only when they say the work is done (otherwise leave status out), and summary if they describe what was done
+- photo_evidence.create with one row per photo: photo is the attachment FileRef from the message files, source is {kind: "message", integration: "whatsapp", conversation_id: the message's chat, message_id: its message, attachment_id: the attachment file id, sender_id: its sender, sent_at: its time}
+- communication_logs.create with one row per message about this work that has text: message, sent_at, sender and source_message_id (its message)
 
-In **Sites**, select one or more rows and choose **Actions → Site handover** (`site_handover`), or open a
-single site record and click **Site handover** in the footer. Each selected site produces a JSON bundle, a
-job-assignment CSV and a photo-evidence CSV, downloadable from the run status under the table, the site's
-**Runs** tab, and
-**System → Command center → Queue** (`/command-center/automations`).
+Photos are filed only through that nested create, never photo_evidence directly: a direct create drops the message source. Confirm only after the update succeeds. You never assign, change or remove a job's contractor and never offer to: if someone asks, reply that a controller assigns contractors in the dispatch app. When you report a job, state only fields you read; read assignee_user_id (and the person it names) before saying who holds the work.
+```
 
-![Site handover succeeded with the JSON and CSV downloads](screenshots/13-site-handover.webp)
-
-## 9. Connect and operate the WhatsApp Envoy
-
-Create an active private Envoy under **Settings → Integrations → Envoys** (`/settings/integrations`) named **Norbital** with the
-`field_ops_whatsapp` policy, delegation disabled, triage enabled, group messages `mention_or_reply`, and
-this task brief:
-
-> You answer questions about job assignments on WhatsApp and keep them up to date from what people report. Handle messages in the order they arrived. When a message needs work (a report, a photo, an update), first reply with one short line saying what you are about to do, e.g. "Got it — attaching this to the 4 Ubi View job.", then do the work, then confirm briefly, one line per job. Find the job with one read of sites (where address like the words they name) with its job_assignments layer (order_by scheduled_for); take the site's job scheduled today, else its nearest pending job. Ask only when two sites or two jobs fit equally, and never invent one. One photo goes to exactly one job. Then make one job_assignments.update on that job carrying everything the report says: status completed only when they say the work is done (otherwise leave status out) and summary if they describe what was done; photo_evidence.create with one row per photo — photo is the attachment FileRef from the message files, source is {kind: "message", integration: "whatsapp", conversation_id: the message's chat, message_id: its message, attachment_id: the attachment file id, sender_id: its sender, sent_at: its time}; and communication_logs.create with one row per message about this work that has text — message, sent_at, sender and source_message_id: its message. Photos are filed only through that nested create, never photo_evidence directly: a direct create drops the message source. Confirm only after the update succeeds. You never assign, change or remove a job's contractor and never offer to: if someone asks, reply that a controller assigns contractors in the dispatch app. When you report a job, state only fields you read — read assignee_user_id (and the person it names) before saying who holds the work.
-
-Pair the WhatsApp channel directly from that Envoy's inline card (choosing an **Import start** boundary
-and scanning the QR or entering a pairing code), then verify **Envoy: Norbital** and **Active** in
-**Manage → Configuration**.
-
-- **Authority:** `field_ops_whatsapp` reads sites/assignments and updates `status`, `completed_at`,
-  `summary`, nested `photo_evidence` and `communication_logs` — never creating, deleting or reassigning
-  jobs and never exposing integrity flags or suspicion logs. Group turns run under the Envoy policy
-  alone; DMs union the Envoy policy with the linked member's authority; unknown numbers are refused.
-- **Session persistence:** Preserve the host database, file store and sealing master key together to keep
-  WhatsApp pairing across restarts.
-
-![Connected WhatsApp agent channel](screenshots/14-envoy-integrations.webp)
-
-![Available connection providers](screenshots/15-envoy-provider-choice.webp)
-
-![Connection tab of the paired instance](screenshots/35-envoy-connection.webp)
-
-![Envoy deployment and active state](screenshots/16-envoy-configuration.webp)
-
-![Integration message history with delivered Envoy replies](screenshots/17-envoy-messages.webp)
-
-![WhatsApp provider setup](screenshots/18-envoy-whatsapp-setup.webp)
-
-![Envoy DM transcript](screenshots/36-envoy-conversation.webp)
+The assistant answers direct messages from members only. In a group it can update any job, so add it only to groups of people you trust with that.

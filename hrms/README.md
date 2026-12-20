@@ -2,7 +2,7 @@
 
 ![HRMS application](docs/screenshots/application.webp)
 
-HRMS is a multi-country HR, attendance and payroll workspace for organizations running one or more companies across different countries and pay cycles. Nine Asia-Pacific countries come ready out of the box (China, Indonesia, Japan, Malaysia, Philippines, Singapore, Thailand, Taiwan and Vietnam), and any other jurisdiction can be configured in the same workspace.
+HRMS is an HR, attendance and payroll workspace for organizations with one or more companies, in one or more countries. It comes with the payroll law of nine Asia-Pacific jurisdictions: China, Indonesia, Japan, Malaysia, the Philippines, Singapore, Taiwan, Thailand and Vietnam. You can set up others in the same workspace.
 
 [![Watch the HRMS demo](https://img.youtube.com/vi/pzpwlxwZYXo/maxresdefault.jpg)](https://www.youtube.com/watch?v=pzpwlxwZYXo)
 
@@ -10,31 +10,31 @@ HRMS is a multi-country HR, attendance and payroll workspace for organizations r
 
 ### Cross-jurisdiction support
 
-Statutory contributions, tax rules, leave entitlements and company pay methods are kept as dated rules in **Settings** instead of separate spreadsheets per country. Every week, the workspace checks official government, tax and social-security sites for regulatory updates, brings back the official source and quote, and drafts the update for HR to review.
+Statutory contributions, tax rules, leave entitlements and company pay methods are kept as dated rules in **Settings**. Every week, the workspace searches official government, tax and social-security sources for changes and drafts each one with its source and quote for HR to review.
 
-- Nothing changes payroll on its own: an HR team member confirms every drafted law update before it enters force.
-- Rules are dated, so upcoming changes can be approved ahead of time without touching earlier pay periods.
+- A drafted change affects pay only after someone in HR confirms it.
+- Rules are dated, so a coming change can be approved ahead of time without touching earlier pay periods.
 
 ### Daily operations in one place
 
 Staff clock in at a shared facial recognition kiosk with liveness checks, and punches appear straight on the monthly work roster alongside working-hour and overtime warnings. Leave requests, receipt-backed expense claims, bonuses, staff loans, workplace cases and company-wide work events (such as severe weather or stoppages) live in the same workspace.
 
-- Leave balances and annual claim caps update automatically from approved entries, preventing double-booking or manual balance drift.
-- Every leave and claim request goes to the requester's own manager, the parent of their team, and affects balances or payroll only once approved.
+- Leave balances and yearly claim limits update from the entries themselves.
+- HR keys leave and claims. A team given the `requester` policy can also ask for its own; each request goes to the requester's manager and counts only once approved. No team has this policy at the start.
 
 ### Automatic back-dated corrections
 
-Once a payroll run is marked paid, its payslips stay locked forever. If a salary raise is back-dated or a wrong leave day is fixed after payday, HR simply corrects the original record in place. The next payroll cycle recalculates the earlier period line by line and carries the exact net difference onto the payslip automatically — no manual back entries or spreadsheets.
+Once a payroll run is marked paid, its payslips stay locked forever. If a raise is back-dated or a wrong leave day is found after payday, HR corrects the original record. The next payroll run works the earlier period out again and puts the difference on the new payslip, line by line. Before saving, HR sees which paid periods the correction reaches.
 
 ### Payroll runs, exports and compliance
 
-Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review itemised payslips and earlier-period adjustments before paying, and export salary listings, overtime reports and bank payment files (OCBC FAST and Metrobank). Statutory filings, work-permit checks and exit duties are tracked in **Obligations** with due dates and evidence attachments.
+Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review itemised payslips and earlier-period adjustments before paying, and export salary listings, overtime reports and bank payment files (OCBC FAST and Metrobank). Statutory filings, work-permit checks and exit duties are tracked in **Obligations** with due dates and evidence. The yearly tax return of each company is prepared there too, with a statement for each person.
 
 ## The apps
 
 | App                       | What it is for                                                                                                                                              |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Dashboard**             | Live inbox of approvals waiting on you, unpaid payroll runs, open compliance tasks and new statutory law findings.                                          |
+| **Dashboard**             | What waits for you: approvals, unpaid payroll runs, open tasks and proposed changes of law.                                                                 |
 | **Entities**              | Companies, bank details, pay groups, shifts, shift patterns, company pay methods and publishable holiday calendars.                                         |
 | **People**                | Staff directory, headcount and turnover trends, contracts, documents, each person's leave, claims, ad hoc payments and loans, workplace cases and balances. |
 | **Events**                | Payroll entries (leave, claims, ad hoc payments and loans) and workplace cases, both with Excel import, and company-wide work events.                       |
@@ -42,7 +42,7 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 | **Obligations**           | Statutory filing reminders, work-permit renewals, exit duties and compliance evidence in one register.                                                      |
 | **Settings**              | Jurisdiction rules, statutory tables, calculation overview and change log with on-demand regulatory research.                                               |
 | **Work**                  | Monthly roster per company with Excel import; team leaders plan their own, held for the production manager.                                                 |
-| **Employee Self-Service** | Review personal details, update documents, enrol a face and confirm the annual profile review.                                                              |
+| **Employee Self-Service** | Review personal details, update documents, enrol a face, confirm the details each year and download tax statements.                                         |
 | **Attendance Kiosk**      | Shared workplace facial recognition time clock with liveness checks, voice feedback and manual name lookup.                                                 |
 
 ## Who can do what
@@ -55,27 +55,13 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 
 ## Good to know
 
-- **HR approves every law change.** Weekly regulatory research drafts updates with official citations, and waits for HR to confirm them into force.
 - **No self-approval.** Reviewers can never approve their own leave or claim requests.
 - **A company can be confidential.** HR managers, administrators and explicitly assigned HR have access. L1 has read-only oversight.
-- **It calculates payroll, not tax filings or bank transfers.** It prepares payslips, salary reports and bank payment files; your team handles official government submissions and bank disbursement.
+- **It prepares; you submit.** It produces payslips, reports, bank payment files and tax return packages. Your team files with the authorities and releases the payments.
 - **Post-hire focus.** It covers onboarding, daily HR, attendance and payroll; recruiting and applicant tracking sit outside this workspace.
 
 ## For technical teams
 
-- [Technical documentation](docs/README.md)
-- [Architecture](docs/0001-hrms-calculation-architecture.md)
-- [Statutory coverage](docs/0009-statutory-coverage.md)
-- [Model specification](docs/0002-model-specification.md)
-
-### Mechanism tests
-
-The test kit uses test-owned roles and synthetic jurisdictions derived from `seed/test/jurisdiction/ZZ`.
-The tests vary eligibility, dates, rounding, leave windows, caps and corrections. They run without public
-seeds. A passing run validates payroll behavior under the supplied rules. Legal rates, citations and
-published jurisdiction packages require separate subject-matter review. Replay generated ledger sequences
-with `HR_SEED` and adjust the horizon with `HR_DAYS` where supported.
-
-## Review a correction
-
-A correction lists the paid periods reached by both the old and new dates. When the available payroll history is incomplete, check the listed dates against the payroll runs before continuing. A correction preserves the paid payslip. The next eligible payroll run carries the difference.
+- [Technical documentation](docs/README.md): set up, run and test the template, and every other document.
+- [Architecture](docs/0001-hrms-calculation-architecture.md): how the workspace is built, and the fixed design.
+- [Statutory coverage](docs/0009-statutory-coverage.md): what each country's law holds.

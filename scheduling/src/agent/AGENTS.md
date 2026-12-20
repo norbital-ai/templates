@@ -59,4 +59,4 @@ generated SQL files, `snapshot.json`, `migrations.lock.json`, and `physical.json
 ## Read next
 
 - [`+agent.md`](./+agent.md) — workspace assistant brief.
-- `README.md` and `docs/` — product overview, architecture, and source reference.
+- `README.md` and `docs/` — product overview and architecture.

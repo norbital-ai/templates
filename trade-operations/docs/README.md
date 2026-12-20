@@ -1,60 +1,40 @@
-# Trade Operations documentation
+# Trade Operations — Technical Documentation
 
-![Trade Operations application](screenshots/application.webp)
+For developers and ledger administrators working on the `norbital-trade-operations` template. The [README](../README.md)
+([中文](../README.zh.md)) describes what the workspace does for its users.
 
-This folder is the maintained technical documentation for the Trade Operations template workspace.
-The source tree under [`src/`](../src/) is the final authority; these documents describe its
-objective, architecture, contracts, inner mechanisms, and verification gates.
+| #    | Document                                                       | Read it for                                                                 |
+| ---- | -------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 0000 | [Objective](0000-objective.md)                                 | What it is for, who it serves, what is in and out of scope                  |
+| 0001 | [Architecture](0001-architecture.md)                           | Orders, pricing, commission, documents, access and invariants               |
+| 0002 | [Integration](0002-integration.md)                             | What is copied from Kingdee, what is written back, and recovery             |
+| 0003 | [Source reference](0003-source-reference.md)                   | Every app, model, sync, automation and policy, with its file                |
+| 0004 | [Kingdee implementation](0004-kingdee-implementation.md)       | The SQL, connection settings and checks before connecting an account set    |
+| 0005 | [Kingdee order lifecycle](0005-kingdee-order-lifecycle.md)     | Who owns each part of a linked order, and what happens when Kingdee refuses |
+| 0006 | [Workspace capabilities](0006-workspace-capabilities.md)       | What the workspace supports and how to accept a set-up                      |
+| 0007 | [Print layouts](0007-print-layouts.md)                         | Making a document layout, and the fields it may print                       |
+| 0009 | [Inner mechanisms diagrams](0009-inner-mechanisms-diagrams.md) | Step-by-step diagrams of the code                                           |
+|      | [Coding-agent map](../src/agent/AGENTS.md)                     | What an edit must not break                                                 |
+|      | [Norbius brief](../src/agent/+agent.md)                        | What the workspace assistant is told                                        |
 
-Read in order. Each numbered document builds on the previous one, moving from product intent to
-architecture, ERP integration contracts, implementation details, and pure-ASCII
-system diagrams.
+## Run it
 
-| #    | Document                                                       | Owns                                                                                                   |
-| ---- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| 0000 | [Objective](0000-objective.md)                                 | What the workspace is for, who it serves, scope, principles and success                                |
-| 0001 | [Architecture](0001-architecture.md)                           | Applications, order/agreement lifecycle, pricing, commission, documents, access, invariants            |
-| 0002 | [Integration](0002-integration.md)                             | Kingdee boundary, read pages, network-blip safety, efficiency, hidden/local tables, credit             |
-| 0003 | [Source reference](0003-source-reference.md)                   | Applications, models, outputs/writes, syncs, automations and integrations                              |
-| 0004 | [Kingdee implementation](0004-kingdee-implementation.md)       | SQL projections, account set, bindings, write path and connection operations                           |
-| 0005 | [Kingdee order lifecycle](0005-kingdee-order-lifecycle.md)     | Who owns each part of a linked order, what a write sends, what a read brings, refusals                 |
-| 0006 | [Workspace capabilities](0006-workspace-capabilities.md)       | Supported workflows, ownership boundaries and acceptance checks                                        |
-| 0007 | [Print layouts](0007-print-layouts.md)                         | Layout HTML, fields, PDF rendering and retained document evidence                                      |
-| 0009 | [Inner mechanisms diagrams](0009-inner-mechanisms-diagrams.md) | Pure-ASCII diagrams of topology, ER graph, syncs, pricing floors, credit, PDF, commission, AR/AP, RBAC |
-
-The customer-facing workspace overviews live in [`README.md`](../README.md) (English) and
-[`README.zh.md`](../README.zh.md) (Simplified Chinese). The workspace agent brief is
-[`src/agent/+agent.md`](../src/agent/+agent.md); the coding-agent source map is
-[`src/agent/AGENTS.md`](../src/agent/AGENTS.md).
-
-## Developer quickstart
-
-Run commands inside `templates/trade-operations/`:
+From this template's directory. Installing reads `@norbital-ai/*` from GitHub Packages, which needs a `NODE_AUTH_TOKEN` with
+`read:packages`.
 
 ```bash
-bun install --frozen-lockfile
-bunx fuselage check
-bun run test
-bunx fuselage build
+bun install --frozen-lockfile   # install the locked dependencies
+bunx fuselage check             # discovery, schema history, rules and types
+bun run test                    # unit and workspace tests, on PGlite
+bunx fuselage build             # write .norbital/ and the release artifact
 ```
 
-- **Schema migrations:** `bunx fuselage build` generates the next editable SQL migration under
-  `migrations/` and replays the full migration chain against a scratch database. Commit SQL files,
-  `migrations/snapshot.json`, `migrations/migrations.lock.json`, and generated
-  `migrations/physical.json` together. Never commit `.norbital/`.
-- **Seed data:** `seed/public/` ships the starting teams (`sys_team.json`), generic commercial settings
-  (`commercial_settings.json`), and starter EN/ZH layouts (`document_templates.json`) for quotations,
-  sales contracts, and purchase contracts. `seed/test/` contains synthetic fixtures for automated tests
-  only. No credentials or live ERP rows ship with the template.
-- **Kingdee connections:** Each accounting ledger is added dynamically at runtime under
-  **Settings -> Integrations -> Connections**; credentials stay in the host's sealed store.
+`bun run dev` rebuilds while you edit. The tests run no SQL Server: try a changed query on a Kingdee test account set.
 
-## How to keep these docs honest
+## Seeds and migrations
 
-- A behaviour claim names the source that owns it. If the code changes, change the document in the
-  same change.
-- A gap is a gap. Do not describe a planned path as implemented, and do not turn a missing source
-  binding into a guessed value.
-- `0003` and `0009` reflect the exact models, outputs, writes, syncs, formulas, and policies in
-  `src/`. Re-verify them whenever declarations or libraries change.
-- A green automated suite does not certify an external provider or a deployed release.
+- `seed/public/` ships the starting teams, commercial settings and document layouts. `seed/test/` holds synthetic rows for
+  tests. No credential and no ledger row ships with the template.
+- Each Kingdee ledger is connected at run time in **Settings → Integrations → Connections**.
+- After a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
+  `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.

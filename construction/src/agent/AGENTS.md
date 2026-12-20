@@ -1,39 +1,59 @@
-# Construction Operations — Template Authoring Guide
+# Construction Operations source
 
 For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
 
-Generic contractor workspace (`norbital-construction`) for both main contractors managing trade subcontractors and subcontractors running their own projects. Structures WhatsApp, email, Autodesk ACC, and BIM IFC files into cashflow, progression, and documentation.
+This is the coding-agent map for this workspace. Norbius reads [`+agent.md`](./+agent.md); [`docs/architecture.md`](../../docs/architecture.md) explains how it works and where each part of the code is; this file says what an edit must not break.
 
-## Structure
+## Model ownership
 
-- **Models (16)** under `src/data/model/`:
-  - `projects/` — root project (`project_role`, `client_id` → `contacts`, `project_manager` → `sys_user`, `autodesk_project_id`, single `bim_file` / `bim_version` / `bim_costing_dirty` / `bim_summary` / `bim_compliance`, browser takeoff `bim_takeoff` / `bim_takeoff_views`, sustainability & statutory metadata `gfa_m2` / `building_typology` / `green_mark_target` / `sustainability_assessor` / `bca_project_ref` / `submission_gateway` / `qualified_person` / `bim_manager` / `bep_version` / `conquas_band_target`, `zones`, `location` point + text `address` — replacing `bim_file` clears takeoff & compliance, marks dirty & voids stale `cost_estimates`); contract terms live only on `contracts`
-    - `contracts/` (`owned: true`) — upstream client contracts, downstream subcontracts and supply contracts, and their child variation orders (`trade_specialty`, value, retention, tax and payment terms, catalog/BIM-backed `priced_lines` validated against `item_matrix`, execution locks)
-    - `commercial_documents/` (`owned: true`) — unified PO, DO, Invoice, Progress Claim, Credit Note ledger filed under each contract with catalog/BIM-backed `priced_lines`, due date from the contract's else the partner's payment terms, 3-way `parent_document_id` matching & locks
-    - `adhoc_costs/` (`owned: true`) — standalone non-BIM project costs requiring a mandatory `catalog_item_id` (`item_matrix` `additional_cost`) for measurable units and cashflow tracking
-    - `tasks/` (`owned: true`) — WBS tasks & milestones nested by `wbs_path` breakdown code (`task_code` auto-allocates `T-001`… when omitted or preserves P6/ACC codes; `kind` `bim` builds its `bim_express_ids` + classification-agnostic `bim_global_ids` via 3D BIM tap/picker, `adhoc` is work the model does not show; Linear-style two-pane `Record` + `Activity` tabs with borderless full-height `RichMarkdownEditor` bubble & `/` slash menus) with `+schedule_file.sync.ts` (XLSX/CSV/P6 `.xer`/MS Project `.xml`) and `+autodesk_schedule.sync.ts`
-    - `project_files/` (`owned: true`) — filed non-BIM project documents (drawings, specs, schedules, Autodesk sheets, contracts, handover docs) in the project's Documents tab with `+autodesk_files.sync.ts`
-    - `cost_estimates/` (`owned: true`) — 1:1 per-project BIM classified asset takeoff (`unique: ['project_id']`, `bim_takeoff`, `asset_signatures`, cost and `carbon_total` totals, `draft/reviewed/baselined/void`, `baselined_locked`)
-    - `sustainability_logs/` (`owned: true`) — periodic construction site energy, diesel, A4 haulage, water/NEWater, and C&D waste ledger supporting EN 15978 A4–A5, BCA Green Mark Whole Life Carbon, ISO 14064-1 Scope 1 & 2, and SGX / GRI 302–306 reporting
-  - `report_templates/` (Configuration) — versioned `draft → published` (locked on publish) HTML print layouts, declarations, letterheads, and stamps for Sustainability and Compliance PDF reports (`en` / `zh`)
-  - `activities/` — polymorphic operational activity log (`about` ref → `projects`, `tasks`, `contracts`, `contacts`, `on_delete: 'cascade'`; auto-derived `project_id` roll-up; simple `title`, plain-text `description`, `occurred_at`, optional `attachments`, `author`, `source_message_id`) rendered via shared `src/lib/ActivityTimeline.svelte` on every target record's **Activity** tab
-  - `project_messages/` — WhatsApp & email messages filed on arrival by the model's effects (`intake.ts`: transcribe, route, extract; `attention.ts`: which need a person, and what files one again)
-  - `item_matrix/` (Configuration) — BIM asset & ad-hoc cost items with `unit_rate`, `carbon_factor` (kgCO2e per unit), `system_services`, `min_size_mm`/`max_size_mm`, `insulated`, `topology_mode`, and `derived` items, with `+matrix.sync.ts`
-  - `bim_settings/` (Configuration) — runtime-configurable BIM takeoff tolerances, visual presets/editors, automatic cleanup flags, excluded IFC classes, nominal size bands, material densities, service keyword aliases, extra property keys, and AI thresholds
-  - `sop_rules/` (Configuration) — dynamic, configurable BCA / SCDF / PUB / URA / CORENET X & company tender SOP compliance rules evaluated automatically against uploaded IFC models and cost estimates
-  - `asset_mappings/` — what each unique BIM asset is priced as, by dimension-aware signature, across takeoffs and projects (`continuity`, `service`, `size_mm`, `review_status`, `cleanup_note`, `system_1` / `qs` verification & amendment / approved System 2 `proposal`)
-  - `contacts/` (Operations → Business Partners) — customers/clients, vendors/suppliers, subcontractors by `trade_specialty` & consultants (WhatsApp phone & email, standard `payment_terms_days`)
-- **Integration (1):** `src/integration/autodesk_acc/+integration.ts` (OAuth 2.0 to Autodesk Platform Services / ACC).
-- **Apps (2):** `operations` (`projects`, `partners`) and `configuration` (`item_matrix`, `bim_compliance` combining `sop_rules` + `bim_settings`, `report_templates`). Personal connections (with native listening scope, smart classifier, automation toggles & delivery history) live in Fuselage's `/connections`; workspace connections (`whatsapp`, `email`, `autodesk_acc`) live in Settings → Integrations → Connections.
-- **Automations (4):** `sync_messages`, `file_project_messages`, `analyze_bim_file`, `generate_payment_claim`.
-- **Shared libraries (`src/lib/`):**
-  - `src/lib/commercial/` — `decimal.ts` (`BigDecimal`), `lines.ts` (line totals, 3-way match, catalog resolution), `analytics.ts` (project commercial, catalog ledger, embodied carbon).
-  - `src/lib/bim/` — `schema.ts`, `config.ts`, `step-parser.ts`, `geometry.ts`, `cleanup.ts`, `pricing.ts`, `compliance.ts`, `remediation.ts`, `reclassify.ts`, `classifier.ts` (zero hardcoded business/SOP/regional trade tables; driven by `bim_settings`, `sop_rules`, and `item_matrix`).
-  - `src/lib/reports/` — `template-validation.ts`, `report-document.ts` (customizable HTML template engine for BCA Green Mark Sustainability & CORENET X / BCA / SCDF / PUB / SOP Compliance reports).
-  - `src/lib/viewer/` — `types.ts`, `runtime.d.ts`, `engine.ts`, `IfcViewer.svelte`, `converter.ts`, `converter.worker.ts`.
-  - `ActivityTimeline.svelte`, `CatalogLinesEditor.svelte`, `BesideSource.svelte`, `trades.ts`, `zones.ts`, `dates.ts`, `conversations.ts`, `message-import.ts`, `classifier.ts`, `ai.ts`.
-- **Co-located project hub tabs & BIM workbench lenses (`src/data/model/projects/`):** `ProjectProgrammeTab.svelte`, `ProjectTimeline.svelte`, `ProjectBimTab.svelte`, `takeoff.ts` + `takeoff.worker.ts` + `geometry-pass.ts` (browser takeoff), `organizer.ts`, `download.ts`, `BimClassifyLens.svelte`, `BimCostingLens.svelte`, `BimComplianceLens.svelte`, `BimSustainabilityLens.svelte`, `ReportPreviewDialog.svelte` (A4 PDF report previewer), `ProjectFinanceTab.svelte`; `tasks/schedule-parsers.ts` beside the schedule-file sync; `src/data/custom_field/bim_pin/record-editor.svelte` beside its renderer.
+`src/data/model/` mirrors ownership. A child model sits inside its owner's folder; only the leaf folder names the model.
 
-## Verification gates
+```text
+activities/
+asset_mappings/
+bim_settings/
+contacts/
+item_matrix/
+project_messages/
+projects/
+  adhoc_costs/
+  commercial_documents/
+  contracts/
+  cost_estimates/
+  project_files/
+  sustainability_logs/
+  tasks/
+report_templates/
+sop_rules/
+```
 
-From this directory, run `fuselage check`, `fuselage build` and `fuselage test`.
+## Surfaces
+
+- Apps: `operations` (`projects`, `partners`), `configuration` (`item_matrix`, `bim_compliance`, `report_templates`)
+- Automations: `analyze_bim_file`, `file_project_messages`, `generate_payment_claim`, `sync_messages`
+- Policies: `construction_automation`, `construction_commercial`, `construction_connections`, `construction_delivery`, `construction_read`
+- Custom fields: `bim_pin`, `bim_takeoff`, `priced_lines`, `project_zones`
+- Syncs: `item_matrix.matrix`, `project_files.autodesk_files`, `tasks.autodesk_schedule`, `tasks.schedule_file`
+- Integrations: `autodesk_acc` (and Fuselage's own `whatsapp`, `email`, `personal_whatsapp`, `personal_email`)
+
+## Gates
+
+`fuselage check` proves discovery, schema history, rules and types. `fuselage test` runs the workspace tests. `fuselage build` writes `.norbital/` and the release artifact; run it only when a schema or release change is intended. Migrations under `migrations/` are generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
+
+## Invariants
+
+- The server never parses IFC. The browser takes the model off (`projects/takeoff.ts`) and stores `bim_takeoff`; a new `bim_file` clears it and voids the estimate.
+- No rate, tolerance, size band, statutory rule or trade-specific word is hardcoded in `src/lib/bim/`: they are rows of `item_matrix`, `bim_settings` and `sop_rules`.
+- Every line of a contract or commercial document names an `item_matrix` code (`resolveCatalogLines`), and an `adhoc_costs` row needs an active `additional_cost` item.
+- Money is `BigDecimal` (`src/lib/commercial/decimal.ts`), never a number. Project totals are SQL aggregates, never a page of rows.
+- Contract terms live only on `contracts`.
+- A quantity surveyor's `asset_mappings` row (`source: qs`) wins over every model decision. A proposed rate prices nothing until approved.
+- A message a person classified is never routed again by a model.
+- A task's `zone` must be one of its project's `zones` when the project has any.
+- The viewer's 3D libraries and `web-ifc` load from their CDN at pinned versions, never from the release.
+- Keep every visible string in both `src/i18n/+messages.ts` and `src/i18n/+zh.messages.ts`.
+
+## Read next
+
+- [`+agent.md`](./+agent.md): the workspace brief Norbius loads.
+- [`docs/architecture.md`](../../docs/architecture.md): records, flows, permissions and code map.

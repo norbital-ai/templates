@@ -10,7 +10,7 @@ CRM is a sales and client-delivery workspace that keeps leads, active clients, m
 
 ### Messages and calendars file themselves
 
-Your team keeps using WhatsApp, email and Google Calendar. Messages, voice notes, images and attachments from personal and shared accounts (Email, WhatsApp, Telegram, Slack and Discord) are matched to the right company and job into one shared timeline; anything flagged for review waits under **Tasks → Messages**, to be filed one by one or in bulk with **File to job**. Voice notes are transcribed automatically. Personal Google Calendar appointments sync two ways with the workspace and link straight to active client jobs.
+Your team keeps using WhatsApp, email and Google Calendar. Messages, voice notes, images and attachments from personal and shared accounts (Email, WhatsApp, Telegram, Slack and Discord) are matched to the right company and job on one shared timeline. Voice notes are transcribed automatically. A message that cannot be placed is tried again every few minutes; your team can also file it, alone or in bulk, with **File to job** under **Tasks → Messages**. Personal Google Calendar appointments sync two ways with the workspace and link to the client's active job.
 
 ### Meetings become notes, tasks and scope
 
@@ -21,26 +21,24 @@ Record a discovery call right in the browser or upload audio and video files. Th
 
 ### Lead research and outreach
 
-Import leads from Excel, CSV or Apollo without creating duplicate companies. Every new lead is researched once against its website and public web sources with clickable citations, matched against your product catalogue with suggested **Potential projects** you can rank, keep or discard, and given an initial follow-up task. Qualified leads follow an automatic reminder cadence, and prospects join an outreach **cohort** in bulk with **Add to cohort**, to launch campaigns in Apollo and track replies and meetings booked.
+Import leads from Excel, CSV or Apollo without creating duplicate companies. Once you have described what you sell, every new lead is researched once on its website and the public web, with clickable citations, and matched against your products. The research suggests **Potential projects** you can rank, keep or discard, and drafts a first outreach email from your template. Qualified leads always have a next follow-up, with reminders. Add prospects to an outreach **cohort** in bulk, launch it through Apollo, and track replies and meetings booked.
 
 ### Agreements and client handoff
 
 Draft agreements from your approved company templates, preview or export formatted PDFs, send them from the company mailbox and archive the signed copy.
 
 - A lead moves to an active client only after a signed commitment agreement is uploaded.
-- Signing freezes the agreed template version and commercial terms, and flags any later changes automatically.
+- The signed copy keeps the template version and commercial terms it was signed on, and the workspace says when either has changed since.
 
 ## The apps
 
-Two apps organize daily sales and delivery (**CRM**) and runtime setup (**Configuration**):
-
 ### CRM
 
-| Page                | What it is for                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Dashboard**       | Live counts of clients, leads, open and overdue tasks, alongside a calendar combining Google Calendar and task dates.                                                                                                                                                                                                                                                                                                           |
-| **Leads & Clients** | Two tabs. **Companies**: the full directory, with lead import, bulk **Add to cohort** and document export. **Cohorts**: outreach batches with their replies and meetings. Each company holds details, contacts, cited web research, profile, and five tabs: **Jobs** (each job with SOW tables, **Activities**, **Documents**, **Files** and **Issues**), **Activities**, **Documents**, **Potential projects**, and **Tasks**. |
-| **Tasks**           | Two tabs. **Tasks**: open sales follow-ups and meeting action items with owners, due dates, links to clients and jobs, and reminders. **Messages**: captured messages waiting to be filed to a job.                                                                                                                                                                                                                             |
+| Page                | What it is for                                                                                                                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Dashboard**       | Counts of clients, leads, open and overdue tasks, and a calendar of your Google Calendar and task dates.                                                                                                        |
+| **Leads & Clients** | Every company, with its contacts, research, jobs, activities, documents, potential projects and tasks, and the outreach **Cohorts**. Each job holds its scope of work, activities, documents, files and issues. |
+| **Tasks**           | Sales follow-ups and meeting action items, with owners and due dates, and the **Messages** that can be filed to a job.                                                                                          |
 
 ### Configuration
 
@@ -52,23 +50,20 @@ Two apps organize daily sales and delivery (**CRM**) and runtime setup (**Config
 
 ## Who can do what
 
-- **Sales team** manages leads, clients, contacts, projects, meetings, tasks, products, sequences and outreach cohorts, and prepares, previews or emails agreements. They cannot reopen lost accounts, delete archived signed copies, change company legal details or publish new legal template versions.
+- **Sales** manages leads, clients, contacts, jobs, meetings, tasks, products, sequences and outreach cohorts, and prepares and emails agreements. They cannot reopen a lost company, delete a signed copy, change your company's legal details or publish a template version.
 - **Administrators** connect shared workspace channels and Apollo, maintain company legal and signatory details, publish new agreement templates, reopen lost accounts and remove mistaken signed uploads.
 
-Each person connects their own WhatsApp, email and Google Calendar privately. Personal calendar entries stay visible only to their owner, and personal messaging accounts only pull in messages — outbound replies and documents always go through shared workspace channels. Shared accounts are connected under **Settings → Integrations → Connections**.
+Each person connects their own WhatsApp, email and Google Calendar under **My connections**. Their calendar entries stay visible only to them. Personal accounts only bring messages in: replies and documents go out from the shared accounts an administrator connects under **Settings → Integrations → Connections**.
 
 ## Good to know
 
 - **Human edits always win.** Automated scope and profile updates add new evidence without overwriting edits your team made by hand.
-- **People confirm outreach and consent.** Launching Apollo campaigns always requires explicit confirmation, and speaker voice recognition requires recorded participant consent.
+- **People start outreach and give consent.** A campaign goes out only when someone launches it, and Norbius asks before launching one. Voice recognition needs the speaker's recorded consent.
 - **It manages sales and scope, not billing or e-signatures.** It prepares agreement PDFs, emails them and archives signed copies; external e-signature tools, invoicing and accounting stay separate.
-- **You bring your own accounts.** Your Google, WhatsApp, email and Apollo accounts stay yours.
+- **You bring your own accounts and templates.** Your Google, WhatsApp, email and Apollo accounts stay yours. A new workspace has no templates or products: add yours first.
 
-## For technical teams
+## Read more
 
-- [Technical documentation](docs/README.md)
-- [Architecture](docs/architecture.md)
-- [Operator guide](docs/operator-guide.md)
-- [Source reference](docs/source-reference.md)
-
-The company follow-up interval is expressed in days. The one-day interval reads “Every day” and a longer interval includes the day count.
+- [Operator guide](docs/operator-guide.md): set it up, run it day to day, and fix what does not work.
+- [Technical documentation](docs/README.md): install, check, test and build.
+- [How it works](docs/architecture.md): the records, the main flows and where the code is.

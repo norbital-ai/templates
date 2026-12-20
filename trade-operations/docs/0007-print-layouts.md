@@ -2,9 +2,8 @@
 
 Orders print three documents: a sales order prints its **quotation** until it syncs to Kingdee and its
 **sales contract** after; a purchase order prints its **purchase contract**. Each has one layout per language,
-and each order chooses English or Chinese independently of the currency. New orders start in English.
-Existing orders keep the language previously inferred at migration. Set the document language on the
-order before printing, including when a Chinese contract is denominated in a foreign currency.
+and the order's trade chooses between them: a domestic order prints in Chinese and a foreign one in English, whatever its
+currency.
 
 In **Trade configuration → Documents**, choose **Revise** (or **Add**) beside a document and language. The
 revision opens as a draft with the current layout's title, body, fields and artwork; upload a UTF-8 HTML
@@ -39,7 +38,7 @@ it does not supply a tenant's artwork or impose a separate signing workflow.
 
 | Where                      | Fields                                                                                                                                                                                                                                                                                                                                                     |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Document header            | `title`, `reference`, `order_title`, `party`, `party_code`, `party_address`, `party_phone`, `ordered_on`, `currency`, `currency_symbol`, `valid_from`, `valid_until`, `owner`, `logistics_handler`                                                                                                                                                         |
+| Document header            | `title`, `reference`, `order_title`, `party`, `party_code`, `party_address`, `party_phone`, `ordered_on`, `currency`, `currency_symbol`, `valid_until`, `owner`, `logistics_handler`                                                                                                                                                                       |
 | Document amounts and terms | `payment_terms`, `payment_method`, `customer_po_no`, `delivery_address`, `delivery_date`, `shipping_terms`, `place_of_loading`, `place_of_delivery`, `time_of_shipment`, `packaging`, `shipping_mark`, `other_terms`, `other_terms_first`, `other_terms_more`, `buyer_contact`, `buyer_mobile`, `buyer_email`, `terms`, `agreement`, `net`, `tax`, `total` |
 | Images                     | `letterhead`, `stamp`, `signature`                                                                                                                                                                                                                                                                                                                         |
 | Inside the line block      | `line_number`, `product`, `product_code`, `product_spec`, `brand`, `brand_en`, `producing_area`, `unit`, `quantity`, `unit_price`, `discount`, `tax_rate`, `net`, `tax`, `total`                                                                                                                                                                           |

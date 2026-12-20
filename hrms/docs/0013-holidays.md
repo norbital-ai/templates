@@ -73,7 +73,7 @@ HR grants a day when the law owes one person a day the calendar cannot express, 
 
 | HR or the employee does                                                                                             | The system writes                                                         | Where it shows                                |
 | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | --------------------------------------------- |
-| HR, on the employee profile, Adjust balance: `PUBLIC_HOLIDAY_IN_LIEU`, +1 day, the holiday's date, a note naming it | A manual ledger row adding 1 to `entitled` in the window holding the date | The profile's balance; self-service           |
+| HR, on the employee profile, Adjust balance: `PUBLIC_HOLIDAY_IN_LIEU`, +1 day, the holiday's date, a note naming it | A manual ledger row adding 1 to `entitled` in the window holding the date | The profile's balance                         |
 | The employee requests the day off on `PUBLIC_HOLIDAY_IN_LIEU`, or HR keys it                                        | A leave entry; on approval `used +1`                                      | Events → Payroll entries → Leave; the balance |
 | HR finds a grant was wrong                                                                                          | An opposite adjustment, −1 day. An adjustment is never edited or deleted  | The balance's ledger                          |
 

@@ -1,351 +1,234 @@
-# Portfolio Manager — System Architecture & Inner Mechanisms
+# Portfolio Manager — Architecture
 
-This document details the two-app runtime architecture, data ownership, auto-derived holding
-valuation, market valuation and signal engines, daily agent orchestration, run
-warnings, citation verification gate, dual screen/PDF rendering path, and access-control
-enforcement implemented in `templates/portfolio-manager/src/`.
+How the workspace values a book, researches it and files one cited report a day. File paths are relative to the
+template root; section 7 maps the files.
 
----
+## 1. The problem and the shape
 
-## 1. System Topology & Runtime Architecture
+A family office holds securities, cash and loans in several currencies, and reads a monthly statement and the news to
+know where it stands. This workspace keeps one book of lines, revalues it every morning at the day's quotes and
+exchange rates, and writes one report whose every paragraph links its source.
 
-Portfolio Manager is a two-app, four-model, two-automation Fuselage workspace (`src/+workspace.ts`)
-with one bulk statement file sync (`holding.statement`). It declares no custom fields and no custom
-integration definitions: external market data is read over keyless public HTTP and headless browser
-facilities, and outbound chat delivery reuses Fuselage's built-in Envoy-deployed channel accounts
-(`whatsapp`, `telegram`, `slack`, `discord`).
-
-```text
-+--------------------------------------------------------------------------------------------+
-|                                PRESENTATION & AGENT SURFACES                               |
-|                                                                                            |
-|  +----------------------------------+  +-------------------------------+  +--------------+ |
-|  | App: portfolio (daily ops)       |  | App: configuration            |  | Norbius      | |
-|  | (portfolio_manage + read)        |  | (portfolio_manage ONLY)       |  | +agent.md    | |
-|  |  - dashboard (KPIs, 90d trend,   |  |  - settings (2 tabs):         |  | - Q&A on book| |
-|  |      charts, positions that open |  |    * Book and report (base    |  | - Edits focus| |
-|  |      their holding, Run report)  |  |      ccy, benchmarks, focus,  |  | - Runs agent | |
-|  |  - holdings (book + CSV/XLSX     |  |      delivery channel)        |  +------+-------+ |
-|  |      statement import + Run)     |  |    * Subscribers              |         |         |
-|  |  - reports (archive + self-sub + |  |      (report_subscription)    |         |         |
-|  |      Run report)                 |  +---------------+---------------+         |         |
-|  +----------------+-----------------+                  |                         |         |
-|                   |                                    |                         |         |
-|  +----------------v------------------------------------+---------------------+   |         |
-|  | Record Representations                                                    |   |         |
-|  |  - holding/+representation.svelte (figures entered vs calculated)         |   |         |
-|  |  - portfolio_settings/+representation.svelte (unified 1-Save settings)    |   |         |
-|  |  - report/+representation.svelte (locked view, owners' warnings, PDF)     |   |         |
-|  +----------------+----------------------------------------------------------+   |         |
-+-------------------|--------------------------------------------------------------|---------+
-                    | PageFuselage ctx.query / ctx.act / ctx.run / ctx.sync_control|
-                    v                                                              v
-+--------------------------------------------------------------------------------------------+
-|                                   FUSELAGE HOST & ENGINE LAYER                             |
-|                                                                                            |
-|  +------------------------+  +------------------------+  +------------------------------+  |
-|  | Policy & Constraint    |  | Automation & Sync      |  | Host Facilities              |  |
-|  | Guard                  |  | - portfolio_agent      |  |  - ctx.web.read (HTTP/RSS)   |  |
-|  |  - portfolio_manage    |  |   cron: 0 8 * * * (tz) |  |  - ctx.browser (nav/eval)    |  |
-|  |  - portfolio_read      |  |   manual: { send? }    |  |  - ctx.ai.sys_2.infer        |  |
-|  |    (currency output)   |  | - report_pdf           |  |  - ctx.convert.record (PDF)  |  |
-|  |  - portfolio_automation|  | - holding.statement    |  |  - ctx.notify (inbox + Envoy)|  |
-|  |                        |  |   CSV/XLSX file sync   |  |                              |  |
-|  +------------+-----------+  +-----------+------------+  +---------------+--------------+  |
-|               |                          |                               |                 |
-+---------------|--------------------------|-------------------------------|-----------------+
-                v                          v                               v
-+--------------------------------------------+   +-------------------------------------------+
-|       TENANT DATABASE (PGlite / PG)        |   |        EXTERNAL SERVICES & CHANNELS       |
-|                                            |   |                                           |
-|  Domain Models (4):                        |   |  Keyless Market & News HTTP:              |
-|   - holding             (book + signals)   |   |   - open.er-api.com (FX rates)            |
-|   - report              (1/day + warnings) |   |   - query1.finance.yahoo.com (1y bars)    |
-|   - portfolio_settings  (singleton config) |   |   - news.google.com/rss (7d news fallback)|
-|   - report_subscription (1/user opt-in)    |   |                                           |
-|                                            |   |  Browser Search & Reading:                |
-|  System Tables Used:                       |   |   - Bing -> DuckDuckGo -> Mojeek cascade  |
-|   - sys_user            (subscribers)      |   |   - Holding custom URLs (IR / filings)    |
-|   - sys_envoy_channel   (report_channel)   |   |                                           |
-|   - sys_envoy / sys_integration (channels) |   |  Outbound Delivery (configured channel):  |
-|   - sys_file            (holding docs)     |   |   - In-app inbox (always)                 |
-|   - sys_notification / sys_message         |   |   - Selected Envoy channel (WA/TG/Slack/  |
-|                                            |   |     Discord) via portfolio_settings       |
-+--------------------------------------------+   +-------------------------------------------+
+```mermaid
+flowchart LR
+  statement[CSV or XLSX statement] -->|holding.statement| holding
+  person[Portfolio owner] --> holding
+  settings[portfolio_settings] --> agent
+  holding --> agent[portfolio_agent<br/>08:00 daily or Run report]
+  web[Exchange rates, quotes,<br/>search pages, news feed] --> agent
+  agent -->|prices, signals, research| holding
+  agent -->|one a day| report
+  report -->|printed to PDF| delivery[In-app inbox and<br/>one chat channel]
+  subscribers[report_subscription] --> delivery
 ```
 
-### Key Runtime Configuration Anchors (`src/+workspace.ts`)
+- **Two apps.** `portfolio` (Dashboard, Holdings, Reports) is for owners and viewers; `configuration` (Settings) is for
+  owners.
+- **Two automations.** `portfolio_agent` prices, researches, files and sends; `report_pdf` prints a filed report for
+  download.
+- **No custom integration.** Market data comes from keyless public pages, and delivery uses a chat account that an envoy
+  is deployed on.
+- **One time zone.** `tz` in `src/+workspace.ts` (`Asia/Singapore`) sets the 08:00 run, the report's date and the date of
+  each P&L entry.
 
-- **`tz: 'Asia/Singapore'`**: Single source of truth for the `0 8 * * *` cron firing time, `ctx.today`
-  date on `report.for_date` and `holding.pnl_history[].date`, and the formatted `Data as of ...`
-  timestamp in `report.market_view`.
-- **`apps: ['portfolio', 'configuration']`**: Splits daily operations (`portfolio`, shared by owners
-  and viewers) from setup and distribution (`configuration`, owners only).
-- **`languages: ['en', 'zh']` & `locale: 'en-US'`**: Bilingual UI and error messages backed by
-  `src/i18n/+messages.ts` and `src/i18n/+zh.messages.ts`.
-- **`convert: { to: ['pdf'] }`**: Enables `ctx.convert.record('report', id, { to: 'pdf', ... })` and
-  the `report_pdf` download from `+representation.svelte`.
+## 2. Records
 
----
-
-## 2. Data Model & Ownership ER Diagram
-
-All four domain models are independent root models under `src/data/model/`. Rather than spawning
-normalized child tables for snapshot arrays, historical time series, daily report breakdowns, and
-run warnings are stored as typed, key-validated JSONB object arrays (`many: true`) enforced at the
-PostgreSQL layer via `store_json_valid(...)` check constraints.
-
-```text
-+-----------------------------------------------------------------+
-|                            holding                              |
-|  PK: id (uuid)    record_label: record.instrument               |
-|  UK* [holding_key]: (instrument, currency)  (import_key: true)  |
-|  FTS index [find]: instrument, symbol, detail,                  |
-|                    research_direction, research_summary         |
-|  CHECK [loan_is_owed]: asset_class != 'loan' OR value_base <= 0 |
-|  SYNC [statement]: CSV/XLSX bulk import & export                |
-+-----------------------------------------------------------------+
-| Statement & User-Authored Fields (20):                          |
-|  - instrument (text)               - symbol (text?)             |
-|  - isin (text?)                    - asset_class (enum[8])      |
-|  - currency (ISO3)                 - quantity (dec:4, def 1)    |
-|  - avg_cost (dec:4?)               - unit_price (dec:4?)        |
-|  - fx_rate (dec:6?)                - cost_value (dec:2?) *      |
-|  - market_value (dec:2, def 0) *   - value_base (dec:2) *       |
-|  - unrealised_pl (dec:2?) *        - accrued_interest (dec:2?)  |
-|  - risk_rating (int 1..5?)         - price_date (date?)         |
-|  - detail (text?)                  - documents (file[] <=32MiB?)|
-|  - sources (obj[] key:url?)        - research_direction (text?) |
-|  (* auto-derived on create/update via valuation.ts)             |
-+-----------------------------------------------------------------+
-| Agent-Calculated Fields (19):                                   |
-|  - live_price (dec:4?)             - live_value_base (dec:2?)   |
-|  - live_change_pct (dec:2?)        - price_updated_at (inst?)   |
-|  - volume_ratio (dec:2?)           - movement (enum[4]?)        |
-|  - change_1w_pct / 1m / 1y (dec:2?)- trend (up|sideways|down?)  |
-|  - money_flow (dec:2?)             - pressure (buy|bal|sell?)   |
-|  - rsi (dec:2?)                    - from_high_pct (dec:2?)     |
-|  - volatility_pct (dec:2?)         - pnl_history (obj[] key:dt) |
-|  - research_summary (markdown?)    - research_at (instant?)     |
-|  - insights (obj[] key:url?)                                    |
-+-----------------------------------------------------------------+
-
-+-------------------------------------------+   +---------------------------------------------+
-|            portfolio_settings             |   |                   report                    |
-|  PK: id (uuid)                            |   |  PK: id (uuid)                              |
-|  Outputs:                                 |   |  UNIQUE [one_per_day]: (for_date)           |
-|    - default: all                         |   |  FTS [find]: headline, summary, market_view |
-|    - currency: ['base_currency'] (viewer) |   |  record_label: 'Portfolio report' + date    |
-|  Runtime singleton guard:                 |   +---------------------------------------------+
-|    refuses if rows.length > 1             |   |  - for_date (date)  - base_currency (ISO3)  |
-+-------------------------------------------+   |  - headline (md)    - summary (md)          |
-|  - base_currency (ISO3; def USD if empty) |   |  - market_view (md?)                        |
-|  - benchmarks (obj[] key:symbol?):        |   |  - net_assets, invested, cash, liabilities, |
-|      { name?: text, symbol: text }        |   |    unrealised_pl?, day_change? (all dec:2)  |
-|  - report_focus (text?)                   |   |  - markets[]     (key: instrument)          |
-|  - report_channel (ref -> sys_integration?|   |  - allocation[]  (key: label)               |
-|      on_delete: set_null)                 |   |  - exposure[]    (key: currency)            |
-+-------------------------------------------+   |  - fx_used[]     (key: pair, scale 6)       |
-|            report_subscription            |   |  - positions[]   (key: instrument)          |
-|  PK: id (uuid)                            |   |  - sources[]     (key: url)                 |
-|  UNIQUE [one_per_user]: (user)            |   |  - warnings[]    ({ category, subject,      |
-|  record_label: record.user.name           |   |                     message })              |
-+-------------------------------------------+   +---------------------------------------------+
-|  - user (ref -> sys_user, def actor.id)   |
-|    FK ON DELETE RESTRICT                  |
-+---------------------+---------------------+
-                      | N:1 (unique 1:1)
-                      v
-+-------------------------------------------+   +---------------------------------------------+
-|             sys_user (system)             |   |  sys_envoy / sys_envoy_channel / sys_int.   |
-|  - id, name, email, phone, team           |   |  - Active sys_envoy joined through          |
-|  - whatsapp / telegram / slack / discord  |   |    sys_envoy_channel to workspace (owner=N) |
-|    handles used by ctx.notify delivery    |   |    chat sys_integration; selected via       |
-|                                           |   |    portfolio_settings.report_channel        |
-+-------------------------------------------+   +---------------------------------------------+
+```mermaid
+erDiagram
+  sys_user ||--o| report_subscription : "subscribes"
+  sys_integration |o--o| portfolio_settings : "report_channel"
+  holding {
+    text instrument "unique with currency"
+    enum asset_class "equity, structured, fund, bond, metal, cash, loan, other"
+    decimal value_base "in base; zero or less for a loan"
+    object quote_basis "feed, currency, base, market time"
+    object pnl_history "up to 90 dated entries"
+  }
+  report {
+    date for_date "unique"
+    markdown headline "cited lead"
+    object positions "value, P and L, call, analysis"
+    object sources
+    object warnings
+  }
+  portfolio_settings {
+    currency base_currency
+    object benchmarks
+    text report_focus
+  }
 ```
 
-### Auto-Derived Holding Valuation (`src/data/model/holding/valuation.ts`)
+- **`holding`** is one line of the book. Cash and loans are lines too. Its fields fall into two groups: what a person or a
+  statement enters, and what the agent writes (`quote_basis` to `insights`).
+- **`report`** is one day's report. It copies every figure it shows, so a past report does not change with the book.
+- **`portfolio_settings`** is a single row. The agent refuses to run when there are two.
+- **`report_subscription`** is one row per subscribed user.
 
-Both `holding` transforms (`create` with `filled: { fields: ['value_base'] }`) call `withTotals` with
-`portfolio_settings.base_currency` (default `'USD'`). A write that touches no figure (the daily agent's) reads
-nothing, and a total the write sends stands:
+### Totals worked out on save
 
-- **`cost_value`** = `round2(quantity * avg_cost)` when `avg_cost` is present and `cost_value` was not explicitly overridden.
-- **`market_value`** = `round2(quantity * unit_price)` when `unit_price` is present and `market_value` was not overridden; on a new line with only a base value, that value at the line's rate.
-- **`value_base`** = `round2(market_value * effectiveFx)` where `effectiveFx` is `fx_rate`, else `1` if same currency as `base_currency`, else the prior implicit ratio `before.value_base / before.market_value`. A line that needs a rate and has none is refused (`errors.holding_rate`), never valued one to one.
-- **`unrealised_pl`** = `round2(market_value - cost_value)` for positions (`asset_class` not in `{'cash', 'loan'}`) when `cost_value` is non-null and not explicitly overridden.
+`holding/valuation.ts` fills a line's totals on create and update. A total the write sends is kept.
 
-### Bulk Statement Sync (`src/data/model/holding/+statement.sync.ts`)
+| Total           | Worked out as                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| `cost_value`    | `quantity × avg_cost`                                                                           |
+| `market_value`  | `quantity × unit_price`; a new line given only `value_base` takes that value at the line's rate |
+| `value_base`    | `market_value × rate`                                                                           |
+| `unrealised_pl` | `market_value − cost_value`; cash and loans have none                                           |
 
-- `sync('holding', 'statement')` (`with: 'file'`, `parser: ['xlsx', 'csv']`) supports both **import** (with template download) and **export** (sorted by `value_base desc`).
-- On import, matches each row against existing holdings by `(symbol, currency)` first, then `(isin, currency)`, falling back to `(instrument, currency)` so ticker/ISIN matches rewrite onto the canonical `instrument` and upsert cleanly through `holding_key`.
-- An empty cell leaves what the line holds (its asset class included).
-- Refuses blank instruments, duplicate holdings within the same uploaded file, positive `market_value`/`value_base` on `loan` lines, or a foreign line with no rate.
+The rate is the line's `fx_rate`, else 1 for the base currency, else the rate the stored totals imply. A line that needs a
+rate and has none is refused (`errors.holding_rate`).
 
----
+### Statement import
 
-## 3. Valuation, FX Normalization & Portfolio Metrics Engine
+`holding.statement` reads a CSV or XLSX sheet. A row updates the line with the same ticker, else the same ISIN, else the
+same name, in the same currency; any other row is a new line. An empty cell keeps what the line holds. The import refuses a
+blank name, the same line twice and a loan with a positive value. Export writes the book as the same sheet.
 
-Core valuation and aggregation live in two pure modules: `src/lib/portfolio/market.ts` (wire parsing
-and normalization) and `src/lib/portfolio/book.ts` (exact `BigDecimal` arithmetic).
+## 3. Valuing the book
 
-```text
-  holding.symbol                                   open.er-api.com/v6/latest/{base}
-        |                                                         |
-        v                                                         v
-+------------------------------+                     +-----------------------------+
-| quoteSymbol(symbol)          |                     | parseRates(payload, base)   |
-|  - "AAPL"     -> "AAPL"      |                     |  - Requires result="success"|
-|  - "AAPL UW"  -> "AAPL"      |                     |  - Inverts every quoted > 0:|
-|  - "700 HK"   -> "0700.HK"   |                     |      rate = 1 / quoted      |
-|  - "D05 SP"   -> "D05.SI"    |                     |    (base per 1 foreign unit)|
-|  - "VOD LN"   -> "VOD.L"     |                     |  - Forces rates[base] = 1   |
-|  - unknown ex -> null (skip) |                     |  - Parse error -> empty Map |
-+--------------+---------------+                     +--------------+--------------+
-               |                                                    |
-               v                                                    |
-  Yahoo Finance v8 chart (range=1y, interval=1d)                    |
-               |                                                    |
-               v                                                    |
-+----------------------------------------------------+              |
-| parseQuote(payload)                                |              |
-|  1. quoted = regularMarketPrice ?? closes.at(-1)   |              |
-|  2. Compute signalsOf(quoted, bars) on RAW scale   |              |
-|  3. Check MINOR currency map:                      |              |
-|       GBp/GBX -> GBP, ZAc -> ZAR, ILA -> ILS       |              |
-|     If minor: price = quoted / 100                 |              |
-|     Else:     price = quoted                       |              |
-|  4. currency = major ?? meta.currency (optional)   |              |
-+----------------------+-----------------------------+              |
-                       |                                            |
-                       +---------------------+----------------------+
-                                             |
-                                             v
-+--------------------------------------------------------------------------------------------+
-|                 3-TIER VALUATION PRECEDENCE: lineValue(row, quote, rateOf)                 |
-|                                                                                            |
-|  Precompute:                                                                               |
-|    statementRate = (market_value == 0) ? null : value_base / market_value                  |
-|    own           = rateOf(row.currency) ?? statementRate                                   |
-|    accrued       = (accrued_interest != null && own != null) ? accrued_interest * own : 0  |
-|                                                                                            |
-|  [Tier 1] Live quote answered AND rateOf(quote.currency ?? row.currency) is defined?       |
-|           YES --> round2( quantity * quote.price * rateOf(quote.currency) + accrued )      |
-|           NO  |                                                                            |
-|               v                                                                            |
-|  [Tier 2] Cached live_value_base != null AND price_updated_at != null                      |
-|           AND (price_date == null OR price_updated_at[0..9] >= price_date)?                |
-|           YES --> decimal(live_value_base)                                                 |
-|           NO  |                                                                            |
-|               v                                                                            |
-|  [Tier 3] Statement snapshot fallback:                                                     |
-|           own != null --> round2( market_value * own + accrued )                           |
-|           own == null --> round2( value_base + accrued )                                   |
-+---------------------------------------------+----------------------------------------------+
-                                              |
-                                              v
-+--------------------------------------------------------------------------------------------+
-|                   BOOK AGGREGATION: computeMetrics(rows) & costInBase(row)                 |
-|                                                                                            |
-|  Per position (asset_class not in {'cash', 'loan'}):                                       |
-|    costInBase(row) = round2( (cost_value ?? 0) * (statementRate ?? 1) )                    |
-|    unrealised_pl   = lineValue - costInBase(row)       [non-positions contribute 0]        |
-|                                                                                            |
-|  Buckets:                                                                                  |
-|    loan  lines  --> liabilities += (-row.value)        [positive debt magnitude; excluded  |
-|                                                         from allocation & FX exposure]     |
-|    cash  lines  --> cash        += row.value           [allocation['cash'], exposure[ccy]] |
-|    other lines  --> invested    += row.value           [allocation[class],  exposure[ccy]] |
-|                                                                                            |
-|  Totals (all BigDecimal rounded scale 2, half-from-zero):                                  |
-|    total_assets  = cash + invested                                                         |
-|    net_assets    = total_assets - liabilities                                              |
-|    weight(part)  = (total_assets > 0) ? round2((part.value * 100) / total_assets) : 0      |
-|    day_change    = net_assets - previous_report.net_assets   (null on first report)        |
-+--------------------------------------------------------------------------------------------+
-```
+`src/lib/portfolio/market.ts` reads the feeds; `src/lib/portfolio/book.ts` does the arithmetic in exact decimals.
 
----
+- **Rates** come from `open.er-api.com`, inverted to base per unit.
+- **Quotes** come from Yahoo Finance's one-year daily chart. `quoteSymbol` accepts plain and exchange-suffixed tickers
+  (`AAPL`, `0700.HK`) and the Bloomberg suffixes for the US, Hong Kong, Singapore and London (`AAPL UW`, `700 HK`,
+  `D05 SP`, `VOD LN`); any other suffix is not quoted. Prices in pence, South African cents and Israeli agorot are divided
+  by 100.
+- **A quote older than the statement is ignored.** Each quote carries its market time, or none when the feed does not
+  say.
 
-## 4. Technical Signals & Volume Activity Pipeline
+`lineValue` takes the first of these that applies, adding accrued interest to the first and third:
 
-When `parseQuote` decodes a Yahoo Finance 1-year daily chart payload (`range=1y&interval=1d`), it
-derives nine technical signals in `signalsOf(quoted, bars)` plus `change_pct`, `volume_ratio`, and
-`movementOf(volume_ratio)`. Missing or short histories return `null` per metric rather than synthetic
-zeros.
+1. Quantity × today's quote × the rate of the quote's currency.
+2. The last live value, when it is in the same base currency and no older than the statement.
+3. The statement's market value at today's rate, or at the statement's own rate when no rate was read.
 
-- **Price & Returns:** `change_pct` vs `previousClose ?? closes[-2]`; `1W` vs `closes.at(-6)`; `1M` vs `closes.at(-22)`; `1Y` vs `closes[0]` (requires `>= 200` closes); `from_high_pct` vs `max(quoted, last 252 highs)`.
-- **Trend, Momentum & Volatility:** `trend` (`up` if `price > sma200 && sma50 > sma200`, `down` if both below, else `sideways`, requires `>= 200` closes); 14-session Wilder `rsi` (`>= 15` closes); annualised `volatility_pct` (`std_sample` of up to 63 daily log returns `× sqrt(252) × 100`, requires `>= 20` returns).
-- **Volume & Money Flow:** `volume_ratio` = last complete bar ÷ prior 20-session mean (`>= 2.0` `surge`, `>= 1.3` `active`, `<= 0.5` `quiet`, else `normal`); 20-session Chaikin `money_flow` (`> 0.05` `buying`, `< -0.05` `selling`, else `balanced`, requires `>= 10` valid bars).
+`computeMetrics` then adds the book up. Cash and invested lines make total assets; loans make liabilities; net assets are
+the difference. Allocation and currency shares are measured against total assets and leave loans out. A position's P&L is
+its value now less its cost at the statement's rate.
 
----
+### Signals
 
-## 5. `portfolio_agent` Execution Pipeline, Warnings & Citation Gate
+`signalsOf` reads the year's bars. A signal whose history is too short is empty, never zero.
 
-`src/automation/+portfolio_agent.automation.ts` runs under `portfolio_automation`, triggered daily at
-`0 8 * * *` (workspace `tz`) or manually via **Run report** (`input: { send?: boolean }`, default
-`true`). Throughout all nine phases it collects structured partial-failure warnings (`{ category,
-subject, message }` across `fx`, `quote`, `benchmark`, `research`, `model`, `delivery`) and persists
-them on `report.warnings`: the **Dashboard** counts them and the report lists them with **Run report**, for
-its owners only (a client's view and the PDF leave them out).
+| Signal                      | Rule                                                                                                                         | Needs             |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Week, month and year change | Against 5 sessions back, 21 sessions back, the year's first close                                                            | 200 closes (year) |
+| Trend                       | `up`: price and 50-session average above the 200-session average; `down`: both below; else `sideways`                        | 200 closes        |
+| From the high               | Distance from the highest of the last 252 sessions                                                                           | 200 closes        |
+| Pressure                    | 20-session Chaikin money flow: above 0.05 `buying`, below −0.05 `selling`, else `balanced`                                   | 10 usable bars    |
+| RSI                         | 14 sessions, Wilder                                                                                                          | 15 closes         |
+| Volatility                  | Last 63 daily log returns, annualised                                                                                        | 20 returns        |
+| Movement                    | Last complete session's volume against the 20 before it: from 2 `surge`, from 1.3 `active`, up to 0.5 `quiet`, else `normal` | Volume            |
 
-1. **Preflight & Context:** Loads up to 200 holdings (`errors.book_too_large` if more), singleton `portfolio_settings` (`errors.settings_ambiguous` if `> 1`), and up to 1,000 `report_subscription` rows (`errors.too_many_subscribers` if more). Reads `base_currency` (default `USD`), optional `report_focus`, and resolves `via[]` from `report_channel` or a sole connected Envoy chat channel.
-2. **FX & Market Valuation:** Fetches `open.er-api.com/v6/latest/{base}` and Yahoo Finance v8 charts (4 concurrent reads); records `fx` / `quote` warnings on failures; computes book totals via `computeMetrics()`.
-3. **Market & Position Research:** Browser search cascade (`Bing -> DuckDuckGo -> Mojeek`) for market news (`keep=3`) and the 6 largest positions (`keep=2`), Google News RSS fallback (4 concurrent reads) for remaining positions, plus every user-saved URL in `holding.sources` (`readPage`, clipped to 1,800 chars). Records `research` warnings on source failures.
-4. **Per-Position Synthesis & Citation Gate:** Runs per-position `ctx.ai.sys_2.infer` for lines with read page text (injecting `research_direction` and book-wide `report_focus`), plus one shared batched call for headline/quote-only lines. Every `happened`, `matters`, and `reason` paragraph must pass `cite(text, sources)` (every non-empty paragraph must contain valid `[n]` references converted to `[publisher](url)`); uncited sections are dropped while quantitative metrics remain. Records `model` warnings on LLM failures.
-5. **Batched Holding Persistence:** Updates live metrics, 90-day `pnl_history`, `research_at`, top 6 `insights`, and cited `research_summary`.
-6. **Benchmarks & Provenance Line:** Fetches `settings.benchmarks` (recording `benchmark` warnings on failure) and builds `report.markets` and the provenance `dataLine`.
-7. **Lead & Market View Synthesis:** Computes `day_change` against prior report, synthesises and citation-gates `lead` and `market`, with deterministic totals fallback.
-8. **Idempotent Daily Report Upsert:** Updates today's report in place (`one_per_day`) or creates it, including `warnings`.
-9. **PDF Render & Deduplicated Notifications:** Renders `portfolio-report-<today>.pdf` via `ctx.convert.record` (a failed render fails the run, so no one is sent a report without its PDF), notifies subscribers (`once: 'report-sent-<today>'`), notifies `portfolio_manage` holders (`once: 'report-<today>'`), and sends volume-surge alerts (`once: 'movement-<holding.id>-<today>'`).
+## 4. The daily run
 
----
+`src/automation/+portfolio_agent.automation.ts`, under the `portfolio_automation` policy:
 
-## 6. Report Immutability, Record Representation & Dual Rendering Path
+1. **Read** the book (up to 200 lines), the settings and the subscribers (up to 1,000). Past either limit the run refuses,
+   so no line or reader is left out silently. An empty book ends the run.
+2. **Choose the channel**: the one named in the settings, if it is connected. With none named, the only connected chat
+   account that has an active envoy. Otherwise the app inbox alone.
+3. **Price** each line and add up the book.
+4. **Research** in the browser: the market, then the six largest positions, each through Bing, then DuckDuckGo, then
+   Mojeek. Other positions, and those with no result, read a Google News feed. Every position's saved `sources` are read too.
+5. **Write** one section per position with something read or a quote: what happened, why it matters, the call. A position
+   with page text gets its own model call; the rest share one.
+6. **Cite.** `cite` turns each `[n]` into a link and drops a section when any paragraph cites nothing or names a source
+   that does not exist. The position keeps its figures without a call.
+7. **Save** prices, signals, research and the day's P&L on each line.
+8. **File** the report with the benchmarks, totals, the change since the previous report, and the lead. An uncited lead is replaced by
+   the totals. A second run that day rewrites the day's report.
+9. **Send** the report, printed to PDF, to every subscriber; tell owners it is ready, and name each line with surging volume. The
+   `once` keys stop a rerun from notifying twice.
 
-`report` has no state machine: every report is finalized on creation and locked in the UI via
-`RecordShell lock`.
+**When something fails.** A missing rate, quote, benchmark, page, model answer or channel does not stop the run: it is
+recorded in `report.warnings`. Owners see the warnings on the Dashboard and on the report; viewers and the PDF do not show
+them. A failed PDF does stop the run, so nobody is sent a report without its document.
 
-- **`portfolio_automation`**: `read`, `create`, `update` (same-day reruns).
-- **`portfolio_manage`**: `read`, `delete` only (never create/edit).
-- **`portfolio_read`**: `read` only.
-- **`src/data/model/report/+representation.svelte`**: Shared by interactive reading and the one PDF (`ctx.convert.record` via `?record=report/<id>&print`): `portfolio_agent` sends it, and **Download PDF** runs `report_pdf`, which prints the same view under the same policy. Displays the run's warnings (owners only), bold cited lead, bullets, 3 charts (30-report trend, allocation, P&L), currency/FX table, markets table, full positions table, and cited per-position analyses.
+## 5. The report view
 
----
+`src/data/model/report/+representation.svelte` is both the page and the PDF. It is locked for everyone, administrators
+included. **Download PDF** runs `report_pdf`, which prints the same view with the same authority as the copy subscribers
+receive.
 
-## 7. Access Control, Teams, Policies & Viewer-Safe Currency Output
+## 6. Who may do what
 
-Access control uses two seeded teams (`seed/public/sys_team.json`) and three policies
-(`src/access_control/policy/`):
+| Record or action                                    | `portfolio_manage` (owners)  | `portfolio_read` (viewers)     | `portfolio_automation` (the agent) |
+| --------------------------------------------------- | ---------------------------- | ------------------------------ | ---------------------------------- |
+| Apps                                                | `portfolio`, `configuration` | `portfolio`                    | —                                  |
+| Run report (`portfolio_agent`)                      | Yes                          | —                              | Runs as this policy                |
+| Download PDF (`report_pdf`)                         | Yes                          | Yes                            | Runs as this policy                |
+| `holding`                                           | Read, create, update, delete | Read                           | Read, update                       |
+| `report`                                            | Read, delete                 | Read                           | Read, create, update               |
+| `portfolio_settings`                                | Read, create, update, delete | Read `base_currency` only      | Read                               |
+| `report_subscription`                               | Read, create, delete         | Read, create, delete their own | Read                               |
+| `sys_integration`, `sys_envoy`, `sys_envoy_channel` | Read                         | —                              | Read                               |
+| `sys_user`                                          | Read                         | —                              | —                                  |
 
-| Resource / Action                                   | `portfolio_manage` (`investors`)                  | `portfolio_read` (`portfolio_viewers`)                                       | `portfolio_automation` (system) |
-| --------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------- |
-| App: `portfolio`                                    | Access (`dashboard`, `holdings`, `reports`)       | Access (`dashboard`, `holdings`, `reports`)                                  | —                               |
-| App: `configuration`                                | Access (`settings`: Book and report, Subscribers) | —                                                                            | —                               |
-| Automation: `portfolio_agent`                       | Manual invoke (**Run report**)                    | —                                                                            | Cron `0 8 * * *` + executes     |
-| Automation: `report_pdf`                            | Manual invoke (**Download PDF**)                  | Manual invoke (**Download PDF**)                                             | Executes                        |
-| `holding`                                           | R, C, U, D (incl. `statement` CSV/XLSX)           | R                                                                            | R, U                            |
-| `report`                                            | R, D (no C/U)                                     | R                                                                            | R, C, U                         |
-| `portfolio_settings`                                | R (`default` + `currency`), C, U, D               | R (`currency` output ONLY — `base_currency` only)                            | R                               |
-| `report_subscription`                               | R, C, D                                           | R (self only), C (self verdict), D (self verdict: `errors.own_subscription`) | R                               |
-| `sys_integration`, `sys_envoy`, `sys_envoy_channel` | R                                                 | —                                                                            | R                               |
-| `sys_user`                                          | R                                                 | —                                                                            | —                               |
+The seed has two teams: **Portfolio owners** holds `portfolio_manage`, **Portfolio viewers** holds `portfolio_read`.
 
-### Database-Level Guardrails
+The database enforces the rules that hold for every writer: one line per instrument and currency, a loan's base value at
+zero or below, one report per date, one subscription per user.
 
-| Constraint / Guard     | Model / Location                   | Enforcement Rule                                       | Error Key                     |
-| ---------------------- | ---------------------------------- | ------------------------------------------------------ | ----------------------------- |
-| `holding_key`          | `holding` (DB UNIQUE + import_key) | Unique `(instrument, currency)`                        | `errors.duplicate_holding`    |
-| `loan_is_owed`         | `holding` (DB CHECK)               | `asset_class <> 'loan' OR value_base <= 0`             | `errors.loan_is_owed`         |
-| `one_per_day`          | `report` (DB UNIQUE)               | Unique `(for_date)`                                    | `errors.report_exists`        |
-| `one_per_user`         | `report_subscription` (DB UNIQUE)  | Unique `(user)`                                        | `errors.already_subscribed`   |
-| `own_subscription`     | `portfolio_read` policy verdict    | `actor.kind === 'member' && row.user === actor.id`     | `errors.own_subscription`     |
-| `settings_ambiguous`   | `portfolio_agent` preflight        | `portfolio_settings.rows.length <= 1`                  | `errors.settings_ambiguous`   |
-| `book_too_large`       | `portfolio_agent` preflight        | `holding.rows.length <= 200`                           | `errors.book_too_large`       |
-| `too_many_subscribers` | `portfolio_agent` preflight        | `report_subscription.rows.length <= 1000`              | `errors.too_many_subscribers` |
-| `report_not_filed`     | `portfolio_agent` post-upsert      | `answer.kind === 'committed' && written !== undefined` | `errors.report_not_filed`     |
+## 7. Where the code is
 
-### Quote provenance
+### Workspace
 
-New calculations store an optional `quote_basis` with the chart source, quote currency, base currency and provider observation time when supplied. A close and its timestamp share an index even with trailing gaps. The provider time takes precedence over the calculation date in the statement comparison. A cached value from a different known base is ineligible. Historical rows retain their original calculation time and carry no invented market timestamp.
+| File                     | Holds                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------- |
+| `src/+workspace.ts`      | Time zone, locale, languages (`en`, `zh`), default currency, the two apps, PDF conversion   |
+| `norbital.template.json` | Template name, description, counts and tags for the gallery                                 |
+| `src/i18n/+messages.ts`  | English text; `+zh.messages.ts` is the Chinese                                              |
+| `src/agent/+agent.md`    | The brief Norbius reads; [`AGENTS.md`](../src/agent/AGENTS.md) is the one for coding agents |
+
+There are no custom fields and no custom integrations.
+
+### Models (`src/data/model/`)
+
+| Folder                 | Files                                                                                                                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `holding/`             | `+model.ts`; `valuation.ts` (totals worked out on save); `+statement.sync.ts` (CSV/XLSX import and export); `+representation.svelte` (a line: entered figures, then what the agent found) |
+| `report/`              | `+model.ts`; `+representation.svelte` (the report page and its PDF)                                                                                                                       |
+| `portfolio_settings/`  | `+model.ts`; `+representation.svelte` (book settings and delivery channel in one Save)                                                                                                    |
+| `report_subscription/` | `+model.ts`                                                                                                                                                                               |
+
+### Automations (`src/automation/`)
+
+| File                             | Starts                                           | Does                                                 |
+| -------------------------------- | ------------------------------------------------ | ---------------------------------------------------- |
+| `+portfolio_agent.automation.ts` | Daily at 08:00 workspace time, or **Run report** | Prices, researches, files and sends the day's report |
+| `+report_pdf.automation.ts`      | **Download PDF** on a report                     | Prints the report                                    |
+
+`portfolio_agent` takes `send` (default `true`); `false` files the report without sending it to subscribers.
+
+### Apps (`src/app/`)
+
+| Page                                  | Shows                                                                                               |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `portfolio/+dashboard.page.svelte`    | The latest report's totals, 90-report trend, shares, P&L and calls; **Open report**, **Run report** |
+| `portfolio/+holdings.page.svelte`     | The book; statement import, template and export; **Run report**                                     |
+| `portfolio/+reports.page.svelte`      | Every report; **Subscribe** / **Unsubscribe**; **Run report**                                       |
+| `configuration/+settings.page.svelte` | **Book and report** and **Subscribers** tabs                                                        |
+
+Each app's `+app.ts` also names the controls a Norbius walkthrough may point at (`landmarks`).
+
+### Shared code (`src/lib/portfolio/`)
+
+| File         | Holds                                                                                            |
+| ------------ | ------------------------------------------------------------------------------------------------ |
+| `market.ts`  | Feed addresses, rate, quote and headline readers, signals, browser search, sources and citations |
+| `book.ts`    | A line's value and cost in base, and the book's totals, allocation and exposure                  |
+| `channel.ts` | Whether a chat account is connected                                                              |
+
+### Access, seeds, tests and migrations
+
+| Path                         | Holds                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------- |
+| `src/access_control/policy/` | `portfolio_manage`, `portfolio_read`, `portfolio_automation`                            |
+| `seed/public/sys_team.json`  | The two starting teams                                                                  |
+| `seed/test/holding.json`     | The four-line book the tests load                                                       |
+| `seed/+seeder.ts`            | Names the demo's external data; none of it is in this repository                        |
+| `tests/market.test.ts`       | Feed readers, signals, citations, valuation                                             |
+| `tests/research.test.ts`     | Browser search and its fallback                                                         |
+| `tests/portfolio.test.ts`    | Access, totals, import, whole runs, warnings, PDF and delivery                          |
+| `migrations/`                | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json` |

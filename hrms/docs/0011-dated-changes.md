@@ -1,6 +1,6 @@
 # Dated changes, edited in place
 
-How a value that changes by date is stored, read and written, for a person, a company and a law. Accepted by the owner on 2026-11-13 and built; [section 0 of the architecture](0001-hrms-calculation-architecture.md#0-the-design-is-fixed) carries its wording. The law's own rules are in [the architecture](0001-hrms-calculation-architecture.md#3-the-law-by-date), each model's fields and write checks in [the model specification](0002-model-specification.md), and what a write does to a paid period in [corrections and integrity](0007-corrections-and-integrity.md).
+How a value that changes by date is stored, read and written, for a person, a company and a law. It is part of the owner's fixed design ([section 0 of the architecture](0001-hrms-calculation-architecture.md#0-the-design-is-fixed)). The law's own rules are in [the architecture](0001-hrms-calculation-architecture.md#3-the-law-by-date), each model's fields and write checks in [the model specification](0002-model-specification.md), and what a write does to a paid period in [corrections and integrity](0007-corrections-and-integrity.md).
 
 ## 1. The concept
 

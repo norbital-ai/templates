@@ -1,53 +1,53 @@
-# HRMS Technical Documentation
+# HRMS — Technical Documentation
 
-![HRMS application](screenshots/application.webp)
+For developers and HR administrators working on the `norbital-hr` template. The [README](../README.md)
+([中文](../README.zh.md)) describes what the workspace does for its users.
 
-> **Fixed design notice:** Read [Section 0 of the architecture](0001-hrms-calculation-architecture.md#0-the-design-is-fixed) first. That section is the owner's fixed design. The source tree (`src/`) is the final authority for every model, rule, automation, and policy.
+> **The design is fixed.** Read [section 0 of the architecture](0001-hrms-calculation-architecture.md#0-the-design-is-fixed)
+> before changing anything here. It is the owner's design, and it wins over every other document.
 
-## Document Index
+## Read in this order
 
-| Document                                                                             | Coverage                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [0012 — Inner Mechanisms & Architecture Diagrams](0012-inner-mechanisms-diagrams.md) | 18 pure-ASCII diagrams tracing system topology, 31-model ER ownership, dated patch folding, payroll batch admission & sealing, linear subtotal chain & statutory DAG, cross-period amendments & post-cutoff unpaid-leave carrier replay, append-only ledger & entitlement sync, stints/exits/loans, kiosk biometrics & attendance matching, registered rules/effects, statutory research & filing, state machines, exports, and RBAC matrix, plus a verified source inventory. |
-| [0001 — HRMS Calculation Architecture](0001-hrms-calculation-architecture.md)        | Fixed design (Section 0), single-owner boundaries, dated jurisdiction law, catalogues, engine pipeline, append-only ledger, rules and effects, automations, roles, and screen structure.                                                                                                                                                                                                                                                                                       |
-| [0014 — Leave Entitlements](0014-leave-entitlements.md)                              | How each leave figure is worked out (bands, first-year shares, part-timers, carry, leave a birth or other event opens, use-by lapses), when the sync runs and wakes itself, how a leave request is checked, what the balance shows, and why it is right on any day.                                                                                                                                                                                                            |
-| [0008 — Core Mechanisms Walkthrough](0008-mechanisms-walkthrough.md)                 | End-to-end worked example from company setup and employment terms through payroll runs, salary listing/bank exports, corrections, and employee exit.                                                                                                                                                                                                                                                                                                                           |
-| [0013 — Holidays](0013-holidays.md)                                                  | HR's procedure for the holiday calendar, holidays on rest and off days (five- and six-day weeks), holiday work, days off in lieu, personal holidays, and correcting a holiday; what has no home today.                                                                                                                                                                                                                                                                         |
-| [0007 — Corrections and Integrity](0007-corrections-and-integrity.md)                | Correcting a paid period at its source record, historical balance unwinding, employment period resolution, and append-only ledger invariants.                                                                                                                                                                                                                                                                                                                                  |
-| [0011 — Dated Changes](0011-dated-changes.md)                                        | Plain fields, self-dated records, and dated change rows; the patch fold (`dated.ts`); "Always so" vs. "Changes from date" editing semantics.                                                                                                                                                                                                                                                                                                                                   |
-| [0002 — Model Specification](0002-model-specification.md)                            | Data model fields, write rules, validation guards, and the deterministic calculation expression context.                                                                                                                                                                                                                                                                                                                                                                       |
-| [0003 — Jurisdiction Seed Specification](0003-jurisdiction-seed-specification.md)    | Structure and authoring rules for jurisdiction law baselines and dated statutory changes in the public seed.                                                                                                                                                                                                                                                                                                                                                                   |
-| [Transfer Semantics](transfer-semantics.md)                                          | Employment stints, intra- and cross-jurisdiction transfers, continuous/cumulative service, loan carry/transfer/settlement, and exit reconciliation.                                                                                                                                                                                                                                                                                                                            |
-| [0009 — Statutory Coverage in the Seed](0009-statutory-coverage.md)                  | Summary of statutory rules, catalogues, thresholds, and verification notes across all nine seeded jurisdictions (`CN`, `ID`, `JP`, `MY`, `PH`, `SG`, `TH`, `TW`, `VN`).                                                                                                                                                                                                                                                                                                        |
+| Document                                                            | Read it for                                                                                          |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [0001 Architecture](0001-hrms-calculation-architecture.md)          | The fixed design, the records, the dated law, the engine, the ledger, automations, roles and screens |
+| [0008 Core mechanisms, run through](0008-mechanisms-walkthrough.md) | One invented employee from hire to exit: what HR does and what the system writes                     |
 
-## Developer Quickstart
+## Look up
 
-Run all workspace checks and builds from this template directory (`templates/hrms`):
+| Document                                                                        | Read it for                                                                           |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [0011 Dated changes](0011-dated-changes.md)                                     | How a value that changes by date is stored, read and edited                           |
+| [0007 Corrections and integrity](0007-corrections-and-integrity.md)             | Correcting a paid period, what the system refuses, and what must always hold          |
+| [Transfer semantics](transfer-semantics.md)                                     | Transfers, rehires, service, loans and exits                                          |
+| [0014 Leave entitlements](0014-leave-entitlements.md)                           | How each leave figure is worked out, when, and how a request is checked               |
+| [0013 Holidays](0013-holidays.md)                                               | HR's procedure for calendars, substitutes, holiday work and days in lieu              |
+| [0002 Model specification](0002-model-specification.md)                         | Every model's fields and write rules, and what an expression may read                 |
+| [0003 Jurisdiction seed specification](0003-jurisdiction-seed-specification.md) | How to author a country's law                                                         |
+| [0009 Statutory coverage](0009-statutory-coverage.md)                           | What each of the nine seeded laws holds, what is not enforced, and how it is verified |
+| [0012 Inner mechanisms](0012-inner-mechanisms-diagrams.md)                      | Step-by-step diagrams of the code, for changing it                                    |
+| [Coding-agent map](../src/agent/AGENTS.md)                                      | Where the source is                                                                   |
+| [Norbius brief](../src/agent/+agent.md)                                         | What the workspace assistant is told                                                  |
+
+## Run it
+
+From this template's directory. Installing reads `@norbital-ai/*` from GitHub Packages, which needs a `NODE_AUTH_TOKEN` with
+`read:packages`.
 
 ```bash
-bun install --frozen-lockfile
-bunx fuselage check   # declarations, schema history, policies, and types
-bun run test      # standalone mechanism and edge-case tests (`fuselage test`)
-bunx fuselage build   # compiles `.norbital/` and writes the release artifact
+bun install --frozen-lockfile   # install the locked dependencies
+bunx fuselage check             # declarations, schema history, rules and types
+bun run test                    # mechanism tests
+bunx fuselage build             # write .norbital/ and the release artifact
 ```
 
-Additional helper scripts in `package.json`:
+`bun run dev` rebuilds while you edit.
 
-- `bun run dev` (`fuselage dev`) — starts the local Fuselage compiler watcher.
-- `bun run format` — formats the template with Prettier.
+## Seeds, tests and migrations
 
-### Schema Migrations
-
-Schema changes generate editable SQL migrations under `migrations/` and replay-check against a scratch database during `fuselage build`. Commit the SQL migration files, `migrations/snapshot.json`, `migrations/migrations.lock.json`, and generated `migrations/physical.json` together. `.norbital/` is generated build output and is never committed.
-
-### Seed Data
-
-- **Public base (`seed/public/jurisdiction/<CODE>/`):** Holds the complete baseline law on 1 December 2025 plus enacted dated changes since for nine jurisdictions (`CN`, `ID`, `JP`, `MY`, `PH`, `SG`, `TH`, `TW`, `VN`): catalogues, subtotal chains, registered rules, and registered effects. `fuselage build` packages these into the release's `base` pack.
-- **Test fixtures (`seed/test/`):** Synthetic fixtures used exclusively by `fuselage test` to verify calculation and governance mechanisms without certifying live statutory values.
-- **Demo seeder (`seed/+seeder.ts`):** Loads optional private demo records into demo environments via `fuselage seed`. Demo rows never enter a built release.
-
-## Reference Screenshots & Workspace Guides
-
-- Reference UI captures under `docs/screenshots/`: [Application](screenshots/application.webp), [Settings](screenshots/settings.webp), [Statutory Parameters](screenshots/parameters.webp), [Leave Entry](screenshots/leave-entry.webp), and [Workspace Overview](screenshots/workspace-overview.webp). All screenshot names and identifiers are illustrative.
-- Business overview: [English README](../README.md) · [简体中文 README](../README.zh.md)
-- Agent guidance: workspace operator brief [`src/agent/+agent.md`](../src/agent/+agent.md) · coding agent instructions [`src/agent/AGENTS.md`](../src/agent/AGENTS.md)
+- **Public law** is in `seed/public/jurisdiction/<CODE>/` for `CN`, `ID`, `JP`, `MY`, `PH`, `SG`, `TH`, `TW` and `VN`: the whole
+  law on 1 December 2025, then each dated change. It ships in the release.
+- **Tests** use invented laws in `seed/test/`. They prove that the engine applies a rule, and never that a seeded rate is the
+  law. `HR_SEED` replays a random test; `HR_DAYS`, `HR_STEPS` and `HR_PEOPLE` lengthen the ones that read them.
+- **Migrations:** after a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
+  `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.

@@ -1,13 +1,13 @@
 # 0012 — Inner Mechanisms & Architecture Diagrams
 
-Visual reference for every runtime, data, calculation, ledger, attendance, compliance, and access-control mechanism in the HRMS workspace.
+How the code carries out each mechanism, step by step, for an engineer changing it. Read [the architecture](0001-hrms-calculation-architecture.md) first for what the parts are.
 
-> **Fixed design notice:** Read [Section 0 of the architecture](0001-hrms-calculation-architecture.md#0-the-design-is-fixed) first. That section is the owner's fixed design and governs every mechanism documented here. Every model, field, state, service module, and formula below is verified directly against `src/`.
+> **Fixed design notice:** Read [Section 0 of the architecture](0001-hrms-calculation-architecture.md#0-the-design-is-fixed) first. That section is the owner's fixed design and governs every mechanism here.
 
 ## Contents
 
 1. [System Topology & Runtime Architecture](#1-system-topology--runtime-architecture)
-2. [Data Model & Ownership ER Diagram (31 Models)](#2-data-model--ownership-er-diagram-31-models)
+2. [Data Model & Ownership ER Diagram](#2-data-model--ownership-er-diagram)
 3. [Dated Resolution & Patch Fold (`dated.ts`)](#3-dated-resolution--patch-fold-datedts)
 4. [Payroll Run Admission, Batch Loading & Atomic Sealing](#4-payroll-run-admission-batch-loading--atomic-sealing)
 5. [Linear Subtotal Chain, Rate Basis & Statutory Dependency DAG](#5-linear-subtotal-chain-rate-basis--statutory-dependency-dag)
@@ -16,14 +16,13 @@ Visual reference for every runtime, data, calculation, ledger, attendance, compl
 8. [Employment Stints, Transfers, Exit Settlement & Loan Recovery](#8-employment-stints-transfers-exit-settlement--loan-recovery)
 9. [Kiosk Biometrics, Attendance Matching & Roster Validation](#9-kiosk-biometrics-attendance-matching--roster-validation)
 10. [Registered Rules, Effects & Statutory Research / Filing Pipeline](#10-registered-rules-effects--statutory-research--filing-pipeline)
-11. [State Machines, Locks, Exports & Access-Control Matrix](#11-state-machines-locks-exports--access-control-matrix)
-12. [Verified Source Inventory](#12-verified-source-inventory)
+11. [State Machines, Locks, Approvals & Exports](#11-state-machines-locks-approvals--exports)
 
 ---
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **10 apps**, **31 models**, **3 custom fields**, **9 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
+The workspace comprises **10 apps**, **33 models**, **3 custom fields**, **9 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
@@ -43,7 +42,7 @@ The workspace comprises **10 apps**, **31 models**, **3 custom fields**, **9 aut
 |                    see their own company's schedule, team leader changes held for approval)  |
 |                                                                                              |
 |  [Employee Self-Service: src/app/hr_employee/]                                               |
-|   +-- self_service (work calendar, leave/claim requests, loans, docs, payslips, face enroll) |
+|   +-- self_service (own profile, bank, documents, face enrolment, yearly confirmation, tax)  |
 |                                                                                              |
 |  [Attendance Kiosk Shell: src/app/attendance/  (shell: 'kiosk', policies: ['kiosk'])]        |
 |   +-- clock        (720p camera -> Human WebGL/WASM + MiniFASNet ONNX -> cosine match ->     |
@@ -58,14 +57,14 @@ The workspace comprises **10 apps**, **31 models**, **3 custom fields**, **9 aut
                                                |       Overtime Report (.xlsx)
                                                v
 +==============================================================================================+
-|                      FUSELAGE HOST ENGINE & MODEL LAYER (31 MODELS)                          |
+|                      FUSELAGE HOST ENGINE & MODEL LAYER (33 MODELS)                          |
 +==============================================================================================+
-|  Access Control (11 seeded teams, 12 policies; one-step requestReview manager review)        |
+|  Access Control (11 seeded teams, 13 policies; one-step requestReview manager review)        |
 |  Model Transforms & Effects (src/data/model/**/service/)                                     |
 |   +-- Dated Fold (lib/dated.ts)          : law.ts, company.ts, person.ts                     |
 |   +-- Payroll Engine (payroll_run/svc)   : run_loader -> amended -> run_calc -> engine       |
 |   +-- Single Ledger Writer (balance/svc) : core, entitlement, guards, postings, sync         |
-|   +-- Rules & Effects (jurisdiction/svc) : configuration, expressions, registrations, taps   |
+|   +-- Rules & Effects (jurisdiction/svc) : configuration, expressions, registrations         |
 |   +-- Attendance & Loans                 : attendance, time_evidence, warnings, loan_sched   |
 +======================+===============================================+=======================+
                        |                                               |
@@ -88,7 +87,7 @@ The workspace comprises **10 apps**, **31 models**, **3 custom fields**, **9 aut
 
 ---
 
-## 2. Data Model & Ownership ER Diagram (31 Models)
+## 2. Data Model & Ownership ER Diagram
 
 Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly one owner: nothing copies law rates onto contracts or derives balances outside `employee_balance`.
 
@@ -165,7 +164,7 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
                                +---------------------+   | catalog_code, from..to     |
   +-----------------------+    |   workplace_case_   |   +----------------------------+
   |  loan_catalog_entry   |    |    catalog_entry    |
-  | quantity, recovered   |    | kind, severity,     |   [PAYROLL & DUTIES (4 models)]
+  | quantity, recovered   |    | kind, severity,     |   [PAYROLL & DUTIES (6 models)]
   | (sum), repay_period   |    | opened_on, inputs   |   +----------------------------+
   +----------+------------+    | LOCKED when run_id! |   |        payroll_run         |
              | cascade         +---------------------+   | run_number (seq), kind,    |
@@ -185,12 +184,14 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
   * Every `payroll_run_id` seal reference uses `on_delete: 'set_null'` so deleting an
     UNPAID run releases every sealed entry, slot, repayment, case, roster, and amendment.
   * `entity_hr_controller` (entity_id, user_id UNIQUE; cascade) assigns a company to an Entity HR Controller.
+  * `tax_filing` keeps each generated version of a yearly return under its `obligation`;
+    `tax_certificate` is one person's statement from it (filing_id, employee_id UNIQUE).
 ```
 
 **Custom fields (3):**
 
 - `bank` (`src/data/custom_field/bank/`): `{ bank_name, bank_code, bank_account_number, bank_account_name }`; requires non-blank `bank_name` and `bank_account_number`. Used on `entity.bank` and `employee_profile.bank`.
-- `reads` (`src/data/custom_field/reads/`): declarative batch read specification (`READS_SHAPE`) for registered rules and effects; requires `limit >= 1` per layer.
+- `reads` (`src/data/custom_field/reads/`): what a registered rule or effect reads before it runs: one layer per model, with its `where`, `fields` and `limit`.
 - `references` (`src/data/custom_field/references/`): legal instrument citations (`REFERENCES_SHAPE`); requires non-blank `title` and `http(s)://` URL when present.
 
 ---
@@ -243,7 +244,7 @@ Jurisdiction law (`jurisdiction_change`), company methods/parameters (`entity_ch
                   notice_period) produce no reach and trigger zero pay amendments.
 ```
 
-**Caching inside one invocation (`law.ts`):** `lawsWith` / `lawsAt` caches fetched laws per `ctx.query` reader in a `WeakMap<Reader, Map<code, Deferred<Laws>>>`. Concurrent callers share the in-flight `Deferred`; each stretch between two change dates folds once (`${code}/${appliedCount}`).
+**Caching inside one invocation (`law.ts`):** `lawsWith` / `lawsAt` caches fetched laws per `ctx.query` reader in a `WeakMap<Reader, Map<code, Deferred<Laws>>>`. Concurrent callers share the in-flight `Deferred`; each stretch between two change dates folds once.
 
 ---
 
@@ -267,15 +268,15 @@ Creating a `payroll_run` calculates every payslip, validates every guard, seals 
       * Derive cycle window via `cycleOf(schedule, period)`
       * ON_CYCLE guards:
           - cycleStarted(cycle, today) must hold (`cycle.from <= today`)
-          - No run (ON_CYCLE or OFF_CYCLE) of this pay_group is still `UNPAID` (R15)
+          - No run (ON_CYCLE or OFF_CYCLE) of this pay_group is still `UNPAID`
           - No later ON_CYCLE period already exists for this pay_group
           - No salary_coverage overlap with another ON_CYCLE run of this pay_group
           - pay_date = payDateOf(schedule, period) (business_day adjusted)
           - attendance = attendanceOf(schedule, cycle) (cutoff-aware window)
       * OFF_CYCLE guards:
-          - Must name EITHER `pays` (adhoc/claim) XOR `carries` (open pay_amendment) — never both (R16)
+          - Must name EITHER `pays` (adhoc/claim) XOR `carries` (open pay_amendment) — never both
           - Named items must be unsealed / amendments must still be open
-          - If `carries`: no run (ON_CYCLE or OFF_CYCLE) of this pay_group is still `UNPAID` (R15)
+          - If `carries`: no run (ON_CYCLE or OFF_CYCLE) of this pay_group is still `UNPAID`
           - Refuses carrying any `pay_amendment` with `entry.period > row.period`
           - Batch `payroll_run.create` rejects cross-run link or employee overlap
           - pay_date = ctx.today; attendance = cycle
@@ -502,8 +503,8 @@ Paid payslips are immutable forever. Every correction happens in place on the so
       | a) Reconstruct historical balance `accountsAt(employee, P)`:                      |
       |      today's balance                                                              |
       |      - reverse paid payslips (and their carried postings) with order >= P or      |
-      |        run_number > P.run_number, EXCEPT same-month standalone OFF_CYCLE        |
-      |        payouts when P is the last ON_CYCLE of its paidMonth (R17 cap/tier)      |
+      |        run_number > P.run_number, EXCEPT same-month standalone OFF_CYCLE          |
+      |        payouts when P is the last ON_CYCLE of its paidMonth (cap/tier)            |
       |      - reverse non-payslip ledger rows (leave/claim/adhoc) with effective_on > P  |
       |      + apply carried postings already computed by THIS run for periods < P        |
       | b) `sliceOf(span, law(P.payDate), P)` unseals entries belonging to P:             |
@@ -601,7 +602,7 @@ Paid payslips are immutable forever. Every correction happens in place on the so
         -> claim/<code>/<P>/used           params/dependant/profile/     (limit, MONEY)
         (capped at claimLeft)              work_event/law/entity_chg/  * Period & source
       * adhoc_catalog_entry                run PAID/late closed-win      `manual:<id>` derived
-        -> lookup.accounts[]             * Batches: SYNC_BATCH=200       by transform; balance
+        -> lookup.accounts[]             * Batches: SYNC_BATCH=40        by transform; balance
       * payroll_run (payslips)             settle() chunks of 50         updates in same write
         -> pay/<subt>/<Y|M>/total        * Posts leave/*/entitled,     * Immutable; fix via
         -> statutory/<c.p>/<Y|M>/paid      leave/*/carried,              opposite row
@@ -827,8 +828,8 @@ An `employment` is one continuous stint of one person with one legal entity (`no
                    skipping entries still holding `$approval != null`.
                  * Bulk-reads declared `reads` once -> evaluates `condition` -> `effects` ->
                    writes deduplicated `obligation.import { rows, on_conflict: 'keep' }`
-                   keyed by `occurrence_key` (safe to replay; run-level payslip delivery duties
-                   emit 1 entity-level obligation per paid run with `limit: 1` key lookup).
+                   keyed by `occurrence_key` (safe to replay; a run raises one company task per
+                   duty, found by a `limit: 1` key lookup).
 ```
 
 ```text
@@ -899,7 +900,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 
 ---
 
-## 11. State Machines, Locks, Exports & Access-Control Matrix
+## 11. State Machines, Locks, Approvals & Exports
 
 ### State Machines & Lock Constraints
 
@@ -935,7 +936,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 ### Manager Review Approval Flow (`requestReview` in `grants.ts`)
 
 ```text
-  A person asks for their own leave_catalog_entry or claim_catalog_entry (an employee in self-service, or HR
+  A person asks for their own leave_catalog_entry or claim_catalog_entry (a holder of `requester`, or HR
   keying its own; HR keying someone else's writes directly)
           |
           v  Policy verdict verifies the stint is the requester's own -> `requestReview(ctx, ...)`
@@ -974,28 +975,9 @@ An `employment` is one continuous stint of one person with one legal entity (`no
         Reject restores checkpoint; requester alone may withdraw.
 ```
 
-### Access-Control Authority Matrix (`src/access_control/policy/`, `seed/public/sys_team.json`)
+### Who holds what
 
-Teams are `sys_team` rows an administrator edits; these are the seeded ones. A flow's approvers and a notice's readers are the teams holding the named policy.
-
-| Seeded team id          | Display Name            | Policies                           | Apps                                   | Key Grants & Boundaries                                                                                                                                                                                                            |
-| ----------------------- | ----------------------- | ---------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `employee`              | Employee                | `employee`                         | `hr_employee`                          | Read and maintain only the linked profile. Annual confirmation, bank and document changes and face enrolment. Suspended enrolments stay suspended.                                                                                 |
-| `supervisor`            | Supervisor              | `employee`, `supervisor`           | `hr_employee`, `work`                  | Employee access and schedule review in current non-confidential companies. Reports to HR Manager.                                                                                                                                  |
-| `production_manager`    | Production Manager      | `employee`, `supervisor`           | `hr_employee`, `work`                  | Same as Supervisor. Reviews schedule requests from Team Leader.                                                                                                                                                                    |
-| `manager`               | L1 Manager              | `employee`, `manager`              | `hr_controller`, `hr_employee`, `work` | Read-only across all entities, including confidential payroll and obligations. Can edit their own profile. No approvals or automated job starts.                                                                                   |
-| `team_leader`           | Team Leader             | `employee`, `team_leader`          | `hr_employee`, `work`                  | Employee grants + `SCHEDULE_READ_GRANTS`; `roster_entry` create/update/delete of own-company days, held via `scheduleReview`; a day a payroll run priced is refused (`errors.roster_day_priced`).                                  |
-| `hr_controller`         | HQ Payroll HR           | `employee`, `hr_controller`        | `hr_controller`, `hr_employee`, `work` | Own profile maintenance, HR operations for non-confidential companies, law configuration, ledger adjustments, statutory research and annual reminders within scope. Cross-company personnel jobs require the HR manager.           |
-| `manager_hr_controller` | Manager (HR Controller) | `employee`, `hr_controller`        | `hr_controller`, `hr_employee`, `work` | Same as HQ Payroll HR.                                                                                                                                                                                                             |
-| `entity_hr_controller`  | Entity HR Controller    | `employee`, `entity_hr_controller` | `hr_controller`, `hr_employee`, `work` | Only explicitly assigned companies, including confidential companies if assigned. Cannot create companies, change laws or grant assignments.                                                                                       |
-| `hr_manager`            | HR Manager              | `hr_manager`                       | `hr_controller`, `hr_employee`, `work` | `READ_ALL`, `HR_OPERATIONS`, `CONFIGURATION`, every company, loan create, starts `PAYROLL_STARTS`, decides the HR controllers' `requestReview` + `superseded_by` override. No manual `ledger_entry.create`.                        |
-| `senior_management`     | Senior Management       | `senior_management`                | None                                   | Retired policy with no grants.                                                                                                                                                                                                     |
-| `attendance_kiosk`      | Attendance Kiosk        | `kiosk`                            | `attendance`                           | `kiosk` named outputs only (faces, stints, terms, companies, shifts, holidays, leave and roster days of non-confidential companies); `roster_entry` punch create/update for non-confidential companies' stints; no face enrolment. |
-| _(system)_              | —                       | `payroll_execution`                | —                                      | Held only by `ledger`, `registered_effects`, `late_notice`, `annual_particulars_notice`, `contract_renewal`, `payroll_run_cleanup`. Sole direct writer of `employee_balance` & system `ledger_entry`.                              |
-| _(system)_              | —                       | `configuration_execution`          | —                                      | Only statutory research and filing. Limited company details, law and sources, draft changes for pending findings, and web search. No payroll or employee access.                                                                   |
-| _(system)_              | —                       | `invitation_profile_automation`    | —                                      | Held only by `invitation_profile`. Links/creates `employee_profile` (`user_id`, `invitation_id`) when `sys_user` accepts an internal `sys_invitation`.                                                                             |
-
-Leave and claim submission requires a separate `requester` grant. No seeded team holds it.
+The seeded teams, their policies and apps are in [the architecture](0001-hrms-calculation-architecture.md#9-roles-and-approvals), and the policy each automation holds is in [its automations](0001-hrms-calculation-architecture.md#8-automations).
 
 **Rate limits (`src/+workspace.ts`):** All member policies allow `act: '600/min'`, `read: '600/min'`, `agent: '100/h'`. All automation policies allow `act: '600/min'`, `read: '600/min'`.
 
@@ -1035,23 +1017,3 @@ Leave and claim submission requires a separate `requester` grant. No seeded team
     (`src/lib/ui/workbook/entry_import.svelte.ts`):
       Work board, Leave, Claims, Ad Hoc, Loans, Repayments, Cases.
 ```
-
----
-
-## 12. Verified Source Inventory
-
-- **Models (31):**
-  - Person & Employment (7): `employee_profile`, `dependant`, `employee_balance`, `ledger_entry`, `employment`, `contract_terms`, `statutory_parameters`
-  - Legal Entity & Plans (7): `entity`, `entity_change`, `entity_hr_controller`, `pay_group`, `holiday`, `shift_pattern`, `shift_definition`
-  - Dated Entries & Events (9): `leave_catalog_entry`, `leave_catalog_entry_day`, `claim_catalog_entry`, `adhoc_catalog_entry`, `loan_catalog_entry`, `loan_catalog_entry_repayment`, `workplace_case_catalog_entry`, `roster_entry`, `work_event`
-  - Jurisdiction & Research (4): `jurisdiction`, `jurisdiction_change`, `statutory_finding`, `statutory_source`
-  - Payroll & Compliance (4): `payroll_run`, `payslip`, `pay_amendment`, `obligation`
-    _(Total: 7 + 7 + 9 + 4 + 4 = 31 models.)_
-- **Custom Fields (3):** `bank`, `reads`, `references`
-- **Apps (10):** `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}` (7 apps in 1 group), `work` (1), `hr_employee` (1), `attendance` (1 kiosk shell)
-- **Automations (9):** `annual_particulars_notice`, `contract_renewal`, `invitation_profile`, `late_notice`, `ledger`, `payroll_run_cleanup`, `registered_effects`, `statutory_filing`, `statutory_research`
-- **File Syncs (2):** `payroll_run.metro_bank`, `payroll_run.ocbc_fast`
-- **Seeded teams (11, `seed/public/sys_team.json`):** `employee`, `supervisor`, `manager`, `senior_management`, `hr_controller`, `hr_manager`, `manager_hr_controller`, `production_manager`, `team_leader`, `entity_hr_controller`, `attendance_kiosk`
-- **Policies (13):** `employee`, `requester`, `supervisor`, `manager`, `team_leader`, `hr_controller`, `entity_hr_controller`, `hr_manager`, `senior_management`, `kiosk`, `payroll_execution`, `configuration_execution`, `invitation_profile_automation`
-- **Public Seed Jurisdictions (9):** `CN`, `ID`, `JP`, `MY`, `PH`, `SG`, `TH`, `TW`, `VN` (under `seed/public/jurisdiction/<CODE>/`, seeded from 2025-12-01 with enacted dated changes)
-- **Shared UI & Service Primitives:** `src/lib/ui/events/event_page.svelte` (`cases` and `work_events` pages; `entries` renders tabbed `leave_tab`, `claims_tab`, `adhoc_tab`, `loans_tab`), `src/lib/ui/person/catalog_entry_shell.svelte` & `scoped_employment_field.svelte` (catalog entry forms), `src/data/model/payroll_run/service/exports/xlsx_sheet.ts` (shared workbook pagination/styling/download, invoked from both the Payroll runs table and an open run's payslips table), `src/data/model/jurisdiction/service/params/shared.ts` (shared catalog param schema combinators)
