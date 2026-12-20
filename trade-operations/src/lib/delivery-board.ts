@@ -27,7 +27,10 @@ export type BoardItem = {
 	readonly orderNumber: string;
 	readonly orderId: Id<'orders'> | null;
 	readonly side: 'out' | 'in';
-	/** In the stock's unit; `null` where it cannot be read in it. */
+	/**
+	 * In the stock's unit; `null` where it cannot be read in it. From today on, what it takes from the balance on its day:
+	 * goods reserved for a delivery left the balance when they were reserved.
+	 */
 	readonly quantity: BigDecimal.BigDecimal | null;
 	readonly state: ItemState;
 };
@@ -80,7 +83,11 @@ export const boardDays = (
 		quantity: inUnit(line.openQty, line.unit),
 		state: stateOf(risks.get(line.lineId)?.reasons[0])
 	});
-	for (const { day, line } of [...deliveries, ...arrivals]) on(day, open(line));
+	for (const { day, line, rest } of deliveries) {
+		const item = open(line);
+		on(day, item.quantity === null ? item : { ...item, quantity: rest });
+	}
+	for (const { day, line } of arrivals) on(day, open(line));
 	// a past day the reader may read the orders of has told these already
 	for (const { line } of uncounted) if (!told.has(line.lineId)) on(line.date ?? today, open(line));
 	return days;

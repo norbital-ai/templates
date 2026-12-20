@@ -168,6 +168,7 @@
 		after={balance(on)}
 		affected={rows?.filter(({ outcome }) => outcome === 'none' || outcome === 'part').length ??
 			null}
+		past
 	/>
 	<Table
 		{ctx}

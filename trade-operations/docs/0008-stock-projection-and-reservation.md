@@ -129,8 +129,8 @@ An OK row names what it leans on: stock, or a PO.
 ```
 
 - **Before today it is Kingdee's stock of that day, by its books.** There is nothing to project: whatever was shipped or
-  received is in that figure. What was planned for a past day, and what became of it, are facts too: the timeline shows
-  them under that day. An order that is still not fulfilled is listed as overdue.
+  received is in that figure. What was planned for a past day, and what became of it, are facts too: the Delivery plan
+  shows them under that day. An order that is still not fulfilled is listed as overdue.
 - **The date written on a document decides its day, as in Kingdee's books.** A DO dated 3 January and audited on 5
   January left on the 3rd. Kingdee lets a document be audited days or weeks after its date, and its own month-end books
   go by that date. Counted by the day of the audit instead, many past figures would be wrong.
@@ -738,30 +738,49 @@ The Warehouse's **Stock** tab shows what there is now, not what is to come: stoc
 with its picker for one region.
 
 Nobody gets a new right. A salesperson sees other people's deliveries through the `schedule` output: the order number,
-its salesperson, the product, the quantity, the date and the answer. The answers and the timeline are for a product over
+its salesperson, the product, the quantity, the date and the answer. The answers and the Delivery plan are for a product over
 all regions, as the projection is. Stock, Reserved and Available are shown region by region: on the Stock tab, one region
 at a time, and at the top of a product, all of them.
 
-**The Delivery plan** (`src/app/operations/trade/delivery-plan.svelte`). It has two parts and no more: the timeline, and
-the list of what might fail. Nothing in it adds the same deliveries up a second way.
+**The Delivery plan** (`src/app/operations/trade/delivery-board.svelte`). One board, and nothing beside it that adds
+the same deliveries up a second way. Products run down, days run across, every column the same width, before today and
+after it. Each cell is one product on one day: the balance that day leaves, and under it the orders planned for the day.
 
 ```text
-  ORDERS     Sales orders  |  Purchase orders  |  Delivery plan
+  Orders and balance by day   [At risk 3]             [Today]  [ < ]  23 Dec – 2 Feb  [ > ]
 
-  Timeline  |  At risk 5
+                         Before today · Kingdee's stock  |  From today · projection
+  product                  Sun 3     Mon 4      Tue 5    |  Today 6     Thu 7     Fri 8
+  -------------------------------------------------------+----------------------------------
+  RESIN                      130       100        100    |      10        -50       -50
+    2 at risk · 100 MT              2 orders -30 +20     | 1 order -30  1 order -60
+  ABS                         35        35         25    |      25         25       -15
+    1 at risk · 25 MT  1 order _-10_       1 order -10   |                         1 order -40
 
-  order    risk                             product     date    quantity
-  ---------------------------------------------------------------------
-  P        Shortage 50 MT until 25 Jan      RESIN      7 Jan       60 MT
-  S        Shortage 15 MT until 10 Jan      ABS        8 Jan       40 MT
-           No warehouse
-  K        Overdue delivery                 ABS        3 Jan       10 MT
-  PO 109   Overdue purchase                 RESIN      4 Jan       20 MT
-  PO 110   No delivery date                 RESIN          —       15 MT
+  top figure: the balance at the end of the day     under it: the orders planned for the day, and what they move
+  _-10_  planned for a past day and not all of it fulfilled (red and underlined on the screen)
 ```
 
-**At risk** holds one row for each order line that something is wrong with, and nothing that is fine
-(`src/lib/delivery-risks.ts`):
+- **The top figure** is the balance at the end of that day. Before today it is Kingdee's stock, by the date on each
+  document. From today on it is the projection: stock that is not reserved, with every purchase due by then, less every
+  delivery due by then. Below zero the product is short by that much, and the figure is red.
+- **The line under it** says how many orders are planned for the day and what they move: a minus goes out, a plus comes
+  in. Its colour is the worst of them: red and underlined, short or missed; amber and underlined, a detail is missing;
+  grey, done; struck through, closed before all of it moved.
+- **From today on the figures add up.** Each day leaves what the day before left, less what goes out, plus what comes
+  in. A delivery counts only what is not reserved for it: its reserved goods left the balance when they were reserved.
+  Before today they need not add up: the balance is what Kingdee held, and the line is what was planned, which may have
+  moved on another day or not at all.
+- **The product column** stays in place while the days scroll. It names the product, its code, its stock now and, in
+  red, how many of its order lines are at risk.
+- **At risk** counts the order lines something is wrong with (below). Pressed, the board keeps only the products with
+  one. A notice's link opens it pressed.
+- **The axis opens on today**, with the last three days before it in sight (one on a phone) and 14 of them a scroll
+  away. Further back or ahead is picked as a range of up to 92 days, or stepped with the arrows; **Today** comes back.
+- It lists the products that something is planned for, what runs short first. The others have only their stock, which
+  is in the Warehouse.
+
+A line is **at risk** when (`src/lib/delivery-risks.ts`):
 
 | Risk             | When                                                                                            | What puts it right                                           |
 | ---------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -770,44 +789,18 @@ the list of what might fail. Nothing in it adds the same deliveries up a second 
 | Overdue purchase | Its date has passed and it has not arrived                                                      | Audit the receipt, give it a new date, or close it           |
 | Missing details  | No date, no warehouse, not audited, a product not known here, or a quantity that cannot be read | Fill it in                                                   |
 
-The most urgent come first, in that order: shortages from the soonest, what is overdue from the latest to become so.
-The list narrows to one risk, and to any dates, picked from one day to another or by day, week or month. A row with no
-date shows on every date. A row opens its order; another person's opens the product. A salesperson sees their own.
-Buyers and managers see everyone's.
+**A click on a day** opens the product on that day, with five figures over its orders:
 
-**Timeline** is the projection itself, on one axis of days that runs through today. Products run down, days run across,
-every column the same width.
+| The day        | Its five figures                                                                        |
+| -------------- | --------------------------------------------------------------------------------------- |
+| Today or later | Balance before, Going out, Coming in, Balance after, Orders affected (short from it on) |
+| Before today   | Balance before, Balance after (Kingdee's), Planned out, Planned in, Not fulfilled       |
 
-```text
-  Timeline  |  At risk 5                 [Today]  [ < ]  23 Dec to 2 Feb  [ > ]
-
-                             Before today · Kingdee's stock | From today · projection
-  product                      Sun 3    Mon 4     Tue 5     |  TODAY 6     Thu 7     Fri 8
-  ----------------------------------------------------------+------------------------------
-  RESIN                          130      100       100     |       10       -50       -50
-    100 MT · 60 MT reserved               -30 _+20_                -30       -60
-  ABS                             35       35        25     |       25        25       -15
-    25 MT                       _-10_              -10                                 -40
-
-  top figure: the balance at the end of the day      under it: what was or is planned for the day
-  _-10_  planned for a past day and not all of it fulfilled (red and underlined on the screen)
-```
-
-- **The top figure** is the balance at the end of that day. Before today it is Kingdee's stock, by the date on each
-  document. From today on it is the projection: stock that is not reserved, with every purchase due by then, less every
-  delivery due by then. Below zero the product is short by that much, and the cell is red.
-- **The figure under it** is what is planned for that day: a minus goes out, a plus comes in. On a past day it says as
-  well what came of it: done, missed (red), or closed before all of it moved (struck through).
-- **The axis opens on today**, with the last three days before it in sight (one on a phone) and 14 of them a scroll
-  away. Further back or ahead is picked as a range of up to 92 days, or stepped with the arrows; **Today** comes back.
-- A click on a day opens the product on it: on a past day every order planned for it, fulfilled or not and when its
-  goods moved; on a later day the rows of the projection.
-- It lists the products that something is planned for, what runs short first. The others have only their stock, which
-  is in the Warehouse.
-- A past day lists the orders the reader may open. Kingdee's stock of the day is for everyone.
+On a past day each order planned for it says whether it was fulfilled and when its goods moved. A past day lists the
+orders the reader may open; Kingdee's stock of the day is for everyone.
 
 **A product: where goods are managed** (`src/app/operations/warehouse/stock-forecast-drawer.svelte`). It is the sheet
-that opens from the Stock tab and the timeline, in two tabs. **Outlook** has the four figures, one line for each region
+that opens from the Stock tab and the Delivery plan, in two tabs. **Outlook** has the four figures, one line for each region
 the product is in, the chart of both running totals and what to buy. **Sales and purchases** has the rows by day, each
 with its status. This is what P's salesperson sees:
 
@@ -831,9 +824,8 @@ with its status. This is what P's salesperson sees:
 - Each button shows the same Impact view before it is sent, wherever the change starts.
 - Picking a day on the chart shows that day's rows.
 
-**On a phone.** The same tabs. What is at risk is a list of cards: order, risk, product and date. The timeline keeps its
-product column and shows a few days at a time, with one past day in sight; the others are a swipe away. A product is the
-same two tabs.
+**On a phone.** The same board: it keeps its product column and shows a few days at a time, with one past day in
+sight; the others are a swipe away. A product is the same two tabs.
 
 **What a salesperson sees of other people's orders.** The answer is only right if every order is counted, so the
 calculation always runs over all of them, for everyone. What is shown of somebody else's delivery is less: its order

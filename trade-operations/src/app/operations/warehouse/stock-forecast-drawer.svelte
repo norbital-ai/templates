@@ -562,9 +562,11 @@
 			<DayTotals
 				{ctx}
 				{unit}
-				before={balance(addDays(nextDay, -1))}
+				before={nextDay === today
+					? leftBy(projection, today) && BigDecimal.subtract(projection.stock, projection.reserved)
+					: balance(addDays(nextDay, -1))}
 				out={BigDecimal.sumAll(
-					projection.deliveries.flatMap((one) => (one.day === nextDay ? [one.open] : []))
+					projection.deliveries.flatMap((one) => (one.day === nextDay ? [one.rest] : []))
 				)}
 				in={BigDecimal.sumAll(
 					projection.arrivals.flatMap((one) => (one.day === nextDay ? [one.quantity] : []))

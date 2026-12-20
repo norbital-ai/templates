@@ -4,7 +4,7 @@ import { BigDecimal } from 'effect';
 import { boardDays, sumDay, type BoardItem } from '../src/lib/delivery-board.js';
 import { risksOf } from '../src/lib/delivery-risks.js';
 import type { PastLine } from '../src/lib/past-orders.js';
-import { project, type OpenLine } from '../src/lib/projection.js';
+import { leftBy, project, type OpenLine } from '../src/lib/projection.js';
 import { formatQty } from '../src/lib/quantities.js';
 import { fixtureId } from './test-runtime.js';
 
@@ -112,7 +112,8 @@ test('every order stands on its own day, past or ahead, with what came of it or 
 		['2027-01-05', ['came +20 done', 'dropped -9 closed']],
 		// an order that names no day counts today
 		['2027-01-06', ['undated -5 incomplete']],
-		['2027-01-20', ['kept -60 planned', 'too-much -500 short', 'bought +150 planned']],
+		// a delivery takes from the balance on its day only what was not reserved for it
+		['2027-01-20', ['kept -0 planned', 'too-much -500 short', 'bought +150 planned']],
 		['2027-01-21', ['waiting -1 short']]
 	]);
 	// every open order once, and marked wherever it is at risk
@@ -136,9 +137,21 @@ test('a day sums to its orders, what goes out and comes in, and how the worst of
 	};
 	expect(sum('2027-01-04')).toEqual([2, '37', '0', 'late']);
 	expect(sum('2027-01-05')).toEqual([2, '9', '20', 'closed']);
-	expect(sum('2027-01-20')).toEqual([3, '560', '150', 'short']);
+	expect(sum('2027-01-20')).toEqual([3, '500', '150', 'short']);
 	expect(sum('2027-01-07')).toBeNull();
 	// one order with the product on two lines is one order
 	const [line] = days.get(PlainDate.unsafe('2027-01-21')) ?? [];
 	expect(line && sumDay([line, { ...line, id: 'second' }])).toMatchObject({ orders: 1 });
+});
+
+test('from today on, each day leaves what the day before left, less what goes out, plus what comes in', () => {
+	// today starts from the stock that is not reserved
+	let left = BigDecimal.subtract(projection.stock, projection.reserved);
+	expect(projection.steps.length).toBeGreaterThan(2);
+	for (const { day } of projection.steps) {
+		const of = sumDay(days.get(day));
+		if (of) left = BigDecimal.sum(BigDecimal.subtract(left, of.out), of.in);
+		const step = leftBy(projection, day);
+		expect(step && formatQty(left), day).toBe(step && formatQty(step));
+	}
 });
