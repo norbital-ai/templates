@@ -1738,6 +1738,57 @@
 			"key": "text",
 			"record_label": "record.email"
 		},
+		"sys_memory": {
+			"fields": {
+				"created_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				},
+				"owner": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"revision": {
+					"default": 1,
+					"kind": "int"
+				},
+				"saved_by": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"text": {
+					"kind": "text",
+					"max": 2000
+				},
+				"title": {
+					"kind": "text",
+					"max": 120
+				},
+				"updated_at": {
+					"default": {
+						"var": "now"
+					},
+					"kind": "instant"
+				}
+			},
+			"key": "uuid",
+			"record_label": "record.title",
+			"unique": [
+				{
+					"fields": [
+						"owner",
+						"title"
+					],
+					"name": "title"
+				}
+			]
+		},
 		"sys_message": {
 			"check": {
 				"delivery_status_outbound": {
