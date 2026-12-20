@@ -6,7 +6,6 @@ import { sourceOrder, sourceTransaction, sync } from './synced-kit.js';
 import {
 	deliveredByLine,
 	fulfillmentLines,
-	transactionSummary,
 	orderDeliveries,
 	orderFulfillmentTotals
 } from '../src/data/model/orders/order-delivery.js';
@@ -28,7 +27,7 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 					transactions: {
 						output: 'logistics',
 						where,
-						fields: [...transactionSummary.logistics, 'credit_check', 'source_updated_at']
+						fields: ['reference', 'kind', 'status', 'credit_check', 'source_updated_at']
 					}
 				});
 				expect(result.order_lines.rows.map((r) => r.id)).toEqual([own.line]);
@@ -39,7 +38,7 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 				}
 				const finance = yield* t.as(t.member(['finance']));
 				const ledger = yield* finance.query({
-					transactions: { where, fields: transactionSummary.default }
+					transactions: { where, fields: ['issued_on', 'total'] }
 				});
 				expect(ledger.transactions.rows).toHaveLength(2);
 				expect(ledger.transactions.rows[0]).toMatchObject({

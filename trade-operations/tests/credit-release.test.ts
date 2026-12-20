@@ -89,9 +89,9 @@ const setup = Effect.fnUntraced(function* () {
 	const state: {
 		today: string;
 		observed: string;
-		creditEnabled?: string;
+		creditEnabled: string;
 		options: Json[];
-		orgOptions?: Json[];
+		orgOptions: Json[];
 		bills: MockBill[];
 		customers: MockCustomer[];
 		logs: MockLog[];
@@ -102,7 +102,9 @@ const setup = Effect.fnUntraced(function* () {
 	} = {
 		today: '2026-10-15',
 		observed: '2026-10-15T04:00:00.000Z',
+		creditEnabled: '1',
 		options: [{ mask: '83271', control_range: '3', control: 2 }],
+		orgOptions: [{ mask: '83271', control_range: '3', control: 3, credit_object: 1 }],
 		bills: [],
 		customers: [],
 		logs: [],
@@ -182,9 +184,9 @@ const setup = Effect.fnUntraced(function* () {
 					.reduce((max, b) => Math.max(max, Number(b.fid)), 0);
 				const entries = JSON.stringify({
 					today: state.today,
-					...(state.creditEnabled !== undefined ? { credit_enabled: state.creditEnabled } : {}),
-					options: state.orgOptions ?? [],
-					fields: state.orgOptions ? fields : [],
+					credit_enabled: state.creditEnabled,
+					options: state.orgOptions,
+					fields,
 					unaudited,
 					customers,
 					watched,
@@ -218,7 +220,7 @@ const setup = Effect.fnUntraced(function* () {
 				const watched = state.bills.filter((b) => watchedIds.has(b.fid));
 				const entries = JSON.stringify({
 					today: state.today,
-					...(state.creditEnabled !== undefined ? { credit_enabled: state.creditEnabled } : {}),
+					credit_enabled: state.creditEnabled,
 					options: state.options,
 					fields,
 					unaudited,
@@ -1610,7 +1612,8 @@ it.live(
 							.reduce((max, b) => Math.max(max, Number(b.fid)), 0);
 						const entries = JSON.stringify({
 							today: state.today,
-							options: [],
+							credit_enabled: '1',
+							options: [{ mask: '83271', control_range: '3', control: 3, credit_object: 1 }],
 							fields: [],
 							unaudited,
 							customers: state.customers,

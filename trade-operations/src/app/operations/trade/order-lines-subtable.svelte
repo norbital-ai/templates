@@ -1,7 +1,8 @@
 <script lang="ts" module>
 	import { id_of } from '@norbital-ai/fuselage';
 	import { BigDecimal, Option, Schema } from 'effect';
-	import { computeOpenQty } from '../../../lib/stock-on-hand.js';
+	import ProductLink from '../../../lib/ui/product-link.svelte';
+	import { computeOpenQty } from '../../../lib/quantities.js';
 
 	const InlinePackaging = Schema.NullOr(
 		Schema.Struct({
@@ -83,7 +84,6 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		format,
-		Icon,
 		label,
 		NestedTable,
 		open_record,
@@ -355,18 +355,7 @@
 </script>
 
 {#snippet productCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	<button
-		type="button"
-		title={line.product_name || undefined}
-		class="text-foreground hover:text-brand-text focus-visible:outline-ring inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-[3px] text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1"
-		onclick={(event) => {
-			event.stopPropagation();
-			open_record('products', line.product);
-		}}
-	>
-		<Icon name="lucide:link-2" class="text-muted-foreground size-3 shrink-0" />
-		<span class="min-w-0 truncate">{line.product_name || '—'}</span>
-	</button>
+	<ProductLink product={line.product} name={line.product_name} />
 {/snippet}
 
 {#snippet quantityCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
@@ -424,13 +413,9 @@
 	{#if !floor}
 		<span class="text-muted-foreground">—</span>
 	{:else if floor.status === 'no_currency'}
-		<span class="text-muted-foreground" title={ctx.t('component.floor_select_currency')}>
-			{ctx.t('component.floor_select_currency')}
-		</span>
+		<span class="text-muted-foreground" title={ctx.t('component.floor_select_currency')}> — </span>
 	{:else if floor.status === 'no_warehouse'}
-		<span class="text-muted-foreground" title={ctx.t('component.floor_select_warehouse')}>
-			{ctx.t('component.floor_select_warehouse')}
-		</span>
+		<span class="text-muted-foreground" title={ctx.t('component.floor_select_warehouse')}> — </span>
 	{:else if floor.status === 'missing'}
 		<span class="text-destructive font-medium">
 			{ctx.t('component.floor_status_missing')}

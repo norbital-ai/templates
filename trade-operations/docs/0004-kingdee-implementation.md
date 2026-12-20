@@ -116,6 +116,7 @@ salesperson's `kingdee_employee_id` and `kingdee_department_id` in `user_profile
 write toggles:
 
 - Manager approval in Norbital does not write to Kingdee. The subsequent explicit link writes a new SO or PO already audited. The connection checks the configured `approverId` (or the biller) against `dbo.t_User`. Purchasing requires matching verified purchase and write accounts. Audited PO lines are locked here.
+- `stockLocks` (bool, default `false`): keeps Kingdee's sales-order stock locks equal to the reservations here. The job takes off every such lock it did not make, so switch it on in one workspace only for each Kingdee database. Release the reservations before switching it off: what is locked then stays locked.
 - `directWriteCreditLimit` (bool, default `false`): writes [approved credit limits](0002-integration.md#limits-written-to-kingdee). The connection test checks its grants.
 
 An order's payment terms name a `settlements` row and the writer
@@ -282,26 +283,60 @@ actual signed net receivable (owed, or in credit), and the estimate leaves invoi
 
 ### Stock availability
 
-One calculation (`src/lib/stock-on-hand.ts`) feeds the Stock tab, its forecast and the check on every sales order save.
-The Stock tab shows one row per SKU and warehouse region (a warehouse without a region stands alone), the lowest first:
+One calculation, the projection (`src/lib/projection.ts`), feeds the Stock tab, each product's sheet, the Delivery plan on
+the Orders page (the timeline, and what is at risk), an order's own Impact tab, the reservation rules and the daily checks. It keeps nothing: it is worked
+out from the stock, the open order lines and what is reserved, so the same inputs always give the same answers.
 
-`On hand = Actual − sales due today and tomorrow + purchases due today and tomorrow`
+It starts today. A sale or a purchase whose date has passed is not counted, nor is what it had reserved: Kingdee's stock
+already holds what became of it. One that is still not fulfilled is listed as overdue under **At risk**
+(`src/lib/delivery-risks.ts`), and whoever it belongs to hears of it every morning, until it has a new date or is
+closed.
 
-- **Actual** is the region's lots as Kingdee last confirmed them.
-- A sale counts for what is still to ship, on its batch's date, from the moment it is saved. A purchase counts once it is
-  in Kingdee. An order Kingdee holds and the workspace does not counts from `source_stock_commitments`.
-- An order past its date counts nowhere. The tab lists it under **Needs clearing** until it ships or gets a new date.
+For each product, over all regions:
 
-A sales order save is refused (`errors.not_on_hand`) when, taken as a whole, it lowers On hand and leaves it below zero.
-Purchases and Kingdee's own changes are always taken. Each region covers its own sales. A purchase that names no warehouse
-covers a shortage in any region, and a sale that names none may take what is left in any. Nothing is refused before the
-first stock read, or where units do not convert.
+1. Take Kingdee's stock, less what is reserved.
+2. Walk the sales lines that still want goods by day, then by when they were placed. One with no date counts first, as
+   due today. Only the day counts: what arrives on a day can go out that day.
+3. Keep two running totals: the goods there by that day (step 1 and every purchase due by then) and the goods wanted so
+   far. What stays of the walk is one step for each day on which something moves; any day asked for is looked up there.
+4. A delivery is **OK** when the first total covers the second, and it names what it leans on: stock, or the purchase
+   that covers it. Otherwise it is **short** by the difference, at most its own quantity, until the purchase that covers
+   it.
 
-The forecast's past comes from `stock_balance_history`. Every read takes what is in stock now and walks back through the
-audited stock documents of the last month (receipts, deliveries, other issues and receipts, transfers between
-warehouses), so a day's closing is today's stock less everything that moved after it. Nearly half of the documents are
-checked after the day they are dated; one that arrives late corrects the days after its date. A document type whose
-direction has not been verified stops the read.
+A sale counts for what is still to ship from the moment it is saved, waiting for approval or not. A purchase counts once
+it is in Kingdee, and never without a date. An order Kingdee holds and the workspace does not counts from
+`source_stock_commitments`. A row that cannot be placed is never dropped in silence: a product the workspace does not
+know and a line of no quantity are listed under **To fix**, and a quantity in a unit that cannot be read leaves its whole
+product unknown.
+
+**Reserving.** `order_lines.reserved` keeps goods that are in stock now for a sales line, in the region its order ships
+from (its warehouse's group, or the warehouse itself). It counts while the line's batch is dated today or later.
+
+`Available = Kingdee's stock − reserved − due today and not reserved`, region by region.
+
+- A write may leave more reserved in a region than it found only out of what is Available there, with Kingdee's stock
+  read within **Max age of stock data**. A write that leaves no more (a Give, a Release) needs nothing Available.
+- Only the order's own salesperson lets go of what it reserves. A Release takes effect at once; a Reserve or a Give by a
+  salesperson goes to a manager, counts as it stands meanwhile, and must still fit Kingdee's stock when it is approved.
+- A reservation ends with what it rests on: goods that left on an audited DO come out of it first; a smaller quantity,
+  a closed line, an archived or ended order, a warehouse in another region and a new date on a batch whose date had passed let it go.
+- No order save is refused for stock. Purchases never count for a reservation.
+
+**In Kingdee.** Where the connection's `stockLocks` is on, `kingdee_stock_locks` writes each reservation as Kingdee's own stock lock (`t_LockStock` for the SO row,
+lot by lot, with the SO row's lock mark), the rows Kingdee's Lock function writes, and keeps them equal to the
+reservations. The Kingdee program then refuses the audit of a stock bill that would leave a lot below what is locked
+there. Nothing is added to Kingdee's database, and the database itself refuses nothing: the stop is in the Kingdee
+program.
+
+Before today there is no projection but the stock itself: `stock_balance_history` holds what Kingdee's books say was
+there at the end of each day, one row for each product, region and day on which it changed. Kingdee's books go by the date
+written on a document (`FDate`), not by the day it was audited (`FCheckDate`), and a document audited today may be dated
+weeks back. So a past day can change, and `src/integration/kingdee/stock-days.ts` works every day of the last 92 out anew
+at each read, every 15 minutes: the stock now, less every audited document dated after the day. A document added, dated
+back, undone or deleted since is in that sum by itself. Only the days that come out different are written, and an
+unchanged answer is not even sent (its fingerprint is compared in Kingdee's database). Stock and documents are read as
+one moment: if a row version moved meanwhile, the read is made again. A document type whose direction has not been
+verified stops it. A page shows a day once a read made after its end has completed (`knownThrough`).
 
 Set `stockAvailabilityAccount` to the verified database and recovery-fork identity on one ledger
 per account set. The connection test checks the open-order projection and account without loading
@@ -312,13 +347,13 @@ snapshot stores quantities per product and warehouse with the orders behind them
 poll keeps the previous snapshot.
 
 An order line's warehouse comes from its Trade Operations order (KIS order lines name none); an open order
-without one counts under no region. On hand is blank before the first stock read and where units disagree. **Stock as of**
-is highlighted once the last read is older than **Max age of stock data** (Data freshness on the Kingdee connection,
-default 30 minutes); the check keeps using that read. The two feeds publish on
+without one is counted for its product and cannot reserve. The figures are blank before the first stock read and where
+units disagree. **Stock as of** is highlighted once the last read is older than **Say that stock is out of date after** (Trade
+configuration → Reminders, default 30 minutes); from then nothing more is reserved until the next read. The two feeds publish on
 their own schedules. They provide an inventory estimate for planning and can differ while Kingdee
 posts a shipment and the next reads catch up.
 
-### FIFO purchase cost guidance
+### Stock cost under a pricing floor
 
 `stockLotCostAccount` opts one verified ledger per account set into a read of audited, non-cancelled
 purchase receipts. The query groups `ICStockBillEntry` type 1 receipts by item and batch and limits
@@ -327,17 +362,11 @@ quantity and amount, a valid business date and one purchase unit price across it
 receipt or mixed purchase prices leave that batch unpriced. The first purchase receipt supplies the
 batch date. The source sends the complete bounded result only when its fingerprint changes.
 
-Quote guidance combines matching SKU lines before picking batches from the selected warehouse.
-It consumes the oldest batch date first, with batch number as a deterministic same-date tie-breaker. Missing or
-stale evidence, insufficient physical stock, unit mismatch and incompatible currency withhold the
-estimate. Configuration, Finance and Commercial Managers can read the purchase basis. Sales still
-uses published floors. The calculation remains advisory and leaves stock, approvals and agreement
-documents independent of the estimate.
-
-This is a purchase-cost estimate from on-hand batches. An outbound booked amount can differ
-from receipt price. The booked delivery cost remains the realized source
-amount. Kingdee's transfer chronology, valuation layers and eligible warehouse scope still need a
-restored account-set tie-out before treating the estimate as a statement of source FIFO valuation.
+A proposed pricing floor is compared with the weighted average cost of the stock that remains
+(`averageLotCost`): each lot's own cost, or its purchase price where Kingdee gives none. A lot without either, an
+incompatible unit or another currency withholds the average. Configuration, Finance and Commercial Managers can read
+the purchase basis. The comparison is advisory: it changes no stock, approval or document, and an outbound booked
+amount can differ from the receipt price.
 
 ### Link budget and geographic latency
 

@@ -24,12 +24,14 @@ export default app({
 				upload: {
 					label: 'app.trade_configuration.guide_upload',
 					model: 'pricing_floors',
-					access: 'create'
+					access: 'create',
+					toolbar: 'monthly_price_book'
 				}
 			}
 		},
 		commission: { title: 'section.commission', icon: 'lucide:percent' },
 		logistics: { title: 'section.brand_logistics', icon: 'lucide:truck' },
-		profiles: { title: 'section.profiles', icon: 'lucide:id-card' }
+		profiles: { title: 'section.profiles', icon: 'lucide:id-card' },
+		reminders: { title: 'section.reminders', icon: 'lucide:bell-ring' }
 	}
 });

@@ -19,7 +19,8 @@ import {
 	logisticsParty,
 	resolveOrderLogisticsHandlers
 } from '../../../lib/logistics.js';
-import { checkOnHand } from '../../../lib/stock-on-hand.js';
+import { reservedGone } from '../../../lib/reservation.js';
+import { regionKeyOf } from '../../../lib/quantities.js';
 import { commissionRule, commissionRuleFields } from '../../../lib/commission-expressions.js';
 import {
 	orderMapping,
@@ -29,13 +30,12 @@ import {
 import {
 	model,
 	msg,
-	type EffectCtx,
 	type Id,
 	type Row,
 	type StoredRow,
 	type WriteCtx
 } from '@norbital-ai/fuselage';
-import { BigDecimal, Effect } from 'effect';
+import { Effect } from 'effect';
 import {
 	floorFor,
 	floorNetInUnit,
@@ -185,6 +185,16 @@ function defaultPlaces(
 	};
 }
 
+/** The carried write that lets go of what these lines reserve. */
+const released = (lines: readonly Pick<StoredRow<'order_lines'>, 'id' | 'revision'>[]) => ({
+	order_lines: {
+		update: lines.map(({ id, revision }) => ({
+			target: { id, revision },
+			set: { reserved: '0.000' }
+		}))
+	}
+});
+
 export default model('orders', {
 	description: 'models.orders.description',
 	record_label: 'record.number',
@@ -217,6 +227,11 @@ export default model('orders', {
 			kind: 'bool',
 			computed: 'archived || coalesce(json_text(kingdee, "status"), "") == "void"'
 		},
+		/** Saved in Kingdee and not audited there: it wants goods, and no DO can ship it yet. */
+		unaudited: {
+			kind: 'bool',
+			computed: 'coalesce(json_text(kingdee, "status"), "") == "draft"'
+		},
 		ordered_on: {
 			kind: 'date',
 			default: { var: 'today' }
@@ -244,8 +259,8 @@ export default model('orders', {
 		payment_method: { kind: 'enum', values: ['wire_transfer', 'acceptance_bill'], optional: true },
 		// one of the party's contacts: its name, phone and email print on the documents
 		buyer_contact: { kind: 'ref', to: 'contacts', optional: true },
-		// the buyer's own reference for this order (需方合同号)
-		customer_po_no: { kind: 'text', optional: true },
+		// the buyer's own reference for this order (需方合同号); Kingdee keeps 100 characters of it
+		customer_po_no: { kind: 'text', optional: true, max: 100 },
 		delivery_address: { kind: 'text', optional: true },
 		// the seller's own logistics staff; it prints in the contract's signature block
 		logistics_handler: {
@@ -257,8 +272,7 @@ export default model('orders', {
 		// printed at the bottom of contracts above the signing block
 		contract_remarks: {
 			kind: 'text',
-			optional: true,
-			was: 'notes'
+			optional: true
 		},
 		// internal remarks written by Norbius when keying in an order and a detail cannot map to a structured field; never printed
 		ai_remarks: {
@@ -408,6 +422,7 @@ export default model('orders', {
 				'tax_rate',
 				'packaging',
 				'purchase_order_no',
+				'reserved',
 				'print_values',
 				'line_key',
 				'source_entry_id'
@@ -415,7 +430,12 @@ export default model('orders', {
 		},
 		filled: { fields: ['ledger'], lines: { fields: ['unit_price', 'tax_rate'] } },
 		transform: function* (changes, ctx) {
-			if (ctx.approving) return changes.map(({ set }) => set);
+			if (ctx.approving) {
+				// what the order's lines reserve must still be in Kingdee's stock in their regions
+				const gone = yield* reservedGone(ctx, { orders: changes.map(({ after }) => after.id) });
+				if (gone) return yield* ctx.refuse('errors.reserve_stock_gone', gone);
+				return changes.map(({ set }) => set);
+			}
 			// the Kingdee read brings an SO created there in as it stands
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
 				return changes.map(({ set }) => set);
@@ -627,11 +647,17 @@ export default model('orders', {
 				'tax_rate',
 				'packaging',
 				'purchase_order_no',
+				'reserved',
 				'print_values'
 			]
 		},
 		transform: function* (changes, ctx) {
-			if (ctx.approving) return changes.map(({ set }) => set);
+			if (ctx.approving) {
+				// what the order's lines reserve must still be in Kingdee's stock in their regions
+				const gone = yield* reservedGone(ctx, { orders: changes.map(({ after }) => after.id) });
+				if (gone) return yield* ctx.refuse('errors.reserve_stock_gone', gone);
+				return changes.map(({ set }) => set);
+			}
 			// the Kingdee read writes what the SO holds; the guarded status automation mirrors explicit Kingdee status transitions
 			if (
 				ctx.actor.kind === 'system' &&
@@ -647,12 +673,12 @@ export default model('orders', {
 				)
 			)
 				return yield* ctx.refuse('errors.evidence_sealed');
-			// a remark or archive change reads no party or warehouse; an order brought back counts its lines again
+			// a remark or archive change reads no party or warehouse; an archived order lets go of what its lines reserve
 			const priced = changes.filter(({ set }) => !metadataOnly(set));
 			const ids = [
 				...new Set([
 					...priced.map((c) => c.before.id),
-					...changes.filter(({ set }) => set.archived === false).map((c) => c.before.id)
+					...changes.filter(({ set }) => set.archived === true).map((c) => c.before.id)
 				])
 			];
 			const movedOwnerIds = [
@@ -747,6 +773,7 @@ export default model('orders', {
 								'unit_price',
 								'shipped_quantity',
 								'line_closed',
+								'reserved',
 								'discount_pct',
 								'tax_rate'
 							]
@@ -853,8 +880,8 @@ export default model('orders', {
 				products.rows.filter((row) => row.active).map((row) => row.id)
 			);
 			const transformed = [];
-			// sales whose goods would come from another region, or that come back from the archive
-			const restocked: Parameters<typeof checkOnHand>[1][number][] = [];
+			// lines whose reservation ends with this save: their order is archived
+			const letGo: (typeof lines.rows)[number][] = [];
 			for (const [rowIndex, { before: old, set: input, after }] of changes.entries()) {
 				if (
 					input.kingdee !== undefined ||
@@ -888,10 +915,7 @@ export default model('orders', {
 					return yield* ctx.refuse('errors.order_archived');
 				if (input.archived === true && !metadata) return yield* ctx.refuse('errors.order_archived');
 				if (metadata) {
-					if (old.archived && input.archived === false && old.direction === 'sales')
-						restocked.push(
-							...(byOrder.get(old.id) ?? []).map(({ product }) => ({ product, row: rowIndex }))
-						);
+					if (input.archived === true) letGo.push(...(byOrder.get(old.id) ?? []));
 					transformed.push(input);
 					continue;
 				}
@@ -954,8 +978,9 @@ export default model('orders', {
 				if (own.some((line) => line.group && dropped.has(line.group) && !leaving.has(line.id)))
 					return yield* ctx.refuse('errors.group_has_lines', { row: rowIndex });
 				const movedWarehouse = after.warehouse !== old.warehouse;
-				if (movedWarehouse && old.direction === 'sales')
-					restocked.push(...own.map(({ product }) => ({ product, row: rowIndex })));
+				// an order that ships from another region lets go of what its lines reserve
+				const regionOf = (id: typeof old.warehouse) => regionKeyOf(id ? byWarehouse.get(id) : null);
+				const movedRegion = movedWarehouse && regionOf(after.warehouse) !== regionOf(old.warehouse);
 				const movedParty = after.party !== old.party;
 				const movedTerms = after.payment_terms !== old.payment_terms;
 				const movedTradeKind = old.trade.kind !== after.trade.kind;
@@ -1011,7 +1036,10 @@ export default model('orders', {
 											.filter((l) => !input.lines?.update?.some((u) => u.target.id === l.id))
 											.map((l) => ({
 												target: { id: l.id, revision: l.revision },
-												set: { quantity: l.quantity }
+												set: {
+													quantity: l.quantity,
+													...(movedRegion && Number(l.reserved) > 0 ? { reserved: '0.000' } : {})
+												}
 											}))
 									]
 								}
@@ -1109,15 +1137,63 @@ export default model('orders', {
 					commission: commissionRule(rules.rows, old.currency, old.ordered_on)
 				});
 			}
-			if (restocked.length > 0 && ctx.actor.kind !== 'system') {
-				const refusal = yield* checkOnHand(ctx, restocked);
-				if (refusal)
-					return yield* ctx.refuse('errors.not_on_hand', { field: 'warehouse', ...refusal });
-			}
-			return transformed;
+			const holding = letGo.filter((line) => Number(line.reserved) > 0);
+			return holding.length > 0 ? { sets: transformed, with: released(holding) } : transformed;
 		},
 		effect: function* (changes, ctx) {
 			if (ctx.event.kind !== 'write') return;
+			// what was done to a salesperson's order is told to them at once: its reservations ended with it
+			const done = changes.flatMap(({ before, after }) => [
+				...(after.direction === 'sales' &&
+				kingdeeEnded(after) &&
+				!kingdeeEnded(before) &&
+				!(ctx.actor.kind === 'member' && ctx.actor.id === before.owner)
+					? [
+							{
+								to: [{ user: before.owner }],
+								title: msg('notifications.kingdee.ended_title', { number: after.number }),
+								description: 'notifications.kingdee.ended_body' as const,
+								link: { model: 'orders' as const, id: after.id },
+								once: `order:ended:${after.id}`
+							}
+						]
+					: []),
+				...(after.owner !== before.owner && ctx.actor.kind === 'system' && 'sync' in ctx.actor.by
+					? [
+							{
+								to: [{ user: before.owner }],
+								title: msg('notifications.kingdee.reassigned_title', { number: after.number }),
+								description: msg('notifications.kingdee.reassigned_body', {
+									owner: after.owner_name ?? ''
+								}),
+								link: { model: 'orders' as const, id: after.id },
+								once: `order:reassigned:${after.id}:${after.owner}`
+							}
+						]
+					: [])
+			]);
+			if (done.length > 0) yield* ctx.notify(done);
+			// an order voided or closed in Kingdee lets go of what its lines reserve; a sync writes only its own model,
+			// so this follows its write
+			const ended = changes.flatMap(({ before, after }) =>
+				kingdeeEnded(after) && !kingdeeEnded(before) ? [after.id] : []
+			);
+			if (ended.length > 0) {
+				const { order_lines: holding } = yield* ctx.query({
+					order_lines: {
+						where: { order: { in: ended }, reserved: { gt: '0' } },
+						fields: ['revision'],
+						limit: 10_000
+					}
+				});
+				if (holding.rows.length > 0)
+					yield* ctx.act({
+						'order_lines.update': holding.rows.map(({ id, revision }) => ({
+							target: { id, revision },
+							set: { reserved: '0' }
+						}))
+					});
+			}
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
 			const linkedSales = changes.filter(
 				({ before, after }) =>

@@ -16,7 +16,7 @@ import {
 	type ReadRequestBase,
 	type Row
 } from '@norbital-ai/fuselage';
-import { floorFor, floorNetInUnit, hash, unitRatio } from './commercial.js';
+import { floorFor, floorNetInUnit, unitRatio } from './commercial.js';
 import { commercialSalesFields, salesOrigin } from './sales-fact-fields.js';
 import { earliestReceivablesCutoff } from './receivables.js';
 import { earliestPayablesCutoff } from './payables.js';
@@ -1264,9 +1264,6 @@ export const recentReceivablesRead = {
 		limit: 64
 	}
 } as const;
-export type RecentReceivablesRow = ReadAnswer<
-	typeof recentReceivablesRead
->['source_receivables']['rows'][number];
 
 type Shard = {
 	readonly source: { readonly id: Id<'sys_integration'> } | null;
@@ -2764,24 +2761,7 @@ export const readPayablesAgingAt = <E>(
 			relatedKeys.add(`${party.source}:${party.external_code}`);
 			relatedKeys.add(`${party.source}:${party.id}`);
 		}
-		const period = as_of.slice(0, 7);
-		const accruals: PayableAccrualSummary[] = heads.flatMap((head) => {
-			if (head.shard !== 0 || !head.source || !head.accruals) return [];
-			const found = head.accruals
-				.filter((item) => item.period <= period)
-				.toSorted((a, b) => b.period.localeCompare(a.period))[0];
-			return found
-				? [
-						{
-							ledger: head.source.id,
-							ledger_name: head.source.name,
-							currency: head.currency,
-							period: found.period,
-							amount: found.amount
-						}
-					]
-				: [];
-		});
+		const accruals = payableAccrualsFor(heads, as_of);
 		if (heads.length > 0 && !completeShards(heads))
 			return { heads, rows: null, accruals: [], relatedKeys, incomplete: true };
 		if (heads.length > 0 && beforeHistory) return { heads, rows: null, accruals, relatedKeys };

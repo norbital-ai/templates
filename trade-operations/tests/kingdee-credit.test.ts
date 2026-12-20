@@ -89,6 +89,7 @@ const setup = Effect.fnUntraced(function* () {
 				);
 			// as the SQL does: the payload travels only when its fingerprint differs from the caller's
 			const entries = JSON.stringify({
+				credit_enabled: '1',
 				options: state.options,
 				fields: state.fields,
 				customers: state.rows
@@ -379,7 +380,11 @@ it.live(
 					expect(String(op.arguments.stmt)).not.toContain("NOT LIKE '%[^0-9.]%'");
 					// the customer card's limit is the one Kingdee enforces, whatever an earlier write left elsewhere
 					expect(String(op.arguments.stmt)).not.toContain('ic.FAmount');
-					const entries = JSON.stringify({ customers: state.rows });
+					const entries = JSON.stringify({
+						credit_enabled: '1',
+						options: [{ mask: '83271', control_range: '3', control: 3, credit_object: 1 }],
+						customers: state.rows
+					});
 					const fingerprint = createHash('sha256').update(entries).digest('hex').toUpperCase();
 					const changed = fingerprint !== op.arguments.prior;
 					return Effect.succeed({

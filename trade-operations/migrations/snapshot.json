@@ -205,8 +205,11 @@
 					"kind": "enum",
 					"values": [
 						"reminder",
-						"clash_now",
-						"clash_coming",
+						"short",
+						"reserved_short",
+						"unplaced",
+						"unreadable",
+						"lock_off",
 						"old_stock",
 						"old_money"
 					]
@@ -1537,6 +1540,12 @@
 					"min": 0,
 					"scale": 3
 				},
+				"reserved": {
+					"default": 0,
+					"kind": "decimal",
+					"min": 0,
+					"scale": 3
+				},
 				"shipped_quantity": {
 					"kind": "decimal",
 					"optional": true,
@@ -1663,6 +1672,27 @@
 					},
 					"kind": "text"
 				},
+				"unaudited": {
+					"expr": {
+						"eq": [
+							{
+								"coalesce": [
+									{
+										"json_text": [
+											{
+												"field": "kingdee"
+											},
+											"status"
+										]
+									},
+									""
+								]
+							},
+							"draft"
+						]
+					},
+					"kind": "bool"
+				},
 				"voided": {
 					"expr": {
 						"or": [
@@ -1761,14 +1791,14 @@
 				},
 				"contract_remarks": {
 					"kind": "text",
-					"optional": true,
-					"was": "notes"
+					"optional": true
 				},
 				"currency": {
 					"kind": "currency"
 				},
 				"customer_po_no": {
 					"kind": "text",
+					"max": 100,
 					"optional": true
 				},
 				"delivery_address": {
@@ -3836,16 +3866,6 @@
 					"optional": true
 				}
 			},
-			"indexes": [
-				{
-					"on": [
-						"source",
-						"product",
-						"region_key",
-						"on_date"
-					]
-				}
-			],
 			"record_label": "record.region_key + ' · ' + string(record.on_date)",
 			"unique": [
 				{

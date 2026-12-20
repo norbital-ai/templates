@@ -1,0 +1,244 @@
+// What was in stock at the end of each day that has passed, by Kingdee's own documents.
+//
+// Kingdee's books go by the date written on a document, not by the day it was audited, and one audited today may be dated
+// weeks ago. So a day that has passed can still change. Each read works every day out anew: what is in stock now, less
+// every audited document dated after that day. Whatever was added, dated back, undone or deleted since the last read is in
+// that sum, and only the days that come out different are written. `.agent/rfcs/0008-proof.lean`, part 4, proves that a
+// day then says what Kingdee's books say of it.
+import {
+	PlainDate,
+	type Id,
+	type InstanceId,
+	type Json,
+	type SyncCtx
+} from '@norbital-ai/fuselage';
+import { BigDecimal, Effect, Option, Schema } from 'effect';
+import { addDays, fixedQty3, regionKeyOf } from '../../lib/quantities.js';
+import { momentStatement, readChangedSnapshot, snapshotFingerprint } from './changed-snapshot.js';
+import { kingdeeStockAvailabilityAccount } from './configuration.js';
+import { checked } from './order-source.js';
+import { SourceRowInvalid, SourceUnavailable, type DatabaseContext } from './polling.js';
+
+/** How far back a day is kept right. Kingdee closes a month within two, and takes no document dated in a closed one. */
+const PAST_DAYS = 92;
+const PAGE_ROWS = 999;
+const ZERO = BigDecimal.fromBigInt(0n);
+
+// What is in stock now (no `moved_on`), and what each audited document moved on the day it is dated: receipts (1, 10)
+// in, deliveries (21) and other issues (29) out, and a transfer (41) from one warehouse to another. A red document's
+// quantity is negative. A document of any other type that moves a quantity is named, never guessed at.
+const stockDays = momentStatement(`/* kingdee-stock-days */
+ SELECT TOP (10001) CONVERT(varchar(20),x.item) AS product_code,CONVERT(varchar(20),x.warehouse) AS warehouse_code,
+  u.FName AS unit,x.moved_on,MAX(x.other) AS other_type,
+  CONVERT(varchar(100),CONVERT(decimal(38,3),SUM(x.quantity))) AS quantity
+ FROM (
+  SELECT i.FItemID AS item,i.FStockID AS warehouse,CONVERT(varchar(10),NULL) AS moved_on,i.FQty AS quantity,CONVERT(int,NULL) AS other
+  FROM dbo.ICInventory i WHERE i.FQty<>0
+  UNION ALL
+  SELECT e.FItemID,s.warehouse,CONVERT(varchar(10),h.FDate,23),s.direction*e.FQty,
+   CASE WHEN h.FTranType IN (1,10,21,29,41) THEN NULL ELSE h.FTranType END
+  FROM dbo.ICStockBill h JOIN dbo.ICStockBillEntry e ON e.FInterID=h.FInterID
+  CROSS APPLY (
+   SELECT e.FDCStockID AS warehouse,CASE WHEN h.FTranType IN (21,29) THEN -1 ELSE 1 END AS direction
+   UNION ALL SELECT e.FSCStockID,-1 WHERE h.FTranType=41
+  ) s
+  WHERE h.FCancellation=0 AND h.FCheckerID>0 AND e.FQty<>0
+   AND h.FDate>=DATEADD(day,-${PAST_DAYS},CONVERT(date,GETDATE()))
+ ) x
+ LEFT JOIN dbo.t_ICItem d ON d.FItemID=x.item AND d.FDeleted=0
+ LEFT JOIN dbo.t_Item u ON u.FItemID=d.FUnitID AND u.FItemClassID=7
+ WHERE @probe=0
+ GROUP BY x.item,x.warehouse,u.FName,x.moved_on
+ ORDER BY x.item,x.warehouse,x.moved_on
+ FOR JSON PATH`);
+
+const day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
+const code = Schema.String.check(Schema.isPattern(/^[1-9]\d*$/));
+const payloadSchema = Schema.fromJsonString(
+	Schema.Array(
+		Schema.Struct({
+			product_code: code,
+			warehouse_code: code,
+			unit: Schema.optionalKey(Schema.String),
+			moved_on: Schema.optionalKey(day),
+			other_type: Schema.optionalKey(Schema.Number),
+			quantity: Schema.String.check(Schema.isPattern(/^-?\d+\.\d{3}$/))
+		})
+	)
+);
+/** What the last read found. It only spares a transfer: without it, or on a later day, everything is read. */
+const cursorSchema = Schema.Struct({
+	account: Schema.String,
+	day,
+	fingerprint: snapshotFingerprint
+});
+const invalid = (column: string, reason: string) => new SourceRowInvalid({ column, reason });
+
+/** Asks for no rows: it proves that the login may read the documents and the row versions. */
+export const testStockDays = (ctx: DatabaseContext, account: string) =>
+	readChangedSnapshot(ctx, stockDays, account, '', true);
+
+/** One product in one region, as Kingdee holds it now and as its days are written so far. */
+export type Pool = {
+	readonly now: BigDecimal.BigDecimal;
+	/** What each audited document moved, on the day it is dated; one dated ahead too. */
+	readonly moves: readonly { readonly on: string; readonly quantity: BigDecimal.BigDecimal }[];
+	/** What its days say already, by day; the latest before the first day asked too. */
+	readonly written: ReadonlyMap<string, string>;
+};
+/**
+ * The days of a pool that do not say yet what was in stock at their end. A day without a row says what the one before it
+ * says, so one that ended the same gets none.
+ */
+export function restatedDays(
+	{ now, moves, written }: Pool,
+	days: readonly PlainDate[]
+): readonly { readonly on_date: PlainDate; readonly closing_on_hand: string }[] {
+	const later = [...moves].sort((a, b) => a.on.localeCompare(b.on));
+	let left = now;
+	const closings = days.toReversed().map((on_date) => {
+		for (let move = later.at(-1); move && move.on > on_date; move = later.at(-1)) {
+			left = BigDecimal.subtract(left, move.quantity);
+			later.pop();
+		}
+		return { on_date, closing_on_hand: fixedQty3(left) };
+	});
+	const [first] = days;
+	let before = [...written]
+		.filter(([on]) => first !== undefined && on < first)
+		.sort()
+		.at(-1)?.[1];
+	return closings.reverse().filter(({ on_date, closing_on_hand }) => {
+		const says = written.get(on_date) ?? before;
+		before = closing_on_hand;
+		return says !== closing_on_hand;
+	});
+}
+
+/** Brings every day of the last months to what Kingdee's documents now say of it, product by product and region by region. */
+export const readStockDays = Effect.fnUntraced(function* (
+	instance: InstanceId<'kingdee'>,
+	cursor: Json | null,
+	ctx: SyncCtx<'kingdee'>
+) {
+	if (!ctx.configuration.stockAvailabilityAccount?.trim()) return { rows: [], cursor, more: false };
+	const account = kingdeeStockAvailabilityAccount(ctx.configuration);
+	if (account === null)
+		return yield* new SourceUnavailable({
+			reason: 'Stock availability requires a verified account identity'
+		});
+	const prior = Option.getOrNull(Schema.decodeUnknownOption(cursorSchema)(cursor));
+	if (prior && prior.account !== account)
+		return yield* invalid(
+			'$cursor',
+			'The verified stock account changed. Review its days before resetting.'
+		);
+	const current = yield* readChangedSnapshot(
+		ctx,
+		stockDays,
+		account,
+		prior?.day === ctx.today ? prior.fingerprint : ''
+	);
+	const payload = current.entries;
+	if (payload === null) return { rows: [], cursor, more: false };
+	const entries = yield* checked(() => Schema.decodeUnknownSync(payloadSchema)(payload));
+	if (entries.length > 10_000)
+		return yield* invalid('ICStockBillEntry', 'Closing stock exceeds its row bound');
+	const other = entries.find((entry) => entry.other_type !== undefined)?.other_type;
+	if (other !== undefined)
+		return yield* invalid(
+			'FTranType',
+			`Stock moved on a document of type ${other}, whose direction has not been verified`
+		);
+
+	const first = addDays(ctx.today, -PAST_DAYS);
+	const {
+		products,
+		warehouses,
+		stock_balance_history: latest
+	} = yield* ctx.query({
+		products: {
+			where: { source: { eq: instance } },
+			fields: ['external_code'],
+			limit: 10_000
+		},
+		warehouses: {
+			where: { source: { eq: instance } },
+			fields: ['external_code', 'group_code'],
+			limit: 10_000
+		},
+		stock_balance_history: {
+			where: { source: { eq: instance }, on_date: { lt: first } },
+			aggregate: { by: ['product', 'region_key'], max: ['on_date'] },
+			limit: 10_000
+		}
+	});
+	const latestDays = new Set(latest.rows.flatMap(({ max }) => max?.on_date ?? []));
+	const { stock_balance_history: stored } = yield* ctx.query({
+		stock_balance_history: {
+			where: {
+				source: { eq: instance },
+				or: [{ on_date: { gte: first } }, { on_date: { in: [...latestDays] } }]
+			},
+			fields: ['product', 'region_key', 'on_date', 'closing_on_hand', 'unit'],
+			limit: 10_000
+		}
+	});
+	const productByCode = new Map(products.rows.map((row) => [row.external_code, row.id]));
+	const regionByCode = new Map(warehouses.rows.map((row) => [row.external_code, regionKeyOf(row)]));
+	type Kept = {
+		readonly product: Id<'products'>;
+		readonly region_key: string;
+		unit: string | null;
+		now: BigDecimal.BigDecimal;
+		readonly moves: { readonly on: string; readonly quantity: BigDecimal.BigDecimal }[];
+		readonly written: Map<string, string>;
+	};
+	const pools = new Map<string, Kept>();
+	const poolOf = (product: Id<'products'>, region_key: string) => {
+		const key = JSON.stringify([product, region_key]);
+		const pool: Kept = pools.get(key) ?? {
+			product,
+			region_key,
+			unit: null,
+			now: ZERO,
+			moves: [],
+			written: new Map()
+		};
+		pools.set(key, pool);
+		return pool;
+	};
+	for (const row of stored.rows) {
+		const pool = poolOf(row.product, row.region_key);
+		pool.unit = row.unit;
+		pool.written.set(row.on_date, row.closing_on_hand);
+	}
+	for (const entry of entries) {
+		// a product or warehouse the masters have not brought yet has no row to show
+		const product = productByCode.get(entry.product_code);
+		const region = regionByCode.get(entry.warehouse_code);
+		if (!product || !region) continue;
+		const pool = poolOf(product, region);
+		const quantity = BigDecimal.fromStringUnsafe(entry.quantity);
+		pool.unit = entry.unit?.trim() || pool.unit;
+		if (entry.moved_on === undefined) pool.now = BigDecimal.sum(pool.now, quantity);
+		else pool.moves.push({ on: entry.moved_on, quantity });
+	}
+	const days = Array.from({ length: PAST_DAYS }, (_, index) => addDays(first, index));
+	const rows = [...pools.values()].flatMap((pool) =>
+		restatedDays(pool, days).map((closed) => ({
+			$id: JSON.stringify([pool.product, pool.region_key, closed.on_date]),
+			product: pool.product,
+			region_key: pool.region_key,
+			...closed,
+			unit: pool.unit
+		}))
+	);
+	// what does not fit is found again at the next page: what is written by then is right, and the rest comes out the same
+	const more = rows.length > PAGE_ROWS;
+	return {
+		rows: rows.slice(0, PAGE_ROWS),
+		cursor: more ? cursor : { account, day: ctx.today, fingerprint: current.fingerprint },
+		more
+	};
+});

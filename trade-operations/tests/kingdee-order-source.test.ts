@@ -43,6 +43,7 @@ const ownedLine = {
 	id: 'line-owned',
 	source_entry_id: null,
 	product_code: '5861',
+	quantity: '1',
 	product_name: 'Resin'
 };
 const owned = Effect.fnUntraced(function* (lines = [ownedLine]) {
@@ -90,12 +91,12 @@ test.effect(
 	'SO entries pair with bound lines first, then unbound lines in the order the writer sent them',
 	() =>
 		Effect.gen(function* () {
-			const entry = (number: string, item = '5861') => ({
+			const entry = (number: string, item = '5861', quantity = '1') => ({
 				entry: number,
 				detail: number,
 				item,
 				unit: 'kg',
-				quantity: '1',
+				quantity,
 				shipped_quantity: '0',
 				line_closed: false,
 				exclusive: '1',
@@ -106,15 +107,35 @@ test.effect(
 				total: '1'
 			});
 			const lines = [
-				{ id: 'b-added-second', source_entry_id: null, product_code: '5861' },
-				{ id: 'z-bound', source_entry_id: '3', product_code: '5861' },
-				{ id: 'a-added-first', source_entry_id: null, product_code: '5861' }
+				{ id: 'b-added-second', source_entry_id: null, product_code: '5861', quantity: '1' },
+				{ id: 'z-bound', source_entry_id: '3', product_code: '5861', quantity: '1' },
+				{ id: 'a-added-first', source_entry_id: null, product_code: '5861', quantity: '1' }
 			];
 			const pairs = pairLines(lines, [entry('3'), entry('8'), entry('9')]);
 			expect(pairs.get('3')?.id).toBe('z-bound');
 			expect(pairs.get('8')?.id).toBe('a-added-first');
 			expect(pairs.get('9')?.id).toBe('b-added-second');
 			expect(pairLines(lines, [entry('3'), entry('8', '9999')]).get('8')).toBeUndefined();
+
+			// Kingdee saved two lines and the answer was lost: what was done here since pairs none of them wrongly
+			const line = (id: string, quantity: string, product_code = '5861') => ({
+				id,
+				source_entry_id: null,
+				product_code,
+				quantity
+			});
+			const saved = [entry('1', '5861', '100'), entry('2', '5861', '7')];
+			const paired = (...local: ReturnType<typeof line>[]) =>
+				[...pairLines(local, saved)].map(([number, { id }]) => `${number} ${id}`).sort();
+			// another line was added, whatever its id
+			expect(paired(line('0-new', '3', '7001'), line('a', '100.000'), line('b', '7'))).toEqual([
+				'1 a',
+				'2 b'
+			]);
+			// the first was deleted: the second keeps its own entry
+			expect(paired(line('b', '7'))).toEqual(['2 b']);
+			// the first has another quantity now
+			expect(paired(line('a', '130'), line('b', '7'))).toEqual(['1 a', '2 b']);
 		})
 );
 
@@ -750,7 +771,8 @@ test.effect(
 					branchNo: '0',
 					maxWindowMinutes: 15,
 
-					directWriteCreditLimit: false
+					directWriteCreditLimit: false,
+					stockLocks: false
 				},
 				query: decodeQuery((spec: unknown, onBatch?: OnBatch) => {
 					crossings += 1;
@@ -1059,7 +1081,8 @@ test.effect(
 					branchNo: '0',
 					maxWindowMinutes: 15,
 
-					directWriteCreditLimit: false
+					directWriteCreditLimit: false,
+					stockLocks: false
 				},
 				query: decodeQuery((spec: unknown) => {
 					const req = Predicate.isObject(spec) ? spec : {};
@@ -1330,7 +1353,8 @@ test.effect(
 					branchNo: '0',
 					maxWindowMinutes: 15,
 
-					directWriteCreditLimit: false
+					directWriteCreditLimit: false,
+					stockLocks: false
 				},
 				query: decodeQuery((spec: unknown, onBatch?: OnBatch) => {
 					const req = Predicate.isObject(spec) ? spec : {};
@@ -1447,7 +1471,8 @@ test.effect('a write batch reads its orders and their owners once, whatever its 
 				branchNo: '0',
 				maxWindowMinutes: 15,
 
-				directWriteCreditLimit: false
+				directWriteCreditLimit: false,
+				stockLocks: false
 			},
 			query: decodeQuery((spec: unknown) => {
 				const roots = Object.keys(Predicate.isObject(spec) ? spec : {});

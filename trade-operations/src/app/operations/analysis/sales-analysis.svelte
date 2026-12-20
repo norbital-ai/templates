@@ -1,6 +1,6 @@
 <script lang="ts">
 	import ReportScope from './report-scope.svelte';
-	import ReportTotals from './report-totals.svelte';
+	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	// Sales analysis: every sold line in the period, read left to right as the goods and the money moved — its lot,
 	// its order, the delivery or invoice it is, how it was billed and collected, and the margin it left.
 	import type { Snippet } from 'svelte';
@@ -10,23 +10,22 @@
 	import {
 		Badge,
 		Chart,
-		EmptyState,
-		Show,
 		Table,
-		TableSkeleton,
 		label,
 		open_record,
 		sum_money,
 		sum_quantity_by_unit,
 		type Col,
 		type Kind,
-		type ShowProps
+		type ShowProps,
+		format
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { salesAnalysisCache } from '../../../lib/report-caches.js';
 	import { marginSeries, readSalesAnalysis, type SalesBasis } from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
+	import ListState from '../../../lib/ui/list-state.svelte';
 	import { displayUnit, priceToDisplay, qtyToDisplay } from '../../../lib/unit-display.js';
 
 	let {
@@ -130,18 +129,12 @@
 	const hasCost = $derived(!commercial);
 	// each currency's totals; cost and margin count in the cost's currency, and only the lines whose cost is known
 	const totals = $derived.by(() => {
-		const all = rows ?? [];
+		if (rows === null) return null;
+		const all = rows;
 		const sum = (values: readonly (string | null)[]) =>
 			BigDecimal.sumAll(
 				values.flatMap((value) => (value === null ? [] : [BigDecimal.fromStringUnsafe(value)]))
 			);
-		const figure = (
-			field: 'covered_net' | 'net' | 'tax' | 'freight' | 'cost' | 'margin',
-			value: BigDecimal.BigDecimal
-		) => ({
-			field,
-			value: BigDecimal.format(value)
-		});
 		const marginIn = (line: (typeof all)[number]) => line.cost_currency ?? line.currency;
 		const currencies = new Set(
 			all.flatMap((line) => [line.currency, ...(line.margin === null ? [] : [marginIn(line)])])
@@ -168,41 +161,177 @@
 						)} ${unit}`
 				)
 				.join(' · ');
-			// 5 executive KPIs: quantity (+ lines), net sales, delivery cost, gross margin, margin %
+			const money = (value: BigDecimal.BigDecimal) =>
+				format({ kind: 'money', currency }, BigDecimal.format(value), {
+					locale: ctx.locale,
+					currency
+				});
+			// the margin stands on the lines whose cost is known: say how many, and on what net, when it is not all
+			const partly = hasCost && priced.length < lines.length;
+			const missing = lines.filter((line) => line.net === null).length;
 			return {
-				currency,
-				lines: lines.length,
-				missingNet: lines.filter((line) => line.net === null).length,
-				pricedLines: lines.filter((line) => line.margin !== null).length,
-				quantity_text: quantityText,
+				key: currency,
 				figures: [
-					...(netTotal !== null && lines.length ? [figure('net', netTotal)] : []),
-					...(hasCost && priced.length
-						? [figure('covered_net', costedNet), figure('cost', cost), figure('margin', margin)]
+					{ label: ctx.t('reports.sales.total_quantity'), value: quantityText || '—' },
+					{ label: ctx.t('reports.sales.net'), value: netTotal === null ? '—' : money(netTotal) },
+					...(hasCost
+						? [
+								{ label: ctx.t('reports.sales.cost'), value: priced.length ? money(cost) : '—' },
+								{
+									label: ctx.t('reports.sales.margin'),
+									value: priced.length ? money(margin) : '—'
+								},
+								{
+									label: ctx.t('reports.sales.margin_rate'),
+									value: BigDecimal.isPositive(costedNet)
+										? `${format(
+												{ kind: 'decimal', scale: 1 },
+												BigDecimal.format(
+													BigDecimal.divideUnsafe(
+														BigDecimal.multiply(margin, BigDecimal.fromBigInt(100n)),
+														costedNet
+													)
+												),
+												{ locale: ctx.locale }
+											)}%`
+										: '—'
+								}
+							]
+						: []),
+					...(partly
+						? [
+								{
+									label: ctx.t('reports.sales.costed_lines'),
+									value: `${priced.length} / ${lines.length}`
+								},
+								{ label: ctx.t('reports.sales.covered_net'), value: money(costedNet) }
+							]
+						: []),
+					...(missing
+						? [{ label: ctx.t('reports.sales.net_missing'), value: `${missing} / ${lines.length}` }]
 						: [])
-				],
-				margin_rate:
-					hasCost && priced.length && BigDecimal.isPositive(costedNet)
-						? BigDecimal.format(
-								BigDecimal.scale(
-									BigDecimal.round(
-										BigDecimal.divideUnsafe(
-											BigDecimal.multiply(margin, BigDecimal.fromBigInt(100n)),
-											costedNet
-										),
-										{ scale: 1 }
-									),
-									1
-								)
-							)
-						: null
+				]
 			};
 		});
 	});
+	const failure = $derived(analysis.error ? ctx.t('reports.sales.incomplete') : null);
 	let chart = $state(false);
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const costKind: Kind = { kind: 'money', currency: 'cost_currency', optional: true };
 	const dateKind: Kind = { kind: 'date', optional: true };
+	const columns = $derived<readonly Col<NonNullable<typeof rows>[number]>[]>([
+		{ field: 'order_number', label: ctx.t('models.orders.singular') },
+		{ field: 'ordered_on', label: label(ctx, 'orders', 'ordered_on'), kind: dateKind },
+		{ field: 'party_name', label: label(ctx, 'orders', 'party_name') },
+		{ field: 'party_relation', label: ctx.t('reports.party.relation'), cell: badge },
+		{ field: 'owner_name', label: label(ctx, 'orders', 'owner_name') },
+		{ field: 'product_name', label: ctx.t('reports.sales.product') },
+		{ field: 'product_category', label: ctx.t('models.products.fields.category') },
+		{
+			field: 'quantity',
+			label: label(ctx, 'orders', 'quantity'),
+			kind: { kind: 'decimal', scale: 3 },
+			align: 'end'
+		},
+		{ field: 'unit', label: ctx.t('reports.sales.unit') },
+		{
+			field: 'sold_price',
+			label: ctx.t('reports.sales.sold_price'),
+			kind: { kind: 'money', currency: 'currency', scale: 4, optional: true },
+			align: 'end'
+		},
+		{ field: 'lot_number', label: ctx.t('models.stock_snapshots.fields.lot_number') },
+		{ field: 'kind_label', label: ctx.t('reports.sales.kind'), cell: badge },
+		{ field: 'reference', label: ctx.t('reports.sales.reference') },
+		{
+			field: 'business_on',
+			label: ctx.t(
+				basis === 'invoice' ? 'reports.sales.date_invoice' : 'reports.sales.date_delivery'
+			),
+			kind: { kind: 'date' }
+		},
+		{ field: 'invoice_numbers', label: ctx.t('reports.sales.invoice_numbers') },
+		...(basis === 'invoice'
+			? []
+			: [
+					{
+						field: 'invoiced_on' as const,
+						label: ctx.t('reports.sales.date_invoice'),
+						kind: dateKind
+					}
+				]),
+		{ field: 'due_on', label: label(ctx, 'orders', 'due_on'), kind: dateKind },
+		{ field: 'collection_label', label: ctx.t('reports.sales.collection'), cell: badge },
+		{ field: 'collected_on', label: ctx.t('reports.sales.collected_on'), kind: dateKind },
+		...(purchased
+			? [
+					{ field: 'order_reference' as const, label: ctx.t('reports.sales.order_reference') },
+					{ field: 'supplier' as const, label: ctx.t('reports.sales.supplier') }
+				]
+			: []),
+		...(hasCost
+			? [
+					{
+						field: 'purchase_price' as const,
+						label: ctx.t('reports.sales.purchase_price'),
+						kind: {
+							kind: 'money',
+							currency: 'purchase_price_currency',
+							scale: 4,
+							optional: true
+						} as const,
+						align: 'end' as const
+					}
+				]
+			: []),
+		...(purchased
+			? [
+					{
+						field: 'first_received_on' as const,
+						label: ctx.t('reports.sales.first_received_on'),
+						kind: dateKind
+					},
+					{ field: 'purchase_invoices' as const, label: ctx.t('reports.sales.purchase_invoices') },
+					{
+						field: 'purchase_invoiced_on' as const,
+						label: ctx.t('reports.sales.purchase_invoiced_on'),
+						kind: dateKind
+					},
+					{
+						field: 'supplier_payment_label' as const,
+						label: ctx.t('reports.sales.supplier_payment'),
+						cell: badge
+					},
+					{
+						field: 'supplier_paid_on' as const,
+						label: ctx.t('reports.sales.supplier_paid_on'),
+						kind: dateKind
+					}
+				]
+			: []),
+		...(['net', 'tax', 'freight'] as const).map((field) => ({
+			field,
+			label: ctx.t(`reports.sales.${field}`),
+			kind: moneyKind,
+			align: 'end' as const
+		})),
+		...(hasCost
+			? [
+					...(['cost', 'margin'] as const).map((field) => ({
+						field,
+						label: ctx.t(`reports.sales.${field}`),
+						kind: costKind,
+						align: 'end' as const
+					})),
+					{
+						field: 'margin_rate' as const,
+						label: ctx.t('reports.sales.margin_rate'),
+						kind: { kind: 'decimal', scale: 1, optional: true } as const,
+						align: 'end' as const
+					}
+				]
+			: [])
+	]);
 </script>
 
 {#snippet badge({ value }: { value: ShowProps['value'] })}{#if value}<Badge variant="outline">
@@ -211,229 +340,94 @@
 
 <Stack size="fill" min_height="18rem" gap="sm">
 	<ReportScope label={ctx.t('reports.scope.filters')}>{@render scope?.()}</ReportScope>
-	{#if analysis.error}
-		<EmptyState tone="danger" title={ctx.t('reports.sales.incomplete')} />
-	{:else if rows}
-		{#each totals as total (total.currency)}
-			<ReportTotals>
-				{#if total.lines > 0}
-					<div>
-						<dt>{ctx.t('reports.sales.lines')}</dt>
-						<dd>{total.lines}</dd>
-					</div>
-					<div>
-						<dt>{ctx.t('reports.sales.total_quantity')}</dt>
-						<dd>{total.quantity_text || '—'}</dd>
-					</div>
-				{/if}
-				{#if total.missingNet}
-					<div>
-						<dt>{ctx.t('reports.sales.net_missing')}</dt>
-						<dd>{total.missingNet} / {total.lines}</dd>
-					</div>
-				{/if}
-				{#if hasCost && total.lines && total.pricedLines < total.lines}
-					<div>
-						<dt>{ctx.t('reports.sales.costed_lines')}</dt>
-						<dd>{total.pricedLines} / {total.lines}</dd>
-					</div>
-				{/if}
-				{#each total.figures as figure (figure.field)}
-					<div>
-						<dt>
-							{figure.field === 'margin'
-								? ctx.t('reports.sales.covered_margin')
-								: ctx.t(`reports.sales.${figure.field}`)}
-						</dt>
-						<dd>
-							<Show {ctx} kind={moneyKind} value={figure.value} row={total} />
-						</dd>
-					</div>
+	<ReportTotals
+		rows={failure === null ? totals : null}
+		labels={(hasCost
+			? (['total_quantity', 'net', 'cost', 'margin', 'margin_rate'] as const)
+			: (['total_quantity', 'net'] as const)
+		).map((field) => ctx.t(`reports.sales.${field}`))}
+	/>
+	{#if chart && rows}
+		{@const series = marginSeries(rows).filter((row) => row.margin !== null)}
+		{@const currencies = [...new Set(series.map((row) => row.currency))]}
+		{#if currencies.length > 0}
+			<Grid minimum="panel" gap="sm">
+				{#each currencies as currency (currency)}
+					<Bound height="18rem">
+						<Chart
+							{ctx}
+							of={series.filter((row) => row.currency === currency)}
+							x="salesperson"
+							y="margin"
+							orientation="horizontal"
+							title={`${ctx.t('component.actual_margins')} · ${currency}`}
+							series_styles={{ margin: { label: ctx.t('reports.sales.margin') } }}
+						/>
+					</Bound>
 				{/each}
-				{#if total.margin_rate !== null}
-					<div>
-						<dt>{ctx.t('reports.sales.covered_rate')}</dt>
-						<dd>{total.margin_rate}%</dd>
-					</div>
-				{/if}
-			</ReportTotals>
-		{/each}
-		{#if chart}
-			{@const series = marginSeries(rows).filter((row) => row.margin !== null)}
-			{@const currencies = [...new Set(series.map((row) => row.currency))]}
-			{#if currencies.length > 0}
-				<Grid minimum="panel" gap="sm">
-					{#each currencies as currency (currency)}
-						<Bound height="18rem">
-							<Chart
-								{ctx}
-								of={series.filter((row) => row.currency === currency)}
-								x="salesperson"
-								y="margin"
-								orientation="horizontal"
-								title={`${ctx.t('component.actual_margins')} · ${currency}`}
-							/>
-						</Bound>
-					{/each}
-				</Grid>
-			{:else}
-				<p class="text-sm text-muted-foreground">
-					{ctx.t('component.unpriced_margin')}
-				</p>
-			{/if}
+			</Grid>
+		{:else}
+			<p class="text-sm text-muted-foreground">
+				{ctx.t('component.unpriced_margin')}
+			</p>
 		{/if}
-		{@const columns: readonly Col<(typeof rows)[number]>[] = [
-			{ field: 'order_number', label: ctx.t('models.orders.singular') },
-			{ field: 'ordered_on', label: label(ctx, 'orders', 'ordered_on'), kind: dateKind },
-			{ field: 'party_name', label: label(ctx, 'orders', 'party_name') },
-			{ field: 'party_relation', label: ctx.t('reports.party.relation'), cell: badge },
-			{ field: 'owner_name', label: label(ctx, 'orders', 'owner_name') },
-			{ field: 'product_name', label: ctx.t('reports.sales.product') },
-			{ field: 'product_category', label: ctx.t('models.products.fields.category') },
-			{
-				field: 'quantity',
-				label: label(ctx, 'orders', 'quantity'),
-				kind: { kind: 'decimal', scale: 3 },
-				align: 'end'
-			},
-			{ field: 'unit', label: ctx.t('reports.sales.unit') },
-			{
-				field: 'sold_price',
-				label: ctx.t('reports.sales.sold_price'),
-				kind: { kind: 'money', currency: 'currency', scale: 4, optional: true },
-				align: 'end'
-			},
-			{ field: 'lot_number', label: ctx.t('models.stock_snapshots.fields.lot_number') },
-			{ field: 'kind_label', label: ctx.t('reports.sales.kind'), cell: badge },
-			{ field: 'reference', label: ctx.t('reports.sales.reference') },
-			{
-				field: 'business_on',
-				label: ctx.t(basis === 'invoice' ? 'reports.sales.date_invoice' : 'reports.sales.date_delivery'),
-				kind: { kind: 'date' }
-			},
-			{ field: 'invoice_numbers', label: ctx.t('reports.sales.invoice_numbers') },
-			...(basis === 'invoice'
-				? []
-				: [{ field: 'invoiced_on' as const, label: ctx.t('reports.sales.date_invoice'), kind: dateKind }]),
-			{ field: 'due_on', label: label(ctx, 'orders', 'due_on'), kind: dateKind },
-			{ field: 'collection_label', label: ctx.t('reports.sales.collection'), cell: badge },
-			{ field: 'collected_on', label: ctx.t('reports.sales.collected_on'), kind: dateKind },
-			...(purchased
-				? [
-						{ field: 'order_reference' as const, label: ctx.t('reports.sales.order_reference') },
-						{ field: 'supplier' as const, label: ctx.t('reports.sales.supplier') }
-					]
-				: []),
-			...(hasCost
-				? [
-						{
-							field: 'purchase_price' as const,
-							label: ctx.t('reports.sales.purchase_price'),
-							kind: {
-								kind: 'money',
-								currency: 'purchase_price_currency',
-								scale: 4,
-								optional: true
-							} as const,
-							align: 'end' as const
-						}
-					]
-				: []),
-			...(purchased
-				? [
-						{ field: 'first_received_on' as const, label: ctx.t('reports.sales.first_received_on'), kind: dateKind },
-						{ field: 'purchase_invoices' as const, label: ctx.t('reports.sales.purchase_invoices') },
-						{
-							field: 'purchase_invoiced_on' as const,
-							label: ctx.t('reports.sales.purchase_invoiced_on'),
-							kind: dateKind
-						},
-						{
-							field: 'supplier_payment_label' as const,
-							label: ctx.t('reports.sales.supplier_payment'),
-							cell: badge
-						},
-						{ field: 'supplier_paid_on' as const, label: ctx.t('reports.sales.supplier_paid_on'), kind: dateKind }
-					]
-				: []),
-			...(['net', 'tax', 'freight'] as const).map((field) => ({
-				field,
-				label: ctx.t(`reports.sales.${field}`),
-				kind: moneyKind,
-				align: 'end' as const
-			})),
-			...(hasCost
-				? [
-						...(['cost', 'margin'] as const).map((field) => ({
-							field,
-							label: ctx.t(`reports.sales.${field}`),
-							kind: costKind,
-							align: 'end' as const
-						})),
-						{
-							field: 'margin_rate' as const,
-							label: ctx.t('reports.sales.margin_rate'),
-							kind: { kind: 'decimal', scale: 1, optional: true } as const,
-							align: 'end' as const
-						}
-					]
-				: [])
-		]}
-		<Table
-			{ctx}
-			layout="grid"
-			of={rows}
-			key="sales_analysis"
-			{columns}
-			selection_matrix_aggregation={{
-				quantity: sum_quantity_by_unit(label(ctx, 'orders', 'quantity')),
-				net: sum_money(ctx.t('reports.sales.net')),
-				tax: sum_money(ctx.t('reports.sales.tax')),
-				freight: sum_money(ctx.t('reports.sales.freight')),
-				...(hasCost
-					? {
-							cost: sum_money(ctx.t('reports.sales.cost'), { currency_field: 'cost_currency' }),
-							margin: sum_money(ctx.t('reports.sales.margin'), { currency_field: 'cost_currency' })
-						}
-					: {})
-			}}
-			on_open={(row) => {
-				if (row.order) open_record('orders', row.order);
-			}}
-			toolbar={{
-				title: false,
-				description: ctx.t(
-					basis === 'invoice' ? 'reports.sales.invoice_scope' : 'reports.sales.delivery_scope'
-				),
-				new: false,
-				export: true,
-
-				actions:
-					rows.length > 0
-						? [
-								{
-									icon: 'lucide:chart-column',
-									name: ctx.t('component.actual_margins'),
-									run: () => {
-										chart = !chart;
-									}
-								},
-								{
-									icon: 'lucide:file-spreadsheet',
-									name: ctx.t('reports.export_all'),
-									run: () => downloadXlsx('sales-analysis', day.today, columns, rows)
-								}
-							]
-						: []
-			}}
-		>
-			{#snippet empty()}<EmptyState
-					title={ctx.t(
-						basis === 'invoice' ? 'reports.sales.no_invoices' : 'reports.sales.no_deliveries'
-					)}
-				/>{/snippet}
-		</Table>
-	{:else}
-		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
 	{/if}
+	<Table
+		{ctx}
+		layout="grid"
+		of={rows ?? []}
+		key="sales_analysis"
+		{columns}
+		selection_matrix_aggregation={{
+			quantity: sum_quantity_by_unit(label(ctx, 'orders', 'quantity')),
+			net: sum_money(ctx.t('reports.sales.net')),
+			tax: sum_money(ctx.t('reports.sales.tax')),
+			freight: sum_money(ctx.t('reports.sales.freight')),
+			...(hasCost
+				? {
+						cost: sum_money(ctx.t('reports.sales.cost'), { currency_field: 'cost_currency' }),
+						margin: sum_money(ctx.t('reports.sales.margin'), { currency_field: 'cost_currency' })
+					}
+				: {})
+		}}
+		on_open={(row) => {
+			if (row.order) open_record('orders', row.order);
+		}}
+		toolbar={{
+			title: false,
+			description: ctx.t(
+				basis === 'invoice' ? 'reports.sales.invoice_scope' : 'reports.sales.delivery_scope'
+			),
+			new: false,
+			export: true,
+
+			actions: rows?.length
+				? [
+						{
+							icon: 'lucide:chart-column',
+							name: ctx.t('component.actual_margins'),
+							run: () => {
+								chart = !chart;
+							}
+						},
+						{
+							icon: 'lucide:file-spreadsheet',
+							name: ctx.t('reports.export_all'),
+							run: () => downloadXlsx('sales-analysis', day.today, columns, rows ?? [])
+						}
+					]
+				: []
+		}}
+	>
+		{#snippet empty()}
+			<ListState
+				{ctx}
+				{failure}
+				loading={!rows}
+				title={ctx.t(
+					basis === 'invoice' ? 'reports.sales.no_invoices' : 'reports.sales.no_deliveries'
+				)}
+			/>
+		{/snippet}
+	</Table>
 </Stack>

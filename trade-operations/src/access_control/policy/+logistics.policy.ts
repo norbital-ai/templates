@@ -5,7 +5,7 @@ const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
 
 export default policy({
 	description: 'Logistics records delivery and receipt quantities without commercial prices.',
-	capabilities: { apps: ['operations'], automations: ['ping_stock_holder'] },
+	capabilities: { apps: ['operations'], automations: ['ask_for_goods'] },
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: { read: true },

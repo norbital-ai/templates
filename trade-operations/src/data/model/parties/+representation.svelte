@@ -2,7 +2,6 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
-		EmptyState,
 		Field,
 		FieldControl,
 		RecordForm,
@@ -13,6 +12,7 @@
 		type RecordView,
 		type Row
 	} from '@norbital-ai/ui';
+	import ListState from '../../../lib/ui/list-state.svelte';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import { Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -150,131 +150,137 @@
 {#snippet creditTab()}{#if id && isCustomer}
 		<Scroll name={ctx.t('section.credit')} size="fill" inset>
 			<Stack gap="lg">
-				<Section first name="credit_limit" icon="lucide:landmark" title={ctx.t('section.credit')}>
-					{#snippet actions()}
-						{#if latestCredit?.credit_hold}
-							<Badge variant="destructive">
-								{ctx.t('models.credit_snapshots.fields.credit_hold')}
-							</Badge>
-						{:else if effectiveMode === 'disabled' || effectiveMode === 'off' || effectiveMode === 'warn'}
-							<Badge variant="outline">
-								{ctx.t(`models.credit_controls.fields.enforcement.${effectiveMode}`)}
-							</Badge>
-						{:else if latestCredit && latestCredit.credit_managed && latestCredit.control_scope !== 'none'}
-							<Badge variant="success">
-								{ctx.t('component.credit_control_active')}
-							</Badge>
-						{/if}
-					{/snippet}
-					{#if latestCredit}
-						<Stack gap="md">
-							<Grid gap="md" minimum="compact">
-								<FieldControl
-									id="party-credit-limit-ro"
-									label={ctx.t('models.credit_snapshots.fields.credit_limit')}
-									readonly
-								>
-									<span class="text-sm font-medium tabular-nums">
-										{fmtMoney(latestCredit.credit_limit)}
-									</span>
-								</FieldControl>
-								<FieldControl
-									id="party-credit-days-ro"
-									label={ctx.t('models.credit_snapshots.fields.credit_days')}
-									readonly
-								>
-									<span class="text-sm font-medium tabular-nums">
-										{latestCredit.credit_days == null ? '—' : String(latestCredit.credit_days)}
-									</span>
-								</FieldControl>
-								<FieldControl
-									id="party-credit-used-ro"
-									label={ctx.t('models.credit_snapshots.fields.credit_used')}
-									readonly
-								>
-									<span class="text-sm tabular-nums">{fmtMoney(latestCredit.credit_used)}</span>
-								</FieldControl>
-								<FieldControl
-									id="party-credit-available-ro"
-									label={ctx.t('models.credit_snapshots.fields.credit_available')}
-									readonly
-								>
-									<span class="text-sm tabular-nums">
-										{fmtMoney(latestCredit.credit_available)}
-									</span>
-								</FieldControl>
-							</Grid>
-							<Grid gap="md" minimum="compact">
-								<FieldControl
-									id="party-credit-mode-ro"
-									label={ctx.t('models.credit_snapshots.fields.control_mode')}
-									readonly
-								>
-									<span class="text-sm">
-										{ctx.t(
-											`models.credit_snapshots.fields.control_mode.${latestCredit.control_mode}`
-										)}
-									</span>
-								</FieldControl>
-								<FieldControl
-									id="party-credit-scope-ro"
-									label={ctx.t('models.credit_snapshots.fields.control_scope')}
-									readonly
-								>
-									<span class="text-sm">
-										{ctx.t(
-											`models.credit_snapshots.fields.control_scope.${latestCredit.control_scope}`
-										)}
-									</span>
-								</FieldControl>
-								<FieldControl
-									id="party-credit-day-control-ro"
-									label={ctx.t('models.credit_snapshots.fields.day_control')}
-									readonly
-								>
-									<span class="text-sm">
-										{ctx.t(
-											latestCredit.day_control
-												? 'component.credit_setting_on'
-												: 'component.credit_setting_off'
-										)}
-									</span>
-								</FieldControl>
-								<FieldControl
-									id="party-credit-profile-ro"
-									label={ctx.t('models.credit_snapshots.fields.credit_object_present')}
-									readonly
-								>
-									<span class="text-sm">
-										{ctx.t(
-											latestCredit.credit_object_present
-												? 'component.credit_profile_object'
-												: 'component.credit_profile_card_only'
-										)}
-									</span>
-								</FieldControl>
-							</Grid>
-							<p class="text-meta">
-								{ctx.t('models.credit_snapshots.fields.as_of')}: {format(
-									{ kind: 'instant' },
-									latestCredit.as_of,
-									{ locale: ctx.locale, ...(ctx.tz == null ? {} : { zone: ctx.tz }) }
-								)}
-							</p>
-						</Stack>
-					{:else}
-						<EmptyState
-							title={ctx.t('component.credit_snapshots_empty')}
-							hint={kingdeeSummary && kingdeeSummary.state !== 'connected'
-								? ctx.t('component.kingdee_empty_connect_hint')
-								: creditControl &&
-									  (creditControl.enforcement === 'disabled' ||
-											creditControl.enforcement === 'off')
-									? ctx.t('component.credit_control_disabled_hint')
-									: ctx.t('component.credit_customer_unmanaged_hint')}
-						/>
-					{/if}
-				</Section>
+				{#if latestCredit}
+					<Stack gap="md">
+						<Grid gap="md" minimum="compact">
+							<FieldControl
+								id="party-credit-state-ro"
+								label={ctx.t('component.setup_credit_control')}
+								readonly
+							>
+								{#if latestCredit.credit_hold}
+									<Badge variant="destructive">
+										{ctx.t('models.credit_snapshots.fields.credit_hold')}
+									</Badge>
+								{:else if effectiveMode === 'disabled' || effectiveMode === 'off' || effectiveMode === 'warn'}
+									<Badge variant="outline">
+										{ctx.t(`models.credit_controls.fields.enforcement.${effectiveMode}`)}
+									</Badge>
+								{:else if latestCredit.credit_managed && latestCredit.control_scope !== 'none'}
+									<Badge variant="success">{ctx.t('component.credit_control_active')}</Badge>
+								{:else}
+									<Badge variant="outline">{ctx.t('component.credit_control_inactive')}</Badge>
+								{/if}
+							</FieldControl>
+							<FieldControl
+								id="party-credit-limit-ro"
+								label={ctx.t('models.credit_snapshots.fields.credit_limit')}
+								readonly
+							>
+								<span class="text-sm font-medium tabular-nums">
+									{fmtMoney(latestCredit.credit_limit)}
+								</span>
+							</FieldControl>
+							<FieldControl
+								id="party-credit-days-ro"
+								label={ctx.t('models.credit_snapshots.fields.credit_days')}
+								readonly
+							>
+								<span class="text-sm font-medium tabular-nums">
+									{latestCredit.credit_days == null ? '—' : String(latestCredit.credit_days)}
+								</span>
+							</FieldControl>
+							<FieldControl
+								id="party-credit-used-ro"
+								label={ctx.t('models.credit_snapshots.fields.credit_used')}
+								readonly
+							>
+								<span class="text-sm tabular-nums">{fmtMoney(latestCredit.credit_used)}</span>
+							</FieldControl>
+							<FieldControl
+								id="party-credit-available-ro"
+								label={ctx.t('models.credit_snapshots.fields.credit_available')}
+								readonly
+							>
+								<span class="text-sm tabular-nums">
+									{fmtMoney(latestCredit.credit_available)}
+								</span>
+							</FieldControl>
+						</Grid>
+						<Grid gap="md" minimum="compact">
+							<FieldControl
+								id="party-credit-mode-ro"
+								label={ctx.t('models.credit_snapshots.fields.control_mode')}
+								readonly
+							>
+								<span class="text-sm">
+									{ctx.t(
+										`models.credit_snapshots.fields.control_mode.${latestCredit.control_mode}`
+									)}
+								</span>
+							</FieldControl>
+							<FieldControl
+								id="party-credit-scope-ro"
+								label={ctx.t('models.credit_snapshots.fields.control_scope')}
+								readonly
+							>
+								<span class="text-sm">
+									{ctx.t(
+										`models.credit_snapshots.fields.control_scope.${latestCredit.control_scope}`
+									)}
+								</span>
+							</FieldControl>
+							<FieldControl
+								id="party-credit-day-control-ro"
+								label={ctx.t('models.credit_snapshots.fields.day_control')}
+								readonly
+							>
+								<span class="text-sm">
+									{ctx.t(
+										latestCredit.day_control
+											? 'component.credit_setting_on'
+											: 'component.credit_setting_off'
+									)}
+								</span>
+							</FieldControl>
+							<FieldControl
+								id="party-credit-profile-ro"
+								label={ctx.t('models.credit_snapshots.fields.credit_object_present')}
+								readonly
+							>
+								<span class="text-sm">
+									{ctx.t(
+										latestCredit.credit_object_present
+											? 'component.credit_profile_object'
+											: 'component.credit_profile_card_only'
+									)}
+								</span>
+							</FieldControl>
+						</Grid>
+						<p class="text-meta">
+							{ctx.t('models.credit_snapshots.fields.as_of')}: {format(
+								{ kind: 'instant' },
+								latestCredit.as_of,
+								{ locale: ctx.locale, ...(ctx.tz == null ? {} : { zone: ctx.tz }) }
+							)}
+						</p>
+					</Stack>
+				{:else}
+					<ListState
+						{ctx}
+						loading={creditQuery !== null &&
+							creditQuery.current === undefined &&
+							!creditQuery.error}
+						failure={creditQuery?.error?.message ?? null}
+						title={ctx.t('component.credit_snapshots_empty')}
+						hint={kingdeeSummary && kingdeeSummary.state !== 'connected'
+							? ctx.t('component.kingdee_empty_connect_hint')
+							: creditControl &&
+								  (creditControl.enforcement === 'disabled' || creditControl.enforcement === 'off')
+								? ctx.t('component.credit_control_disabled_hint')
+								: ctx.t('component.credit_customer_unmanaged_hint')}
+					/>
+				{/if}
 			</Stack>
 		</Scroll>
 	{/if}{/snippet}

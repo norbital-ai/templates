@@ -1,10 +1,11 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
-	anySales,
 	linesOrders,
 	managerWritableOrder,
 	memberOf,
-	review,
+	ownOrder,
+	ownOrGiven,
+	reviewRelease,
 	scopedOrders,
 	unlinkedOrders
 } from '../../lib/order-review.js';
@@ -19,6 +20,11 @@ const teamOrder = {
 	]
 } as const;
 const team = { order: { is: teamOrder } } as const;
+/** The lines and batches of purchase orders and of the manager's own sales orders. */
+const writable = {
+	where: { order: { is: { or: [{ direction: { eq: 'purchasing' } }, ownOrder] } } },
+	refuse: 'errors.manager_own_so_only'
+} as const;
 
 export default policy({
 	description:
@@ -30,7 +36,7 @@ export default policy({
 			'overdue_receivables',
 			'receivables_aging',
 			'payables_aging',
-			'ping_stock_holder'
+			'ask_for_goods'
 		]
 	},
 	grants: {
@@ -66,15 +72,7 @@ export default policy({
 			update: {
 				fields: ['approval_status', 'route', 'proposed_limit', 'reason', 'ageing_note'],
 				verdict: function* (changes, ctx) {
-					const invalid = changes.findIndex(
-						({ before, after }) =>
-							before.source_status !== 'blocked' ||
-							before.approval_status !== 'none' ||
-							after.approval_status !== 'approved'
-					);
-					return invalid >= 0
-						? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
-						: yield* review(ctx, 'crc');
+					return yield* reviewRelease(changes, ctx, 'crc');
 				}
 			}
 		},
@@ -122,64 +120,16 @@ export default policy({
 				default: { where: team, history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			},
-			create: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ after }) => after.order)
-					);
-					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
-						return yield* ctx.refuse('errors.manager_own_so_only');
-					return orders.every(managerWritableOrder(ctx))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.manager_own_so_only');
-				}
-			},
-			update: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.manager_own_so_only');
-					return orders.every(managerWritableOrder(ctx))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.manager_own_so_only');
-				}
-			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.manager_own_so_only');
-					return orders.every(managerWritableOrder(ctx))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.manager_own_so_only');
-				}
-			}
+			create: writable,
+			update: writable,
+			delete: writable
 		},
 		order_lines: {
 			outputs: {
 				default: { where: team, history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			},
-			create: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ after }) => after.order)
-					);
-					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
-						return yield* ctx.refuse('errors.manager_own_so_only');
-					return orders.every(managerWritableOrder(ctx))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.manager_own_so_only');
-				}
-			},
+			create: writable,
 			update: {
 				verdict: function* (changes, ctx) {
 					const orders = yield* linesOrders(
@@ -188,24 +138,12 @@ export default policy({
 					);
 					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
 						return yield* ctx.refuse('errors.manager_own_so_only');
-					return orders.every(managerWritableOrder(ctx))
+					return ownOrGiven(changes, orders, managerWritableOrder(ctx))
 						? ctx.allow()
 						: yield* ctx.refuse('errors.manager_own_so_only');
 				}
 			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.manager_own_so_only');
-					return orders.every(managerWritableOrder(ctx))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.manager_own_so_only');
-				}
-			}
+			delete: writable
 		},
 		order_files: { read: { where: team, history: true }, create: {} },
 		activities: { read: { where: team, history: true }, create: {}, update: {} },

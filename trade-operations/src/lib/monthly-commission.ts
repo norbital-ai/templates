@@ -18,7 +18,7 @@ import {
 	type ReportOrder,
 	type ReportReader
 } from './reports.js';
-import { addDays } from './stock-on-hand.js';
+import { addDays } from './quantities.js';
 
 /** Commission is paid only on money that arrives within this many days of its invoice; later money earns nothing. */
 export const PAID_WITHIN_DAYS = 30;

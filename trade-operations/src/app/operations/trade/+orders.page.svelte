@@ -4,7 +4,6 @@
 	import { Effect, Schema } from 'effect';
 	import {
 		Badge,
-		Button,
 		Dialog,
 		format,
 		open_record,
@@ -36,6 +35,7 @@
 	import { OrderPeriod, periodRange } from '../../../lib/order-period.js';
 	import { salesTotals, salesTotalsRead } from '../../../lib/sales-summary.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
+	import DeliveryPlan from './delivery-plan.svelte';
 	import OrderPeriodBar from './order-period.svelte';
 	import SalesTotals from '../../../lib/ui/sales-totals.svelte';
 	import OrderLinesSubtable, {
@@ -139,6 +139,10 @@
 					'lines.group': { fields: ['estimated_delivery_date'] }
 				}
 	);
+	// a notice about a delivery opens the page on the plan
+	const linkedTab =
+		typeof location === 'undefined' ? null : new URL(location.href).searchParams.get('tab');
+	let tab = $state(linkedTab === 'plan' ? 'plan' : purchaseOnly ? 'purchasing' : 'sales');
 	// the sales list's period stays with the viewer; it starts with every order
 	const day = ctx.clock('day');
 	const period = new PersistedState<OrderPeriod>(
@@ -354,7 +358,12 @@
 	{/if}
 {/snippet}
 {#snippet salesPeriod()}
-	<OrderPeriodBar {ctx} period={period.current} on_change={(next) => (period.current = next)} />
+	<OrderPeriodBar
+		{ctx}
+		label={ctx.t('component.period_label')}
+		period={period.current}
+		on_change={(next) => (period.current = next)}
+	/>
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	{#snippet orderLinesDetail(row: Row)}
@@ -477,25 +486,31 @@
 	{:else}{@render orders('sales')}{/if}
 {/snippet}
 {#snippet purchases()}{@render orders('purchasing')}{/snippet}
+{#snippet plan()}<DeliveryPlan {ctx} />{/snippet}
 <AppShell
 	description={ctx.t('app.trade.description')}
 	icon="lucide:clipboard-list"
 	title={ctx.t('component.orders')}
-	variant={showPurchase ? 'full' : 'page'}
+	variant="full"
 >
 	{#snippet actions()}
 		<KingdeeStatusBadge {ctx} read={kingdeeRead} orders />
 	{/snippet}
-	{#if showPurchase}
-		<Tabs
-			tabs={[
-				...(purchaseOnly
-					? []
-					: [{ name: 'sales', title: ctx.t('component.sales_orders'), body: sales }]),
-				{ name: 'purchasing', title: ctx.t('component.purchase_orders'), body: purchases }
-			]}
-		/>
-	{:else}{@render sales()}{/if}
+	<Tabs
+		value={tab}
+		on_value_change={(next) => (tab = next)}
+		tabs={[
+			...(purchaseOnly
+				? []
+				: [{ name: 'sales', title: ctx.t('component.sales_orders'), body: sales }]),
+			...(showPurchase
+				? [{ name: 'purchasing', title: ctx.t('component.purchase_orders'), body: purchases }]
+				: []),
+			...(ctx.catalog?.stock_snapshots
+				? [{ name: 'plan', title: ctx.t('plan.title'), body: plan }]
+				: [])
+		]}
+	/>
 </AppShell>
 {#if preview}
 	<OrderDocumentDialog

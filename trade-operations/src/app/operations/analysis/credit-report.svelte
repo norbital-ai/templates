@@ -1,6 +1,5 @@
 <script lang="ts">
-	import ReportScope from './report-scope.svelte';
-	import ReportTotals from './report-totals.svelte';
+	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	// Credit report: who still owes money and how they stand against their Kingdee credit limit — open receivables,
 	// credit used/available, over-limit, overdue invoices, and credit hold status.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -9,18 +8,16 @@
 		Badge,
 		Button,
 		Combobox,
-		EmptyState,
-		Show,
 		Table,
-		TableSkeleton,
 		Tabs,
 		label,
 		open_record,
 		sum_money,
 		type Col,
-		type Kind
+		type Kind,
+		format
 	} from '@norbital-ai/ui';
-	import { Cover, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import {
 		creditSnapshotsCache,
@@ -40,6 +37,7 @@
 		recentSnapshots
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
+	import ListState from '../../../lib/ui/list-state.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
@@ -218,9 +216,37 @@
 		creditScope(rows ?? [], positions?.invoices ?? [], selectedCustomer?.keys ?? null)
 	);
 	const invoices = $derived(scoped.invoices);
-	const totals = $derived(creditPositionTotals(scoped.customers));
+	const figureLabel = (field: 'owed' | 'not_due' | 'overdue' | 'over_limit') =>
+		field === 'owed' ? balanceLabel : ctx.t(`reports.credit.${field}`);
+	const figuresShown = $derived(
+		(['owed', 'not_due', 'overdue', 'over_limit'] as const).filter((field) =>
+			field === 'over_limit' ? hasSnapshots : ages
+		)
+	);
+	const totals = $derived(
+		rows === null
+			? null
+			: creditPositionTotals(scoped.customers).map(({ currency, figures }) => ({
+					key: currency,
+					figures: figures
+						.filter(({ field }) => figuresShown.includes(field))
+						.map(({ field, value }) => ({
+							label: figureLabel(field),
+							value: format({ kind: 'money', currency }, value, { locale: ctx.locale, currency })
+						}))
+				}))
+	);
+	const failure = $derived(
+		credit.error
+			? credit.error instanceof Error
+				? credit.error.message
+				: String(credit.error)
+			: error
+				? ctx.t('reports.aging.incomplete')
+				: null
+	);
 	const balanceLabel = $derived(
-		ctx.t(aging.current?.heads.length ? 'reports.credit.estimated' : 'reports.credit.owed')
+		ctx.t(hasAccountReceivables ? 'reports.credit.estimated' : 'reports.credit.owed')
 	);
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const daysKind: Kind = { kind: 'int', optional: true };
@@ -269,34 +295,6 @@
 			</Button>
 		{/if}
 	</Inline>
-{/snippet}
-
-{#snippet summary()}
-	<Stack gap="sm">
-		{#each totals as group (group.currency)}
-			<ReportTotals>
-				<div>
-					<dt>{ctx.t('reports.aging.customers')} · {group.currency}</dt>
-					<dd>{group.customers}</dd>
-				</div>
-				{#each group.figures.filter( (f) => (f.field === 'over_limit' ? hasSnapshots : ages) ) as figure (figure.field)}
-					<div>
-						<dt>
-							{figure.field === 'owed' ? balanceLabel : ctx.t(`reports.credit.${figure.field}`)}
-						</dt>
-						<dd>
-							<Show
-								{ctx}
-								kind={moneyKind}
-								value={figure.value}
-								row={{ currency: group.currency }}
-							/>
-						</dd>
-					</div>
-				{/each}
-			</ReportTotals>
-		{/each}
-	</Stack>
 {/snippet}
 
 {#snippet customersTab()}
@@ -358,8 +356,9 @@
 			};
 		}}
 		toolbar={{
-			title: false,
+			title: ctx.t('reports.scope.today', { date: day.today }),
 			description: ctx.t('reports.credit.scope_all'),
+			trailing: filterControl,
 			new: false,
 			export: true,
 
@@ -381,7 +380,9 @@
 					: []
 		}}
 	>
-		{#snippet empty()}<EmptyState title={ctx.t('reports.credit.empty_all')} />{/snippet}
+		{#snippet empty()}
+			<ListState {ctx} {failure} loading={!rows} title={ctx.t('reports.credit.empty_all')} />
+		{/snippet}
 	</Table>
 {/snippet}
 
@@ -420,10 +421,9 @@
 			else if (row.order) open_record('orders', row.order);
 		}}
 		toolbar={{
-			title: [ctx.t('reports.credit.open_invoices'), selectedCustomer?.name]
-				.filter(Boolean)
-				.join(' · '),
+			title: selectedCustomer?.name ?? ctx.t('reports.scope.today', { date: day.today }),
 			description: ctx.t('reports.credit.scope_all'),
+			trailing: filterControl,
 			new: false,
 			export: true,
 
@@ -439,46 +439,31 @@
 					: []
 		}}
 	>
-		{#snippet empty()}<EmptyState
+		{#snippet empty()}
+			<ListState
+				{ctx}
+				{failure}
+				loading={!rows}
 				title={ctx.t(selectedCustomer ? 'reports.aging.empty' : 'reports.credit.empty_all')}
-			/>{/snippet}
+			/>
+		{/snippet}
 	</Table>
 {/snippet}
 
 <Stack size="fill" gap="sm">
-	<ReportScope label={ctx.t('reports.scope.filters')}>
-		<span class="text-sm">
-			{ctx.t('reports.scope.today', { date: day.today })}
-		</span>{@render filterControl()}
-	</ReportScope><Cover
-		size="fill"
-		min_height="18rem"
-		gap="sm"
-		{...totals.length > 0 ? { top: summary } : {}}
-	>
-		{#if error}<EmptyState
-				tone="danger"
-				title={credit.error
-					? credit.error instanceof Error
-						? credit.error.message
-						: String(credit.error)
-					: ctx.t('reports.aging.incomplete')}
-			/>
-		{:else if !rows}
-			<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
-		{:else}
-			<Tabs
-				level={2}
-				value={creditView.tab}
-				on_value_change={(next) => {
-					creditView =
-						next === 'invoices' ? { tab: 'invoices', customer: null } : { tab: 'customers' };
-				}}
-				tabs={[
-					{ name: 'customers', title: ctx.t('reports.aging.customers'), body: customersTab },
-					{ name: 'invoices', title: ctx.t('reports.credit.open_invoices'), body: invoicesTab }
-				]}
-			/>
-		{/if}
-	</Cover>
+	<ReportTotals rows={failure === null ? totals : null} labels={figuresShown.map(figureLabel)} />
+	<Bound size="fill" min_height="18rem">
+		<Tabs
+			level={2}
+			value={creditView.tab}
+			on_value_change={(next) => {
+				creditView =
+					next === 'invoices' ? { tab: 'invoices', customer: null } : { tab: 'customers' };
+			}}
+			tabs={[
+				{ name: 'customers', title: ctx.t('reports.aging.customers'), body: customersTab },
+				{ name: 'invoices', title: ctx.t('reports.credit.open_invoices'), body: invoicesTab }
+			]}
+		/>
+	</Bound>
 </Stack>

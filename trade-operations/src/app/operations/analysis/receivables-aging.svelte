@@ -1,6 +1,6 @@
 <script lang="ts">
 	import ReportScope from './report-scope.svelte';
-	import ReportTotals from './report-totals.svelte';
+	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	// Receivables aging: what each customer owes on the cutoff, how long past due, and what credit offsets it.
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
@@ -10,11 +10,8 @@
 		Badge,
 		Button,
 		Combobox,
-		EmptyState,
 		InputGroup,
-		Show,
 		Table,
-		TableSkeleton,
 		Tabs,
 		format,
 		label,
@@ -24,7 +21,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Cover, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { normalizeReceivablesAging, receivablesAgingCache } from '../../../lib/report-caches.js';
 	import {
@@ -40,6 +37,7 @@
 		recentSnapshots
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
+	import ListState from '../../../lib/ui/list-state.svelte';
 
 	let { ctx, as_of, scope }: { ctx: PageContext; as_of: PlainDate; scope?: Snippet } = $props();
 	const day = ctx.clock('day');
@@ -227,41 +225,40 @@
 				(relation === 'all' || (relation === 'related' ? row.related_party : !row.related_party))
 		) ?? []
 	);
+	const amountIn = (currency: string, value: string) =>
+		format({ kind: 'money', currency }, value, { locale: ctx.locale, currency });
 	const overdueBuckets = ['1_30', '31_60', '61_90', 'over_90'] as const;
 	const totals = $derived(
-		[...Map.groupBy(shownCustomers, (row) => row.currency)].map(([currency, rows]) => {
-			const owed = BigDecimal.sumAll(rows.map((row) => BigDecimal.fromStringUnsafe(row.owed)));
-			const inCredit = BigDecimal.sumAll(
-				rows.map((row) => BigDecimal.fromStringUnsafe(row.in_credit))
-			);
-			const overdue = BigDecimal.sumAll(
-				rows.flatMap((row) =>
-					overdueBuckets.map((bucket) => BigDecimal.fromStringUnsafe(row[bucket]))
-				)
-			);
-			const relatedOwed = BigDecimal.sumAll(
-				rows.filter((row) => row.related_party).map((row) => BigDecimal.fromStringUnsafe(row.owed))
-			);
-			const unaged = BigDecimal.sumAll(rows.map((row) => BigDecimal.fromStringUnsafe(row.unaged)));
-			return {
-				currency,
-				figures: [
-					{ field: 'owed' as const, value: BigDecimal.format(owed) },
-					...(BigDecimal.isPositive(overdue)
-						? [{ field: 'overdue' as const, value: BigDecimal.format(overdue) }]
-						: []),
-					...(BigDecimal.isPositive(inCredit)
-						? [{ field: 'in_credit' as const, value: BigDecimal.format(inCredit) }]
-						: []),
-					...(relation === 'all' && BigDecimal.isPositive(relatedOwed)
-						? [{ field: 'related_receivable' as const, value: BigDecimal.format(relatedOwed) }]
-						: []),
-					...(BigDecimal.isPositive(unaged)
-						? [{ field: 'unaged' as const, value: BigDecimal.format(unaged) }]
-						: [])
-				]
-			};
-		})
+		customers === null
+			? null
+			: [...Map.groupBy(shownCustomers, (row) => row.currency)].map(([currency, rows]) => {
+					const sum = (values: readonly string[]) =>
+						BigDecimal.sumAll(values.map(BigDecimal.fromStringUnsafe));
+					const figure = (
+						field: 'owed' | 'overdue' | 'in_credit' | 'related_receivable' | 'unaged',
+						value: BigDecimal.BigDecimal
+					) => ({
+						label: ctx.t(`reports.aging.${field}`),
+						value: amountIn(currency, BigDecimal.format(value))
+					});
+					const relatedOwed = sum(rows.filter((row) => row.related_party).map((row) => row.owed));
+					const unaged = sum(rows.map((row) => row.unaged));
+					return {
+						key: currency,
+						figures: [
+							figure('owed', sum(rows.map((row) => row.owed))),
+							figure(
+								'overdue',
+								sum(rows.flatMap((row) => overdueBuckets.map((bucket) => row[bucket])))
+							),
+							figure('in_credit', sum(rows.map((row) => row.in_credit))),
+							...(relation === 'all' && BigDecimal.isPositive(relatedOwed)
+								? [figure('related_receivable', relatedOwed)]
+								: []),
+							...(BigDecimal.isPositive(unaged) ? [figure('unaged', unaged)] : [])
+						]
+					};
+				})
 	);
 	const entryRows = $derived(
 		entries
@@ -299,6 +296,7 @@
 	const about = $derived(
 		[
 			scopeDescription,
+			...(nonZero(shownCustomers, (row) => row.unaged) ? [ctx.t('reports.aging.unaged_help')] : []),
 			...heads
 				.filter((head) => head.shard === 0)
 				.map(
@@ -314,7 +312,15 @@
 				)
 		].join(' · ')
 	);
-	const title = $derived([ctx.t('component.ar_aging'), customer?.name].filter(Boolean).join(' · '));
+	const failure = $derived(
+		future
+			? ctx.t('errors.report_future')
+			: aging.error
+				? ctx.t('reports.aging.incomplete')
+				: aging.current && aging.current.rows === null
+					? ctx.t('reports.aging.early_cutoff')
+					: null
+	);
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const dateKind: Kind = { kind: 'date', optional: true };
 	const daysKind: Kind = { kind: 'int', optional: true };
@@ -341,7 +347,7 @@
 </script>
 
 {#snippet controls()}
-	{#if heads.length}
+	{#if hasAccountReceivables}
 		<InputGroup label={ctx.t('reports.aging.basis')} for="ar-aging-basis">
 			<Combobox
 				id="ar-aging-basis"
@@ -388,26 +394,6 @@
 {#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline">
 		{String(value ?? '—')}
 	</Badge>{/snippet}
-{#snippet summary()}
-	<Stack gap="sm">
-		{#each totals as total (total.currency)}
-			<ReportTotals>
-				{#each total.figures as figure (figure.field)}
-					<div>
-						<dt>{ctx.t(`reports.aging.${figure.field}`)}</dt>
-						<dd>
-							<Show {ctx} kind={moneyKind} value={figure.value} row={total} />
-						</dd>
-					</div>
-				{/each}
-			</ReportTotals>{#if total.figures.some((f) => f.field === 'unaged')}<p
-					class="text-sm text-muted-foreground"
-				>
-					{ctx.t('reports.aging.unaged_help')}
-				</p>{/if}
-		{/each}
-	</Stack>
-{/snippet}
 {#snippet customersTab()}
 	{@const columns: readonly Col<(typeof shownCustomers)[number]>[] = [
 		{ field: 'party_name', label: label(ctx, 'orders', 'party_name') },
@@ -456,7 +442,7 @@
 			view = 'entries';
 		}}
 		toolbar={{
-			title,
+			title: customer?.name ?? false,
 			description: about,
 			new: false,
 			export: true,
@@ -473,7 +459,9 @@
 					: []
 		}}
 	>
-		{#snippet empty()}<EmptyState title={ctx.t('reports.aging.empty')} />{/snippet}
+		{#snippet empty()}
+			<ListState {ctx} {failure} loading={!entries} title={ctx.t('reports.aging.empty')} />
+		{/snippet}
 	</Table>
 {/snippet}
 {#snippet entriesTab()}
@@ -520,7 +508,7 @@
 			else if (row.order) open_record('orders', row.order);
 		}}
 		toolbar={{
-			title,
+			title: customer?.name ?? false,
 			description: about,
 			new: false,
 			export: true,
@@ -537,46 +525,34 @@
 					: []
 		}}
 	>
-		{#snippet empty()}<EmptyState title={ctx.t('reports.aging.empty')} />{/snippet}
+		{#snippet empty()}
+			<ListState {ctx} {failure} loading={!entries} title={ctx.t('reports.aging.empty')} />
+		{/snippet}
 	</Table>
 {/snippet}
 
 <Stack size="fill" gap="sm">
 	<ReportScope label={ctx.t('reports.scope.filters')}>
 		{@render scope?.()}{@render controls()}
-	</ReportScope><Cover
-		size="fill"
-		min_height="18rem"
-		gap="sm"
-		{...totals.length > 0 ? { top: summary } : {}}
-	>
-		{#if future}
-			<Stack size="fill" gap="sm">
-				<EmptyState tone="danger" title={ctx.t('errors.report_future')} />
-			</Stack>
-		{:else if aging.error}
-			<Stack size="fill" gap="sm">
-				<EmptyState tone="danger" title={ctx.t('reports.aging.incomplete')} />
-			</Stack>
-		{:else if aging.current && aging.current.rows === null}
-			<Stack size="fill" gap="sm">
-				<EmptyState tone="danger" title={ctx.t('reports.aging.early_cutoff')} />
-			</Stack>
-		{:else if !entries}
-			<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
-		{:else}
-			<Tabs
-				level={2}
-				value={view}
-				on_value_change={(next) => {
-					view = next === 'entries' ? 'entries' : 'customers';
-					customer = null;
-				}}
-				tabs={[
-					{ name: 'customers', title: ctx.t('reports.aging.customers'), body: customersTab },
-					{ name: 'entries', title: ctx.t('reports.aging.entries'), body: entriesTab }
-				]}
-			/>
-		{/if}
-	</Cover>
+	</ReportScope>
+	<ReportTotals
+		rows={failure === null ? totals : null}
+		labels={(['owed', 'overdue', 'in_credit'] as const).map((field) =>
+			ctx.t(`reports.aging.${field}`)
+		)}
+	/>
+	<Bound size="fill" min_height="18rem">
+		<Tabs
+			level={2}
+			value={view}
+			on_value_change={(next) => {
+				view = next === 'entries' ? 'entries' : 'customers';
+				customer = null;
+			}}
+			tabs={[
+				{ name: 'customers', title: ctx.t('reports.aging.customers'), body: customersTab },
+				{ name: 'entries', title: ctx.t('reports.aging.entries'), body: entriesTab }
+			]}
+		/>
+	</Bound>
 </Stack>

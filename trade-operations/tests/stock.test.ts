@@ -4,7 +4,6 @@ import { expect, it as test, layer } from '@effect/vitest';
 
 import {
 	averageLotCost,
-	estimateFifoCost,
 	inventoryCost,
 	inventoryCostRead,
 	purchaseLotCostRead
@@ -73,50 +72,6 @@ test('average inventory cost weights remaining lots and converts compatible mass
 	expect(averageLotCost([...rows, { ...base, unit_cost: null }], 'resin', 'kg', 'SGD')).toBeNull();
 	expect(averageLotCost(rows, 'resin', 'box', 'SGD')).toBeNull();
 	expect(averageLotCost([...rows, { ...base, unit: null }], 'resin', 'kg', 'SGD')).toBeNull();
-});
-
-test('FIFO lot cost converts kg stock and receipt lots into tonne requests', () => {
-	const result = estimateFifoCost(
-		[
-			{
-				product: 'resin',
-				source: 'kingdee',
-				warehouse: 'wh-1',
-				lot_number: 'LOT-1',
-				unit: 'KG',
-				on_hand: '2000'
-			}
-		],
-		{
-			id: fixtureId('source_lot_costs', '019b76dc-0000-7000-8000-000000000001'),
-			currency: 'CNY',
-			observed_at: Instant.make('2026-11-22T08:00:00Z'),
-			entries: [
-				{
-					product_code: '4912',
-					lot_number: 'LOT-1',
-					unit: 'KG',
-					received_qty: '5000',
-					unit_cost: '12.5',
-					received_on: PlainDate.make('2026-11-01')
-				}
-			]
-		},
-		{
-			product: 'resin',
-			productCode: '4912',
-			source: 'kingdee',
-			warehouses: ['wh-1'],
-			quantity: '1.5',
-			unit: '吨',
-			currency: 'CNY',
-			as_of: '2026-11-22T08:10:00Z',
-			confirmed: { stock: '2026-11-22T08:05:00Z', lots: '2026-11-22T08:05:00Z' }
-		}
-	);
-	expect(result).not.toBeNull();
-	expect(sameDecimal(result?.unit_cost, '12500')).toBe(true);
-	expect(sameDecimal(result?.total, '18750')).toBe(true);
 });
 
 layer(shared(), { excludeTestServices: true })('stock availability per-region units', (it) => {
@@ -224,29 +179,32 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 					params: [JSON.stringify({ [feeds.stock]: observed, [feeds.commitments]: observed })]
 				});
 				const answer = yield* stockOf(as);
-				const rows = stockAvailability(answer, {
+				const { products } = stockAvailability(answer, {
 					today: PlainDate.make('2026-11-22'),
 					now: Date.parse('2026-11-22T08:10:00Z')
 				});
-				const product = rows.find((r) => r.$id === PRODUCT);
+				const product = products.find((r) => r.$id === PRODUCT);
 				const named = (region: string | null) =>
 					product?.regions.find((part) => part.region === region);
-				// a unit that does not convert in one region leaves the others known, and the whole unknown
-				expect(named('East Region')).toMatchObject({
-					unit: 'kg',
-					actual: '100',
-					sales_in_window: '30',
-					purchases_in_window: '0',
-					on_hand: '70',
-					short_from: null,
-					lines: [{ orderNumber: 'SEORD0001', direction: 'sales', openQty: '30' }]
+				// a quantity that cannot be read in one region leaves the whole product unknown: its stock is still told,
+				// and every delivery is still listed
+				expect(product).toMatchObject({
+					unit: 'kg / box',
+					stock: '100',
+					reserved: null,
+					available: null,
+					stock_fresh: true
 				});
-				expect(named('WEST-ONLY')).toMatchObject({ unit: 'kg / box', actual: '0', on_hand: null });
-				expect(named(null)).toMatchObject({
-					on_hand: '12',
-					lines: [{ orderNumber: 'POORD0001', direction: 'purchasing', openQty: '12' }]
-				});
-				expect(product).toMatchObject({ actual: '100', on_hand: null, stock_fresh: true });
+				expect(named('East Region')).toMatchObject({ stock: '100', available: null });
+				expect(named('WEST-ONLY')).toMatchObject({ stock: '0', available: null });
+				expect(
+					product?.projection.deliveries.map(({ line, answer }) => [line.orderNumber, answer.kind])
+				).toEqual([
+					['SEORD0001', 'unknown'],
+					['SEORD0002', 'unknown']
+				]);
+				// the purchase Kingdee holds is read, and counted once the product can be told
+				expect(product?.parts.lines.map(({ orderNumber }) => orderNumber)).toContain('POORD0001');
 			})
 	);
 });

@@ -1,0 +1,414 @@
+import type { Id, PlainDate } from '@norbital-ai/fuselage';
+import { BigDecimal, Order } from 'effect';
+import { addDays, formatQty, toBaseQty } from './quantities.js';
+
+const ZERO = BigDecimal.fromBigInt(0n);
+const least = (a: BigDecimal.BigDecimal, b: BigDecimal.BigDecimal) =>
+	BigDecimal.isLessThan(a, b) ? a : b;
+const over = (value: BigDecimal.BigDecimal) => (BigDecimal.isPositive(value) ? value : ZERO);
+
+/** One sales or purchase order line with goods still to move, on its batch's date. */
+export type OpenLine = {
+	/** Its key in a list: the line's id, or a made-up one for a line only Kingdee holds. */
+	readonly lineId: string;
+	/** The order line here; `null` for a line only Kingdee holds. */
+	readonly line: Id<'order_lines'> | null;
+	/** `null` for an order only Kingdee holds, which has no owner here either. */
+	readonly orderId: Id<'orders'> | null;
+	readonly orderNumber: string;
+	readonly direction: 'sales' | 'purchasing';
+	/** In Kingdee. Every sale counts, linked or not; a purchase counts once it is. */
+	readonly linked: boolean;
+	readonly ownerId: Id<'sys_user'> | null;
+	readonly ownerName: string | null;
+	readonly batchLabel: string;
+	/** `null` where the row names no day. */
+	readonly date: PlainDate | null;
+	readonly openQty: string;
+	/** What is reserved for it, in its own unit. A purchase reserves nothing. */
+	readonly reserved: string;
+	readonly unit: string;
+	readonly createdAt: string;
+	/** The region it ships from; `null` where its order names no warehouse. */
+	readonly regionKey: string | null;
+	/** Saved in Kingdee and not audited there: no DO can ship it yet. */
+	readonly unaudited: boolean;
+	/** Waiting for an approval here. It counts as it stands. */
+	readonly held: boolean;
+};
+
+/** Why a delivery is counted the cautious way, or cannot do everything. Each is told until it is put right. */
+export type Flag = 'no_date' | 'no_warehouse' | 'unaudited' | 'held';
+
+/** What the projection says of a delivery's goods. Worked out each time; nobody sets it. */
+export type Answer =
+	/** Goods in stock in its region are kept for all of it. */
+	| { readonly kind: 'reserved' }
+	| { readonly kind: 'ok'; readonly on: 'stock' }
+	/** It leans on goods that this purchase order brings. */
+	| { readonly kind: 'ok'; readonly on: 'purchase'; readonly purchase: string }
+	/** Short by this much, at most its own quantity, until the purchase that covers it; `null` when none does. */
+	| {
+			readonly kind: 'short';
+			readonly by: BigDecimal.BigDecimal;
+			readonly until: PlainDate | null;
+	  }
+	/** A quantity of the product cannot be read, or its stock was never read. */
+	| { readonly kind: 'unknown' };
+
+/** One purchase line that counts as goods to come. */
+export type Arrival = {
+	readonly line: OpenLine;
+	readonly day: PlainDate;
+	readonly quantity: BigDecimal.BigDecimal;
+	/** The goods there once it has come. */
+	readonly there: BigDecimal.BigDecimal;
+};
+/** One sales line in the projection. Quantities are in the stock's unit. */
+export type Delivery = {
+	readonly line: OpenLine;
+	/** The day it counts on: its own, or today when it names none. */
+	readonly day: PlainDate;
+	readonly open: BigDecimal.BigDecimal;
+	/** What counts as reserved: nothing without a date or a region. */
+	readonly reserved: BigDecimal.BigDecimal;
+	/** What the list still has to find goods for. */
+	readonly rest: BigDecimal.BigDecimal;
+	/** The goods there by its day, and the goods wanted up to and with it; `null` when the rest is nothing. */
+	readonly there: BigDecimal.BigDecimal | null;
+	readonly wanted: BigDecimal.BigDecimal | null;
+	readonly left: BigDecimal.BigDecimal | null;
+	readonly answer: Answer;
+	readonly flags: readonly Flag[];
+};
+/** A line the projection does not count: its date has passed, or it is a purchase that names none. */
+export type Uncounted = { readonly line: OpenLine; readonly why: 'passed' | 'no_date' };
+/** What can be reserved in one region. A `null` key holds stock in a warehouse this workspace does not know. */
+export type RegionCount = {
+	readonly regionKey: string | null;
+	readonly stock: BigDecimal.BigDecimal;
+	readonly reserved: BigDecimal.BigDecimal;
+	/** Due today there, and not reserved. A delivery that names no warehouse counts in every region. */
+	readonly due: BigDecimal.BigDecimal;
+	/** `stock - reserved - due`. Below zero nothing can be reserved. */
+	readonly available: BigDecimal.BigDecimal;
+};
+/** The two running totals at the end of one day: the goods there by then, and the goods wanted by then. */
+export type Step = {
+	readonly day: PlainDate;
+	readonly there: BigDecimal.BigDecimal;
+	readonly wanted: BigDecimal.BigDecimal;
+};
+export type Projection = {
+	/** Every quantity could be read in the stock's unit, and the stock itself is known. */
+	readonly known: boolean;
+	/** The stock itself is known, whatever the lines say. */
+	readonly stocked: boolean;
+	readonly stock: BigDecimal.BigDecimal;
+	readonly reserved: BigDecimal.BigDecimal;
+	readonly due: BigDecimal.BigDecimal;
+	readonly regions: readonly RegionCount[];
+	/** Every sales line from today on that still wants goods, in the order the list is walked. */
+	readonly deliveries: readonly Delivery[];
+	readonly arrivals: readonly Arrival[];
+	/** Today, and each later day on which something moves: whatever is asked of a day is read from here. */
+	readonly steps: readonly Step[];
+	readonly uncounted: readonly Uncounted[];
+};
+
+export type ProjectionInput = {
+	readonly today: PlainDate;
+	/** Kingdee's stock by region, in `unit`; `null` before its first read. */
+	readonly stock: ReadonlyMap<string | null, BigDecimal.BigDecimal> | null;
+	readonly unit: string | null;
+	readonly lines: readonly OpenLine[];
+	/** Purchases not yet in Kingdee count too, to see what they would change. */
+	readonly includeDraftPurchases?: boolean;
+};
+
+type Placed = Pick<Delivery, 'day' | 'line'>;
+const byDay = Order.mapInput(Order.String, ({ day }: Placed) => day);
+const byPlaced = Order.mapInput(Order.String, ({ line }: Placed) => line.createdAt);
+const inLine = Order.combineAll([
+	byDay,
+	Order.mapInput(Order.String, ({ line }: Placed) => line.date ?? ''),
+	byPlaced,
+	Order.mapInput(Order.String, ({ line }: Placed) => line.lineId)
+]);
+
+/**
+ * The projection of one product over all regions, from today on: for every delivery, whether goods will be there on its
+ * day. It is worked out from the inputs alone and keeps nothing, so the same inputs always give the same answers.
+ *
+ * It starts from the stock Kingdee holds now, which already tells what became of every earlier order. So a sale or a
+ * purchase whose date has passed is not counted, nor is what it had reserved; it is listed until it has a new date.
+ *
+ * Reserved goods come out first. The deliveries that still want goods are walked once, by day, then by when they were
+ * placed, with two running totals that only grow: the goods there by that day (stock that is not reserved and every
+ * purchase due by then) and the goods wanted so far.
+ */
+export function project(input: ProjectionInput): Projection {
+	const { today, unit } = input;
+	const stocked = input.stock !== null && unit !== null;
+	let known = stocked;
+	const inUnit = (quantity: string, from: string) =>
+		unit ? toBaseQty(quantity, from, unit) : null;
+
+	const wanting: Omit<Delivery, 'there' | 'wanted' | 'left' | 'answer'>[] = [];
+	const coming: Omit<Arrival, 'there'>[] = [];
+	const uncounted: Uncounted[] = [];
+	for (const line of input.lines) {
+		const buys = line.direction === 'purchasing';
+		const open = inUnit(line.openQty, line.unit);
+		if (open !== null && !BigDecimal.isPositive(open)) continue;
+		if (buys && !line.linked && !input.includeDraftPurchases) continue;
+		if (line.date !== null && line.date < today) {
+			uncounted.push({ line, why: 'passed' });
+			continue;
+		}
+		const kept = inUnit(line.reserved, line.unit);
+		// a quantity that cannot be read leaves the whole product unknown; its delivery is still listed
+		if (open === null || kept === null) known = false;
+		if (buys) {
+			if (line.date === null) uncounted.push({ line, why: 'no_date' });
+			else if (open !== null) coming.push({ line, day: line.date, quantity: open });
+			continue;
+		}
+		const wants = open ?? ZERO;
+		const reserved =
+			line.date === null || line.regionKey === null ? ZERO : least(over(kept ?? ZERO), wants);
+		wanting.push({
+			line,
+			day: line.date ?? today,
+			open: wants,
+			reserved,
+			rest: BigDecimal.subtract(wants, reserved),
+			flags: [
+				...(line.date === null ? (['no_date'] as const) : []),
+				...(line.regionKey === null && line.orderId !== null ? (['no_warehouse'] as const) : []),
+				...(line.unaudited ? (['unaudited'] as const) : []),
+				...(line.held ? (['held'] as const) : [])
+			]
+		});
+	}
+	coming.sort(Order.combine(byDay, byPlaced));
+	wanting.sort(inLine);
+
+	// what is reserved and what is due today, region by region
+	const regions = new Map<string | null, Omit<RegionCount, 'regionKey' | 'available'>>(
+		[...(input.stock ?? [])].map(([key, stock]) => [key, { stock, reserved: ZERO, due: ZERO }])
+	);
+	let dueAnywhere = ZERO;
+	for (const { line, day, reserved, rest } of wanting) {
+		const due = day === today ? rest : ZERO;
+		if (line.regionKey === null) {
+			dueAnywhere = BigDecimal.sum(dueAnywhere, due);
+			continue;
+		}
+		const at = regions.get(line.regionKey) ?? { stock: ZERO, reserved: ZERO, due: ZERO };
+		regions.set(line.regionKey, {
+			stock: at.stock,
+			reserved: BigDecimal.sum(at.reserved, reserved),
+			due: BigDecimal.sum(at.due, due)
+		});
+	}
+	const all = (figure: 'stock' | 'reserved' | 'due') =>
+		BigDecimal.sumAll([...regions.values()].map((region) => region[figure]));
+	const stock = all('stock');
+	const reserved = all('reserved');
+
+	let there = BigDecimal.subtract(stock, reserved);
+	const free = there;
+	const arrivals = coming.map((arrival): Arrival => {
+		there = BigDecimal.sum(there, arrival.quantity);
+		return { ...arrival, there };
+	});
+
+	// both totals only grow, so the purchases that have come and the one that covers are each found by moving forward
+	const deliveries: Delivery[] = [];
+	const steps: Step[] = [];
+	let wanted = ZERO;
+	let come = 0;
+	let covers = 0;
+	const answered = (
+		delivery: (typeof wanting)[number],
+		has: BigDecimal.BigDecimal
+	): Pick<Delivery, 'there' | 'wanted' | 'left' | 'answer'> => {
+		const none = { there: null, wanted: null, left: null };
+		if (!known) return { ...none, answer: { kind: 'unknown' } };
+		if (!BigDecimal.isPositive(delivery.rest)) return { ...none, answer: { kind: 'reserved' } };
+		wanted = BigDecimal.sum(wanted, delivery.rest);
+		const left = BigDecimal.subtract(has, wanted);
+		if (!BigDecimal.isLessThan(free, wanted))
+			return { there: has, wanted, left, answer: { kind: 'ok', on: 'stock' } };
+		let leansOn = arrivals[covers];
+		while (leansOn && BigDecimal.isLessThan(leansOn.there, wanted)) leansOn = arrivals[++covers];
+		return {
+			there: has,
+			wanted,
+			left,
+			answer:
+				leansOn && !BigDecimal.isNegative(left)
+					? { kind: 'ok', on: 'purchase', purchase: leansOn.line.orderNumber }
+					: {
+							kind: 'short',
+							by: least(BigDecimal.negate(left), delivery.rest),
+							until: leansOn?.day ?? null
+						}
+		};
+	};
+	for (const day of [
+		...new Set([today, ...[...coming, ...wanting].map((row) => row.day)])
+	].sort()) {
+		while (arrivals[come]?.day === day) come += 1;
+		const has = arrivals[come - 1]?.there ?? free;
+		for (let next = wanting[deliveries.length]; next?.day === day;) {
+			deliveries.push({ ...next, ...answered(next, has) });
+			next = wanting[deliveries.length];
+		}
+		if (known) steps.push({ day, there: has, wanted });
+	}
+
+	return {
+		known,
+		stocked,
+		stock,
+		reserved,
+		due: BigDecimal.sum(all('due'), dueAnywhere),
+		regions: [...regions].map(([regionKey, held]): RegionCount => {
+			const due = BigDecimal.sum(held.due, dueAnywhere);
+			return {
+				regionKey,
+				stock: held.stock,
+				reserved: held.reserved,
+				due,
+				available: BigDecimal.subtract(BigDecimal.subtract(held.stock, held.reserved), due)
+			};
+		}),
+		deliveries,
+		arrivals,
+		steps,
+		uncounted
+	};
+}
+
+const leftOf = ({ there, wanted }: Step) => BigDecimal.subtract(there, wanted);
+const stepBy = ({ steps }: Projection, day: PlainDate) => steps.findLast((step) => step.day <= day);
+/** What is left at the end of a day: the goods there by then, less all that is wanted. `null` before today, or unknown. */
+export const leftBy = (projection: Projection, day: PlainDate) => {
+	const step = stepBy(projection, day);
+	return step ? leftOf(step) : null;
+};
+/** The first day the product is short, and by how much at the end of it. */
+export const firstShort = ({ steps }: Projection) => {
+	const step = steps.find((one) => BigDecimal.isNegative(leftOf(one)));
+	return step ? { from: step.day, by: BigDecimal.negate(leftOf(step)) } : null;
+};
+/** What has to be bought to cover every delivery up to a day. */
+export const toBuyBy = ({ steps }: Projection, day: PlainDate) =>
+	steps
+		.filter((step) => step.day <= day)
+		.reduce((most, step) => BigDecimal.max(most, BigDecimal.negate(leftOf(step))), ZERO);
+
+/** What a past day ended with (`stock_balance_history`). */
+export type HistoryBalanceRow = {
+	readonly region_key: string;
+	readonly on_date: PlainDate;
+	readonly closing_on_hand: string;
+	readonly unit: string | null;
+};
+export type SupplyPoint = {
+	readonly date: PlainDate;
+	/** What was in stock at the end of a past day, and what is today. */
+	readonly past: number | null;
+	/** Everything wanted from today up to this day. */
+	readonly needed: number | null;
+	/** Stock that is not reserved, and every purchase due up to this day. */
+	readonly available: number | null;
+};
+/**
+ * What was in stock at the end of a day that has passed, all regions given together: Kingdee's books, not a projection. A
+ * balance is recorded only when it changes, so it carries forward, up to the last day that has been read. `null` after
+ * that, and before the first record.
+ */
+export const closingOn = (
+	history: readonly HistoryBalanceRow[],
+	day: PlainDate,
+	{
+		unit,
+		known_through
+	}: { readonly unit: string | null; readonly known_through: PlainDate | null }
+) => {
+	if (known_through === null || day > known_through) return null;
+	const last = new Map<string, HistoryBalanceRow>();
+	for (const row of history) {
+		const at = last.get(row.region_key);
+		if (row.on_date <= day && (!at || row.on_date > at.on_date)) last.set(row.region_key, row);
+	}
+	let total: BigDecimal.BigDecimal | null = null;
+	for (const { closing_on_hand, unit: own } of last.values()) {
+		const closing = toBaseQty(closing_on_hand, own ?? unit, unit);
+		if (closing === null) return null;
+		total = BigDecimal.sum(total ?? ZERO, closing);
+	}
+	return total;
+};
+const plotted = (value: BigDecimal.BigDecimal) => Number(formatQty(value));
+/** The product day by day for a chart: before today what Kingdee's stock was, from today what the projection says. */
+export const supplyPoints = (
+	projection: Projection,
+	range: {
+		readonly today: PlainDate;
+		readonly unit: string | null;
+		readonly ahead: number;
+		readonly back: number;
+		readonly history: readonly HistoryBalanceRow[];
+		readonly known_through: PlainDate | null;
+	}
+): readonly SupplyPoint[] =>
+	projection.known
+		? Array.from({ length: range.back + range.ahead + 1 }, (_, index): SupplyPoint => {
+				const date = addDays(range.today, index - range.back);
+				const past = date < range.today ? closingOn(range.history, date, range) : null;
+				const step = stepBy(projection, date);
+				return {
+					date,
+					past: date === range.today ? plotted(projection.stock) : past && plotted(past),
+					needed: step ? plotted(step.wanted) : null,
+					available: step ? plotted(step.there) : null
+				};
+			})
+		: [];
+
+/** How bad an answer is: a change for the worse is told. */
+const rank = (answer: Answer) => (answer.kind === 'short' ? 1 : 0);
+/** One delivery whose answer a change moves. */
+export type Impact = {
+	readonly was: Delivery;
+	readonly becomes: Delivery;
+	/** It becomes short, or short by more. */
+	readonly worse: boolean;
+};
+/**
+ * What a change does to the other deliveries of a product: the projection worked out as things were and as they
+ * become, and the rows that differ. A row only one side holds is the change itself, not its impact.
+ */
+export function impact(was: Projection, becomes: Projection): readonly Impact[] {
+	const before = new Map(was.deliveries.map((delivery) => [delivery.line.lineId, delivery]));
+	return becomes.deliveries.flatMap((after) => {
+		const prior = before.get(after.line.lineId);
+		if (!prior || prior.left === null || after.left === null) return [];
+		if (BigDecimal.equals(prior.left, after.left) && rank(prior.answer) === rank(after.answer))
+			return [];
+		return [
+			{
+				was: prior,
+				becomes: after,
+				worse:
+					after.answer.kind === 'short' &&
+					(prior.answer.kind !== 'short' ||
+						BigDecimal.isGreaterThan(after.answer.by, prior.answer.by))
+			}
+		];
+	});
+}

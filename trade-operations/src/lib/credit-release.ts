@@ -74,28 +74,13 @@ export type EffectiveCustomerControl = {
  */
 export function resolveGlobalCreditPolicy(input: {
 	readonly isOrgPolicy: boolean;
-	readonly creditEnabled: string | null | undefined;
-	readonly options: readonly RawCreditOption[] | undefined;
+	readonly creditEnabled: string;
+	readonly options: readonly RawCreditOption[];
 	readonly fields: readonly CreditFieldSpec[] | undefined;
 }): GlobalCreditPolicy {
-	const enabled = input.creditEnabled === undefined ? true : input.creditEnabled === '1';
-	const options = input.options ?? [];
+	const enabled = input.creditEnabled === '1';
+	const { options } = input;
 	const fields = input.fields ?? [];
-
-	// Legacy kis-org-credit-v1 test fixtures omit credit_enabled & options entirely.
-	if (input.isOrgPolicy && input.creditEnabled === undefined && options.length === 0) {
-		return {
-			ok: true,
-			enabled: true,
-			enforcement: 'block',
-			scope: 'both',
-			controlRange: 3,
-			blocking: true,
-			customerTargeted: true,
-			formulaMask: '83271',
-			plan: ORG_CREDIT_PLAN
-		};
-	}
 
 	if (options.length !== 1 || !options[0]) {
 		if (!enabled && options.length === 0) {

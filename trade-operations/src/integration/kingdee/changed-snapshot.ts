@@ -5,15 +5,34 @@ import { requireReadAccount } from './sql.js';
 
 export const snapshotFingerprint = Schema.String.check(Schema.isPattern(/^[0-9A-F]{64}$/));
 
-/** Compare the fingerprint of the exact materialized payload before transferring it. */
-export const snapshotStatement = (projection: string) => `${requireReadAccount}
-DECLARE @data nvarchar(max) = (${projection});
-SET @data=COALESCE(@data,N'[]');
+const answer = `SET @data=COALESCE(@data,N'[]');
 DECLARE @fingerprint varchar(64) = CONVERT(varchar(64),HASHBYTES('SHA2_256',@data),2);
 SELECT @fingerprint AS fingerprint,
  CONVERT(bit,CASE WHEN DATALENGTH(@data)>1000000 THEN 1 ELSE 0 END) AS oversized,
  CASE WHEN DATALENGTH(@data)<=1000000 AND @fingerprint<>@prior THEN @data END AS entries,
  CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at;`;
+/** Compare the fingerprint of the exact materialized payload before transferring it. */
+export const snapshotStatement = (projection: string) => `${requireReadAccount}
+DECLARE @data nvarchar(max) = (${projection});
+${answer}`;
+/**
+ * The same, for tables that must be read as of one moment. Every write moves the database's row version on: while one
+ * is under way, or has moved on meanwhile, they are read again.
+ */
+export const momentStatement = (projection: string) => `${requireReadAccount}
+DECLARE @data nvarchar(max), @mark binary(8), @attempt int = 0, @settled bit = 0;
+WHILE @settled=0 AND @attempt<5
+BEGIN
+ IF @attempt>0 WAITFOR DELAY '00:00:01';
+ SELECT @attempt=@attempt+1,@mark=@@DBTS;
+ IF MIN_ACTIVE_ROWVERSION()>@mark
+ BEGIN
+  SET @data=(${projection});
+  IF @@DBTS=@mark SET @settled=1;
+ END
+END
+IF @settled=0 BEGIN RAISERROR('Kingdee was being written to while it was read. The next poll reads it again.',16,1); RETURN; END;
+${answer}`;
 
 export const readChangedSnapshot = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,

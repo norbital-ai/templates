@@ -36,8 +36,9 @@ For a manual history replay, read orders before open stock commitments so the fi
 to every available local order. Scheduled reads run independently. When orders arrive later, the next
 stock read refreshes the links even if Kingdee quantities are unchanged.
 
-A sales order that promises more for today and tomorrow than is on hand is refused when it is saved; the rule is in
-[0004](./0004-kingdee-implementation.md#stock-availability). What Kingdee sends is always taken.
+A sales order is never refused for stock: the projection says whether each delivery will have goods, and a reservation
+keeps goods for it. The rules are in [0004](./0004-kingdee-implementation.md#stock-availability). What Kingdee sends is
+always taken.
 
 ## Who owns what
 

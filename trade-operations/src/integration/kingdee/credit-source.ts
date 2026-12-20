@@ -147,7 +147,7 @@ const fieldSchema = Schema.Struct({
 
 const controlPayload = Schema.fromJsonString(
 	Schema.Struct({
-		credit_enabled: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		credit_enabled: Schema.String,
 		options: Schema.Array(optionSchema),
 		fields: Schema.optionalKey(Schema.Array(fieldSchema))
 	})
@@ -155,7 +155,7 @@ const controlPayload = Schema.fromJsonString(
 
 const payload = Schema.fromJsonString(
 	Schema.Struct({
-		credit_enabled: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		credit_enabled: Schema.String,
 		options: Schema.Array(optionSchema),
 		fields: Schema.Array(fieldSchema),
 		customers: Schema.Array(
@@ -283,8 +283,8 @@ const observe = Effect.fnUntraced(function* (ctx: DatabaseContext, account: stri
 
 const orgPayload = Schema.fromJsonString(
 	Schema.Struct({
-		credit_enabled: Schema.optionalKey(Schema.NullOr(Schema.String)),
-		options: Schema.optionalKey(Schema.Array(optionSchema)),
+		credit_enabled: Schema.String,
+		options: Schema.Array(optionSchema),
 		fields: Schema.optionalKey(Schema.Array(fieldSchema)),
 		customers: Schema.Array(
 			Schema.Struct({

@@ -5,6 +5,7 @@
 	import { Badge, Table, open_record } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import { newestFirst } from '../../lib/order-document/order-document.js';
+	import { reviseTemplate } from '../../lib/order-document/revise.js';
 
 	type Template = Row<'document_templates'>;
 	const kinds = ['quotation', 'sales_contract', 'purchase_contract'] as const;
@@ -39,25 +40,6 @@
 		)
 	);
 	type Case = (typeof cases)[number];
-	// a revision starts from what orders print now; publishing it makes it current for orders not yet confirmed
-	const revise = (kind: Kind, locale: Locale, from: Template | undefined) =>
-		open_record('document_templates', 'new', {
-			values: {
-				kind,
-				locale,
-				...(from
-					? {
-							title: from.title,
-							body: from.body,
-							layout: from.layout,
-							print_fields: from.print_fields,
-							...(from.print_layout ? { print_layout: from.print_layout } : {}),
-							...(from.letterhead ? { letterhead: from.letterhead } : {}),
-							...(from.contract_stamp ? { contract_stamp: from.contract_stamp } : {})
-						}
-					: {})
-			}
-		});
 </script>
 
 {#snippet caseName({ row }: { row: Case })}
@@ -117,18 +99,8 @@
 			const { current, draft } = slot(row.kind, row.locale);
 			if (current) open_record('document_templates', current.id);
 			else if (draft) open_record('document_templates', draft.id);
-			else revise(row.kind, row.locale, undefined);
+			else reviseTemplate(row.kind, row.locale, undefined);
 		}}
-		actions={[
-			{
-				label: ctx.t('settings.documents.revise'),
-				run: (row) => {
-					const { current, draft } = slot(row.kind, row.locale);
-					if (draft) open_record('document_templates', draft.id);
-					else revise(row.kind, row.locale, current);
-				}
-			}
-		]}
 		toolbar={{ title: false, description: ctx.t('settings.documents.help'), new: false }}
 	/>
 </AppShell>

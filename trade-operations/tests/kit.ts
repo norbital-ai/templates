@@ -40,7 +40,6 @@ export type Synced =
 	| 'contacts'
 	| 'stock_snapshots'
 	| 'source_stock_commitments'
-	| 'stock_balance_history'
 	| 'source_lot_costs'
 	| 'credit_controls'
 	| 'credit_snapshots'

@@ -1,6 +1,10 @@
 <script lang="ts">
+	// One product: what can be reserved in each region, the projection of every delivery over all regions, and where
+	// reserved goods are managed.
+	import { untrack } from 'svelte';
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal, Effect } from 'effect';
+	import { BigDecimal } from 'effect';
 	import {
 		Alert,
 		Badge,
@@ -8,36 +12,62 @@
 		Chart,
 		Checkbox,
 		EmptyState,
-		Icon,
+		Label,
 		SegmentedControl,
 		Sheet,
 		Table,
 		format,
 		open_record,
-		use_act,
-		type Col
+		type Col,
+		Icon,
+		Tabs
 	} from '@norbital-ai/ui';
-	import { Bound, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { addDays, assessSupply, BUY_DAYS, formatQty } from '../../../lib/stock-on-hand.js';
-	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
-	import { scopeOf, type ProductStock, type StockScope } from '../../../lib/stock-availability.js';
-	import StockRegionPicker from './stock-region-picker.svelte';
+	import { Bound, Inline, Stack, Scroll } from '@norbital-ai/ui/layout';
+	import {
+		PICKED_ROW,
+		flagText,
+		reservationActions,
+		shownText,
+		shownUnit,
+		type ReservationKind
+	} from '../../../lib/cover.js';
+	import {
+		firstShort,
+		project,
+		supplyPoints,
+		toBuyBy,
+		type Delivery
+	} from '../../../lib/projection.js';
+	import { knownThrough } from '../../../lib/past-orders.js';
+	import { addDays } from '../../../lib/quantities.js';
+	import { qtyToDisplay } from '../../../lib/unit-display.js';
+	import type { ProductStock, StockFigures } from '../../../lib/stock-availability.js';
+	import CoverAnswer from '../../../lib/ui/cover-answer.svelte';
+	import ReservationDialog, {
+		type ReservationIntent
+	} from '../../../lib/ui/reservation-dialog.svelte';
+	import DeliveryActions from '../../../lib/ui/delivery-actions.svelte';
+	import ReportTotals from '../../../lib/ui/report-totals.svelte';
+	import PastDay from './past-day.svelte';
+	import Quantity from '../../../lib/ui/quantity.svelte';
 
 	/** Days of past stock left of today. */
 	const HISTORY_DAYS = 14;
+	/** The days ahead a purchase is sized for. */
+	const BUY_DAYS = [1, 7, 14] as const;
 
 	let {
 		ctx,
 		product,
-		scope,
-		on_scope,
+		opens_on = 'overview',
+		on_day = null,
 		on_close
 	}: {
 		ctx: PageContext;
 		product: ProductStock;
-		/** All regions together, or one. */
-		scope: StockScope;
-		on_scope: (next: StockScope) => void;
+		/** Which of its two views it opens on, and on which day's movements. */
+		opens_on?: 'overview' | 'movements';
+		on_day?: string | null;
 		on_close: () => void;
 	} = $props();
 
@@ -45,14 +75,15 @@
 	const today = $derived(day.today);
 	let horizon = $state<'14' | '30' | '60'>('30');
 	let includeDraftPurchases = $state(false);
-	let selectedDate = $state<string | null>(null);
-	let pingedOwners = $state<Record<string, boolean>>({});
-
-	const shown = $derived(
-		scope === 'all' ? product : product.regions.find((region) => scopeOf(region) === scope)
+	let selectedDate = $state<string | null>(untrack(() => on_day));
+	let tab = $state<'overview' | 'movements'>(untrack(() => opens_on));
+	let intent = $state<ReservationIntent | null>(null);
+	/** A picked day that has passed: it is told from what was planned for it, not from the projection. */
+	const pastDay = $derived(
+		selectedDate !== null && selectedDate < today ? PlainDate.parse(selectedDate) : undefined
 	);
-	const unit = $derived(shown?.actual ? shown.unit : null);
-	const actual = $derived(shown?.actual ? BigDecimal.fromStringUnsafe(shown.actual) : null);
+
+	const unit = $derived(product.parts.unit);
 
 	const historyRead = $derived(
 		ctx.catalog?.stock_balance_history
@@ -70,64 +101,76 @@
 				})
 			: null
 	);
-	const supply = $derived(
-		assessSupply({
+	const projection = $derived(
+		project({
 			today,
-			horizonDays: Number(horizon),
-			historyDays: HISTORY_DAYS,
-			actual,
+			stock: product.parts.stock,
 			unit,
-			lines: shown?.lines ?? [],
-			includeDraftPurchases,
-			historyRows: (historyRead?.current?.stock_balance_history.rows ?? []).filter(
-				(balance) => scope === 'all' || balance.region_key === scope
-			)
+			lines: product.parts.lines,
+			includeDraftPurchases
 		})
 	);
 
-	const shownUnit = $derived(displayUnit(unit, ctx.locale) || unit || '');
-	const fmt = (value: BigDecimal.BigDecimal | null) => {
-		if (value === null) return '—';
-		const raw = formatQty(value);
-		return qtyToDisplay(raw, unit) ?? raw;
-	};
-	const total = (lines: readonly { readonly quantity: BigDecimal.BigDecimal }[]) =>
-		fmt(BigDecimal.sumAll(lines.map((line) => line.quantity)));
-
+	const unitName = $derived(shownUnit(ctx, unit));
+	const fmt = (value: BigDecimal.BigDecimal | null) => shownText(ctx, value, unit) ?? '—';
 	const point = (value: number | null) =>
 		value === null ? null : Number(qtyToDisplay(String(value), unit) ?? value);
 	const chartData = $derived(
-		supply.points.map(({ date, past, needed, available }) => ({
+		supplyPoints(projection, {
+			today,
+			unit,
+			ahead: Number(horizon),
+			back: HISTORY_DAYS,
+			history: historyRead?.current?.stock_balance_history.rows ?? [],
+			known_through: knownThrough(product.parts.days_read_at, ctx.tz)
+		}).map(({ date, past, needed, available }) => ({
 			date,
 			past: point(past),
 			needed: point(needed),
 			available: point(available)
 		}))
 	);
-	const figures = $derived([
-		{ label: ctx.t('stock.availability.actual'), value: supply.stocked ? supply.actual : null },
-		{
-			label: ctx.t('stock.availability.sales_in_window'),
-			value: supply.known ? supply.salesInWindow : null
-		},
-		{
-			label: ctx.t('stock.availability.purchases_in_window'),
-			value: supply.known ? supply.purchasesInWindow : null
-		},
-		{ label: ctx.t('stock.availability.on_hand'), value: supply.known ? supply.onHand : null }
+	const counted = ['stock', 'reserved', 'due', 'available'] as const;
+	/** What can be reserved is each region's own: one row for each, and all of them together where there are several. */
+	const figures = $derived.by(() => {
+		const row = (id: string, region: string, held: StockFigures) => ({
+			$id: id,
+			region,
+			stock: qtyToDisplay(held.stock, unit),
+			reserved: qtyToDisplay(held.reserved, unit),
+			due: qtyToDisplay(held.due, unit),
+			available: qtyToDisplay(held.available, unit)
+		});
+		const regions = product.regions.map((held) =>
+			row(held.region_key ?? 'none', held.region ?? ctx.t('stock.availability.no_region'), held)
+		);
+		return regions.length === 1
+			? regions
+			: [...regions, row('all', ctx.t('stock.availability.all_regions'), product)];
+	});
+	const short = $derived(firstShort(projection));
+	const passed = $derived(projection.uncounted.filter(({ why }) => why === 'passed'));
+	/** What the reader must know before the figures, in one notice. */
+	const notices = $derived([
+		...(projection.stocked && !projection.known ? [ctx.t('stock.forecast.unknown_banner')] : []),
+		...(short
+			? [
+					ctx.t('stock.forecast.short_banner', {
+						by: fmt(short.by),
+						from: format({ kind: 'date' }, short.from, { locale: ctx.locale }),
+						unit: unitName
+					})
+				]
+			: []),
+		...(passed.length > 0
+			? [
+					ctx.t('stock.forecast.passed_banner', {
+						sales: passed.filter(({ line }) => line.direction === 'sales').length,
+						purchases: passed.filter(({ line }) => line.direction === 'purchasing').length
+					})
+				]
+			: [])
 	]);
-	/** Purchases arriving that no warehouse claims: one region's view cannot count them. */
-	const unplaced = $derived(
-		scope === 'all' || scope === 'none'
-			? []
-			: assessSupply({
-					today,
-					horizonDays: Number(horizon),
-					actual,
-					unit,
-					lines: product.regions.find((region) => region.region_key === null)?.lines ?? []
-				}).movements.filter((line) => line.direction === 'purchasing')
-	);
 
 	const member = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const actorId = $derived(member?.id ?? null);
@@ -138,267 +181,255 @@
 				ctx.policies.some((p) => ['manager', 'finance', 'crc', 'logistics'].includes(p)))
 		)
 	);
-	const canOpenMovement = (m: MovementRow) => {
-		if (!m.orderId) return false;
+	const canOpen = (row: SheetRow) => {
+		if (!row.orderId) return false;
 		if (canReadAllOrders) return true;
-		if (m.direction === 'purchasing' && ctx.policies.includes('procurement')) return true;
-		if (m.direction === 'sales' && actorId !== null && m.ownerId === actorId) return true;
-		return false;
+		if (row.direction === 'purchasing' && ctx.policies.includes('procurement')) return true;
+		return row.direction === 'sales' && actorId !== null && row.ownerId === actorId;
 	};
-	const canPing = $derived(
-		Boolean(
-			member &&
-			(member.admin ||
-				ctx.policies.some((p) => ['sales', 'manager', 'procurement', 'logistics'].includes(p)))
+
+	/** A row's own delivery, by the row's id: what its answer and its buttons are worked out from. */
+	const shownDeliveries = $derived(
+		new Map<string, { readonly delivery: Delivery; readonly reserved: boolean }>(
+			projection.deliveries.flatMap((delivery) => [
+				[`${delivery.line.lineId}:reserved`, { delivery, reserved: true }],
+				[`${delivery.line.lineId}:open`, { delivery, reserved: false }]
+			])
 		)
 	);
-	const pingAct = use_act(ctx);
-
-	function sendPing(m: MovementRow) {
-		if (!m.orderNumber || !canPing) return;
-		const label = product.regions.find((region) =>
-			region.lines.some((line) => line.lineId === m.$id)
-		)?.region;
-		pingAct.run(
-			ctx
-				.run('ping_stock_holder', {
-					order_number: m.orderNumber,
-					product: product.$id,
-					...(label ? { region_label: label } : {})
-				})
-				.pipe(
-					Effect.tap(() =>
-						Effect.sync(() => {
-							pingedOwners = { ...pingedOwners, [m.$id]: true };
-						})
-					)
-				)
-		);
-	}
-
-	const movementRows = $derived(
-		[...supply.movements, ...supply.lateSales, ...supply.latePurchases]
-			.filter(
-				({ date }) =>
-					date <= addDays(today, Number(horizon)) &&
-					(selectedDate === null || date === selectedDate)
+	const answerOf = (row: SheetRow) => {
+		const found = shownDeliveries.get(row.$id);
+		return found
+			? found.reserved
+				? ({ kind: 'reserved' } as const)
+				: found.delivery.answer
+			: null;
+	};
+	const actionsOf = (row: SheetRow) => {
+		const found = shownDeliveries.get(row.$id);
+		return found
+			? reservationActions(found.delivery, actorId, projection.deliveries)
+					.filter((kind) => (found.reserved ? kind !== 'reserve' : kind === 'reserve'))
+					.map((kind) => ({ kind, delivery: found.delivery }))
+			: [];
+	};
+	/** The list as it is walked: reserved goods first, then what arrives and what is wanted, day by day. */
+	const rows = $derived.by(() => {
+		const until = addDays(today, Number(horizon));
+		const lineOf = ({ line }: Pick<Delivery, 'line'>) => ({
+			date: line.date,
+			orderId: line.orderId,
+			orderNumber: line.orderNumber,
+			batchLabel: line.batchLabel,
+			ownerId: line.ownerId,
+			ownerName: line.ownerName,
+			direction: line.direction,
+			linked: line.linked
+		});
+		const of = (delivery: Delivery, reserved: boolean) => ({
+			$id: `${delivery.line.lineId}:${reserved ? 'reserved' : 'open'}`,
+			day: delivery.day,
+			arrival: false,
+			held: reserved,
+			...lineOf(delivery),
+			quantity: `−${fmt(reserved ? delivery.reserved : delivery.rest)}`,
+			left: reserved ? '—' : fmt(delivery.left),
+			short: !reserved && delivery.left !== null && BigDecimal.isNegative(delivery.left),
+			// a reservation may itself wait for an approval
+			flags: delivery.flags.filter((flag) => !reserved || flag === 'held')
+		});
+		const held = projection.deliveries.filter(({ reserved }) => BigDecimal.isPositive(reserved));
+		const walked = [
+			...projection.arrivals.map((arrival) => ({
+				$id: arrival.line.lineId,
+				day: arrival.day,
+				arrival: true,
+				held: false,
+				...lineOf(arrival),
+				quantity: `+${fmt(arrival.quantity)}`,
+				left: '—',
+				short: false,
+				flags: []
+			})),
+			...projection.deliveries
+				.filter(({ rest, answer }) => BigDecimal.isPositive(rest) || answer.kind === 'unknown')
+				.map((delivery) => of(delivery, false))
+		]
+			// what arrives on a day can go out that day; deliveries keep the order they were walked in
+			.map((row, index) => ({ row, index }))
+			.sort(
+				(a, b) =>
+					a.row.day.localeCompare(b.row.day) ||
+					Number(b.row.arrival) - Number(a.row.arrival) ||
+					a.index - b.index
 			)
-			.map(({ lineId, quantity, left, ...line }) => ({
-				...line,
-				$id: lineId,
-				quantity: `${line.direction === 'sales' ? '−' : '+'}${fmt(quantity)}`,
-				short: left !== null && supply.known && BigDecimal.isNegative(left),
-				left: left === null || !supply.known ? null : fmt(left)
-			}))
-	);
-	type MovementRow = (typeof movementRows)[number];
+			.map(({ row }) => row);
+		// what is reserved is always listed: whoever asks for goods looks for who holds them
+		return [
+			...held.map((delivery) => of(delivery, true)),
+			// a day picked on the timeline may lie further ahead
+			...walked.filter((row) => selectedDate !== null || row.day <= until)
+		].filter((row) => selectedDate === null || row.day === selectedDate);
+	});
+	type SheetRow = (typeof rows)[number];
 
-	const movementColumns = $derived<readonly Col<MovementRow>[]>([
-		{ field: 'date', label: ctx.t('stock.forecast.col_date'), kind: { kind: 'date' } },
+	/** The row whose actions stand at the foot of the sheet. */
+	let pickedId = $state<string | null>(null);
+	const picked = $derived(rows.find((row) => row.$id === pickedId) ?? null);
+	const act = (row: SheetRow, kind: ReservationKind) => {
+		intent = actionsOf(row).find((action) => action.kind === kind) ?? null;
+	};
+	const openOrder = (row: SheetRow) => {
+		on_close();
+		if (row.orderId) open_record('orders', row.orderId);
+	};
+	const inUnit = (text: string) => (unitName ? `${text} (${unitName})` : text);
+	const columns = $derived<readonly Col<SheetRow>[]>([
 		{ field: 'orderNumber', label: ctx.t('stock.forecast.col_order'), cell: orderCell },
-		{ field: 'ownerName', label: ctx.t('stock.forecast.col_owner') },
-		{ field: 'quantity', label: ctx.t('stock.forecast.col_delta'), align: 'end', cell: deltaCell },
-		{ field: 'left', label: ctx.t('stock.forecast.col_left'), align: 'end', cell: leftCell },
-		{ field: '$id', label: ctx.t('stock.forecast.col_actions'), align: 'end', cell: actionsCell }
+		{ field: 'date', label: ctx.t('stock.forecast.col_date'), cell: dateCell },
+		{
+			field: 'quantity',
+			label: inUnit(ctx.t('stock.forecast.col_delta')),
+			align: 'end',
+			cell: deltaCell
+		},
+		{
+			field: 'left',
+			hide: 'narrow',
+			label: inUnit(ctx.t('stock.forecast.col_left')),
+			align: 'end',
+			cell: leftCell
+		},
+		{
+			field: 'held',
+			card_label: ctx.t('cover.answer.label'),
+			label: ctx.t('cover.answer.label'),
+			cell: answerCell
+		}
 	]);
 </script>
 
-{#snippet deltaCell({ row: m }: { row: MovementRow })}
+{#snippet dateCell({ row }: { row: SheetRow })}
+	{#if row.date}
+		{format({ kind: 'date' }, row.date, { locale: ctx.locale })}
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet deltaCell({ row }: { row: SheetRow })}
 	<span
-		class={m.direction === 'purchasing'
+		class={row.arrival
 			? 'font-medium tabular-nums text-success'
 			: 'font-medium tabular-nums text-foreground'}
 	>
-		{m.quantity}
+		{row.quantity}
 	</span>
 {/snippet}
 
-{#snippet leftCell({ row: m }: { row: MovementRow })}
-	<span class={m.short ? 'font-medium tabular-nums text-destructive' : 'tabular-nums'}>
-		{m.left ?? '—'}
+{#snippet leftCell({ row }: { row: SheetRow })}
+	<span class={row.short ? 'font-medium tabular-nums text-destructive' : 'tabular-nums'}>
+		{row.left}
 	</span>
 {/snippet}
 
-{#snippet orderCell({ row: m }: { row: MovementRow })}
-	<span class="font-medium tabular-nums">{m.orderNumber}</span>
-	{#if m.batchLabel}
-		<span class="ms-1 text-xs text-muted-foreground">({m.batchLabel})</span>
+{#snippet orderCell({ row }: { row: SheetRow })}
+	<span class="font-medium tabular-nums">{row.orderNumber}</span>
+	{#if row.batchLabel}
+		<span class="ms-1 text-xs text-muted-foreground">({row.batchLabel})</span>
 	{/if}
-	{@render status(m)}
-{/snippet}
-
-{#snippet status(m: MovementRow)}
-	{#if m.late}
-		<Badge variant="destructive">{ctx.t('orders.groups.late')}</Badge>
-	{:else if m.direction === 'purchasing'}
-		<Badge variant={m.linked ? 'info' : 'outline'}>
-			{ctx.t(m.linked ? 'stock.forecast.status_confirmed_po' : 'stock.forecast.status_draft_po')}
+	{#if row.ownerName}
+		<span class="ms-1 text-xs text-muted-foreground">{row.ownerName}</span>
+	{/if}
+	{#if row.arrival}
+		<Badge inline variant={row.linked ? 'info' : 'outline'}>
+			{ctx.t(row.linked ? 'stock.forecast.status_confirmed_po' : 'stock.forecast.status_draft_po')}
 		</Badge>
 	{/if}
+	{#each row.flags as flag (flag)}
+		<Badge inline variant="outline">{flagText(ctx, flag)}</Badge>
+	{/each}
 {/snippet}
 
-{#snippet actionsCell({ row: m }: { row: MovementRow })}
-	<Inline align="center" justify="end" gap="xs">
-		{#if canOpenMovement(m)}
-			<Button
-				variant="ghost"
-				onclick={() => {
-					on_close();
-					if (m.orderId) open_record('orders', m.orderId);
-				}}
-			>
-				{ctx.t('stock.forecast.open_order')}
-			</Button>
-		{/if}
-		{#if m.direction === 'sales' && m.ownerId && m.ownerId !== actorId && canPing}
-			<Button
-				variant="outline"
-				disabled={pingAct.pending || Boolean(pingedOwners[m.$id])}
-				onclick={() => sendPing(m)}
-			>
-				<Icon name="lucide:bell" class="size-3.5" />
-				{pingedOwners[m.$id]
-					? ctx.t('stock.forecast.ping_sent', { owner: m.ownerName ?? '' })
-					: ctx.t('stock.forecast.ping_holder')}
-			</Button>
-		{/if}
-	</Inline>
+{#snippet answerCell({ row }: { row: SheetRow })}
+	{@const answer = answerOf(row)}
+	{#if answer}
+		<CoverAnswer {ctx} {answer} {unit} />
+	{/if}
 {/snippet}
 
-{#snippet drawerHeader()}
-	<Stack gap="xs">
-		<span class="text-sm font-medium text-foreground">{product.product}</span>
-		<span class="text-xs text-muted-foreground">
-			{product.code} · {ctx.t('stock.forecast.title')}
-		</span>
-	</Stack>
-{/snippet}
-
-{#snippet drawerActions()}
+{#snippet horizonControl()}
+	<span class="text-xs text-muted-foreground">{ctx.t('stock.forecast.horizon')}</span>
 	<SegmentedControl
-		label={ctx.t('stock.forecast.title')}
+		label={ctx.t('stock.forecast.horizon')}
 		value={horizon}
 		on_change={(next) => {
 			if (next === '14' || next === '30' || next === '60') horizon = next;
 		}}
 		options={[
-			{ value: '14', label: ctx.t('stock.forecast.horizon_14d') },
-			{ value: '30', label: ctx.t('stock.forecast.horizon_30d') },
-			{ value: '60', label: ctx.t('stock.forecast.horizon_60d') }
+			{ value: '14', label: ctx.t('stock.forecast.horizon_days', { days: 14 }) },
+			{ value: '30', label: ctx.t('stock.forecast.horizon_days', { days: 30 }) },
+			{ value: '60', label: ctx.t('stock.forecast.horizon_days', { days: 60 }) }
 		]}
 	/>
 {/snippet}
-
-<Sheet
-	open
-	side="right"
-	class="[--sheet-w:48rem]"
-	memory="stock-forecast"
-	header={drawerHeader}
-	actions={drawerActions}
-	on_open_change={(open) => {
-		if (!open) on_close();
-	}}
->
-	<Stack gap="md">
-		<Cluster align="center" gap="md">
-			{#if product.regions.length > 1}
-				<StockRegionPicker {ctx} regions={product.regions} {scope} on_change={on_scope} />
+{#snippet overview()}
+	<Scroll name={ctx.t('stock.forecast.tab_overview')} size="fill" inset>
+		<Stack gap="md">
+			{#if notices.length > 0}
+				<Alert.Root variant={short ? 'destructive' : 'warning'} size="sm">
+					<Alert.Description>
+						{#each notices as notice (notice)}<p>{notice}</p>{/each}
+					</Alert.Description>
+				</Alert.Root>
 			{/if}
-			<label class="inline-flex cursor-pointer items-center gap-2 text-sm">
-				<Checkbox
-					checked={includeDraftPurchases}
-					on_checked_change={(checked) => (includeDraftPurchases = checked === true)}
+
+			<table class="w-full text-sm">
+				<thead class="text-xs text-muted-foreground">
+					<tr>
+						<th class="pb-1 text-start font-normal">
+							{ctx.t('models.warehouses.fields.group_code')}
+						</th>
+						{#each counted as field (field)}
+							<th class="pb-1 ps-3 text-end font-normal">{ctx.t(`stock.availability.${field}`)}</th>
+						{/each}
+					</tr>
+				</thead>
+				<tbody>
+					{#each figures as held (held.$id)}
+						<tr>
+							<td class="py-1">{held.region}</td>
+							{#each counted as field (field)}
+								<td class="py-1 ps-3 text-end">
+									<Quantity {ctx} value={held[field]} unit={unitName} />
+								</td>
+							{/each}
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+
+			<Stack gap="xs">
+				<span class="text-xs text-muted-foreground">{ctx.t('stock.forecast.to_buy')}</span>
+				<ReportTotals
+					rows={projection.known
+						? [
+								{
+									key: 'buy',
+									figures: BUY_DAYS.map((days) => ({
+										label: ctx.t(`stock.forecast.to_buy_${days}`),
+										value: `${fmt(toBuyBy(projection, addDays(today, days)))} ${unitName}`
+									}))
+								}
+							]
+						: null}
+					labels={BUY_DAYS.map((days) => ctx.t(`stock.forecast.to_buy_${days}`))}
 				/>
-				<span>{ctx.t('stock.forecast.include_draft_pos')}</span>
-			</label>
-		</Cluster>
+			</Stack>
 
-		<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-			{#each figures as { label, value } (label)}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<Stack gap="xs">
-						<span class="text-xs text-muted-foreground">{label}</span>
-						<span
-							class={value && BigDecimal.isNegative(value)
-								? 'text-base font-medium tabular-nums text-destructive'
-								: 'text-base font-medium tabular-nums'}
-						>
-							{fmt(value)}
-							{shownUnit}
-						</span>
-					</Stack>
-				</Surface>
-			{/each}
-		</div>
-
-		<Stack gap="xs">
-			<span class="text-xs text-muted-foreground">{ctx.t('stock.forecast.to_buy')}</span>
-			<div class="grid grid-cols-3 gap-2">
-				{#each BUY_DAYS as days (days)}
-					<Surface tone="subtle" padding="sm" radius="control">
-						<Stack gap="xs">
-							<span class="text-xs text-muted-foreground">
-								{ctx.t(`stock.forecast.to_buy_${days}`)}
-							</span>
-							<span class="text-base font-medium tabular-nums">
-								{fmt(supply.known ? supply.toBuy[days] : null)}
-								{shownUnit}
-							</span>
-						</Stack>
-					</Surface>
-				{/each}
-			</div>
-		</Stack>
-
-		{#if supply.short}
-			<Alert.Root variant="destructive" size="sm">
-				<Alert.Description>
-					{ctx.t('stock.forecast.short_banner', {
-						by: fmt(supply.short.by),
-						from: format({ kind: 'date' }, supply.short.from, { locale: ctx.locale }),
-						most: fmt(supply.short.most),
-						unit: shownUnit
-					})}
-				</Alert.Description>
-			</Alert.Root>
-		{/if}
-		{#if supply.lateSales.length > 0}
-			<Alert.Root variant="warning" size="sm">
-				<Alert.Description>
-					{ctx.t('stock.forecast.late_sales_banner', {
-						count: supply.lateSales.length,
-						quantity: total(supply.lateSales),
-						unit: shownUnit
-					})}
-				</Alert.Description>
-			</Alert.Root>
-		{/if}
-		{#if supply.latePurchases.length > 0}
-			<Alert.Root variant="warning" size="sm">
-				<Alert.Description>
-					{ctx.t('stock.forecast.late_purchases_banner', {
-						count: supply.latePurchases.length,
-						quantity: total(supply.latePurchases),
-						unit: shownUnit
-					})}
-				</Alert.Description>
-			</Alert.Root>
-		{/if}
-		{#if unplaced.length > 0}
-			<Alert.Root variant="info" size="sm">
-				<Alert.Description>
-					{ctx.t('stock.forecast.unplaced_banner', {
-						quantity: total(unplaced),
-						unit: shownUnit
-					})}
-				</Alert.Description>
-			</Alert.Root>
-		{/if}
-
-		<Surface tone="card" padding="md" radius="control" class="border border-border">
-			{#if supply.known}
-				<Bound height="18rem">
+			<Inline align="center" justify="end" gap="sm">{@render horizonControl()}</Inline>
+			<Bound height="18rem">
+				{#if projection.known}
 					<Chart
 						{ctx}
 						kind="line"
@@ -420,54 +451,126 @@
 						series_styles={{
 							past: { label: ctx.t('stock.forecast.past'), color: 'var(--color-chart-1)' },
 							available: {
-								label: ctx.t('stock.forecast.available'),
+								label: ctx.t('stock.forecast.col_there'),
 								color: 'var(--color-chart-3)'
 							},
 							needed: {
-								label: ctx.t('stock.forecast.needed'),
+								label: ctx.t('stock.forecast.col_wanted'),
 								color: 'var(--destructive)',
 								dashed: true
 							}
 						}}
-						on_select={(bucket) => (selectedDate = selectedDate === bucket.x ? null : bucket.x)}
+						on_select={(bucket) => {
+							selectedDate = bucket.x;
+							tab = 'movements';
+						}}
 					/>
-				</Bound>
-			{:else}
-				<EmptyState title={ctx.t('stock.forecast.no_chart_data')} />
-			{/if}
-		</Surface>
-
-		<Stack gap="sm">
-			<Inline align="center" justify="between" gap="sm">
-				<h4 class="text-sm font-medium">
-					{ctx.t('stock.forecast.movements_title', { unit: shownUnit })}
-				</h4>
-				{#if selectedDate !== null}
-					<Inline align="center" gap="xs">
-						<Badge variant="outline">
-							{ctx.t('stock.forecast.filtered_day', {
-								date: format({ kind: 'date' }, selectedDate, { locale: ctx.locale })
-							})}
-						</Badge>
-						<Button variant="ghost" onclick={() => (selectedDate = null)}>
-							{ctx.t('stock.forecast.show_all_days')}
-						</Button>
-					</Inline>
+				{:else}
+					<EmptyState size="fill" title={ctx.t('stock.forecast.no_chart_data')} />
 				{/if}
-			</Inline>
-			<Table
-				{ctx}
-				embedded
-				layout="grid"
-				of={movementRows}
-				key="stock_forecast_movements"
-				columns={movementColumns}
-				toolbar={false}
-			>
-				{#snippet empty()}
-					<EmptyState title={ctx.t('stock.forecast.movements_empty')} />
-				{/snippet}
-			</Table>
+			</Bound>
 		</Stack>
+	</Scroll>
+{/snippet}
+{#snippet pickedDay()}
+	{#if selectedDate !== null}
+		<Button variant="outline" onclick={() => (selectedDate = null)}>
+			{ctx.t('stock.forecast.filtered_day', {
+				date: format({ kind: 'date' }, selectedDate, { locale: ctx.locale })
+			})}
+			<Icon name="lucide:x" class="size-3.5" />
+		</Button>
+	{/if}
+{/snippet}
+{#snippet scope()}
+	<Checkbox
+		id="stock-draft-purchases"
+		checked={includeDraftPurchases}
+		on_checked_change={(checked) => (includeDraftPurchases = checked === true)}
+	/>
+	<Label for="stock-draft-purchases">{ctx.t('stock.forecast.include_draft_pos')}</Label>
+	{@render horizonControl()}
+{/snippet}
+{#snippet rowActions(row: SheetRow)}
+	{#if picked?.$id !== row.$id}
+		<DeliveryActions
+			{ctx}
+			kinds={actionsOf(row).map(({ kind }) => kind)}
+			on_act={(kind) => act(row, kind)}
+			on_open={canOpen(row) ? () => openOrder(row) : undefined}
+		/>
+	{/if}
+{/snippet}
+{#snippet movements()}
+	{#if pastDay}
+		<PastDay {ctx} product={product.$id} on={pastDay} controls={pickedDay} on_leave={on_close} />
+	{:else}{@render planned()}{/if}
+{/snippet}
+{#snippet planned()}
+	<Table
+		{ctx}
+		of={rows}
+		key="stock_forecast_movements"
+		{columns}
+		on_open={(row) => {
+			if (canOpen(row) || actionsOf(row).length > 0)
+				pickedId = pickedId === row.$id ? null : row.$id;
+		}}
+		row_class={(row) => (row.$id === pickedId ? PICKED_ROW : undefined)}
+		row_trailing={rowActions}
+		toolbar={{ title: false, new: false, export: true, controls: pickedDay, trailing: scope }}
+	>
+		{#snippet empty()}
+			<EmptyState title={ctx.t('stock.forecast.movements_empty')} />
+		{/snippet}
+	</Table>
+{/snippet}
+{#snippet pickedBar()}
+	{#if picked}
+		{@const row = picked}
+		<DeliveryActions
+			{ctx}
+			name={[row.orderNumber, row.batchLabel, row.ownerName].filter(Boolean).join(' · ')}
+			kinds={actionsOf(row).map(({ kind }) => kind)}
+			on_act={(kind) => act(row, kind)}
+			on_open={canOpen(row) ? () => openOrder(row) : undefined}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet drawerHeader()}
+	<Stack gap="xs">
+		<span class="text-sm font-medium text-foreground">{product.product}</span>
+		<span class="text-xs text-muted-foreground">
+			{product.code} · {product.stock_as_of
+				? ctx.t('stock.availability.read_at', {
+						time: format({ kind: 'instant' }, product.stock_as_of, { locale: ctx.locale })
+					})
+				: ctx.t('stock.availability.unconfirmed')}
+		</span>
 	</Stack>
+{/snippet}
+
+<Sheet
+	open
+	side="right"
+	class="[--sheet-w:64rem]"
+	memory="stock-forecast"
+	header={drawerHeader}
+	footer={picked && tab === 'movements' ? pickedBar : undefined}
+	on_open_change={(open) => {
+		if (!open) on_close();
+	}}
+>
+	<Tabs
+		value={tab}
+		on_value_change={(next) => (tab = next === 'movements' ? 'movements' : 'overview')}
+		tabs={[
+			{ name: 'overview', title: ctx.t('stock.forecast.tab_overview'), body: overview },
+			{ name: 'movements', title: ctx.t('stock.forecast.tab_movements'), body: movements }
+		]}
+	/>
 </Sheet>
+{#if intent}
+	<ReservationDialog {ctx} {product} {intent} on_close={() => (intent = null)} />
+{/if}

@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ownProfileFields, review } from '../../lib/order-review.js';
+import { ownProfileFields, reviewRelease } from '../../lib/order-review.js';
 
 const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
 
@@ -45,15 +45,7 @@ export default policy({
 						);
 					});
 					if (noteOnly) return ctx.allow();
-					const invalid = changes.findIndex(
-						({ before, after }) =>
-							before.source_status !== 'blocked' ||
-							before.approval_status !== 'none' ||
-							after.approval_status !== 'approved'
-					);
-					return invalid >= 0
-						? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
-						: yield* review(ctx, 'manager');
+					return yield* reviewRelease(changes, ctx, 'manager');
 				}
 			}
 		},

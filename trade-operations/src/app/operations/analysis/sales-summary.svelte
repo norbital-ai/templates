@@ -1,32 +1,19 @@
 <script lang="ts">
 	// The sales orders written in a period, counted the way the reader asks: by product, customer, salesperson or day.
-	// By product it tells what is on hand of each now: how fast a product goes against how much is left decides its price.
+	// By product it tells what is Available of each now: how fast a product goes against how much is left decides its price.
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Combobox,
-		EmptyState,
-		InputGroup,
-		Table,
-		TableSkeleton,
-		Tabs,
-		TimeInput,
-		format,
-		label,
-		type Col
-	} from '@norbital-ai/ui';
+	import { Combobox, InputGroup, Table, Tabs, TimeInput, label, type Col } from '@norbital-ai/ui';
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import { stepRange, steps, type PeriodStep } from '../../../lib/order-period.js';
 	import { SalesGroup, salesBy, salesGroups, salesLinesRead } from '../../../lib/sales-summary.js';
-	import {
-		logisticsStockAvailabilityRead,
-		salesStockAvailabilityRead,
-		stockAvailability,
-		stockAvailabilityRead
-	} from '../../../lib/stock-availability.js';
+	import { stockReadFor } from '../../../lib/cover.js';
+	import { stockAvailability } from '../../../lib/stock-availability.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
+	import Quantity from '../../../lib/ui/quantity.svelte';
 	import SalesTotals from '../../../lib/ui/sales-totals.svelte';
+	import ListState from '../../../lib/ui/list-state.svelte';
 
 	let {
 		ctx,
@@ -74,25 +61,18 @@
 		read.current && failure === null ? salesBy(read.current, group.current, ctx.locale) : null
 	);
 
-	// what is on hand is read only while products are counted
-	const stockOutput = $derived(ctx.catalog?.stock_snapshots?.output);
+	// what is Available is read only while products are counted
 	const stockRead = $derived(
-		group.current !== 'model' || !ctx.catalog?.stock_snapshots
-			? null
-			: stockOutput === 'logistics'
-				? ctx.query(logisticsStockAvailabilityRead)
-				: stockOutput === 'availability'
-					? ctx.query(salesStockAvailabilityRead)
-					: ctx.query(stockAvailabilityRead)
+		group.current !== 'model' || !ctx.catalog?.stock_snapshots ? null : stockReadFor(ctx)
 	);
 	// every region together, as the Stock tab opens
 	const held = $derived(
-		new Map<string, { readonly unit: string | null; readonly on_hand: string | null }>(
+		new Map<string, { readonly unit: string | null; readonly available: string | null }>(
 			stockRead?.current
 				? stockAvailability(stockRead.current, {
 						today: day.today,
 						now: Date.parse(clock.now)
-					}).map((product) => [product.$id, product])
+					}).products.map((product) => [product.$id, product])
 				: []
 		)
 	);
@@ -101,10 +81,10 @@
 			const stock = held.get(row.key);
 			return {
 				...row,
-				// on hand is told only in the unit the sales are counted in
-				on_hand:
+				// what is Available is told only in the unit the sales are counted in
+				available:
 					stock && (displayUnit(stock.unit, ctx.locale) || stock.unit) === row.unit
-						? qtyToDisplay(stock.on_hand, stock.unit)
+						? qtyToDisplay(stock.available, stock.unit)
 						: null
 			};
 		}) ?? null
@@ -145,9 +125,9 @@
 		...(stockRead
 			? [
 					{
-						field: 'on_hand' as const,
-						card_label: ctx.t('stock.availability.on_hand'),
-						label: ctx.t('stock.availability.on_hand'),
+						field: 'available' as const,
+						card_label: ctx.t('stock.availability.available'),
+						label: ctx.t('stock.availability.available'),
 						description: ctx.t('stock.availability.basis'),
 						kind: quantityKind,
 						align: 'end' as const,
@@ -158,13 +138,8 @@
 	]);
 </script>
 
-<!-- a quantity always reads with its unit, on a phone card too -->
 {#snippet quantityCell({ row, value }: { row: SalesRow; value: string | null | undefined })}
-	{#if value == null}
-		<span class="text-muted-foreground">—</span>
-	{:else}
-		{format({ kind: 'decimal', scale: 3 }, value, { locale: ctx.locale })} {row.unit}
-	{/if}
+	<Quantity {ctx} {value} unit={row.unit} />
 {/snippet}
 <!-- how long, then which one: the picker is the step's own (a day, a week, a month or a year). Both sit straight in
      the group, which gives them its one frame -->
@@ -205,15 +180,7 @@
 			toolbar={{ title: false, new: false, export: true, trailing: period }}
 		>
 			{#snippet empty()}
-				{#if failure !== null}
-					<EmptyState tone="danger" title={failure} />
-				{:else if !rows}
-					<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}>
-						<TableSkeleton />
-					</div>
-				{:else}
-					<EmptyState title={ctx.t('component.sales_summary_empty')} />
-				{/if}
+				<ListState {ctx} {failure} loading={!rows} title={ctx.t('component.sales_summary_empty')} />
 			{/snippet}
 		</Table>
 		{#if failure === null}

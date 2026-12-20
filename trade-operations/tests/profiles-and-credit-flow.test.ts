@@ -586,6 +586,7 @@ it.live(
 							});
 						const payload = JSON.stringify({
 							today: '2026-10-15',
+							credit_enabled: '1',
 							options: [{ mask: '255', control_range: '3', control: 2 }],
 							fields: [
 								{ bit: 1, caption: '当前单据金额合计', operator: '+' },

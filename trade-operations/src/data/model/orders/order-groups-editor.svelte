@@ -46,8 +46,10 @@
 		type Row
 	} from '@norbital-ai/ui';
 	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { addDays } from '../../../lib/stock-on-hand.js';
+	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
+	import { addDays } from '../../../lib/quantities.js';
 	import { displayUnit, plainDecimal, qtyToDisplay } from '../../../lib/unit-display.js';
+	import ProductLink from '../../../lib/ui/product-link.svelte';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
 
@@ -58,13 +60,14 @@
 		order_id,
 		commercial,
 		locked,
-		shipment_editable,
-		pricing_editable,
-		can_add_lines,
+		changeable,
 		can_delete_line,
 		figure,
 		floors,
 		stock,
+		line_count,
+		on_read,
+		on_written,
 		on_latest_date
 	}: {
 		ctx: PageContext;
@@ -73,15 +76,20 @@
 		order_id: Id<'orders'> | null;
 		commercial: boolean;
 		locked: boolean;
-		shipment_editable: boolean;
-		pricing_editable: boolean;
-		can_add_lines: boolean;
+		/** Not archived, and not ended in Kingdee. */
+		changeable: boolean;
 		can_delete_line: (line: Row) => boolean;
 		figure: Snippet<[Row, LineFigure]>;
 		/** The reader sees the pricing floors. */
 		floors: boolean;
 		/** The order is with Kingdee, which posts stock against its lines. */
 		stock: boolean;
+		/** How many lines the order says it has, for the place they take while they are read. */
+		line_count: number;
+		/** The stored batches and lines are on screen: nothing below them moves any more. */
+		on_read: () => void;
+		/** The sales order as this form would leave it; `null` while nothing is being written. */
+		on_written: (written: OrderNow['written']) => void;
 		on_latest_date: (date: PlainDate | null) => void;
 	} = $props();
 
@@ -166,6 +174,14 @@
 			: null
 	);
 
+	const reading = $derived(
+		[storedGroupsRead, storedLinesRead].some(
+			(read) => read !== null && read.current === undefined && read.error === undefined
+		)
+	);
+	$effect(() => {
+		if (!reading) on_read();
+	});
 	const savedGroups = $derived(storedGroupsRead?.current?.order_groups.rows ?? []);
 	const savedLines = $derived(storedLinesRead?.current?.order_lines.rows ?? []);
 
@@ -228,7 +244,7 @@
 	const lineInput = $derived(editing ? form.spec.children?.['lines'] : undefined);
 	const groupInput = $derived(editing ? form.spec.children?.['groups'] : undefined);
 	const canEditLine = (field: LineField) =>
-		pricing_editable && lineInput?.update?.columns.includes(field) === true;
+		changeable && lineInput?.update?.columns.includes(field) === true;
 	const same = (a: Value | undefined, b: Value | undefined) =>
 		(a === null || a === undefined ? '' : String(a)) ===
 		(b === null || b === undefined ? '' : String(b));
@@ -498,6 +514,41 @@
 		on_latest_date(latestBatchDate);
 	});
 
+	const written = $derived.by((): OrderNow['written'] => {
+		if (!isSales || (mode !== 'create' && !editing) || reading) return null;
+		const onBatch = (groupId: Value) =>
+			batches.find(({ id }) => id === groupId)?.date ??
+			PlainDateCodec.parse(String(form.get('estimated_delivery_date') ?? '')) ??
+			null;
+		return {
+			warehouse: form.id<'warehouses'>('warehouse'),
+			lines: [
+				...savedLines.flatMap((line) => {
+					const now = shownLine(line);
+					const open = isRemoved(line)
+						? null
+						: openOf({
+								quantity: String(now['quantity'] ?? ''),
+								shipped: line.shipped_quantity,
+								closed: line.line_closed
+							});
+					return open === null
+						? []
+						: [{ id: line.id, product: line.product, open, date: onBatch(groupOf(line)) }];
+				}),
+				...draftLines.flatMap(({ product, quantity, groupId }) => {
+					const open = openOf({ quantity });
+					return product === null || open === null
+						? []
+						: [{ id: null, product, open, date: onBatch(groupId) }];
+				})
+			]
+		};
+	});
+	$effect(() => {
+		on_written(written);
+	});
+
 	/** What a line being typed writes: blanks are left out. */
 	function lineValues(line: DraftLine) {
 		return {
@@ -670,7 +721,21 @@
 		</Alert.Root>
 	{/if}
 
-	{#if mode !== 'create' && savedGroups.length === 0 && savedLines.length === 0 && batches.length === 0}
+	{#if reading}
+		<!-- one batch's own shape: its row, the heads and a row a line -->
+		<div
+			class="animate-pulse divide-y divide-border rounded-control border border-border bg-surface-card motion-reduce:animate-none"
+			role="status"
+			aria-busy="true"
+			aria-label={ctx.t('component.reports_loading')}
+		>
+			<div class="h-10"></div>
+			<div class="h-7"></div>
+			{#each { length: Math.min(Math.max(line_count, 1), 8) } as _, index (index)}
+				<div class="flex h-8 items-center px-3"><div class="h-3 w-1/3 rounded bg-muted"></div></div>
+			{/each}
+		</div>
+	{:else if mode !== 'create' && savedGroups.length === 0 && savedLines.length === 0 && batches.length === 0}
 		<EmptyState title={ctx.t('orders.groups.empty_lines')} />
 	{/if}
 	{#each batches as shown, index (shown.id)}
@@ -687,7 +752,7 @@
 			on_date:
 				mode === 'create' ||
 				(added && editing) ||
-				(shipment_editable && groupInput?.update?.columns.includes('estimated_delivery_date'))
+				(changeable && groupInput?.update?.columns.includes('estimated_delivery_date'))
 					? (next) => setBatchDate(shown.id, next)
 					: null,
 			on_remove:
@@ -697,7 +762,7 @@
 						? () => (removedGroups = [...removedGroups, shown.id])
 						: null,
 			on_add:
-				mode === 'create' || (editing && can_add_lines && lineInput?.create)
+				mode === 'create' || (editing && changeable && lineInput?.create)
 					? () => addDraftLine(shown.id)
 					: null
 		})}
@@ -712,7 +777,7 @@
 		</Surface>
 	{/if}
 
-	{#if mode === 'create' || (editing && can_add_lines && shipment_editable && groupInput?.create)}
+	{#if mode === 'create' || (editing && changeable && groupInput?.create)}
 		<Inline align="center" gap="sm">
 			<Button type="button" variant="outline" disabled={form.pending} onclick={addBatch}>
 				<Icon name="lucide:calendar-plus" class="size-3.5" />
@@ -871,7 +936,7 @@
 					{@const unit = displayUnit(line.unit, ctx.locale) || line.unit}
 					<tr class="border-t border-border/60">
 						<td class="min-w-44 py-1.5 ps-3 pe-2">
-							<Show {ctx} kind={{ kind: 'ref', to: 'products' }} value={line.product} readonly />
+							<ProductLink product={line.product} name={line.product_name} />
 						</td>
 						{#if moving}
 							<td class="min-w-40 px-2 py-1.5">
@@ -941,8 +1006,10 @@
 								{/if}
 							</td>
 							{#if isSales && floors}
-								<td class="px-2 py-1.5 whitespace-nowrap">{@render figure(now, 'floor')}</td>
-								<td class="px-2 py-1.5 text-right whitespace-nowrap">
+								<td class="min-w-60 px-2 py-1.5 whitespace-nowrap">
+									{@render figure(now, 'floor')}
+								</td>
+								<td class="min-w-32 px-2 py-1.5 text-right whitespace-nowrap">
 									{@render figure(now, 'delta')}
 								</td>
 							{/if}
@@ -959,7 +1026,7 @@
 							</td>
 						{/if}
 						{#if packed}
-							<td class={canEditLine('packaging') ? 'min-w-36 px-2 py-1.5' : 'px-2 py-1.5'}>
+							<td class="min-w-36 px-2 py-1.5">
 								{#if canEditLine('packaging')}
 									<Picker
 										{ctx}
@@ -1022,7 +1089,7 @@
 						tax_rate: line.tax_rate || null
 					}}
 					<tr class="border-t border-border/60">
-						<td class="min-w-44 py-1.5 ps-3 pe-2">
+						<td class="max-w-64 min-w-64 py-1.5 ps-3 pe-2">
 							<Picker
 								{ctx}
 								of="products"
@@ -1073,8 +1140,10 @@
 								/>
 							</td>
 							{#if isSales && floors}
-								<td class="px-2 py-1.5 whitespace-nowrap">{@render figure(now, 'floor')}</td>
-								<td class="px-2 py-1.5 text-right whitespace-nowrap">
+								<td class="min-w-60 px-2 py-1.5 whitespace-nowrap">
+									{@render figure(now, 'floor')}
+								</td>
+								<td class="min-w-32 px-2 py-1.5 text-right whitespace-nowrap">
 									{@render figure(now, 'delta')}
 								</td>
 							{/if}

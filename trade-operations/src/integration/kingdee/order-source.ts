@@ -624,28 +624,45 @@ export const kingdeeOrder = (family: SourceFamily, direction: Direction = 'sales
 export type KingdeeOrder = ReturnType<typeof kingdeeOrder>;
 /**
  * Pairs each Kingdee entry with its order line: by the line's `source_entry_id`, else (a line the writer sent but no read
- * has bound yet) the unbound entries in ascending order against the unbound lines in id order, as the writer
- * allocated them.
+ * has bound yet) by what it is. A line takes the first free entry of its product and quantity, and then, since its
+ * quantity may have changed here since, the first free one of its product; lines go in id order, as the writer allocated
+ * their entries. The place in the list alone never pairs: a line added or deleted since would shift every other one.
  */
 export function pairLines<
 	L extends {
 		readonly id: string;
 		readonly source_entry_id: string | null;
 		readonly product_code: string;
+		readonly quantity: string;
 	}
->(local: readonly L[], kingdee: readonly Pick<KingdeeOrder['lines'][number], 'entry' | 'item'>[]) {
+>(
+	local: readonly L[],
+	kingdee: readonly Pick<KingdeeOrder['lines'][number], 'entry' | 'item' | 'quantity'>[]
+) {
 	const pairs = new Map<string, L>();
 	for (const line of local)
 		if (line.source_entry_id && kingdee.some((entry) => entry.entry === line.source_entry_id))
 			pairs.set(line.source_entry_id, line);
+	type Entry = (typeof kingdee)[number];
+	const sameQuantity = (line: L, entry: Entry) =>
+		BigDecimal.equals(
+			BigDecimal.fromStringUnsafe(line.quantity),
+			BigDecimal.fromStringUnsafe(entry.quantity)
+		);
 	const unbound = local
 		.filter((line) => !line.source_entry_id)
 		.sort((a, b) => a.id.localeCompare(b.id));
-	const free = kingdee.filter((entry) => !pairs.has(entry.entry));
-	for (const [index, line] of unbound.entries()) {
-		const entry = free[index];
-		if (entry && entry.item === line.product_code) pairs.set(entry.entry, line);
-	}
+	for (const alike of [sameQuantity, () => true])
+		for (const line of unbound) {
+			if ([...pairs.values()].includes(line)) continue;
+			const entry = kingdee.find(
+				(candidate) =>
+					!pairs.has(candidate.entry) &&
+					candidate.item === line.product_code &&
+					alike(line, candidate)
+			);
+			if (entry) pairs.set(entry.entry, line);
+		}
 	return pairs;
 }
 /** `values` in lists of at most 1,000: one read's page of them. Every local read by a list of keys takes them this way. */
@@ -775,7 +792,7 @@ export const readOwnedSales = Effect.fnUntraced(function* (
 		readonly currency: string;
 		readonly lines: readonly Pick<
 			Row<'order_lines'>,
-			'id' | 'source_entry_id' | 'product_code' | 'product_name'
+			'id' | 'source_entry_id' | 'product_code' | 'product_name' | 'quantity'
 		>[];
 	}[],
 	ctx: DatabaseContext & { readonly configuration: { readonly branchNo: string } }
@@ -1342,7 +1359,7 @@ export const readOrderGraph = Effect.fnUntraced(function* (
 			orders: {
 				where: { id: { in: touchedIds } },
 				fields: ['currency'],
-				lines: { fields: ['source_entry_id', 'product_code', 'product_name'] },
+				lines: { fields: ['source_entry_id', 'product_code', 'product_name', 'quantity'] },
 				limit: touchedIds.length
 			}
 		});

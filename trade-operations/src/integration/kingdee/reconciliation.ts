@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
-import type { InstanceId, Json, SyncCtx } from '@norbital-ai/fuselage';
-import { columns, SourceRowInvalid, type DatabaseContext, type SourcePage } from './polling.js';
+import type { InstanceId, SyncCtx } from '@norbital-ai/fuselage';
+import { columns, SourceRowInvalid, type DatabaseContext } from './polling.js';
 import { sourceKeys, type SourceProjection } from './sql.js';
 
 const PAGE = 999;
@@ -77,18 +77,6 @@ export const removedLines = Effect.fnUntraced(function* (
 		active: false as const
 	}));
 });
-/** `page` without the rows an approval holds here (`held`): nobody writes those, so it is read again until it decides. */
-export const withoutHeld = <R extends object>(
-	page: SourcePage<R>,
-	cursor: Json | null,
-	held: ReadonlySet<string>
-): SourcePage<R> => {
-	const rows = page.rows.filter((row) => !held.has(row.$id));
-	return cursor === null || rows.length === page.rows.length
-		? page
-		: { ...page, rows, cursor, more: false };
-};
-
 /** A completed source listing verifies absence again before retaining a local master as inactive. */
 export const preserveSource = ({
 	model,

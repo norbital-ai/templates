@@ -206,7 +206,7 @@ const integer = Schema.Number.check(Schema.isInt());
 const DeliveryCreditPayload = Schema.fromJsonString(
 	Schema.Struct({
 		today: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
-		credit_enabled: Schema.optionalKey(Schema.NullOr(Schema.String)),
+		credit_enabled: Schema.String,
 		options: Schema.Array(
 			Schema.Struct({
 				mask: Schema.String,

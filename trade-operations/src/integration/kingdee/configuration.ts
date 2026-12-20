@@ -3,7 +3,7 @@ import { SourceRowInvalid } from './polling.js';
 
 export const kingdeeCreditPolicy = 'kis-sales-out-v1';
 export const kingdeeOrgCreditPolicy = 'kis-org-credit-v1';
-const kingdeeCreditPolicies = [kingdeeCreditPolicy, kingdeeOrgCreditPolicy] as const;
+export const kingdeeCreditPolicies = [kingdeeCreditPolicy, kingdeeOrgCreditPolicy] as const;
 export type KingdeeCreditPolicy = (typeof kingdeeCreditPolicies)[number];
 export const kingdeeCreditPolicyOf = (value: unknown): KingdeeCreditPolicy | null =>
 	value === kingdeeCreditPolicy || value === kingdeeOrgCreditPolicy ? value : null;
@@ -58,6 +58,8 @@ export const kingdeeConfiguration = {
 	/** Whose profile owns an order Kingdee gives to someone with no profile here; unset, such an order waits. */
 	defaultEmployeeId: { kind: 'text', optional: true },
 	directWriteCreditLimit: { kind: 'bool', default: false },
+	/** This workspace keeps Kingdee's stock locks equal to its reservations: one workspace only for each Kingdee database. */
+	stockLocks: { kind: 'bool', default: false },
 	currencyBindings: {
 		kind: 'text',
 		optional: true
@@ -126,6 +128,12 @@ export function kingdeeWriteTarget(configuration: unknown) {
 	return { account, branch: configuration.branchNo };
 }
 
+/** Where this workspace writes its reservations as stock locks; `null` where it leaves Kingdee's locks alone. */
+export const kingdeeLockTarget = (configuration: unknown) =>
+	isConfiguration(configuration) && configuration['stockLocks'] === true
+		? kingdeeWriteTarget(configuration)
+		: null;
+
 /** Each Kingdee settlement number's credit days, counted from the day or from month end: the ledger's term rules. */
 export const SettlementRules = Schema.Record(
 	Schema.String,
@@ -160,7 +168,8 @@ const PositiveId = Schema.String.check(
 	Schema.isPattern(/^[1-9][0-9]{0,9}$/),
 	Schema.makeFilter((id) => Number(id) <= 2147483647)
 );
-const CurrencyBindings = Schema.Record(
+/** Each currency an order may be in, with Kingdee's own ID for it; `base` marks the account set's own. */
+export const CurrencyBindings = Schema.Record(
 	Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
 	Schema.Struct({ id: PositiveId, base: Schema.Boolean })
 );

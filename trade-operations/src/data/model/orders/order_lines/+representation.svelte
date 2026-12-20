@@ -21,6 +21,8 @@
 		type FieldView
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import OrderImpact from '../order-impact.svelte';
+	import { orderImpact } from '../../../../lib/order-impact.svelte.js';
 	import PrintDetails from '../../../../lib/ui/print-details.svelte';
 	import UnitPriceInput from '../../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../../lib/ui/unit-quantity-input.svelte';
@@ -39,9 +41,9 @@
 		priceToDisplay
 	} from '../../../../lib/unit-display.js';
 	import {
-		linePricingEditable,
 		lineProductEditable,
-		orderLineFormLock
+		orderEditable,
+		orderFormLock
 	} from '../../../../lib/order-review.js';
 	let {
 		view,
@@ -59,8 +61,16 @@
 		parent ? ctx.query({ orders: { where: { id: { eq: parent } }, limit: 1 } }) : null
 	);
 	const header = $derived(order?.current?.orders.rows[0]);
-	const lineLock = $derived(header ? orderLineFormLock(header, view.mode) : null);
-	const pricingLocked = $derived(header != null && !linePricingEditable(header));
+	/** The sales order whose cover is shown with a saved line. */
+	const covered = $derived(
+		view.mode !== 'create' && header?.direction === 'sales' && ctx.catalog?.stock_snapshots
+			? header.id
+			: null
+	);
+	const impact = orderImpact(ctx, () => (covered ? { order: covered, written: null } : null));
+	const reviewed = $derived(view.mode !== 'create' && Boolean(view.record.$approval));
+	const lineLock = $derived(header ? orderFormLock(header) : null);
+	const pricingLocked = $derived(header != null && !orderEditable(header));
 	const productLocked = $derived(!lineProductEditable(view.mode));
 	let chosenProduct = $state<Id<'products'> | null>(null);
 	const currency = $derived(view.mode !== 'create' ? view.record.currency : header?.currency);
@@ -476,9 +486,22 @@
 {#snippet printDetailsView(field: FieldView)}
 	<PrintDetails {ctx} {layout} scope="line" mode="readonly" value={printValuesOf(field.value)} />
 {/snippet}
+{#snippet cover()}
+	<OrderImpact {ctx} {impact} />
+{/snippet}
 {#key added}
 	<RecordForm
 		{ctx}
+		tabs={covered && !reviewed
+			? [
+					{
+						name: 'impact',
+						title: ctx.t('cover.impact.tab'),
+						count: impact.short || null,
+						body: cover
+					}
+				]
+			: []}
 		on_done={(o) => {
 			if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
 			// a create its opener scopes stays open for the next one
@@ -506,6 +529,7 @@
 					view={unitPriceView}
 					readonly={pricingLocked}
 				/>
+				{#if covered}<Field {ctx} name="reserved" view={quantityView} readonly />{/if}
 				<Field {ctx} name="discount_pct" readonly={pricingLocked} />
 				<Field {ctx} name="tax_rate" readonly={pricingLocked} />
 				<Field {ctx} name="packaging" />
@@ -519,4 +543,10 @@
 					/>{/if}
 			</Grid>
 		</Section>
+		{#if covered && reviewed}
+			<!-- while a change waits for approval, whoever decides sees at once whom the order makes short -->
+			<Section name="cover" icon="lucide:package-check" title={ctx.t('cover.impact.tab')}>
+				{@render cover()}
+			</Section>
+		{/if}
 	</RecordForm>{/key}

@@ -4,27 +4,27 @@ Pure-ASCII reference diagrams for every runtime, data, integration, pricing, cre
 commission, reporting, and access-control mechanism in `templates/trade-operations`. Every symbol,
 state, formula, error code, and constraint below is verified directly against `src/`.
 
-| #   | Mechanism                                                | Primary source files                                                                                |
-| --- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| 1   | System topology and runtime architecture                 | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`                |
-| 2   | Data ownership and ER graph                              | `src/data/model/**/+model.ts`                                                                       |
-| 3   | Order lifecycle, header ownership and cascade re-pricing | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`                    |
-| 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`              |
-| 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`          |
-| 6   | Pricing math, floor rules and price-book concurrency     | `src/lib/commercial.ts`, `src/lib/order-review.ts`, `src/data/model/products/pricing_floors/`       |
-| 7   | Credit exposure, release approvals and `t_Log` check     | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit_releases/`          |
-| 8   | Stock availability, commitments and FIFO lot costing     | `src/app/operations/warehouse/stock-availability.ts`, `src/lib/lot-cost.ts`, `src/lib/quotation.ts` |
-| 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/lib/order-document/`                 |
-| 10  | Commission rule lock, CEL evaluation and 30-day rule     | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`                                |
-| 11  | Financial analysis, as-at AR/AP aging and expense split  | `src/lib/reports.ts`, `src/lib/receivables.ts`, `src/lib/payables.ts`, `purchase-listing.ts`        |
-| 12  | Access control, output masking and separation of duties  | `seed/public/sys_team.json`, `src/access_control/policy/+*.policy.ts`                               |
+| #   | Mechanism                                                | Primary source files                                                                          |
+| --- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| 1   | System topology and runtime architecture                 | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`          |
+| 2   | Data ownership and ER graph                              | `src/data/model/**/+model.ts`                                                                 |
+| 3   | Order lifecycle, header ownership and cascade re-pricing | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`              |
+| 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`        |
+| 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`    |
+| 6   | Pricing math, floor rules and price-book concurrency     | `src/lib/commercial.ts`, `src/lib/order-review.ts`, `src/data/model/products/pricing_floors/` |
+| 7   | Credit exposure, release approvals and `t_Log` check     | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit_releases/`    |
+| 8   | Stock projection, commitments and lot cost               | `src/lib/projection.ts`, `src/lib/stock-availability.ts`, `src/lib/lot-cost.ts`               |
+| 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/lib/order-document/`           |
+| 10  | Commission rule lock, CEL evaluation and 30-day rule     | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`                          |
+| 11  | Financial analysis, as-at AR/AP aging and expense split  | `src/lib/reports.ts`, `src/lib/receivables.ts`, `src/lib/payables.ts`, `purchase-listing.ts`  |
+| 12  | Access control, output masking and separation of duties  | `seed/public/sys_team.json`, `src/access_control/policy/+*.policy.ts`                         |
 
 ---
 
 ## 1. System topology and runtime architecture
 
 The workspace mounts two isolated capability surfaces (`operations` with 5 apps, and
-`trade_configuration`), 4 job and status automations (`source_health`, `kingdee_order_status`, `stock_checks`, `receivable_checks`), workbook syncs
+`trade_configuration`), its automations (`src/automation/`), workbook syncs
 (XLSX/CSV), and Kingdee KIS SQL Server syncs over TDS (`sqlserver`). No triggers, staging tables, or
 CDC jobs are installed in Kingdee.
 
@@ -491,7 +491,7 @@ transforms (for `refuse`).
   THREE FLOOR_RULE MODES (commercial_settings.floor_rule)
   =======================================================
                     +---> 'warn'    --> Write allowed directly; UI displays floor-warning banner
-                    |                   alongside weighted-average & FIFO inventory cost checks
+                    |                   when a line is below its floor
   Sales write on    |
   orders /          +---> 'approve' --> Sales policy runs floorReview():
   order_lines ------+                    - belowFloor -> review(ctx, 'manager')
@@ -598,50 +598,46 @@ against `t_Log` on `kis-sales-out-v1`, or post-audit exposure/overdue reconcilia
 
 ---
 
-## 8. Stock availability, commitments and FIFO lot costing
+## 8. Stock projection, commitments and lot cost
 
-What is on hand combines lot balances (`stock_snapshots`) with open order lines and the orders only Kingdee
-holds (`source_stock_commitments`), while draft order cost warnings use exact uniform-cost
-receipt lots (`source_lot_costs`) with fail-closed freshness and unit guards.
+The projection combines lot balances (`stock_snapshots`) with open order lines, what they reserve, and the orders only
+Kingdee holds (`source_stock_commitments`). The pricing floor editor compares a floor with the weighted average cost of
+the lots in stock.
 
 ```text
-  ON HAND BY REGION (src/lib/stock-on-hand.ts)
+  THE PROJECTION, ONE LIST PER PRODUCT (src/lib/projection.ts)
   ================================================================================
   +------------------+   +--------------------------+   +--------------------------+
   | stock_snapshots  |   | order_lines on the date  |   | source_stock_commitments |
-  | = Actual         |   | of their batch           |   | (order not held here)    |
+  | = Kingdee stock  |   | of their batch, and what |   | (order not held here)    |
+  | by region        |   | each reserves            |   |                          |
   +--------+---------+   +------------+-------------+   +------------+-------------+
            |                          |                              |
            +--------------------------+------------------------------+
                                       v
-        Per product and region (warehouse.group_code, else the warehouse):
-          past its date      -> needs clearing, counted nowhere
-          today or tomorrow  -> On hand = Actual - sales + purchases
-          later              -> the forecast only
+        Stock less reserved, then every delivery from today on, by day:
+          goods there by that day  =  that stock + purchases due by then
+          wanted so far            =  this delivery and all before it
+          left >= 0  -> OK (leans on stock, or on a named purchase)
+          left <  0  -> SHORT by that much, until the purchase that covers it
                                       |
               +-----------------------+------------------------+
               v                       v                        v
-        Stock tab row           Forecast: needed        Sales order save: refused
-        (assessSupply)          vs available            when it lowers On hand
-                                (assessSupply)          below zero (checkOnHand)
+        Delivery plan, an       Daily checks: short      Reserve: only out of
+        order's Impact tab      deliveries, missing      Available in the region
+        (project, impact)       reserved goods           (stock - reserved - due)
+                                                         (checkReserve)
 
-  FIFO & WEIGHTED-AVERAGE LOT COSTING (estimateFifoCost / averageLotCost, src/lib/lot-cost.ts)
-  ===========================================================================================
-  source_lot_costs (Kingdee receipt SQL: requires MIN(unit_cost) == MAX(unit_cost) per lot)
+  WEIGHTED-AVERAGE LOT COST UNDER A PRICING FLOOR (averageLotCost, src/lib/lot-cost.ts)
+  =====================================================================================
+  positive stock_snapshots of the product, in a unit and currency that fit
        |
        v
-  Select positive stock_snapshots for (product, warehouse)
-  Check guards (FAIL CLOSED -> return null if ANY guard fails):
-   1. Feeds fresh (< 30 min) & same currency as order
-   2. Every snapshot lot exists in source_lot_costs with uniform unit cost
-   3. Sum(on_hand) for each lot <= total received_qty in source_lot_costs
-   4. Lot unit convertible to order line unit (exact or SI kg <-> tonne)
+  Cost of each lot: its own unit_cost, else its receipt price (source_lot_costs)
+  Any lot without a cost -> null, and no warning is shown
        |
        v
-  Sort warehouse lots by (received_on ASC, lot_number ASC)  [oldest first]
-  Consume requested order_line.quantity across oldest lots:
-   - Sufficient lots -> weighted FIFO unit cost across consumed tranches
-   - Insufficient qty -> return null (UI falls back to weighted-average lot cost warning)
+  sum(quantity x cost) / sum(quantity)  ->  the floor warns when it is below this
 ```
 
 ---

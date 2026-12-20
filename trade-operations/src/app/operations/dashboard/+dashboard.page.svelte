@@ -10,18 +10,17 @@
 		EmptyState,
 		Icon,
 		InputGroup,
-		Show,
 		Table,
 		TimeInput,
+		format,
 		open_record,
 		singular,
 		sum_money,
-		type Kind,
 		type Row
 	} from '@norbital-ai/ui';
 	import { BigDecimal, Effect } from 'effect';
 	import { create_toggle_group } from '@norbital-ai/ui/behaviors';
-	import { AppShell, Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		agingSummary,
 		estimateAging,
@@ -84,7 +83,6 @@
 	const kingdeeSummary = $derived(
 		kingdeeInstances === null ? null : workspaceKingdeeSummary(kingdeeInstances)
 	);
-	const moneyKind: Kind = { kind: 'money', currency: 'currency' };
 	const orders = $derived(ctx.catalog?.orders);
 	// a narrower output (logistics) carries no commercial terms: drafts and sales are commercial work
 	const commercial = $derived(Boolean(orders && orders.output === undefined));
@@ -287,6 +285,65 @@
 	});
 	const analysis = (tab: 'aging') =>
 		`${ctx.href('operations/analysis', 'reports')}?${new URLSearchParams({ tab, as_of: day.today })}`;
+	// the tiles fill whole rows on a wide screen, however many the viewer's policies show
+	const tiles = $derived(Object.values(shown).filter(Boolean).length);
+	const across: Record<number, string> = {
+		2: 'lg:grid-cols-2',
+		4: 'lg:grid-cols-4',
+		5: 'lg:grid-cols-5',
+		6: 'lg:grid-cols-3 2xl:grid-cols-6'
+	};
+	// what a tile says of Kingdee when it cannot be trusted to be up to date
+	const kingdeeTrouble = $derived(
+		kingdeeRead?.error
+			? ctx.t('dashboard.unavailable')
+			: kingdeeSummary === null
+				? null
+				: kingdeeSummary.state === 'connected'
+					? kingdeeSummary.health.status === 'healthy'
+						? null
+						: (kingdeeSummary.health.detail ?? ctx.t('component.kingdee_attention_hint'))
+					: ctx.t(
+							kingdeeSummary.state === 'not_configured'
+								? 'dashboard.kingdee_not_configured'
+								: kingdeeSummary.state === 'off'
+									? 'component.kingdee_off'
+									: 'component.kingdee_connection_error'
+						)
+	);
+	const failedFigure = () => ({ figure: '—', note: ctx.t('dashboard.unavailable') });
+	const counted = (
+		value: number | undefined,
+		failure: unknown,
+		parts: readonly (readonly [string, number])[] = []
+	) =>
+		failure
+			? failedFigure()
+			: value === undefined
+				? { figure: null }
+				: {
+						figure: String(value),
+						note: parts
+							.filter(([, count]) => count > 0)
+							.map(([text, count]) => `${text} ${count}`)
+							.join(' · ')
+					};
+	/** The first currency's amount; any other currency follows in the line below. */
+	const moneyed = (
+		rows: readonly { currency: string; amount: string | null; note: string }[] | null,
+		failure: unknown
+	) => {
+		if (failure) return failedFigure();
+		if (rows === null) return { figure: null };
+		const [first, ...others] = rows;
+		if (first === undefined) return { figure: '0' };
+		const amount = ({ amount, currency }: { amount: string | null; currency: string }) =>
+			format({ kind: 'money', currency }, amount, { locale: ctx.locale, currency });
+		return {
+			figure: amount(first),
+			note: [first.note, ...others.map((row) => `${amount(row)} · ${row.note}`)].join(' · ')
+		};
+	};
 	const orderColumns = $derived([
 		'number',
 		'party',
@@ -303,36 +360,6 @@
 
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
 	<OrderStatusBadge {ctx} {row} />
-{/snippet}
-
-{#snippet count(value: number | undefined, failure: unknown)}
-	{#if failure}<span class="text-meta">{ctx.t('dashboard.unavailable')}</span>
-	{:else if value === undefined}<span class="text-meta">{ctx.t('dashboard.loading')}</span>
-	{:else}<span class="text-metric">{value}</span>{/if}
-{/snippet}
-{#snippet meta(parts: readonly (readonly [string, number])[])}
-	{@const shownParts = parts.filter(([, value]) => value > 0)}
-	{#if shownParts.length}<span class="text-meta">
-			{shownParts.map(([text, value]) => `${text} ${value}`).join(' · ')}
-		</span>{/if}
-{/snippet}
-{#snippet money(
-	rows: readonly { currency: string; amount: string | null; note: string }[] | null,
-	failure: unknown
-)}
-	{#if failure}<span class="text-meta">{ctx.t('dashboard.unavailable')}</span>
-	{:else if rows === null}<span class="text-meta">{ctx.t('dashboard.loading')}</span>
-	{:else if rows.length === 0}<span class="text-meta">{ctx.t('dashboard.none')}</span>
-	{:else}
-		{#each rows as row (row.currency)}
-			<Stack as="span" gap="none">
-				<span class="text-metric">
-					<Show {ctx} kind={moneyKind} value={row.amount} {row} />
-				</span>
-				<span class="text-meta">{row.note}</span>
-			</Stack>
-		{/each}
-	{/if}
 {/snippet}
 
 {#snippet commissionPicker()}
@@ -395,6 +422,7 @@
 >
 	{#snippet actions()}
 		<Inline align="center" gap="xs">
+			<KingdeeStatusBadge {ctx} read={kingdeeRead} />
 			{#if me}
 				<Button
 					variant="outline"
@@ -410,17 +438,15 @@
 					{/if}
 				</Button>
 			{/if}
-			<KingdeeStatusBadge {ctx} read={kingdeeRead} />
 		</Inline>
 	{/snippet}
 	{#if !Object.values(shown).some(Boolean)}<EmptyState title={ctx.t('dashboard.access')} />
 	{:else}
 		<Stack size="fill" gap="md">
-			<Grid
-				minimum="compact"
-				gap="sm"
-				class="flex-none"
+			<div
+				class={['grid flex-none grid-cols-2 gap-2', across[tiles] ?? 'lg:grid-cols-3']}
 				onkeydown={viewToggle.root_attrs().onkeydown}
+				role="presentation"
 				{@attach ctx.ui.landmarks?.anchor('queue')}
 			>
 				{#if shown.drafts}
@@ -430,10 +456,8 @@
 						title={ctx.t('dashboard.drafts')}
 						icon="lucide:file-pen"
 						selected={opened === 'drafts'}
-					>
-						{@render count(drafts?.current?.orders.total, drafts?.error)}
-						<span class="text-meta">{ctx.t('dashboard.drafts_hint')}</span>
-					</Tile>
+						{...counted(drafts?.current?.orders.total, drafts?.error)}
+					/>
 				{/if}
 				{#if shown.approvals}
 					<Tile
@@ -442,16 +466,14 @@
 						title={ctx.t('dashboard.approvals')}
 						icon="lucide:stamp"
 						selected={opened === 'approvals'}
-					>
-						{@render count(approvals?.length, requests.error)}
-						{@render meta([
+						{...counted(approvals?.length, requests.error, [
 							[
 								ctx.t('dashboard.approvals_decide'),
 								approvals?.filter((row) => !row.mine).length ?? 0
 							],
 							[ctx.t('dashboard.approvals_mine'), approvals?.filter((row) => row.mine).length ?? 0]
 						])}
-					</Tile>
+					/>
 				{/if}
 				{#if shown.kingdee}
 					<Tile
@@ -460,61 +482,30 @@
 						title={ctx.t('dashboard.kingdee')}
 						icon="lucide:refresh-cw"
 						selected={opened === 'kingdee'}
-					>
-						{#if kingdeeRead?.error}
-							<span class="text-meta">{ctx.t('dashboard.unavailable')}</span>
-						{:else if kingdeeSummary?.state === 'connected' && kingdeeSummary.health.status !== 'healthy'}
-							<span class="text-meta wrap-anywhere text-tone-warning-text">
-								{kingdeeSummary.health.detail ?? ctx.t('component.kingdee_attention_hint')}
-							</span>
-						{:else if kingdeeSummary && kingdeeSummary.state !== 'connected'}
-							<span
-								class={kingdeeSummary.state === 'connection_error'
-									? 'text-meta text-destructive'
-									: 'text-meta'}
-							>
-								{ctx.t(
-									kingdeeSummary.state === 'not_configured'
-										? 'dashboard.kingdee_not_configured'
-										: kingdeeSummary.state === 'off'
-											? 'component.kingdee_off'
-											: 'component.kingdee_connection_error'
-								)}
-							</span>
-						{:else}
-							{@render count(
-								kingdeeRead && !kingdeeSummary ? undefined : kingdeeCounts?.all,
-								followUp?.error ?? failed?.error
-							)}
-							{#if kingdeeCounts}
-								{@render meta([[ctx.t('dashboard.kingdee_failed'), kingdeeCounts.failed]])}
-							{/if}
-						{/if}
-					</Tile>
+						{...counted(
+							kingdeeCounts?.all,
+							followUp?.error ?? failed?.error,
+							kingdeeCounts ? [[ctx.t('dashboard.kingdee_failed'), kingdeeCounts.failed]] : []
+						)}
+						{...kingdeeTrouble ? { note: kingdeeTrouble, alert: true } : {}}
+					/>
 				{/if}
 				{#if shown.overdue}
 					<Tile
-						title={[
-							ctx.t('dashboard.overdue'),
-							ctx.t('reports.scope.today', { date: day.today })
-						].join(' · ')}
+						title={ctx.t('dashboard.overdue')}
 						icon="lucide:clock-alert"
 						{...hasAccountReceivables ? { href: analysis('aging') } : {}}
-					>
-						{#if kingdeeRead?.error || (kingdeeRead && (!kingdeeSummary || kingdeeSummary.state !== 'connected' || kingdeeSummary.health.status !== 'healthy'))}
-							<span class="text-meta">
-								{ctx.t(kingdeeRead?.loading ? 'dashboard.loading' : 'dashboard.unavailable')}
-							</span>
-						{:else}
-							{@render money(
-								overdue?.map((row) => ({
-									currency: row.currency,
-									amount: row.overdue,
-									note: ctx.t('dashboard.customers_count', { count: row.customers })
-								})) ?? null,
-								overdueError
-							)}{/if}
-					</Tile>
+						{...moneyed(
+							kingdeeRead && !kingdeeSummary && !kingdeeRead.error
+								? null
+								: (overdue?.map((row) => ({
+										currency: row.currency,
+										amount: row.overdue,
+										note: ctx.t('dashboard.customers_count', { count: row.customers })
+									})) ?? null),
+							overdueError ?? kingdeeRead?.error ?? kingdeeTrouble
+						)}
+					/>
 				{/if}
 				{#if shown.commission}
 					<Tile
@@ -523,24 +514,21 @@
 						title={`${ctx.t('component.commission')} · ${commission.period.slice(0, 7)}`}
 						icon="lucide:hand-coins"
 						selected={opened === 'commission'}
-					>
-						{@render money(commissionTotals, commission.failed)}
-					</Tile>
+						{...moneyed(commissionTotals, commission.failed)}
+					/>
 				{/if}
 				{#if shown.credit}
 					<Tile
 						title={ctx.t('component.credit_exceptions')}
 						icon="lucide:shield-alert"
 						href={ctx.href('operations/partners', 'credit')}
-					>
-						{@render count(creditHeadline, creditReleases?.error)}
-						{@render meta([
+						{...counted(creditHeadline, creditReleases?.error, [
 							[ctx.t('dashboard.credit_blocked'), blockedReleases],
 							[ctx.t('dashboard.credit_bypassed'), bypassedReleases]
 						])}
-					</Tile>
+					/>
 				{/if}
-			</Grid>
+			</div>
 			{#if opened}<Bound
 					size="fill"
 					min_height="12rem"

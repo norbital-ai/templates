@@ -1149,6 +1149,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		| 'line_key'
 		| 'source_entry_id'
 		| 'product'
+		| 'quantity'
 		| 'product_code'
 		| 'product_name'
 		| 'product_spec'
@@ -1187,6 +1188,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 						'line_key',
 						'source_entry_id',
 						'product',
+						'quantity',
 						'product_code',
 						'product_name',
 						'product_spec',

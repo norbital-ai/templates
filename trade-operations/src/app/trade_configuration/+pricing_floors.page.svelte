@@ -7,8 +7,6 @@
 	import { fork } from '@norbital-ai/ui/effect';
 	import {
 		toast,
-		Button,
-		Icon,
 		confirm_action,
 		Combobox,
 		CustomView,
@@ -17,7 +15,6 @@
 		InputGroup,
 		notify_outcome,
 		open_record,
-		TableSkeleton,
 		TimeInput,
 		use_act
 	} from '@norbital-ai/ui';
@@ -48,6 +45,7 @@
 		type PriceRow
 	} from './price-book.js';
 	import { readAllPages, reportPages } from '../../lib/reports.js';
+	import ListState from '../../lib/ui/list-state.svelte';
 	import { downloadWorkbook } from '../../lib/xlsx.js';
 
 	const settings = ctx.query({
@@ -261,6 +259,13 @@
 		);
 	}
 
+	/** Why the workbook cannot be downloaded or imported now. */
+	const bookBusy = () =>
+		uploading
+			? ctx.t('component.price_book_uploading')
+			: downloading || !catalog.current
+				? ctx.t('component.price_book_loading')
+				: null;
 	const describeIssue = (issue: FloorMatrixImportIssue): string => {
 		const detail = issue.raw ? ` (${issue.raw})` : '';
 		const reason = ctx.t(`component.price_book_issue.${issue.reason}`);
@@ -409,7 +414,7 @@
 
 {#snippet bookScope()}
 	<Cluster gap="sm" align="center" class="max-w-full" {@attach ctx.ui.landmarks?.anchor('scope')}>
-		<InputGroup label={ctx.t('component.price_book_region')} for="price-book-group">
+		<InputGroup label={ctx.t('component.price_book_region')} for="price-book-group" class="w-60">
 			<Combobox
 				id="price-book-group"
 				options={groups}
@@ -427,22 +432,6 @@
 				placeholder={ctx.t('models.pricing_floors.fields.currency')}
 			/>
 		</InputGroup>
-		{#if rules}
-			<InputGroup label={ctx.t('component.price_book_floor_rule')} for="price-book-floor-rule">
-				<Combobox
-					id="price-book-floor-rule"
-					options={(['warn', 'approve', 'refuse'] as const).map((value) => ({
-						value,
-						label: ctx.t(`models.commercial_settings.fields.floor_rule.${value}`)
-					}))}
-					value={rules.floor_rule}
-					disabled={save.pending}
-					on_change={(value) => {
-						if (value) setFloorRule(value);
-					}}
-				/>
-			</InputGroup>
-		{/if}
 		<InputGroup label={ctx.t('component.price_book_month')} for="price-book-month">
 			<TimeInput
 				{ctx}
@@ -455,48 +444,43 @@
 				}}
 			/>
 		</InputGroup>
-		<Cluster gap="sm" class="max-w-full">
-			<Button
-				variant="outline"
-				disabled={downloading || uploading || !catalog.current}
-				onclick={downloadBook}
-			>
-				<Icon name="lucide:download" />
-				{ctx.t('component.price_book_download_xlsx')}
-			</Button>
-			{#if ctx.catalog?.pricing_floors?.create}
-				<Button
-					variant="outline"
-					disabled={downloading || uploading || !catalog.current}
-					{@attach ctx.ui.landmarks?.anchor('upload')}
-					onclick={() => fileInput?.click()}
-				>
-					<Icon name="lucide:upload" />
-					{ctx.t(uploading ? 'component.price_book_uploading' : 'component.price_book_upload_xlsx')}
-				</Button>
-			{/if}
-		</Cluster>
 	</Cluster>
 {/snippet}
 
-{#snippet bookState()}
-	{#if catalog.error || book?.error}
-		<p role="alert" class="text-sm text-destructive">
-			{catalog.error?.message ?? book?.error?.message}
-		</p>
-	{:else if catalog.loading || book?.loading}
-		<div aria-busy="true" aria-label={ctx.t('component.price_book_loading')}>
-			<TableSkeleton />
-		</div>
-	{:else}
-		<p class="p-10 text-center text-sm text-muted-foreground">
-			{ctx.t(
-				ctx.catalog?.pricing_floors?.create
-					? 'component.price_book_empty_edit'
-					: 'component.price_book_empty'
-			)}
-		</p>
+{#snippet floorRule()}
+	{#if ctx.catalog?.commercial_settings}
+		<InputGroup
+			label={ctx.t('component.price_book_floor_rule')}
+			for="price-book-floor-rule"
+			class="w-64"
+		>
+			<Combobox
+				id="price-book-floor-rule"
+				options={(['warn', 'approve', 'refuse'] as const).map((value) => ({
+					value,
+					label: ctx.t(`models.commercial_settings.fields.floor_rule.${value}`)
+				}))}
+				value={rules?.floor_rule ?? null}
+				disabled={!rules || save.pending}
+				on_change={(value) => {
+					if (value) setFloorRule(value);
+				}}
+			/>
+		</InputGroup>
 	{/if}
+{/snippet}
+
+{#snippet bookState()}
+	<ListState
+		{ctx}
+		failure={catalog.error?.message ?? book?.error?.message ?? null}
+		loading={catalog.loading || Boolean(book?.loading)}
+		title={ctx.t(
+			ctx.catalog?.pricing_floors?.create
+				? 'component.price_book_empty_edit'
+				: 'component.price_book_empty'
+		)}
+	/>
 {/snippet}
 
 {#snippet priceBook()}
@@ -514,7 +498,27 @@
 		toolbar={{
 			title: false,
 			description: ctx.t('component.price_book_help'),
-			new: ctx.catalog?.pricing_floors?.create ? create : false
+			new: ctx.catalog?.pricing_floors?.create ? create : false,
+			trailing: floorRule,
+			actions: [
+				{
+					icon: 'lucide:download',
+					name: ctx.t('component.price_book_download_xlsx'),
+					run: downloadBook,
+					disabled: bookBusy
+				},
+				...(ctx.catalog?.pricing_floors?.create
+					? [
+							{
+								icon: 'lucide:upload',
+								landmark: 'upload',
+								name: ctx.t('component.price_book_upload_xlsx'),
+								run: () => fileInput?.click(),
+								disabled: bookBusy
+							}
+						]
+					: [])
+			]
 		}}
 	>
 		{#snippet children(shown)}

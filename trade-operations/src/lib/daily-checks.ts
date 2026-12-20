@@ -8,25 +8,18 @@ import {
 	type PlainMessageKey,
 	type Row
 } from '@norbital-ai/fuselage';
-import type { ProductParts } from './stock-availability.js';
-import {
-	addDays,
-	assessSupply,
-	formatQty,
-	toBaseQty,
-	uncovered,
-	windowEnd,
-	type Movement,
-	type OpenLine
-} from './stock-on-hand.js';
+import { project, type Delivery, type Flag, type OpenLine } from './projection.js';
+import type { StockParts } from './stock-availability.js';
+import { addDays, formatQty, toBaseQty } from './quantities.js';
 import { numeric } from './commercial.js';
 import { estimateAging } from './reports.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
 type Member = Id<'sys_user'>;
 type Remembered = Row<'check_alerts'>['check'];
-/** `late` lasts until it is cleared and is told every morning, so nothing about it is remembered. */
-export type Check = Remembered | 'late' | 'late_total';
+/** What lasts until it is put right and is told every morning, so nothing about it is remembered. */
+type Daily = 'late' | 'late_total' | 'late_purchase' | 'no_quantity' | Exclude<Flag, 'held'>;
+export type Check = Remembered | Daily;
 /** One thing a check found: what it is about, how far it has gone, how it reads, and who should know. */
 export type Finding = {
 	readonly subject: string;
@@ -44,8 +37,8 @@ const ZERO = BigDecimal.fromBigInt(0n);
 const LIST_LINES = 15;
 
 /** A quantity as a notice writes it. Every recipient reads the same list, so its units are the trade's own. */
-const amount = (quantity: BigDecimal.BigDecimal, unit: string) => {
-	const text = formatQty(quantity);
+const amount = (quantity: BigDecimal.BigDecimal | string, unit: string) => {
+	const text = typeof quantity === 'string' ? quantity : formatQty(quantity);
 	return `${qtyToDisplay(text, unit) ?? text} ${displayUnit(unit, 'en') || unit}`;
 };
 const orderName = (line: Pick<OpenLine, 'orderNumber' | 'batchLabel'>) =>
@@ -65,16 +58,17 @@ export const staffOf = (
 type Staff = ReturnType<typeof staffOf>;
 
 /** A sales order's goods due on one day: what a delivery reminder and a late notice are about. */
-type Delivery = {
+type Due = {
 	readonly order: Id<'orders'>;
 	readonly owner: Member;
 	readonly ownerName: string;
 	readonly name: string;
 	readonly date: PlainDate;
-	readonly goods: { readonly text: string; readonly covered: boolean | null }[];
+	/** `answer` is `null` once the date has passed: there is nothing left to foresee. */
+	readonly goods: { readonly text: string; readonly answer: Delivery['answer']['kind'] | null }[];
 	readonly quantities: { readonly quantity: BigDecimal.BigDecimal; readonly unit: string }[];
 };
-const sumByUnit = (quantities: Delivery['quantities']) =>
+const sumByUnit = (quantities: Due['quantities']) =>
 	[...Map.groupBy(quantities, ({ unit }) => displayUnit(unit, 'en') || unit)]
 		.map(([shown, group]) => {
 			const unit = group[0]?.unit ?? shown;
@@ -86,104 +80,148 @@ const sumByUnit = (quantities: Delivery['quantities']) =>
 		.join(', ');
 
 /**
- * What the stock checks find today. A delivery is judged by its product's own forecast: covered while stock and
- * confirmed purchases still leave something after it.
+ * What the stock checks find today, from each product's projection: which deliveries are short, where more is reserved
+ * than Kingdee holds, what is due or needs putting right, what was not fulfilled by its date, and what cannot be placed
+ * at all.
  */
 export function stockFindings(input: {
 	readonly today: PlainDate;
 	readonly remindDays: number;
-	readonly products: readonly ProductParts[];
+	readonly parts: StockParts;
 	readonly staff: Staff;
+	readonly admins: readonly Member[];
 	/** Who handles an order's logistics; everyone in logistics where nobody is named. */
 	readonly handlers: (order: Id<'orders'>) => readonly Member[];
 }) {
-	const { today, staff } = input;
+	const { today, staff, parts } = input;
 	const until = addDays(today, input.remindDays);
-	const deliveries = new Map<string, Delivery>();
-	const clashNow: Finding[] = [];
-	const clashComing: Finding[] = [];
-	const owners = (lines: readonly Pick<OpenLine, 'ownerId'>[]) =>
-		lines.flatMap((line) => line.ownerId ?? []);
-	for (const { product, unit, actual, lines, regions } of input.products) {
-		const supply = assessSupply({ today, horizonDays: input.remindDays, actual, unit, lines });
-		const left = new Map(supply.movements.map((line) => [line.lineId, line.left]));
-		for (const line of lines) {
-			const { orderId: order, ownerId: owner } = line;
-			if (line.direction !== 'sales' || !order || !owner || line.date > until) continue;
-			const key = JSON.stringify([order, line.date]);
-			const delivery = deliveries.get(key) ?? {
+	const due = new Map<string, Due>();
+	const short: Finding[] = [];
+	const reservedShort: Finding[] = [];
+	const latePurchases: Finding[] = [];
+	const unreadable: Finding[] = [];
+	const flagged: Record<Exclude<Flag, 'held'> | 'no_quantity', Finding[]> = {
+		no_date: [],
+		no_warehouse: [],
+		unaudited: [],
+		no_quantity: []
+	};
+	/** Whoever must act on a row: its own salesperson or buyer, and the managers where it has none here. */
+	const theirs = (line: Pick<OpenLine, 'ownerId'>) =>
+		line.ownerId ? [line.ownerId] : staff('manager');
+	const about = (line: Pick<OpenLine, 'orderId' | 'ownerId'>) => ({
+		...(line.orderId ? { order: line.orderId } : {}),
+		...(line.ownerId ? { owner: line.ownerId } : {})
+	});
+	for (const { product, unit, stock, lines } of parts.products) {
+		const projection = project({ today, stock, unit, lines });
+		const isDue = (line: OpenLine, answer: Due['goods'][number]['answer']) => {
+			const { orderId: order, ownerId: owner, date } = line;
+			if (!order || !owner || date === null || date > until) return;
+			const key = JSON.stringify([order, date]);
+			const found = due.get(key) ?? {
 				order,
 				owner,
 				ownerName: line.ownerName ?? '',
 				name: orderName(line),
-				date: line.date,
+				date,
 				goods: [],
 				quantities: []
 			};
-			deliveries.set(key, delivery);
-			const quantity = BigDecimal.fromStringUnsafe(line.openQty);
-			const after = left.get(line.lineId);
-			delivery.goods.push({
-				text: `${product.name} ${amount(quantity, line.unit)}`,
-				covered: supply.known && after ? !BigDecimal.isNegative(after) : null
+			due.set(key, found);
+			found.goods.push({ text: `${product.name} ${amount(line.openQty, line.unit)}`, answer });
+			found.quantities.push({
+				quantity: BigDecimal.fromStringUnsafe(line.openQty),
+				unit: line.unit
 			});
-			delivery.quantities.push({ quantity, unit: line.unit });
+		};
+		if (projection.stocked && !projection.known)
+			unreadable.push({
+				subject: product.id,
+				stage: today,
+				lines: [product.name],
+				people: input.admins
+			});
+		for (const delivery of projection.deliveries) {
+			const { line, answer } = delivery;
+			const name = `${orderName(line)} · ${product.name}`;
+			for (const flag of delivery.flags)
+				if (flag !== 'held')
+					flagged[flag].push({
+						subject: line.lineId,
+						stage: today,
+						lines: [name],
+						people: theirs(line),
+						...about(line)
+					});
+			if (answer.kind === 'short' && unit)
+				short.push({
+					subject: line.lineId,
+					stage: formatQty(answer.by),
+					lines: [
+						`${name} · ${line.date ?? ''} · −${amount(answer.by, unit)}${answer.until ? ` → ${answer.until}` : ''}`
+					],
+					people: theirs(line),
+					...about(line)
+				});
+			isDue(line, answer.kind);
 		}
-		if (!supply.known || !unit) continue;
-
-		const byRegion = new Map<string, BigDecimal.BigDecimal>();
-		let unplacedSales = ZERO;
-		let unplacedPurchases = ZERO;
-		for (const region of regions) {
-			const here = assessSupply({
-				today,
-				horizonDays: 1,
-				actual: region.actual && toBaseQty(region.actual, region.unit, unit),
-				unit,
-				lines: region.lines
-			});
-			if (region.region_key !== null) byRegion.set(region.region ?? region.region_key, here.onHand);
-			else {
-				unplacedSales = here.salesInWindow;
-				unplacedPurchases = here.purchasesInWindow;
+		for (const { line, why } of projection.uncounted) {
+			if (why === 'passed' && line.direction === 'sales') {
+				isDue(line, null);
+				continue;
 			}
-		}
-		const short = uncovered({ regions: byRegion, unplacedSales, unplacedPurchases });
-		const orderLine = (line: Movement) =>
-			`    ${orderName(line)} · ${line.ownerName ?? ''} · ${amount(line.quantity, unit)} · ${line.date}`;
-		const sales = supply.movements.filter((line) => line.direction === 'sales');
-		if (BigDecimal.isPositive(short)) {
-			const now = sales.filter((line) => line.date <= windowEnd(today));
-			const where = [...byRegion].flatMap(([name, onHand]) =>
-				BigDecimal.isNegative(onHand) ? [name] : []
-			);
-			clashNow.push({
-				subject: product.id,
-				stage: formatQty(short),
+			// a purchase order that only Kingdee holds has nobody here to put it right
+			if (why === 'passed' && !line.orderId) continue;
+			(why === 'passed' ? latePurchases : flagged.no_date).push({
+				subject: line.lineId,
+				stage: today,
 				lines: [
-					`${[product.name, ...where].join(' · ')}: −${amount(short, unit)}`,
-					...now.map(orderLine)
+					why === 'passed'
+						? `${orderName(line)} · ${product.name} · ${amount(line.openQty, line.unit)} · ${line.date ?? ''}`
+						: `${orderName(line)} · ${product.name}`
 				],
-				people: [...owners(now), ...staff('manager', 'logistics')]
+				people: theirs(line),
+				...about(line)
 			});
-		} else if (supply.short && supply.short.from > windowEnd(today)) {
-			const { from, by } = supply.short;
-			const then = sales.filter((line) => line.date === from);
-			clashComing.push({
-				subject: product.id,
-				stage: from,
-				lines: [`${product.name}: −${amount(by, unit)} · ${from}`, ...then.map(orderLine)],
-				people: [...owners(then), ...staff('procurement', 'manager')]
+		}
+		if (!projection.known || !unit) continue;
+		for (const region of projection.regions) {
+			if (!BigDecimal.isGreaterThan(region.reserved, region.stock)) continue;
+			const there = projection.deliveries.filter(
+				(delivery) =>
+					delivery.line.regionKey === region.regionKey && BigDecimal.isPositive(delivery.reserved)
+			);
+			reservedShort.push({
+				subject: `${product.id}:${region.regionKey ?? ''}`,
+				stage: formatQty(BigDecimal.subtract(region.reserved, region.stock)),
+				lines: [
+					`${[product.name, parts.regionLabel(region.regionKey)].filter(Boolean).join(' · ')}: ${amount(region.reserved, unit)} > ${amount(region.stock, unit)}`,
+					...there.map(
+						({ line, reserved }) =>
+							`    ${orderName(line)} · ${line.ownerName ?? ''} · ${amount(reserved, unit)} · ${line.date ?? ''}`
+					)
+				],
+				people: [...there.flatMap(({ line }) => line.ownerId ?? []), ...staff('manager')]
 			});
 		}
 	}
+	for (const row of parts.unplaced)
+		if (row.why === 'no_quantity')
+			flagged.no_quantity.push({
+				subject: `${row.reference}:${row.product}`,
+				stage: today,
+				lines: [`${row.reference} · ${row.product}`],
+				people: theirs(row),
+				...about(row)
+			});
 
-	const inOrder = [...deliveries.values()].sort(
+	const inOrder = [...due.values()].sort(
 		(a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)
 	);
 	const ahead = inOrder.filter((delivery) => delivery.date >= today);
 	const late = inOrder.filter((delivery) => delivery.date < today);
-	const found = (delivery: Delivery, mark: string, people: readonly Member[]): Finding => ({
+	const found = (delivery: Due, mark: string, people: readonly Member[]): Finding => ({
 		subject: `${delivery.order}:${delivery.date}`,
 		stage: delivery.date,
 		lines: [
@@ -192,21 +230,32 @@ export function stockFindings(input: {
 		people,
 		order: delivery.order
 	});
-	const coverage = ({ goods }: Delivery) =>
-		goods.some(({ covered }) => covered === false)
-			? ('short' as const)
-			: goods.every(({ covered }) => covered === true)
-				? ('covered' as const)
-				: ('unknown' as const);
+	/** A delivery the projection has no goods for is marked; so is one it cannot tell. */
+	const mark = ({ goods }: Due) =>
+		goods.some(({ answer }) => answer === 'short')
+			? '⚠ '
+			: goods.some(({ answer }) => answer === 'unknown')
+				? '? '
+				: '';
 	return {
 		reminder: ahead.map((delivery) =>
-			found(delivery, marks[coverage(delivery)], [
-				delivery.owner,
-				...input.handlers(delivery.order)
-			])
+			found(delivery, mark(delivery), [delivery.owner, ...input.handlers(delivery.order)])
 		),
-		clash_now: clashNow.sort((a, b) => Number(b.stage) - Number(a.stage)),
-		clash_coming: clashComing.sort((a, b) => a.stage.localeCompare(b.stage)),
+		short: short.sort((a, b) => Number(b.stage) - Number(a.stage)),
+		reserved_short: reservedShort.sort((a, b) => Number(b.stage) - Number(a.stage)),
+		unplaced: parts.unplaced.flatMap((row): Finding[] =>
+			row.why === 'unknown_product'
+				? [
+						{
+							subject: `${row.reference}:${row.product}`,
+							stage: today,
+							lines: [`${row.reference} · ${row.product}`],
+							people: input.admins
+						}
+					]
+				: []
+		),
+		unreadable,
 		late: late.map((delivery) => found(delivery, '', [delivery.owner])),
 		// managers hear how much is waiting and with whom, not every order
 		late_total: [...Map.groupBy(late, ({ owner }) => owner)]
@@ -219,11 +268,11 @@ export function stockFindings(input: {
 					`${theirs[0]?.ownerName ?? ''}: ${theirs.length} · ${sumByUnit(theirs.flatMap(({ quantities }) => quantities))}`
 				],
 				people: staff('manager')
-			}))
+			})),
+		late_purchase: latePurchases,
+		...flagged
 	};
 }
-/** A delivery that stock and confirmed purchases do not cover is marked; so is one whose stock is not known. */
-const marks = { short: '⚠ ', covered: '', unknown: '? ' } as const;
 
 /** The highest limit something has passed, as the ageing reports group it: 31 days is past 30, and 30 is not. */
 export const passed = (age: number, limits: readonly number[]) =>
@@ -319,21 +368,32 @@ const money = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFra
 const further: Readonly<Record<Remembered, (was: string, now: string) => boolean>> = {
 	// another date is another subject, so a delivery is reminded once for each date it is given
 	reminder: () => false,
-	clash_now: () => false,
-	clash_coming: (was, now) => now < was,
+	short: (was, now) => Number(now) > Number(was),
+	reserved_short: () => false,
+	unplaced: () => false,
+	unreadable: () => false,
+	lock_off: () => false,
 	old_stock: (was, now) => Number(now) > Number(was),
 	old_money: (was, now) => Number(now) > Number(was)
 };
-/** Where a notice opens. The inbox keeps one line per place, so a clash opens its worst product, and late deliveries
- * their oldest order, and each stays apart. */
+/** Where a notice opens. The inbox keeps one line per place, so missing reserved goods open their worst product, and
+ * late deliveries their oldest order, and each stays apart. */
 const pathOf = (check: Check, worst: string) =>
 	paths[check] + (paths[check].endsWith('=') ? worst : '');
 const paths: Readonly<Record<Check, string>> = {
 	reminder: '/app/operations/trade/orders',
 	late: '/app/operations/trade/orders',
-	late_total: '/app/operations/trade/orders',
-	clash_now: '/app/operations/warehouse/stock?tab=stock&product=',
-	clash_coming: '/app/operations/warehouse/stock?tab=stock&product=',
+	late_total: '/app/operations/trade/orders?tab=plan&risk=overdue_sale',
+	late_purchase: '/app/operations/trade/orders?tab=plan&risk=overdue_purchase',
+	short: '/app/operations/trade/orders?tab=plan&risk=shortage',
+	no_date: '/app/operations/trade/orders?tab=plan&risk=details',
+	no_warehouse: '/app/operations/trade/orders?tab=plan&risk=details',
+	unaudited: '/app/operations/trade/orders?tab=plan&risk=details',
+	no_quantity: '/app/operations/trade/orders?tab=plan&risk=details',
+	unplaced: '/app/operations/trade/orders?tab=plan&risk=details',
+	unreadable: '/app/operations/warehouse/stock?tab=stock',
+	lock_off: '/app/operations/warehouse/stock?tab=stock',
+	reserved_short: '/app/operations/warehouse/stock?tab=stock&product=',
 	old_stock: '/app/operations/warehouse/stock?tab=stock',
 	old_money: '/app/operations/analysis/reports?tab=aging'
 };
@@ -353,13 +413,45 @@ const notices: Readonly<
 			? msg('notifications.checks.reminder_marked', { items })
 			: msg('notifications.checks.reminder_body', { items })
 	}),
-	clash_now: ({ count, items }) => ({
-		title: msg('notifications.checks.clash_now_title', { count }),
-		description: msg('notifications.checks.clash_now_body', { items })
+	short: ({ count, items }) => ({
+		title: msg('notifications.checks.short_title', { count }),
+		description: msg('notifications.checks.short_body', { items })
 	}),
-	clash_coming: ({ count, items }) => ({
-		title: msg('notifications.checks.clash_coming_title', { count }),
-		description: msg('notifications.checks.clash_coming_body', { items })
+	reserved_short: ({ count, items }) => ({
+		title: msg('notifications.checks.reserved_short_title', { count }),
+		description: msg('notifications.checks.reserved_short_body', { items })
+	}),
+	unplaced: ({ count, items }) => ({
+		title: msg('notifications.checks.unplaced_title', { count }),
+		description: msg('notifications.checks.unplaced_body', { items })
+	}),
+	unreadable: ({ count, items }) => ({
+		title: msg('notifications.checks.unreadable_title', { count }),
+		description: msg('notifications.checks.unreadable_body', { items })
+	}),
+	lock_off: () => ({
+		title: 'notifications.checks.lock_off_title',
+		description: 'notifications.checks.lock_off_body'
+	}),
+	late_purchase: ({ count, items }) => ({
+		title: msg('notifications.checks.late_purchase_title', { count }),
+		description: msg('notifications.checks.late_purchase_body', { items })
+	}),
+	no_date: ({ count, items }) => ({
+		title: msg('notifications.checks.no_date_title', { count }),
+		description: msg('notifications.checks.no_date_body', { items })
+	}),
+	no_warehouse: ({ count, items }) => ({
+		title: msg('notifications.checks.no_warehouse_title', { count }),
+		description: msg('notifications.checks.no_warehouse_body', { items })
+	}),
+	unaudited: ({ count, items }) => ({
+		title: msg('notifications.checks.unaudited_title', { count }),
+		description: msg('notifications.checks.unaudited_body', { items })
+	}),
+	no_quantity: ({ count, items }) => ({
+		title: msg('notifications.checks.no_quantity_title', { count }),
+		description: msg('notifications.checks.no_quantity_body', { items })
 	}),
 	late: ({ count, items }) => ({
 		title: msg('notifications.checks.late_title', { count }),
@@ -477,8 +569,5 @@ export const tell = Effect.fnUntraced(function* (
 	});
 });
 /** Tells what is repeated every morning until it is cleared. */
-export const tellDaily = (
-	ctx: ChecksCtx,
-	check: 'late' | 'late_total',
-	found: readonly Finding[]
-) => notify(ctx, check, found);
+export const tellDaily = (ctx: ChecksCtx, check: Daily, found: readonly Finding[]) =>
+	notify(ctx, check, found);

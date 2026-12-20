@@ -21,8 +21,14 @@ export const ownSales = (ctx: Pick<Clock, 'actor'>) => (order: Scope) =>
 	order.direction === 'sales' &&
 	order.owner === memberOf(ctx) &&
 	(!order.kingdee || order.kingdee.owner_verified === true);
+/** The same scope as a `where`, for the records under such an order. */
+export const ownOrder = {
+	direction: { eq: 'sales' },
+	owner: { eq: { var: 'actor.id' } },
+	or: [{ kingdee: { is_null: true } }, { kingdee: { contains: { owner_verified: true } } }]
+} as const;
 /** A sales order (any owner). */
-export const anySales = (order: Scope) => order.direction === 'sales';
+const anySales = (order: Scope) => order.direction === 'sales';
 /** A purchasing order. */
 export const purchasing = (order: Scope) => order.direction === 'purchasing';
 /** An order a manager may write directly: any purchasing order, or a sales order the manager owns. */
@@ -67,16 +73,7 @@ export const linesOrders = Effect.fnUntraced(function* (
 	const { orders } = yield* ctx.query({
 		orders: {
 			where: { id: { in: unique } },
-			fields: [
-				'direction',
-				'owner',
-				'linked',
-				'kingdee',
-				'currency',
-				'ordered_on',
-				'tax_inclusive',
-				'warehouse'
-			],
+			fields: ['direction', 'owner', 'kingdee'],
 			limit: Math.max(1, unique.length)
 		}
 	});
@@ -94,6 +91,35 @@ export const pureLinkUpdate = (
 		const keys = Object.keys(set);
 		return !before.linked && keys.length === 1 && keys[0] === 'linked' && set.linked === true;
 	});
+type LineChange = {
+	readonly before: Pick<StoredRow<'order_lines'>, 'order' | 'reserved'>;
+	readonly set: UpdateInput<'order_lines'>;
+	readonly after: Pick<StoredRow<'order_lines'>, 'reserved'>;
+};
+const lowers = ({ before, after }: LineChange) => Number(after.reserved) < Number(before.reserved);
+const reservedOnly = ({ set }: LineChange) => Object.keys(set).every((key) => key === 'reserved');
+/**
+ * Whether a line batch stays within the writer's own orders, but for a Give: goods the writer reserved go to a line of
+ * another sales order, of which nothing else changes. The line model keeps the rest: only an order's own salesperson
+ * lets go of what it reserves, and a region never holds more than it did unless that much is Available.
+ */
+export const ownOrGiven = (
+	changes: readonly LineChange[],
+	orders: readonly (Scope & { readonly id: Id<'orders'> })[],
+	own: (order: Scope) => boolean
+) => {
+	const mine = new Set(orders.filter(own).map((order) => order.id));
+	const sales = new Set(orders.filter(anySales).map((order) => order.id));
+	const gives = changes.some((change) => mine.has(change.before.order) && lowers(change));
+	return changes.every(
+		(change) =>
+			mine.has(change.before.order) ||
+			(gives && sales.has(change.before.order) && reservedOnly(change))
+	);
+};
+/** Only a Release: the writer lets go of goods reserved for their own lines, which makes nobody short. */
+export const releaseOnly = (changes: readonly LineChange[]) =>
+	changes.every((change) => reservedOnly(change) && lowers(change));
 const stepNames = {
 	crc: 'approvals.crc_review',
 	manager: 'approvals.manager_review',
@@ -112,6 +138,25 @@ export const review = Effect.fnUntraced(function* (
 	});
 	return ctx.approve({ steps: [step(first), ...rest.map(step)] });
 });
+/** A credit release is only ever approved, once, while its order is blocked: the approval is what is reviewed. */
+export const reviewRelease = Effect.fnUntraced(function* (
+	changes: readonly {
+		readonly before: Pick<StoredRow<'credit_releases'>, 'source_status' | 'approval_status'>;
+		readonly after: Pick<StoredRow<'credit_releases'>, 'approval_status'>;
+	}[],
+	ctx: PolicyCtx<'credit_releases', 'update'>,
+	...steps: Parameters<typeof review> extends readonly [unknown, ...infer Steps] ? Steps : never
+) {
+	const invalid = changes.findIndex(
+		({ before, after }) =>
+			before.source_status !== 'blocked' ||
+			before.approval_status !== 'none' ||
+			after.approval_status !== 'approved'
+	);
+	return invalid >= 0
+		? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
+		: yield* review(ctx, ...steps);
+});
 /** Only an unarchived unlinked order is deleted. */
 export const unlinkedOrders = (orders: readonly Pick<Row<'orders'>, 'linked' | 'archived'>[]) =>
 	orders.findIndex((order) => order.linked || order.archived);
@@ -123,30 +168,16 @@ export const orderFormLock = (
 	order: Pick<Row<'orders'>, 'archived' | 'kingdee'>
 ): 'component.order_archived' | 'errors.kingdee_ended' | null =>
 	order.archived ? 'component.order_archived' : kingdeeEnded(order) ? 'errors.kingdee_ended' : null;
-/** Standalone line form lock message key: archived or ended in Kingdee. */
-export const orderLineFormLock = (
-	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>,
-	_mode: 'create' | 'edit' | 'view'
-): 'component.order_archived' | 'errors.kingdee_ended' | null => orderFormLock(order);
 /** A saved line's product is locked; only a new unsaved line may pick one. */
 export const lineProductEditable = (mode: 'create' | 'edit' | 'view') => mode === 'create';
-/** Line quantity, price, discount and tax are locked only on archived or ended orders. */
-export const linePricingEditable = (
-	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>
-) => !order.archived && !kingdeeEnded(order);
-/** Delivery date (`trade.shipment`) is locked only on archived or ended orders. */
-export const orderShipmentEditable = (
-	order: Pick<Row<'orders'>, 'archived' | 'linked' | 'direction' | 'kingdee'>
-) => !order.archived && !kingdeeEnded(order);
-/** New lines can be added on any active order that Kingdee has not ended. */
-export const canAddOrderLines = (
-	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee'>
-) => !order.archived && !kingdeeEnded(order);
+/** An order's lines, prices and dates change until it is archived or Kingdee ends it. */
+export const orderEditable = (order: Pick<Row<'orders'>, 'archived' | 'kingdee'>) =>
+	orderFormLock(order) === null;
 /** An unshipped line can be deleted on any active order that Kingdee has not ended. */
 export const canDeleteOrderLine = (
-	order: Pick<Row<'orders'>, 'archived' | 'direction' | 'kingdee' | 'linked'>,
+	order: Pick<Row<'orders'>, 'archived' | 'kingdee'>,
 	shippedQuantity: unknown
-) => !order.archived && !kingdeeEnded(order) && !(Number(shippedQuantity ?? 0) > 0);
+) => orderEditable(order) && !(Number(shippedQuantity ?? 0) > 0);
 /**
  * Lines leave only an unarchived order Kingdee has not ended, and one with goods shipped stays (one batch read).
  */
@@ -161,7 +192,7 @@ export const lineDeletes = Effect.fnUntraced(function* (
 	const { orders } = yield* ctx.query({
 		orders: {
 			where: { id: { in: ids } },
-			fields: ['archived', 'linked', 'direction', 'kingdee'],
+			fields: ['archived', 'kingdee'],
 			limit: Math.max(1, ids.length)
 		}
 	});

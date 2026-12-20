@@ -1,8 +1,8 @@
 import { model } from '@norbital-ai/fuselage';
 
 /**
- * A product's closing stock per warehouse region, on the days it changed: between two rows the earlier one stands.
- * The Kingdee read rebuilds the last month from its documents.
+ * A product's closing stock per warehouse region, on the days it changed: between two rows the earlier one stands. It is
+ * what Kingdee's books say of the day, so a document dated back changes it, for as long as Kingdee takes one.
  */
 export default model('stock_balance_history', {
 	description: 'models.stock_balance_history.description',
@@ -20,9 +20,6 @@ export default model('stock_balance_history', {
 	},
 	constraints: {
 		one_per_pool_day: { unique: ['source', 'product', 'region_key', 'on_date'], import_key: true }
-	},
-	indexes: {
-		by_pool_date: { on: ['source', 'product', 'region_key', 'on_date'] }
 	},
 	create: { fields: 'all' },
 	update: { fields: 'all' }

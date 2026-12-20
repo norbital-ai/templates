@@ -1,7 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { logisticsOrderGroup } from '../../../../lib/logistics.js';
 import { kingdeeEnded } from '../../../../lib/order-review.js';
-import { checkOnHand } from '../../../../lib/stock-on-hand.js';
 
 export default model('order_groups', {
 	description: 'models.order_groups.description',
@@ -109,10 +108,7 @@ export default model('order_groups', {
 				}
 			});
 			const orderById = new Map(orders.rows.map((o) => [o.id, o]));
-			const moved: {
-				readonly id: (typeof changes)[number]['before']['id'];
-				readonly row: number;
-			}[] = [];
+			const revived: (typeof changes)[number]['before']['id'][] = [];
 			for (const [row, { before, set }] of changes.entries()) {
 				const order = orderById.get(before.order);
 				if (!order || order.archived) return yield* ctx.refuse('errors.order_archived', { row });
@@ -130,30 +126,31 @@ export default model('order_groups', {
 						row,
 						field: 'estimated_delivery_date'
 					});
-				if (dateChanged && order.direction === 'sales') moved.push({ id: before.id, row });
+				if (dateChanged && before.estimated_delivery_date < ctx.today) revived.push(before.id);
 			}
-			// a batch moved into today or tomorrow may not promise more than is on hand once the whole save stands
-			if (moved.length > 0 && ctx.actor.kind !== 'system') {
-				const { order_lines } = yield* ctx.query({
+			const sets = changes.map(({ set }) => set);
+			if (revived.length === 0) return sets;
+			// a reservation ran out when its batch's date passed: a new date does not bring it back
+			const { order_lines: expired } = yield* ctx.query({
+				order_lines: {
+					where: { group: { in: revived }, reserved: { gt: '0' } },
+					fields: ['revision'],
+					as_of: 'act',
+					limit: 10_000
+				}
+			});
+			if (expired.rows.length === 0) return sets;
+			return {
+				sets,
+				with: {
 					order_lines: {
-						where: { group: { in: moved.map(({ id }) => id) } },
-						fields: ['group', 'product'],
-						limit: 10_000
+						update: expired.rows.map(({ id, revision }) => ({
+							target: { id, revision },
+							set: { reserved: '0.000' }
+						}))
 					}
-				});
-				const refusal = yield* checkOnHand(
-					ctx,
-					order_lines.rows.flatMap(({ group, product }) =>
-						moved.flatMap(({ id, row }) => (id === group ? [{ product, row }] : []))
-					)
-				);
-				if (refusal)
-					return yield* ctx.refuse('errors.not_on_hand', {
-						field: 'estimated_delivery_date',
-						...refusal
-					});
-			}
-			return changes.map(({ set }) => set);
+				}
+			};
 		}
 	},
 	delete: {

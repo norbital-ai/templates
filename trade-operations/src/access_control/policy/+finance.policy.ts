@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ownProfileFields, review } from '../../lib/order-review.js';
+import { ownProfileFields, reviewRelease } from '../../lib/order-review.js';
 
 const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
 const LOCAL_CONTACT = { primary: { eq: false } } as const;
@@ -13,7 +13,7 @@ export default policy({
 			'overdue_receivables',
 			'receivables_aging',
 			'payables_aging',
-			'ping_stock_holder'
+			'ask_for_goods'
 		]
 	},
 	grants: {
@@ -51,15 +51,7 @@ export default policy({
 			update: {
 				fields: ['approval_status', 'route', 'proposed_limit', 'reason', 'ageing_note'],
 				verdict: function* (changes, ctx) {
-					const invalid = changes.findIndex(
-						({ before, after }) =>
-							before.source_status !== 'blocked' ||
-							before.approval_status !== 'none' ||
-							after.approval_status !== 'approved'
-					);
-					return invalid >= 0
-						? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
-						: yield* review(ctx, 'crc', 'manager');
+					return yield* reviewRelease(changes, ctx, 'crc', 'manager');
 				}
 			}
 		},

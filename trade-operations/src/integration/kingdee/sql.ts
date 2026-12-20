@@ -122,6 +122,18 @@ export const sourceCeiling = (ctx: DatabaseContext) =>
 		ctx,
 		`SELECT database_guid,recovery_fork_guid,CONVERT(varchar(18),MIN_ACTIVE_ROWVERSION(),1) AS maximum,CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at FROM sys.database_recovery_status WHERE database_id=DB_ID()`
 	);
+/** What an administrator picks the settings from: the account set this login opens, its users, staff, currencies and terms. */
+export const sourceChoices = (ctx: DatabaseContext) =>
+	execute(
+		ctx,
+		`SELECT 'account' AS kind,LOWER(CONVERT(varchar(36),database_guid))+'/'+LOWER(CONVERT(varchar(36),recovery_fork_guid)) AS id,DB_NAME() AS name,'' AS code
+FROM sys.database_recovery_status WHERE database_id=DB_ID()
+UNION ALL SELECT 'user',CONVERT(varchar(32),FUserID),FName,'' FROM dbo.t_User WHERE FUserID>0 AND ISNULL(FForbidden,0)=0
+UNION ALL SELECT 'employee',CONVERT(varchar(32),FItemID),FName,FNumber FROM dbo.t_Emp WHERE FDeleted=0 AND FItemID>0
+UNION ALL SELECT 'currency',CONVERT(varchar(32),FCurrencyID),FName,FNumber FROM dbo.t_Currency WHERE FDeleted=0 AND FCurrencyID>0
+UNION ALL SELECT 'term',FNumber,FName,'' FROM dbo.t_Settle WHERE FDeleted=0 AND FItemID>0
+ORDER BY kind,name`
+	);
 /** One SQL request establishes the account identity, marker schema and safe polling ceiling. */
 export const sourceCheckpoint = (ctx: DatabaseContext, source: SourceProjection) => {
 	const p = parameters(),

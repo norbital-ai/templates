@@ -1,6 +1,6 @@
 <script lang="ts">
 	// What a period's sales orders add up to, as the row under their list. A figure waits as a dash, so the row keeps its
-	// height while it loads.
+	// height and its three places while it loads.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { format } from '@norbital-ai/ui';
 	import type { SalesTotals } from '../sales-summary.js';
@@ -13,7 +13,7 @@
 
 <dl
 	aria-busy={summary === null && !failed}
-	class="rounded-control border-border bg-surface-card flex min-w-0 shrink-0 flex-wrap items-baseline gap-x-6 gap-y-1 border px-4 py-2 text-sm
+	class="rounded-control border-border bg-surface-card grid min-w-0 shrink-0 items-baseline gap-x-6 gap-y-1 border px-4 py-2 text-sm sm:grid-cols-3
 	[&_dd]:font-medium [&_dd]:[overflow-wrap:anywhere] [&_dd]:tabular-nums [&_dt]:text-muted-foreground [&_dt]:text-xs
 	[&>div]:flex [&>div]:min-w-0 [&>div]:items-baseline [&>div]:gap-2"
 >

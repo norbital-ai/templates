@@ -1,12 +1,9 @@
 import { describe, expect, it } from '@effect/vitest';
 import {
-	canAddOrderLines,
 	canDeleteOrderLine,
-	linePricingEditable,
 	lineProductEditable,
-	orderFormLock,
-	orderLineFormLock,
-	orderShipmentEditable
+	orderEditable,
+	orderFormLock
 } from '../src/lib/order-review.js';
 
 const baseOrder = {
@@ -33,30 +30,6 @@ describe('Kingdee order and line edit locks', () => {
 			'errors.kingdee_ended'
 		);
 		expect(orderFormLock(baseOrder)).toBeNull();
-
-		expect(
-			orderLineFormLock({ ...baseOrder, kingdee: { ...baseOrder.kingdee, closed: true } }, 'edit')
-		).toBe('errors.kingdee_ended');
-		expect(
-			orderLineFormLock(
-				{
-					...baseOrder,
-					direction: 'purchasing',
-					kingdee: { ...baseOrder.kingdee, status: 'issued' }
-				},
-				'create'
-			)
-		).toBeNull();
-		expect(
-			orderLineFormLock(
-				{
-					...baseOrder,
-					direction: 'purchasing',
-					kingdee: { ...baseOrder.kingdee, status: 'issued' }
-				},
-				'edit'
-			)
-		).toBeNull();
 	});
 
 	it('locks product on saved lines while allowing it on new lines', () => {
@@ -71,22 +44,18 @@ describe('Kingdee order and line edit locks', () => {
 			direction: 'purchasing' as const,
 			kingdee: { ...baseOrder.kingdee, status: 'issued' as const }
 		};
-		expect(canAddOrderLines(auditedPo)).toBe(true);
+		expect(orderEditable(auditedPo)).toBe(true);
 		expect(canDeleteOrderLine(auditedPo, '0')).toBe(true);
 		expect(canDeleteOrderLine(auditedPo, '5')).toBe(false);
-		expect(linePricingEditable(auditedPo)).toBe(true);
-		expect(orderShipmentEditable(auditedPo)).toBe(true);
 
 		const auditedSo = {
 			...baseOrder,
 			direction: 'sales' as const,
 			kingdee: { ...baseOrder.kingdee, status: 'issued' as const }
 		};
-		expect(canAddOrderLines(auditedSo)).toBe(true);
+		expect(orderEditable(auditedSo)).toBe(true);
 		expect(canDeleteOrderLine(auditedSo, '0')).toBe(true);
 		expect(canDeleteOrderLine(auditedSo, null)).toBe(true);
 		expect(canDeleteOrderLine(auditedSo, '5')).toBe(false);
-		expect(linePricingEditable(auditedSo)).toBe(true);
-		expect(orderShipmentEditable(auditedSo)).toBe(true);
 	});
 });

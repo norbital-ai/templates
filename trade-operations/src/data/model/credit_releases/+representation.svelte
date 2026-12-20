@@ -2,6 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import {
+		Alert,
 		Badge,
 		Button,
 		Combobox,
@@ -16,7 +17,7 @@
 		use_act,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
@@ -30,6 +31,7 @@
 		recentSnapshots
 	} from '../../../lib/reports.js';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
+	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 
 	let {
 		view,
@@ -92,6 +94,91 @@
 		const sourceId = view.mode !== 'create' ? view.record.source : null;
 		const matched = sourceId ? rows.filter((r) => r.id === sourceId) : rows;
 		return workspaceKingdeeSummary(matched);
+	});
+	const agingLoading = $derived(
+		recentReceivables !== null &&
+			!recentReceivables.error &&
+			(recentReceivables.current === undefined || partyRead?.current === undefined)
+	);
+	const agingBuckets = ['not_due', '1_30', '31_60', '61_90', 'over_90', 'unapplied'] as const;
+	const agingFigures = $derived.by(() => {
+		if (agingLoading) return null;
+		if (!partyAging) return [];
+		const { currency } = partyAging;
+		return [
+			{
+				key: currency,
+				figures: [
+					...agingBuckets,
+					...(['undated', 'unaged'] as const).filter((bucket) => nonZeroAmount(partyAging[bucket]))
+				].map((bucket) => ({
+					label: ctx.t(`reports.aging.${bucket}`),
+					value: format({ kind: 'money' }, partyAging[bucket], { locale: ctx.locale, currency })
+				}))
+			}
+		];
+	});
+	/** Where the release stands, in one notice: what failed or waits in Kingdee, then what it means. */
+	const notices = $derived.by(() => {
+		if (view.mode === 'create') return [];
+		const rec = view.record;
+		const sync = rec.$sync?.kingdee,
+			restore = rec.$sync?.kingdee_restore;
+		const bad = (text: string) => ({ tone: 'destructive' as const, text });
+		const told = (text: string) => ({ tone: 'info' as const, text });
+		const standing = rec.$approval
+			? told(ctx.t('component.credit_release_waiting', { bill: rec.bill_number }))
+			: rec.status === 'approved'
+				? told(
+						rec.route === 'permanent'
+							? commercial && rec.proposed_limit != null
+								? ctx.t(
+										written
+											? 'component.credit_release_kis_permanent_sent'
+											: 'component.credit_release_kis_permanent',
+										{
+											bill: rec.bill_number,
+											limit: format({ kind: 'money' }, rec.proposed_limit, {
+												locale: ctx.locale,
+												currency: rec.currency
+											})
+										}
+									)
+								: ctx.t('component.credit_release_kis_limit', { bill: rec.bill_number })
+							: ctx.t(
+									written
+										? 'component.credit_release_kis_temp_bump'
+										: 'component.credit_release_kis_one_time',
+									{ bill: rec.bill_number }
+								)
+					)
+				: rec.status === 'bypassed'
+					? bad(
+							ctx.t('component.credit_release_bypass_notice', {
+								bill: rec.bill_number,
+								user: rec.released_by ?? '—'
+							})
+						)
+					: rec.status === 'superseded'
+						? told(ctx.t('component.credit_release_superseded_notice', { bill: rec.bill_number }))
+						: null;
+		return [
+			sync?.status === 'failed' && sync.message
+				? bad(sync.message)
+				: rec.status === 'approved' &&
+					  !rec.$approval &&
+					  sync?.status === 'pending' &&
+					  kingdeeSummary &&
+					  kingdeeSummary.state !== 'connected'
+					? told(ctx.t('component.credit_release_sync_queued'))
+					: null,
+			restore?.status === 'failed'
+				? bad(ctx.t('component.credit_release_not_restored', { reason: restore.message ?? '' }))
+				: rec.temp_bump_restore && restore?.status === 'pending'
+					? told(ctx.t('component.credit_release_restoring'))
+					: null,
+			standing
+		].filter((notice) => notice !== null);
 	});
 	const canRequest = $derived(
 		view.mode !== 'create' &&
@@ -164,266 +251,119 @@
 	}
 </script>
 
-{#snippet noticesAndRequest()}
+{#snippet request()}
 	{#if view.mode !== 'create'}
 		{@const rec = view.record}
 		<Stack gap="md">
-			{#if rec.$sync?.kingdee?.status === 'failed' && rec.$sync.kingdee.message}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<p class="text-body text-destructive">{rec.$sync.kingdee.message}</p>
-				</Surface>
-			{:else if rec.status === 'approved' && !rec.$approval && rec.$sync?.kingdee?.status === 'pending' && kingdeeSummary && kingdeeSummary.state !== 'connected'}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<p class="text-body text-muted-foreground">
-						{ctx.t('component.credit_release_sync_queued')}
-					</p>
-				</Surface>
+			{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
+				<p class="text-meta">{ctx.t('component.credit_release_kingdee_disconnected')}</p>
 			{/if}
-			{#if rec.$sync?.kingdee_restore?.status === 'failed'}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<p class="text-body text-destructive">
-						{ctx.t('component.credit_release_not_restored', {
-							reason: rec.$sync.kingdee_restore.message ?? ''
-						})}
-					</p>
-				</Surface>
-			{:else if rec.temp_bump_restore && rec.$sync?.kingdee_restore?.status === 'pending'}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<p class="text-body text-muted-foreground">
-						{ctx.t('component.credit_release_restoring')}
-					</p>
-				</Surface>
+			{#if isAdvanceSettlement(rec.settlement_name)}
+				<p class="text-meta">
+					{ctx.t('component.credit_release_advance_hint', {
+						terms: rec.settlement_name ?? ''
+					})}
+				</p>
 			{/if}
-			{#if rec.$approval}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<p class="text-body">
-						{ctx.t('component.credit_release_waiting', { bill: rec.bill_number })}
-					</p>
-				</Surface>
-			{:else if rec.status === 'approved'}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<p class="text-body">
-						{rec.route === 'permanent'
-							? commercial && rec.proposed_limit != null
-								? ctx.t(
-										written
-											? 'component.credit_release_kis_permanent_sent'
-											: 'component.credit_release_kis_permanent',
-										{
-											bill: rec.bill_number,
-											limit: format({ kind: 'money' }, rec.proposed_limit, {
-												locale: ctx.locale,
-												currency: rec.currency
-											})
-										}
-									)
-								: ctx.t('component.credit_release_kis_limit', { bill: rec.bill_number })
-							: ctx.t(
-									written
-										? 'component.credit_release_kis_temp_bump'
-										: 'component.credit_release_kis_one_time',
-									{ bill: rec.bill_number }
-								)}
-					</p>
-				</Surface>
-			{:else if rec.status === 'bypassed'}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<p class="text-body text-destructive">
-						{ctx.t('component.credit_release_bypass_notice', {
-							bill: rec.bill_number,
-							user: rec.released_by ?? '—'
-						})}
-					</p>
-				</Surface>
-			{:else if rec.status === 'superseded'}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<p class="text-body">
-						{ctx.t('component.credit_release_superseded_notice', { bill: rec.bill_number })}
-					</p>
-				</Surface>
-			{/if}
-
-			{#if partyAging}
-				<Surface tone="subtle" padding="md" radius="control">
-					<Stack gap="sm">
-						<Inline align="center" justify="between">
-							<h3 class="text-heading">{ctx.t('component.credit_release_ar_ageing')}</h3>
-							{#if hasOverdueAging}
-								<Badge variant="warning">
-									{ctx.t('component.credit_release_ar_ageing_overdue')}
-								</Badge>
-							{/if}
-						</Inline>
-						<Grid gap="sm" minimum="compact">
-							<div>
-								<p class="text-meta">{ctx.t('reports.aging.not_due')}</p>
-								<p class="text-body tabular-nums">
-									{format({ kind: 'money' }, partyAging.not_due, {
-										locale: ctx.locale,
-										currency: partyAging.currency
-									})}
-								</p>
-							</div>
-							<div>
-								<p class="text-meta">{ctx.t('reports.aging.1_30')}</p>
-								<p class="text-body tabular-nums">
-									{format({ kind: 'money' }, partyAging['1_30'], {
-										locale: ctx.locale,
-										currency: partyAging.currency
-									})}
-								</p>
-							</div>
-							<div>
-								<p class="text-meta">{ctx.t('reports.aging.31_60')}</p>
-								<p class="text-body tabular-nums">
-									{format({ kind: 'money' }, partyAging['31_60'], {
-										locale: ctx.locale,
-										currency: partyAging.currency
-									})}
-								</p>
-							</div>
-							<div>
-								<p class="text-meta">{ctx.t('reports.aging.61_90')}</p>
-								<p class="text-body tabular-nums">
-									{format({ kind: 'money' }, partyAging['61_90'], {
-										locale: ctx.locale,
-										currency: partyAging.currency
-									})}
-								</p>
-							</div>
-							<div>
-								<p class="text-meta">{ctx.t('reports.aging.over_90')}</p>
-								<p class="text-body tabular-nums">
-									{format({ kind: 'money' }, partyAging.over_90, {
-										locale: ctx.locale,
-										currency: partyAging.currency
-									})}
-								</p>
-							</div>
-							<div>
-								<p class="text-meta">{ctx.t('reports.aging.unapplied')}</p>
-								<p class="text-body tabular-nums">
-									{format({ kind: 'money' }, partyAging.unapplied, {
-										locale: ctx.locale,
-										currency: partyAging.currency
-									})}
-								</p>
-							</div>
-							{#if nonZeroAmount(partyAging.undated)}
-								<div>
-									<p class="text-meta">{ctx.t('reports.aging.undated')}</p>
-									<p class="text-body tabular-nums">
-										{format({ kind: 'money' }, partyAging.undated, {
-											locale: ctx.locale,
-											currency: partyAging.currency
-										})}
-									</p>
-								</div>
-							{/if}
-							{#if nonZeroAmount(partyAging.unaged)}
-								<div>
-									<p class="text-meta">{ctx.t('reports.aging.unaged')}</p>
-									<p class="text-body tabular-nums">
-										{format({ kind: 'money' }, partyAging.unaged, {
-											locale: ctx.locale,
-											currency: partyAging.currency
-										})}
-									</p>
-								</div>
-							{/if}
-						</Grid>
-					</Stack>
-				</Surface>
-			{/if}
-
-			{#if canRequest}
-				<Surface tone="subtle" padding="md" radius="control">
-					<Stack gap="md">
-						<h3 class="text-heading">{ctx.t('component.credit_release_request')}</h3>
-						{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
-							<p class="text-meta">{ctx.t('component.credit_release_kingdee_disconnected')}</p>
-						{/if}
-						{#if isAdvanceSettlement(rec.settlement_name)}
-							<p class="text-meta">
-								{ctx.t('component.credit_release_advance_hint', {
-									terms: rec.settlement_name ?? ''
-								})}
-							</p>
-						{/if}
-						<Grid gap="md" minimum="compact">
-							<FieldControl
-								id="credit-release-route"
-								label={ctx.t('models.credit_releases.fields.route')}
-							>
-								<Combobox
-									id="credit-release-route"
-									value={route}
-									options={[
-										{
-											value: 'one_time',
-											label: ctx.t('models.credit_releases.fields.route.one_time')
-										},
-										{
-											value: 'permanent',
-											label: ctx.t('models.credit_releases.fields.route.permanent')
-										}
-									]}
-									on_change={(value) => {
-										if (value === 'one_time' || value === 'permanent') route = value;
-									}}
-								/>
-							</FieldControl>
-							{#if route === 'permanent'}
-								<FieldControl
-									id="credit-release-proposed-limit"
-									label={ctx.t('models.credit_releases.fields.proposed_limit')}
-								>
-									<Input
-										id="credit-release-proposed-limit"
-										inputmode="decimal"
-										bind:value={proposedLimit}
-									/>
-								</FieldControl>
-							{/if}
-						</Grid>
-						<FieldControl
-							id="credit-release-reason"
-							label={ctx.t('models.credit_releases.fields.reason')}
-							wide
-						>
-							<Textarea id="credit-release-reason" bind:value={reason} />
-						</FieldControl>
-						<FieldControl
-							id="credit-release-ageing-note"
-							label={ctx.t('models.credit_releases.fields.ageing_note')}
-							wide
-						>
-							<Textarea id="credit-release-ageing-note" bind:value={ageingNote} />
-						</FieldControl>
-						<Inline gap="sm">
-							<Button disabled={save.pending} onclick={submitRelease}>
-								{save.pending
-									? ctx.t('component.credit_release_submitting')
-									: ctx.t('component.credit_release_submit')}
-							</Button>
-							{#if isCrc}
-								<Button variant="outline" disabled={save.pending} onclick={saveAgeingNote}>
-									{ctx.t('component.credit_release_save_ageing_note')}
-								</Button>
-							{/if}
-						</Inline>
-					</Stack>
-				</Surface>
-			{/if}
+			<Grid gap="md" minimum="compact">
+				<FieldControl
+					id="credit-release-route"
+					label={ctx.t('models.credit_releases.fields.route')}
+				>
+					<Combobox
+						id="credit-release-route"
+						value={route}
+						options={[
+							{
+								value: 'one_time',
+								label: ctx.t('models.credit_releases.fields.route.one_time')
+							},
+							{
+								value: 'permanent',
+								label: ctx.t('models.credit_releases.fields.route.permanent')
+							}
+						]}
+						on_change={(value) => {
+							if (value === 'one_time' || value === 'permanent') route = value;
+						}}
+					/>
+				</FieldControl>
+				{#if route === 'permanent'}
+					<FieldControl
+						id="credit-release-proposed-limit"
+						label={ctx.t('models.credit_releases.fields.proposed_limit')}
+					>
+						<Input
+							id="credit-release-proposed-limit"
+							inputmode="decimal"
+							bind:value={proposedLimit}
+						/>
+					</FieldControl>
+				{/if}
+			</Grid>
+			<FieldControl
+				id="credit-release-reason"
+				label={ctx.t('models.credit_releases.fields.reason')}
+				wide
+			>
+				<Textarea id="credit-release-reason" bind:value={reason} />
+			</FieldControl>
+			<FieldControl
+				id="credit-release-ageing-note"
+				label={ctx.t('models.credit_releases.fields.ageing_note')}
+				wide
+			>
+				<Textarea id="credit-release-ageing-note" bind:value={ageingNote} />
+			</FieldControl>
 		</Stack>
 	{/if}
 {/snippet}
 
+{#snippet requestActions()}
+	<Button disabled={save.pending} onclick={submitRelease}>
+		{save.pending
+			? ctx.t('component.credit_release_submitting')
+			: ctx.t('component.credit_release_submit')}
+	</Button>
+	{#if isCrc}
+		<Button variant="outline" disabled={save.pending} onclick={saveAgeingNote}>
+			{ctx.t('component.credit_release_save_ageing_note')}
+		</Button>
+	{/if}
+{/snippet}
+{#snippet creditTab()}
+	{#if view.mode !== 'create'}
+		<Form {ctx} of="credit_releases" mode="view" readonly id={view.record.id} record={view.record}>
+			<Stack gap="md">
+				{#if hasOverdueAging}<div>
+						<Badge variant="warning">{ctx.t('component.credit_release_ar_ageing_overdue')}</Badge>
+					</div>{/if}
+				<Grid gap="md" minimum="compact">
+					<Field {ctx} name="credit_limit" />
+					<Field {ctx} name="credit_used" />
+					<Field {ctx} name="credit_days" />
+					<Field {ctx} name="oldest_overdue_bill" />
+				</Grid>
+				<!-- the customer's receivables by age, in a row that keeps its place while they are read -->
+				{#if recentReceivables && !recentReceivables.error}
+					<Stack gap="xs">
+						<span class="text-xs text-muted-foreground">
+							{ctx.t('component.credit_release_ar_ageing')}
+						</span>
+						<ReportTotals
+							rows={agingFigures}
+							labels={agingBuckets.map((bucket) => ctx.t(`reports.aging.${bucket}`))}
+						/>
+					</Stack>
+				{/if}
+			</Stack>
+		</Form>
+	{/if}
+{/snippet}
 {#snippet approval()}
 	{#if view.mode !== 'create'}<ReleaseApproval {ctx} row={view.record} />{/if}
 {/snippet}
 
-<!-- the request's own inputs sit beside the form, not in it: a readonly form's controls read as text -->
 <RecordShell
 	{ctx}
 	of="credit_releases"
@@ -436,9 +376,22 @@
 					? ctx.t('component.credit_release_waiting', { bill: view.record.bill_number })
 					: ctx.t('component.readonly')
 			}}
+	{...canRequest ? { footer_actions: requestActions } : {}}
+	tabs={view.mode === 'create'
+		? []
+		: [{ name: 'credit', title: ctx.t('section.credit'), body: creditTab }]}
 >
 	<Stack gap="md">
-		{@render noticesAndRequest()}
+		{#if notices.length > 0}
+			<Alert.Root
+				variant={notices.some(({ tone }) => tone === 'destructive') ? 'destructive' : 'info'}
+				size="sm"
+			>
+				<Alert.Description>
+					{#each notices as notice (notice.text)}<p>{notice.text}</p>{/each}
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
 		<Form
 			{ctx}
 			of="credit_releases"
@@ -451,33 +404,46 @@
 			<Section first name="credit_release">
 				<Grid gap="md" minimum="compact">
 					<Field {ctx} name="bill_number" />
-					<Field {ctx} name="source_status" />
-					<Field {ctx} name="approval_status" view={approval} />
 					<Field {ctx} name="party" />
 					<Field {ctx} name="order" />
-					<Field {ctx} name="delivery" />
-					<Field {ctx} name="bill_on" />
-					<Field {ctx} name="settlement_name" />
+					<Field {ctx} name="source_status" />
+					<Field {ctx} name="approval_status" view={approval} />
 					<Field {ctx} name="block_reasons" />
 					<Field {ctx} name="bill_amount" />
-					<Field {ctx} name="credit_limit" />
-					<Field {ctx} name="credit_days" />
-					<Field {ctx} name="credit_used" />
+					<Field {ctx} name="bill_on" />
 					<Field {ctx} name="over_limit" />
 					<Field {ctx} name="overdue_days" />
-					<Field {ctx} name="oldest_overdue_bill" />
-					<Field {ctx} name="route" />
-					<Field {ctx} name="proposed_limit" />
-					<Field {ctx} name="temp_bump_amount" />
-					<Field {ctx} name="temp_bump_days" />
-					<Field {ctx} name="temp_bump_status" />
-					<Field {ctx} name="released_by" />
-					<Field {ctx} name="released_at" />
-					<Field {ctx} name="observed_at" />
-					<Field {ctx} name="reason" wide />
-					<Field {ctx} name="ageing_note" wide />
+					<Field {ctx} name="delivery" />
+					<Field {ctx} name="settlement_name" />
 				</Grid>
 			</Section>
+			{#if view.mode !== 'create' && view.record.approval_status !== 'none'}
+				<Section name="release" icon="lucide:stamp" title={ctx.t('section.credit_release')}>
+					<Grid gap="md" minimum="compact">
+						<Field {ctx} name="route" />
+						<Field {ctx} name="proposed_limit" />
+						<Field {ctx} name="temp_bump_amount" />
+						<Field {ctx} name="temp_bump_days" />
+						<Field {ctx} name="temp_bump_status" />
+						<Field {ctx} name="released_by" />
+						<Field {ctx} name="released_at" />
+						<Field {ctx} name="observed_at" />
+						<Field {ctx} name="reason" wide />
+						<Field {ctx} name="ageing_note" wide />
+					</Grid>
+				</Section>
+			{/if}
 		</Form>
+		{#if canRequest}
+			<!-- the request's own inputs sit beside the form, not in it: a readonly form's controls read as text -->
+			<Section
+				name="request"
+				icon="lucide:stamp"
+				title={ctx.t('component.credit_release_request')}
+				collapsible={false}
+			>
+				{@render request()}
+			</Section>
+		{/if}
 	</Stack>
 </RecordShell>

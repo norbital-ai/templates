@@ -1,6 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
-	linesOrders,
 	ownProfileFields,
 	purchasing,
 	pureLinkUpdate,
@@ -11,10 +10,18 @@ import {
 const own = { order: { is: { direction: { eq: 'purchasing' } } } } as const;
 const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
 const LOCAL_CONTACT = { primary: { eq: false } } as const;
+/** A change to the lines or batches of a purchase order, which a commercial manager agrees to first. */
+const reviewed = {
+	where: own,
+	refuse: 'errors.purchasing_scope',
+	verdict: function* (_changes: unknown, ctx: Parameters<typeof review>[0]) {
+		return yield* review(ctx, 'manager');
+	}
+} as const;
 
 export default policy({
 	description: 'procurement commercial work scoped by order.',
-	capabilities: { apps: ['operations'], automations: ['ping_stock_holder'] },
+	capabilities: { apps: ['operations'], automations: ['ask_for_goods'] },
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// order owners and logistics handlers
@@ -74,84 +81,18 @@ export default policy({
 				default: { where: own, history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			},
-			create: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ after }) => after.order)
-					);
-					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
-						return yield* ctx.refuse('errors.purchasing_scope');
-					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
-					return yield* review(ctx, 'manager');
-				}
-			},
-			update: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.purchasing_scope');
-					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
-					return yield* review(ctx, 'manager');
-				}
-			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.purchasing_scope');
-					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
-					return yield* review(ctx, 'manager');
-				}
-			}
+			create: reviewed,
+			update: reviewed,
+			delete: reviewed
 		},
 		order_lines: {
 			outputs: {
 				default: { where: own, history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			},
-			create: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ after }) => after.order)
-					);
-					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
-						return yield* ctx.refuse('errors.purchasing_scope');
-					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
-					return yield* review(ctx, 'manager');
-				}
-			},
-			update: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.purchasing_scope');
-					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
-					return yield* review(ctx, 'manager');
-				}
-			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.purchasing_scope');
-					if (!orders.every(purchasing)) return yield* ctx.refuse('errors.purchasing_scope');
-					return yield* review(ctx, 'manager');
-				}
-			}
+			create: reviewed,
+			update: reviewed,
+			delete: reviewed
 		},
 		order_files: {
 			read: { where: own, history: true },

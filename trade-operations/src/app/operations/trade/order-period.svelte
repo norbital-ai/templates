@@ -1,17 +1,22 @@
 <script lang="ts">
+	// The days a list shows: picked from one to another, or the day, week or month with one press, and stepped through.
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, Editor, Icon, format } from '@norbital-ai/ui';
+	import { Button, Icon, TimeRangeInput } from '@norbital-ai/ui';
 	import { Cluster, Inline } from '@norbital-ai/ui/layout';
+	import { Schema } from 'effect';
 	import { periodRange, shiftPeriod, type OrderPeriod } from '../../../lib/order-period.js';
-	import { addDays } from '../../../lib/stock-on-hand.js';
+	import { addDays } from '../../../lib/quantities.js';
 
 	let {
 		ctx,
+		label,
 		period,
 		on_change
 	}: {
 		ctx: PageContext;
+		/** Which date the period is of. */
+		label: string;
 		period: OrderPeriod;
 		on_change: (next: OrderPeriod) => void;
 	} = $props();
@@ -19,56 +24,61 @@
 	const choices = ['day', 'week', 'month'] as const;
 	const day = ctx.clock('day');
 	const range = $derived(periodRange(period, day.today));
-	const shown = (date: PlainDate) => format({ kind: 'date' }, date, { locale: ctx.locale });
+	const Days = Schema.Struct({
+		from: Schema.NullOr(Schema.String),
+		to: Schema.NullOr(Schema.String)
+	});
+	function pick(next: unknown) {
+		const days = Schema.is(Days)(next) ? next : { from: null, to: null };
+		const from = PlainDate.parse(days.from ?? days.to ?? '');
+		const to = PlainDate.parse(days.to ?? days.from ?? '');
+		on_change(from && to ? { span: 'range', on: from, to } : { span: 'all', on: null });
+	}
 </script>
 
 <Cluster align="center" justify="end" gap="xs">
-	{#if range}
+	<span class="whitespace-nowrap text-xs text-muted-foreground">{label}</span>
+	<Inline align="center" gap="xs">
+		<Button
+			variant="ghost"
+			size="icon"
+			disabled={range === null}
+			aria-label={ctx.t('component.period_previous')}
+			onclick={() => on_change(shiftPeriod(period, day.today, -1))}
+		>
+			<Icon name="lucide:chevron-left" class="size-4" />
+		</Button>
+		<TimeRangeInput
+			{ctx}
+			of="date"
+			precision="day"
+			aria-label={label}
+			placeholder={ctx.t('component.period_all')}
+			value={range ? { from: range.from, to: addDays(range.until, -1) } : null}
+			on_change={pick}
+		/>
+		<Button
+			variant="ghost"
+			size="icon"
+			disabled={range === null}
+			aria-label={ctx.t('component.period_next')}
+			onclick={() => on_change(shiftPeriod(period, day.today, 1))}
+		>
+			<Icon name="lucide:chevron-right" class="size-4" />
+		</Button>
+	</Inline>
+	<div role="group" aria-label={label}>
 		<Inline align="center" gap="xs">
-			<Button
-				variant="ghost"
-				size="icon"
-				aria-label={ctx.t('component.period_previous')}
-				onclick={() => on_change(shiftPeriod(period, day.today, -1))}
-			>
-				<Icon name="lucide:chevron-left" class="size-4" />
-			</Button>
-			{#if period.span === 'day'}
-				<div class="w-36">
-					<Editor
-						{ctx}
-						kind={{ kind: 'date' }}
-						name="order_period"
-						id="order-period"
-						value={range.from}
-						on_change={(next) => {
-							if (typeof next === 'string' && PlainDate.parse(next))
-								on_change({ ...period, on: next });
-						}}
-					/>
-				</div>
-			{:else}
-				<span class="whitespace-nowrap px-1 text-sm tabular-nums">
-					{shown(range.from)} – {shown(addDays(range.until, -1))}
-				</span>
-			{/if}
-			<Button
-				variant="ghost"
-				size="icon"
-				aria-label={ctx.t('component.period_next')}
-				onclick={() => on_change(shiftPeriod(period, day.today, 1))}
-			>
-				<Icon name="lucide:chevron-right" class="size-4" />
-			</Button>
-		</Inline>
-	{/if}
-	<div role="group" aria-label={ctx.t('component.period_label')}>
-		<Inline gap="xs">
 			{#each choices as span (span)}
 				<Button
 					variant={period.span === span ? 'default' : 'ghost'}
 					aria-pressed={period.span === span}
-					onclick={() => on_change({ span: period.span === span ? 'all' : span, on: period.on })}
+					onclick={() =>
+						on_change(
+							period.span === span
+								? { span: 'all', on: null }
+								: { span, on: period.span === 'all' ? null : period.on }
+						)}
 				>
 					{ctx.t(`component.period_${span}`)}
 				</Button>

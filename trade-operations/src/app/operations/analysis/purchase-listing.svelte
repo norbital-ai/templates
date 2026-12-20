@@ -1,6 +1,6 @@
 <script lang="ts">
 	import ReportScope from './report-scope.svelte';
-	import ReportTotals from './report-totals.svelte';
+	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	// Purchase listing: one row per purchase order line in the period, read left to right as the order,
 	// receipts, purchase invoices, customs/import VAT and supplier payments progressed.
 	import type { Snippet } from 'svelte';
@@ -10,11 +10,8 @@
 	import {
 		Badge,
 		Combobox,
-		EmptyState,
 		InputGroup,
-		Show,
 		Table,
-		TableSkeleton,
 		format,
 		label,
 		open_record,
@@ -29,6 +26,7 @@
 	import { earliestPurchaseListingDate } from '../../../lib/purchase-listing.js';
 	import { purchaseListingTotals, readPurchaseListingAt } from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
+	import ListState from '../../../lib/ui/list-state.svelte';
 
 	let {
 		ctx,
@@ -105,16 +103,30 @@
 			})) ?? null
 	);
 	const manyLedgers = $derived(new Set(rows?.map((row) => row.ledger)).size > 1);
-	const kpiFields = new Set(['amount_base', 'invoice_amount', 'paid_amount', 'unpaid_amount']);
+	const kpiFields = ['amount_base', 'invoice_amount', 'paid_amount', 'unpaid_amount'] as const;
 	const totals = $derived(
-		purchaseListingTotals(rows ?? []).map((total) => ({
-			...total,
-			unmatched:
-				rows?.filter((r) => r.base_currency === total.currency && r.invoice_amount === null)
-					.length ?? 0,
-			figures: total.figures.filter((f) => kpiFields.has(f.field))
-		}))
+		rows &&
+			purchaseListingTotals(rows).map(({ currency, lines, figures }) => {
+				const unmatched = rows.filter(
+					(row) => row.base_currency === currency && row.invoice_amount === null
+				).length;
+				return {
+					key: currency,
+					figures: [
+						...figures
+							.filter(({ field }) => kpiFields.some((name) => name === field))
+							.map(({ field, value }) => ({
+								label: ctx.t(`reports.purchases.${field}`),
+								value: format({ kind: 'money', currency }, value, { locale: ctx.locale, currency })
+							})),
+						...(unmatched
+							? [{ label: ctx.t('reports.purchases.unmatched'), value: `${unmatched} / ${lines}` }]
+							: [])
+					]
+				};
+			})
 	);
+	const failure = $derived(listing.error ? ctx.t('reports.purchases.incomplete') : null);
 	const unattachedNotices = $derived(notices.filter((n) => n.unattached_rows > 0));
 	const beforeStartNotices = $derived(notices.filter((n) => n.before_start_rows > 0));
 	const about = $derived(
@@ -151,8 +163,109 @@
 	const rateKind: Kind = { kind: 'decimal', scale: 6, optional: true };
 	const origMoneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const baseMoneyKind: Kind = { kind: 'money', currency: 'base_currency', optional: true };
-	const totalMoneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const dateKind: Kind = { kind: 'date', optional: true };
+	const columns = $derived<readonly Col<NonNullable<typeof rows>[number]>[]>([
+		{ field: 'supplier_name', label: ctx.t('reports.sales.supplier') },
+		{ field: 'party_relation', label: ctx.t('reports.party.relation'), cell: badge },
+		{ field: 'ordered_on', label: label(ctx, 'orders', 'ordered_on'), kind: { kind: 'date' } },
+		{ field: 'order_number', label: ctx.t('reports.purchases.order_number') },
+		{ field: 'product_category', label: ctx.t('models.products.fields.category') },
+		{ field: 'product_spec', label: ctx.t('models.products.fields.spec') },
+		{ field: 'unit', label: ctx.t('reports.sales.unit') },
+		{ field: 'quantity', label: ctx.t('reports.purchases.quantity'), kind: qtyKind, align: 'end' },
+		{
+			field: 'unit_price',
+			label: ctx.t('reports.purchases.unit_price'),
+			kind: priceMoneyKind,
+			align: 'end'
+		},
+		{
+			field: 'exchange_rate',
+			label: ctx.t('reports.purchases.exchange_rate'),
+			kind: rateKind,
+			align: 'end'
+		},
+		{
+			field: 'amount',
+			label: ctx.t('reports.purchases.amount'),
+			kind: origMoneyKind,
+			align: 'end'
+		},
+		{
+			field: 'amount_base',
+			label: ctx.t('reports.purchases.amount_base'),
+			kind: baseMoneyKind,
+			align: 'end'
+		},
+		{
+			field: 'received_qty',
+			label: ctx.t('reports.purchases.received_qty'),
+			kind: qtyKind,
+			align: 'end'
+		},
+		{
+			field: 'last_received_on',
+			label: ctx.t('reports.purchases.last_received_on'),
+			kind: dateKind
+		},
+		{
+			field: 'unreceived_qty',
+			label: ctx.t('reports.purchases.unreceived_qty'),
+			kind: qtyKind,
+			align: 'end'
+		},
+		{ field: 'invoice_numbers', label: ctx.t('reports.sales.invoice_numbers') },
+		{ field: 'invoiced_on', label: ctx.t('reports.sales.date_invoice'), kind: dateKind },
+		{
+			field: 'invoiced_qty',
+			label: ctx.t('reports.purchases.invoiced_qty'),
+			kind: qtyKind,
+			align: 'end'
+		},
+		{
+			field: 'invoice_amount',
+			label: ctx.t('reports.purchases.invoice_amount'),
+			kind: baseMoneyKind,
+			align: 'end'
+		},
+		{ field: 'duty', label: ctx.t('reports.purchases.duty'), kind: baseMoneyKind, align: 'end' },
+		{
+			field: 'vat_amount',
+			label: ctx.t('reports.purchases.vat_amount'),
+			kind: baseMoneyKind,
+			align: 'end'
+		},
+		{
+			field: 'net_amount',
+			label: ctx.t('reports.purchases.net_amount'),
+			kind: baseMoneyKind,
+			align: 'end'
+		},
+		{ field: 'settlement', label: ctx.t('reports.aging.settlement') },
+		{ field: 'due_on', label: label(ctx, 'orders', 'due_on'), kind: dateKind },
+		{
+			field: 'paid_amount',
+			label: ctx.t('reports.purchases.paid_amount'),
+			kind: baseMoneyKind,
+			align: 'end'
+		},
+		{ field: 'paid_on', label: ctx.t('reports.purchases.paid_on'), kind: dateKind },
+		{
+			field: 'unpaid_amount',
+			label: ctx.t('reports.purchases.unpaid_amount'),
+			kind: baseMoneyKind,
+			align: 'end'
+		},
+		{
+			field: 'payment_status_label',
+			label: ctx.t('reports.purchases.payment_status'),
+			cell: badge
+		},
+		{ field: 'note', label: ctx.t('models.orders.fields.contract_remarks') },
+		...(manyLedgers
+			? [{ field: 'ledger_name' as const, label: ctx.t('reports.aging.ledger') }]
+			: [])
+	]);
 </script>
 
 {#snippet badge({ value }: { value: ShowProps['value'] })}{#if value}<Badge variant="outline">
@@ -181,181 +294,60 @@
 	<ReportScope label={ctx.t('reports.scope.filters')}>
 		{@render scope?.()}{@render controls()}
 	</ReportScope>
-	{#if listing.error}
-		<EmptyState tone="danger" title={ctx.t('reports.purchases.incomplete')} />
-	{:else if rows}
-		{#each totals as total (total.currency)}
-			<ReportTotals>
-				<div>
-					<dt>{ctx.t('reports.sales.lines')}</dt>
-					<dd>{total.lines}</dd>
-				</div>
-				{#if total.unmatched}<div>
-						<dt>{ctx.t('reports.purchases.unmatched')}</dt>
-						<dd>{total.unmatched} / {total.lines}</dd>
-					</div>{/if}
-				{#each total.figures as figure (figure.field)}
-					<div>
-						<dt>{ctx.t(`reports.purchases.${figure.field}`)}</dt>
-						<dd>
-							<Show {ctx} kind={totalMoneyKind} value={figure.value} row={total} />
-						</dd>
-					</div>
-				{/each}
-			</ReportTotals>
-		{/each}
-		{@const columns: readonly Col<(typeof rows)[number]>[] = [
-			{ field: 'supplier_name', label: ctx.t('reports.sales.supplier') },
-			{ field: 'party_relation', label: ctx.t('reports.party.relation'), cell: badge },
-			{ field: 'ordered_on', label: label(ctx, 'orders', 'ordered_on'), kind: { kind: 'date' } },
-			{ field: 'order_number', label: ctx.t('reports.purchases.order_number') },
-			{ field: 'product_category', label: ctx.t('models.products.fields.category') },
-			{ field: 'product_spec', label: ctx.t('models.products.fields.spec') },
-			{field:'unit', label:ctx.t('reports.sales.unit')},
-{ field: 'quantity', label: ctx.t('reports.purchases.quantity'), kind: qtyKind, align: 'end' },
-			{
-				field: 'unit_price',
-				label: ctx.t('reports.purchases.unit_price'),
-				kind: priceMoneyKind,
-				align: 'end'
-			},
-			{
-				field: 'exchange_rate',
-				label: ctx.t('reports.purchases.exchange_rate'),
-				kind: rateKind,
-				align: 'end'
-			},
-			{
-				field: 'amount',
-				label: ctx.t('reports.purchases.amount'),
-				kind: origMoneyKind,
-				align: 'end'
-			},
-			{
-				field: 'amount_base',
-				label: ctx.t('reports.purchases.amount_base'),
-				kind: baseMoneyKind,
-				align: 'end'
-			},
-			{
-				field: 'received_qty',
-				label: ctx.t('reports.purchases.received_qty'),
-				kind: qtyKind,
-				align: 'end'
-			},
-			{
-				field: 'last_received_on',
-				label: ctx.t('reports.purchases.last_received_on'),
-				kind: dateKind
-			},
-			{
-				field: 'unreceived_qty',
-				label: ctx.t('reports.purchases.unreceived_qty'),
-				kind: qtyKind,
-				align: 'end'
-			},
-			{ field: 'invoice_numbers', label: ctx.t('reports.sales.invoice_numbers') },
-			{ field: 'invoiced_on', label: ctx.t('reports.sales.date_invoice'), kind: dateKind },
-			{
-				field: 'invoiced_qty',
-				label: ctx.t('reports.purchases.invoiced_qty'),
-				kind: qtyKind,
-				align: 'end'
-			},
-			{
-				field: 'invoice_amount',
-				label: ctx.t('reports.purchases.invoice_amount'),
-				kind: baseMoneyKind,
-				align: 'end'
-			},
-			{ field: 'duty', label: ctx.t('reports.purchases.duty'), kind: baseMoneyKind, align: 'end' },
-			{
-				field: 'vat_amount',
-				label: ctx.t('reports.purchases.vat_amount'),
-				kind: baseMoneyKind,
-				align: 'end'
-			},
-			{
-				field: 'net_amount',
-				label: ctx.t('reports.purchases.net_amount'),
-				kind: baseMoneyKind,
-				align: 'end'
-			},
-			{ field: 'settlement', label: ctx.t('reports.aging.settlement') },
-			{ field: 'due_on', label: label(ctx, 'orders', 'due_on'), kind: dateKind },
-			{
-				field: 'paid_amount',
-				label: ctx.t('reports.purchases.paid_amount'),
-				kind: baseMoneyKind,
-				align: 'end'
-			},
-			{ field: 'paid_on', label: ctx.t('reports.purchases.paid_on'), kind: dateKind },
-			{
-				field: 'unpaid_amount',
-				label: ctx.t('reports.purchases.unpaid_amount'),
-				kind: baseMoneyKind,
-				align: 'end'
-			},
-			{
-				field: 'payment_status_label',
-				label: ctx.t('reports.purchases.payment_status'),
-				cell: badge
-			},
-			{ field: 'note', label: ctx.t('models.orders.fields.contract_remarks') },
-			...(manyLedgers ? [{ field: 'ledger_name' as const, label: ctx.t('reports.aging.ledger') }] : [])
-		]}
-		<Table
-			{ctx}
-			layout="grid"
-			of={rows}
-			key="purchase_listing"
-			{columns}
-			selection_matrix_aggregation={{
-				amount: sum_money(ctx.t('reports.purchases.amount')),
-				amount_base: sum_money(ctx.t('reports.purchases.amount_base'), {
-					currency_field: 'base_currency'
-				}),
-				invoice_amount: sum_money(ctx.t('reports.purchases.invoice_amount'), {
-					currency_field: 'base_currency'
-				}),
-				duty: sum_money(ctx.t('reports.purchases.duty'), { currency_field: 'base_currency' }),
-				vat_amount: sum_money(ctx.t('reports.purchases.vat_amount'), {
-					currency_field: 'base_currency'
-				}),
-				net_amount: sum_money(ctx.t('reports.purchases.net_amount'), {
-					currency_field: 'base_currency'
-				}),
-				paid_amount: sum_money(ctx.t('reports.purchases.paid_amount'), {
-					currency_field: 'base_currency'
-				}),
-				unpaid_amount: sum_money(ctx.t('reports.purchases.unpaid_amount'), {
-					currency_field: 'base_currency'
-				})
-			}}
-			on_open={(row) => {
-				if (row.order) open_record('orders', row.order);
-			}}
-			toolbar={{
-				title: false,
-				description: about,
-				new: false,
-				export: true,
+	<ReportTotals
+		rows={failure === null ? totals : null}
+		labels={kpiFields.map((field) => ctx.t(`reports.purchases.${field}`))}
+	/>
+	<Table
+		{ctx}
+		layout="grid"
+		of={rows ?? []}
+		key="purchase_listing"
+		{columns}
+		selection_matrix_aggregation={{
+			amount: sum_money(ctx.t('reports.purchases.amount')),
+			amount_base: sum_money(ctx.t('reports.purchases.amount_base'), {
+				currency_field: 'base_currency'
+			}),
+			invoice_amount: sum_money(ctx.t('reports.purchases.invoice_amount'), {
+				currency_field: 'base_currency'
+			}),
+			duty: sum_money(ctx.t('reports.purchases.duty'), { currency_field: 'base_currency' }),
+			vat_amount: sum_money(ctx.t('reports.purchases.vat_amount'), {
+				currency_field: 'base_currency'
+			}),
+			net_amount: sum_money(ctx.t('reports.purchases.net_amount'), {
+				currency_field: 'base_currency'
+			}),
+			paid_amount: sum_money(ctx.t('reports.purchases.paid_amount'), {
+				currency_field: 'base_currency'
+			}),
+			unpaid_amount: sum_money(ctx.t('reports.purchases.unpaid_amount'), {
+				currency_field: 'base_currency'
+			})
+		}}
+		on_open={(row) => {
+			if (row.order) open_record('orders', row.order);
+		}}
+		toolbar={{
+			title: false,
+			description: about,
+			new: false,
+			export: true,
 
-				actions:
-					rows.length > 0
-						? [
-								{
-									icon: 'lucide:file-spreadsheet',
-									name: ctx.t('reports.export_all'),
-									run: () => downloadXlsx('purchase-listing', day.today, columns, rows)
-								}
-							]
-						: []
-			}}
-		>
-			{#snippet empty()}<EmptyState title={ctx.t('reports.purchases.empty')} />{/snippet}
-		</Table>
-	{:else}
-		<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
-	{/if}
+			actions: rows?.length
+				? [
+						{
+							icon: 'lucide:file-spreadsheet',
+							name: ctx.t('reports.export_all'),
+							run: () => downloadXlsx('purchase-listing', day.today, columns, rows ?? [])
+						}
+					]
+				: []
+		}}
+	>
+		{#snippet empty()}
+			<ListState {ctx} {failure} loading={!rows} title={ctx.t('reports.purchases.empty')} />
+		{/snippet}
+	</Table>
 </Stack>

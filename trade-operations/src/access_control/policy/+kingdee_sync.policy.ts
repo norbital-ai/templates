@@ -16,9 +16,9 @@ export default policy({
 		settlements: { read: true, create: {}, update: {} },
 		packagings: { read: true, create: {}, update: {} },
 		contacts: { crud: true },
+		stock_balance_history: { read: true, create: {}, update: {} },
 		stock_snapshots: { crud: true },
 		credit_controls: { read: true, create: {}, update: {} },
-		stock_balance_history: { read: true, create: {}, update: {} },
 		credit_snapshots: { read: true, create: {}, update: {} },
 		credit_releases: {
 			read: true,

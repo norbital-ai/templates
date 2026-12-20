@@ -134,6 +134,7 @@ export function workspaceKingdeeSummary(
 /** The Kingdee feeds whose figures a page judges for freshness. */
 export const feeds = {
 	stock: 'stock_snapshots.sync.kingdee',
+	days: 'stock_balance_history.sync.days',
 	commitments: 'source_stock_commitments.sync.kingdee',
 	lotCosts: 'source_lot_costs.sync.kingdee',
 	credit: 'credit_snapshots.sync.kingdee',

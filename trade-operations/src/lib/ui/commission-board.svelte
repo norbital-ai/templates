@@ -3,20 +3,12 @@
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Badge,
-		EmptyState,
-		Show,
-		Table,
-		TableSkeleton,
-		label,
-		type Col,
-		type Kind
-	} from '@norbital-ai/ui';
+	import { Badge, Show, Table, label, type Col, type Kind } from '@norbital-ai/ui';
 	import { Bound, Inline } from '@norbital-ai/ui/layout';
 	import { commissionReport } from '../commission-report.svelte.js';
 	import { PAID_WITHIN_DAYS, type CommissionRow } from '../monthly-commission.js';
 	import { downloadXlsx } from '../xlsx.js';
+	import ListState from './list-state.svelte';
 
 	let {
 		ctx,
@@ -90,13 +82,12 @@
 		}}
 	>
 		{#snippet empty()}
-			{#if report.failed}
-				<EmptyState tone="danger" title={ctx.t('errors.commission_incomplete')} />
-			{:else if !report.rows}
-				<TableSkeleton />
-			{:else}
-				<EmptyState title={ctx.t('reports.commission.empty')} />
-			{/if}
+			<ListState
+				{ctx}
+				failure={report.failed ? ctx.t('errors.commission_incomplete') : null}
+				loading={!report.rows}
+				title={ctx.t('reports.commission.empty')}
+			/>
 		{/snippet}
 	</Table>
 </Bound>

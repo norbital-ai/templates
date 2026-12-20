@@ -1,7 +1,7 @@
 import { logisticsLine } from '../../../../lib/logistics.js';
 import { kingdeeEnded, lineDeletes } from '../../../../lib/order-review.js';
-import { deliveryOn } from '../../../../lib/order-trade.js';
-import { checkOnHand } from '../../../../lib/stock-on-hand.js';
+import { checkReserve, reservedGone, type Reserving } from '../../../../lib/reservation.js';
+import { computeOpenQty, fixedQty3 } from '../../../../lib/quantities.js';
 import { type Id, model, msg, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
@@ -92,6 +92,7 @@ const priced = Effect.fnUntraced(function* (
 				'currency',
 				'direction',
 				'warehouse',
+				'owner',
 				'ordered_on',
 				'estimated_delivery_date',
 				'trade',
@@ -345,15 +346,44 @@ const priced = Effect.fnUntraced(function* (
 	return { rows: out, orderById, groupById, groupByOrderSeq };
 });
 
-/** Refuses a sale that promises more for today and tomorrow than is on hand once the whole save stands. */
-const refuseBeyondOnHand = Effect.fnUntraced(function* (
-	ctx: WriteCtx<'order_lines'>,
-	touched: Parameters<typeof checkOnHand>[1]
-) {
-	const refusal = yield* checkOnHand(ctx, touched);
-	if (refusal) return yield* ctx.refuse('errors.not_on_hand', { field: 'quantity', ...refusal });
-});
+const ZERO = BigDecimal.fromBigInt(0n);
+/**
+ * What is reserved for a line once a write stands: what was asked, and never more than it still has to ship. A line
+ * that wants less keeps no more than that.
+ */
+const reservedAfter = (
+	after: Parameters<typeof computeOpenQty>[0] & { readonly reserved?: string | number | null }
+) => {
+	const asked = BigDecimal.fromStringUnsafe(String(after.reserved ?? '0'));
+	const open = computeOpenQty(after);
+	return BigDecimal.isNegative(asked) ? ZERO : BigDecimal.isGreaterThan(asked, open) ? open : asked;
+};
 
+/**
+ * Why a person may not leave this reserved for a line, or `null`. Only sales reserve, and never more than is still to
+ * ship. Nobody but the order's own salesperson lets go of what is reserved: a reservation is given, never taken.
+ */
+const reserveRefusal = (
+	ctx: WriteCtx<'order_lines'>,
+	order: Pick<StoredRow<'orders'>, 'direction' | 'owner' | 'kingdee'>,
+	before: Pick<StoredRow<'order_lines'>, 'reserved'> | null,
+	leaves: Parameters<typeof reservedAfter>[0],
+	kept: BigDecimal.BigDecimal
+) => {
+	const asked = BigDecimal.fromStringUnsafe(String(leaves.reserved ?? '0'));
+	const was = BigDecimal.fromStringUnsafe(before?.reserved ?? '0');
+	if (BigDecimal.isGreaterThan(asked, kept)) return 'errors.reserve_above_open' as const;
+	if (BigDecimal.isPositive(asked) && order.direction !== 'sales')
+		return 'errors.reserve_sales_only' as const;
+	if (BigDecimal.isGreaterThan(asked, was) && kingdeeEnded(order))
+		return 'errors.kingdee_ended' as const;
+	if (
+		BigDecimal.isLessThan(asked, was) &&
+		!(ctx.actor.kind === 'member' && ctx.actor.id === order.owner)
+	)
+		return 'errors.reserve_owner_only' as const;
+	return null;
+};
 export default model('order_lines', {
 	description: 'models.order_lines.description',
 	record_label: "record.order.number + ' · ' + record.product_name",
@@ -412,6 +442,14 @@ export default model('order_lines', {
 		line_closed: {
 			kind: 'bool',
 			optional: true
+		},
+		// Goods in stock that are kept for this sales line, in the region its order ships from, in the line's own unit.
+		// It counts while its batch is dated today or later; a DO audited for the line lowers it by what left.
+		reserved: {
+			kind: 'decimal',
+			scale: 3,
+			default: 0,
+			min: 0
 		},
 		unit_price: {
 			kind: 'money',
@@ -499,7 +537,8 @@ export default model('order_lines', {
 				'quantity',
 				'shipped_quantity',
 				'line_closed',
-				'open_qty'
+				'open_qty',
+				'reserved'
 			],
 			order: {
 				fields: [
@@ -510,6 +549,7 @@ export default model('order_lines', {
 					'linked',
 					'archived',
 					'active',
+					'unaudited',
 					'owner',
 					'owner_name',
 					'ordered_on',
@@ -521,7 +561,18 @@ export default model('order_lines', {
 		logistics: {
 			fields: logisticsLine,
 			product: { fields: ['name', 'external_code'] },
-			order: { fields: ['number', 'ledger', 'direction'] },
+			order: {
+				fields: [
+					'number',
+					'ledger',
+					'direction',
+					'linked',
+					'archived',
+					'voided',
+					'owner_name',
+					'estimated_delivery_date'
+				]
+			},
 			group: { fields: ['sequence', 'label', 'estimated_delivery_date'] }
 		}
 	},
@@ -552,13 +603,19 @@ export default model('order_lines', {
 			...notes,
 			'shipped_quantity',
 			'line_closed',
+			'reserved',
 			'print_values',
 			'source_entry_id',
 			...derived
 		],
 		filled: { fields: ['unit_price', 'tax_rate', ...derived] },
 		transform: function* (changes, ctx) {
-			if (ctx.approving) return changes.map(({ set }) => set);
+			if (ctx.approving) {
+				// what the held lines reserve must still be in Kingdee's stock in their regions
+				const gone = yield* reservedGone(ctx, { lines: changes.map(({ after }) => after.id) });
+				if (gone) return yield* ctx.refuse('errors.reserve_stock_gone', gone);
+				return changes.map(({ set }) => set);
+			}
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
 			if (
 				ctx.actor.kind !== 'system' &&
@@ -585,6 +642,7 @@ export default model('order_lines', {
 			);
 
 			const out = [];
+			const reserving: Reserving[] = [];
 
 			for (let i = 0; i < changes.length; i++) {
 				const change = changes[i];
@@ -598,25 +656,38 @@ export default model('order_lines', {
 					: after.batch_sequence != null
 						? groupByOrderSeq.get(`${after.order}:${after.batch_sequence}`)
 						: undefined;
+				const leaves = { ...after, quantity: derivedRow.quantity };
+				const kept = reservedAfter(leaves);
+				if (ctx.actor.kind !== 'system') {
+					const refusal = reserveRefusal(ctx, order, null, leaves, kept);
+					if (refusal) return yield* ctx.refuse(refusal, { row: i, field: 'reserved' });
+				}
+				if (order.direction === 'sales')
+					reserving.push({
+						row: i,
+						line: null,
+						product: after.product,
+						order: after.order,
+						warehouse: order.warehouse,
+						date: resolvedGroup?.estimated_delivery_date ?? order.estimated_delivery_date ?? null,
+						unit: derivedRow.unit,
+						open: fixedQty3(computeOpenQty(leaves)),
+						reserved: fixedQty3(kept),
+						raised: BigDecimal.isPositive(kept)
+					});
 				out.push({
 					...set,
 					...(resolvedGroup && !after.group ? { group: resolvedGroup.id } : {}),
 					...(!isSync && set.batch_sequence !== undefined ? { batch_sequence: null } : {}),
 					line_key: set.line_key ?? crypto.randomUUID(),
+					// what Kingdee brings in reserves nothing, and a sync writes only its own fields
+					...(isSync ? {} : { reserved: fixedQty3(kept) }),
 					...derivedRow
 				});
 			}
 
-			// what Kingdee brings in stands; a person may not promise more than is on hand for today and tomorrow
-			if (ctx.actor.kind !== 'system')
-				yield* refuseBeyondOnHand(
-					ctx,
-					changes.flatMap(({ after }, row) =>
-						orderById.get(after.order)?.direction === 'sales'
-							? [{ product: after.product, row }]
-							: []
-					)
-				);
+			// what Kingdee brings in stands; a person reserves only what is Available in the order's region
+			if (ctx.actor.kind !== 'system') yield* checkReserve(ctx, reserving);
 			return out;
 		}
 	},
@@ -630,12 +701,18 @@ export default model('order_lines', {
 			...notes,
 			'shipped_quantity',
 			'line_closed',
+			'reserved',
 			'print_values',
 			'source_entry_id',
 			...derived
 		],
 		transform: function* (changes, ctx) {
-			if (ctx.approving) return changes.map(({ set }) => set);
+			if (ctx.approving) {
+				// what the held lines reserve must still be in Kingdee's stock in their regions
+				const gone = yield* reservedGone(ctx, { lines: changes.map(({ after }) => after.id) });
+				if (gone) return yield* ctx.refuse('errors.reserve_stock_gone', gone);
+				return changes.map(({ set }) => set);
+			}
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
 			if (
 				changes.some(
@@ -677,6 +754,7 @@ export default model('order_lines', {
 			);
 
 			const out = [];
+			const reserving: Reserving[] = [];
 
 			for (let i = 0; i < changes.length; i++) {
 				const change = changes[i];
@@ -689,25 +767,112 @@ export default model('order_lines', {
 					set.batch_sequence != null
 						? groupByOrderSeq.get(`${before.order}:${set.batch_sequence}`)
 						: undefined;
+				const batch = added ?? (after.group ? groupById.get(after.group) : undefined);
+				const leaves = { ...after, quantity: derivedRow.quantity };
+				const kept = reservedAfter(leaves);
+				if (ctx.actor.kind !== 'system' && set.reserved !== undefined) {
+					const refusal = reserveRefusal(ctx, order, before, leaves, kept);
+					if (refusal) return yield* ctx.refuse(refusal, { row: i, field: 'reserved' });
+				}
+				if (order.direction === 'sales')
+					reserving.push({
+						row: i,
+						line: before.id,
+						product: before.product,
+						order: before.order,
+						warehouse: order.warehouse,
+						date: batch?.estimated_delivery_date ?? order.estimated_delivery_date ?? null,
+						unit: derivedRow.unit,
+						open: fixedQty3(computeOpenQty(leaves)),
+						reserved: fixedQty3(kept),
+						raised: BigDecimal.isGreaterThan(kept, BigDecimal.fromStringUnsafe(before.reserved))
+					});
 				out.push({
 					...set,
 					...(added ? { group: added.id } : {}),
 					...(set.batch_sequence !== undefined ? { batch_sequence: null } : {}),
+					// a sync writes only its own fields: what its read changes is followed by this model's effect
+					...(!isSync &&
+					(set.reserved !== undefined || !sameNumber(fixedQty3(kept), before.reserved))
+						? { reserved: fixedQty3(kept) }
+						: {}),
 					...derivedRow
 				});
 			}
 
-			if (ctx.actor.kind !== 'system')
-				yield* refuseBeyondOnHand(
-					ctx,
-					changes.flatMap(({ before, set }, row) =>
-						orderById.get(before.order)?.direction === 'sales' &&
-						(set.quantity !== undefined || set.group !== undefined || set.batch_sequence != null)
-							? [{ product: before.product, row }]
-							: []
-					)
-				);
+			if (ctx.actor.kind !== 'system') yield* checkReserve(ctx, reserving);
 			return out;
+		},
+		// What Kingdee did to a line is followed here, once its read has written it.
+		effect: function* (changes, ctx) {
+			if (ctx.event.kind !== 'write' || ctx.actor.kind !== 'system') return;
+			// goods that left on an audited DO come out of the line's reservation first, as Kingdee lowers its own lock;
+			// a line that is closed, or wants less, keeps no more than it still has to ship
+			const lowered = changes.flatMap(({ before, after }) => {
+				const kept = BigDecimal.fromStringUnsafe(before.reserved);
+				const left = BigDecimal.subtract(
+					BigDecimal.fromStringUnsafe(after.shipped_quantity ?? '0'),
+					BigDecimal.fromStringUnsafe(before.shipped_quantity ?? '0')
+				);
+				const open = computeOpenQty(after);
+				const rest = BigDecimal.isPositive(left) ? BigDecimal.subtract(kept, left) : kept;
+				const most = BigDecimal.isNegative(rest)
+					? ZERO
+					: BigDecimal.isGreaterThan(rest, open)
+						? open
+						: rest;
+				return BigDecimal.isLessThan(most, kept) ? [{ id: after.id, most }] : [];
+			});
+			if (lowered.length > 0) {
+				const { order_lines: now } = yield* ctx.query({
+					order_lines: {
+						where: { id: { in: lowered.map(({ id }) => id) } },
+						fields: ['revision', 'reserved'],
+						limit: lowered.length
+					}
+				});
+				// against what is reserved now, so a run that is tried again lowers nothing twice
+				const updates = now.rows.flatMap(({ id, revision, reserved }) => {
+					const most = lowered.find((line) => line.id === id)?.most;
+					return most && BigDecimal.isGreaterThan(BigDecimal.fromStringUnsafe(reserved), most)
+						? [{ target: { id, revision }, set: { reserved: fixedQty3(most) } }]
+						: [];
+				});
+				if (updates.length > 0) yield* ctx.act({ 'order_lines.update': updates });
+			}
+			// a DO for more than its order says: Kingdee allows it, so it is told once it is read
+			const beyond = (line: Pick<StoredRow<'order_lines'>, 'quantity' | 'shipped_quantity'>) =>
+				Number(line.shipped_quantity ?? 0) > Number(line.quantity);
+			const over = changes.filter(({ before, after }) => beyond(after) && !beyond(before));
+			if (over.length === 0) return;
+			const ids = [...new Set(over.map(({ after }) => after.order))];
+			const { orders } = yield* ctx.query({
+				orders: { where: { id: { in: ids } }, fields: ['number', 'owner'], limit: ids.length }
+			});
+			const byId = new Map(orders.rows.map((order) => [order.id, order]));
+			yield* ctx.notify(
+				over.flatMap(({ after }) => {
+					const order = byId.get(after.order);
+					return order
+						? [
+								{
+									to: [{ user: order.owner }, { policy: 'manager' as const }],
+									title: msg('notifications.kingdee.over_shipped_title', {
+										number: order.number
+									}),
+									description: msg('notifications.kingdee.over_shipped_body', {
+										product: after.product_name,
+										shipped: after.shipped_quantity ?? '',
+										quantity: after.quantity,
+										unit: after.unit
+									}),
+									link: { model: 'orders' as const, id: order.id },
+									once: `line:over_shipped:${after.id}:${after.shipped_quantity ?? ''}`
+								}
+							]
+						: [];
+				})
+			);
 		}
 	},
 	delete: {

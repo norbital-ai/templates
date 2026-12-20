@@ -14,7 +14,12 @@ export default sync('order_lines', 'kingdee', {
 	read: function* ({ cursor, instance, local_unchanged }, ctx) {
 		return yield* readKingdeeOrderLines(instance, cursor, ctx, local_unchanged);
 	},
-	write: function* (changes, ctx) {
+	write: function* (all, ctx) {
+		// what is reserved for a line is this workspace's own: Kingdee holds it as a stock lock, never on its SO
+		const local = (change: (typeof all)[number]) =>
+			change.op === 'update' && change.changed.every((field) => field === 'reserved');
+		const changes = all.filter((change) => !local(change));
+		if (changes.length === 0) return all.map(() => null);
 		const removed = new Map<Id<'orders'>, Set<string>>();
 		for (const { op, row } of changes)
 			if (op === 'delete' && row.source_entry_id)
@@ -28,7 +33,12 @@ export default sync('order_lines', 'kingdee', {
 		// an order's lines go once, together
 		const orders = new Map<string, Effect.Success<ReturnType<(typeof writer)['send']>>>();
 		const acks = [];
-		for (const { op, row, instance } of changes) {
+		for (const change of all) {
+			if (local(change)) {
+				acks.push(null);
+				continue;
+			}
+			const { op, row, instance } = change;
 			if (op === 'create') {
 				const imported = writer.importedLineId(row);
 				if (imported) {

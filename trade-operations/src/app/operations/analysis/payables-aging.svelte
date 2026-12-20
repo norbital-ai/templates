@@ -1,6 +1,6 @@
 <script lang="ts">
 	import ReportScope from './report-scope.svelte';
-	import ReportTotals from './report-totals.svelte';
+	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	// Payables aging: what is owed to each supplier on the cutoff, how long past due, unmatched payments,
 	// related vs third-party split, and GL 2202.03 accrued-not-invoiced balance noted beside the report.
 	import type { Snippet } from 'svelte';
@@ -11,11 +11,8 @@
 		Badge,
 		Button,
 		Combobox,
-		EmptyState,
 		InputGroup,
-		Show,
 		Table,
-		TableSkeleton,
 		Tabs,
 		format,
 		label,
@@ -25,7 +22,7 @@
 		type Kind,
 		type ShowProps
 	} from '@norbital-ai/ui';
-	import { Cover, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Stack } from '@norbital-ai/ui/layout';
 	import { cachedReport, viewerCacheKey, watermarkOf } from '../../../lib/report-cache.svelte.js';
 	import { normalizePayablesAging, payablesAgingCache } from '../../../lib/report-caches.js';
 	import {
@@ -43,6 +40,7 @@
 		recentSnapshots
 	} from '../../../lib/reports.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
+	import ListState from '../../../lib/ui/list-state.svelte';
 
 	let { ctx, as_of, scope }: { ctx: PageContext; as_of: PlainDate; scope?: Snippet } = $props();
 	const day = ctx.clock('day');
@@ -240,61 +238,49 @@
 				(relation === 'all' || (relation === 'related' ? row.related_party : !row.related_party))
 		) ?? []
 	);
+	const amountIn = (currency: string, value: string) =>
+		format({ kind: 'money', currency }, value, { locale: ctx.locale, currency });
 	const overdueBuckets = ['1_30', '31_60', '61_90', 'over_90'] as const;
 	const splits = $derived(payablePartySplit(shownSuppliers));
 	const totals = $derived(
-		[...Map.groupBy(shownSuppliers, (row) => row.currency)].map(([currency, rows]) => {
-			const payable = BigDecimal.format(
-				BigDecimal.sumAll(rows.map((row) => BigDecimal.fromStringUnsafe(row.owed)))
-			);
-			const prepaid = BigDecimal.format(
-				BigDecimal.sumAll(rows.map((row) => BigDecimal.fromStringUnsafe(row.in_credit)))
-			);
-			const overdue = BigDecimal.format(
-				BigDecimal.sumAll(
-					rows.flatMap((row) =>
-						overdueBuckets.map((bucket) => BigDecimal.fromStringUnsafe(row[bucket]))
-					)
-				)
-			);
-			const split = splits.find((s) => s.currency === currency);
-			// Sum company-wide GL 2202.03 accruals across ledgers of this currency; hide when filtered to one party/relation.
-			const currencyAccruals =
-				relation === 'all' && !supplier ? accruals.filter((a) => a.currency === currency) : [];
-			const byPeriod = Map.groupBy(currencyAccruals, (a) => a.period);
-			const unaged = BigDecimal.format(
-				BigDecimal.sumAll(rows.map((row) => BigDecimal.fromStringUnsafe(row.unaged)))
-			);
-			const cards: { readonly key: string; readonly label: string; readonly value: string }[] = [
-				{ key: 'payable', label: ctx.t('reports.payables.payable'), value: payable },
-				...(isPositiveValue(overdue)
-					? [{ key: 'overdue', label: ctx.t('reports.payables.overdue'), value: overdue }]
-					: []),
-				...(isPositiveValue(prepaid)
-					? [{ key: 'prepaid', label: ctx.t('reports.payables.prepaid'), value: prepaid }]
-					: []),
-				...(relation === 'all' && split && isPositiveValue(split.related.payable)
-					? [
-							{
-								key: 'related',
-								label: ctx.t('reports.payables.related_payable'),
-								value: split.related.payable
-							}
+		suppliers === null
+			? null
+			: [...Map.groupBy(shownSuppliers, (row) => row.currency)].map(([currency, rows]) => {
+					const sum = (values: readonly string[]) =>
+						BigDecimal.format(BigDecimal.sumAll(values.map(BigDecimal.fromStringUnsafe)));
+					const figure = (label: string, value: string) => ({
+						label,
+						value: amountIn(currency, value)
+					});
+					const split = splits.find((s) => s.currency === currency);
+					// Sum company-wide GL 2202.03 accruals across ledgers of this currency; hide when filtered to one party/relation.
+					const byPeriod = Map.groupBy(
+						relation === 'all' && !supplier ? accruals.filter((a) => a.currency === currency) : [],
+						(a) => a.period
+					);
+					const unaged = sum(rows.map((row) => row.unaged));
+					return {
+						key: currency,
+						figures: [
+							figure(ctx.t('reports.payables.payable'), sum(rows.map((row) => row.owed))),
+							figure(
+								ctx.t('reports.payables.overdue'),
+								sum(rows.flatMap((row) => overdueBuckets.map((bucket) => row[bucket])))
+							),
+							figure(ctx.t('reports.payables.prepaid'), sum(rows.map((row) => row.in_credit))),
+							...(relation === 'all' && split && isPositiveValue(split.related.payable)
+								? [figure(ctx.t('reports.payables.related_payable'), split.related.payable)]
+								: []),
+							...(isPositiveValue(unaged) ? [figure(ctx.t('reports.aging.unaged'), unaged)] : []),
+							...[...byPeriod].map(([period, values]) =>
+								figure(
+									ctx.t('reports.payables.accrual_label', { period }),
+									sum(values.map((a) => a.amount))
+								)
+							)
 						]
-					: []),
-				...(isPositiveValue(unaged)
-					? [{ key: 'unaged', label: ctx.t('reports.aging.unaged'), value: unaged }]
-					: []),
-				...[...byPeriod].map(([period, values]) => ({
-					key: 'accrual:' + period,
-					label: ctx.t('reports.payables.accrual_label', { period }),
-					value: BigDecimal.format(
-						BigDecimal.sumAll(values.map((a) => BigDecimal.fromStringUnsafe(a.amount)))
-					)
-				}))
-			];
-			return { currency, cards };
-		})
+					};
+				})
 	);
 	const entryRows = $derived(
 		entries
@@ -336,6 +322,7 @@
 	const about = $derived(
 		[
 			scopeDescription,
+			...(nonZero(shownSuppliers, (row) => row.unaged) ? [ctx.t('reports.aging.unaged_help')] : []),
 			...heads
 				.filter((head) => head.shard === 0)
 				.map(
@@ -362,7 +349,15 @@
 			)
 		].join(' · ')
 	);
-	const title = $derived([ctx.t('component.ap_aging'), supplier?.name].filter(Boolean).join(' · '));
+	const failure = $derived(
+		future
+			? ctx.t('errors.report_future')
+			: aging.error
+				? ctx.t('reports.payables.incomplete')
+				: aging.current && aging.current.rows === null
+					? ctx.t('reports.aging.early_cutoff')
+					: null
+	);
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const dateKind: Kind = { kind: 'date', optional: true };
 	const daysKind: Kind = { kind: 'int', optional: true };
@@ -391,7 +386,7 @@
 </script>
 
 {#snippet controls()}
-	{#if heads.length}
+	{#if hasAccountPayables}
 		<InputGroup label={ctx.t('reports.aging.basis')} for="ap-aging-basis">
 			<Combobox
 				id="ap-aging-basis"
@@ -438,26 +433,6 @@
 {#snippet badge({ value }: { value: ShowProps['value'] })}<Badge variant="outline">
 		{String(value ?? '—')}
 	</Badge>{/snippet}
-{#snippet summary()}
-	<Stack gap="sm">
-		{#each totals as total (total.currency)}
-			<ReportTotals>
-				{#each total.cards as card (card.key)}
-					<div>
-						<dt>{card.label}</dt>
-						<dd>
-							<Show {ctx} kind={moneyKind} value={card.value} row={total} />
-						</dd>
-					</div>
-				{/each}
-			</ReportTotals>{#if total.cards.some((c) => c.key === 'unaged')}<p
-					class="text-sm text-muted-foreground"
-				>
-					{ctx.t('reports.aging.unaged_help')}
-				</p>{/if}
-		{/each}
-	</Stack>
-{/snippet}
 {#snippet suppliersTab()}
 	{@const columns: readonly Col<(typeof shownSuppliers)[number]>[] = [
 		{ field: 'party_name', label: ctx.t('reports.sales.supplier') },
@@ -507,7 +482,7 @@
 			view = 'entries';
 		}}
 		toolbar={{
-			title,
+			title: supplier?.name ?? false,
 			description: about,
 			new: false,
 			export: true,
@@ -524,7 +499,9 @@
 					: []
 		}}
 	>
-		{#snippet empty()}<EmptyState title={ctx.t('reports.payables.empty')} />{/snippet}
+		{#snippet empty()}
+			<ListState {ctx} {failure} loading={!entries} title={ctx.t('reports.payables.empty')} />
+		{/snippet}
 	</Table>
 {/snippet}
 {#snippet entriesTab()}
@@ -589,7 +566,7 @@
 			else if (row.order) open_record('orders', row.order);
 		}}
 		toolbar={{
-			title,
+			title: supplier?.name ?? false,
 			description: about,
 			new: false,
 			export: true,
@@ -606,46 +583,34 @@
 					: []
 		}}
 	>
-		{#snippet empty()}<EmptyState title={ctx.t('reports.payables.empty')} />{/snippet}
+		{#snippet empty()}
+			<ListState {ctx} {failure} loading={!entries} title={ctx.t('reports.payables.empty')} />
+		{/snippet}
 	</Table>
 {/snippet}
 
 <Stack size="fill" gap="sm">
 	<ReportScope label={ctx.t('reports.scope.filters')}>
 		{@render scope?.()}{@render controls()}
-	</ReportScope><Cover
-		size="fill"
-		min_height="18rem"
-		gap="sm"
-		{...totals.length > 0 ? { top: summary } : {}}
-	>
-		{#if future}
-			<Stack size="fill" gap="sm">
-				<EmptyState tone="danger" title={ctx.t('errors.report_future')} />
-			</Stack>
-		{:else if aging.error}
-			<Stack size="fill" gap="sm">
-				<EmptyState tone="danger" title={ctx.t('reports.payables.incomplete')} />
-			</Stack>
-		{:else if aging.current && aging.current.rows === null}
-			<Stack size="fill" gap="sm">
-				<EmptyState tone="danger" title={ctx.t('reports.aging.early_cutoff')} />
-			</Stack>
-		{:else if !entries}
-			<div aria-busy="true" aria-label={ctx.t('component.reports_loading')}><TableSkeleton /></div>
-		{:else}
-			<Tabs
-				level={2}
-				value={view}
-				on_value_change={(next) => {
-					view = next === 'entries' ? 'entries' : 'suppliers';
-					supplier = null;
-				}}
-				tabs={[
-					{ name: 'suppliers', title: ctx.t('reports.payables.suppliers'), body: suppliersTab },
-					{ name: 'entries', title: ctx.t('reports.aging.entries'), body: entriesTab }
-				]}
-			/>
-		{/if}
-	</Cover>
+	</ReportScope>
+	<ReportTotals
+		rows={failure === null ? totals : null}
+		labels={(['payable', 'overdue', 'prepaid'] as const).map((field) =>
+			ctx.t(`reports.payables.${field}`)
+		)}
+	/>
+	<Bound size="fill" min_height="18rem">
+		<Tabs
+			level={2}
+			value={view}
+			on_value_change={(next) => {
+				view = next === 'entries' ? 'entries' : 'suppliers';
+				supplier = null;
+			}}
+			tabs={[
+				{ name: 'suppliers', title: ctx.t('reports.payables.suppliers'), body: suppliersTab },
+				{ name: 'entries', title: ctx.t('reports.aging.entries'), body: entriesTab }
+			]}
+		/>
+	</Bound>
 </Stack>

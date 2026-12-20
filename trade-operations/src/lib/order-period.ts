@@ -1,12 +1,13 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Schema } from 'effect';
-import { addDays } from './stock-on-hand.js';
+import { addDays } from './quantities.js';
 
-export const spans = ['all', 'day', 'week', 'month'] as const;
-/** Which sales orders the list shows, by the day each was created: all, or the day, week or month holding `on`. */
+export const spans = ['all', 'day', 'week', 'month', 'range'] as const;
+/** The days a list shows: all, the day, week or month holding `on`, or the range from `on` to `to`, both with it. */
 export const OrderPeriod = Schema.Struct({
 	span: Schema.Literals(spans),
-	on: Schema.NullOr(Schema.String)
+	on: Schema.NullOr(Schema.String),
+	to: Schema.optionalKey(Schema.String)
 });
 export type OrderPeriod = typeof OrderPeriod.Type;
 
@@ -39,18 +40,25 @@ export function stepRange(step: PeriodStep, on: PlainDate) {
 			};
 	}
 }
+const dayOf = (text: string | null | undefined) =>
+	text == null ? undefined : PlainDate.parse(text);
 /** The period's first day and the day after its last, or `null` for every order. */
-export const periodRange = (period: OrderPeriod, today: PlainDate) =>
-	period.span === 'all'
-		? null
-		: stepRange(
-				period.span,
-				(period.on === null ? undefined : PlainDate.parse(period.on)) ?? today
-			);
-/** The same span one earlier (`-1`) or later (`1`). */
+export const periodRange = (period: OrderPeriod, today: PlainDate) => {
+	if (period.span === 'all') return null;
+	const on = dayOf(period.on) ?? today;
+	if (period.span !== 'range') return stepRange(period.span, on);
+	const to = dayOf(period.to) ?? on;
+	return { from: on, until: addDays(to < on ? on : to, 1) };
+};
+/** As many days earlier (`-1`) or later (`1`); a month is followed by the next month. */
 export function shiftPeriod(period: OrderPeriod, today: PlainDate, by: -1 | 1): OrderPeriod {
 	const range = periodRange(period, today);
 	if (range === null) return period;
 	if (period.span === 'month') return { ...period, on: firstOfMonth(range.from, by) };
-	return { ...period, on: addDays(range.from, by * (period.span === 'week' ? 7 : 1)) };
+	const days = by * PlainDate.diffDays(range.until, range.from);
+	return {
+		...period,
+		on: addDays(range.from, days),
+		...(period.span === 'range' ? { to: addDays(range.until, days - 1) } : {})
+	};
 }

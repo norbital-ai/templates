@@ -933,26 +933,3 @@ export const kingdeeSale = Effect.fnUntraced(function* (
 	yield* confirm(t, created.order);
 	return created;
 });
-
-/** Observe the real writer receipts and source approval of each order before starting a replacement. */
-export const observeKingdeeOrder = Effect.fnUntraced(function* (
-	t: T,
-	fixture: ReturnType<typeof kingdeeFixture>,
-	...orders: Id<'orders'>[]
-) {
-	yield* t.deliver();
-	const locals = (yield* (yield* t.as(t.admin)).query({
-		orders: { where: { id: { in: orders } } }
-	})).orders.rows;
-	for (const order of orders) {
-		const local = locals.find((row) => row.id === order);
-		const header = fixture.tables.SEOrder?.find(
-			(row) => row.reference === local?.number && !row.archive
-		);
-		if (!header) throw new Error('The writer must create the owned Kingdee SO first');
-		fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
-			row === header ? { ...row, checker: '1', checked_on: '2026-10-10' } : row
-		);
-	}
-	yield* t.pull('orders');
-});

@@ -4,20 +4,27 @@ import {
 	linesOrders,
 	memberOf,
 	ordersIn,
+	ownOrder,
+	ownOrGiven,
 	ownProfileFields,
 	ownSales,
 	pureLinkUpdate,
+	releaseOnly,
 	review,
+	reviewRelease,
 	scopedOrders
 } from '../../lib/order-review.js';
-const ownOrder = {
-	direction: { eq: 'sales' },
-	owner: { eq: { var: 'actor.id' } },
-	or: [{ kingdee: { is_null: true } }, { kingdee: { contains: { owner_verified: true } } }]
-} as const;
 const own = { order: { is: ownOrder } } as const;
 const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
 const LOCAL_CONTACT = { primary: { eq: false } } as const;
+/** A change to the lines or batches of an own order, which a commercial manager agrees to first. */
+const reviewed = {
+	where: own,
+	refuse: 'errors.sales_scope',
+	verdict: function* (_changes: unknown, ctx: Parameters<typeof review>[0]) {
+		return yield* review(ctx, 'manager');
+	}
+} as const;
 
 export default policy({
 	description: 'sales commercial work scoped by order.',
@@ -29,7 +36,7 @@ export default policy({
 			'operations/trade',
 			'operations/warehouse'
 		],
-		automations: ['ping_stock_holder']
+		automations: ['ask_for_goods']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -69,15 +76,7 @@ export default policy({
 						!(yield* ordersIn(ctx, orderIds, ownSales(ctx)))
 					)
 						return yield* ctx.refuse('errors.sales_scope');
-					const invalid = changes.findIndex(
-						({ before, after }) =>
-							before.source_status !== 'blocked' ||
-							before.approval_status !== 'none' ||
-							after.approval_status !== 'approved'
-					);
-					return invalid >= 0
-						? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
-						: yield* review(ctx, 'crc', 'manager');
+					return yield* reviewRelease(changes, ctx, 'crc', 'manager');
 				}
 			}
 		},
@@ -138,42 +137,9 @@ export default policy({
 				default: { where: own, history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			},
-			create: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ after }) => after.order)
-					);
-					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
-						return yield* ctx.refuse('errors.sales_scope');
-					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
-					return yield* review(ctx, 'manager');
-				}
-			},
-			update: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.sales_scope');
-					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
-					return yield* review(ctx, 'manager');
-				}
-			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.sales_scope');
-					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
-					return yield* review(ctx, 'manager');
-				}
-			}
+			create: reviewed,
+			update: reviewed,
+			delete: reviewed
 		},
 		order_lines: {
 			outputs: {
@@ -181,42 +147,24 @@ export default policy({
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			},
 			// Any line addition, edit or deletion on an existing SO requires manager approval.
-			create: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ after }) => after.order)
-					);
-					if (orders.length !== new Set(changes.map(({ after }) => after.order)).size)
-						return yield* ctx.refuse('errors.sales_scope');
-					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
-					return yield* review(ctx, 'manager');
-				}
-			},
+			create: reviewed,
 			update: {
 				verdict: function* (changes, ctx) {
 					const orders = yield* linesOrders(
 						ctx,
 						changes.map(({ before }) => before.order)
 					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
+					if (
+						orders.length !== new Set(changes.map(({ before }) => before.order)).size ||
+						!ownOrGiven(changes, orders, ownSales(ctx))
+					)
 						return yield* ctx.refuse('errors.sales_scope');
-					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
+					// letting go of reserved goods takes effect at once; any other edit of a line goes to a manager
+					if (releaseOnly(changes)) return ctx.allow();
 					return yield* review(ctx, 'manager');
 				}
 			},
-			delete: {
-				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.sales_scope');
-					if (!orders.every(ownSales(ctx))) return yield* ctx.refuse('errors.sales_scope');
-					return yield* review(ctx, 'manager');
-				}
-			}
+			delete: reviewed
 		},
 		order_files: {
 			read: { where: own, history: true },
