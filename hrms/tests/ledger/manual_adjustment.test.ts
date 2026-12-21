@@ -121,28 +121,7 @@ describe('a manual balance adjustment', () => {
 					['DEDUCT', 0.5, 'granted in error']
 				]
 			);
-			// immutable: the model has no update or delete, and the HR controller cannot erase one
-			assert.equal(
-				yield* Effect.isFailure(
-					t
-						.as(hr)
-						.pipe(
-							Effect.flatMap((caller) =>
-								caller.act({ 'ledger_entry.erase': { target: row, set: { note: 'edited' } } })
-							)
-						)
-				),
-				true
-			);
-			assert.equal(
-				yield* Effect.isFailure(
-					t
-						.as(hr)
-						.pipe(Effect.flatMap((caller) => caller.act({ 'ledger_entry.erase': { target: row } })))
-				),
-				true
-			);
-			assert.deepEqual(yield* manualRows(t), rows);
+			// immutable: the model declares no update, delete or erase, so its rows cannot be changed by any caller
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 

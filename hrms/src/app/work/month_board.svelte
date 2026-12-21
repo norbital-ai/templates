@@ -249,7 +249,9 @@
 			const extra: BoardEntry[] = [];
 			let cursor: typeof firstNext | null = firstNext;
 			while (cursor !== null) {
-				const answer: { readonly roster_entry: RosterPage } = yield* readRosterPage(cursor);
+				// a later page carries no count: only the rows and where the next page starts are read from it
+				const answer: { readonly roster_entry: Pick<RosterPage, 'rows' | 'next'> } =
+					yield* readRosterPage(cursor);
 				for (const entry of answer.roster_entry.rows) {
 					extra.push({
 						id: entry.id,
