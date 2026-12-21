@@ -47,7 +47,7 @@
 		type NestedTableColumn,
 		type Row
 	} from '@norbital-ai/ui';
-	import { watch } from '@norbital-ai/ui/behaviors';
+	import { disclosure_slide, watch } from '@norbital-ai/ui/behaviors';
 	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
 	import { addDays } from '../../../lib/quantities.js';
@@ -966,7 +966,12 @@
 				aria-expanded={open}
 				onclick={() => toggleExpanded(shown.id, shown.index)}
 			>
-				<Icon name={open ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="size-4" />
+				<Icon
+					name="lucide:chevron-right"
+					class={open
+						? 'size-4 rotate-90 transition-transform duration-[180ms] ease-[cubic-bezier(0.45,0,0.55,1)] motion-reduce:transition-none'
+						: 'size-4 transition-transform duration-[180ms] ease-[cubic-bezier(0.45,0,0.55,1)] motion-reduce:transition-none'}
+				/>
 				{batchTitle(shown.label, shown.index)}
 			</button>
 			{#if shown.date < day.today && shown.stored.some(isOpen)}
@@ -1008,29 +1013,31 @@
 			</div>
 		</div>
 		{#if open}
-			{#if shown.bare}
-				<p
-					class={emptyShown
-						? 'border-t border-border px-3 py-2 text-sm text-destructive'
-						: 'border-t border-border px-3 py-2 text-sm text-muted-foreground'}
-				>
-					{ctx.t(
-						emptyShown && shown.on_remove
-							? 'orders.groups.empty_batch'
-							: 'orders.groups.empty_lines'
-					)}
-				</p>
-			{:else}
-				{@render lineTable(shown.stored, shown.drafted, false)}
-			{/if}
-			{#if shown.on_add}
-				<div class="border-t border-border px-1.5 py-1">
-					<Button type="button" variant="ghost" disabled={form.pending} onclick={shown.on_add}>
-						<Icon name="lucide:plus" class="size-3.5" />
-						{ctx.t('orders.groups.add_line')}
-					</Button>
-				</div>
-			{/if}
+			<div transition:disclosure_slide class="min-w-0">
+				{#if shown.bare}
+					<p
+						class={emptyShown
+							? 'border-t border-border px-3 py-2 text-sm text-destructive'
+							: 'border-t border-border px-3 py-2 text-sm text-muted-foreground'}
+					>
+						{ctx.t(
+							emptyShown && shown.on_remove
+								? 'orders.groups.empty_batch'
+								: 'orders.groups.empty_lines'
+						)}
+					</p>
+				{:else}
+					{@render lineTable(shown.stored, shown.drafted, false)}
+				{/if}
+				{#if shown.on_add}
+					<div class="border-t border-border px-1.5 py-1">
+						<Button type="button" variant="ghost" disabled={form.pending} onclick={shown.on_add}>
+							<Icon name="lucide:plus" class="size-3.5" />
+							{ctx.t('orders.groups.add_line')}
+						</Button>
+					</div>
+				{/if}
+			</div>
 		{/if}
 	</Surface>
 {/snippet}
