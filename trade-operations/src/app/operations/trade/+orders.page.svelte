@@ -366,6 +366,7 @@
 		id="orders-period"
 		label={label(ctx, 'orders', 'ordered_on')}
 		period={period.current}
+		paginate={false}
 		on_change={(next) => (period.current = next)}
 	/>
 {/snippet}

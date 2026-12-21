@@ -13,6 +13,7 @@
 		id,
 		label,
 		period,
+		paginate = true,
 		on_change
 	}: {
 		ctx: PageContext;
@@ -21,6 +22,8 @@
 		/** Which date the period is of. */
 		label: string;
 		period: Period;
+		/** Show previous/Today/next arrows beside the input group (default `true`). */
+		paginate?: boolean;
 		on_change: (next: Period) => void;
 	} = $props();
 	const day = ctx.clock('day');
@@ -28,7 +31,7 @@
 	const holdsToday = $derived(held !== null && held.from <= day.today && day.today < held.until);
 </script>
 
-<Cluster align="center" gap="xs">
+{#snippet field()}
 	<InputGroup {label} for={`${id}-step`} class="min-w-80">
 		<Combobox
 			id={`${id}-step`}
@@ -58,31 +61,39 @@
 			{/if}
 		{/key}
 	</InputGroup>
-	<Inline align="center" gap="none">
-		<Button
-			variant="ghost"
-			size="icon"
-			disabled={held === null}
-			aria-label={ctx.t('component.period_previous')}
-			onclick={() => on_change(shiftPeriod(period, day.today, -1))}
-		>
-			<Icon name="lucide:chevron-left" class="size-4" />
-		</Button>
-		<Button
-			variant="ghost"
-			disabled={held === null || holdsToday}
-			onclick={() => on_change({ ...period, on: null })}
-		>
-			{ctx.t('component.period_today')}
-		</Button>
-		<Button
-			variant="ghost"
-			size="icon"
-			disabled={held === null}
-			aria-label={ctx.t('component.period_next')}
-			onclick={() => on_change(shiftPeriod(period, day.today, 1))}
-		>
-			<Icon name="lucide:chevron-right" class="size-4" />
-		</Button>
-	</Inline>
-</Cluster>
+{/snippet}
+
+{#if paginate}
+	<Cluster align="center" gap="xs">
+		{@render field()}
+		<Inline align="center" gap="none">
+			<Button
+				variant="ghost"
+				size="icon"
+				disabled={held === null}
+				aria-label={ctx.t('component.period_previous')}
+				onclick={() => on_change(shiftPeriod(period, day.today, -1))}
+			>
+				<Icon name="lucide:chevron-left" class="size-4" />
+			</Button>
+			<Button
+				variant="ghost"
+				disabled={held === null || holdsToday}
+				onclick={() => on_change({ ...period, on: null })}
+			>
+				{ctx.t('component.period_today')}
+			</Button>
+			<Button
+				variant="ghost"
+				size="icon"
+				disabled={held === null}
+				aria-label={ctx.t('component.period_next')}
+				onclick={() => on_change(shiftPeriod(period, day.today, 1))}
+			>
+				<Icon name="lucide:chevron-right" class="size-4" />
+			</Button>
+		</Inline>
+	</Cluster>
+{:else}
+	{@render field()}
+{/if}

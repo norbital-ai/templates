@@ -267,15 +267,28 @@
 	{view}
 	{...canClassify ? {} : { lock: ctx.t('component.kingdee_readonly') }}
 	tabs={[
-		{ name: 'poc', title: ctx.t('component.poc'), body: contacts },
-		{ name: 'orders', title: ctx.t('component.orders'), body: orders },
+		{ name: 'poc', icon: 'lucide:users', title: ctx.t('component.poc'), body: contacts },
+		{
+			name: 'orders',
+			icon: 'lucide:clipboard-list',
+			title: ctx.t('component.orders'),
+			body: orders
+		},
 		...(isCustomer && ctx.catalog?.credit_snapshots
-			? [{ name: 'credit', title: ctx.t('section.credit'), body: creditTab }]
+			? [
+					{
+						name: 'credit',
+						icon: 'lucide:shield-check',
+						title: ctx.t('section.credit'),
+						body: creditTab
+					}
+				]
 			: []),
 		...(isCustomer && ctx.catalog?.credit_releases
 			? [
 					{
 						name: 'credit_releases',
+						icon: 'lucide:key-round',
 						title: ctx.t('models.credit_releases.label'),
 						body: releases
 					}

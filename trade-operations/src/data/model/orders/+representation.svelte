@@ -1796,14 +1796,16 @@
 						? [
 								{
 									name: 'impact',
+									icon: 'lucide:activity',
 									title: ctx.t('cover.impact.tab'),
-									count: impact.short || null,
+									...(impact.short > 0 ? { count: impact.short } : {}),
 									body: impactTab
 								}
 							]
 						: []),
 					{
 						name: 'deliveries',
+						icon: 'lucide:truck',
 						title: ctx.t(
 							view.mode !== 'create' && view.record.direction === 'purchasing'
 								? 'section.order_receipts'
@@ -1815,13 +1817,21 @@
 						? [
 								{
 									name: 'billing',
+									icon: 'lucide:receipt',
 									title: ctx.t('section.order_billing'),
 									body: billingTab
 								}
 							]
 						: []),
 					...(commercial && ctx.catalog?.order_files
-						? [{ name: 'files', title: ctx.t('models.order_files.label'), body: filed }]
+						? [
+								{
+									name: 'files',
+									icon: 'lucide:paperclip',
+									title: ctx.t('models.order_files.label'),
+									body: filed
+								}
+							]
 						: [])
 				]
 			: []}
@@ -1994,14 +2004,16 @@
 						tabs={[
 							{
 								name: 'order',
+								icon: 'lucide:file-text',
 								title: ctx.t('models.orders.singular'),
 								body: order,
 								keep_alive: true
 							},
 							{
 								name: 'impact',
+								icon: 'lucide:activity',
 								title: ctx.t('cover.impact.tab'),
-								count: impact.short || null,
+								...(impact.short > 0 ? { count: impact.short } : {}),
 								body: impactTab
 							}
 						]}

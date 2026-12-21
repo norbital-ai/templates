@@ -268,7 +268,14 @@
 	{view}
 	{...canAssignLogistics ? {} : { lock: ctx.t('component.kingdee_readonly') }}
 	tabs={id && (ctx.catalog?.pricing_floors || ctx.catalog?.order_lines)
-		? [{ name: 'pricing', title: ctx.t('component.pricing_history'), body: pricing }]
+		? [
+				{
+					name: 'pricing',
+					icon: 'lucide:tag',
+					title: ctx.t('component.pricing_history'),
+					body: pricing
+				}
+			]
 		: []}
 >
 	<Section first name="product">

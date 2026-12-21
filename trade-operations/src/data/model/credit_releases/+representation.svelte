@@ -368,7 +368,14 @@
 			: {}}
 	tabs={view.mode === 'create'
 		? []
-		: [{ name: 'credit', title: ctx.t('section.credit'), body: creditTab }]}
+		: [
+				{
+					name: 'credit',
+					icon: 'lucide:shield-check',
+					title: ctx.t('section.credit'),
+					body: creditTab
+				}
+			]}
 >
 	<Stack gap="md">
 		{#if notices.length > 0}

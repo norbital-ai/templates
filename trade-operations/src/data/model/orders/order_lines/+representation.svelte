@@ -478,8 +478,9 @@
 			? [
 					{
 						name: 'impact',
+						icon: 'lucide:activity',
 						title: ctx.t('cover.impact.tab'),
-						count: impact.short || null,
+						...(impact.short > 0 ? { count: impact.short } : {}),
 						body: cover
 					}
 				]
