@@ -1,34 +1,37 @@
-import {
-	cachedReport,
-	createReportCache,
-	type CachedReportState
-} from '../src/lib/report-cache.svelte.js';
+import { cachedReport, createReportCache } from '../src/lib/report-cache.svelte.js';
 import type { Effect } from 'effect';
 import { flushSync } from 'svelte';
 
-export function reportSelection(load: () => Effect.Effect<string, string>) {
-	const cache = createReportCache<string>();
-	cache.set('A', { watermark: '1', value: 'cached A' });
-	let key = $state('A');
-	let revision = $state<string | null>('1');
-	let result: CachedReportState<string> | undefined;
+export type Worked = { readonly mark: string; readonly value: string };
+type Inputs = { key?: string | null; first?: string | undefined; now?: string | undefined };
+
+export function reportSelection(load: (first: string) => Effect.Effect<Worked, string>) {
+	const cache = createReportCache<Worked>();
+	let key = $state<string | null>('A');
+	let first = $state<string | undefined>(undefined);
+	let now = $state<string | undefined>(undefined);
+	let result: ReturnType<typeof cachedReport<string, Worked>> | undefined;
 	const dispose = $effect.root(() => {
-		result = cachedReport(cache, { key: () => key, watermark: () => revision, load });
+		result = cachedReport(cache, { key: () => key, first: () => first, now: () => now, load });
 	});
 	flushSync();
 	return {
 		dispose,
-		select(next: string, watermark: string | null) {
+		set(next: Inputs) {
 			flushSync(() => {
-				key = next;
-				revision = watermark;
+				if ('key' in next && next.key !== undefined) key = next.key;
+				if ('first' in next) first = next.first;
+				if ('now' in next) now = next.now;
 			});
 		},
 		get current() {
-			return result?.current;
+			return result?.current?.value;
 		},
 		get error() {
 			return result?.error;
+		},
+		get pending() {
+			return result?.pending;
 		}
 	};
 }

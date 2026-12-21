@@ -4,9 +4,13 @@
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import { pastLinesFor, stockReadFor } from '../../../lib/cover.js';
 	import { risksOf, type Risk } from '../../../lib/delivery-risks.js';
-	import { stockAvailability, type ProductStock } from '../../../lib/stock-availability.js';
-	import StockForecastDrawer from '../warehouse/stock-forecast-drawer.svelte';
+	import {
+		freshAt,
+		stockProjection,
+		type ProjectedStock
+	} from '../../../lib/stock-availability.js';
 	import { addDays } from '../../../lib/quantities.js';
+	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
 	import DeliveryBoard, { PAST_DAYS } from './delivery-board.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -26,9 +30,8 @@
 	const past = $derived(pastRead?.current?.order_lines.rows ?? []);
 	const supply = $derived(
 		read.current
-			? stockAvailability(read.current, {
+			? stockProjection(read.current, {
 					today: day.today,
-					now: Date.parse(clock.now),
 					also: new Set(past.map(({ product }) => product))
 				})
 			: null
@@ -47,16 +50,20 @@
 	const risks = $derived(supply ? risksOf(supply) : []);
 	const own = (ownerId: string | null) => ownerId !== null && ownerId === member?.id;
 	// a salesperson puts their own right; whoever buys looks at what everyone is short of
-	const mine = (risk: Risk<ProductStock>) => readsAll || buys || own(risk.ownerId);
+	const mine = (risk: Risk<ProjectedStock>) => readsAll || buys || own(risk.ownerId);
 	type Opened = {
 		readonly product: string;
 		readonly on: 'overview' | 'movements';
 		readonly day: string | null;
 	};
 	let opened = $state.raw<Opened | null>(null);
-	const openedProduct = $derived(
-		supply?.products.find((product) => product.$id === opened?.product) ?? null
-	);
+	// the minute only says whether a product's stock is still fresh to reserve from, in its sheet
+	const openedProduct = $derived.by(() => {
+		const product = supply?.products.find((one) => one.$id === opened?.product);
+		return product && supply ? freshAt(product, supply.freshness, Date.parse(clock.now)) : null;
+	});
+	// a product's sheet loads when one is first opened
+	const drawer = () => import('../warehouse/stock-forecast-drawer.svelte');
 </script>
 
 <DeliveryBoard
@@ -75,13 +82,24 @@
 />
 <!-- it keeps the product it was given while it closes, so a read that drops the product takes only the sheet -->
 {#each openedProduct ? [openedProduct] : [] as product (product.$id)}
-	<StockForecastDrawer
-		{ctx}
-		{product}
-		opens_on={opened?.on ?? 'overview'}
-		on_day={opened?.day ?? null}
-		on_close={() => {
-			opened = null;
-		}}
-	/>
+	{#await drawer() then { default: StockForecastDrawer }}
+		<StockForecastDrawer
+			{ctx}
+			{product}
+			opens_on={opened?.on ?? 'overview'}
+			on_day={opened?.day ?? null}
+			on_close={() => {
+				opened = null;
+			}}
+		/>
+	{:catch failure}
+		<OverlayFailure
+			{ctx}
+			title={product.product}
+			{failure}
+			on_close={() => {
+				opened = null;
+			}}
+		/>
+	{/await}
 {/each}

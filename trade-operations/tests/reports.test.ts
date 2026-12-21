@@ -212,8 +212,8 @@ test.live(
 
 			// 2) Commission Board scopes reads by settled_on when multi-page pagination triggers.
 			const commSpy = spy(finance);
-			const commReq = commissionRead(october.from, false, 1);
-			const commBoard = yield* readCommission(
+			const commReq = commissionRead(october.from, 1);
+			const { rows: commBoard } = yield* readCommission(
 				commSpy.reader,
 				commReq,
 				yield* commSpy.reader.query(commReq),

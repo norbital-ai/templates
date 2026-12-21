@@ -428,13 +428,14 @@ const listed = (found: readonly Finding[]) => {
 type TellCtx = Pick<AutomationCtx, 'query' | 'act' | 'notify'> & {
 	readonly trigger: { readonly id: Id<'sys_run'> };
 };
+/** What a run remembers it told, of the kinds it looked for. */
+type Told = Pick<Row<'check_alerts'>, 'id' | 'check' | 'subject' | 'stage' | 'revision'>;
 /**
  * Tells each person, in one notice for each kind, what was found and they have not heard. A kind that was looked for and
  * not found is given as an empty list: what no longer holds is forgotten, so it is told again if it comes back.
  */
 export const tell = Effect.fnUntraced(function* (ctx: TellCtx, found: Findings, morning: boolean) {
-	const looked = warningKinds.filter((kind) => found[kind] !== undefined);
-	const kept = looked.filter(remembered);
+	const kept = warningKinds.filter((kind) => found[kind] !== undefined).filter(remembered);
 	const { check_alerts } = yield* ctx.query({
 		check_alerts: {
 			where: { check: { in: kept } },
@@ -442,7 +443,35 @@ export const tell = Effect.fnUntraced(function* (ctx: TellCtx, found: Findings, 
 			limit: 10_000
 		}
 	});
-	const before = new Map(check_alerts.rows.map((row) => [`${row.check}:${row.subject}`, row]));
+	const { news, added, moved, gone } = telling(found, check_alerts.rows, morning);
+	if (news.length > 0)
+		yield* ctx.notify(
+			news.map(({ kind, user, found: own }) => ({
+				to: [{ user }],
+				...notices[kind].says({ count: own.length, items: listed(own) }),
+				link: noticeLink(kind, user, own),
+				// a retried run says it once
+				once: `${ctx.trigger.id}:${kind}:${user}`
+			}))
+		);
+	if (added.length + moved.length + gone.length === 0) return;
+	yield* ctx.act({
+		...(added.length > 0 ? { 'check_alerts.create': added } : {}),
+		...(moved.length > 0 ? { 'check_alerts.update': moved } : {}),
+		...(gone.length > 0
+			? {
+					'check_alerts.delete': gone.map(({ id, revision }) => ({ target: { id, revision } }))
+				}
+			: {})
+	});
+});
+/**
+ * Who hears what of what was found, by what was told before (`check_alerts`): each person's findings of each kind, and
+ * what is remembered anew, has gone further, or is forgotten.
+ */
+export function telling(found: Findings, alerts: readonly Told[], morning: boolean) {
+	const looked = warningKinds.filter((kind) => found[kind] !== undefined);
+	const before = new Map(alerts.map((row) => [`${row.check}:${row.subject}`, row]));
 	const now = new Set<string>();
 	const added: { check: Remembered; subject: string; stage: string }[] = [];
 	const moved: { target: { id: Id<'check_alerts'>; revision: number }; set: { stage: string } }[] =
@@ -470,28 +499,9 @@ export const tell = Effect.fnUntraced(function* (ctx: TellCtx, found: Findings, 
 		}
 		for (const [user, own] of theirs) news.push({ kind, user, found: own });
 	}
-	if (news.length > 0)
-		yield* ctx.notify(
-			news.map(({ kind, user, found: own }) => ({
-				to: [{ user }],
-				...notices[kind].says({ count: own.length, items: listed(own) }),
-				link: noticeLink(kind, user, own),
-				// a retried run says it once
-				once: `${ctx.trigger.id}:${kind}:${user}`
-			}))
-		);
-	const gone = check_alerts.rows.filter((row) => !now.has(`${row.check}:${row.subject}`));
-	if (added.length + moved.length + gone.length === 0) return;
-	yield* ctx.act({
-		...(added.length > 0 ? { 'check_alerts.create': added } : {}),
-		...(moved.length > 0 ? { 'check_alerts.update': moved } : {}),
-		...(gone.length > 0
-			? {
-					'check_alerts.delete': gone.map(({ id, revision }) => ({ target: { id, revision } }))
-				}
-			: {})
-	});
-});
+	const gone = alerts.filter((row) => !now.has(`${row.check}:${row.subject}`));
+	return { news, added, moved, gone };
+}
 
 /** A connected ledger whose read asks for a person while it succeeds. Fuselage tells of one that fails. */
 const Attention = Schema.Struct({
@@ -507,13 +517,13 @@ const reasons: Readonly<Record<string, PlainMessageKey>> = {
 	windowLag: 'notifications.source_health.window_lag',
 	lockOff: 'notifications.source_health.lock_off'
 };
-/** Tells the administrators what a ledger's reads ask of them: a read that fell behind, or records Kingdee holds back. */
-export const tellAttention = Effect.fnUntraced(function* (
-	ctx: Pick<AutomationCtx, 'notify' | 'today'>,
+/** What a ledger's reads ask of the administrators: a read that fell behind, or records Kingdee holds back. */
+export const attentionNotices = (
 	ledgers: readonly { readonly id: string; readonly name: string; readonly status: unknown }[],
-	admins: readonly Member[]
-) {
-	const asking = ledgers.flatMap(({ id, name, status }) => {
+	admins: readonly Member[],
+	today: AutomationCtx['today']
+) =>
+	ledgers.flatMap(({ id, name, status }) => {
 		if (!Schema.is(Attention)(status) || Object.keys(status.failing ?? {}).length > 0) return [];
 		const { code, message } = status.health;
 		return [
@@ -526,9 +536,16 @@ export const tellAttention = Effect.fnUntraced(function* (
 						: ((code == null ? undefined : reasons[code]) ??
 							('notifications.source_health.check_status' as const)),
 				// one notice a day of one thing
-				once: `${id}:attention:${ctx.today}:${message ?? code ?? ''}`
+				once: `${id}:attention:${today}:${message ?? code ?? ''}`
 			}
 		];
 	});
+/** Tells the administrators what a ledger's reads ask of them. */
+export const tellAttention = Effect.fnUntraced(function* (
+	ctx: Pick<AutomationCtx, 'notify' | 'today'>,
+	ledgers: readonly { readonly id: string; readonly name: string; readonly status: unknown }[],
+	admins: readonly Member[]
+) {
+	const asking = attentionNotices(ledgers, admins, ctx.today);
 	if (asking.length > 0) yield* ctx.notify(asking);
 });

@@ -17,6 +17,7 @@ import {
 import { floorFields } from '../src/lib/commercial.js';
 import { commissionLines, reportFields, reportLayers } from '../src/lib/reports/commission.js';
 import { tradeGroups, type TradeBy, type TradeScope } from '../src/lib/reports/trade.js';
+import { ReportRowsChanged } from '../src/lib/reports/reader.js';
 type Reader = Pick<Typed, 'query'>;
 export const documentOf = Effect.fnUntraced(function* (
 	as: Reader,
@@ -76,6 +77,7 @@ export const commissionTableOf = Effect.fnUntraced(function* (
 ) {
 	const period = monthOf(input.period);
 	const commercial = input.commercial ?? false;
-	const request = commissionRead(period, commercial, input.limit);
-	return yield* readCommission(as, request, yield* as.query(request), period, commercial);
+	const request = commissionRead(period, input.limit);
+	const { rows } = yield* readCommission(as, request, yield* as.query(request), period, commercial);
+	return rows ?? (yield* new ReportRowsChanged());
 });

@@ -2,7 +2,8 @@
 import { expect, it } from '@effect/vitest';
 import { Effect, Layer, ManagedRuntime } from 'effect';
 import { mount_edge } from '@norbital-ai/ui/effect';
-import { reportSelection } from './report-selection.svelte.js';
+import { flushSync } from 'svelte';
+import { reportSelection, type Worked } from './report-selection.svelte.js';
 import { workspaceKingdeeSummary } from '../src/integration/kingdee/connection-status.js';
 
 it('a failed active ledger remains visible among healthy ledgers in any position', () => {
@@ -19,44 +20,59 @@ it('a failed active ledger remains visible among healthy ledgers in any position
 	}
 });
 
-it('returning to a cached report cancels late successes and failures, including a changed revision', async () => {
+it('a held report paints at once and is worked out again only when what it was read from changes', async () => {
 	const close = mount_edge(ManagedRuntime.make(Layer.empty));
-	const requests: Array<(reply: Effect.Effect<string, string>) => void> = [];
-	const view = reportSelection(() =>
-		Effect.callback<string, string>((resume) => {
-			requests.push(resume);
+	const requests: { first: string; reply: (answer: Effect.Effect<Worked, string>) => void }[] = [];
+	const view = reportSelection((first) =>
+		Effect.callback<Worked, string>((reply) => {
+			requests.push({ first, reply });
 		})
 	);
+	const answer = (index: number, reply: Effect.Effect<Worked, string>) => {
+		const request = requests[index];
+		if (!request) throw new Error(`no request ${index}`);
+		request.reply(reply);
+		flushSync();
+	};
 	try {
-		for (let seed = 1; seed <= 1000; seed++) {
-			const size = 1 + (seed % 6);
-			for (let i = 0; i < size; i++) view.select('B' + i, String(seed));
-			view.select('A', '1');
-			expect(requests, String(seed)).toHaveLength(size);
-			for (let i = 0; i < size; i++) {
-				const [reply] = requests.splice((seed * 7919) % requests.length, 1);
-				if (!reply) throw new Error('Missing report request');
-				reply((seed + i) % 2 ? Effect.succeed('late') : Effect.fail('stale'));
-				expect(view.current, String(seed)).toBe('cached A');
-				expect(view.error, String(seed)).toBeUndefined();
-			}
-		}
-		view.select('A', null);
+		// nothing is asked before its first read
+		expect(requests).toHaveLength(0);
+		view.set({ first: 'f1' });
+		expect(requests.map(({ first }) => first)).toEqual(['f1']);
 		expect(view.current).toBeUndefined();
-		view.select('A', '2');
+		answer(0, Effect.succeed({ mark: 'm1', value: 'one' }));
+		expect([view.current, view.pending]).toEqual(['one', false]);
+		// what it was read from, unchanged: nothing more is asked
+		view.set({ now: 'm1' });
+		expect(requests).toHaveLength(1);
+		// a change behind it: worked out again, and what was told stands meanwhile
+		view.set({ now: 'm2' });
 		expect(requests).toHaveLength(2);
-		const [unknown, fresh] = requests;
-		if (!unknown || !fresh) throw new Error('Expected two independent revisions');
-		unknown(Effect.succeed('unknown'));
-		// what was told stands while it is read again, and gives way to the new answer or to why there is none
-		expect(view.current).toBe('cached A');
-		fresh(Effect.succeed('new'));
-		expect(view.current).toBe('new');
-		view.select('A', '3');
-		expect(view.current).toBe('new');
-		requests.at(-1)?.(Effect.fail('broken'));
+		expect([view.current, view.pending]).toEqual(['one', true]);
+		// a new first read takes over; the answer it replaced never lands
+		view.set({ first: 'f2' });
+		expect(requests.map(({ first }) => first)).toEqual(['f1', 'f1', 'f2']);
+		answer(1, Effect.succeed({ mark: 'late', value: 'late' }));
+		expect(view.current).toBe('one');
+		view.set({ now: undefined });
+		answer(2, Effect.succeed({ mark: 'm3', value: 'two' }));
+		expect([view.current, view.pending]).toEqual(['two', false]);
+		// another report, and back: the held one paints at once and nothing is asked again
+		view.set({ key: 'B' });
+		expect(requests).toHaveLength(4);
 		expect(view.current).toBeUndefined();
-		expect(view.error).toBe('broken');
+		view.set({ key: 'A' });
+		expect([view.current, view.pending]).toEqual(['two', false]);
+		answer(3, Effect.succeed({ mark: 'b', value: 'late B' }));
+		expect(view.current).toBe('two');
+		expect(requests).toHaveLength(4);
+		// why there is none takes its place
+		view.set({ now: 'm4' });
+		answer(4, Effect.fail('broken'));
+		expect([view.current, view.error]).toEqual([undefined, 'broken']);
+		// a read on its way tells nothing yet
+		view.set({ first: undefined });
+		expect([view.current, view.pending]).toEqual([undefined, false]);
 	} finally {
 		view.dispose();
 		await close();

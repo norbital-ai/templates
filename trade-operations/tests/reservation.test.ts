@@ -1,10 +1,10 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
-import { expect, it as test } from '@effect/vitest';
+import { expect, it as test, layer } from '@effect/vitest';
 import { Effect, Result } from 'effect';
 import deliveries from '../src/data/model/orders/transactions/+kingdee.sync.js';
 import lines from '../src/data/model/orders/order_lines/+kingdee.sync.js';
 import stockRead from '../src/data/model/products/stock_snapshots/+kingdee.sync.js';
-import { committed, confirm, workspace, type T } from './kit.js';
+import { Trade, committed, confirm, shared, workspace, type T } from './kit.js';
 import {
 	LAST_WEEK,
 	NEXT_WEEK,
@@ -14,6 +14,7 @@ import {
 	east,
 	orderOf,
 	place,
+	region,
 	seller,
 	stock,
 	type Actor
@@ -49,278 +50,297 @@ const reserve = (t: T, as: Actor, ...wanted: readonly (readonly [Id<'orders'>, s
 		return yield* as.act({ 'order_lines.update': updates });
 	});
 
-test.live(
-	'goods are reserved only out of what is Available in the region the order ships from',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace();
-			const as = yield* seller(t);
-			const long = yield* place(as, '60', NEXT_WEEK);
-			// nothing is known of the stock before Kingdee is read: nothing can be reserved
-			expect(yield* Effect.flip(reserve(t, as, [long, '60']))).toMatchObject(
-				refused('errors.reserve_stale')
-			);
-
-			yield* stock(t, '100');
-			expect(yield* Effect.flip(reserve(t, as, [long, '61']))).toMatchObject(
-				refused('errors.reserve_above_open')
-			);
-			expect((yield* reserve(t, as, [long, '60'])).kind).toBe('committed');
-			// 100 in stock and 60 reserved: 40 can still be reserved, and no more
-			const soon = yield* place(as, '60', TOMORROW);
-			expect(yield* Effect.flip(reserve(t, as, [soon, '41']))).toMatchObject({
-				...refused('errors.reserve_unavailable'),
-				field: 'reserved',
-				values: { available: '0.04', unit: 'MT' }
-			});
-			expect((yield* reserve(t, as, [soon, '40'])).kind).toBe('committed');
-			// a new order may reserve as it is placed, by the same rule
-			expect(
-				yield* Effect.flip(
-					as.act({ 'orders.create': [orderOf('5', NEXT_WEEK, { reserved: '1' })] })
-				)
-			).toMatchObject(refused('errors.reserve_unavailable'));
-
-			// what a delivery due today needs is left out of Available, reserved or not
-			expect((yield* reserve(t, as, [soon, '0'])).kind).toBe('committed');
-			yield* place(as, '30', TODAY);
-			expect(yield* Effect.flip(reserve(t, as, [soon, '11']))).toMatchObject(
-				refused('errors.reserve_unavailable')
-			);
-			// a purchase never counts, in Kingdee or not, however soon it is due
-			const bought = yield* place(as, '500', TODAY, { direction: 'purchasing' });
-			yield* confirm(t, bought);
-			expect(yield* Effect.flip(reserve(t, as, [soon, '11']))).toMatchObject(
-				refused('errors.reserve_unavailable')
-			);
-			expect((yield* reserve(t, as, [soon, '10'])).kind).toBe('committed');
-
-			// only a sale reserves; a delivery whose date has passed, or with no warehouse, cannot
-			expect(yield* Effect.flip(reserve(t, as, [bought, '1']))).toMatchObject(
-				refused('errors.reserve_sales_only')
-			);
-			expect((yield* reserve(t, as, [soon, '0'])).kind).toBe('committed');
-			const late = yield* place(as, '5', LAST_WEEK);
-			expect(yield* Effect.flip(reserve(t, as, [late, '5']))).toMatchObject(
-				refused('errors.reserve_late')
-			);
-			const nowhere = yield* place(as, '5', NEXT_WEEK, { warehouse: null });
-			expect(yield* Effect.flip(reserve(t, as, [nowhere, '5']))).toMatchObject(
-				refused('errors.reserve_no_warehouse')
-			);
-		})
-);
-
-test.live(
-	'a reservation is given by its own salesperson, never taken, and only inside one region',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace();
-			const holder = yield* seller(t);
-			const other = yield* seller(t, 'other');
-			const admin = yield* t.as(t.admin);
-			yield* stock(t, '100');
-			const held = yield* place(holder, '60', NEXT_WEEK);
-			const wanting = yield* place(other, '60', TOMORROW);
-			expect((yield* reserve(t, holder, [held, '60'])).kind).toBe('committed');
-
-			// nobody else lets go of it: not another salesperson, and not an administrator
-			expect(yield* Effect.flip(reserve(t, other, [held, '0']))).toMatchObject(
-				refused('errors.manager_own_so_only')
-			);
-			expect(yield* Effect.flip(reserve(t, other, [held, '10'], [wanting, '50']))).toMatchObject(
-				refused('errors.manager_own_so_only')
-			);
-			expect(yield* Effect.flip(reserve(t, admin, [held, '10'], [wanting, '50']))).toMatchObject(
-				refused('errors.reserve_owner_only')
-			);
-
-			// its own salesperson gives 50 of it: only 40 are Available, and none is needed, as the region holds no more
-			expect((yield* reserve(t, holder, [held, '10'], [wanting, '50'])).kind).toBe('committed');
-			expect([yield* reservedOf(t, held), yield* reservedOf(t, wanting)]).toEqual([10, 50]);
-			// what it gives beyond what it lets go is a reservation like any other, out of what is Available
-			yield* stock(t, '60');
-			expect(yield* Effect.flip(reserve(t, holder, [held, '9'], [wanting, '52']))).toMatchObject(
-				refused('errors.reserve_unavailable')
-			);
-			yield* stock(t, '100');
-
-			// to a delivery whose date has passed it is refused
-			const late = yield* place(other, '20', LAST_WEEK);
-			expect(yield* Effect.flip(reserve(t, holder, [held, '0'], [late, '10']))).toMatchObject(
-				refused('errors.reserve_late')
-			);
-			// and to another region it is a reservation there, out of what is Available there
-			const elsewhere = yield* place(other, '20', NEXT_WEEK, { warehouse: yield* east(t) });
-			expect(yield* Effect.flip(reserve(t, holder, [held, '0'], [elsewhere, '10']))).toMatchObject(
-				refused('errors.reserve_unavailable')
-			);
-			yield* stock(t, '15', 'EAST');
-			expect((yield* reserve(t, holder, [held, '0'], [elsewhere, '10'])).kind).toBe('committed');
-		})
-);
-
-test.live('a reservation ends with what it rests on, and a new date does not bring it back', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace();
-		const as = yield* seller(t);
-		const admin = yield* t.as(t.admin);
-		yield* stock(t, '100');
-		const batchOf = (order: Id<'orders'>) =>
+// One workspace for these: the first counts what is Available before Kingdee is read, so it runs first, and every other
+// test reserves in a region of its own. The clock only moves forward, through the last two.
+layer(shared({ links: null }), { excludeTestServices: true })('reserving goods', (test) => {
+	test.effect(
+		'goods are reserved only out of what is Available in the region the order ships from',
+		() =>
 			Effect.gen(function* () {
-				const { order_groups } = yield* admin.query({
-					order_groups: { where: { order: { eq: order } }, fields: ['revision'] }
+				const t = yield* Trade;
+				const as = yield* seller(t);
+				const long = yield* place(as, '60', NEXT_WEEK);
+				// nothing is known of the stock before Kingdee is read: nothing can be reserved
+				expect(yield* Effect.flip(reserve(t, as, [long, '60']))).toMatchObject(
+					refused('errors.reserve_stale')
+				);
+
+				yield* stock(t, '100');
+				expect(yield* Effect.flip(reserve(t, as, [long, '61']))).toMatchObject(
+					refused('errors.reserve_above_open')
+				);
+				expect((yield* reserve(t, as, [long, '60'])).kind).toBe('committed');
+				// 100 in stock and 60 reserved: 40 can still be reserved, and no more
+				const soon = yield* place(as, '60', TOMORROW);
+				expect(yield* Effect.flip(reserve(t, as, [soon, '41']))).toMatchObject({
+					...refused('errors.reserve_unavailable'),
+					field: 'reserved',
+					values: { available: '0.04', unit: 'MT' }
 				});
-				const [batch] = order_groups.rows;
-				if (!batch) throw new Error('Expected one batch');
-				return { id: batch.id, revision: batch.revision };
-			});
-		const held = (quantity: string, due: PlainDate) =>
-			as
-				.act({ 'orders.create': [orderOf(quantity, due, { reserved: quantity })] })
-				.pipe(Effect.map((outcome) => committed('orders', outcome)));
+				expect((yield* reserve(t, as, [soon, '40'])).kind).toBe('committed');
+				// a new order may reserve as it is placed, by the same rule
+				expect(
+					yield* Effect.flip(
+						as.act({ 'orders.create': [orderOf('5', NEXT_WEEK, { reserved: '1' })] })
+					)
+				).toMatchObject(refused('errors.reserve_unavailable'));
 
-		// less is wanted: what was reserved above it is let go
-		const first = yield* held('40', NEXT_WEEK);
-		const { id, revision } = yield* lineOf(t, first);
-		yield* as.act({
-			'order_lines.update': [{ target: { id, revision }, set: { quantity: '25' } }]
-		});
-		expect(yield* reservedOf(t, first)).toBe(25);
+				// what a delivery due today needs is left out of Available, reserved or not
+				expect((yield* reserve(t, as, [soon, '0'])).kind).toBe('committed');
+				yield* place(as, '30', TODAY);
+				expect(yield* Effect.flip(reserve(t, as, [soon, '11']))).toMatchObject(
+					refused('errors.reserve_unavailable')
+				);
+				// a purchase never counts, in Kingdee or not, however soon it is due
+				const bought = yield* place(as, '500', TODAY, { direction: 'purchasing' });
+				yield* confirm(t, bought);
+				expect(yield* Effect.flip(reserve(t, as, [soon, '11']))).toMatchObject(
+					refused('errors.reserve_unavailable')
+				);
+				expect((yield* reserve(t, as, [soon, '10'])).kind).toBe('committed');
 
-		// goods that left on an audited DO come out of the reservation first
-		yield* shipped(t, first, '10');
-		expect(yield* reservedOf(t, first)).toBe(15);
+				// only a sale reserves; a delivery whose date has passed, or with no warehouse, cannot
+				expect(yield* Effect.flip(reserve(t, as, [bought, '1']))).toMatchObject(
+					refused('errors.reserve_sales_only')
+				);
+				expect((yield* reserve(t, as, [soon, '0'])).kind).toBe('committed');
+				const late = yield* place(as, '5', LAST_WEEK);
+				expect(yield* Effect.flip(reserve(t, as, [late, '5']))).toMatchObject(
+					refused('errors.reserve_late')
+				);
+				const nowhere = yield* place(as, '5', NEXT_WEEK, { warehouse: null });
+				expect(yield* Effect.flip(reserve(t, as, [nowhere, '5']))).toMatchObject(
+					refused('errors.reserve_no_warehouse')
+				);
+			})
+	);
 
-		// its warehouse moves to another region
-		yield* as.act({
-			'orders.update': [
-				{ target: yield* t.at('orders', first), set: { warehouse: yield* east(t) } }
-			]
-		});
-		expect(yield* reservedOf(t, first)).toBe(0);
+	test.effect(
+		'a reservation is given by its own salesperson, never taken, and only inside one region',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const holder = yield* seller(t, 'giver');
+				const other = yield* seller(t, 'other');
+				const admin = yield* t.as(t.admin);
+				const here = yield* region(t, 'GIVE');
+				yield* stock(t, '100', 'GIVE');
+				const held = yield* place(holder, '60', NEXT_WEEK, { warehouse: here });
+				const wanting = yield* place(other, '60', TOMORROW, { warehouse: here });
+				expect((yield* reserve(t, holder, [held, '60'])).kind).toBe('committed');
 
-		// its order is archived, and brought back with nothing reserved
-		const second = yield* held('20', NEXT_WEEK);
-		for (const archived of [true, false])
-			yield* as.act({
-				'orders.update': [{ target: yield* t.at('orders', second), set: { archived } }]
-			});
-		expect(yield* reservedOf(t, second)).toBe(0);
+				// nobody else lets go of it: not another salesperson, and not an administrator
+				expect(yield* Effect.flip(reserve(t, other, [held, '0']))).toMatchObject(
+					refused('errors.manager_own_so_only')
+				);
+				expect(yield* Effect.flip(reserve(t, other, [held, '10'], [wanting, '50']))).toMatchObject(
+					refused('errors.manager_own_so_only')
+				);
+				expect(yield* Effect.flip(reserve(t, admin, [held, '10'], [wanting, '50']))).toMatchObject(
+					refused('errors.reserve_owner_only')
+				);
 
-		// Kingdee voids its order
-		const third = yield* held('20', NEXT_WEEK);
-		yield* confirm(t, third);
-		const { orders } = yield* admin.query({
-			orders: { where: { id: { eq: third } }, fields: ['source_order_key'], limit: 1 }
-		});
-		yield* setKingdeeOrder(t, orders.rows[0]?.source_order_key ?? '', 'void');
-		yield* t.run_due();
-		expect(yield* reservedOf(t, third)).toBe(0);
+				// its own salesperson gives 50 of it: only 40 are Available, and none is needed, as the region holds no more
+				expect((yield* reserve(t, holder, [held, '10'], [wanting, '50'])).kind).toBe('committed');
+				expect([yield* reservedOf(t, held), yield* reservedOf(t, wanting)]).toEqual([10, 50]);
+				// what it gives beyond what it lets go is a reservation like any other, out of what is Available
+				yield* stock(t, '60', 'GIVE');
+				expect(yield* Effect.flip(reserve(t, holder, [held, '9'], [wanting, '52']))).toMatchObject(
+					refused('errors.reserve_unavailable')
+				);
+				yield* stock(t, '100', 'GIVE');
 
-		// its date passes: it counts for nothing, so the goods can be reserved again, and a new date clears it
-		const fourth = yield* held('30', TOMORROW);
-		t.clock.set('2026-10-13T00:00:00Z');
-		yield* stock(t, '100');
-		// what the late delivery still needs stays out of Available
-		const next = yield* held('70', PlainDate.make('2026-10-20'));
-		expect(yield* reservedOf(t, fourth)).toBe(30);
-		yield* as.act({
-			'order_groups.update': [
-				{
-					target: yield* batchOf(fourth),
-					set: { estimated_delivery_date: PlainDate.make('2026-10-21') }
-				}
-			]
-		});
-		expect([yield* reservedOf(t, fourth), yield* reservedOf(t, next)]).toEqual([0, 70]);
-	})
-);
+				// to a delivery whose date has passed it is refused
+				const late = yield* place(other, '20', LAST_WEEK, { warehouse: here });
+				expect(yield* Effect.flip(reserve(t, holder, [held, '0'], [late, '10']))).toMatchObject(
+					refused('errors.reserve_late')
+				);
+				// and to another region it is a reservation there, out of what is Available there
+				const elsewhere = yield* place(other, '20', NEXT_WEEK, { warehouse: yield* east(t) });
+				expect(
+					yield* Effect.flip(reserve(t, holder, [held, '0'], [elsewhere, '10']))
+				).toMatchObject(refused('errors.reserve_unavailable'));
+				yield* stock(t, '15', 'EAST');
+				expect((yield* reserve(t, holder, [held, '0'], [elsewhere, '10'])).kind).toBe('committed');
+			})
+	);
 
-test.live(
-	'a reservation waiting for approval counts as it stands, and must still fit when it is approved',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace();
-			const manager = yield* seller(t);
-			const person = t.member(['sales'], { teams: ['sales'] });
-			const sales = yield* t.as(person);
-			yield* stock(t, '100');
-			const waiting = yield* sales.act({
-				'orders.create': [
-					{
-						...orderOf('60', NEXT_WEEK, { reserved: '60' }),
-						owner: fixtureId('sys_user', person.id)
-					}
-				]
-			});
-			if (waiting.kind !== 'pending_approval') throw new Error(JSON.stringify(waiting));
-			// nobody else can reserve its goods meanwhile
-			const other = yield* place(manager, '60', NEXT_WEEK);
-			expect(yield* Effect.flip(reserve(t, manager, [other, '41']))).toMatchObject(
-				refused('errors.reserve_unavailable')
-			);
-			// goods leave Kingdee before the approval: it is refused until the stock holds it again
-			yield* stock(t, '50');
-			expect(
-				yield* Effect.flip(manager.approvals.decide(waiting.request_id, { decision: 'approve' }))
-			).toMatchObject({
-				_tag: 'ActRefused',
-				message: expect.stringContaining('Kingdee now holds 0.05 MT')
-			});
-			yield* stock(t, '100');
-			yield* manager.approvals.decide(waiting.request_id, { decision: 'approve' });
-
-			// letting go takes effect at once; reserving goes to a manager
-			const order = waiting.records.find(({ model }) => model === 'orders');
-			if (!order) throw new Error('Expected the approved order');
-			const own = fixtureId('orders', order.id);
-			expect((yield* reserve(t, sales, [own, '20'])).kind).toBe('committed');
-			expect((yield* reserve(t, sales, [own, '30'])).kind).toBe('pending_approval');
-		})
-);
-
-test.live('two reservations reaching for the last goods at once: one gets them', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace();
-		const as = yield* seller(t);
-		yield* stock(t, '50');
-		const first = yield* place(as, '40', NEXT_WEEK);
-		const second = yield* place(as, '40', NEXT_WEEK);
-		const both = yield* Effect.all(
-			[first, second].map((order) => Effect.result(reserve(t, as, [order, '30']))),
-			{ concurrency: 2 }
-		);
-		expect(both.filter(Result.isSuccess)).toHaveLength(1);
-		expect(both.filter(Result.isFailure).map(({ failure }) => failure)).toMatchObject([
-			refused('errors.reserve_unavailable')
-		]);
-		expect((yield* reservedOf(t, first)) + (yield* reservedOf(t, second))).toBe(30);
-	})
-);
-
-test.live(
-	'a reserved line with no batch goes by its order’s own date, and lets go once that has passed',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace();
-			const as = yield* seller(t);
-			yield* stock(t, '100');
-			const { groups: _groups, lines, ...order } = orderOf('40', TOMORROW, { reserved: '40' });
-			const id = committed(
-				'orders',
-				yield* as.act({
+	test.effect(
+		'a reservation waiting for approval counts as it stands, and must still fit when it is approved',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const manager = yield* seller(t, 'approver');
+				const person = t.member(['sales'], { teams: ['sales'] });
+				const sales = yield* t.as(person);
+				const here = yield* region(t, 'WAIT');
+				yield* stock(t, '100', 'WAIT');
+				const waiting = yield* sales.act({
 					'orders.create': [
-						{ ...order, lines: lines.map(({ batch_sequence: _batch, ...line }) => line) }
+						{
+							...orderOf('60', NEXT_WEEK, { reserved: '60', warehouse: here }),
+							owner: fixtureId('sys_user', person.id)
+						}
 					]
-				})
+				});
+				if (waiting.kind !== 'pending_approval') throw new Error(JSON.stringify(waiting));
+				// nobody else can reserve its goods meanwhile
+				const other = yield* place(manager, '60', NEXT_WEEK, { warehouse: here });
+				expect(yield* Effect.flip(reserve(t, manager, [other, '41']))).toMatchObject(
+					refused('errors.reserve_unavailable')
+				);
+				// goods leave Kingdee before the approval: it is refused until the stock holds it again
+				yield* stock(t, '50', 'WAIT');
+				expect(
+					yield* Effect.flip(manager.approvals.decide(waiting.request_id, { decision: 'approve' }))
+				).toMatchObject({
+					_tag: 'ActRefused',
+					message: expect.stringContaining('Kingdee now holds 0.05 MT')
+				});
+				yield* stock(t, '100', 'WAIT');
+				yield* manager.approvals.decide(waiting.request_id, { decision: 'approve' });
+
+				// letting go takes effect at once; reserving goes to a manager
+				const order = waiting.records.find(({ model }) => model === 'orders');
+				if (!order) throw new Error('Expected the approved order');
+				const own = fixtureId('orders', order.id);
+				expect((yield* reserve(t, sales, [own, '20'])).kind).toBe('committed');
+				expect((yield* reserve(t, sales, [own, '30'])).kind).toBe('pending_approval');
+			})
+	);
+
+	test.effect('two reservations reaching for the last goods at once: one gets them', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const as = yield* seller(t, 'racer');
+			const here = yield* region(t, 'RACE');
+			yield* stock(t, '50', 'RACE');
+			const first = yield* place(as, '40', NEXT_WEEK, { warehouse: here });
+			const second = yield* place(as, '40', NEXT_WEEK, { warehouse: here });
+			const both = yield* Effect.all(
+				[first, second].map((order) => Effect.result(reserve(t, as, [order, '30']))),
+				{ concurrency: 2 }
 			);
-			expect(yield* reservedOf(t, id)).toBe(40);
-			t.clock.set('2026-10-12T00:00:30Z');
-			yield* t.run_due();
-			expect(yield* reservedOf(t, id)).toBe(0);
+			expect(both.filter(Result.isSuccess)).toHaveLength(1);
+			expect(both.filter(Result.isFailure).map(({ failure }) => failure)).toMatchObject([
+				refused('errors.reserve_unavailable')
+			]);
+			expect((yield* reservedOf(t, first)) + (yield* reservedOf(t, second))).toBe(30);
 		})
-);
+	);
+
+	test.effect(
+		'a reservation ends with what it rests on, and a new date does not bring it back',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const as = yield* seller(t, 'rester');
+				const admin = yield* t.as(t.admin);
+				const here = yield* region(t, 'REST');
+				yield* stock(t, '100', 'REST');
+				const batchOf = (order: Id<'orders'>) =>
+					Effect.gen(function* () {
+						const { order_groups } = yield* admin.query({
+							order_groups: { where: { order: { eq: order } }, fields: ['revision'] }
+						});
+						const [batch] = order_groups.rows;
+						if (!batch) throw new Error('Expected one batch');
+						return { id: batch.id, revision: batch.revision };
+					});
+				const held = (quantity: string, due: PlainDate) =>
+					as
+						.act({
+							'orders.create': [orderOf(quantity, due, { reserved: quantity, warehouse: here })]
+						})
+						.pipe(Effect.map((outcome) => committed('orders', outcome)));
+
+				// less is wanted: what was reserved above it is let go
+				const first = yield* held('40', NEXT_WEEK);
+				const { id, revision } = yield* lineOf(t, first);
+				yield* as.act({
+					'order_lines.update': [{ target: { id, revision }, set: { quantity: '25' } }]
+				});
+				expect(yield* reservedOf(t, first)).toBe(25);
+
+				// goods that left on an audited DO come out of the reservation first
+				yield* shipped(t, first, '10');
+				expect(yield* reservedOf(t, first)).toBe(15);
+
+				// its warehouse moves to another region
+				yield* as.act({
+					'orders.update': [
+						{ target: yield* t.at('orders', first), set: { warehouse: yield* east(t) } }
+					]
+				});
+				expect(yield* reservedOf(t, first)).toBe(0);
+
+				// its order is archived, and brought back with nothing reserved
+				const second = yield* held('20', NEXT_WEEK);
+				for (const archived of [true, false])
+					yield* as.act({
+						'orders.update': [{ target: yield* t.at('orders', second), set: { archived } }]
+					});
+				expect(yield* reservedOf(t, second)).toBe(0);
+
+				// Kingdee voids its order
+				const third = yield* held('20', NEXT_WEEK);
+				yield* confirm(t, third);
+				const { orders } = yield* admin.query({
+					orders: { where: { id: { eq: third } }, fields: ['source_order_key'], limit: 1 }
+				});
+				yield* setKingdeeOrder(t, orders.rows[0]?.source_order_key ?? '', 'void');
+				yield* t.run_due();
+				expect(yield* reservedOf(t, third)).toBe(0);
+
+				// its date passes: it counts for nothing, so the goods can be reserved again, and a new date clears it
+				const fourth = yield* held('30', TOMORROW);
+				t.clock.set('2026-10-13T00:00:00Z');
+				yield* stock(t, '100', 'REST');
+				// what the late delivery still needs stays out of Available
+				const next = yield* held('70', PlainDate.make('2026-10-20'));
+				expect(yield* reservedOf(t, fourth)).toBe(30);
+				yield* as.act({
+					'order_groups.update': [
+						{
+							target: yield* batchOf(fourth),
+							set: { estimated_delivery_date: PlainDate.make('2026-10-21') }
+						}
+					]
+				});
+				expect([yield* reservedOf(t, fourth), yield* reservedOf(t, next)]).toEqual([0, 70]);
+			})
+	);
+
+	test.effect(
+		'a reserved line with no batch goes by its order’s own date, and lets go once that has passed',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const as = yield* seller(t, 'loose');
+				const here = yield* region(t, 'LOOSE');
+				// the day after the one the test before it ends on
+				const due = PlainDate.make('2026-10-14');
+				yield* stock(t, '100', 'LOOSE');
+				const {
+					groups: _groups,
+					lines,
+					...order
+				} = orderOf('40', due, { reserved: '40', warehouse: here });
+				const id = committed(
+					'orders',
+					yield* as.act({
+						'orders.create': [
+							{ ...order, lines: lines.map(({ batch_sequence: _batch, ...line }) => line) }
+						]
+					})
+				);
+				expect(yield* reservedOf(t, id)).toBe(40);
+				t.clock.set('2026-10-15T00:00:30Z');
+				yield* t.run_due();
+				expect(yield* reservedOf(t, id)).toBe(0);
+			})
+	);
+});
 
 test.live(
 	'whatever is done in whatever order, a region never has more reserved than it holds',
@@ -347,9 +367,10 @@ test.live(
 			};
 			const dates = [LAST_WEEK, TODAY, TOMORROW, NEXT_WEEK, NEXT_WEEK];
 			const stores = [WEST, WEST, EAST, null];
+			const admin = yield* t.as(t.admin);
 			/** Every line as it is stored, counted by hand: nothing here comes from the code that decides. */
 			const stored = Effect.gen(function* () {
-				const { order_lines } = yield* (yield* t.as(t.admin)).query({
+				const { order_lines } = yield* admin.query({
 					order_lines: {
 						fields: ['revision', 'quantity', 'reserved'],
 						order: { fields: ['number', 'warehouse', 'archived', 'revision'] },
@@ -389,8 +410,9 @@ test.live(
 					.filter((l) => l.date === TODAY && (l.warehouse === at || l.warehouse === null))
 					.reduce((sum, l) => sum + l.quantity - keeps(l), 0);
 			const tally = { yes: 0, no: 0 };
+			// nothing is written between one step's last read and the next step: each starts from what the last one left
+			let lines = yield* stored;
 			for (let step = 0; step < 120; step += 1) {
-				const lines = yield* stored;
 				const what =
 					lines.length < 5
 						? 'order'
@@ -467,9 +489,9 @@ test.live(
 									}
 					);
 				}
-				const now = yield* stored;
+				lines = yield* stored;
 				for (const [at, most] of held)
-					expect(reservedIn(now, at), `after ${what} in step ${step}`).toBeLessThanOrEqual(most);
+					expect(reservedIn(lines, at), `after ${what} in step ${step}`).toBeLessThanOrEqual(most);
 			}
 			// both answers were really given, many times
 			expect(Math.min(tally.yes, tally.no)).toBeGreaterThan(10);

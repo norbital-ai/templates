@@ -716,6 +716,14 @@
 	const typing = $derived(editing || mode === 'create');
 	const batchTitle = (label: string | null, index: number) =>
 		label || ctx.t('orders.groups.batch_default', { index: index + 1 });
+
+	/** The width of a batch's lines; each table's own, all alike. */
+	let room = $state(0);
+	const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+	/** A line's cell: its column in the table, or one field of the line's wrapped grid. */
+	const cell = (stacked: boolean, table: string) => (stacked ? 'block min-w-0 p-0' : table);
+	// the floor and its date on one line: two fields wide wherever a line has two (2 × 9rem, its gap and padding)
+	const floorField = 'block min-w-0 p-0 @min-[20.25rem]:col-span-2';
 </script>
 
 <Stack gap="md">
@@ -882,14 +890,20 @@
 	</Surface>
 {/snippet}
 
-{#snippet head(text: string, end = false)}
+{#snippet head(text: string, width: number, end = false)}
 	<th
 		class={end
-			? 'whitespace-nowrap px-2 py-1.5 text-right font-medium'
-			: 'whitespace-nowrap px-2 py-1.5 font-medium'}
+			? 'px-2 py-1.5 text-right font-medium break-words'
+			: 'px-2 py-1.5 font-medium break-words'}
+		style:width={`${width}rem`}
 	>
 		{text}
 	</th>
+{/snippet}
+
+<!-- A field's name over it, where a line's fields wrap: the table's heading names them otherwise. -->
+{#snippet label(stacked: boolean, text: string)}
+	{#if stacked}<span class="text-meta mb-1 block">{text}</span>{/if}
 {/snippet}
 
 <!-- The only list of an order's items: stored lines, then the ones being typed. -->
@@ -902,48 +916,106 @@
 		typing || stored.some((line) => Number(shownLine(line)['discount_pct'] ?? 0) !== 0)}
 	{@const packed = filled('packaging')}
 	{@const ordered = isSales && filled('purchase_order_no')}
-	<div class="overflow-x-auto border-t border-border">
-		<table class="w-full text-sm">
-			<thead>
+	{@const floored = commercial && isSales && floors}
+	{@const typed = drafted.length > 0}
+	{@const edited = (field: LineField) => typed || canEditLine(field)}
+	<!-- what each column takes as a table (rem; an editor more than its value, the product the rest): in less room than
+	 the shown ones add up to, each line's fields wrap under their own labels, so nothing scrolls sideways -->
+	{@const width = {
+		product: typed ? 15 : 10.5,
+		group: 10,
+		quantity: edited('quantity') ? 8 : 7,
+		posted: 7.5,
+		unit_price: edited('unit_price') ? 11 : 8,
+		floor: 13.5,
+		delta: 8.5,
+		discount_pct: edited('discount_pct') ? 5.5 : 4,
+		tax_rate: edited('tax_rate') ? 5.5 : 4,
+		total: 8.5,
+		packaging: edited('packaging') ? 8.5 : 7,
+		purchase_order_no: edited('purchase_order_no') ? 8 : 7,
+		remove: typed || (editing && lineInput?.delete) ? 2.75 : 0.75
+	}}
+	{@const need =
+		width.product +
+		(moving ? width.group : 0) +
+		width.quantity +
+		(posted ? 2 * width.posted : 0) +
+		(commercial
+			? width.unit_price +
+				(floored ? width.floor + width.delta : 0) +
+				(discounted ? width.discount_pct : 0) +
+				width.tax_rate +
+				width.total
+			: 0) +
+		(packed ? width.packaging : 0) +
+		(commercial && ordered ? width.purchase_order_no : 0) +
+		width.remove}
+	{@const stacked = room > 0 && room < need * rem}
+	{@const row = stacked
+		? 'relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] items-start gap-x-3 gap-y-2 border-t border-border/60 px-3 py-2.5 first:border-t-0'
+		: 'border-t border-border/60'}
+	{@const words = {
+		group: ctx.t('models.order_lines.fields.group'),
+		quantity: ctx.t('models.order_lines.fields.quantity'),
+		posted: ctx.t('component.order_fulfilled'),
+		open: ctx.t('component.order_line_balance'),
+		unit_price: ctx.t('models.order_lines.fields.unit_price'),
+		floor: ctx.t('component.pricing_floor_check'),
+		delta: ctx.t('component.floor_delta'),
+		discount_pct: ctx.t('models.order_lines.fields.discount_pct'),
+		tax_rate: ctx.t('models.order_lines.fields.tax_rate'),
+		total: ctx.t('models.order_lines.fields.total'),
+		packaging: ctx.t('models.order_lines.fields.packaging'),
+		purchase_order_no: ctx.t('models.order_lines.fields.purchase_order_no')
+	}}
+	<div
+		class="border-t border-border"
+		bind:clientWidth={room}
+		data-order-lines={stacked ? 'stacked' : 'table'}
+	>
+		<table class={stacked ? 'block w-full text-sm' : 'w-full table-fixed text-sm'}>
+			<thead class={stacked ? 'hidden' : undefined}>
 				<tr class="text-left text-xs text-muted-foreground">
-					<th class="whitespace-nowrap py-1.5 ps-3 pe-2 font-medium">
+					<th class="py-1.5 ps-3 pe-2 font-medium break-words">
 						{ctx.t('models.order_lines.fields.product')}
 					</th>
-					{#if moving}{@render head(ctx.t('models.order_lines.fields.group'))}{/if}
-					{@render head(ctx.t('models.order_lines.fields.quantity'), true)}
+					{#if moving}{@render head(words.group, width.group)}{/if}
+					{@render head(words.quantity, width.quantity, true)}
 					{#if posted}
-						{@render head(ctx.t('component.order_fulfilled'), true)}
-						{@render head(ctx.t('component.order_line_balance'), true)}
+						{@render head(words.posted, width.posted, true)}
+						{@render head(words.open, width.posted, true)}
 					{/if}
 					{#if commercial}
-						{@render head(ctx.t('models.order_lines.fields.unit_price'), true)}
-						{#if isSales && floors}
-							{@render head(ctx.t('component.pricing_floor_check'))}
-							{@render head(ctx.t('component.floor_delta'), true)}
+						{@render head(words.unit_price, width.unit_price, true)}
+						{#if floored}
+							{@render head(words.floor, width.floor)}
+							{@render head(words.delta, width.delta, true)}
 						{/if}
 						{#if discounted}
-							{@render head(ctx.t('models.order_lines.fields.discount_pct'), true)}
+							{@render head(words.discount_pct, width.discount_pct, true)}
 						{/if}
-						{@render head(ctx.t('models.order_lines.fields.tax_rate'), true)}
-						{@render head(ctx.t('models.order_lines.fields.total'), true)}
+						{@render head(words.tax_rate, width.tax_rate, true)}
+						{@render head(words.total, width.total, true)}
 					{/if}
-					{#if packed}{@render head(ctx.t('models.order_lines.fields.packaging'))}{/if}
+					{#if packed}{@render head(words.packaging, width.packaging)}{/if}
 					{#if commercial && ordered}
-						{@render head(ctx.t('models.order_lines.fields.purchase_order_no'))}
+						{@render head(words.purchase_order_no, width.purchase_order_no)}
 					{/if}
-					<th class="w-0 py-1.5 pe-3"></th>
+					<th class="py-1.5 pe-3" style:width={`${width.remove}rem`}></th>
 				</tr>
 			</thead>
-			<tbody>
+			<tbody class={stacked ? '@container block' : undefined}>
 				{#each stored as line (line.id)}
 					{@const now = shownLine(line)}
 					{@const unit = displayUnit(line.unit, ctx.locale) || line.unit}
-					<tr class="border-t border-border/60">
-						<td class="min-w-44 py-1.5 ps-3 pe-2">
+					<tr class={row}>
+						<td class={stacked ? 'col-span-full block min-w-0 p-0 pe-10' : 'py-1.5 ps-3 pe-2'}>
 							<ProductLink product={line.product} name={line.product_name} />
 						</td>
 						{#if moving}
-							<td class="min-w-40 px-2 py-1.5">
+							<td class={cell(stacked, 'px-2 py-1.5')}>
+								{@render label(stacked, words.group)}
 								<Combobox
 									options={batches.map((g, i) => ({
 										value: g.id,
@@ -956,9 +1028,10 @@
 								/>
 							</td>
 						{/if}
-						<td class="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">
+						<td class={cell(stacked, 'px-2 py-1.5 text-right tabular-nums')}>
+							{@render label(stacked, words.quantity)}
 							{#if canEditLine('quantity')}
-								<div class="flex min-w-32 items-center gap-1.5">
+								<div class="flex items-center gap-1.5">
 									<UnitQuantityInput
 										{ctx}
 										value={now['quantity'] ?? null}
@@ -966,7 +1039,7 @@
 										dense
 										disabled={form.pending}
 										invalid={incomplete(line, 'quantity')}
-										aria_label={ctx.t('models.order_lines.fields.quantity')}
+										aria_label={words.quantity}
 										on_change={(next) => editLine(line, 'quantity', next)}
 									/>
 									<span class="text-xs text-muted-foreground">{unit}</span>
@@ -976,28 +1049,29 @@
 							{/if}
 						</td>
 						{#if posted}
-							<td class="px-2 py-1.5 text-right whitespace-nowrap">
+							<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
+								{@render label(stacked, words.posted)}
 								{@render figure(now, 'posted')}
 							</td>
-							<td class="px-2 py-1.5 text-right whitespace-nowrap">
+							<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
+								{@render label(stacked, words.open)}
 								{@render figure(now, 'open')}
 							</td>
 						{/if}
 						{#if commercial}
-							<td class="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">
+							<td class={cell(stacked, 'px-2 py-1.5 text-right tabular-nums')}>
+								{@render label(stacked, words.unit_price)}
 								{#if canEditLine('unit_price')}
-									<div class="min-w-36">
-										<UnitPriceInput
-											{ctx}
-											value={now['unit_price'] ?? null}
-											unit={line.unit}
-											{...currency ? { currency } : {}}
-											dense
-											disabled={form.pending}
-											invalid={incomplete(line, 'unit_price')}
-											on_change={(next) => editLine(line, 'unit_price', next)}
-										/>
-									</div>
+									<UnitPriceInput
+										{ctx}
+										value={now['unit_price'] ?? null}
+										unit={line.unit}
+										{...currency ? { currency } : {}}
+										dense
+										disabled={form.pending}
+										invalid={incomplete(line, 'unit_price')}
+										on_change={(next) => editLine(line, 'unit_price', next)}
+									/>
 								{:else}
 									<UnitPriceInput
 										{ctx}
@@ -1009,28 +1083,34 @@
 									/>
 								{/if}
 							</td>
-							{#if isSales && floors}
-								<td class="min-w-60 px-2 py-1.5 whitespace-nowrap">
+							{#if floored}
+								<td class={stacked ? floorField : 'px-2 py-1.5'}>
+									{@render label(stacked, words.floor)}
 									{@render figure(now, 'floor')}
 								</td>
-								<td class="min-w-32 px-2 py-1.5 text-right whitespace-nowrap">
+								<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
+									{@render label(stacked, words.delta)}
 									{@render figure(now, 'delta')}
 								</td>
 							{/if}
 							{#if discounted}
-								<td class="px-2 py-1.5 text-right tabular-nums">
+								<td class={cell(stacked, 'px-2 py-1.5 text-right tabular-nums')}>
+									{@render label(stacked, words.discount_pct)}
 									{@render percent(line, now, 'discount_pct')}
 								</td>
 							{/if}
-							<td class="px-2 py-1.5 text-right tabular-nums">
+							<td class={cell(stacked, 'px-2 py-1.5 text-right tabular-nums')}>
+								{@render label(stacked, words.tax_rate)}
 								{@render percent(line, now, 'tax_rate')}
 							</td>
-							<td class="px-2 py-1.5 text-right whitespace-nowrap">
+							<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
+								{@render label(stacked, words.total)}
 								{@render figure(now, 'total')}
 							</td>
 						{/if}
 						{#if packed}
-							<td class="min-w-36 px-2 py-1.5">
+							<td class={cell(stacked, 'px-2 py-1.5')}>
+								{@render label(stacked, words.packaging)}
 								{#if canEditLine('packaging')}
 									<Picker
 										{ctx}
@@ -1050,10 +1130,11 @@
 							</td>
 						{/if}
 						{#if commercial && ordered}
-							<td class={canEditLine('purchase_order_no') ? 'min-w-36 px-2 py-1.5' : 'px-2 py-1.5'}>
+							<td class={cell(stacked, 'px-2 py-1.5')}>
+								{@render label(stacked, words.purchase_order_no)}
 								{#if canEditLine('purchase_order_no')}
 									<Input
-										aria-label={ctx.t('models.order_lines.fields.purchase_order_no')}
+										aria-label={words.purchase_order_no}
 										disabled={form.pending}
 										value={String(now['purchase_order_no'] ?? '')}
 										oninput={(event) =>
@@ -1064,7 +1145,7 @@
 								{/if}
 							</td>
 						{/if}
-						<td class="py-1.5 pe-3 text-right">
+						<td class={stacked ? 'absolute end-3 top-2.5 block p-0' : 'py-1.5 pe-3 text-right'}>
 							{#if editing && lineInput?.delete && can_delete_line(now)}
 								<Button
 									type="button"
@@ -1092,8 +1173,8 @@
 						discount_pct: line.discount_pct || null,
 						tax_rate: line.tax_rate || null
 					}}
-					<tr class="border-t border-border/60">
-						<td class="max-w-64 min-w-64 py-1.5 ps-3 pe-2">
+					<tr class={row}>
+						<td class={stacked ? 'col-span-full block min-w-0 p-0 pe-10' : 'py-1.5 ps-3 pe-2'}>
 							<Picker
 								{ctx}
 								of="products"
@@ -1106,16 +1187,19 @@
 								}}
 							/>
 						</td>
-						{#if moving}<td class="px-2 py-1.5 text-muted-foreground">—</td>{/if}
-						<td class="px-2 py-1.5">
-							<div class="flex min-w-32 items-center gap-1.5">
+						{#if moving}<td class={stacked ? 'hidden' : 'px-2 py-1.5 text-muted-foreground'}>
+								—
+							</td>{/if}
+						<td class={cell(stacked, 'px-2 py-1.5')}>
+							{@render label(stacked, words.quantity)}
+							<div class="flex items-center gap-1.5">
 								<UnitQuantityInput
 									{ctx}
 									value={line.quantity}
 									{unit}
 									dense
 									disabled={form.pending}
-									aria_label={ctx.t('models.order_lines.fields.quantity')}
+									aria_label={words.quantity}
 									on_change={(next) => (line.quantity = text(next))}
 								/>
 								<span class="text-xs text-muted-foreground">
@@ -1124,11 +1208,12 @@
 							</div>
 						</td>
 						{#if posted}
-							<td class="px-2 py-1.5 text-right text-muted-foreground">—</td>
-							<td class="px-2 py-1.5 text-right text-muted-foreground">—</td>
+							<td class={stacked ? 'hidden' : 'px-2 py-1.5 text-right text-muted-foreground'}>—</td>
+							<td class={stacked ? 'hidden' : 'px-2 py-1.5 text-right text-muted-foreground'}>—</td>
 						{/if}
 						{#if commercial}
-							<td class="min-w-36 px-2 py-1.5">
+							<td class={cell(stacked, 'px-2 py-1.5')}>
+								{@render label(stacked, words.unit_price)}
 								<UnitPriceInput
 									{ctx}
 									value={line.unit_price}
@@ -1139,37 +1224,43 @@
 									on_change={(next) => (line.unit_price = text(next))}
 								/>
 							</td>
-							{#if isSales && floors}
-								<td class="min-w-60 px-2 py-1.5 whitespace-nowrap">
+							{#if floored}
+								<td class={stacked ? floorField : 'px-2 py-1.5'}>
+									{@render label(stacked, words.floor)}
 									{@render figure(now, 'floor')}
 								</td>
-								<td class="min-w-32 px-2 py-1.5 text-right whitespace-nowrap">
+								<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
+									{@render label(stacked, words.delta)}
 									{@render figure(now, 'delta')}
 								</td>
 							{/if}
-							<td class="min-w-24 px-2 py-1.5">
+							<td class={cell(stacked, 'px-2 py-1.5')}>
+								{@render label(stacked, words.discount_pct)}
 								<Input
 									class="text-right tabular-nums"
 									inputmode="decimal"
-									aria-label={ctx.t('models.order_lines.fields.discount_pct')}
+									aria-label={words.discount_pct}
 									disabled={form.pending}
 									bind:value={line.discount_pct}
 								/>
 							</td>
-							<td class="min-w-24 px-2 py-1.5">
+							<td class={cell(stacked, 'px-2 py-1.5')}>
+								{@render label(stacked, words.tax_rate)}
 								<Input
 									class="text-right tabular-nums"
 									inputmode="decimal"
-									aria-label={ctx.t('models.order_lines.fields.tax_rate')}
+									aria-label={words.tax_rate}
 									disabled={form.pending}
 									bind:value={line.tax_rate}
 								/>
 							</td>
-							<td class="px-2 py-1.5 text-right whitespace-nowrap">
+							<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
+								{@render label(stacked, words.total)}
 								{@render figure(now, 'total')}
 							</td>
 						{/if}
-						<td class="min-w-36 px-2 py-1.5">
+						<td class={cell(stacked, 'px-2 py-1.5')}>
+							{@render label(stacked, words.packaging)}
 							<Picker
 								{ctx}
 								of="packagings"
@@ -1179,15 +1270,16 @@
 							/>
 						</td>
 						{#if commercial && isSales}
-							<td class="min-w-36 px-2 py-1.5">
+							<td class={cell(stacked, 'px-2 py-1.5')}>
+								{@render label(stacked, words.purchase_order_no)}
 								<Input
-									aria-label={ctx.t('models.order_lines.fields.purchase_order_no')}
+									aria-label={words.purchase_order_no}
 									disabled={form.pending}
 									bind:value={line.purchase_order_no}
 								/>
 							</td>
 						{/if}
-						<td class="py-1.5 pe-3 text-right">
+						<td class={stacked ? 'absolute end-3 top-2.5 block p-0' : 'py-1.5 pe-3 text-right'}>
 							<Button
 								type="button"
 								variant="ghost"
@@ -1215,16 +1307,14 @@
 
 {#snippet percent(line: SavedLine, now: Row, field: 'discount_pct' | 'tax_rate')}
 	{#if canEditLine(field)}
-		<div class="min-w-24">
-			<Input
-				class="text-right tabular-nums"
-				inputmode="decimal"
-				aria-label={ctx.t(`models.order_lines.fields.${field}`)}
-				disabled={form.pending}
-				value={String(now[field] ?? '')}
-				oninput={(event) => editLine(line, field, event.currentTarget.value)}
-			/>
-		</div>
+		<Input
+			class="text-right tabular-nums"
+			inputmode="decimal"
+			aria-label={ctx.t(`models.order_lines.fields.${field}`)}
+			disabled={form.pending}
+			value={String(now[field] ?? '')}
+			oninput={(event) => editLine(line, field, event.currentTarget.value)}
+		/>
 	{:else}
 		<Show {ctx} kind={{ kind: 'decimal', scale: 2 }} value={now[field] ?? null} readonly />
 	{/if}

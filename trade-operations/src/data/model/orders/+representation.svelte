@@ -442,6 +442,7 @@
 		document_templates: {
 			where: { status: { eq: 'published' } },
 			fields: ['kind', 'locale', 'status', 'version'],
+			// fuselage-check:allow page-read-limit -- every published version: a document's layout in force is its newest, which only all of them tell
 			limit: 1000
 		}
 	});
@@ -492,11 +493,12 @@
 	const needsDeliveryFallback = $derived(
 		Boolean(linesRead?.current?.order_lines.rows.some((line) => line.shipped_quantity == null))
 	);
-	const deliveriesRead = $derived(
-		id && !draft && commercial && needsDeliveryFallback && ctx.catalog?.transactions
-			? ctx.query(orderDeliveries(id))
-			: null
-	);
+	const deliveriesRead = $derived.by(() => {
+		if (!id || draft || !commercial || !needsDeliveryFallback || !ctx.catalog?.transactions)
+			return null;
+		// fuselage-check:allow page-read-waterfall -- the deliveries stand in only for lines Kingdee gave no shipped quantity, which only the lines tell: most orders never read them
+		return ctx.query(orderDeliveries(id));
+	});
 	const deliveredMap = $derived(deliveredByLine(deliveriesRead?.current?.transactions.rows ?? []));
 	const formatDisplayQty = (stored: string | null, unit: string | null): string => {
 		const shown = qtyToDisplay(stored, unit);

@@ -93,6 +93,7 @@
 		document_templates: {
 			where: { status: { eq: 'published' } },
 			fields: ['kind', 'locale', 'status', 'version'],
+			// fuselage-check:allow page-read-limit -- every published version: a document's layout in force is its newest, which only all of them tell
 			limit: 1000
 		}
 	});
@@ -112,40 +113,41 @@
 			)?.id
 	);
 	// the floor a sales line is priced against, read as the order stands: its region's newest on or before the order date
-	const bookRead = $derived(
-		header?.direction === 'sales' && header.currency && ctx.catalog?.pricing_floors
-			? ctx.query({
-					warehouses: {
-						where: { id: { in: header.warehouse ? [header.warehouse] : [] } },
-						fields: ['group_code'],
-						limit: 1
-					},
-					commercial_settings: {
-						where: { code: { eq: 'default' } },
-						fields: ['floor_rule'],
-						limit: 1
-					}
-				})
-			: null
-	);
+	const bookRead = $derived.by(() => {
+		if (header?.direction !== 'sales' || !header.currency || !ctx.catalog?.pricing_floors)
+			return null;
+		// fuselage-check:allow page-read-waterfall -- the book is of the order's warehouse region, which only the order read names
+		return ctx.query({
+			warehouses: {
+				where: { id: { in: header.warehouse ? [header.warehouse] : [] } },
+				fields: ['group_code'],
+				limit: 1
+			},
+			commercial_settings: {
+				where: { code: { eq: 'default' } },
+				fields: ['floor_rule'],
+				limit: 1
+			}
+		});
+	});
 	const groupCode = $derived(bookRead?.current?.warehouses.rows[0]?.group_code ?? null);
-	const floorRead = $derived(
-		header && groupCode !== null && selectedProductId && bookRead
-			? ctx.query({
-					pricing_floors: {
-						where: {
-							product: { eq: selectedProductId },
-							currency: { eq: header.currency },
-							group_code: { eq: groupCode },
-							effective_on: { lte: header.ordered_on }
-						},
-						fields: ['product', 'currency', 'group_code', 'effective_on', 'unit', 'floor_net'],
-						order_by: { effective_on: 'desc' },
-						limit: 1
-					}
-				})
-			: null
-	);
+	const floorRead = $derived.by(() => {
+		if (!header || groupCode === null || !selectedProductId || !bookRead) return null;
+		// fuselage-check:allow page-read-waterfall -- the floor in force is of the order's currency, date and warehouse region, which only those reads name
+		return ctx.query({
+			pricing_floors: {
+				where: {
+					product: { eq: selectedProductId },
+					currency: { eq: header.currency },
+					group_code: { eq: groupCode },
+					effective_on: { lte: header.ordered_on }
+				},
+				fields: ['product', 'currency', 'group_code', 'effective_on', 'unit', 'floor_net'],
+				order_by: { effective_on: 'desc' },
+				limit: 1
+			}
+		});
+	});
 	const book = $derived.by(() => {
 		const settings = bookRead?.current;
 		if (!settings) return null;

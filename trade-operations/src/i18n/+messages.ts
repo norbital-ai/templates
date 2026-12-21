@@ -285,6 +285,7 @@ export default messages({
 	'component.include_company_stamp': 'Include company stamp',
 	'component.select_one_order': 'Select one order.',
 	'component.document_unavailable': 'Document unavailable. Check the published template and order.',
+	'component.overlay_failed': 'This could not be opened. Refresh the page to try again.',
 	'component.poc': 'Contacts',
 	'models.transactions.fields.erp_id': 'Order reference',
 	'models.transactions.fields.items': 'Items',

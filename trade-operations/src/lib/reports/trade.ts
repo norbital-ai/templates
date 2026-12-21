@@ -25,15 +25,13 @@ export type TradeScope = TradeRange & {
 	readonly direction: TradeDirection;
 	readonly basis: TradeBasis;
 	/** Only the related parties, or all but them; `null` is everyone. */
-	readonly parties: { readonly only: boolean; readonly ids: readonly Id<'parties'>[] } | null;
+	readonly parties: 'related' | 'third' | null;
 };
 
+/** Of a party the workspace marks related: the database follows the party, so nothing is read first. */
+const related = { party: { is: { related_party: { eq: true } } } };
 const partiesWhere = ({ parties }: TradeScope) =>
-	parties === null
-		? {}
-		: parties.only
-			? { party: { in: parties.ids } }
-			: { not: { party: { in: parties.ids } } };
+	parties === null ? {} : parties === 'related' ? related : { not: related };
 /** The orders of a period: those Kingdee holds and has not voided. */
 export const ordersWhere = (scope: TradeScope) => ({
 	direction: { eq: scope.direction },

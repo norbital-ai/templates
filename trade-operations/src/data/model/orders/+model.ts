@@ -362,9 +362,11 @@ export default model('orders', {
 		// the Kingdee SO's FInterID, filterable: a sync reads only the orders a Kingdee window names
 		kingdee_fid: { kind: 'text', computed: 'json_text(kingdee, "fid")' }
 	},
+	// an order's owner shows by name in the order's own read: whoever reads an order reads its owner's name
 	outputs: {
 		default: {
 			fields: 'all',
+			owner: { fields: ['name'] },
 			party: { fields: 'all' },
 			ledger: { fields: ['name', 'active', 'status'] },
 			payment_terms: { fields: ['code', 'name', 'active'] },
@@ -384,6 +386,7 @@ export default model('orders', {
 		},
 		logistics: {
 			fields: logisticsOrder,
+			owner: { fields: ['name'] },
 			party: { fields: logisticsParty },
 			groups: { fields: logisticsOrderGroup },
 			lines: {

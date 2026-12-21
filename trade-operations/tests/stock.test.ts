@@ -19,6 +19,8 @@ const lot = (lot_number: string, on_hand: string, unit: string | null = 'kg') =>
 	on_hand,
 	unit
 });
+/** The test pack's second product, Kingdee item 301. */
+const KINGDEE_RESIN = fixtureId('products', '019b76dc-6168-7000-b506-247740f94219');
 const cost = (lot_number: string, unit_cost: string, unit = 'kg') => ({
 	lot_number,
 	unit_cost,
@@ -35,7 +37,7 @@ test('average inventory cost weights remaining lots and converts compatible mass
 	expect(averageLotCost(lots, costs, 'box')).toBeNull();
 });
 
-layer(shared(), { excludeTestServices: true })('stock availability per-region units', (it) => {
+layer(shared(), { excludeTestServices: true })('stock availability and lot costs', (it) => {
 	it.effect(
 		'stockAvailability computes unit compatibility per region and preserves product unit on zero-lot regions',
 		() =>
@@ -167,9 +169,8 @@ layer(shared(), { excludeTestServices: true })('stock availability per-region un
 				expect(product?.parts.lines.map(({ orderNumber }) => orderNumber)).toContain('POORD0001');
 			})
 	);
-});
 
-layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it) => {
+	// another product than the first test's, so neither reads the other's lots
 	it.effect(
 		'flags pricing floors below what the remaining lots cost, net of tax, and hides costs from sales',
 		() =>
@@ -180,7 +181,7 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 				yield* businessRows(t, 'stock_snapshots', [
 					{
 						external_code: 'kd-lot-1',
-						product_code: 'RESIN-A',
+						product_code: '301',
 						warehouse_code: 'WEST',
 						lot_number: 'KD-LOT-1',
 						unit: 'kg',
@@ -189,7 +190,7 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 					},
 					{
 						external_code: 'kd-lot-2',
-						product_code: 'RESIN-A',
+						product_code: '301',
 						warehouse_code: 'WEST',
 						lot_number: 'KD-LOT-2',
 						unit: 'kg',
@@ -206,7 +207,7 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 						observed_at: '2026-11-22T08:00:00Z',
 						entries: [
 							{
-								product_code: 'RESIN-A',
+								product_code: '301',
 								lot_number: 'KD-LOT-1',
 								unit: 'kg',
 								received_qty: '500',
@@ -214,7 +215,7 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 								received_on: '2026-10-01'
 							},
 							{
-								product_code: 'RESIN-A',
+								product_code: '301',
 								lot_number: 'KD-LOT-2',
 								unit: '吨',
 								received_qty: '1',
@@ -229,7 +230,7 @@ layer(shared(), { excludeTestServices: true })('purchase lot cost warnings', (it
 				);
 
 				// 1. Pricing floor warning resolves Kingdee purchase lot costs across kg and 吨
-				const floorLots = yield* admin.query(inventoryCostRead(PRODUCT));
+				const floorLots = yield* admin.query(inventoryCostRead(KINGDEE_RESIN));
 				const belowFloor = inventoryCost(
 					floorLots,
 					{

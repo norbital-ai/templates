@@ -40,7 +40,7 @@
 		type TradeDirection,
 		type TradeScope
 	} from '../../../lib/reports/trade.js';
-	import { stockAvailability } from '../../../lib/stock-availability.js';
+	import { stockProjection } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
@@ -61,7 +61,6 @@
 		period: TradePeriod;
 		on_change: (next: TradePeriod) => void;
 	} = $props();
-	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
 	const sales = $derived(direction === 'sales');
 	const bases = $derived(basesFor(ctx, direction));
@@ -70,26 +69,13 @@
 
 	// ── what is asked ──
 	let relation = $state<'all' | 'related' | 'third'>('all');
-	const related = $derived(
-		relation === 'all'
-			? null
-			: ctx.query({
-					parties: { where: { related_party: { eq: true } }, fields: ['name'], limit: 1000 }
-				})
-	);
-	const parties = $derived(
-		related === null
-			? null
-			: {
-					only: relation === 'related',
-					ids: related.current?.parties.rows.map(({ id }) => id) ?? []
-				}
-	);
-	const scope = $derived<TradeScope | null>(
-		related !== null && related.current === undefined
-			? null
-			: { direction, basis, from: held.from, to: addDays(held.until, -1), parties }
-	);
+	const scope = $derived<TradeScope>({
+		direction,
+		basis,
+		from: held.from,
+		to: addDays(held.until, -1),
+		parties: relation === 'all' ? null : relation
+	});
 	// how it is counted stays with the viewer; a single day has no course over time
 	const chosen = new PersistedState<typeof TradeView.Type>('trade:report-view', 'party', {
 		schema: TradeView
@@ -105,23 +91,21 @@
 		if (picked?.by === 'date') picked = null;
 		on_change(next);
 	};
-	const days = $derived(scope && tradeGroups(scope, 'date').live(ctx, scope));
+	const days = $derived(tradeGroups(scope, 'date').live(ctx, scope));
 	const groups = $derived(
-		scope && view !== 'lines' && view !== 'date' ? tradeGroups(scope, view).live(ctx, scope) : days
+		view !== 'lines' && view !== 'date' ? tradeGroups(scope, view).live(ctx, scope) : days
 	);
 	const billed = $derived(
-		scope?.basis === 'order' && ctx.catalog?.account_entries
-			? unpaidOfOrders.live(ctx, scope)
-			: null
+		scope.basis === 'order' && ctx.catalog?.account_entries ? unpaidOfOrders.live(ctx, scope) : null
 	);
 	const unpaid = (currency: string) => {
 		const left = billed?.current?.get(currency);
 		return left ? amount(left.amount, left.currency) : '—';
 	};
 	const uncosted = $derived(
-		sales && scope && scope.basis !== 'order' ? linesWithoutCost.live(ctx, scope) : null
+		sales && scope.basis !== 'order' ? linesWithoutCost.live(ctx, scope) : null
 	);
-	const failure = $derived((days?.error ?? groups?.error ?? related?.error)?.message ?? null);
+	const failure = $derived((days.error ?? groups.error)?.message ?? null);
 
 	// ── the figures above ──
 	const amount = (value: string | null | undefined, currency: string) =>
@@ -137,7 +121,7 @@
 		...(hasMargin ? [ctx.t('reports.trade.margin')] : [])
 	]);
 	const totals = $derived(
-		days?.current
+		days.current
 			? tradeTotals(days.current, ctx.locale).map((row) => {
 					const values = [
 						...(basis === 'order' ? [String(row.orders ?? '—')] : []),
@@ -188,7 +172,7 @@
 
 	// ── the rows ──
 	const rows = $derived(
-		groups?.current && view !== 'lines'
+		groups.current && view !== 'lines'
 			? shownGroups(groups.current, view, period.step, ctx.locale)
 			: null
 	);
@@ -199,10 +183,7 @@
 	const available = $derived(
 		new Map<string, { readonly unit: string; readonly quantity: string | null }>(
 			stockRead?.current
-				? stockAvailability(stockRead.current, {
-						today: day.today,
-						now: Date.parse(clock.now)
-					}).products.map((product) => [
+				? stockProjection(stockRead.current, { today: day.today }).products.map((product) => [
 						product.$id,
 						{
 							unit: displayUnit(product.unit, ctx.locale) || (product.unit ?? ''),
@@ -294,13 +275,12 @@
 				]
 			: [])
 	];
+	const monthOf = $derived(
+		new Intl.DateTimeFormat(ctx.locale, { year: 'numeric', month: 'short', timeZone: 'UTC' })
+	);
 	const dated = (on: string) =>
 		period.step === 'year'
-			? new Intl.DateTimeFormat(ctx.locale, {
-					year: 'numeric',
-					month: 'short',
-					timeZone: 'UTC'
-				}).format(new Date(`${on}T00:00:00Z`))
+			? monthOf.format(new Date(`${on}T00:00:00Z`))
 			: format({ kind: 'date' }, on, { locale: ctx.locale });
 	const main = $derived(rows?.[0]?.currency ?? null);
 	const course = $derived(
@@ -317,24 +297,20 @@
 			: null
 	);
 	const drilled = $derived(
-		scope && (dates ? { ...scope, from: dates.from, to: addDays(dates.until, -1) } : scope)
+		dates ? { ...scope, from: dates.from, to: addDays(dates.until, -1) } : scope
 	);
-	const ofOrders = $derived(
-		drilled && {
-			...ordersWhere(drilled),
-			...(named?.party ? { party: { eq: named.party } } : {}),
-			...(named?.product ? { lines: { some: { product: { eq: named.product } } } } : {}),
-			...(named?.by === 'staff' ? { owner_name: { eq: named.key } } : {})
-		}
-	);
-	const ofLines = $derived(
-		drilled && {
-			...linesWhere(drilled),
-			...(named?.party ? { party: { eq: named.party } } : {}),
-			...(named?.product ? { product: { eq: named.product } } : {}),
-			...(named?.by === 'staff' ? { order: { is: { owner_name: { eq: named.key } } } } : {})
-		}
-	);
+	const ofOrders = $derived({
+		...ordersWhere(drilled),
+		...(named?.party ? { party: { eq: named.party } } : {}),
+		...(named?.product ? { lines: { some: { product: { eq: named.product } } } } : {}),
+		...(named?.by === 'staff' ? { owner_name: { eq: named.key } } : {})
+	});
+	const ofLines = $derived({
+		...linesWhere(drilled),
+		...(named?.party ? { party: { eq: named.party } } : {}),
+		...(named?.product ? { product: { eq: named.product } } : {}),
+		...(named?.by === 'staff' ? { order: { is: { owner_name: { eq: named.key } } } } : {})
+	});
 
 	// ── the whole listing, as a file ──
 	const periodName = $derived(
@@ -346,7 +322,7 @@
 		new: false,
 		export: true,
 		actions:
-			scope?.basis === 'order'
+			scope.basis === 'order'
 				? [
 						{
 							icon: 'lucide:file-spreadsheet',
@@ -407,7 +383,7 @@
 	{:else if view !== 'lines'}{@render counted(view)}{/if}
 {/snippet}
 {#snippet linesTab()}
-	{#if basis === 'order' && ofOrders}
+	{#if basis === 'order'}
 		<Table
 			{ctx}
 			of="orders"
@@ -427,7 +403,7 @@
 			]}
 			{toolbar}
 		/>
-	{:else if ofLines}
+	{:else}
 		<Table
 			{ctx}
 			of="trade_lines"

@@ -1,7 +1,7 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { createHash } from 'node:crypto';
-import { expect, it } from '@effect/vitest';
-import { Effect } from 'effect';
+import { expect, it, layer } from '@effect/vitest';
+import { Effect, Layer } from 'effect';
 import type { DatabaseRequest } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
@@ -30,7 +30,7 @@ import {
 	SUPPLIER,
 	workspace
 } from './kit.js';
-import { kingdeeFixture } from './kingdee-fixture.js';
+import { kingdeeFixture, Ledger } from './kingdee-fixture.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 
 const held = (outcome: NativeActAnswer) => {
@@ -176,374 +176,391 @@ it.effect(
 		})
 );
 
-it.live(
-	'enforces user_profiles policies, validates Kingdee IDs, and resolves order sync from profile',
-	() =>
-		Effect.gen(function* () {
-			const fixture = kingdeeFixture();
-			const t = yield* workspace({ source: fixture.request });
-			const salesA = t.member(['sales'], { teams: ['sales'] });
-			const salesB = t.member(['sales'], { teams: ['sales'] });
-			const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-			const salesAId = fixtureId('sys_user', salesA.id);
-			const salesBId = fixtureId('sys_user', salesB.id);
-			const asA = yield* t.as(salesA);
-			const asB = yield* t.as(salesB);
-			const asManager = yield* t.as(manager);
-			const admin = yield* t.as(t.admin);
-			const instance = fixtureId('sys_integration', 'kingdee');
-
-			// Reject invalid non-numeric Kingdee ID even for a profile manager
-			expect(
-				yield* Effect.flip(
-					asManager.act({
-						'user_profiles.create': [
-							{ user_id: salesAId, name: 'Seller A', kingdee_employee_id: 'abc' }
-						]
-					})
-				)
-			).toMatchObject({ _tag: 'ActRefused' });
-
-			// Reject creating someone else's profile as sales
-			expect(
-				yield* Effect.flip(
-					asA.act({
-						'user_profiles.create': [
-							{ user_id: salesBId, name: 'Spoof B', kingdee_employee_id: '701' }
-						]
-					})
-				)
-			).toMatchObject({ _tag: 'ActRefused' });
-
-			// Self-service cannot claim an ERP identity when creating a profile.
-			expect(
-				yield* Effect.flip(
-					asA.act({
-						'user_profiles.create': [
-							{ user_id: salesAId, name: 'Seller A', kingdee_employee_id: '701' }
-						]
-					})
-				)
-			).toMatchObject({ _tag: 'ActRefused' });
-			// A seller may still maintain their own contact information.
-			const profileId = committed(
-				'user_profiles',
-				yield* asA.act({
-					'user_profiles.create': [
-						{
-							user_id: salesAId,
-							name: 'Seller A',
-							phone: '+65 9123 4567',
-							notes: 'Primary export desk'
-						}
-					]
-				})
-			);
-
-			expect(
-				yield* Effect.flip(
-					asA.act({
-						'user_profiles.update': [
-							{
-								target: yield* t.at('user_profiles', profileId),
-								set: { kingdee_employee_id: '701' }
-							}
-						]
-					})
-				)
-			).toMatchObject({ _tag: 'ActRefused' });
-			yield* asManager.act({
-				'user_profiles.update': [
-					{
-						target: yield* t.at('user_profiles', profileId),
-						set: {
-							kingdee_employee_id: '701',
-							kingdee_department_id: '601',
-							kingdee_biller_id: '1',
-							kingdee_customer_id: '101'
-						}
-					}
-				]
-			});
-			// Sales B cannot see or update Sales A's profile
-			expect((yield* asB.query({ user_profiles: {} })).user_profiles.rows).toHaveLength(0);
-			expect(
-				yield* Effect.flip(
-					asB.act({
-						'user_profiles.update': [
-							{ target: yield* t.at('user_profiles', profileId), set: { notes: 'Tampered' } }
-						]
-					})
-				)
-			).toMatchObject({ _tag: 'ActRefused' });
-
-			// Manager sees all profiles
-			expect((yield* asManager.query({ user_profiles: {} })).user_profiles.rows).toHaveLength(1);
-
-			// order push resolves the owner from user_profiles
-			yield* admin.act({
-				'sys_integration.update': [
-					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
-				]
-			});
-			yield* t.pull('parties');
-			yield* t.pull('products');
-			yield* t.pull('settlements');
-			const party = firstRow(
-				(yield* admin.query({
-					parties: { where: { source: { eq: instance }, external_code: { eq: '101' } } }
-				})).parties.rows
-			);
-			const product = firstRow(
-				(yield* admin.query({
-					products: { where: { source: { eq: instance }, external_code: { eq: '301' } } }
-				})).products.rows
-			);
-			const created = yield* asA.act({
-				'orders.create': [
-					{
-						contract_remarks: 'Profile-bound SO',
-						direction: 'sales',
-						party: party.id,
-						currency: 'CNY',
-						payment_terms: PROBE_NET30
-					}
-				]
-			});
-			if (created.kind !== 'pending_approval') throw new Error(JSON.stringify(created));
-			yield* asManager.approvals.decide(created.request_id, { decision: 'approve' });
-			const order = firstRow(
-				(yield* asA.query({
-					orders: { where: { contract_remarks: { eq: 'Profile-bound SO' } }, limit: 1 }
-				})).orders.rows
-			).id;
-			const lineReq = held(
-				yield* asA.act({
-					'order_lines.create': [
-						{
-							order,
-							product: product.id,
-							quantity: '10',
-							unit_price: '5',
-							discount_pct: '0',
-							tax_rate: '13'
-						}
-					]
-				})
-			);
-			yield* asManager.approvals.decide(lineReq, { decision: 'approve' });
-			yield* confirm(t, order);
-			yield* t.deliver();
-			expect(fixture.submissions.size).toBe(1);
-			const sub = [...fixture.submissions.values()][0];
-			expect(sub?.header).toMatchObject({ FEmpID: '701', FDeptID: '601', FBillerID: '1' });
-
-			// reading Kingdee orders back resolves the owner via user_profiles
-			yield* t.pull('orders');
-		})
-);
-
-it.live(
-	'supports partner extra profile fields surviving Kingdee re-sync and permanent credit release Msg 229 surfacing',
-	() =>
-		Effect.gen(function* () {
-			const fixture = kingdeeFixture();
-			const creditWrites: { party: string; amount: string; days: string }[] = [];
-			let denyCreditWrite = false;
-			const t = yield* workspace({
-				source: (op) => {
-					if (
-						op.op === 'call' &&
-						String(op.arguments.stmt).includes('kingdee-credit-limit-write')
-					) {
-						expect(op.arguments.stmt).toBe(writeCreditLimitSql);
-						if (denyCreditWrite) {
-							return Effect.succeed({
-								rows: [
-									{
-										status: 'denied',
-										detail:
-											'Msg 229: SELECT/INSERT/UPDATE permission was denied on dbo.ICCreditObject',
-										customer_id: '',
-										credit_limit: '',
-										credit_days: 0
-									}
-								]
-							});
-						}
-						const party = String(op.arguments.party);
-						const amount = String(op.arguments.amount);
-						const days = String(op.arguments.credit_days);
-						creditWrites.push({ party, amount, days });
+/** What the shared ledger did with the credit limits written to `ICCreditObject`, and whether it now denies them. */
+const creditLimits: {
+	deny: boolean;
+	readonly writes: { party: string; amount: string; days: string }[];
+} = { deny: false, writes: [] };
+// one scripted ledger for both Kingdee tests: the first reads only its own members, profile and order; the second
+// configures the ledger to write credit limits, so it runs last
+const credit = Layer.effect(
+	Ledger,
+	Effect.gen(function* () {
+		const fixture = kingdeeFixture();
+		const t = yield* workspace({
+			source: (op) => {
+				if (op.op === 'call' && String(op.arguments.stmt).includes('kingdee-credit-limit-write')) {
+					expect(op.arguments.stmt).toBe(writeCreditLimitSql);
+					if (creditLimits.deny) {
 						return Effect.succeed({
 							rows: [
 								{
-									status: 'ok',
-									detail: '',
-									customer_id: party,
-									credit_limit: amount || '0',
-									credit_days: days || '0'
+									status: 'denied',
+									detail:
+										'Msg 229: SELECT/INSERT/UPDATE permission was denied on dbo.ICCreditObject',
+									customer_id: '',
+									credit_limit: '',
+									credit_days: 0
 								}
 							]
 						});
 					}
-					return fixture.request(op);
+					const party = String(op.arguments.party);
+					const amount = String(op.arguments.amount);
+					const days = String(op.arguments.credit_days);
+					creditLimits.writes.push({ party, amount, days });
+					return Effect.succeed({
+						rows: [
+							{
+								status: 'ok',
+								detail: '',
+								customer_id: party,
+								credit_limit: amount || '0',
+								credit_days: days || '0'
+							}
+						]
+					});
 				}
-			});
-			const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-			const crc = t.member(['crc'], { teams: ['crc'] });
-			const asManager = yield* t.as(manager);
-			const asCrc = yield* t.as(crc);
-			const admin = yield* t.as(t.admin);
-			const instance = fixtureId('sys_integration', 'kingdee');
-			const cfg = fixture.configuration();
-			yield* admin.act({
-				'sys_integration.update': [
-					{
-						target: { id: instance },
-						set: { configuration: { ...cfg, directWriteCreditLimit: true } }
-					}
-				]
-			});
-			yield* t.pull('parties');
-			const customer = firstRow(
-				(yield* admin.query({
-					parties: { where: { source: { eq: instance }, external_code: { eq: '101' } } }
-				})).parties.rows
-			);
-
-			// Direct local profile edits by Manager without approval, surviving Kingdee re-sync
-			committed(
-				'parties',
-				yield* asManager.act({
-					'parties.update': [
-						{
-							target: yield* t.at('parties', customer.id),
-							set: {
-								tax_id: '91310000SYNTH001X',
-								bank_name: 'Bank of China',
-								bank_account: '6222000100020003',
-								profile_notes: 'Key synthetic customer'
-							}
-						}
-					]
-				})
-			);
-			yield* t.pull('parties');
-			const afterPull = firstRow(
-				(yield* admin.query({ parties: { where: { id: { eq: customer.id } } } })).parties.rows
-			);
-			expect(afterPull).toMatchObject({
-				tax_id: '91310000SYNTH001X',
-				bank_name: 'Bank of China',
-				profile_notes: 'Key synthetic customer'
-			});
-
-			// Seed two blocked credit releases: one approved permanently via dual approval, one hitting Msg 229
-			yield* t.syncs.write('credit_releases.sync.kingdee', [
-				{
-					external_code: 'do:8001:1',
-					source: instance,
-					delivery_fid: '8001',
-					source_oper_date: '0x0000000000000001',
-					bill_number: 'XOUT-8001',
-					party: customer.id,
-					currency: 'CNY',
-					source_status: 'blocked',
-					credit_limit: '100000.00',
-					credit_days: 30,
-					credit_used: '120000.00',
-					over_limit: '20000.00',
-					observed_at: '2026-10-15T04:00:00.000Z'
-				},
-				{
-					external_code: 'do:8002:1',
-					source: instance,
-					delivery_fid: '8002',
-					source_oper_date: '0x0000000000000001',
-					bill_number: 'XOUT-8002',
-					party: customer.id,
-					currency: 'CNY',
-					source_status: 'blocked',
-					credit_limit: '100000.00',
-					credit_days: 30,
-					credit_used: '150000.00',
-					over_limit: '50000.00',
-					observed_at: '2026-10-15T04:00:00.000Z'
-				}
-			]);
-			const releases = (yield* admin.query({
-				credit_releases: { where: { source: { eq: instance } } }
-			})).credit_releases.rows;
-			const firstRelease = releases.find((r) => r.bill_number === 'XOUT-8001');
-			const secondRelease = releases.find((r) => r.bill_number === 'XOUT-8002');
-			if (!firstRelease || !secondRelease) throw new Error('Expected seeded credit releases');
-
-			// Manager proposes permanent cap raise on credit release -> held for Finance approval -> synced to ICCreditObject
-			const raiseReq = held(
-				yield* asManager.act({
-					'credit_releases.update': [
-						{
-							target: yield* t.at('credit_releases', firstRelease.id),
-							set: {
-								approval_status: 'approved',
-								route: 'permanent',
-								proposed_limit: '250000.00',
-								reason: 'Customer volume grew'
-							}
-						}
-					]
-				})
-			);
-			yield* asCrc.approvals.decide(raiseReq, { decision: 'approve' });
-			yield* t.deliver();
-			expect(creditWrites).toEqual([{ party: '101', amount: '250000.00', days: '' }]);
-
-			// Editing non-credit profile fields never touches ICCreditObject
-			committed(
-				'parties',
-				yield* asManager.act({
-					'parties.update': [
-						{
-							target: yield* t.at('parties', customer.id),
-							set: { tax_id: '91310000SYNTH002Y', profile_notes: 'Updated notes only' }
-						}
-					]
-				})
-			);
-			yield* t.deliver();
-			expect(creditWrites).toHaveLength(1);
-
-			// When DBA hasn't granted ICCreditObject, Msg 229 surfaces clearly on credit_releases.$sync.kingdee
-			denyCreditWrite = true;
-			committed(
-				'credit_releases',
-				yield* admin.act({
-					'credit_releases.update': [
-						{
-							target: yield* t.at('credit_releases', secondRelease.id),
-							set: {
-								approval_status: 'approved',
-								route: 'permanent',
-								proposed_limit: '300000.00',
-								reason: 'Test Msg 229'
-							}
-						}
-					]
-				})
-			);
-			yield* t.deliver();
-			const failedRelease = firstRow(
-				(yield* admin.query({
-					credit_releases: { where: { id: { eq: secondRelease.id } } }
-				})).credit_releases.rows
-			);
-			expect(failedRelease.$sync?.kingdee?.status).toBe('failed');
-			expect(failedRelease.$sync?.kingdee?.message).toContain(
-				'GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject'
-			);
-		})
+				return fixture.request(op);
+			}
+		});
+		return { t, fixture };
+	})
 );
+
+layer(credit, { excludeTestServices: true })('profiles and credit releases', (test) => {
+	test.effect(
+		'enforces user_profiles policies, validates Kingdee IDs, and resolves order sync from profile',
+		() =>
+			Effect.gen(function* () {
+				const { t, fixture } = yield* Ledger;
+				const submitted = fixture.submissions.size;
+				const salesA = t.member(['sales'], { teams: ['sales'] });
+				const salesB = t.member(['sales'], { teams: ['sales'] });
+				const manager = t.member(['manager'], { teams: ['commercial_managers'] });
+				const salesAId = fixtureId('sys_user', salesA.id);
+				const salesBId = fixtureId('sys_user', salesB.id);
+				const asA = yield* t.as(salesA);
+				const asB = yield* t.as(salesB);
+				const asManager = yield* t.as(manager);
+				const admin = yield* t.as(t.admin);
+				const instance = fixtureId('sys_integration', 'kingdee');
+				const profiles = (yield* asManager.query({ user_profiles: {} })).user_profiles.rows.length;
+
+				// Reject invalid non-numeric Kingdee ID even for a profile manager
+				expect(
+					yield* Effect.flip(
+						asManager.act({
+							'user_profiles.create': [
+								{ user_id: salesAId, name: 'Seller A', kingdee_employee_id: 'abc' }
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused' });
+
+				// Reject creating someone else's profile as sales
+				expect(
+					yield* Effect.flip(
+						asA.act({
+							'user_profiles.create': [
+								{ user_id: salesBId, name: 'Spoof B', kingdee_employee_id: '701' }
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused' });
+
+				// Self-service cannot claim an ERP identity when creating a profile.
+				expect(
+					yield* Effect.flip(
+						asA.act({
+							'user_profiles.create': [
+								{ user_id: salesAId, name: 'Seller A', kingdee_employee_id: '701' }
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused' });
+				// A seller may still maintain their own contact information.
+				const profileId = committed(
+					'user_profiles',
+					yield* asA.act({
+						'user_profiles.create': [
+							{
+								user_id: salesAId,
+								name: 'Seller A',
+								phone: '+65 9123 4567',
+								notes: 'Primary export desk'
+							}
+						]
+					})
+				);
+
+				expect(
+					yield* Effect.flip(
+						asA.act({
+							'user_profiles.update': [
+								{
+									target: yield* t.at('user_profiles', profileId),
+									set: { kingdee_employee_id: '701' }
+								}
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused' });
+				yield* asManager.act({
+					'user_profiles.update': [
+						{
+							target: yield* t.at('user_profiles', profileId),
+							set: {
+								kingdee_employee_id: '701',
+								kingdee_department_id: '601',
+								kingdee_biller_id: '1',
+								kingdee_customer_id: '101'
+							}
+						}
+					]
+				});
+				// Sales B cannot see or update Sales A's profile
+				expect((yield* asB.query({ user_profiles: {} })).user_profiles.rows).toHaveLength(0);
+				expect(
+					yield* Effect.flip(
+						asB.act({
+							'user_profiles.update': [
+								{ target: yield* t.at('user_profiles', profileId), set: { notes: 'Tampered' } }
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused' });
+
+				// Manager sees all profiles
+				expect((yield* asManager.query({ user_profiles: {} })).user_profiles.rows).toHaveLength(
+					profiles + 1
+				);
+
+				// order push resolves the owner from user_profiles
+				yield* admin.act({
+					'sys_integration.update': [
+						{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+					]
+				});
+				yield* t.pull('parties');
+				yield* t.pull('products');
+				yield* t.pull('settlements');
+				const party = firstRow(
+					(yield* admin.query({
+						parties: { where: { source: { eq: instance }, external_code: { eq: '101' } } }
+					})).parties.rows
+				);
+				const product = firstRow(
+					(yield* admin.query({
+						products: { where: { source: { eq: instance }, external_code: { eq: '301' } } }
+					})).products.rows
+				);
+				const created = yield* asA.act({
+					'orders.create': [
+						{
+							contract_remarks: 'Profile-bound SO',
+							direction: 'sales',
+							party: party.id,
+							currency: 'CNY',
+							payment_terms: PROBE_NET30
+						}
+					]
+				});
+				if (created.kind !== 'pending_approval') throw new Error(JSON.stringify(created));
+				yield* asManager.approvals.decide(created.request_id, { decision: 'approve' });
+				const order = firstRow(
+					(yield* asA.query({
+						orders: { where: { contract_remarks: { eq: 'Profile-bound SO' } }, limit: 1 }
+					})).orders.rows
+				).id;
+				const lineReq = held(
+					yield* asA.act({
+						'order_lines.create': [
+							{
+								order,
+								product: product.id,
+								quantity: '10',
+								unit_price: '5',
+								discount_pct: '0',
+								tax_rate: '13'
+							}
+						]
+					})
+				);
+				yield* asManager.approvals.decide(lineReq, { decision: 'approve' });
+				yield* confirm(t, order);
+				yield* t.deliver();
+				expect(fixture.submissions.size).toBe(submitted + 1);
+				const sub = [...fixture.submissions.values()][submitted];
+				expect(sub?.header).toMatchObject({ FEmpID: '701', FDeptID: '601', FBillerID: '1' });
+
+				// reading Kingdee orders back resolves the owner via user_profiles
+				yield* t.pull('orders');
+			})
+	);
+
+	test.effect(
+		'supports partner extra profile fields surviving Kingdee re-sync and permanent credit release Msg 229 surfacing',
+		() =>
+			Effect.gen(function* () {
+				const { t, fixture } = yield* Ledger;
+				const written = creditLimits.writes.length;
+				const creditWrites = () => creditLimits.writes.slice(written);
+				const manager = t.member(['manager'], { teams: ['commercial_managers'] });
+				const crc = t.member(['crc'], { teams: ['crc'] });
+				const asManager = yield* t.as(manager);
+				const asCrc = yield* t.as(crc);
+				const admin = yield* t.as(t.admin);
+				const instance = fixtureId('sys_integration', 'kingdee');
+				const cfg = fixture.configuration();
+				yield* admin.act({
+					'sys_integration.update': [
+						{
+							target: { id: instance },
+							set: { configuration: { ...cfg, directWriteCreditLimit: true } }
+						}
+					]
+				});
+				yield* t.pull('parties');
+				const customer = firstRow(
+					(yield* admin.query({
+						parties: { where: { source: { eq: instance }, external_code: { eq: '101' } } }
+					})).parties.rows
+				);
+
+				// Direct local profile edits by Manager without approval, surviving Kingdee re-sync
+				committed(
+					'parties',
+					yield* asManager.act({
+						'parties.update': [
+							{
+								target: yield* t.at('parties', customer.id),
+								set: {
+									tax_id: '91310000SYNTH001X',
+									bank_name: 'Bank of China',
+									bank_account: '6222000100020003',
+									profile_notes: 'Key synthetic customer'
+								}
+							}
+						]
+					})
+				);
+				yield* t.pull('parties');
+				const afterPull = firstRow(
+					(yield* admin.query({ parties: { where: { id: { eq: customer.id } } } })).parties.rows
+				);
+				expect(afterPull).toMatchObject({
+					tax_id: '91310000SYNTH001X',
+					bank_name: 'Bank of China',
+					profile_notes: 'Key synthetic customer'
+				});
+
+				// Seed two blocked credit releases: one approved permanently via dual approval, one hitting Msg 229
+				yield* t.syncs.write('credit_releases.sync.kingdee', [
+					{
+						external_code: 'do:8001:1',
+						source: instance,
+						delivery_fid: '8001',
+						source_oper_date: '0x0000000000000001',
+						bill_number: 'XOUT-8001',
+						party: customer.id,
+						currency: 'CNY',
+						source_status: 'blocked',
+						credit_limit: '100000.00',
+						credit_days: 30,
+						credit_used: '120000.00',
+						over_limit: '20000.00',
+						observed_at: '2026-10-15T04:00:00.000Z'
+					},
+					{
+						external_code: 'do:8002:1',
+						source: instance,
+						delivery_fid: '8002',
+						source_oper_date: '0x0000000000000001',
+						bill_number: 'XOUT-8002',
+						party: customer.id,
+						currency: 'CNY',
+						source_status: 'blocked',
+						credit_limit: '100000.00',
+						credit_days: 30,
+						credit_used: '150000.00',
+						over_limit: '50000.00',
+						observed_at: '2026-10-15T04:00:00.000Z'
+					}
+				]);
+				const releases = (yield* admin.query({
+					credit_releases: { where: { source: { eq: instance } } }
+				})).credit_releases.rows;
+				const firstRelease = releases.find((r) => r.bill_number === 'XOUT-8001');
+				const secondRelease = releases.find((r) => r.bill_number === 'XOUT-8002');
+				if (!firstRelease || !secondRelease) throw new Error('Expected seeded credit releases');
+
+				// Manager proposes permanent cap raise on credit release -> held for Finance approval -> synced to ICCreditObject
+				const raiseReq = held(
+					yield* asManager.act({
+						'credit_releases.update': [
+							{
+								target: yield* t.at('credit_releases', firstRelease.id),
+								set: {
+									approval_status: 'approved',
+									route: 'permanent',
+									proposed_limit: '250000.00',
+									reason: 'Customer volume grew'
+								}
+							}
+						]
+					})
+				);
+				yield* asCrc.approvals.decide(raiseReq, { decision: 'approve' });
+				yield* t.deliver();
+				expect(creditWrites()).toEqual([{ party: '101', amount: '250000.00', days: '' }]);
+
+				// Editing non-credit profile fields never touches ICCreditObject
+				committed(
+					'parties',
+					yield* asManager.act({
+						'parties.update': [
+							{
+								target: yield* t.at('parties', customer.id),
+								set: { tax_id: '91310000SYNTH002Y', profile_notes: 'Updated notes only' }
+							}
+						]
+					})
+				);
+				yield* t.deliver();
+				expect(creditWrites()).toHaveLength(1);
+
+				// When DBA hasn't granted ICCreditObject, Msg 229 surfaces clearly on credit_releases.$sync.kingdee
+				creditLimits.deny = true;
+				committed(
+					'credit_releases',
+					yield* admin.act({
+						'credit_releases.update': [
+							{
+								target: yield* t.at('credit_releases', secondRelease.id),
+								set: {
+									approval_status: 'approved',
+									route: 'permanent',
+									proposed_limit: '300000.00',
+									reason: 'Test Msg 229'
+								}
+							}
+						]
+					})
+				);
+				yield* t.deliver();
+				const failedRelease = firstRow(
+					(yield* admin.query({
+						credit_releases: { where: { id: { eq: secondRelease.id } } }
+					})).credit_releases.rows
+				);
+				expect(failedRelease.$sync?.kingdee?.status).toBe('failed');
+				expect(failedRelease.$sync?.kingdee?.message).toContain(
+					'GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject'
+				);
+			})
+	);
+});
 
 it('evaluateSalesLineFloor classifies met/below/missing and tolerates partial numeric input', () => {
 	const prod1 = fixtureId('products', 'prod-1');

@@ -41,6 +41,7 @@
 							locale: { eq: view.record.locale },
 							status: { eq: 'draft' }
 						},
+						fields: ['version'],
 						limit: 100
 					}
 				})

@@ -9,10 +9,10 @@ import {
 	floorFor,
 	floorNetInUnit,
 	price,
-	numeric,
 	quoteBelowFloor,
 	scopedFloors
 } from '../../../../lib/commercial.js';
+import { fixedDecimal } from '../../../../lib/purchase-listing.js';
 import {
 	printValueKind,
 	orderedPrintValues,
@@ -315,12 +315,7 @@ const priced = Effect.fnUntraced(function* (
 				field: 'unit_price'
 			});
 		const amounts = price(order, { quantity, unit_price, discount_pct, tax_rate });
-		const money = (amount: BigDecimal.BigDecimal) =>
-			new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: amount.scale,
-				maximumFractionDigits: amount.scale
-			}).format(numeric(BigDecimal.format(amount)));
+		const money = (amount: BigDecimal.BigDecimal) => fixedDecimal(amount, amount.scale);
 		out.push({
 			source_entry_id,
 			quantity,

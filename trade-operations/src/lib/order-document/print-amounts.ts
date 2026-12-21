@@ -51,8 +51,14 @@ const centsUngrouped = new Intl.NumberFormat('en', {
 	minimumFractionDigits: 2,
 	maximumFractionDigits: 2
 });
+/** At least two places, and every further place written. */
+const centsOrMore = new Intl.NumberFormat('en', {
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 100
+});
 
 export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
+	// fuselage-check:allow intl-per-call -- once per printed document: its places follow its currency
 	const money = new Intl.NumberFormat('en', {
 		minimumFractionDigits: currencyDigits(seal.currency),
 		maximumFractionDigits: 100
@@ -113,16 +119,16 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 				perTonne === null ? null : BigDecimal.multiply(gross, BigDecimal.fromNumberUnsafe(perTonne))
 		};
 	});
+	// fuselage-check:allow intl-per-call -- once per printed document, in its currency
+	const symbol = new Intl.NumberFormat('en', {
+		style: 'currency',
+		currency: seal.currency,
+		currencyDisplay: 'narrowSymbol'
+	});
 	return {
 		fields: {
 			currency_symbol:
-				new Intl.NumberFormat('en', {
-					style: 'currency',
-					currency: seal.currency,
-					currencyDisplay: 'narrowSymbol'
-				})
-					.formatToParts(0)
-					.find((part) => part.type === 'currency')?.value ?? seal.currency,
+				symbol.formatToParts(0).find((part) => part.type === 'currency')?.value ?? seal.currency,
 			quantity_grouped:
 				lines.length && new Set(lines.map(({ exportUnit }) => exportUnit)).size === 1
 					? exact.format(
@@ -178,10 +184,7 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 				tax_rate_display: centsUngrouped.format(numeric(line.tax_rate)),
 				quantity_grouped: exact.format(numeric(line.quantity)),
 				unit_export: exportUnit,
-				unit_price_grouped: new Intl.NumberFormat('en', {
-					minimumFractionDigits: 2,
-					maximumFractionDigits: 100
-				}).format(numeric(line.unit_price)),
+				unit_price_grouped: centsOrMore.format(numeric(line.unit_price)),
 				quantity_tonnes: quantity ? tonnesText.format(numeric(BigDecimal.format(quantity))) : '',
 				gross_unit_price: centsUngrouped.format(
 					numeric(BigDecimal.format(BigDecimal.scale(BigDecimal.round(gross, { scale: 2 }), 2)))

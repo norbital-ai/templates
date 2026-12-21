@@ -85,9 +85,8 @@ const digitsCache = new Map<string, number>();
 export function currencyDigits(currency: string): number {
 	const cached = digitsCache.get(currency);
 	if (cached !== undefined) return cached;
-	const digits =
-		new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
-			.maximumFractionDigits ?? 2;
+	const formatter = new Intl.NumberFormat('en', { style: 'currency', currency });
+	const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
 	digitsCache.set(currency, digits);
 	return digits;
 }

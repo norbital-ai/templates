@@ -19,7 +19,7 @@ import {
 	type DatabaseResult,
 	type Json
 } from '@norbital-ai/fuselage';
-import { numeric } from '../../lib/commercial.js';
+import { fixedDecimal } from '../../lib/purchase-listing.js';
 import type { SourceProjection as Projection } from './sql.js';
 import {
 	relations,
@@ -74,11 +74,7 @@ const isCurrency = (code: string): code is CurrencyCode =>
 	/^[A-Z]{3}$/.test(code) && Intl.supportedValuesOf('currency').includes(code);
 /** A decimal as plain text with every digit of its scale, as Kingdee's decimal columns take it. */
 export const formatDecimal = (value: BigDecimal.BigDecimal) =>
-	new Intl.NumberFormat('en', {
-		useGrouping: false,
-		minimumFractionDigits: Math.max(0, value.scale),
-		maximumFractionDigits: Math.max(0, value.scale)
-	}).format(numeric(BigDecimal.format(value)));
+	fixedDecimal(value, Math.max(0, value.scale));
 /** A calendar day `YYYY-MM-DD`; anything else throws. */
 export function PlainDate(text: string): FuselagePlainDate {
 	if (

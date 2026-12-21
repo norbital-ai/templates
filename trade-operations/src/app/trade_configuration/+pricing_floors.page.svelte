@@ -140,9 +140,11 @@
 	const month = $derived(
 		chosenMonth ?? (months.includes(currentMonth) ? currentMonth : (months[0] ?? currentMonth))
 	);
-	const book = $derived(
-		group !== null && currency !== null ? ctx.query(priceBookRead(group, currency, month)) : null
-	);
+	const book = $derived.by(() => {
+		if (group === null || currency === null) return null;
+		// fuselage-check:allow page-read-waterfall -- the book opens on the region and currency that hold the most prices, which only the catalog tells
+		return ctx.query(priceBookRead(group, currency, month));
+	});
 	const days = $derived(monthDays(month));
 	const weekday = $derived(
 		new Intl.DateTimeFormat(ctx.locale, { weekday: 'narrow', timeZone: 'UTC' })

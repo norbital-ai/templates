@@ -1,11 +1,54 @@
 import { fixtureId } from './test-runtime.js';
 import { Effect, Exit } from 'effect';
-import { expect, it, layer } from '@effect/vitest';
+import { expect, layer } from '@effect/vitest';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { direct } from './synced-kit.js';
-import { committed, SETTINGS, shared, Trade, workspace } from './kit.js';
+import { committed, SETTINGS, shared, Trade } from './kit.js';
 import { sourceFixture } from './source-fixture.js';
-layer(shared(), { excludeTestServices: true })('configuration', (test) => {
+const metadata = sourceFixture(() => ({}));
+/** The `SELECT TOP 0` probes the ledger was asked, and whether it lets them read the stock. */
+const probes: { readonly reads: string[]; canReadStock: boolean } = {
+	reads: [],
+	canReadStock: false
+};
+// the pairing test reads the ledger as the kit configures it, so it runs before the connection is changed
+layer(
+	shared({
+		source: (operation) => {
+			const statement = operation.op === 'call' ? operation.arguments.stmt : undefined;
+			// the documents and payments are asked of a month with none
+			if (typeof statement === 'string' && /kingdee-(?:documents|payments) /.test(statement))
+				return Effect.succeed({ rows: [] });
+			if (typeof statement !== 'string' || !statement.startsWith('SELECT TOP 0 '))
+				return metadata(operation);
+			probes.reads.push(statement);
+			return !probes.canReadStock && statement.includes('[dbo].[ICInventory]')
+				? Effect.fail(new FacilityFailure({ kind: 'upstream', message: 'SELECT denied' }))
+				: Effect.succeed({ rows: [] });
+		}
+	}),
+	{ excludeTestServices: true }
+)('configuration', (test) => {
+	test.effect(
+		'Kingdee pairing checks SELECT access on every configured master, contact, settlement and stock projection',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const probed = probes.reads.length;
+				const reads = () => probes.reads.slice(probed);
+				const testConnection = () => t.syncs.test('kingdee');
+				expect(Exit.isFailure(yield* Effect.exit(testConnection()))).toBe(true);
+				expect(reads()).toHaveLength(4);
+				expect(reads().at(-1)).toContain('[dbo].[ICInventory]');
+				probes.canReadStock = true;
+				yield* testConnection();
+				// the masters' contacts, the settlement methods and the packaging list are probed too
+				expect(reads()).toHaveLength(11);
+				expect(reads().at(-3)).toContain('FContact');
+				expect(reads().at(-2)).toContain('[dbo].[t_Settle]');
+				expect(reads().at(-1)).toContain('[packagings]');
+			})
+	);
 	test.effect(
 		'configuration edits the authoritative settings without creating ignored alternatives',
 		() =>
@@ -83,38 +126,3 @@ layer(shared(), { excludeTestServices: true })('configuration', (test) => {
 		})
 	);
 });
-
-it.effect(
-	'Kingdee pairing checks SELECT access on every configured master, contact, settlement and stock projection',
-	() =>
-		Effect.gen(function* () {
-			const metadata = sourceFixture(() => ({}));
-			const reads: string[] = [];
-			let canReadStock = false;
-			const t = yield* workspace({
-				source: (operation) => {
-					const statement = operation.op === 'call' ? operation.arguments.stmt : undefined;
-					// the documents and payments are asked of a month with none
-					if (typeof statement === 'string' && /kingdee-(?:documents|payments) /.test(statement))
-						return Effect.succeed({ rows: [] });
-					if (typeof statement !== 'string' || !statement.startsWith('SELECT TOP 0 '))
-						return metadata(operation);
-					reads.push(statement);
-					return !canReadStock && statement.includes('[dbo].[ICInventory]')
-						? Effect.fail(new FacilityFailure({ kind: 'upstream', message: 'SELECT denied' }))
-						: Effect.succeed({ rows: [] });
-				}
-			});
-			const testConnection = () => t.syncs.test('kingdee');
-			expect(Exit.isFailure(yield* Effect.exit(testConnection()))).toBe(true);
-			expect(reads).toHaveLength(4);
-			expect(reads.at(-1)).toContain('[dbo].[ICInventory]');
-			canReadStock = true;
-			yield* testConnection();
-			// the masters' contacts, the settlement methods and the packaging list are probed too
-			expect(reads).toHaveLength(11);
-			expect(reads.at(-3)).toContain('FContact');
-			expect(reads.at(-2)).toContain('[dbo].[t_Settle]');
-			expect(reads.at(-1)).toContain('[packagings]');
-		})
-);

@@ -30,27 +30,32 @@ export const stock = (t: T, on_hand: string, warehouse_code = 'WEST') =>
 			params: [JSON.stringify({ [feeds.stock]: t.clock.now(), [feeds.commitments]: t.clock.now() })]
 		});
 	});
-/** A warehouse of another region. */
-export const east = (t: T) =>
+/**
+ * The one warehouse of a region of its own, by its code: a test that shares its workspace counts there only its own
+ * goods. Its stock is `stock(t, on_hand, code)`.
+ */
+export const region = (t: T, code: string, name = code) =>
 	Effect.gen(function* () {
 		yield* businessRows(t, 'warehouses', [
 			{
-				external_code: 'EAST',
-				source_number: 'WH-EAST',
-				name: 'East warehouse',
-				group_code: 'EAST',
-				group_name: 'East region',
+				external_code: code,
+				source_number: `WH-${code}`,
+				name: `${name} warehouse`,
+				group_code: code,
+				group_name: `${name} region`,
 				active: true,
 				source_updated_at: '2026-10-09T00:00:00Z'
 			}
 		]);
 		const { warehouses } = yield* (yield* t.as(t.admin)).query({
-			warehouses: { where: { external_code: { eq: 'EAST' } }, fields: ['id'], limit: 1 }
+			warehouses: { where: { external_code: { eq: code } }, fields: ['id'], limit: 1 }
 		});
 		const [found] = warehouses.rows;
-		if (!found) throw new Error('Expected the east warehouse');
+		if (!found) throw new Error(`Expected the ${code} warehouse`);
 		return found.id;
 	});
+/** A warehouse of another region. */
+export const east = (t: T) => region(t, 'EAST', 'East');
 /** An order of one batch holding one line. */
 export const orderOf = (
 	quantity: string,

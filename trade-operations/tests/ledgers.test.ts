@@ -1,28 +1,12 @@
 import { fixtureId, firstRow } from './test-runtime.js';
 import { Context, Effect, Exit, Layer, Schema } from 'effect';
-import { expect, it, layer } from '@effect/vitest';
+import { expect, layer } from '@effect/vitest';
 import { DatabaseRequest, type DatabaseResult } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { committed, workspace, PROBE_NET30 } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 
 import { kingdeeIntegrationRead } from '../src/integration/kingdee/connection-status.js';
-
-it.live('includes ledgers beyond the first twenty in the health check', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace();
-		const admin = yield* t.as(t.admin);
-		yield* admin.act({
-			'sys_integration.create': Array.from({ length: 21 }, (_, index) => ({
-				integration: 'kingdee',
-				name: `Ledger ${index}`
-			}))
-		});
-		const { sys_integration } = yield* admin.query(kingdeeIntegrationRead);
-		expect(sys_integration.rows).toHaveLength(22);
-		expect(sys_integration.next).toBeNull();
-	})
-);
 
 const first = fixtureId('sys_integration', 'kingdee');
 type Source = (request: DatabaseRequest) => Effect.Effect<DatabaseResult, FacilityFailure>;
@@ -254,6 +238,24 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 						}
 					]);
 				})
+		);
+
+		// twenty-one more ledgers, each without a link: last, so no other test reads or runs them
+		test.effect('includes ledgers beyond the first twenty in the health check', () =>
+			Effect.gen(function* () {
+				const { t } = yield* Ledgers;
+				const admin = yield* t.as(t.admin);
+				const before = (yield* admin.query(kingdeeIntegrationRead)).sys_integration.rows.length;
+				yield* admin.act({
+					'sys_integration.create': Array.from({ length: 21 }, (_, index) => ({
+						integration: 'kingdee',
+						name: `Ledger ${index}`
+					}))
+				});
+				const { sys_integration } = yield* admin.query(kingdeeIntegrationRead);
+				expect(sys_integration.rows).toHaveLength(before + 21);
+				expect(sys_integration.next).toBeNull();
+			})
 		);
 	}
 );

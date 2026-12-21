@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
-import { bindKingdeeOwner, committed, confirm, PROBE_NET30, type T } from './kit.js';
+import { bindKingdeeOwner, committed, confirm, workspace, PROBE_NET30, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
-import { Effect } from 'effect';
+import { Context, Effect, Layer } from 'effect';
 import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import {
@@ -867,3 +867,89 @@ export const kingdeeSale = Effect.fnUntraced(function* (
 	yield* confirm(t, created.order);
 	return created;
 });
+
+/**
+ * The workspace and scripted Kingdee a file's tests share: `layer(ledger(), { excludeTestServices: true })`, then
+ * `yield* Ledger`. Each test makes its own order, so the bill, entries and change log it reads are its own; what the
+ * ledger counts across tests (its calls, lost receipts) a test reads from where it started.
+ */
+export class Ledger extends Context.Service<
+	Ledger,
+	{ readonly t: T; readonly fixture: ReturnType<typeof kingdeeFixture> }
+>()('trade-operations/Ledger') {}
+export const ledger = (
+	options: {
+		/** The scripted Kingdee, where the file's tests need another catalogue or configuration than `kingdeeFixture()`. */
+		readonly fixture?: () => ReturnType<typeof kingdeeFixture>;
+		/** What the link answers, where the file's tests answer some statements themselves: the Kingdee's own by default. */
+		readonly source?: (
+			fixture: ReturnType<typeof kingdeeFixture>
+		) => (op: DatabaseRequest) => Effect.Effect<DatabaseResult, FacilityFailure>;
+		/** The workspace's clock at the start, where it is not the kit's. */
+		readonly now?: string;
+	} = {}
+) =>
+	Layer.effect(
+		Ledger,
+		Effect.gen(function* () {
+			const fixture = options.fixture?.() ?? kingdeeFixture();
+			return {
+				t: yield* workspace({
+					source: options.source?.(fixture) ?? fixture.request,
+					...(options.now === undefined ? {} : { now: options.now })
+				}),
+				fixture
+			};
+		})
+	);
+/** A confirmed sale written to its SO, audited in Kingdee and read back on the order and its lines. */
+export const syncedSale = Effect.fnUntraced(function* () {
+	const { t, fixture } = yield* Ledger;
+	const as = yield* t.as(t.admin);
+	const sale = yield* kingdeeSale(t, fixture);
+	const known = new Set(fixture.submissions.keys());
+	yield* t.deliver();
+	const fid = [...fixture.submissions].find(([correlation]) => !known.has(correlation))?.[1].remote;
+	if (!fid) throw new Error('The writer must create the SO');
+	fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
+		row.fid === fid ? { ...row, checker: '701', checked_on: '2026-10-10' } : row
+	);
+	const pull = Effect.gen(function* () {
+		yield* t.pull('orders');
+		yield* t.pull('order_groups');
+		yield* t.pull('order_lines');
+	});
+	yield* pull;
+	const read = () =>
+		as.query({
+			orders: { where: { id: { eq: sale.order } }, limit: 1 },
+			order_lines: { where: { order: { eq: sale.order } } }
+		});
+	const entries = () => (fixture.tables.SEOrderEntry ?? []).filter((row) => row.fid === fid);
+	const setEntries = (rows: readonly SqlRow[]) => {
+		fixture.tables.SEOrderEntry = [
+			...(fixture.tables.SEOrderEntry ?? []).filter((row) => row.fid !== fid),
+			...rows
+		];
+	};
+	/** Kingdee's change log of this SO. */
+	const alters = () => (fixture.tables.ICOrderAlter ?? []).filter((row) => row.fid === fid);
+	return { t, as, sale, fixture, fid, pull, read, entries, setEntries, alters };
+});
+export type SyncedSale = Effect.Success<ReturnType<typeof syncedSale>>;
+export const setQuantity = Effect.fnUntraced(function* (
+	t: T,
+	line: Id<'order_lines'>,
+	value: string
+) {
+	const as = yield* t.as(t.admin);
+	committed(
+		'order_lines',
+		yield* as.act({
+			'order_lines.update': [{ target: yield* t.at('order_lines', line), set: { quantity: value } }]
+		})
+	);
+});
+/** Kingdee's own quantity on every entry of the sale's SO. */
+export const kingdeeQuantity = (s: SyncedSale, value: string) =>
+	s.setEntries(s.entries().map((row) => ({ ...row, quantity: `${value}.0000000000` })));

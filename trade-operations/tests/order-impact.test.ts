@@ -148,30 +148,35 @@ test.live('what a form shows is what the saved order shows, however the book mov
 		// what the run must have met to prove anything
 		const met = { new: 0, edit: 0, stock: 0, buy: 0, short: 0, answers: new Set<string>() };
 		const placed: Id<'orders'>[] = [];
+		// the book as committed: read again after each write, and nothing else writes in between
+		let latest = yield* book(as);
 		for (let round = 0; round < 40; round += 1) {
 			t.clock.set(new Date(Date.parse('2026-10-10T00:00:00Z') + round * 60_000).toISOString());
 			const kind = one(['new', 'new', 'new', 'edit', 'edit', 'stock', 'buy'] as const);
 			const target = kind === 'edit' && placed.length > 0 ? one(placed) : null;
-			if (kind === 'stock') yield* stock(t, String(whole(20, 200)));
-			else if (kind === 'buy')
+			if (kind === 'stock') {
+				yield* stock(t, String(whole(20, 200)));
+				latest = yield* book(as);
+			} else if (kind === 'buy') {
 				yield* place(as, String(whole(10, 80)), day(), { direction: 'purchasing' });
-			else if (target === null) {
+				latest = yield* book(as);
+			} else if (target === null) {
 				const warehouse = store();
 				const written = lines();
-				const before = told(orderImpactOf(yield* book(as), now(null, warehouse, written), at(t)));
+				const before = told(orderImpactOf(latest, now(null, warehouse, written), at(t)));
 				const id = committed(
 					'orders',
 					yield* as.act({ 'orders.create': [write(warehouse, written)] })
 				);
 				placed.push(id);
-				const after = yield* book(as);
-				const saved = orderImpactOf(after, { order: id, written: null }, at(t));
+				latest = yield* book(as);
+				const saved = orderImpactOf(latest, { order: id, written: null }, at(t));
 				expect(told(saved)).toEqual(before);
 				expect(
 					saved.affected
 						.filter(({ part }) => part === 'short')
 						.map(({ delivery }) => delivery.line.lineId)
-				).toEqual(longWay(after, id, at(t)));
+				).toEqual(longWay(latest, id, at(t)));
 			} else {
 				const answer = yield* as.query({
 					order_lines: {
@@ -191,7 +196,7 @@ test.live('what a form shows is what the saved order shows, however the book mov
 				const batch = changed.group;
 				const before = told(
 					orderImpactOf(
-						yield* book(as),
+						latest,
 						{
 							order: target,
 							written: {
@@ -241,12 +246,12 @@ test.live('what a form shows is what the saved order shows, however the book mov
 				// two batches of an order cannot share a date: such an edit is refused, and nothing of it is committed
 				if (outcome._tag === 'Failure') continue;
 				met.edit += 1;
-				const after = yield* book(as);
-				const saved = orderImpactOf(after, { order: target, written: null }, at(t));
+				latest = yield* book(as);
+				const saved = orderImpactOf(latest, { order: target, written: null }, at(t));
 				expect(told(saved)).toEqual(before);
 			}
 			if (kind !== 'edit') met[kind] += 1;
-			eachTime = told(orderImpactOf(yield* book(as), open, at(t)));
+			eachTime = told(orderImpactOf(latest, open, at(t)));
 			met.answers.add(JSON.stringify(eachTime));
 			if (eachTime.some(({ answer }) => answer.kind === 'short')) met.short += 1;
 		}

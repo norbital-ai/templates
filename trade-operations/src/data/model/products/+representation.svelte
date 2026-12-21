@@ -58,6 +58,7 @@
 						},
 						fields: ['net', 'quantity', 'unit', 'currency', 'floor_net'],
 						order: { fields: ['ordered_on'] },
+						// fuselage-check:allow page-read-limit -- the chart plots each sale of the year at its own price; a sum would hide them
 						limit: 1000
 					}
 				})
@@ -102,14 +103,15 @@
 						order_by: { effective_on: 'desc' },
 						limit: 200
 					},
-					warehouses: { fields: ['group_code', 'group_name'], limit: 1000 }
+					// each region's name, once
+					warehouses: { aggregate: { by: ['group_code', 'group_name'] } }
 				})
 			: null
 	);
 	const regionNames = $derived.by(() => {
 		const map = new Map<string, string>();
-		for (const w of floors?.current?.warehouses.rows ?? []) {
-			if (w.group_code && w.group_name?.trim()) map.set(w.group_code, w.group_name.trim());
+		for (const { key } of floors?.current?.warehouses.rows ?? []) {
+			if (key.group_code && key.group_name?.trim()) map.set(key.group_code, key.group_name.trim());
 		}
 		return map;
 	});

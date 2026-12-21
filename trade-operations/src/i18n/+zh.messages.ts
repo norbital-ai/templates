@@ -185,6 +185,7 @@ export default messages({
 	'component.include_company_stamp': '加盖公司印章',
 	'component.select_one_order': '请选择一个订单。',
 	'component.document_unavailable': '文档无法生成，请检查模板和订单。',
+	'component.overlay_failed': '无法打开，请刷新页面后重试。',
 	'component.poc': '联系人',
 	'models.transactions.fields.erp_id': '订单编号',
 	'models.transactions.fields.items': '明细',

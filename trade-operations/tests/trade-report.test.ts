@@ -3,6 +3,7 @@ import { Effect } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
 import {
 	shownGroups,
+	tradeGroups,
 	tradeTotals,
 	unpaidOfOrders,
 	linesWithoutCost,
@@ -293,6 +294,56 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 					(yield* Effect.exit(seller.query({ trade_lines: { fields: ['cost'], limit: 1 } })))._tag
 				).toBe('Failure');
 			})
+	);
+
+	test.effect('the related parties and the rest share a period, told by each party itself', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const as = yield* t.as(t.admin);
+			yield* t.db.write({
+				text: 'UPDATE parties SET related_party = true WHERE id = $1',
+				params: [CUSTOMER]
+			});
+			const line = (external_code: string, party: string | null, net: string) => ({
+				external_code,
+				direction: 'sales',
+				kind: 'delivery',
+				reference: 'DO-R',
+				dated_on: '2026-05-10',
+				order: null,
+				order_line: null,
+				party,
+				product: PRODUCT,
+				unit: 'kg',
+				quantity: '1000',
+				currency: 'USD',
+				net,
+				tax: '0.00',
+				cost_currency: null,
+				cost: null,
+				margin: null
+			});
+			yield* businessRows(t, 'trade_lines', [
+				line('delivery:r:1', CUSTOMER, '100.00'),
+				line('delivery:r:2', SUPPLIER, '20.00'),
+				line('delivery:r:3', null, '3.00')
+			]);
+			const net = (parties: 'related' | 'third' | null) => {
+				const may = {
+					...days('2026-05-01', '2026-05-31'),
+					direction: 'sales',
+					basis: 'delivery',
+					parties
+				} as const;
+				return Effect.map(tradeGroups(may, 'date').read(as, may), (rows) =>
+					tradeTotals(rows, 'en').map((row) => row.net)
+				);
+			};
+			expect(yield* net('related')).toEqual(['100.00']);
+			// a party not marked related, and a line of none, are the rest
+			expect(yield* net('third')).toEqual(['23.00']);
+			expect(yield* net(null)).toEqual(['123.00']);
+		})
 	);
 });
 

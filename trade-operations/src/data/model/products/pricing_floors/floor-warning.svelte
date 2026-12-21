@@ -46,11 +46,11 @@
 		product === null ? null : ctx.query(inventoryCostRead(product, warehouseGroup))
 	);
 	const productSource = $derived(lots?.current?.products.rows[0]?.source?.id ?? null);
-	const purchaseRead = $derived(
-		productSource !== null && ctx.catalog?.source_lot_costs
-			? ctx.query(purchaseLotCostRead(productSource))
-			: null
-	);
+	const purchaseRead = $derived.by(() => {
+		if (productSource === null || !ctx.catalog?.source_lot_costs) return null;
+		// fuselage-check:allow page-read-waterfall -- the lot costs are of the product's own source, which only the product read names
+		return ctx.query(purchaseLotCostRead(productSource));
+	});
 	const purchaseCosts = $derived(purchaseRead?.current?.source_lot_costs.rows[0]);
 	const below = $derived(
 		basis !== null && lots?.current

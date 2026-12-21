@@ -261,25 +261,19 @@ const readPlanStarts = <E>(
 /** The first day of `on`'s month. */
 export const monthOf = (on: string): PlainDate => PlainDate.unsafe(on.slice(0, 7) + '-01');
 
+/** How many rows a read matches, and their latest change. */
+const changeMarks = { count: true, max: ['updated_at'] as const } as const;
 /**
- * What a month's table starts from: the money matched in it, and what tells that anything behind the amounts changed.
- * A receipt can arrive one read before its invoice lines, and a corrected floor changes a month without another receipt.
+ * What a month's table starts from: the money matched in it, the orders it is for, the book it is counted with, and
+ * what tells that a floor was corrected, which changes a month without another receipt. Small enough to watch. `limit`
+ * is every read's page, an invoice line's with its order and that order's lines.
  */
-export const commissionRead = (period: PlainDate, commercial: boolean, limit = 200) => {
-	const order = {
-		is: { direction: { eq: 'sales' as const }, linked: { eq: true } }
-	};
+export const commissionRead = (period: PlainDate, limit = 500) => {
 	const through = PlainDate.unsafe(
 		DateTime.formatIsoDateUtc(DateTime.endOf(DateTime.makeUnsafe(period), 'month'))
 	);
 	return {
-		orders: { where: order.is, aggregate: { count: true, max: ['updated_at'] as const } },
-		pricing_floors: { aggregate: { count: true, max: ['updated_at'] as const } },
-		trade_lines: {
-			...(commercial ? { output: 'commercial' as const } : {}),
-			where: { direction: { eq: 'sales' as const }, kind: { eq: 'invoice' as const }, order },
-			aggregate: { count: true, max: ['updated_at'] as const }
-		},
+		pricing_floors: { aggregate: changeMarks },
 		commission_rules: { fields: ['currency', 'effective_on'] as const, limit },
 		sys_user: { output: 'directory' as const, fields: ['name'] as const, limit },
 		warehouses: { fields: ['group_code'] as const, limit },
@@ -289,14 +283,74 @@ export const commissionRead = (period: PlainDate, commercial: boolean, limit = 2
 				kind: { in: ['receipt', 'refund'] as const },
 				invoice: { is_null: false },
 				settled_on: { gte: period, lte: through },
-				order
+				order: { is: { direction: { eq: 'sales' as const }, linked: { eq: true } } }
 			},
 			fields: ['invoice', 'updated_at'] as const,
+			// an order changed since (its status, its rule, its owner) changes what its money earned
+			order: { fields: ['updated_at'] as const },
 			limit
 		}
 	} as const;
 };
 type CommissionRead = ReturnType<typeof commissionRead>;
+
+const issuedInvoices = (ids: readonly Id<'transactions'>[]) => ({
+	id: { in: ids },
+	kind: { eq: 'invoice' as const },
+	status: { eq: 'issued' as const }
+});
+const invoicePayments = (ids: readonly Id<'transactions'>[]) => ({
+	active: { eq: true },
+	kind: { in: ['receipt', 'refund'] as const },
+	invoice: { in: ids }
+});
+const invoiceLines = (orders: readonly Id<'orders'>[]) => ({
+	direction: { eq: 'sales' as const },
+	kind: { eq: 'invoice' as const },
+	order: { in: orders }
+});
+/**
+ * What tells that the invoices, their payments and the invoice lines of their orders changed since a month was worked
+ * out: how many there are and their latest change. A receipt can arrive one read before its invoice lines.
+ */
+export const commissionChangesRead = (
+	invoices: readonly Id<'transactions'>[],
+	orders: readonly Id<'orders'>[],
+	commercial: boolean
+) =>
+	({
+		transactions: { where: issuedInvoices(invoices), aggregate: changeMarks },
+		source_payments: { where: invoicePayments(invoices), aggregate: changeMarks },
+		trade_lines: {
+			...(commercial ? { output: 'commercial' as const } : {}),
+			where: invoiceLines(orders),
+			aggregate: changeMarks
+		}
+	}) as const;
+type CommissionChangesRead = ReturnType<typeof commissionChangesRead>;
+/** A month's table, and what it was worked out from. */
+export type CommissionBook = {
+	/** `null` while what was read does not yet fit together. */
+	readonly rows: readonly CommissionRow[] | null;
+	readonly changes: CommissionChangesRead;
+	/** `commissionMark` of `changes` as it stood. */
+	readonly mark: string;
+};
+type Mark = { readonly count?: number; readonly max?: { readonly updated_at?: string | null } };
+const marked = (marks: readonly Mark[]) =>
+	JSON.stringify(marks.map(({ count, max }) => [count ?? 0, max?.updated_at ?? null]));
+const markOf = (rows: readonly { readonly updated_at: string }[]): Mark => ({
+	count: rows.length,
+	max: {
+		updated_at: rows.reduce<string | null>(
+			(latest, { updated_at }) => (latest === null || updated_at > latest ? updated_at : latest),
+			null
+		)
+	}
+});
+/** The changes read's answer as a month's table keeps its own: equal while nothing behind the table changed. */
+export const commissionMark = (answer: ReadAnswer<CommissionChangesRead>) =>
+	marked([answer.transactions, answer.source_payments, answer.trade_lines]);
 
 /** A month's commission for everyone the reader may see, from its first read. */
 export const readCommission = <E>(
@@ -346,19 +400,17 @@ export const readCommission = <E>(
 			],
 			{ concurrency: 4 }
 		);
-		const ids = matched.flatMap((payment) => payment.invoice ?? []);
-		const [invoices, payments] = yield* Effect.all(
+		const ids = [...new Set(matched.flatMap((payment) => payment.invoice ?? []))];
+		// an invoice's lines are read by the order its money is for, beside the invoice: what does not fit is left out
+		const owing = [...new Set(matched.flatMap((payment) => payment.order?.id ?? []))];
+		const [invoices, payments, facts] = yield* Effect.all(
 			[
 				readNamed(ids, (batch, page) =>
 					Effect.map(
 						reader.query({
 							transactions: {
-								where: {
-									id: { in: batch },
-									kind: { eq: 'invoice' as const },
-									status: { eq: 'issued' as const }
-								},
-								fields: invoiceFields,
+								where: issuedInvoices(batch),
+								fields: [...invoiceFields, 'updated_at'],
 								limit,
 								...page
 							}
@@ -370,55 +422,49 @@ export const readCommission = <E>(
 					Effect.map(
 						reader.query({
 							source_payments: {
-								where: {
-									active: { eq: true },
-									kind: { in: ['receipt', 'refund'] as const },
-									invoice: { in: batch }
-								},
-								fields: paymentFields,
+								where: invoicePayments(batch),
+								fields: [...paymentFields, 'updated_at'],
 								limit,
 								...page
 							}
 						}),
 						(answer) => answer.source_payments
 					)
+				),
+				readNamed(owing, (batch, page) =>
+					Effect.map(
+						reader.query({
+							trade_lines: {
+								...(commercial ? { output: 'commercial' as const } : {}),
+								where: invoiceLines(batch),
+								fields: [...commissionFactFields, 'updated_at'],
+								order: { fields: [...reportFields, 'kingdee'] as const, ...reportLayers },
+								limit,
+								...page
+							}
+						}),
+						(answer) => answer.trade_lines
+					)
 				)
 			],
-			{ concurrency: 2 }
-		);
-		const facts = yield* readNamed(
-			invoices.map((invoice) => invoice.order),
-			(batch, page) =>
-				Effect.map(
-					reader.query({
-						trade_lines: {
-							...(commercial ? { output: 'commercial' as const } : {}),
-							where: {
-								direction: { eq: 'sales' as const },
-								kind: { eq: 'invoice' as const },
-								order: { in: batch }
-							},
-							fields: commissionFactFields,
-							order: { fields: [...reportFields, 'kingdee'] as const, ...reportLayers },
-							limit,
-							...page
-						}
-					}),
-					(answer) => answer.trade_lines
-				)
+			{ concurrency: 3 }
 		);
 		const orders = new Map(facts.flatMap(({ order }) => (order ? [[order.id, order]] : [])));
-		const rows = commissionRows({
-			period,
-			invoices,
-			payments,
-			facts,
-			users,
-			book: {
-				planStarts,
-				warehouses,
-				floors: yield* orderFloors(reader, [...orders.values()], warehouses, limit)
-			}
-		});
-		return rows ?? (yield* new ReportRowsChanged());
+		const book: CommissionBook = {
+			rows: commissionRows({
+				period,
+				invoices,
+				payments,
+				facts,
+				users,
+				book: {
+					planStarts,
+					warehouses,
+					floors: yield* orderFloors(reader, [...orders.values()], warehouses, limit)
+				}
+			}),
+			changes: commissionChangesRead(ids, owing, commercial),
+			mark: marked([markOf(invoices), markOf(payments), markOf(facts)])
+		};
+		return book;
 	});

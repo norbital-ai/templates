@@ -115,21 +115,22 @@
 		commercial ? ctx.query({ orders: { where: draft, fields: ['number'], limit: 1 } }) : null
 	);
 	const output = $derived(orders?.output === 'logistics' ? { output: 'logistics' as const } : {});
+	// counted, not listed: a count reads no row
 	const followUp = $derived(
 		orders
-			? ctx.query({ orders: { ...output, where: followUpOrders, fields: ['number'], limit: 1 } })
+			? ctx.query({ orders: { ...output, where: followUpOrders, aggregate: { count: true } } })
 			: null
 	);
 	const failed = $derived(
 		orders
-			? ctx.query({ orders: { ...output, where: failedOrders, fields: ['number'], limit: 1 } })
+			? ctx.query({ orders: { ...output, where: failedOrders, aggregate: { count: true } } })
 			: null
 	);
-	const kingdeeCounts = $derived(
-		followUp?.current && failed?.current
-			? { all: followUp.current.orders.total, failed: failed.current.orders.total }
-			: undefined
-	);
+	const kingdeeCounts = $derived.by(() => {
+		const all = followUp?.current?.orders.count;
+		const gone = failed?.current?.orders.count;
+		return all === undefined || gone === undefined ? undefined : { all, failed: gone };
+	});
 
 	// the open requests on orders, order lines, credit releases, and credit limit changes the viewer may decide or asked for
 	const requests = ctx.approvals.list();

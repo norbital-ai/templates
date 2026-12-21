@@ -4,9 +4,13 @@ import { BigDecimal as D, Effect } from 'effect';
 import { cashPortion, cashShare } from '../src/lib/commission-cash.js';
 import {
 	beforeCommissionPlan,
+	commissionMark,
+	commissionRead,
 	commissionRows,
 	commissionStarts,
-	paidInTime
+	monthOf,
+	paidInTime,
+	readCommission
 } from '../src/lib/monthly-commission.js';
 import { businessRows } from './business-source.js';
 import { commissionRule, commissionSale } from './commission-kit.js';
@@ -329,9 +333,20 @@ it.live(
 				);
 			expect(yield* earned('2026-10-01')).toEqual([]);
 
+			// what a page holds of a month, and what the small read it watches says of the same rows now
+			const held = Effect.fnUntraced(function* (period: string) {
+				const request = commissionRead(monthOf(period));
+				const first = yield* finance.query(request);
+				const book = yield* readCommission(finance, request, first, monthOf(period), false);
+				return { book, now: Effect.map(finance.query(book.changes), commissionMark) };
+			});
 			yield* pay(1, '600.00', '2026-10-20', '2026-10-20');
 			// the money can arrive one read before its invoice lines: the table waits instead of showing less
 			expect(yield* Effect.flip(earned('2026-10-01'))).toMatchObject({ _tag: 'ReportRowsChanged' });
+			const waiting = yield* held('2026-10-01');
+			expect(waiting.book.rows).toBeNull();
+			// nothing changed since: the page keeps what it holds
+			expect(yield* waiting.now).toBe(waiting.book.mark);
 			yield* businessRows(
 				t,
 				'trade_lines',
@@ -350,13 +365,19 @@ it.live(
 					tax: '0'
 				}))
 			);
+			// the lines arriving are seen, and worked out again
+			expect(yield* waiting.now).not.toBe(waiting.book.mark);
 			expect(yield* earned('2026-10-01')).toEqual(['63.00']);
+			const settled = yield* held('2026-10-01');
+			expect(yield* settled.now).toBe(settled.book.mark);
 
 			// the rest arrived on the 30th day and was matched later; the second invoice was paid a day too late
 			yield* pay(1, '400.00', '2026-11-14', '2026-11-20');
 			yield* pay(2, '1000.00', '2026-11-15', '2026-11-20');
 			expect(yield* earned('2026-10-01')).toEqual(['63.00']);
 			expect(yield* earned('2026-11-01')).toEqual(['42.00']);
+			// a payment of an invoice in another month is seen too: it is part of what the month's share is out of
+			expect(yield* settled.now).not.toBe(settled.book.mark);
 			yield* pay(1, '-200.00', '2026-12-05', '2026-12-05');
 			expect(yield* earned('2026-12-01')).toEqual(['-21.00']);
 

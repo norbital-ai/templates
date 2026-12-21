@@ -23,6 +23,7 @@
 	} from '../../../integration/kingdee/connection-status.js';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
+	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
 	import type { OrderPreviewMode } from '../../../lib/order-document/order-document.js';
 	import { isMessageKey } from '../../../lib/message-key.js';
 	import {
@@ -31,7 +32,6 @@
 		orderSetupMessage
 	} from '../../../integration/kingdee/configuration.js';
 	import { linkDrafts } from './link-orders.js';
-	import OrderDocumentDialog from './order-document-dialog.svelte';
 	import { OrderPeriod, periodRange } from '../../../lib/order-period.js';
 	import { salesTotals, salesTotalsRead } from '../../../lib/sales-summary.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
@@ -177,6 +177,7 @@
 						},
 						fields: ['product', 'group_code', 'currency', 'unit', 'effective_on', 'floor_net'],
 						order_by: [{ effective_on: 'desc' }, { id: 'desc' }],
+						// fuselage-check:allow page-read-limit -- every floor of the page's products in their regions: the one in force on each order's date comes from all of them
 						limit: 1000
 					}
 				})
@@ -196,6 +197,8 @@
 	const canSync = $derived(
 		Boolean(ctx.catalog?.orders?.update && ctx.catalog?.orders?.fields?.total)
 	);
+	// the document preview loads when one is first opened
+	const documentDialog = () => import('./order-document-dialog.svelte');
 	let preview = $state<{ readonly order: Id<'orders'>; readonly mode: OrderPreviewMode } | null>(
 		null
 	);
@@ -497,12 +500,24 @@
 	/>
 </AppShell>
 {#if preview}
-	<OrderDocumentDialog
-		{ctx}
-		order={preview.order}
-		mode={preview.mode}
-		on_close={() => (preview = null)}
-	/>
+	{@const opened = preview}
+	{#await documentDialog() then { default: OrderDocumentDialog }}
+		<OrderDocumentDialog
+			{ctx}
+			order={opened.order}
+			mode={opened.mode}
+			on_close={() => (preview = null)}
+		/>
+	{:catch failure}
+		<OverlayFailure
+			{ctx}
+			title={ctx.t(
+				opened.mode === 'quotation' ? 'component.preview_quotation' : 'component.preview_contract'
+			)}
+			{failure}
+			on_close={() => (preview = null)}
+		/>
+	{/await}
 {/if}
 {#if unlinked}
 	<Dialog.Root

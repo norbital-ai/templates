@@ -231,7 +231,7 @@ type Judged =
 	  }
 	| { readonly kind: 'unjudged'; readonly reason: string };
 /** What Kingdee would say of one DO, were it audited now. */
-const judge = (
+export const judge = (
 	policy: Extract<ReturnType<typeof resolveGlobalCreditPolicy>, { readonly ok: true }>,
 	customer: typeof Customer.Type | undefined,
 	total: string,

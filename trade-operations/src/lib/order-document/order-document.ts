@@ -315,6 +315,8 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 		// the seller's people by name: every member reads the directory
 		sys_user: { output: 'directory', fields: ['name'] }
 	}) as const;
+/** A quantity grouped, to every place it has, without trailing zeros. */
+const grouped = new Intl.NumberFormat('en', { maximumFractionDigits: 100 });
 /** `2026-12-04 (1,990 MT), 2026-12-11 (5 MT)`: what ships when, or `null` where the order ships on one date. */
 export function batchDates(
 	groups: readonly { readonly id: string; readonly estimated_delivery_date: string }[],
@@ -339,8 +341,7 @@ export function batchDates(
 			);
 		const amounts = [...units].map(([unit, total]) => {
 			const shown = qtyToDisplay(BigDecimal.format(total), unit) ?? BigDecimal.format(total);
-			const scale = shown.split('.')[1]?.length ?? 0;
-			return `${new Intl.NumberFormat('en', { maximumFractionDigits: scale }).format(numeric(shown))} ${displayUnit(unit, locale) || unit}`;
+			return `${grouped.format(numeric(shown))} ${displayUnit(unit, locale) || unit}`;
 		});
 		return [
 			locale === 'zh'

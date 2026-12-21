@@ -1,8 +1,8 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { sameDecimal } from './test-runtime.js';
 import { Effect, Schema } from 'effect';
-import { expect, it } from '@effect/vitest';
-import { committed, draft, workspace, type T, NET60 } from './kit.js';
+import { expect, layer } from '@effect/vitest';
+import { draft, shared, Trade, type T, NET60 } from './kit.js';
 
 const orderHeader = [
 	'Order number',
@@ -68,269 +68,274 @@ const exportRun =
 			return yield* readExport(t)(run.output.id);
 		});
 
-it.live('round-trips the order workbook by sequential number', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace();
-		const as = yield* t.as(t.admin);
-		const { order } = yield* draft(t);
-		const number = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
-			.rows[0]?.number;
-		if (!number) throw new Error('The draft needs a number');
-		const load = (lines: readonly string[]) =>
-			Effect.gen(function* () {
-				const upload = yield* as.upload('orders.$import.sheet', {
-					name: 'orders.csv',
-					mime: 'text/csv',
-					bytes: new TextEncoder().encode([orderHeader.join(','), ...lines].join('\n'))
+// each test reads its own orders, lines and rule, or what an export contains
+layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
+	test.effect('round-trips the order workbook by sequential number', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const as = yield* t.as(t.admin);
+			const { order } = yield* draft(t);
+			const number = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } }))
+				.orders.rows[0]?.number;
+			if (!number) throw new Error('The draft needs a number');
+			const load = (lines: readonly string[]) =>
+				Effect.gen(function* () {
+					const upload = yield* as.upload('orders.$import.sheet', {
+						name: 'orders.csv',
+						mime: 'text/csv',
+						bytes: new TextEncoder().encode([orderHeader.join(','), ...lines].join('\n'))
+					});
+					if (upload.kind !== 'committed') throw new Error('The upload needs to commit');
+					const run = yield* as.sync_control('orders', 'sheet', {
+						mode: 'import',
+						file: upload.output.id
+					});
+					if (run.kind !== 'committed') throw new Error('The import needs to start');
+					yield* t.run_due();
+					return yield* t.db.rows(Schema.Struct({ state: Schema.String, output: Schema.Json }), {
+						text: 'SELECT state, output FROM sys_run WHERE id = $1',
+						params: [run.output.id]
+					});
 				});
-				if (upload.kind !== 'committed') throw new Error('The upload needs to commit');
-				const run = yield* as.sync_control('orders', 'sheet', {
-					mode: 'import',
-					file: upload.output.id
+			const updated = orderRow({
+				'Order number': number,
+				Direction: 'sales',
+				'Party code': 'C-101',
+				'Order date': '2026-10-10',
+				Currency: 'SGD',
+				'Payment terms': 'NET60',
+				'Delivery address': '1 Sheet Road',
+				'Order type': 'foreign',
+				'Ships from': '2026-10-20',
+				'Ships by': '2026-11-01',
+				'Contract remarks': 'Sheet remark'
+			});
+			expect(yield* load([updated])).toMatchObject([
+				{ state: 'succeeded', output: { applied: true, updated: 1 } }
+			]);
+			const current = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } }))
+				.orders.rows[0];
+			expect(current).toMatchObject({
+				contract_remarks: 'Sheet remark',
+				payment_terms: NET60,
+				delivery_address: '1 Sheet Road',
+				trade: { kind: 'foreign', shipment: { from: '2026-10-20', to: '2026-11-01' } }
+			});
+			expect(yield* load([updated])).toMatchObject([
+				{ state: 'succeeded', output: { applied: true, created: 0, updated: 0 } }
+			]);
+			const created = orderRow({
+				Direction: 'purchasing',
+				'Party code': 'V-101',
+				'Contract remarks': 'Imported commitment',
+				'Order type': 'domestic',
+				'Estimated delivery date': '2026-11-09',
+				'Order date': '2026-10-11',
+				Currency: 'SGD',
+				'Payment terms': 'NET30'
+			});
+			const broken = orderRow({
+				Direction: 'sales',
+				'Party code': 'MISSING',
+				'Contract remarks': 'Should not apply',
+				'Order date': '2026-10-11',
+				Currency: 'SGD',
+				'Payment terms': 'NET30'
+			});
+			expect(yield* load([created, broken])).toMatchObject([
+				{ state: 'succeeded', output: { applied: false, findings: [{ at: 3 }] } }
+			]);
+			expect(
+				(yield* as.query({
+					orders: { where: { contract_remarks: { eq: 'Imported commitment' } } }
+				})).orders.rows
+			).toEqual([]);
+			expect(yield* load([created])).toMatchObject([
+				{ state: 'succeeded', output: { applied: true, created: 1 } }
+			]);
+			const imported = (yield* as.query({
+				orders: { where: { contract_remarks: { eq: 'Imported commitment' } }, limit: 1 }
+			})).orders.rows[0];
+			expect(imported).toMatchObject({
+				direction: 'purchasing',
+				currency: 'SGD',
+				estimated_delivery_date: '2026-11-09',
+				trade: { kind: 'domestic' }
+			});
+			const exported = yield* exportRun(t)('orders');
+			expect(exported.name).toContain('orders-sheet');
+			expect(exported.text).toContain(number);
+			expect(exported.text).toContain('Imported commitment');
+			expect(exported.text).toContain('1 Sheet Road');
+			expect(exported.text).toContain('NET60');
+			const unknown = orderRow({
+				'Order number': number,
+				Direction: 'sales',
+				'Party code': 'C-101',
+				'Contract remarks': 'Sheet remark',
+				Currency: 'SGD',
+				'Payment terms': 'NET99'
+			});
+			expect(yield* load([unknown])).toMatchObject([
+				{ state: 'succeeded', output: { applied: false, findings: [{ field: 'Payment terms' }] } }
+			]);
+		})
+	);
+
+	test.effect('exports parties and warehouses as source workbooks', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const parties = yield* exportRun(t)('parties');
+			expect(parties.text).toContain('C-101');
+			expect(parties.text).toContain('Northline Manufacturing');
+			expect(parties.text).toContain('Ledger');
+			const warehouses = yield* exportRun(t)('warehouses');
+			expect(warehouses.text).toContain('Ledger');
+			expect(warehouses.text.toLowerCase()).toContain('warehouse');
+			const workbook = yield* exportRun(t)('parties', 'xlsx');
+			expect(workbook.name.endsWith('.xlsx')).toBe(true);
+			expect(new TextDecoder().decode(workbook.bytes.slice(0, 2))).toBe('PK');
+		})
+	);
+
+	test.effect('updates and inserts order lines by the order number and stable line key', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const as = yield* t.as(t.admin);
+			const { order, line } = yield* draft(t);
+			const number = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } }))
+				.orders.rows[0]?.number;
+			const stored = (yield* as.query({
+				order_lines: { where: { id: { eq: line } }, fields: ['line_key'], limit: 1 }
+			})).order_lines.rows[0]?.line_key;
+			if (!number || !stored) throw new Error('The draft needs a number and line key');
+			const header = [
+				'Order number',
+				'Line key',
+				'Product code',
+				'Quantity',
+				'Unit price',
+				'Discount (%)',
+				'Tax rate (%)'
+			];
+			const load = (lines: readonly string[]) =>
+				Effect.gen(function* () {
+					const upload = yield* as.upload('orders.$import.lines', {
+						name: 'order-lines.csv',
+						mime: 'text/csv',
+						bytes: new TextEncoder().encode([header.join(','), ...lines].join('\n'))
+					});
+					if (upload.kind !== 'committed') throw new Error('The upload needs to commit');
+					const run = yield* as.sync_control('orders', 'lines', {
+						mode: 'import',
+						file: upload.output.id
+					});
+					if (run.kind !== 'committed') throw new Error('The import needs to start');
+					yield* t.run_due();
+					return yield* t.db.rows(Schema.Struct({ state: Schema.String, output: Schema.Json }), {
+						text: 'SELECT state, output FROM sys_run WHERE id = $1',
+						params: [run.output.id]
+					});
 				});
-				if (run.kind !== 'committed') throw new Error('The import needs to start');
-				yield* t.run_due();
-				return yield* t.db.rows(Schema.Struct({ state: Schema.String, output: Schema.Json }), {
+			expect(
+				yield* load([[number, stored, 'RESIN-A', '12', '2.5', '0', '9'].join(',')])
+			).toMatchObject([{ state: 'succeeded', output: { applied: true, updated: 1 } }]);
+			const updated = (yield* as.query({
+				order_lines: { where: { id: { eq: line } }, limit: 1 }
+			})).order_lines.rows[0];
+			expect(sameDecimal(updated?.quantity, '12')).toBe(true);
+			expect(sameDecimal(updated?.unit_price, '2.5')).toBe(true);
+			expect(yield* load([[number, '', 'RESIN-A', '3', '1', '0', '9'].join(',')])).toMatchObject([
+				{ state: 'succeeded', output: { applied: true, created: 1 } }
+			]);
+			const lines = (yield* as.query({
+				order_lines: { where: { order: { eq: order } }, fields: ['line_key', 'quantity'] }
+			})).order_lines.rows;
+			expect(lines).toHaveLength(2);
+			expect(
+				lines.every((row) => typeof row.line_key === 'string' && row.line_key.length > 0)
+			).toBe(true);
+			expect(yield* load([['MISSING', '', 'RESIN-A', '1', '1', '0', '9'].join(',')])).toMatchObject(
+				[{ state: 'succeeded', output: { applied: false } }]
+			);
+			const runLines = yield* as.sync_control('orders', 'lines', { mode: 'export', to: 'csv' });
+			if (runLines.kind !== 'committed') throw new Error(JSON.stringify(runLines));
+			yield* t.run_due();
+			const exported = yield* readExport(t)(runLines.output.id);
+			expect(exported.text).toContain(number);
+			expect(exported.text).toContain('RESIN-A');
+			expect(exported.text).toContain(stored);
+		})
+	);
+
+	test.effect('imports commission rules and exports the same columns', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const as = yield* t.as(t.admin);
+			yield* as.act({
+				'commission_rules.create': [
+					{
+						code: 'default',
+						currency: 'SGD',
+						effective_on: PlainDate.make('2026-10-01'),
+						fixed_rate: '0.10',
+						spread_pct: '0',
+						eligibility_expression: 'true',
+						amount_expression: 'quantity * rule.fixed_rate'
+					}
+				]
+			});
+			const header = [
+				'Code',
+				'Currency',
+				'Effective date',
+				'Basis unit',
+				'Fixed rate',
+				'Spread (%)',
+				'Eligibility expression',
+				'Amount expression',
+				'Parameters (JSON)',
+				'Active'
+			];
+			const row = (rate: string) =>
+				[
+					'default',
+					'SGD',
+					'2026-10-01',
+					'kg',
+					rate,
+					'0',
+					'true',
+					'quantity * rule.fixed_rate',
+					'"[{""name"":""tier"",""value"":""1.5""}]"',
+					'true'
+				].join(',');
+			const upload = yield* as.upload('commission_rules.$import.sheet', {
+				name: 'rules.csv',
+				mime: 'text/csv',
+				bytes: new TextEncoder().encode([header.join(','), row('0.25')].join('\n'))
+			});
+			if (upload.kind !== 'committed') throw new Error('The upload needs to commit');
+			const run = yield* as.sync_control('commission_rules', 'sheet', {
+				mode: 'import',
+				file: upload.output.id
+			});
+			if (run.kind !== 'committed') throw new Error('The import needs to start');
+			yield* t.run_due();
+			expect(
+				yield* t.db.rows(Schema.Struct({ state: Schema.String, output: Schema.Json }), {
 					text: 'SELECT state, output FROM sys_run WHERE id = $1',
 					params: [run.output.id]
-				});
-			});
-		const updated = orderRow({
-			'Order number': number,
-			Direction: 'sales',
-			'Party code': 'C-101',
-			'Order date': '2026-10-10',
-			Currency: 'SGD',
-			'Payment terms': 'NET60',
-			'Delivery address': '1 Sheet Road',
-			'Order type': 'foreign',
-			'Ships from': '2026-10-20',
-			'Ships by': '2026-11-01',
-			'Contract remarks': 'Sheet remark'
-		});
-		expect(yield* load([updated])).toMatchObject([
-			{ state: 'succeeded', output: { applied: true, updated: 1 } }
-		]);
-		const current = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
-			.rows[0];
-		expect(current).toMatchObject({
-			contract_remarks: 'Sheet remark',
-			payment_terms: NET60,
-			delivery_address: '1 Sheet Road',
-			trade: { kind: 'foreign', shipment: { from: '2026-10-20', to: '2026-11-01' } }
-		});
-		expect(yield* load([updated])).toMatchObject([
-			{ state: 'succeeded', output: { applied: true, created: 0, updated: 0 } }
-		]);
-		const created = orderRow({
-			Direction: 'purchasing',
-			'Party code': 'V-101',
-			'Contract remarks': 'Imported commitment',
-			'Order type': 'domestic',
-			'Estimated delivery date': '2026-11-09',
-			'Order date': '2026-10-11',
-			Currency: 'SGD',
-			'Payment terms': 'NET30'
-		});
-		const broken = orderRow({
-			Direction: 'sales',
-			'Party code': 'MISSING',
-			'Contract remarks': 'Should not apply',
-			'Order date': '2026-10-11',
-			Currency: 'SGD',
-			'Payment terms': 'NET30'
-		});
-		expect(yield* load([created, broken])).toMatchObject([
-			{ state: 'succeeded', output: { applied: false, findings: [{ at: 3 }] } }
-		]);
-		expect(
-			(yield* as.query({
-				orders: { where: { contract_remarks: { eq: 'Imported commitment' } } }
-			})).orders.rows
-		).toEqual([]);
-		expect(yield* load([created])).toMatchObject([
-			{ state: 'succeeded', output: { applied: true, created: 1 } }
-		]);
-		const imported = (yield* as.query({
-			orders: { where: { contract_remarks: { eq: 'Imported commitment' } }, limit: 1 }
-		})).orders.rows[0];
-		expect(imported).toMatchObject({
-			direction: 'purchasing',
-			currency: 'SGD',
-			estimated_delivery_date: '2026-11-09',
-			trade: { kind: 'domestic' }
-		});
-		const exported = yield* exportRun(t)('orders');
-		expect(exported.name).toContain('orders-sheet');
-		expect(exported.text).toContain(number);
-		expect(exported.text).toContain('Imported commitment');
-		expect(exported.text).toContain('1 Sheet Road');
-		expect(exported.text).toContain('NET60');
-		const unknown = orderRow({
-			'Order number': number,
-			Direction: 'sales',
-			'Party code': 'C-101',
-			'Contract remarks': 'Sheet remark',
-			Currency: 'SGD',
-			'Payment terms': 'NET99'
-		});
-		expect(yield* load([unknown])).toMatchObject([
-			{ state: 'succeeded', output: { applied: false, findings: [{ field: 'Payment terms' }] } }
-		]);
-	})
-);
-
-it.live('exports parties and warehouses as source workbooks', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace();
-		const parties = yield* exportRun(t)('parties');
-		expect(parties.text).toContain('C-101');
-		expect(parties.text).toContain('Northline Manufacturing');
-		expect(parties.text).toContain('Ledger');
-		const warehouses = yield* exportRun(t)('warehouses');
-		expect(warehouses.text).toContain('Ledger');
-		expect(warehouses.text.toLowerCase()).toContain('warehouse');
-		const workbook = yield* exportRun(t)('parties', 'xlsx');
-		expect(workbook.name.endsWith('.xlsx')).toBe(true);
-		expect(new TextDecoder().decode(workbook.bytes.slice(0, 2))).toBe('PK');
-	})
-);
-
-it.live('updates and inserts order lines by the order number and stable line key', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace();
-		const as = yield* t.as(t.admin);
-		const { order, line } = yield* draft(t);
-		const number = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
-			.rows[0]?.number;
-		const stored = (yield* as.query({
-			order_lines: { where: { id: { eq: line } }, fields: ['line_key'], limit: 1 }
-		})).order_lines.rows[0]?.line_key;
-		if (!number || !stored) throw new Error('The draft needs a number and line key');
-		const header = [
-			'Order number',
-			'Line key',
-			'Product code',
-			'Quantity',
-			'Unit price',
-			'Discount (%)',
-			'Tax rate (%)'
-		];
-		const load = (lines: readonly string[]) =>
-			Effect.gen(function* () {
-				const upload = yield* as.upload('orders.$import.lines', {
-					name: 'order-lines.csv',
-					mime: 'text/csv',
-					bytes: new TextEncoder().encode([header.join(','), ...lines].join('\n'))
-				});
-				if (upload.kind !== 'committed') throw new Error('The upload needs to commit');
-				const run = yield* as.sync_control('orders', 'lines', {
-					mode: 'import',
-					file: upload.output.id
-				});
-				if (run.kind !== 'committed') throw new Error('The import needs to start');
-				yield* t.run_due();
-				return yield* t.db.rows(Schema.Struct({ state: Schema.String, output: Schema.Json }), {
-					text: 'SELECT state, output FROM sys_run WHERE id = $1',
-					params: [run.output.id]
-				});
-			});
-		expect(
-			yield* load([[number, stored, 'RESIN-A', '12', '2.5', '0', '9'].join(',')])
-		).toMatchObject([{ state: 'succeeded', output: { applied: true, updated: 1 } }]);
-		const updated = (yield* as.query({
-			order_lines: { where: { id: { eq: line } }, limit: 1 }
-		})).order_lines.rows[0];
-		expect(sameDecimal(updated?.quantity, '12')).toBe(true);
-		expect(sameDecimal(updated?.unit_price, '2.5')).toBe(true);
-		expect(yield* load([[number, '', 'RESIN-A', '3', '1', '0', '9'].join(',')])).toMatchObject([
-			{ state: 'succeeded', output: { applied: true, created: 1 } }
-		]);
-		const lines = (yield* as.query({
-			order_lines: { where: { order: { eq: order } }, fields: ['line_key', 'quantity'] }
-		})).order_lines.rows;
-		expect(lines).toHaveLength(2);
-		expect(lines.every((row) => typeof row.line_key === 'string' && row.line_key.length > 0)).toBe(
-			true
-		);
-		expect(yield* load([['MISSING', '', 'RESIN-A', '1', '1', '0', '9'].join(',')])).toMatchObject([
-			{ state: 'succeeded', output: { applied: false } }
-		]);
-		const runLines = yield* as.sync_control('orders', 'lines', { mode: 'export', to: 'csv' });
-		if (runLines.kind !== 'committed') throw new Error(JSON.stringify(runLines));
-		yield* t.run_due();
-		const exported = yield* readExport(t)(runLines.output.id);
-		expect(exported.text).toContain(number);
-		expect(exported.text).toContain('RESIN-A');
-		expect(exported.text).toContain(stored);
-	})
-);
-
-it.live('imports commission rules and exports the same columns', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace();
-		const as = yield* t.as(t.admin);
-		yield* as.act({
-			'commission_rules.create': [
-				{
-					code: 'default',
-					currency: 'SGD',
-					effective_on: PlainDate.make('2026-10-01'),
-					fixed_rate: '0.10',
-					spread_pct: '0',
-					eligibility_expression: 'true',
-					amount_expression: 'quantity * rule.fixed_rate'
-				}
-			]
-		});
-		const header = [
-			'Code',
-			'Currency',
-			'Effective date',
-			'Basis unit',
-			'Fixed rate',
-			'Spread (%)',
-			'Eligibility expression',
-			'Amount expression',
-			'Parameters (JSON)',
-			'Active'
-		];
-		const row = (rate: string) =>
-			[
-				'default',
-				'SGD',
-				'2026-10-01',
-				'kg',
-				rate,
-				'0',
-				'true',
-				'quantity * rule.fixed_rate',
-				'"[{""name"":""tier"",""value"":""1.5""}]"',
-				'true'
-			].join(',');
-		const upload = yield* as.upload('commission_rules.$import.sheet', {
-			name: 'rules.csv',
-			mime: 'text/csv',
-			bytes: new TextEncoder().encode([header.join(','), row('0.25')].join('\n'))
-		});
-		if (upload.kind !== 'committed') throw new Error('The upload needs to commit');
-		const run = yield* as.sync_control('commission_rules', 'sheet', {
-			mode: 'import',
-			file: upload.output.id
-		});
-		if (run.kind !== 'committed') throw new Error('The import needs to start');
-		yield* t.run_due();
-		expect(
-			yield* t.db.rows(Schema.Struct({ state: Schema.String, output: Schema.Json }), {
-				text: 'SELECT state, output FROM sys_run WHERE id = $1',
-				params: [run.output.id]
-			})
-		).toMatchObject([{ state: 'succeeded', output: { applied: true, updated: 1 } }]);
-		const rule = (yield* as.query({ commission_rules: { limit: 1 } })).commission_rules.rows[0];
-		expect(sameDecimal(rule?.fixed_rate, '0.25')).toBe(true);
-		expect(rule?.parameters).toEqual([{ name: 'tier', value: '1.5' }]);
-		const exported = yield* exportRun(t)('commission_rules');
-		expect(exported.text).toContain('quantity * rule.fixed_rate');
-		expect(exported.text).toContain('0.25');
-	})
-);
+				})
+			).toMatchObject([{ state: 'succeeded', output: { applied: true, updated: 1 } }]);
+			const rule = (yield* as.query({
+				commission_rules: { where: { code: { eq: 'default' } }, limit: 1 }
+			})).commission_rules.rows[0];
+			expect(sameDecimal(rule?.fixed_rate, '0.25')).toBe(true);
+			expect(rule?.parameters).toEqual([{ name: 'tier', value: '1.5' }]);
+			const exported = yield* exportRun(t)('commission_rules');
+			expect(exported.text).toContain('quantity * rule.fixed_rate');
+			expect(exported.text).toContain('0.25');
+		})
+	);
+});

@@ -84,6 +84,7 @@
 						where: { order: { eq: order } },
 						fields: ['product'],
 						order_by: { created_at: 'asc' },
+						// fuselage-check:allow page-read-limit -- one order's lines, all of them: each product they name needs its unit and floor
 						limit: 1000
 					}
 				})
@@ -95,22 +96,23 @@
 			.map((line) => line.product);
 		return [...new Set([...stored, ...pending])];
 	});
-	const productsRead = $derived(
-		orderedProductIds.length
-			? ctx.query({
-					products: {
-						where: { id: { in: orderedProductIds } },
-						fields: ['unit', 'tax_rate', 'brand', 'brand_en', 'logistics_handler'],
-						limit: orderedProductIds.length
-					}
-				})
-			: null
-	);
+	const productsRead = $derived.by(() => {
+		if (orderedProductIds.length === 0) return null;
+		// fuselage-check:allow page-read-waterfall -- the products are those the order's stored lines name, which only the lines read tells
+		return ctx.query({
+			products: {
+				where: { id: { in: orderedProductIds } },
+				fields: ['unit', 'tax_rate', 'brand', 'brand_en', 'logistics_handler'],
+				limit: orderedProductIds.length
+			}
+		});
+	});
 	const brandLogisticsRead = $derived(
 		ctx.catalog?.brand_logistics
 			? ctx.query({
 					brand_logistics: {
 						fields: ['brand', 'logistics_handler'],
+						// fuselage-check:allow page-read-limit -- the whole brand map, a short setting: a line's product may name any brand
 						limit: 1000
 					}
 				})
@@ -179,6 +181,7 @@
 			? { currency, group_code: groupCode, on: orderedOn, products }
 			: null
 	);
+	// fuselage-check:allow page-read-waterfall -- the floors are of the warehouse's region and the lines' products, which only those reads name
 	const rowsRead = $derived(scope ? ctx.query(orderFloorsRead(scope)) : null);
 	const floors = $derived.by((): readonly Floor[] | null => {
 		if (!bookRead?.current || products === null) return null;

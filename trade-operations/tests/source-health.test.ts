@@ -1,6 +1,8 @@
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
+import { msg, PlainDate } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
+import { attentionNotices } from '../src/lib/warnings.js';
 import { workspace, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
 
@@ -24,41 +26,54 @@ it.live(
 			if (admin.kind !== 'member') throw new Error('A workspace administrator is required');
 			t.member([], { teams: ['configurators'], email: 'configuration@test.example' });
 			const ledger = fixtureId('sys_integration', 'kingdee');
-			/** The ledger's status as Fuselage writes it after a read, and the update that carries it. */
-			const reports = Effect.fnUntraced(function* (status: string, name: string, morning: string) {
-				yield* t.db.write({
-					text: 'UPDATE sys_integration SET status = $1::jsonb WHERE id = $2',
-					params: [status, ledger]
-				});
-				yield* (yield* t.as(t.admin)).act({
-					'sys_integration.update': [{ target: { id: ledger }, set: { name } }]
-				});
-				t.clock.set(`2026-10-${morning}T00:00:30Z`);
-				yield* t.run_due();
+			// the ledger's status as Fuselage writes it after a read, and the update that carries it
+			yield* t.db.write({
+				text: 'UPDATE sys_integration SET status = $1::jsonb WHERE id = $2',
+				params: [
+					'{"state":"connected","health":{"state":"attention","code":"windowLag"},"failing":{}}',
+					ledger
+				]
 			});
-			yield* reports(
-				'{"state":"connected","health":{"state":"attention","code":"windowLag"},"failing":{}}',
-				'Head office',
-				'11'
-			);
-			const told = [
+			yield* (yield* t.as(t.admin)).act({
+				'sys_integration.update': [{ target: { id: ledger }, set: { name: 'Head office' } }]
+			});
+			t.clock.set('2026-10-11T00:00:30Z');
+			yield* t.run_due();
+			expect(yield* notices(t)).toEqual([
 				{
 					member: admin.id,
 					title: 'Head office needs attention',
 					body: 'An accounting source window is taking longer than the configured limit.'
 				}
-			];
-			expect(yield* notices(t)).toEqual(told);
+			]);
 
+			// what a morning's run tells of each ledger: once that day, to the administrators
+			const admins = [fixtureId('sys_user', admin.id)];
+			const today = PlainDate.make('2026-10-12');
+			const tells = (status: unknown, name: string) =>
+				attentionNotices([{ id: ledger, name, status }], admins, today);
+			expect(
+				tells(
+					{ state: 'connected', health: { state: 'attention', code: 'windowLag' }, failing: {} },
+					'Head office'
+				)
+			).toEqual([
+				{
+					to: [{ user: admins[0] }],
+					title: msg('notifications.source_health.attention_title', { name: 'Head office' }),
+					description: 'notifications.source_health.window_lag',
+					once: `${ledger}:attention:2026-10-12:windowLag`
+				}
+			]);
 			// Fuselage tells administrators of a failed read and a failed connection itself
-			const failing = '"failing":{"products.sync.kingdee":"2026-10-10T00:00:00Z"}';
-			yield* reports(
-				`{"state":"connected","health":{"state":"attention","message":"Login failed."},${failing}}`,
-				'Branch A',
-				'12'
-			);
-			yield* reports('{"state":"error","error":"SQL TCP refused"}', 'Branch B', '13');
-			expect(yield* notices(t)).toEqual(told);
+			const failing = { 'products.sync.kingdee': '2026-10-10T00:00:00Z' };
+			expect(
+				tells(
+					{ state: 'connected', health: { state: 'attention', message: 'Login failed.' }, failing },
+					'Branch A'
+				)
+			).toEqual([]);
+			expect(tells({ state: 'error', error: 'SQL TCP refused' }, 'Branch B')).toEqual([]);
 		})
 );
 

@@ -27,19 +27,21 @@ test.live('Kingdee follow-up counts every failed and unaudited order, for logist
 		yield* ownedBySales(t);
 		const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 		const logistics = yield* t.as(t.member(['logistics']));
-		for (const read of [
-			manager.query({ orders: { where: followUpOrders, fields: ['number'], limit: 1 } }),
-			logistics.query({
-				orders: { output: 'logistics', where: followUpOrders, fields: ['number'], limit: 1 }
-			})
-		])
-			expect((yield* read).orders.total).toBe(2);
-		for (const read of [
-			manager.query({ orders: { where: failedOrders, fields: ['number'], limit: 1 } }),
-			logistics.query({
-				orders: { output: 'logistics', where: failedOrders, fields: ['number'], limit: 1 }
-			})
-		])
-			expect((yield* read).orders.total).toBe(1);
+		// the tile counts them as the list it opens totals them
+		for (const [where, count] of [
+			[followUpOrders, 2],
+			[failedOrders, 1]
+		] as const) {
+			const listed = [
+				manager.query({ orders: { where, fields: ['number'], limit: 1 } }),
+				logistics.query({ orders: { output: 'logistics', where, fields: ['number'], limit: 1 } })
+			];
+			const counted = [
+				manager.query({ orders: { where, aggregate: { count: true } } }),
+				logistics.query({ orders: { output: 'logistics', where, aggregate: { count: true } } })
+			];
+			for (const read of listed) expect((yield* read).orders.total).toBe(count);
+			for (const read of counted) expect((yield* read).orders.count).toBe(count);
+		}
 	})
 );

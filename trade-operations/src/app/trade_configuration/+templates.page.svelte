@@ -7,11 +7,18 @@
 	import { newestFirst } from '../../lib/order-document/order-document.js';
 	import { reviseTemplate } from '../../lib/order-document/revise.js';
 
-	type Template = Row<'document_templates'>;
 	const kinds = ['quotation', 'sales_contract', 'purchase_contract'] as const;
 	const locales = ['en', 'zh'] as const;
-	const read = ctx.query({ document_templates: { limit: 1000 } });
-	const newest = (rows: readonly Template[]) => [...rows].sort(newestFirst)[0];
+	const read = ctx.query({
+		document_templates: {
+			fields: ['kind', 'locale', 'status', 'version', 'title'],
+			// fuselage-check:allow page-read-limit -- every version of six documents: the one in force is the newest, which only all of them tell
+			limit: 1000
+		}
+	});
+	const newest = <T extends Pick<Row<'document_templates'>, 'id' | 'version'>>(
+		rows: readonly T[]
+	) => [...rows].sort(newestFirst)[0];
 	type Kind = (typeof kinds)[number];
 	type Locale = (typeof locales)[number];
 	// in each case and language, the version orders print now and a revision not yet published

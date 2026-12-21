@@ -17,15 +17,15 @@
 	} from '../../../lib/xlsx.js';
 	import { stockReadFor } from '../../../lib/cover.js';
 	import {
+		freshAt,
 		isLive,
-		stockAvailability,
+		stockProjection,
 		scopeOf,
-		type ProductStock,
 		type StockScope
 	} from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
+	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
-	import StockForecastDrawer from './stock-forecast-drawer.svelte';
 	import StockRegionPicker from './stock-region-picker.svelte';
 	import { displayUnit, priceToDisplay, qtyToDisplay } from '../../../lib/unit-display.js';
 
@@ -70,11 +70,9 @@
 	const answer = $derived(inventory?.current ?? null);
 	const failure = $derived(inventory?.error);
 	const incomplete = $derived(Boolean(answer && Object.values(answer).some((page) => page.next)));
-	const supply = $derived<readonly ProductStock[] | null>(
-		answer
-			? stockAvailability(answer, { today: day.today, now: Date.parse(clock.now) }).products
-			: null
-	);
+	// the minute only says whether a product's stock is still fresh to reserve from, in its sheet
+	const projected = $derived(answer ? stockProjection(answer, { today: day.today }) : null);
+	const supply = $derived(projected?.products ?? null);
 	const rows = $derived(
 		supply
 			?.filter(isLive)
@@ -106,9 +104,14 @@
 			? null
 			: times.reduce((oldest, time) => ((time ?? '') < (oldest ?? '') ? time : oldest));
 	});
-	const openedProduct = $derived(
-		supply?.find((product) => product.$id === opened?.product) ?? null
-	);
+	const openedProduct = $derived.by(() => {
+		const product = supply?.find((one) => one.$id === opened?.product);
+		return product && projected
+			? freshAt(product, projected.freshness, Date.parse(clock.now))
+			: null;
+	});
+	// a product's sheet loads when one is first opened
+	const drawer = () => import('./stock-forecast-drawer.svelte');
 
 	const quantityKind = { kind: 'decimal', scale: 3, optional: true } as const;
 	const stockColumns = $derived<readonly Col<StockRow>[]>([
@@ -177,12 +180,14 @@
 						products: {
 							output: 'logistics',
 							fields: [...productFields, 'active'] as const,
+							// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
 							limit: 10000
 						}
 					})
 				: yield* ctx.query({
 						products: {
 							fields: [...productFields, 'currency', 'unit_price', 'tax_rate', 'active'] as const,
+							// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
 							limit: 10000
 						}
 					});
@@ -327,12 +332,23 @@
 </AppShell>
 <!-- each keeps the product it was given while it closes, so a read that fails or drops the product takes only the drawer -->
 {#each openedProduct ? [openedProduct] : [] as product (product.$id)}
-	<StockForecastDrawer
-		{ctx}
-		{product}
-		opens_on={opened?.on ?? 'overview'}
-		on_close={() => {
-			opened = null;
-		}}
-	/>
+	{#await drawer() then { default: StockForecastDrawer }}
+		<StockForecastDrawer
+			{ctx}
+			{product}
+			opens_on={opened?.on ?? 'overview'}
+			on_close={() => {
+				opened = null;
+			}}
+		/>
+	{:catch failure}
+		<OverlayFailure
+			{ctx}
+			title={product.product}
+			{failure}
+			on_close={() => {
+				opened = null;
+			}}
+		/>
+	{/await}
 {/each}

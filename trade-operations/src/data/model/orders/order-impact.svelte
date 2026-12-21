@@ -9,10 +9,9 @@
 	import type { ImpactRow, OrderImpact } from '../../../lib/order-impact.svelte.js';
 	import DeliveryActions from '../../../lib/ui/delivery-actions.svelte';
 	import ListState from '../../../lib/ui/list-state.svelte';
+	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
-	import ReservationDialog, {
-		type ReservationIntent
-	} from '../../../lib/ui/reservation-dialog.svelte';
+	import type { ReservationIntent } from '../../../lib/ui/reservation-dialog.svelte';
 
 	let {
 		ctx,
@@ -32,6 +31,8 @@
 		readonly product: ProductStock;
 		readonly intent: ReservationIntent;
 	} | null>(null);
+	// the reservation dialog loads when one is first opened
+	const reservationDialog = () => import('../../../lib/ui/reservation-dialog.svelte');
 
 	const actionsOf = (row: ImpactRow) => {
 		const source = impact.sourceOf(row.$id);
@@ -151,10 +152,20 @@
 </Table>
 {#if bar && !on_bar}<div class="border-t border-border pt-2">{@render bar()}</div>{/if}
 {#if intent}
-	<ReservationDialog
-		{ctx}
-		product={intent.product}
-		intent={intent.intent}
-		on_close={() => (intent = null)}
-	/>
+	{@const opened = intent}
+	{#await reservationDialog() then { default: ReservationDialog }}
+		<ReservationDialog
+			{ctx}
+			product={opened.product}
+			intent={opened.intent}
+			on_close={() => (intent = null)}
+		/>
+	{:catch failure}
+		<OverlayFailure
+			{ctx}
+			title={ctx.t(`cover.dialog.${opened.intent.kind}_title`)}
+			{failure}
+			on_close={() => (intent = null)}
+		/>
+	{/await}
 {/if}

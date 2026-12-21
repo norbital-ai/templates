@@ -100,6 +100,7 @@ export function commercialDocument(seal: Terms, locale: Locale, reference: strin
 		label.vat,
 		label.amount
 	];
+	// fuselage-check:allow intl-per-call -- once per document: its places follow its currency
 	const amount = new Intl.NumberFormat('en', {
 		useGrouping: false,
 		minimumFractionDigits: currencyDigits(seal.currency),

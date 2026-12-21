@@ -255,14 +255,13 @@ export type RegionStock = StockFigures & {
 	readonly region: string | null;
 };
 /** One product: its projection over all regions, its figures over all regions together, and each region's own. */
-export type ProductStock = StockFigures & {
+export type ProjectedStock = StockFigures & {
 	readonly $id: Id<'products'>;
 	readonly source_id: Id<'sys_integration'>;
 	readonly product: string;
 	readonly code: string;
 	readonly unit: string | null;
 	readonly stock_as_of: string | null;
-	readonly stock_fresh: boolean;
 	readonly short_from: PlainDate | null;
 	/** Something of it is sold or bought from today on. */
 	readonly planned: boolean;
@@ -270,22 +269,27 @@ export type ProductStock = StockFigures & {
 	readonly parts: ProductParts;
 	readonly projection: Projection;
 };
+/** And whether Kingdee confirmed its stock recently enough to reserve from. */
+export type ProductStock = ProjectedStock & { readonly stock_fresh: boolean };
 
-/** Every product's projection and figures, in all and in each region, as the pages show them. */
-export function stockAvailability(
+/**
+ * Every product's projection and figures, in all and in each region, as the pages show them; `freshness` is how long
+ * a stock reading stays fresh, which `freshAt` tells at a time. Nothing of it changes with the time of day.
+ */
+export function stockProjection(
 	answer: StockAvailabilityAnswer,
-	{ today, now, ...asked }: Asked & { readonly today: PlainDate; readonly now: number }
-): Pick<StockParts, 'unplaced' | 'regionOf'> & { readonly products: readonly ProductStock[] } {
-	const freshness = Duration.toMillis(
-		Duration.minutes(
-			answer.commercial_settings.rows[0]?.stock_fresh_minutes ?? DEFAULT_STOCK_FRESH_MINUTES
-		)
-	);
+	{ today, ...asked }: Asked & { readonly today: PlainDate }
+) {
 	const { products, unplaced, regionOf, regionLabel } = stockParts(answer, asked);
 	return {
 		unplaced,
 		regionOf,
-		products: products.map((parts) => {
+		freshness: Duration.toMillis(
+			Duration.minutes(
+				answer.commercial_settings.rows[0]?.stock_fresh_minutes ?? DEFAULT_STOCK_FRESH_MINUTES
+			)
+		),
+		products: products.map((parts): ProjectedStock => {
 			const { product, unit, stock, lines, stock_as_of } = parts;
 			const projection = project({ today, stock, unit, lines });
 			const other = lines.find((line) => unit && toBaseQty('1', line.unit, unit) === null)?.unit;
@@ -297,7 +301,6 @@ export function stockAvailability(
 				code: product.source_number ?? product.external_code,
 				unit: unit && other ? `${unit} / ${other}` : (unit ?? other ?? product.unit ?? null),
 				stock_as_of,
-				stock_fresh: stock_as_of !== null && Math.abs(now - Date.parse(stock_as_of)) < freshness,
 				stock: projection.stocked ? formatQty(projection.stock) : null,
 				reserved: shown(projection.reserved),
 				due: shown(projection.due),
@@ -322,6 +325,20 @@ export function stockAvailability(
 			};
 		})
 	};
+}
+/** A product's projection as it stands at `now` (epoch milliseconds): whether its stock is fresh. */
+export const freshAt = (product: ProjectedStock, freshness: number, now: number): ProductStock => ({
+	...product,
+	stock_fresh:
+		product.stock_as_of !== null && Math.abs(now - Date.parse(product.stock_as_of)) < freshness
+});
+/** Every product's projection and figures, in all and in each region, as they stand at `now`. */
+export function stockAvailability(
+	answer: StockAvailabilityAnswer,
+	{ now, ...asked }: Asked & { readonly today: PlainDate; readonly now: number }
+): Pick<StockParts, 'unplaced' | 'regionOf'> & { readonly products: readonly ProductStock[] } {
+	const { unplaced, regionOf, freshness, products } = stockProjection(answer, asked);
+	return { unplaced, regionOf, products: products.map((one) => freshAt(one, freshness, now)) };
 }
 
 /** Whether there is anything to show of a product from today on: stock, or something sold or bought. */

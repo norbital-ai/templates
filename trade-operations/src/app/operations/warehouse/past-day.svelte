@@ -43,22 +43,24 @@
 	const orders = $derived([
 		...new Set(read.current?.order_lines.rows.flatMap(({ order }) => order?.id ?? []))
 	]);
-	const moved = $derived(
-		dated && orders.length > 0
-			? ctx.query({
-					transactions: {
-						where: {
-							kind: { eq: 'delivery' },
-							status: { eq: 'issued' },
-							order: { in: orders }
-						},
-						fields: ['items', 'issued_on'],
-						order_by: { issued_on: 'desc' },
-						limit: 1000
-					}
-				})
-			: null
-	);
+	const moved = $derived.by(() => {
+		if (!dated || orders.length === 0) return null;
+		// fuselage-check:allow page-read-waterfall -- the papers are of the orders the day's lines name, under the reader's own grants: the lines' output carries none
+		return ctx.query({
+			transactions: {
+				where: {
+					kind: { eq: 'delivery' },
+					status: { eq: 'issued' },
+					order: { in: orders }
+				},
+				fields: ['items', 'issued_on'],
+				order_by: { issued_on: 'desc' },
+				// fuselage-check:allow page-read-limit -- every delivery of the day's orders: a line's last move is the newest paper that carries it
+				limit: 1000
+			}
+		});
+	});
+	// fuselage-check:allow page-read-waterfall -- the totals are of the orders the day's lines name, under the reader's own grants: the lines' output carries none
 	const totals = $derived(orderTotalsFor(ctx, orders));
 	const totalOf = $derived(new Map(totals?.current?.orders.rows.map((order) => [order.id, order])));
 	const rows = $derived.by(() => {

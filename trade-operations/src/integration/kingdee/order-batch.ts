@@ -1,6 +1,7 @@
 import type { PlainDate as FuselagePlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { price } from '../../lib/commercial.js';
+import { currencyDigits } from '../../lib/purchase-listing.js';
 import { currency, formatDecimal, PlainDate, SourceRowInvalid } from './polling.js';
 
 type OrderLine = {
@@ -480,11 +481,7 @@ export function sourceOrderBatch(
 						BigDecimal.round(BigDecimal.multiply(discounted, factor), { scale: 8 }),
 						8
 					);
-		const baseDigits =
-			new Intl.NumberFormat('en', {
-				style: 'currency',
-				currency: bindings.baseCurrency
-			}).resolvedOptions().maximumFractionDigits ?? 2;
+		const baseDigits = currencyDigits(bindings.baseCurrency);
 		const standard = BigDecimal.scale(
 			BigDecimal.round(BigDecimal.multiply(actual.total, rate), { scale: baseDigits }),
 			baseDigits

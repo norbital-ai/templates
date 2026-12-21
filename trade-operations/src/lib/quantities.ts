@@ -84,25 +84,36 @@ export function computeOpenQty(line: {
 	return BigDecimal.isLessThanOrEqualTo(diff, ZERO) ? ZERO : diff;
 }
 
+// one formatter for each number of decimals a quantity is written with: building one costs more than formatting
+const plain = new Map<number, Intl.NumberFormat>();
+const plainWith = (decimals: number) => {
+	const held = plain.get(decimals);
+	if (held) return held;
+	const made = new Intl.NumberFormat('en', {
+		useGrouping: false,
+		minimumFractionDigits: 0,
+		maximumFractionDigits: decimals
+	});
+	plain.set(decimals, made);
+	return made;
+};
+const three = new Intl.NumberFormat('en', {
+	useGrouping: false,
+	minimumFractionDigits: 3,
+	maximumFractionDigits: 3
+});
+
 /** Formats a BigDecimal to plain decimal text without trailing noise. */
 export function formatQty(value: BigDecimal.BigDecimal, maxScale = 3): string {
 	const rounded =
 		value.scale > maxScale
 			? BigDecimal.scale(BigDecimal.round(value, { scale: maxScale }), maxScale)
 			: value;
-	return new Intl.NumberFormat('en', {
-		useGrouping: false,
-		minimumFractionDigits: 0,
-		maximumFractionDigits: Math.max(0, rounded.scale)
-	}).format(numeric(BigDecimal.format(rounded)));
+	return plainWith(Math.max(0, rounded.scale)).format(numeric(BigDecimal.format(rounded)));
 }
 
 /** Fixed-scale 3-decimal wire string for `decimal(scale: 3)` storage fields. */
 export function fixedQty3(value: BigDecimal.BigDecimal): string {
 	const scaled = BigDecimal.scale(BigDecimal.round(value, { scale: 3 }), 3);
-	return new Intl.NumberFormat('en', {
-		useGrouping: false,
-		minimumFractionDigits: 3,
-		maximumFractionDigits: 3
-	}).format(numeric(BigDecimal.format(scaled)));
+	return three.format(numeric(BigDecimal.format(scaled)));
 }

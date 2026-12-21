@@ -3,6 +3,7 @@ import { requireWriteAccount } from './sql.js';
 import { bills, type Direction } from './bills.js';
 import { batchTypes, escape, type OrderPayload, type SourceOrderBatch } from './order-batch.js';
 import { formatDecimal } from './polling.js';
+import { currencyDigits } from '../../lib/purchase-listing.js';
 
 export const q = (name: string) => `[${name}]`;
 export const declaration = (types: Readonly<Record<string, string>>) =>
@@ -73,11 +74,7 @@ export function previousOrderDocument(
 	previous: NonNullable<OrderPayload['previous']>,
 	baseCurrency: string
 ) {
-	const digits =
-		new Intl.NumberFormat('en', {
-			style: 'currency',
-			currency: baseCurrency
-		}).resolvedOptions().maximumFractionDigits ?? 2;
+	const digits = currencyDigits(baseCurrency);
 	return `<previous>${previous.lines
 		.map((line) => {
 			const values = {

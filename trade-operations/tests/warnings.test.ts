@@ -1,8 +1,10 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
-import { expect, it as test } from '@effect/vitest';
-import { Effect, Schema } from 'effect';
+import { expect, it as test, layer } from '@effect/vitest';
+import { Context, Effect, Layer, Schema } from 'effect';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
-import { noticeLink, type Finding } from '../src/lib/warnings.js';
+import { agedEntries } from '../src/lib/reports/accounts.js';
+import { noticeLink, oldMoney, staffOf, telling, type Finding } from '../src/lib/warnings.js';
+import { DEFAULT_CHECKS } from '../src/lib/workspace-defaults.js';
 import { businessRows } from './business-source.js';
 import {
 	CUSTOMER,
@@ -17,6 +19,8 @@ import {
 import { fromKingdee, inKingdee } from './synced-kit.js';
 import { fixtureId } from './test-runtime.js';
 
+// The host binds no Kingdee link in these workspaces (`links: null`): what Kingdee says is written as its reads would
+// write it, and no read of a ledger that is not there runs and fails each time the clock passes one.
 const WEST = fixtureId('warehouses', '019b76dc-6d20-7000-9891-d6e4d7d9cd57');
 const Notice = Schema.Struct({
 	id: Schema.String,
@@ -36,10 +40,19 @@ const staff = (t: T) => {
 		fay: member('finance', 'finance', 'fay')
 	};
 };
-/** What was said since it last looked: `<who>: <title>` in order, with each notice's text by the same name. */
-const listener = (t: T, people: ReturnType<typeof staff>) => {
+type People = ReturnType<typeof staff>;
+/**
+ * What was said since it last looked, from when it starts listening: `<who>: <title>` in order, with each notice's text
+ * by the same name.
+ */
+const listener = Effect.fnUntraced(function* (t: T, people: People) {
 	const names = new Map(Object.entries(people).map(([name, { id }]) => [String(id), name]));
-	const heard = new Set<string>();
+	const heard = new Set(
+		(yield* t.db.rows(Schema.Struct({ id: Schema.String }), {
+			text: 'SELECT id FROM sys_notification',
+			params: []
+		})).map(({ id }) => id)
+	);
 	return Effect.gen(function* () {
 		const { failed } = yield* t.run_due();
 		// the ledger's own reads have nothing to read from here
@@ -57,7 +70,16 @@ const listener = (t: T, people: ReturnType<typeof staff>) => {
 			body: (who: string) => said.find((one) => one.who === who)?.body ?? ''
 		};
 	});
-};
+});
+/** A workspace whose tests run one after another, the clock only forward, with the same people. */
+class Office extends Context.Service<Office, { readonly t: T; readonly people: People }>()(
+	'trade-operations/warnings/Office'
+) {}
+const office = (now: string) =>
+	Layer.effect(
+		Office,
+		Effect.map(workspace({ now, links: null }), (t) => ({ t, people: staff(t) }))
+	);
 const stock = (t: T, tonnes: string, received_on: string | null = null) =>
 	Effect.gen(function* () {
 		yield* businessRows(t, 'stock_snapshots', [
@@ -121,29 +143,62 @@ const move = (t: T, order: Id<'orders'>, due: string) =>
 			}))
 		});
 	});
+/** The customer's one invoice, due on 9 October, as Kingdee's receivables read writes it. */
+const invoice = (t: T, remaining: string) =>
+	t.syncs.write('account_entries.sync.kingdee', [
+		{
+			source: 'kingdee',
+			external_code: '501',
+			direction: 'sales',
+			kind: 'invoice',
+			party: CUSTOMER,
+			reference: 'INV-1',
+			dated_on: '2026-09-01',
+			due_on: '2026-10-09',
+			currency: 'CNY',
+			remaining,
+			settlements: []
+		}
+	]);
 
 test.live(
-	'each person hears once what concerns them, and every morning what was not fulfilled',
+	'each person hears once what concerns them, with the order that made it short, and every morning what was not fulfilled',
 	() =>
 		Effect.gen(function* () {
 			// 18:00 on 9 October
-			const t = yield* workspace({ now: '2026-10-09T10:00:00Z' });
+			const t = yield* workspace({ now: '2026-10-09T10:00:00Z', links: null });
 			const people = staff(t);
 			const { anna, ben } = people;
-			const heard = listener(t, people);
+			const heard = yield* listener(t, people);
+			const admin = yield* t.as(t.admin);
 			const morning = (day: string) => t.clock.set(`${day}T00:00:30Z`);
+			const numberOf = (order: Id<'orders'>) =>
+				Effect.map(
+					admin.query({
+						orders: { where: { id: { eq: order } }, fields: ['number'], limit: 1 }
+					}),
+					({ orders }) => orders.rows[0]?.number ?? 'none'
+				);
 
-			// 50 in stock: Anna's 30 on the 12th leaves 20, and Ben's 40 on the 20th is 20 too many. Her 5 of the 5th are past
-			// and count for nothing
+			// an invoice of the customer's is due today, and unpaid
+			yield* invoice(t, '1200.50');
+			// 50 in stock: Ben's 40 on the 20th fit. Anna's 5 of the 5th are past and count for nothing
 			yield* stock(t, '50', '2026-07-01');
-			yield* sell(t, anna, '30', '2026-10-12');
-			yield* sell(t, anna, '5', '2026-10-05');
+			const past = yield* sell(t, anna, '5', '2026-10-05');
 			const far = yield* sell(t, ben, '40', '2026-10-20');
 			t.clock.advance('15s');
+			expect((yield* heard).who).toEqual([]);
+
+			// Anna's 30 on the 12th leave 20, and Ben's 40 are 20 too many: its own salesperson hears of a short delivery,
+			// at once, with the order that left it short
+			const earlier = yield* sell(t, anna, '30', '2026-10-12');
+			t.clock.advance('15s');
 			const said = yield* heard;
-			// its own salesperson hears of a short delivery, at once
 			expect(said.who).toEqual(['ben: Deliveries with a shortage: 1']);
 			expect(said.body('ben: Deliveries with a shortage: 1')).toMatch(/2026-10-20 · −20 MT/);
+			expect(said.body('ben: Deliveries with a shortage: 1')).toContain(
+				`← ${yield* numberOf(earlier)}`
+			);
 
 			morning('2026-10-10');
 			const first = yield* heard;
@@ -151,6 +206,7 @@ test.live(
 				'anna: Deliveries coming up: 1',
 				'anna: Deliveries not fulfilled by their date: 1',
 				'ben: Deliveries coming up: 1',
+				'fay: Unpaid invoices: 1',
 				'leo: Deliveries coming up: 2',
 				'mia: Not fulfilled by their date, by salesperson',
 				'mia: Stock getting old: 1',
@@ -161,8 +217,11 @@ test.live(
 			expect(first.body('pat: Stock getting old: 1')).toContain(
 				'LOT-1 · 50 MT · 2026-07-01 (101d)'
 			);
+			expect(first.body('fay: Unpaid invoices: 1')).toContain(
+				'INV-1 · Northline Manufacturing · CNY 1,200.50 · 2026-10-09 (1d)'
+			);
 
-			// the next morning only what is still not fulfilled is said again
+			// the next morning only what is still not fulfilled is said again: the invoice, one day later, is not
 			morning('2026-10-11');
 			expect((yield* heard).who).toEqual([
 				'anna: Deliveries not fulfilled by their date: 1',
@@ -189,181 +248,103 @@ test.live(
 				'leo: Deliveries coming up: 1',
 				'mia: Not fulfilled by their date, by salesperson'
 			]);
-		})
-);
 
-test.live(
-	'a shortage names the order that makes it, and never one that only happened to change',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace({ now: '2026-10-09T10:00:00Z' });
-			const people = staff(t);
-			const heard = listener(t, people);
-			yield* stock(t, '50');
-			const past = yield* sell(t, people.anna, '5', '2026-10-05');
-			yield* sell(t, people.ben, '40', '2026-10-20');
-			t.clock.advance('15s');
-			expect((yield* heard).who).toEqual([]);
-
-			// Anna's new order leaves too little for Ben's
-			const earlier = yield* sell(t, people.anna, '30', '2026-10-12');
-			t.clock.advance('15s');
-			const admin = yield* t.as(t.admin);
-			const { orders } = yield* admin.query({
-				orders: { where: { id: { in: [past, earlier] } }, fields: ['number', 'revision'] }
-			});
-			const of = (id: Id<'orders'>) => {
-				const found = orders.rows.find((row) => row.id === id);
-				if (!found) throw new Error('Expected the order');
-				return found;
-			};
-			const told = yield* heard;
-			expect(told.who).toEqual(['ben: Deliveries with a shortage: 1']);
-			expect(told.body('ben: Deliveries with a shortage: 1')).toContain(`← ${of(earlier).number}`);
-
-			// as on the first day of the checks, nothing has been told yet. An order that takes nothing from Ben's is archived:
-			// his shortage is told, and that order is not blamed for it
+			// as on the first day of the checks, nothing has been told yet. An order that takes nothing from Ben's is
+			// archived: his shortage is told, and that order is not blamed for it
 			yield* t.db.write({ text: 'DELETE FROM check_alerts', params: [] });
 			yield* admin.act({
-				'orders.update': [
-					{ target: { id: past, revision: of(past).revision }, set: { archived: true } }
-				]
+				'orders.update': [{ target: yield* t.at('orders', past), set: { archived: true } }]
 			});
 			t.clock.advance('15s');
-			const first = yield* heard;
-			expect(first.who).toEqual(['ben: Deliveries with a shortage: 1']);
-			expect(first.body('ben: Deliveries with a shortage: 1')).not.toContain('←');
+			const again = yield* heard;
+			expect(again.who).toEqual(['ben: Deliveries with a shortage: 1']);
+			expect(again.body('ben: Deliveries with a shortage: 1')).not.toContain('←');
 		})
 );
 
-test.live(
-	'reserved goods that go missing are told at once, every morning while it lasts, and again if it comes back',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace({ now: '2026-10-10T02:00:00Z' });
-			const people = staff(t);
-			const heard = listener(t, people);
-			yield* stock(t, '50');
-			const order = yield* sell(t, people.anna, '30', '2026-10-11');
-			const admin = yield* t.as(t.admin);
-			const { order_lines } = yield* admin.query({
-				order_lines: { where: { order: { eq: order } }, fields: ['revision'] }
-			});
-			yield* admin.act({
-				'order_lines.update': order_lines.rows.map(({ id, revision }) => ({
-					target: { id, revision },
-					set: { reserved: '30000' }
-				}))
-			});
-			t.clock.advance('15s');
-			expect((yield* heard).who).toEqual([]);
-
-			// more is reserved than Kingdee now holds there: whoever reserved it and the managers hear
-			const missing = ['anna: Reserved goods are missing: 1', 'mia: Reserved goods are missing: 1'];
-			yield* stock(t, '10');
-			t.clock.advance('15s');
-			const said = yield* heard;
-			expect(said.who).toEqual(missing);
-			// where, how much against how much, and whose, and never a price
-			expect(said.body(missing[1] ?? '')).toMatch(
-				/WEST: 30 MT > 10 MT\n +\S+ B1 · [^\n]* · 30 MT · 2026-10-11$/
-			);
-			expect(said.body(missing[1] ?? '')).not.toMatch(/SGD|\b4\b/);
-
-			// it deepens the same day: they know
-			yield* stock(t, '9');
-			t.clock.advance('15s');
-			expect((yield* heard).who).toEqual([]);
-			t.clock.set('2026-10-11T00:00:30Z');
-			expect((yield* heard).who).toEqual(expect.arrayContaining(missing));
-
-			yield* stock(t, '50');
-			t.clock.advance('15s');
-			expect((yield* heard).who).toEqual([]);
-			yield* stock(t, '10');
-			t.clock.advance('15s');
-			expect((yield* heard).who).toEqual(missing);
-
-			// its date passes: the next morning its goods are let go, and its salesperson is told with the delay
-			t.clock.set('2026-10-12T00:00:30Z');
-			const passed = yield* heard;
-			expect(passed.who).toContain('anna: Deliveries not fulfilled by their date: 1');
-			expect(passed.body('anna: Deliveries not fulfilled by their date: 1')).toMatch(
-				/is free again/
-			);
-			const { order_lines: after } = yield* admin.query({
-				order_lines: { where: { order: { eq: order } }, fields: ['reserved'] }
-			});
-			expect(after.rows.map(({ reserved }) => Number(reserved))).toEqual([0]);
-		})
-);
-
-test.live('an unpaid invoice is told once past its date and once past each limit', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace({ now: '2026-10-09T10:00:00Z' });
-		const people = staff(t);
-		const heard = listener(t, people);
-		const invoices = (remaining: string) =>
-			t.syncs.write('account_entries.sync.kingdee', [
-				{
-					source: 'kingdee',
-					external_code: '501',
-					direction: 'sales',
-					kind: 'invoice',
-					party: CUSTOMER,
-					reference: 'INV-1',
-					dated_on: '2026-09-01',
-					due_on: '2026-10-09',
-					currency: 'CNY',
-					remaining,
-					settlements: []
-				}
-			]);
-		yield* invoices('1200.50');
-		const on = (day: string) =>
-			Effect.gen(function* () {
-				t.clock.set(`${day}T00:00:30Z`);
-				return yield* heard;
-			});
-		const first = yield* on('2026-10-10');
-		expect(first.who).toEqual(['fay: Unpaid invoices: 1']);
-		expect(first.body('fay: Unpaid invoices: 1')).toContain(
-			'INV-1 · Northline Manufacturing · CNY 1,200.50 · 2026-10-09 (1d)'
+test('an unpaid invoice is told once past its date and once past each limit', () => {
+	const fay = fixtureId('sys_user', '019b76dc-0000-7000-8000-000000000003');
+	const finance = fixtureId('sys_team', '019b76dc-0000-7000-8000-0000000000f1');
+	const staff = staffOf([{ id: fay, team: finance }], [{ id: finance, policies: ['finance'] }]);
+	const entry = (remaining: string): Parameters<typeof agedEntries>[0][number] => ({
+		id: fixtureId('account_entries', '019b76dc-0000-7000-8000-000000000501'),
+		external_code: '501',
+		kind: 'invoice',
+		reference: 'INV-1',
+		dated_on: PlainDate.make('2026-09-01'),
+		due_on: PlainDate.make('2026-10-09'),
+		settlement: null,
+		delivered_on: null,
+		currency: 'CNY',
+		remaining,
+		settlements: [],
+		reverses: null,
+		offsets: null,
+		standalone: false,
+		source: { id: fixtureId('sys_integration', 'kingdee'), name: 'Kingdee' },
+		party: { id: CUSTOMER, name: 'Northline Manufacturing', related_party: false },
+		order: null
+	});
+	// what the runs remember they told, kept as each run leaves it
+	let alerts: Parameters<typeof telling>[1] = [];
+	const morning = (day: string, remaining = '1200.50') => {
+		const today = PlainDate.unsafe(day);
+		const { news, added, moved, gone } = telling(
+			{
+				old_money: oldMoney({
+					today,
+					limits: DEFAULT_CHECKS.overdue_days,
+					entries: agedEntries([entry(remaining)], today),
+					staff
+				})
+			},
+			alerts,
+			true
 		);
-		expect((yield* on('2026-10-11')).who).toEqual([]);
-		// 30 days late is not past 30, 31 is
-		expect((yield* on('2026-11-08')).who).toEqual([]);
-		expect((yield* on('2026-11-09')).who).toEqual(['fay: Unpaid invoices: 1']);
-		yield* invoices('0');
-		expect((yield* on('2027-01-20')).who).toEqual([]);
-	})
-);
-
-test.live('a run that dies after telling people, before it remembers, tells nobody twice', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace({ now: '2026-10-10T02:00:00Z' });
-		const people = staff(t);
-		const heard = listener(t, people);
-		yield* stock(t, '50');
-		yield* sell(t, people.anna, '30', '2026-10-11');
-		t.clock.advance('15s');
-		expect((yield* heard).who).toEqual([]);
-
-		yield* stock(t, '10');
-		const [queued] = yield* t.db.rows(Schema.Struct({ id: Schema.String }), {
-			text: "SELECT id::text AS id FROM sys_run WHERE state = 'queued' AND automation = 'warnings'",
-			params: []
-		});
-		if (!queued) throw new Error('Expected the check to be queued');
-		t.clock.advance('15s');
-		yield* t.crash(queued.id);
-		yield* t.db.write({ text: 'DELETE FROM check_alerts', params: [] });
-		expect((yield* heard).who).toEqual(['anna: Deliveries with a shortage: 1']);
-		// past its lease it runs again from the start
-		t.clock.advance('31min');
-		expect((yield* heard).who).toEqual([]);
-	})
-);
+		alerts = [
+			...alerts.flatMap((row) =>
+				gone.includes(row)
+					? []
+					: [
+							{
+								...row,
+								stage: moved.find(({ target }) => target.id === row.id)?.set.stage ?? row.stage
+							}
+						]
+			),
+			...added.map((row) => ({
+				...row,
+				id: fixtureId('check_alerts', `019b76dc-0000-7000-8000-${day.replaceAll('-', '')}0000`),
+				revision: 1
+			}))
+		];
+		return news.map(({ kind, user, found }) => ({
+			kind,
+			user,
+			lines: found.map(({ line }) => line)
+		}));
+	};
+	expect(morning('2026-10-10')).toEqual([
+		{
+			kind: 'old_money',
+			user: fay,
+			lines: ['INV-1 · Northline Manufacturing · CNY 1,200.50 · 2026-10-09 (1d)']
+		}
+	]);
+	expect(morning('2026-10-11')).toEqual([]);
+	// 30 days late is not past 30, 31 is
+	expect(morning('2026-11-08')).toEqual([]);
+	expect(morning('2026-11-09')).toEqual([
+		{
+			kind: 'old_money',
+			user: fay,
+			lines: ['INV-1 · Northline Manufacturing · CNY 1,200.50 · 2026-10-09 (31d)']
+		}
+	]);
+	// paid: nothing is said of it again, and it is forgotten
+	expect(morning('2027-01-20', '0')).toEqual([]);
+	expect(alerts).toEqual([]);
+});
 
 test('a list of unpaid invoices opens the report for finance and their first order for whoever owns them', () => {
 	const member = (last: string) =>
@@ -386,6 +367,182 @@ test('a list of unpaid invoices opens the report for finance and their first ord
 	});
 	expect(noticeLink('old_money', finance, theirs)).toEqual(report);
 	expect(noticeLink('old_money', seller, [...theirs, unpaid('3', other)])).toEqual(report);
+});
+
+// From ten in the morning of 10 October, one test after the other, each listening from its start: what one leaves has
+// passed its date by the next one's, and the last two never let a check run
+layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at once', (test) => {
+	test.effect(
+		'reserved goods that go missing are told at once, every morning while it lasts, and again if it comes back',
+		() =>
+			Effect.gen(function* () {
+				const { t, people } = yield* Office;
+				const heard = yield* listener(t, people);
+				yield* stock(t, '50');
+				const order = yield* sell(t, people.anna, '30', '2026-10-11');
+				const admin = yield* t.as(t.admin);
+				const { order_lines } = yield* admin.query({
+					order_lines: { where: { order: { eq: order } }, fields: ['revision'] }
+				});
+				yield* admin.act({
+					'order_lines.update': order_lines.rows.map(({ id, revision }) => ({
+						target: { id, revision },
+						set: { reserved: '30000' }
+					}))
+				});
+				t.clock.advance('15s');
+				expect((yield* heard).who).toEqual([]);
+
+				// more is reserved than Kingdee now holds there: whoever reserved it and the managers hear
+				const missing = [
+					'anna: Reserved goods are missing: 1',
+					'mia: Reserved goods are missing: 1'
+				];
+				yield* stock(t, '10');
+				t.clock.advance('15s');
+				const said = yield* heard;
+				expect(said.who).toEqual(missing);
+				// where, how much against how much, and whose, and never a price
+				expect(said.body(missing[1] ?? '')).toMatch(
+					/WEST: 30 MT > 10 MT\n +\S+ B1 · [^\n]* · 30 MT · 2026-10-11$/
+				);
+				expect(said.body(missing[1] ?? '')).not.toMatch(/SGD|\b4\b/);
+
+				// it deepens the same day: they know
+				yield* stock(t, '9');
+				t.clock.advance('15s');
+				expect((yield* heard).who).toEqual([]);
+				t.clock.set('2026-10-11T00:00:30Z');
+				expect((yield* heard).who).toEqual(expect.arrayContaining(missing));
+
+				yield* stock(t, '50');
+				t.clock.advance('15s');
+				expect((yield* heard).who).toEqual([]);
+				yield* stock(t, '10');
+				t.clock.advance('15s');
+				expect((yield* heard).who).toEqual(missing);
+
+				// its date passes: the next morning its goods are let go, and its salesperson is told with the delay
+				t.clock.set('2026-10-12T00:00:30Z');
+				const passed = yield* heard;
+				expect(passed.who).toContain('anna: Deliveries not fulfilled by their date: 1');
+				expect(passed.body('anna: Deliveries not fulfilled by their date: 1')).toMatch(
+					/is free again/
+				);
+				const { order_lines: after } = yield* admin.query({
+					order_lines: { where: { order: { eq: order } }, fields: ['reserved'] }
+				});
+				expect(after.rows.map(({ reserved }) => Number(reserved))).toEqual([0]);
+			})
+	);
+
+	test.effect('a run that dies after telling people, before it remembers, tells nobody twice', () =>
+		Effect.gen(function* () {
+			const { t, people } = yield* Office;
+			const heard = yield* listener(t, people);
+			yield* stock(t, '50');
+			yield* sell(t, people.anna, '30', '2026-10-13');
+			t.clock.advance('15s');
+			expect((yield* heard).who).toEqual([]);
+
+			yield* stock(t, '10');
+			const [queued] = yield* t.db.rows(Schema.Struct({ id: Schema.String }), {
+				text: "SELECT id::text AS id FROM sys_run WHERE state = 'queued' AND automation = 'warnings'",
+				params: []
+			});
+			if (!queued) throw new Error('Expected the check to be queued');
+			t.clock.advance('15s');
+			yield* t.crash(queued.id);
+			yield* t.db.write({ text: 'DELETE FROM check_alerts', params: [] });
+			expect((yield* heard).who).toEqual(['anna: Deliveries with a shortage: 1']);
+			// past its lease it runs again from the start
+			t.clock.advance('31min');
+			expect((yield* heard).who).toEqual([]);
+		})
+	);
+
+	test.effect('what Kingdee does to an order is told at once to the one it was done to', () =>
+		Effect.gen(function* () {
+			const { t, people } = yield* Office;
+			const { anna, ben } = people;
+			const heard = yield* listener(t, people);
+			yield* stock(t, '500');
+			const voided = yield* sell(t, anna, '10', '2026-11-20');
+			const closed = yield* sell(t, anna, '10', '2026-11-20');
+			const taken = yield* sell(t, anna, '10', '2026-11-20');
+			const over = yield* sell(t, anna, '10', '2026-11-20');
+			for (const [index, order] of [voided, closed, taken, over].entries())
+				yield* inKingdee(t, order, { fid: String(9001 + index) });
+			yield* heard;
+			const { orders } = yield* (yield* t.as(t.admin)).query({
+				orders: {
+					where: { id: { in: [voided, closed, taken, over] } },
+					fields: ['number'],
+					limit: 4
+				}
+			});
+			const number = (order: Id<'orders'>) =>
+				orders.rows.find(({ id }) => id === order)?.number ?? 'none';
+
+			yield* inKingdee(t, voided, { fid: '9001', status: 'void' });
+			expect((yield* heard).who).toEqual([`anna: Order ${number(voided)} was voided or closed`]);
+			yield* inKingdee(t, closed, { fid: '9002', closed: true });
+			expect((yield* heard).who).toEqual([`anna: Order ${number(closed)} was voided or closed`]);
+			// the one it was taken from hears who has it now
+			yield* inKingdee(t, taken, { fid: '9003', owner: ben.id });
+			expect((yield* heard).who).toEqual([`anna: Order ${number(taken)} has another salesperson`]);
+			// a DO of 12 against 10: its salesperson and the managers
+			yield* fromKingdee(t, over, { shipped_quantity: '12000' });
+			expect((yield* heard).who).toEqual([
+				`anna: More shipped than ordered on ${number(over)}`,
+				`mia: More shipped than ordered on ${number(over)}`
+			]);
+			// read again unchanged: nothing is said twice
+			yield* inKingdee(t, voided, { fid: '9001', status: 'void' });
+			yield* fromKingdee(t, over, { shipped_quantity: '12000' });
+			expect((yield* heard).who).toEqual([]);
+		})
+	);
+
+	test.effect('Ask reaches the one who reserved, says what for, and opens the product', () =>
+		Effect.gen(function* () {
+			const { t, people } = yield* Office;
+			const heard = yield* listener(t, people);
+			yield* stock(t, '50');
+			const order = yield* sell(t, people.anna, '30', '2026-11-20');
+			const wanting = yield* sell(t, people.ben, '40', '2026-11-10');
+			yield* heard;
+			const { orders } = yield* (yield* t.as(t.admin)).query({
+				orders: { where: { id: { in: [order, wanting] } }, fields: ['number'], limit: 2 }
+			});
+			const number = (id: Id<'orders'>) => orders.rows.find((row) => row.id === id)?.number ?? '';
+			const ben = yield* t.as(people.ben);
+			const ask = (order_number: string, quantity = '5 MT') =>
+				ben.run(
+					'ask_for_goods',
+					{ order_number, for_order: number(wanting), product: PRODUCT, quantity },
+					Schema.Struct({ notified: Schema.Boolean })
+				);
+			expect(yield* ask(number(order))).toEqual({ notified: true });
+			const said = yield* heard;
+			expect(said.who).toEqual([expect.stringMatching(/^anna: .+ asks for 5 MT of your /)]);
+			const [who = ''] = said.who;
+			expect(said.body(who)).toContain(number(order));
+			expect(said.body(who)).toContain(number(wanting));
+			const [notice] = yield* t.db.rows(Schema.Struct({ path: Schema.String }), {
+				text: "SELECT link ->> 'path' AS path FROM sys_notification WHERE title LIKE '% asks for %'",
+				params: []
+			});
+			expect(notice?.path).toBe(`/app/operations/warehouse/stock?tab=stock&product=${PRODUCT}`);
+
+			// the same request is told once within the hour; another quantity is another request
+			yield* ask(number(order));
+			expect((yield* heard).who).toEqual([]);
+			yield* ask(number(order), '6 MT');
+			expect((yield* heard).who).toHaveLength(1);
+			expect((yield* Effect.exit(ask('TR-0000-0000')))._tag).toBe('Failure');
+		})
+	);
 });
 
 const buy = (t: T, owner: { readonly id: string }, tonnes: string, due: string) =>
@@ -420,167 +577,98 @@ const buy = (t: T, owner: { readonly id: string }, tonnes: string, due: string) 
 		return order;
 	});
 
-test.live('a row that needs putting right is told every morning to whoever can, until it is', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace({ now: '2026-10-09T02:00:00Z' });
-		const people = staff(t);
-		const { anna, ben, pat } = people;
-		const heard = listener(t, people);
-		const admin = yield* t.as(t.admin);
-		yield* stock(t, '50');
-		// Pat's purchase did not come by its date, so nobody leans on it
-		const late = yield* buy(t, pat, '60', '2026-10-06');
-		yield* sell(t, ben, '45', '2026-11-20');
-		yield* sell(t, ben, '2', '2026-11-21');
-		// Anna has an order with no warehouse, one Kingdee has not audited, and one cut to nothing there, which wants nothing
-		const unplaced = yield* sell(t, anna, '1', '2026-11-22');
-		yield* admin.act({
-			'orders.update': [{ target: yield* t.at('orders', unplaced), set: { warehouse: null } }]
-		});
-		const draft = yield* sell(t, anna, '2', '2026-11-23');
-		yield* inKingdee(t, draft, { status: 'draft' });
-		const empty = yield* sell(t, anna, '3', '2026-11-24');
-		yield* inKingdee(t, empty, { fid: '9002' });
-		yield* fromKingdee(t, empty, { quantity: '0', net: '0', tax: '0', total: '0' });
-		yield* heard;
-
-		const numbers = (yield* admin.query({ orders: { fields: ['number'], limit: 20 } })).orders;
-		const number = (order: Id<'orders'>) =>
-			numbers.rows.find(({ id }) => id === order)?.number ?? 'none';
-		const wrong = [
-			'anna: Rows with details missing: 2',
-			'pat: Purchases not received by their date: 1'
-		];
-		t.clock.set('2026-10-10T00:00:30Z');
-		const first = yield* heard;
-		expect(first.who).toEqual(wrong);
-		expect(first.body('pat: Purchases not received by their date: 1').split('\n').slice(1)).toEqual(
-			[expect.stringMatching(new RegExp(`^${number(late)} .* · 60 MT · 2026-10-06$`))]
+// From ten in the morning of 9 October: the first test needs the morning of the 10th, the second each morning after it
+layer(office('2026-10-09T02:00:00Z'), { excludeTestServices: true })(
+	'told every morning',
+	(test) => {
+		test.effect(
+			'what Kingdee holds and nobody can place, or read, is told to the administrators every morning',
+			() =>
+				Effect.gen(function* () {
+					const { t, people } = yield* Office;
+					const heard = yield* listener(t, people);
+					yield* stock(t, '50');
+					yield* heard;
+					const open = (product_code: string, unit: string, reference: string) => ({
+						product_code,
+						warehouse: null,
+						direction: 'out',
+						unit,
+						quantity: '5',
+						orders: [{ reference, order_id: null, delivery_on: '2026-11-22', quantity: '5' }]
+					});
+					const holds = (...entries: ReturnType<typeof open>[]) =>
+						t.syncs.write('source_stock_commitments.sync.kingdee', [
+							{ $id: 'commitments', source: 'kingdee', observed_at: t.clock.now(), entries }
+						]);
+					yield* holds(open('NOT-HERE', 'kg', 'SO-1'), open('RESIN-A', 'box', 'SO-2'));
+					t.clock.set('2026-10-10T00:00:30Z');
+					const said = yield* heard;
+					expect(said.who).toEqual(['admin: Rows with details missing: 2']);
+					const body = said.body('admin: Rows with details missing: 2');
+					expect(body).toContain('SO-1 · NOT-HERE');
+					expect(body).toContain('Resin A');
+					// Kingdee holds nothing open any more
+					yield* holds();
+				})
 		);
-		const missing = first.body('anna: Rows with details missing: 2');
-		for (const order of [unplaced, draft]) expect(missing).toContain(number(order));
-		expect(missing).not.toContain(number(empty));
-		t.clock.set('2026-10-11T00:00:30Z');
-		expect((yield* heard).who).toEqual(wrong);
 
-		// put right: nothing more is said of it
-		yield* admin.act({
-			'orders.update': [{ target: yield* t.at('orders', unplaced), set: { warehouse: WEST } }]
-		});
-		yield* move(t, late, '2026-10-20');
-		t.clock.set('2026-10-12T00:00:30Z');
-		expect((yield* heard).who).toEqual(['anna: Rows with details missing: 1']);
-	})
-);
+		test.effect(
+			'a row that needs putting right is told every morning to whoever can, until it is',
+			() =>
+				Effect.gen(function* () {
+					const { t, people } = yield* Office;
+					const { anna, ben, pat } = people;
+					const heard = yield* listener(t, people);
+					const admin = yield* t.as(t.admin);
+					yield* stock(t, '50');
+					// Pat's purchase did not come by its date, so nobody leans on it
+					const late = yield* buy(t, pat, '60', '2026-10-06');
+					yield* sell(t, ben, '45', '2026-11-20');
+					yield* sell(t, ben, '2', '2026-11-21');
+					// Anna has an order with no warehouse, one Kingdee has not audited, and one cut to nothing there, which wants
+					// nothing
+					const unplaced = yield* sell(t, anna, '1', '2026-11-22');
+					yield* admin.act({
+						'orders.update': [{ target: yield* t.at('orders', unplaced), set: { warehouse: null } }]
+					});
+					const draft = yield* sell(t, anna, '2', '2026-11-23');
+					yield* inKingdee(t, draft, { status: 'draft' });
+					const empty = yield* sell(t, anna, '3', '2026-11-24');
+					yield* inKingdee(t, empty, { fid: '9002' });
+					yield* fromKingdee(t, empty, { quantity: '0', net: '0', tax: '0', total: '0' });
+					yield* heard;
 
-test.live(
-	'what Kingdee holds and nobody can place, or read, is told to the administrators every morning',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* workspace({ now: '2026-10-09T02:00:00Z' });
-			const people = staff(t);
-			const heard = listener(t, people);
-			yield* stock(t, '50');
-			yield* heard;
-			const open = (product_code: string, unit: string, reference: string) => ({
-				product_code,
-				warehouse: null,
-				direction: 'out',
-				unit,
-				quantity: '5',
-				orders: [{ reference, order_id: null, delivery_on: '2026-11-22', quantity: '5' }]
-			});
-			const holds = (...entries: ReturnType<typeof open>[]) =>
-				t.syncs.write('source_stock_commitments.sync.kingdee', [
-					{ $id: 'commitments', source: 'kingdee', observed_at: t.clock.now(), entries }
-				]);
-			yield* holds(open('NOT-HERE', 'kg', 'SO-1'), open('RESIN-A', 'box', 'SO-2'));
-			t.clock.set('2026-10-10T00:00:30Z');
-			const said = yield* heard;
-			expect(said.who).toEqual(['admin: Rows with details missing: 2']);
-			const body = said.body('admin: Rows with details missing: 2');
-			expect(body).toContain('SO-1 · NOT-HERE');
-			expect(body).toContain('Resin A');
-		})
-);
+					const numbers = (yield* admin.query({ orders: { fields: ['number'], limit: 20 } }))
+						.orders;
+					const number = (order: Id<'orders'>) =>
+						numbers.rows.find(({ id }) => id === order)?.number ?? 'none';
+					const wrong = [
+						'anna: Rows with details missing: 2',
+						'pat: Purchases not received by their date: 1'
+					];
+					t.clock.set('2026-10-11T00:00:30Z');
+					const first = yield* heard;
+					expect(first.who).toEqual(wrong);
+					expect(
+						first.body('pat: Purchases not received by their date: 1').split('\n').slice(1)
+					).toEqual([
+						expect.stringMatching(new RegExp(`^${number(late)} .* · 60 MT · 2026-10-06$`))
+					]);
+					const missing = first.body('anna: Rows with details missing: 2');
+					for (const order of [unplaced, draft]) expect(missing).toContain(number(order));
+					expect(missing).not.toContain(number(empty));
+					t.clock.set('2026-10-12T00:00:30Z');
+					expect((yield* heard).who).toEqual(wrong);
 
-test.live('what Kingdee does to an order is told at once to the one it was done to', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace({ now: '2026-10-09T02:00:00Z' });
-		const people = staff(t);
-		const { anna, ben } = people;
-		const heard = listener(t, people);
-		yield* stock(t, '500');
-		const voided = yield* sell(t, anna, '10', '2026-11-20');
-		const closed = yield* sell(t, anna, '10', '2026-11-20');
-		const taken = yield* sell(t, anna, '10', '2026-11-20');
-		const over = yield* sell(t, anna, '10', '2026-11-20');
-		for (const [index, order] of [voided, closed, taken, over].entries())
-			yield* inKingdee(t, order, { fid: String(9001 + index) });
-		yield* heard;
-		const { orders } = yield* (yield* t.as(t.admin)).query({
-			orders: { fields: ['number'], limit: 20 }
-		});
-		const number = (order: Id<'orders'>) =>
-			orders.rows.find(({ id }) => id === order)?.number ?? 'none';
-
-		yield* inKingdee(t, voided, { fid: '9001', status: 'void' });
-		expect((yield* heard).who).toEqual([`anna: Order ${number(voided)} was voided or closed`]);
-		yield* inKingdee(t, closed, { fid: '9002', closed: true });
-		expect((yield* heard).who).toEqual([`anna: Order ${number(closed)} was voided or closed`]);
-		// the one it was taken from hears who has it now
-		yield* inKingdee(t, taken, { fid: '9003', owner: ben.id });
-		expect((yield* heard).who).toEqual([`anna: Order ${number(taken)} has another salesperson`]);
-		// a DO of 12 against 10: its salesperson and the managers
-		yield* fromKingdee(t, over, { shipped_quantity: '12000' });
-		expect((yield* heard).who).toEqual([
-			`anna: More shipped than ordered on ${number(over)}`,
-			`mia: More shipped than ordered on ${number(over)}`
-		]);
-		// read again unchanged: nothing is said twice
-		yield* inKingdee(t, voided, { fid: '9001', status: 'void' });
-		yield* fromKingdee(t, over, { shipped_quantity: '12000' });
-		expect((yield* heard).who).toEqual([]);
-	})
-);
-
-test.live('Ask reaches the one who reserved, says what for, and opens the product', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace({ now: '2026-10-09T02:00:00Z' });
-		const people = staff(t);
-		const heard = listener(t, people);
-		yield* stock(t, '50');
-		const order = yield* sell(t, people.anna, '30', '2026-11-20');
-		const wanting = yield* sell(t, people.ben, '40', '2026-11-10');
-		yield* heard;
-		const { orders } = yield* (yield* t.as(t.admin)).query({
-			orders: { fields: ['number'], limit: 5 }
-		});
-		const number = (id: Id<'orders'>) => orders.rows.find((row) => row.id === id)?.number ?? '';
-		const ben = yield* t.as(people.ben);
-		const ask = (order_number: string, quantity = '5 MT') =>
-			ben.run(
-				'ask_for_goods',
-				{ order_number, for_order: number(wanting), product: PRODUCT, quantity },
-				Schema.Struct({ notified: Schema.Boolean })
-			);
-		expect(yield* ask(number(order))).toEqual({ notified: true });
-		const said = yield* heard;
-		expect(said.who).toEqual([expect.stringMatching(/^anna: .+ asks for 5 MT of your /)]);
-		const [who = ''] = said.who;
-		expect(said.body(who)).toContain(number(order));
-		expect(said.body(who)).toContain(number(wanting));
-		const [notice] = yield* t.db.rows(Schema.Struct({ path: Schema.String }), {
-			text: "SELECT link ->> 'path' AS path FROM sys_notification WHERE title LIKE '% asks for %'",
-			params: []
-		});
-		expect(notice?.path).toBe(`/app/operations/warehouse/stock?tab=stock&product=${PRODUCT}`);
-
-		// the same request is told once within the hour; another quantity is another request
-		yield* ask(number(order));
-		expect((yield* heard).who).toEqual([]);
-		yield* ask(number(order), '6 MT');
-		expect((yield* heard).who).toHaveLength(1);
-		expect((yield* Effect.exit(ask('TR-0000-0000')))._tag).toBe('Failure');
-	})
+					// put right: nothing more is said of it
+					yield* admin.act({
+						'orders.update': [{ target: yield* t.at('orders', unplaced), set: { warehouse: WEST } }]
+					});
+					yield* move(t, late, '2026-10-20');
+					t.clock.set('2026-10-13T00:00:30Z');
+					expect((yield* heard).who).toEqual(['anna: Rows with details missing: 1']);
+				})
+		);
+	}
 );

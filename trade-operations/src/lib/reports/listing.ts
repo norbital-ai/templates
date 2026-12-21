@@ -72,7 +72,8 @@ export const readListing = (ctx: PageContext, scope: TradeScope) =>
 		(lines) =>
 			lines
 				.filter(
-					({ related_party }) => scope.parties === null || related_party === scope.parties.only
+					({ related_party }) =>
+						scope.parties === null || related_party === (scope.parties === 'related')
 				)
 				.map((line): Listed => ({
 					...shownLine(line, ctx.locale),

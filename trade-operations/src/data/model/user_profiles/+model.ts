@@ -53,7 +53,8 @@ export default model('user_profiles', {
 	},
 	constraints: { user: { unique: ['user_id'] } },
 	indexes: { search: { text: ['name', 'kingdee_employee_id', 'kingdee_customer_id'] } },
-	outputs: { default: 'all' },
+	// a profile shows its member by name in its own read
+	outputs: { default: { fields: 'all', user_id: { fields: ['name'] } } },
 	create: {
 		fields: 'all',
 		transform: function* (changes, ctx) {

@@ -100,6 +100,7 @@
 						},
 						fields: ['region_key', 'on_date', 'closing_on_hand', 'unit'],
 						order_by: { on_date: 'desc' },
+						// fuselage-check:allow page-read-limit -- a past day's stock is its last recorded change, however long before, so the chart reads the product's whole record
 						limit: 1000
 					}
 				})

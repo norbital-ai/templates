@@ -7,7 +7,7 @@ import {
 	type ReadRequestBase,
 	type Row
 } from '@norbital-ai/fuselage';
-import { currencyDigits } from './purchase-listing.js';
+import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 import { KILOGRAMS, TONNES } from './unit-display.js';
 
 /** Decimal text as the numeric literal `Intl.NumberFormat` formats at full precision; anything else throws. */
@@ -115,12 +115,7 @@ export function snapshot(
 	const tax = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.tax)));
 	const total = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.total)));
 	/** At its own scale, as plain digits. */
-	const plain = (value: BigDecimal.BigDecimal) =>
-		new Intl.NumberFormat('en', {
-			useGrouping: false,
-			minimumFractionDigits: value.scale,
-			maximumFractionDigits: value.scale
-		}).format(numeric(BigDecimal.format(value)));
+	const plain = (value: BigDecimal.BigDecimal) => fixedDecimal(value, value.scale);
 	return {
 		order_id: order.id,
 		warehouse: order.warehouse ?? '',

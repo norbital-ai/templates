@@ -37,7 +37,7 @@
 	import { knownThrough, plannedOn, type PastLine } from '../../../lib/past-orders.js';
 	import { BOOK_DAYS } from '../../../lib/projection.js';
 	import { addDays } from '../../../lib/quantities.js';
-	import type { ProductStock } from '../../../lib/stock-availability.js';
+	import type { ProjectedStock } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
@@ -54,13 +54,13 @@
 	}: {
 		ctx: PageContext;
 		/** `null` while they are read. */
-		products: readonly ProductStock[] | null;
+		products: readonly ProjectedStock[] | null;
 		/** The lines planned on the past days shown. */
 		past: readonly PastLine[];
 		/** Everything that might fail. */
-		risks: readonly Risk<ProductStock>[];
+		risks: readonly Risk<ProjectedStock>[];
 		/** Whether a risk is the reader's to put right. */
-		mine: (risk: Risk<ProductStock>) => boolean;
+		mine: (risk: Risk<ProjectedStock>) => boolean;
 		/** A notice of something at risk brought the reader here. */
 		linked: boolean;
 		/** The first day the reader turned to; `null` starts where `PAST_DAYS` before today does. */
@@ -86,6 +86,7 @@
 						where: { on_date: { lt: day.today } },
 						fields: ['product', 'region_key', 'on_date', 'closing_on_hand', 'unit'],
 						order_by: { on_date: 'desc' },
+						// fuselage-check:allow page-read-limit -- a past day's stock is its last recorded change, however long before, so the board reads every product's whole record
 						limit: 10_000
 					}
 				})
@@ -132,9 +133,9 @@
 	const owed = $derived(
 		new Set(risks.filter(mine).map((risk): string => risk.product?.$id ?? risk.productName))
 	);
-	const inUnit = ({ parts: { unit } }: ProductStock, value: BigDecimal.BigDecimal | null) =>
+	const inUnit = ({ parts: { unit } }: ProjectedStock, value: BigDecimal.BigDecimal | null) =>
 		`${shownText(ctx, value, unit) ?? '—'} ${shownUnit(ctx, unit)}`;
-	const booksOf = (product: ProductStock): Books => ({
+	const booksOf = (product: ProjectedStock): Books => ({
 		projection: product.projection,
 		history: historyOf.get(product.$id) ?? [],
 		unit: product.parts.unit,
