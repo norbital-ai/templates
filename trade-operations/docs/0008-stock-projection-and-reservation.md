@@ -130,7 +130,8 @@ An OK row names what it leans on: stock, or a PO.
 
 - **Before today it is Kingdee's stock of that day, by its books.** There is nothing to project: whatever was shipped or
   received is in that figure. What was planned for a past day, and what became of it, are facts too: the Delivery plan
-  shows them under that day. An order that is still not fulfilled is overdue, and stands on today as well.
+  shows them under that day. An order that is still not fulfilled is overdue: it stays red on its own day and is never
+  carried forward to a later one.
 - **The date written on a document decides its day, as in Kingdee's books.** A DO dated 3 January and audited on 5
   January left on the 3rd. Kingdee lets a document be audited days or weeks after its date, and its own month-end books
   go by that date. Counted by the day of the audit instead, many past figures would be wrong.
@@ -754,7 +755,7 @@ day changed the balance.
   product                     Sun 3          Mon 4          Tue 5  |        Today 6          Thu 7          Fri 8
   -----------------------------------------------------------------+---------------------------------------------
   RESIN                         130            100            100  |             10            -50            -50
-  01.001 · 100 MT                   _2 orders_ -30                 | _2 orders_ -90  _1 order_ -60        1 order
+  01.001 · 100 MT                   _2 orders_ -30                 |    1 order -90  _1 order_ -60        1 order
   ABS                            35             35             25  |             25             25            -15
   01.002 · 25 MT                           1 order            -10  |                                _1 order_ -40
 
@@ -777,8 +778,8 @@ day changed the balance.
 - **What was planned and what moved can differ.** RESIN's 4th had 30 to go out and 20 to come in; the 30 left and the
   20 did not come, so its 2 orders are red and the change is −30. ABS planned 10 for the 4th and they left on the 5th:
   the 4th shows the order, done, and the 5th shows the −10.
-- **An open order whose date has passed** stands on today as well as on its own day: today is when it has to be put
-  right. RESIN's purchase of 20 is one of today's 2 orders. It moves nothing until it has a new date.
+- **An open order whose date has passed** stays on its own day, red, and is never carried forward to today: RESIN's
+  purchase of 20 is one of the 4th's 2 red orders, not one of today's. It moves nothing until it has a new date.
 - **The product column** stays in place while the days scroll: the product, its code and its stock now. What is at risk
   is marked on the day it is at risk.
 - **At risk** counts the products with something at risk that is the reader's to put right (below). Pressed, the board

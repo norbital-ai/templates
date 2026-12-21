@@ -55,8 +55,9 @@ const stateOf = (reason: Reason | undefined): ItemState =>
 				: 'late';
 
 /**
- * One product's days: what was planned on its past days, and what the projection counts from today on. An order whose
- * day has passed and that is still open stands on today as well: it is today's to put right.
+ * One product's days: what was planned on its past days, and what the projection counts from today on. Every order
+ * stands on its own estimated delivery date: one whose day passed without all of it moving stays there, red, and is
+ * never carried forward onto a later day.
  */
 export const boardDays = (
 	{ deliveries, arrivals, uncounted }: Pick<Projection, 'deliveries' | 'arrivals' | 'uncounted'>,
@@ -73,9 +74,11 @@ export const boardDays = (
 	};
 	const inUnit = (quantity: string, from: string) =>
 		unit === null ? null : toBaseQty(quantity, from, unit);
+	const told = new Set<string>();
 	for (const line of past) {
 		const day = plannedOn(line);
 		if (!day || !line.order) continue;
+		told.add(line.id);
 		on(day, {
 			id: line.id,
 			orderNumber: line.order.number,
@@ -98,7 +101,8 @@ export const boardDays = (
 		on(day, item.quantity === null ? item : { ...item, quantity: rest });
 	}
 	for (const { day, line } of arrivals) on(day, open(line));
-	for (const { line } of uncounted) on(today, open(line));
+	// a passed line a past day has not told stands on its own day too; only a line with no date at all waits on today
+	for (const { line } of uncounted) if (!told.has(line.lineId)) on(line.date ?? today, open(line));
 	return days;
 };
 

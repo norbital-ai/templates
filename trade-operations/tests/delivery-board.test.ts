@@ -116,19 +116,20 @@ test('every order stands on its own day, past or ahead, with what came of it or 
 	expect(
 		[...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, items]) => [day, told(items)])
 	).toEqual([
+		// an order whose day passed while it was still open stays there, red: it is never carried forward to today
+		['2027-01-02', ['bought-late +9 late']],
 		['2027-01-04', ['done -30 done', 'late -7 late']],
 		['2027-01-05', ['came +20 done', 'dropped -9 closed']],
-		// an order that names no day counts today; one whose day has passed and is still open is today's to put right
-		['2027-01-06', ['undated -5 incomplete', 'late -7 late', 'bought-late +9 late']],
+		// only an order that names no day counts today
+		['2027-01-06', ['undated -5 incomplete']],
 		// a delivery takes from the balance on its day only what was not reserved for it
 		['2027-01-20', ['kept -0 planned', 'too-much -500 short', 'bought +150 planned']],
 		['2027-01-21', ['waiting -1 short']]
 	]);
-	// from today on every open order once, and marked wherever it is at risk
-	const shown = [...days].flatMap(([day, items]) => (day >= TODAY ? items : []));
-	expect(shown.map(({ orderNumber }) => orderNumber).sort()).toEqual(
-		lines.map(({ lineId }) => lineId).sort()
-	);
+	// every open order once, on its own day, and marked wherever it is at risk
+	const open = new Set(lines.map(({ lineId }) => lineId));
+	const shown = [...days].flatMap(([, items]) => items.filter(({ id }) => open.has(id)));
+	expect(shown.map(({ orderNumber }) => orderNumber).sort()).toEqual([...open].sort());
 	for (const item of shown)
 		expect(item.state === 'planned', item.orderNumber).toBe(!risks.has(item.id));
 });
