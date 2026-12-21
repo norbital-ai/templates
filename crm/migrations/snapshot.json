@@ -2566,6 +2566,16 @@
 							"is_null": true
 						}
 					}
+				},
+				{
+					"on": [
+						"parent"
+					],
+					"where": {
+						"status": {
+							"eq": "running"
+						}
+					}
 				}
 			],
 			"key": "text",
@@ -3645,6 +3655,21 @@
 				{
 					"on": [
 						"sync",
+						"record"
+					],
+					"where": {
+						"status": {
+							"in": [
+								"failed",
+								"dead",
+								"skipped"
+							]
+						}
+					}
+				},
+				{
+					"on": [
+						"sync",
 						"instance",
 						"record",
 						"record_revision"
@@ -3791,6 +3816,16 @@
 						"automation",
 						"state"
 					]
+				},
+				{
+					"on": [
+						"automation"
+					],
+					"where": {
+						"state": {
+							"eq": "running"
+						}
+					}
 				},
 				{
 					"on": [
