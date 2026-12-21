@@ -26,6 +26,8 @@
 						},
 						fields: ['subject', 'occurred_at', 'classification', 'calendar_status'],
 						order_by: { occurred_at: 'desc' },
+						// one activity per calendar event (`one_activity_per_calendar_event`)
+						limit: 1,
 						company: { fields: ['name'] },
 						project_id: { fields: ['name'] }
 					}

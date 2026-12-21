@@ -1,10 +1,9 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, ReadonlyMarkdown, format, open_record } from '@norbital-ai/ui';
+	import { Alert, Button, ReadonlyMarkdown, Sheet, format, open_record } from '@norbital-ai/ui';
 	import { Inline } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { TimelineItem } from './activity-timeline.js';
-	import FileActivitySheet from './FileActivitySheet.svelte';
 	let { ctx, messages }: { ctx: PageContext; messages: readonly TimelineItem[] } = $props();
 	let visible = $state(20);
 	/** The message whose job is being reassigned through `activities_file` (filed manually, kept by the classifier). */
@@ -68,13 +67,26 @@
 	</Button>{/if}
 
 {#if reassigning !== null && reassigned !== undefined}
-	<FileActivitySheet
-		{ctx}
-		title={t('timeline.reassign')}
-		activities={[reassigning]}
-		filed={reassigned}
-		on_close={() => (reassigning = null)}
-	/>
+	{@const activity = reassigning}
+	{#await import('./FileActivitySheet.svelte') then { default: FileActivitySheet }}
+		<FileActivitySheet
+			{ctx}
+			title={t('timeline.reassign')}
+			activities={[activity]}
+			filed={reassigned}
+			on_close={() => (reassigning = null)}
+		/>
+	{:catch}
+		<Sheet
+			open
+			on_open_change={(open) => !open && (reassigning = null)}
+			title={t('timeline.reassign')}
+		>
+			<Alert.Root variant="destructive">
+				<Alert.Title>{t('crm.sheet_failed')}</Alert.Title>
+			</Alert.Root>
+		</Sheet>
+	{/await}
 {/if}
 
 <style>

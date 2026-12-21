@@ -57,6 +57,7 @@
 		labelMap?: ReadonlyMap<string, string>;
 	} = $props();
 	const t = ctx.t;
+	const percent = $derived(new Intl.NumberFormat(ctx.locale, { style: 'percent' }));
 
 	type AnalysisState =
 		| { readonly status: 'idle' }
@@ -210,7 +211,7 @@
 							</Button>
 							<span class="text-meta">
 								{t('voice.match', {
-									score: new Intl.NumberFormat(ctx.locale, { style: 'percent' }).format(match.score)
+									score: percent.format(match.score)
 								})}
 							</span>
 						</Cluster>

@@ -59,6 +59,9 @@
 		recordingDraftKey({ company, project_id: project, contact_id: contact })
 	);
 	const t = ctx.t;
+	const clock = $derived(
+		new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' })
+	);
 	/** `ctx.t` as the catalog lookup `enum_text` reads an activity kind's words through. */
 	const words: { t(key: string): string } = ctx;
 	const fields = [
@@ -275,10 +278,9 @@
 										<Alert.Description class="flex flex-wrap items-center justify-between gap-2">
 											<span class="text-sm">
 												{t('activities.draft_resume_hint', {
-													duration: new Intl.DurationFormat(ctx.locale, {
-														style: 'digital',
-														hoursDisplay: 'auto'
-													}).format(Duration.parts(Duration.seconds(pendingDraft.elapsedSeconds)))
+													duration: clock.format(
+														Duration.parts(Duration.seconds(pendingDraft.elapsedSeconds))
+													)
 												})}
 											</span>
 											<Cluster gap="xs">

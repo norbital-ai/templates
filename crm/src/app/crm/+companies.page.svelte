@@ -3,9 +3,8 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Scroll } from '@norbital-ai/ui/layout';
-	import { toast, Form, Sheet, Table, Tabs } from '@norbital-ai/ui';
+	import { Alert, toast, Form, Sheet, Table, Tabs } from '@norbital-ai/ui';
 	import DocumentView from '../../lib/DocumentView.svelte';
-	import CohortEnrolSheet from './CohortEnrolSheet.svelte';
 	import { LATEST_VERSIONS, latestWhere } from '../../lib/documents.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -27,11 +26,14 @@
 		}
 	});
 	const latest = $derived(latestWhere(versions.current?.template_documents.rows ?? []));
-	const catalogue = $derived(
-		latest === null
-			? null
-			: ctx.query({ template_documents: { where: latest, fields: ['title', 'key', 'version'] } })
-	);
+	const catalogue = $derived.by(() => {
+		if (latest === null) return null;
+		// fuselage-check:allow page-read-waterfall -- no read answers each key's latest row, so the titles wait for the versions
+		return ctx.query({
+			// fuselage-check:allow page-read-limit -- the where names one row per key
+			template_documents: { where: latest, fields: ['title', 'key', 'version'] }
+		});
+	});
 	const catalogueError = $derived(versions.error ?? catalogue?.error);
 	const exportTemplates = $derived(
 		catalogueError ? [] : (catalogue?.current?.template_documents.rows ?? [])
@@ -151,7 +153,16 @@
 		</Scroll>
 	</Sheet>
 {:else if sheet.kind === 'enrol'}
-	<CohortEnrolSheet {ctx} companies={sheet.companies} on_close={close} />
+	{@const enrolling = sheet.companies}
+	{#await import('./CohortEnrolSheet.svelte') then { default: CohortEnrolSheet }}
+		<CohortEnrolSheet {ctx} companies={enrolling} on_close={close} />
+	{:catch}
+		<Sheet open on_open_change={(open) => !open && close()} title={t('cohorts.add_to_cohort')}>
+			<Alert.Root variant="destructive">
+				<Alert.Title>{t('crm.sheet_failed')}</Alert.Title>
+			</Alert.Root>
+		</Sheet>
+	{/await}
 {:else if sheet.kind === 'import'}
 	<Sheet open on_open_change={(open) => !open && close()} title={t('leads.import')}>
 		<Form {ctx} of={{ automation: 'import_leads' }} fields={['file', 'owner']} />

@@ -22,13 +22,14 @@
 		})
 	);
 	const latestVersions = $derived(latestWhere(versions.current?.template_documents.rows ?? []));
-	const catalogue = $derived(
-		latestVersions === null
-			? null
-			: ctx.query({
-					template_documents: { where: latestVersions, fields: ['title', 'key', 'version'] }
-				})
-	);
+	const catalogue = $derived.by(() => {
+		if (latestVersions === null) return null;
+		// fuselage-check:allow page-read-waterfall -- no read answers each key's latest row, so the titles wait for the versions
+		return ctx.query({
+			// fuselage-check:allow page-read-limit -- the where names one row per key
+			template_documents: { where: latestVersions, fields: ['title', 'key', 'version'] }
+		});
+	});
 	const templates = $derived(catalogue?.current?.template_documents.rows ?? []);
 	let chosen = $state<string | null>(null);
 	const key = $derived(chosen ?? templates[0]?.key ?? null);

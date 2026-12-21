@@ -48,6 +48,9 @@
 
 	let { view, ctx }: { view: RecordView<'activities'>; ctx: PageContext } = $props();
 	const t = ctx.t;
+	const clock = $derived(
+		new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' })
+	);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const isMeeting = $derived(record?.kind === 'meeting');
 	const SCHEDULE = [
@@ -88,6 +91,7 @@
 		record === null
 			? null
 			: ctx.query({
+					// fuselage-check:allow page-read-limit -- one meeting's recordings, each shown, and the minutes are written from all of them
 					meeting_recordings: {
 						where: { meeting: { eq: record.id } },
 						fields: [
@@ -796,9 +800,7 @@
 				</Button>
 				<span class="text-sm tabular-nums" role="status">
 					{t('meetings.paused')}
-					{new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' }).format(
-						Duration.parts(Duration.seconds(captureState.draft.elapsedSeconds))
-					)}
+					{clock.format(Duration.parts(Duration.seconds(captureState.draft.elapsedSeconds)))}
 				</span>
 			{:else if captureState.kind === 'recording' || captureState.kind === 'paused'}
 				{#if captureState.kind === 'paused'}
@@ -816,9 +818,7 @@
 				</Button>
 				<span class="text-sm tabular-nums" role="status">
 					{t(captureState.kind === 'paused' ? 'meetings.paused' : 'meetings.recording')}
-					{new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' }).format(
-						Duration.parts(Duration.seconds(captureState.seconds))
-					)}
+					{clock.format(Duration.parts(Duration.seconds(captureState.seconds)))}
 				</span>
 			{:else}
 				<Button disabled={isBusy} onclick={() => record_(null)}>

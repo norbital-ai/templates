@@ -454,6 +454,7 @@ export default messages({
 	'documents.view_pdf': '查看 PDF',
 	'documents.view_paper': '查看排版预览',
 	'crm.select_one_company': '请选择一家公司以导出文档。',
+	'crm.sheet_failed': '此面板无法加载。请关闭后重试。',
 	'dashboard.none': '无',
 	'common.copy': '复制',
 	'common.copied': '已复制',

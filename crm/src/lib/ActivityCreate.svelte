@@ -153,10 +153,10 @@
 		}
 	);
 
-	const formatDuration = (secs: number) =>
-		new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' }).format(
-			Duration.parts(Duration.seconds(secs))
-		);
+	const clock = $derived(
+		new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' })
+	);
+	const formatDuration = (secs: number) => clock.format(Duration.parts(Duration.seconds(secs)));
 
 	const persistCurrent = Effect.fnUntraced(function* (
 		extraSegments: readonly (readonly Blob[])[],

@@ -2,8 +2,7 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	import { Table, Tabs } from '@norbital-ai/ui';
-	import FileActivitySheet from '../../lib/FileActivitySheet.svelte';
+	import { Alert, Sheet, Table, Tabs } from '@norbital-ai/ui';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 
@@ -86,10 +85,18 @@
 </AppShell>
 
 {#if filing.length > 0}
-	<FileActivitySheet
-		{ctx}
-		title={t('messages.file')}
-		activities={filing}
-		on_close={() => (filing = [])}
-	/>
+	{#await import('../../lib/FileActivitySheet.svelte') then { default: FileActivitySheet }}
+		<FileActivitySheet
+			{ctx}
+			title={t('messages.file')}
+			activities={filing}
+			on_close={() => (filing = [])}
+		/>
+	{:catch}
+		<Sheet open on_open_change={(open) => !open && (filing = [])} title={t('messages.file')}>
+			<Alert.Root variant="destructive">
+				<Alert.Title>{t('crm.sheet_failed')}</Alert.Title>
+			</Alert.Root>
+		</Sheet>
+	{/await}
 {/if}

@@ -24,6 +24,7 @@
 				order_by: { name: 'asc' },
 				limit: companies.length
 			},
+			// fuselage-check:allow page-read-limit -- only the chosen companies' contacts, every one weighed to pick each company's lead
 			contacts: {
 				output: 'crm',
 				where: { company_id: { in: companies } },

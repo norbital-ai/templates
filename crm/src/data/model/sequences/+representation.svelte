@@ -14,7 +14,11 @@
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	let search = $state('');
-	let chosen = $state<Id<'contacts'> | null>(null);
+	/** The PIC picked for the preview, and the company their search row names. */
+	let chosen = $state<{
+		readonly contact: Id<'contacts'>;
+		readonly company: Id<'companies'> | null;
+	} | null>(null);
 	const found = $derived(
 		ctx.query({
 			contacts: {
@@ -40,26 +44,24 @@
 			: ctx.query({
 					contacts: {
 						output: 'crm',
-						where: { id: { eq: chosen } },
+						where: { id: { eq: chosen.contact } },
 						fields: ['full_name', 'company_id'],
 						limit: 1,
 						company_id: { fields: ['name'] }
 					},
-					outreach_settings: { fields: ['sender_name'], limit: 1 }
-				})
-	);
-	const contact = $derived(lead?.current?.contacts.rows[0]);
-	const company = $derived(contact?.company_id ?? null);
-	const kept = $derived(
-		company === null
-			? null
-			: ctx.query({
+					outreach_settings: { fields: ['sender_name'], limit: 1 },
+					// fuselage-check:allow page-read-limit -- one company's kept projects, every one a bullet of the preview
 					potential_projects: {
-						where: { company: { eq: company.id }, status: { eq: 'kept' } },
+						where: {
+							company: { in: chosen.company === null ? [] : [chosen.company] },
+							status: { eq: 'kept' }
+						},
 						fields: ['summary', 'rank', 'status']
 					}
 				})
 	);
+	const contact = $derived(lead?.current?.contacts.rows[0]);
+	const company = $derived(contact?.company_id ?? null);
 	const steps = $derived(
 		record === null || contact === undefined
 			? []
@@ -68,7 +70,7 @@
 					leadValues({
 						full_name: contact.full_name,
 						company: company?.name ?? '',
-						projects: bullets(kept?.current?.potential_projects.rows ?? []),
+						projects: bullets(lead?.current?.potential_projects.rows ?? []),
 						sender_name: lead?.current?.outreach_settings.rows[0]?.sender_name ?? null
 					})
 				)
@@ -85,8 +87,11 @@
 			</p>
 			<Combobox
 				{options}
-				value={chosen}
-				on_change={(next) => (chosen = next)}
+				value={chosen?.contact ?? null}
+				on_change={(next) => {
+					const row = found.current?.contacts.rows.find((one) => one.id === next);
+					chosen = next === null ? null : { contact: next, company: row?.company_id?.id ?? null };
+				}}
 				on_search={(query) => (search = query)}
 				status={found.error ? 'failed' : found.loading ? 'loading' : 'idle'}
 				placeholder={t('sequences.choose_contact')}

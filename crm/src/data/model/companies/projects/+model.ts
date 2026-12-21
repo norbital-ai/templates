@@ -123,7 +123,14 @@ export default model('projects', {
 		}
 	},
 	indexes: { find: { text: ['name', 'company_id'] } },
-	outputs: { default: { fields: 'all', company_id: { fields: ['name', 'uen'] } } },
+	outputs: {
+		default: {
+			fields: 'all',
+			company_id: { fields: ['name', 'uen'] },
+			lead_contact_id: { fields: ['full_name'] },
+			signatory: { fields: ['full_name'] }
+		}
+	},
 	create: {
 		fields: 'all',
 		transform: function* (changes, ctx) {

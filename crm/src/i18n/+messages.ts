@@ -610,6 +610,7 @@ export default messages({
 	'documents.view_pdf': 'View PDF',
 	'documents.view_paper': 'View formatted preview',
 	'crm.select_one_company': 'Select one company to export a document.',
+	'crm.sheet_failed': 'This panel could not be loaded. Close it and try again.',
 	'dashboard.none': 'None',
 	'common.copy': 'Copy',
 	'common.copied': 'Copied',
