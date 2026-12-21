@@ -15,8 +15,32 @@ type Scope = Pick<Row<'orders'>, 'direction' | 'owner' | 'kingdee'>;
 /** The writer's member id; a system or visitor writer owns no order. */
 export const memberOf = (ctx: Pick<Clock, 'actor'>) =>
 	ctx.actor.kind === 'member' ? ctx.actor.id : null;
-/** Only profile administrators may change ERP identities, which grant order access. */
-export const ownProfileFields = ['name', 'phone', 'notes'] as const;
+const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
+/** A member's own profile. Only profile administrators may change ERP identities, which grant order access. */
+export const ownProfile = {
+	read: { where: OWN_PROFILE, history: true },
+	create: {
+		fields: ['user_id', 'name', 'phone', 'notes'],
+		where: OWN_PROFILE,
+		refuse: 'errors.profile_own_only'
+	},
+	update: {
+		fields: ['name', 'phone', 'notes'],
+		where: OWN_PROFILE,
+		refuse: 'errors.profile_own_only'
+	}
+} as const;
+const LOCAL_CONTACT = { primary: { eq: false } } as const;
+/** Contacts added here; the Kingdee contact changes in Kingdee, and only its sync writes it. */
+export const localContacts = {
+	create: { fields: ['party', 'name', 'email', 'phone', 'job_title'] },
+	update: {
+		fields: ['name', 'email', 'phone', 'job_title'],
+		where: LOCAL_CONTACT,
+		refuse: 'errors.kingdee_contact'
+	},
+	delete: { where: LOCAL_CONTACT, refuse: 'errors.kingdee_contact' }
+} as const;
 /** A sales order the writer owns. */
 export const ownSales = (ctx: Pick<Clock, 'actor'>) => (order: Scope) =>
 	order.direction === 'sales' &&
@@ -35,11 +59,10 @@ export const purchasing = (order: Scope) => order.direction === 'purchasing';
 /** An order a manager may write directly: any purchasing order, or a sales order the manager owns. */
 export const managerWritableOrder = (ctx: Pick<Clock, 'actor'>) => (order: Scope) =>
 	order.direction === 'purchasing' || ownSales(ctx)(order);
-/** Whether every order the batch names is in `scope` (one read for the whole batch). */
-export const ordersIn = Effect.fnUntraced(function* (
+/** The orders a batch names, or `null` where one of them cannot be read (one read for the whole batch). */
+const ordersOf = Effect.fnUntraced(function* (
 	ctx: { readonly query: WorkspaceQuery['query'] },
-	ids: readonly Id<'orders'>[],
-	scope: (order: Scope) => boolean
+	ids: readonly Id<'orders'>[]
 ) {
 	const unique = [...new Set(ids)];
 	const { orders } = yield* ctx.query({
@@ -49,7 +72,16 @@ export const ordersIn = Effect.fnUntraced(function* (
 			limit: Math.max(1, unique.length)
 		}
 	});
-	return orders.rows.length === unique.length && orders.rows.every(scope);
+	return orders.rows.length === unique.length ? orders.rows : null;
+});
+/** Whether every order the batch names is in `scope`. */
+export const ordersIn = Effect.fnUntraced(function* (
+	ctx: { readonly query: WorkspaceQuery['query'] },
+	ids: readonly Id<'orders'>[],
+	scope: (order: Scope) => boolean
+) {
+	const orders = yield* ordersOf(ctx, ids);
+	return orders !== null && orders.every(scope);
 });
 type OrderChange = {
 	readonly before: StoredTree<'orders', 'update'>;
@@ -64,21 +96,6 @@ export const scopedOrders = Effect.fnUntraced(function* (
 ) {
 	const away = changes.findIndex(({ before, after }) => !scope(before) || !scope(after));
 	return away >= 0 ? yield* ctx.refuse(outside, { row: away }) : ctx.allow();
-});
-/** The orders a line batch names (one read). */
-export const linesOrders = Effect.fnUntraced(function* (
-	ctx: { readonly query: WorkspaceQuery['query'] },
-	ids: readonly Id<'orders'>[]
-) {
-	const unique = [...new Set(ids)];
-	const { orders } = yield* ctx.query({
-		orders: {
-			where: { id: { in: unique } },
-			fields: ['direction', 'owner', 'kingdee'],
-			limit: Math.max(1, unique.length)
-		}
-	});
-	return orders.rows;
 });
 /** Pure link toggle (`linked: false -> true` with no other fields or nested line edits): links directly without approval. */
 export const pureLinkUpdate = (
@@ -104,11 +121,16 @@ const reservedOnly = ({ set }: LineChange) => Object.keys(set).every((key) => ke
  * another sales order, of which nothing else changes. The line model keeps the rest: only an order's own salesperson
  * lets go of what it reserves, and a region never holds more than it did unless that much is Available.
  */
-export const ownOrGiven = (
+export const ownOrGiven = Effect.fnUntraced(function* (
+	ctx: { readonly query: WorkspaceQuery['query'] },
 	changes: readonly LineChange[],
-	orders: readonly (Scope & { readonly id: Id<'orders'> })[],
 	own: (order: Scope) => boolean
-) => {
+) {
+	const orders = yield* ordersOf(
+		ctx,
+		changes.map(({ before }) => before.order)
+	);
+	if (orders === null) return false;
 	const mine = new Set(orders.filter(own).map((order) => order.id));
 	const sales = new Set(orders.filter(anySales).map((order) => order.id));
 	const gives = changes.some((change) => mine.has(change.before.order) && lowers(change));
@@ -117,7 +139,7 @@ export const ownOrGiven = (
 			mine.has(change.before.order) ||
 			(gives && sales.has(change.before.order) && reservedOnly(change))
 	);
-};
+});
 /** Only a Release: the writer lets go of goods reserved for their own lines, which makes nobody short. */
 export const releaseOnly = (changes: readonly LineChange[]) =>
 	changes.every((change) => reservedOnly(change) && lowers(change));
@@ -139,6 +161,15 @@ export const review = Effect.fnUntraced(function* (
 	});
 	return ctx.approve({ steps: [step(first), ...rest.map(step)] });
 });
+/** What a person may write on a credit release: its approval, and what is asked for with it. */
+export const releaseFields = [
+	'approval_status',
+	'route',
+	'proposed_limit',
+	'reason',
+	'ageing_note',
+	'audit_asked_at'
+] as const;
 /**
  * A credit release is only ever approved, once, while its DO is blocked: the approval is what is reviewed. Asking Kingdee
  * again to audit one already approved decides nothing new.

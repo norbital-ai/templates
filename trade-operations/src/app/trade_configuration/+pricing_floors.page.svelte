@@ -154,8 +154,8 @@
 	);
 
 	const save = use_act(ctx);
-	let uploading = $state(false);
-	let downloading = $state(false);
+	/** The workbook on its way in or out: one at a time. */
+	let busy = $state<'idle' | 'uploading' | 'downloading'>('idle');
 	let fileInput = $state<HTMLInputElement | null>(null);
 	const rowByKey = $derived(new Map(rows.map((row) => [row.key, row])));
 	const priceAt = (key: string, day: string) => {
@@ -241,8 +241,8 @@
 		);
 
 	function downloadBook() {
-		if (downloading) return;
-		downloading = true;
+		if (busy !== 'idle') return;
+		busy = 'downloading';
 		fork(
 			downloadMatrix().pipe(
 				Effect.catch((error) =>
@@ -252,7 +252,7 @@
 				),
 				Effect.ensuring(
 					Effect.sync(() => {
-						downloading = false;
+						busy = 'idle';
 					})
 				)
 			)
@@ -261,9 +261,9 @@
 
 	/** Why the workbook cannot be downloaded or imported now. */
 	const bookBusy = () =>
-		uploading
+		busy === 'uploading'
 			? ctx.t('component.price_book_uploading')
-			: downloading || !catalog.current
+			: busy === 'downloading' || !catalog.current
 				? ctx.t('component.price_book_loading')
 				: null;
 	const describeIssue = (issue: FloorMatrixImportIssue): string => {
@@ -277,8 +277,8 @@
 		if (!(input instanceof HTMLInputElement)) return;
 		const file = input.files?.[0];
 		input.value = '';
-		if (!file || uploading) return;
-		uploading = true;
+		if (!file || busy !== 'idle') return;
+		busy = 'uploading';
 		const targetCurrency = activeCurrency;
 		const targetMonth = month;
 		const warehouses = catalog.current?.warehouses.rows ?? [];
@@ -396,7 +396,7 @@
 				),
 				Effect.ensuring(
 					Effect.sync(() => {
-						uploading = false;
+						busy = 'idle';
 					})
 				)
 			)

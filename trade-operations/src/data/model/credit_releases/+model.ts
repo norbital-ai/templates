@@ -1,5 +1,5 @@
 import { BigDecimal, Effect } from 'effect';
-import { model, msg, type EffectCtx, type Id } from '@norbital-ai/fuselage';
+import { model, msg, type EffectCtx, type Id, type Row } from '@norbital-ai/fuselage';
 import {
 	logisticsCreditRelease,
 	logisticsDocument,
@@ -30,6 +30,40 @@ const orderOwners = Effect.fnUntraced(function* (
 	});
 	return new Map(orders.rows.map((row) => [row.id, row.owner]));
 });
+
+type Release = Pick<Row<'credit_releases'>, 'id' | 'bill_number' | 'released_by'>;
+/** A release Kingdee says was bypassed: managers, the credit committee and finance hear of it. */
+const bypassedNotice = (after: Release, once: string) => {
+	const to: Recipient[] = [{ policy: 'manager' }, { policy: 'crc' }, { policy: 'finance' }];
+	return {
+		to,
+		title: msg('notifications.credit_release.bypassed_title', { bill: after.bill_number }),
+		description: after.released_by
+			? msg('notifications.credit_release.bypassed_body', {
+					bill: after.bill_number,
+					user: after.released_by
+				})
+			: msg('notifications.credit_release.bypassed_body_unknown', { bill: after.bill_number }),
+		link: { model: 'credit_releases' as const, id: after.id },
+		once
+	};
+};
+/** A delivery Kingdee blocked: the credit committee, managers, finance and the order's salesperson hear of it. */
+const blockedNotice = (after: Release, owner: Id<'sys_user'> | undefined, once: string) => {
+	const to: Recipient[] = [
+		{ policy: 'crc' },
+		{ policy: 'manager' },
+		{ policy: 'finance' },
+		...(owner ? [{ user: owner } as const] : [])
+	];
+	return {
+		to,
+		title: msg('notifications.credit_release.blocked_title', { bill: after.bill_number }),
+		description: msg('notifications.credit_release.blocked_body', { bill: after.bill_number }),
+		link: { model: 'credit_releases' as const, id: after.id },
+		once
+	};
+};
 
 export default model('credit_releases', {
 	description: 'models.credit_releases.description',
@@ -120,50 +154,19 @@ export default model('credit_releases', {
 				ctx,
 				changes.map(({ after }) => after.order)
 			);
-			const notices = changes.flatMap(({ after }) => {
-				if (after.source_status === 'bypassed') {
-					const to: Recipient[] = [{ policy: 'manager' }, { policy: 'crc' }, { policy: 'finance' }];
-					return [
-						{
-							to,
-							title: msg('notifications.credit_release.bypassed_title', {
-								bill: after.bill_number
-							}),
-							description: after.released_by
-								? msg('notifications.credit_release.bypassed_body', {
-										bill: after.bill_number,
-										user: after.released_by
-									})
-								: msg('notifications.credit_release.bypassed_body_unknown', {
-										bill: after.bill_number
-									}),
-							link: { model: 'credit_releases' as const, id: after.id },
-							once: `cr:bypass:${after.id}`
-						}
-					];
-				}
-				if (after.source_status === 'blocked') {
-					const owner = after.order ? owners.get(after.order) : undefined;
-					const to: Recipient[] = [
-						{ policy: 'crc' },
-						{ policy: 'manager' },
-						{ policy: 'finance' },
-						...(owner ? [{ user: owner } as const] : [])
-					];
-					return [
-						{
-							to,
-							title: msg('notifications.credit_release.blocked_title', { bill: after.bill_number }),
-							description: msg('notifications.credit_release.blocked_body', {
-								bill: after.bill_number
-							}),
-							link: { model: 'credit_releases' as const, id: after.id },
-							once: `cr:blocked:${after.id}`
-						}
-					];
-				}
-				return [];
-			});
+			const notices = changes.flatMap(({ after }) =>
+				after.source_status === 'bypassed'
+					? [bypassedNotice(after, `cr:bypass:${after.id}`)]
+					: after.source_status === 'blocked'
+						? [
+								blockedNotice(
+									after,
+									after.order ? owners.get(after.order) : undefined,
+									`cr:blocked:${after.id}`
+								)
+							]
+						: []
+			);
 			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	},
@@ -261,27 +264,8 @@ export default model('credit_releases', {
 						}
 					];
 				}
-				if (before.source_status !== 'bypassed' && after.source_status === 'bypassed') {
-					const to: Recipient[] = [{ policy: 'manager' }, { policy: 'crc' }, { policy: 'finance' }];
-					return [
-						{
-							to,
-							title: msg('notifications.credit_release.bypassed_title', {
-								bill: after.bill_number
-							}),
-							description: after.released_by
-								? msg('notifications.credit_release.bypassed_body', {
-										bill: after.bill_number,
-										user: after.released_by
-									})
-								: msg('notifications.credit_release.bypassed_body_unknown', {
-										bill: after.bill_number
-									}),
-							link: { model: 'credit_releases' as const, id: after.id },
-							once: `cr:bypass:${after.id}:${after.revision}`
-						}
-					];
-				}
+				if (before.source_status !== 'bypassed' && after.source_status === 'bypassed')
+					return [bypassedNotice(after, `cr:bypass:${after.id}:${after.revision}`)];
 				if (
 					before.approval_status === 'approved' &&
 					before.source_status === 'blocked' &&
@@ -308,27 +292,8 @@ export default model('credit_releases', {
 						}
 					];
 				}
-				if (before.source_status !== 'blocked' && after.source_status === 'blocked') {
-					const to: Recipient[] = [
-						{ policy: 'crc' },
-						{ policy: 'manager' },
-						{ policy: 'finance' },
-						...(owner ? [{ user: owner } as const] : [])
-					];
-					return [
-						{
-							to,
-							title: msg('notifications.credit_release.blocked_title', {
-								bill: after.bill_number
-							}),
-							description: msg('notifications.credit_release.blocked_body', {
-								bill: after.bill_number
-							}),
-							link: { model: 'credit_releases' as const, id: after.id },
-							once: `cr:blocked:${after.id}:${after.revision}`
-						}
-					];
-				}
+				if (before.source_status !== 'blocked' && after.source_status === 'blocked')
+					return [blockedNotice(after, owner, `cr:blocked:${after.id}:${after.revision}`)];
 				return [];
 			});
 			if (notices.length > 0) yield* ctx.notify(notices);

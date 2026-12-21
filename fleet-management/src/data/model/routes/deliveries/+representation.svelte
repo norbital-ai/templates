@@ -156,7 +156,7 @@
 				source={receipt}
 				title={t('pod.receipt')}
 				filename={`${record.delivery_number}-POD.pdf`}
-				height="70vh"
+				height="70dvh"
 			/>
 		</Dialog.Content>
 	</Dialog.Root>

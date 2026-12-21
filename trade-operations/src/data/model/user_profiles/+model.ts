@@ -12,17 +12,6 @@ const kingdeeIdFields = [
 
 type KingdeeIdSet = Partial<Record<(typeof kingdeeIdFields)[number], string | null | undefined>>;
 
-function normalizeKingdeeId(value: string | null | undefined): string | null | undefined {
-	if (value === undefined) return undefined;
-	if (value === null) return null;
-	const trimmed = value.trim();
-	return trimmed === '' ? null : trimmed;
-}
-
-function validKingdeeId(value: string): boolean {
-	return KINGDEE_ID.test(value) && Number(value) <= MAX_SQL_INT;
-}
-
 const normalizeProfileSets = Effect.fnUntraced(function* <T extends KingdeeIdSet>(
 	changes: readonly { readonly set: T }[],
 	ctx: WriteCtx<'user_profiles'>
@@ -31,12 +20,16 @@ const normalizeProfileSets = Effect.fnUntraced(function* <T extends KingdeeIdSet
 	for (const [i, { set }] of changes.entries()) {
 		let next: T = { ...set };
 		for (const field of kingdeeIdFields) {
-			const normalized = normalizeKingdeeId(next[field]);
-			if (normalized !== undefined) {
-				if (normalized !== null && !validKingdeeId(normalized))
-					return yield* ctx.refuse('errors.kingdee_id_invalid', { row: i, field });
-				next = { ...next, [field]: normalized };
-			}
+			const value = next[field];
+			if (value === undefined) continue;
+			// a blank id is none; Kingdee keeps ids as positive SQL ints
+			const normalized = value?.trim() || null;
+			if (
+				normalized !== null &&
+				!(KINGDEE_ID.test(normalized) && Number(normalized) <= MAX_SQL_INT)
+			)
+				return yield* ctx.refuse('errors.kingdee_id_invalid', { row: i, field });
+			next = { ...next, [field]: normalized };
 		}
 		sets.push(next);
 	}

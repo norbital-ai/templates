@@ -334,9 +334,15 @@ export type SupplyPoint = {
 	readonly available: number | null;
 };
 /**
+ * How many days before today Kingdee's books are kept right, day by day (`stock-days.ts`). Kingdee closes a month within
+ * two, and takes no document dated in a closed one.
+ */
+export const BOOK_DAYS = 92;
+/**
  * What was in stock at the end of a day that has passed, all regions given together: Kingdee's books, not a projection. A
- * balance is recorded only when it changes, so it carries forward, up to the last day that has been read. `null` after
- * that, and before the first record.
+ * balance is recorded only when it changes, so it carries forward, up to the last day that has been read; `null` after
+ * that. Every region holding or moving goods gets a record on the first day kept, so on a kept day a product with no
+ * record held nothing.
  */
 export const closingOn = (
 	history: readonly HistoryBalanceRow[],
@@ -352,11 +358,12 @@ export const closingOn = (
 		const at = last.get(row.region_key);
 		if (row.on_date <= day && (!at || row.on_date > at.on_date)) last.set(row.region_key, row);
 	}
-	let total: BigDecimal.BigDecimal | null = null;
+	if (last.size === 0) return day > addDays(known_through, -BOOK_DAYS) ? ZERO : null;
+	let total = ZERO;
 	for (const { closing_on_hand, unit: own } of last.values()) {
 		const closing = toBaseQty(closing_on_hand, own ?? unit, unit);
 		if (closing === null) return null;
-		total = BigDecimal.sum(total ?? ZERO, closing);
+		total = BigDecimal.sum(total, closing);
 	}
 	return total;
 };

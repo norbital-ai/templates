@@ -1,6 +1,7 @@
 import type { Terms } from '../commercial.js';
 import type { Row } from '@norbital-ai/fuselage';
 import { numeric, shipmentText } from '../commercial.js';
+import { currencyDigits } from '../purchase-listing.js';
 
 type Locale = Row<'document_templates'>['locale'];
 
@@ -101,11 +102,7 @@ export function commercialDocument(seal: Terms, locale: Locale, reference: strin
 	];
 	const amount = new Intl.NumberFormat('en', {
 		useGrouping: false,
-		minimumFractionDigits:
-			new Intl.NumberFormat('en', {
-				style: 'currency',
-				currency: seal.currency
-			}).resolvedOptions().maximumFractionDigits ?? 2,
+		minimumFractionDigits: currencyDigits(seal.currency),
 		maximumFractionDigits: 100
 	});
 	const lines = seal.lines.map((line) => ({

@@ -1,7 +1,7 @@
 import type { PlainDate as FuselagePlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
-import { price, numeric } from '../../lib/commercial.js';
-import { currency, PlainDate, SourceRowInvalid } from './polling.js';
+import { price } from '../../lib/commercial.js';
+import { currency, formatDecimal, PlainDate, SourceRowInvalid } from './polling.js';
 
 type OrderLine = {
 	readonly id: string;
@@ -209,7 +209,7 @@ export const batchTypes = {
 	sales: { header: salesHeaderTypes, items: salesItemTypes },
 	purchasing: { header: purchaseHeaderTypes, items: purchaseItemTypes }
 } as const;
-const invalid = (column: string, reason: string): never => {
+export const invalid = (column: string, reason: string): never => {
 	throw new SourceRowInvalid({ column, reason });
 };
 export function sourceInteger(value: string, column: string): string {
@@ -320,7 +320,8 @@ export function termDueOn(
 			: deliveredOn;
 	return settlementDate(basis, rule.creditDays, rule.fromMonthEnd);
 }
-const escape = (value: string) =>
+/** A value as an XML attribute holds it. */
+export const escape = (value: string) =>
 	value.replace(/[&<>"']/g, (character) => {
 		switch (character) {
 			case '&':
@@ -360,11 +361,7 @@ export function sourceOrderBatch(
 		FCurrencyID: sourceInteger(bindings.currencyId, 'FCurrencyID'),
 		FCustID: sourceInteger(bindings.partyId, 'party'),
 		FDate: date,
-		FExchangeRate: new Intl.NumberFormat('en', {
-			useGrouping: false,
-			minimumFractionDigits: Math.max(0, rate.scale),
-			maximumFractionDigits: Math.max(0, rate.scale)
-		}).format(numeric(BigDecimal.format(rate))),
+		FExchangeRate: formatDecimal(rate),
 		FDeptID: sourceInteger(bindings.departmentId, 'FDeptID'),
 		FEmpID: sourceInteger(bindings.employeeId, 'FEmpID'),
 		FBillerID: sourceInteger(bindings.billerId, 'FBillerID'),
@@ -496,81 +493,21 @@ export function sourceOrderBatch(
 			FEntryID: entries[index]?.entry_id ?? invalid('FEntryID', 'Source entry mapping is missing'),
 			FItemID: sourceInteger(item.itemId, 'FItemID'),
 			FUnitID: sourceInteger(item.unitId, 'FUnitID'),
-			FQty: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: Math.max(0, quantity.scale),
-				maximumFractionDigits: Math.max(0, quantity.scale)
-			}).format(numeric(BigDecimal.format(quantity))),
-			Fauxqty: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: Math.max(0, quantity.scale),
-				maximumFractionDigits: Math.max(0, quantity.scale)
-			}).format(numeric(BigDecimal.format(quantity))),
-			FAuxStockAwaitQty: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: Math.max(0, quantity.scale),
-				maximumFractionDigits: Math.max(0, quantity.scale)
-			}).format(numeric(BigDecimal.format(quantity))),
-			FComplexQty: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: Math.max(0, quantity.scale),
-				maximumFractionDigits: Math.max(0, quantity.scale)
-			}).format(numeric(BigDecimal.format(quantity))),
-			Fauxprice: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: exclusive.scale,
-				maximumFractionDigits: exclusive.scale
-			}).format(numeric(BigDecimal.format(exclusive))),
-			FPrice: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: exclusive.scale,
-				maximumFractionDigits: exclusive.scale
-			}).format(numeric(BigDecimal.format(exclusive))),
-			FAuxTaxPrice: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: inclusive.scale,
-				maximumFractionDigits: inclusive.scale
-			}).format(numeric(BigDecimal.format(inclusive))),
-			FTaxPrice: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: inclusive.scale,
-				maximumFractionDigits: inclusive.scale
-			}).format(numeric(BigDecimal.format(inclusive))),
-			FPriceDiscount: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: inclusive.scale,
-				maximumFractionDigits: inclusive.scale
-			}).format(numeric(BigDecimal.format(inclusive))),
-			FAuxPriceDiscount: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: inclusive.scale,
-				maximumFractionDigits: inclusive.scale
-			}).format(numeric(BigDecimal.format(inclusive))),
-			FCESS: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: Math.max(0, taxRate.scale),
-				maximumFractionDigits: Math.max(0, taxRate.scale)
-			}).format(numeric(BigDecimal.format(taxRate))),
-			FAmount: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: actual.net.scale,
-				maximumFractionDigits: actual.net.scale
-			}).format(numeric(BigDecimal.format(actual.net))),
-			FAllAmount: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: actual.total.scale,
-				maximumFractionDigits: actual.total.scale
-			}).format(numeric(BigDecimal.format(actual.total))),
-			FAllStdAmount: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: standard.scale,
-				maximumFractionDigits: standard.scale
-			}).format(numeric(BigDecimal.format(standard))),
-			FTaxAmt: new Intl.NumberFormat('en', {
-				useGrouping: false,
-				minimumFractionDigits: actual.tax.scale,
-				maximumFractionDigits: actual.tax.scale
-			}).format(numeric(BigDecimal.format(actual.tax))),
+			FQty: formatDecimal(quantity),
+			Fauxqty: formatDecimal(quantity),
+			FAuxStockAwaitQty: formatDecimal(quantity),
+			FComplexQty: formatDecimal(quantity),
+			Fauxprice: formatDecimal(exclusive),
+			FPrice: formatDecimal(exclusive),
+			FAuxTaxPrice: formatDecimal(inclusive),
+			FTaxPrice: formatDecimal(inclusive),
+			FPriceDiscount: formatDecimal(inclusive),
+			FAuxPriceDiscount: formatDecimal(inclusive),
+			FCESS: formatDecimal(taxRate),
+			FAmount: formatDecimal(actual.net),
+			FAllAmount: formatDecimal(actual.total),
+			FAllStdAmount: formatDecimal(standard),
+			FTaxAmt: formatDecimal(actual.tax),
 			FDate: deliveredOn,
 			FAdviceConsignDate: deliveredOn,
 			FNote: '',

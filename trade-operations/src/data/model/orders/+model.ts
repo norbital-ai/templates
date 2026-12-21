@@ -185,6 +185,22 @@ function defaultPlaces(
 	};
 }
 
+/** Tells a logistics handler of a sales order theirs to ship. */
+const assignedNotice = (
+	order: Pick<Row<'orders'>, 'id' | 'number' | 'party_name'>,
+	user: Id<'sys_user'>,
+	once: string
+) => ({
+	to: [{ user }],
+	title: msg('notifications.order_logistics.assigned_title', { number: order.number }),
+	description: msg('notifications.order_logistics.assigned_body', {
+		number: order.number,
+		party: order.party_name ?? ''
+	}),
+	link: { model: 'orders' as const, id: order.id },
+	once
+});
+
 /** The carried write that lets go of what these lines reserve. */
 const released = (lines: readonly Pick<StoredRow<'order_lines'>, 'id' | 'revision'>[]) => ({
 	order_lines: {
@@ -446,6 +462,7 @@ export default model('orders', {
 			)
 				return yield* ctx.refuse('errors.save_before_confirm');
 			const rows = changes.map(({ after }) => after);
+			// a create can arrive without its party: it is refused below, not read with an empty id
 			const partyIds = [...new Set(rows.flatMap((r) => (r.party ? [r.party] : [])))];
 			const warehouseIds = [...new Set(rows.flatMap((r) => r.warehouse ?? []))];
 			const settlementIds = [...new Set(rows.flatMap((r) => r.payment_terms ?? []))];
@@ -513,19 +530,22 @@ export default model('orders', {
 			const ownerNameById = new Map(ownerUsers.rows.map((u) => [u.id, u.name]));
 			const productById = new Map(autoLookup.products.rows.map((p) => [p.id, p]));
 			const brandLogisticsMap = buildBrandLogisticsMap(autoLookup.brand_logistics.rows);
-			const autoCandidates = changes.flatMap(({ after, set }) => {
-				if (after.logistics_handler || !set.lines?.length) return [];
-				const prods = set.lines.flatMap((l) => {
-					const p = productById.get(l.product);
-					return p ? [p] : [];
-				});
-				return resolveOrderLogisticsHandlers(prods, brandLogisticsMap);
-			});
-			const autoStaff = autoCandidates.length ? yield* staffOf(ctx, autoCandidates) : noStaff;
+			// each order that names no handler takes the first its lines' products match
+			const autoCandidates = changes.map(({ after, set }) =>
+				!after.logistics_handler && set.lines?.length
+					? resolveOrderLogisticsHandlers(
+							set.lines.flatMap((l) => productById.get(l.product) ?? []),
+							brandLogisticsMap
+						)
+					: []
+			);
+			const autoStaff = autoCandidates.some((c) => c.length)
+				? yield* staffOf(ctx, autoCandidates.flat())
+				: noStaff;
 			const handlers = { rows: [...explicitStaff.sys_user.rows, ...autoStaff.sys_user.rows] };
 			const teams = { rows: [...explicitStaff.sys_team.rows, ...autoStaff.sys_team.rows] };
 			const out = [];
-			for (const { after: row, set } of changes) {
+			for (const [index, { after: row, set }] of changes.entries()) {
 				if (row.print_values && !validPrintValues(row.print_values))
 					return yield* ctx.refuse('errors.print_values_invalid', { field: 'print_values' });
 				// Kingdee takes no order without its settlement method, so an order starts with one
@@ -537,15 +557,8 @@ export default model('orders', {
 				)
 					return yield* ctx.refuse('errors.logistics_handler', { field: 'logistics_handler' });
 				const autoLogisticsHandler =
-					!row.logistics_handler && set.lines?.length
-						? (resolveOrderLogisticsHandlers(
-								set.lines.flatMap((l) => {
-									const p = productById.get(l.product);
-									return p ? [p] : [];
-								}),
-								brandLogisticsMap
-							).find((uid) => logisticsStaff(handlers.rows, teams.rows, uid)) ?? null)
-						: null;
+					autoCandidates[index]?.find((uid) => logisticsStaff(handlers.rows, teams.rows, uid)) ??
+					null;
 				const warehouse = warehouses.rows.find((w) => w.id === row.warehouse);
 				const party = yield* admitParty(
 					ctx,
@@ -598,19 +611,11 @@ export default model('orders', {
 				.filter((order) => order.direction === 'sales' && !order.archived);
 			if (!sales.length) return;
 			const targets = yield* orderLogisticsTargets(ctx, sales);
-			const notices = sales.flatMap((order) => {
-				const recipients = targets.get(order.id) ?? [];
-				return recipients.map((user) => ({
-					to: [{ user }],
-					title: msg('notifications.order_logistics.assigned_title', { number: order.number }),
-					description: msg('notifications.order_logistics.assigned_body', {
-						number: order.number,
-						party: order.party_name ?? ''
-					}),
-					link: { model: 'orders' as const, id: order.id },
-					once: `order:logistics:created:${order.id}:${user}`
-				}));
-			});
+			const notices = sales.flatMap((order) =>
+				(targets.get(order.id) ?? []).map((user) =>
+					assignedNotice(order, user, `order:logistics:created:${order.id}:${user}`)
+				)
+			);
 			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	},
@@ -689,10 +694,7 @@ export default model('orders', {
 			];
 			const warehouseIds = [
 				...new Set(
-					priced.flatMap(({ before, after }) => [
-						...(before.warehouse ? [before.warehouse] : []),
-						...(after.warehouse ? [after.warehouse] : [])
-					])
+					priced.flatMap(({ before, after }) => [before, after].flatMap((o) => o.warehouse ?? []))
 				)
 			];
 			// unlinked -> linked: the order goes to Kingdee (its ledger) under the rule in force
@@ -709,15 +711,13 @@ export default model('orders', {
 					: []
 			);
 			const settlementIds = [
-				...new Set([
-					...priced.flatMap(({ before, after }) => [
-						...(before.payment_terms ? [before.payment_terms] : []),
-						...(after.payment_terms ? [after.payment_terms] : [])
-					]),
-					...[...confirming, ...amending].flatMap((order) =>
-						order.payment_terms ? [order.payment_terms] : []
-					)
-				])
+				...new Set(
+					[
+						...priced.flatMap(({ before, after }) => [before, after]),
+						...confirming,
+						...amending
+					].flatMap((order) => order.payment_terms ?? [])
+				)
 			];
 			const ledgerIds = [...new Set([...confirming, ...amending].map((order) => order.ledger))];
 			const ownerIds = [...new Set([...confirming, ...amending].map((order) => order.owner))];
@@ -764,8 +764,6 @@ export default model('orders', {
 								'quantity',
 								'unit',
 								'unit_price',
-								'shipped_quantity',
-								'line_closed',
 								'reserved',
 								'discount_pct',
 								'tax_rate'
@@ -773,7 +771,7 @@ export default model('orders', {
 						},
 						order_groups: {
 							where: { order: { in: ids } },
-							fields: ['order', 'revision', 'estimated_delivery_date'],
+							fields: ['order', 'revision'],
 							limit: 10_000
 						},
 						commercial_settings: {
@@ -819,10 +817,7 @@ export default model('orders', {
 				{ concurrency: 'unbounded' }
 			);
 			const movedOwnerNameById = new Map(movedOwners.rows.map((u) => [u.id, u.name]));
-			const groupDateById = new Map(orderGroups.rows.map((g) => [g.id, g.estimated_delivery_date]));
 			const groupsOf = Map.groupBy(orderGroups.rows, (group) => group.order);
-			const routedForApproval =
-				!ctx.admin && ctx.actor.kind === 'member' && !ctx.policies.includes('manager');
 			const config = settings.rows[0];
 			// what a confirmation checks: each line's product still active and, under `refuse`, at or above its floor
 			const byOrder = Map.groupBy(lines.rows, (line) => line.order);
@@ -1186,52 +1181,38 @@ export default model('orders', {
 					});
 			}
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
-			const linkedSales = changes.filter(
-				({ before, after }) =>
-					after.direction === 'sales' && !after.archived && !before.linked && after.linked
+			const sales = changes.filter(({ after }) => after.direction === 'sales' && !after.archived);
+			const linked = sales.flatMap(({ before, after }) =>
+				!before.linked && after.linked ? [after] : []
 			);
-			const reassignedSales = changes.filter(
-				({ before, after }) =>
-					after.direction === 'sales' &&
-					!after.archived &&
-					!(before.linked === false && after.linked === true) &&
-					after.logistics_handler !== null &&
-					after.logistics_handler !== before.logistics_handler
-			);
-			const notices = [];
-			if (linkedSales.length > 0) {
-				const targets = yield* orderLogisticsTargets(
-					ctx,
-					linkedSales.map(({ after }) => after)
-				);
-				for (const { after: order } of linkedSales) {
-					for (const user of targets.get(order.id) ?? []) {
-						notices.push({
-							to: [{ user }],
-							title: msg('notifications.order_logistics.linked_title', { number: order.number }),
-							description: msg('notifications.order_logistics.linked_body', {
-								number: order.number,
-								party: order.party_name ?? ''
-							}),
-							link: { model: 'orders' as const, id: order.id },
-							once: `order:logistics:linked:${order.id}:${user}`
-						});
-					}
-				}
-			}
-			for (const { after: order } of reassignedSales) {
-				if (!order.logistics_handler) continue;
-				notices.push({
-					to: [{ user: order.logistics_handler }],
-					title: msg('notifications.order_logistics.assigned_title', { number: order.number }),
-					description: msg('notifications.order_logistics.assigned_body', {
-						number: order.number,
-						party: order.party_name ?? ''
-					}),
-					link: { model: 'orders' as const, id: order.id },
-					once: `order:logistics:assigned:${order.id}:${order.revision}:${order.logistics_handler}`
-				});
-			}
+			const targets = linked.length > 0 ? yield* orderLogisticsTargets(ctx, linked) : null;
+			const notices = [
+				...linked.flatMap((order) =>
+					(targets?.get(order.id) ?? []).map((user) => ({
+						to: [{ user }],
+						title: msg('notifications.order_logistics.linked_title', { number: order.number }),
+						description: msg('notifications.order_logistics.linked_body', {
+							number: order.number,
+							party: order.party_name ?? ''
+						}),
+						link: { model: 'orders' as const, id: order.id },
+						once: `order:logistics:linked:${order.id}:${user}`
+					}))
+				),
+				...sales.flatMap(({ before, after: order }) =>
+					order.logistics_handler &&
+					order.logistics_handler !== before.logistics_handler &&
+					(before.linked || !order.linked)
+						? [
+								assignedNotice(
+									order,
+									order.logistics_handler,
+									`order:logistics:assigned:${order.id}:${order.revision}:${order.logistics_handler}`
+								)
+							]
+						: []
+				)
+			];
 			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	},

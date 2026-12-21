@@ -33,10 +33,9 @@
 		shownUnit,
 		type ReservationKind
 	} from '../../../lib/cover.js';
+	import { dayFigures } from '../../../lib/delivery-board.js';
 	import {
-		closingOn,
 		firstShort,
-		leftBy,
 		project,
 		supplyPoints,
 		toBuyBy,
@@ -300,14 +299,12 @@
 			...orderInAll(ctx, row.orderId === null ? undefined : totalOf.get(row.orderId))
 		}))
 	);
-	/** What is there at the end of a day: in stock on one that has passed, left by the projection from today on. */
-	const balance = (on: PlainDate) =>
-		on < today
-			? closingOn(historyRead?.current?.stock_balance_history.rows ?? [], on, {
-					unit,
-					known_through: knownThrough(product.parts.days_read_at, ctx.tz)
-				})
-			: leftBy(projection, on);
+	const books = $derived({
+		projection,
+		history: historyRead?.current?.stock_balance_history.rows ?? [],
+		unit,
+		knownThrough: knownThrough(product.parts.days_read_at, ctx.tz)
+	});
 	/** A picked day from today on. */
 	const nextDay = $derived(
 		selectedDate !== null && selectedDate >= today ? PlainDate.parse(selectedDate) : undefined
@@ -556,22 +553,13 @@
 {/snippet}
 {#snippet movements()}
 	{#if pastDay}
-		<PastDay {ctx} {product} on={pastDay} {balance} controls={pickedDay} on_leave={on_close} />
+		<PastDay {ctx} {product} on={pastDay} {books} controls={pickedDay} on_leave={on_close} />
 	{:else if nextDay}
 		<Stack size="fill" gap="sm">
 			<DayTotals
 				{ctx}
 				{unit}
-				before={nextDay === today
-					? leftBy(projection, today) && BigDecimal.subtract(projection.stock, projection.reserved)
-					: balance(addDays(nextDay, -1))}
-				out={BigDecimal.sumAll(
-					projection.deliveries.flatMap((one) => (one.day === nextDay ? [one.rest] : []))
-				)}
-				in={BigDecimal.sumAll(
-					projection.arrivals.flatMap((one) => (one.day === nextDay ? [one.quantity] : []))
-				)}
-				after={balance(nextDay)}
+				day={dayFigures(books, today, nextDay)}
 				affected={projection.deliveries.filter(
 					({ day: on, answer }) => on >= nextDay && answer.kind === 'short'
 				).length}

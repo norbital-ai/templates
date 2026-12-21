@@ -6,14 +6,18 @@ import {
 	type Row,
 	type SyncCtx
 } from '@norbital-ai/fuselage';
-import { numeric } from '../../lib/commercial.js';
 import { kingdeeStockAvailabilityAccount } from './configuration.js';
 import { checked, inChunks } from './order-source.js';
-import { SourceRowInvalid, SourceUnavailable, type DatabaseContext } from './polling.js';
+import {
+	formatDecimal,
+	SourceRowInvalid,
+	SourceUnavailable,
+	type DatabaseContext
+} from './polling.js';
 import { readChangedSnapshot, snapshotFingerprint, snapshotStatement } from './changed-snapshot.js';
 
 // An open line's balance is Kingdee's own: ordered less shipped (or received), in the base unit, net of red returns.
-const openLines = (direction: 'out' | 'in', order: string, archive: string) => `
+const openLines = (direction: 'out' | 'in', order: string) => `
  SELECT o.FBrNo AS branch, CONVERT(varchar(20),o.FInterID) AS fid, o.FBillNo AS reference, '${direction}' AS direction,
   CONVERT(varchar(20),e.FItemID) AS item, u.FName AS unit,
   CONVERT(varchar(10),e.FDate,23) AS delivery_on,
@@ -23,14 +27,14 @@ const openLines = (direction: 'out' | 'in', order: string, archive: string) => `
  LEFT JOIN dbo.t_ICItem d ON d.FItemID=e.FItemID
  LEFT JOIN dbo.t_Item u ON u.FItemID=d.FUnitID AND u.FItemClassID=7
  WHERE @probe=0 AND o.FCancellation=0 AND o.FStatus IN (0,1,2)
-  AND ISNULL(o.FClosed,0)=0${archive} AND ISNULL(e.FMrpClosed,0)=0
+  AND ISNULL(o.FClosed,0)=0 AND ISNULL(o.FChangeMark,0)=0 AND ISNULL(e.FMrpClosed,0)=0
   AND e.FQty-ISNULL(e.FStockQty,0)>0
  GROUP BY o.FBrNo,o.FInterID,o.FBillNo,e.FItemID,u.FName,CONVERT(varchar(10),e.FDate,23)`;
 const stockCommitments = snapshotStatement(`/* kingdee-stock-commitments */
  SELECT TOP (10001) x.branch,x.fid,x.reference,x.direction,x.item,x.unit,x.delivery_on,x.quantity FROM (
- ${openLines('out', 'SEOrder', ' AND ISNULL(o.FChangeMark,0)=0')}
+ ${openLines('out', 'SEOrder')}
  UNION ALL
- ${openLines('in', 'POOrder', ' AND ISNULL(o.FChangeMark,0)=0')}
+ ${openLines('in', 'POOrder')}
  ) x ORDER BY x.direction,x.branch,x.fid,x.item,x.unit,x.delivery_on
  FOR JSON PATH`);
 
@@ -41,13 +45,6 @@ const cursorSchema = Schema.Struct({
 	fingerprint: snapshotFingerprint,
 	ordersWatermark: Schema.optionalKey(Schema.String)
 });
-/** The bookmark before entries carried a delivery date: the same ledger's is read again in full, once. */
-const isUndatedCursor = Schema.is(
-	Schema.Struct({
-		protocol: Schema.Literal('kingdee-open-stock-v3'),
-		account: Schema.String
-	})
-);
 const entriesSchema = Schema.fromJsonString(
 	Schema.Array(
 		Schema.Struct({
@@ -81,7 +78,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			reason: 'Stock availability requires a verified account identity'
 		});
 	const prior =
-		cursor === null || (isUndatedCursor(cursor) && cursor.account === account)
+		cursor === null
 			? null
 			: yield* Schema.decodeUnknownEffect(cursorSchema)(cursor).pipe(
 					Effect.mapError((cause) => invalid('$cursor', String(cause)))
@@ -188,12 +185,6 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			)).flatMap(({ orders }) => orders.rows)
 		);
 	const header = { $id: 'open-stock', observed_at: current.observed_at };
-	const formatDecimal = (value: BigDecimal.BigDecimal) =>
-		new Intl.NumberFormat('en', {
-			useGrouping: false,
-			minimumFractionDigits: Math.max(0, value.scale),
-			maximumFractionDigits: Math.max(0, value.scale)
-		}).format(numeric(BigDecimal.format(value)));
 	const entries = yield* checked(() => {
 		const rows = decoded;
 		if (rows.length > 10000)

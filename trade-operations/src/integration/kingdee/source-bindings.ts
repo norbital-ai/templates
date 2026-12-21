@@ -365,6 +365,13 @@ export function normalizeSourceRow(
 		if ((value === null || value === undefined) && optional) return false;
 		return typeof value === 'boolean' ? value : integer(name) !== 0n;
 	};
+	/** Whether the master is a customer's (class 1) or a supplier's (class 8). */
+	const sideOf = () => {
+		const itemClass = integer('item_class');
+		if (itemClass !== 1n && itemClass !== 8n)
+			return invalid('item_class', 'Expected a Kingdee customer or supplier class');
+		return itemClass === 1n ? 'customer' : 'supplier';
+	};
 	let observed: string;
 	try {
 		observed = Instant(observedAt);
@@ -372,10 +379,7 @@ export function normalizeSourceRow(
 		return invalid('observedAt', 'Expected an ISO observation instant');
 	}
 	if (alias === 'contacts') {
-		const itemClass = integer('item_class');
-		if (itemClass !== 1n && itemClass !== 8n)
-			return invalid('item_class', 'Expected a Kingdee customer or supplier class');
-		const side = itemClass === 1n ? 'customer' : 'supplier';
+		const side = sideOf();
 		return {
 			...row,
 			external_code: integer('external_code').toString(),
@@ -419,10 +423,7 @@ export function normalizeSourceRow(
 	};
 	if (alias === 'packagings') return { ...row, ...common, name: text('name') };
 	if (alias === 'parties') {
-		const itemClass = integer('item_class');
-		if (itemClass !== 1n && itemClass !== 8n)
-			return invalid('item_class', 'Expected a Kingdee customer or supplier class');
-		const side = itemClass === 1n ? 'customer' : 'supplier';
+		const side = sideOf();
 		return {
 			...row,
 			...common,

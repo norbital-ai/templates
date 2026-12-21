@@ -16,7 +16,7 @@
 	 */
 	import type Human from '@vladmandic/human';
 	import type { Id } from '@norbital-ai/fuselage';
-	import { Button, Checkbox, Icon, Input, Spinner, Surface } from '@norbital-ai/ui';
+	import { Button, Checkbox, Icon, Input, Spinner, Surface, initials } from '@norbital-ai/ui';
 	import { NorbiusStrip } from '@norbital-ai/ui/brand';
 	import norbitalLogo from '@norbital-ai/ui/assets/logo.svg';
 	import {
@@ -68,7 +68,6 @@
 	import { type loadAntiSpoof, scoreAntiSpoof } from './anti_spoof.js';
 	import { kioskHoldProgress, observeKioskHold, settleKioskHold, type KioskHold } from './hold.js';
 	import { getErrorMessage } from '../../lib/foundation.js';
-	import { nameInitials } from '../../data/model/employee_profile/profile_photo.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 
@@ -248,7 +247,7 @@
 	);
 	const companyLogoUrl = $derived(ctx.org?.logo ?? null);
 	const companyInitials = $derived(
-		nameInitials(companyDisplayName) || ctx.t('kiosk.organization_initials_fallback')
+		initials(companyDisplayName) || ctx.t('kiosk.organization_initials_fallback')
 	);
 
 	const setupUrlPreview = $derived(
@@ -954,7 +953,7 @@
 												as="ul"
 												gap="none"
 												divided
-												class="max-h-64 overflow-y-auto rounded-lg border"
+												class="max-h-64 overflow-y-auto overscroll-contain rounded-lg border"
 												role="radiogroup"
 												aria-label={ctx.t('kiosk.entity')}
 											>

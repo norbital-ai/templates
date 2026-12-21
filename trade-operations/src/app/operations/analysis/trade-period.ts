@@ -28,9 +28,7 @@ export const basesFor = (ctx: PageContext, direction: TradeDirection): readonly 
 		catalog.transactions &&
 		catalog.source_payments
 	);
-	const documents =
-		Boolean(catalog?.trade_lines && catalog.trade_lines.output === undefined) &&
-		!(direction === 'sales' && buysOnly(ctx));
+	const documents = Boolean(catalog?.trade_lines && catalog.trade_lines.output === undefined);
 	const ordered = direction === 'sales' ? priced : Boolean(catalog?.source_purchase_orders);
 	return tradeBases.filter((basis) => (basis === 'order' ? ordered : documents));
 };

@@ -28,13 +28,16 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 	);
 	const enforced = $derived(control?.current?.credit_controls.rows[0]);
 
-	const PINS = [
+	const READS = [
 		'stockAvailabilityAccount',
 		'stockLotCostAccount',
 		'deliveryCostAccount',
 		'purchaseAccount',
 		'purchaseListingAccount',
-		'invoiceAnalysisAccount',
+		'invoiceAnalysisAccount'
+	] as const;
+	const PINS = [
+		...READS,
 		'receivablesAccount',
 		'payablesAccount',
 		'creditAccount',
@@ -60,13 +63,9 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 			Object.fromEntries(PINS.flatMap((field) => (text(field) === '' ? [] : [[field, account]])))
 		);
 
-	const READS = [
-		'stockAvailabilityAccount',
-		'stockLotCostAccount',
-		'deliveryCostAccount',
-		'purchaseAccount',
-		'purchaseListingAccount',
-		'invoiceAnalysisAccount'
+	const BALANCES = [
+		{ field: 'receivablesAccount', left: 'receivablesExcludedContacts' },
+		{ field: 'payablesAccount', left: 'payablesExcludedContacts' }
 	] as const;
 	const onOff = $derived([
 		{ value: 'on', label: ctx.t('kingdee_settings.read') },
@@ -192,40 +191,24 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 						reads
 					)}
 				{/each}
-				{#snippet owed()}
-					<Combobox
-						searchable={false}
-						options={onOff}
-						value={text('receivablesAccount') === '' ? 'off' : 'on'}
-						disabled={disabled || account === null}
-						aria-label={ctx.t('kingdee_settings.receivablesAccount')}
-						on_change={(next) => pin('receivablesAccount', next === 'on')}
-					/>
-					{#if text('receivablesAccount') !== ''}{@render excluded(
-							'receivablesExcludedContacts'
-						)}{/if}
-				{/snippet}
-				{@render row(
-					ctx.t('kingdee_settings.receivablesAccount'),
-					ctx.t('kingdee_settings.receivablesAccount.hint'),
-					owed
-				)}
-				{#snippet owing()}
-					<Combobox
-						searchable={false}
-						options={onOff}
-						value={text('payablesAccount') === '' ? 'off' : 'on'}
-						disabled={disabled || account === null}
-						aria-label={ctx.t('kingdee_settings.payablesAccount')}
-						on_change={(next) => pin('payablesAccount', next === 'on')}
-					/>
-					{#if text('payablesAccount') !== ''}{@render excluded('payablesExcludedContacts')}{/if}
-				{/snippet}
-				{@render row(
-					ctx.t('kingdee_settings.payablesAccount'),
-					ctx.t('kingdee_settings.payablesAccount.hint'),
-					owing
-				)}
+				{#each BALANCES as { field, left } (field)}
+					{#snippet balances()}
+						<Combobox
+							searchable={false}
+							options={onOff}
+							value={text(field) === '' ? 'off' : 'on'}
+							disabled={disabled || account === null}
+							aria-label={ctx.t(`kingdee_settings.${field}`)}
+							on_change={(next) => pin(field, next === 'on')}
+						/>
+						{#if text(field) !== ''}{@render excluded(left)}{/if}
+					{/snippet}
+					{@render row(
+						ctx.t(`kingdee_settings.${field}`),
+						ctx.t(`kingdee_settings.${field}.hint`),
+						balances
+					)}
+				{/each}
 				{#snippet credit()}
 					<Combobox
 						searchable={false}

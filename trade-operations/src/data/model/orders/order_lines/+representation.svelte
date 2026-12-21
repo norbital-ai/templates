@@ -168,7 +168,6 @@
 	function floorState(form: FormState) {
 		const productId = form.id<'products'>('product');
 		if (!book || !header || !productId) return null;
-		const rule = book.rule;
 		const unitValue = lineUnit ?? form.get('unit');
 		const resolvedUnit = typeof unitValue === 'string' && unitValue !== '' ? unitValue : undefined;
 		const rawPrice = form.get('unit_price');
@@ -199,8 +198,7 @@
 					? roundDisplay(priceToDisplay(deltaNet, resolvedUnit), resolvedUnit, true)
 					: null,
 			displayFloorUnit: displayUnit(resolvedUnit ?? floor?.unit, ctx.locale),
-			below: evaluation.status === 'below',
-			rule,
+			rule: book.rule,
 			status: evaluation.status,
 			flagged: evaluation.status === 'missing' || evaluation.status === 'below'
 		};
@@ -279,7 +277,7 @@
 		form: FormState,
 		field: FieldEditor,
 		id: Id<'products'> | null,
-		defaults: boolean = true
+		defaults: boolean
 	) {
 		field.on_change(id);
 		if (!defaults) return;
@@ -360,6 +358,33 @@
 {#snippet quantityView(field: FieldView)}
 	<UnitQuantityInput {ctx} value={field.value} unit={lineUnit} readonly />
 {/snippet}
+<!-- how far the price stands above or below its floor -->
+{#snippet delta(floor: {
+	readonly status: string;
+	readonly displayDeltaAbs: string | null;
+	readonly displayFloorUnit: string;
+})}
+	{#if (floor.status === 'met' || floor.status === 'below') && floor.displayDeltaAbs !== null}
+		<Inline
+			align="center"
+			gap="xs"
+			class={floor.status === 'met'
+				? 'text-xs font-medium tabular-nums text-success'
+				: 'text-xs font-medium tabular-nums text-destructive'}
+		>
+			<Icon
+				name={floor.status === 'met' ? 'lucide:chevron-up' : 'lucide:chevron-down'}
+				class="size-3.5 shrink-0"
+			/>
+			<span>
+				{header?.currency}
+				{format({ kind: 'decimal', scale: isKgUnit(lineUnit) ? 2 : 4 }, floor.displayDeltaAbs, {
+					locale: ctx.locale
+				})}/{floor.displayFloorUnit}
+			</span>
+		</Inline>
+	{/if}
+{/snippet}
 {#snippet unitPrice(field: FieldEditor)}
 	{@const state = floorState(field.form)}
 	<Stack gap="xs">
@@ -375,28 +400,7 @@
 		/>
 		{#if state}
 			<Inline id={`${field.id}-floor`} align="center" gap="xs">
-				{#if (state.status === 'met' || state.status === 'below') && state.displayDeltaAbs !== null}
-					<Inline
-						align="center"
-						gap="xs"
-						class={state.status === 'met'
-							? 'text-xs font-medium tabular-nums text-success'
-							: 'text-xs font-medium tabular-nums text-destructive'}
-					>
-						<Icon
-							name={state.status === 'met' ? 'lucide:chevron-up' : 'lucide:chevron-down'}
-							class="size-3.5 shrink-0"
-						/>
-						<span>
-							{header?.currency}
-							{format(
-								{ kind: 'decimal', scale: isKgUnit(lineUnit) ? 2 : 4 },
-								state.displayDeltaAbs,
-								{ locale: ctx.locale }
-							)}/{state.displayFloorUnit}
-						</span>
-					</Inline>
-				{/if}
+				{@render delta(state)}
 				<p
 					class="text-xs tabular-nums"
 					class:text-destructive={state.status === 'missing'}
@@ -429,28 +433,7 @@
 		/>
 		{#if savedFloorState}
 			<Inline align="center" gap="xs">
-				{#if (savedFloorState.status === 'met' || savedFloorState.status === 'below') && savedFloorState.displayDeltaAbs !== null}
-					<Inline
-						align="center"
-						gap="xs"
-						class={savedFloorState.status === 'met'
-							? 'text-xs font-medium tabular-nums text-success'
-							: 'text-xs font-medium tabular-nums text-destructive'}
-					>
-						<Icon
-							name={savedFloorState.status === 'met' ? 'lucide:chevron-up' : 'lucide:chevron-down'}
-							class="size-3.5 shrink-0"
-						/>
-						<span>
-							{header?.currency}
-							{format(
-								{ kind: 'decimal', scale: isKgUnit(lineUnit) ? 2 : 4 },
-								savedFloorState.displayDeltaAbs,
-								{ locale: ctx.locale }
-							)}/{savedFloorState.displayFloorUnit}
-						</span>
-					</Inline>
-				{/if}
+				{@render delta(savedFloorState)}
 				{#if savedFloorState.displayFloorNet !== null}
 					<span class="text-xs tabular-nums text-muted-foreground">
 						{ctx.t('component.quote_floor_minimum')}: {header?.currency}

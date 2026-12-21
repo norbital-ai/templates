@@ -12,7 +12,11 @@ import {
 import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';
 import { stepRange } from '../../lib/order-period.js';
 import { bills, directionsOf, type Bill, type Direction } from './bills.js';
-import { kingdeeDeliveryCostAccount, kingdeeInvoiceAnalysisAccount } from './configuration.js';
+import {
+	kingdeeDeliveryCostAccount,
+	kingdeeInvoiceAnalysisAccount,
+	oneLedgerPerAccount
+} from './configuration.js';
 import { deleted, monthsIn, ordersHere, partiesHere, readMonths } from './monthly.js';
 import { notedLines } from './noted-invoices.js';
 import {
@@ -23,7 +27,8 @@ import {
 	nullableText,
 	readNativeRows,
 	sourceDate,
-	text
+	text,
+	type NativeProjection
 } from './order-source.js';
 import {
 	columns,
@@ -146,11 +151,56 @@ const Months = Schema.fromJsonString(
 		)
 	)
 );
+/** What each month of each book adds up to, as a checkpoint's `months` say, by `<month>:<direction>:<kind>`. */
+export const bookMonths = (state: SqlRow) =>
+	new Map(
+		Schema.decodeUnknownSync(Months)(text(state, 'months')).map(
+			({ direction, kind, month, n, ...sums }) => [
+				`${month}:${direction}:${kind}`,
+				{ n, digest: JSON.stringify([n, sums]) }
+			]
+		)
+	);
 export const bookOf = (key: string) => {
 	const [month = '', direction, kind] = key.split(':');
 	const book = books.find((one) => one.direction === direction && one.kind === kind);
 	return book && { ...book, month };
 };
+/** The rows of the months `page` names, each book's read once for all of its months. */
+export const readBooks = (
+	ctx: DatabaseContext,
+	page: readonly string[],
+	read: (book: Book, months: readonly string[]) => NativeProjection,
+	values: { readonly account?: string }
+) =>
+	Effect.map(
+		Effect.forEach(
+			[
+				...Map.groupBy(
+					page.flatMap((key) => bookOf(key) ?? []),
+					({ direction, kind }) => `${direction}:${kind}`
+				).values()
+			],
+			(months) => {
+				const [book] = months;
+				return book
+					? Effect.map(
+							readNativeRows(
+								ctx,
+								read(
+									book,
+									months.map(({ month }) => month)
+								),
+								values
+							),
+							(rows) => rows.map((row) => ({ book, row }))
+						)
+					: Effect.succeed([]);
+			},
+			{ concurrency: 2 }
+		),
+		(found) => found.flat()
+	);
 
 export const testTradeLines = Effect.fnUntraced(function* (ctx: DatabaseContext, account: string) {
 	// SQL Server checks every table, column and SELECT permission even where no row is returned
@@ -170,20 +220,13 @@ export const readTradeLines = Effect.fnUntraced(function* (
 			reason: 'Delivery and invoice lines require a verified database and recovery fork identity'
 		});
 	// one ledger per account set: what the last read proved stands while nothing changed here
-	if (!unchanged || cursor === null) {
-		const { sys_integration: ledgers } = yield* ctx.query({
-			sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
-		});
-		if (
-			ledgers.rows.some(
-				(ledger) =>
-					ledger.id !== instance && kingdeeInvoiceAnalysisAccount(ledger.configuration) === account
-			)
-		)
-			return yield* new SourceUnavailable({
-				reason: 'Read delivery and invoice lines on just one Kingdee ledger per account set'
-			});
-	}
+	if (!unchanged || cursor === null)
+		yield* oneLedgerPerAccount(
+			ctx,
+			instance,
+			(configuration) => kingdeeInvoiceAnalysisAccount(configuration) === account,
+			'Read delivery and invoice lines on just one Kingdee ledger per account set'
+		);
 	const costed = kingdeeDeliveryCostAccount(ctx.configuration) === account;
 	const base = yield* checked(() => currency(ctx.configuration.baseCurrency));
 	const directions = directionsOf(ctx.configuration);
@@ -197,17 +240,7 @@ export const readTradeLines = Effect.fnUntraced(function* (
 			column: '$result',
 			reason: 'The delivery and invoice checkpoint returned no row'
 		});
-	const now = yield* checked(
-		() =>
-			new Map(
-				Schema.decodeUnknownSync(Months)(text(state, 'months')).map(
-					({ direction, kind, month, n, ...sums }) => [
-						`${month}:${direction}:${kind}`,
-						{ n, digest: JSON.stringify([n, sums]) }
-					]
-				)
-			)
-	);
+	const now = yield* checked(() => bookMonths(state));
 	return yield* readMonths({
 		cursor,
 		protocol: 'kingdee-trade-lines-v1',
@@ -219,30 +252,7 @@ export const readTradeLines = Effect.fnUntraced(function* (
 		waits: (months) =>
 			`Lines of ${months.join(', ')} name an order, party or product that is not here yet. They are read again.`,
 		read: Effect.fnUntraced(function* (page) {
-			const asked = Map.groupBy(
-				page.flatMap((key) => bookOf(key) ?? []),
-				({ direction, kind }) => `${direction}:${kind}`
-			);
-			const native = (yield* Effect.forEach(
-				[...asked.values()],
-				(months) => {
-					const [book] = months;
-					return book
-						? Effect.map(
-								readNativeRows(
-									ctx,
-									linesRead(
-										book,
-										months.map(({ month }) => month)
-									),
-									{ account }
-								),
-								(rows) => rows.map((row) => ({ book, row }))
-							)
-						: Effect.succeed([]);
-				},
-				{ concurrency: 2 }
-			)).flat();
+			const native = yield* readBooks(ctx, page, linesRead, { account });
 			const refs = yield* namedHere(ctx, instance, native);
 			return {
 				held: yield* linesHere(ctx, instance, page),

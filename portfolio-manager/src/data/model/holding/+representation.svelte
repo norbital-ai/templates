@@ -137,7 +137,7 @@
 							{basis.currency} · {basis.observed_at == null
 								? t('component.holding.unknown_market_time')
 								: format({ kind: 'instant' }, basis.observed_at, { locale: ctx.locale })}
-							<br /><span class="break-all">{basis.source}</span>
+							<br /><span class="break-words">{basis.source}</span>
 						</p>
 					{:else}
 						<p class="text-meta">{t('component.holding.no_basis')}</p>

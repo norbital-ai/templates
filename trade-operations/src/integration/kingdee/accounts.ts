@@ -1,6 +1,6 @@
 // The accounts of customers and suppliers as Kingdee keeps them (`t_RP_Contact`): every audited invoice, credit note,
 // receipt and payment with something left on it, or settled since the history starts, so any day after can be told as at.
-import { BigDecimal, Effect, Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import {
 	sha256_hex,
 	type InstanceId,
@@ -16,6 +16,7 @@ import {
 	kingdeePayablesAccount,
 	kingdeeReceivablesAccount,
 	kingdeeSettlementRules,
+	oneLedgerPerAccount,
 	type SettlementRules
 } from './configuration.js';
 import { deleted, monthsIn, ordersHere, partiesHere, readMonths } from './monthly.js';
@@ -228,20 +229,13 @@ export const readAccounts = Effect.fnUntraced(function* (
 			reason: 'Balances require one verified account identity for receivables and payables'
 		});
 	// one ledger per account set: what the last read proved stands while nothing changed here
-	if (!unchanged || cursor === null) {
-		const { sys_integration: ledgers } = yield* ctx.query({
-			sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
-		});
-		if (
-			ledgers.rows.some(
-				(ledger) =>
-					ledger.id !== instance && accountsOf(ledger.configuration).some((one) => one === account)
-			)
-		)
-			return yield* new SourceUnavailable({
-				reason: 'Read balances on just one Kingdee ledger per account set'
-			});
-	}
+	if (!unchanged || cursor === null)
+		yield* oneLedgerPerAccount(
+			ctx,
+			instance,
+			(configuration) => accountsOf(configuration).some((one) => one === account),
+			'Read balances on just one Kingdee ledger per account set'
+		);
 	const base = yield* checked(() => currency(ctx.configuration.baseCurrency));
 	// the terms date what has no plan: a change to them reads every month again
 	const rules = yield* kingdeeSettlementRules(ctx.configuration);
@@ -403,7 +397,7 @@ function accrual(row: SqlRow, base: ReturnType<typeof currency>): Found {
 		}
 	};
 }
-export function accountEntry(
+function accountEntry(
 	direction: Direction,
 	row: SqlRow,
 	here: {

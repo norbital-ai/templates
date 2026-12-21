@@ -2,12 +2,12 @@ import { Effect, Schema } from 'effect';
 import type { Id, InstanceId, Json, PlainDate, SyncCtx } from '@norbital-ai/fuselage';
 import { hash } from '../../lib/commercial.js';
 import { isCommercialAmendmentField } from '../../data/model/orders/order-history.js';
-import { bills, directionsOf, type Bill } from './bills.js';
+import { bills, directionsOf } from './bills.js';
 import {
 	checked,
+	cleanText,
 	exactId,
 	nullableText,
-	quietOwnedPage,
 	readNativeRows,
 	sourceDate,
 	text,
@@ -76,15 +76,6 @@ const classifyScope = (tableName: string | null): 'header' | 'line' => {
 	return value === 'seorder' || value === 'poorder' ? 'header' : 'line';
 };
 
-const cleanValue = (value: string | null): string | null => {
-	if (value === null) return null;
-	const trimmed = value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-	return trimmed || null;
-};
-
-const integerString = (value: string): bigint | null =>
-	/^\d+$/.test(value) ? BigInt(value) : null;
-
 /**
  * Mirrors Kingdee `dbo.ICOrderAlter` amendment audit entries for every owned synced order.
  * Only fields explicitly allowlisted as logistics-safe are marked `commercial: false`;
@@ -99,21 +90,13 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 	const directions = directionsOf(ctx.configuration);
 	const directionsKey = directions.join('+');
 	const billTypes = directions.map((direction) => bills[direction].type);
-	// Reset silently if upgrading from an older cursor protocol (v1 had no DB identity guard).
 	const prior =
-		cursor === null
-			? null
-			: Schema.is(Cursor)(cursor)
-				? cursor
-				: typeof cursor === 'object' &&
-					  cursor !== null &&
-					  'protocol' in cursor &&
-					  cursor.protocol === 'kingdee-order-amendments-v1'
-					? null
-					: yield* new SourceRowInvalid({
-							column: '$cursor',
-							reason: 'The order amendments checkpoint is invalid'
-						});
+		cursor === null || Schema.is(Cursor)(cursor)
+			? cursor
+			: yield* new SourceRowInvalid({
+					column: '$cursor',
+					reason: 'The order amendments checkpoint is invalid'
+				});
 
 	const [checkpointRow] = yield* readNativeRows(ctx, checkpointProjection(billTypes));
 	if (!checkpointRow) {
@@ -171,7 +154,7 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 		prior.max_fid === maxFid &&
 		prior.total_rows === totalRows
 	)
-		return quietOwnedPage(cursor);
+		return { rows: [], cursor, more: false };
 
 	// a read under way goes on from its last entry, and ends on what stood when it began; with the same orders only the
 	// entries added since are read; anything else reads the log from its start
@@ -235,32 +218,32 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 			if (!orderId) continue;
 			const changedOn = sourceDate(row, 'changed_on');
 			if (!changedOn) continue;
-			const fieldName = cleanValue(nullableText(row, 'field_name'));
+			const fieldName = cleanText(row, 'field_name');
 			if (!fieldName) {
 				throw new SourceRowInvalid({
 					column: 'FChangeField',
 					reason: 'Order amendment row is missing FChangeField'
 				});
 			}
-			const version = cleanValue(nullableText(row, 'version')) ?? '001';
+			const version = cleanText(row, 'version') ?? '001';
 			const external = `alter:${alterId}`;
-			const rawLineNo = cleanValue(nullableText(row, 'line_no'));
+			const rawLineNo = cleanText(row, 'line_no');
 			const record = {
 				external_code: external,
 				order: orderId,
 				version,
 				changed_on: changedOn,
-				changed_by: cleanValue(nullableText(row, 'changed_by')),
+				changed_by: cleanText(row, 'changed_by'),
 				change_type: classifyChangeType(nullableText(row, 'change_type')),
 				scope: classifyScope(nullableText(row, 'table_name')),
 				field_name: fieldName,
-				item_code: cleanValue(nullableText(row, 'item_code')),
-				item_name: cleanValue(nullableText(row, 'item_name')),
+				item_code: cleanText(row, 'item_code'),
+				item_name: cleanText(row, 'item_name'),
 				// Kingdee uses sentinel 99999 for newly added lines in FoldNo.
 				line_no: rawLineNo === '99999' ? null : rawLineNo,
-				before_value: cleanValue(nullableText(row, 'before_value')),
-				after_value: cleanValue(nullableText(row, 'after_value')),
-				reason: cleanValue(nullableText(row, 'reason')),
+				before_value: cleanText(row, 'before_value'),
+				after_value: cleanText(row, 'after_value'),
+				reason: cleanText(row, 'reason'),
 				commercial: isCommercialAmendmentField(fieldName)
 			};
 			out.push({

@@ -348,17 +348,16 @@ const priced = Effect.fnUntraced(function* (
 });
 
 const ZERO = BigDecimal.fromBigInt(0n);
+/** Never less than nothing, never more than is still to ship. */
+const within = (value: BigDecimal.BigDecimal, open: BigDecimal.BigDecimal) =>
+	BigDecimal.isNegative(value) ? ZERO : BigDecimal.isGreaterThan(value, open) ? open : value;
 /**
  * What is reserved for a line once a write stands: what was asked, and never more than it still has to ship. A line
  * that wants less keeps no more than that.
  */
 const reservedAfter = (
 	after: Parameters<typeof computeOpenQty>[0] & { readonly reserved?: string | number | null }
-) => {
-	const asked = BigDecimal.fromStringUnsafe(String(after.reserved ?? '0'));
-	const open = computeOpenQty(after);
-	return BigDecimal.isNegative(asked) ? ZERO : BigDecimal.isGreaterThan(asked, open) ? open : asked;
-};
+) => within(BigDecimal.fromStringUnsafe(String(after.reserved ?? '0')), computeOpenQty(after));
 
 /**
  * Why a person may not leave this reserved for a line, or `null`. Only sales reserve, and never more than is still to
@@ -647,11 +646,9 @@ export default model('order_lines', {
 			const out = [];
 			const reserving: Reserving[] = [];
 
-			for (let i = 0; i < changes.length; i++) {
-				const change = changes[i];
+			for (const [i, { set, after }] of changes.entries()) {
 				const derivedRow = computed[i];
-				if (!change || !derivedRow) continue;
-				const { set, after } = change;
+				if (!derivedRow) continue;
 				const order = orderById.get(after.order);
 				if (!order) return yield* ctx.refuse('errors.order_archived', { row: i });
 				const resolvedGroup = after.group
@@ -759,11 +756,9 @@ export default model('order_lines', {
 			const out = [];
 			const reserving: Reserving[] = [];
 
-			for (let i = 0; i < changes.length; i++) {
-				const change = changes[i];
+			for (const [i, { before, set, after }] of changes.entries()) {
 				const derivedRow = computed[i];
-				if (!change || !derivedRow) continue;
-				const { before, set, after } = change;
+				if (!derivedRow) continue;
 				const order = orderById.get(before.order);
 				if (!order) return yield* ctx.refuse('errors.order_archived', { row: i });
 				const added =
@@ -817,13 +812,8 @@ export default model('order_lines', {
 					BigDecimal.fromStringUnsafe(after.shipped_quantity ?? '0'),
 					BigDecimal.fromStringUnsafe(before.shipped_quantity ?? '0')
 				);
-				const open = computeOpenQty(after);
 				const rest = BigDecimal.isPositive(left) ? BigDecimal.subtract(kept, left) : kept;
-				const most = BigDecimal.isNegative(rest)
-					? ZERO
-					: BigDecimal.isGreaterThan(rest, open)
-						? open
-						: rest;
+				const most = within(rest, computeOpenQty(after));
 				return BigDecimal.isLessThan(most, kept) ? [{ id: after.id, most }] : [];
 			});
 			if (lowered.length > 0) {

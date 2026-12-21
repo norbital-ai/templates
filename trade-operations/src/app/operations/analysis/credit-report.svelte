@@ -21,7 +21,7 @@
 	import { creditPositions, creditRead } from '../../../lib/reports/credit.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
-	import { downloadXlsx } from '../../../lib/xlsx.js';
+	import { exportAction } from '../../../lib/xlsx.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
@@ -150,15 +150,13 @@
 				trailing: filterControl,
 				new: false,
 				export: true,
-				actions: rows?.length
-					? [
-							{
-								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('reports.export_all'),
-								run: () => downloadXlsx('credit-report', day.today, columns, rows ?? [])
-							}
-						]
-					: []
+				actions: exportAction(
+					ctx.t('reports.export_all'),
+					'credit-report',
+					day.today,
+					columns,
+					rows
+				)
 			}}
 		>
 			{#snippet empty()}

@@ -1,5 +1,5 @@
 // How the reports read: whole answers a page at a time, or a failure, never a part of one.
-import { BigDecimal, Effect, Option, Schema, Stream } from 'effect';
+import { Effect, Option, Schema, Stream } from 'effect';
 import {
 	type Cursor,
 	type Page,
@@ -7,7 +7,6 @@ import {
 	type ReadRequest,
 	type ReadRequestBase
 } from '@norbital-ai/fuselage';
-import { fixedDecimal } from '../purchase-listing.js';
 
 export class ReportRowsChanged extends Schema.TaggedError<ReportRowsChanged>()(
 	'ReportRowsChanged',
@@ -99,10 +98,8 @@ export const readRelatedKeys = <E>(reader: ReportReader<E>) =>
 				)
 		)
 	);
-export function chunked<T>(items: readonly T[], size = 500): T[][] {
+function chunked<T>(items: readonly T[]): T[][] {
 	const out: T[][] = [];
-	for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+	for (let i = 0; i < items.length; i += 500) out.push(items.slice(i, i + 500));
 	return out;
 }
-export const formatExact = (value: BigDecimal.BigDecimal, scale = Math.max(0, value.scale)) =>
-	fixedDecimal(value, scale);

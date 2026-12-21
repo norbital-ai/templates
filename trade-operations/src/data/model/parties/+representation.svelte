@@ -147,6 +147,9 @@
 			order_by={{ observed_at: 'desc' }}
 			toolbar={{ new: false }}
 		/>{/if}{/snippet}
+{#snippet fact(id: string, label: string, text: string, tone: string)}
+	<FieldControl {id} {label} readonly><span class={tone}>{text}</span></FieldControl>
+{/snippet}
 {#snippet creditTab()}{#if id && isCustomer}
 		<Scroll name={ctx.t('section.credit')} size="fill" inset>
 			<Stack gap="lg">
@@ -172,90 +175,64 @@
 									<Badge variant="outline">{ctx.t('component.credit_control_inactive')}</Badge>
 								{/if}
 							</FieldControl>
-							<FieldControl
-								id="party-credit-limit-ro"
-								label={ctx.t('models.credit_snapshots.fields.credit_limit')}
-								readonly
-							>
-								<span class="text-sm font-medium tabular-nums">
-									{fmtMoney(latestCredit.credit_limit)}
-								</span>
-							</FieldControl>
-							<FieldControl
-								id="party-credit-days-ro"
-								label={ctx.t('models.credit_snapshots.fields.credit_days')}
-								readonly
-							>
-								<span class="text-sm font-medium tabular-nums">
-									{latestCredit.credit_days == null ? '—' : String(latestCredit.credit_days)}
-								</span>
-							</FieldControl>
-							<FieldControl
-								id="party-credit-used-ro"
-								label={ctx.t('models.credit_snapshots.fields.credit_used')}
-								readonly
-							>
-								<span class="text-sm tabular-nums">{fmtMoney(latestCredit.credit_used)}</span>
-							</FieldControl>
-							<FieldControl
-								id="party-credit-available-ro"
-								label={ctx.t('models.credit_snapshots.fields.credit_available')}
-								readonly
-							>
-								<span class="text-sm tabular-nums">
-									{fmtMoney(latestCredit.credit_available)}
-								</span>
-							</FieldControl>
+							{@render fact(
+								'party-credit-limit-ro',
+								ctx.t('models.credit_snapshots.fields.credit_limit'),
+								fmtMoney(latestCredit.credit_limit),
+								'text-sm font-medium tabular-nums'
+							)}
+							{@render fact(
+								'party-credit-days-ro',
+								ctx.t('models.credit_snapshots.fields.credit_days'),
+								latestCredit.credit_days == null ? '—' : String(latestCredit.credit_days),
+								'text-sm font-medium tabular-nums'
+							)}
+							{@render fact(
+								'party-credit-used-ro',
+								ctx.t('models.credit_snapshots.fields.credit_used'),
+								fmtMoney(latestCredit.credit_used),
+								'text-sm tabular-nums'
+							)}
+							{@render fact(
+								'party-credit-available-ro',
+								ctx.t('models.credit_snapshots.fields.credit_available'),
+								fmtMoney(latestCredit.credit_available),
+								'text-sm tabular-nums'
+							)}
 						</Grid>
 						<Grid gap="md" minimum="compact">
-							<FieldControl
-								id="party-credit-mode-ro"
-								label={ctx.t('models.credit_snapshots.fields.control_mode')}
-								readonly
-							>
-								<span class="text-sm">
-									{ctx.t(
-										`models.credit_snapshots.fields.control_mode.${latestCredit.control_mode}`
-									)}
-								</span>
-							</FieldControl>
-							<FieldControl
-								id="party-credit-scope-ro"
-								label={ctx.t('models.credit_snapshots.fields.control_scope')}
-								readonly
-							>
-								<span class="text-sm">
-									{ctx.t(
-										`models.credit_snapshots.fields.control_scope.${latestCredit.control_scope}`
-									)}
-								</span>
-							</FieldControl>
-							<FieldControl
-								id="party-credit-day-control-ro"
-								label={ctx.t('models.credit_snapshots.fields.day_control')}
-								readonly
-							>
-								<span class="text-sm">
-									{ctx.t(
-										latestCredit.day_control
-											? 'component.credit_setting_on'
-											: 'component.credit_setting_off'
-									)}
-								</span>
-							</FieldControl>
-							<FieldControl
-								id="party-credit-profile-ro"
-								label={ctx.t('models.credit_snapshots.fields.credit_object_present')}
-								readonly
-							>
-								<span class="text-sm">
-									{ctx.t(
-										latestCredit.credit_object_present
-											? 'component.credit_profile_object'
-											: 'component.credit_profile_card_only'
-									)}
-								</span>
-							</FieldControl>
+							{@render fact(
+								'party-credit-mode-ro',
+								ctx.t('models.credit_snapshots.fields.control_mode'),
+								ctx.t(`models.credit_snapshots.fields.control_mode.${latestCredit.control_mode}`),
+								'text-sm'
+							)}
+							{@render fact(
+								'party-credit-scope-ro',
+								ctx.t('models.credit_snapshots.fields.control_scope'),
+								ctx.t(`models.credit_snapshots.fields.control_scope.${latestCredit.control_scope}`),
+								'text-sm'
+							)}
+							{@render fact(
+								'party-credit-day-control-ro',
+								ctx.t('models.credit_snapshots.fields.day_control'),
+								ctx.t(
+									latestCredit.day_control
+										? 'component.credit_setting_on'
+										: 'component.credit_setting_off'
+								),
+								'text-sm'
+							)}
+							{@render fact(
+								'party-credit-profile-ro',
+								ctx.t('models.credit_snapshots.fields.credit_object_present'),
+								ctx.t(
+									latestCredit.credit_object_present
+										? 'component.credit_profile_object'
+										: 'component.credit_profile_card_only'
+								),
+								'text-sm'
+							)}
 						</Grid>
 						<p class="text-meta">
 							{ctx.t('models.credit_snapshots.fields.as_of')}: {format(

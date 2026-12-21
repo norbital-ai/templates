@@ -12,7 +12,7 @@
 		Tabs,
 		type Row
 	} from '@norbital-ai/ui';
-	import { PersistedState } from '@norbital-ai/ui/behaviors';
+	import { PersistedState, watch } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Inline, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import {
@@ -50,9 +50,6 @@
 		(actor?.admin ||
 			ctx.policies.includes('manager') ||
 			ctx.policies.includes(direction === 'sales' ? 'sales' : 'procurement'));
-	function newOrder(direction: 'sales' | 'purchasing') {
-		open_record('orders', 'new', { values: { direction } });
-	}
 	const purchaseOnly = $derived(
 		Boolean(
 			actor &&
@@ -88,57 +85,45 @@
 					: null
 	);
 	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
-	const orderInclude = $derived(
-		commercial
+	const lineFields = [
+		'id',
+		'product',
+		'product_name',
+		'product_spec',
+		'quantity',
+		'unit',
+		'shipped_quantity',
+		'line_closed'
+	];
+	const orderInclude = $derived({
+		...(commercial ? { warehouse: { fields: ['name', 'group_code'] } } : {}),
+		lines: {
+			fields: commercial
+				? [
+						...lineFields,
+						'unit_price',
+						'discount_pct',
+						'tax_rate',
+						'total',
+						'currency',
+						'purchase_order_no'
+					]
+				: lineFields,
+			order_by: [{ created_at: 'asc' }, { id: 'asc' }],
+			limit: 200
+		},
+		'lines.packaging': { fields: ['name'] },
+		'lines.group': { fields: ['estimated_delivery_date'] },
+		...(commercial
 			? {
-					warehouse: { fields: ['name', 'group_code'] },
-					lines: {
-						fields: [
-							'id',
-							'product',
-							'product_name',
-							'product_spec',
-							'quantity',
-							'unit',
-							'shipped_quantity',
-							'line_closed',
-							'unit_price',
-							'discount_pct',
-							'tax_rate',
-							'total',
-							'currency',
-							'purchase_order_no'
-						],
-						order_by: [{ created_at: 'asc' }, { id: 'asc' }],
-						limit: 200
-					},
-					'lines.packaging': { fields: ['name'] },
-					'lines.group': { fields: ['estimated_delivery_date'] },
 					transactions: {
 						where: { kind: { eq: 'delivery' }, status: { eq: 'issued' } },
 						fields: ['items'],
 						limit: 50
 					}
 				}
-			: {
-					lines: {
-						fields: [
-							'id',
-							'product',
-							'product_name',
-							'product_spec',
-							'quantity',
-							'unit',
-							'shipped_quantity',
-							'line_closed'
-						],
-						order_by: [{ created_at: 'asc' }, { id: 'asc' }],
-						limit: 200
-					},
-					'lines.packaging': { fields: ['name'] },
-					'lines.group': { fields: ['estimated_delivery_date'] }
-				}
-	);
+			: {})
+	});
 	// a notice about a delivery opens the page on the plan
 	const linkedTab =
 		typeof location === 'undefined' ? null : new URL(location.href).searchParams.get('tab');
@@ -201,10 +186,12 @@
 		NonNullable<typeof pageFloorsRead>['current']
 	>['pricing_floors']['rows'][number];
 	let settledFloors = $state.raw<readonly PageFloor[]>([]);
-	$effect(() => {
-		const next = pageFloorsRead?.current?.pricing_floors.rows;
-		if (next !== undefined) settledFloors = next;
-	});
+	watch(
+		() => pageFloorsRead?.current?.pricing_floors.rows,
+		(next) => {
+			if (next !== undefined) settledFloors = next;
+		}
+	);
 	const pageFloors = $derived(pageFloorsRead?.current?.pricing_floors.rows ?? settledFloors);
 	const canSync = $derived(
 		Boolean(ctx.catalog?.orders?.update && ctx.catalog?.orders?.fields?.total)
@@ -212,6 +199,17 @@
 	let preview = $state<{ readonly order: Id<'orders'>; readonly mode: OrderPreviewMode } | null>(
 		null
 	);
+	const previewAction = (icon: string, name: string, mode: OrderPreviewMode) => ({
+		icon,
+		name,
+		requires_selection: true as const,
+		disabled: (ids: readonly Id<'orders'>[]) =>
+			ids.length === 1 ? null : ctx.t('component.select_one_order'),
+		run: (ids: readonly Id<'orders'>[]) => {
+			const id = ids[0];
+			if (id) preview = { order: id, mode };
+		}
+	});
 	class NoDrafts extends Schema.TaggedError<NoDrafts>()('NoDrafts', { message: Schema.String }) {}
 	type Unlinked = { readonly id: Id<'orders'>; readonly number: string; readonly reason: string };
 	let unlinked = $state.raw<{
@@ -424,7 +422,9 @@
 				title: ctx.t(
 					direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'
 				),
-				new: canCreate(direction) ? () => newOrder(direction) : false,
+				new: canCreate(direction)
+					? () => open_record('orders', 'new', { values: { direction } })
+					: false,
 				...(direction === 'sales' ? { trailing: salesPeriod } : {}),
 				actions: [
 					...(canSync
@@ -444,30 +444,14 @@
 						? [
 								...(direction === 'sales'
 									? [
-											{
-												icon: 'lucide:file-text',
-												name: ctx.t('component.preview_quotation'),
-												requires_selection: true as const,
-												disabled: (ids: readonly Id<'orders'>[]) =>
-													ids.length === 1 ? null : ctx.t('component.select_one_order'),
-												run: (ids: readonly Id<'orders'>[]) => {
-													const id = ids[0];
-													if (id) preview = { order: id, mode: 'quotation' };
-												}
-											}
+											previewAction(
+												'lucide:file-text',
+												ctx.t('component.preview_quotation'),
+												'quotation'
+											)
 										]
 									: []),
-								{
-									icon: 'lucide:eye',
-									name: ctx.t('component.preview_contract'),
-									requires_selection: true as const,
-									disabled: (ids: readonly Id<'orders'>[]) =>
-										ids.length === 1 ? null : ctx.t('component.select_one_order'),
-									run: (ids: readonly Id<'orders'>[]) => {
-										const id = ids[0];
-										if (id) preview = { order: id, mode: 'contract' };
-									}
-								}
+								previewAction('lucide:eye', ctx.t('component.preview_contract'), 'contract')
 							]
 						: [])
 				]

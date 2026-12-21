@@ -1,16 +1,16 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
-	linesOrders,
+	localContacts,
 	managerWritableOrder,
 	memberOf,
 	ownOrder,
 	ownOrGiven,
+	releaseFields,
 	reviewRelease,
 	scopedOrders,
 	unlinkedOrders
 } from '../../lib/order-review.js';
 
-const LOCAL_CONTACT = { primary: { eq: false } } as const;
 // A manager's sales orders are their team's and those of every team under it: the team graph says who answers to
 // whom, and a salesperson still reads only their own. Purchasing is the managers' own desk.
 const teamOrder = {
@@ -63,14 +63,7 @@ export default policy({
 		credit_releases: {
 			read: { history: true },
 			update: {
-				fields: [
-					'approval_status',
-					'route',
-					'proposed_limit',
-					'reason',
-					'ageing_note',
-					'audit_asked_at'
-				],
+				fields: releaseFields,
 				verdict: function* (changes, ctx) {
 					return yield* reviewRelease(changes, ctx, 'crc');
 				}
@@ -132,13 +125,7 @@ export default policy({
 			create: writable,
 			update: {
 				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (orders.length !== new Set(changes.map(({ before }) => before.order)).size)
-						return yield* ctx.refuse('errors.manager_own_so_only');
-					return ownOrGiven(changes, orders, managerWritableOrder(ctx))
+					return (yield* ownOrGiven(ctx, changes, managerWritableOrder(ctx)))
 						? ctx.allow()
 						: yield* ctx.refuse('errors.manager_own_so_only');
 				}
@@ -147,17 +134,7 @@ export default policy({
 		},
 		order_files: { read: { where: team, history: true }, create: {} },
 		activities: { read: { where: team, history: true }, create: {}, update: {} },
-		contacts: {
-			read: { history: true },
-			create: { fields: ['party', 'name', 'email', 'phone', 'job_title'] },
-			// the Kingdee contact changes in Kingdee; only its sync writes it
-			update: {
-				fields: ['name', 'email', 'phone', 'job_title'],
-				where: LOCAL_CONTACT,
-				refuse: 'errors.kingdee_contact'
-			},
-			delete: { where: LOCAL_CONTACT, refuse: 'errors.kingdee_contact' }
-		},
+		contacts: { read: { history: true }, ...localContacts },
 		source_payments: { read: { where: team, history: true } },
 		account_entries: { read: true },
 		source_purchase_orders: { read: { history: true } },

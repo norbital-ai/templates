@@ -1,37 +1,22 @@
 import { BigDecimal } from 'effect';
 import { requireWriteAccount } from './sql.js';
 import { bills, type Direction } from './bills.js';
-import { batchTypes, type OrderPayload, type SourceOrderBatch } from './order-batch.js';
-import { numeric } from '../../lib/commercial.js';
+import { batchTypes, escape, type OrderPayload, type SourceOrderBatch } from './order-batch.js';
+import { formatDecimal } from './polling.js';
 
-const escape = (value: string) =>
-	value.replace(/[&<>"']/g, (character) => {
-		switch (character) {
-			case '&':
-				return '&amp;';
-			case '<':
-				return '&lt;';
-			case '>':
-				return '&gt;';
-			case '"':
-				return '&quot;';
-			default:
-				return '&apos;';
-		}
-	});
-const q = (name: string) => `[${name}]`;
-const declaration = (types: Readonly<Record<string, string>>) =>
+export const q = (name: string) => `[${name}]`;
+export const declaration = (types: Readonly<Record<string, string>>) =>
 	Object.entries(types)
 		.map(([name, type]) => `${q(name)} ${type} NOT NULL`)
 		.join(',');
-const xmlValues = (types: Readonly<Record<string, string>>) =>
+export const xmlValues = (types: Readonly<Record<string, string>>) =>
 	Object.entries(types)
 		.map(([name, type]) => `item.value('(@${name})[1]','${type}')`)
 		.join(',');
-const fail = (message: string) => `BEGIN RAISERROR('${message}',16,1); RETURN; END;`;
+export const fail = (message: string) => `BEGIN RAISERROR('${message}',16,1); RETURN; END;`;
 /** A race with another Kingdee writer: no RAISERROR (the driver reports those as refusals); the writer reads again and retries. */
 export const moved = `BEGIN SELECT 'moved' AS remote,@fingerprint AS hash; RETURN; END;`;
-const sameText = (left: string, right: string) =>
+export const sameText = (left: string, right: string) =>
 	`CONVERT(nvarchar(max),${left}) COLLATE Latin1_General_BIN2=CONVERT(nvarchar(max),${right}) COLLATE Latin1_General_BIN2 AND DATALENGTH(CONVERT(nvarchar(max),${left}))=DATALENGTH(CONVERT(nvarchar(max),${right}))`;
 /** A decimal as KIS logs it in ICOrderAlter: no trailing zeros (`10.0000000000` → `10`), at compatibility level 100. */
 const plain = (value: string) =>
@@ -41,7 +26,7 @@ export const amendmentCause = (reference: string, fingerprint: string) =>
 const logText = (value: string, column: string) =>
 	`LEFT(CONVERT(nvarchar(max),${value}),COALESCE((SELECT capacity FROM @log_limits WHERE name=N'${column}'),2147483647))`;
 
-const salesAmounts = [
+export const salesAmounts = [
 	'FQty',
 	'Fauxqty',
 	'Fauxprice',
@@ -107,24 +92,16 @@ export function previousOrderDocument(
 				tax: line.tax,
 				total: line.total,
 				...(line.delivery_on ? { delivery_on: line.delivery_on } : {}),
-				standard_total: new Intl.NumberFormat('en', {
-					useGrouping: false,
-					minimumFractionDigits: digits,
-					maximumFractionDigits: digits
-				}).format(
-					numeric(
-						BigDecimal.format(
-							BigDecimal.scale(
-								BigDecimal.round(
-									BigDecimal.multiply(
-										BigDecimal.fromStringUnsafe(line.total),
-										BigDecimal.fromStringUnsafe(previous.source_exchange_rate)
-									),
-									{ scale: digits }
-								),
-								digits
-							)
-						)
+				standard_total: formatDecimal(
+					BigDecimal.scale(
+						BigDecimal.round(
+							BigDecimal.multiply(
+								BigDecimal.fromStringUnsafe(line.total),
+								BigDecimal.fromStringUnsafe(previous.source_exchange_rate)
+							),
+							{ scale: digits }
+						),
+						digits
 					)
 				)
 			};

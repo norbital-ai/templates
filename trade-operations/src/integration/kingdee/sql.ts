@@ -45,7 +45,7 @@ type Window = { readonly from: string; readonly to: string };
 const q = (name: string) => `[${name.replaceAll(']', ']]')}]`;
 const table = (source: Table) => `${q(source.schema)}.${q(source.name)}`;
 const binaryOrder = 'Latin1_General_BIN2';
-const relations = (source: SourceProjection) => [
+export const relations = (source: SourceProjection) => [
 	{ alias: source.alias ?? 'source', table: source.table },
 	...(source.joins ?? []).map((join) => ({ alias: join.alias, table: join.table }))
 ];
@@ -113,8 +113,6 @@ const requireAccount = (parameter: string) => `IF NOT EXISTS (
 ) BEGIN RAISERROR('${WRONG_ACCOUNT}',16,1); RETURN; END;`;
 export const requireWriteAccount = requireAccount('@write_account');
 export const requireReadAccount = requireAccount('@read_account');
-const readAccount = (p: ReturnType<typeof parameters>, account?: string) =>
-	account === undefined ? '' : requireAccount(p.bind(account, 'read_account')) + '\n';
 
 /** The account identity and polling ceiling alone, between the hourly checks of the marker schema. */
 export const sourceCeiling = (ctx: DatabaseContext) =>
@@ -263,13 +261,11 @@ export const sourcePage = (
 	{
 		after = '',
 		window,
-		limit = 1000,
-		account
+		limit = 1000
 	}: {
 		after?: string;
 		window?: Window | undefined;
-		limit?: 0 | 100 | 1000;
-		account?: string | undefined;
+		limit?: 0 | 1000;
 	}
 ) => {
 	const p = parameters(),
@@ -292,7 +288,7 @@ export const sourcePage = (
 	}
 	return execute(
 		ctx,
-		`${readAccount(p, account)}SELECT TOP ${limit} ${selected.key} AS __key${selected.versioned ? ',CONVERT(varchar(18),CONVERT(binary(8),__rowversion),1) AS __rowversion' : ''},${listed(source)} FROM (${selected.sql}) AS projected WHERE ${conditions.join(' AND ')} ORDER BY ${selected.key} COLLATE ${binaryOrder}`,
+		`SELECT TOP ${limit} ${selected.key} AS __key${selected.versioned ? ',CONVERT(varchar(18),CONVERT(binary(8),__rowversion),1) AS __rowversion' : ''},${listed(source)} FROM (${selected.sql}) AS projected WHERE ${conditions.join(' AND ')} ORDER BY ${selected.key} COLLATE ${binaryOrder}`,
 		p.values
 	);
 };
@@ -312,16 +308,12 @@ const listed = (source: SourceProjection) =>
  * The account identity and the SHA-256 of a whole listing (keys and columns as a page reads them), in one request: a
  * feed with no marker lists its table again only when this moved.
  */
-export const sourceFingerprint = (
-	ctx: DatabaseContext,
-	source: SourceProjection,
-	account?: string
-) => {
+export const sourceFingerprint = (ctx: DatabaseContext, source: SourceProjection) => {
 	const p = parameters(),
 		selected = projection(source, p.bind);
 	return execute(
 		ctx,
-		`${readAccount(p, account)}SELECT database_guid,recovery_fork_guid,CONVERT(varchar(64),HASHBYTES('SHA2_256',COALESCE((SELECT ${selected.key} AS __key,${listed(source)} FROM (${selected.sql}) AS projected ORDER BY ${selected.key} COLLATE ${binaryOrder} FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')),2) AS fingerprint FROM sys.database_recovery_status WHERE database_id=DB_ID()`,
+		`SELECT database_guid,recovery_fork_guid,CONVERT(varchar(64),HASHBYTES('SHA2_256',COALESCE((SELECT ${selected.key} AS __key,${listed(source)} FROM (${selected.sql}) AS projected ORDER BY ${selected.key} COLLATE ${binaryOrder} FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')),2) AS fingerprint FROM sys.database_recovery_status WHERE database_id=DB_ID()`,
 		p.values
 	);
 };
@@ -329,8 +321,7 @@ export const sourceFingerprint = (
 export const sourceKeys = (
 	ctx: DatabaseContext,
 	source: SourceProjection,
-	keys: readonly string[],
-	account?: string
+	keys: readonly string[]
 ) => {
 	if (keys.length > 999 || keys.some((key) => !/^[\x21-\x7e]{1,4096}$/.test(key)))
 		throw new Error('Invalid source key batch');
@@ -344,7 +335,7 @@ export const sourceKeys = (
 	);
 	return execute(
 		ctx,
-		`${readAccount(p, account)}DECLARE @source_keys xml; SET @source_keys=CONVERT(xml,${xml});
+		`DECLARE @source_keys xml; SET @source_keys=CONVERT(xml,${xml});
 SELECT DISTINCT TOP 1000 ${selected.key} COLLATE ${binaryOrder} AS __key FROM (${selected.sql}) AS projected
 WHERE ${selected.key} COLLATE ${binaryOrder} IN (SELECT item.value('.', 'varchar(4096)') COLLATE ${binaryOrder} FROM @source_keys.nodes('/keys/key') AS wanted(item)) ORDER BY __key`,
 		p.values

@@ -61,7 +61,6 @@ function documentPage(
 	return `<!doctype html><html${locale ? ` lang="${locale}"` : ''}><head><meta charset="utf-8"><style>@page{size:A4;margin:20mm}body{font:12pt/1.5 Arial,sans-serif;color:#202724;margin:0}h1{font-size:20pt}p{margin:0;overflow-wrap:anywhere}${locale ? tableStyles : ''}</style></head><body><h1>${escape(title)}</h1>${content}</body></html>`;
 }
 type DocumentTemplate = Row<'document_templates'>;
-type DocumentSnapshot = Terms;
 
 type DocumentKind = DocumentTemplate['kind'];
 /** Which commercial document the user explicitly chose to preview (`quotation` or `contract`), untethered from Kingdee link state. */
@@ -88,14 +87,14 @@ export function currentTemplate<
 }
 function templateValues(
 	template: Pick<DocumentTemplate, 'version'>,
-	seal: DocumentSnapshot,
+	seal: Terms,
 	reference: string
 ) {
 	return { reference, title: seal.party_name, version: template.version };
 }
 function renderTableDocument(
 	template: DocumentTemplate,
-	seal: DocumentSnapshot,
+	seal: Terms,
 	reference: string,
 	date: string
 ): Effect.Effect<string, DocumentUnavailable> {
@@ -116,7 +115,7 @@ function renderTableDocument(
 }
 function agreementText(
 	template: Pick<DocumentTemplate, 'body' | 'version' | 'locale' | 'layout'>,
-	seal: DocumentSnapshot,
+	seal: Terms,
 	reference: string,
 	date: string
 ): Effect.Effect<string, DocumentUnavailable> {
@@ -134,7 +133,7 @@ function agreementText(
 }
 function templateBody(
 	template: Pick<DocumentTemplate, 'body' | 'version'>,
-	seal: DocumentSnapshot,
+	seal: Terms,
 	reference: string,
 	agreement: string
 ): Effect.Effect<string, DocumentUnavailable> {
@@ -164,7 +163,7 @@ type PrintContext = {
 };
 function printValues(
 	template: DocumentTemplate,
-	seal: DocumentSnapshot,
+	seal: Terms,
 	reference: string,
 	date: string,
 	agreement: string,
@@ -411,15 +410,14 @@ export const orderDocument = Effect.fnUntraced(function* (
 		)
 	};
 	const names = new Map(answer.sys_user.rows.map((user) => [user.id, user.name]));
-	const title = template.title;
 	const text = yield* agreementText(template, terms, reference, order.ordered_on);
 	const termsText = yield* templateBody(template, terms, reference, '');
 	const html =
 		template.layout === 'table_v1'
-			? yield* renderTableDocument({ ...template, title }, terms, reference, order.ordered_on)
-			: yield* renderOrderDocument(title, '{agreement}', { agreement: text });
+			? yield* renderTableDocument(template, terms, reference, order.ordered_on)
+			: yield* renderOrderDocument(template.title, '{agreement}', { agreement: text });
 	return {
-		title,
+		title: template.title,
 		html,
 		filename: `${reference}-${mode === 'quotation' ? 'quotation' : 'contract'}.pdf`,
 		reference,
@@ -427,37 +425,29 @@ export const orderDocument = Effect.fnUntraced(function* (
 		// the seller's stamp goes on its quotations and sales contracts, never on a purchase contract
 		stamp: kind === 'purchase_contract' ? null : (template.contract_stamp ?? null),
 		letterhead: template.letterhead ?? null,
-		print: printValues(
-			{ ...template, title },
-			terms,
-			reference,
-			order.ordered_on,
-			text,
-			termsText,
-			{
-				owner: names.get(order.owner) ?? '',
-				logistics_handler: (order.logistics_handler && names.get(order.logistics_handler)) ?? '',
-				party_address: order.party.address ?? '',
-				party_phone: order.party.phone ?? '',
-				batch_dates: batchDates(order.groups, order.lines, template.locale),
-				products: new Map(
-					order.lines.flatMap(({ product }) =>
-						product
-							? [
-									[
-										product.id,
-										{
-											brand: product.brand ?? '',
-											brand_en: product.brand_en ?? '',
-											producing_area: product.producing_area ?? ''
-										}
-									] as const
-								]
-							: []
-					)
+		print: printValues(template, terms, reference, order.ordered_on, text, termsText, {
+			owner: names.get(order.owner) ?? '',
+			logistics_handler: (order.logistics_handler && names.get(order.logistics_handler)) ?? '',
+			party_address: order.party.address ?? '',
+			party_phone: order.party.phone ?? '',
+			batch_dates: batchDates(order.groups, order.lines, template.locale),
+			products: new Map(
+				order.lines.flatMap(({ product }) =>
+					product
+						? [
+								[
+									product.id,
+									{
+										brand: product.brand ?? '',
+										brand_en: product.brand_en ?? '',
+										producing_area: product.producing_area ?? ''
+									}
+								] as const
+							]
+						: []
 				)
-			}
-		)
+			)
+		})
 	};
 });
 

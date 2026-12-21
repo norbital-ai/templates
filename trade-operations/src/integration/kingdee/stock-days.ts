@@ -13,14 +13,13 @@ import {
 	type SyncCtx
 } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Option, Schema } from 'effect';
+import { BOOK_DAYS } from '../../lib/projection.js';
 import { addDays, fixedQty3, regionKeyOf } from '../../lib/quantities.js';
 import { momentStatement, readChangedSnapshot, snapshotFingerprint } from './changed-snapshot.js';
 import { kingdeeStockAvailabilityAccount } from './configuration.js';
 import { checked } from './order-source.js';
 import { SourceRowInvalid, SourceUnavailable, type DatabaseContext } from './polling.js';
 
-/** How far back a day is kept right. Kingdee closes a month within two, and takes no document dated in a closed one. */
-const PAST_DAYS = 92;
 const PAGE_ROWS = 999;
 const ZERO = BigDecimal.fromBigInt(0n);
 
@@ -43,7 +42,7 @@ const stockDays = momentStatement(`/* kingdee-stock-days */
    UNION ALL SELECT e.FSCStockID,-1 WHERE h.FTranType=41
   ) s
   WHERE h.FCancellation=0 AND h.FCheckerID>0 AND e.FQty<>0
-   AND h.FDate>=DATEADD(day,-${PAST_DAYS},CONVERT(date,GETDATE()))
+   AND h.FDate>=DATEADD(day,-${BOOK_DAYS},CONVERT(date,GETDATE()))
  ) x
  LEFT JOIN dbo.t_ICItem d ON d.FItemID=x.item AND d.FDeleted=0
  LEFT JOIN dbo.t_Item u ON u.FItemID=d.FUnitID AND u.FItemClassID=7
@@ -79,7 +78,7 @@ export const testStockDays = (ctx: DatabaseContext, account: string) =>
 	readChangedSnapshot(ctx, stockDays, account, '', true);
 
 /** One product in one region, as Kingdee holds it now and as its days are written so far. */
-export type Pool = {
+type Pool = {
 	readonly now: BigDecimal.BigDecimal;
 	/** What each audited document moved, on the day it is dated; one dated ahead too. */
 	readonly moves: readonly { readonly on: string; readonly quantity: BigDecimal.BigDecimal }[];
@@ -151,7 +150,7 @@ export const readStockDays = Effect.fnUntraced(function* (
 			`Stock moved on a document of type ${other}, whose direction has not been verified`
 		);
 
-	const first = addDays(ctx.today, -PAST_DAYS);
+	const first = addDays(ctx.today, -BOOK_DAYS);
 	const {
 		products,
 		warehouses,
@@ -224,7 +223,7 @@ export const readStockDays = Effect.fnUntraced(function* (
 		if (entry.moved_on === undefined) pool.now = BigDecimal.sum(pool.now, quantity);
 		else pool.moves.push({ on: entry.moved_on, quantity });
 	}
-	const days = Array.from({ length: PAST_DAYS }, (_, index) => addDays(first, index));
+	const days = Array.from({ length: BOOK_DAYS }, (_, index) => addDays(first, index));
 	const rows = [...pools.values()].flatMap((pool) =>
 		restatedDays(pool, days).map((closed) => ({
 			$id: JSON.stringify([pool.product, pool.region_key, closed.on_date]),

@@ -14,12 +14,8 @@ import {
 	logisticsStockAvailabilityRead,
 	stockAvailabilityRead
 } from '../src/lib/stock-availability.js';
-import {
-	commissionLines,
-	commissionFloorFields,
-	reportFields,
-	reportLayers
-} from '../src/lib/reports/commission.js';
+import { floorFields } from '../src/lib/commercial.js';
+import { commissionLines, reportFields, reportLayers } from '../src/lib/reports/commission.js';
 import { tradeGroups, type TradeBy, type TradeScope } from '../src/lib/reports/trade.js';
 type Reader = Pick<Typed, 'query'>;
 export const documentOf = Effect.fnUntraced(function* (
@@ -47,7 +43,7 @@ export const commissionOf = Effect.fnUntraced(function* (
 			fields: reportFields,
 			...reportLayers
 		},
-		pricing_floors: { fields: commissionFloorFields },
+		pricing_floors: { fields: floorFields },
 		warehouses: { fields: ['group_code'] }
 	});
 	return orders.rows.map((order) => {

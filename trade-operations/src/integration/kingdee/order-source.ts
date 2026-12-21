@@ -16,7 +16,7 @@ import {
 	importedOrderKey,
 	queryIdForOrderUuid
 } from './order-identity.js';
-import { NO_CUSTOMER_PO } from './order-batch.js';
+import { invalid, NO_CUSTOMER_PO } from './order-batch.js';
 import { sourceOrderUuid } from './submission.js';
 import { requireReadAccount } from './sql.js';
 import { bills, type Bill, type Direction } from './bills.js';
@@ -24,7 +24,6 @@ import { kingdeeWriteTarget } from './configuration.js';
 import {
 	columns,
 	currency,
-	Instant,
 	PlainDate,
 	query,
 	SourceRowInvalid,
@@ -34,10 +33,6 @@ import {
 } from './polling.js';
 
 export type OrderSourceContext = Pick<SyncCtx<'kingdee'>, 'query' | 'configuration' | 'request'>;
-type LocalLine = Pick<Row<'order_lines'>, 'id' | 'product_name'>;
-const invalid = (name: string, reason: string): never => {
-	throw new SourceRowInvalid({ column: name, reason });
-};
 export const exactId = (row: SqlRow, name: string): string => {
 	const value = row[name];
 	if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
@@ -53,6 +48,11 @@ export const text = (row: SqlRow, name: string) => {
 };
 export const nullableText = (row: SqlRow, name: string) =>
 	columns(row).text(name, null)?.trim() || null;
+/** A hand-keyed text with its control characters as spaces, or `null` where nothing is left. */
+export const cleanText = (row: SqlRow, name: string) =>
+	nullableText(row, name)
+		?.replace(/[\u0000-\u001f\u007f]/g, ' ')
+		.trim() || null;
 export const checked = <A>(read: () => A) =>
 	Effect.try({
 		try: read,
@@ -118,13 +118,7 @@ const nativeSql = Effect.fnUntraced(function* (
 export const readNativeRows = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
 	source: NativeProjection,
-	values: {
-		readonly ids?: string;
-		readonly branch?: string;
-		readonly account?: string;
-		readonly from?: string;
-		readonly to?: string;
-	} = {}
+	values: { readonly ids?: string; readonly branch?: string; readonly account?: string } = {}
 ) {
 	const rows: SqlRow[] = [];
 	let after = '';
@@ -163,8 +157,7 @@ export const selectByIds = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
 	projection: NativeProjection | ((batch: readonly string[]) => NativeProjection),
 	values: readonly string[],
-	branch = '',
-	account?: string
+	branch: string
 ) {
 	const rows = new Map<string, SqlRow>();
 	for (const batch of batches([...new Set(values)])) {
@@ -183,11 +176,7 @@ export const selectByIds = Effect.fnUntraced(function* (
 							})
 							.join('')}</ids>`
 				);
-		const page = yield* readNativeRows(ctx, source, {
-			ids: xml,
-			branch,
-			...(account === undefined ? {} : { account })
-		});
+		const page = yield* readNativeRows(ctx, source, { ids: xml, branch });
 		yield* checked(() => {
 			for (const row of page) {
 				const key = text(row, '__key');
@@ -279,7 +268,7 @@ type SourceFamily = {
 	readonly lines: readonly SqlRow[];
 };
 /** An owned order Kingdee holds in a way no read can take. */
-export type BrokenOrder = {
+type BrokenOrder = {
 	readonly order: Id<'orders'>;
 	readonly reference: string;
 	readonly column: string;
@@ -426,7 +415,7 @@ const namedEntries = (lines: readonly SqlRow[]) => {
 	});
 };
 /** What Kingdee holds for one owned order: its live header and lines. */
-export const kingdeeOrder = (family: SourceFamily, direction: Direction = 'sales') => {
+export const kingdeeOrder = (family: SourceFamily, direction: Direction) => {
 	const header = family.live;
 	const fid = exactId(header, 'fid');
 	return {
@@ -543,7 +532,7 @@ const ownedFields = [
 	'revision'
 ] as const;
 /** A confirmed order written to Kingdee, with its anchor: the UUID its Kingdee order carries (`sourceOrderUuid`). */
-export type OwnedOrder = Omit<
+type OwnedOrder = Omit<
 	Pick<Row<'orders'>, 'id' | (typeof ownedFields)[number]>,
 	'write_target' | 'source_order_key'
 > & {
@@ -551,10 +540,11 @@ export type OwnedOrder = Omit<
 	readonly source_order_key: string;
 	readonly party: Pick<Row<'parties'>, 'external_code'> | null;
 	readonly uuid: string;
-	/** An edit here that Kingdee has not taken yet. */
-	readonly unsent: boolean;
-	/** Kingdee refused the last edit here for good: its own terms return. */
-	readonly refused: boolean;
+	/**
+	 * Where the last edit here stands with Kingdee: `pending` not taken yet, `failed` refused for good (its own terms
+	 * return), `null` before any.
+	 */
+	readonly write: 'pending' | 'ok' | 'failed' | null;
 	/** An approval holds the order: no sync may write it until it is decided. */
 	readonly held: boolean;
 };
@@ -598,8 +588,7 @@ export const readOwned = Effect.fnUntraced(function* (
 					write_target: order.write_target,
 					source_order_key: order.source_order_key,
 					uuid,
-					unsent: order.$sync?.kingdee?.status === 'pending',
-					refused: order.$sync?.kingdee?.status === 'failed',
+					write: order.$sync?.kingdee?.status ?? null,
 					held: order.$approval !== undefined
 				});
 		}
@@ -654,11 +643,6 @@ export const ownedByUuid = Effect.fnUntraced(function* (
 export const distinctOrders = <O extends { readonly id: Id<'orders'> }>(orders: readonly O[]) => [
 	...new Map(orders.map((order) => [order.id, order])).values()
 ];
-/** Each owned order's live Kingdee order, its entries paired with the order's lines; `broken` as the families answer it. */
-// A history page can fan out to deliveries, invoices and individual cash allocations.
-// Read only the keys before fetching an order's payload. A lookahead keeps the cursor on
-// the last processed order even if a concurrent cancellation removes one of those keys.
-const HISTORY_BATCH = 20;
 const byKey = (
 	a: { readonly source_order_key: string },
 	b: { readonly source_order_key: string }
@@ -735,13 +719,12 @@ const verifyOwnedCursor = Effect.fnUntraced(function* (cursor: Json | null, sour
 const WAITING = 500;
 const within = (column: string) =>
 	`${column}>=CONVERT(binary(8),@from,1) AND ${column}<CONVERT(binary(8),@to,1)`;
-const liveHeaderFilter = (bill: Bill) =>
-	[
-		'head.FBrNo=@branch',
-		within('head.FOperDate'),
-		// an amendment archives the version it replaces
-		'head.FChangeMark=0'
-	].join(' AND ');
+const liveHeaderFilter = [
+	'head.FBrNo=@branch',
+	within('head.FOperDate'),
+	// an amendment archives the version it replaces
+	'head.FChangeMark=0'
+].join(' AND ');
 const missingDraftOrdersArm = `UNION ALL
 SELECT n.value('@d','varchar(20)') AS direction,
  LEFT(n.value('@d','varchar(20)'),1)+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),n.value('@f','int')),20) AS __key,
@@ -757,7 +740,7 @@ export const headerWindow = (directions: readonly Direction[], first = false) =>
 		.map(
 			(direction) =>
 				`SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${familyColumns(bills[direction])}
-WHERE ${liveHeaderFilter(bills[direction])}`
+WHERE ${liveHeaderFilter}`
 		)
 		.join('\nUNION ALL\n')}${first ? '' : `\n${missingDraftOrdersArm}`} /* kingdee-order-window */`;
 /** Lightweight header window for line syncs: carries only the owned UUID and FInterID without master joins. */
@@ -767,14 +750,9 @@ export const headerUuidWindow = (directions: readonly Direction[]) =>
 			const bill = bills[direction];
 			return `SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${textId('head.FInterID')} AS fid,CONVERT(varchar(36),head.${bill.correlation}) AS uuid,head.FChangeMark AS archive
 FROM dbo.${bill.order} head
-WHERE ${liveHeaderFilter(bill)}`;
+WHERE ${liveHeaderFilter}`;
 		})
 		.join('\nUNION ALL\n')} /* kingdee-order-window */`;
-/**
- * The orders a goods movement, return, invoice or settlement that moved in the window belongs to. KIS stamps document
- * headers, never their lines, so each is followed from its header to the order its lines name; a settlement allocated
- * to an invoice moves that invoice's open item in `t_RP_Contact`.
- */
 const invalidCursor = (reason: string) => new SourceRowInvalid({ column: '$cursor', reason });
 /**
  * The order headers of the branch whose native rowversion moved since the bookmark, a page at a time: `[bookmark, upper)`
@@ -802,7 +780,6 @@ export const orderWindow = Effect.fnUntraced(function* (
 		return {
 			database: text(current ?? {}, 'database_guid'),
 			fork: text(current ?? {}, 'recovery_fork_guid'),
-			at: Instant(text(current ?? {}, 'observed_at')),
 			upper
 		};
 	});
@@ -871,7 +848,6 @@ export const orderWindow = Effect.fnUntraced(function* (
 	const orderPage = headers.length === 0 || read.length > 0;
 	return {
 		account: `${observed.database}/${observed.fork}`.toLowerCase(),
-		observedAt: observed.at,
 		/** True while scanning the initial `[0x0, upper)` window before any bookmark is stored. */
 		initial,
 		/** The token the last completed read left, `null` before any. */
@@ -898,17 +874,18 @@ export const orderWindow = Effect.fnUntraced(function* (
 			ownedAfter === null &&
 			pendingStaged.length === 0,
 		/**
-		 * The waiting orders `token` sends again, and the cursor this page leaves, marked `left`, with the orders still
+		 * The waiting orders `token` sends again, and the cursor this page leaves, marked `token`, with the orders still
 		 * waiting.
 		 */
-		with: (token: string, left = token) => {
+		with: (token: string) => {
 			const retry = first && previous?.token !== token ? kept : [];
 			return {
 				retry,
 				close: Effect.fnUntraced(function* (
 					waiting: readonly string[],
 					drafts?: readonly string[],
-					ownedPage?: { readonly after: string; readonly holdToken?: string },
+					/** Where a sweep of the owned orders goes on after: it keeps the token it began with. */
+					ownedPage?: string,
 					attention?: CursorAttention,
 					staged?: readonly string[],
 					/** The retried orders this page of a sweep did not get to: they wait on. */
@@ -944,7 +921,7 @@ export const orderWindow = Effect.fnUntraced(function* (
 						...(nextStaged.length ? { staged: nextStaged } : {}),
 						...(resolved ? { attention: resolved } : {}),
 						...(options?.extent === undefined ? {} : { extent: options.extent }),
-						token: ownedPage?.holdToken ?? left
+						token: ownedPage === undefined ? token : (previous?.token ?? token)
 					};
 					if (ownedPage !== undefined) {
 						return {
@@ -956,7 +933,7 @@ export const orderWindow = Effect.fnUntraced(function* (
 								after,
 								bookmark: from,
 								upper: to,
-								ownedAfter: ownedPage.after
+								ownedAfter: ownedPage
 							}
 						};
 					}

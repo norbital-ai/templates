@@ -3,7 +3,10 @@ import { sourceState, SourceUnavailable } from './polling.js';
 import {
 	kingdeeConfiguration,
 	orderSetup,
+	kingdeeCreditAccount,
+	kingdeeCreditPolicyOf,
 	kingdeeInvoiceAnalysisAccount,
+	kingdeeOrgCreditPolicy,
 	kingdeePayablesAccount,
 	kingdeePurchaseAccount,
 	kingdeePurchaseListingAccount,
@@ -12,14 +15,9 @@ import {
 	kingdeeStockLotCostAccount,
 	kingdeeWriteAccount
 } from './configuration.js';
-import {
-	kingdeeCreditAccount,
-	kingdeeOrgCreditPolicy,
-	kingdeeCreditPolicyOf
-} from './configuration.js';
 import { testCreditLimitWrite } from './credit-limit-write.js';
 import { testCreditReleaseSource } from './credit-release-source.js';
-import { testCreditSource } from './credit-source.js';
+import { observeCredit } from './credit-source.js';
 import { testPurchaseListing } from './purchase-listing.js';
 import { testAccounts } from './accounts.js';
 import { directionsOf } from './bills.js';
@@ -58,7 +56,7 @@ export default integration('kingdee', {
 					reason:
 						'Credit requires a supported KIS credit policy, CNY and a verified account identity'
 				});
-			yield* testCreditSource(ctx, account, policy);
+			yield* observeCredit(ctx, account, policy);
 			yield* testCreditReleaseSource(
 				ctx,
 				account,

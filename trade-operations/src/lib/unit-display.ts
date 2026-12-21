@@ -1,13 +1,18 @@
 import { BigDecimal, Option } from 'effect';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 
-const KILOGRAMS = new Set(['kg', 'kgs', '公斤', '千克']);
-const TONNES = new Set(['t', 'mt', 'tonne', 'tonnes', '吨', '公吨']);
+export const KILOGRAMS = new Set(['kg', 'kgs', '公斤', '千克']);
+export const TONNES = new Set(['t', 'mt', 'tonne', 'tonnes', '吨', '公吨']);
 const THOUSAND = BigDecimal.fromBigInt(1000n);
 
 const normalize = (unit: string | null | undefined): string =>
 	unit?.normalize('NFKC').trim().toLowerCase() ?? '';
 
+/** A stored or typed amount; `null` for none, or for what is no number. */
+const decimalOf = (value: string | number | null | undefined) => {
+	const raw = value === null || value === undefined ? '' : String(value).trim();
+	return raw === '' ? null : Option.getOrNull(BigDecimal.fromString(raw));
+};
 /** Exact plain decimal string without trailing fractional zeros or scientific notation. */
 export const plainDecimal = (value: BigDecimal.BigDecimal): string =>
 	BigDecimal.format(BigDecimal.normalize(value));
@@ -39,17 +44,11 @@ export function qtyToDisplay(
 	stored: string | number | null | undefined,
 	unit: string | null | undefined
 ): string | null {
-	if (stored === null || stored === undefined) return null;
-	const raw = String(stored).trim();
-	if (raw === '') return null;
-	const parsed = BigDecimal.fromString(raw);
-	if (Option.isNone(parsed)) return null;
-	if (!isKgUnit(unit)) return plainDecimal(parsed.value);
+	const parsed = decimalOf(stored);
+	if (parsed === null) return null;
+	if (!isKgUnit(unit)) return plainDecimal(parsed);
 	return plainDecimal(
-		BigDecimal.scale(
-			BigDecimal.round(BigDecimal.divideUnsafe(parsed.value, THOUSAND), { scale: 6 }),
-			6
-		)
+		BigDecimal.scale(BigDecimal.round(BigDecimal.divideUnsafe(parsed, THOUSAND), { scale: 6 }), 6)
 	);
 }
 
@@ -58,15 +57,12 @@ export function qtyToStorage(
 	display: string | number | null | undefined,
 	unit: string | null | undefined
 ): string | null {
-	if (display === null || display === undefined) return null;
-	const raw = String(display).trim();
-	if (raw === '') return null;
-	const parsed = BigDecimal.fromString(raw);
-	if (Option.isNone(parsed)) return null;
+	const parsed = decimalOf(display);
+	if (parsed === null) return null;
 	if (!isKgUnit(unit))
-		return plainDecimal(BigDecimal.scale(BigDecimal.round(parsed.value, { scale: 3 }), 3));
+		return plainDecimal(BigDecimal.scale(BigDecimal.round(parsed, { scale: 3 }), 3));
 	return plainDecimal(
-		BigDecimal.scale(BigDecimal.round(BigDecimal.multiply(parsed.value, THOUSAND), { scale: 3 }), 3)
+		BigDecimal.scale(BigDecimal.round(BigDecimal.multiply(parsed, THOUSAND), { scale: 3 }), 3)
 	);
 }
 
@@ -75,14 +71,11 @@ export function priceToDisplay(
 	stored: string | number | null | undefined,
 	unit: string | null | undefined
 ): string | null {
-	if (stored === null || stored === undefined) return null;
-	const raw = String(stored).trim();
-	if (raw === '') return null;
-	const parsed = BigDecimal.fromString(raw);
-	if (Option.isNone(parsed)) return null;
-	if (!isKgUnit(unit)) return plainDecimal(parsed.value);
+	const parsed = decimalOf(stored);
+	if (parsed === null) return null;
+	if (!isKgUnit(unit)) return plainDecimal(parsed);
 	return plainDecimal(
-		BigDecimal.scale(BigDecimal.round(BigDecimal.multiply(parsed.value, THOUSAND), { scale: 8 }), 8)
+		BigDecimal.scale(BigDecimal.round(BigDecimal.multiply(parsed, THOUSAND), { scale: 8 }), 8)
 	);
 }
 
@@ -101,17 +94,11 @@ export function priceToStorage(
 	display: string | number | null | undefined,
 	unit: string | null | undefined
 ): string | null {
-	if (display === null || display === undefined) return null;
-	const raw = String(display).trim();
-	if (raw === '') return null;
-	const parsed = BigDecimal.fromString(raw);
-	if (Option.isNone(parsed)) return null;
+	const parsed = decimalOf(display);
+	if (parsed === null) return null;
 	if (!isKgUnit(unit))
-		return plainDecimal(BigDecimal.scale(BigDecimal.round(parsed.value, { scale: 4 }), 4));
+		return plainDecimal(BigDecimal.scale(BigDecimal.round(parsed, { scale: 4 }), 4));
 	return plainDecimal(
-		BigDecimal.scale(
-			BigDecimal.round(BigDecimal.divideUnsafe(parsed.value, THOUSAND), { scale: 4 }),
-			4
-		)
+		BigDecimal.scale(BigDecimal.round(BigDecimal.divideUnsafe(parsed, THOUSAND), { scale: 4 }), 4)
 	);
 }

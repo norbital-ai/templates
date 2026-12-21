@@ -5,10 +5,10 @@
 	import type { Snippet } from 'svelte';
 	import { Badge, Table, open_record, type Col } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import { BigDecimal } from 'effect';
 	import { orderInAll, orderTotalsFor, pastLinesFor } from '../../../lib/cover.js';
+	import { dayFigures, type Books } from '../../../lib/delivery-board.js';
 	import { lastMovedOn, outcomeOf } from '../../../lib/past-orders.js';
-	import { addDays, toBaseQty } from '../../../lib/quantities.js';
+	import { addDays } from '../../../lib/quantities.js';
 	import type { ProductStock } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
@@ -19,15 +19,15 @@
 		ctx,
 		product,
 		on,
-		balance,
+		books,
 		controls,
 		on_leave
 	}: {
 		ctx: PageContext;
 		product: ProductStock;
 		on: PlainDate;
-		/** What was in stock at the end of a day. */
-		balance: (on: PlainDate) => BigDecimal.BigDecimal | null;
+		/** What its days are read from. */
+		books: Books;
 		/** The picked day, which lets go of it. */
 		controls: Snippet;
 		/** Before an order opens. */
@@ -88,14 +88,6 @@
 		});
 	});
 	type PastRow = NonNullable<typeof rows>[number];
-	const moving = (direction: 'sales' | 'purchasing') =>
-		BigDecimal.sumAll(
-			(read.current?.order_lines.rows ?? []).flatMap((line) =>
-				line.order?.direction === direction && product.parts.unit
-					? [toBaseQty(line.quantity, line.unit, product.parts.unit) ?? BigDecimal.fromBigInt(0n)]
-					: []
-			)
-		);
 	const tones = {
 		fulfilled: 'success',
 		part: 'destructive',
@@ -162,13 +154,13 @@
 	<DayTotals
 		{ctx}
 		unit={product.parts.unit}
-		before={balance(addDays(on, -1))}
-		out={moving('sales')}
-		in={moving('purchasing')}
-		after={balance(on)}
-		affected={rows?.filter(({ outcome }) => outcome === 'none' || outcome === 'part').length ??
-			null}
-		past
+		day={dayFigures(books, day.today, on)}
+		affected={rows &&
+			new Set(
+				rows.flatMap(({ order, outcome }) =>
+					outcome === 'none' || outcome === 'part' ? [order] : []
+				)
+			).size}
 	/>
 	<Table
 		{ctx}

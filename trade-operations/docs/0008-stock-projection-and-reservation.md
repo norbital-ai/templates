@@ -130,7 +130,7 @@ An OK row names what it leans on: stock, or a PO.
 
 - **Before today it is Kingdee's stock of that day, by its books.** There is nothing to project: whatever was shipped or
   received is in that figure. What was planned for a past day, and what became of it, are facts too: the Delivery plan
-  shows them under that day. An order that is still not fulfilled is listed as overdue.
+  shows them under that day. An order that is still not fulfilled is overdue, and stands on today as well.
 - **The date written on a document decides its day, as in Kingdee's books.** A DO dated 3 January and audited on 5
   January left on the 3rd. Kingdee lets a document be audited days or weeks after its date, and its own month-end books
   go by that date. Counted by the day of the audit instead, many past figures would be wrong.
@@ -141,8 +141,8 @@ An OK row names what it leans on: stock, or a PO.
   ([part 4](0008-proof.lean)).
 - **How far back it can change.** Kingdee takes no document dated in a month it has closed. While each month is closed
   within 60 days of its start, 92 days cover every day that can still change. A document audited today and dated ahead
-  lowers today's stock at once, and no day before its date. A dash means that the product had no stock and no stock
-  document in those days.
+  lowers today's stock at once, and no day before its date. A product with no stock and no stock document in those
+  days held nothing on them: 0.
 - **The day counts, not the time.** What arrives on a day can go out that day. Several orders on one day share that
   day's goods, in the order they were written, and that order only decides which of them is told SHORT. An order that
   must come first reserves.
@@ -743,40 +743,52 @@ all regions, as the projection is. Stock, Reserved and Available are shown regio
 at a time, and at the top of a product, all of them.
 
 **The Delivery plan** (`src/app/operations/trade/delivery-board.svelte`). One board, and nothing beside it that adds
-the same deliveries up a second way. Products run down, days run across, every column the same width, before today and
-after it. Each cell is one product on one day: the balance that day leaves, and under it the orders planned for the day.
+the same deliveries up a second way. Products run down, days run across, every day the same width, before today and
+after it. Each cell is one product on one day: the balance that day leaves, and under it the day's orders and how the
+day changed the balance.
 
 ```text
-  Orders and balance by day   [At risk 3]             [Today]  [ < ]  23 Dec – 2 Feb  [ > ]
+  Orders and balance by day   [At risk 2]                [Today]  [ < ]  23 Dec – 2 Feb  [ > ]
 
-                         Before today · Kingdee's stock  |  From today · projection
-  product                  Sun 3     Mon 4      Tue 5    |  Today 6     Thu 7     Fri 8
-  -------------------------------------------------------+----------------------------------
-  RESIN                      130       100        100    |      10        -50       -50
-    2 at risk · 100 MT              2 orders -30 +20     | 1 order -30  1 order -60
-  ABS                         35        35         25    |      25         25       -15
-    1 at risk · 25 MT  1 order _-10_       1 order -10   |                         1 order -40
+                      Kingdee's stock                              | Projection
+  product                     Sun 3          Mon 4          Tue 5  |        Today 6          Thu 7          Fri 8
+  -----------------------------------------------------------------+---------------------------------------------
+  RESIN                         130            100            100  |             10            -50            -50
+  01.001 · 100 MT                   _2 orders_ -30                 | _2 orders_ -90  _1 order_ -60        1 order
+  ABS                            35             35             25  |             25             25            -15
+  01.002 · 25 MT                           1 order            -10  |                                _1 order_ -40
 
-  top figure: the balance at the end of the day     under it: the orders planned for the day, and what they move
-  _-10_  planned for a past day and not all of it fulfilled (red and underlined on the screen)
+  top: the balance at the end of the day     under it: the day's orders, and how the day changed the balance
+  _1 order_  red and underlined on the screen: short, or not all of it moved on its day
 ```
 
 - **The top figure** is the balance at the end of that day. Before today it is Kingdee's stock, by the date on each
   document. From today on it is the projection: stock that is not reserved, with every purchase due by then, less every
   delivery due by then. Below zero the product is short by that much, and the figure is red.
-- **The line under it** says how many orders are planned for the day and what they move: a minus goes out, a plus comes
-  in. Its colour is the worst of them: red and underlined, short or missed; amber and underlined, a detail is missing;
-  grey, done; struck through, closed before all of it moved.
-- **From today on the figures add up.** Each day leaves what the day before left, less what goes out, plus what comes
-  in. A delivery counts only what is not reserved for it: its reserved goods left the balance when they were reserved.
-  Before today they need not add up: the balance is what Kingdee held, and the line is what was planned, which may have
-  moved on another day or not at all.
-- **The product column** stays in place while the days scroll. It names the product, its code, its stock now and, in
-  red, how many of its order lines are at risk.
-- **At risk** counts the order lines something is wrong with (below). Pressed, the board keeps only the products with
-  one. A notice's link opens it pressed.
-- **The axis opens on today**, with the last three days before it in sight (one on a phone) and 14 of them a scroll
-  away. Further back or ahead is picked as a range of up to 92 days, or stepped with the arrows; **Today** comes back.
+- **The line under it** says how many orders the day has, in the colour of the worst of them: red and underlined, short
+  or not all of it moved on its day; amber and underlined, a detail is missing; grey, done; struck through, closed
+  before all of it moved. Then how the day changed the balance: before today what Kingdee moved, from today on what is
+  planned to move.
+- **Every row adds up.** Each day leaves what the day before left, changed by what the day moved. Before today the change
+  is Kingdee's: RESIN lost 30 on the 4th, whatever was planned. From today on it is what the orders move, and a
+  delivery counts only what is not reserved for it. Today also sets aside every reserved good, and takes whatever
+  Kingdee moved since yesterday ended: RESIN's −90 is 60 reserved for Fri 8 and 30 going out today, so on Fri 8 that
+  order moves nothing more. A test holds every row to this (`tests/delivery-board.test.ts`).
+- **What was planned and what moved can differ.** RESIN's 4th had 30 to go out and 20 to come in; the 30 left and the
+  20 did not come, so its 2 orders are red and the change is −30. ABS planned 10 for the 4th and they left on the 5th:
+  the 4th shows the order, done, and the 5th shows the −10.
+- **An open order whose date has passed** stands on today as well as on its own day: today is when it has to be put
+  right. RESIN's purchase of 20 is one of today's 2 orders. It moves nothing until it has a new date.
+- **The product column** stays in place while the days scroll: the product, its code and its stock now. What is at risk
+  is marked on the day it is at risk.
+- **At risk** counts the products with something at risk that is the reader's to put right (below). Pressed, the board
+  keeps only those. A notice's link opens it pressed.
+- **The days fill the width whole**, all of one width, and a sideways scroll stops on a day. The axis opens on today,
+  with the last three days before it in sight (one on a phone) and 14 of them a scroll away. Further back or ahead is
+  picked as a range of up to 92 days, or stepped with the arrows; **Today** comes back. It goes back no further than the
+  92 days Kingdee's books are kept for.
+- **0 and a dash.** A day Kingdee's books are kept for, with no stock record for the product up to it, held nothing: 0.
+  A dash means nothing is known of that day: the books were not read through it yet.
 - It lists the products that something is planned for, what runs short first. The others have only their stock, which
   is in the Warehouse.
 
@@ -789,15 +801,18 @@ A line is **at risk** when (`src/lib/delivery-risks.ts`):
 | Overdue purchase | Its date has passed and it has not arrived                                                      | Audit the receipt, give it a new date, or close it           |
 | Missing details  | No date, no warehouse, not audited, a product not known here, or a quantity that cannot be read | Fill it in                                                   |
 
-**A click on a day** opens the product on that day, with five figures over its orders:
+**A click on a day** opens the product on that day, with its figures over its orders. They add up the same way: the
+balance before, changed by what the day moved, is the balance after (`dayFigures` in `src/lib/delivery-board.ts`).
 
-| The day        | Its five figures                                                                        |
-| -------------- | --------------------------------------------------------------------------------------- |
-| Today or later | Balance before, Going out, Coming in, Balance after, Orders affected (short from it on) |
-| Before today   | Balance before, Balance after (Kingdee's), Planned out, Planned in, Not fulfilled       |
+| The day      | Its figures                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Before today | Balance before, Change, Balance after (Kingdee's), Not fulfilled                                                   |
+| Today        | Balance before (yesterday's), Reserved, Going out, Coming in, Balance after, Orders affected (short from today on) |
+| Later        | Balance before, Going out, Coming in, Balance after, Orders affected (short from it on)                            |
 
-On a past day each order planned for it says whether it was fulfilled and when its goods moved. A past day lists the
-orders the reader may open; Kingdee's stock of the day is for everyone.
+Today's Going out and Coming in include what Kingdee moved since yesterday ended. On a past day each order planned for
+it says whether it was fulfilled and when its goods moved. A past day lists the orders the reader may open; Kingdee's
+stock of the day is for everyone.
 
 **A product: where goods are managed** (`src/app/operations/warehouse/stock-forecast-drawer.svelte`). It is the sheet
 that opens from the Stock tab and the Delivery plan, in two tabs. **Outlook** has the four figures, one line for each region

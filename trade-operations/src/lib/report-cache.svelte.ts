@@ -18,14 +18,14 @@ export type ReportCache<T> = {
 	readonly set: (key: string, entry: CacheEntry<T>) => void;
 };
 
-export function createReportCache<T>(maxEntries = 24): ReportCache<T> {
+export function createReportCache<T>(): ReportCache<T> {
 	const store = new Map<string, CacheEntry<T>>();
 	return {
 		get: (key) => store.get(key),
 		set: (key, entry) => {
 			store.delete(key);
 			store.set(key, entry);
-			while (store.size > maxEntries) {
+			while (store.size > 24) {
 				const oldest = store.keys().next().value;
 				if (oldest === undefined) break;
 				store.delete(oldest);
@@ -45,7 +45,6 @@ export function watermarkOf(value: unknown): string | null {
 
 export type CachedReportState<T> = {
 	readonly current: T | undefined;
-	readonly loading: boolean;
 	readonly error: unknown;
 };
 
@@ -86,14 +85,6 @@ export function cachedReport<T>(
 			return selection?.watermark != null && this.error === undefined
 				? selection.held?.value
 				: undefined;
-		},
-		get loading() {
-			return (
-				selection !== null &&
-				!selection.hit &&
-				this.current === undefined &&
-				this.error === undefined
-			);
 		},
 		get error() {
 			const failure = request.error;

@@ -1,8 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ownProfileFields, reviewRelease } from '../../lib/order-review.js';
-
-const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
-const LOCAL_CONTACT = { primary: { eq: false } } as const;
+import { localContacts, ownProfile, releaseFields, reviewRelease } from '../../lib/order-review.js';
 
 export default policy({
 	description: 'Finance manages order-scoped billing and payment evidence.',
@@ -41,14 +38,7 @@ export default policy({
 		credit_releases: {
 			read: { history: true },
 			update: {
-				fields: [
-					'approval_status',
-					'route',
-					'proposed_limit',
-					'reason',
-					'ageing_note',
-					'audit_asked_at'
-				],
+				fields: releaseFields,
 				verdict: function* (changes, ctx) {
 					return yield* reviewRelease(changes, ctx, 'crc', 'manager');
 				}
@@ -74,29 +64,7 @@ export default policy({
 		order_amendments: { read: { history: true } },
 		order_files: { read: { history: true } },
 		activities: { read: { history: true }, create: {}, update: {} },
-		contacts: {
-			read: { history: true },
-			create: { fields: ['party', 'name', 'email', 'phone', 'job_title'] },
-			// the Kingdee contact changes in Kingdee; only its sync writes it
-			update: {
-				fields: ['name', 'email', 'phone', 'job_title'],
-				where: LOCAL_CONTACT,
-				refuse: 'errors.kingdee_contact'
-			},
-			delete: { where: LOCAL_CONTACT, refuse: 'errors.kingdee_contact' }
-		},
-		user_profiles: {
-			read: { where: OWN_PROFILE, history: true },
-			create: {
-				fields: ['user_id', ...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			},
-			update: {
-				fields: [...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			}
-		}
+		contacts: { read: { history: true }, ...localContacts },
+		user_profiles: ownProfile
 	}
 });

@@ -3,7 +3,7 @@
 	 * Renders Company Research as structured Markdown with Wikipedia-style clickable `[n]` citation popovers
 	 * and a linked References section below. Also provides a helper for formatted Use Cases sharing those citations.
 	 */
-	import { Button, Icon, Popover, ReadonlyMarkdown, Surface } from '@norbital-ai/ui';
+	import { Button, Icon, Popover, ReadonlyMarkdown, SteadyLabel, Surface } from '@norbital-ai/ui';
 	import { create_clipboard } from '@norbital-ai/ui/behaviors';
 	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import type { Reference } from './research.js';
@@ -68,6 +68,7 @@
 	<div class="research-prose grid gap-3" onclick={handleCitationClick}>
 		{#each useCases as item, i (i)}
 			{@const uc = parseUseCase(item)}
+			{@const isCopied = clipboard.copied && copiedIndex === i}
 			<Surface tone="subtle" padding="sm" radius="control">
 				<div class="flex items-start justify-between gap-2">
 					<div class="min-w-0 flex-1 space-y-1">
@@ -81,11 +82,11 @@
 						class="shrink-0 text-muted-foreground"
 						onclick={() => void copyUseCase(item, i)}
 					>
-						<Icon
-							name={clipboard.copied && copiedIndex === i ? 'lucide:check' : 'lucide:copy'}
-							class="mr-1 size-3"
+						<Icon name={isCopied ? 'lucide:check' : 'lucide:copy'} class="mr-1 size-3" />
+						<SteadyLabel
+							text={isCopied ? copiedLabel : copyLabel}
+							other={isCopied ? copyLabel : copiedLabel}
 						/>
-						{clipboard.copied && copiedIndex === i ? copiedLabel : copyLabel}
 					</Button>
 				</div>
 			</Surface>
@@ -146,7 +147,9 @@
 		color: var(--color-primary);
 		text-decoration: none;
 	}
-	.research-prose :global(a[href^='#hq-ref-']:hover) {
-		background: color-mix(in oklch, var(--color-primary) 22%, transparent);
+	@media (hover: hover) and (pointer: fine) {
+		.research-prose :global(a[href^='#hq-ref-']:hover) {
+			background: color-mix(in oklch, var(--color-primary) 22%, transparent);
+		}
 	}
 </style>

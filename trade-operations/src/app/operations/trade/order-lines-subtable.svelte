@@ -9,7 +9,7 @@
 			name: Schema.String
 		})
 	);
-	export const InlineOrderLine = Schema.Struct({
+	const InlineOrderLine = Schema.Struct({
 		id: id_of('order_lines'),
 		product: id_of('products'),
 		product_name: Schema.optional(Schema.NullOr(Schema.String)),
@@ -29,7 +29,7 @@
 		),
 		purchase_order_no: Schema.optional(Schema.NullOr(Schema.String))
 	});
-	export type InlineLine = Schema.Schema.Type<typeof InlineOrderLine>;
+	type InlineLine = Schema.Schema.Type<typeof InlineOrderLine>;
 	const InlineOrderLines = Schema.Array(InlineOrderLine);
 	const InlineWarehouse = Schema.Struct({
 		group_code: Schema.optional(Schema.NullOr(Schema.String))
@@ -159,21 +159,17 @@
 		const frac = shown.includes('.') ? Math.min(6, shown.split('.')[1]?.length ?? 0) : 0;
 		return format({ kind: 'decimal', scale: frac }, shown, { locale: ctx.locale });
 	};
-	const roundDisplayDecimal = (value: string | null, unit: string | null): string | null => {
+	const roundDisplayDecimal = (
+		value: string | null,
+		unit: string | null,
+		abs = false
+	): string | null => {
 		if (value === null) return null;
 		const parsed = BigDecimal.fromString(value.trim());
 		if (parsed._tag === 'None') return null;
 		const scale = isKgUnit(unit) ? 2 : 4;
-		return BigDecimal.format(BigDecimal.scale(BigDecimal.round(parsed.value, { scale }), scale));
-	};
-	const absDisplayDecimal = (value: string | null, unit: string | null): string | null => {
-		if (value === null) return null;
-		const parsed = BigDecimal.fromString(value.trim());
-		if (parsed._tag === 'None') return null;
-		const scale = isKgUnit(unit) ? 2 : 4;
-		return BigDecimal.format(
-			BigDecimal.scale(BigDecimal.round(BigDecimal.abs(parsed.value), { scale }), scale)
-		);
+		const shown = abs ? BigDecimal.abs(parsed.value) : parsed.value;
+		return BigDecimal.format(BigDecimal.scale(BigDecimal.round(shown, { scale }), scale));
 	};
 	const formatDisplayPrice = (
 		stored: string | null | undefined,
@@ -188,20 +184,9 @@
 	};
 	const floorCheckFor = (line: InlineLine) => {
 		if (!showFloors) return null;
-		const currency = orderCurrency ?? (typeof line.currency === 'string' ? line.currency : null);
-		if (!groupCode || !currency) {
-			const deltaSign: 'positive' | 'negative' | 'zero' | null = null;
-			return {
-				status: !groupCode ? ('no_warehouse' as const) : ('no_currency' as const),
-				currency: currency ?? '',
-				rowUnit: line.unit,
-				displayFloorNet: null,
-				displayDeltaAbs: null,
-				deltaSign,
-				displayFloorUnit: '',
-				effectiveOn: null
-			};
-		}
+		const currency = orderCurrency ?? line.currency ?? null;
+		if (!groupCode) return { status: 'no_warehouse' as const };
+		if (!currency) return { status: 'no_currency' as const };
 		const evaluation = evaluateSalesLineFloor({
 			order: {
 				direction: 'sales',
@@ -217,7 +202,6 @@
 			taxRate: line.tax_rate ?? null,
 			floors
 		});
-		const floor = evaluation.status === 'missing' ? undefined : evaluation.floor;
 		const floorNet = evaluation.status === 'missing' ? null : evaluation.floorNet;
 		const deltaNet =
 			evaluation.status === 'below' || evaluation.status === 'met' ? evaluation.deltaNet : null;
@@ -227,7 +211,9 @@
 				? roundDisplayDecimal(priceToDisplay(floorNet, line.unit), line.unit)
 				: null;
 		const displayDeltaAbs =
-			deltaNet !== null ? absDisplayDecimal(priceToDisplay(deltaNet, line.unit), line.unit) : null;
+			deltaNet !== null
+				? roundDisplayDecimal(priceToDisplay(deltaNet, line.unit), line.unit, true)
+				: null;
 		const parsedDelta = deltaNet !== null ? BigDecimal.fromString(deltaNet.trim()) : null;
 		const deltaSign: 'positive' | 'negative' | 'zero' | null =
 			parsedDelta && parsedDelta._tag === 'Some'
@@ -244,7 +230,7 @@
 			displayFloorNet,
 			displayDeltaAbs,
 			deltaSign,
-			displayFloorUnit: displayUnit(line.unit ?? floor?.unit, ctx.locale),
+			displayFloorUnit: displayUnit(line.unit, ctx.locale),
 			effectiveOn
 		};
 	};

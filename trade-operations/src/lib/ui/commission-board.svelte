@@ -7,7 +7,7 @@
 	import { Bound, Inline } from '@norbital-ai/ui/layout';
 	import { commissionReport } from '../commission-report.svelte.js';
 	import { PAID_WITHIN_DAYS, type CommissionRow } from '../monthly-commission.js';
-	import { downloadXlsx } from '../xlsx.js';
+	import { exportAction } from '../xlsx.js';
 	import ListState from './list-state.svelte';
 
 	let {
@@ -70,28 +70,20 @@
 			description: ctx.t('reports.commission.rule', { days: PAID_WITHIN_DAYS }),
 			new: false,
 			...(scope ? { trailing: scope } : {}),
-			actions: report.rows?.length
-				? [
-						{
-							icon: 'lucide:file-spreadsheet',
-							name: ctx.t('component.export_xlsx'),
-							run: () =>
-								downloadXlsx(
-									'commission',
-									report.period.slice(0, 7),
-									[
-										...columns,
-										{
-											field: 'unresolved',
-											label: ctx.t('reports.commission.left_out'),
-											kind: { kind: 'int' }
-										}
-									],
-									report.rows ?? []
-								)
-						}
-					]
-				: []
+			actions: exportAction(
+				ctx.t('component.export_xlsx'),
+				'commission',
+				report.period.slice(0, 7),
+				[
+					...columns,
+					{
+						field: 'unresolved',
+						label: ctx.t('reports.commission.left_out'),
+						kind: { kind: 'int' }
+					}
+				],
+				report.rows
+			)
 		}}
 	>
 		{#snippet empty()}

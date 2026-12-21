@@ -8,7 +8,7 @@ import {
 	DEFAULT_COMMISSION_EXPRESSION,
 	COMMISSION_ENGINE
 } from '../commission-expressions.js';
-import { floorFor, floorNetInUnit, unitRatio } from '../commercial.js';
+import { floorFields, floorFor, floorNetInUnit, unitRatio } from '../commercial.js';
 import { currencyDigits } from '../purchase-listing.js';
 
 /** The order fields the commission and report helpers read. */
@@ -41,15 +41,7 @@ export type ReportOrder = Pick<Row<'orders'>, 'id' | (typeof reportFields)[numbe
 		readonly party: Pick<Row<'parties'>, 'external_code'> | null;
 		readonly lines: readonly Pick<Row<'order_lines'>, 'id' | (typeof reportLineFields)[number]>[];
 	};
-export const commissionFloorFields = [
-	'product',
-	'group_code',
-	'currency',
-	'effective_on',
-	'unit',
-	'floor_net'
-] as const;
-export type CommissionFloor = Pick<Row<'pricing_floors'>, (typeof commissionFloorFields)[number]>;
+export type CommissionFloor = Pick<Row<'pricing_floors'>, (typeof floorFields)[number]>;
 export type CommissionFloorBook = {
 	readonly planStarts?: ReadonlyMap<string, string>;
 	readonly floors: readonly CommissionFloor[];

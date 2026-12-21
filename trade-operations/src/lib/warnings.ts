@@ -341,6 +341,13 @@ type Text = {
 	readonly title: PlainMessageKey | LocalizedMessage;
 	readonly description: PlainMessageKey | LocalizedMessage;
 };
+/** A notice that counts what it found, and lists it. */
+const counted =
+	(kind: Exclude<Warning, 'reminder' | 'late_total'>) =>
+	({ count, items }: Said): Text => ({
+		title: msg(`notifications.checks.${kind}_title`, { count }),
+		description: msg(`notifications.checks.${kind}_body`, { items })
+	});
 const plan = (risk: string) => `/app/operations/trade/orders?tab=plan&risk=${risk}`;
 const stockTab = '/app/operations/warehouse/stock?tab=stock';
 /** What each kind says and where it opens. The inbox keeps one line for each place, so missing goods open their product. */
@@ -350,19 +357,10 @@ const notices: Readonly<
 		{ readonly opens: (worst: string) => string; readonly says: (said: Said) => Text }
 	>
 > = {
-	short: {
-		opens: () => plan('shortage'),
-		says: ({ count, items }) => ({
-			title: msg('notifications.checks.short_title', { count }),
-			description: msg('notifications.checks.short_body', { items })
-		})
-	},
+	short: { opens: () => plan('shortage'), says: counted('short') },
 	reserved_short: {
 		opens: (worst) => `${stockTab}&product=${worst}`,
-		says: ({ count, items }) => ({
-			title: msg('notifications.checks.reserved_short_title', { count }),
-			description: msg('notifications.checks.reserved_short_body', { items })
-		})
+		says: counted('reserved_short')
 	},
 	reminder: {
 		opens: () => '/app/operations/trade/orders',
@@ -373,13 +371,7 @@ const notices: Readonly<
 				: msg('notifications.checks.reminder_body', { items })
 		})
 	},
-	late: {
-		opens: () => '/app/operations/trade/orders',
-		says: ({ count, items }) => ({
-			title: msg('notifications.checks.late_title', { count }),
-			description: msg('notifications.checks.late_body', { items })
-		})
-	},
+	late: { opens: () => '/app/operations/trade/orders', says: counted('late') },
 	late_total: {
 		opens: () => plan('overdue_sale'),
 		says: ({ items }) => ({
@@ -387,33 +379,12 @@ const notices: Readonly<
 			description: msg('notifications.checks.late_total_body', { items })
 		})
 	},
-	late_purchase: {
-		opens: () => plan('overdue_purchase'),
-		says: ({ count, items }) => ({
-			title: msg('notifications.checks.late_purchase_title', { count }),
-			description: msg('notifications.checks.late_purchase_body', { items })
-		})
-	},
-	details: {
-		opens: () => plan('details'),
-		says: ({ count, items }) => ({
-			title: msg('notifications.checks.details_title', { count }),
-			description: msg('notifications.checks.details_body', { items })
-		})
-	},
-	old_stock: {
-		opens: () => stockTab,
-		says: ({ count, items }) => ({
-			title: msg('notifications.checks.old_stock_title', { count }),
-			description: msg('notifications.checks.old_stock_body', { items })
-		})
-	},
+	late_purchase: { opens: () => plan('overdue_purchase'), says: counted('late_purchase') },
+	details: { opens: () => plan('details'), says: counted('details') },
+	old_stock: { opens: () => stockTab, says: counted('old_stock') },
 	old_money: {
 		opens: () => '/app/operations/analysis/reports?tab=aging',
-		says: ({ count, items }) => ({
-			title: msg('notifications.checks.old_money_title', { count }),
-			description: msg('notifications.checks.old_money_body', { items })
-		})
+		says: counted('old_money')
 	}
 };
 const warningKinds = [

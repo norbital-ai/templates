@@ -14,6 +14,7 @@ import type { PeriodStep } from '../order-period.js';
 import { currencyDigits, fixedDecimal } from '../purchase-listing.js';
 import { displayUnit, qtyToDisplay } from '../unit-display.js';
 import type { ReportReader } from './reader.js';
+import { decimal } from './trade-line.js';
 
 export type TradeDirection = Row<'orders'>['direction'];
 /** What is counted: what was ordered, what was delivered or received, or what was invoiced. */
@@ -68,8 +69,6 @@ export type TradeGroup = {
 	readonly cost_currency: Currency | null;
 	readonly margin: string | null;
 };
-const decimal = (value: string | null | undefined) =>
-	value ? BigDecimal.fromStringUnsafe(value) : BigDecimal.fromBigInt(0n);
 const inCurrency = (value: BigDecimal.BigDecimal, currency: string) =>
 	fixedDecimal(value, currencyDigits(currency));
 /** One question to the database, asked live by a page or once by a test, and what its answer says. */

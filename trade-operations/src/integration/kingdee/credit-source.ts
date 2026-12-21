@@ -9,12 +9,12 @@ import {
 } from '../../lib/credit-release.js';
 import {
 	kingdeeCreditAccount,
-	kingdeeCreditPolicy,
 	kingdeeCreditPolicyOf,
 	kingdeeOrgCreditPolicy,
+	oneLedgerPerAccount,
 	type KingdeeCreditPolicy
 } from './configuration.js';
-import { readChangedSnapshot } from './changed-snapshot.js';
+import { answer, readChangedSnapshot } from './changed-snapshot.js';
 import {
 	orgCreditLimit,
 	orgCreditManaged,
@@ -80,12 +80,7 @@ DECLARE @data nvarchar(max) = (/* kingdee-native-credit */
  LEFT JOIN @ovSummary v ON v.customer_id=c.FItemID
  ORDER BY c.FItemID FOR JSON PATH, INCLUDE_NULL_VALUES),'[]')) AS customers
  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
-SET @data=COALESCE(@data,N'[]');
-DECLARE @fingerprint varchar(64) = CONVERT(varchar(64),HASHBYTES('SHA2_256',@data),2);
-SELECT @fingerprint AS fingerprint,
- CONVERT(bit,CASE WHEN DATALENGTH(@data)>1000000 THEN 1 ELSE 0 END) AS oversized,
- CASE WHEN DATALENGTH(@data)<=1000000 AND @fingerprint<>@prior THEN @data END AS entries,
- CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at;`;
+${answer}`;
 
 // KIS customer-master credit (t_Organization.FIsCreditMgr + FCreditLimit, with ICCreditObject's credit days & day control)
 // with AR + unhooked sales-out exposure + overdue AR, governed by global IC/CreditEnable + ICCreditOption.
@@ -120,12 +115,7 @@ DECLARE @data nvarchar(max) = (/* kingdee-org-credit */
  WHERE ${orgCreditManaged}
  ORDER BY o.FItemID FOR JSON PATH, INCLUDE_NULL_VALUES),'[]')) AS customers
  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
-SET @data=COALESCE(@data,N'[]');
-DECLARE @fingerprint varchar(64) = CONVERT(varchar(64),HASHBYTES('SHA2_256',@data),2);
-SELECT @fingerprint AS fingerprint,
- CONVERT(bit,CASE WHEN DATALENGTH(@data)>1000000 THEN 1 ELSE 0 END) AS oversized,
- CASE WHEN DATALENGTH(@data)<=1000000 AND @fingerprint<>@prior THEN @data END AS entries,
- CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_at;`;
+${answer}`;
 
 const precise = Schema.String.check(Schema.isPattern(/^-?\d+(\.\d+)?$/));
 const integer = Schema.Number.check(Schema.isInt());
@@ -200,86 +190,62 @@ type ObservedSnapshotRow = {
 	readonly control_scope: CreditControlScope;
 };
 
-const observe = Effect.fnUntraced(function* (ctx: DatabaseContext, account: string, prior = '') {
-	const current = yield* readChangedSnapshot(
-		{ request: (op) => ctx.request({ ...op, transaction: 'serializable' }) },
-		creditSnapshot,
-		account,
-		prior
-	);
-	if (current.entries === null) {
-		const rows: ObservedSnapshotRow[] | null = null;
-		const enforcement: CreditEnforcementMode = 'disabled';
-		return {
-			rows,
-			enforcement,
-			fingerprint: current.fingerprint,
-			observedAt: current.observed_at
-		};
-	}
-	const entries = current.entries;
-	const decoded = yield* checked(() => {
-		const page = Schema.decodeUnknownSync(payload)(entries);
-		const resolved = resolveGlobalCreditPolicy({
-			isOrgPolicy: false,
-			creditEnabled: page.credit_enabled,
-			options: page.options,
-			fields: page.fields
-		});
-		if (!resolved.ok) throw invalid(resolved.column, resolved.reason);
-		if (page.customers.length > 1000)
-			throw invalid('ICCreditObject', 'Credit exceeds its customer bound');
-		const seen = new Set<string>();
-		const rows: ObservedSnapshotRow[] = page.customers.map((row) => {
-			const limit = BigDecimal.fromStringUnsafe(row.credit_limit);
-			const dayControl = isBitSet(row.day_control, true);
-			const effective = effectiveCustomerControlRange(resolved, {
-				creditManaged: true,
-				dayControl
-			});
-			if (
-				seen.has(row.customer_id) ||
-				BigDecimal.isNegative(limit) ||
-				row.credit_days < 0 ||
-				((effective.controlRange & 2) !== 0 && row.invalid_terms !== 0)
-			)
-				throw invalid(
-					'ICCreditObject',
-					'Credit requires a unique CNY limit, nonnegative credit days and valid invoice dates'
-				);
-			seen.add(row.customer_id);
-			// A customer snapshot has no proposed DO: current-document credit is added only at audit.
-			const usedText = computeCreditExposure(resolved.plan, row, null);
-			const used = BigDecimal.fromStringUnsafe(usedText);
-			const credit_hold =
-				effective.blocking &&
-				(((effective.controlRange & 1) !== 0 && BigDecimal.isGreaterThan(used, limit)) ||
-					((effective.controlRange & 2) !== 0 &&
-						row.oldest_days !== null &&
-						row.oldest_days > row.credit_days));
-			return {
-				customer_id: row.customer_id,
-				currency: row.currency,
-				credit_limit: row.credit_limit,
-				credit_days: row.credit_days,
-				credit_used: usedText,
-				credit_hold,
-				credit_managed: true,
-				credit_object_present: true,
-				day_control: dayControl,
-				control_mode: resolved.enforcement,
-				control_scope: effective.scope
-			};
-		});
-		return { rows, enforcement: resolved.enforcement };
+/** Each customer's credit as Kingdee's credit table holds it. */
+const tableCredit = (entries: string) => {
+	const page = Schema.decodeUnknownSync(payload)(entries);
+	const resolved = resolveGlobalCreditPolicy({
+		isOrgPolicy: false,
+		creditEnabled: page.credit_enabled,
+		options: page.options,
+		fields: page.fields
 	});
-	return {
-		rows: decoded.rows,
-		enforcement: decoded.enforcement,
-		fingerprint: current.fingerprint,
-		observedAt: current.observed_at
-	};
-});
+	if (!resolved.ok) throw invalid(resolved.column, resolved.reason);
+	if (page.customers.length > 1000)
+		throw invalid('ICCreditObject', 'Credit exceeds its customer bound');
+	const seen = new Set<string>();
+	const rows: ObservedSnapshotRow[] = page.customers.map((row) => {
+		const limit = BigDecimal.fromStringUnsafe(row.credit_limit);
+		const dayControl = isBitSet(row.day_control, true);
+		const effective = effectiveCustomerControlRange(resolved, {
+			creditManaged: true,
+			dayControl
+		});
+		if (
+			seen.has(row.customer_id) ||
+			BigDecimal.isNegative(limit) ||
+			row.credit_days < 0 ||
+			((effective.controlRange & 2) !== 0 && row.invalid_terms !== 0)
+		)
+			throw invalid(
+				'ICCreditObject',
+				'Credit requires a unique CNY limit, nonnegative credit days and valid invoice dates'
+			);
+		seen.add(row.customer_id);
+		// A customer snapshot has no proposed DO: current-document credit is added only at audit.
+		const usedText = computeCreditExposure(resolved.plan, row, null);
+		const used = BigDecimal.fromStringUnsafe(usedText);
+		const credit_hold =
+			effective.blocking &&
+			(((effective.controlRange & 1) !== 0 && BigDecimal.isGreaterThan(used, limit)) ||
+				((effective.controlRange & 2) !== 0 &&
+					row.oldest_days !== null &&
+					row.oldest_days > row.credit_days));
+		return {
+			customer_id: row.customer_id,
+			currency: row.currency,
+			credit_limit: row.credit_limit,
+			credit_days: row.credit_days,
+			credit_used: usedText,
+			credit_hold,
+			credit_managed: true,
+			credit_object_present: true,
+			day_control: dayControl,
+			control_mode: resolved.enforcement,
+			control_scope: effective.scope
+		};
+	});
+	return { rows, enforcement: resolved.enforcement };
+};
 
 const orgPayload = Schema.fromJsonString(
 	Schema.Struct({
@@ -307,80 +273,82 @@ const orgPayload = Schema.fromJsonString(
 		)
 	})
 );
-const observeOrg = Effect.fnUntraced(function* (ctx: DatabaseContext, account: string, prior = '') {
+/** Each customer's credit as the customer's card holds it. */
+const cardCredit = (entries: string) => {
+	const page = Schema.decodeUnknownSync(orgPayload)(entries);
+	const resolved = resolveGlobalCreditPolicy({
+		isOrgPolicy: true,
+		creditEnabled: page.credit_enabled,
+		options: page.options,
+		fields: page.fields
+	});
+	if (!resolved.ok) throw invalid(resolved.column, resolved.reason);
+	if (page.customers.length > 2000)
+		throw invalid('t_Organization', 'Credit exceeds its customer bound');
+	const seen = new Set<string>();
+	const rows: ObservedSnapshotRow[] = page.customers.map((row) => {
+		const limit = BigDecimal.fromStringUnsafe(row.credit_limit);
+		const creditDays = row.credit_days ?? 0;
+		const creditObjectPresent = isBitSet(row.credit_object_present, false);
+		const dayControl = isBitSet(row.day_control, true);
+		const effective = effectiveCustomerControlRange(resolved, {
+			creditManaged: true,
+			dayControl
+		});
+		if (
+			seen.has(row.customer_id) ||
+			BigDecimal.isNegative(limit) ||
+			creditDays < 0 ||
+			((effective.controlRange & 2) !== 0 && (row.invalid_terms ?? 0) !== 0)
+		)
+			throw invalid(
+				't_Organization',
+				'Credit requires a unique nonnegative CNY limit and valid invoice dates'
+			);
+		seen.add(row.customer_id);
+		const usedText = computeCreditExposure(resolved.plan, row, null);
+		const used = BigDecimal.fromStringUnsafe(usedText);
+		const credit_hold =
+			effective.blocking &&
+			(((effective.controlRange & 1) !== 0 && BigDecimal.isGreaterThan(used, limit)) ||
+				((effective.controlRange & 2) !== 0 &&
+					row.oldest_days != null &&
+					row.oldest_days > creditDays));
+		return {
+			customer_id: row.customer_id,
+			currency: row.currency,
+			credit_limit: row.credit_limit,
+			credit_days: creditDays,
+			credit_used: usedText,
+			credit_hold,
+			credit_managed: true,
+			credit_object_present: creditObjectPresent,
+			day_control: dayControl,
+			control_mode: resolved.enforcement,
+			control_scope: effective.scope
+		};
+	});
+	return { rows, enforcement: resolved.enforcement };
+};
+/** Every customer's credit as Kingdee holds it under `policy`; none where the payload is the one `prior` fingerprints. */
+export const observeCredit = Effect.fnUntraced(function* (
+	ctx: DatabaseContext,
+	account: string,
+	policy: KingdeeCreditPolicy,
+	prior = ''
+) {
+	const card = policy === kingdeeOrgCreditPolicy;
 	const current = yield* readChangedSnapshot(
 		{ request: (op) => ctx.request({ ...op, transaction: 'serializable' }) },
-		orgCreditSnapshot,
+		card ? orgCreditSnapshot : creditSnapshot,
 		account,
 		prior
 	);
-	if (current.entries === null) {
-		const rows: ObservedSnapshotRow[] | null = null;
-		const enforcement: CreditEnforcementMode = 'disabled';
-		return {
-			rows,
-			enforcement,
-			fingerprint: current.fingerprint,
-			observedAt: current.observed_at
-		};
-	}
-	const entries = current.entries;
-	const decoded = yield* checked(() => {
-		const page = Schema.decodeUnknownSync(orgPayload)(entries);
-		const resolved = resolveGlobalCreditPolicy({
-			isOrgPolicy: true,
-			creditEnabled: page.credit_enabled,
-			options: page.options,
-			fields: page.fields
-		});
-		if (!resolved.ok) throw invalid(resolved.column, resolved.reason);
-		if (page.customers.length > 2000)
-			throw invalid('t_Organization', 'Credit exceeds its customer bound');
-		const seen = new Set<string>();
-		const rows: ObservedSnapshotRow[] = page.customers.map((row) => {
-			const limit = BigDecimal.fromStringUnsafe(row.credit_limit);
-			const creditDays = row.credit_days ?? 0;
-			const creditObjectPresent = isBitSet(row.credit_object_present, false);
-			const dayControl = isBitSet(row.day_control, true);
-			const effective = effectiveCustomerControlRange(resolved, {
-				creditManaged: true,
-				dayControl
-			});
-			if (
-				seen.has(row.customer_id) ||
-				BigDecimal.isNegative(limit) ||
-				creditDays < 0 ||
-				((effective.controlRange & 2) !== 0 && (row.invalid_terms ?? 0) !== 0)
-			)
-				throw invalid(
-					't_Organization',
-					'Credit requires a unique nonnegative CNY limit and valid invoice dates'
-				);
-			seen.add(row.customer_id);
-			const usedText = computeCreditExposure(resolved.plan, row, null);
-			const used = BigDecimal.fromStringUnsafe(usedText);
-			const credit_hold =
-				effective.blocking &&
-				(((effective.controlRange & 1) !== 0 && BigDecimal.isGreaterThan(used, limit)) ||
-					((effective.controlRange & 2) !== 0 &&
-						row.oldest_days != null &&
-						row.oldest_days > creditDays));
-			return {
-				customer_id: row.customer_id,
-				currency: row.currency,
-				credit_limit: row.credit_limit,
-				credit_days: creditDays,
-				credit_used: usedText,
-				credit_hold,
-				credit_managed: true,
-				credit_object_present: creditObjectPresent,
-				day_control: dayControl,
-				control_mode: resolved.enforcement,
-				control_scope: effective.scope
-			};
-		});
-		return { rows, enforcement: resolved.enforcement };
-	});
+	const { entries } = current;
+	const decoded =
+		entries === null
+			? { rows: null, enforcement: 'disabled' as const }
+			: yield* checked(() => (card ? cardCredit(entries) : tableCredit(entries)));
 	return {
 		rows: decoded.rows,
 		enforcement: decoded.enforcement,
@@ -388,11 +356,6 @@ const observeOrg = Effect.fnUntraced(function* (ctx: DatabaseContext, account: s
 		observedAt: current.observed_at
 	};
 });
-export const testCreditSource = (
-	ctx: DatabaseContext,
-	account: string,
-	policy: KingdeeCreditPolicy = kingdeeCreditPolicy
-) => (policy === kingdeeOrgCreditPolicy ? observeOrg(ctx, account) : observe(ctx, account));
 
 export const readCreditControlSource = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
@@ -422,17 +385,12 @@ export const readCreditControlSource = Effect.fnUntraced(function* (
 		prior?.fingerprint ?? ''
 	);
 	if (current.entries === null && unchanged) return { rows: [], cursor, more: false };
-	const { sys_integration: ledgers } = yield* ctx.query({
-		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
-	});
-	if (
-		ledgers.rows.some(
-			(row) => row.id !== instance && kingdeeCreditAccount(row.configuration) === account
-		)
-	)
-		return yield* new SourceUnavailable({
-			reason: 'Enable account-wide credit on one ledger per account set'
-		});
+	yield* oneLedgerPerAccount(
+		ctx,
+		instance,
+		(configuration) => kingdeeCreditAccount(configuration) === account,
+		'Enable account-wide credit on one ledger per account set'
+	);
 	const cursorAfter = { account, fingerprint: current.fingerprint };
 	if (current.entries === null) return { rows: [], cursor: cursorAfter, more: false };
 	const entries = current.entries;
@@ -487,24 +445,16 @@ export const readCreditSource = Effect.fnUntraced(function* (
 			'The credit account changed. Review the retained snapshot before resetting.'
 		);
 	// an unchanged payload comes back without its entries; its rows stand as committed (freshness is the feed's health)
-	const current =
-		policy === kingdeeOrgCreditPolicy
-			? yield* observeOrg(ctx, account, prior?.fingerprint)
-			: yield* observe(ctx, account, prior?.fingerprint);
+	const current = yield* observeCredit(ctx, account, policy, prior?.fingerprint);
 	if (current.rows === null && unchanged) return { rows: [], cursor, more: false };
 	const native = current.rows;
 	const customerIds = native ? native.map((row) => row.customer_id) : [];
-	const { sys_integration: ledgers } = yield* ctx.query({
-		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
-	});
-	if (
-		ledgers.rows.some(
-			(row) => row.id !== instance && kingdeeCreditAccount(row.configuration) === account
-		)
-	)
-		return yield* new SourceUnavailable({
-			reason: 'Enable account-wide credit on one ledger per account set'
-		});
+	yield* oneLedgerPerAccount(
+		ctx,
+		instance,
+		(configuration) => kingdeeCreditAccount(configuration) === account,
+		'Enable account-wide credit on one ledger per account set'
+	);
 	const cursorAfter = { account, fingerprint: current.fingerprint };
 	if (native === null) return { rows: [], cursor: cursorAfter, more: false };
 	const existing: Pick<

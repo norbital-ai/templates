@@ -1,15 +1,13 @@
-<script lang="ts" module>
-	/** What one currency or unit adds up to. */
-	export type TotalsRow = {
-		readonly key: string;
-		readonly figures: readonly { readonly label: string; readonly value: string }[];
-	};
-</script>
-
 <script lang="ts">
 	// What a report adds up to: each figure under its label, a line a currency or unit. While a report loads its lines
 	// stay with dashes in their place, so nothing moves when they arrive.
 	import { cn } from '@norbital-ai/ui';
+
+	/** What one currency or unit adds up to. */
+	type TotalsRow = {
+		readonly key: string;
+		readonly figures: readonly { readonly label: string; readonly value: string }[];
+	};
 
 	let {
 		rows,

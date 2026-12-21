@@ -1,7 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ownProfileFields } from '../../lib/order-review.js';
-
-const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
+import { ownProfile } from '../../lib/order-review.js';
 
 export default policy({
 	description: 'Logistics records delivery and receipt quantities without commercial prices.',
@@ -39,18 +37,6 @@ export default policy({
 			outputs: { logistics: { where: { commercial: { eq: false } }, history: true } }
 		},
 		activities: { read: { history: true }, create: {}, update: {} },
-		user_profiles: {
-			read: { where: OWN_PROFILE, history: true },
-			create: {
-				fields: ['user_id', ...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			},
-			update: {
-				fields: [...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			}
-		}
+		user_profiles: ownProfile
 	}
 });

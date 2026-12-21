@@ -37,24 +37,24 @@ const read = (cursor: Json) => {
 		Effect.map((page) => ({ page, prior }))
 	);
 };
-const undated = (account: string) => ({
+const earlier = {
 	protocol: 'kingdee-open-stock-v3',
-	account,
+	account: ACCOUNT,
 	warehouseDigest: 'digest',
 	fingerprint: 'B'.repeat(64)
-});
+};
 
 it.effect(
-	'a bookmark from before delivery dates is read again in full, for its own ledger only',
+	'a bookmark of an earlier release is refused until the feed is reset, then read in full',
 	() =>
 		Effect.gen(function* () {
-			const { page, prior } = yield* read(undated(ACCOUNT));
-			// nothing is compared with the undated snapshot, so every open line comes back
-			expect(prior).toEqual(['']);
-			expect(page.cursor).toMatchObject({ protocol: 'kingdee-open-stock-v4', account: ACCOUNT });
-			expect(yield* Effect.flip(read(undated('another-ledger')))).toMatchObject({
+			expect(yield* Effect.flip(read(earlier))).toMatchObject({
 				_tag: 'SourceRowInvalid',
 				column: '$cursor'
 			});
+			const { page, prior } = yield* read(null);
+			// nothing is compared with an earlier snapshot, so every open line comes back
+			expect(prior).toEqual(['']);
+			expect(page.cursor).toMatchObject({ protocol: 'kingdee-open-stock-v4', account: ACCOUNT });
 		})
 );

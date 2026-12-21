@@ -43,8 +43,6 @@ export default messages({
 	'sync.refusal.missing_so': '{record}: The Kingdee SO is missing; it will not be recreated.',
 	'sync.refusal.settlement':
 		'{record}: Check settlementRules in the Kingdee connection before submitting this order.',
-	'sync.refusal.terms':
-		'{record}: These payment terms have no credit-day rule. Add one under Settings, Integrations, Kingdee.',
 	'component.price_book_no_stamp':
 		'No download time was found. Check the changes carefully because newer prices could be replaced.',
 	'component.price_book_review_counts':
@@ -1388,7 +1386,7 @@ export default messages({
 	'plan.board.state.closed': 'closed before all of it moved',
 	'plan.board.state.done': 'done',
 	'plan.board.basis':
-		"Every day reads the same way. The figure is the balance at the end of the day: before today Kingdee's stock by the date on each document; from today on the stock that is not reserved, with every purchase due by then, less every delivery due by then. Beneath it are the orders of that day: − goes out, + comes in. Red: the goods will not be there, or the day passed and not all of it moved. Amber: a detail is missing. Struck through: closed before all of it moved. An order that names no date counts today. Open a day for its orders, or a product for all of them.",
+		"Every day reads the same way, and a row adds up from left to right. The figure is the balance at the end of the day: before today Kingdee's stock by the date on each document; from today on the stock that is not reserved, with every purchase due by then, less every delivery due by then. Beneath it are the day's orders and how the day changed the balance: before today what Kingdee moved, from today on what is planned to move. Today also sets aside what is reserved. Red: the goods will not be there, or the day passed and not all of it moved. Amber: a detail is missing. Struck through: closed before all of it moved. An order that names no date, or whose date has passed, stands on today too. Open a day for its orders, or a product for all of them.",
 	'plan.board.orders': '{count} orders',
 	'plan.board.order': '1 order',
 	'plan.day.before': 'Balance before',
@@ -1396,14 +1394,13 @@ export default messages({
 	'plan.day.in': 'Coming in',
 	'plan.day.after': 'Balance after',
 	'plan.day.affected': 'Orders affected',
-	'plan.day.planned_out': 'Planned out',
-	'plan.day.planned_in': 'Planned in',
+	'plan.day.change': 'Change',
+	'plan.day.reserved': 'Reserved',
 	'plan.day.unfulfilled': 'Not fulfilled',
 	'plan.day.order_total': 'Order total',
 	'plan.day.items': '{count} items',
 	'plan.board.at_risk': 'At risk',
 	'plan.board.no_risk': 'Nothing is at risk.',
-	'plan.board.row_risks': '{count} at risk',
 	'plan.risk.overdue_sale': 'Overdue delivery',
 	'plan.risk.overdue_purchase': 'Overdue purchase',
 	'cover.flag.unreadable': 'Quantity cannot be read',
@@ -1485,8 +1482,8 @@ export default messages({
 	'stock.forecast.col_wanted': 'Total demand',
 	'stock.forecast.unknown_banner':
 		'A quantity of this product cannot be read, so the projection cannot tell.',
-	'stock.timeline.past': "Before today · Kingdee's stock",
-	'stock.timeline.ahead': 'From today · projection',
+	'stock.timeline.past': "Kingdee's stock",
+	'stock.timeline.ahead': 'Projection',
 	'stock.timeline.reserved': '{quantity} reserved',
 	'cover.past.planned': 'Planned',
 	'cover.past.moved': 'Moved',

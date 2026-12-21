@@ -1,13 +1,6 @@
 import { Effect } from 'effect';
-import { model, type Id, type Row, type WriteCtx } from '@norbital-ai/fuselage';
-
-const logisticsTeams = { where: { policies: { has: 'logistics' } }, fields: ['id'] } as const;
-
-const isLogisticsStaff = (
-	users: readonly Pick<Row<'sys_user'>, 'id' | 'team' | 'active'>[],
-	teams: readonly Pick<Row<'sys_team'>, 'id'>[],
-	id: Id<'sys_user'>
-) => users.some((u) => u.id === id && u.active && teams.some((team) => team.id === u.team));
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
+import { logisticsStaff, logisticsTeams } from '../../../lib/logistics.js';
 
 const noStaff = { users: [] as const, teams: [] as const };
 
@@ -65,7 +58,7 @@ export default model('brand_logistics', {
 			for (const [i, { set, after }] of changes.entries()) {
 				const brand = after.brand.trim();
 				if (!brand) return yield* ctx.refuse('errors.brand_required', { row: i, field: 'brand' });
-				if (!isLogisticsStaff(users, teams, after.logistics_handler))
+				if (!logisticsStaff(users, teams, after.logistics_handler))
 					return yield* ctx.refuse('errors.logistics_handler', {
 						row: i,
 						field: 'logistics_handler'
@@ -88,7 +81,7 @@ export default model('brand_logistics', {
 				if (!brand) return yield* ctx.refuse('errors.brand_required', { row: i, field: 'brand' });
 				if (
 					set.logistics_handler !== undefined &&
-					!isLogisticsStaff(users, teams, set.logistics_handler)
+					!logisticsStaff(users, teams, set.logistics_handler)
 				)
 					return yield* ctx.refuse('errors.logistics_handler', {
 						row: i,

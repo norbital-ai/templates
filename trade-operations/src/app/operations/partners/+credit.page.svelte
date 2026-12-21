@@ -13,35 +13,20 @@
 		label: ctx.t('models.credit_releases.fields.approval_status'),
 		cell: approvalCell
 	} as const);
-	const releaseColumns = $derived(
-		commercialReleases
-			? ([
-					'bill_number',
-					'party',
-					'order',
-					'source_status',
-					approval,
-					'bill_amount',
-					'credit_limit',
-					'credit_used',
-					'over_limit',
-					'overdue_days',
-					'route',
-					'proposed_limit',
-					'released_by',
-					'observed_at'
-				] as const)
-			: ([
-					'bill_number',
-					'party',
-					'order',
-					'source_status',
-					approval,
-					'route',
-					'released_by',
-					'observed_at'
-				] as const)
-	);
+	const releaseColumns = $derived([
+		'bill_number',
+		'party',
+		'order',
+		'source_status',
+		approval,
+		...(commercialReleases
+			? (['bill_amount', 'credit_limit', 'credit_used', 'over_limit', 'overdue_days'] as const)
+			: []),
+		'route',
+		...(commercialReleases ? (['proposed_limit'] as const) : []),
+		'released_by',
+		'observed_at'
+	] as const);
 </script>
 
 {#snippet approvalCell({ row }: { row: Row })}<ReleaseApproval {ctx} {row} />{/snippet}

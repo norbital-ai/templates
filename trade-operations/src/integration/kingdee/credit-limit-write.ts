@@ -112,36 +112,19 @@ type WriteCreditLimitInput = {
 
 const invalid = (message: string) => new FacilityFailure({ kind: 'invalid', message });
 
-const parseDecimal = Effect.fnUntraced(function* (value: string, label: string) {
-	const parsed = BigDecimal.fromString(value.trim());
-	if (Option.isNone(parsed)) return yield* invalid(`Invalid ${label}: ${value}`);
-	return parsed.value;
-});
-
-const parsePartyId = (partyCode: string) =>
-	Effect.try({
-		try: () => sourceInteger(partyCode, 'FItemID'),
-		catch: (cause) => invalid(cause instanceof SourceRowInvalid ? cause.message : String(cause))
-	});
-
 const syncOrgOf = (creditPolicy: string | null | undefined) =>
 	kingdeeCreditPolicyOf(creditPolicy) === kingdeeOrgCreditPolicy ? '1' : '0';
 
-const resolveCreditWriteAccount = Effect.fnUntraced(function* (
-	configuration: unknown,
-	failWhenUnpinned: boolean
-) {
+const resolveCreditWriteAccount = Effect.fnUntraced(function* (configuration: unknown) {
 	const config = yield* Schema.decodeUnknownEffect(CreditWriteConfig)(configuration).pipe(
 		Effect.mapError((cause) => invalid(String(cause)))
 	);
 	if (config.directWriteCreditLimit !== true) return null;
 	const target = kingdeeWriteTarget(configuration);
-	if (target === null || config.baseCurrency !== 'CNY') {
-		if (!failWhenUnpinned) return null;
+	if (target === null || config.baseCurrency !== 'CNY')
 		return yield* invalid(
 			'Direct Kingdee credit limit writes require CNY baseCurrency and a verified writeAccount pin.'
 		);
-	}
 	return {
 		account: target.account,
 		syncOrg: syncOrgOf(config.creditPolicy)
@@ -179,38 +162,6 @@ const parseCreditWriteRow = Effect.fnUntraced(function* (rows: readonly SqlRow[]
 		},
 		catch: (cause) => invalid(cause instanceof Error ? cause.message : String(cause))
 	});
-});
-
-const executeCreditWrite = Effect.fnUntraced(function* (
-	ctx: DatabaseContext,
-	label: string,
-	grants: string,
-	stmt: string,
-	params: string,
-	args: Readonly<Record<string, string>>
-) {
-	const rows = yield* query(ctx, {
-		op: 'call',
-		procedure: { schema: 'sys', name: 'sp_executesql' },
-		transaction: 'serializable',
-		max_rows: 2,
-		arguments: { stmt, params, ...args }
-	}).pipe(
-		Effect.mapError((cause) => {
-			// Preserve transient transport/network failures so Fuselage's outbox retries automatically on reconnect.
-			if (
-				cause._tag === 'Unavailable' ||
-				(cause._tag === 'FacilityFailure' &&
-					(cause.kind === 'upstream' || cause.kind === 'timeout' || cause.kind === 'rate_limited'))
-			)
-				return cause;
-			const text = cause instanceof Error ? cause.message : String(cause);
-			return invalid(
-				`Kingdee ${label} failed (${text}). Verify writeAccount pin and SQL grants (GRANT ${grants} ON dbo.ICCreditObject).`
-			);
-		})
-	);
-	return yield* parseCreditWriteRow(rows);
 });
 
 /** Verifies the configured SQL login may write credit limits, on the customer card too when `creditPolicy` reads it. */
@@ -254,15 +205,19 @@ export const writeCustomerCreditLimit = Effect.fnUntraced(function* (
 	input: WriteCreditLimitInput,
 	ctx: DatabaseContext & { readonly configuration: unknown }
 ) {
-	const target = yield* resolveCreditWriteAccount(ctx.configuration, true);
+	const target = yield* resolveCreditWriteAccount(ctx.configuration);
 	if (target === null || (input.limit == null && input.creditDays == null)) return null;
-	const party = yield* parsePartyId(input.partyCode);
+	const party = yield* Effect.try({
+		try: () => sourceInteger(input.partyCode, 'FItemID'),
+		catch: (cause) => invalid(cause instanceof SourceRowInvalid ? cause.message : String(cause))
+	});
 	let amountText = '';
 	if (input.limit != null) {
-		const amount = yield* parseDecimal(input.limit, 'credit limit');
-		if (BigDecimal.isNegative(amount))
+		const amount = BigDecimal.fromString(input.limit.trim());
+		if (Option.isNone(amount)) return yield* invalid(`Invalid credit limit: ${input.limit}`);
+		if (BigDecimal.isNegative(amount.value))
 			return yield* invalid('Kingdee credit limit must be nonnegative.');
-		amountText = fixedDecimal(amount, 2);
+		amountText = fixedDecimal(amount.value, 2);
 	}
 	let daysText = '';
 	if (input.creditDays != null) {
@@ -270,13 +225,15 @@ export const writeCustomerCreditLimit = Effect.fnUntraced(function* (
 			return yield* invalid('Kingdee credit days must be an integer between 0 and 3660.');
 		daysText = String(input.creditDays);
 	}
-	return yield* executeCreditWrite(
-		ctx,
-		'credit limit write',
-		'SELECT, INSERT, UPDATE',
-		writeCreditLimitSql,
-		'@write_account nvarchar(73),@party varchar(20),@amount varchar(40),@credit_days varchar(20),@sync_org varchar(1),@raise_only varchar(1)',
-		{
+	const rows = yield* query(ctx, {
+		op: 'call',
+		procedure: { schema: 'sys', name: 'sp_executesql' },
+		transaction: 'serializable',
+		max_rows: 2,
+		arguments: {
+			stmt: writeCreditLimitSql,
+			params:
+				'@write_account nvarchar(73),@party varchar(20),@amount varchar(40),@credit_days varchar(20),@sync_org varchar(1),@raise_only varchar(1)',
 			write_account: target.account,
 			party,
 			amount: amountText,
@@ -284,7 +241,22 @@ export const writeCustomerCreditLimit = Effect.fnUntraced(function* (
 			sync_org: target.syncOrg,
 			raise_only: input.raiseOnly ? '1' : '0'
 		}
+	}).pipe(
+		Effect.mapError((cause) => {
+			// Preserve transient transport/network failures so Fuselage's outbox retries automatically on reconnect.
+			if (
+				cause._tag === 'Unavailable' ||
+				(cause._tag === 'FacilityFailure' &&
+					(cause.kind === 'upstream' || cause.kind === 'timeout' || cause.kind === 'rate_limited'))
+			)
+				return cause;
+			const text = cause instanceof Error ? cause.message : String(cause);
+			return invalid(
+				`Kingdee credit limit write failed (${text}). Verify writeAccount pin and SQL grants (GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject).`
+			);
+		})
 	);
+	return yield* parseCreditWriteRow(rows);
 });
 
 /** A credit write's answer for its record: one Kingdee refuses is that record's alone, and the others of its batch stand. */

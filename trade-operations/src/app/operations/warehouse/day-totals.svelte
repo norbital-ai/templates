@@ -1,54 +1,43 @@
 <script lang="ts">
-	// One product on one day in five figures. From today on they add up: what there is, less what goes out, plus what
-	// comes in, is what is left; and how many orders go without. On a day that has passed, the balances are Kingdee's
-	// stock and the rest is what was planned for that day, which need not be what moved.
+	// One product on one day in figures that add up: the balance before, changed by what the day moved, is the balance
+	// after. On a day that has passed they are Kingdee's books; today and after, what is planned.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal } from 'effect';
-	import { shownText, shownUnit } from '../../../lib/cover.js';
+	import type { BigDecimal } from 'effect';
+	import { shownText, shownUnit, signedText } from '../../../lib/cover.js';
+	import type { DayFigures } from '../../../lib/delivery-board.js';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 
 	let {
 		ctx,
 		unit,
-		before,
-		out,
-		in: coming,
-		after,
-		affected,
-		past = false
+		day,
+		affected
 	}: {
 		ctx: PageContext;
 		unit: string | null;
-		before: BigDecimal.BigDecimal | null;
-		out: BigDecimal.BigDecimal;
-		in: BigDecimal.BigDecimal;
-		after: BigDecimal.BigDecimal | null;
-		/** `null` while the orders are read. */
+		day: DayFigures;
+		/** On a day that has passed, the orders not fulfilled; from today on, the orders short from that day on. `null` while they are read. */
 		affected: number | null;
-		past?: boolean;
 	} = $props();
-	const told = (value: BigDecimal.BigDecimal | null) => {
-		const text = shownText(ctx, value, unit);
-		return text === null ? '—' : `${text} ${shownUnit(ctx, unit)}`;
-	};
-	const count = $derived(affected === null ? '—' : String(affected));
-	const figures = $derived(
-		past
-			? [
-					{ label: ctx.t('plan.day.before'), value: told(before) },
-					{ label: ctx.t('plan.day.after'), value: told(after) },
-					{ label: ctx.t('plan.day.planned_out'), value: told(out) },
-					{ label: ctx.t('plan.day.planned_in'), value: told(coming) },
-					{ label: ctx.t('plan.day.unfulfilled'), value: count }
-				]
+	const told = (text: string | null) => (text === null ? '—' : `${text} ${shownUnit(ctx, unit)}`);
+	const plain = (value: BigDecimal.BigDecimal | null) => told(shownText(ctx, value, unit));
+	const figures = $derived([
+		{ label: ctx.t('plan.day.before'), value: plain(day.before) },
+		...(day.kind === 'past'
+			? [{ label: ctx.t('plan.day.change'), value: told(signedText(ctx, day.change, unit)) }]
 			: [
-					{ label: ctx.t('plan.day.before'), value: told(before) },
-					{ label: ctx.t('plan.day.out'), value: told(out) },
-					{ label: ctx.t('plan.day.in'), value: told(coming) },
-					{ label: ctx.t('plan.day.after'), value: told(after) },
-					{ label: ctx.t('plan.day.affected'), value: count }
-				]
-	);
+					...(day.kind === 'today'
+						? [{ label: ctx.t('plan.day.reserved'), value: plain(day.reserved) }]
+						: []),
+					{ label: ctx.t('plan.day.out'), value: plain(day.out) },
+					{ label: ctx.t('plan.day.in'), value: plain(day.in) }
+				]),
+		{ label: ctx.t('plan.day.after'), value: plain(day.after) },
+		{
+			label: ctx.t(day.kind === 'past' ? 'plan.day.unfulfilled' : 'plan.day.affected'),
+			value: affected === null ? '—' : String(affected)
+		}
+	]);
 </script>
 
 <ReportTotals rows={[{ key: 'day', figures }]} labels={figures.map(({ label }) => label)} />

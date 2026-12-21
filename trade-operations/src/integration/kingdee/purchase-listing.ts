@@ -20,14 +20,15 @@ import {
 import {
 	kingdeePurchaseListingAccount,
 	kingdeeSettlementRules,
+	oneLedgerPerAccount,
 	type SettlementRules
 } from './configuration.js';
 import { settlementDate } from './order-batch.js';
 import {
 	checked,
+	cleanText,
 	exactId,
 	flag,
-	nullableText,
 	readNativeRows,
 	sourceDate,
 	text,
@@ -36,7 +37,6 @@ import {
 import {
 	columns,
 	currency,
-	Instant,
 	SourceRowInvalid,
 	SourceUnavailable,
 	type DatabaseContext,
@@ -217,12 +217,6 @@ WHERE 1=1${whereExtra}`
 });
 
 const invalid = (column: string, reason: string) => new SourceRowInvalid({ column, reason });
-const clean = (value: string) => value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-const cleanOrNull = (value: string | null) => {
-	if (value === null) return null;
-	const trimmed = clean(value);
-	return trimmed || null;
-};
 const optionalInt = (row: SqlRow, name: string): number | null => {
 	const value = row[name];
 	if (value === null || value === undefined) return null;
@@ -293,12 +287,12 @@ export function mapPurchaseListingEntry(
 	const received_qty = decimalOrNull(row, 'received_qty', 3);
 	if (quantity === null || received_qty === null)
 		throw invalid('FQty', 'Purchase order line requires valid quantities');
-	const rawCategory = cleanOrNull(nullableText(row, 'product_category'));
-	const rawSettle = cleanOrNull(nullableText(row, 'settlement'));
+	const rawCategory = cleanText(row, 'product_category');
+	const rawSettle = cleanText(row, 'settlement');
 	const settlement = rawSettle === '*' ? null : rawSettle;
-	const settleCode = cleanOrNull(nullableText(row, 'settlement_code'));
+	const settleCode = cleanText(row, 'settlement_code');
 	const rule = settleCode ? rules[settleCode] : undefined;
-	const rawCurrency = cleanOrNull(nullableText(row, 'currency'));
+	const rawCurrency = cleanText(row, 'currency');
 	const currencyCode = rawCurrency === 'RMB' ? 'CNY' : rawCurrency;
 	const invoiced_on = sourceDate(row, 'invoiced_on');
 	const invoiced_qty = decimalOrNull(row, 'invoiced_qty', 3);
@@ -338,13 +332,13 @@ export function mapPurchaseListingEntry(
 	return {
 		order_id,
 		entry_id,
-		order_number: cleanOrNull(nullableText(row, 'order_number')) ?? '',
+		order_number: cleanText(row, 'order_number') ?? '',
 		ordered_on,
 		supplier_id: row['supplier_id'] == null ? null : exactId(row, 'supplier_id'),
-		supplier_name: cleanOrNull(nullableText(row, 'supplier_name')),
+		supplier_name: cleanText(row, 'supplier_name'),
 		product_category: rawCategory === '*' ? null : rawCategory,
-		product_spec: cleanOrNull(nullableText(row, 'product_spec')),
-		unit: cleanOrNull(nullableText(row, 'unit')),
+		product_spec: cleanText(row, 'product_spec'),
+		unit: cleanText(row, 'unit'),
 		quantity,
 		currency: currencyCode,
 		unit_price: decimalOrNull(row, 'unit_price', 8),
@@ -372,7 +366,7 @@ export function mapPurchaseListingEntry(
 			quantity,
 			invoice_amount
 		),
-		note: cleanOrNull(nullableText(row, 'note'))
+		note: cleanText(row, 'note')
 	};
 }
 
@@ -388,7 +382,7 @@ const sourceCheckpoint = Effect.fnUntraced(function* (ctx: DatabaseContext, acco
 	const [row] = yield* readNativeRows(ctx, checkpoint, { account });
 	if (!row) return yield* invalid('POOrder', 'Purchase listing checkpoint returned no row');
 	return yield* checked(() => ({
-		observed_at: Instant(columns(row).instant('observed_at')),
+		observed_at: columns(row).instant('observed_at'),
 		/** What every month's rows rest on besides its own documents. */
 		shared: text(row, 'shared'),
 		months: Object.fromEntries(
@@ -432,19 +426,13 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 		return yield* new SourceUnavailable({
 			reason: 'Purchase listing requires a verified account identity'
 		});
-	if (!unchanged) {
-		const { sys_integration: ledgers } = yield* ctx.query({
-			sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
-		});
-		if (
-			ledgers.rows.some(
-				(row) => row.id !== instance && kingdeePurchaseListingAccount(row.configuration) === account
-			)
-		)
-			return yield* new SourceUnavailable({
-				reason: 'Enable purchase listing on one ledger per account set'
-			});
-	}
+	if (!unchanged)
+		yield* oneLedgerPerAccount(
+			ctx,
+			instance,
+			(configuration) => kingdeePurchaseListingAccount(configuration) === account,
+			'Enable purchase listing on one ledger per account set'
+		);
 	// a checkpoint another version of this read left begins it again
 	const prior = Option.getOrNull(Schema.decodeUnknownOption(Cursor)(cursor));
 	if (prior && prior.account !== account)
@@ -494,7 +482,7 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 	const { entries, notice } = yield* checked(() => {
 		const invoicesByLine = new Map<string, Set<string>>();
 		for (const row of rawInvoices) {
-			const no = cleanOrNull(nullableText(row, 'invoice_number'));
+			const no = cleanText(row, 'invoice_number');
 			if (!no) continue;
 			const key = `${exactId(row, 'order_id')}/${exactId(row, 'entry_id')}`;
 			const set = invoicesByLine.get(key);

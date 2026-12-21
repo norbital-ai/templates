@@ -73,7 +73,7 @@ const amounts = [
 ] as const;
 
 /** The settings, every unaudited DO of a customer under credit control, what those customers owe, and the DOs watched. */
-export const releaseSnapshot = (kept: keyof typeof limits) => {
+const releaseSnapshot = (kept: keyof typeof limits) => {
 	const { customer, from, managed, currency, limit } = limits[kept];
 	const unaudited = `b.FTranType=21 AND b.FStatus=0 AND b.FCancellation=0 AND b.FROB<>-1`;
 	const judged = `SELECT DISTINCT ${customer} AS FItemID FROM ${from} WHERE ${managed}

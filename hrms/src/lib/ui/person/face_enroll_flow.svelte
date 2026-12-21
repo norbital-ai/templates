@@ -493,7 +493,7 @@
 								stroke-dasharray="100"
 								stroke-dashoffset={100 - (100 * progress.filled) / progress.total}
 								transform="rotate(-90 50 50)"
-								class="text-success transition-[stroke-dashoffset] duration-300 ease-out"
+								class="text-success transition-[stroke-dashoffset] duration-200 ease-out motion-reduce:transition-none"
 							/>
 						{/if}
 						{#if markers !== null}

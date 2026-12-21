@@ -13,13 +13,3 @@ export const profilePhoto = (profile: {
 	profile.face_enrollment_status !== 'NONE'
 		? profile.face_photo
 		: null;
-
-/** Up to two initials of a name, for an avatar without a photo. */
-export const nameInitials = (name: string): string =>
-	name
-		.split(/\s+/)
-		.filter((word) => word.length > 0)
-		.slice(0, 2)
-		.map((word) => word[0] ?? '')
-		.join('')
-		.toUpperCase();

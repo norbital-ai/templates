@@ -1,11 +1,19 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { BigDecimal } from 'effect';
-import { boardDays, sumDay, type BoardItem } from '../src/lib/delivery-board.js';
+import {
+	balanceOn,
+	boardDays,
+	changeOn,
+	dayFigures,
+	sumDay,
+	type BoardItem,
+	type Books
+} from '../src/lib/delivery-board.js';
 import { risksOf } from '../src/lib/delivery-risks.js';
 import type { PastLine } from '../src/lib/past-orders.js';
-import { leftBy, project, type OpenLine } from '../src/lib/projection.js';
-import { formatQty } from '../src/lib/quantities.js';
+import { project, type OpenLine } from '../src/lib/projection.js';
+import { addDays, formatQty } from '../src/lib/quantities.js';
 import { fixtureId } from './test-runtime.js';
 
 const TODAY = PlainDate.make('2027-01-06');
@@ -107,51 +115,123 @@ test('every order stands on its own day, past or ahead, with what came of it or 
 	expect(
 		[...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, items]) => [day, told(items)])
 	).toEqual([
-		['2027-01-02', ['bought-late +9 late']],
 		['2027-01-04', ['done -30 done', 'late -7 late']],
 		['2027-01-05', ['came +20 done', 'dropped -9 closed']],
-		// an order that names no day counts today
-		['2027-01-06', ['undated -5 incomplete']],
+		// an order that names no day counts today; one whose day has passed and is still open is today's to put right
+		['2027-01-06', ['undated -5 incomplete', 'late -7 late', 'bought-late +9 late']],
 		// a delivery takes from the balance on its day only what was not reserved for it
 		['2027-01-20', ['kept -0 planned', 'too-much -500 short', 'bought +150 planned']],
 		['2027-01-21', ['waiting -1 short']]
 	]);
-	// every open order once, and marked wherever it is at risk
-	const shown = [...days.values()]
-		.flat()
-		.filter(({ id }) => lines.some((line) => line.lineId === id));
-	expect(
-		shown
-			.map(({ orderNumber }) => orderNumber)
-			.filter((name) => name !== 'late')
-			.sort()
-	).toEqual(lines.flatMap(({ lineId }) => (lineId === 'late' ? [] : [lineId])).sort());
+	// from today on every open order once, and marked wherever it is at risk
+	const shown = [...days].flatMap(([day, items]) => (day >= TODAY ? items : []));
+	expect(shown.map(({ orderNumber }) => orderNumber).sort()).toEqual(
+		lines.map(({ lineId }) => lineId).sort()
+	);
 	for (const item of shown)
 		expect(item.state === 'planned', item.orderNumber).toBe(!risks.has(item.id));
 });
 
-test('a day sums to its orders, what goes out and comes in, and how the worst of them stands', () => {
+test('a day sums to its orders and how the worst of them stands', () => {
 	const sum = (day: string) => {
 		const of = sumDay(days.get(PlainDate.unsafe(day)));
-		return of && [of.orders, formatQty(of.out), formatQty(of.in), of.state];
+		return of && [of.orders, of.state];
 	};
-	expect(sum('2027-01-04')).toEqual([2, '37', '0', 'late']);
-	expect(sum('2027-01-05')).toEqual([2, '9', '20', 'closed']);
-	expect(sum('2027-01-20')).toEqual([3, '500', '150', 'short']);
+	expect(sum('2027-01-04')).toEqual([2, 'late']);
+	expect(sum('2027-01-05')).toEqual([2, 'closed']);
+	expect(sum('2027-01-20')).toEqual([3, 'short']);
 	expect(sum('2027-01-07')).toBeNull();
 	// one order with the product on two lines is one order
 	const [line] = days.get(PlainDate.unsafe('2027-01-21')) ?? [];
 	expect(line && sumDay([line, { ...line, id: 'second' }])).toMatchObject({ orders: 1 });
 });
 
-test('from today on, each day leaves what the day before left, less what goes out, plus what comes in', () => {
-	// today starts from the stock that is not reserved
-	let left = BigDecimal.subtract(projection.stock, projection.reserved);
-	expect(projection.steps.length).toBeGreaterThan(2);
-	for (const { day } of projection.steps) {
-		const of = sumDay(days.get(day));
-		if (of) left = BigDecimal.sum(BigDecimal.subtract(left, of.out), of.in);
-		const step = leftBy(projection, day);
-		expect(step && formatQty(left), day).toBe(step && formatQty(step));
+const closing = (on_date: string, closing_on_hand: string) => ({
+	region_key: 'group:SH',
+	on_date: PlainDate.unsafe(on_date),
+	closing_on_hand,
+	unit: 'kg'
+});
+// Kingdee's books: 150 at the start, 30 went out on the 4th and 20 came in on the 5th; 40 more left today, so 100 now
+const books: Books = {
+	projection,
+	history: [
+		closing('2027-01-01', '150'),
+		closing('2027-01-04', '120'),
+		closing('2027-01-05', '140')
+	],
+	unit: 'kg',
+	knownThrough: PlainDate.unsafe('2027-01-05')
+};
+const shown = (value: BigDecimal.BigDecimal | null) => value && formatQty(value);
+
+test('every day, past or ahead, leaves what the day before left, changed by what the day moved', () => {
+	const span = Array.from({ length: 24 }, (_, index) =>
+		addDays(PlainDate.unsafe('2027-01-02'), index)
+	);
+	for (const day of span) {
+		const before = balanceOn(books, TODAY, addDays(day, -1));
+		const change = changeOn(books, TODAY, day);
+		expect(before && change && shown(BigDecimal.sum(before, change)), day).toBe(
+			shown(balanceOn(books, TODAY, day))
+		);
 	}
+	// before today the change is what Kingdee moved
+	expect(
+		['2027-01-04', '2027-01-05'].map((day) => shown(changeOn(books, TODAY, PlainDate.unsafe(day))))
+	).toEqual(['-30', '20']);
+});
+
+test('after today, what a day changes is what its orders move', () => {
+	expect(projection.steps.length).toBeGreaterThan(2);
+	for (const { day } of projection.steps.filter((step) => step.day > TODAY)) {
+		const moved = (days.get(day) ?? []).reduce(
+			(sum, { side, quantity }) =>
+				quantity === null
+					? sum
+					: side === 'in'
+						? BigDecimal.sum(sum, quantity)
+						: BigDecimal.subtract(sum, quantity),
+			BigDecimal.fromBigInt(0n)
+		);
+		expect(shown(changeOn(books, TODAY, day)), day).toBe(shown(moved));
+	}
+});
+
+test("a day's figures add up: today sets aside what is reserved, and what left since yesterday has gone out", () => {
+	const today = dayFigures(books, TODAY, TODAY);
+	expect(today.kind).toBe('today');
+	if (today.kind !== 'today') return;
+	// yesterday ended with 140; 40 left since, the undated 5 go today, and 60 are kept for the 20th
+	expect([today.before, today.reserved, today.out, today.in, today.after].map(shown)).toEqual([
+		'140',
+		'60',
+		'45',
+		'0',
+		'35'
+	]);
+	const past = dayFigures(books, TODAY, PlainDate.unsafe('2027-01-04'));
+	expect(past.kind === 'past' && [past.before, past.change, past.after].map(shown)).toEqual([
+		'150',
+		'-30',
+		'120'
+	]);
+	const ahead = dayFigures(books, TODAY, PlainDate.unsafe('2027-01-20'));
+	expect(
+		ahead.kind === 'ahead' && [ahead.before, ahead.out, ahead.in, ahead.after].map(shown)
+	).toEqual(['35', '500', '150', '-315']);
+});
+
+test('a kept day with no record held nothing; before the books were kept nothing is known', () => {
+	const none: Books = { ...books, history: [] };
+	expect(shown(balanceOn(none, TODAY, PlainDate.unsafe('2027-01-03')))).toBe('0');
+	expect(balanceOn(none, TODAY, PlainDate.unsafe('2026-09-01'))).toBeNull();
+	// a day the books were not read through yet
+	expect(
+		balanceOn(
+			{ ...books, knownThrough: PlainDate.unsafe('2027-01-03') },
+			TODAY,
+			PlainDate.unsafe('2027-01-05')
+		)
+	).toBeNull();
 });

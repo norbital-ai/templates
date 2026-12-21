@@ -11,24 +11,23 @@ import type { FacilityFailure, ReadFailed, Unavailable } from '@norbital-ai/fuse
 import {
 	Instant as FuselageInstant,
 	PlainDate as FuselagePlainDate,
-	input_schema,
 	sha256_hex,
 	type CurrencyCode,
 	type Health,
-	type Id,
 	type InstanceId,
 	type DatabaseRequest,
 	type DatabaseResult,
 	type Json
 } from '@norbital-ai/fuselage';
+import { numeric } from '../../lib/commercial.js';
 import type { SourceProjection as Projection } from './sql.js';
 import {
+	relations,
 	sourceCeiling,
 	sourceCheckpoint,
 	sourceFingerprint,
 	sourcePage,
-	sourceMarkers,
-	WRONG_ACCOUNT
+	sourceMarkers
 } from './sql.js';
 import { bindings, normalizeSourceRow } from './source-bindings.js';
 const PHONE_RE = /^\+?[0-9][0-9 ()\-.]{2,}$/;
@@ -73,6 +72,13 @@ export function currency(code: string): CurrencyCode {
 }
 const isCurrency = (code: string): code is CurrencyCode =>
 	/^[A-Z]{3}$/.test(code) && Intl.supportedValuesOf('currency').includes(code);
+/** A decimal as plain text with every digit of its scale, as Kingdee's decimal columns take it. */
+export const formatDecimal = (value: BigDecimal.BigDecimal) =>
+	new Intl.NumberFormat('en', {
+		useGrouping: false,
+		minimumFractionDigits: Math.max(0, value.scale),
+		maximumFractionDigits: Math.max(0, value.scale)
+	}).format(numeric(BigDecimal.format(value)));
 /** A calendar day `YYYY-MM-DD`; anything else throws. */
 export function PlainDate(text: string): FuselagePlainDate {
 	if (
@@ -200,21 +206,12 @@ export function columns(row: SqlRow) {
 	};
 	const same = <S>(value: S) => value;
 	return {
-		id: <C extends string>(name: string, _model: C) =>
-			reader(
-				Schema.declare<Id<C>>((input): input is Id<C> =>
-					Schema.is(input_schema({ kind: 'ref', to: _model }))(input)
-				),
-				same,
-				'an id'
-			)(name),
 		text: reader(Schema.String, same, 'text'),
 		bool: reader(Schema.Boolean, same, 'a bit'),
 		decimal: reader(Precise, BigDecimal.fromStringUnsafe, 'decimal'),
 		/** A decimal column as the exact text a decimal field stores. */
 		decimalText: reader(Precise, same, 'decimal'),
 		currency: reader(Schema.String, currency, 'a currency'),
-		date: reader(Schema.String, PlainDate, 'a date'),
 		instant: reader(Schema.String, Instant, 'an instant'),
 		one: <const V extends readonly string[]>(name: string, values: V): V[number] => {
 			const found = values.find((option) => option === row[name]);
@@ -228,6 +225,26 @@ export function columns(row: SqlRow) {
 	};
 }
 
+const Ceiling = {
+	database_guid: Schema.String,
+	recovery_fork_guid: Schema.String,
+	maximum: Rowversion,
+	observed_at: Schema.String
+};
+const ceilingOf = Effect.fnUntraced(function* (current: {
+	readonly database_guid: string;
+	readonly recovery_fork_guid: string;
+	readonly maximum: string;
+	readonly observed_at: string;
+}) {
+	if (!Number.isFinite(Date.parse(current.observed_at)))
+		return yield* new SourceUnavailable({ reason: 'The SQL Server clock is unavailable' });
+	return {
+		account: `${current.database_guid}/${current.recovery_fork_guid}`.toLowerCase(),
+		maximum: current.maximum.toLowerCase(),
+		now: current.observed_at
+	};
+});
 export const sourceState = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
 	projection: Projection
@@ -236,10 +253,7 @@ export const sourceState = Effect.fnUntraced(function* (
 	const checkpoint = yield* sourceCheckpoint(ctx, projection);
 	const current = yield* Schema.decodeUnknownEffect(
 		Schema.Struct({
-			database_guid: Schema.String,
-			recovery_fork_guid: Schema.String,
-			maximum: Rowversion,
-			observed_at: Schema.String,
+			...Ceiling,
 			metadata: Schema.fromJsonString(
 				Schema.Array(
 					Schema.Struct({
@@ -257,11 +271,7 @@ export const sourceState = Effect.fnUntraced(function* (
 	);
 	const { metadata } = current;
 	const declared = sourceMarkers(projection);
-	const relations = [
-		{ alias: projection.alias ?? 'source', table: projection.table },
-		...(projection.joins ?? [])
-	];
-	const expected = relations.flatMap((relation) => {
+	const expected = relations(projection).flatMap((relation) => {
 		const markers = declared.filter((marker) => marker.tableAlias === relation.alias);
 		return (markers.length === 0 ? [null] : markers).map((marker) => ({
 			alias: relation.alias,
@@ -283,35 +293,21 @@ export const sourceState = Effect.fnUntraced(function* (
 		return yield* new SourceUnavailable({
 			reason: 'A declared Kingdee table or native rowversion column is unavailable'
 		});
-	if (!Number.isFinite(Date.parse(current.observed_at)))
-		return yield* new SourceUnavailable({ reason: 'The SQL Server clock is unavailable' });
 	return {
-		account: `${current.database_guid}/${current.recovery_fork_guid}`.toLowerCase(),
+		...(yield* ceilingOf(current)),
 		source: sha256_hex(
 			JSON.stringify([current.database_guid, current.recovery_fork_guid, metadata, projection])
-		),
-		maximum: current.maximum.toLowerCase(),
-		now: current.observed_at
+		)
 	};
 });
 /** The account and ceiling without the marker schema; `source` stays the one last verified. */
 const sourceCeilingState = Effect.fnUntraced(function* (ctx: DatabaseContext) {
 	const [row] = yield* sourceCeiling(ctx);
-	const current = yield* Schema.decodeUnknownEffect(
-		Schema.Struct({
-			database_guid: Schema.String,
-			recovery_fork_guid: Schema.String,
-			maximum: Rowversion,
-			observed_at: Schema.String
-		})
-	)(row).pipe(Effect.mapError((cause) => new SourceUnavailable({ reason: String(cause) })));
-	if (!Number.isFinite(Date.parse(current.observed_at)))
-		return yield* new SourceUnavailable({ reason: 'The SQL Server clock is unavailable' });
-	return {
-		account: `${current.database_guid}/${current.recovery_fork_guid}`.toLowerCase(),
-		maximum: current.maximum.toLowerCase(),
-		now: current.observed_at
-	};
+	return yield* ceilingOf(
+		yield* Schema.decodeUnknownEffect(Schema.Struct(Ceiling))(row).pipe(
+			Effect.mapError((cause) => new SourceUnavailable({ reason: String(cause) }))
+		)
+	);
 });
 export type SourcePage<R> = {
 	readonly rows: readonly (R & { readonly $id: string; readonly $version?: string })[];
@@ -346,9 +342,7 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 		};
 	},
 	build: (row: SqlRow, observedAt: string) => R,
-	reconcile?: Reconciler<M>,
-	account?: string,
-	readLimit: 100 | 1000 = 1000
+	reconcile?: Reconciler<M>
 ): Effect.fn.Return<
 	SourcePage<R | M>,
 	| ReadFailed
@@ -373,7 +367,7 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 	// unchanged listing answers with no rows and the same cursor, so neither the link nor the workspace does more
 	let listing: string | undefined;
 	if (!versioned && (prior === null || prior.continuation === null)) {
-		const [row] = yield* sourceFingerprint(ctx, projection, account);
+		const [row] = yield* sourceFingerprint(ctx, projection);
 		const now = yield* Schema.decodeUnknownEffect(
 			Schema.Struct({
 				database_guid: Schema.String,
@@ -411,10 +405,6 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 		recent && prior !== null
 			? { ...ceiling, source: prior.source }
 			: yield* sourceState(ctx, projection);
-	if (account !== undefined && current.account !== account)
-		return yield* new SourceUnavailable({
-			reason: WRONG_ACCOUNT
-		});
 	let state: Cursor = {
 		...(prior ?? {
 			protocol: 'rowversion-v1',
@@ -506,16 +496,14 @@ export const readSource = Effect.fnUntraced(function* <R extends object, M exten
 		position.upper === state.bookmark
 	)
 		return { rows: [], cursor: state, more: false, health };
-	// Keep one lookahead key. Wider projections have a smaller CPU and response budget per page.
-	const pageSize = readLimit - 1;
+	// A page reads 1,000 rows and keeps one lookahead key.
+	const pageSize = 999;
 	const result = yield* sourcePage(ctx, projection, {
-		limit: readLimit,
 		after: position.after,
-		window: position.mode === 'changes' ? { from: state.bookmark, to: position.upper } : undefined,
-		account
+		window: position.mode === 'changes' ? { from: state.bookmark, to: position.upper } : undefined
 	});
 	const binding = EffectRecord.keys(bindings).find((name) => bindings[name] === projection);
-	if (result.length > readLimit)
+	if (result.length > pageSize + 1)
 		return yield* new SourceRowInvalid({
 			column: '$result',
 			reason: 'The source page exceeded its row bound'

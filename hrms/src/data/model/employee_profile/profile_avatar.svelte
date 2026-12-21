@@ -2,8 +2,8 @@
 	/** A person's avatar: their enrolled face photo (`profilePhoto`), else their initials. */
 	import type { FileRef } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { initials } from '@norbital-ai/ui';
 	import { Frame } from '@norbital-ai/ui/layout';
-	import { nameInitials } from './profile_photo.js';
 
 	let {
 		ctx,
@@ -19,6 +19,8 @@
 	} = $props();
 
 	const SIZES = { sm: 'size-7 text-micro', md: 'size-9 text-xs' } as const;
+	const photoUrl = $derived(photo !== null ? ctx.file_url(photo, { preview: 64 }) : null);
+	let failedUrl = $state<string | null>(null);
 </script>
 
 <Frame
@@ -28,9 +30,16 @@
 		size
 	]} shrink-0 overflow-hidden rounded-full border bg-muted font-medium text-muted-foreground"
 >
-	{#if photo !== null}
-		<img src={ctx.file_url(photo, { preview: 64 })} alt={name} class="size-full object-cover" />
+	{#if photoUrl !== null && failedUrl !== photoUrl}
+		<img
+			src={photoUrl}
+			alt={name}
+			class="size-full object-cover"
+			onerror={() => {
+				failedUrl = photoUrl;
+			}}
+		/>
 	{:else}
-		<span aria-label={name}>{nameInitials(name)}</span>
+		<span aria-label={name}>{initials(name)}</span>
 	{/if}
 </Frame>

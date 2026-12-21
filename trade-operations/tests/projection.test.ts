@@ -145,9 +145,9 @@ test('before today the stock is what Kingdee recorded, and the projection starts
 		});
 		return found && formatQty(found);
 	};
-	// a balance stands until the next one, region by region; before the first there is none
+	// a balance stands until the next one, region by region; on a kept day before the first, nothing was held
 	expect(['2027-01-01', '2027-01-02', '2027-01-04', '2027-01-05'].map(held)).toEqual([
-		null,
+		'0',
 		'130',
 		'150',
 		'120'

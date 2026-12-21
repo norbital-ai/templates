@@ -35,7 +35,7 @@
 	import AgingName from '../../../lib/ui/aging-name.svelte';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
-	import { downloadXlsx } from '../../../lib/xlsx.js';
+	import { exportAction } from '../../../lib/xlsx.js';
 	import ReportScope from './report-scope.svelte';
 
 	let {
@@ -252,15 +252,13 @@
 			description: about,
 			new: false,
 			export: true,
-			actions: accounts?.length
-				? [
-						{
-							icon: 'lucide:file-spreadsheet',
-							name: ctx.t('reports.export_all'),
-							run: () => downloadXlsx(`accounts-${direction}`, on, accountColumns, accounts)
-						}
-					]
-				: []
+			actions: exportAction(
+				ctx.t('reports.export_all'),
+				`accounts-${direction}`,
+				on,
+				accountColumns,
+				accounts
+			)
 		}}
 		{empty}
 	/>
@@ -286,16 +284,13 @@
 			description: about,
 			new: false,
 			export: true,
-			actions: shownEntries.length
-				? [
-						{
-							icon: 'lucide:file-spreadsheet',
-							name: ctx.t('reports.export_all'),
-							run: () =>
-								downloadXlsx(`account-entries-${direction}`, on, entryColumns, shownEntries)
-						}
-					]
-				: []
+			actions: exportAction(
+				ctx.t('reports.export_all'),
+				`account-entries-${direction}`,
+				on,
+				entryColumns,
+				shownEntries
+			)
 		}}
 		{empty}
 	/>

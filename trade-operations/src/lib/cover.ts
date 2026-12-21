@@ -73,6 +73,17 @@ export const shownText = (
 		? null
 		: format({ kind: 'decimal', scale: 3 }, shown, { locale: ctx.locale });
 };
+/** A change with its sign: −2, +5, or 0. */
+export const signedText = (
+	ctx: Pick<PageContext, 'locale'>,
+	value: BigDecimal.BigDecimal | null,
+	unit: string | null
+) => {
+	if (value === null) return null;
+	const text = shownText(ctx, BigDecimal.abs(value), unit);
+	const sign = BigDecimal.isNegative(value) ? '−' : BigDecimal.isPositive(value) ? '+' : '';
+	return text === null ? null : `${sign}${text}`;
+};
 export const shownUnit = (ctx: Pick<PageContext, 'locale'>, unit: string | null) =>
 	displayUnit(unit, ctx.locale) || unit || '';
 

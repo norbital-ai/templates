@@ -2,14 +2,14 @@
 	import type { Id, PlainDate } from '@norbital-ai/fuselage';
 	import type { Value } from '@norbital-ai/ui';
 
-	export type DraftGroup = {
+	type DraftGroup = {
 		readonly id: Id<'order_groups'>;
 		sequence: number;
 		label: string | null;
 		estimated_delivery_date: PlainDate;
 	};
 
-	export type DraftLine = {
+	type DraftLine = {
 		readonly key: string;
 		groupId: Id<'order_groups'>;
 		product: Id<'products'> | null;
@@ -26,7 +26,7 @@
 </script>
 
 <script lang="ts">
-	import { untrack, type Snippet } from 'svelte';
+	import type { Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { id_of, new_id, PlainDate as PlainDateCodec } from '@norbital-ai/fuselage';
 	import { BigDecimal, Effect, Schema } from 'effect';
@@ -45,6 +45,7 @@
 		type FormState,
 		type Row
 	} from '@norbital-ai/ui';
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
 	import { addDays } from '../../../lib/quantities.js';
@@ -59,7 +60,6 @@
 		mode,
 		order_id,
 		commercial,
-		locked,
 		changeable,
 		can_delete_line,
 		figure,
@@ -75,7 +75,6 @@
 		mode: 'create' | 'edit' | 'view';
 		order_id: Id<'orders'> | null;
 		commercial: boolean;
-		locked: boolean;
 		/** Not archived, and not ended in Kingdee. */
 		changeable: boolean;
 		can_delete_line: (line: Row) => boolean;
@@ -94,7 +93,6 @@
 	} = $props();
 
 	const day = ctx.clock('day');
-	const today = $derived(day.today);
 	const isSales = $derived(form.get('direction') !== 'purchasing');
 	const currency = $derived(
 		typeof form.get('currency') === 'string' && form.get('currency') !== ''
@@ -110,7 +108,7 @@
 							? { output: 'logistics' as const }
 							: {}),
 						where: { order: { eq: order_id } },
-						fields: ['order', 'sequence', 'label', 'estimated_delivery_date', 'notes', 'revision'],
+						fields: ['sequence', 'label', 'estimated_delivery_date', 'revision'],
 						order_by: [{ estimated_delivery_date: 'asc' }, { sequence: 'asc' }],
 						limit: 200
 					}
@@ -125,10 +123,8 @@
 								order_lines: {
 									where: { order: { eq: order_id } },
 									fields: [
-										'order',
 										'group',
 										'product',
-										'product_code',
 										'product_name',
 										'unit',
 										'quantity',
@@ -153,10 +149,8 @@
 									output: 'logistics' as const,
 									where: { order: { eq: order_id } },
 									fields: [
-										'order',
 										'group',
 										'product',
-										'product_code',
 										'product_name',
 										'unit',
 										'quantity',
@@ -179,9 +173,12 @@
 			(read) => read !== null && read.current === undefined && read.error === undefined
 		)
 	);
-	$effect(() => {
-		if (!reading) on_read();
-	});
+	watch(
+		() => reading,
+		(busy) => {
+			if (!busy) on_read();
+		}
+	);
 	const savedGroups = $derived(storedGroupsRead?.current?.order_groups.rows ?? []);
 	const savedLines = $derived(storedLinesRead?.current?.order_lines.rows ?? []);
 
@@ -195,26 +192,24 @@
 	let draftGroups = $state<DraftGroup[]>(mode === 'create' ? [firstBatch()] : []);
 	let draftLines = $state<DraftLine[]>([]);
 	let expandedIds = $state<Record<string, boolean>>({});
-	let draftProductsMap = $state<Record<string, { unit: string | null; tax_rate: string | null }>>(
-		{}
-	);
+	let draftUnits = $state<Record<string, string | null>>({});
 	let duplicateDateError = $state<string | null>(null);
 	/** Save was refused for a batch with nothing in it: each such batch says so. */
 	let emptyShown = $state(false);
 
 	// Entering a new order starts with one batch; a created order's batches and lines are stored, not typed, from then on.
-	let lastMode = mode;
-	$effect(() => {
-		if (mode === lastMode) return;
-		if (mode === 'create' || lastMode === 'create') {
-			draftGroups = mode === 'create' ? [firstBatch()] : [];
+	watch(
+		() => mode,
+		(next, was) => {
+			if (next === was || (next !== 'create' && was !== 'create')) return;
+			draftGroups = next === 'create' ? [firstBatch()] : [];
 			draftLines = [];
 			expandedIds = {};
 			duplicateDateError = null;
 			emptyShown = false;
-		}
-		lastMode = mode;
-	});
+		},
+		{ lazy: true }
+	);
 
 	// ── Edit mode: what the form's own Save will change on the stored batches and lines ──
 	type SavedLine = (typeof savedLines)[number];
@@ -240,14 +235,15 @@
 		Readonly<Record<string, { readonly from: Row; readonly date: PlainDate }>>
 	>({});
 	let removedGroups = $state.raw<readonly string[]>([]);
-	const editing = $derived(mode === 'edit' && !locked);
+	const editing = $derived(mode === 'edit');
 	const lineInput = $derived(editing ? form.spec.children?.['lines'] : undefined);
 	const groupInput = $derived(editing ? form.spec.children?.['groups'] : undefined);
 	const canEditLine = (field: LineField) =>
 		changeable && lineInput?.update?.columns.includes(field) === true;
-	const same = (a: Value | undefined, b: Value | undefined) =>
-		(a === null || a === undefined ? '' : String(a)) ===
-		(b === null || b === undefined ? '' : String(b));
+	/** A cell as typed text: blank for none. */
+	const text = (value: Value | undefined) =>
+		value === null || value === undefined ? '' : String(value);
+	const same = (a: Value | undefined, b: Value | undefined) => text(a) === text(b);
 	/** A stored line as the save will leave it; what its save prices is unknown until then. */
 	const shownLine = (line: SavedLine): Row => {
 		const draft = lineDrafts[line.id];
@@ -354,8 +350,6 @@
 		null;
 	/** A draft the form restored brings back what it had queued for the batches and lines. */
 	function restoreDrafts() {
-		const text = (value: Value | undefined) =>
-			value === null || value === undefined ? '' : String(value);
 		for (const operation of form.children['groups'] ?? []) {
 			if (operation.action === 'delete') {
 				removedGroups = [...removedGroups, operation.id];
@@ -415,56 +409,62 @@
 		}
 	}
 	let restored = false;
-	$effect(() => {
-		if (!editing) restored = false;
-		if (!editing || !storedGroupsRead?.current || !storedLinesRead?.current) return;
-		const lines = lineOperations;
-		const groups = groupOperations;
-		untrack(() => {
+	watch(
+		() =>
+			editing && storedGroupsRead?.current && storedLinesRead?.current
+				? { lines: lineOperations, groups: groupOperations }
+				: null,
+		(queued) => {
+			if (!queued) {
+				if (!editing) restored = false;
+				return;
+			}
 			if (!restored) {
 				restored = true;
 				restoreDrafts();
 				return;
 			}
-			if (lineInput) form.queue_children('lines', lines);
-			if (groupInput) form.queue_children('groups', groups);
-		});
-	});
-	$effect(() => {
-		const owner = form;
-		const clear = () => {
-			lineDrafts = {};
-			dateDrafts = {};
-			removedGroups = [];
-			duplicateDateError = null;
-			emptyShown = false;
-			if (mode === 'create') return;
-			draftGroups = [];
-			draftLines = [];
-		};
-		const stops = [
-			owner.on_reset(clear),
-			owner.before_outcome((outcome) => {
-				if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') clear();
-			}),
-			owner.before_submit(() =>
-				Effect.sync(() => {
-					const blank = emptied();
-					emptyShown = blank.length > 0;
-					for (const id of blank) expandedIds = { ...expandedIds, [id]: true };
-					return (
-						blank.length === 0 &&
-						(mode === 'create' ||
-							(!savedLines.some((line) => required.some((field) => incomplete(line, field))) &&
-								!draftLines.some((line) => line.product === null || line.quantity.trim() === '')))
-					);
-				})
-			)
-		];
-		return () => {
-			for (const stop of stops) stop();
-		};
-	});
+			if (lineInput) form.queue_children('lines', queued.lines);
+			if (groupInput) form.queue_children('groups', queued.groups);
+		}
+	);
+	watch(
+		() => form,
+		(owner) => {
+			const clear = () => {
+				lineDrafts = {};
+				dateDrafts = {};
+				removedGroups = [];
+				duplicateDateError = null;
+				emptyShown = false;
+				if (mode === 'create') return;
+				draftGroups = [];
+				draftLines = [];
+			};
+			const stops = [
+				owner.on_reset(clear),
+				owner.before_outcome((outcome) => {
+					if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') clear();
+				}),
+				owner.before_submit(() =>
+					Effect.sync(() => {
+						const blank = emptied();
+						emptyShown = blank.length > 0;
+						for (const id of blank) expandedIds = { ...expandedIds, [id]: true };
+						return (
+							blank.length === 0 &&
+							(mode === 'create' ||
+								(!savedLines.some((line) => required.some((field) => incomplete(line, field))) &&
+									!draftLines.some((line) => line.product === null || line.quantity.trim() === '')))
+						);
+					})
+				)
+			];
+			return () => {
+				for (const stop of stops) stop();
+			};
+		}
+	);
 
 	// Resolve product units/tax rates for unsaved draft lines in Create mode.
 	const draftProductIds = $derived([
@@ -481,27 +481,30 @@
 				})
 			: null
 	);
-	$effect(() => {
-		const rows = draftProductsRead?.current?.products.rows;
-		if (!rows) return;
-		const next: Record<string, { unit: string | null; tax_rate: string | null }> = {};
-		for (const p of rows) next[p.id] = { unit: p.unit, tax_rate: p.tax_rate };
-		draftProductsMap = next;
-		// Default tax rate on newly selected products without overwriting user-entered values.
-		for (const line of draftLines) {
-			if (!line.product || line.tax_rate !== '') continue;
-			const found = rows.find((p) => p.id === line.product);
-			if (found?.tax_rate != null) {
-				line.tax_rate = plainDecimal(BigDecimal.fromStringUnsafe(String(found.tax_rate)));
-			}
-			if (isSales && line.unit_price === '' && found?.unit_price != null) {
-				line.unit_price = String(found.unit_price);
+	watch(
+		[
+			() => draftProductsRead?.current?.products.rows,
+			() => isSales,
+			() => draftLines.map((line) => [line.product, line.tax_rate, line.unit_price])
+		],
+		([rows, sales]) => {
+			if (!rows) return;
+			draftUnits = Object.fromEntries(rows.map((p) => [p.id, p.unit]));
+			// Default tax rate on newly selected products without overwriting user-entered values.
+			for (const line of draftLines) {
+				if (!line.product || line.tax_rate !== '') continue;
+				const found = rows.find((p) => p.id === line.product);
+				if (found?.tax_rate != null) {
+					line.tax_rate = plainDecimal(BigDecimal.fromStringUnsafe(String(found.tax_rate)));
+				}
+				if (sales && line.unit_price === '' && found?.unit_price != null) {
+					line.unit_price = String(found.unit_price);
+				}
 			}
 		}
-	});
+	);
 
 	// Keep latest batch date reported upward for `<Form derive={{ estimated_delivery_date }}>` and edit hint.
-
 	const latestBatchDate = $derived.by<PlainDate | null>(() => {
 		const dates =
 			mode === 'create'
@@ -510,9 +513,10 @@
 		if (dates.length === 0) return null;
 		return [...dates].sort().at(-1) ?? null;
 	});
-	$effect(() => {
-		on_latest_date(latestBatchDate);
-	});
+	watch(
+		() => latestBatchDate,
+		(date) => on_latest_date(date)
+	);
 
 	const written = $derived.by((): OrderNow['written'] => {
 		if (!isSales || (mode !== 'create' && !editing) || reading) return null;
@@ -545,9 +549,10 @@
 			]
 		};
 	});
-	$effect(() => {
-		on_written(written);
-	});
+	watch(
+		() => written,
+		(next) => on_written(next)
+	);
 
 	/** What a line being typed writes: blanks are left out. */
 	function lineValues(line: DraftLine) {
@@ -605,15 +610,14 @@
 		});
 		return { groups: groupCreates, lines: lineCreates };
 	});
-	$effect(() => {
-		if (mode !== 'create') return;
-		const { groups, lines } = draftWrites;
-		// the form reads a value it is given: tracked, this would answer its own write for ever
-		untrack(() => {
-			form.set('groups', groups);
-			form.set('lines', lines);
-		});
-	});
+	watch(
+		() => (mode === 'create' ? draftWrites : null),
+		(writes) => {
+			if (!writes) return;
+			form.set('groups', writes.groups);
+			form.set('lines', writes.lines);
+		}
+	);
 
 	// ── What the batch controls change: only what is typed here ──
 	const shownGroups = $derived(savedGroups.filter((g) => !removedGroups.includes(g.id)));
@@ -624,7 +628,7 @@
 	const nextFreeDate = (): PlainDate => {
 		const taken = new Set<string>(takenDates.map((entry) => entry.date));
 		const last = [...takenDates.map((entry) => entry.date)].sort().at(-1);
-		let candidate = last && last >= today ? addDays(last, 7) : today;
+		let candidate = last && last >= day.today ? addDays(last, 7) : day.today;
 		while (taken.has(candidate)) candidate = addDays(candidate, 1);
 		return candidate;
 	};
@@ -812,7 +816,7 @@
 				<Icon name={open ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="size-4" />
 				{batchTitle(shown.label, shown.index)}
 			</button>
-			{#if shown.date < today && shown.stored.some(isOpen)}
+			{#if shown.date < day.today && shown.stored.some(isOpen)}
 				<Badge variant="destructive">{ctx.t('orders.groups.late')}</Badge>
 			{:else if stock && shown.stored.length > 0 && !shown.stored.some(isOpen)}
 				<Badge variant="success">{ctx.t('component.order_balance_complete')}</Badge>
@@ -1077,7 +1081,7 @@
 					</tr>
 				{/each}
 				{#each drafted as line (line.key)}
-					{@const unit = line.product ? (draftProductsMap[line.product]?.unit ?? null) : null}
+					{@const unit = line.product ? (draftUnits[line.product] ?? null) : null}
 					{@const now: Row = {
 						id: line.key,
 						product: line.product,
@@ -1112,9 +1116,7 @@
 									dense
 									disabled={form.pending}
 									aria_label={ctx.t('models.order_lines.fields.quantity')}
-									on_change={(next) =>
-										(line.quantity =
-											typeof next === 'string' ? next : next == null ? '' : String(next))}
+									on_change={(next) => (line.quantity = text(next))}
 								/>
 								<span class="text-xs text-muted-foreground">
 									{displayUnit(unit, ctx.locale) || '—'}
@@ -1134,9 +1136,7 @@
 									{...currency ? { currency } : {}}
 									dense
 									disabled={form.pending}
-									on_change={(next) =>
-										(line.unit_price =
-											typeof next === 'string' ? next : next == null ? '' : String(next))}
+									on_change={(next) => (line.unit_price = text(next))}
 								/>
 							</td>
 							{#if isSales && floors}

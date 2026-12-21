@@ -12,7 +12,7 @@
 		stockAgingRead,
 		type StockAgingRow
 	} from '../../../lib/stock-aging.js';
-	import { downloadXlsx } from '../../../lib/xlsx.js';
+	import { exportAction } from '../../../lib/xlsx.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
 
@@ -141,15 +141,13 @@
 				].join(' '),
 				new: false,
 				export: true,
-				actions: rows?.length
-					? [
-							{
-								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('reports.export_all'),
-								run: () => downloadXlsx('inventory-aging', day.today, columns, rows ?? [])
-							}
-						]
-					: []
+				actions: exportAction(
+					ctx.t('reports.export_all'),
+					'inventory-aging',
+					day.today,
+					columns,
+					rows
+				)
 			}}
 		>
 			{#snippet empty()}

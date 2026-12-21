@@ -86,14 +86,11 @@ export default sync('orders', 'sheet', {
 			value != null && value.trim() !== '' ? value : undefined;
 		for (const record of records) {
 			const at = Number(record.$at ?? 0);
+			const refuse = (field: string, message: string) =>
+				findings.push({ at, field, severity: 'refuse', message });
 			const existing = record.number ? byNumber.get(record.number) : undefined;
 			if (record.number && !existing) {
-				findings.push({
-					at,
-					field: 'Order number',
-					severity: 'refuse',
-					message: 'No order has this number. Clear it to create a new order.'
-				});
+				refuse('Order number', 'No order has this number. Clear it to create a new order.');
 				continue;
 			}
 			const matches = parties.rows.filter(
@@ -103,25 +100,17 @@ export default sync('orders', 'sheet', {
 			const scoped = existing ? matches.filter((p) => p.source === existing.ledger) : matches;
 			const party = scoped[0];
 			if (scoped.length !== 1 || party === undefined) {
-				findings.push({
-					at,
-					field: 'Party code',
-					severity: 'refuse',
-					message:
-						scoped.length === 0
-							? 'No party has this code in the order’s ledger.'
-							: 'More than one ledger has this party code. Choose a code unique to one ledger.'
-				});
+				refuse(
+					'Party code',
+					scoped.length === 0
+						? 'No party has this code in the order’s ledger.'
+						: 'More than one ledger has this party code. Choose a code unique to one ledger.'
+				);
 				continue;
 			}
 			const partyKind = record.direction === 'sales' ? 'customer' : 'supplier';
 			if (!party.active || (party.kind !== partyKind && party.kind !== 'both')) {
-				findings.push({
-					at,
-					field: 'Party code',
-					severity: 'refuse',
-					message: `Use an active ${partyKind} for a ${record.direction} order.`
-				});
+				refuse('Party code', `Use an active ${partyKind} for a ${record.direction} order.`);
 				continue;
 			}
 			const warehouse = record.warehouse_code
@@ -133,21 +122,11 @@ export default sync('orders', 'sheet', {
 					)
 				: undefined;
 			if (record.warehouse_code && (!warehouse || !warehouse.active)) {
-				findings.push({
-					at,
-					field: 'Warehouse code',
-					severity: 'refuse',
-					message: 'No active warehouse has this code in the party’s ledger.'
-				});
+				refuse('Warehouse code', 'No active warehouse has this code in the party’s ledger.');
 				continue;
 			}
 			if (!existing && !record.currency) {
-				findings.push({
-					at,
-					field: 'Currency',
-					severity: 'refuse',
-					message: 'A new order needs its currency.'
-				});
+				refuse('Currency', 'A new order needs its currency.');
 				continue;
 			}
 			const terms = record.payment_terms
@@ -156,27 +135,22 @@ export default sync('orders', 'sheet', {
 					)
 				: [];
 			if (record.payment_terms && terms.length !== 1) {
-				findings.push({
-					at,
-					field: 'Payment terms',
-					severity: 'refuse',
-					message: 'No Kingdee settlement method has this code in the party’s ledger.'
-				});
+				refuse(
+					'Payment terms',
+					'No Kingdee settlement method has this code in the party’s ledger.'
+				);
 				continue;
 			}
 			const buyers = record.buyer_contact
 				? contacts.rows.filter((row) => row.party === party.id && row.name === record.buyer_contact)
 				: [];
 			if (record.buyer_contact && buyers.length !== 1) {
-				findings.push({
-					at,
-					field: 'Buyer contact',
-					severity: 'refuse',
-					message:
-						buyers.length === 0
-							? 'The party has no contact with this name.'
-							: 'The party has more than one contact with this name.'
-				});
+				refuse(
+					'Buyer contact',
+					buyers.length === 0
+						? 'The party has no contact with this name.'
+						: 'The party has more than one contact with this name.'
+				);
 				continue;
 			}
 			const row: Record<string, string | boolean | OrderTrade> = {
@@ -199,21 +173,11 @@ export default sync('orders', 'sheet', {
 			const kind =
 				record.trade_kind ?? existing?.trade.kind ?? (hasForeign ? 'foreign' : 'domestic');
 			if (kind === 'domestic' ? hasForeign : hasDomestic) {
-				findings.push({
-					at,
-					field: 'Order type',
-					severity: 'refuse',
-					message: 'Use only the fields for the selected order type.'
-				});
+				refuse('Order type', 'Use only the fields for the selected order type.');
 				continue;
 			}
 			if (record.shipment_to && !record.shipment_from) {
-				findings.push({
-					at,
-					field: 'Ships from',
-					severity: 'refuse',
-					message: 'Enter the start of the shipment window.'
-				});
+				refuse('Ships from', 'Enter the start of the shipment window.');
 				continue;
 			}
 			const prior = existing?.trade;
@@ -240,12 +204,10 @@ export default sync('orders', 'sheet', {
 			if (record.currency) row.currency = record.currency;
 			if (existing) {
 				if (existing.source_order_key == null) {
-					findings.push({
-						at,
-						field: 'Order number',
-						severity: 'refuse',
-						message: 'This order has no import key yet. Save it once in the app, then retry.'
-					});
+					refuse(
+						'Order number',
+						'This order has no import key yet. Save it once in the app, then retry.'
+					);
 					continue;
 				}
 				row.source_order_key = existing.source_order_key;

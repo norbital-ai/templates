@@ -11,7 +11,7 @@
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import {
 		downloadWorkbook,
-		downloadXlsx,
+		exportAction,
 		xlsxWorkbook,
 		type XlsxColumn
 	} from '../../../lib/xlsx.js';
@@ -131,95 +131,58 @@
 			align: 'end',
 			cell: quantityCell
 		},
-		{
-			field: 'reserved',
-			hide: 'narrow',
-			label: ctx.t('stock.availability.reserved'),
+		...(['reserved', 'due'] as const).map((field) => ({
+			field,
+			hide: 'narrow' as const,
+			label: ctx.t(`stock.availability.${field}`),
 			kind: quantityKind,
-			align: 'end',
+			align: 'end' as const,
 			cell: quantityCell
-		},
-		{
-			field: 'due',
-			hide: 'narrow',
-			label: ctx.t('stock.availability.due'),
-			kind: quantityKind,
-			align: 'end',
-			cell: quantityCell
-		}
+		}))
 	]);
-	const productColumns = $derived<XlsxColumn[]>(
-		logistics
-			? [
-					{ field: 'source_number', label: ctx.t('models.products.fields.source_number') },
-					{ field: 'name', label: ctx.t('models.products.fields.name') },
-					{ field: 'category', label: ctx.t('models.products.fields.category') },
-					{ field: 'spec', label: ctx.t('models.products.fields.spec') },
-					{ field: 'producing_area', label: ctx.t('models.products.fields.producing_area') },
-					{ field: 'brand', label: ctx.t('models.products.fields.brand') },
-					{ field: 'brand_en', label: ctx.t('models.products.fields.brand_en') },
-					{ field: 'unit', label: ctx.t('models.products.fields.unit') },
-					{ field: 'active', label: ctx.t('models.products.fields.active') }
-				]
+	/** What a product's export tells of it before its price. */
+	const productFields = [
+		'source_number',
+		'name',
+		'category',
+		'spec',
+		'producing_area',
+		'brand',
+		'brand_en',
+		'unit'
+	] as const;
+	const productColumns = $derived<XlsxColumn[]>([
+		...productFields.map((field) => ({ field, label: ctx.t(`models.products.fields.${field}`) })),
+		...(logistics
+			? []
 			: [
-					{ field: 'source_number', label: ctx.t('models.products.fields.source_number') },
-					{ field: 'name', label: ctx.t('models.products.fields.name') },
-					{ field: 'category', label: ctx.t('models.products.fields.category') },
-					{ field: 'spec', label: ctx.t('models.products.fields.spec') },
-					{ field: 'producing_area', label: ctx.t('models.products.fields.producing_area') },
-					{ field: 'brand', label: ctx.t('models.products.fields.brand') },
-					{ field: 'brand_en', label: ctx.t('models.products.fields.brand_en') },
-					{ field: 'unit', label: ctx.t('models.products.fields.unit') },
 					{ field: 'currency', label: ctx.t('models.products.fields.currency') },
 					{
 						field: 'unit_price',
 						label: ctx.t('models.products.fields.unit_price'),
-						format: { kind: 'number', scale: 4 }
+						format: { kind: 'number', scale: 4 } as const
 					},
 					{
 						field: 'tax_rate',
 						label: ctx.t('models.products.fields.tax_rate'),
-						format: { kind: 'number', scale: 2 }
-					},
-					{ field: 'active', label: ctx.t('models.products.fields.active') }
-				]
-	);
+						format: { kind: 'number', scale: 2 } as const
+					}
+				]),
+		{ field: 'active', label: ctx.t('models.products.fields.active') }
+	]);
 	const exportProducts = (): Effect.Effect<void, Error> =>
 		Effect.gen(function* () {
 			const answer = logistics
 				? yield* ctx.query({
 						products: {
 							output: 'logistics',
-							fields: [
-								'source_number',
-								'name',
-								'category',
-								'spec',
-								'producing_area',
-								'brand',
-								'brand_en',
-								'unit',
-								'active'
-							],
+							fields: [...productFields, 'active'] as const,
 							limit: 10000
 						}
 					})
 				: yield* ctx.query({
 						products: {
-							fields: [
-								'source_number',
-								'name',
-								'category',
-								'spec',
-								'producing_area',
-								'brand',
-								'brand_en',
-								'unit',
-								'currency',
-								'unit_price',
-								'tax_rate',
-								'active'
-							],
+							fields: [...productFields, 'currency', 'unit_price', 'tax_rate', 'active'] as const,
 							limit: 10000
 						}
 					});
@@ -295,15 +258,7 @@
 			title: incomplete ? ctx.t('stock.availability.incomplete') : false,
 			new: false,
 			trailing: regionPicker,
-			actions: rows?.length
-				? [
-						{
-							icon: 'lucide:file-spreadsheet',
-							name: ctx.t('component.export_xlsx'),
-							run: () => downloadXlsx('stock', day.today, stockColumns, rows ?? [])
-						}
-					]
-				: []
+			actions: exportAction(ctx.t('component.export_xlsx'), 'stock', day.today, stockColumns, rows)
 		}}
 	>
 		{#snippet empty()}

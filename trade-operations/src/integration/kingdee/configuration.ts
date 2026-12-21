@@ -1,5 +1,6 @@
 import { Effect, Result, Schema } from 'effect';
-import { SourceRowInvalid } from './polling.js';
+import type { InstanceId, SyncCtx } from '@norbital-ai/fuselage';
+import { SourceRowInvalid, SourceUnavailable } from './polling.js';
 
 export const kingdeeCreditPolicy = 'kis-sales-out-v1';
 export const kingdeeOrgCreditPolicy = 'kis-org-credit-v1';
@@ -114,6 +115,19 @@ export const kingdeeDeliveryCostAccount = (configuration: unknown) =>
 	accountPin(configuration, 'deliveryCostAccount');
 export const kingdeeCreditAccount = (configuration: unknown) =>
 	accountPin(configuration, 'creditAccount');
+/** Fails with `reason` where another Kingdee ledger of the workspace `reads` the same feed. */
+export const oneLedgerPerAccount = Effect.fnUntraced(function* (
+	ctx: Pick<SyncCtx<'kingdee'>, 'query'>,
+	instance: InstanceId<'kingdee'>,
+	reads: (configuration: unknown) => boolean,
+	reason: string
+) {
+	const { sys_integration: ledgers } = yield* ctx.query({
+		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
+	});
+	if (ledgers.rows.some((ledger) => ledger.id !== instance && reads(ledger.configuration)))
+		return yield* new SourceUnavailable({ reason });
+});
 
 export function kingdeeWriteTarget(configuration: unknown) {
 	const account = kingdeeWriteAccount(configuration);
@@ -249,8 +263,5 @@ export function orderMapping(
 	return { kind: 'ready', config: setup.config, target: setup.target, denomination, rule } as const;
 }
 
-export type OrderProblem = Extract<
-	ReturnType<typeof orderMapping>,
-	{ kind: 'incomplete' }
->['field'];
+type OrderProblem = Extract<ReturnType<typeof orderMapping>, { kind: 'incomplete' }>['field'];
 export const orderSetupMessage = (field: OrderProblem) => `errors.kingdee_setup_${field}` as const;

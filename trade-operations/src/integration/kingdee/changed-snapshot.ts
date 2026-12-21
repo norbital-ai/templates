@@ -5,7 +5,7 @@ import { requireReadAccount } from './sql.js';
 
 export const snapshotFingerprint = Schema.String.check(Schema.isPattern(/^[0-9A-F]{64}$/));
 
-const answer = `SET @data=COALESCE(@data,N'[]');
+export const answer = `SET @data=COALESCE(@data,N'[]');
 DECLARE @fingerprint varchar(64) = CONVERT(varchar(64),HASHBYTES('SHA2_256',@data),2);
 SELECT @fingerprint AS fingerprint,
  CONVERT(bit,CASE WHEN DATALENGTH(@data)>1000000 THEN 1 ELSE 0 END) AS oversized,

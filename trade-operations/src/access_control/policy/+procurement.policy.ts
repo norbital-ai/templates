@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
-	ownProfileFields,
+	localContacts,
+	ownProfile,
 	purchasing,
 	pureLinkUpdate,
 	review,
@@ -8,8 +9,6 @@ import {
 } from '../../lib/order-review.js';
 
 const own = { order: { is: { direction: { eq: 'purchasing' } } } } as const;
-const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
-const LOCAL_CONTACT = { primary: { eq: false } } as const;
 /** A change to the lines or batches of a purchase order, which a commercial manager agrees to first. */
 const reviewed = {
 	where: own,
@@ -17,6 +16,16 @@ const reviewed = {
 	verdict: function* (_changes: unknown, ctx: Parameters<typeof review>[0]) {
 		return yield* review(ctx, 'manager');
 	}
+} as const;
+/** A purchase order's batches and lines alike. */
+const batched = {
+	outputs: {
+		default: { where: own, history: true },
+		schedule: { where: { order: { is: { active: { eq: true } } } } }
+	},
+	create: reviewed,
+	update: reviewed,
+	delete: reviewed
 } as const;
 
 export default policy({
@@ -44,17 +53,7 @@ export default policy({
 		commercial_settings: { read: true },
 		pricing_floors: { read: { history: true } },
 		commission_rules: { read: true },
-		contacts: {
-			read: true,
-			create: { fields: ['party', 'name', 'email', 'phone', 'job_title'] },
-			// the Kingdee contact changes in Kingdee; only its sync writes it
-			update: {
-				fields: ['name', 'email', 'phone', 'job_title'],
-				where: LOCAL_CONTACT,
-				refuse: 'errors.kingdee_contact'
-			},
-			delete: { where: LOCAL_CONTACT, refuse: 'errors.kingdee_contact' }
-		},
+		contacts: { read: true, ...localContacts },
 		orders: {
 			// the layers under a purchasing order (its party, lines and documents) are read with it
 			read: { where: { direction: { eq: 'purchasing' } }, history: true },
@@ -75,24 +74,8 @@ export default policy({
 				}
 			}
 		},
-		order_groups: {
-			outputs: {
-				default: { where: own, history: true },
-				schedule: { where: { order: { is: { active: { eq: true } } } } }
-			},
-			create: reviewed,
-			update: reviewed,
-			delete: reviewed
-		},
-		order_lines: {
-			outputs: {
-				default: { where: own, history: true },
-				schedule: { where: { order: { is: { active: { eq: true } } } } }
-			},
-			create: reviewed,
-			update: reviewed,
-			delete: reviewed
-		},
+		order_groups: batched,
+		order_lines: batched,
 		order_files: {
 			read: { where: own, history: true },
 			create: { where: own, refuse: 'errors.purchasing_scope' }
@@ -108,18 +91,6 @@ export default policy({
 		account_entries: {
 			read: { where: { direction: { eq: 'purchasing' }, order: { is_null: false } } }
 		},
-		user_profiles: {
-			read: { where: OWN_PROFILE, history: true },
-			create: {
-				fields: ['user_id', ...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			},
-			update: {
-				fields: [...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			}
-		}
+		user_profiles: ownProfile
 	}
 });

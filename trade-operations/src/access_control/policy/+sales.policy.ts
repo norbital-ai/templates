@@ -1,22 +1,21 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
 	unlinkedOrders,
-	linesOrders,
 	memberOf,
 	ordersIn,
 	ownOrder,
 	ownOrGiven,
-	ownProfileFields,
+	localContacts,
+	ownProfile,
 	ownSales,
 	pureLinkUpdate,
 	releaseOnly,
 	review,
+	releaseFields,
 	reviewRelease,
 	scopedOrders
 } from '../../lib/order-review.js';
 const own = { order: { is: ownOrder } } as const;
-const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
-const LOCAL_CONTACT = { primary: { eq: false } } as const;
 /** A change to the lines or batches of an own order, which a commercial manager agrees to first. */
 const reviewed = {
 	where: own,
@@ -68,14 +67,7 @@ export default policy({
 		credit_releases: {
 			read: { where: own, history: true },
 			update: {
-				fields: [
-					'approval_status',
-					'route',
-					'proposed_limit',
-					'reason',
-					'ageing_note',
-					'audit_asked_at'
-				],
+				fields: releaseFields,
 				verdict: function* (changes, ctx) {
 					const orderIds = changes.flatMap(({ before }) => (before.order ? [before.order] : []));
 					if (
@@ -90,17 +82,7 @@ export default policy({
 		commercial_settings: { read: true },
 		pricing_floors: { read: { history: true } },
 		commission_rules: { read: true },
-		contacts: {
-			read: { history: true },
-			create: { fields: ['party', 'name', 'email', 'phone', 'job_title'] },
-			// the Kingdee contact changes in Kingdee; only its sync writes it
-			update: {
-				fields: ['name', 'email', 'phone', 'job_title'],
-				where: LOCAL_CONTACT,
-				refuse: 'errors.kingdee_contact'
-			},
-			delete: { where: LOCAL_CONTACT, refuse: 'errors.kingdee_contact' }
-		},
+		contacts: { read: { history: true }, ...localContacts },
 		orders: {
 			// the layers under an own order (its party, lines and documents) are read with it
 			read: {
@@ -157,14 +139,7 @@ export default policy({
 			create: reviewed,
 			update: {
 				verdict: function* (changes, ctx) {
-					const orders = yield* linesOrders(
-						ctx,
-						changes.map(({ before }) => before.order)
-					);
-					if (
-						orders.length !== new Set(changes.map(({ before }) => before.order)).size ||
-						!ownOrGiven(changes, orders, ownSales(ctx))
-					)
+					if (!(yield* ownOrGiven(ctx, changes, ownSales(ctx))))
 						return yield* ctx.refuse('errors.sales_scope');
 					// letting go of reserved goods takes effect at once; any other edit of a line goes to a manager
 					if (releaseOnly(changes)) return ctx.allow();
@@ -185,18 +160,6 @@ export default policy({
 		source_payments: { read: { where: own, history: true } },
 		trade_lines: { outputs: { commercial: { where: own } } },
 		account_entries: { read: { where: own } },
-		user_profiles: {
-			read: { where: OWN_PROFILE, history: true },
-			create: {
-				fields: ['user_id', ...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			},
-			update: {
-				fields: [...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			}
-		}
+		user_profiles: ownProfile
 	}
 });

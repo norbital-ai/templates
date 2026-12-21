@@ -56,9 +56,7 @@ const LOGISTICS_SAFE_AMENDMENT_FIELDS = new Set<string>([
 ]);
 
 export function isCommercialAmendmentField(fieldName: string): boolean {
-	const normalized = fieldName.trim().toLowerCase();
-	if (!normalized) return true;
-	return !LOGISTICS_SAFE_AMENDMENT_FIELDS.has(normalized);
+	return !LOGISTICS_SAFE_AMENDMENT_FIELDS.has(fieldName.trim().toLowerCase());
 }
 
 type HistoryTransactionBase = {
@@ -69,16 +67,15 @@ type HistoryTransactionBase = {
 	readonly issued_on: PlainDate | null;
 };
 
-export type HistoryTransactionInput =
+type HistoryTransactionInput =
 	| HistoryTransactionBase
 	| (HistoryTransactionBase & {
 			readonly due_on: PlainDate | null;
 			readonly total: string | null;
 			readonly currency: string;
-			readonly items: readonly { readonly quantity: string; readonly unit: string }[] | null;
 	  });
 
-export type HistoryPaymentInput = {
+type HistoryPaymentInput = {
 	readonly id: Id<'source_payments'>;
 	readonly kind: 'receipt' | 'payment' | 'refund' | 'offset';
 	readonly reference: string;
@@ -91,12 +88,9 @@ export type HistoryPaymentInput = {
 	readonly active: boolean;
 };
 
-const txDueOn = (tx: HistoryTransactionInput): PlainDate | null =>
-	'due_on' in tx ? tx.due_on : null;
-const txTotal = (tx: HistoryTransactionInput): string | null => ('total' in tx ? tx.total : null);
 const txCurrency = (tx: HistoryTransactionInput): string | null =>
 	'currency' in tx ? tx.currency : null;
-export type OrderFinancialRow = {
+type OrderFinancialRow = {
 	readonly id: string;
 	readonly date: PlainDate | null;
 	readonly rowKind: 'invoice' | 'credit_note' | 'receipt' | 'payment' | 'refund' | 'offset';
@@ -112,10 +106,9 @@ export type OrderFinancialRow = {
 		| { readonly model: 'source_payments'; readonly id: Id<'source_payments'> };
 };
 
-export type OrderFinancialSummary = {
+type OrderFinancialSummary = {
 	readonly currency: string;
 	readonly hasForeignCurrency: boolean;
-	readonly ordered: string;
 	readonly invoicedGross: string;
 	readonly creditNotes: string;
 	readonly invoicedNet: string;
@@ -134,7 +127,6 @@ export type OrderFinancialSummary = {
  */
 export function buildOrderFinancialLedger(input: {
 	readonly orderCurrency: string;
-	readonly orderTotal: string | null;
 	readonly transactions: readonly HistoryTransactionInput[];
 	readonly payments: readonly HistoryPaymentInput[];
 }): { readonly summary: OrderFinancialSummary; readonly rows: readonly OrderFinancialRow[] } {
@@ -175,8 +167,8 @@ export function buildOrderFinancialLedger(input: {
 	const rows: OrderFinancialRow[] = [];
 
 	for (const inv of invoices) {
-		const rawTotal = txTotal(inv);
-		const total = rawTotal != null ? BigDecimal.fromStringUnsafe(rawTotal) : zero;
+		const total =
+			'total' in inv && inv.total != null ? BigDecimal.fromStringUnsafe(inv.total) : zero;
 		const isCreditNote = BigDecimal.isNegative(total);
 		const rowCurrency = txCurrency(inv) ?? input.orderCurrency;
 		if (inv.status === 'issued') {
@@ -197,7 +189,7 @@ export function buildOrderFinancialLedger(input: {
 			status: inv.status,
 			reference: inv.reference,
 			linkedInvoiceReference: null,
-			dueOn: txDueOn(inv),
+			dueOn: 'due_on' in inv ? inv.due_on : null,
 			currency: rowCurrency,
 			amount: fmt(total, rowCurrency),
 			open: invOpen !== null ? fmt(invOpen, rowCurrency) : null,
@@ -254,7 +246,6 @@ export function buildOrderFinancialLedger(input: {
 		summary: {
 			currency: input.orderCurrency,
 			hasForeignCurrency,
-			ordered: fmt(input.orderTotal != null ? BigDecimal.fromStringUnsafe(input.orderTotal) : zero),
 			invoicedGross: fmt(invoicedGross),
 			creditNotes: fmt(creditNotes),
 			invoicedNet: fmt(invoicedNet),

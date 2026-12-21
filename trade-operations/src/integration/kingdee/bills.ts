@@ -30,9 +30,6 @@ export const bills = {
 		invoiceTypes: ['80', '86'],
 		ordinaryInvoice: 86,
 		invoiceGross: 'line.FAllAmount',
-		dueOn: 'COALESCE(plan_dates.open_due,plan_dates.last_due,ar_contact.due_on)',
-		// the order's settlement method, copied onto its invoices: their terms run from delivery
-		invoiceTerms: true,
 		settlement: { rp: 1, type: 3, source: 5 },
 		ids: { delivery: 'delivery', invoice: 'invoice', settlement: 'receipt' }
 	},
@@ -54,8 +51,6 @@ export const bills = {
 		ordinaryInvoice: 76,
 		// KIS leaves a purchase invoice's FAllAmount at 0
 		invoiceGross: 'line.FAmount+line.FTaxAmount',
-		dueOn: 'COALESCE(plan_dates.open_due,plan_dates.last_due)',
-		invoiceTerms: true,
 		settlement: { rp: 0, type: 4, source: 6 },
 		ids: { delivery: 'receipt', invoice: 'purchase_invoice', settlement: 'payment' }
 	}

@@ -1,11 +1,19 @@
-// The delivery plan as one board: for each product, what is to move on each day, beneath the balance that day leaves.
-// Every order stands on one day, past or ahead: its own, or today where it names none, as the projection counts it.
+// The delivery plan as one board: for each product, the balance each day leaves, how it changed that day, and the orders
+// of that day. Every day reads the same way, so a row adds up from left to right: what the day before left, changed by
+// what the day moved, is what the day leaves. Before today the balance and its change are Kingdee's books; from today on
+// they are the projection's, and today also sets aside what is reserved.
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import type { Reason, Risk } from './delivery-risks.js';
 import { outcomeOf, plannedOn, type PastLine } from './past-orders.js';
-import type { OpenLine, Projection } from './projection.js';
-import { toBaseQty } from './quantities.js';
+import {
+	closingOn,
+	leftBy,
+	type HistoryBalanceRow,
+	type OpenLine,
+	type Projection
+} from './projection.js';
+import { addDays, toBaseQty } from './quantities.js';
 
 /** How an order's goods stand on their day, the most pressing first. */
 export const itemStates = [
@@ -45,7 +53,10 @@ const stateOf = (reason: Reason | undefined): ItemState =>
 				? 'incomplete'
 				: 'late';
 
-/** One product's days: what its past days were about, and what the projection counts from today on. */
+/**
+ * One product's days: what was planned on its past days, and what the projection counts from today on. An order whose
+ * day has passed and that is still open stands on today as well: it is today's to put right.
+ */
 export const boardDays = (
 	{ deliveries, arrivals, uncounted }: Pick<Projection, 'deliveries' | 'arrivals' | 'uncounted'>,
 	past: readonly PastLine[],
@@ -61,11 +72,9 @@ export const boardDays = (
 	};
 	const inUnit = (quantity: string, from: string) =>
 		unit === null ? null : toBaseQty(quantity, from, unit);
-	const told = new Set<string>();
 	for (const line of past) {
 		const day = plannedOn(line);
 		if (!day || !line.order) continue;
-		told.add(line.id);
 		on(day, {
 			id: line.id,
 			orderNumber: line.order.number,
@@ -88,30 +97,99 @@ export const boardDays = (
 		on(day, item.quantity === null ? item : { ...item, quantity: rest });
 	}
 	for (const { day, line } of arrivals) on(day, open(line));
-	// a past day the reader may read the orders of has told these already
-	for (const { line } of uncounted) if (!told.has(line.lineId)) on(line.date ?? today, open(line));
+	for (const { line } of uncounted) on(today, open(line));
 	return days;
 };
 
-/** A day in one line: how many orders, what goes out and comes in, and how the worst of them stands. */
-export type DaySum = {
-	readonly orders: number;
-	readonly out: BigDecimal.BigDecimal;
-	readonly in: BigDecimal.BigDecimal;
-	readonly state: ItemState;
-};
-const ZERO = BigDecimal.fromBigInt(0n);
+/** A day's orders in a few words: how many, and how the worst of them stands. */
+export type DaySum = { readonly orders: number; readonly state: ItemState };
 export const sumDay = (items: readonly BoardItem[] = []): DaySum | null => {
 	const state = itemStates.find((one) => items.some((item) => item.state === one));
-	const moving = (side: BoardItem['side']) =>
-		BigDecimal.sumAll(items.flatMap((item) => (item.side === side ? [item.quantity ?? ZERO] : [])));
 	return state === undefined
 		? null
-		: {
-				// an order with the product on two lines is one order
+		: // an order with the product on two lines is one order
+			{
 				orders: new Set(items.map(({ orderId, orderNumber }) => orderId ?? orderNumber)).size,
-				out: moving('out'),
-				in: moving('in'),
 				state
 			};
+};
+
+/** What one product's days are read from: Kingdee's books before today, the projection from today on. */
+export type Books = {
+	readonly projection: Projection;
+	readonly history: readonly HistoryBalanceRow[];
+	readonly unit: string | null;
+	/** The last day the books were read through. */
+	readonly knownThrough: PlainDate | null;
+};
+/** What a day leaves: in stock by Kingdee's books on a day that has passed, from today on what is not reserved. */
+export const balanceOn = (books: Books, today: PlainDate, day: PlainDate) =>
+	day < today
+		? closingOn(books.history, day, { unit: books.unit, known_through: books.knownThrough })
+		: leftBy(books.projection, day);
+/** How a day changed the balance: what Kingdee moved on it, or what is planned to move; `null` where either end is unknown. */
+export const changeOn = (books: Books, today: PlainDate, day: PlainDate) => {
+	const before = balanceOn(books, today, addDays(day, -1));
+	const after = balanceOn(books, today, day);
+	return before && after && BigDecimal.subtract(after, before);
+};
+
+const ZERO = BigDecimal.fromBigInt(0n);
+const over = (value: BigDecimal.BigDecimal) => BigDecimal.max(value, ZERO);
+/**
+ * A day in figures that add up: the balance before it, less what goes out, plus what comes in, is the balance after.
+ * Today also sets aside what is reserved, and what Kingdee moved since yesterday ended went out or came in already.
+ */
+export type DayFigures =
+	| {
+			readonly kind: 'past';
+			readonly before: BigDecimal.BigDecimal | null;
+			readonly change: BigDecimal.BigDecimal | null;
+			readonly after: BigDecimal.BigDecimal | null;
+	  }
+	| {
+			readonly kind: 'today';
+			readonly before: BigDecimal.BigDecimal;
+			/** Set aside for the deliveries it is reserved for, whatever their day. */
+			readonly reserved: BigDecimal.BigDecimal;
+			readonly out: BigDecimal.BigDecimal;
+			readonly in: BigDecimal.BigDecimal;
+			readonly after: BigDecimal.BigDecimal | null;
+	  }
+	| {
+			readonly kind: 'ahead';
+			readonly before: BigDecimal.BigDecimal | null;
+			readonly out: BigDecimal.BigDecimal;
+			readonly in: BigDecimal.BigDecimal;
+			readonly after: BigDecimal.BigDecimal | null;
+	  };
+export const dayFigures = (books: Books, today: PlainDate, day: PlainDate): DayFigures => {
+	const before = balanceOn(books, today, addDays(day, -1));
+	const after = balanceOn(books, today, day);
+	if (day < today)
+		return {
+			kind: 'past',
+			before,
+			change: before && after && BigDecimal.subtract(after, before),
+			after
+		};
+	const { projection } = books;
+	const due = BigDecimal.sumAll(
+		projection.deliveries.flatMap((one) => (one.day === day ? [one.rest] : []))
+	);
+	const coming = BigDecimal.sumAll(
+		projection.arrivals.flatMap((one) => (one.day === day ? [one.quantity] : []))
+	);
+	if (day > today) return { kind: 'ahead', before, out: due, in: coming, after };
+	// yesterday's balance, or what is in stock now where the books were not read through yesterday
+	const start = before ?? projection.stock;
+	const moved = BigDecimal.subtract(projection.stock, start);
+	return {
+		kind: 'today',
+		before: start,
+		reserved: projection.reserved,
+		out: BigDecimal.sum(due, over(BigDecimal.negate(moved))),
+		in: BigDecimal.sum(coming, over(moved)),
+		after
+	};
 };

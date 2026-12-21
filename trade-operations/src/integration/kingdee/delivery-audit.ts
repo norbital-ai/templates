@@ -39,7 +39,7 @@ const say = (outcome: (typeof outcomes)[number]) =>
 const lot = (stock: string, need: string) =>
 	`${stock}.FItemID=${need}.item AND ${stock}.FStockID=${need}.stock AND ${stock}.FStockPlaceID=${need}.place AND ${stock}.FBatchNo=${need}.batch AND ${stock}.FAuxPropID=${need}.prop AND ISNULL(${stock}.FMTONo,'')=${need}.mto`;
 
-export const auditDeliverySql = `/* kingdee-delivery-audit */
+const auditDeliverySql = `/* kingdee-delivery-audit */
 SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
 ${requireWriteAccount}

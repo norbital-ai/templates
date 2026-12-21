@@ -5,8 +5,9 @@
 
 <script lang="ts">
 	// The delivery plan on one board: a row for each product, a column for each day, and the same cell everywhere: the
-	// balance the day leaves, and beneath it how many orders move that day and how much. A cell opens the day's orders.
-	// Every day shown is drawn, so scrolling sideways changes nothing on the page.
+	// balance the day leaves, and beneath it the day's orders and how the day changed the balance, so a row adds up from
+	// left to right. What is at risk is marked on the day it is at risk. A cell opens the day's orders. Every day shown is
+	// drawn, and the days fill the width whole, so scrolling sideways changes nothing on the page.
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -23,11 +24,19 @@
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal, Schema } from 'effect';
-	import { shownQty, shownText, shownUnit } from '../../../lib/cover.js';
-	import { boardDays, sumDay, type DaySum, type ItemState } from '../../../lib/delivery-board.js';
+	import { shownQty, shownText, shownUnit, signedText } from '../../../lib/cover.js';
+	import {
+		balanceOn,
+		boardDays,
+		changeOn,
+		sumDay,
+		type Books,
+		type DaySum,
+		type ItemState
+	} from '../../../lib/delivery-board.js';
 	import type { Risk } from '../../../lib/delivery-risks.js';
 	import { knownThrough, plannedOn, type PastLine } from '../../../lib/past-orders.js';
-	import { closingOn, leftBy } from '../../../lib/projection.js';
+	import { BOOK_DAYS } from '../../../lib/projection.js';
 	import { addDays } from '../../../lib/quantities.js';
 	import type { ProductStock } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
@@ -87,8 +96,8 @@
 	);
 	const history = $derived(historyRead?.current?.stock_balance_history.rows ?? []);
 	const historyOf = $derived(Map.groupBy(history, (row): string => row.product));
-	/** The first day there is anything to show of. */
-	const earliest = $derived(history.at(-1)?.on_date ?? day.today);
+	/** The first day Kingdee's books are kept for. */
+	const earliest = $derived(addDays(day.today, -BOOK_DAYS));
 
 	// ── the days shown, on either side of today, or from the day the viewer turned to; how many stays with the viewer ──
 	const length = new PersistedState<number>('trade:plan-days', PAST_DAYS + 28, {
@@ -122,19 +131,18 @@
 		)
 	);
 	const riskOf = $derived(new Map(risks.map((risk) => [risk.$id, risk])));
-	/** How many of a row's risks are the reader's; a row no product is known for goes by its name. */
+	/** The rows with something at risk that is the reader's to put right; a row no product is known for goes by its name. */
 	const owed = $derived(
-		Map.groupBy(risks.filter(mine), (risk): string => risk.product?.$id ?? risk.productName)
+		new Set(risks.filter(mine).map((risk): string => risk.product?.$id ?? risk.productName))
 	);
 	const inUnit = ({ parts: { unit } }: ProductStock, value: BigDecimal.BigDecimal | null) =>
 		`${shownText(ctx, value, unit) ?? '—'} ${shownUnit(ctx, unit)}`;
-	const heldOn = (product: ProductStock, date: PlainDate) =>
-		date < day.today
-			? closingOn(historyOf.get(product.$id) ?? [], date, {
-					unit: product.parts.unit,
-					known_through: knownThrough(product.parts.days_read_at, ctx.tz)
-				})
-			: leftBy(product.projection, date);
+	const booksOf = (product: ProductStock): Books => ({
+		projection: product.projection,
+		history: historyOf.get(product.$id) ?? [],
+		unit: product.parts.unit,
+		knownThrough: knownThrough(product.parts.days_read_at, ctx.tz)
+	});
 	/** What runs short comes first, the soonest first; then whatever moves nearest to today, before it or after. */
 	const urgency = (short_from: string | null, days: ReadonlyMap<PlainDate, unknown>) =>
 		short_from ??
@@ -154,6 +162,7 @@
 			product: name,
 			under: '',
 			held: null,
+			books: null,
 			urgency: urgency(null, new Map([[day.today, rows]])),
 			days: new Map([
 				[
@@ -195,6 +204,7 @@
 									: [])
 							].join(' · '),
 							held: product,
+							books: booksOf(product),
 							urgency: urgency(product.short_from, days),
 							days
 						}
@@ -202,23 +212,25 @@
 		})
 	]);
 	let atRisk = $state(linked);
+	const atRiskRows = $derived(all.filter(({ id }) => owed.has(id)).length);
 	const rows = $derived(
 		all
 			.filter(({ id }) => !atRisk || owed.has(id))
 			.sort((a, b) => a.urgency.localeCompare(b.urgency) || a.product.localeCompare(b.product))
 	);
 	type Row = (typeof rows)[number];
-	/** A day's balance in words, and whether it is below zero or another than the day before. */
-	const balance = ({ held }: Row, date: PlainDate) => {
-		const left = held && heldOn(held, date);
-		if (!held || left === null) return { text: '—', tone: 'text-muted-foreground' };
-		// today starts the projection from the stock: that is no change of its own
-		const before = date === day.today ? null : heldOn(held, addDays(date, -1));
+	/** A day of a row in words: the balance it leaves, how it changed the balance, and how the balance reads. */
+	const cellOf = ({ books }: Row, date: PlainDate) => {
+		const left = books && balanceOn(books, day.today, date);
+		if (!books || left === null) return { text: '—', change: null, tone: 'text-muted-foreground' };
+		const change = changeOn(books, day.today, date);
+		const moved = change !== null && !BigDecimal.isZero(change);
 		return {
-			text: shownText(ctx, left, held.parts.unit) ?? '—',
+			text: shownText(ctx, left, books.unit) ?? '—',
+			change: moved ? signedText(ctx, change, books.unit) : null,
 			tone: BigDecimal.isNegative(left)
 				? 'font-medium text-destructive'
-				: before !== null && !BigDecimal.equals(before, left)
+				: moved
 					? 'font-medium'
 					: 'text-muted-foreground'
 		};
@@ -243,11 +255,39 @@
 		threshold: 30,
 		overscan: 8
 	});
+	let viewWidth = $state(0);
+	/**
+	 * The days fill the width whole: as many as fit at about `DAY_REM` each, all of one width in whole pixels. The product
+	 * column takes the pixels left over.
+	 */
+	const sizes = $derived.by(() => {
+		const least = productRem * remPx;
+		const room = viewWidth - least;
+		if (room <= 0) return { product: least, day: DAY_REM * remPx };
+		const fit = Math.max(Math.floor(room / (DAY_REM * remPx)), 1);
+		const day = Math.floor(room / fit);
+		return { product: viewWidth - day * fit, day };
+	});
+	const productPx = $derived(sizes.product);
+	const dayPx = $derived(sizes.day);
+	const scrollerOf = (table: HTMLElement) => {
+		const scroller = table.closest('[data-layout="scroll"]');
+		return scroller instanceof HTMLElement ? scroller : null;
+	};
+	const fits = (table: HTMLElement) => {
+		const scroller = scrollerOf(table);
+		if (!scroller) return;
+		const seen = new ResizeObserver(() => {
+			viewWidth = scroller.clientWidth;
+		});
+		seen.observe(scroller);
+		return () => seen.disconnect();
+	};
 	/** The board opens on today, with the last days before it in sight; a day turned to opens on itself. */
 	const opensOn = (shown: PlainDate | null, first: PlainDate) => (table: HTMLElement) => {
 		const days = shown === null ? Math.max(daysFrom(first, day.today) - 1 - inSight, 0) : 0;
-		const scroller = table.closest('[data-layout="scroll"]');
-		if (scroller) scroller.scrollLeft = days * DAY_REM * remPx;
+		const scroller = scrollerOf(table);
+		if (scroller) scroller.scrollLeft = days * dayPx;
 	};
 	const weekend = (date: string) => [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
 	const utc = (date: string, options: Intl.DateTimeFormatOptions) =>
@@ -269,32 +309,19 @@
 	};
 	const ordersText = (count: number) =>
 		count === 1 ? ctx.t('plan.board.order') : ctx.t('plan.board.orders', { count });
-	const moves = ({ held }: Row, day: DaySum) =>
-		held === null
-			? []
-			: (['out', 'in'] as const).flatMap((side) =>
-					BigDecimal.isPositive(day[side])
-						? [
-								{
-									side,
-									text: `${side === 'out' ? '−' : '+'}${shownText(ctx, day[side], held.parts.unit)}`
-								}
-							]
-						: []
-				);
 	/** All a cell says, for whoever points at it or hears it read. */
-	const said = (row: Row, date: PlainDate, left: string, day: DaySum | null) =>
+	const said = (
+		row: Row,
+		date: PlainDate,
+		cell: { readonly text: string; readonly change: string | null },
+		day: DaySum | null
+	) =>
 		[
 			row.product,
 			format({ kind: 'date' }, date, { locale: ctx.locale }),
-			left,
-			...(day === null
-				? []
-				: [
-						ordersText(day.orders),
-						...moves(row, day).map(({ text }) => text),
-						ctx.t(`plan.board.state.${day.state}`)
-					])
+			cell.text,
+			...(cell.change === null ? [] : [cell.change]),
+			...(day === null ? [] : [ordersText(day.orders), ctx.t(`plan.board.state.${day.state}`)])
 		].join(' · ');
 	const open = (row: Row, date: PlainDate) => {
 		on_open({ product: row.id, day: row.days.has(date) ? date : null });
@@ -308,7 +335,7 @@
 			...Object.fromEntries(
 				dates.map((date) => [
 					date,
-					row.held ? shownQty(heldOn(row.held, date), row.held.parts.unit) : null
+					row.books ? shownQty(balanceOn(row.books, day.today, date), row.books.unit) : null
 				])
 			)
 		}));
@@ -370,7 +397,7 @@
 		onclick={() => (atRisk = !atRisk)}
 	>
 		{ctx.t('plan.board.at_risk')}
-		<span class="tabular-nums">{products === null ? '—' : risks.filter(mine).length}</span>
+		<span class="tabular-nums">{products === null ? '—' : atRiskRows}</span>
 	</Button>
 {/snippet}
 {#snippet dayHead(date: PlainDate)}
@@ -379,7 +406,7 @@
 		style:top={`${BAND_REM}rem`}
 		title={format({ kind: 'date' }, date, { locale: ctx.locale })}
 		class={cn(
-			'sticky z-20 h-10 border-b bg-card px-2 text-right font-medium',
+			'sticky z-20 h-10 snap-start border-b bg-card px-2 text-right font-medium',
 			weekend(date) && 'bg-muted text-muted-foreground',
 			// a tint is an image over the solid colour: rows scroll beneath this header
 			date === day.today &&
@@ -393,14 +420,14 @@
 	</th>
 {/snippet}
 {#snippet dayCell(row: Row, date: PlainDate)}
-	{@const left = balance(row, date)}
+	{@const cell = cellOf(row, date)}
 	{@const moving = sumDay(row.days.get(date))}
-	{@const words = said(row, date, left.text, moving)}
+	{@const words = said(row, date, cell, moving)}
 	<td
 		class={cn(
 			'border-b p-0',
 			weekend(date) && 'bg-muted/30',
-			date === day.today && 'border-l-2 border-l-brand'
+			date === day.today && 'border-l-2 border-l-brand bg-brand/5'
 		)}
 	>
 		<button
@@ -411,24 +438,14 @@
 			disabled={row.held === null}
 			onclick={() => open(row, date)}
 		>
-			<span class={cn('truncate text-right', left.tone)}>{left.text}</span>
-			<!-- the line keeps its place on a day nothing moves -->
-			<span class="flex h-3.5 items-center justify-between gap-1 overflow-hidden text-micro">
+			<span class={cn('truncate text-right', cell.tone)}>{cell.text}</span>
+			<!-- the line keeps its place on a day nothing moves; both lines end at the cell's right edge -->
+			<span class="flex h-3.5 items-center justify-end gap-1.5 overflow-hidden text-micro">
 				{#if moving}
-					<span class={cn('truncate', tones[moving.state])}>
-						{ordersText(moving.orders)}
-					</span>
-					<span class="flex shrink-0 gap-1">
-						{#each moves(row, moving) as { side, text } (side)}
-							<span
-								class={side === 'in' && moving.state === 'planned'
-									? 'text-success'
-									: tones[moving.state]}
-							>
-								{text}
-							</span>
-						{/each}
-					</span>
+					<span class={cn('truncate', tones[moving.state])}>{ordersText(moving.orders)}</span>
+				{/if}
+				{#if cell.change}
+					<span class="shrink-0 text-muted-foreground">{cell.change}</span>
 				{/if}
 			</span>
 		</button>
@@ -467,16 +484,18 @@
 			size="fill"
 			fade={false}
 			class="rounded-lg border bg-card [overflow-anchor:none]"
+			style={`scroll-snap-type: x mandatory; scroll-padding-inline-start: ${productPx}px`}
 		>
 			<table
 				class="table-fixed border-separate border-spacing-0 text-xs"
-				style:width={`${productRem + dates.length * DAY_REM}rem`}
+				style:width={`${productPx + dates.length * dayPx}px`}
 				aria-label={ctx.t('plan.board.title')}
+				{@attach fits}
 				{@attach opensOn(turned, from)}
 			>
 				<colgroup>
-					<col style:width={`${productRem}rem`} />
-					<col span={dates.length} style:width={`${DAY_REM}rem`} />
+					<col style:width={`${productPx}px`} />
+					<col span={dates.length} style:width={`${dayPx}px`} />
 				</colgroup>
 				<thead>
 					<tr style:height={`${BAND_REM}rem`}>
@@ -500,7 +519,7 @@
 										half.name === 'ahead' && 'border-l-2 border-l-brand'
 									)}
 								>
-									<span class="sticky inline-block px-2" style:left={`${productRem}rem`}>
+									<span class="sticky inline-block px-2" style:left={`${productPx}px`}>
 										{ctx.t(`stock.timeline.${half.name}`)}
 									</span>
 								</th>
@@ -522,7 +541,6 @@
 						</tr>
 					{/if}
 					{#each list.slice(shownRows) as row (row.id)}
-						{@const wrong = owed.get(row.id)?.length ?? 0}
 						<tr style:height={`${ROW_REM}rem`}>
 							<th
 								scope="row"
@@ -536,12 +554,6 @@
 								>
 									<span class="block truncate text-sm" title={row.product}>{row.product}</span>
 									<span class="block truncate text-micro text-muted-foreground tabular-nums">
-										{#if wrong > 0}
-											<span class="text-destructive">
-												{ctx.t('plan.board.row_risks', { count: wrong })}
-											</span>
-											{row.under && '·'}
-										{/if}
 										{row.under}
 									</span>
 								</button>

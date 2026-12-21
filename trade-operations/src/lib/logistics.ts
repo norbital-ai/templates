@@ -109,23 +109,19 @@ export function buildBrandLogisticsMap(
 	return map;
 }
 
+type BrandedProduct = {
+	readonly logistics_handler?: Id<'sys_user'> | null | undefined;
+	readonly brand?: string | null | undefined;
+	readonly brand_en?: string | null | undefined;
+};
 export function matchProductLogistics(
-	product: {
-		readonly logistics_handler?: Id<'sys_user'> | null | undefined;
-		readonly brand?: string | null | undefined;
-		readonly brand_en?: string | null | undefined;
-	},
+	product: BrandedProduct,
 	brandMap: ReadonlyMap<string, Id<'sys_user'>>
 ): Id<'sys_user'> | null {
 	if (product.logistics_handler) return product.logistics_handler;
-	const zh = normalizeBrandKey(product.brand);
-	if (zh) {
-		const hit = brandMap.get(zh);
-		if (hit) return hit;
-	}
-	const en = normalizeBrandKey(product.brand_en);
-	if (en) {
-		const hit = brandMap.get(en);
+	for (const brand of [product.brand, product.brand_en]) {
+		const key = normalizeBrandKey(brand);
+		const hit = key && brandMap.get(key);
 		if (hit) return hit;
 	}
 	return null;
@@ -133,11 +129,7 @@ export function matchProductLogistics(
 
 /** Distinct matched logistics handlers across ordered order products (first-seen order preserved). */
 export function resolveOrderLogisticsHandlers(
-	products: readonly {
-		readonly logistics_handler?: Id<'sys_user'> | null | undefined;
-		readonly brand?: string | null | undefined;
-		readonly brand_en?: string | null | undefined;
-	}[],
+	products: readonly BrandedProduct[],
 	brandMap: ReadonlyMap<string, Id<'sys_user'>>
 ): Id<'sys_user'>[] {
 	const out: Id<'sys_user'>[] = [];

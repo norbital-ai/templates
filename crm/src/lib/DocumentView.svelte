@@ -212,7 +212,7 @@
 			source={pdf}
 			title={name}
 			filename={`${name || t('models.template_documents.fields.kind.document')}.pdf`}
-			height="72vh"
+			height="72dvh"
 		/>
 	{:else}
 		<DocumentPaper

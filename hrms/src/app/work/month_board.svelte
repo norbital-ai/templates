@@ -737,7 +737,9 @@
 							{@const day = loading ? null : boardIndex.day(person, date)}
 							<td class={cn('border-b p-0.5', date === today && 'bg-brand/5')}>
 								{#if day == null}
-									<span class="block h-14 w-full animate-pulse rounded-sm bg-muted"></span>
+									<span
+										class="block h-14 w-full animate-pulse rounded-sm bg-muted motion-reduce:animate-none"
+									></span>
 								{:else}
 									<button
 										type="button"

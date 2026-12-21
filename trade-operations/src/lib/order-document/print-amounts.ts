@@ -1,8 +1,7 @@
 import { BigDecimal } from 'effect';
 import { numeric, type Terms } from '../commercial.js';
-
-const kilograms = new Set(['kg', 'kgs', '公斤', '千克']);
-const tonnes = new Set(['t', 'mt', 'tonne', 'tonnes', '吨', '公吨']);
+import { currencyDigits } from '../purchase-listing.js';
+import { KILOGRAMS, TONNES } from '../unit-display.js';
 const digits = '零壹贰叁肆伍陆柒捌玖';
 const places = ['', '拾', '佰', '仟'];
 
@@ -38,24 +37,33 @@ export function cnyInWords(total: string): string | null {
 const grouped = (value: string) =>
 	value.replace(/^(-?\d+)/, (whole) => whole.replace(/\B(?=(\d{3})+$)/g, ','));
 const plain = (value: BigDecimal.BigDecimal) => BigDecimal.format(BigDecimal.normalize(value));
+/** Every place written: no rounding. */
+const exact = new Intl.NumberFormat('en', { maximumFractionDigits: 100 });
+/** Tonnes as Kingdee takes them: three places, ungrouped. */
+const tonnesText = new Intl.NumberFormat('en', {
+	useGrouping: false,
+	minimumFractionDigits: 3,
+	maximumFractionDigits: 3
+});
+const cents = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const centsUngrouped = new Intl.NumberFormat('en', {
+	useGrouping: false,
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2
+});
 
 export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 	const money = new Intl.NumberFormat('en', {
-		minimumFractionDigits:
-			new Intl.NumberFormat('en', {
-				style: 'currency',
-				currency: seal.currency
-			}).resolvedOptions().maximumFractionDigits ?? 2,
+		minimumFractionDigits: currencyDigits(seal.currency),
 		maximumFractionDigits: 100
 	});
 	const lines = seal.lines.map((line, index) => {
 		const unit = line.unit.trim().toLowerCase();
 		// a quotation prints a kilogram line in tonnes: its quantity in tonnes and its price per tonne
-		const kilogram = kilograms.has(unit);
-		const shown = BigDecimal.fromStringUnsafe(line.unit_price);
-		const perTonne = kilograms.has(unit) ? 1000 : tonnes.has(unit) ? 1 : null;
-		const exportUnit =
-			kilograms.has(unit) && unit !== 'kgs' ? 'KGS' : unit === '吨' ? 'MT' : line.unit;
+		const kilogram = KILOGRAMS.has(unit);
+		const price = BigDecimal.fromStringUnsafe(line.unit_price);
+		const perTonne = kilogram ? 1000 : TONNES.has(unit) ? 1 : null;
+		const exportUnit = kilogram && unit !== 'kgs' ? 'KGS' : unit === '吨' ? 'MT' : line.unit;
 		const quantity =
 			perTonne === null
 				? null
@@ -69,7 +77,6 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 						),
 						3
 					);
-		const price = BigDecimal.fromStringUnsafe(line.unit_price);
 		const gross = seal.tax_inclusive
 			? price
 			: BigDecimal.multiply(
@@ -94,7 +101,7 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 			kilogram,
 			shownPrice: BigDecimal.scale(
 				BigDecimal.round(
-					kilogram ? BigDecimal.multiply(shown, BigDecimal.fromBigInt(1000n)) : shown,
+					kilogram ? BigDecimal.multiply(price, BigDecimal.fromBigInt(1000n)) : price,
 					{ scale: 2, mode: 'half-from-zero' }
 				),
 				2
@@ -118,7 +125,7 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 					.find((part) => part.type === 'currency')?.value ?? seal.currency,
 			quantity_grouped:
 				lines.length && new Set(lines.map(({ exportUnit }) => exportUnit)).size === 1
-					? new Intl.NumberFormat('en', { maximumFractionDigits: 100 }).format(
+					? exact.format(
 							numeric(
 								BigDecimal.format(
 									BigDecimal.sumAll(
@@ -129,11 +136,7 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 						)
 					: '',
 			quantity_tonnes: lines.every(({ quantity }) => quantity !== null)
-				? new Intl.NumberFormat('en', {
-						useGrouping: false,
-						minimumFractionDigits: 3,
-						maximumFractionDigits: 3
-					}).format(
+				? tonnesText.format(
 						numeric(
 							BigDecimal.format(
 								BigDecimal.scale(
@@ -170,43 +173,21 @@ export function printAmounts(seal: Terms, locale: 'en' | 'zh' = 'en') {
 				),
 				unit_display:
 					kilogram || line.unit.trim() === '吨' ? (locale === 'zh' ? '吨' : 'MT') : line.unit,
-				unit_price_display: new Intl.NumberFormat('en', {
-					minimumFractionDigits: 2,
-					maximumFractionDigits: 2
-				}).format(numeric(BigDecimal.format(shownPrice))),
+				unit_price_display: cents.format(numeric(BigDecimal.format(shownPrice))),
 				// as Salesbridge printed its numeric(5,2) rate: 13.00
-				tax_rate_display: new Intl.NumberFormat('en', {
-					useGrouping: false,
-					minimumFractionDigits: 2,
-					maximumFractionDigits: 2
-				}).format(numeric(line.tax_rate)),
-				quantity_grouped: new Intl.NumberFormat('en', { maximumFractionDigits: 100 }).format(
-					numeric(line.quantity)
-				),
+				tax_rate_display: centsUngrouped.format(numeric(line.tax_rate)),
+				quantity_grouped: exact.format(numeric(line.quantity)),
 				unit_export: exportUnit,
 				unit_price_grouped: new Intl.NumberFormat('en', {
 					minimumFractionDigits: 2,
 					maximumFractionDigits: 100
 				}).format(numeric(line.unit_price)),
-				quantity_tonnes: quantity
-					? new Intl.NumberFormat('en', {
-							useGrouping: false,
-							minimumFractionDigits: 3,
-							maximumFractionDigits: 3
-						}).format(numeric(BigDecimal.format(quantity)))
-					: '',
-				gross_unit_price: new Intl.NumberFormat('en', {
-					useGrouping: false,
-					minimumFractionDigits: 2,
-					maximumFractionDigits: 2
-				}).format(
+				quantity_tonnes: quantity ? tonnesText.format(numeric(BigDecimal.format(quantity))) : '',
+				gross_unit_price: centsUngrouped.format(
 					numeric(BigDecimal.format(BigDecimal.scale(BigDecimal.round(gross, { scale: 2 }), 2)))
 				),
 				gross_unit_price_per_tonne: grossPerTonne
-					? new Intl.NumberFormat('en', {
-							minimumFractionDigits: 2,
-							maximumFractionDigits: 2
-						}).format(
+					? cents.format(
 							numeric(
 								BigDecimal.format(
 									BigDecimal.scale(BigDecimal.round(grossPerTonne, { scale: 2 }), 2)

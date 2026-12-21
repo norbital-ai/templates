@@ -1,5 +1,5 @@
 // The deliveries, receipts, returns, invoices and credit notes of each order, audited or not, as its own page lists them.
-import { BigDecimal, Effect, Schema } from 'effect';
+import { BigDecimal, Effect } from 'effect';
 import {
 	sha256_hex,
 	type Id,
@@ -37,7 +37,7 @@ import {
 	type DatabaseContext,
 	type SqlRow
 } from './polling.js';
-import { bookOf, books, linesOf, type Book } from './trade-lines.js';
+import { bookMonths, bookOf, books, linesOf, readBooks, type Book } from './trade-lines.js';
 
 /** When an invoice falls due and by which terms: its posted plan first. A delivery has neither. */
 const termsOf = ({ direction, kind }: Book) => {
@@ -96,20 +96,6 @@ FROM ${of.from} ${terms.from}
 WHERE ${of.which} AND CONVERT(varchar(7),${of.on},23) IN (${monthsIn(months)})`
 	};
 };
-const Months = Schema.fromJsonString(
-	Schema.Array(
-		Schema.StructWithRest(
-			Schema.Struct({
-				direction: Schema.Literals(['sales', 'purchasing']),
-				kind: Schema.Literals(['delivery', 'invoice']),
-				month: Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}$/)),
-				n: Schema.Number
-			}),
-			[Schema.Record(Schema.String, Schema.Unknown)]
-		)
-	)
-);
-
 export const testDocuments = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
 	directions: readonly Direction[]
@@ -138,17 +124,7 @@ export const readDocuments = Effect.fnUntraced(function* (
 			column: '$result',
 			reason: 'The documents checkpoint returned no row'
 		});
-	const now = yield* checked(
-		() =>
-			new Map(
-				Schema.decodeUnknownSync(Months)(text(state, 'months')).map(
-					({ direction, kind, month, n, ...sums }) => [
-						`${month}:${direction}:${kind}`,
-						{ n, digest: JSON.stringify([n, sums]) }
-					]
-				)
-			)
-	);
+	const now = yield* checked(() => bookMonths(state));
 	return yield* readMonths({
 		cursor,
 		protocol: 'kingdee-documents-v1',
@@ -161,32 +137,7 @@ export const readDocuments = Effect.fnUntraced(function* (
 		waits: (months) =>
 			`Documents of ${months.join(', ')} name an order that is not here yet. They are read again.`,
 		read: Effect.fnUntraced(function* (page) {
-			const asked = [
-				...Map.groupBy(
-					page.flatMap((key) => bookOf(key) ?? []),
-					({ direction, kind }) => `${direction}:${kind}`
-				).values()
-			];
-			const native = (yield* Effect.forEach(
-				asked,
-				(months) => {
-					const [book] = months;
-					return book
-						? Effect.map(
-								readNativeRows(
-									ctx,
-									documentsRead(
-										book,
-										months.map(({ month }) => month)
-									),
-									account
-								),
-								(rows) => rows.map((row) => ({ book, row }))
-							)
-						: Effect.succeed([]);
-				},
-				{ concurrency: 2 }
-			)).flat();
+			const native = yield* readBooks(ctx, page, documentsRead, account);
 			const orders = yield* linesByOrder(
 				ctx,
 				instance,

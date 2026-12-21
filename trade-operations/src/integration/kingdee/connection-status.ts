@@ -1,5 +1,5 @@
 import { kingdeeWriteTarget } from './configuration.js';
-import { Predicate, Schema } from 'effect';
+import { Schema } from 'effect';
 
 const Connection = Schema.Struct({
 	state: Schema.String,
@@ -79,16 +79,10 @@ function ledgerDetail(instance: KingdeeInstance) {
 
 function kingdeeHasFailing(instance: Pick<KingdeeInstance, 'active' | 'status'>): boolean {
 	if (!instance.active) return false;
-	return (
-		Schema.is(Failing)(instance.status) &&
-		Predicate.isObject(instance.status.failing) &&
-		Object.keys(instance.status.failing).length > 0
-	);
+	return Schema.is(Failing)(instance.status) && Object.keys(instance.status.failing).length > 0;
 }
 
-export function kingdeeDirectCreditWrite(
-	instance: Pick<KingdeeInstance, 'configuration'>
-): boolean {
+function kingdeeDirectCreditWrite(instance: Pick<KingdeeInstance, 'configuration'>): boolean {
 	if (!Schema.is(DirectCreditConfig)(instance.configuration)) return false;
 	return (
 		instance.configuration.directWriteCreditLimit === true &&
@@ -142,7 +136,7 @@ export const feeds = {
 	orderLines: 'order_lines.sync.kingdee'
 } as const;
 const Observed = Schema.Struct({ observed: Schema.Record(Schema.String, Schema.String) });
-export type Ledger = { readonly active: boolean; readonly status: unknown };
+type Ledger = { readonly active: boolean; readonly status: unknown };
 
 /** Only a completed read confirms a feed. A connection, a clock tick or a failure cannot confirm it. */
 export function confirmedAt(

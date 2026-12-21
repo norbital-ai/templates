@@ -3,6 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Table, type Col } from '@norbital-ai/ui';
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import { PICKED_ROW, reservationActions, type ReservationKind } from '../../../lib/cover.js';
 	import type { ProductStock } from '../../../lib/stock-availability.js';
 	import type { ImpactRow, OrderImpact } from '../../../lib/order-impact.svelte.js';
@@ -51,10 +52,13 @@
 		intent = actionsOf(row).find((action) => action.intent.kind === kind) ?? null;
 	};
 	const bar = $derived(picked && actionsOf(picked).length > 0 ? pickedBar : null);
-	$effect(() => {
-		on_bar?.(bar);
-		return () => on_bar?.(null);
-	});
+	watch(
+		() => bar,
+		(shown) => {
+			on_bar?.(shown);
+			return () => on_bar?.(null);
+		}
+	);
 	// what decides comes first and stays in view: which product, its status, and what that was without this order
 	const columns = $derived<readonly Col<ImpactRow>[]>([
 		{ field: 'name', label: ctx.t('cover.column.order'), kind: text, width: 132 },

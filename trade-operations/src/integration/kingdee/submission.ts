@@ -1,10 +1,17 @@
 import { importedOrderIdentity } from './order-identity.js';
 import { BigDecimal, Effect, Schema } from 'effect';
 import { sha256_hex } from '@norbital-ai/fuselage';
-import { type DatabaseContext, query, SourceRowInvalid, SourceUnavailable } from './polling.js';
-import { numeric } from '../../lib/commercial.js';
+import {
+	type DatabaseContext,
+	formatDecimal,
+	query,
+	SourceRowInvalid,
+	SourceUnavailable
+} from './polling.js';
 import {
 	batchTypes,
+	escape,
+	invalid,
 	NO_CUSTOMER_PO,
 	approvalHeaderTypes,
 	sourceInteger,
@@ -17,15 +24,20 @@ import {
 import {
 	amendmentCause,
 	amendmentFingerprint,
+	declaration,
+	fail,
 	moved,
 	previousOrderDocument,
 	purchaseAmendmentSql,
-	sourceAmendmentSql
+	q,
+	salesAmounts,
+	sameText,
+	sourceAmendmentSql,
+	xmlValues
 } from './amendment.js';
 import { kingdeeWriteTarget, orderMapping, orderSetup } from './configuration.js';
 import { requireWriteAccount } from './sql.js';
 import { bills, type Direction } from './bills.js';
-export type { OrderPayload } from './order-batch.js';
 
 export class SourceOrderConflict extends Schema.TaggedError<SourceOrderConflict>()(
 	'SourceOrderConflict',
@@ -39,9 +51,6 @@ const failure = (cause: unknown) =>
 	cause instanceof SourceRowInvalid
 		? cause
 		: new SourceRowInvalid({ column: '$submission', reason: String(cause) });
-const invalid = (column: string, reason: string): never => {
-	throw new SourceRowInvalid({ column, reason });
-};
 const SourceId = Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,9}$/));
 const LookupRow = Schema.Struct({
 	kind: Schema.String,
@@ -133,28 +142,7 @@ JOIN dbo.t_Item item ON item.FItemID=line.value('(@item)[1]','int') AND item.FIt
 JOIN dbo.t_ICItem detail ON detail.FItemID=item.FItemID AND detail.FDeleted=0
 JOIN dbo.t_Item unit ON unit.FItemID=detail.FUnitID AND unit.FItemClassID=7 AND unit.FDeleted=0;`;
 };
-const entities: Readonly<Record<string, string>> = {
-	'&': '&amp;',
-	'<': '&lt;',
-	'>': '&gt;',
-	'"': '&quot;',
-	"'": '&apos;'
-};
-const escape = (value: string) =>
-	value.replace(/[&<>"']/g, (character) => entities[character] ?? character);
-const q = (name: string) => `[${name}]`;
 const columns = (types: Readonly<Record<string, string>>) => Object.keys(types).map(q).join(',');
-const declaration = (types: Readonly<Record<string, string>>) =>
-	Object.entries(types)
-		.map(([name, type]) => `${q(name)} ${type} NOT NULL`)
-		.join(',');
-const xmlValues = (types: Readonly<Record<string, string>>) =>
-	Object.entries(types)
-		.map(([name, type]) => `item.value('(@${name})[1]','${type}')`)
-		.join(',');
-const fail = (message: string) => `BEGIN RAISERROR('${message}',16,1); RETURN; END;`;
-const sameText = (left: string, right: string) =>
-	`CONVERT(nvarchar(max),${left}) COLLATE Latin1_General_BIN2=CONVERT(nvarchar(max),${right}) COLLATE Latin1_General_BIN2 AND DATALENGTH(CONVERT(nvarchar(max),${left}))=DATALENGTH(CONVERT(nvarchar(max),${right}))`;
 const immutableSalesHeader = [
 	'FBrNo',
 	'FBillNo',
@@ -175,19 +163,7 @@ const immutableSalesItems = [
 	'FEntryID',
 	'FItemID',
 	'FUnitID',
-	'FQty',
-	'Fauxqty',
-	'Fauxprice',
-	'FPrice',
-	'FAuxTaxPrice',
-	'FTaxPrice',
-	'FPriceDiscount',
-	'FAuxPriceDiscount',
-	'FCESS',
-	'FAmount',
-	'FAllAmount',
-	'FAllStdAmount',
-	'FTaxAmt',
+	...salesAmounts,
 	'FDate',
 	'FAdviceConsignDate'
 ];
@@ -381,12 +357,6 @@ export const submitOrder = Effect.fnUntraced(function* (
 					? sourceInteger(config.approverId.trim(), 'approverId')
 					: billerId
 				: undefined;
-			if (
-				payload.lines.length === 0 ||
-				payload.lines.length > 200 ||
-				new Set(payload.lines.map((line) => line.id)).size !== payload.lines.length
-			)
-				return invalid('lines', 'A bounded complete set of unique lines is required');
 			sourceInteger(payload.party_code, 'party_code');
 			for (const line of payload.lines) sourceInteger(line.product_code, 'product_code');
 			return { person, billerId, directApprove, approverId, denomination, rule };
@@ -454,11 +424,7 @@ export const submitOrder = Effect.fnUntraced(function* (
 				settlementId: one('settlement').id,
 				currencyId: sourceCurrency.id,
 				baseCurrency: config.baseCurrency,
-				rate: new Intl.NumberFormat('en', {
-					useGrouping: false,
-					minimumFractionDigits: Math.max(0, rate.scale),
-					maximumFractionDigits: Math.max(0, rate.scale)
-				}).format(numeric(BigDecimal.format(rate))),
+				rate: formatDecimal(rate),
 				creditDays: selected.rule.creditDays,
 				fromMonthEnd: selected.rule.fromMonthEnd,
 				...(selected.directApprove && selected.approverId
@@ -593,7 +559,7 @@ export const submitOrder = Effect.fnUntraced(function* (
 });
 
 /** One line's entry, with what the order's people note on it: its packaging (`t_Item`) and its PO reference. */
-export type LineNote = {
+type LineNote = {
 	readonly entry: string;
 	readonly packaging: string | null;
 	readonly purchase_order_no: string | null;
@@ -602,7 +568,7 @@ export type LineNote = {
  * Kingdee's staff fill these in on an order they have already audited, and Kingdee saves them in place: an amendment
  * would give the order a version for a note.
  */
-export const orderNotesSql = (direction: Direction) => {
+const orderNotesSql = (direction: Direction) => {
 	const { order, notes } = bills[direction];
 	return `/* kingdee-order-notes */
 SET XACT_ABORT ON;
@@ -658,7 +624,7 @@ export const writeOrderNotes = Effect.fnUntraced(function* (
 		});
 });
 
-export type KingdeeStatusAction = 'approve' | 'void' | 'close';
+type KingdeeStatusAction = 'approve' | 'void' | 'close';
 
 export const kingdeeOrderStatusSql = (direction: Direction, action: KingdeeStatusAction) => {
 	const bill = bills[direction];

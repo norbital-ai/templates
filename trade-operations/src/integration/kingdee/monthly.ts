@@ -14,7 +14,7 @@ const Cursor = Schema.Struct({
 	after: Schema.NullOr(Schema.String)
 });
 /** What a month of a book adds up to, and how many rows that is. Its key begins with the month. */
-export type Month = { readonly n: number; readonly digest: string };
+type Month = { readonly n: number; readonly digest: string };
 
 export const readMonths = Effect.fnUntraced(function* <
 	Row extends { readonly $id: string },

@@ -37,13 +37,6 @@ export function deliveredByLine(deliveries: readonly Pick<Row<'transactions'>, '
 	return quantities;
 }
 
-type FulfillmentUnitGroup = {
-	readonly unit: string;
-	readonly delivered: BigDecimal.BigDecimal;
-	readonly agreed: BigDecimal.BigDecimal;
-	readonly remaining: BigDecimal.BigDecimal;
-};
-
 type FulfillmentLine = Pick<Row<'order_lines'>, 'id' | 'quantity' | 'unit'> & {
 	readonly shipped_quantity?: string | null;
 	readonly line_closed?: boolean | null;
@@ -116,11 +109,6 @@ export function orderFulfillmentTotals(
 			});
 		}
 	}
-	const groups: FulfillmentUnitGroup[] = [...byUnit.entries()].map(([unit, totals]) => ({
-		unit,
-		delivered: totals.delivered,
-		agreed: totals.agreed,
-		remaining: totals.remaining
-	}));
+	const groups = [...byUnit].map(([unit, totals]) => ({ unit, ...totals }));
 	return { groups, complete, anyDelivered };
 }

@@ -274,13 +274,9 @@ export function computeCreditExposure(
 ): string {
 	let used = BigDecimal.fromBigInt(0n);
 	for (const item of plan) {
-		if (item.key === 'current_bill') {
-			if (billAmount === null) continue;
-			const value = BigDecimal.fromStringUnsafe(billAmount);
-			used = item.sign === 1 ? BigDecimal.sum(used, value) : BigDecimal.subtract(used, value);
-			continue;
-		}
-		const value = BigDecimal.fromStringUnsafe(amounts[item.key]);
+		const amount = item.key === 'current_bill' ? billAmount : amounts[item.key];
+		if (amount === null) continue;
+		const value = BigDecimal.fromStringUnsafe(amount);
 		used = item.sign === 1 ? BigDecimal.sum(used, value) : BigDecimal.subtract(used, value);
 	}
 	return fixedDecimal(used, 2);
@@ -354,20 +350,6 @@ export type CreditBillLine = {
 function canonicalDecimal(value: string): string {
 	return BigDecimal.format(BigDecimal.normalize(BigDecimal.fromStringUnsafe(value)));
 }
-
-/** Order-independent SHA-256 over total + sorted `[item, qty, amount]` tuples; binds approval to DO contents. */
-export const creditReleaseContentHash = (total: string, lines: readonly CreditBillLine[]) => {
-	const tuples = lines
-		.map((line) => [line.item_id, canonicalDecimal(line.quantity), canonicalDecimal(line.amount)])
-		.sort((a, b) => {
-			const x = JSON.stringify(a);
-			const y = JSON.stringify(b);
-			return x < y ? -1 : x > y ? 1 : 0;
-		});
-	return sha256_hex(
-		JSON.stringify({ total: fixedDecimal(BigDecimal.fromStringUnsafe(total), 2), lines: tuples })
-	);
-};
 
 export const ORG_CREDIT_PLAN: readonly PlannedCreditItem[] = [
 	{ key: 'current_bill', caption: '当前单据金额', bit: 1, sign: 1 },
@@ -517,11 +499,18 @@ export const releaseMove = (open: OpenRelease | null, now: DeliveryNow): Release
 	return !now.blocked ? 'clear' : open.state === 'approved' ? 'block_again' : 'block';
 };
 
-const sumLineAmounts = (lines: readonly CreditBillLine[]): string =>
-	fixedDecimal(BigDecimal.sumAll(lines.map((line) => BigDecimal.fromStringUnsafe(line.amount))), 2);
-
+/** A DO's total, and an order-independent SHA-256 over total + sorted `[item, qty, amount]` tuples; binds approval to DO contents. */
 export const hashBillLines = (lines: readonly CreditBillLine[]) => {
-	const total = sumLineAmounts(lines);
-	const contentHash = creditReleaseContentHash(total, lines);
-	return { total, contentHash };
+	const total = fixedDecimal(
+		BigDecimal.sumAll(lines.map((line) => BigDecimal.fromStringUnsafe(line.amount))),
+		2
+	);
+	const tuples = lines
+		.map((line) => [line.item_id, canonicalDecimal(line.quantity), canonicalDecimal(line.amount)])
+		.sort((a, b) => {
+			const x = JSON.stringify(a);
+			const y = JSON.stringify(b);
+			return x < y ? -1 : x > y ? 1 : 0;
+		});
+	return { total, contentHash: sha256_hex(JSON.stringify({ total, lines: tuples })) };
 };

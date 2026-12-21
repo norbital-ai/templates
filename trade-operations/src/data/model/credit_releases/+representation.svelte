@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal } from 'effect';
 	import {
 		Alert,
 		Badge,
@@ -17,6 +16,7 @@
 		use_act,
 		type RecordView
 	} from '@norbital-ai/ui';
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import {
 		kingdeeIntegrationRead,
@@ -148,15 +148,15 @@
 	let proposedLimit = $state('');
 	let reason = $state('');
 	let ageingNote = $state('');
-	let syncedNoteFor = $state<string | null>(null);
-	$effect(() => {
-		if (view.mode === 'create') return;
-		const key = `${view.record.id}:${view.record.revision}`;
-		if (syncedNoteFor !== key) {
-			syncedNoteFor = key;
+	let noteFor: string | null = null;
+	watch(
+		() => (view.mode === 'create' ? null : `${view.record.id}:${view.record.revision}`),
+		(key) => {
+			if (key === null || key === noteFor || view.mode === 'create') return;
+			noteFor = key;
 			ageingNote = view.record.ageing_note ?? '';
 		}
-	});
+	);
 
 	function saveAgeingNote() {
 		if (view.mode === 'create' || !canRequest || !isCrc || save.pending) return;

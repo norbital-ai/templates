@@ -103,7 +103,7 @@
 						<Cluster as="span" gap="xs" align="start" class="flex-nowrap">
 							<Icon
 								name="lucide:chevron-right"
-								class="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+								class="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
 							/>
 							<span class="line-clamp-1 min-w-0 font-medium group-open:line-clamp-none">
 								{reference.title}
@@ -117,7 +117,7 @@
 						{@render details(reference)}
 						{#if reference.url}
 							<a
-								class="break-all underline-offset-2 hover:underline"
+								class="break-words underline-offset-2 hover:underline"
 								href={reference.url}
 								target="_blank"
 								rel="noopener noreferrer"

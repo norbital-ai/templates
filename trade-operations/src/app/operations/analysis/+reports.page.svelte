@@ -2,6 +2,7 @@
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { EmptyState, InputGroup, Tabs, TimeInput } from '@norbital-ai/ui';
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import { steps } from '../../../lib/order-period.js';
@@ -59,10 +60,7 @@
 			tabNames.find((name) => shown[name]) ??
 			null
 	);
-	function selectTab(next: string) {
-		chosenTab = next;
-	}
-	$effect(() => {
+	watch([() => tab, () => as_of, () => commissionMonth, () => period], () => {
 		if (!tab || typeof history === 'undefined' || typeof location === 'undefined') return;
 		const url = new URL(location.href),
 			q = url.searchParams;
@@ -134,7 +132,7 @@
 	{#if tab !== null}<Stack size="fill" gap="sm">
 			<Tabs
 				value={tab}
-				on_value_change={selectTab}
+				on_value_change={(next) => (chosenTab = next)}
 				tabs={[
 					...(shown.sales
 						? [{ name: 'sales', title: ctx.t('reports.trade.sales'), body: sales }]

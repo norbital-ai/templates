@@ -38,14 +38,11 @@ export default sync('orders', 'lines', {
 		const rows: Record<string, string | number>[] = [];
 		for (const record of records) {
 			const at = Number(record.$at ?? 0);
+			const refuse = (field: string, message: string) =>
+				findings.push({ at, field, severity: 'refuse', message });
 			const order = byNumber.get(record.order_number);
 			if (!order) {
-				findings.push({
-					at,
-					field: 'Order number',
-					severity: 'refuse',
-					message: 'No visible order has this number.'
-				});
+				refuse('Order number', 'No visible order has this number.');
 				continue;
 			}
 			const matches = products.rows.filter(
@@ -56,25 +53,17 @@ export default sync('orders', 'lines', {
 			);
 			const product = matches[0];
 			if (matches.length !== 1 || product === undefined) {
-				findings.push({
-					at,
-					field: 'Product code',
-					severity: 'refuse',
-					message:
-						matches.length === 0
-							? 'No product in this order’s ledger has this code.'
-							: 'More than one product matches this code; use its unique source number.'
-				});
+				refuse(
+					'Product code',
+					matches.length === 0
+						? 'No product in this order’s ledger has this code.'
+						: 'More than one product matches this code; use its unique source number.'
+				);
 				continue;
 			}
 			const existing = lineAt(order.id, record.line_key ?? undefined);
 			if (existing && existing.product !== product.id) {
-				findings.push({
-					at,
-					field: 'Product code',
-					severity: 'refuse',
-					message: 'A line keeps its product; add a new line instead.'
-				});
+				refuse('Product code', 'A line keeps its product; add a new line instead.');
 				continue;
 			}
 			const row: Record<string, string | number> = {

@@ -1,5 +1,5 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
-import { zip } from '../../lib/xlsx.js';
+import { columnName, xml, zip } from '../../lib/xlsx.js';
 
 export const FLOOR_MATRIX_SHEET = '每日基准价格汇总';
 export const FLOOR_STAMP_SHEET = '模板信息';
@@ -24,6 +24,11 @@ export class FloorMatrixError extends Schema.TaggedError<FloorMatrixError>()('Fl
 	code: Schema.Literals(['unreadable', 'mismatch', 'wrong_month']),
 	message: Schema.String
 }) {}
+const unreadable = () =>
+	new FloorMatrixError({
+		code: 'unreadable',
+		message: 'The uploaded file is not a readable .xlsx workbook.'
+	});
 
 export type FloorMatrixExportRow = {
 	readonly code: string;
@@ -35,7 +40,7 @@ export type FloorMatrixExportRow = {
 	readonly cells: Readonly<Record<string, string>>;
 };
 
-export type ParsedFloorCell = {
+type ParsedFloorCell = {
 	/** 1-based worksheet row number (header is row 1). */
 	readonly rowNo: number;
 	readonly code: string;
@@ -58,14 +63,6 @@ export type ParsedFloorMatrix = {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-const xmlEscape = (value: string) =>
-	value
-		.replaceAll('&', '&amp;')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;')
-		.replaceAll('"', '&quot;')
-		.replaceAll("'", '&apos;');
-
 const ENTITY: Readonly<Record<string, string>> = {
 	lt: '<',
 	gt: '>',
@@ -84,13 +81,6 @@ const xmlUnescape = (value: string) =>
 				)
 			: (ENTITY[entity] ?? all)
 	);
-
-const columnName = (index: number): string => {
-	let name = '';
-	for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26))
-		name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
-	return name;
-};
 
 const columnIndex = (ref: string): number => {
 	let index = 0;
@@ -195,24 +185,13 @@ const readZipEntries = (bytes: Uint8Array) =>
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		let eocd = bytes.length - 22;
 		while (eocd >= 0 && view.getUint32(eocd, true) !== 0x06054b50) eocd--;
-		if (eocd < 0)
-			return yield* Effect.fail(
-				new FloorMatrixError({
-					code: 'unreadable',
-					message: 'The uploaded file is not a readable .xlsx workbook.'
-				})
-			);
+		if (eocd < 0) return yield* Effect.fail(unreadable());
 		const entries = new Map<string, () => Effect.Effect<string, FloorMatrixError>>();
 		const count = view.getUint16(eocd + 10, true);
 		let at = view.getUint32(eocd + 16, true);
 		for (let i = 0; i < count; i++) {
 			if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50)
-				return yield* Effect.fail(
-					new FloorMatrixError({
-						code: 'unreadable',
-						message: 'The uploaded file is not a readable .xlsx workbook.'
-					})
-				);
+				return yield* Effect.fail(unreadable());
 			const method = view.getUint16(at + 10, true);
 			const compressed = view.getUint32(at + 20, true);
 			const nameLen = view.getUint16(at + 28, true);
@@ -223,13 +202,7 @@ const readZipEntries = (bytes: Uint8Array) =>
 			at += 46 + nameLen + extraLen + commentLen;
 			entries.set(name, () =>
 				Effect.gen(function* () {
-					if (localOffset + 30 > bytes.length)
-						return yield* Effect.fail(
-							new FloorMatrixError({
-								code: 'unreadable',
-								message: 'The uploaded file is not a readable .xlsx workbook.'
-							})
-						);
+					if (localOffset + 30 > bytes.length) return yield* Effect.fail(unreadable());
 					const localNameLen = view.getUint16(localOffset + 26, true);
 					const localExtraLen = view.getUint16(localOffset + 28, true);
 					const start = localOffset + 30 + localNameLen + localExtraLen;
@@ -300,11 +273,8 @@ const parseSheetRows = (sheetXml: string, shared: readonly string[]): CellValue[
 	return rows;
 };
 
-const cellText = (value: CellValue | undefined): string => {
-	if (value === null || value === undefined) return '';
-	if (typeof value === 'string') return value.trim();
-	return String(value).trim();
-};
+const cellText = (value: CellValue | undefined): string =>
+	value === null || value === undefined ? '' : String(value).trim();
 
 /**
  * Parses a `每日基准价格汇总` `.xlsx` workbook.
@@ -316,13 +286,7 @@ export const parseFloorMatrixXlsx = (bytes: Uint8Array, expectedMonth?: string) 
 		const entries = yield* readZipEntries(bytes);
 		const readText = (path: string) => entries.get(path)?.() ?? Effect.succeed('');
 		const workbookXml = yield* readText('xl/workbook.xml');
-		if (!workbookXml)
-			return yield* Effect.fail(
-				new FloorMatrixError({
-					code: 'unreadable',
-					message: 'The uploaded file is not a readable .xlsx workbook.'
-				})
-			);
+		if (!workbookXml) return yield* Effect.fail(unreadable());
 		const relsXml = yield* readText('xl/_rels/workbook.xml.rels');
 		const rels = [...relsXml.matchAll(/<(?:[\w.-]+:)?Relationship\b([^>]*?)\/?\s*>/g)].map((m) => ({
 			id: attr(m[1] ?? '', 'Id'),
@@ -452,7 +416,7 @@ export const parseFloorMatrixXlsx = (bytes: Uint8Array, expectedMonth?: string) 
 const inlineStringCell = (ref: string, text: string) =>
 	text === ''
 		? ''
-		: `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEscape(text)}</t></is></c>`;
+		: `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(text)}</t></is></c>`;
 
 const numericCell = (ref: string, value: string | number, style?: number) =>
 	`<c r="${ref}"${style !== undefined ? ` s="${style}"` : ''}><v>${value}</v></c>`;
@@ -554,9 +518,9 @@ export const buildFloorMatrixXlsx = (
 				text:
 					`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
 					`<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>` +
-					`<sheet name="${xmlEscape(FLOOR_MATRIX_SHEET)}" sheetId="1" r:id="rId1"/>` +
+					`<sheet name="${xml(FLOOR_MATRIX_SHEET)}" sheetId="1" r:id="rId1"/>` +
 					(hasStamp
-						? `<sheet name="${xmlEscape(FLOOR_STAMP_SHEET)}" sheetId="2" state="hidden" r:id="rId2"/>`
+						? `<sheet name="${xml(FLOOR_STAMP_SHEET)}" sheetId="2" state="hidden" r:id="rId2"/>`
 						: '') +
 					`</sheets></workbook>`
 			},

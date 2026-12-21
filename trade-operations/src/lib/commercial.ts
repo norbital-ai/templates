@@ -7,6 +7,8 @@ import {
 	type ReadRequestBase,
 	type Row
 } from '@norbital-ai/fuselage';
+import { currencyDigits } from './purchase-listing.js';
+import { KILOGRAMS, TONNES } from './unit-display.js';
 
 /** Decimal text as the numeric literal `Intl.NumberFormat` formats at full precision; anything else throws. */
 export const numeric = Schema.decodeUnknownSync(Schema.TemplateLiteral([Schema.Number]));
@@ -19,11 +21,7 @@ export function price(
 		tax_rate: string;
 	}
 ) {
-	const digits =
-		new Intl.NumberFormat('en', {
-			style: 'currency',
-			currency: document.currency
-		}).resolvedOptions().maximumFractionDigits ?? 2;
+	const digits = currencyDigits(document.currency);
 	const hundred = BigDecimal.fromBigInt(100n);
 	const base = BigDecimal.scale(
 		BigDecimal.round(
@@ -116,6 +114,13 @@ export function snapshot(
 	const net = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.net)));
 	const tax = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.tax)));
 	const total = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.total)));
+	/** At its own scale, as plain digits. */
+	const plain = (value: BigDecimal.BigDecimal) =>
+		new Intl.NumberFormat('en', {
+			useGrouping: false,
+			minimumFractionDigits: value.scale,
+			maximumFractionDigits: value.scale
+		}).format(numeric(BigDecimal.format(value)));
 	return {
 		order_id: order.id,
 		warehouse: order.warehouse ?? '',
@@ -164,21 +169,9 @@ export function snapshot(
 				total: l.total,
 				floor_net: l.floor_net ?? ''
 			})),
-		net: new Intl.NumberFormat('en', {
-			useGrouping: false,
-			minimumFractionDigits: net.scale,
-			maximumFractionDigits: net.scale
-		}).format(numeric(BigDecimal.format(net))),
-		tax: new Intl.NumberFormat('en', {
-			useGrouping: false,
-			minimumFractionDigits: tax.scale,
-			maximumFractionDigits: tax.scale
-		}).format(numeric(BigDecimal.format(tax))),
-		total: new Intl.NumberFormat('en', {
-			useGrouping: false,
-			minimumFractionDigits: total.scale,
-			maximumFractionDigits: total.scale
-		}).format(numeric(BigDecimal.format(total)))
+		net: plain(net),
+		tax: plain(tax),
+		total: plain(total)
 	};
 }
 /** An order's commercial terms as its documents render them. */
@@ -212,9 +205,6 @@ export function contract(template: string, seal: Terms, reference: string) {
 		(_, key: keyof typeof values) => values[key]
 	);
 }
-const KILOGRAMS = new Set(['kg', 'kgs', '公斤', '千克']);
-const TONNES = new Set(['t', 'mt', 'tonne', 'tonnes', '吨', '公吨']);
-
 /** How many `to` units equal one `from` unit (exact SI mass conversion), or `null` when incompatible. */
 export function unitRatio(from: string, to: string): BigDecimal.BigDecimal | null {
 	const a = from.trim().toLowerCase();
@@ -270,7 +260,8 @@ export function floorFor<F extends Floor>(
 		.sort((a, b) => b.effective_on.localeCompare(a.effective_on))[0];
 }
 
-const floorFields = [
+/** What a floor is picked and priced by. */
+export const floorFields = [
 	'product',
 	'currency',
 	'group_code',
@@ -433,12 +424,7 @@ export function evaluateSalesLineFloor<F extends Floor>(input: {
 	readonly floors: readonly F[];
 }): SalesLineFloorEvaluation<F> {
 	const resolvedUnit = input.unit?.trim() || undefined;
-	const floor = floorFor(
-		input.order,
-		input.groupCode,
-		{ product: input.product, ...(resolvedUnit ? { unit: resolvedUnit } : {}) },
-		input.floors
-	);
+	const floor = floorFor(input.order, input.groupCode, { product: input.product }, input.floors);
 	const floorNet =
 		floor && resolvedUnit ? floorNetInUnit(floor, resolvedUnit) : (floor?.floor_net ?? null);
 	if (!floor || floorNet === null) {
@@ -446,28 +432,20 @@ export function evaluateSalesLineFloor<F extends Floor>(input: {
 	}
 	const priceText = input.unitPrice?.trim() ?? '';
 	const parsedPrice = priceText === '' ? Option.none() : BigDecimal.fromString(priceText);
-	// Until a tax-inclusive price has a known rate, showing a net spread would imply zero VAT.
-	if (Option.isNone(parsedPrice) || (input.order.tax_inclusive && !input.taxRate?.trim())) {
-		return {
-			status: 'guide',
-			floor,
-			floorNet,
-			effectiveOn: floor.effective_on
-		};
-	}
 	const discountText = input.discountPct != null ? String(input.discountPct).trim() || '0' : '0';
 	const taxText = input.taxRate?.trim() || '0';
 	const parsedDiscount = BigDecimal.fromString(discountText);
 	const parsedTax = BigDecimal.fromString(taxText);
 	const parsedFloor = BigDecimal.fromString(floorNet.trim());
-	if (Option.isNone(parsedDiscount) || Option.isNone(parsedTax) || Option.isNone(parsedFloor)) {
-		return {
-			status: 'guide',
-			floor,
-			floorNet,
-			effectiveOn: floor.effective_on
-		};
-	}
+	if (
+		Option.isNone(parsedPrice) ||
+		// Until a tax-inclusive price has a known rate, showing a net spread would imply zero VAT.
+		(input.order.tax_inclusive && !input.taxRate?.trim()) ||
+		Option.isNone(parsedDiscount) ||
+		Option.isNone(parsedTax) ||
+		Option.isNone(parsedFloor)
+	)
+		return { status: 'guide', floor, floorNet, effectiveOn: floor.effective_on };
 	const hundred = BigDecimal.fromBigInt(100n);
 	const divisor = input.order.tax_inclusive ? BigDecimal.sum(hundred, parsedTax.value) : hundred;
 	const net = BigDecimal.isPositive(divisor)

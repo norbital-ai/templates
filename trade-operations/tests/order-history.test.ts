@@ -64,7 +64,6 @@ describe('Kingdee amendment fields & order ledger', () => {
 	test('reconciles order financial ledger with invoices, credit notes, voided invoices, and mixed currencies', () => {
 		const { summary, rows } = buildOrderFinancialLedger({
 			orderCurrency: 'CNY',
-			orderTotal: '1000.00',
 			transactions: [
 				{
 					id: TX_INV,
@@ -74,8 +73,7 @@ describe('Kingdee amendment fields & order ledger', () => {
 					issued_on: PlainDate.make('2026-10-12'),
 					due_on: PlainDate.make('2026-11-12'),
 					total: '1200.00',
-					currency: 'CNY',
-					items: null
+					currency: 'CNY'
 				},
 				{
 					id: TX_CN,
@@ -85,8 +83,7 @@ describe('Kingdee amendment fields & order ledger', () => {
 					issued_on: PlainDate.make('2026-10-16'),
 					due_on: PlainDate.make('2026-10-16'),
 					total: '-200.00',
-					currency: 'CNY',
-					items: null
+					currency: 'CNY'
 				},
 				{
 					id: TX_VOID,
@@ -96,8 +93,7 @@ describe('Kingdee amendment fields & order ledger', () => {
 					issued_on: PlainDate.make('2026-10-11'),
 					due_on: null,
 					total: '500.00',
-					currency: 'CNY',
-					items: null
+					currency: 'CNY'
 				}
 			],
 			payments: [
@@ -178,7 +174,6 @@ describe('Kingdee amendment fields & order ledger', () => {
 		// Mixed currencies format with their own minor units and do not pollute orderCurrency totals
 		const mixed = buildOrderFinancialLedger({
 			orderCurrency: 'CNY',
-			orderTotal: '1000.00',
 			transactions: [
 				{
 					id: TX_JPY,
@@ -188,8 +183,7 @@ describe('Kingdee amendment fields & order ledger', () => {
 					issued_on: PlainDate.make('2026-10-12'),
 					due_on: null,
 					total: '15000',
-					currency: 'JPY',
-					items: null
+					currency: 'JPY'
 				}
 			],
 			payments: [

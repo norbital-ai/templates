@@ -35,14 +35,14 @@ const crc32 = (bytes: Uint8Array) => {
 	for (const byte of bytes) c = (CRC_TABLE[(c ^ byte) & 0xff] ?? 0) ^ (c >>> 8);
 	return (c ^ 0xffffffff) >>> 0;
 };
-const xml = (value: string) =>
+export const xml = (value: string) =>
 	value
 		.replaceAll('&', '&amp;')
 		.replaceAll('<', '&lt;')
 		.replaceAll('>', '&gt;')
 		.replaceAll('"', '&quot;')
 		.replaceAll("'", '&apos;');
-const columnName = (index: number) => {
+export const columnName = (index: number) => {
 	let name = '';
 	for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26))
 		name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
@@ -305,3 +305,20 @@ export function downloadXlsx(
 	const bytes = xlsxWorkbook(name, reportColumnsToXlsx(columns), rows);
 	downloadWorkbook(`${name}-${day}.xlsx`, bytes);
 }
+/** A table's toolbar action, `label`, that downloads all its rows: none while it has none. */
+export const exportAction = (
+	label: string,
+	name: string,
+	day: string,
+	columns: readonly (string | ReportColumn)[],
+	rows: readonly { readonly [field: string]: unknown }[] | null
+) =>
+	rows?.length
+		? [
+				{
+					icon: 'lucide:file-spreadsheet',
+					name: label,
+					run: () => downloadXlsx(name, day, columns, rows)
+				}
+			]
+		: [];

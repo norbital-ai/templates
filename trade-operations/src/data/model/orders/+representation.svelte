@@ -111,34 +111,27 @@
 	// a narrower output (logistics) carries no commercial terms
 	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
 	const recordController = use_record_controller();
-	const roundDisplayDecimal = (value: string | null, unit: string | null): string | null => {
+	const roundDisplay = (value: string | null, unit: string | null, abs = false): string | null => {
 		if (value === null) return null;
 		const parsed = BigDecimal.fromString(value.trim());
 		if (parsed._tag === 'None') return null;
 		const scale = isKgUnit(unit) ? 2 : 4;
-		return BigDecimal.format(BigDecimal.scale(BigDecimal.round(parsed.value, { scale }), scale));
+		const base = abs ? BigDecimal.abs(parsed.value) : parsed.value;
+		return BigDecimal.format(BigDecimal.scale(BigDecimal.round(base, { scale }), scale));
 	};
-	const absDisplayDecimal = (value: string | null, unit: string | null): string | null => {
-		if (value === null) return null;
-		const parsed = BigDecimal.fromString(value.trim());
-		if (parsed._tag === 'None') return null;
-		const scale = isKgUnit(unit) ? 2 : 4;
-		return BigDecimal.format(
-			BigDecimal.scale(BigDecimal.round(BigDecimal.abs(parsed.value), { scale }), scale)
-		);
-	};
-	type LineFloorCheck = {
-		readonly status: 'no_warehouse' | 'no_currency' | 'missing' | 'guide' | 'below' | 'met';
-		readonly flagged: boolean;
-		readonly rule: string;
-		readonly currency: string;
-		readonly rowUnit: string | null;
-		readonly displayFloorNet: string | null;
-		readonly displayDeltaAbs: string | null;
-		readonly deltaSign: 'positive' | 'negative' | 'zero' | null;
-		readonly displayFloorUnit: string;
-		readonly effectiveOn: string | null;
-	};
+	type LineFloorCheck =
+		| { readonly status: 'no_warehouse' }
+		| { readonly status: 'no_currency' }
+		| {
+				readonly status: 'missing' | 'guide' | 'below' | 'met';
+				readonly currency: string;
+				readonly rowUnit: string | null;
+				readonly displayFloorNet: string | null;
+				readonly displayDeltaAbs: string | null;
+				readonly deltaSign: 'positive' | 'negative' | 'zero' | null;
+				readonly displayFloorUnit: string;
+				readonly effectiveOn: string | null;
+		  };
 	function lineFloorCheck(form: FormState, book: LineBook, row: Row): LineFloorCheck | null {
 		const direction = form.get('direction');
 		if (direction !== 'sales') return null;
@@ -154,21 +147,8 @@
 		const currencyRaw = form.get('currency') ?? row['currency'];
 		const orderCurrency =
 			typeof currencyRaw === 'string' && currencyRaw !== '' ? currencyRaw : null;
-		const rule = book.rule;
-		if (!groupCode || !orderCurrency) {
-			return {
-				status: !groupCode ? 'no_warehouse' : 'no_currency',
-				flagged: false,
-				rule,
-				currency: orderCurrency ?? '',
-				rowUnit: null,
-				displayFloorNet: null,
-				displayDeltaAbs: null,
-				deltaSign: null,
-				displayFloorUnit: '',
-				effectiveOn: null
-			};
-		}
+		if (!groupCode || !orderCurrency)
+			return { status: !groupCode ? 'no_warehouse' : 'no_currency' };
 		const rowUnit =
 			(typeof row['unit'] === 'string' && row['unit'].trim() !== '' ? row['unit'] : null) ??
 			book.units.get(productId) ??
@@ -196,30 +176,24 @@
 		const deltaNet =
 			evaluation.status === 'below' || evaluation.status === 'met' ? evaluation.deltaNet : null;
 		const effectiveOn = evaluation.status === 'missing' ? null : evaluation.effectiveOn;
-		const displayFloorNet =
-			floorNet !== null ? roundDisplayDecimal(priceToDisplay(floorNet, rowUnit), rowUnit) : null;
-		const displayDeltaAbs =
-			deltaNet !== null ? absDisplayDecimal(priceToDisplay(deltaNet, rowUnit), rowUnit) : null;
 		const parsedDelta = deltaNet !== null ? BigDecimal.fromString(deltaNet.trim()) : null;
-		const deltaSign: LineFloorCheck['deltaSign'] =
-			parsedDelta && parsedDelta._tag === 'Some'
-				? BigDecimal.isNegative(parsedDelta.value)
-					? 'negative'
-					: BigDecimal.isPositive(parsedDelta.value)
-						? 'positive'
-						: 'zero'
-				: null;
-		const displayFloorUnit = displayUnit(rowUnit ?? floor?.unit, ctx.locale);
 		return {
 			status: evaluation.status,
-			flagged: evaluation.status === 'missing' || evaluation.status === 'below',
-			rule,
 			currency: orderCurrency,
 			rowUnit,
-			displayFloorNet,
-			displayDeltaAbs,
-			deltaSign,
-			displayFloorUnit,
+			displayFloorNet:
+				floorNet !== null ? roundDisplay(priceToDisplay(floorNet, rowUnit), rowUnit) : null,
+			displayDeltaAbs:
+				deltaNet !== null ? roundDisplay(priceToDisplay(deltaNet, rowUnit), rowUnit, true) : null,
+			deltaSign:
+				parsedDelta && parsedDelta._tag === 'Some'
+					? BigDecimal.isNegative(parsedDelta.value)
+						? 'negative'
+						: BigDecimal.isPositive(parsedDelta.value)
+							? 'positive'
+							: 'zero'
+					: null,
+			displayFloorUnit: displayUnit(rowUnit ?? floor?.unit, ctx.locale),
 			effectiveOn
 		};
 	}
@@ -282,8 +256,7 @@
 										'issued_on',
 										'due_on',
 										'total',
-										'currency',
-										'items'
+										'currency'
 									],
 									order_by: [{ issued_on: 'desc' }, { id: 'desc' }],
 									limit: 200
@@ -358,7 +331,6 @@
 		const orderCurrency = 'currency' in rec && rec.currency ? rec.currency : workspaceCurrency;
 		return buildOrderFinancialLedger({
 			orderCurrency,
-			orderTotal: 'total' in rec ? rec.total : null,
 			transactions: orderTransactionsRead?.current?.transactions.rows ?? [],
 			payments: orderPaymentsRead?.current?.source_payments.rows ?? []
 		});
@@ -706,12 +678,33 @@
 			form.set('trade', { ...trade, [field]: next });
 		}
 	};
-	const tradeFieldLabel = (tCtx: Pick<PageContext, 't'>, name: string) => {
+	const tradeFieldLabel = (name: string) => {
 		const key = `models.orders.fields.${name}`;
-		return isMessageKey(key) ? tCtx.t(key) : '';
+		return isMessageKey(key) ? ctx.t(key) : '';
 	};
 	const printValuesOf = (raw: Value): PrintValues | null =>
 		Schema.is(PrintValues)(raw) ? raw : null;
+	/** What a pick defaults from, applied while the pick stands; a read that fails says so instead. */
+	function defaultsFrom<A, E>(
+		form: FormState,
+		stands: () => boolean,
+		read: Effect.Effect<A, E>,
+		apply: (answer: A) => void
+	) {
+		fork(
+			read.pipe(
+				Effect.map((answer) => {
+					if (!stands()) return;
+					if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
+					apply(answer);
+				})
+			),
+			() => {
+				if (stands())
+					form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+			}
+		);
+	}
 	function pickWarehouse(form: FormState, field: FieldEditor, next: Id<'warehouses'> | null) {
 		const before = form.id<'warehouses'>('warehouse');
 		field.on_change(next);
@@ -719,65 +712,56 @@
 		const site = direction === 'purchasing' ? 'place_of_delivery' : 'place_of_loading';
 		const partyId = form.id<'parties'>('party');
 		const termsId = form.id<'settlements'>('payment_terms');
-		fork(
-			ctx
-				.query({
-					warehouses: {
-						where: { id: { in: [before, next].flatMap((w) => (w ? [w] : [])) } },
-						fields: ['name', 'address'],
-						limit: 2
-					},
-					...(partyId
-						? {
-								parties: {
-									where: { id: { eq: partyId } },
-									fields: ['address'],
-									limit: 1
-								}
+		defaultsFrom(
+			form,
+			() => form.id<'warehouses'>('warehouse') === next,
+			ctx.query({
+				warehouses: {
+					where: { id: { in: [before, next].flatMap((w) => (w ? [w] : [])) } },
+					fields: ['name', 'address'],
+					limit: 2
+				},
+				...(partyId
+					? {
+							parties: {
+								where: { id: { eq: partyId } },
+								fields: ['address'],
+								limit: 1
 							}
-						: {}),
-					...(termsId
-						? {
-								settlements: {
-									where: { id: { eq: termsId } },
-									fields: ['name'],
-									limit: 1
-								}
-							}
-						: {})
-				})
-				.pipe(
-					Effect.map((answer) => {
-						const place = (w: Id<'warehouses'> | null) =>
-							warehousePlace(answer.warehouses.rows.find((row) => row.id === w));
-						if (form.id<'warehouses'>('warehouse') === next) {
-							if (form.notice?.text === 'component.catalog_defaults_unavailable')
-								form.notice = null;
-							const beforePlace = place(before);
-							const afterPlace = place(next);
-							follow(form, site, beforePlace, afterPlace);
-							const partyAddress = answer.parties?.rows[0]?.address ?? null;
-							const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
-							follow(
-								form,
-								'delivery_address',
-								defaultDeliveryAddress(direction, {
-									warehouse: beforePlace,
-									partyAddress,
-									selfPickup
-								}),
-								defaultDeliveryAddress(direction, {
-									warehouse: afterPlace,
-									partyAddress,
-									selfPickup
-								})
-							);
 						}
+					: {}),
+				...(termsId
+					? {
+							settlements: {
+								where: { id: { eq: termsId } },
+								fields: ['name'],
+								limit: 1
+							}
+						}
+					: {})
+			}),
+			(answer) => {
+				const place = (w: Id<'warehouses'> | null) =>
+					warehousePlace(answer.warehouses.rows.find((row) => row.id === w));
+				const beforePlace = place(before);
+				const afterPlace = place(next);
+				follow(form, site, beforePlace, afterPlace);
+				const partyAddress = answer.parties?.rows[0]?.address ?? null;
+				const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
+				follow(
+					form,
+					'delivery_address',
+					defaultDeliveryAddress(direction, {
+						warehouse: beforePlace,
+						partyAddress,
+						selfPickup
+					}),
+					defaultDeliveryAddress(direction, {
+						warehouse: afterPlace,
+						partyAddress,
+						selfPickup
 					})
-				),
-			() => {
-				if (form.id<'warehouses'>('warehouse') === next)
-					form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+				);
 			}
 		);
 	}
@@ -788,60 +772,53 @@
 		const partyId = form.id<'parties'>('party');
 		const warehouseId = form.id<'warehouses'>('warehouse');
 		if (!partyId && !warehouseId) return;
-		fork(
-			ctx
-				.query({
-					settlements: {
-						where: { id: { in: [before, next].flatMap((s) => (s ? [s] : [])) } },
-						fields: ['name'],
-						limit: 2
-					},
-					...(partyId
-						? {
-								parties: {
-									where: { id: { eq: partyId } },
-									fields: ['address'],
-									limit: 1
-								}
+		defaultsFrom(
+			form,
+			() => form.id<'settlements'>('payment_terms') === next,
+			ctx.query({
+				settlements: {
+					where: { id: { in: [before, next].flatMap((s) => (s ? [s] : [])) } },
+					fields: ['name'],
+					limit: 2
+				},
+				...(partyId
+					? {
+							parties: {
+								where: { id: { eq: partyId } },
+								fields: ['address'],
+								limit: 1
 							}
-						: {}),
-					...(warehouseId
-						? {
-								warehouses: {
-									where: { id: { eq: warehouseId } },
-									fields: ['name', 'address'],
-									limit: 1
-								}
+						}
+					: {}),
+				...(warehouseId
+					? {
+							warehouses: {
+								where: { id: { eq: warehouseId } },
+								fields: ['name', 'address'],
+								limit: 1
 							}
-						: {})
-				})
-				.pipe(
-					Effect.map((answer) => {
-						if (form.id<'settlements'>('payment_terms') !== next) return;
-						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
-						const termsName = (s: Id<'settlements'> | null) =>
-							answer.settlements.rows.find((row) => row.id === s)?.name ?? null;
-						const partyAddress = answer.parties?.rows[0]?.address ?? null;
-						const whPlace = warehousePlace(answer.warehouses?.rows[0]);
-						follow(
-							form,
-							'delivery_address',
-							defaultDeliveryAddress('sales', {
-								warehouse: whPlace,
-								partyAddress,
-								selfPickup: isSelfPickupTerms(termsName(before))
-							}),
-							defaultDeliveryAddress('sales', {
-								warehouse: whPlace,
-								partyAddress,
-								selfPickup: isSelfPickupTerms(termsName(next))
-							})
-						);
+						}
+					: {})
+			}),
+			(answer) => {
+				const termsName = (s: Id<'settlements'> | null) =>
+					answer.settlements.rows.find((row) => row.id === s)?.name ?? null;
+				const partyAddress = answer.parties?.rows[0]?.address ?? null;
+				const whPlace = warehousePlace(answer.warehouses?.rows[0]);
+				follow(
+					form,
+					'delivery_address',
+					defaultDeliveryAddress('sales', {
+						warehouse: whPlace,
+						partyAddress,
+						selfPickup: isSelfPickupTerms(termsName(before))
+					}),
+					defaultDeliveryAddress('sales', {
+						warehouse: whPlace,
+						partyAddress,
+						selfPickup: isSelfPickupTerms(termsName(next))
 					})
-				),
-			() => {
-				if (form.id<'settlements'>('payment_terms') === next)
-					form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+				);
 			}
 		);
 	}
@@ -857,79 +834,72 @@
 		if (next === null && !before) return;
 		const warehouseId = form.id<'warehouses'>('warehouse');
 		const termsId = form.id<'settlements'>('payment_terms');
-		fork(
-			ctx
-				.query({
-					parties: {
-						where: { id: { in: [before, next].flatMap((p) => (p ? [p] : [])) } },
-						fields: ['address', 'currency', 'name'],
-						limit: 2
-					},
-					contacts: {
-						where: { party: { in: next ? [next] : [] }, primary: { eq: true } },
-						fields: ['id'],
-						limit: 1
-					},
-					...(warehouseId
-						? {
-								warehouses: {
-									where: { id: { eq: warehouseId } },
-									fields: ['name', 'address'],
-									limit: 1
-								}
+		defaultsFrom(
+			form,
+			() => form.id<'parties'>('party') === next,
+			ctx.query({
+				parties: {
+					where: { id: { in: [before, next].flatMap((p) => (p ? [p] : [])) } },
+					fields: ['address', 'currency', 'name'],
+					limit: 2
+				},
+				contacts: {
+					where: { party: { in: next ? [next] : [] }, primary: { eq: true } },
+					fields: ['id'],
+					limit: 1
+				},
+				...(warehouseId
+					? {
+							warehouses: {
+								where: { id: { eq: warehouseId } },
+								fields: ['name', 'address'],
+								limit: 1
 							}
-						: {}),
-					...(termsId
-						? {
-								settlements: {
-									where: { id: { eq: termsId } },
-									fields: ['name'],
-									limit: 1
-								}
+						}
+					: {}),
+				...(termsId
+					? {
+							settlements: {
+								where: { id: { eq: termsId } },
+								fields: ['name'],
+								limit: 1
 							}
-						: {})
-				})
-				.pipe(
-					Effect.map((answer) => {
-						if (form.id<'parties'>('party') !== next) return;
-						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
-						const address = (p: Id<'parties'> | null) =>
-							answer.parties.rows.find((row) => row.id === p)?.address ?? null;
-						if (form.get('direction') !== 'purchasing') {
-							const whPlace = warehousePlace(answer.warehouses?.rows[0]);
-							const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
-							follow(
-								form,
-								'delivery_address',
-								defaultDeliveryAddress('sales', {
-									warehouse: whPlace,
-									partyAddress: address(before),
-									selfPickup
-								}),
-								defaultDeliveryAddress('sales', {
-									warehouse: whPlace,
-									partyAddress: address(next),
-									selfPickup
-								})
-							);
 						}
-						if (creatingSale) {
-							const oldParty = answer.parties.rows.find((row) => row.id === before);
-							const newParty = answer.parties.rows.find((row) => row.id === next);
-							if (
-								tradeValue(form.get('trade')).kind === 'domestic' &&
-								!currencyPreset &&
-								(!form.field_dirty('currency') || form.get('currency') === oldParty?.currency)
-							)
-								form.set('currency', newParty?.currency ?? workspaceCurrency);
-						}
-						if (!form.get('buyer_contact') && answer.contacts.rows[0])
-							form.set('buyer_contact', answer.contacts.rows[0].id);
-					})
-				),
-			() => {
-				if (form.id<'parties'>('party') === next)
-					form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+					: {})
+			}),
+			(answer) => {
+				const address = (p: Id<'parties'> | null) =>
+					answer.parties.rows.find((row) => row.id === p)?.address ?? null;
+				if (form.get('direction') !== 'purchasing') {
+					const whPlace = warehousePlace(answer.warehouses?.rows[0]);
+					const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
+					follow(
+						form,
+						'delivery_address',
+						defaultDeliveryAddress('sales', {
+							warehouse: whPlace,
+							partyAddress: address(before),
+							selfPickup
+						}),
+						defaultDeliveryAddress('sales', {
+							warehouse: whPlace,
+							partyAddress: address(next),
+							selfPickup
+						})
+					);
+				}
+				if (creatingSale) {
+					const oldParty = answer.parties.rows.find((row) => row.id === before);
+					const newParty = answer.parties.rows.find((row) => row.id === next);
+					if (
+						tradeValue(form.get('trade')).kind === 'domestic' &&
+						!currencyPreset &&
+						(!form.field_dirty('currency') || form.get('currency') === oldParty?.currency)
+					)
+						form.set('currency', newParty?.currency ?? workspaceCurrency);
+				}
+				if (!form.get('buyer_contact') && answer.contacts.rows[0])
+					form.set('buyer_contact', answer.contacts.rows[0].id);
 			}
 		);
 	}
@@ -1081,55 +1051,10 @@
 		on_change={field.on_change}
 	/>
 {/snippet}
-{#snippet shipment(
-	form: FormState,
-	disabled: boolean,
-	window: Value,
-	change: (value: Value) => void,
-	id: string
-)}
-	<Cluster gap="sm" class="max-w-full">
-		<TimeRangeInput
-			{ctx}
-			of="date"
-			precision="day"
-			{id}
-			value={Schema.is(DateBounds)(window) ? window : { from: null, to: null }}
-			{disabled}
-			on_change={(range) => {
-				if (Schema.is(DateBounds)(range))
-					change(range.from ? { from: range.from, to: range.to } : null);
-			}}
-		/>
-		<div class="w-40">
-			<Combobox
-				options={shipWithin.map((days) => ({
-					value: String(days),
-					label: ctx.t('component.ship_within', { days })
-				}))}
-				value={null}
-				placeholder={ctx.t('component.ship_within_placeholder')}
-				aria-label={ctx.t('component.ship_within_placeholder')}
-				{disabled}
-				on_change={(days) => {
-					const from = String(form.get('ordered_on') ?? day.today);
-					if (days)
-						change({
-							from,
-							to: DateTime.formatIsoDateUtc(
-								DateTime.add(DateTime.makeUnsafe(from), { days: Number(days) })
-							)
-						});
-				}}
-			/>
-		</div>
-	</Cluster>
-{/snippet}
 {#snippet orderTypeField(form: FormState)}
 	{@const data = tradeValue(form.get('trade'))}
 	{@const kind = data.kind === 'foreign' ? 'foreign' : 'domestic'}
 	{@const editable = canEditOrderField(form, 'trade')}
-	{@const busy = form.pending}
 	{@const tradeError = form.field_errors.get('trade')}
 	<FieldControl
 		id="order-trade-kind"
@@ -1144,7 +1069,7 @@
 				options={kinds.map((value) => ({ value, label: ctx.t(`component.order_${value}`) }))}
 				value={kind}
 				aria-label={ctx.t('models.orders.fields.trade')}
-				disabled={busy}
+				disabled={form.pending}
 				on_change={(next) => {
 					if (!next || next === kind) return;
 					if (
@@ -1167,7 +1092,6 @@
 	{@const kind = data.kind === 'foreign' ? 'foreign' : 'domestic'}
 	{@const isSalesOrder = form.get('direction') !== 'purchasing'}
 	{@const editable = canEditOrderField(form, 'trade') && changeable}
-	{@const busy = form.pending}
 	{@const currentHeaderDate = form.get('estimated_delivery_date')}
 	{@const staleHeaderDate =
 		form.mode === 'edit' &&
@@ -1175,22 +1099,56 @@
 		latestBatchDate !== null &&
 		currentHeaderDate !== latestBatchDate}
 	{#if kind === 'foreign'}
-		{@const descriptor = orderTrade.arms.foreign.shipment}
 		{@const fieldId = 'order-trade-shipment'}
 		{@const value = data['shipment'] ?? null}
 		{@const change = (next: Value) =>
 			form.set('trade', { ...tradeValue(form.get('trade')), shipment: next })}
 		<FieldControl
 			id={fieldId}
-			label={tradeFieldLabel(ctx, 'shipment')}
+			label={tradeFieldLabel('shipment')}
 			readonly={!editable}
 			wide={editable}
 			data-field="trade-shipment"
 		>
 			{#if !editable}
-				<Show {ctx} kind={descriptor} {value} readonly />
+				<Show {ctx} kind={orderTrade.arms.foreign.shipment} {value} readonly />
 			{:else}
-				{@render shipment(form, busy, value, change, fieldId)}
+				<Cluster gap="sm" class="max-w-full">
+					<TimeRangeInput
+						{ctx}
+						of="date"
+						precision="day"
+						id={fieldId}
+						value={Schema.is(DateBounds)(value) ? value : { from: null, to: null }}
+						disabled={form.pending}
+						on_change={(range) => {
+							if (Schema.is(DateBounds)(range))
+								change(range.from ? { from: range.from, to: range.to } : null);
+						}}
+					/>
+					<div class="w-40">
+						<Combobox
+							options={shipWithin.map((days) => ({
+								value: String(days),
+								label: ctx.t('component.ship_within', { days })
+							}))}
+							value={null}
+							placeholder={ctx.t('component.ship_within_placeholder')}
+							aria-label={ctx.t('component.ship_within_placeholder')}
+							disabled={form.pending}
+							on_change={(days) => {
+								const from = String(form.get('ordered_on') ?? day.today);
+								if (days)
+									change({
+										from,
+										to: DateTime.formatIsoDateUtc(
+											DateTime.add(DateTime.makeUnsafe(from), { days: Number(days) })
+										)
+									});
+							}}
+						/>
+					</div>
+				</Cluster>
 			{/if}
 		</FieldControl>
 	{/if}
@@ -1228,7 +1186,6 @@
 {#snippet orderPrintDetails(form: FormState)}
 	{@const printEditable = canEditOrderField(form, 'print_values')}
 	{@const layout = contractLayout(form)}
-	{@const busy = form.pending}
 	{@const tradeError = form.field_errors.get('trade')}
 	{#if tradeError}<p class="text-xs text-destructive">{tradeError}</p>{/if}
 	{#if layout}
@@ -1241,7 +1198,7 @@
 				value={printValuesOf(form.get('print_values'))}
 				on_change={(next) => form.set('print_values', next)}
 				id="order-print-values"
-				disabled={busy}
+				disabled={form.pending}
 			/>
 		{:else}
 			<PrintDetails
@@ -1257,24 +1214,21 @@
 
 {#snippet confirmationNotices(form: FormState, book: LineBook)}
 	{@const failure = readError ?? book.error}
-
-	{@const orderDirection = form.get('direction')}
 	{@const orderCurrency =
 		typeof form.get('currency') === 'string' ? String(form.get('currency')) : null}
-	{@const orderTotal =
-		draft && view.mode !== 'create' && view.record.total != null ? String(view.record.total) : null}
-	{@const creditSnap =
-		orderDirection === 'sales'
-			? (partyCreditRows.find((row) => row.currency === orderCurrency) ??
-				partyCreditRows[0] ??
-				null)
-			: null}
 	{@const creditWarn =
-		orderDirection === 'sales'
-			? orderCreditAssessment(creditSnap, orderCurrency, orderTotal)
+		form.get('direction') === 'sales'
+			? orderCreditAssessment(
+					partyCreditRows.find((row) => row.currency === orderCurrency) ??
+						partyCreditRows[0] ??
+						null,
+					orderCurrency,
+					draft && view.mode !== 'create' && view.record.total != null
+						? String(view.record.total)
+						: null
+				)
 			: null}
-	{@const attention = failure || creditWarn || orderReleases.length > 0}
-	{#if attention}
+	{#if failure || creditWarn || orderReleases.length > 0}
 		{@const label =
 			failure?.message ??
 			(creditWarn?.held ? ctx.t('component.order_credit_hold') : ctx.t('component.review_credit'))}
@@ -1532,7 +1486,6 @@
 		mode={locked ? 'view' : view.mode}
 		order_id={id}
 		{commercial}
-		{locked}
 		{changeable}
 		can_delete_line={canDeleteLine}
 		{figure}
@@ -1794,39 +1747,32 @@
 		}}
 		{...locked && effectiveLock ? { lock: ctx.t(effectiveLock) } : {}}
 		history={{
-			fields: commercial
-				? [
-						'direction',
-						'party',
-						'owner',
-						'warehouse',
-						'linked',
-						'archived',
-						'total',
-						'ordered_on',
-						'estimated_delivery_date',
-						'currency',
-						'valid_until',
-						'payment_terms',
-						'trade',
-						'payment_method',
-						'buyer_contact',
-						'customer_po_no',
-						'delivery_address',
-						'logistics_handler',
-						'contract_remarks',
-						'ai_remarks'
-					]
-				: [
-						'direction',
-						'party',
-						'owner',
-						'warehouse',
-						'linked',
-						'archived',
-						'ordered_on',
-						'estimated_delivery_date'
-					],
+			fields: [
+				'direction',
+				'party',
+				'owner',
+				'warehouse',
+				'linked',
+				'archived',
+				...(commercial ? ['total'] : []),
+				'ordered_on',
+				'estimated_delivery_date',
+				...(commercial
+					? [
+							'currency',
+							'valid_until',
+							'payment_terms',
+							'trade',
+							'payment_method',
+							'buyer_contact',
+							'customer_po_no',
+							'delivery_address',
+							'logistics_handler',
+							'contract_remarks',
+							'ai_remarks'
+						]
+					: [])
+			],
 			sources: id
 				? (commercial
 						? [
@@ -2012,7 +1958,7 @@
 											{@const wideSub = name === 'other_terms'}
 											<FieldControl
 												id={fieldId}
-												label={tradeFieldLabel(ctx, name)}
+												label={tradeFieldLabel(name)}
 												readonly={!tradeEditable}
 												wide={wideSub}
 												class={wideSub ? 'col-span-full' : undefined}

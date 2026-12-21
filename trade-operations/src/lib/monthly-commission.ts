@@ -1,10 +1,10 @@
 import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime, Effect } from 'effect';
 import { cashShare, type CashShare } from './commission-cash.js';
+import { floorFields } from './commercial.js';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 import {
 	commissionFactFields,
-	commissionFloorFields,
 	commissionLines,
 	reportFields,
 	reportLayers,
@@ -13,13 +13,7 @@ import {
 	type CommissionFloorBook,
 	type ReportOrder
 } from './reports/commission.js';
-import {
-	chunked,
-	readAllPages,
-	reportPages,
-	ReportRowsChanged,
-	type ReportReader
-} from './reports/reader.js';
+import { readNamed, reportPages, ReportRowsChanged, type ReportReader } from './reports/reader.js';
 import { addDays } from './quantities.js';
 
 /** Commission is paid only on money that arrives within this many days of its invoice; later money earns nothing. */
@@ -210,7 +204,7 @@ const orderFloors = <E>(
 	orders: readonly ReportOrder[],
 	warehouses: CommissionFloorBook['warehouses'],
 	pageLimit: number
-) => {
+): Effect.Effect<readonly CommissionFloor[], E | ReportRowsChanged> => {
 	const products = [
 		...new Set(orders.flatMap((order) => order.lines.flatMap((line) => line.product ?? [])))
 	];
@@ -229,31 +223,25 @@ const orderFloors = <E>(
 			(on, next) => (on === null || next > on ? next : on),
 			null
 		);
-	return Effect.forEach(
-		latest === null || groups.length === 0
-			? []
-			: chunked(products, 500).map((batch) => ({ batch, latest })),
-		({ batch, latest }) =>
-			readAllPages((after) =>
-				Effect.map(
-					reader.query({
-						pricing_floors: {
-							where: {
-								product: { in: batch },
-								currency: { in: currencies },
-								group_code: { in: groups },
-								effective_on: { lte: latest }
-							},
-							fields: commissionFloorFields,
-							limit: Math.max(pageLimit, 1),
-							...(after ? { after } : {})
-						}
-					}),
-					(page) => page.pricing_floors
-				)
-			),
-		{ concurrency: 4 }
-	).pipe(Effect.map((batches): readonly CommissionFloor[] => batches.flat()));
+	if (latest === null || groups.length === 0) return Effect.succeed([]);
+	return readNamed(products, (batch, page) =>
+		Effect.map(
+			reader.query({
+				pricing_floors: {
+					where: {
+						product: { in: batch },
+						currency: { in: currencies },
+						group_code: { in: groups },
+						effective_on: { lte: latest }
+					},
+					fields: floorFields,
+					limit: Math.max(pageLimit, 1),
+					...page
+				}
+			}),
+			(answer) => answer.pricing_floors
+		)
+	);
 };
 const readPlanStarts = <E>(
 	reader: ReportReader<E>,
@@ -358,80 +346,67 @@ export const readCommission = <E>(
 			],
 			{ concurrency: 4 }
 		);
-		const ids = [...new Set(matched.flatMap((payment) => payment.invoice ?? []))];
+		const ids = matched.flatMap((payment) => payment.invoice ?? []);
 		const [invoices, payments] = yield* Effect.all(
 			[
-				Effect.forEach(
-					chunked(ids, 500),
-					(batch) =>
-						readAllPages((after) =>
-							Effect.map(
-								reader.query({
-									transactions: {
-										where: {
-											id: { in: batch },
-											kind: { eq: 'invoice' as const },
-											status: { eq: 'issued' as const }
-										},
-										fields: invoiceFields,
-										limit,
-										...(after ? { after } : {})
-									}
-								}),
-								(page) => page.transactions
-							)
-						),
-					{ concurrency: 4 }
+				readNamed(ids, (batch, page) =>
+					Effect.map(
+						reader.query({
+							transactions: {
+								where: {
+									id: { in: batch },
+									kind: { eq: 'invoice' as const },
+									status: { eq: 'issued' as const }
+								},
+								fields: invoiceFields,
+								limit,
+								...page
+							}
+						}),
+						(answer) => answer.transactions
+					)
 				),
-				Effect.forEach(
-					chunked(ids, 500),
-					(batch) =>
-						readAllPages((after) =>
-							Effect.map(
-								reader.query({
-									source_payments: {
-										where: {
-											active: { eq: true },
-											kind: { in: ['receipt', 'refund'] as const },
-											invoice: { in: batch }
-										},
-										fields: paymentFields,
-										limit,
-										...(after ? { after } : {})
-									}
-								}),
-								(page) => page.source_payments
-							)
-						),
-					{ concurrency: 4 }
+				readNamed(ids, (batch, page) =>
+					Effect.map(
+						reader.query({
+							source_payments: {
+								where: {
+									active: { eq: true },
+									kind: { in: ['receipt', 'refund'] as const },
+									invoice: { in: batch }
+								},
+								fields: paymentFields,
+								limit,
+								...page
+							}
+						}),
+						(answer) => answer.source_payments
+					)
 				)
 			],
 			{ concurrency: 2 }
-		).pipe(Effect.map(([a, b]) => [a.flat(), b.flat()] as const));
-		const facts = (yield* Effect.forEach(
-			chunked([...new Set(invoices.map((invoice) => invoice.order))], 500),
-			(batch) =>
-				readAllPages((after) =>
-					Effect.map(
-						reader.query({
-							trade_lines: {
-								...(commercial ? { output: 'commercial' as const } : {}),
-								where: {
-									direction: { eq: 'sales' as const },
-									kind: { eq: 'invoice' as const },
-									order: { in: batch }
-								},
-								fields: commissionFactFields,
-								order: { fields: [...reportFields, 'kingdee'] as const, ...reportLayers },
-								limit,
-								...(after ? { after } : {})
-							}
-						}),
-						(page) => page.trade_lines
-					)
-				),
-			{ concurrency: 4 }
-		)).flat();
+		);
+		const facts = yield* readNamed(
+			invoices.map((invoice) => invoice.order),
+			(batch, page) =>
+				Effect.map(
+					reader.query({
+						trade_lines: {
+							...(commercial ? { output: 'commercial' as const } : {}),
+							where: {
+								direction: { eq: 'sales' as const },
+								kind: { eq: 'invoice' as const },
+								order: { in: batch }
+							},
+							fields: commissionFactFields,
+							order: { fields: [...reportFields, 'kingdee'] as const, ...reportLayers },
+							limit,
+							...page
+						}
+					}),
+					(answer) => answer.trade_lines
+				)
+		);
 		const orders = new Map(facts.flatMap(({ order }) => (order ? [[order.id, order]] : [])));
 		const rows = commissionRows({
 			period,

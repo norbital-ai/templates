@@ -2,6 +2,7 @@ import type { Id, InstanceId, PlainDate, WorkspaceQuery } from '@norbital-ai/fus
 import { BigDecimal, Effect, Schema } from 'effect';
 import { formatQty, regionKeyOf } from '../../lib/quantities.js';
 import { kingdeeLockTarget } from './configuration.js';
+import { escape } from './order-batch.js';
 import { query, SourceRowInvalid, type DatabaseContext } from './polling.js';
 import { requireWriteAccount } from './sql.js';
 
@@ -21,7 +22,7 @@ export type StockLock = {
 	readonly quantity: BigDecimal.BigDecimal;
 };
 /** One reservation to keep in Kingdee: an SO row, how much in that row's own unit, and its region's warehouses. */
-export type Wanted = {
+type Wanted = {
 	readonly order: string;
 	readonly entry: string;
 	readonly quantity: string;
@@ -40,13 +41,6 @@ const Row = Schema.Struct({
 	quantity: Schema.NullOr(Text)
 });
 const SOURCE_ID = /^[1-9][0-9]{0,9}$/;
-const escape = (value: string) =>
-	value.replace(
-		/[&<>"']/g,
-		(character) =>
-			({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[character] ??
-			character
-	);
 const text = (value: string | number | null) => String(value ?? '').trim();
 const decimal = (value: string | number | null) => BigDecimal.fromStringUnsafe(text(value) || '0');
 const lockKey = (lock: Omit<StockLock, 'quantity'>) =>

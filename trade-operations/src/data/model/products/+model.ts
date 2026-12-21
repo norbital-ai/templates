@@ -1,8 +1,6 @@
 import { Effect } from 'effect';
-import { model, type Id, type Row, type WriteCtx } from '@norbital-ai/fuselage';
-import { logisticsProduct } from '../../../lib/logistics.js';
-
-const logisticsTeams = { where: { policies: { has: 'logistics' } }, fields: ['id'] } as const;
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
+import { logisticsProduct, logisticsStaff, logisticsTeams } from '../../../lib/logistics.js';
 
 const validateLogisticsHandlers = Effect.fnUntraced(function* (
 	ctx: WriteCtx<'products'>,
@@ -22,13 +20,11 @@ const validateLogisticsHandlers = Effect.fnUntraced(function* (
 		},
 		sys_team: logisticsTeams
 	});
-	const isLogistics = (id: Id<'sys_user'>) =>
-		sys_user.rows.some(
-			(u: Pick<Row<'sys_user'>, 'id' | 'team' | 'active'>) =>
-				u.id === id && u.active && sys_team.rows.some((team) => team.id === u.team)
-		);
 	for (const [i, { set }] of changes.entries()) {
-		if (set.logistics_handler && !isLogistics(set.logistics_handler))
+		if (
+			set.logistics_handler &&
+			!logisticsStaff(sys_user.rows, sys_team.rows, set.logistics_handler)
+		)
 			return yield* ctx.refuse('errors.logistics_handler', { row: i, field: 'logistics_handler' });
 	}
 });

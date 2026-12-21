@@ -16,10 +16,10 @@ import {
 	type Row
 } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { hash, numeric } from '../../lib/commercial.js';
+import { hash } from '../../lib/commercial.js';
 import { commissionRule, commissionRuleFields } from '../../lib/commission-expressions.js';
 import { kingdeeWriteTarget } from './configuration.js';
-import { columns, SourceRowInvalid, type SqlRow } from './polling.js';
+import { columns, formatDecimal, SourceRowInvalid, type SqlRow } from './polling.js';
 import {
 	checked,
 	exactId,
@@ -44,13 +44,12 @@ import {
 	type KingdeeOrder,
 	type OrderSourceContext
 } from './order-source.js';
-import { sourceEntryIds } from './order-batch.js';
+import { sourceEntryIds, type OrderPayload } from './order-batch.js';
 import {
 	SourceOrderConflict,
 	sourceOrderUuid,
 	submitOrder,
-	writeOrderNotes,
-	type OrderPayload
+	writeOrderNotes
 } from './submission.js';
 
 type KingdeeLine = KingdeeOrder['lines'][number];
@@ -98,13 +97,9 @@ const effective = (line: Pick<Terms, 'unit_price' | 'discount_pct'>) =>
 	);
 const fitScale = (value: BigDecimal.BigDecimal | string, maxScale: number) => {
 	const d = typeof value === 'string' ? BigDecimal.fromStringUnsafe(value) : value;
-	const rounded =
-		d.scale > maxScale ? BigDecimal.scale(BigDecimal.round(d, { scale: maxScale }), maxScale) : d;
-	return new Intl.NumberFormat('en', {
-		useGrouping: false,
-		minimumFractionDigits: rounded.scale,
-		maximumFractionDigits: rounded.scale
-	}).format(numeric(BigDecimal.format(rounded)));
+	return formatDecimal(
+		d.scale > maxScale ? BigDecimal.scale(BigDecimal.round(d, { scale: maxScale }), maxScale) : d
+	);
 };
 const kingdeePrice = (line: KingdeeLine, inclusive: boolean) =>
 	BigDecimal.fromStringUnsafe(inclusive ? line.inclusive : line.exclusive);
@@ -167,7 +162,7 @@ export const sourceAttention = (issues: readonly Waiting[]): CursorAttention | u
 	return all.length ? { code: 'orderSource', message: all.join(' ') } : undefined;
 };
 /** A header row with no lines read: what the SO's header alone says. */
-const headerOnly = (live: SqlRow, direction: Direction = 'sales') =>
+const headerOnly = (live: SqlRow, direction: Direction) =>
 	checked(() =>
 		kingdeeOrder(
 			{ live, headers: [live], reference: text(live, 'reference'), lines: [] },
@@ -290,13 +285,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		staged.size === 0 &&
 		retry.length === 0
 	) {
-		const closed = yield* close([], window.drafts);
-		return {
-			rows: [],
-			cursor: closed.cursor,
-			more: closed.more,
-			...(closed.health ? { health: closed.health } : {})
-		};
+		return { rows: [], ...(yield* close([], window.drafts)) };
 	}
 	const { settlements } = yield* ctx.query({
 		settlements: { where: { source: { eq: instance } }, fields: ['code'], limit: 10_000 }
@@ -377,7 +366,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	// an edit Kingdee refused is over: its own terms return
 	const refusedOwned = window.first
 		? ownedOrders.flatMap((order) =>
-				order.refused && order.kingdee?.status === 'draft' ? [order.uuid] : []
+				order.write === 'failed' && order.kingdee?.status === 'draft' ? [order.uuid] : []
 			)
 		: [];
 	const wanted = [
@@ -626,7 +615,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			}
 			const person = owner(source.employee);
 			// Header edits made here stand until Kingdee receives them (on both unaudited and audited open orders)
-			const editing = order.unsent && source.status !== 'void' && !source.closed;
+			const editing = order.write === 'pending' && source.status !== 'void' && !source.closed;
 			const { kingdee, currency, ...agreed } = header(
 				source,
 				terms,
@@ -642,7 +631,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 					kingdee.owner_verified,
 					person ?? null,
 					soldBy(source, person),
-					...(order.unsent || order.refused ? [order.revision] : [])
+					...(order.write === 'pending' || order.write === 'failed' ? [order.revision] : [])
 				]),
 				kingdee,
 				...(editing
@@ -655,7 +644,9 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 							...agreed
 						}),
 				// a date set here and not yet sent stands
-				...(source.delivery_on === null || source.delivery_on === deliveryOn(order) || order.unsent
+				...(source.delivery_on === null ||
+				source.delivery_on === deliveryOn(order) ||
+				order.write === 'pending'
 					? {}
 					: {
 							estimated_delivery_date: source.delivery_on,
@@ -663,7 +654,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 								? { trade: dueOn(order.trade, source.delivery_on) }
 								: {})
 						}),
-				...(order.unsent ? {} : { customer_po_no: source.customer_po_no })
+				...(order.write === 'pending' ? {} : { customer_po_no: source.customer_po_no })
 			});
 		}
 	}
@@ -782,9 +773,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const closed = yield* close(
 		waiting,
 		watchedDraftOrders,
-		nextOwnedAfter === undefined
-			? undefined
-			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) },
+		nextOwnedAfter,
 		sourceAttention(issues),
 		// more drafts than one read confirms: the read goes on while it gets some done
 		confirmed && drafts.rows.length >= STAGED
@@ -796,12 +785,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				!anchorBatch.some(({ anchor }) => anchor.uuid === uuid)
 		)
 	);
-	return {
-		rows,
-		cursor: closed.cursor,
-		more: closed.more,
-		...(closed.health ? { health: closed.health } : {})
-	};
+	return { rows, ...closed };
 });
 
 /** How many orders one page of the delivery batches takes. */
@@ -963,9 +947,7 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 	const closed = yield* close(
 		waiting,
 		undefined,
-		nextOwnedAfter === undefined
-			? undefined
-			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) },
+		nextOwnedAfter,
 		sourceAttention(issues),
 		undefined,
 		retry.filter(
@@ -974,12 +956,7 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 				!anchorBatch.some(({ anchor }) => anchor.uuid === uuid)
 		)
 	);
-	return {
-		rows,
-		cursor: closed.cursor,
-		more: closed.more,
-		...(closed.health ? { health: closed.health } : {})
-	};
+	return { rows, ...closed };
 });
 
 /** How many orders, and about how many lines, one page of the lines takes. */
@@ -997,7 +974,7 @@ const LINE_BASIS = 'batched:';
 export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
 	cursor: Json | null,
-	ctx: OrderSourceContext & { readonly today?: import('@norbital-ai/fuselage').PlainDate },
+	ctx: OrderSourceContext,
 	unchanged: boolean
 ) {
 	const directions = directionsOf(ctx.configuration);
@@ -1354,9 +1331,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	const closed = yield* close(
 		waiting,
 		undefined,
-		nextOwnedAfter === undefined
-			? undefined
-			: { after: nextOwnedAfter, ...(window.before === null ? {} : { holdToken: window.before }) },
+		nextOwnedAfter,
 		sourceAttention(issues),
 		undefined,
 		retry.filter(
@@ -1365,12 +1340,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 				!anchorBatch.some(({ anchor }) => anchor.uuid === uuid)
 		)
 	);
-	return {
-		rows,
-		cursor: closed.cursor,
-		more: closed.more,
-		...(closed.health ? { health: closed.health } : {})
-	};
+	return { rows, ...closed };
 });
 
 /** One order waits on Kingdee or its next read: sent again, while the rest of its batch goes. */
@@ -1382,8 +1352,6 @@ const defer = (message: string) => new OrderWaits({ message });
 class OrderRefusal extends Schema.TaggedError<OrderRefusal>()('OrderRefusal', {
 	message: Schema.String,
 	key: Schema.Literals([
-		// Older receipts used this longer explanation. The inbox recognizes the original wording.
-		'sync.refusal.terms',
 		'sync.refusal.settlement',
 		'sync.refusal.missing_so',
 		'sync.refusal.missing_po',

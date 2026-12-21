@@ -339,29 +339,21 @@ export function buildFloorMatrixExportRows(input: {
 }): readonly FloorMatrixExportRow[] {
 	const products = new Map(input.products.map((product) => [product.id, product]));
 	const labels = warehouseRegionLabels(input.warehouses);
-	const pairs = new Map<
-		string,
-		{
-			readonly product: ExportProduct;
-			readonly groupCode: string;
-			readonly cells: Record<string, string>;
-			latestDate: string;
-			latestPrice: string | null;
-		}
-	>();
+	type Pair = {
+		readonly product: ExportProduct;
+		readonly groupCode: string;
+		readonly cells: Record<string, string>;
+		latestDate: string;
+		latestPrice: string | null;
+	};
+	const pairs = new Map<string, Pair>();
 	const ensure = (productId: Id<'products'>, groupCode: string) => {
 		const product = products.get(productId);
 		if (!product) return null;
 		const key = `${product.id}\0${groupCode}`;
 		const found = pairs.get(key);
 		if (found) return found;
-		const created: {
-			readonly product: ExportProduct;
-			readonly groupCode: string;
-			readonly cells: Record<string, string>;
-			latestDate: string;
-			latestPrice: string | null;
-		} = { product, groupCode, cells: {}, latestDate: '', latestPrice: null };
+		const created: Pair = { product, groupCode, cells: {}, latestDate: '', latestPrice: null };
 		pairs.set(key, created);
 		return created;
 	};

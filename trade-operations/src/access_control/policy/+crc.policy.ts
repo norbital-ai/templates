@@ -1,7 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ownProfileFields, reviewRelease } from '../../lib/order-review.js';
-
-const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
+import { ownProfile, releaseFields, reviewRelease } from '../../lib/order-review.js';
 
 export default policy({
 	description:
@@ -31,14 +29,7 @@ export default policy({
 		credit_releases: {
 			read: { history: true },
 			update: {
-				fields: [
-					'approval_status',
-					'route',
-					'proposed_limit',
-					'reason',
-					'ageing_note',
-					'audit_asked_at'
-				],
+				fields: releaseFields,
 				verdict: function* (changes, ctx) {
 					// CRC may record an AR ageing / credit verification note directly on an open blocked release.
 					const noteOnly = changes.every(({ before, set }) => {
@@ -75,18 +66,6 @@ export default policy({
 		order_files: { read: { history: true } },
 		activities: { read: { history: true }, create: {}, update: {} },
 		contacts: { read: { history: true } },
-		user_profiles: {
-			read: { where: OWN_PROFILE, history: true },
-			create: {
-				fields: ['user_id', ...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			},
-			update: {
-				fields: [...ownProfileFields],
-				where: OWN_PROFILE,
-				refuse: 'errors.profile_own_only'
-			}
-		}
+		user_profiles: ownProfile
 	}
 });

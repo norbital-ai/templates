@@ -866,7 +866,9 @@
 														!
 													</span>
 												{/if}
-												<span class="w-7 text-right text-foreground">{actualPct}%</span>
+												<span class="min-w-8 text-right tabular-nums text-foreground">
+													{actualPct}%
+												</span>
 											</div>
 										</div>
 
@@ -877,7 +879,7 @@
 														type="button"
 														aria-label={barTip}
 														title={barTip}
-														class="absolute top-1/2 z-20 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-inset border transition-transform hover:scale-125 {task.status ===
+														class="absolute top-1/2 z-20 size-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-inset border hover:ring-2 hover:ring-ring/50 {task.status ===
 														'done'
 															? 'border-tone-success-border bg-tone-success-text'
 															: 'border-tone-warning-border bg-tone-warning-text'}"

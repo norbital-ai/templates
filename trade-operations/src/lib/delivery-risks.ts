@@ -5,8 +5,7 @@ import type { Answer, Flag, OpenLine } from './projection.js';
 import type { ProductStock, Unplaced } from './stock-availability.js';
 
 /** The kinds of risk, the most urgent first. */
-export const riskKinds = ['shortage', 'overdue_sale', 'overdue_purchase', 'details'] as const;
-export type RiskKind = (typeof riskKinds)[number];
+const riskKinds = ['shortage', 'overdue_sale', 'overdue_purchase', 'details'] as const;
 export type Reason =
 	/** The goods will not be there on its day. */
 	| { readonly kind: 'shortage'; readonly answer: Extract<Answer, { readonly kind: 'short' }> }

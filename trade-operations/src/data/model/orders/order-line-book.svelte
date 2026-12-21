@@ -6,15 +6,12 @@
 	>;
 	/** What an order's line grid prices against, as its form stands. */
 	export type LineBook = {
-		readonly rule: Row<'commercial_settings'>['floor_rule'] | 'warn';
 		/** The warehouse's region: no floor applies without one. */
 		readonly group_code: string | null;
 		/** Each product's newest floor on or before the order date; `null` while it loads. */
 		readonly floors: readonly Floor[] | null;
 		/** The unit of a product an unsaved line names (a stored line keeps its own). */
 		readonly units: ReadonlyMap<string, string | null>;
-		/** Ordered distinct logistics handlers matched by the brands/products present in the order. */
-		readonly matchedLogisticsHandlers: readonly Id<'sys_user'>[];
 		readonly error: { readonly message: string } | null;
 	};
 	export const isCurrency = (value: unknown): value is CurrencyCode =>
@@ -28,6 +25,7 @@
 	import { id_of, PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import { orderFloorsRead } from '../../../lib/commercial.js';
 	import { buildBrandLogisticsMap, resolveOrderLogisticsHandlers } from '../../../lib/logistics.js';
 
@@ -44,7 +42,8 @@
 		order: Id<'orders'> | null;
 		/** The caller reads the floor book: commercial terms and the pricing floors. */
 		priced: boolean;
-		on_logistics_handlers?: (handlers: readonly Id<'sys_user'>[]) => void;
+		/** Ordered distinct logistics handlers matched by the brands/products present in the order. */
+		on_logistics_handlers: (handlers: readonly Id<'sys_user'>[]) => void;
 		children: Snippet<[LineBook]>;
 	} = $props();
 	const day = ctx.clock('day');
@@ -134,23 +133,26 @@
 		return resolveOrderLogisticsHandlers(ordered, brandMap);
 	});
 	let lastAutoLogistics: Id<'sys_user'> | null = null;
-	$effect(() => {
-		on_logistics_handlers?.(matchedLogisticsHandlers);
-		if (form.locked('logistics_handler')) return;
-		const current = form.id<'sys_user'>('logistics_handler');
-		const first = matchedLogisticsHandlers[0];
-		if (first) {
-			if (
-				current === null ||
-				(current === lastAutoLogistics && !matchedLogisticsHandlers.includes(current))
-			) {
-				lastAutoLogistics = first;
-				form.set('logistics_handler', first);
+	watch(
+		[
+			() => matchedLogisticsHandlers,
+			() => form.locked('logistics_handler'),
+			() => form.id<'sys_user'>('logistics_handler')
+		],
+		([handlers, locked, current]) => {
+			on_logistics_handlers(handlers);
+			if (locked) return;
+			const first = handlers[0];
+			if (first) {
+				if (current === null || (current === lastAutoLogistics && !handlers.includes(current))) {
+					lastAutoLogistics = first;
+					form.set('logistics_handler', first);
+				}
+			} else if (current !== null && current === lastAutoLogistics) {
+				lastAutoLogistics = null;
 			}
-		} else if (current !== null && current === lastAutoLogistics) {
-			lastAutoLogistics = null;
 		}
-	});
+	);
 	const sales = $derived(priced && form.get('direction') === 'sales');
 	const warehouse = $derived(form.id<'warehouses'>('warehouse'));
 	const currencyValue = $derived(form.get('currency'));
@@ -165,11 +167,6 @@
 					warehouses: {
 						where: { id: { in: warehouse ? [warehouse] : [] } },
 						fields: ['group_code'],
-						limit: 1
-					},
-					commercial_settings: {
-						where: { code: { eq: 'default' } },
-						fields: ['floor_rule'],
 						limit: 1
 					}
 				})
@@ -197,11 +194,9 @@
 			null
 	);
 	const book = $derived<LineBook>({
-		rule: bookRead?.current?.commercial_settings.rows[0]?.floor_rule ?? 'warn',
 		group_code: groupCode,
 		floors,
 		units,
-		matchedLogisticsHandlers,
 		error: failure
 	});
 </script>

@@ -1,11 +1,16 @@
 import { BigDecimal, Effect, Schema } from 'effect';
 import type { InstanceId, SyncCtx, Json } from '@norbital-ai/fuselage';
-import { currency, PlainDate } from './polling.js';
-import { kingdeeStockLotCostAccount } from './configuration.js';
+import { kingdeeStockLotCostAccount, oneLedgerPerAccount } from './configuration.js';
 import { readChangedSnapshot, snapshotFingerprint, snapshotStatement } from './changed-snapshot.js';
 import { checked } from './order-source.js';
-import { SourceRowInvalid, SourceUnavailable, type DatabaseContext } from './polling.js';
-import { numeric } from '../../lib/commercial.js';
+import {
+	currency,
+	formatDecimal,
+	PlainDate,
+	SourceRowInvalid,
+	SourceUnavailable,
+	type DatabaseContext
+} from './polling.js';
 
 // What was paid for a lot over what came, for every lot in stock: receipts of one lot differ by a rounding, and a later
 // one may be dearer. A lot with a receipt not priced yet has no cost.
@@ -69,19 +74,13 @@ export const readStockLotCosts = Effect.fnUntraced(function* (
 			'$cursor',
 			'The verified purchase lot account or currency changed. Review its snapshot before resetting.'
 		);
-	if (!unchanged || !prior) {
-		const { sys_integration: ledgers } = yield* ctx.query({
-			sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
-		});
-		if (
-			ledgers.rows.some(
-				(row) => row.id !== instance && kingdeeStockLotCostAccount(row.configuration) === account
-			)
-		)
-			return yield* new SourceUnavailable({
-				reason: 'Enable purchase lot costs on one ledger per account set'
-			});
-	}
+	if (!unchanged || !prior)
+		yield* oneLedgerPerAccount(
+			ctx,
+			instance,
+			(configuration) => kingdeeStockLotCostAccount(configuration) === account,
+			'Enable purchase lot costs on one ledger per account set'
+		);
 	const current = yield* readChangedSnapshot(ctx, lotCosts, account, prior?.fingerprint ?? '');
 	const checkpoint = {
 		protocol: 'kingdee-purchase-lots-v1' as const,
@@ -121,23 +120,11 @@ export const readStockLotCosts = Effect.fnUntraced(function* (
 				lot_number,
 				unit,
 				received_on: PlainDate(row.received_on),
-				received_qty: new Intl.NumberFormat('en', {
-					useGrouping: false,
-					minimumFractionDigits: Math.max(0, received.scale),
-					maximumFractionDigits: Math.max(0, received.scale)
-				}).format(numeric(BigDecimal.format(received))),
-				unit_cost: new Intl.NumberFormat('en', {
-					useGrouping: false,
-					minimumFractionDigits: 10,
-					maximumFractionDigits: 10
-				}).format(
-					numeric(
-						BigDecimal.format(
-							BigDecimal.scale(
-								BigDecimal.round(BigDecimal.divideUnsafe(amount, received), { scale: 10 }),
-								10
-							)
-						)
+				received_qty: formatDecimal(received),
+				unit_cost: formatDecimal(
+					BigDecimal.scale(
+						BigDecimal.round(BigDecimal.divideUnsafe(amount, received), { scale: 10 }),
+						10
 					)
 				)
 			};

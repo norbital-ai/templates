@@ -216,7 +216,7 @@
 		<p role="alert" class="p-4 text-destructive">{employee.error.message}</p>
 	{:else if employee.loading && !me}
 		<div
-			class="m-4 h-56 animate-pulse rounded-lg bg-muted/40"
+			class="m-4 h-56 animate-pulse rounded-lg bg-muted/40 motion-reduce:animate-none"
 			aria-label={ctx.t('component.loading_profile')}
 		></div>
 	{:else if me}
