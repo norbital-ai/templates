@@ -264,8 +264,9 @@ const changed = (t: Kit, change: Change) =>
 	});
 
 describe('any sequence of changes to a paid person’s terms', () => {
-	// 11 ends where it began; 202 moves a raise between months and leaves one on each
-	for (const seed of [11, 47, 202])
+	// one sequence holding every kind of change (add, add, move, edit, move, delete); the breadth of what a correction may
+	// be is `tests/dated_changes/dated_properties.test.ts`'s and `tests/corrections/remainder_properties.test.ts`'s
+	for (const seed of process.env['HR_SEED'] === undefined ? [6] : [Number(process.env['HR_SEED'])])
 		it.live(
 			`sequence ${seed} of adds, edits, moves and deletes: every period has been paid what a never-wrong history pays`,
 			() => {

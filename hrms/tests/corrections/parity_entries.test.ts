@@ -238,7 +238,10 @@ const all =
 		});
 
 describe('several records corrected at once after their month was paid', () => {
-	for (const seed of [3, 29, 71, 404]) {
+	// one mix holding all eight corrections at once; replay another with HR_SEED=<n>
+	for (const seed of process.env['HR_SEED'] === undefined
+		? [38]
+		: [Number(process.env['HR_SEED'])]) {
 		const names = mix(seed);
 		it.live(`mix ${seed} (${names.join(', ')}): paid in all what a never-wrong history pays`, () =>
 			parity(rostered(MONTHS, '2026-01-20'), {

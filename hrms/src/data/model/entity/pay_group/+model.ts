@@ -1,12 +1,21 @@
 import { tap } from '../../jurisdiction/service/registrations.js';
 import { model } from '@norbital-ai/fuselage';
 import { paidUnder } from '../../payroll_run/service/amendments.js';
+import { cyclesIn, payDateOf } from '../../payroll_run/service/pay_cycle.js';
 import { jsonObject, stableJson } from '../../../../lib/foundation.js';
 
 /** What of a schedule decides a paid period's days: its pay day and its name may still change. */
 const paces = (schedule: unknown) => {
 	const { pay_days: _days, business_day: _business, ...pace } = jsonObject(schedule ?? {});
 	return stableJson(pace);
+};
+
+/** Whether a cycle of the schedule has no day to pay on: every weekday is non-working and its pay day moves off them. */
+const paysOnNoDay = (schedule: unknown, today: string) => {
+	const read = jsonObject(schedule ?? {});
+	return cyclesIn(read, today.slice(0, 7)).some(
+		(cycle) => payDateOf(read, cycle.key) === undefined
+	);
 };
 
 export default model('pay_group', {
@@ -88,6 +97,17 @@ export default model('pay_group', {
 	outputs: { default: { fields: 'all' } },
 	create: {
 		fields: ['name', 'payment_schedule', 'entity_id'],
+		transform: function* (changes, ctx) {
+			const stuck = changes.findIndex(({ set }) => paysOnNoDay(set.payment_schedule, ctx.today));
+			const group = changes[stuck];
+			if (group !== undefined)
+				return yield* ctx.refuse('errors.pay_group_no_pay_day', {
+					row: stuck,
+					field: 'payment_schedule',
+					values: { group: group.set.name }
+				});
+			return changes.map(({ set }) => set);
+		},
 		effect: function* (changes, ctx) {
 			yield* tap(
 				ctx,
@@ -101,6 +121,16 @@ export default model('pay_group', {
 	update: {
 		fields: ['name', 'payment_schedule'],
 		transform: function* (changes, ctx) {
+			const stuck = changes.findIndex(({ after }) =>
+				paysOnNoDay(after.payment_schedule, ctx.today)
+			);
+			const group = changes[stuck];
+			if (group !== undefined)
+				return yield* ctx.refuse('errors.pay_group_no_pay_day', {
+					row: stuck,
+					field: 'payment_schedule',
+					values: { group: group.after.name }
+				});
 			// every schedule is a group: one that has paid keeps its schedule, so its periods can be worked out again
 			const moved = changes.filter(
 				({ before, after }) => paces(after.payment_schedule) !== paces(before.payment_schedule)

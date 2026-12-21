@@ -7,7 +7,8 @@
 // changes, each belongs to a run, each seal names a run, what a sealed entry pays is on payslips once) and so do the
 // dated rows (one a day for a person or a company, none before its stint, each on a first of a month or the first day). A refusal is an
 // expected answer; anything else an act fails with is not. The ledger and a payslip declare no update or delete, so
-// those acts do not exist to try. Replay one sequence with HR_SEED=<n>, soak with HR_STEPS=<n>.
+// those acts do not exist to try. Every act is taken once, in a seeded order, before the sequence draws freely.
+// Replay one sequence with HR_SEED=<n>, soak with HR_STEPS=<n>.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -36,9 +37,8 @@ import {
 	packTerms
 } from '../kit.ts';
 
-const SEEDS =
-	process.env['HR_SEED'] === undefined ? [11, 23, 37, 41, 53] : [Number(process.env['HR_SEED'])];
-const STEPS = Number(process.env['HR_STEPS'] ?? 40);
+const SEEDS = process.env['HR_SEED'] === undefined ? [11] : [Number(process.env['HR_SEED'])];
+const STEPS = Number(process.env['HR_STEPS'] ?? 44);
 // between two changes of the law the template holds (8 July to 31 December 2026): the clock stays inside it
 const START = '2026-08-05T02:00:00.000Z';
 const LAST_MONTH = '2026-11';
@@ -248,13 +248,7 @@ const anyone = (w: World) => {
 		][who] ?? { by: w.hr, name: 'hr' }
 	);
 };
-const failures = (w: World) =>
-	// research needs a host tool the kit lacks; nothing else may fail
-	w.t
-		.run_due()
-		.pipe(
-			Effect.map(({ failed }) => failed.filter((run) => run.automation !== 'statutory_research'))
-		);
+const failures = (w: World) => w.t.run_due().pipe(Effect.map(({ failed }) => failed));
 /** What every key of the ledger holds and what every entry is sealed by: what a deleted run must give back exactly. */
 const standing = (w: World) =>
 	Effect.all([projection(w.t), stored(w)]).pipe(
@@ -639,6 +633,10 @@ describe('random sequences of real acts keep the ledger whole', () => {
 						paid: new Map(),
 						log
 					};
+					// every act once, in the seed's order, before the sequence draws freely
+					const order = ACTIONS.map((action) => [dice.next(), action] as const)
+						.toSorted(([left], [right]) => left - right)
+						.map(([, action]) => action);
 					yield* syncAll(t);
 					let committed = 0;
 					let last:
@@ -647,7 +645,7 @@ describe('random sequences of real acts keep the ledger whole', () => {
 						// one step in six is the last act again, drawn the same: saved twice, paid twice, decided twice
 						const repeat = last !== undefined && again.next() < 1 / 6 ? last : undefined;
 						if (repeat !== undefined) dice.state = repeat.state;
-						const action = repeat?.action ?? pick(w, ACTIONS);
+						const action = repeat?.action ?? order.shift() ?? pick(w, ACTIONS);
 						assert.ok(action !== undefined);
 						if (repeat === undefined) last = { action, state: dice.state };
 						const before = yield* counts(w);

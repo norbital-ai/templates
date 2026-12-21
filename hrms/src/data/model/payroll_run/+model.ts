@@ -258,6 +258,12 @@ export default model('payroll_run', {
 						}
 					});
 				const pay_date = offCycle ? ctx.today : payDateOf(schedule, row.period);
+				if (pay_date === undefined)
+					return yield* ctx.refuse('errors.pay_group_no_pay_day', {
+						row: index,
+						field: 'pay_group_id',
+						values: { group: group.name }
+					});
 				// the rows HR named for an off-cycle run, linked under their layer's name
 				const pays = new Set([...row.adhoc, ...row.claim].map((entry) => entry.id));
 				// the open amendment rows HR named for an off-cycle run: it carries their people's earlier periods

@@ -704,7 +704,8 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 ```text
   NO_TERMS --(principal>0 & valid period)--> READY --(generate)--> GENERATED --(seal)--> SEALED
   * `buildLoanSchedule`: sealed repayments stay immutable; remaining principal splits evenly
-    across unpaid months (floor to cents; extra cents allocated 1 each to the final months).
+    across unpaid months (floor to cents; extra cents allocated 1 each to the final months; a month
+    no cent reaches takes no instalment).
   * Transfer (`loanDisposition`):
       same jurisdiction -> CARRY | cross-jurisdiction & target has catalog code -> TRANSFER
       (relocates unsealed repayments in same write) | otherwise -> SETTLE on final pay.

@@ -1020,6 +1020,8 @@ export default messages({
 		'超过一周的重复轮班周期。其第一天即模式生效起始日；按星期排班请改用按星期配置（days）。',
 	'errors.pay_group_paid_schedule':
 		'此薪资组已有已支付的薪资批次。请为新发薪安排新建薪资组，并自某月首日起将人员转入。',
+	'errors.pay_group_no_pay_day':
+		'{group} 的每个星期几都是非工作日，发薪日无法调整到工作日。请至少保留一个工作日，或改为当天发薪。',
 	'models.pay_group.help.name': '人事部门对此薪资组的称呼，例如“月薪员工”或“半月薪”。',
 	'models.pay_group.help.payment_schedule.pay_days':
 		'每个发薪周期内各次发薪的日期（按顺序排列）；最后一项循环适用。超过月末的日期在当月最后一天发薪。',

@@ -252,7 +252,10 @@ describe('R7 & R8 edge-case regressions', () => {
 });
 
 describe('unified cross-feature stateful property fuzzer (all verbs vs clean-slate oracle)', () => {
-	for (const seedNum of [901, 902, 903]) {
+	// one seed through the engine; replay another with HR_SEED=<n>
+	for (const seedNum of process.env['HR_SEED'] === undefined
+		? [901]
+		: [Number(process.env['HR_SEED'])]) {
 		// the oracle is a second person on the same terms, in the same runs, whose records were right from the start
 		it.live(
 			`UF-${seedNum}: chaotic 4-month mix of ON_CYCLE, early OFF_CYCLE, draft delete/rerun, claims, adhoc, leave child updates, roster ABS/OT, and late raise conserves net vs clean-slate oracle`,

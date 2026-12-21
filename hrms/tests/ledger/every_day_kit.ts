@@ -1,16 +1,19 @@
-// The amount a person is owed is right at any moment: one person under a fixture law, a year and more of days one by
-// one through the real sync. Two files walk it, a newcomer's first year and a long-server's, so both run at once.
-// Each day begins, what is due runs, and then a sync started by hand must find nothing to write: the balance already
-// holds what it would say. On some days HR records a fact (a child, a gender, an event, terms or parameters dated
-// ahead, a day of leave today or in a year not opened yet), and the same holds once its own sync has run. No leave
-// year ever has more annual leave taken of it than it holds by that day. Nothing here states a country's figure: the
-// sync is asked whether it agrees with itself, every day.
-// Replay with HR_SEED=<n>, vary the walk with HR_DAYS=<n>.
+// The amount a person is owed is right at any moment: one person under a fixture law, a year and more through the real
+// sync. Two files walk it, a newcomer's first year and a long-server's, so both run at once.
+// The walk looks at every day its balance can move, and at a seeded few where nothing should: the days HR records a
+// fact (a child, a gender, an event, terms or parameters dated ahead, a day of leave today or in a year not opened yet)
+// and the day after each, the day what was dated ahead takes effect and the day before it, each turn of the year and
+// of the hire's service year with the day before it, and a sample of quiet days. On each, what is due runs, and then a
+// sync started by hand must find nothing to write: the balance already holds what it would say; after HR's record the
+// same holds once its own sync has run. No leave year ever has more annual leave taken of it than it holds by that day.
+// Nothing here states a country's figure: the sync is asked whether it agrees with itself. The breadth of what may be
+// recorded of a person is `entitlement_fuzz.test.ts`'s, through the sync's pure path.
+// Replay with HR_SEED=<n>; look at more days with HR_RECORDS=<n> (days HR records on) and HR_QUIET=<n>.
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { Effect } from 'effect';
+import { DateTime, Effect } from 'effect';
 import { openedBy } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { addDays } from '../../src/lib/foundation.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
@@ -32,8 +35,12 @@ import {
 } from '../kit.ts';
 
 const SEED = Number(process.env['HR_SEED'] ?? 5);
-const DAYS = Number(process.env['HR_DAYS'] ?? 400);
+const RECORDS = Number(process.env['HR_RECORDS'] ?? 4);
+const QUIET = Number(process.env['HR_QUIET'] ?? 2);
+/** The walk: from its first day, a year and more. */
 const FIRST = '2026-02-03';
+const DAYS = 400;
+const LAST = addDays(FIRST, DAYS - 1);
 const EMPLOYMENT = idOf('employment', uuid(6));
 /** mulberry32: the same draws for a seed everywhere. */
 const dice = (seed: number) => {
@@ -76,7 +83,7 @@ const tried = <A, E extends { readonly _tag: string }, R>(act: Effect.Effect<A, 
 export const everyDay = (who: 'newcomer' | 'long-server') => {
 	for (const code of fixtureCodes())
 		it.live(
-			`${code}: ${DAYS} days, one by one, with what HR records along the way`,
+			`${code}: ${DAYS} days, on each day its balance can move, with what HR records along the way`,
 			() => {
 				const roll = dice(SEED * 7919 + code.charCodeAt(0) * 131 + code.charCodeAt(1) + who.length);
 				// a first year, or a later band and its turn
@@ -167,6 +174,12 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 								);
 							}
 						});
+					/** The days still to look at; a fact dated ahead adds its own and the day before it. */
+					const ahead = new Set<string>();
+					const watch = (on: string) => {
+						for (const day of [addDays(on, -1), on])
+							if (day > t.clock.now().slice(0, 10) && day <= LAST) ahead.add(day);
+					};
 					/** One fact HR records on a day; its own sync follows. */
 					const records = (day: string) => {
 						const nextMonth = `${addDays(`${day.slice(0, 8)}01`, 32).slice(0, 8)}01`;
@@ -197,10 +210,13 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 							case 2: {
 								const kind = kinds[roll.below(kinds.length)];
 								if (kind === undefined) return Effect.void;
-								events.push({ kind, on: addDays(day, roll.below(120) - 60) });
+								const on = addDays(day, roll.below(120) - 60);
+								events.push({ kind, on });
+								watch(on);
 								return recordEvents(t, events);
 							}
 							case 3:
+								watch(nextMonth);
 								return admin.act({
 									'contract_terms.create': [
 										{
@@ -211,6 +227,7 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 									]
 								});
 							case 4:
+								watch(nextMonth);
 								return admin.act({
 									'statutory_parameters.create': [
 										{
@@ -220,34 +237,51 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 										}
 									]
 								});
-							default:
+							default: {
 								// a day of annual leave: today's, or one up to a year ahead, in a leave year not opened yet
+								const taken = roll.next() < 0.4 ? day : addDays(day, 1 + roll.below(400));
+								watch(taken);
 								return admin.act({
 									'leave_catalog_entry.create': [
 										leaveCreate({
 											entity_id: ENTITY,
 											employment_id: EMPLOYMENT,
 											catalog_code: 'ANNUAL_LEAVE',
-											days: wholeDays(roll.next() < 0.4 ? day : addDays(day, 1 + roll.below(400)))
+											days: wholeDays(taken)
 										})
 									]
 								});
+							}
 						}
 					};
+					// the days HR records a fact, seeded, and the day after each
+					const recorded = new Set<string>(
+						Array.from({ length: RECORDS }, () => addDays(FIRST, 1 + roll.below(DAYS - 1)))
+					);
+					for (const day of [FIRST, ...recorded]) ahead.add(day).add(addDays(day, 1));
+					// each turn of the year and of the hire's service year, and the day before it
+					const turns = Array.from({ length: 12 }, (_, years) =>
+						DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(hired), { years }))
+					);
+					for (const day of [...turns, '2027-01-01']) watch(day);
+					// quiet days, where nothing should move
+					for (let n = 0; n < QUIET; n++) ahead.add(addDays(FIRST, 1 + roll.below(DAYS - 1)));
+					/** The next day to look at after this one. */
+					const after = (day: string): string | undefined =>
+						[...ahead].filter((next) => next > day).toSorted()[0];
 					yield* syncAll(t);
-					for (let n = 0; n < DAYS; n++) {
-						const day = addDays(FIRST, n);
+					for (let day = after(addDays(FIRST, -1)); day !== undefined; day = after(day)) {
 						// the first second of the day, as the workspace's own clock turns to it
 						t.clock.set(`${day}T00:00:01.000Z`);
 						yield* due(day);
 						yield* agrees(`as ${day} begins`);
-						if (roll.next() > 0.05) continue;
-						yield* tried(records(day));
-						yield* due(day);
-						yield* agrees(`after HR's record of ${day}`);
+						if (recorded.has(day)) {
+							yield* tried(records(day));
+							yield* due(day);
+							yield* agrees(`after HR's record of ${day}`);
+						}
 					}
 				}).pipe(Effect.provide(workspace({ seed, now: `${FIRST}T00:00:01.000Z` })));
-			},
-			600_000
+			}
 		);
 };

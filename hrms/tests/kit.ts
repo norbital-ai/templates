@@ -97,6 +97,8 @@ export const workspace = <P extends TestPorts = never>(
 ) =>
 	TestWorkspace.layer({
 		root: process.cwd(),
+		// the weekly statutory research asks a model: tests of other mechanisms never run it, its own tests start it by hand
+		crons_off: ['statutory_research'],
 		...options,
 		...(typeof options.seed !== 'object'
 			? {}

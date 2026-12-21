@@ -429,6 +429,47 @@ describe('two schedules in one company', () => {
 	);
 });
 
+describe('a group whose every weekday is non-working, with its pay day moved off them', () => {
+	const NO_WORKING_DAY = { ...MONTHLY, non_working_weekdays: [0, 1, 2, 3, 4, 5, 6] };
+	const schedule = {
+		...NO_WORKING_DAY,
+		frequency: 'MONTHLY',
+		business_day: 'PREVIOUS',
+		short_month: 'LAST_DAY'
+	} as const;
+
+	it.live('is refused when saved', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const caller = yield* t.as(t.admin);
+			const created = yield* Effect.flip(
+				caller.act({
+					'pay_group.create': [
+						{ entity_id: ENTITY, name: 'Never paid', payment_schedule: schedule }
+					]
+				})
+			);
+			assert.equal(keyOf(created), 'errors.pay_group_no_pay_day');
+			const updated = yield* Effect.flip(
+				current(t, 'pay_group', A).pipe(
+					Effect.flatMap((target) =>
+						caller.act({ 'pay_group.update': [{ target, set: { payment_schedule: schedule } }] })
+					)
+				)
+			);
+			assert.equal(keyOf(updated), 'errors.pay_group_no_pay_day');
+		}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
+	);
+
+	it.live('saved before that was refused, runs no cycle', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			assert.equal(keyOf(yield* Effect.flip(run(t, B, '2026-02'))), 'errors.pay_group_no_pay_day');
+			assert.equal((yield* runs(t)).length, 0);
+		}).pipe(Effect.provide(workspace({ seed: twoGroups(NO_WORKING_DAY), now: NOW })))
+	);
+});
+
 describe('a person’s terms and their pay group', () => {
 	it.live('cannot name a group of another company', () =>
 		Effect.gen(function* () {

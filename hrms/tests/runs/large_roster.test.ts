@@ -111,16 +111,10 @@ describe('scheduled entitlement batches', () => {
 			});
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				assert.deepEqual(
-					(yield* syncAll(t)).failed.filter((job) => job.automation !== 'statutory_research'),
-					[]
-				);
+				assert.deepEqual((yield* syncAll(t)).failed, []);
 				for (let day = 2; day <= 12; day++) {
 					t.clock.set(`2026-03-${String(day).padStart(2, '0')}T02:00:00.000Z`);
-					assert.deepEqual(
-						(yield* t.run_due()).failed.filter((job) => job.automation !== 'statutory_research'),
-						[]
-					);
+					assert.deepEqual((yield* t.run_due()).failed, []);
 					const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 100 } });
 					assert.equal(employee_balance.rows.length, 41);
 					for (const row of employee_balance.rows)

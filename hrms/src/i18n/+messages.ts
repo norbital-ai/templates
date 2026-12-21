@@ -924,6 +924,8 @@ export default messages({
 		'A repeating rotation longer than a week. Its first day is the pattern effective start; use days for a weekly pattern.',
 	'errors.pay_group_paid_schedule':
 		'This group has paid runs. Make a new group for the new schedule, and move people to it from the first of a month.',
+	'errors.pay_group_no_pay_day':
+		'Every weekday of {group} is non-working, so its pay day has no working day to move to. Leave a working weekday, or pay on the day itself.',
 	'models.pay_group.help.name':
 		'What HR calls this payroll, such as Monthly staff or Semi-monthly.',
 	'models.pay_group.help.payment_schedule.pay_days':

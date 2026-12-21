@@ -192,12 +192,10 @@ export const reachOf = (
 	const from = dates.toSorted()[0];
 	const last = dates.toSorted().at(-1);
 	if (from === undefined || last === undefined) return undefined;
-	// a path under a key another change takes away or replaces is set by that change too
+	// a path under a key another change takes away or replaces is set by that change too; a change that sets a key under
+	// the path leaves its other keys as the write left them
 	const sets = (row: Change, path: string) =>
-		leaves(row.patch, depth).some(
-			([other]) =>
-				other === path || path.startsWith(`${other}${SEP}`) || other.startsWith(`${path}${SEP}`)
-		);
+		leaves(row.patch, depth).some(([other]) => other === path || path.startsWith(`${other}${SEP}`));
 	const ends = paths.map(
 		(path) =>
 			ordered(others).find((row) => row.effective_from > last && sets(row, path))?.effective_from ??

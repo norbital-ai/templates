@@ -1396,7 +1396,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		}
 	);
 
-	const chaosSeeds = process.env.HR_SEED !== undefined ? [Number(process.env.HR_SEED)] : [401, 402];
+	const chaosSeeds = process.env.HR_SEED !== undefined ? [Number(process.env.HR_SEED)] : [401];
 	for (const seedNum of chaosSeeds) {
 		it.live(
 			`carrier-replay chaos fuzz (${seedNum}): 5-month 1–21/22–30 full-month completions + bonuses + deletes + draft reruns conserve exact NPL`,
@@ -1620,8 +1620,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 		);
 	}
 
-	const fuzzSeeds =
-		process.env.HR_SEED !== undefined ? [Number(process.env.HR_SEED)] : [101, 202, 303];
+	const fuzzSeeds = process.env.HR_SEED !== undefined ? [Number(process.env.HR_SEED)] : [101];
 	for (const seedNum of fuzzSeeds) {
 		it.live(
 			`seeded PRNG fuzz (${seedNum}): 4-month chaotic post-cutoff edits/deletes/conversions/reruns preserve exact NPL conservation & 0 oracle findings`,

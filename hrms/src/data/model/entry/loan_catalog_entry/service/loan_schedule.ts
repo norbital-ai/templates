@@ -166,13 +166,14 @@ export const buildLoanSchedule = (
 			2
 		).value
 	);
-	const create = dates.map((day, index) => ({
-		amount: BigDecimal.toNumberUnsafe(
-			index >= dates.length - extra ? BigDecimal.sum(base, BigDecimal.make(1n, 2)) : base
-		),
-		paid_on: day,
-		payroll_run_id: null
-	}));
+	// fewer cents than months: the months no cent reaches take no instalment
+	const create = dates.flatMap((day, index) => {
+		const amount =
+			index >= dates.length - extra ? BigDecimal.sum(base, BigDecimal.make(1n, 2)) : base;
+		return BigDecimal.isZero(amount)
+			? []
+			: [{ amount: BigDecimal.toNumberUnsafe(amount), paid_on: day, payroll_run_id: null }];
+	});
 	return {
 		create,
 		remove: input.repayments.flatMap((row) =>

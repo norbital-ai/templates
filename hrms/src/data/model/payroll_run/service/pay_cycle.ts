@@ -55,8 +55,11 @@ export const cycleOf = (schedule: JsonObject, key: string): PayCycle | undefined
 export const cycleOn = (schedule: JsonObject, day: string): PayCycle | undefined =>
 	cyclesIn(schedule, day.slice(0, 7)).find((cycle) => cycle.from <= day && day <= cycle.to);
 
-/** The day a cycle pays: its `pay_days` entry, kept inside its month and moved off the non-working days. */
-export const payDateOf = (schedule: JsonObject, key: string): PlainDate => {
+/**
+ * The day a cycle pays: its `pay_days` entry, kept inside its month and moved off the non-working days. None when the
+ * schedule moves it off them and every weekday is non-working.
+ */
+export const payDateOf = (schedule: JsonObject, key: string): PlainDate | undefined => {
 	const days = Array.isArray(schedule.pay_days) ? schedule.pay_days : [];
 	const part = Number(key.slice(8) || 1);
 	const day = Number(days[part - 1] ?? days.at(-1) ?? 0);
@@ -69,19 +72,26 @@ export const payDateOf = (schedule: JsonObject, key: string): PlainDate => {
 	let date = wanted > end ? end : wanted;
 	const off = Array.isArray(schedule.non_working_weekdays) ? schedule.non_working_weekdays : [];
 	const step = schedule.business_day === 'PREVIOUS' ? -1 : schedule.business_day === 'NEXT' ? 1 : 0;
-	while (step !== 0 && off.includes(DateTime.getPartUtc(DateTime.makeUnsafe(date), 'weekDay')))
+	for (
+		let moved = 0;
+		step !== 0 && off.includes(DateTime.getPartUtc(DateTime.makeUnsafe(date), 'weekDay'));
+		moved++
+	) {
+		// seven days hold every weekday: none of them works
+		if (moved === 6) return undefined;
 		date = DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(date), { days: step }));
+	}
 	return PlainDate.unsafe(date);
 };
 
 /**
  * The attendance a cycle pays. A cutoff of 1 attends the salary days; a later one attends from last month's cutoff to
- * the day before this one, and a half-month cycle attends the half before it.
+ * the day before this one, and a cycle that is part of a month (a half, or ten days) attends the part before it.
  */
 export const attendanceOf = (schedule: JsonObject, salary: PayWindow): PayWindow => {
 	const day = Number(schedule.pay_cutoff_day ?? 1);
 	if (day <= 1) return salary;
-	if (schedule.frequency === 'SEMI_MONTHLY') {
+	if ((PARTS[String(schedule.frequency)] ?? []).length > 0) {
 		const to = DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(salary.from), { days: -1 }));
 		const cycle = cycleOn(schedule, to);
 		return cycle === undefined ? salary : { from: cycle.from, to: cycle.to };

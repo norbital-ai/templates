@@ -517,8 +517,8 @@ describe('a claim entered after its run', () => {
 });
 
 describe('a ten-day schedule with a cutoff', () => {
-	// a run prices [previous cutoff, current cutoff − 1]: a no-pay day keyed in that window after the part is paid leaves
-	// that part to be worked out again, even when the day's calendar part is another
+	// with a cutoff, a part's run attends the part before it: a no-pay day keyed in that window after the part is paid
+	// leaves that part to be worked out again, even when the day's calendar part is another
 	const tenDay = (cutoff: number): Seed => {
 		const seed = seedOf(30_000, { from: '2025-01-01', to: null });
 		return {
@@ -538,7 +538,7 @@ describe('a ten-day schedule with a cutoff', () => {
 	};
 	for (const [cutoff, day] of [
 		[1, '2026-02-03'],
-		[25, '2026-02-12']
+		[25, '2026-01-27']
 	] as const)
 		it.live(
 			`cutoff ${cutoff}: a no-pay day in the attendance the first part paid leaves that part to be worked out again`,

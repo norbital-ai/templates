@@ -1,10 +1,11 @@
-// Random facts for one person under each synthetic rule set, through the pure path the sync takes: the stint on a day, the
-// person a leave row reads, and that day's plans. Whatever the facts (none, odd, dated ahead), every row answers, with
-// a figure that can be taken; a repeat moves nothing; the open window holds what the rule says that day; and an event's
-// days do not move with the day they are synced on. It asserts no country's figure.
-// Replay with HR_SEED=<n>, soak with HR_PEOPLE=<n>.
+// Generated facts for one person under each synthetic rule set, through the pure path the sync takes: the stint on a
+// day, the person a leave row reads, and that day's plans. Whatever the facts (none, odd, dated ahead), every row
+// answers, with a figure that can be taken; a repeat moves nothing; the open window holds what the rule says that day;
+// and an event's days do not move with the day they are synced on. It asserts no country's figure.
+// A failure prints the smallest person found and a replay token (`{ arbitrary: { replay } }`); more people with HR_PEOPLE=<n>.
 import assert from 'node:assert/strict';
-import { describe, it } from 'vitest';
+import { describe, it } from '@effect/vitest';
+import { Arbitrary, Schema } from 'effect';
 import {
 	apply,
 	diff,
@@ -21,85 +22,131 @@ import { entitlementPlans } from '../../src/data/model/employee_profile/employee
 import { employmentOn, startsOf } from '../../src/data/model/employee_profile/service/person.ts';
 import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
+import { addDays, type Json } from '../../src/lib/foundation.ts';
 import { objectValue } from '../../src/lib/reads.ts';
 import { isObject, ruleFixture, fixtureCodes } from '../kit.ts';
 
-const SEED = Number(process.env['HR_SEED'] ?? 7);
-const PEOPLE = Number(process.env['HR_PEOPLE'] ?? 60);
-const DAY = 86_400_000;
-const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const add = (day: string, days: number) => iso(Date.parse(day) + days * DAY);
-/** mulberry32: the same draws for a seed everywhere. */
-const dice = (seed: number) => {
-	let state = seed;
-	const next = () => {
-		let t = (state += 0x6d2b79f5);
-		t = Math.imul(t ^ (t >>> 15), t | 1);
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
-	/** One of these or of `other`, each as likely. */
-	const pick = <T>(items: readonly T[], other: T): T =>
-		[...items, other][Math.floor(next() * (items.length + 1))] ?? other;
-	const maybe = <T>(chance: number, make: () => T): T | null => (next() < chance ? make() : null);
-	const date = (from: string, to: string) =>
-		iso(Date.parse(from) + Math.floor(next() * (Date.parse(to) - Date.parse(from) + DAY)));
-	return { next, pick, maybe, date };
-};
-type Dice = ReturnType<typeof dice>;
+const PEOPLE = Number(process.env['HR_PEOPLE'] ?? 500);
+const between = (minimum: number, maximum: number) =>
+	Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
+const span = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / 86_400_000;
+const date = (from: string, to: string) =>
+	Arbitrary.map(between(0, span(from, to)), (days): string => addDays(from, days));
+/** One of these or of `other`, each as likely; it shrinks towards the first. */
+const pick = <T>(items: readonly T[], other: T) =>
+	Arbitrary.map(between(0, items.length), (index) => items[index] ?? other);
+/** `make`'s value at this chance, else `absent`; it shrinks towards the value. */
+const maybe = <T, A>(chance: number, make: Arbitrary.Arbitrary<T>, absent: A) =>
+	Arbitrary.flatMap(between(0, 99), (roll): Arbitrary.Arbitrary<T | A> =>
+		roll < chance * 100 ? make : Arbitrary.Constant(absent)
+	);
 /** A value for some of the parameters a law declares, each of its declared kind. */
-const declared = (roll: Dice, schema: unknown): JsonObject =>
-	Object.fromEntries(
-		Object.entries(objectValue(isObject(schema) ? schema.properties : {})).flatMap(
-			([name, spec]): [string, JsonObject[string]][] => {
-				if (!isObject(spec) || roll.next() > 0.35) return [];
-				if (Array.isArray(spec.enum)) return [[name, roll.pick(spec.enum, null)]];
-				if (spec.type === 'boolean') return [[name, roll.next() < 0.5]];
-				if (spec.type === 'integer' || spec.type === 'number') {
-					const low = Number(spec.minimum ?? 0);
-					return [[name, low + Math.floor(roll.next() * (Number(spec.maximum ?? 12) - low + 1))]];
-				}
-				if (spec.type === 'string')
-					return [[name, spec.format === 'date' ? roll.date('2024-01-01', '2028-12-31') : 'x']];
-				return [];
-			}
-		)
+const declared = (schema: unknown) =>
+	Arbitrary.map(
+		Arbitrary.all(
+			Object.entries(objectValue(isObject(schema) ? schema.properties : {})).map(([name, spec]) => {
+				const value = (): Arbitrary.Arbitrary<Json> | undefined => {
+					if (!isObject(spec)) return undefined;
+					if (Array.isArray(spec.enum)) return pick<Json>(spec.enum, null);
+					if (spec.type === 'boolean') return Arbitrary.schema(Schema.Boolean);
+					if (spec.type === 'integer' || spec.type === 'number')
+						return between(Number(spec.minimum ?? 0), Number(spec.maximum ?? 12));
+					if (spec.type === 'string')
+						return spec.format === 'date'
+							? date('2024-01-01', '2028-12-31')
+							: Arbitrary.Constant('x');
+					return undefined;
+				};
+				const made = value();
+				return Arbitrary.map(
+					made === undefined ? Arbitrary.Constant(undefined) : maybe(0.35, made, undefined),
+					(held) => [name, held] as const
+				);
+			})
+		),
+		(entries): JsonObject =>
+			Object.fromEntries(
+				entries.flatMap(([name, held]) => (held === undefined ? [] : [[name, held]]))
+			)
 	);
 
 describe('whatever is recorded of a person, every leave row of each synthetic rule set answers', () => {
-	for (const code of fixtureCodes())
-		it(`${code}: ${PEOPLE} people, four days each`, () => {
-			const laws = lawsOf(ruleFixture(code));
-			const lawOn = (day: string) => {
-				const law = laws(code, day);
-				assert.ok(law !== undefined);
-				return law;
-			};
-			const head = lawOn('2026-12-06');
-			const roll = dice(SEED * 7919 + code.charCodeAt(0) * 131 + code.charCodeAt(1));
-			const kinds = [
-				...new Set(
-					head.rows.leave_catalog.flatMap((row) => Object.keys(openedBy(objectValue(row.lookup))))
-				)
-			];
-			const regions = Object.keys(objectValue(head.settings.work_regions ?? {}));
-			for (let n = 0; n < PEOPLE; n++) {
-				const started = roll.date('1992-01-01', '2026-11-30');
+	for (const code of fixtureCodes()) {
+		const laws = lawsOf(ruleFixture(code));
+		const lawOn = (day: string) => {
+			const law = laws(code, day);
+			assert.ok(law !== undefined);
+			return law;
+		};
+		const head = lawOn('2026-12-06');
+		const kinds = [
+			...new Set(
+				head.rows.leave_catalog.flatMap((row) => Object.keys(openedBy(objectValue(row.lookup))))
+			)
+		];
+		const regions = Object.keys(objectValue(head.settings.work_regions ?? {}));
+		const facts = Arbitrary.flatMap(date('1992-01-01', '2026-11-30'), (started) =>
+			Arbitrary.all({
+				started: Arbitrary.Constant(started),
+				service_started_on: maybe(0.25, date('1985-01-01', '2027-06-30'), null),
+				events: Arbitrary.array(
+					Arbitrary.flatMap(date(addDays(started, -200), '2028-06-30'), (on) =>
+						Arbitrary.all({
+							kind: pick(kinds, 'NO_SUCH_KIND'),
+							on: Arbitrary.Constant(on),
+							opened: maybe(0.3, between(0, 59), null),
+							ended: maybe(0.2, between(0, 399), null)
+						})
+					),
+					{ maxLength: 3 }
+				),
+				engagement: pick(['EMPLOYEE', 'PART_TIME', 'CONTRACTOR', 'INTERN'], 'EMPLOYEE'),
+				normal_hours_per_week: maybe(0.8, pick([0, 8, 20, 30, 44, 48], 40), null),
+				normal_hours_per_day: maybe(0.6, pick([0, 4, 7.5, 9], 8), null),
+				normal_days_per_week: maybe(0.8, pick([0, 1, 3, 5.5, 6, 7], 5), null),
+				statutory_work_category: maybe(
+					0.3,
+					pick(['ARDUOUS', 'ESPECIALLY_ARDUOUS'], 'MANUAL_LABOUR'),
+					null
+				),
+				work_region: maybe(0.5, pick(regions, 'ELSEWHERE'), null),
+				annual_leave_carry_limit_days: maybe(0.2, pick([0, 3], 10), null),
+				parameters: declared(head.settings.employee_statutory_parameters),
+				cumulative_service: Arbitrary.schema(Schema.Boolean),
+				gender: maybe(0.9, pick(['MALE'], 'FEMALE'), null),
+				date_of_birth: maybe(0.85, date('1958-01-01', '2010-12-31'), null),
+				dependants: Arbitrary.array(
+					Arbitrary.all({
+						relation: pick(['CHILD', 'CHILD', 'SPOUSE', 'PARENT'], 'CHILD'),
+						// with a date, without one, and dated ahead
+						born_on: maybe(0.8, date('1990-01-01', '2028-06-30'), null),
+						expected_on: maybe(0.3, date('2025-01-01', '2028-06-30'), null),
+						disabled: maybe(0.2, Arbitrary.schema(Schema.Boolean), null)
+					}),
+					{ maxLength: 4 }
+				),
+				employer: declared(head.settings.entity_statutory_parameters),
+				first: date(started > '2025-06-01' ? started : '2025-06-01', '2028-06-30'),
+				gaps: Arbitrary.array(between(1, 420), { minLength: 3, maxLength: 3 })
+			})
+		);
+		it.prop(
+			`${code}: any person, four days each`,
+			{ who: facts },
+			({ who }) => {
+				const { started, first, gaps } = who;
 				const stint = {
 					id: 'stint',
 					employee_id: 'person',
 					entity_id: 'company',
 					effective_range: { from: started, to: null },
-					service_started_on: roll.maybe(0.25, () => roll.date('1985-01-01', '2027-06-30')),
-					events: Array.from({ length: Math.floor(roll.next() * 4) }, () => {
-						const on = roll.date(add(started, -200), '2028-06-30');
-						return {
-							kind: roll.pick(kinds, 'NO_SUCH_KIND'),
-							on,
-							...(roll.next() < 0.3 ? { opened_on: add(on, -Math.floor(roll.next() * 60)) } : {}),
-							...(roll.next() < 0.2 ? { ended_on: add(on, Math.floor(roll.next() * 400)) } : {})
-						};
-					})
+					service_started_on: who.service_started_on,
+					events: who.events.map(({ kind, on, opened, ended }) => ({
+						kind,
+						on,
+						...(opened === null ? {} : { opened_on: addDays(on, -opened) }),
+						...(ended === null ? {} : { ended_on: addDays(on, ended) })
+					}))
 				};
 				const parts = {
 					stint,
@@ -108,15 +155,13 @@ describe('whatever is recorded of a person, every leave row of each synthetic ru
 							id: 'terms',
 							employment_id: 'stint',
 							effective_from: started,
-							engagement: roll.pick(['EMPLOYEE', 'PART_TIME', 'CONTRACTOR', 'INTERN'], 'EMPLOYEE'),
-							normal_hours_per_week: roll.maybe(0.8, () => roll.pick([0, 8, 20, 30, 44, 48], 40)),
-							normal_hours_per_day: roll.maybe(0.6, () => roll.pick([0, 4, 7.5, 9], 8)),
-							normal_days_per_week: roll.maybe(0.8, () => roll.pick([0, 1, 3, 5.5, 6, 7], 5)),
-							statutory_work_category: roll.maybe(0.3, () =>
-								roll.pick(['ARDUOUS', 'ESPECIALLY_ARDUOUS'], 'MANUAL_LABOUR')
-							),
-							work_region: roll.maybe(0.5, () => roll.pick(regions, 'ELSEWHERE')),
-							annual_leave_carry_limit_days: roll.maybe(0.2, () => roll.pick([0, 3], 10))
+							engagement: who.engagement,
+							normal_hours_per_week: who.normal_hours_per_week,
+							normal_hours_per_day: who.normal_hours_per_day,
+							normal_days_per_week: who.normal_days_per_week,
+							statutory_work_category: who.statutory_work_category,
+							work_region: who.work_region,
+							annual_leave_carry_limit_days: who.annual_leave_carry_limit_days
 						}
 					],
 					parameters: [
@@ -124,28 +169,21 @@ describe('whatever is recorded of a person, every leave row of each synthetic ru
 							id: 'parameters',
 							employment_id: 'stint',
 							effective_from: started,
-							parameters: declared(roll, head.settings.employee_statutory_parameters)
+							parameters: who.parameters
 						}
 					],
 					profile: {
 						id: 'person',
-						cumulative_service: roll.next() < 0.3,
-						gender: roll.maybe(0.9, () => roll.pick(['MALE'], 'FEMALE')),
-						date_of_birth: roll.maybe(0.85, () => roll.date('1958-01-01', '2010-12-31'))
+						cumulative_service: who.cumulative_service,
+						gender: who.gender,
+						date_of_birth: who.date_of_birth
 					},
-					dependants: Array.from({ length: Math.floor(roll.next() * 5) }, () => ({
-						employee_id: 'person',
-						relation: roll.pick(['CHILD', 'CHILD', 'SPOUSE', 'PARENT'], 'CHILD'),
-						// with a date, without one, and dated ahead
-						born_on: roll.maybe(0.8, () => roll.date('1990-01-01', '2028-06-30')),
-						expected_on: roll.maybe(0.3, () => roll.date('2025-01-01', '2028-06-30')),
-						disabled: roll.maybe(0.2, () => roll.next() < 0.5)
-					}))
+					dependants: who.dependants.map((row) => ({ employee_id: 'person', ...row }))
 				};
 				const employer = {
 					id: 'company',
 					entity_id: 'company',
-					statutory_parameters: declared(roll, head.settings.entity_statutory_parameters)
+					statutory_parameters: who.employer
 				};
 				const starts = startsOf(
 					stint,
@@ -153,7 +191,7 @@ describe('whatever is recorded of a person, every leave row of each synthetic ru
 					new Map([['company', code]]),
 					parts.profile.cumulative_service
 				);
-				const context = `${code} seed ${SEED} person ${n}: ${JSON.stringify(parts)}`;
+				const context = `${code} person: ${JSON.stringify(parts)}`;
 				const ruleOn = (row: string, on: string) => {
 					const found = lawOn(on).rows.leave_catalog.find((item) => item.code === row);
 					return found === undefined ? undefined : objectValue(found.lookup);
@@ -161,15 +199,18 @@ describe('whatever is recorded of a person, every leave row of each synthetic ru
 				let accounts: Accounts = {};
 				let ledger: readonly Movement[] = [];
 				const opened = new Map<string, number>();
-				let day = roll.date(started > '2025-06-01' ? started : '2025-06-01', '2028-06-30');
-				for (let step = 0; step < 4; step++, day = add(day, 1 + Math.floor(roll.next() * 420))) {
+				const days = gaps.reduce(
+					(walked, gap) => [...walked, addDays(walked.at(-1) ?? first, gap)],
+					[first]
+				);
+				for (const day of days) {
 					const contract = employmentOn(parts, day);
-					const person = personOf(contract, starts, employer);
 					const subject = {
 						scope: code,
 						started: starts.service_started_on,
 						events: eventsOf(contract)
 					};
+					const person = personOf(contract, starts, employer);
 					const rows = lawOn(day).rows.leave_catalog.map((row) => ({
 						account: 'leave',
 						code: String(row.code),
@@ -223,6 +264,8 @@ describe('whatever is recorded of a person, every leave row of each synthetic ru
 						);
 					}
 				}
-			}
-		});
+			},
+			{ arbitrary: { runs: PEOPLE } }
+		);
+	}
 });

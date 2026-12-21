@@ -30,6 +30,9 @@ type ReportTarget = {
 	readonly payDate: string;
 };
 
+/** A pay group whose cycles have no day to pay on: every weekday is non-working and its pay day moves off them. */
+class NoPayDay extends Schema.TaggedError<NoPayDay>()('NoPayDay', { group: Schema.String }) {}
+
 const toRows = (rows: readonly unknown[]): readonly JsonObject[] =>
 	Schema.decodeUnknownSync(Schema.Array(JsonObject))(jsonValues(rows));
 
@@ -503,14 +506,18 @@ export const overtimeReportForMonth = Effect.fn('payroll.overtimeReportForMonth'
 							payDate: fallbackEnd
 						}
 					];
-		for (const item of resolved)
+		for (const { payDate, ...item } of resolved) {
+			if (payDate === undefined)
+				return yield* Effect.fail(new NoPayDay({ group: text(group.name) }));
 			targets.push({
 				entityId,
 				payGroupId: group.id,
 				payGroupName: text(group.name),
 				schedule,
+				payDate,
 				...item
 			});
+		}
 	}
 	targets.sort(
 		(a, b) => a.period.localeCompare(b.period) || a.payGroupName.localeCompare(b.payGroupName)
@@ -580,10 +587,18 @@ const downloadSheets = (sheets: readonly OvertimeSheet[]) =>
 
 /** Exports the company's overtime hours & bandings report for a month (following pay-group attendance cutoff). */
 export const exportMonthOvertimeReport = (
-	ctx: Pick<PageContext, 'query'>,
+	ctx: Pick<PageContext, 'query' | 't'>,
 	entityId: Id<'entity'>,
 	month: string
-) => overtimeReportForMonth(ctx.query, entityId, month).pipe(Effect.flatMap(downloadSheets));
+) =>
+	overtimeReportForMonth(ctx.query, entityId, month).pipe(
+		// the report's other failures are plain errors, which a `NoPayDay` is one of to the type checker
+		Effect.catchIf(
+			(error): error is NoPayDay => error instanceof NoPayDay,
+			({ group }) => Effect.fail(new Error(ctx.t('errors.pay_group_no_pay_day', { group })))
+		),
+		Effect.flatMap(downloadSheets)
+	);
 
 /** Exports the overtime hours & bandings report for the selected payroll runs. */
 export const exportRunOvertimeReport = (

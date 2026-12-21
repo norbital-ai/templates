@@ -536,7 +536,10 @@ describe('ABS, pre-approved MC, and post-cutoff attendance/leave corrections', (
 			}).pipe(Effect.provide(workspace({ seed: baseSeed(), now: '2026-05-25T02:00:00.000Z' })))
 	);
 
-	for (const seedNum of [701, 702, 703, 704]) {
+	// one seed through the engine, the breadth of conversions in `payroll_properties.test.ts`; replay with HR_SEED=<n>
+	for (const seedNum of process.env['HR_SEED'] === undefined
+		? [701]
+		: [Number(process.env['HR_SEED'])]) {
 		it.live(
 			`A11 PRNG chaos seed ${seedNum}: random ABS, late punch fixes, pre-approved/walk-in MC & NPL, ABS<->MC<->NPL conversions conserve net vs oracle`,
 			() =>

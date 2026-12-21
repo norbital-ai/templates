@@ -200,6 +200,8 @@ const scenario = (
 				now: NOW,
 				ports: web(pages),
 				fakes: { ai: { cassette: { strong: [...turns] } } },
+				// this file is the research's own: its weekly schedule fires here, answered by the cassette
+				crons_off: [],
 				host: {
 					agent: {
 						host_tools: [
