@@ -7,6 +7,7 @@ import { BigDecimal } from 'effect';
 import type { Reason, Risk } from './delivery-risks.js';
 import { outcomeOf, plannedOn, type PastLine } from './past-orders.js';
 import {
+	BOOK_DAYS,
 	closingOn,
 	leftBy,
 	type HistoryBalanceRow,
@@ -135,6 +136,66 @@ export const changeOn = (books: Books, today: PlainDate, day: PlainDate) => {
 };
 
 const ZERO = BigDecimal.fromBigInt(0n);
+/** One shown day of a row: the balance it leaves and how it changed the balance, `null` where either is unknown. */
+export type RowDay = {
+	readonly balance: BigDecimal.BigDecimal | null;
+	readonly change: BigDecimal.BigDecimal | null;
+};
+/**
+ * A row's days in one sweep, each as `balanceOn` and `changeOn` give it: the history and the projection's steps are walked
+ * once, in day order, so a row costs the days it shows plus the records behind them, and each cell reads its own day.
+ * `dates` run day by day.
+ */
+export const rowDays = (
+	books: Books,
+	today: PlainDate,
+	dates: readonly PlainDate[]
+): readonly RowDay[] => {
+	const first = dates[0];
+	if (first === undefined) return [];
+	const { knownThrough, unit } = books;
+	const history = [...books.history].sort((a, b) => a.on_date.localeCompare(b.on_date));
+	const steps = books.projection.steps;
+	// each region's latest closing by the day reached (the first of a day, as `closingOn` takes it), their sum, and how
+	// many of them cannot be read in the stock's unit
+	const latest = new Map<
+		string,
+		{ readonly on: PlainDate; readonly closing: BigDecimal.BigDecimal | null }
+	>();
+	let total = ZERO;
+	let unreadable = 0;
+	let next = 0;
+	let step = -1;
+	const balance = (day: PlainDate): BigDecimal.BigDecimal | null => {
+		if (day < today) {
+			for (; next < history.length; next++) {
+				const row = history[next];
+				if (row === undefined || row.on_date > day) break;
+				const was = latest.get(row.region_key);
+				if (was !== undefined && row.on_date <= was.on) continue;
+				if (was?.closing === null) unreadable--;
+				else if (was !== undefined) total = BigDecimal.subtract(total, was.closing);
+				const closing = toBaseQty(row.closing_on_hand, row.unit ?? unit, unit);
+				latest.set(row.region_key, { on: row.on_date, closing });
+				if (closing === null) unreadable++;
+				else total = BigDecimal.sum(total, closing);
+			}
+			if (knownThrough === null || day > knownThrough || unreadable > 0) return null;
+			return latest.size > 0 || day > addDays(knownThrough, -BOOK_DAYS) ? total : null;
+		}
+		while (steps[step + 1] !== undefined && (steps[step + 1]?.day ?? day) <= day) step++;
+		const at = steps[step];
+		return at === undefined ? null : BigDecimal.subtract(at.there, at.wanted);
+	};
+	let before = balance(addDays(first, -1));
+	return dates.map((day) => {
+		const after = balance(day);
+		const change = before && after && BigDecimal.subtract(after, before);
+		before = after;
+		return { balance: after, change };
+	});
+};
+
 const over = (value: BigDecimal.BigDecimal) => BigDecimal.max(value, ZERO);
 /**
  * A day in figures that add up: the balance before it, less what goes out, plus what comes in, is the balance after.

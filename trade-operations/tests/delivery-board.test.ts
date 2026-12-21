@@ -1,11 +1,12 @@
 import { PlainDate } from '@norbital-ai/fuselage';
-import { expect, it as test } from '@effect/vitest';
-import { BigDecimal } from 'effect';
+import { expect, it, it as test } from '@effect/vitest';
+import { Arbitrary, BigDecimal, Schema } from 'effect';
 import {
 	balanceOn,
 	boardDays,
 	changeOn,
 	dayFigures,
+	rowDays,
 	sumDay,
 	type BoardItem,
 	type Books
@@ -235,3 +236,80 @@ test('a kept day with no record held nothing; before the books were kept nothing
 		)
 	).toBeNull();
 });
+
+// The board reads every cell from one sweep of its row; a day at a time, `balanceOn` and `changeOn` say the same.
+const between = (minimum: number, maximum: number) =>
+	Arbitrary.schema(Schema.Int.check(Schema.isBetween({ minimum, maximum })));
+const START = PlainDate.make('2026-10-01');
+const historyRow = Arbitrary.map(
+	Arbitrary.all({
+		region: Arbitrary.schema(Schema.Literals(['group:SH', 'group:TJ'])),
+		day: between(0, 80),
+		closing: between(0, 900),
+		unit: Arbitrary.schema(Schema.Literals(['kg', 'kg', 'MT', 'box']))
+	}),
+	({ region, day, closing, unit }) => ({
+		region_key: region,
+		on_date: addDays(START, day),
+		closing_on_hand: String(closing),
+		unit
+	})
+);
+const openLine = Arbitrary.map(
+	Arbitrary.all({
+		n: between(0, 1_000_000),
+		sale: Arbitrary.schema(Schema.Boolean),
+		quantity: between(1, 300),
+		day: between(-5, 40),
+		dated: between(0, 9),
+		reserved: between(0, 3)
+	}),
+	({ n, sale, quantity, day, dated, reserved }) =>
+		open(
+			`L${n}`,
+			sale ? 'sales' : 'purchasing',
+			String(quantity),
+			dated === 0 ? null : addDays(TODAY, day),
+			{
+				reserved: sale && reserved === 0 ? String(Math.min(quantity, 20)) : '0'
+			}
+		)
+);
+it.prop(
+	'one sweep of a row gives every day what a day at a time gives',
+	[
+		Arbitrary.array(historyRow, { maxLength: 24 }),
+		Arbitrary.array(openLine, { maxLength: 12 }),
+		between(0, 120),
+		between(-60, 40),
+		between(1, 50),
+		between(0, 3)
+	],
+	([history, lines, stocked, start, length, read]) => {
+		const projection = project({
+			today: TODAY,
+			stock: new Map([['group:SH', BigDecimal.fromStringUnsafe(String(stocked))]]),
+			unit: 'kg',
+			lines: lines.filter(
+				(line, index) => lines.findIndex((other) => other.lineId === line.lineId) === index
+			)
+		});
+		const books: Books = {
+			projection,
+			history,
+			unit: 'kg',
+			knownThrough: read === 0 ? null : addDays(TODAY, -read)
+		};
+		const dates = Array.from({ length }, (_, index) => addDays(TODAY, start + index));
+		const swept = rowDays(books, TODAY, dates);
+		dates.forEach((day, index) => {
+			expect(shown(swept[index]?.balance ?? null), `balance ${day}`).toBe(
+				shown(balanceOn(books, TODAY, day))
+			);
+			expect(shown(swept[index]?.change ?? null), `change ${day}`).toBe(
+				shown(changeOn(books, TODAY, day))
+			);
+		});
+	},
+	{ arbitrary: { runs: 500 } }
+);

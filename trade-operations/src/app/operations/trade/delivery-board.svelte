@@ -26,9 +26,8 @@
 	import { BigDecimal, Schema } from 'effect';
 	import { shownQty, shownText, shownUnit, signedText } from '../../../lib/cover.js';
 	import {
-		balanceOn,
 		boardDays,
-		changeOn,
+		rowDays,
 		sumDay,
 		type Books,
 		type DaySum,
@@ -217,11 +216,19 @@
 			.sort((a, b) => a.urgency.localeCompare(b.urgency) || a.product.localeCompare(b.product))
 	);
 	type Row = (typeof rows)[number];
+	// each row's shown days worked out once, in one sweep; a cell reads its own day
+	const dayIndex = $derived(new Map(dates.map((date, index) => [date, index])));
+	const daysOf = $derived(
+		new Map(rows.map((row) => [row.id, row.books ? rowDays(row.books, day.today, dates) : []]))
+	);
+	const dayOf = (row: Row, date: PlainDate) => daysOf.get(row.id)?.[dayIndex.get(date) ?? -1];
 	/** A day of a row in words: the balance it leaves, how it changed the balance, and how the balance reads. */
-	const cellOf = ({ books }: Row, date: PlainDate) => {
-		const left = books && balanceOn(books, day.today, date);
+	const cellOf = (row: Row, date: PlainDate) => {
+		const { books } = row;
+		const shown = dayOf(row, date);
+		const left = shown?.balance ?? null;
 		if (!books || left === null) return { text: '—', change: null, tone: 'text-muted-foreground' };
-		const change = changeOn(books, day.today, date);
+		const change = shown?.change ?? null;
 		const moved = change !== null && !BigDecimal.isZero(change);
 		return {
 			text: shownText(ctx, left, books.unit) ?? '—',
@@ -336,7 +343,7 @@
 			...Object.fromEntries(
 				dates.map((date) => [
 					date,
-					row.books ? shownQty(balanceOn(row.books, day.today, date), row.books.unit) : null
+					row.books ? shownQty(dayOf(row, date)?.balance ?? null, row.books.unit) : null
 				])
 			)
 		}));

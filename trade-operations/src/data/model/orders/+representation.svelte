@@ -1824,12 +1824,13 @@
 				]
 			: []}
 	>
+		<!-- a new order fills the sheet: its Order and Impact tabs scroll their own panel, and nothing around them scrolls -->
 		<Form
 			{ctx}
 			of="orders"
 			mode={locked ? 'view' : view.mode}
 			readonly={locked}
-			size="content"
+			size={view.mode === 'create' ? 'fill' : 'content'}
 			{...view.mode === 'create'
 				? { values: creationValues }
 				: { id: view.record.id, record: view.record }}
