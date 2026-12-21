@@ -784,7 +784,8 @@ day changed the balance.
 - **At risk** counts the products with something at risk that is the reader's to put right (below). Pressed, the board
   keeps only those. A notice's link opens it pressed.
 - **The days fill the width whole**, all of one width, and a sideways scroll stops on a day. The axis opens on today,
-  with the last three days before it in sight (one on a phone) and 14 of them a scroll away. Further back or ahead is
+  with up to three days before it in sight, never so many that today and the day after it are not (on a phone, today
+  first), and 14 of them a scroll away. Further back or ahead is
   picked as a range of up to 92 days, or stepped with the arrows; **Today** comes back. It goes back no further than the
   92 days Kingdee's books are kept for.
 - **0 and a dash.** A day Kingdee's books are kept for, with no stock record for the product up to it, held nothing: 0.

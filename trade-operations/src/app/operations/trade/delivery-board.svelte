@@ -78,8 +78,6 @@
 	const narrow = typeof window !== 'undefined' && window.innerWidth < 640;
 	const productRem = narrow ? 8.5 : 15;
 	const DAY_REM = narrow ? 6 : 7;
-	/** How many of the days before today are in sight when the board opens. */
-	const inSight = narrow ? 1 : 3;
 
 	// ── the past: what was in stock at the end of each day, recorded on the days it changed ──
 	const historyRead = $derived(
@@ -263,10 +261,10 @@
 	const sizes = $derived.by(() => {
 		const least = productRem * remPx;
 		const room = viewWidth - least;
-		if (room <= 0) return { product: least, day: DAY_REM * remPx };
+		if (room <= 0) return { product: least, day: DAY_REM * remPx, fit: 1 };
 		const fit = Math.max(Math.floor(room / (DAY_REM * remPx)), 1);
 		const day = Math.floor(room / fit);
-		return { product: viewWidth - day * fit, day };
+		return { product: viewWidth - day * fit, day, fit };
 	});
 	const productPx = $derived(sizes.product);
 	const dayPx = $derived(sizes.day);
@@ -285,7 +283,9 @@
 	};
 	/** The board opens on today, with the last days before it in sight; a day turned to opens on itself. */
 	const opensOn = (shown: PlainDate | null, first: PlainDate) => (table: HTMLElement) => {
-		const days = shown === null ? Math.max(daysFrom(first, day.today) - 1 - inSight, 0) : 0;
+		// up to three days before today in sight, never so many that today and the day after it are not
+		const before = Math.min(3, Math.floor((sizes.fit - 1) / 2));
+		const days = shown === null ? Math.max(daysFrom(first, day.today) - 1 - before, 0) : 0;
 		const scroller = scrollerOf(table);
 		if (scroller) scroller.scrollLeft = days * dayPx;
 	};
