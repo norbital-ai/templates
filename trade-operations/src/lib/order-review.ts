@@ -52,6 +52,13 @@ export const ownOrder = {
 	owner: { eq: { var: 'actor.id' } },
 	or: [{ kingdee: { is_null: true } }, { kingdee: { contains: { owner_verified: true } } }]
 } as const;
+/**
+ * Every line that counts toward stock, whoever may read its order, through the `flow` output: what the stock pages read
+ * of it in sums alone, so that every figure adds up while the orders themselves stay with whoever may read them.
+ */
+export const flowing = {
+	where: { order: { is: { archived: { eq: false }, voided: { eq: false } } } }
+} as const;
 /** A sales order (any owner). */
 const anySales = (order: Scope) => order.direction === 'sales';
 /** A purchasing order. */

@@ -554,6 +554,34 @@ export default model('order_lines', {
 			},
 			group: { fields: ['sequence', 'label', 'estimated_delivery_date'] }
 		},
+		// what anyone planning stock is told of a line whose order they may not read, and only in sums: how much of a
+		// product moves, which way, on which day, from which warehouse, and how it stands. No number, party, owner, price
+		// or term of its order. Its batch is named only so that a line with none can be told apart
+		flow: {
+			fields: [
+				'group',
+				'product',
+				'unit',
+				'quantity',
+				'shipped_quantity',
+				'line_closed',
+				'open_qty',
+				'reserved'
+			],
+			order: {
+				fields: [
+					'direction',
+					'warehouse',
+					'linked',
+					'unaudited',
+					'active',
+					'archived',
+					'voided',
+					'estimated_delivery_date'
+				]
+			},
+			group: { fields: ['estimated_delivery_date'] }
+		},
 		logistics: {
 			fields: logisticsLine,
 			product: { fields: ['name', 'external_code'] },

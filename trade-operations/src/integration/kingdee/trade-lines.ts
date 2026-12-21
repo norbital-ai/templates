@@ -10,7 +10,7 @@ import {
 	type SyncCtx
 } from '@norbital-ai/fuselage';
 import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';
-import { stepRange } from '../../lib/order-period.js';
+import { stepRange } from '../../lib/period.js';
 import { bills, directionsOf, type Bill, type Direction } from './bills.js';
 import {
 	kingdeeDeliveryCostAccount,

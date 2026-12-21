@@ -14,7 +14,7 @@ export type Reason =
 	/** It cannot be counted properly until this is put right. */
 	| {
 			readonly kind: 'details';
-			readonly missing: Exclude<Flag, 'held'> | 'unknown_product' | 'unreadable';
+			readonly missing: Exclude<Flag, 'held'> | 'no_date' | 'unknown_product' | 'unreadable';
 	  };
 
 type Counted = Pick<ProductStock, 'product' | 'code' | 'projection'> & { readonly $id: string };
@@ -46,9 +46,14 @@ export function risksOf<P extends Counted>(supply: {
 			: [
 					{
 						$id: line.lineId,
-						name: [line.orderNumber, line.batchLabel].filter(Boolean).join(' '),
-						orderId: line.orderId,
-						ownerId: line.ownerId,
+						// other people's lines are named where they are shown, by how many they are
+						...(line.kind === 'order'
+							? {
+									name: [line.orderNumber, line.batchLabel].filter(Boolean).join(' '),
+									orderId: line.orderId,
+									ownerId: line.ownerId
+								}
+							: { name: '', orderId: null, ownerId: null }),
 						productName: product.product,
 						product,
 						line,

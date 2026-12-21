@@ -4,17 +4,36 @@ import type { PageContext } from '@norbital-ai/fuselage/page';
 import { format } from '@norbital-ai/ui';
 import { BigDecimal, Effect } from 'effect';
 import type { Reason } from './delivery-risks.js';
-import type { Answer, Delivery, Flag } from './projection.js';
-import { logisticsStockAvailabilityRead, stockAvailabilityRead } from './stock-availability.js';
-import { pastLinesRead } from './past-orders.js';
+import type { Answer, Delivery, Flag, OpenLine } from './projection.js';
+import {
+	logisticsStockAvailabilityRead,
+	othersRead,
+	stockAvailabilityRead
+} from './stock-availability.js';
+import { pastLinesRead, pastOthersRead } from './past-orders.js';
 import { formatQty, toBaseQty } from './quantities.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
-/** The stock read a page may make: each role reads stock through its own output. */
+/**
+ * The stock read a page may make: each role reads stock through its own output, and every open line in sums
+ * (`othersRead`), so the lines of orders it may not read count without being named. Both together, once both are read.
+ */
 export const stockReadFor = (ctx: PageContext) => {
-	return ctx.catalog?.stock_snapshots?.output === 'logistics'
-		? ctx.query(logisticsStockAvailabilityRead)
-		: ctx.query(stockAvailabilityRead);
+	const read =
+		ctx.catalog?.stock_snapshots?.output === 'logistics'
+			? ctx.query(logisticsStockAvailabilityRead)
+			: ctx.query(stockAvailabilityRead);
+	const sums = ctx.query(othersRead);
+	return {
+		get current() {
+			const answer = read.current;
+			const others = sums.current?.order_lines;
+			return answer && others ? { answer, others } : undefined;
+		},
+		get error() {
+			return read.error ?? sums.error;
+		}
+	};
 };
 
 /** The lines planned on past days, as far as the reader may open their orders. */
@@ -24,6 +43,25 @@ export const pastLinesFor = (ctx: PageContext, ...asked: Parameters<typeof pastL
 		? ctx.query({ order_lines: { ...read, output: 'logistics' } })
 		: ctx.query({ order_lines: read });
 };
+/** Every line planned on those days in sums, which counts the lines of orders the reader may not open. */
+export const pastOthersFor = (ctx: PageContext, ...asked: Parameters<typeof pastOthersRead>) =>
+	ctx.query(pastOthersRead(...asked));
+
+/** Who a line is in words: its order and batch, or the orders of others it stands for, by how many lines. */
+export const lineName = (ctx: Pick<PageContext, 't'>, line: OpenLine) =>
+	line.kind === 'order'
+		? [line.orderNumber, line.batchLabel].filter(Boolean).join(' ')
+		: othersName(ctx, line.direction, line.lines);
+/** Lines of orders the reader may not read, in words: whose, and how many orders. */
+export const othersName = (
+	ctx: Pick<PageContext, 't'>,
+	direction: 'sales' | 'purchasing',
+	lines: number
+) =>
+	ctx.t('cover.others.name', {
+		who: ctx.t(direction === 'sales' ? 'cover.others.sales' : 'cover.others.purchases'),
+		orders: lines === 1 ? ctx.t('plan.board.order') : ctx.t('plan.board.orders', { count: lines })
+	});
 
 /**
  * What each order comes to in all, of every product on it: for those the reader may read with their prices. An order
@@ -98,7 +136,11 @@ export const answerText = (
 	if (answer.kind === 'ok')
 		return answer.on === 'stock'
 			? ctx.t('cover.answer.ok_stock')
-			: ctx.t('cover.answer.ok_purchase', { purchase: answer.purchase });
+			: answer.purchase === null
+				? ctx.t('cover.answer.ok_purchase_due', {
+						due: format({ kind: 'date' }, answer.due, { locale: ctx.locale })
+					})
+				: ctx.t('cover.answer.ok_purchase', { purchase: answer.purchase });
 	const by = `${shownText(ctx, answer.by, unit) ?? ''} ${shownUnit(ctx, unit)}`;
 	return answer.until
 		? ctx.t('cover.answer.short_until', {
@@ -158,36 +200,41 @@ export const reserve = (
 	});
 
 /**
- * Whether goods of a region can still be reserved for a delivery: it ships from there, has a date, wants more, and
- * no approval holds it, since nothing of it changes until that is decided.
+ * Whether goods of a region can still be reserved for a delivery: it ships from there, wants more, and no approval
+ * holds it, since nothing of it changes until that is decided.
  */
 export const wantsFrom = (delivery: Delivery, regionKey: string | null) =>
 	regionKey !== null &&
+	delivery.line.kind === 'order' &&
 	delivery.line.orderId !== null &&
 	delivery.line.regionKey === regionKey &&
-	delivery.line.date !== null &&
 	deliveryMoves[delivery.state].includes('reserve') &&
 	BigDecimal.isPositive(delivery.rest);
 /** The look of the row whose actions stand at the foot of the sheet, in a table and on a phone's card. */
 export const PICKED_ROW =
 	'bg-brand/10 [--row-bg:color-mix(in_oklab,var(--color-brand)_14%,var(--color-card))]!';
 export type ReservationKind = 'reserve' | 'release' | 'give' | 'ask';
+/** A delivery of the reader's own. */
+export const isOwn = ({ line }: Pick<Delivery, 'line'>, actorId: string | null) =>
+	actorId !== null && line.kind === 'order' && line.ownerId === actorId;
 /**
  * What a member may start from a delivery: on their own, Reserve, Release and Give; on goods another has reserved, Ask,
- * where a delivery of their own wants them.
+ * where a delivery of their own wants them. Ask goes to whoever has reserved goods of the product in that region, so it
+ * stands as well on the lines of orders the reader may not read.
  */
 export const reservationActions = (
 	delivery: Delivery,
 	actorId: string | null,
 	deliveries: readonly Delivery[]
 ) => {
-	const { ownerId, orderId, regionKey } = delivery.line;
-	if (orderId === null || actorId === null) return [];
-	if (ownerId !== actorId)
+	const { line } = delivery;
+	if (actorId === null || (line.kind === 'order' && line.orderId === null)) return [];
+	if (!isOwn(delivery, actorId))
 		return BigDecimal.isPositive(delivery.reserved) &&
-			deliveries.some((own) => own.line.ownerId === actorId && wantsFrom(own, regionKey))
+			deliveries.some((own) => isOwn(own, actorId) && wantsFrom(own, line.regionKey))
 			? (['ask'] as const)
 			: [];
+	const { regionKey } = line;
 	return [
 		...(wantsFrom(delivery, regionKey) ? (['reserve'] as const) : []),
 		...(['release', 'give'] as const).filter((move) => deliveryMoves[delivery.state].includes(move))

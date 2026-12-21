@@ -134,7 +134,6 @@
 			}))
 		)
 	);
-	const draft = $derived(!order['linked']);
 	const isSales = $derived(direction === 'sales');
 	const showFloors = $derived(commercial && isSales && Boolean(ctx.catalog?.pricing_floors));
 	const ended = $derived(
@@ -234,15 +233,14 @@
 			effectiveOn
 		};
 	};
+	// a draft has posted nothing yet: its lines read as every other order's, nothing out of what was agreed
 	const stockFor = (line: InlineLine) =>
-		draft
-			? null
-			: fulfillmentLine(
-					line.quantity,
-					line.shipped_quantity,
-					delivered.get(`${line.id}/${line.unit}`),
-					ended || line.line_closed === true
-				);
+		fulfillmentLine(
+			line.quantity,
+			line.shipped_quantity,
+			delivered.get(`${line.id}/${line.unit}`),
+			ended || line.line_closed === true
+		);
 
 	// every width is fixed: no line table is measured and drawn again, so nothing moves as the orders open
 	const columns = $derived<readonly NestedTableColumn<InlineLine>[]>([
@@ -252,33 +250,21 @@
 			width: 210,
 			cell: productCell
 		},
-		// in Kingdee, what has shipped reads out of what was agreed, so the agreed quantity needs no column of its own
-		...(draft
-			? [
-					{
-						key: 'quantity',
-						label: label(ctx, 'order_lines', 'quantity'),
-						align: 'end' as const,
-						width: 130,
-						cell: quantityCell
-					}
-				]
-			: [
-					{
-						key: 'shipped_quantity',
-						label: ctx.t('component.order_fulfilled'),
-						width: 160,
-						align: 'end' as const,
-						cell: fulfilledCell
-					},
-					{
-						key: 'balance',
-						label: ctx.t('component.order_line_balance'),
-						width: 112,
-						align: 'end' as const,
-						cell: balanceCell
-					}
-				]),
+		// what has been posted reads out of what was agreed, so the agreed quantity needs no column of its own
+		{
+			key: 'shipped_quantity',
+			label: ctx.t('component.order_fulfilled'),
+			width: 160,
+			align: 'end',
+			cell: fulfilledCell
+		},
+		{
+			key: 'balance',
+			label: ctx.t('component.order_line_balance'),
+			width: 112,
+			align: 'end',
+			cell: balanceCell
+		},
 		...(commercial
 			? [
 					{
@@ -352,47 +338,32 @@
 	<ProductLink product={line.product} name={line.product_name} />
 {/snippet}
 
-{#snippet quantityCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	{[formatDisplayQty(line.quantity, line.unit), displayUnit(line.unit, ctx.locale)]
-		.filter(Boolean)
-		.join(' ')}
-{/snippet}
-
 {#snippet fulfilledCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
 	{@const stock = stockFor(line)}
-	{#if stock}
-		{@const unitText = displayUnit(line.unit, ctx.locale)}
-		{@const partial = BigDecimal.isPositive(stock.delivered) && !stock.complete}
-		{@const shownDel = formatDisplayQty(BigDecimal.format(stock.delivered), line.unit)}
-		{@const shownAgr = formatDisplayQty(line.quantity, line.unit)}
-		<span
-			class={stock.over
-				? 'text-warning font-medium'
-				: stock.complete
-					? 'text-success font-medium'
-					: partial
-						? 'font-medium'
-						: 'text-muted-foreground'}
-		>
-			{unitText ? `${shownDel} / ${shownAgr} ${unitText}` : `${shownDel} / ${shownAgr}`}
-		</span>
-	{:else}
-		<span class="text-muted-foreground">—</span>
-	{/if}
+	{@const unitText = displayUnit(line.unit, ctx.locale)}
+	{@const partial = BigDecimal.isPositive(stock.delivered) && !stock.complete}
+	{@const shownDel = formatDisplayQty(BigDecimal.format(stock.delivered), line.unit)}
+	{@const shownAgr = formatDisplayQty(line.quantity, line.unit)}
+	<span
+		class={stock.over
+			? 'text-warning font-medium'
+			: stock.complete
+				? 'text-success font-medium'
+				: partial
+					? 'font-medium'
+					: 'text-muted-foreground'}
+	>
+		{unitText ? `${shownDel} / ${shownAgr} ${unitText}` : `${shownDel} / ${shownAgr}`}
+	</span>
 {/snippet}
 
 {#snippet balanceCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
 	{@const stock = stockFor(line)}
-	{#if stock}
-		{@const unitText = displayUnit(line.unit, ctx.locale)}
-		{@const open = BigDecimal.isPositive(stock.remaining)}
-		{@const shownBal = formatDisplayQty(BigDecimal.format(stock.remaining), line.unit)}
-		<span class={open ? 'font-medium' : 'text-muted-foreground'}>
-			{unitText ? `${shownBal} ${unitText}` : shownBal}
-		</span>
-	{:else}
-		<span class="text-muted-foreground">—</span>
-	{/if}
+	{@const unitText = displayUnit(line.unit, ctx.locale)}
+	{@const shownBal = formatDisplayQty(BigDecimal.format(stock.remaining), line.unit)}
+	<span class={BigDecimal.isPositive(stock.remaining) ? 'font-medium' : 'text-muted-foreground'}>
+		{unitText ? `${shownBal} ${unitText}` : shownBal}
+	</span>
 {/snippet}
 
 {#snippet unitPriceCell({ row: line }: { readonly row: InlineLine; readonly index: number })}

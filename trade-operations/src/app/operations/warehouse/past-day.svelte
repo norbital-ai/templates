@@ -1,14 +1,22 @@
 <script lang="ts">
 	// One product on a day that has passed: every line planned for it, with what came of it and when its goods last moved.
+	// The lines of orders the reader may not open are one row each way, by how many they are and what came of them.
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Snippet } from 'svelte';
+	import { BigDecimal } from 'effect';
 	import { Badge, Table, open_record, type Col } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import { orderInAll, orderTotalsFor, pastLinesFor } from '../../../lib/cover.js';
+	import {
+		orderInAll,
+		orderTotalsFor,
+		othersName,
+		pastLinesFor,
+		pastOthersFor
+	} from '../../../lib/cover.js';
 	import { dayFigures, type Books } from '../../../lib/delivery-board.js';
-	import { lastMovedOn, outcomeOf } from '../../../lib/past-orders.js';
-	import { addDays } from '../../../lib/quantities.js';
+	import { lastMovedOn, outcomeOf, pastOthersOf } from '../../../lib/past-orders.js';
+	import { addDays, formatQty } from '../../../lib/quantities.js';
 	import type { ProductStock } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
@@ -38,6 +46,9 @@
 	const read = $derived(
 		pastLinesFor(ctx, day.today, { from: on, until: addDays(on, 1) }, product.$id)
 	);
+	const sums = $derived(
+		pastOthersFor(ctx, day.today, { from: on, until: addDays(on, 1) }, product.$id)
+	);
 	// the papers name prices, so whoever reads no prices sees what became of a line without the day
 	const dated = $derived(ctx.catalog?.transactions?.fields?.items !== undefined);
 	const orders = $derived([
@@ -63,39 +74,86 @@
 	// fuselage-check:allow page-read-waterfall -- the totals are of the orders the day's lines name, under the reader's own grants: the lines' output carries none
 	const totals = $derived(orderTotalsFor(ctx, orders));
 	const totalOf = $derived(new Map(totals?.current?.orders.rows.map((order) => [order.id, order])));
-	const rows = $derived.by(() => {
-		if (!read.current || (moved && !moved.current)) return null;
-		const movedOn = lastMovedOn(moved?.current?.transactions.rows ?? []);
-		return read.current.order_lines.rows.flatMap((line) => {
-			const { group, order, unit } = line;
-			if (!order) return [];
-			const outcome = outcomeOf(line, day.today);
-			const sign = order.direction === 'sales' ? '−' : '+';
-			return [
-				{
-					$id: line.id,
-					order: order.id,
-					name: [order.number, group ? (group.label ?? `B${group.sequence}`) : ''].join(' ').trim(),
-					outcome,
-					status: ctx.t(`cover.past.${outcome}`),
-					moved_on: movedOn.get(line.id) ?? null,
-					sign,
-					quantity: qtyToDisplay(line.quantity, unit) ?? line.quantity,
-					moved: qtyToDisplay(line.shipped_quantity ?? '0', unit) ?? line.shipped_quantity,
-					unit: displayUnit(unit, ctx.locale) || unit,
-					...orderInAll(ctx, totalOf.get(order.id)),
-					owner: order.owner_name ?? null
-				}
-			];
-		});
-	});
-	type PastRow = NonNullable<typeof rows>[number];
 	const tones = {
 		fulfilled: 'success',
 		part: 'destructive',
 		none: 'destructive',
 		closed: 'outline'
 	} as const;
+	const rows = $derived.by(() => {
+		if (!read.current || !sums.current || (moved && !moved.current)) return null;
+		const movedOn = lastMovedOn(moved?.current?.transactions.rows ?? []);
+		const lines = read.current.order_lines.rows;
+		const own = lines.flatMap((line) => {
+			const { group, order, unit } = line;
+			if (!order) return [];
+			const outcome = outcomeOf(line, day.today);
+			return [
+				{
+					$id: line.id,
+					order: order.id,
+					name: [order.number, group ? (group.label ?? `B${group.sequence}`) : ''].join(' ').trim(),
+					tone: tones[outcome],
+					status: ctx.t(`cover.past.${outcome}`),
+					moved_on: movedOn.get(line.id) ?? null,
+					sign: order.direction === 'sales' ? '−' : '+',
+					quantity: qtyToDisplay(line.quantity, unit) ?? line.quantity,
+					moved: qtyToDisplay(line.shipped_quantity ?? '0', unit) ?? line.shipped_quantity,
+					unit: displayUnit(unit, ctx.locale) || unit,
+					...orderInAll(ctx, totalOf.get(order.id)),
+					owner: order.owner_name ?? null,
+					/** How many of its lines were not fulfilled by their day: of an order, it or none; of others, how many. */
+					unfulfilled: outcome === 'none' || outcome === 'part' ? 1 : 0
+				}
+			];
+		});
+		// of the orders the reader may not open, one row each way: how many, of how much, and what came of them
+		const others = [
+			...Map.groupBy(
+				pastOthersOf(sums.current.order_lines.rows, lines, day.today),
+				({ direction, unit }) => `${direction}:${unit}`
+			).values()
+		].flatMap((alike) => {
+			const [first] = alike;
+			if (!first) return [];
+			const count = (...outcomes: readonly string[]) =>
+				alike.reduce((sum, one) => sum + (outcomes.includes(one.outcome) ? one.lines : 0), 0);
+			const told = {
+				fulfilled: count('fulfilled'),
+				open: count('none', 'part'),
+				closed: count('closed')
+			};
+			const all = (figure: 'quantity' | 'shipped') =>
+				formatQty(BigDecimal.sumAll(alike.map((one) => one[figure])));
+			return [
+				{
+					$id: `others:${first.direction}:${first.unit}`,
+					order: null,
+					name: othersName(
+						ctx,
+						first.direction,
+						alike.reduce((sum, one) => sum + one.lines, 0)
+					),
+					tone: told.open > 0 ? tones.none : told.fulfilled > 0 ? tones.fulfilled : tones.closed,
+					status: ctx.t(
+						told.closed > 0 ? 'cover.others.outcome_closed' : 'cover.others.outcome',
+						told
+					),
+					moved_on: null,
+					sign: first.direction === 'sales' ? '−' : '+',
+					quantity: qtyToDisplay(all('quantity'), first.unit) ?? all('quantity'),
+					moved: qtyToDisplay(all('shipped'), first.unit) ?? all('shipped'),
+					unit: displayUnit(first.unit, ctx.locale) || first.unit,
+					order_total: null,
+					order_items: null,
+					owner: null,
+					unfulfilled: told.open
+				}
+			];
+		});
+		return [...own, ...others];
+	});
+	type PastRow = NonNullable<typeof rows>[number];
 	const words = { kind: 'text', optional: true } as const;
 	const amount = { kind: 'decimal', scale: 3, optional: true } as const;
 	const columns = $derived<readonly Col<PastRow>[]>([
@@ -142,7 +200,7 @@
 	{/if}
 {/snippet}
 {#snippet statusCell({ row }: { row: PastRow })}
-	<Badge inline variant={tones[row.outcome]}>{row.status}</Badge>
+	<Badge inline variant={row.tone}>{row.status}</Badge>
 {/snippet}
 {#snippet plannedCell({ row }: { row: PastRow })}
 	<span class={row.sign === '+' ? 'text-success' : ''}>
@@ -158,11 +216,8 @@
 		unit={product.parts.unit}
 		day={dayFigures(books, day.today, on)}
 		affected={rows &&
-			new Set(
-				rows.flatMap(({ order, outcome }) =>
-					outcome === 'none' || outcome === 'part' ? [order] : []
-				)
-			).size}
+			new Set(rows.flatMap(({ order, unfulfilled }) => (order && unfulfilled ? [order] : [])))
+				.size + rows.reduce((sum, { order, unfulfilled }) => sum + (order ? 0 : unfulfilled), 0)}
 	/>
 	<Table
 		{ctx}
@@ -170,6 +225,8 @@
 		key="product_past_day"
 		{columns}
 		on_open={(row) => {
+			// the orders of others do not open
+			if (row.order === null) return;
 			on_leave();
 			open_record('orders', row.order);
 		}}
@@ -178,7 +235,7 @@
 		{#snippet empty()}
 			<ListState
 				{ctx}
-				failure={read.error?.message ?? moved?.error?.message ?? null}
+				failure={read.error?.message ?? sums.error?.message ?? moved?.error?.message ?? null}
 				loading={!rows}
 				title={ctx.t('cover.past.empty')}
 			/>

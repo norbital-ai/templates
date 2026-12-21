@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ownProfile, releaseFields, reviewRelease } from '../../lib/order-review.js';
+import { flowing, ownProfile, releaseFields, reviewRelease } from '../../lib/order-review.js';
 
 export default policy({
 	description:
@@ -59,7 +59,8 @@ export default policy({
 		order_lines: {
 			outputs: {
 				default: { history: true },
-				schedule: { where: { order: { is: { active: { eq: true } } } } }
+				schedule: { where: { order: { is: { active: { eq: true } } } } },
+				flow: flowing
 			}
 		},
 		order_amendments: { read: { history: true } },

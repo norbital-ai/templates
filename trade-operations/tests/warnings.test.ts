@@ -3,6 +3,7 @@ import { expect, it as test, layer } from '@effect/vitest';
 import { Context, Effect, Layer, Schema } from 'effect';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
 import { agedEntries } from '../src/lib/reports/accounts.js';
+import { regionKeyOf } from '../src/lib/quantities.js';
 import { noticeLink, oldMoney, staffOf, telling, type Finding } from '../src/lib/warnings.js';
 import { DEFAULT_CHECKS } from '../src/lib/workspace-defaults.js';
 import { businessRows } from './business-source.js';
@@ -99,7 +100,13 @@ const stock = (t: T, tonnes: string, received_on: string | null = null) =>
 			params: [JSON.stringify({ [feeds.stock]: t.clock.now(), [feeds.commitments]: t.clock.now() })]
 		});
 	});
-const sell = (t: T, owner: { readonly id: string }, tonnes: string, due: string) =>
+const sell = (
+	t: T,
+	owner: { readonly id: string },
+	tonnes: string,
+	due: string,
+	reserved?: string
+) =>
 	Effect.gen(function* () {
 		const admin = yield* t.as(t.admin);
 		const on = PlainDate.unsafe(due);
@@ -122,7 +129,8 @@ const sell = (t: T, owner: { readonly id: string }, tonnes: string, due: string)
 								product: PRODUCT,
 								quantity: `${tonnes}000`,
 								unit_price: '4',
-								tax_rate: '9'
+								tax_rate: '9',
+								...(reserved === undefined ? {} : { reserved: `${reserved}000` })
 							}
 						]
 					}
@@ -504,44 +512,49 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 		})
 	);
 
-	test.effect('Ask reaches the one who reserved, says what for, and opens the product', () =>
-		Effect.gen(function* () {
-			const { t, people } = yield* Office;
-			const heard = yield* listener(t, people);
-			yield* stock(t, '50');
-			const order = yield* sell(t, people.anna, '30', '2026-11-20');
-			const wanting = yield* sell(t, people.ben, '40', '2026-11-10');
-			yield* heard;
-			const { orders } = yield* (yield* t.as(t.admin)).query({
-				orders: { where: { id: { in: [order, wanting] } }, fields: ['number'], limit: 2 }
-			});
-			const number = (id: Id<'orders'>) => orders.rows.find((row) => row.id === id)?.number ?? '';
-			const ben = yield* t.as(people.ben);
-			const ask = (order_number: string, quantity = '5 MT') =>
-				ben.run(
-					'ask_for_goods',
-					{ order_number, for_order: number(wanting), product: PRODUCT, quantity },
-					Schema.Struct({ notified: Schema.Boolean })
-				);
-			expect(yield* ask(number(order))).toEqual({ notified: true });
-			const said = yield* heard;
-			expect(said.who).toEqual([expect.stringMatching(/^anna: .+ asks for 5 MT of your /)]);
-			const [who = ''] = said.who;
-			expect(said.body(who)).toContain(number(order));
-			expect(said.body(who)).toContain(number(wanting));
-			const [notice] = yield* t.db.rows(Schema.Struct({ path: Schema.String }), {
-				text: "SELECT link ->> 'path' AS path FROM sys_notification WHERE title LIKE '% asks for %'",
-				params: []
-			});
-			expect(notice?.path).toBe(`/app/operations/warehouse/stock?tab=stock&product=${PRODUCT}`);
+	test.effect(
+		'Ask reaches whoever reserved in the region, says what for, and opens the product',
+		() =>
+			Effect.gen(function* () {
+				const { t, people } = yield* Office;
+				const heard = yield* listener(t, people);
+				yield* stock(t, '50');
+				const order = yield* sell(t, people.anna, '30', '2026-11-20', '20');
+				const wanting = yield* sell(t, people.ben, '40', '2026-11-10');
+				yield* heard;
+				const { orders, warehouses } = yield* (yield* t.as(t.admin)).query({
+					orders: { where: { id: { in: [order, wanting] } }, fields: ['number'], limit: 2 },
+					warehouses: { where: { id: { eq: WEST } }, fields: ['group_code'], limit: 1 }
+				});
+				const number = (id: Id<'orders'>) => orders.rows.find((row) => row.id === id)?.number ?? '';
+				const west = regionKeyOf(warehouses.rows[0]) ?? '';
+				const ben = yield* t.as(people.ben);
+				// whoever asks names their own order, and only the region of the goods: they may not read whose they are
+				const ask = (quantity = '5 MT', region = west) =>
+					ben.run(
+						'ask_for_goods',
+						{ region, for_order: number(wanting), product: PRODUCT, quantity },
+						Schema.Struct({ notified: Schema.Boolean })
+					);
+				expect(yield* ask()).toEqual({ notified: true });
+				const said = yield* heard;
+				expect(said.who).toEqual([expect.stringMatching(/^anna: .+ asks for 5 MT of your /)]);
+				const [who = ''] = said.who;
+				expect(said.body(who)).toContain(number(wanting));
+				const [notice] = yield* t.db.rows(Schema.Struct({ path: Schema.String }), {
+					text: "SELECT link ->> 'path' AS path FROM sys_notification WHERE title LIKE '% asks for %'",
+					params: []
+				});
+				expect(notice?.path).toBe(`/app/operations/warehouse/stock?tab=stock&product=${PRODUCT}`);
 
-			// the same request is told once within the hour; another quantity is another request
-			yield* ask(number(order));
-			expect((yield* heard).who).toEqual([]);
-			yield* ask(number(order), '6 MT');
-			expect((yield* heard).who).toHaveLength(1);
-			expect((yield* Effect.exit(ask('TR-0000-0000')))._tag).toBe('Failure');
-		})
+				// the same request is told once within the hour; another quantity is another request
+				yield* ask();
+				expect((yield* heard).who).toEqual([]);
+				yield* ask('6 MT');
+				expect((yield* heard).who).toHaveLength(1);
+				// where nobody else has goods reserved, there is nobody to ask
+				expect((yield* Effect.exit(ask('5 MT', 'group:NOWHERE')))._tag).toBe('Failure');
+			})
 	);
 });
 

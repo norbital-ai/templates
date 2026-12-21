@@ -39,10 +39,12 @@
 		EmptyState,
 		Icon,
 		Input,
+		NestedTable,
 		Picker,
 		Show,
 		format,
 		type FormState,
+		type NestedTableColumn,
 		type Row
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
@@ -714,16 +716,160 @@
 		...draftGroups.map((g) => ({ id: g.id, label: g.label, date: g.estimated_delivery_date }))
 	]);
 	const typing = $derived(editing || mode === 'create');
+	/** Lines may be typed into a batch: every column of such a line is an editor. */
+	const adding = $derived(
+		mode === 'create' || (editing && changeable && Boolean(lineInput?.create))
+	);
 	const batchTitle = (label: string | null, index: number) =>
 		label || ctx.t('orders.groups.batch_default', { index: index + 1 });
 
-	/** The width of a batch's lines; each table's own, all alike. */
-	let room = $state(0);
-	const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
-	/** A line's cell: its column in the table, or one field of the line's wrapped grid. */
-	const cell = (stacked: boolean, table: string) => (stacked ? 'block min-w-0 p-0' : table);
-	// the floor and its date on one line: two fields wide wherever a line has two (2 × 9rem, its gap and padding)
-	const floorField = 'block min-w-0 p-0 @min-[20.25rem]:col-span-2';
+	/** A row of a batch's table: a stored line, or one being typed. */
+	type LineRow =
+		| { readonly kind: 'stored'; readonly id: string; readonly line: SavedLine }
+		| { readonly kind: 'drafted'; readonly id: string; readonly line: DraftLine };
+	type LineCell = { readonly row: LineRow; readonly index: number };
+	const rowsOf = (stored: readonly SavedLine[], drafted: readonly DraftLine[]): LineRow[] => [
+		...stored.map((line) => ({ kind: 'stored' as const, id: line.id, line })),
+		...drafted.map((line) => ({ kind: 'drafted' as const, id: line.key, line }))
+	];
+	const draftUnit = (line: DraftLine) => (line.product ? (draftUnits[line.product] ?? null) : null);
+	/** A line as the form's figures read it: a stored one as the save leaves it, a typed one as typed. */
+	const nowOf = (row: LineRow): Row =>
+		row.kind === 'stored'
+			? shownLine(row.line)
+			: {
+					id: row.line.key,
+					product: row.line.product,
+					unit: draftUnit(row.line),
+					currency: currency ?? null,
+					quantity: row.line.quantity || null,
+					unit_price: row.line.unit_price || null,
+					discount_pct: row.line.discount_pct || null,
+					tax_rate: row.line.tax_rate || null
+				};
+	/**
+	 * A batch's columns, each a fixed width (px), an editor's wider than its value: the table never measures itself, so
+	 * nothing moves while lines are typed, and a sheet narrower than the table scrolls it sideways.
+	 */
+	const lineColumns = (shown: {
+		readonly moving: boolean;
+		readonly posted: boolean;
+		readonly floored: boolean;
+		readonly discounted: boolean;
+		readonly packed: boolean;
+		readonly ordered: boolean;
+	}): NestedTableColumn<LineRow>[] => {
+		const wide = (field: LineField) => adding || canEditLine(field);
+		const head = (field: LineField | 'product' | 'total') =>
+			ctx.t(`models.order_lines.fields.${field}`);
+		return [
+			{ key: 'product', label: head('product'), width: adding ? 240 : 224, cell: productCell },
+			...(shown.moving
+				? [{ key: 'group', label: head('group'), width: 200, cell: groupCell }]
+				: []),
+			{
+				key: 'quantity',
+				label: head('quantity'),
+				width: wide('quantity') ? 156 : 112,
+				align: 'end' as const,
+				cell: quantityCell
+			},
+			...(shown.posted
+				? [
+						{
+							key: 'posted',
+							label: ctx.t('component.order_fulfilled'),
+							width: 112,
+							align: 'end' as const,
+							cell: postedCell
+						},
+						{
+							key: 'open',
+							label: ctx.t('component.order_line_balance'),
+							width: 112,
+							align: 'end' as const,
+							cell: openCell
+						}
+					]
+				: []),
+			...(commercial
+				? [
+						{
+							key: 'unit_price',
+							label: head('unit_price'),
+							width: wide('unit_price') ? 200 : 128,
+							align: 'end' as const,
+							cell: unitPriceCell
+						},
+						...(shown.floored
+							? [
+									{
+										key: 'floor',
+										label: ctx.t('component.pricing_floor_check'),
+										width: 200,
+										cell: floorCell
+									},
+									{
+										key: 'delta',
+										label: ctx.t('component.floor_delta'),
+										width: 120,
+										align: 'end' as const,
+										cell: deltaCell
+									}
+								]
+							: []),
+						...(shown.discounted
+							? [
+									{
+										key: 'discount_pct',
+										label: head('discount_pct'),
+										width: wide('discount_pct') ? 96 : 80,
+										align: 'end' as const,
+										cell: discountCell
+									}
+								]
+							: []),
+						{
+							key: 'tax_rate',
+							label: head('tax_rate'),
+							width: wide('tax_rate') ? 96 : 80,
+							align: 'end' as const,
+							cell: taxRateCell
+						},
+						{
+							key: 'total',
+							label: head('total'),
+							width: 140,
+							align: 'end' as const,
+							cell: totalCell
+						}
+					]
+				: []),
+			...(shown.packed
+				? [
+						{
+							key: 'packaging',
+							label: head('packaging'),
+							width: wide('packaging') ? 168 : 120,
+							cell: packagingCell
+						}
+					]
+				: []),
+			...(commercial && shown.ordered
+				? [
+						{
+							key: 'purchase_order_no',
+							label: head('purchase_order_no'),
+							width: wide('purchase_order_no') ? 168 : 152,
+							cell: purchaseOrderCell
+						}
+					]
+				: []),
+			...(adding || (editing && Boolean(lineInput?.delete))
+				? [{ key: 'remove', label: '', width: 56, cell: removeCell }]
+				: [])
+		];
+	};
 </script>
 
 <Stack gap="md">
@@ -742,9 +888,11 @@
 			aria-label={ctx.t('component.reports_loading')}
 		>
 			<div class="h-10"></div>
-			<div class="h-7"></div>
+			<div class="h-6"></div>
 			{#each { length: Math.min(Math.max(line_count, 1), 8) } as _, index (index)}
-				<div class="flex h-8 items-center px-3"><div class="h-3 w-1/3 rounded bg-muted"></div></div>
+				<div class="flex h-7.5 items-center px-3">
+					<div class="h-3 w-1/3 rounded bg-muted"></div>
+				</div>
 			{/each}
 		</div>
 	{:else if mode !== 'create' && savedGroups.length === 0 && savedLines.length === 0 && batches.length === 0}
@@ -773,15 +921,12 @@
 					: editing && batches.length > 1 && bare && groupInput?.delete
 						? () => (removedGroups = [...removedGroups, shown.id])
 						: null,
-			on_add:
-				mode === 'create' || (editing && changeable && lineInput?.create)
-					? () => addDraftLine(shown.id)
-					: null
+			on_add: adding ? () => addDraftLine(shown.id) : null
 		})}
 	{/each}
 
 	{#if ungroupedSavedLines.length > 0}
-		<Surface tone="subtle" padding="none" radius="control" class="border border-border">
+		<Surface tone="subtle" padding="none" radius="control" class="overflow-hidden">
 			<div class="px-3 py-1.5 text-sm font-medium">
 				{ctx.t('orders.groups.unassigned_batch')}
 			</div>
@@ -813,7 +958,7 @@
 	on_add: (() => void) | null;
 })}
 	{@const open = isExpanded(shown.id, shown.index)}
-	<Surface tone="card" padding="none" radius="control" class="border border-border">
+	<Surface tone="card" padding="none" radius="control" class="overflow-hidden">
 		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1">
 			<button
 				type="button"
@@ -890,412 +1035,250 @@
 	</Surface>
 {/snippet}
 
-{#snippet head(text: string, width: number, end = false)}
-	<th
-		class={end
-			? 'px-2 py-1.5 text-right font-medium break-words'
-			: 'px-2 py-1.5 font-medium break-words'}
-		style:width={`${width}rem`}
-	>
-		{text}
-	</th>
-{/snippet}
-
-<!-- A field's name over it, where a line's fields wrap: the table's heading names them otherwise. -->
-{#snippet label(stacked: boolean, text: string)}
-	{#if stacked}<span class="text-meta mb-1 block">{text}</span>{/if}
-{/snippet}
-
-<!-- The only list of an order's items: stored lines, then the ones being typed. -->
+<!-- The only list of an order's items: stored lines, then the ones being typed, one row each under the columns' heads. -->
 {#snippet lineTable(stored: readonly SavedLine[], drafted: readonly DraftLine[], unplaced: boolean)}
-	{@const posted = stock && mode !== 'create'}
-	{@const moving = editing && canEditLine('group') && (batches.length > 1 || unplaced)}
 	{@const filled = (field: string) =>
 		typing || stored.some((line) => !same(shownLine(line)[field], null))}
-	{@const discounted =
-		typing || stored.some((line) => Number(shownLine(line)['discount_pct'] ?? 0) !== 0)}
-	{@const packed = filled('packaging')}
-	{@const ordered = isSales && filled('purchase_order_no')}
-	{@const floored = commercial && isSales && floors}
-	{@const typed = drafted.length > 0}
-	{@const edited = (field: LineField) => typed || canEditLine(field)}
-	<!-- what each column takes as a table (rem; an editor more than its value, the product the rest): in less room than
-	 the shown ones add up to, each line's fields wrap under their own labels, so nothing scrolls sideways -->
-	{@const width = {
-		product: typed ? 15 : 10.5,
-		group: 10,
-		quantity: edited('quantity') ? 8 : 7,
-		posted: 7.5,
-		unit_price: edited('unit_price') ? 11 : 8,
-		floor: 13.5,
-		delta: 8.5,
-		discount_pct: edited('discount_pct') ? 5.5 : 4,
-		tax_rate: edited('tax_rate') ? 5.5 : 4,
-		total: 8.5,
-		packaging: edited('packaging') ? 8.5 : 7,
-		purchase_order_no: edited('purchase_order_no') ? 8 : 7,
-		remove: typed || (editing && lineInput?.delete) ? 2.75 : 0.75
-	}}
-	{@const need =
-		width.product +
-		(moving ? width.group : 0) +
-		width.quantity +
-		(posted ? 2 * width.posted : 0) +
-		(commercial
-			? width.unit_price +
-				(floored ? width.floor + width.delta : 0) +
-				(discounted ? width.discount_pct : 0) +
-				width.tax_rate +
-				width.total
-			: 0) +
-		(packed ? width.packaging : 0) +
-		(commercial && ordered ? width.purchase_order_no : 0) +
-		width.remove}
-	{@const stacked = room > 0 && room < need * rem}
-	{@const row = stacked
-		? 'relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] items-start gap-x-3 gap-y-2 border-t border-border/60 px-3 py-2.5 first:border-t-0'
-		: 'border-t border-border/60'}
-	{@const words = {
-		group: ctx.t('models.order_lines.fields.group'),
-		quantity: ctx.t('models.order_lines.fields.quantity'),
-		posted: ctx.t('component.order_fulfilled'),
-		open: ctx.t('component.order_line_balance'),
-		unit_price: ctx.t('models.order_lines.fields.unit_price'),
-		floor: ctx.t('component.pricing_floor_check'),
-		delta: ctx.t('component.floor_delta'),
-		discount_pct: ctx.t('models.order_lines.fields.discount_pct'),
-		tax_rate: ctx.t('models.order_lines.fields.tax_rate'),
-		total: ctx.t('models.order_lines.fields.total'),
-		packaging: ctx.t('models.order_lines.fields.packaging'),
-		purchase_order_no: ctx.t('models.order_lines.fields.purchase_order_no')
-	}}
-	<div
-		class="border-t border-border"
-		bind:clientWidth={room}
-		data-order-lines={stacked ? 'stacked' : 'table'}
-	>
-		<table class={stacked ? 'block w-full text-sm' : 'w-full table-fixed text-sm'}>
-			<thead class={stacked ? 'hidden' : undefined}>
-				<tr class="text-left text-xs text-muted-foreground">
-					<th class="py-1.5 ps-3 pe-2 font-medium break-words">
-						{ctx.t('models.order_lines.fields.product')}
-					</th>
-					{#if moving}{@render head(words.group, width.group)}{/if}
-					{@render head(words.quantity, width.quantity, true)}
-					{#if posted}
-						{@render head(words.posted, width.posted, true)}
-						{@render head(words.open, width.posted, true)}
-					{/if}
-					{#if commercial}
-						{@render head(words.unit_price, width.unit_price, true)}
-						{#if floored}
-							{@render head(words.floor, width.floor)}
-							{@render head(words.delta, width.delta, true)}
-						{/if}
-						{#if discounted}
-							{@render head(words.discount_pct, width.discount_pct, true)}
-						{/if}
-						{@render head(words.tax_rate, width.tax_rate, true)}
-						{@render head(words.total, width.total, true)}
-					{/if}
-					{#if packed}{@render head(words.packaging, width.packaging)}{/if}
-					{#if commercial && ordered}
-						{@render head(words.purchase_order_no, width.purchase_order_no)}
-					{/if}
-					<th class="py-1.5 pe-3" style:width={`${width.remove}rem`}></th>
-				</tr>
-			</thead>
-			<tbody class={stacked ? '@container block' : undefined}>
-				{#each stored as line (line.id)}
-					{@const now = shownLine(line)}
-					{@const unit = displayUnit(line.unit, ctx.locale) || line.unit}
-					<tr class={row}>
-						<td class={stacked ? 'col-span-full block min-w-0 p-0 pe-10' : 'py-1.5 ps-3 pe-2'}>
-							<ProductLink product={line.product} name={line.product_name} />
-						</td>
-						{#if moving}
-							<td class={cell(stacked, 'px-2 py-1.5')}>
-								{@render label(stacked, words.group)}
-								<Combobox
-									options={batches.map((g, i) => ({
-										value: g.id,
-										label: `${batchTitle(g.label, i)} · ${g.date}`
-									}))}
-									value={groupOf(line) === null ? null : String(groupOf(line))}
-									on_change={(next) => {
-										if (next) editLine(line, 'group', next);
-									}}
-								/>
-							</td>
-						{/if}
-						<td class={cell(stacked, 'px-2 py-1.5 text-right tabular-nums')}>
-							{@render label(stacked, words.quantity)}
-							{#if canEditLine('quantity')}
-								<div class="flex items-center gap-1.5">
-									<UnitQuantityInput
-										{ctx}
-										value={now['quantity'] ?? null}
-										unit={line.unit}
-										dense
-										disabled={form.pending}
-										invalid={incomplete(line, 'quantity')}
-										aria_label={words.quantity}
-										on_change={(next) => editLine(line, 'quantity', next)}
-									/>
-									<span class="text-xs text-muted-foreground">{unit}</span>
-								</div>
-							{:else}
-								{@render amount(now['quantity'] ?? null, line.unit)}
-							{/if}
-						</td>
-						{#if posted}
-							<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
-								{@render label(stacked, words.posted)}
-								{@render figure(now, 'posted')}
-							</td>
-							<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
-								{@render label(stacked, words.open)}
-								{@render figure(now, 'open')}
-							</td>
-						{/if}
-						{#if commercial}
-							<td class={cell(stacked, 'px-2 py-1.5 text-right tabular-nums')}>
-								{@render label(stacked, words.unit_price)}
-								{#if canEditLine('unit_price')}
-									<UnitPriceInput
-										{ctx}
-										value={now['unit_price'] ?? null}
-										unit={line.unit}
-										{...currency ? { currency } : {}}
-										dense
-										disabled={form.pending}
-										invalid={incomplete(line, 'unit_price')}
-										on_change={(next) => editLine(line, 'unit_price', next)}
-									/>
-								{:else}
-									<UnitPriceInput
-										{ctx}
-										value={now['unit_price'] ?? null}
-										unit={line.unit}
-										{...currency ? { currency } : {}}
-										readonly
-										dense
-									/>
-								{/if}
-							</td>
-							{#if floored}
-								<td class={stacked ? floorField : 'px-2 py-1.5'}>
-									{@render label(stacked, words.floor)}
-									{@render figure(now, 'floor')}
-								</td>
-								<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
-									{@render label(stacked, words.delta)}
-									{@render figure(now, 'delta')}
-								</td>
-							{/if}
-							{#if discounted}
-								<td class={cell(stacked, 'px-2 py-1.5 text-right tabular-nums')}>
-									{@render label(stacked, words.discount_pct)}
-									{@render percent(line, now, 'discount_pct')}
-								</td>
-							{/if}
-							<td class={cell(stacked, 'px-2 py-1.5 text-right tabular-nums')}>
-								{@render label(stacked, words.tax_rate)}
-								{@render percent(line, now, 'tax_rate')}
-							</td>
-							<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
-								{@render label(stacked, words.total)}
-								{@render figure(now, 'total')}
-							</td>
-						{/if}
-						{#if packed}
-							<td class={cell(stacked, 'px-2 py-1.5')}>
-								{@render label(stacked, words.packaging)}
-								{#if canEditLine('packaging')}
-									<Picker
-										{ctx}
-										of="packagings"
-										value={typeof now['packaging'] === 'string' ? now['packaging'] : null}
-										disabled={form.pending}
-										on_change={(next) => editLine(line, 'packaging', next)}
-									/>
-								{:else}
-									<Show
-										{ctx}
-										kind={{ kind: 'ref', to: 'packagings' }}
-										value={line.packaging}
-										readonly
-									/>
-								{/if}
-							</td>
-						{/if}
-						{#if commercial && ordered}
-							<td class={cell(stacked, 'px-2 py-1.5')}>
-								{@render label(stacked, words.purchase_order_no)}
-								{#if canEditLine('purchase_order_no')}
-									<Input
-										aria-label={words.purchase_order_no}
-										disabled={form.pending}
-										value={String(now['purchase_order_no'] ?? '')}
-										oninput={(event) =>
-											editLine(line, 'purchase_order_no', event.currentTarget.value)}
-									/>
-								{:else}
-									{now['purchase_order_no'] ?? '—'}
-								{/if}
-							</td>
-						{/if}
-						<td class={stacked ? 'absolute end-3 top-2.5 block p-0' : 'py-1.5 pe-3 text-right'}>
-							{#if editing && lineInput?.delete && can_delete_line(now)}
-								<Button
-									type="button"
-									variant="ghost"
-									size="icon"
-									aria-label={ctx.t('orders.groups.remove_line')}
-									disabled={form.pending}
-									onclick={() => removeLine(line)}
-								>
-									<Icon name="lucide:trash-2" class="size-3.5" />
-								</Button>
-							{/if}
-						</td>
-					</tr>
-				{/each}
-				{#each drafted as line (line.key)}
-					{@const unit = line.product ? (draftUnits[line.product] ?? null) : null}
-					{@const now: Row = {
-						id: line.key,
-						product: line.product,
-						unit,
-						currency: currency ?? null,
-						quantity: line.quantity || null,
-						unit_price: line.unit_price || null,
-						discount_pct: line.discount_pct || null,
-						tax_rate: line.tax_rate || null
-					}}
-					<tr class={row}>
-						<td class={stacked ? 'col-span-full block min-w-0 p-0 pe-10' : 'py-1.5 ps-3 pe-2'}>
-							<Picker
-								{ctx}
-								of="products"
-								value={line.product}
-								where={{ active: { eq: true } }}
-								disabled={form.pending}
-								on_change={(next) => {
-									line.product = next;
-									line.tax_rate = '';
-								}}
-							/>
-						</td>
-						{#if moving}<td class={stacked ? 'hidden' : 'px-2 py-1.5 text-muted-foreground'}>
-								—
-							</td>{/if}
-						<td class={cell(stacked, 'px-2 py-1.5')}>
-							{@render label(stacked, words.quantity)}
-							<div class="flex items-center gap-1.5">
-								<UnitQuantityInput
-									{ctx}
-									value={line.quantity}
-									{unit}
-									dense
-									disabled={form.pending}
-									aria_label={words.quantity}
-									on_change={(next) => (line.quantity = text(next))}
-								/>
-								<span class="text-xs text-muted-foreground">
-									{displayUnit(unit, ctx.locale) || '—'}
-								</span>
-							</div>
-						</td>
-						{#if posted}
-							<td class={stacked ? 'hidden' : 'px-2 py-1.5 text-right text-muted-foreground'}>—</td>
-							<td class={stacked ? 'hidden' : 'px-2 py-1.5 text-right text-muted-foreground'}>—</td>
-						{/if}
-						{#if commercial}
-							<td class={cell(stacked, 'px-2 py-1.5')}>
-								{@render label(stacked, words.unit_price)}
-								<UnitPriceInput
-									{ctx}
-									value={line.unit_price}
-									{unit}
-									{...currency ? { currency } : {}}
-									dense
-									disabled={form.pending}
-									on_change={(next) => (line.unit_price = text(next))}
-								/>
-							</td>
-							{#if floored}
-								<td class={stacked ? floorField : 'px-2 py-1.5'}>
-									{@render label(stacked, words.floor)}
-									{@render figure(now, 'floor')}
-								</td>
-								<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
-									{@render label(stacked, words.delta)}
-									{@render figure(now, 'delta')}
-								</td>
-							{/if}
-							<td class={cell(stacked, 'px-2 py-1.5')}>
-								{@render label(stacked, words.discount_pct)}
-								<Input
-									class="text-right tabular-nums"
-									inputmode="decimal"
-									aria-label={words.discount_pct}
-									disabled={form.pending}
-									bind:value={line.discount_pct}
-								/>
-							</td>
-							<td class={cell(stacked, 'px-2 py-1.5')}>
-								{@render label(stacked, words.tax_rate)}
-								<Input
-									class="text-right tabular-nums"
-									inputmode="decimal"
-									aria-label={words.tax_rate}
-									disabled={form.pending}
-									bind:value={line.tax_rate}
-								/>
-							</td>
-							<td class={cell(stacked, 'px-2 py-1.5 text-right')}>
-								{@render label(stacked, words.total)}
-								{@render figure(now, 'total')}
-							</td>
-						{/if}
-						<td class={cell(stacked, 'px-2 py-1.5')}>
-							{@render label(stacked, words.packaging)}
-							<Picker
-								{ctx}
-								of="packagings"
-								value={line.packaging}
-								disabled={form.pending}
-								on_change={(next) => (line.packaging = next)}
-							/>
-						</td>
-						{#if commercial && isSales}
-							<td class={cell(stacked, 'px-2 py-1.5')}>
-								{@render label(stacked, words.purchase_order_no)}
-								<Input
-									aria-label={words.purchase_order_no}
-									disabled={form.pending}
-									bind:value={line.purchase_order_no}
-								/>
-							</td>
-						{/if}
-						<td class={stacked ? 'absolute end-3 top-2.5 block p-0' : 'py-1.5 pe-3 text-right'}>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								aria-label={ctx.t('orders.groups.remove_line')}
-								disabled={form.pending}
-								onclick={() => (draftLines = draftLines.filter((l) => l.key !== line.key))}
-							>
-								<Icon name="lucide:trash-2" class="size-3.5" />
-							</Button>
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
+	{@const rows = rowsOf(stored, drafted)}
+	<!-- flush with the batch's own edge: the card clips the table's rail under its border, and its corners -->
+	<div class="-ms-px border-t border-border" data-order-lines>
+		<NestedTable
+			columns={lineColumns({
+				moving: editing && canEditLine('group') && (batches.length > 1 || unplaced),
+				posted: stock && mode !== 'create',
+				floored: commercial && isSales && floors,
+				discounted:
+					typing || stored.some((line) => Number(shownLine(line)['discount_pct'] ?? 0) !== 0),
+				packed: filled('packaging'),
+				ordered: isSales && filled('purchase_order_no')
+			})}
+			{rows}
+			max_rows={rows.length}
+			indent={0}
+		/>
 	</div>
+{/snippet}
+
+{#snippet productCell({ row }: LineCell)}
+	{#if row.kind === 'stored'}
+		<ProductLink product={row.line.product} name={row.line.product_name} />
+	{:else}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<Picker
+				{ctx}
+				of="products"
+				value={line.product}
+				where={{ active: { eq: true } }}
+				disabled={form.pending}
+				on_change={(next) => {
+					line.product = next;
+					line.tax_rate = '';
+				}}
+			/>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet groupCell({ row }: LineCell)}
+	{#if row.kind === 'stored'}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<Combobox
+				options={batches.map((g, i) => ({
+					value: g.id,
+					label: `${batchTitle(g.label, i)} · ${g.date}`
+				}))}
+				value={groupOf(line) === null ? null : String(groupOf(line))}
+				on_change={(next) => {
+					if (next) editLine(line, 'group', next);
+				}}
+			/>
+		</div>
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet quantityCell({ row }: LineCell)}
+	{@const words = ctx.t('models.order_lines.fields.quantity')}
+	{#if row.kind === 'drafted'}
+		{@const line = row.line}
+		{@const unit = draftUnit(line)}
+		<div class="flex items-center gap-1.5 px-0.5 py-1.5">
+			<UnitQuantityInput
+				{ctx}
+				value={line.quantity}
+				{unit}
+				dense
+				disabled={form.pending}
+				aria_label={words}
+				on_change={(next) => (line.quantity = text(next))}
+			/>
+			<span class="text-xs text-muted-foreground">{displayUnit(unit, ctx.locale) || '—'}</span>
+		</div>
+	{:else if canEditLine('quantity')}
+		{@const line = row.line}
+		<div class="flex items-center gap-1.5 px-0.5 py-1.5">
+			<UnitQuantityInput
+				{ctx}
+				value={shownLine(line)['quantity'] ?? null}
+				unit={line.unit}
+				dense
+				disabled={form.pending}
+				invalid={incomplete(line, 'quantity')}
+				aria_label={words}
+				on_change={(next) => editLine(line, 'quantity', next)}
+			/>
+			<span class="text-xs text-muted-foreground">
+				{displayUnit(line.unit, ctx.locale) || line.unit}
+			</span>
+		</div>
+	{:else}
+		{@render amount(shownLine(row.line)['quantity'] ?? null, row.line.unit)}
+	{/if}
+{/snippet}
+
+{#snippet postedCell({ row }: LineCell)}
+	{#if row.kind === 'stored'}{@render figure(nowOf(row), 'posted')}{:else}<span
+			class="text-muted-foreground"
+		>
+			—
+		</span>{/if}
+{/snippet}
+
+{#snippet openCell({ row }: LineCell)}
+	{#if row.kind === 'stored'}{@render figure(nowOf(row), 'open')}{:else}<span
+			class="text-muted-foreground"
+		>
+			—
+		</span>{/if}
+{/snippet}
+
+{#snippet unitPriceCell({ row }: LineCell)}
+	{#if row.kind === 'drafted'}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<UnitPriceInput
+				{ctx}
+				value={line.unit_price}
+				unit={draftUnit(line)}
+				{...currency ? { currency } : {}}
+				dense
+				disabled={form.pending}
+				on_change={(next) => (line.unit_price = text(next))}
+			/>
+		</div>
+	{:else if canEditLine('unit_price')}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<UnitPriceInput
+				{ctx}
+				value={shownLine(line)['unit_price'] ?? null}
+				unit={line.unit}
+				{...currency ? { currency } : {}}
+				dense
+				disabled={form.pending}
+				invalid={incomplete(line, 'unit_price')}
+				on_change={(next) => editLine(line, 'unit_price', next)}
+			/>
+		</div>
+	{:else}
+		<UnitPriceInput
+			{ctx}
+			value={shownLine(row.line)['unit_price'] ?? null}
+			unit={row.line.unit}
+			{...currency ? { currency } : {}}
+			readonly
+			dense
+		/>
+	{/if}
+{/snippet}
+
+{#snippet floorCell({ row }: LineCell)}{@render figure(nowOf(row), 'floor')}{/snippet}
+
+{#snippet deltaCell({ row }: LineCell)}{@render figure(nowOf(row), 'delta')}{/snippet}
+
+{#snippet discountCell({ row }: LineCell)}{@render percent(row, 'discount_pct')}{/snippet}
+
+{#snippet taxRateCell({ row }: LineCell)}{@render percent(row, 'tax_rate')}{/snippet}
+
+{#snippet totalCell({ row }: LineCell)}{@render figure(nowOf(row), 'total')}{/snippet}
+
+{#snippet packagingCell({ row }: LineCell)}
+	{#if row.kind === 'drafted'}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<Picker
+				{ctx}
+				of="packagings"
+				value={line.packaging}
+				disabled={form.pending}
+				on_change={(next) => (line.packaging = next)}
+			/>
+		</div>
+	{:else if canEditLine('packaging')}
+		{@const line = row.line}
+		{@const now = shownLine(line)}
+		<div class="px-0.5 py-1.5">
+			<Picker
+				{ctx}
+				of="packagings"
+				value={typeof now['packaging'] === 'string' ? now['packaging'] : null}
+				disabled={form.pending}
+				on_change={(next) => editLine(line, 'packaging', next)}
+			/>
+		</div>
+	{:else}
+		<Show {ctx} kind={{ kind: 'ref', to: 'packagings' }} value={row.line.packaging} readonly />
+	{/if}
+{/snippet}
+
+{#snippet purchaseOrderCell({ row }: LineCell)}
+	{@const words = ctx.t('models.order_lines.fields.purchase_order_no')}
+	{#if row.kind === 'drafted'}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<Input
+				aria-label={words}
+				disabled={form.pending}
+				value={line.purchase_order_no}
+				oninput={(event) => (line.purchase_order_no = event.currentTarget.value)}
+			/>
+		</div>
+	{:else if canEditLine('purchase_order_no')}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<Input
+				aria-label={words}
+				disabled={form.pending}
+				value={String(shownLine(line)['purchase_order_no'] ?? '')}
+				oninput={(event) => editLine(line, 'purchase_order_no', event.currentTarget.value)}
+			/>
+		</div>
+	{:else}
+		{shownLine(row.line)['purchase_order_no'] ?? '—'}
+	{/if}
+{/snippet}
+
+{#snippet removeCell({ row }: LineCell)}
+	{#if row.kind === 'drafted' || (editing && lineInput?.delete && can_delete_line(nowOf(row)))}
+		<div class="py-1.5">
+			<Button
+				type="button"
+				variant="ghost"
+				size="icon"
+				aria-label={ctx.t('orders.groups.remove_line')}
+				disabled={form.pending}
+				onclick={() => {
+					if (row.kind === 'drafted') draftLines = draftLines.filter((l) => l.key !== row.line.key);
+					else removeLine(row.line);
+				}}
+			>
+				<Icon name="lucide:trash-2" class="size-3.5" />
+			</Button>
+		</div>
+	{/if}
 {/snippet}
 
 {#snippet amount(value: Value, unit: string)}
@@ -1305,17 +1288,38 @@
 		: `${format({ kind: 'decimal', scale: Math.min(6, shown.split('.')[1]?.length ?? 0) }, shown, { locale: ctx.locale })} ${displayUnit(unit, ctx.locale) || unit}`}
 {/snippet}
 
-{#snippet percent(line: SavedLine, now: Row, field: 'discount_pct' | 'tax_rate')}
-	{#if canEditLine(field)}
-		<Input
-			class="text-right tabular-nums"
-			inputmode="decimal"
-			aria-label={ctx.t(`models.order_lines.fields.${field}`)}
-			disabled={form.pending}
-			value={String(now[field] ?? '')}
-			oninput={(event) => editLine(line, field, event.currentTarget.value)}
-		/>
+{#snippet percent(row: LineRow, field: 'discount_pct' | 'tax_rate')}
+	{@const words = ctx.t(`models.order_lines.fields.${field}`)}
+	{#if row.kind === 'drafted'}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<Input
+				class="text-right tabular-nums"
+				inputmode="decimal"
+				aria-label={words}
+				disabled={form.pending}
+				value={line[field]}
+				oninput={(event) => (line[field] = event.currentTarget.value)}
+			/>
+		</div>
+	{:else if canEditLine(field)}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<Input
+				class="text-right tabular-nums"
+				inputmode="decimal"
+				aria-label={words}
+				disabled={form.pending}
+				value={String(shownLine(line)[field] ?? '')}
+				oninput={(event) => editLine(line, field, event.currentTarget.value)}
+			/>
+		</div>
 	{:else}
-		<Show {ctx} kind={{ kind: 'decimal', scale: 2 }} value={now[field] ?? null} readonly />
+		<Show
+			{ctx}
+			kind={{ kind: 'decimal', scale: 2 }}
+			value={shownLine(row.line)[field] ?? null}
+			dense
+		/>
 	{/if}
 {/snippet}

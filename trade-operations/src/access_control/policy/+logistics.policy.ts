@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ownProfile } from '../../lib/order-review.js';
+import { flowing, ownProfile } from '../../lib/order-review.js';
 
 export default policy({
 	description: 'Logistics records delivery and receipt quantities without commercial prices.',
@@ -30,7 +30,8 @@ export default policy({
 		order_lines: {
 			outputs: {
 				logistics: { history: true },
-				schedule: { where: { order: { is: { active: { eq: true } } } } }
+				schedule: { where: { order: { is: { active: { eq: true } } } } },
+				flow: flowing
 			}
 		},
 		order_amendments: {

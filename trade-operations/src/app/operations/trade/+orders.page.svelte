@@ -6,6 +6,7 @@
 		Badge,
 		Dialog,
 		format,
+		label,
 		open_record,
 		sum_money,
 		Table,
@@ -32,12 +33,12 @@
 		orderSetupMessage
 	} from '../../../integration/kingdee/configuration.js';
 	import { linkDrafts } from './link-orders.js';
-	import { OrderPeriod, periodRange } from '../../../lib/order-period.js';
-	import { salesTotals, salesTotalsRead } from '../../../lib/sales-summary.js';
+	import { Period, periodRange } from '../../../lib/period.js';
+	import { orderTotals, orderTotalsRead } from '../../../lib/order-totals.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
 	import DeliveryPlan from './delivery-plan.svelte';
-	import OrderPeriodBar from './order-period.svelte';
-	import SalesTotals from '../../../lib/ui/sales-totals.svelte';
+	import PeriodPicker from '../../../lib/ui/period-picker.svelte';
+	import OrderTotals from '../../../lib/ui/order-totals.svelte';
 	import OrderLinesSubtable, {
 		inlineGroupCodeOf,
 		inlineLinesOf,
@@ -128,25 +129,26 @@
 	const linkedTab =
 		typeof location === 'undefined' ? null : new URL(location.href).searchParams.get('tab');
 	let tab = $state(linkedTab === 'plan' ? 'plan' : purchaseOnly ? 'purchasing' : 'sales');
-	// the sales list's period stays with the viewer; it starts with every order
+	// one period for both sides, by the date each order was signed, kept with the viewer: every order until one is picked
 	const day = ctx.clock('day');
-	const period = new PersistedState<OrderPeriod>(
-		'trade:sales-period',
-		{ span: 'all', on: null },
-		{ schema: OrderPeriod }
+	const period = new PersistedState<Period>(
+		'trade:orders-period',
+		{ step: 'all', on: null },
+		{ schema: Period }
 	);
-	const salesRange = $derived(periodRange(period.current, day.today));
-	// what a period's sales add up to, under their list, for whoever reads sales orders with their prices
+	const range = $derived(periodRange(period.current, day.today));
+	// what the period's orders add up to, under their list, for whoever reads orders with their prices
 	const totalled = $derived(
 		commercial &&
-			!purchaseOnly &&
 			ctx.catalog?.order_lines !== undefined &&
 			ctx.catalog.order_lines.output === undefined
 	);
 	const totalsRead = $derived(
-		totalled && salesRange !== null ? ctx.query(salesTotalsRead(salesRange)) : null
+		totalled && (tab === 'sales' || tab === 'purchasing')
+			? ctx.query(orderTotalsRead(tab, range))
+			: null
 	);
-	const totals = $derived(totalsRead?.current ? salesTotals(totalsRead.current, ctx.locale) : null);
+	const totals = $derived(totalsRead?.current ? orderTotals(totalsRead.current, ctx.locale) : null);
 	let salesPageRows = $state.raw<readonly Row[]>([]);
 	const salesProductIds = $derived(
 		commercial && ctx.catalog?.pricing_floors
@@ -358,10 +360,11 @@
 		</div>
 	{/if}
 {/snippet}
-{#snippet salesPeriod()}
-	<OrderPeriodBar
+{#snippet periodPicker()}
+	<PeriodPicker
 		{ctx}
-		label={ctx.t('component.period_label')}
+		id="orders-period"
+		label={label(ctx, 'orders', 'ordered_on')}
 		period={period.current}
 		on_change={(next) => (period.current = next)}
 	/>
@@ -376,103 +379,97 @@
 			floors={direction === 'sales' ? pageFloors : []}
 		/>
 	{/snippet}
-	<!-- a period lists every order written in it, as its totals count them: an order delivered since is still a sale -->
-	{@const range = direction === 'sales' ? salesRange : null}
-	{#key range === null}
-		<Table
-			{ctx}
-			of="orders"
-			key={range ? 'sales_period' : 'orders'}
-			landmark="orders"
-			where={{
-				direction: { eq: direction },
-				...(range
-					? { voided: { eq: false }, ordered_on: { gte: range.from, lt: range.until } }
-					: {})
-			}}
-			initial_filter={range ? {} : { active: { eq: true } }}
-			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
-			include={orderInclude}
-			{...direction === 'sales'
-				? {
-						on_rows: (rows: readonly Row[]) => {
-							salesPageRows = rows;
-						}
+	<!-- a period lists every order signed in it, as its totals count them: an order delivered since is still a sale -->
+	<Table
+		{ctx}
+		of="orders"
+		key={direction === 'sales' ? 'sales_orders' : 'purchase_orders'}
+		landmark="orders"
+		where={{
+			direction: { eq: direction },
+			voided: { eq: false },
+			...(range ? { ordered_on: { gte: range.from, lt: range.until } } : {})
+		}}
+		order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
+		include={orderInclude}
+		{...direction === 'sales'
+			? {
+					on_rows: (rows: readonly Row[]) => {
+						salesPageRows = rows;
 					}
-				: {}}
-			row_detail={orderLinesDetail}
-			has_row_detail={(row) => inlineLinesOf(row).length > 0}
-			collapsible_detail
-			columns={[
-				'number',
-				'party',
-				{ field: 'lines', label: ctx.t('component.order_goods'), cell: goodsCell },
-				{
-					field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'linked',
-					label: ctx.t('component.order_status'),
-					cell: orderStatusCell
-				},
-				{ field: 'open_line_count', cell: balanceCell },
-				...(ctx.catalog?.orders?.fields?.total ? (['total'] as const) : []),
-				'owner'
-			]}
-			selection_matrix_aggregation={{
-				...(ctx.catalog?.orders?.fields?.total
-					? { total: sum_money(ctx.t('models.orders.fields.total')) }
-					: {})
-			}}
-			toolbar={{
-				title: ctx.t(
-					direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'
-				),
-				new: canCreate(direction)
-					? () => open_record('orders', 'new', { values: { direction } })
-					: false,
-				...(direction === 'sales' ? { trailing: salesPeriod } : {}),
-				actions: [
-					...(canSync
-						? [
-								{
-									icon: 'lucide:refresh-cw',
-									landmark: 'link',
-									name: ctx.t('component.sync_kingdee'),
-									description: ctx.t('component.sync_kingdee_bulk_hint'),
-									requires_selection: true as const,
-									disabled: () => kingdeeBlocked,
-									run: linkSelected
-								}
-							]
-						: []),
-					...(ctx.catalog?.document_templates && ctx.catalog?.orders?.fields?.total
-						? [
-								...(direction === 'sales'
-									? [
-											previewAction(
-												'lucide:file-text',
-												ctx.t('component.preview_quotation'),
-												'quotation'
-											)
-										]
-									: []),
-								previewAction('lucide:eye', ctx.t('component.preview_contract'), 'contract')
-							]
-						: [])
-				]
-			}}
-		/>
-	{/key}
+				}
+			: {}}
+		row_detail={orderLinesDetail}
+		has_row_detail={(row) => inlineLinesOf(row).length > 0}
+		collapsible_detail
+		columns={[
+			'number',
+			'party',
+			{ field: 'lines', label: ctx.t('component.order_goods'), cell: goodsCell },
+			{
+				field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'linked',
+				label: ctx.t('component.order_status'),
+				cell: orderStatusCell
+			},
+			{ field: 'open_line_count', cell: balanceCell },
+			...(ctx.catalog?.orders?.fields?.total ? (['total'] as const) : []),
+			'owner'
+		]}
+		selection_matrix_aggregation={{
+			...(ctx.catalog?.orders?.fields?.total
+				? { total: sum_money(ctx.t('models.orders.fields.total')) }
+				: {})
+		}}
+		toolbar={{
+			title: ctx.t(
+				direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'
+			),
+			new: canCreate(direction)
+				? () => open_record('orders', 'new', { values: { direction } })
+				: false,
+			trailing: periodPicker,
+			actions: [
+				...(canSync
+					? [
+							{
+								icon: 'lucide:refresh-cw',
+								landmark: 'link',
+								name: ctx.t('component.sync_kingdee'),
+								description: ctx.t('component.sync_kingdee_bulk_hint'),
+								requires_selection: true as const,
+								disabled: () => kingdeeBlocked,
+								run: linkSelected
+							}
+						]
+					: []),
+				...(ctx.catalog?.document_templates && ctx.catalog?.orders?.fields?.total
+					? [
+							...(direction === 'sales'
+								? [
+										previewAction(
+											'lucide:file-text',
+											ctx.t('component.preview_quotation'),
+											'quotation'
+										)
+									]
+								: []),
+							previewAction('lucide:eye', ctx.t('component.preview_contract'), 'contract')
+						]
+					: [])
+			]
+		}}
+	/>
 {/snippet}
-{#snippet sales()}
+{#snippet withTotals(direction: 'sales' | 'purchasing')}
 	{#if totalled}
 		<Stack size="fill" min_height="18rem" gap="sm">
-			{@render orders('sales')}
-			{#if salesRange}
-				<SalesTotals {ctx} summary={totals} failed={Boolean(totalsRead?.error)} />
-			{/if}
+			{@render orders(direction)}
+			<OrderTotals {ctx} {direction} summary={totals} failed={Boolean(totalsRead?.error)} />
 		</Stack>
-	{:else}{@render orders('sales')}{/if}
+	{:else}{@render orders(direction)}{/if}
 {/snippet}
-{#snippet purchases()}{@render orders('purchasing')}{/snippet}
+{#snippet sales()}{@render withTotals('sales')}{/snippet}
+{#snippet purchases()}{@render withTotals('purchasing')}{/snippet}
 {#snippet plan()}<DeliveryPlan {ctx} />{/snippet}
 <AppShell
 	description={ctx.t('app.trade.description')}

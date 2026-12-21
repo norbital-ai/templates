@@ -1,15 +1,17 @@
 import { automation, msg } from '@norbital-ai/fuselage';
+import { regionKeyOf, regionLabelOf } from '../lib/quantities.js';
 
 /**
- * Ask, from the reservation dialog: tells the salesperson who reserved goods which order wants some of them, and opens
- * the product, where Give is. It names the order by its number, since whoever asks may not read it.
+ * Ask, from the reservation dialog: tells whoever has goods of a product reserved in a region, for a delivery dated today
+ * or later, which order wants some of them, and opens the product, where Release and Give are. Whoever asks names only
+ * their own order: they may not read who holds the goods.
  */
 export default automation({
 	description: 'automations.ask_for_goods.description',
 	mode: 'call',
 	input: {
-		/** The order the goods are reserved for, and the asker's own. */
-		order_number: { kind: 'text' },
+		/** The region the goods are reserved in (`regionKeyOf`), and the asker's own order. */
+		region: { kind: 'text' },
 		for_order: { kind: 'text' },
 		product: { kind: 'ref', to: 'products' },
 		/** With its unit, as the asker saw it. */
@@ -23,36 +25,59 @@ export default automation({
 				? ctx.trigger.actor.id
 				: null;
 		if (asker === null) return { notified: false };
-		const { orders, products, sys_user } = yield* ctx.query({
-			orders: {
-				where: { number: { eq: input.order_number }, active: { eq: true } },
-				fields: ['number', 'owner'],
-				limit: 1
+		const { order_lines, warehouses, products, sys_user } = yield* ctx.query({
+			order_lines: {
+				where: {
+					product: { eq: input.product },
+					reserved: { gt: '0' },
+					order: { is: { direction: { eq: 'sales' }, active: { eq: true } } }
+				},
+				fields: ['product'],
+				order: { fields: ['owner', 'warehouse', 'estimated_delivery_date'] },
+				group: { fields: ['estimated_delivery_date'] },
+				limit: 10_000
 			},
+			warehouses: { fields: ['name', 'group_code', 'group_name'], limit: 10_000 },
 			products: { where: { id: { eq: input.product } }, fields: ['name'], limit: 1 },
 			sys_user: { where: { id: { eq: asker } }, fields: ['name', 'email'], limit: 1 }
 		});
-		const [order] = orders.rows;
+		const regionOf = new Map(
+			warehouses.rows.map((warehouse) => [warehouse.id, regionKeyOf(warehouse)])
+		);
+		// a reservation counts while its delivery is dated today or later
+		const holders = new Set(
+			order_lines.rows.flatMap(({ order, group }) => {
+				const date = group?.estimated_delivery_date ?? order?.estimated_delivery_date ?? null;
+				return order &&
+					order.owner !== asker &&
+					date !== null &&
+					date >= ctx.today &&
+					order.warehouse &&
+					regionOf.get(order.warehouse) === input.region
+					? [order.owner]
+					: [];
+			})
+		);
 		const [product] = products.rows;
 		const [sender] = sys_user.rows;
-		if (!order || !product || !sender) return yield* ctx.refuse('errors.order_not_found');
+		if (!product || !sender || holders.size === 0) return yield* ctx.refuse('errors.ask_nobody');
 		const said = {
 			sender: sender.name?.trim() || (sender.email ?? ''),
 			quantity: input.quantity,
 			product: product.name,
-			number: order.number,
+			region: regionLabelOf(input.region, warehouses.rows) ?? '',
 			for_order: input.for_order
 		};
-		yield* ctx.notify([
-			{
-				to: [{ user: order.owner }],
+		yield* ctx.notify(
+			[...holders].map((holder) => ({
+				to: [{ user: holder }],
 				title: msg('notifications.stock.ask_title', said),
 				description: msg('notifications.stock.ask_body', said),
 				link: { path: `/app/operations/warehouse/stock?tab=stock&product=${product.id}` },
 				// the same request said twice within the hour is told once
-				once: `ask:${asker}:${order.id}:${product.id}:${input.for_order}:${input.quantity}:${ctx.now.slice(0, 13)}`
-			}
-		]);
+				once: `ask:${asker}:${holder}:${product.id}:${input.for_order}:${input.quantity}:${ctx.now.slice(0, 13)}`
+			}))
+		);
 		return { notified: true };
 	}
 });

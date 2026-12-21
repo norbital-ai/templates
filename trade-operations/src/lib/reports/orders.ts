@@ -4,7 +4,7 @@ import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuse
 import { historyFrom } from '../history.js';
 import { currencyDigits, fixedDecimal, purchasePaymentStatus } from '../purchase-listing.js';
 import { readAllPages, readNamed, type ReportReader } from './reader.js';
-import type { TradeDirection, TradeRange } from './trade.js';
+import type { TradeDays, TradeDirection } from './trade.js';
 import { decimal, type TradeLine } from './trade-line.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
@@ -16,7 +16,7 @@ const termsOf = (name: string | null | undefined) => (name && name !== '*' ? nam
 
 const ordersRead = (
 	direction: TradeDirection,
-	{ from, to }: TradeRange,
+	days: TradeDays,
 	covered: readonly Id<'sys_integration'>[]
 ) =>
 	({
@@ -25,7 +25,7 @@ const ordersRead = (
 				direction: { eq: direction },
 				linked: { eq: true },
 				voided: { eq: false },
-				ordered_on: { gte: from, lte: to },
+				...(days.from === null ? {} : { ordered_on: { gte: days.from, lte: days.to } }),
 				// a ledger whose own list is read is left to it, but for the years before that list begins
 				...(covered.length
 					? {
@@ -255,7 +255,7 @@ const readCategories = <E>(reader: ReportReader<E>, products: Iterable<Id<'produ
 export const readOrderLines = <E>(
 	reader: ReportReader<E>,
 	direction: TradeDirection,
-	range: TradeRange,
+	range: TradeDays,
 	covered: readonly Id<'sys_integration'>[] = []
 ) =>
 	Effect.gen(function* () {

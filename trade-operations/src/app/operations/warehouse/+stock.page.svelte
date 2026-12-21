@@ -67,11 +67,17 @@
 	}
 	const logistics = $derived(ctx.catalog?.products?.output === 'logistics');
 	const inventory = $derived(stockVisited ? stockReadFor(ctx) : null);
-	const answer = $derived(inventory?.current ?? null);
+	const book = $derived(inventory?.current ?? null);
 	const failure = $derived(inventory?.error);
-	const incomplete = $derived(Boolean(answer && Object.values(answer).some((page) => page.next)));
+	const incomplete = $derived(
+		Boolean(
+			book && (Object.values(book.answer).some((page) => page.next) || book.others.next !== null)
+		)
+	);
 	// the minute only says whether a product's stock is still fresh to reserve from, in its sheet
-	const projected = $derived(answer ? stockProjection(answer, { today: day.today }) : null);
+	const projected = $derived(
+		book ? stockProjection(book.answer, { today: day.today, others: book.others.rows }) : null
+	);
 	const supply = $derived(projected?.products ?? null);
 	const rows = $derived(
 		supply

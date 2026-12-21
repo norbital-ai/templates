@@ -12,7 +12,6 @@
 		SegmentedControl,
 		Table,
 		Tabs,
-		TimeInput,
 		format,
 		label,
 		type Col,
@@ -22,11 +21,12 @@
 	import { Bound, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import { stockReadFor } from '../../../lib/cover.js';
-	import { stepRange, steps } from '../../../lib/order-period.js';
+	import { periodRange, stepRange } from '../../../lib/period.js';
 	import { addDays } from '../../../lib/quantities.js';
 	import { listingColumns, readListing } from '../../../lib/reports/listing.js';
 	import {
 		TradeView,
+		byMonth,
 		linesWhere,
 		linesWithoutCost,
 		ordersWhere,
@@ -42,6 +42,7 @@
 	} from '../../../lib/reports/trade.js';
 	import { stockProjection } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
+	import PeriodPicker from '../../../lib/ui/period-picker.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
@@ -57,7 +58,7 @@
 	}: {
 		ctx: PageContext;
 		direction: TradeDirection;
-		/** What is counted, how long the period is, and a day inside it: today's until one is picked. */
+		/** What is counted, and its days: every one, or a step's, today's until another is picked. */
 		period: TradePeriod;
 		on_change: (next: TradePeriod) => void;
 	} = $props();
@@ -65,15 +66,16 @@
 	const sales = $derived(direction === 'sales');
 	const bases = $derived(basesFor(ctx, direction));
 	const basis = $derived(bases.find((name) => name === period.basis) ?? bases[0] ?? 'order');
-	const held = $derived(stepRange(period.step, period.on ?? day.today));
+	const held = $derived(periodRange(period, day.today));
 
 	// ── what is asked ──
 	let relation = $state<'all' | 'related' | 'third'>('all');
 	const scope = $derived<TradeScope>({
 		direction,
 		basis,
-		from: held.from,
-		to: addDays(held.until, -1),
+		...(held === null
+			? { from: null, to: null }
+			: { from: held.from, to: addDays(held.until, -1) }),
 		parties: relation === 'all' ? null : relation
 	});
 	// how it is counted stays with the viewer; a single day has no course over time
@@ -183,7 +185,10 @@
 	const available = $derived(
 		new Map<string, { readonly unit: string; readonly quantity: string | null }>(
 			stockRead?.current
-				? stockProjection(stockRead.current, { today: day.today }).products.map((product) => [
+				? stockProjection(stockRead.current.answer, {
+						today: day.today,
+						others: stockRead.current.others.rows
+					}).products.map((product) => [
 						product.$id,
 						{
 							unit: displayUnit(product.unit, ctx.locale) || (product.unit ?? ''),
@@ -216,7 +221,7 @@
 				? ctx.t(`reports.trade.party.${direction}`)
 				: by === 'staff'
 					? ctx.t(`reports.trade.staff.${direction}`)
-					: ctx.t(period.step === 'year' ? 'reports.trade.view.month' : 'reports.trade.view.day');
+					: ctx.t(byMonth(period.step) ? 'reports.trade.view.month' : 'reports.trade.view.day');
 	const columnsOf = (by: TradeBy): readonly Col<Shown>[] => [
 		{
 			field: 'name',
@@ -279,7 +284,7 @@
 		new Intl.DateTimeFormat(ctx.locale, { year: 'numeric', month: 'short', timeZone: 'UTC' })
 	);
 	const dated = (on: string) =>
-		period.step === 'year'
+		byMonth(period.step)
 			? monthOf.format(new Date(`${on}T00:00:00Z`))
 			: format({ kind: 'date' }, on, { locale: ctx.locale });
 	const main = $derived(rows?.[0]?.currency ?? null);
@@ -293,7 +298,7 @@
 	const named = $derived(picked !== null && picked.key !== '' ? picked : null);
 	const dates = $derived(
 		named?.by === 'date'
-			? stepRange(period.step === 'year' ? 'month' : 'day', PlainDate.unsafe(named.key))
+			? stepRange(byMonth(period.step) ? 'month' : 'day', PlainDate.unsafe(named.key))
 			: null
 	);
 	const drilled = $derived(
@@ -314,7 +319,9 @@
 
 	// ── the whole listing, as a file ──
 	const periodName = $derived(
-		held.from.slice(0, period.step === 'year' ? 4 : period.step === 'month' ? 7 : 10)
+		held === null
+			? 'all'
+			: held.from.slice(0, period.step === 'year' ? 4 : period.step === 'month' ? 7 : 10)
 	);
 	const toolbar = $derived({
 		title: picked?.name ?? false,
@@ -445,30 +452,13 @@
 				if (basis) move({ ...period, basis });
 			}}
 		/>
-		<!-- how long, then which one: the picker is the step's own (a day, a week, a month or a year) -->
-		<InputGroup aria-label={ctx.t('reports.period')}>
-			<Combobox
-				id={`${direction}-step`}
-				value={period.step}
-				options={steps.map((name) => ({ value: name, label: ctx.t(`component.period_${name}`) }))}
-				on_change={(next) => {
-					const step = steps.find((name) => name === next);
-					if (step) move({ ...period, step });
-				}}
-			/>
-			<!-- a picker made anew for its step: nothing typed for a month lingers in a year -->
-			{#key period.step}
-				<TimeInput
-					{ctx}
-					id={`${direction}-on`}
-					of="date"
-					precision={period.step}
-					value={held.from}
-					on_change={(next: string | null) =>
-						move({ ...period, on: next === null ? null : (PlainDate.parse(next) ?? null) })}
-				/>
-			{/key}
-		</InputGroup>
+		<PeriodPicker
+			{ctx}
+			id={direction}
+			label={ctx.t('reports.period')}
+			{period}
+			on_change={({ step, on }) => move({ ...period, step, on })}
+		/>
 		<InputGroup label={ctx.t('reports.party.filter')} for={`${direction}-relation`}>
 			<Combobox
 				id={`${direction}-relation`}

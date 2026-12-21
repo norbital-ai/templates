@@ -13,7 +13,7 @@ import {
 import { BigDecimal, Effect, Schema } from 'effect';
 import { numeric } from './commercial.js';
 import { risksOf, type Risk } from './delivery-risks.js';
-import type { Delivery } from './projection.js';
+import type { Delivery, OrderLine } from './projection.js';
 import { addDays, formatQty, toBaseQty } from './quantities.js';
 import type { AgedEntry } from './reports/accounts.js';
 import type { ProductStock, Unplaced } from './stock-availability.js';
@@ -63,7 +63,7 @@ const amount = (quantity: BigDecimal.BigDecimal | string, unit: string) => {
 };
 const joined = (...parts: readonly (string | null | undefined)[]) =>
 	parts.filter(Boolean).join(' · ');
-const orderName = ({ orderNumber, batchLabel }: Delivery['line']) =>
+const orderName = ({ orderNumber, batchLabel }: OrderLine) =>
 	[orderNumber, batchLabel].filter(Boolean).join(' ');
 const ZERO = BigDecimal.fromBigInt(0n);
 const sumByUnit = (
@@ -95,6 +95,7 @@ export const staffOf = (
 };
 type Staff = ReturnType<typeof staffOf>;
 
+/** As the warnings read it: every order whole, so that no line is others' (`stockParts`). */
 type Stock = {
 	readonly products: readonly ProductStock[];
 	readonly unplaced: readonly Unplaced[];
@@ -108,7 +109,7 @@ export function atOnce({ products }: Stock, staff: Staff) {
 		const { deliveries, regions, known } = product.projection;
 		if (!known || !unit) continue;
 		for (const { line, answer } of deliveries)
-			if (answer.kind === 'short')
+			if (answer.kind === 'short' && line.kind === 'order')
 				short.push({
 					subject: line.lineId,
 					stage: formatQty(answer.by),
@@ -118,16 +119,17 @@ export function atOnce({ products }: Stock, staff: Staff) {
 				});
 		for (const { regionKey, reserved, stock } of regions) {
 			if (!BigDecimal.isGreaterThan(reserved, stock)) continue;
-			const there = deliveries.filter(
-				(delivery) =>
-					delivery.line.regionKey === regionKey && BigDecimal.isPositive(delivery.reserved)
+			const there = deliveries.flatMap(({ line, reserved: own }) =>
+				line.kind === 'order' && line.regionKey === regionKey && BigDecimal.isPositive(own)
+					? [{ line, own }]
+					: []
 			);
 			const region = product.regions.find(({ region_key }) => region_key === regionKey)?.region;
 			reserved_short.push({
 				subject: `${product.$id}:${regionKey ?? ''}`,
 				stage: formatQty(BigDecimal.subtract(reserved, stock)),
 				line: `${joined(product.product, region)}: ${amount(reserved, unit)} > ${amount(stock, unit)}`,
-				under: there.map(({ line, reserved: own }) =>
+				under: there.map(({ line, own }) =>
 					joined(orderName(line), line.ownerName, amount(own, unit), line.date)
 				),
 				people: [...there.flatMap(({ line }) => line.ownerId ?? []), ...staff('manager')]
@@ -137,6 +139,8 @@ export function atOnce({ products }: Stock, staff: Staff) {
 	return { short: short.sort(byStage), reserved_short: reserved_short.sort(byStage) };
 }
 /** Whoever can put a row right: its own salesperson or buyer, and the managers where it has none here. */
+const ownerNameOf = (line: Delivery['line'] | null) =>
+	line?.kind === 'order' ? line.ownerName : null;
 const theirs = (
 	{ ownerId, orderId }: { readonly ownerId: Member | null; readonly orderId: Id<'orders'> | null },
 	staff: Staff
@@ -181,7 +185,7 @@ export function everyMorning(input: {
 			.map(([owner, own]): Finding => ({
 				subject: owner ?? '',
 				stage: today,
-				line: `${own[0]?.line?.ownerName ?? '—'}: ${own.length} · ${sumByUnit(own.flatMap(({ line }) => (line ? [{ quantity: line.openQty, unit: line.unit }] : [])))}`,
+				line: `${ownerNameOf(own[0]?.line ?? null) ?? '—'}: ${own.length} · ${sumByUnit(own.flatMap(({ line }) => (line ? [{ quantity: line.openQty, unit: line.unit }] : [])))}`,
 				people: staff('manager')
 			})),
 		// a purchase order that only Kingdee holds has nobody here to put it right
@@ -210,9 +214,9 @@ const upcoming = ({
 }: Parameters<typeof everyMorning>[0]): readonly Finding[] => {
 	const until = addDays(today, remindDays);
 	const due = stock.products.flatMap(({ product, projection }) =>
-		projection.deliveries.flatMap(({ line, answer }) =>
-			line.orderId && line.ownerId && line.date !== null && line.date <= until
-				? [{ product, answer, line, order: line.orderId, owner: line.ownerId, date: line.date }]
+		projection.deliveries.flatMap(({ line, answer, day }) =>
+			line.kind === 'order' && line.orderId && line.ownerId && day <= until
+				? [{ product, answer, line, order: line.orderId, owner: line.ownerId, date: day }]
 				: []
 		)
 	);
@@ -251,8 +255,8 @@ export const upcomingOrders = ({ products }: Stock, today: PlainDate, remindDays
 	return [
 		...new Set(
 			products.flatMap(({ projection }) =>
-				projection.deliveries.flatMap(({ line }) =>
-					line.orderId && line.date !== null && line.date <= until ? [line.orderId] : []
+				projection.deliveries.flatMap(({ line, day }) =>
+					line.kind === 'order' && line.orderId && day <= until ? [line.orderId] : []
 				)
 			)
 		)

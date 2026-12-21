@@ -4,7 +4,7 @@ import type { ReadAnswer } from '@norbital-ai/fuselage';
 import { currencyDigits, fixedDecimal } from '../purchase-listing.js';
 import { readOrderLines, readOrdersOfKingdee } from './orders.js';
 import { readAllPages, readRelatedKeys, type ReportReader } from './reader.js';
-import type { TradeRange } from './trade.js';
+import type { TradeDays } from './trade.js';
 import { decimal, type TradeLine } from './trade-line.js';
 
 const headRead = {
@@ -14,10 +14,10 @@ const headRead = {
 		limit: 500
 	}
 } as const;
-const periodRead = ({ from, to }: TradeRange) =>
+const periodRead = ({ from, to }: TradeDays) =>
 	({
 		source_purchase_orders: {
-			where: { period: { gte: from.slice(0, 7), lte: to.slice(0, 7) } },
+			where: from === null ? {} : { period: { gte: from.slice(0, 7), lte: to.slice(0, 7) } },
 			fields: ['source', 'period', 'currency', 'entries'],
 			limit: 500
 		}
@@ -35,7 +35,7 @@ export type BorderNotice = {
 
 const entryLines = (
 	periods: readonly Period[],
-	{ from, to }: TradeRange,
+	{ from, to }: TradeDays,
 	related: ReadonlySet<string>,
 	held: Effect.Success<ReturnType<typeof readOrdersOfKingdee>>
 ) =>
@@ -43,7 +43,7 @@ const entryLines = (
 		const digits = currencyDigits(period.currency);
 		const money = (value: BigDecimal.BigDecimal) => fixedDecimal(value, digits);
 		return period.entries.flatMap((entry): TradeLine[] => {
-			if (entry.ordered_on < from || entry.ordered_on > to) return [];
+			if (from !== null && (entry.ordered_on < from || entry.ordered_on > to)) return [];
 			const order = held.get(`${period.source}:${entry.order_id}`);
 			const line = order?.lines.find(({ source_entry_id }) => source_entry_id === entry.entry_id);
 			const { invoice_amount, net_amount, vat_amount, paid_amount } = entry;
@@ -112,7 +112,7 @@ const importVat = (
 /** The purchase lines ordered in `range`: from each ledger's own list where it has one, else from the orders here. */
 export const readPurchaseOrderLines = <E>(
 	reader: ReportReader<E>,
-	range: TradeRange,
+	range: TradeDays,
 	may: { readonly orders: boolean }
 ) =>
 	Effect.gen(function* () {

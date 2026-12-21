@@ -8,21 +8,13 @@ const least = (a: BigDecimal.BigDecimal, b: BigDecimal.BigDecimal) =>
 	BigDecimal.isLessThan(a, b) ? a : b;
 const over = (value: BigDecimal.BigDecimal) => (BigDecimal.isPositive(value) ? value : ZERO);
 
-/** One sales or purchase order line with goods still to move, on its batch's date. */
-export type OpenLine = {
-	/** Its key in a list: the line's id, or a made-up one for a line only Kingdee holds. */
+/** What moves of a product, whoever's it is: which way, how much and when, and from where. */
+type Moving = {
+	/** Its key in a list: the line's id, or a made-up one where no line of it can be read. */
 	readonly lineId: string;
-	/** The order line here; `null` for a line only Kingdee holds. */
-	readonly line: Id<'order_lines'> | null;
-	/** `null` for an order only Kingdee holds, which has no owner here either. */
-	readonly orderId: Id<'orders'> | null;
-	readonly orderNumber: string;
 	readonly direction: 'sales' | 'purchasing';
 	/** In Kingdee. Every sale counts, linked or not; a purchase counts once it is. */
 	readonly linked: boolean;
-	readonly ownerId: Id<'sys_user'> | null;
-	readonly ownerName: string | null;
-	readonly batchLabel: string;
 	/** `null` where the row names no day. */
 	readonly date: PlainDate | null;
 	readonly openQty: string;
@@ -37,17 +29,41 @@ export type OpenLine = {
 	/** Waiting for an approval here. It counts as it stands. */
 	readonly held: boolean;
 };
+/**
+ * Goods still to move on a sales or purchase order, on its batch's date: one line the reader may read, or the lines of
+ * orders they may not, alike in everything the projection counts, told only by how many they are.
+ */
+export type OpenLine =
+	| (Moving & {
+			readonly kind: 'order';
+			/** The order line here; `null` for a line only Kingdee holds, or one not saved yet. */
+			readonly line: Id<'order_lines'> | null;
+			/** `null` for an order only Kingdee holds, which has no owner here either. */
+			readonly orderId: Id<'orders'> | null;
+			readonly orderNumber: string;
+			readonly ownerId: Id<'sys_user'> | null;
+			readonly ownerName: string | null;
+			readonly batchLabel: string;
+	  })
+	| (Moving & { readonly kind: 'others'; readonly lines: number });
+/** A line the reader may read, or one only Kingdee holds. */
+export type OrderLine = Extract<OpenLine, { readonly kind: 'order' }>;
 
 /** Why a delivery is counted the cautious way, or cannot do everything. Each is told until it is put right. */
-export type Flag = 'no_date' | 'no_warehouse' | 'unaudited' | 'held';
+export type Flag = 'no_warehouse' | 'unaudited' | 'held';
 
 /** What the projection says of a delivery's goods. Worked out each time; nobody sets it. */
 export type Answer =
 	/** Goods in stock in its region are kept for all of it. */
 	| { readonly kind: 'reserved' }
 	| { readonly kind: 'ok'; readonly on: 'stock' }
-	/** It leans on goods that this purchase order brings. */
-	| { readonly kind: 'ok'; readonly on: 'purchase'; readonly purchase: string }
+	/** It leans on goods that a purchase order brings on its day: this one, or `null` for one the reader may not read. */
+	| {
+			readonly kind: 'ok';
+			readonly on: 'purchase';
+			readonly purchase: string | null;
+			readonly due: PlainDate;
+	  }
 	/** Short by this much, at most its own quantity, until the purchase that covers it; `null` when none does. */
 	| {
 			readonly kind: 'short';
@@ -69,10 +85,10 @@ export type Arrival = {
 export type Delivery = {
 	readonly line: OpenLine;
 	readonly state: DeliveryState;
-	/** The day it counts on: its own, or today when it names none. */
+	/** The day it counts on: its own. */
 	readonly day: PlainDate;
 	readonly open: BigDecimal.BigDecimal;
-	/** What counts as reserved: nothing without a date or a region. */
+	/** What counts as reserved: nothing without a region. */
 	readonly reserved: BigDecimal.BigDecimal;
 	/** What the list still has to find goods for. */
 	readonly rest: BigDecimal.BigDecimal;
@@ -83,7 +99,7 @@ export type Delivery = {
 	readonly answer: Answer;
 	readonly flags: readonly Flag[];
 };
-/** A line the projection does not count: its date has passed, or it is a purchase that names none. */
+/** A line the projection counts on no day: its date has passed, or it names none. It is listed until it has one. */
 export type Uncounted = { readonly line: OpenLine; readonly why: 'passed' | 'no_date' };
 /** What can be reserved in one region. A `null` key holds stock in a warehouse this workspace does not know. */
 export type RegionCount = {
@@ -133,7 +149,6 @@ const byDay = Order.mapInput(Order.String, ({ day }: Placed) => day);
 const byPlaced = Order.mapInput(Order.String, ({ line }: Placed) => line.createdAt);
 const inLine = Order.combineAll([
 	byDay,
-	Order.mapInput(Order.String, ({ line }: Placed) => line.date ?? ''),
 	byPlaced,
 	Order.mapInput(Order.String, ({ line }: Placed) => line.lineId)
 ]);
@@ -143,7 +158,8 @@ const inLine = Order.combineAll([
  * day. It is worked out from the inputs alone and keeps nothing, so the same inputs always give the same answers.
  *
  * It starts from the stock Kingdee holds now, which already tells what became of every earlier order. So a sale or a
- * purchase whose date has passed is not counted, nor is what it had reserved; it is listed until it has a new date.
+ * purchase whose date has passed is not counted, nor is what it had reserved; it is listed until it has a new date. One
+ * that names no date is not counted on any day either, today included: it is listed until it has one.
  *
  * Reserved goods come out first. The deliveries that still want goods are walked once, by day, then by when they were
  * placed, with two running totals that only grow: the goods there by that day (stock that is not reserved and every
@@ -164,12 +180,16 @@ export function project(input: ProjectionInput): Projection {
 		const open = inUnit(line.openQty, line.unit);
 		if (open !== null && !BigDecimal.isPositive(open)) continue;
 		if (buys && !line.linked && !input.includeDraftPurchases) continue;
+		const { date } = line;
+		if (date === null) {
+			uncounted.push({ line, why: 'no_date' });
+			continue;
+		}
 		const kept = inUnit(line.reserved, line.unit);
 		const wants = open ?? ZERO;
-		const reserved =
-			line.date === null || line.regionKey === null ? ZERO : least(over(kept ?? ZERO), wants);
+		const reserved = line.regionKey === null ? ZERO : least(over(kept ?? ZERO), wants);
 		const state = deliveryState(
-			{ quantity: wants, shipped: ZERO, reserved, date: line.date, held: line.held, ended: false },
+			{ quantity: wants, shipped: ZERO, reserved, date, held: line.held, ended: false },
 			today
 		);
 		if (state === 'passed') {
@@ -179,20 +199,21 @@ export function project(input: ProjectionInput): Projection {
 		// a quantity that cannot be read leaves the whole product unknown; its delivery is still listed
 		if (open === null || kept === null) known = false;
 		if (buys) {
-			if (line.date === null) uncounted.push({ line, why: 'no_date' });
-			else if (open !== null) coming.push({ line, day: line.date, quantity: open });
+			if (open !== null) coming.push({ line, day: date, quantity: open });
 			continue;
 		}
 		wanting.push({
 			line,
 			state,
-			day: line.date ?? today,
+			day: date,
 			open: wants,
 			reserved,
 			rest: BigDecimal.subtract(wants, reserved),
 			flags: [
-				...(line.date === null ? (['no_date'] as const) : []),
-				...(line.regionKey === null && line.orderId !== null ? (['no_warehouse'] as const) : []),
+				// an order only Kingdee holds names its warehouse in Kingdee
+				...(line.regionKey === null && (line.kind === 'others' || line.orderId !== null)
+					? (['no_warehouse'] as const)
+					: []),
 				...(line.unaudited ? (['unaudited'] as const) : []),
 				...(line.held ? (['held'] as const) : [])
 			]
@@ -256,7 +277,12 @@ export function project(input: ProjectionInput): Projection {
 			left,
 			answer:
 				leansOn && !BigDecimal.isNegative(left)
-					? { kind: 'ok', on: 'purchase', purchase: leansOn.line.orderNumber }
+					? {
+							kind: 'ok',
+							on: 'purchase',
+							purchase: leansOn.line.kind === 'order' ? leansOn.line.orderNumber : null,
+							due: leansOn.day
+						}
 					: {
 							kind: 'short',
 							by: least(BigDecimal.negate(left), delivery.rest),

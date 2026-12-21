@@ -16,7 +16,12 @@ import {
 } from '../src/lib/stock-availability.js';
 import { floorFields } from '../src/lib/commercial.js';
 import { commissionLines, reportFields, reportLayers } from '../src/lib/reports/commission.js';
-import { tradeGroups, type TradeBy, type TradeScope } from '../src/lib/reports/trade.js';
+import {
+	tradeGroups,
+	type TradeBy,
+	type TradeDays,
+	type TradeScope
+} from '../src/lib/reports/trade.js';
 import { ReportRowsChanged } from '../src/lib/reports/reader.js';
 type Reader = Pick<Typed, 'query'>;
 export const documentOf = Effect.fnUntraced(function* (
@@ -61,7 +66,11 @@ export const commissionOf = Effect.fnUntraced(function* (
 	});
 });
 /** What was sold or bought in a period, counted one way, as its report asks it. */
-export const tradeOf = (as: Reader, scope: Omit<TradeScope, 'parties'>, by: TradeBy = 'party') => {
+export const tradeOf = (
+	as: Reader,
+	scope: TradeDays & Pick<TradeScope, 'direction' | 'basis'>,
+	by: TradeBy = 'party'
+) => {
 	const asked = { ...scope, parties: null };
 	return tradeGroups(asked, by).read(as, asked);
 };

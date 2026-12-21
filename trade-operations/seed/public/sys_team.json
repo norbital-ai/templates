@@ -1,9 +1,38 @@
 [
-	{ "id": "sales", "name": "Sales", "parent": "commercial_managers", "policies": ["sales"] },
-	{ "id": "procurement", "name": "Procurement", "policies": ["procurement"] },
-	{ "id": "commercial_managers", "name": "Commercial Managers", "policies": ["manager"] },
-	{ "id": "finance", "name": "Finance", "policies": ["finance"] },
-	{ "id": "crc", "name": "Credit Risk Control (CRC)", "policies": ["crc"] },
-	{ "id": "logistics", "name": "Logistics", "policies": ["logistics"] },
-	{ "id": "configurators", "name": "Configurators", "policies": ["configuration"] }
+	{
+		"id": "sales",
+		"name": "Sales",
+		"parent": "commercial_managers",
+		"policies": ["sales", "all_orders"]
+	},
+	{
+		"id": "procurement",
+		"name": "Procurement",
+		"policies": ["procurement", "all_orders"]
+	},
+	{
+		"id": "commercial_managers",
+		"name": "Commercial Managers",
+		"policies": ["manager", "all_orders"]
+	},
+	{
+		"id": "finance",
+		"name": "Finance",
+		"policies": ["finance"]
+	},
+	{
+		"id": "crc",
+		"name": "Credit Risk Control (CRC)",
+		"policies": ["crc"]
+	},
+	{
+		"id": "logistics",
+		"name": "Logistics",
+		"policies": ["logistics"]
+	},
+	{
+		"id": "configurators",
+		"name": "Configurators",
+		"policies": ["configuration"]
+	}
 ]

@@ -28,18 +28,23 @@
 		flagText,
 		orderInAll,
 		orderTotalsFor,
+		othersName,
 		reservationActions,
 		shownText,
 		shownUnit,
 		type ReservationKind
 	} from '../../../lib/cover.js';
-	import { dayFigures } from '../../../lib/delivery-board.js';
+	import { dayFigures, type Showing } from '../../../lib/delivery-board.js';
 	import {
 		firstShort,
 		project,
 		supplyPoints,
 		toBuyBy,
-		type Delivery
+		type Answer,
+		type Delivery,
+		type Flag,
+		type OpenLine,
+		type Uncounted
 	} from '../../../lib/projection.js';
 	import { knownThrough } from '../../../lib/past-orders.js';
 	import { addDays, toBaseQty } from '../../../lib/quantities.js';
@@ -64,14 +69,14 @@
 		ctx,
 		product,
 		opens_on = 'overview',
-		on_day = null,
+		showing = { kind: 'all' },
 		on_close
 	}: {
 		ctx: PageContext;
 		product: ProductStock;
-		/** Which of its two views it opens on, and on which day's movements. */
+		/** Which of its two views it opens on, and which of its orders that lists. */
 		opens_on?: 'overview' | 'movements';
-		on_day?: string | null;
+		showing?: Showing;
 		on_close: () => void;
 	} = $props();
 
@@ -79,7 +84,8 @@
 	const today = $derived(day.today);
 	let horizon = $state<'14' | '30' | '60'>('30');
 	let includeDraftPurchases = $state(false);
-	let selectedDate = $state<string | null>(untrack(() => on_day));
+	let shown = $state<Showing>(untrack(() => showing));
+	const selectedDate = $derived(shown.kind === 'day' ? shown.day : null);
 	let tab = $state<'overview' | 'movements'>(untrack(() => opens_on));
 	let intent = $state<ReservationIntent | null>(null);
 	/** A picked day that has passed: it is told from what was planned for it, not from the projection. */
@@ -154,7 +160,22 @@
 			: [...regions, row('all', ctx.t('stock.availability.all_regions'), product)];
 	});
 	const short = $derived(firstShort(projection));
-	const passed = $derived(projection.uncounted.filter(({ why }) => why === 'passed'));
+	/** How many order lines a line stands for: one, or as many of others' as it counts together. */
+	const linesOf = (line: OpenLine) => (line.kind === 'others' ? line.lines : 1);
+	/** What is counted on no day, in a notice of how many deliveries and purchases. */
+	const apart = (why: Uncounted['why'], key: 'passed_banner' | 'undated_banner') => {
+		const lines = projection.uncounted.filter((one) => one.why === why);
+		const count = (direction: OpenLine['direction']) =>
+			lines.reduce((sum, { line }) => sum + (line.direction === direction ? linesOf(line) : 0), 0);
+		return lines.length > 0
+			? [
+					ctx.t(`stock.forecast.${key}`, {
+						sales: count('sales'),
+						purchases: count('purchasing')
+					})
+				]
+			: [];
+	};
 	/** What the reader must know before the figures, in one notice. */
 	const notices = $derived([
 		...(projection.stocked && !projection.known ? [ctx.t('stock.forecast.unknown_banner')] : []),
@@ -167,128 +188,196 @@
 					})
 				]
 			: []),
-		...(passed.length > 0
-			? [
-					ctx.t('stock.forecast.passed_banner', {
-						sales: passed.filter(({ line }) => line.direction === 'sales').length,
-						purchases: passed.filter(({ line }) => line.direction === 'purchasing').length
-					})
-				]
-			: [])
+		...apart('no_date', 'undated_banner'),
+		...apart('passed', 'passed_banner')
 	]);
 
-	const member = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
-	const actorId = $derived(member?.id ?? null);
-	const canReadAllOrders = $derived(
-		Boolean(
-			member &&
-			(member.admin ||
-				ctx.policies.some((p) => ['manager', 'finance', 'crc', 'logistics'].includes(p)))
-		)
-	);
-	const canOpen = (row: SheetRow) => {
-		if (!row.orderId) return false;
-		if (canReadAllOrders) return true;
-		if (row.direction === 'purchasing' && ctx.policies.includes('procurement')) return true;
-		return row.direction === 'sales' && actorId !== null && row.ownerId === actorId;
-	};
+	const actorId = $derived(ctx.actor?.kind === 'member' ? ctx.actor.id : null);
+	/** A row of an order opens it: the reader reads the order whole, as they read its line. The lines of others never do. */
+	const canOpen = (row: SheetRow) => row.orderId !== null;
 
-	/** A row's own delivery, by the row's id: what its answer and its buttons are worked out from. */
-	const shownDeliveries = $derived(
-		new Map<string, { readonly delivery: Delivery; readonly reserved: boolean }>(
-			projection.deliveries.flatMap((delivery) => [
-				[`${delivery.line.lineId}:reserved`, { delivery, reserved: true }],
-				[`${delivery.line.lineId}:open`, { delivery, reserved: false }]
-			])
-		)
-	);
-	const answerOf = (row: SheetRow) => {
-		const found = shownDeliveries.get(row.$id);
-		return found
-			? found.reserved
-				? ({ kind: 'reserved' } as const)
-				: found.delivery.answer
-			: null;
-	};
-	const actionsOf = (row: SheetRow) => {
-		const found = shownDeliveries.get(row.$id);
-		return found
-			? reservationActions(found.delivery, actorId, projection.deliveries)
-					.filter((kind) => (found.reserved ? kind !== 'reserve' : kind === 'reserve'))
-					.map((kind) => ({ kind, delivery: found.delivery }))
-			: [];
-	};
-	/** The list as it is walked: reserved goods first, then what arrives and what is wanted, day by day. */
-	const rows = $derived.by(() => {
+	/**
+	 * The list as it is walked: what is not counted, then reserved goods, then what arrives and what is wanted, day by day.
+	 * The lines of orders the reader may not read are one row a day, by how many they are, where they stand last.
+	 */
+	const sheet = $derived.by(() => {
 		const until = addDays(today, Number(horizon));
-		const lineOf = ({ line }: Pick<Delivery, 'line'>) => ({
-			date: line.date,
-			orderId: line.orderId,
-			orderNumber: line.orderNumber,
-			batchLabel: line.batchLabel,
-			ownerId: line.ownerId,
-			ownerName: line.ownerName,
-			direction: line.direction,
-			linked: line.linked
+		type Entry = {
+			readonly $id: string;
+			/** Its own, or what it shares with the lines of others told with it on one row. */
+			readonly key: string;
+			readonly day: PlainDate | null;
+			readonly arrival: boolean;
+			/** What is reserved for its deliveries, rather than what they still want. */
+			readonly held: boolean;
+			readonly line: OpenLine;
+			readonly lines: number;
+			/** The deliveries it tells, in the order they were walked: its answer and its buttons. */
+			readonly deliveries: readonly Delivery[];
+			readonly quantity: BigDecimal.BigDecimal | null;
+			readonly left: BigDecimal.BigDecimal | null;
+			readonly flags: readonly Flag[];
+		};
+		const entry = (
+			part: string,
+			line: OpenLine,
+			told: Omit<Entry, 'key' | 'line' | 'lines'>
+		): Entry => ({
+			...told,
+			line,
+			lines: linesOf(line),
+			key:
+				line.kind === 'order'
+					? told.$id
+					: [part, told.day, line.direction, line.linked, told.held ? line.regionKey : ''].join(':')
 		});
-		const of = (delivery: Delivery, reserved: boolean) => ({
-			$id: `${delivery.line.lineId}:${reserved ? 'reserved' : 'open'}`,
-			day: delivery.day,
-			arrival: false,
-			held: reserved,
-			...lineOf(delivery),
-			quantity: `−${fmt(reserved ? delivery.reserved : delivery.rest)}`,
-			left: reserved ? '—' : fmt(delivery.left),
-			short: !reserved && delivery.left !== null && BigDecimal.isNegative(delivery.left),
-			// a reservation may itself wait for an approval
-			flags: delivery.flags.filter((flag) => !reserved || flag === 'held')
-		});
-		const held = projection.deliveries.filter(({ reserved }) => BigDecimal.isPositive(reserved));
+		const ofDelivery = (delivery: Delivery, held: boolean) =>
+			entry(held ? 'held' : 'walked', delivery.line, {
+				$id: `${delivery.line.lineId}:${held ? 'reserved' : 'open'}`,
+				day: delivery.day,
+				arrival: false,
+				held,
+				deliveries: [delivery],
+				quantity: held ? delivery.reserved : delivery.rest,
+				left: held ? null : delivery.left,
+				// a reservation may itself wait for an approval
+				flags: delivery.flags.filter((flag) => !held || flag === 'held')
+			});
 		const walked = [
-			...projection.arrivals.map((arrival) => ({
-				$id: arrival.line.lineId,
-				day: arrival.day,
-				arrival: true,
-				held: false,
-				...lineOf(arrival),
-				quantity: `+${fmt(arrival.quantity)}`,
-				left: '—',
-				short: false,
-				flags: []
-			})),
+			...projection.arrivals.map((arrival) =>
+				entry('walked', arrival.line, {
+					$id: arrival.line.lineId,
+					day: arrival.day,
+					arrival: true,
+					held: false,
+					deliveries: [],
+					quantity: arrival.quantity,
+					left: null,
+					flags: []
+				})
+			),
 			...projection.deliveries
 				.filter(({ rest, answer }) => BigDecimal.isPositive(rest) || answer.kind === 'unknown')
-				.map((delivery) => of(delivery, false))
+				.map((delivery) => ofDelivery(delivery, false))
 		]
 			// what arrives on a day can go out that day; deliveries keep the order they were walked in
-			.map((row, index) => ({ row, index }))
+			.map((one, index) => ({ one, index }))
 			.sort(
 				(a, b) =>
-					a.row.day.localeCompare(b.row.day) ||
-					Number(b.row.arrival) - Number(a.row.arrival) ||
+					(a.one.day ?? '').localeCompare(b.one.day ?? '') ||
+					Number(b.one.arrival) - Number(a.one.arrival) ||
 					a.index - b.index
 			)
-			.map(({ row }) => row);
-		// what is late counts for nothing until it has a new date: it stays on its own day, as on the board, and comes first
-		const late = projection.uncounted.map(({ line }) => ({
-			$id: line.lineId,
-			day: line.date ?? today,
-			arrival: line.direction === 'purchasing',
-			held: false,
-			...lineOf({ line }),
-			quantity: `${line.direction === 'sales' ? '−' : '+'}${fmt(unit ? toBaseQty(line.openQty, line.unit, unit) : null)}`,
-			left: '—',
-			short: false,
-			flags: line.date === null ? (['no_date'] as const) : []
-		}));
+			.map(({ one }) => one);
+		// what is not counted comes first, what has no date before what is late: each counts for nothing until it has a
+		// date, and what is late stays on its own day, as on the board
+		const uncounted = [
+			...projection.uncounted.filter(({ why }) => why === 'no_date'),
+			...projection.uncounted.filter(({ why }) => why === 'passed')
+		].map(({ line, why }) =>
+			entry(why, line, {
+				$id: line.lineId,
+				day: line.date,
+				arrival: line.direction === 'purchasing',
+				held: false,
+				deliveries: [],
+				quantity: unit ? toBaseQty(line.openQty, line.unit, unit) : null,
+				left: null,
+				flags: []
+			})
+		);
 		// what is reserved is always listed: whoever asks for goods looks for who holds them
-		return [
-			...late,
-			...held.map((delivery) => of(delivery, true)),
+		const held = projection.deliveries
+			.filter(({ reserved }) => BigDecimal.isPositive(reserved))
+			.map((delivery) => ofDelivery(delivery, true));
+		const listed = [
+			...uncounted,
+			...held,
 			// a day picked on the timeline may lie further ahead
-			...walked.filter((row) => selectedDate !== null || row.day <= until)
-		].filter((row) => selectedDate === null || row.day === selectedDate);
+			...walked.filter((one) => selectedDate !== null || (one.day ?? '') <= until)
+		].filter((one) =>
+			shown.kind === 'all' ? true : shown.kind === 'day' ? one.day === shown.day : one.day === null
+		);
+		// the lines of others of one day are one row, where the last of them stands
+		const merged = new Map<string, Entry>();
+		for (const one of listed) {
+			const was = merged.get(one.key);
+			merged.delete(one.key);
+			merged.set(
+				one.key,
+				was
+					? {
+							...one,
+							$id: was.$id,
+							lines: was.lines + one.lines,
+							deliveries: [...was.deliveries, ...one.deliveries],
+							quantity:
+								was.quantity && one.quantity ? BigDecimal.sum(was.quantity, one.quantity) : null,
+							flags: [...new Set([...was.flags, ...one.flags])]
+						}
+					: one
+			);
+		}
+		const told = new Map<string, Pick<Entry, 'deliveries' | 'held'>>();
+		const rows = [...merged.values()].map((one) => {
+			const { line } = one;
+			told.set(one.$id, one);
+			return {
+				$id: one.$id,
+				day: one.day,
+				arrival: one.arrival,
+				held: one.held,
+				date: line.date,
+				...(line.kind === 'order'
+					? {
+							orderId: line.orderId,
+							orderNumber: line.orderNumber,
+							batchLabel: line.batchLabel,
+							ownerName: line.ownerName
+						}
+					: {
+							orderId: null,
+							orderNumber: othersName(ctx, line.direction, one.lines),
+							batchLabel: '',
+							ownerName: null
+						}),
+				direction: line.direction,
+				linked: line.linked,
+				quantity: `${line.direction === 'sales' ? '−' : '+'}${fmt(one.quantity)}`,
+				left: one.left === null ? '—' : fmt(one.left),
+				short: one.left !== null && BigDecimal.isNegative(one.left),
+				flags: one.flags
+			};
+		});
+		return { rows, told };
 	});
+	const rows = $derived(sheet.rows);
+	/** The answer of a row: what is reserved, or how its deliveries stand, short by all they are short of. */
+	const answerOf = (row: SheetRow): Answer | null => {
+		const found = sheet.told.get(row.$id);
+		const last = found?.deliveries.at(-1);
+		if (!found || !last) return null;
+		if (found.held) return { kind: 'reserved' };
+		const short = found.deliveries.flatMap(({ answer }) =>
+			answer.kind === 'short' ? [answer] : []
+		);
+		return short.length === 0
+			? last.answer
+			: {
+					kind: 'short',
+					by: BigDecimal.sumAll(short.map(({ by }) => by)),
+					until: short.at(-1)?.until ?? null
+				};
+	};
+	const actionsOf = (row: SheetRow) => {
+		const found = sheet.told.get(row.$id);
+		const [delivery] = found?.deliveries ?? [];
+		return found && delivery
+			? reservationActions(delivery, actorId, projection.deliveries)
+					.filter((kind) => (found.held ? kind !== 'reserve' : kind === 'reserve'))
+					.map((kind) => ({ kind, delivery }))
+			: [];
+	};
 	type SheetRow = (typeof rows)[number];
 	const totals = $derived(
 		orderTotalsFor(ctx, [...new Set(rows.flatMap(({ orderId }) => orderId ?? []))])
@@ -402,7 +491,9 @@
 	{@const answer = answerOf(row)}
 	{#if answer}
 		<CoverAnswer {ctx} {answer} {unit} />
-	{:else if row.date !== null && row.date < today}
+	{:else if row.date === null}
+		<Badge inline variant="warning">{ctx.t('stock.forecast.undated')}</Badge>
+	{:else if row.date < today}
 		<Badge inline variant="destructive">
 			{ctx.t(row.arrival ? 'plan.risk.overdue_purchase' : 'plan.risk.overdue_sale')}
 		</Badge>
@@ -512,7 +603,7 @@
 							}
 						}}
 						on_select={(bucket) => {
-							selectedDate = bucket.x;
+							shown = { kind: 'day', day: bucket.x };
 							tab = 'movements';
 						}}
 					/>
@@ -524,11 +615,13 @@
 	</Scroll>
 {/snippet}
 {#snippet pickedDay()}
-	{#if selectedDate !== null}
-		<Button variant="outline" onclick={() => (selectedDate = null)}>
-			{ctx.t('stock.forecast.filtered_day', {
-				date: format({ kind: 'date' }, selectedDate, { locale: ctx.locale })
-			})}
+	{#if shown.kind !== 'all'}
+		<Button variant="outline" onclick={() => (shown = { kind: 'all' })}>
+			{shown.kind === 'day'
+				? ctx.t('stock.forecast.filtered_day', {
+						date: format({ kind: 'date' }, shown.day, { locale: ctx.locale })
+					})
+				: ctx.t('stock.forecast.filtered_undated')}
 			<Icon name="lucide:x" class="size-3.5" />
 		</Button>
 	{/if}
@@ -561,9 +654,11 @@
 				{ctx}
 				{unit}
 				day={dayFigures(books, today, nextDay)}
-				affected={projection.deliveries.filter(
-					({ day: on, answer }) => on >= nextDay && answer.kind === 'short'
-				).length}
+				affected={projection.deliveries.reduce(
+					(sum, { day: on, answer, line }) =>
+						sum + (on >= nextDay && answer.kind === 'short' ? linesOf(line) : 0),
+					0
+				)}
 			/>
 			{@render planned()}
 		</Stack>

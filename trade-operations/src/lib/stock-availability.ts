@@ -74,6 +74,35 @@ export const logisticsStockAvailabilityRead = {
 export type StockAvailabilityAnswer = ReadAnswer<typeof logisticsStockAvailabilityRead>;
 type Product = StockAvailabilityAnswer['products']['rows'][number];
 
+/**
+ * Every open line in sums alone (`flow`): how much of a product goes which way, on which day, from which warehouse,
+ * placed when. It is all the stock pages are told of the lines whose orders the reader may not read, and it holds the
+ * reader's own too, which `stockParts` takes back out: so whoever reads it counts everything once and names only what
+ * they may.
+ */
+export const othersRead = {
+	order_lines: {
+		output: 'flow' as const,
+		where: { open_qty: { gt: '0' }, order: { is: { active: { eq: true } } } },
+		aggregate: {
+			by: [
+				'product',
+				'unit',
+				'created_at',
+				'order.direction',
+				'order.warehouse',
+				'order.linked',
+				'order.unaudited',
+				'order.estimated_delivery_date',
+				'group.estimated_delivery_date'
+			],
+			sum: ['open_qty', 'reserved']
+		},
+		limit: 10_000
+	}
+} as const;
+export type OthersRow = ReadAnswer<typeof othersRead>['order_lines']['rows'][number];
+
 const ZERO = BigDecimal.fromBigInt(0n);
 
 /** An order open in Kingdee for a product not known here: it is listed, never dropped. */
@@ -104,11 +133,13 @@ export type Asked = {
 	readonly only?: ReadonlySet<Id<'products'>> | undefined;
 	/** These as well, though nothing of them may be left: the products that past days were about. */
 	readonly also?: ReadonlySet<Id<'products'>> | undefined;
+	/** Every open line in sums (`othersRead`), where the reader may not read them all: the rest count as others'. */
+	readonly others?: readonly OthersRow[] | undefined;
 };
 /** What the page, a reservation and the daily checks all start from: every product that is held, needed or coming. */
 export function stockParts(
 	answer: StockAvailabilityAnswer,
-	{ only, also }: Asked = {}
+	{ only, also, others = [] }: Asked = {}
 ): StockParts {
 	const ledgers = new Map(answer.sys_integration.rows.map((row) => [row.id, row]));
 	const warehouses = answer.warehouses.rows;
@@ -152,6 +183,7 @@ export function stockParts(
 		// a line is saved only with its order and a product of that order's ledger
 		if (!product || !order || !line.open_qty) continue;
 		at(product).lines.push({
+			kind: 'order',
 			lineId: line.id,
 			line: line.id,
 			orderId: order.id,
@@ -171,6 +203,83 @@ export function stockParts(
 			held: Boolean(line.$approval)
 		});
 	}
+	// what the sums hold beyond the lines read in full is others': in the same buckets, less what was read. Two live
+	// reads may stand a moment apart, so a bucket the full read already emptied is gone
+	const bucket = (...key: readonly (string | boolean | null | undefined)[]) =>
+		JSON.stringify(key.map((value) => value ?? null));
+	const placedAt = (instant: string) => new Date(instant).toISOString();
+	const rest = new Map(
+		others.map((row) => {
+			const { key, sum, count } = row;
+			return [
+				bucket(
+					key.product,
+					key.unit,
+					placedAt(key.created_at),
+					key['order.direction'],
+					key['order.warehouse'],
+					key['order.linked'],
+					key['order.unaudited'],
+					key['order.estimated_delivery_date'],
+					key['group.estimated_delivery_date']
+				),
+				{
+					row,
+					lines: count,
+					open: BigDecimal.fromStringUnsafe(sum?.open_qty ?? '0'),
+					reserved: BigDecimal.fromStringUnsafe(sum?.reserved ?? '0')
+				}
+			];
+		})
+	);
+	for (const line of answer.order_lines.rows) {
+		const { order, group } = line;
+		const key = bucket(
+			line.product,
+			line.unit,
+			placedAt(line.created_at),
+			order?.direction,
+			order?.warehouse,
+			order?.linked,
+			order?.unaudited,
+			order?.estimated_delivery_date,
+			group?.estimated_delivery_date
+		);
+		const found = rest.get(key);
+		if (!found) continue;
+		const lines = found.lines - 1;
+		if (lines <= 0) rest.delete(key);
+		else
+			rest.set(key, {
+				...found,
+				lines,
+				open: BigDecimal.subtract(found.open, BigDecimal.fromStringUnsafe(line.open_qty ?? '0')),
+				reserved: BigDecimal.subtract(found.reserved, BigDecimal.fromStringUnsafe(line.reserved))
+			});
+	}
+	for (const [key, { row, lines, open, reserved }] of rest) {
+		const product = productsById.get(row.key.product);
+		const direction = row.key['order.direction'];
+		if (!product || !direction) continue;
+		at(product).lines.push({
+			kind: 'others',
+			lineId: `others:${key}`,
+			lines,
+			direction,
+			linked: row.key['order.linked'] === true,
+			date:
+				row.key['group.estimated_delivery_date'] ??
+				row.key['order.estimated_delivery_date'] ??
+				null,
+			openQty: formatQty(open),
+			reserved: direction === 'sales' ? formatQty(reserved) : '0',
+			unit: row.key.unit,
+			createdAt: row.key.created_at,
+			regionKey: regionFor(row.key['order.warehouse']),
+			unaudited: row.key['order.unaudited'] === true,
+			held: false
+		});
+	}
 	// the lines open in Kingdee whose order this workspace does not hold; one it holds counts from its own lines
 	for (const { source, entries, observed_at } of answer.source_stock_commitments.rows)
 		for (const entry of entries)
@@ -184,6 +293,7 @@ export function stockParts(
 				}
 				const direction = entry.direction === 'out' ? 'sales' : 'purchasing';
 				at(product).lines.push({
+					kind: 'order',
 					lineId: `kingdee:${direction}:${open.reference}:${open.delivery_on ?? ''}`,
 					line: null,
 					orderId: null,

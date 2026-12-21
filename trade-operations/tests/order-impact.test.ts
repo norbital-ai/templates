@@ -38,7 +38,9 @@ const longWay = (
 ) =>
 	stockAvailability(committed, when).products.flatMap((product) => {
 		const basis = { today: when.today, ...product.parts };
-		const others = product.parts.lines.filter((line) => line.orderId !== order);
+		const others = product.parts.lines.filter(
+			(line) => line.kind !== 'order' || line.orderId !== order
+		);
 		if (others.length === product.parts.lines.length) return [];
 		return impact(project({ ...basis, lines: others }), project(basis))
 			.filter(({ worse }) => worse)
@@ -307,6 +309,26 @@ test.live('an order waiting for approval has the impact it keeps once it is appr
 		yield* manager.approvals.decide(waiting.request_id, { decision: 'approve' });
 		expect(told(orderImpactOf(yield* book(manager), now, at(t)))).toEqual(before);
 		expect(later).toBeTruthy();
+	})
+);
+
+test.live('a line with no date yet is counted on no day: it makes nobody short, and says why', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace();
+		const as = yield* seller(t);
+		yield* stock(t, '100');
+		yield* place(as, '70', addDays(TODAY, 9));
+		const written = (date: PlainDate | null): OrderNow => ({
+			order: null,
+			written: { warehouse: WEST, lines: [{ id: null, product: PRODUCT, open: '60', date }] }
+		});
+		const undated = orderImpactOf(yield* book(as), written(null), at(t));
+		expect(undated.affected).toEqual([]);
+		expect([...undated.uncounted]).toEqual(['no_date']);
+		// once it has one, it counts there
+		const dated = orderImpactOf(yield* book(as), written(addDays(TODAY, 3)), at(t));
+		expect(dated.affected.map(({ part }) => part)).toEqual(['own', 'short']);
+		expect(dated.uncounted.size).toBe(0);
 	})
 );
 

@@ -11,6 +11,7 @@ import {
 	toBuyBy,
 	type Answer,
 	type OpenLine,
+	type OrderLine,
 	type Projection
 } from '../src/lib/projection.js';
 import { addDays, formatQty } from '../src/lib/quantities.js';
@@ -23,8 +24,9 @@ const line = (
 	orderNumber: string,
 	openQty: string,
 	date: string | null,
-	over: Partial<OpenLine> = {}
-): OpenLine => ({
+	over: Partial<OrderLine> = {}
+): OrderLine => ({
+	kind: 'order',
 	lineId: orderNumber,
 	line: null,
 	orderId: null,
@@ -44,6 +46,9 @@ const line = (
 	held: false,
 	...over
 });
+/** An order line by its number; the lines of others by how many they are. */
+const nameOf = (line: OpenLine) =>
+	line.kind === 'order' ? line.orderNumber : `others ${line.lines}`;
 const purchase = (orderNumber: string, openQty: string, date: string | null, over = {}) =>
 	line(orderNumber, openQty, date, { direction: 'purchasing', regionKey: null, ...over });
 const N = line('N', '30', '2027-01-06');
@@ -71,15 +76,11 @@ const said = (answer: Answer) =>
 		: answer.kind === 'ok'
 			? answer.on === 'stock'
 				? 'ok stock'
-				: `ok ${answer.purchase}`
+				: `ok ${answer.purchase ?? `a purchase due ${answer.due}`}`
 			: answer.kind;
 /** Each delivery as the list walks it: what is left after it, and its answer. */
 const told = ({ deliveries }: Projection) =>
-	deliveries.map(({ line: { orderNumber }, left, answer }) => [
-		orderNumber,
-		left && formatQty(left),
-		said(answer)
-	]);
+	deliveries.map(({ line, left, answer }) => [nameOf(line), left && formatQty(left), said(answer)]);
 const region = (projection: Projection, key: string) => {
 	const found = projection.regions.find((count) => count.regionKey === key);
 	return (
@@ -181,7 +182,7 @@ test('a sale or a purchase dated before today is not counted, nor is what it had
 	expect(projection).toMatchObject({ known: true });
 	expect(told(projection)).toEqual(told(projected([N, P])));
 	expect(region(projection, SHANGHAI)).toEqual(region(projected([N, P]), SHANGHAI));
-	expect(projection.uncounted.map(({ line: { orderNumber }, why }) => [orderNumber, why])).toEqual([
+	expect(projection.uncounted.map(({ line, why }) => [nameOf(line), why])).toEqual([
 		['old', 'passed'],
 		['old PO', 'passed'],
 		['odd', 'passed']
@@ -202,12 +203,12 @@ test('a new delivery moves only the rows after it, and the impact lists exactly 
 		['L', '-50', 'short 50 until 2027-01-25'],
 		['Q', '20', 'ok PO 114']
 	]);
-	expect(
-		impact(without, withP).map(({ becomes, worse }) => [becomes.line.orderNumber, worse])
-	).toEqual([
-		['L', true],
-		['Q', false]
-	]);
+	expect(impact(without, withP).map(({ becomes, worse }) => [nameOf(becomes.line), worse])).toEqual(
+		[
+			['L', true],
+			['Q', false]
+		]
+	);
 	// a later date, less quantity, or a release makes nobody short
 	expect(impact(withP, without).some(({ worse }) => worse)).toBe(false);
 });
@@ -248,14 +249,16 @@ test('answers are for the product over all regions, and what can be reserved is 
 });
 
 test('a row that cannot be placed is counted the cautious way, with its flag', () => {
-	// no date: counted today, first in the list, and what it reserved counts for nothing
+	// no date: counted on no day, today included, and what it reserved counts for nothing; it is listed until it has one
 	const undated = projected([line('X', '30', null, { reserved: '30' }), P]);
-	expect(told(undated)).toEqual([
-		['X', '70', 'ok stock'],
-		['P', '10', 'ok stock']
-	]);
-	expect(undated.deliveries[0]).toMatchObject({ day: TODAY, flags: ['no_date'] });
-	expect(region(undated, SHANGHAI)).toMatchObject({ reserved: '0', due: '30' });
+	expect(told(undated)).toEqual([['P', '40', 'ok stock']]);
+	expect(undated.uncounted.map(({ line, why }) => [nameOf(line), why])).toEqual([['X', 'no_date']]);
+	expect(region(undated, SHANGHAI)).toEqual({
+		stock: '100',
+		reserved: '0',
+		due: '0',
+		available: '100'
+	});
 
 	// no warehouse: counted, it reserves nothing, and while it is due today it is due in every region
 	const unplaced = projected(
@@ -277,7 +280,7 @@ test('supply in doubt is not counted: a purchase with no date, and one not yet i
 	const wanting = [line('X', '120', '2027-01-30')];
 	const undated = projected([...wanting, purchase('PO 1', '50', null)]);
 	expect(told(undated)).toEqual([['X', '-20', 'short 20 until never']]);
-	expect(undated.uncounted.map(({ line: { orderNumber }, why }) => [orderNumber, why])).toEqual([
+	expect(undated.uncounted.map(({ line, why }) => [nameOf(line), why])).toEqual([
 		['PO 1', 'no_date']
 	]);
 

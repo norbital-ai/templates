@@ -8,6 +8,7 @@ import {
 	localContacts,
 	ownProfile,
 	ownSales,
+	flowing,
 	pureLinkUpdate,
 	releaseOnly,
 	review,
@@ -16,6 +17,8 @@ import {
 	scopedOrders
 } from '../../lib/order-review.js';
 const own = { order: { is: ownOrder } } as const;
+/** The open lines of their own orders, which the stock pages read in full; everyone else's only in sums (`flow`). */
+const scheduled = { where: { order: { is: { ...ownOrder, active: { eq: true } } } } } as const;
 /** A change to the lines or batches of an own order, which a commercial manager agrees to first. */
 const reviewed = {
 	where: own,
@@ -122,19 +125,13 @@ export default policy({
 			}
 		},
 		order_groups: {
-			outputs: {
-				default: { where: own, history: true },
-				schedule: { where: { order: { is: { active: { eq: true } } } } }
-			},
+			outputs: { default: { where: own, history: true }, schedule: scheduled },
 			create: reviewed,
 			update: reviewed,
 			delete: reviewed
 		},
 		order_lines: {
-			outputs: {
-				default: { where: own, history: true },
-				schedule: { where: { order: { is: { active: { eq: true } } } } }
-			},
+			outputs: { default: { where: own, history: true }, schedule: scheduled, flow: flowing },
 			// Any line addition, edit or deletion on an existing SO requires manager approval.
 			create: reviewed,
 			update: {

@@ -2,8 +2,10 @@
 	// The projection as a plan: every product on one board of days, past and ahead, with what might fail marked on it.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { PlainDate } from '@norbital-ai/fuselage';
-	import { pastLinesFor, stockReadFor } from '../../../lib/cover.js';
+	import { pastLinesFor, pastOthersFor, stockReadFor } from '../../../lib/cover.js';
+	import type { Showing } from '../../../lib/delivery-board.js';
 	import { risksOf, type Risk } from '../../../lib/delivery-risks.js';
+	import { pastOthersOf } from '../../../lib/past-orders.js';
 	import {
 		freshAt,
 		stockProjection,
@@ -27,12 +29,22 @@
 	const pastRead = $derived(
 		from < day.today ? pastLinesFor(ctx, day.today, { from, until: day.today }) : null
 	);
+	// of the orders the reader may not open, the past days hold only how many and how much
+	const pastSums = $derived(
+		from < day.today ? pastOthersFor(ctx, day.today, { from, until: day.today }) : null
+	);
 	const past = $derived(pastRead?.current?.order_lines.rows ?? []);
+	const pastOthers = $derived(
+		pastRead?.current && pastSums?.current
+			? pastOthersOf(pastSums.current.order_lines.rows, past, day.today)
+			: []
+	);
 	const supply = $derived(
 		read.current
-			? stockProjection(read.current, {
+			? stockProjection(read.current.answer, {
 					today: day.today,
-					also: new Set(past.map(({ product }) => product))
+					also: new Set([...past, ...pastOthers].map(({ product }) => product)),
+					others: read.current.others.rows
 				})
 			: null
 	);
@@ -54,7 +66,7 @@
 	type Opened = {
 		readonly product: string;
 		readonly on: 'overview' | 'movements';
-		readonly day: string | null;
+		readonly showing: Showing;
 	};
 	let opened = $state.raw<Opened | null>(null);
 	// the minute only says whether a product's stock is still fresh to reserve from, in its sheet
@@ -70,14 +82,15 @@
 	{ctx}
 	products={supply?.products ?? null}
 	{past}
+	{pastOthers}
 	{risks}
 	{mine}
 	{linked}
 	bind:turned
 	{failure}
 	on_open={(next) => {
-		// a product opens on all its orders, the late ones first; a day on the orders of that day
-		opened = { product: next.product, on: 'movements', day: next.day };
+		// a product opens on all its orders, those not counted first; a day on the orders of that day
+		opened = { product: next.product, on: 'movements', showing: next.showing };
 	}}
 />
 <!-- it keeps the product it was given while it closes, so a read that drops the product takes only the sheet -->
@@ -87,7 +100,7 @@
 			{ctx}
 			{product}
 			opens_on={opened?.on ?? 'overview'}
-			on_day={opened?.day ?? null}
+			showing={opened?.showing ?? { kind: 'all' }}
 			on_close={() => {
 				opened = null;
 			}}

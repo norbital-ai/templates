@@ -9,7 +9,7 @@ import {
 	type StoredRow,
 	type SyncCtx
 } from '@norbital-ai/fuselage';
-import { stepRange } from '../../lib/order-period.js';
+import { stepRange } from '../../lib/period.js';
 import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';
 import { bills, directionsOf, type Direction } from './bills.js';
 import { kingdeeWriteAccount } from './configuration.js';

@@ -160,13 +160,18 @@ layer(shared(), { excludeTestServices: true })('stock availability and lot costs
 				expect(named('East Region')).toMatchObject({ stock: '100', available: null });
 				expect(named('WEST-ONLY')).toMatchObject({ stock: '0', available: null });
 				expect(
-					product?.projection.deliveries.map(({ line, answer }) => [line.orderNumber, answer.kind])
+					product?.projection.deliveries.map(({ line, answer }) => [
+						line.kind === 'order' ? line.orderNumber : 'others',
+						answer.kind
+					])
 				).toEqual([
 					['SEORD0001', 'unknown'],
 					['SEORD0002', 'unknown']
 				]);
 				// the purchase Kingdee holds is read, and counted once the product can be told
-				expect(product?.parts.lines.map(({ orderNumber }) => orderNumber)).toContain('POORD0001');
+				expect(
+					product?.parts.lines.map((line) => (line.kind === 'order' ? line.orderNumber : 'others'))
+				).toContain('POORD0001');
 			})
 	);
 

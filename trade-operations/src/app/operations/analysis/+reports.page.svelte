@@ -5,7 +5,7 @@
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
-	import { steps } from '../../../lib/order-period.js';
+	import { periodSteps } from '../../../lib/period.js';
 	import { tradeBases } from '../../../lib/reports/trade.js';
 	import TradeReport from './trade-report.svelte';
 	import { basesFor, buysOnly, type TradePeriod } from './trade-period.js';
@@ -24,7 +24,7 @@
 	// both sides are read for one period: this month, as orders were written, unless a link names another
 	let period = $state.raw<TradePeriod>({
 		basis: tradeBases.find((name) => name === linked.get('basis')) ?? 'order',
-		step: steps.find((name) => name === linked.get('step')) ?? 'month',
+		step: periodSteps.find((name) => name === linked.get('step')) ?? 'month',
 		on: parseOptDate(linked.get('on'))
 	});
 	let as_of = $state<PlainDate>(parseOptDate(linked.get('as_of')) ?? day.today);

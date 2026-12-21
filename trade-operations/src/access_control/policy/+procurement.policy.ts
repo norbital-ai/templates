@@ -1,5 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
+	flowing,
 	localContacts,
 	ownProfile,
 	purchasing,
@@ -9,6 +10,10 @@ import {
 } from '../../lib/order-review.js';
 
 const own = { order: { is: { direction: { eq: 'purchasing' } } } } as const;
+/** The open lines of purchase orders, which the stock pages read in full; the sales orders only in sums (`flow`). */
+const scheduled = {
+	where: { order: { is: { direction: { eq: 'purchasing' }, active: { eq: true } } } }
+} as const;
 /** A change to the lines or batches of a purchase order, which a commercial manager agrees to first. */
 const reviewed = {
 	where: own,
@@ -19,10 +24,7 @@ const reviewed = {
 } as const;
 /** A purchase order's batches and lines alike. */
 const batched = {
-	outputs: {
-		default: { where: own, history: true },
-		schedule: { where: { order: { is: { active: { eq: true } } } } }
-	},
+	outputs: { default: { where: own, history: true }, schedule: scheduled },
 	create: reviewed,
 	update: reviewed,
 	delete: reviewed
@@ -75,7 +77,7 @@ export default policy({
 			}
 		},
 		order_groups: batched,
-		order_lines: batched,
+		order_lines: { ...batched, outputs: { ...batched.outputs, flow: flowing } },
 		order_files: {
 			read: { where: own, history: true },
 			create: { where: own, refuse: 'errors.purchasing_scope' }

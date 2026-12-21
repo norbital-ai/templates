@@ -6,8 +6,9 @@
 <script lang="ts">
 	// The delivery plan on one board: a row for each product, a column for each day, and the same cell everywhere: the
 	// balance the day leaves, and beneath it the day's orders and how the day changed the balance, so a row adds up from
-	// left to right. What is at risk is marked on the day it is at risk. A cell opens the day's orders. Every day shown is
-	// drawn, and the days fill the width whole, so scrolling sideways changes nothing on the page.
+	// left to right. What is at risk is marked on the day it is at risk. A cell opens the day's orders. Orders with no date
+	// are on no day: the product counts them apart and opens them. Every day shown is drawn, and the days fill the width
+	// whole, so scrolling sideways changes nothing on the page.
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -29,12 +30,19 @@
 		boardDays,
 		rowDays,
 		sumDay,
+		type BoardItem,
 		type Books,
 		type DaySum,
-		type ItemState
+		type ItemState,
+		type Showing
 	} from '../../../lib/delivery-board.js';
 	import type { Risk } from '../../../lib/delivery-risks.js';
-	import { knownThrough, plannedOn, type PastLine } from '../../../lib/past-orders.js';
+	import {
+		knownThrough,
+		plannedOn,
+		type PastLine,
+		type PastOthers
+	} from '../../../lib/past-orders.js';
 	import { BOOK_DAYS } from '../../../lib/projection.js';
 	import { addDays } from '../../../lib/quantities.js';
 	import type { ProjectedStock } from '../../../lib/stock-availability.js';
@@ -45,6 +53,7 @@
 		ctx,
 		products,
 		past,
+		pastOthers,
 		risks,
 		mine,
 		linked,
@@ -55,8 +64,9 @@
 		ctx: PageContext;
 		/** `null` while they are read. */
 		products: readonly ProjectedStock[] | null;
-		/** The lines planned on the past days shown. */
+		/** The lines planned on the past days shown: those the reader may open, and the others by how many. */
 		past: readonly PastLine[];
+		pastOthers: readonly PastOthers[];
 		/** Everything that might fail. */
 		risks: readonly Risk<ProjectedStock>[];
 		/** Whether a risk is the reader's to put right. */
@@ -66,8 +76,8 @@
 		/** The first day the reader turned to; `null` starts where `PAST_DAYS` before today does. */
 		turned: PlainDate | null;
 		failure: string | null;
-		/** A product's day, or with none the product itself. */
-		on_open: (opened: { readonly product: string; readonly day: string | null }) => void;
+		/** A product, with all its orders, one day's, or those with no date. */
+		on_open: (opened: { readonly product: string; readonly showing: Showing }) => void;
 	} = $props();
 
 	const LONGEST = 92;
@@ -128,6 +138,12 @@
 			(line): string => line.product
 		)
 	);
+	const pastOthersOf = $derived(
+		Map.groupBy(
+			pastOthers.filter(({ day: on }) => on >= from),
+			({ product }): string => product
+		)
+	);
 	const riskOf = $derived(new Map(risks.map((risk) => [risk.$id, risk])));
 	/** The rows with something at risk that is the reader's to put right; a row no product is known for goes by its name. */
 	const owed = $derived(
@@ -161,30 +177,35 @@
 			under: '',
 			held: null,
 			books: null,
+			undated: 0,
 			urgency: urgency(null, new Map([[day.today, rows]])),
 			days: new Map([
 				[
 					day.today,
-					rows.map(({ $id, name: orderNumber }) => ({
+					rows.map(({ $id, name }): BoardItem => ({
 						id: $id,
-						orderNumber,
-						orderId: null,
-						side: 'out' as const,
+						of: { kind: 'order', id: null, number: name },
+						side: 'out',
 						quantity: null,
-						state: 'incomplete' as const
+						state: 'incomplete'
 					}))
 				]
 			])
 		})),
 		...(products ?? []).flatMap((product) => {
-			const days = boardDays(
+			const { days, undated } = boardDays(
 				product.projection,
-				pastOf.get(product.$id) ?? [],
+				{
+					lines: pastOf.get(product.$id) ?? [],
+					others: pastOthersOf.get(product.$id) ?? [],
+					// a day before today that is shown is read; one turned to ahead leaves none to read
+					from: from < day.today ? from : day.today
+				},
 				riskOf,
 				product.parts.unit,
 				day.today
 			);
-			return days.size === 0
+			return days.size === 0 && undated.length === 0
 				? []
 				: [
 						{
@@ -203,6 +224,8 @@
 							].join(' · '),
 							held: product,
 							books: booksOf(product),
+							// how many orders have no date: amber, as a detail is missing
+							undated: sumDay(undated)?.orders ?? 0,
 							urgency: urgency(product.short_from, days),
 							days
 						}
@@ -333,7 +356,7 @@
 		].join(' · ');
 	/** A day opens that product on that day, orders or none; the product column opens all of it. */
 	const open = (row: Row, date: PlainDate) => {
-		on_open({ product: row.id, day: date });
+		on_open({ product: row.id, showing: { kind: 'day', day: date } });
 	};
 
 	function exportDays() {
@@ -555,17 +578,47 @@
 								scope="row"
 								class="sticky left-0 z-10 border-r border-b bg-card p-0 text-left font-normal"
 							>
-								<button
-									type="button"
-									class="block size-full px-3 text-left enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-									disabled={row.held === null}
-									onclick={() => on_open({ product: row.id, day: null })}
-								>
-									<span class="block truncate text-sm" title={row.product}>{row.product}</span>
-									<span class="block truncate text-micro text-muted-foreground tabular-nums">
-										{row.under}
+								<!-- the product opens all its orders, from the whole cell; the orders with no date, at the end of its second
+								line, open apart -->
+								<div class="flex flex-col px-3">
+									<button
+										type="button"
+										class="absolute inset-0 enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+										aria-label={[row.product, row.under].join(' · ')}
+										title={row.product}
+										disabled={row.held === null}
+										onclick={() => on_open({ product: row.id, showing: { kind: 'all' } })}
+									></button>
+									<span class="pointer-events-none relative truncate text-sm" aria-hidden="true">
+										{row.product}
 									</span>
-								</button>
+									<!-- the line keeps its place in every row; both lines end where the day cells' lines do -->
+									<span
+										class="pointer-events-none relative flex h-3.5 items-center gap-1.5 text-micro"
+									>
+										<span
+											class="min-w-0 truncate text-muted-foreground tabular-nums"
+											aria-hidden="true"
+										>
+											{row.under}
+										</span>
+										{#if row.undated > 0}
+											{@const words = ctx.t('plan.board.undated_title', { count: row.undated })}
+											<button
+												type="button"
+												class={cn(
+													'pointer-events-auto relative ms-auto shrink-0 tabular-nums after:absolute after:-inset-x-1.5 after:-inset-y-2.5 focus-visible:outline-2 focus-visible:outline-ring',
+													tones.incomplete
+												)}
+												aria-label={words}
+												title={words}
+												onclick={() => on_open({ product: row.id, showing: { kind: 'undated' } })}
+											>
+												{ctx.t('plan.board.undated', { count: row.undated })}
+											</button>
+										{/if}
+									</span>
+								</div>
 							</th>
 							{#each dates as date (date)}{@render dayCell(row, date)}{/each}
 						</tr>

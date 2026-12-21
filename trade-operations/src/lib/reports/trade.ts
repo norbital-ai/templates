@@ -10,7 +10,7 @@ import type {
 } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { PeriodStep } from '../order-period.js';
+import type { Period } from '../period.js';
 import { currencyDigits, fixedDecimal } from '../purchase-listing.js';
 import { displayUnit, qtyToDisplay } from '../unit-display.js';
 import type { ReportReader } from './reader.js';
@@ -21,7 +21,9 @@ export type TradeDirection = Row<'orders'>['direction'];
 export const tradeBases = ['order', 'delivery', 'invoice'] as const;
 export type TradeBasis = (typeof tradeBases)[number];
 export type TradeRange = { readonly from: PlainDate; readonly to: PlainDate };
-export type TradeScope = TradeRange & {
+/** The days counted, both ends with them, or every day. */
+export type TradeDays = TradeRange | { readonly from: null; readonly to: null };
+export type TradeScope = TradeDays & {
 	readonly direction: TradeDirection;
 	readonly basis: TradeBasis;
 	/** Only the related parties, or all but them; `null` is everyone. */
@@ -37,14 +39,14 @@ export const ordersWhere = (scope: TradeScope) => ({
 	direction: { eq: scope.direction },
 	linked: { eq: true },
 	voided: { eq: false },
-	ordered_on: { gte: scope.from, lte: scope.to },
+	...(scope.from === null ? {} : { ordered_on: { gte: scope.from, lte: scope.to } }),
 	...partiesWhere(scope)
 });
 /** The delivery or invoice lines of a period. */
 export const linesWhere = (scope: TradeScope) => ({
 	direction: { eq: scope.direction },
 	kind: { eq: scope.basis === 'invoice' ? ('invoice' as const) : ('delivery' as const) },
-	dated_on: { gte: scope.from, lte: scope.to },
+	...(scope.from === null ? {} : { dated_on: { gte: scope.from, lte: scope.to } }),
 	...partiesWhere(scope)
 });
 
@@ -195,16 +197,30 @@ const ofOrders = {
 			);
 		}
 	),
+	// every day is counted by month: by the day, years of it would run past what one read answers
 	date: question(
 		(scope) => ({
 			orders: {
 				where: ordersWhere(scope),
-				aggregate: { by: [{ day: 'ordered_on' }, 'currency'] }
+				aggregate: {
+					by: [
+						scope.from === null
+							? ({ month: 'ordered_on' } as const)
+							: ({ day: 'ordered_on' } as const),
+						'currency'
+					]
+				}
 			},
 			order_lines: {
 				where: within(scope),
 				aggregate: {
-					by: [{ day: 'order.ordered_on' }, 'currency', 'unit'],
+					by: [
+						scope.from === null
+							? ({ month: 'order.ordered_on' } as const)
+							: ({ day: 'order.ordered_on' } as const),
+						'currency',
+						'unit'
+					],
 					sum: ['quantity', 'net']
 				}
 			}
@@ -277,7 +293,14 @@ const ofLines = {
 		(scope) => ({
 			trade_lines: {
 				where: linesWhere(scope),
-				aggregate: { by: [{ day: 'dated_on' }, ...perLine.by], sum: money, max: perLine.max }
+				aggregate: {
+					by: [
+						scope.from === null ? ({ month: 'dated_on' } as const) : ({ day: 'dated_on' } as const),
+						...perLine.by
+					],
+					sum: money,
+					max: perLine.max
+				}
 			}
 		}),
 		({ trade_lines }) =>
@@ -389,11 +412,13 @@ export const tradeTotals = (days: readonly TradeGroup[], locale: string) =>
 		})
 		.toSorted((a, b) => BigDecimal.Order(decimal(b.net), decimal(a.net)));
 
-/** The rows as a page shows them: days of a year by month, in the unit people read, with each one's share of the net. */
+/** Over a year or every day, the dates go by month. */
+export const byMonth = (step: Period['step']) => step === 'year' || step === 'all';
+/** The rows as a page shows them: dates by month where they go so, in the unit people read, with each one's share. */
 export const shownGroups = (
 	rows: readonly TradeGroup[],
 	by: TradeBy,
-	step: PeriodStep,
+	step: Period['step'],
 	locale: string
 ) => {
 	const whole = new Map(
@@ -403,7 +428,7 @@ export const shownGroups = (
 		])
 	);
 	const named = rows.map((row) =>
-		by === 'date' && step === 'year'
+		by === 'date' && byMonth(step)
 			? { ...row, key: `${row.key.slice(0, 7)}-01`, name: `${row.key.slice(0, 7)}-01` }
 			: row
 	);

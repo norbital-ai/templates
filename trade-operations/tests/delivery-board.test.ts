@@ -12,8 +12,8 @@ import {
 	type Books
 } from '../src/lib/delivery-board.js';
 import { risksOf } from '../src/lib/delivery-risks.js';
-import type { PastLine } from '../src/lib/past-orders.js';
-import { project, type OpenLine } from '../src/lib/projection.js';
+import type { PastLine, PastOthers } from '../src/lib/past-orders.js';
+import { project, type OpenLine, type OrderLine } from '../src/lib/projection.js';
 import { addDays, formatQty } from '../src/lib/quantities.js';
 import { fixtureId } from './test-runtime.js';
 
@@ -23,8 +23,9 @@ const open = (
 	direction: OpenLine['direction'],
 	openQty: string,
 	date: string | null,
-	over: Partial<OpenLine> = {}
-): OpenLine => ({
+	over: Partial<OrderLine> = {}
+): OrderLine => ({
+	kind: 'order',
 	lineId: orderNumber,
 	line: null,
 	orderId: null,
@@ -67,10 +68,11 @@ const past = (
 	group: null,
 	...over
 });
+const nameOf = ({ of }: BoardItem) => (of.kind === 'order' ? of.number : `others×${of.lines}`);
 const told = (items: readonly BoardItem[] = []) =>
 	items.map(
-		({ orderNumber, side, quantity, state }) =>
-			`${orderNumber} ${side === 'out' ? '-' : '+'}${quantity ? formatQty(quantity) : '?'} ${state}`
+		(item) =>
+			`${nameOf(item)} ${item.side === 'out' ? '-' : '+'}${item.quantity ? formatQty(item.quantity) : '?'} ${item.state}`
 	);
 
 const lines = [
@@ -94,19 +96,23 @@ const risks = new Map(
 		unplaced: []
 	}).map((risk) => [risk.$id, risk])
 );
-const days = boardDays(
+const { days, undated } = boardDays(
 	projection,
-	[
-		past('done', 'sales', '2027-01-04', '30', { shipped_quantity: '30' }),
-		past('late', 'sales', '2027-01-04', '7'),
-		past('came', 'purchasing', '2027-01-05', '20', { shipped_quantity: '20' }),
-		// a batch's own day, not its order's; closed is not done: 5 of the 9 never left
-		past('dropped', 'sales', '2027-01-01', '9', {
-			group: { estimated_delivery_date: PlainDate.unsafe('2027-01-05') },
-			shipped_quantity: '4',
-			line_closed: true
-		})
-	],
+	{
+		from: PlainDate.unsafe('2027-01-01'),
+		others: [],
+		lines: [
+			past('done', 'sales', '2027-01-04', '30', { shipped_quantity: '30' }),
+			past('late', 'sales', '2027-01-04', '7'),
+			past('came', 'purchasing', '2027-01-05', '20', { shipped_quantity: '20' }),
+			// a batch's own day, not its order's; closed is not done: 5 of the 9 never left
+			past('dropped', 'sales', '2027-01-01', '9', {
+				group: { estimated_delivery_date: PlainDate.unsafe('2027-01-05') },
+				shipped_quantity: '4',
+				line_closed: true
+			})
+		]
+	},
 	risks,
 	'kg',
 	TODAY
@@ -120,18 +126,20 @@ test('every order stands on its own day, past or ahead, with what came of it or 
 		['2027-01-02', ['bought-late +9 late']],
 		['2027-01-04', ['done -30 done', 'late -7 late']],
 		['2027-01-05', ['came +20 done', 'dropped -9 closed']],
-		// only an order that names no day counts today
-		['2027-01-06', ['undated -5 incomplete']],
 		// a delivery takes from the balance on its day only what was not reserved for it
 		['2027-01-20', ['kept -0 planned', 'too-much -500 short', 'bought +150 planned']],
 		['2027-01-21', ['waiting -1 short']]
 	]);
-	// every open order once, on its own day, and marked wherever it is at risk
+	// an order that names no day is on none: the product holds it apart
+	expect(told(undated)).toEqual(['undated -5 incomplete']);
+	// every open order once, on its own day or apart, and marked wherever it is at risk
 	const open = new Set(lines.map(({ lineId }) => lineId));
-	const shown = [...days].flatMap(([, items]) => items.filter(({ id }) => open.has(id)));
-	expect(shown.map(({ orderNumber }) => orderNumber).sort()).toEqual([...open].sort());
+	const shown = [...[...days].flatMap(([, items]) => items), ...undated].filter(({ id }) =>
+		open.has(id)
+	);
+	expect(shown.map(nameOf).sort()).toEqual([...open].sort());
 	for (const item of shown)
-		expect(item.state === 'planned', item.orderNumber).toBe(!risks.has(item.id));
+		expect(item.state === 'planned', nameOf(item)).toBe(!risks.has(item.id));
 });
 
 test('a day sums to its orders and how the worst of them stands', () => {
@@ -146,6 +154,69 @@ test('a day sums to its orders and how the worst of them stands', () => {
 	// one order with the product on two lines is one order
 	const [line] = days.get(PlainDate.unsafe('2027-01-21')) ?? [];
 	expect(line && sumDay([line, { ...line, id: 'second' }])).toMatchObject({ orders: 1 });
+});
+
+test('the orders of others count on their days by how many they are, and are never named', () => {
+	const theirs = (lineId: string, openQty: string, date: string | null): OpenLine => ({
+		kind: 'others',
+		lineId,
+		lines: 2,
+		direction: 'sales',
+		linked: true,
+		date: date === null ? null : PlainDate.unsafe(date),
+		openQty,
+		reserved: '0',
+		unit: 'kg',
+		createdAt: '2027-01-05T00:00:00Z',
+		regionKey: 'group:SH',
+		unaudited: false,
+		held: false
+	});
+	const counted = project({
+		today: TODAY,
+		stock: new Map([['group:SH', BigDecimal.fromStringUnsafe('100')]]),
+		unit: 'kg',
+		lines: [
+			...lines,
+			theirs('others:ahead', '40', '2027-01-20'),
+			theirs('others:undated', '3', null),
+			theirs('others:passed', '8', '2027-01-04'),
+			theirs('others:older', '6', '2027-01-02')
+		]
+	});
+	const their: PastOthers = {
+		id: 'others:past',
+		product: fixtureId('products', 'resin'),
+		direction: 'sales',
+		day: PlainDate.unsafe('2027-01-04'),
+		unit: 'kg',
+		lines: 3,
+		quantity: BigDecimal.fromStringUnsafe('12'),
+		shipped: BigDecimal.fromStringUnsafe('4'),
+		outcome: 'part'
+	};
+	const board = boardDays(
+		counted,
+		{
+			lines: [past('late', 'sales', '2027-01-04', '7')],
+			others: [their],
+			from: PlainDate.unsafe('2027-01-03')
+		},
+		new Map(),
+		'kg',
+		TODAY
+	);
+	const day = (on: string) => board.days.get(PlainDate.unsafe(on)) ?? [];
+	// ahead they take their goods on their day, as anyone's do
+	expect(told(day('2027-01-20'))).toContain('others×2 -40 planned');
+	expect(sumDay(day('2027-01-20'))?.orders).toBe(5);
+	// a past day read tells them as the books do; what passed open is told there, not twice, and before it on its day
+	expect(told(day('2027-01-04'))).toEqual(['late -7 late', 'others×3 -12 late']);
+	expect(told(day('2027-01-02'))).toEqual(['bought-late +9 planned', 'others×2 -6 planned']);
+	expect(sumDay(day('2027-01-04'))?.orders).toBe(4);
+	// with no date they are on no day, apart with the rest
+	expect(told(board.undated)).toEqual(['undated -5 planned', 'others×2 -3 planned']);
+	expect(sumDay(board.undated)?.orders).toBe(3);
 });
 
 const closing = (on_date: string, closing_on_hand: string) => ({
@@ -204,13 +275,13 @@ test("a day's figures add up: today sets aside what is reserved, and what left s
 	const today = dayFigures(books, TODAY, TODAY);
 	expect(today.kind).toBe('today');
 	if (today.kind !== 'today') return;
-	// yesterday ended with 140; 40 left since, the undated 5 go today, and 60 are kept for the 20th
+	// yesterday ended with 140; 40 left since, and 60 are kept for the 20th; the undated 5 go on no day
 	expect([today.before, today.reserved, today.out, today.in, today.after].map(shown)).toEqual([
 		'140',
 		'60',
-		'45',
+		'40',
 		'0',
-		'35'
+		'40'
 	]);
 	const past = dayFigures(books, TODAY, PlainDate.unsafe('2027-01-04'));
 	expect(past.kind === 'past' && [past.before, past.change, past.after].map(shown)).toEqual([
@@ -221,7 +292,33 @@ test("a day's figures add up: today sets aside what is reserved, and what left s
 	const ahead = dayFigures(books, TODAY, PlainDate.unsafe('2027-01-20'));
 	expect(
 		ahead.kind === 'ahead' && [ahead.before, ahead.out, ahead.in, ahead.after].map(shown)
-	).toEqual(['35', '500', '150', '-315']);
+	).toEqual(['40', '500', '150', '-310']);
+});
+
+test('an order with no date changes no day: not today, not ahead, and not what can be reserved', () => {
+	const without = project({
+		today: TODAY,
+		stock: new Map([['group:SH', BigDecimal.fromStringUnsafe('100')]]),
+		unit: 'kg',
+		lines: lines.filter(({ date }) => date !== null)
+	});
+	const span = Array.from({ length: 24 }, (_, index) =>
+		addDays(PlainDate.unsafe('2027-01-02'), index)
+	);
+	const row = (projection: typeof without) =>
+		rowDays({ ...books, projection }, TODAY, span).map(({ balance, change }) => [
+			shown(balance),
+			shown(change)
+		]);
+	expect(row(projection)).toEqual(row(without));
+	const available = ({ regions }: typeof without) =>
+		regions.map((region) => [region.regionKey, shown(region.due), shown(region.available)]);
+	expect(available(projection)).toEqual(available(without));
+	// it is the product's, apart, as one order with a detail missing
+	expect(sumDay(undated)).toEqual({ orders: 1, state: 'incomplete' });
+	expect(
+		sumDay(boardDays(without, { lines: [], others: [], from: TODAY }, risks, 'kg', TODAY).undated)
+	).toBeNull();
 });
 
 test('a kept day with no record held nothing; before the books were kept nothing is known', () => {

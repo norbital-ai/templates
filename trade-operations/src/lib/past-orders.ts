@@ -1,6 +1,6 @@
 // The days that have passed: what was planned on them and what came of it, and up to which of them the stock is known. It
 // is read from what Kingdee posted, never foreseen.
-import { PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
+import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime, Duration, Option } from 'effect';
 import { deliveryState } from './delivery-state.js';
 import { addDays } from './quantities.js';
@@ -46,6 +46,32 @@ export const pastLinesRead = (
 		order_by: [{ created_at: 'asc' }],
 		limit: 10_000
 	}) as const;
+/**
+ * The same lines in sums alone (`flow`): how many alike, of how much, and how each stood. It is all a reader is told of
+ * the lines whose orders they may not open, and it holds their own too, which `pastOthersOf` takes back out.
+ */
+export const pastOthersRead = (...asked: Parameters<typeof pastLinesRead>) =>
+	({
+		order_lines: {
+			output: 'flow',
+			where: pastLinesRead(...asked).where,
+			aggregate: {
+				by: [
+					'product',
+					'unit',
+					'quantity',
+					'shipped_quantity',
+					'line_closed',
+					'order.direction',
+					'order.active',
+					'order.estimated_delivery_date',
+					'group.estimated_delivery_date'
+				]
+			},
+			limit: 10_000
+		}
+	}) as const;
+type PastOthersRow = ReadAnswer<ReturnType<typeof pastOthersRead>>['order_lines']['rows'][number];
 export type PastLine = Pick<
 	Row<'order_lines'>,
 	'id' | 'product' | 'unit' | 'quantity' | 'shipped_quantity' | 'line_closed'
@@ -62,26 +88,128 @@ export const plannedOn = ({ group, order }: Pick<PastLine, 'group' | 'order'>) =
 
 const ZERO = BigDecimal.fromBigInt(0n);
 export type Outcome = 'fulfilled' | 'part' | 'none' | 'closed';
-/** Fulfilled once all of it has moved; a line or an order closed before that wants no more. */
-export const outcomeOf = (
-	line: Pick<PastLine, 'quantity' | 'shipped_quantity' | 'line_closed' | 'group' | 'order'>,
-	today: PlainDate
-): Outcome => {
+type Planned = {
+	readonly quantity: string;
+	readonly shipped_quantity: string | null;
+	readonly line_closed: boolean | null;
+	/** Its order is open still. */
+	readonly active: boolean;
+	readonly date: PlainDate | null;
+};
+const outcome = (line: Planned, today: PlainDate): Outcome => {
 	const shipped = BigDecimal.fromStringUnsafe(line.shipped_quantity ?? '0');
 	const state = deliveryState(
 		{
 			quantity: BigDecimal.fromStringUnsafe(line.quantity),
 			shipped,
 			reserved: ZERO,
-			date: plannedOn(line),
+			date: line.date,
 			held: false,
-			ended: line.line_closed === true || line.order?.active === false
+			ended: line.line_closed === true || !line.active
 		},
 		today
 	);
 	if (state === 'shipped') return 'fulfilled';
 	if (state === 'cancelled') return 'closed';
 	return BigDecimal.isPositive(shipped) ? 'part' : 'none';
+};
+/** Fulfilled once all of it has moved; a line or an order closed before that wants no more. */
+export const outcomeOf = (
+	line: Pick<PastLine, 'quantity' | 'shipped_quantity' | 'line_closed' | 'group' | 'order'>,
+	today: PlainDate
+): Outcome =>
+	outcome({ ...line, active: line.order?.active !== false, date: plannedOn(line) }, today);
+
+/** Lines of orders the reader may not open, alike on a day that has passed: how many, of how much, what came of them. */
+export type PastOthers = {
+	readonly id: string;
+	readonly product: Id<'products'>;
+	readonly direction: 'sales' | 'purchasing';
+	readonly day: PlainDate;
+	readonly unit: string;
+	readonly lines: number;
+	/** Planned, and moved, on all of them together. */
+	readonly quantity: BigDecimal.BigDecimal;
+	readonly shipped: BigDecimal.BigDecimal;
+	readonly outcome: Outcome;
+};
+/**
+ * What the sums (`pastOthersRead`) hold beyond the lines read in full (`pastLinesRead`): the lines of orders the reader
+ * may not open. Two live reads may stand a moment apart, so a bucket the full read already emptied is gone.
+ */
+export const pastOthersOf = (
+	sums: readonly PastOthersRow[],
+	read: readonly PastLine[],
+	today: PlainDate
+): readonly PastOthers[] => {
+	const same = (value: string | null) =>
+		value === null
+			? null
+			: BigDecimal.format(BigDecimal.normalize(BigDecimal.fromStringUnsafe(value)));
+	const bucket = (...key: readonly (string | boolean | null | undefined)[]) =>
+		JSON.stringify(key.map((value) => value ?? null));
+	const rest = new Map(
+		sums.map(({ key, count }) => [
+			bucket(
+				key.product,
+				key.unit,
+				same(key.quantity),
+				same(key.shipped_quantity),
+				key.line_closed,
+				key['order.direction'],
+				key['order.active'],
+				key['order.estimated_delivery_date'],
+				key['group.estimated_delivery_date']
+			),
+			{ key, lines: count }
+		])
+	);
+	for (const line of read) {
+		const at = bucket(
+			line.product,
+			line.unit,
+			same(line.quantity),
+			same(line.shipped_quantity),
+			line.line_closed,
+			line.order?.direction,
+			line.order?.active,
+			line.order?.estimated_delivery_date,
+			line.group?.estimated_delivery_date
+		);
+		const found = rest.get(at);
+		if (!found) continue;
+		if (found.lines <= 1) rest.delete(at);
+		else rest.set(at, { ...found, lines: found.lines - 1 });
+	}
+	return [...rest].flatMap(([id, { key, lines }]) => {
+		const direction = key['order.direction'];
+		const day = key['group.estimated_delivery_date'] ?? key['order.estimated_delivery_date'];
+		if (!direction || !day) return [];
+		const times = BigDecimal.fromBigInt(BigInt(lines));
+		const planned = {
+			quantity: key.quantity,
+			shipped_quantity: key.shipped_quantity,
+			line_closed: key.line_closed,
+			active: key['order.active'] !== false,
+			date: day
+		};
+		return [
+			{
+				id: `others:${id}`,
+				product: key.product,
+				direction,
+				day,
+				unit: key.unit,
+				lines,
+				quantity: BigDecimal.multiply(BigDecimal.fromStringUnsafe(key.quantity), times),
+				shipped: BigDecimal.multiply(
+					BigDecimal.fromStringUnsafe(key.shipped_quantity ?? '0'),
+					times
+				),
+				outcome: outcome(planned, today)
+			}
+		];
+	});
 };
 
 /** The day each line last had goods moved, by the delivery or receipt orders that did it. A return moves nothing. */

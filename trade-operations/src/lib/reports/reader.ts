@@ -13,8 +13,17 @@ export class ReportRowsChanged extends Schema.TaggedError<ReportRowsChanged>()(
 	{}
 ) {}
 
+/** A first page counts its rows; a later one (read `after` a cursor) carries no count. */
+type Counted<A> = Page<A> & { readonly total: number };
+type Answered<A> = Page<A> & { readonly total?: number };
+/** The count a first page always carries: its absence is a broken read contract, not a report's failure. */
+const counted = <A>(first: Answered<A>): Effect.Effect<Counted<A>> =>
+	first.total === undefined
+		? Effect.die(new Error('a first page read without a cursor carries no count'))
+		: Effect.succeed({ ...first, total: first.total });
+
 const collectReportPages = <A extends { readonly id: string }, E>(
-	first: Page<A> & { readonly total: number },
+	first: Counted<A>,
 	read: (after: Cursor) => Effect.Effect<Page<A>, E>
 ) =>
 	Stream.paginate<Cursor | null, A, E>(null, (after) =>
@@ -32,22 +41,26 @@ const collectReportPages = <A extends { readonly id: string }, E>(
 	);
 
 export const reportPages = <A extends { readonly id: string }, E>(
-	first: Page<A> & { readonly total: number },
+	first: Counted<A>,
 	read: (after: Cursor) => Effect.Effect<Page<A>, E>,
-	refetchFirst?: () => Effect.Effect<Page<A> & { readonly total: number }, E>
+	refetchFirst?: () => Effect.Effect<Answered<A>, E>
 ) =>
 	refetchFirst
 		? collectReportPages(first, read).pipe(
 				Effect.catchTag('ReportRowsChanged', () =>
-					refetchFirst().pipe(Effect.flatMap((fresh) => collectReportPages(fresh, read)))
+					refetchFirst().pipe(
+						Effect.flatMap(counted),
+						Effect.flatMap((fresh) => collectReportPages(fresh, read))
+					)
 				)
 			)
 		: collectReportPages(first, read);
 
 export const readAllPages = <A extends { readonly id: string }, E>(
-	read: (after: Cursor | null) => Effect.Effect<Page<A> & { readonly total: number }, E>
+	read: (after: Cursor | null) => Effect.Effect<Answered<A>, E>
 ) =>
 	read(null).pipe(
+		Effect.flatMap(counted),
 		Effect.flatMap((first) =>
 			reportPages(
 				first,
@@ -63,10 +76,7 @@ export type ReportReader<E> = {
 /** Every row that `keys` name, read in batches small enough for one request and each batch whole. */
 export const readNamed = <K, A extends { readonly id: string }, E>(
 	keys: Iterable<K>,
-	read: (
-		batch: readonly K[],
-		page: { readonly after?: Cursor }
-	) => Effect.Effect<Page<A> & { readonly total: number }, E>
+	read: (batch: readonly K[], page: { readonly after?: Cursor }) => Effect.Effect<Answered<A>, E>
 ) =>
 	Effect.forEach(
 		chunked([...new Set(keys)]),

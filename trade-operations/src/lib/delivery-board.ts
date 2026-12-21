@@ -1,11 +1,12 @@
 // The delivery plan as one board: for each product, the balance each day leaves, how it changed that day, and the orders
 // of that day. Every day reads the same way, so a row adds up from left to right: what the day before left, changed by
 // what the day moved, is what the day leaves. Before today the balance and its change are Kingdee's books; from today on
-// they are the projection's, and today also sets aside what is reserved.
+// they are the projection's, and today also sets aside what is reserved. An order with no date is on no day: the
+// product holds it apart, counted nowhere. The orders a reader may not read count all the same, by how many they are.
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import type { Reason, Risk } from './delivery-risks.js';
-import { outcomeOf, plannedOn, type PastLine } from './past-orders.js';
+import { outcomeOf, plannedOn, type PastLine, type PastOthers } from './past-orders.js';
 import {
 	BOOK_DAYS,
 	closingOn,
@@ -30,11 +31,13 @@ export const itemStates = [
 	'done'
 ] as const;
 export type ItemState = (typeof itemStates)[number];
-/** One order line: this product on one order. */
+/** One order line, this product on one order; or the lines of orders the reader may not read, alike. */
 export type BoardItem = {
 	readonly id: string;
-	readonly orderNumber: string;
-	readonly orderId: Id<'orders'> | null;
+	/** Its order, which the reader may read (`id` is `null` for one only Kingdee holds); or how many lines of others. */
+	readonly of:
+		| { readonly kind: 'order'; readonly id: Id<'orders'> | null; readonly number: string }
+		| { readonly kind: 'others'; readonly lines: number };
 	readonly side: 'out' | 'in';
 	/**
 	 * In the stock's unit; `null` where it cannot be read in it. From today on, what it takes from the balance on its day:
@@ -54,19 +57,32 @@ const stateOf = (reason: Reason | undefined): ItemState =>
 				? 'incomplete'
 				: 'late';
 
+/** One product's orders on the board: each on its day, and apart those that name none. */
+export type BoardOrders = {
+	readonly days: ReadonlyMap<PlainDate, readonly BoardItem[]>;
+	/** The open lines with no date: on no day, and in no day's balance or change, until they have one. */
+	readonly undated: readonly BoardItem[];
+};
 /**
  * One product's days: what was planned on its past days, and what the projection counts from today on. Every order
  * stands on its own estimated delivery date: one whose day passed without all of it moving stays there, red, and is
- * never carried forward onto a later day.
+ * never carried forward onto a later day. One that names no date stands on no day.
  */
 export const boardDays = (
 	{ deliveries, arrivals, uncounted }: Pick<Projection, 'deliveries' | 'arrivals' | 'uncounted'>,
-	past: readonly PastLine[],
+	past: {
+		/** The lines planned on the past days that are read: those of orders the reader may open, and the others. */
+		readonly lines: readonly PastLine[];
+		readonly others: readonly PastOthers[];
+		/** The first of those days. Before it what passed open stands on its day as the projection lists it. */
+		readonly from: PlainDate;
+	},
 	risks: ReadonlyMap<string, Pick<Risk<never>, 'reasons'>>,
 	unit: string | null,
 	today: PlainDate
-): ReadonlyMap<PlainDate, readonly BoardItem[]> => {
+): BoardOrders => {
 	const days = new Map<PlainDate, BoardItem[]>();
+	const undated: BoardItem[] = [];
 	const on = (day: PlainDate, item: BoardItem) => {
 		const at = days.get(day);
 		if (at) at.push(item);
@@ -75,24 +91,33 @@ export const boardDays = (
 	const inUnit = (quantity: string, from: string) =>
 		unit === null ? null : toBaseQty(quantity, from, unit);
 	const told = new Set<string>();
-	for (const line of past) {
+	for (const line of past.lines) {
 		const day = plannedOn(line);
 		if (!day || !line.order) continue;
 		told.add(line.id);
 		on(day, {
 			id: line.id,
-			orderNumber: line.order.number,
-			orderId: line.order.id,
+			of: { kind: 'order', id: line.order.id, number: line.order.number },
 			side: line.order.direction === 'sales' ? 'out' : 'in',
 			quantity: inUnit(line.quantity, line.unit),
 			state: came[outcomeOf(line, today)]
 		});
 	}
-	const open = (line: OpenLine) => ({
+	for (const others of past.others)
+		on(others.day, {
+			id: others.id,
+			of: { kind: 'others', lines: others.lines },
+			side: others.direction === 'sales' ? 'out' : 'in',
+			quantity: unit === null ? null : toBaseQty(others.quantity, others.unit, unit),
+			state: came[others.outcome]
+		});
+	const open = (line: OpenLine): BoardItem => ({
 		id: line.lineId,
-		orderNumber: line.orderNumber,
-		orderId: line.orderId,
-		side: line.direction === 'sales' ? ('out' as const) : ('in' as const),
+		of:
+			line.kind === 'order'
+				? { kind: 'order', id: line.orderId, number: line.orderNumber }
+				: { kind: 'others', lines: line.lines },
+		side: line.direction === 'sales' ? 'out' : 'in',
 		quantity: inUnit(line.openQty, line.unit),
 		state: stateOf(risks.get(line.lineId)?.reasons[0])
 	});
@@ -101,10 +126,20 @@ export const boardDays = (
 		on(day, item.quantity === null ? item : { ...item, quantity: rest });
 	}
 	for (const { day, line } of arrivals) on(day, open(line));
-	// a passed line a past day has not told stands on its own day too; only a line with no date at all waits on today
-	for (const { line } of uncounted) if (!told.has(line.lineId)) on(line.date ?? today, open(line));
-	return days;
+	// a passed line a past day has not told stands on its own day too: the others' a past day tells in sums; a line with
+	// no date stands on none
+	for (const { line } of uncounted)
+		if (line.date === null) undated.push(open(line));
+		else if (line.kind === 'order' ? !told.has(line.lineId) : line.date < past.from)
+			on(line.date, open(line));
+	return { days, undated };
 };
+
+/** Which of a product's orders its sheet lists: all of them, one day's, or those with no date. */
+export type Showing =
+	| { readonly kind: 'all' }
+	| { readonly kind: 'day'; readonly day: string }
+	| { readonly kind: 'undated' };
 
 /** A day's orders in a few words: how many, and how the worst of them stands. */
 export type DaySum = { readonly orders: number; readonly state: ItemState };
@@ -112,9 +147,11 @@ export const sumDay = (items: readonly BoardItem[] = []): DaySum | null => {
 	const state = itemStates.find((one) => items.some((item) => item.state === one));
 	return state === undefined
 		? null
-		: // an order with the product on two lines is one order
+		: // an order with the product on two lines is one order; the lines of others are told by how many they are
 			{
-				orders: new Set(items.map(({ orderId, orderNumber }) => orderId ?? orderNumber)).size,
+				orders:
+					new Set(items.flatMap(({ of }) => (of.kind === 'order' ? [of.id ?? of.number] : [])))
+						.size + items.reduce((sum, { of }) => sum + (of.kind === 'others' ? of.lines : 0), 0),
 				state
 			};
 };

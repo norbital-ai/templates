@@ -1,5 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
+	flowing,
 	localContacts,
 	managerWritableOrder,
 	memberOf,
@@ -20,6 +21,8 @@ const teamOrder = {
 	]
 } as const;
 const team = { order: { is: teamOrder } } as const;
+/** The open lines of those orders, which the stock pages read in full; the other teams' only in sums (`flow`). */
+const scheduled = { where: { order: { is: { ...teamOrder, active: { eq: true } } } } } as const;
 /** The lines and batches of purchase orders and of the manager's own sales orders. */
 const writable = {
 	where: { order: { is: { or: [{ direction: { eq: 'purchasing' } }, ownOrder] } } },
@@ -109,19 +112,13 @@ export default policy({
 			}
 		},
 		order_groups: {
-			outputs: {
-				default: { where: team, history: true },
-				schedule: { where: { order: { is: { active: { eq: true } } } } }
-			},
+			outputs: { default: { where: team, history: true }, schedule: scheduled },
 			create: writable,
 			update: writable,
 			delete: writable
 		},
 		order_lines: {
-			outputs: {
-				default: { where: team, history: true },
-				schedule: { where: { order: { is: { active: { eq: true } } } } }
-			},
+			outputs: { default: { where: team, history: true }, schedule: scheduled, flow: flowing },
 			create: writable,
 			update: {
 				verdict: function* (changes, ctx) {

@@ -6,6 +6,7 @@ import { project, type OpenLine } from '../src/lib/projection.js';
 
 const TODAY = PlainDate.make('2027-01-06');
 const line = (orderNumber: string, openQty: string, date: string | null, over = {}): OpenLine => ({
+	kind: 'order',
 	lineId: orderNumber,
 	line: null,
 	orderId: null,

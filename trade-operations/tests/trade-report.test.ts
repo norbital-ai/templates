@@ -11,7 +11,7 @@ import {
 	type TradeBy,
 	type TradeGroup
 } from '../src/lib/reports/trade.js';
-import { salesTotals, salesTotalsRead } from '../src/lib/sales-summary.js';
+import { orderTotals, orderTotalsRead } from '../src/lib/order-totals.js';
 import { businessRows } from './business-source.js';
 import { CUSTOMER, PRODUCT, SUPPLIER, Trade, committed, confirm, draft, shared } from './kit.js';
 import { tradeOf } from './reads.js';
@@ -69,12 +69,21 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 				);
 				yield* confirm(t, (yield* draft(t, 'purchasing', undefined, '2026-10-06')).order);
 
-				// the summary on the dashboard and the report say the same of the same days
-				const summary = (within: Parameters<typeof salesTotalsRead>[0]) =>
-					as.query(salesTotalsRead(within)).pipe(Effect.map((answer) => salesTotals(answer, 'en')));
-				expect(yield* summary(until('2026-10-06', '2026-10-07'))).toMatchObject({
+				// the totals under the order lists and the report say the same of the same days, each side alike
+				const summary = (
+					direction: 'sales' | 'purchasing',
+					within: Parameters<typeof orderTotalsRead>[1]
+				) =>
+					as
+						.query(orderTotalsRead(direction, within))
+						.pipe(Effect.map((answer) => orderTotals(answer, 'en')));
+				expect(yield* summary('sales', until('2026-10-06', '2026-10-07'))).toMatchObject({
 					orders: 2,
 					quantity: [{ unit: 'MT', quantity: '0.020' }]
+				});
+				expect(yield* summary('purchasing', until('2026-10-06', '2026-10-07'))).toMatchObject({
+					orders: 1,
+					quantity: [{ unit: 'MT', quantity: '0.010' }]
 				});
 				const told = yield* tradeOf(
 					as,
@@ -90,6 +99,33 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 					}
 				]);
 			})
+	);
+
+	test.effect('every day counts each side whole, and its course goes by month', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const as = yield* t.as(t.admin);
+			const counted = (direction: 'sales' | 'purchasing') =>
+				as
+					.query(orderTotalsRead(direction, null))
+					.pipe(Effect.map((answer) => orderTotals(answer, 'en').orders));
+			const before = [yield* counted('sales'), yield* counted('purchasing')];
+			for (const on of ['2019-03-14', '2019-03-20'])
+				yield* confirm(t, (yield* draft(t, 'sales', undefined, on)).order);
+			yield* confirm(t, (yield* draft(t, 'purchasing', undefined, '2019-03-20')).order);
+			expect([yield* counted('sales'), yield* counted('purchasing')]).toEqual([
+				(before[0] ?? 0) + 2,
+				(before[1] ?? 0) + 1
+			]);
+			const course = yield* tradeOf(
+				as,
+				{ from: null, to: null, direction: 'sales', basis: 'order' },
+				'date'
+			);
+			expect(
+				shownGroups(course, 'date', 'all', 'en').filter(({ key }) => key.startsWith('2019-03'))
+			).toMatchObject([{ key: '2019-03-01', orders: 2, net: '40.00' }]);
+		})
 	);
 
 	test.effect(

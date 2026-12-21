@@ -91,15 +91,15 @@ more, which makes 90 wanted, and only 40 are there until PO 114 comes: P is shor
 
 **What goes in.** Everything is read from Kingdee, except the reservations, which the workspace keeps.
 
-| What                 | How it counts                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| Stock                | Kingdee's figure now                                                                             |
-| A delivery of an SO  | What is still to ship, on its date, from today on                                                |
-| A PO row             | What is still to come, on its date, as it is written, from today on                              |
-| A DO                 | Nothing until it is audited. From then Kingdee's stock is lower, and so is what is still to ship |
-| A reservation        | Its goods are out of the projection for everyone else                                            |
-| Waiting for approval | Counted as it stands, with a flag, from the moment it is saved. A rejection takes it back        |
-| Not counted          | A cancelled delivery, and every SO or PO row whose date has passed, with what it had reserved    |
+| What                 | How it counts                                                                                                     |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Stock                | Kingdee's figure now                                                                                              |
+| A delivery of an SO  | What is still to ship, on its date, from today on                                                                 |
+| A PO row             | What is still to come, on its date, as it is written, from today on                                               |
+| A DO                 | Nothing until it is audited. From then Kingdee's stock is lower, and so is what is still to ship                  |
+| A reservation        | Its goods are out of the projection for everyone else                                                             |
+| Waiting for approval | Counted as it stands, with a flag, from the moment it is saved. A rejection takes it back                         |
+| Not counted          | A cancelled delivery, and every SO or PO row whose date has passed or that has no date, with what it had reserved |
 
 A sale counts whether it is linked to Kingdee or not; a purchase counts once it is in Kingdee. An order only Kingdee
 holds counts too (`source_stock_commitments`). A product's sheet can add the draft purchases, to see what they would
@@ -150,6 +150,8 @@ An OK row names what it leans on: stock, or a PO.
 - **What passes its date leaves the line.** A delivery that was not shipped wants nothing more, and a PO that did not
   come brings nothing more, until someone gives it a new date. Its salesperson or buyer is told every morning. It is not
   guessed at: it may still go, or it may be dead.
+- **What has no date is not on the line.** A delivery or a PO with no date is counted on no day, today included, until
+  it gets one. It is kept apart under its product, at risk, and its salesperson or buyer is told every morning.
 
 **One list per product.** A product's stock, orders and POs are counted all regions together, because a Kingdee PO names
 no warehouse and goods move between regions. So an OK row does not promise the warehouse, as it does not promise the
@@ -173,7 +175,9 @@ that asks for them when a person types an order. The projection must not lean on
 > placed. Either way it carries a flag that says why, and someone is told.
 
 The cautious way: demand in doubt is counted early and in every place it could be, and supply in doubt is not counted.
-So a doubt can cause a wrong no, and never a wrong yes.
+So a doubt can cause a wrong no, and never a wrong yes. A row with no date is the one exception: there is no day to
+count it on, so it is counted on none, sale or purchase, and kept apart under its product until it has one. Until then
+an undated sale can take goods that others were told they had, which is why it is told every morning.
 
 ```text
   A ROW READ FROM KINGDEE
@@ -181,10 +185,10 @@ So a doubt can cause a wrong no, and never a wrong yes.
      |-- product not known here ----------->  NOT PLACED: listed apart
      |-- unit cannot be read -------------->  its whole product says CANNOT TELL
      |
-     |-- SO row with no delivery date ----->  counted today, before others    flag
+     |-- SO row with no delivery date ----->  counted on no day, kept apart   flag
      |-- SO that names no warehouse ------->  counted, cannot reserve         flag
      |-- SO not audited in Kingdee -------->  counted, no DO can ship it yet  flag
-     |-- PO row with no date -------------->  not counted as supply           flag
+     |-- PO row with no date -------------->  counted on no day, kept apart   flag
      |
      v
   in the list, on its date
@@ -192,14 +196,14 @@ So a doubt can cause a wrong no, and never a wrong yes.
 
 | What the projection needs          | Does Kingdee's database require it?                                   | If it is missing                                                                                                        |
 | ---------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| A delivery date on an SO row       | No                                                                    | Counted today, first in the list, and it cannot reserve. Flag: no date                                                  |
+| A delivery date on an SO row       | No                                                                    | Counted on no day, today included, and it cannot reserve. Kept apart under its product. Flag: no date                   |
 | A product that the workspace knows | No                                                                    | Not placed: there is no list to put it in. It is listed apart, and the administrators are told                          |
 | A quantity in a unit it can read   | No                                                                    | The whole product says CANNOT TELL, and nothing more is reserved for it                                                 |
 | A quantity above zero              | No                                                                    | It wants nothing, so it is not in the list                                                                              |
 | A salesperson who is a member here | No                                                                    | Counted. Its notices go to the managers, and nobody can reserve for it                                                  |
 | The warehouse an SO ships from     | Kingdee's SO has no such field. It is kept here, where it is optional | Counted for the product. It cannot reserve, and while it is due today it is counted in every region. Flag: no warehouse |
 | The SO is audited in Kingdee       | No                                                                    | Counted, because it wants goods. Flag: not audited, so no DO can ship it yet                                            |
-| A date on a PO row                 | No                                                                    | Not counted as supply. Flag to its buyer: no date                                                                       |
+| A date on a PO row                 | No                                                                    | Counted on no day, so not as supply. Kept apart under its product. Flag to its buyer: no date                           |
 | A warehouse on a PO                | No                                                                    | Nothing. This is why the projection is one list per product                                                             |
 | The SO row a DO ships              | No                                                                    | Kingdee's stock is lower and no delivery is shipped. It is treated as stock that left any other way (section 9)         |
 | A region for a warehouse           | No                                                                    | The warehouse is its own region                                                                                         |
@@ -260,7 +264,8 @@ would show, as long as nobody else saves in between; and when somebody does, the
 ```
 
 The tab is the projection worked out twice, with this order and without it, and the rows that differ. Nothing is
-estimated. This order's own deliveries stand first, what is short before what is not. Then come the deliveries it makes
+estimated. A line of the order with no date, or whose date has passed, is counted on no day, so it touches nobody: the
+tab says so, and counts it once it has a date. This order's own deliveries stand first, what is short before what is not. Then come the deliveries it makes
 short, and last those it only leaves with less. What is not listed is not touched: everything before 7 January, and
 everything reserved.
 
@@ -275,7 +280,7 @@ rules it out.
 | A new delivery, more quantity, or a restored delivery  | Deliveries after it in the list               |
 | An earlier date                                        | Deliveries between its new place and its old  |
 | A later date, or another warehouse                     | Nobody else                                   |
-| A new date for a delivery whose date had passed        | Deliveries after it: it counts like a new one |
+| A date for a delivery whose date had passed, or none   | Deliveries after it: it counts like a new one |
 | Reserve                                                | Deliveries before it in the list              |
 | Give, to a delivery later in the list                  | Deliveries between the two                    |
 | Give to an earlier one, Release, less quantity, cancel | Nobody                                        |
@@ -322,8 +327,10 @@ or goods that today's deliveries need. POs never count. Only a sales order reser
 - **Give** moves all or part of a reservation to another delivery of the same product that ships from the same region
   and still wants goods. Only the salesperson who reserved the goods can start it, and it goes to a manager with the
   Impact tab. Nothing has to be Available, because the total that is reserved in the region stays the same.
-- **Ask** is a message to whoever has reserved goods in that region (`ask_for_goods`). It says how much is asked for,
-  and for which order, and opens the product, where Give is.
+- **Ask** is a message to whoever has reserved goods of the product in that region, for a delivery dated today or
+  later (`ask_for_goods`). It says how much is asked for and for which order of the asker's own, and opens the product,
+  where Release and Give are. Whoever asks need not know whose the goods are, and is not told: section 10. A salesperson
+  who cannot open the asker's order hands goods over by Release, and the asker reserves them.
 - **Another warehouse.** If the order's warehouse moves to another region, what was reserved is released. The same
   change can reserve again there, within what is Available there.
 
@@ -341,8 +348,8 @@ From there L's salesperson may still choose to help P:
 
   P asks for 50 of your 60 MT.               L's salesperson sees this
 
-     [Give 50]    [No]        If you give: your 20 January delivery
-                              is SHORT by 50 until 25 Jan. Nobody else changes.
+     [Release 50]  [Give 50]  [No]   If you give: your 20 January delivery
+                                     is SHORT by 50 until 25 Jan. Nobody else changes.
 ```
 
 ```text
@@ -534,7 +541,7 @@ never met anything else.
 | A delivery dated | In the projection                              | Reserving                                                                                        | A reservation it has  |
 | ---------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ | --------------------- |
 | Before today     | Not counted. The stock holds what became of it | Refused. Give it a new date first                                                                | Gone                  |
-| With no date     | Counts today, before all others, with a flag   | Refused. Give it a date first                                                                    | Does not count        |
+| With no date     | Not counted on any day, with a flag            | Refused. Give it a date first                                                                    | Does not count        |
 | Today            | Counts today                                   | Within what is Available in its region. Without one, nobody else can reserve what it needs there | Counts all day        |
 | After today      | Counts on its date                             | Within what is Available in its region                                                           | Counts until its date |
 
@@ -556,12 +563,13 @@ someone is told (section 9). Only these are refused, and they do not happen:
 | Reserving for an order that names no warehouse                                         | Name its warehouse                                    |
 | Reserving for, or giving to, a delivery dated before today                             | Give it a new date                                    |
 | Reserving on an order Kingdee voided or closed                                         | Nothing: it is ended                                  |
-| Release or Give by anyone but the salesperson who reserved                             | Ask that salesperson                                  |
+| Release or Give by anyone but the salesperson who reserved                             | Ask whoever has reserved goods there                  |
 | Reserving while Kingdee's stock is out of date, or for a product that says CANNOT TELL | Try again later, or have the row put right            |
 | Reserving in a region where the product is SHORT                                       | Someone releases, or the stock is put right           |
 | Approving a reservation that Kingdee's stock no longer holds                           | Lower the reservation first                           |
 
-Give offers only deliveries in the same region. Reserving in another region takes what is Available there.
+Give offers only deliveries in the same region, of orders the giver may open. Reserving in another region takes what is
+Available there.
 
 **The smaller machines.** Nothing else has hidden states:
 
@@ -599,7 +607,7 @@ is switched on.
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | A   | Kingdee's stock is right: a receipt is audited when goods have come in, a DO when they leave                                                                   | Goods that are not there get reserved                         | Not seen until the stock is put right or the late DO is audited. Then the product may be SHORT: a **WARNING**                                                                                          |
 | B   | The warehouse takes goods out of a region, for a delivery or for a move, only out of that delivery's own reservation or out of goods nobody has reserved there | Reserved goods leave for another order, or for another region | **ENFORCED** by Kingdee's own lock where it is switched on (section 6): the audit is refused. Otherwise, and for anything that does not go through the Kingdee program, a **WARNING** within 5 minutes |
-| C   | PO dates and delivery dates are kept true                                                                                                                      | A row says OK or SHORT wrongly                                | A **WARNING** every morning for each delivery and PO whose date passed unfulfilled. Every row shows what it leans on                                                                                   |
+| C   | PO dates and delivery dates are kept true                                                                                                                      | A row says OK or SHORT wrongly                                | A **WARNING** every morning for each delivery and PO whose date passed unfulfilled, or that has none. Every row shows what it leans on                                                                 |
 
 So that B is not a surprise at the audit, the product's sheet shows the warehouse both figures for each region: what
 the delivery has reserved, and Stock less Reserved.
@@ -656,7 +664,7 @@ Anything that writes into Kingdee's database directly breaks the first fact, and
 | To be sure of the goods                  | Reserve                                                                     | Its salesperson, and a manager                   |
 | To let go of goods                       | Release                                                                     | Its salesperson                                  |
 | To let another order have reserved goods | Give, inside one region                                                     | The salesperson who reserved them, and a manager |
-| Goods that someone else has reserved     | Ask                                                                         | The salesperson who reserved them                |
+| Goods that someone else has reserved     | Ask, then their Release or Give                                             | The salesperson who reserved them                |
 | To act for a salesperson who is away     | Change the order's salesperson in Kingdee. The one who was replaced is told | As usual                                         |
 
 Any way of sharing out the goods that fits Kingdee's stock can be reached. Goods nobody has reserved go to whichever
@@ -733,14 +741,14 @@ There is no app of its own. Three places show the projection, each for one quest
 | -------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
 | Orders → **Delivery plan** | What might fail, and how does each product run over the coming days? | A salesperson for their own, buyers and managers for all |
 | An order's **Impact** tab  | Will this order have its goods, and whom does it hit?                | Its salesperson, and the approver                        |
-| A product's sheet          | Who has reserved the goods, and what can be moved?                   | Everyone. The buttons are on one's own deliveries        |
+| A product's sheet          | What is reserved, and what can be moved?                             | Everyone. The buttons are on one's own deliveries        |
 
 The Warehouse's **Stock** tab shows what there is now, not what is to come: stock, reserved, due today and Available,
 with its picker for one region.
 
-Nobody gets a new right. A salesperson sees other people's deliveries through the `schedule` output: the order number,
-its salesperson, the product, the quantity, the date and the answer. The answers and the Delivery plan are for a product over
-all regions, as the projection is. Stock, Reserved and Available are shown region by region: on the Stock tab, one region
+Nobody gets a new right. A reader sees whole only the orders they may open, through the `schedule` output; everyone
+else's lines count through the `flow` output, in sums alone (section 10). The answers and the Delivery plan are for a
+product over all regions, as the projection is. Stock, Reserved and Available are shown region by region: on the Stock tab, one region
 at a time, and at the top of a product, all of them.
 
 **The Delivery plan** (`src/app/operations/trade/delivery-board.svelte`). One board, and nothing beside it that adds
@@ -751,16 +759,17 @@ day changed the balance.
 ```text
   Orders and balance by day   [At risk 2]                [Today]  [ < ]  23 Dec – 2 Feb  [ > ]
 
-                      Kingdee's stock                              | Projection
-  product                     Sun 3          Mon 4          Tue 5  |        Today 6          Thu 7          Fri 8
-  -----------------------------------------------------------------+---------------------------------------------
-  RESIN                         130            100            100  |             10            -50            -50
-  01.001 · 100 MT                   _2 orders_ -30                 |    1 order -90  _1 order_ -60        1 order
-  ABS                            35             35             25  |             25             25            -15
-  01.002 · 25 MT                           1 order            -10  |                                _1 order_ -40
+                              Kingdee's stock                              | Projection
+  product                             Sun 3          Mon 4          Tue 5  |        Today 6          Thu 7          Fri 8
+  -------------------------------------------------------------------------+---------------------------------------------
+  RESIN                                 130            100            100  |             10            -50            -50
+  01.001 · 100 MT                           _2 orders_ -30                 |    1 order -90  _1 order_ -60        1 order
+  ABS                                    35             35             25  |             25             25            -15
+  01.002 · 25 MT   _1 undated_                     1 order            -10  |                                _1 order_ -40
 
   top: the balance at the end of the day     under it: the day's orders, and how the day changed the balance
   _1 order_  red and underlined on the screen: short, or not all of it moved on its day
+  _1 undated_  amber and underlined, apart from the days: orders with no date, counted on none
 ```
 
 - **The top figure** is the balance at the end of that day. Before today it is Kingdee's stock, by the date on each
@@ -780,8 +789,12 @@ day changed the balance.
   the 4th shows the order, done, and the 5th shows the −10.
 - **An open order whose date has passed** stays on its own day, red, and is never carried forward to today: RESIN's
   purchase of 20 is one of the 4th's 2 red orders, not one of today's. It moves nothing until it has a new date.
-- **The product column** stays in place while the days scroll: the product, its code and its stock now. What is at risk
-  is marked on the day it is at risk.
+- **An open order with no date** is on no day, and in no day's balance or change, today's included, until it gets one.
+  The product holds it apart: the end of the product's second line says how many such orders it has, in amber and
+  underlined like a day's orders (ABS's `1 undated`), and a click there opens the product's sheet on just those. The
+  line keeps its height in every row, and a product with none shows nothing there.
+- **The product column** stays in place while the days scroll: the product, its code and its stock now, and its orders
+  with no date. What is at risk is marked on the day it is at risk.
 - **At risk** counts the products with something at risk that is the reader's to put right (below). Pressed, the board
   keeps only those. A notice's link opens it pressed.
 - **The days fill the width whole**, all of one width, and a sideways scroll stops on a day. The axis opens on today,
@@ -813,13 +826,16 @@ balance before, changed by what the day moved, is the balance after (`dayFigures
 | Later        | Balance before, Going out, Coming in, Balance after, Orders affected (short from it on)                            |
 
 Today's Going out and Coming in include what Kingdee moved since yesterday ended. On a past day each order planned for
-it says whether it was fulfilled and when its goods moved. A past day lists the orders the reader may open; Kingdee's
-stock of the day is for everyone.
+it says whether it was fulfilled and when its goods moved. A day lists in full the orders the reader may open, past or
+ahead; the rest are one line each way, for example `Other salespeople's orders: 3 orders · 2 fulfilled, 1 not
+fulfilled · −40 MT` on a past day, or `Other salespeople's orders: 3 orders · −40 MT` ahead. Kingdee's stock of the day
+is for everyone, and so are the day's figures and its count of orders.
 
 **A product: where goods are managed** (`src/app/operations/warehouse/stock-forecast-drawer.svelte`). It is the sheet
 that opens from the Stock tab and the Delivery plan, in two tabs. **Outlook** has the four figures, one line for each region
 the product is in, the chart of both running totals and what to buy. **Sales and purchases** has the rows by day, each
-with its status. This is what P's salesperson sees:
+with its status. Rows that are not counted come first: those with no date, then those whose date has passed, each
+saying why. This is what P's salesperson sees:
 
 ```text
   RESIN                    To buy 50                        Stock read 09:12
@@ -835,8 +851,8 @@ with its status. This is what P's salesperson sees:
   Q           2 Feb        -80        20   Enough with PO 114
 ```
 
-- A row of one's own has **Reserve**, or **Release** and **Give**. A row that someone else has reserved in the same
-  region has **Ask**. The buttons show on the row under the pointer; a tap picks the row, and they stand at the foot of
+- A row of one's own has **Reserve**, or **Release** and **Give**. A row of goods that someone else has reserved in the
+  same region, their order or the line of other people's orders, has **Ask**. The buttons show on the row under the pointer; a tap picks the row, and they stand at the foot of
   the sheet. No column is kept for them.
 - Each button shows the same Impact view before it is sent, wherever the change starts.
 - Picking a day on the chart shows that day's rows.
@@ -845,9 +861,26 @@ with its status. This is what P's salesperson sees:
 sight; the others are a swipe away. A product is the same two tabs.
 
 **What a salesperson sees of other people's orders.** The answer is only right if every order is counted, so the
-calculation always runs over all of them, for everyone. What is shown of somebody else's delivery is less: its order
-number, its salesperson, the product, the quantity, the date and the answer. Never its customer, price, total, terms or
-notes, and it does not open. The order number stays, so that two people can name the order they talk about.
+calculation always runs over all of them, for everyone, and every balance, change and count of orders on the board is
+the same whoever reads it. What is shown of an order the reader may not open is less: how many orders, how much they
+move, which way, on which day, and how they stand, together, as one line of the day: `Other salespeople's orders`, or
+`Purchase orders` to a salesperson. Never its number, salesperson, customer, price, total, terms or notes, and nothing
+of it opens. A salesperson opens their own; a manager, their team's and every team's under it, and every purchase.
+
+How it is kept so (`othersRead` in `src/lib/stock-availability.ts`, `pastOthersRead` in `src/lib/past-orders.ts`):
+
+- The `schedule` output, which the pages read lines through, holds only the orders the reader may open: the policy
+  that grants it scopes it as it scopes the orders.
+- Every other line is read through the `flow` output, which holds only the product, the unit, the quantities, the
+  direction, the warehouse, the dates and how a line stands; and only in sums (`aggregate`), bucketed by those and by
+  when the line was placed, which is what decides who is short first on a shared day. So no order id, number, owner,
+  customer or price reaches the reader.
+- The sums count every line, the reader's own too, so that whoever holds more than one policy counts nothing twice:
+  what a page reads whole is taken back out of them, and what is left is others'. The two reads are live: a moment
+  apart, a bucket the whole read already emptied is gone.
+
+So a salesperson reserves, buys or moves a date knowing what everyone else's orders take, and asks for reserved goods
+without knowing whose they are.
 
 ## 11. Keeping it, and working it out again
 
@@ -883,9 +916,9 @@ stock.
 1. A row of a product changes: a delivery, a PO row, the stock, a reservation.
 2. The `warnings` job, which runs on those changes, waits 10 seconds, so that what belongs together is looked at once,
    and reads the open rows of every product.
-3. For each product it leaves out the rows dated before today, sorts the rest by day, and goes down them once with the
-   two running totals of section 2. What is kept in memory of that walk is one step for each day on which something
-   moves; any day asked for is looked up there.
+3. For each product it leaves out the rows dated before today and those with no date, sorts the rest by day, and goes
+   down them once with the two running totals of section 2. What is kept in memory of that walk is one step for each
+   day on which something moves; any day asked for is looked up there.
 4. It tells the salespeople whose answer got worse, and remembers what it told.
 
 The Impact tab does step 3 twice in memory for the order's own products, with the order and without it, and shows the
@@ -931,6 +964,7 @@ history. That is why the job takes every product each time, and nobody has to sa
 | States, moves and reservation checks | `src/lib/delivery-state.ts`, `src/lib/reservation.ts`, `order_lines` `+model.ts`             |
 | What is at risk, and who is told     | `src/lib/delivery-risks.ts`, `src/lib/warnings.ts`, `src/automation/+warnings.automation.ts` |
 | Ask                                  | `src/automation/+ask_for_goods.automation.ts`                                                |
+| Other people's orders, in sums       | `order_lines` `flow` output, `src/lib/stock-availability.ts`, `src/lib/past-orders.ts`       |
 | Past days                            | `src/integration/kingdee/stock-days.ts`, `stock_balance_history` `+days.sync.ts`             |
 | Kingdee's lock                       | `src/integration/kingdee/stock-locks.ts`, `order_lines` `+kingdee.sync.ts`                   |
 | Screens                              | `src/app/operations/trade/delivery-plan.svelte`, `src/app/operations/warehouse/`             |

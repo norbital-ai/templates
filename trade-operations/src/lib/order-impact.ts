@@ -7,9 +7,17 @@
 // what the saved order shows after it. `docs/0008-proof.lean`, part 3, proves both.
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
-import { impact, project, type Delivery, type OpenLine } from './projection.js';
+import {
+	impact,
+	project,
+	type Delivery,
+	type OpenLine,
+	type OrderLine,
+	type Uncounted
+} from './projection.js';
 import {
 	stockAvailability,
+	type OthersRow,
 	type ProductStock,
 	type StockAvailabilityAnswer
 } from './stock-availability.js';
@@ -50,11 +58,20 @@ const NOT_YET = '9999-12-31T23:59:59Z';
 export function orderImpactOf(
 	committed: StockAvailabilityAnswer,
 	{ order, written }: OrderNow,
-	{ today, now }: { readonly today: PlainDate; readonly now: number }
+	{
+		today,
+		now,
+		others
+	}: {
+		readonly today: PlainDate;
+		readonly now: number;
+		/** The open lines in sums, where the reader may not read them all (`othersRead`). */
+		readonly others?: readonly OthersRow[] | undefined;
+	}
 ): {
 	readonly affected: readonly Affected[];
-	/** A line of its own is dated before today, and so is not counted. */
-	readonly passed: boolean;
+	/** Why lines of its own are not counted: dated before today, or with no date. */
+	readonly uncounted: ReadonlySet<Uncounted['why']>;
 } {
 	// only the order's own products can feel it, and each from its own rows
 	const only = new Set([
@@ -63,21 +80,23 @@ export function orderImpactOf(
 		),
 		...(written?.lines.map(({ product }) => product) ?? [])
 	]);
-	if (only.size === 0) return { affected: [], passed: false };
-	const { products, regionOf } = stockAvailability(committed, { today, now, only });
-	let passed = false;
+	const uncounted = new Set<Uncounted['why']>();
+	if (only.size === 0) return { affected: [], uncounted };
+	const { products, regionOf } = stockAvailability(committed, { today, now, only, others });
 	const affected = products.flatMap((product): Affected[] => {
 		const { parts } = product;
-		const isOwn = (line: OpenLine) => order !== null && line.orderId === order;
+		const isOwn = (line: OpenLine): line is OrderLine =>
+			order !== null && line.kind === 'order' && line.orderId === order;
 		const others = parts.lines.filter((line) => !isOwn(line));
 		const own =
 			written === null
 				? parts.lines.filter(isOwn)
 				: written.lines.flatMap((line, index): OpenLine[] => {
 						if (line.product !== product.$id) return [];
-						const saved = parts.lines.find(({ lineId }) => lineId === line.id);
+						const saved = parts.lines.filter(isOwn).find(({ lineId }) => lineId === line.id);
 						return [
 							{
+								kind: 'order',
 								lineId: line.id ?? `new:${String(index).padStart(6, '0')}`,
 								line: line.id,
 								orderId: order,
@@ -103,7 +122,7 @@ export function orderImpactOf(
 		const without = project({ ...basis, lines: others });
 		const withIt = project({ ...basis, lines: [...others, ...own] });
 		const mine = new Set(own.map(({ lineId }) => lineId));
-		passed ||= withIt.uncounted.some(({ line }) => mine.has(line.lineId));
+		for (const { line, why } of withIt.uncounted) if (mine.has(line.lineId)) uncounted.add(why);
 		const moved = impact(without, withIt);
 		return [
 			...withIt.deliveries
@@ -118,7 +137,7 @@ export function orderImpactOf(
 				.map(({ was, becomes }) => ({ part: 'less' as const, product, delivery: becomes, was }))
 		];
 	});
-	return { affected: affected.toSorted((a, b) => turn(a) - turn(b)), passed };
+	return { affected: affected.toSorted((a, b) => turn(a) - turn(b)), uncounted };
 }
 
 /** What a line of `quantity` leaves to ship, as the saved line works it out (`order_lines.open_qty`). */

@@ -1,14 +1,9 @@
-import type { PlainDate } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import type { PeriodStep } from '../../../lib/order-period.js';
+import type { Period } from '../../../lib/period.js';
 import { tradeBases, type TradeBasis, type TradeDirection } from '../../../lib/reports/trade.js';
 
-/** Which date counts, how long the period is, and a day inside it; `null` is today. */
-export type TradePeriod = {
-	readonly basis: TradeBasis;
-	readonly step: PeriodStep;
-	readonly on: PlainDate | null;
-};
+/** Which date counts, and the days counted: every one, or the step holding a day (`null` is today). */
+export type TradePeriod = Period & { readonly basis: TradeBasis };
 
 /** Whoever only buys: they see no sales, nor what customers owe. */
 export const buysOnly = (ctx: PageContext) =>

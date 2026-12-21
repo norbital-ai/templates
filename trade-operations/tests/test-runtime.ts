@@ -88,12 +88,25 @@ const answer = <R extends ReadRequestBase>(m: EngineManifest, request: R) => {
 		created_by: Schema.NullOr(Schema.String),
 		updated_by: Schema.NullOr(Schema.String)
 	};
-	/** A model's own fields and references, as a row holds them. */
+	const plain = {
+		text: { kind: 'text' },
+		int: { kind: 'int' },
+		bool: { kind: 'bool' },
+		date: { kind: 'date' },
+		instant: { kind: 'instant' }
+	} as const satisfies Record<string, Kind>;
+	/** A model's own fields, computed ones included, and references, as a row holds them. */
 	const ownOf = (model: string): [string, Schema.Top][] => [
 		...Object.entries(m.models[model]?.fields ?? {}).map(([name, kind]): [string, Schema.Top] => [
 			name,
 			value(kind)
 		]),
+		...Object.entries(m.models[model]?.computed ?? {}).map(
+			([name, { kind, scale = 0 }]): [string, Schema.Top] => [
+				name,
+				value(kind === 'decimal' || kind === 'money' ? { kind: 'decimal', scale } : plain[kind])
+			]
+		),
 		...Object.entries(m.relationships).flatMap(([key, spec]): [string, Schema.Top][] =>
 			key.startsWith(`${model}.`) && typeof spec.to === 'string'
 				? [

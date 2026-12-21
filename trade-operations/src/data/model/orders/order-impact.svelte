@@ -145,7 +145,13 @@
 			failure={impact.failure}
 			loading={!rows}
 			title={ctx.t(
-				impact.passed ? 'cover.impact.passed' : impact.saved ? 'cover.empty' : 'cover.impact.empty'
+				impact.uncounted.has('no_date')
+					? 'cover.impact.undated'
+					: impact.uncounted.has('passed')
+						? 'cover.impact.passed'
+						: impact.saved
+							? 'cover.empty'
+							: 'cover.impact.empty'
 			)}
 		/>
 	{/snippet}

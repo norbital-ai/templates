@@ -1,9 +1,17 @@
 // What one sales order does to the others, live and in words: `orderImpactOf` over what is committed and the order as it
 // stands now, whichever of the two changes. It is only ever read: nothing of it is stored.
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { answerText, answerTone, shownQty, shownText, shownUnit, stockReadFor } from './cover.js';
+import {
+	answerText,
+	answerTone,
+	lineName,
+	shownQty,
+	shownText,
+	shownUnit,
+	stockReadFor
+} from './cover.js';
 import { orderImpactOf, type Affected, type OrderNow } from './order-impact.js';
-import type { Delivery } from './projection.js';
+import type { Delivery, Uncounted } from './projection.js';
 
 export type ImpactRow = {
 	readonly $id: string;
@@ -33,7 +41,11 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	// much of it, one frame works it out once.
 	const found = $derived(
 		order && read?.current
-			? orderImpactOf(read.current, order, { today: day.today, now: Date.parse(clock.now) })
+			? orderImpactOf(read.current.answer, order, {
+					today: day.today,
+					now: Date.parse(clock.now),
+					others: read.current.others.rows
+				})
 			: null
 	);
 	const worked = $derived.by(() => {
@@ -42,18 +54,20 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 		const rows = found.affected.map((each): ImpactRow => {
 			const { part, product, delivery, was } = each;
 			const { unit } = product.parts;
-			const { orderNumber, batchLabel } = delivery.line;
-			const id = `${part}:${delivery.line.lineId}`;
+			const { line } = delivery;
+			const id = `${part}:${line.lineId}`;
 			sources.set(id, each);
 			return {
 				$id: id,
 				part,
-				name: [part === 'own' ? ctx.t('cover.impact.own') : orderNumber, batchLabel]
-					.filter(Boolean)
-					.join(' '),
+				// the orders of others it hits are told by how many, never by whose
+				name:
+					part === 'own' && line.kind === 'order'
+						? [ctx.t('cover.impact.own'), line.batchLabel].filter(Boolean).join(' ')
+						: lineName(ctx, line),
 				product: product.product,
-				owner: delivery.line.ownerName,
-				date: delivery.line.date,
+				owner: line.kind === 'order' ? line.ownerName : null,
+				date: line.date,
 				quantity: shownQty(delivery.open, unit),
 				unit: shownUnit(ctx, unit),
 				left: shownQty(delivery.left, unit),
@@ -79,7 +93,8 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	const outcome = $derived.by(() => {
 		const count = rows?.filter(({ part }) => part === 'short').length ?? 0;
 		return [
-			...(found?.passed ? [ctx.t('cover.impact.own_passed')] : []),
+			...(found?.uncounted.has('passed') ? [ctx.t('cover.impact.own_passed')] : []),
+			...(found?.uncounted.has('no_date') ? [ctx.t('cover.impact.own_undated')] : []),
 			...(rows?.some(({ part, short }) => part === 'own' && short)
 				? [ctx.t('cover.impact.own_short')]
 				: []),
@@ -93,9 +108,9 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 		get saved() {
 			return order !== null && order.order !== null && order.written === null;
 		},
-		/** A delivery of its own is dated before today, and so is not counted. */
-		get passed() {
-			return found?.passed ?? false;
+		/** Why deliveries of its own are not counted: dated before today, or with no date. */
+		get uncounted(): ReadonlySet<Uncounted['why']> {
+			return found?.uncounted ?? new Set();
 		},
 		get outcome() {
 			return outcome;

@@ -79,6 +79,7 @@ export const checkReserve = Effect.fnUntraced(function* (
 		const leaves = rows
 			.filter((row) => row.product === product)
 			.map((row): OpenLine => ({
+				kind: 'order',
 				lineId: row.line ?? `new:${row.row}`,
 				line: row.line,
 				orderId: row.order,
