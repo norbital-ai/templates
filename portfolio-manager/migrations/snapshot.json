@@ -1375,7 +1375,28 @@
 			"record_label": "record.email"
 		},
 		"sys_memory": {
+			"check": {
+				"replaced": {
+					"or": [
+						{
+							"superseded_by": {
+								"is_null": true
+							}
+						},
+						{
+							"status": {
+								"eq": "superseded"
+							}
+						}
+					]
+				}
+			},
 			"fields": {
+				"concepts": {
+					"default": [],
+					"kind": "text",
+					"many": true
+				},
 				"created_at": {
 					"default": {
 						"var": "now"
@@ -1388,6 +1409,10 @@
 					"optional": true,
 					"to": "sys_user"
 				},
+				"reviewed": {
+					"kind": "int",
+					"optional": true
+				},
 				"revision": {
 					"default": 1,
 					"kind": "int"
@@ -1397,6 +1422,19 @@
 					"on_delete": "set_null",
 					"optional": true,
 					"to": "sys_user"
+				},
+				"status": {
+					"default": "current",
+					"kind": "enum",
+					"values": [
+						"current",
+						"superseded",
+						"obsolete"
+					]
+				},
+				"superseded_by": {
+					"kind": "text",
+					"optional": true
 				},
 				"text": {
 					"kind": "text",
@@ -1413,8 +1451,36 @@
 					"kind": "instant"
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"owner",
+						"updated_at"
+					]
+				},
+				{
+					"on": [
+						"owner",
+						"created_at"
+					]
+				}
+			],
 			"key": "uuid",
 			"record_label": "record.title",
+			"search": {
+				"semantic": {
+					"dim": 1536,
+					"fields": [
+						"title",
+						"text"
+					],
+					"model": "default"
+				},
+				"text": [
+					"text",
+					"concepts"
+				]
+			},
 			"unique": [
 				{
 					"fields": [
