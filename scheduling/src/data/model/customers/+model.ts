@@ -2,7 +2,8 @@ import { model } from '@norbital-ai/fuselage';
 
 /**
  * Customer directory record keyed by unique mobile number for portal recognition and outbound
- * WhatsApp/email notifications.
+ * WhatsApp/email notifications. A person's own data: it opts into erasure for PDPA requests
+ * (`customers_erase`).
  */
 export default model('customers', {
 	description: 'models.customers.description',
@@ -25,5 +26,6 @@ export default model('customers', {
 	},
 	create: { fields: 'all' },
 	update: { fields: 'all' },
-	delete: {}
+	delete: {},
+	erase: { fields: ['name', 'phone', 'email', 'address', 'location', 'notes'] }
 });

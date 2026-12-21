@@ -232,6 +232,10 @@ export default messages({
 	'app.customers.notices': 'Notices',
 	'app.customers.history_summary': '{completed} completed · {cancelled} cancelled',
 	'app.customers.history_empty': 'No completed or cancelled appointments yet.',
+	'app.customers.erase': 'Erase personal data',
+	'app.customers.erase_title': 'Erase this customer’s personal data?',
+	'app.customers.erase_body':
+		'Their name, number, email, address, location and notes, and the same details on their notices and portal requests, are overwritten and removed from history. Bookings and appointments stay. This cannot be undone.',
 
 	'app.providers.title': 'Providers',
 	'app.providers.description':
@@ -547,6 +551,8 @@ export default messages({
 	'errors.cancel_not_scheduled': 'Only scheduled appointments can be cancelled.',
 	'errors.provider_already_inactive': '{name} is already inactive.',
 	'errors.customer_not_created': 'Creating the customer record failed.',
+	'errors.customer_missing': 'This customer no longer exists.',
+	'errors.customer_erase_too_large': 'This customer has too many records to erase in one go.',
 	'errors.preferred_provider_required': 'Select at least one preferred provider.',
 	'errors.customer_service_required': 'Select a customer and an active service.',
 	'errors.provider_unavailable': 'The selected provider is not active.',
@@ -627,6 +633,8 @@ export default messages({
 		'Cancels the booking and every upcoming scheduled appointment, marking appointments inside the free-change cutoff as late cancellations.',
 	'automations.check_drives.description':
 		'Caches Google Routes drive times for upcoming routes, reassigns unreachable appointments, and rebalances movable appointments.',
+	'automations.customers_erase.description':
+		'Erases a customer’s personal data on their request (PDPA): their record, their notices, and the portal quotes and requests made under their number. Bookings and appointments keep the anonymised customer.',
 	'automations.deliver_notices.description':
 		'Sends queued customer notices on WhatsApp and records the message or the failure.',
 	'automations.eta_check.description':

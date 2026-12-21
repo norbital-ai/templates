@@ -8,6 +8,7 @@ const QUOTE_FRESH = { minutes: 15 };
 /**
  * Self-service booking request submitted through the customer portal. Validated against its quote
  * on create; `portal_intake` commits the booking automatically or hands it to operations for follow-up.
+ * It carries the customer's name and contact details, so it opts into erasure (`customers_erase`).
  */
 export default model('booking_requests', {
 	description: 'models.booking_requests.description',
@@ -91,5 +92,6 @@ export default model('booking_requests', {
 			yield* ctx.schedule('portal_intake', { ids }, { key: `portal-intake:${ids.join(',')}` });
 		}
 	},
-	update: { fields: ['status', 'booking', 'outcome'] }
+	update: { fields: ['status', 'booking', 'outcome'] },
+	erase: { fields: ['name', 'phone', 'email', 'address', 'notes'] }
 });

@@ -1,25 +1,51 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { Id } from '@norbital-ai/fuselage';
 	import {
 		Alert,
+		Button,
 		EmptyState,
 		RecordShell,
 		Spinner,
 		Table,
 		Timeline,
+		confirm_action,
 		format,
 		open_record,
+		use_act,
 		type RecordSection,
 		type RecordView,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
+	import { fork } from '@norbital-ai/ui/effect';
 	import { Inline, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Effect } from 'effect';
 
 	let { view, ctx }: { view: RecordView<'customers'>; ctx: PageContext } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const canCreateBooking = $derived(ctx.catalog?.bookings?.create !== undefined);
+	// a PDPA request: whoever may erase customers erases this one's personal data, after asking
+	const canErase = $derived(ctx.catalog?.customers?.erase === true);
+	const erasure = use_act(ctx);
+	function erase(customer: Id<'customers'>) {
+		if (erasure.pending) return;
+		fork(
+			confirm_action({
+				title: t('app.customers.erase_title'),
+				body: t('app.customers.erase_body'),
+				confirm_label: t('app.customers.erase'),
+				destructive: true
+			}).pipe(
+				Effect.tap((proceed) =>
+					Effect.sync(() => {
+						if (proceed) erasure.run(ctx.run('customers_erase', { customer }));
+					})
+				)
+			)
+		);
+	}
 
 	const theirs = $derived(
 		record === null ? null : { booking: { is: { customer: { eq: record.id } } } }
@@ -195,6 +221,14 @@
 	{/if}
 {/snippet}
 
+{#snippet eraseAction()}
+	{#if record && canErase}
+		<Button variant="destructive" disabled={erasure.pending} onclick={() => erase(record.id)}>
+			{t('app.customers.erase')}
+		</Button>
+	{/if}
+{/snippet}
+
 {#snippet notices()}
 	{#if record}
 		<Table
@@ -226,6 +260,7 @@
 		id={record.id}
 		title={record.name}
 		{sections}
+		footer_actions={eraseAction}
 		tabs={[
 			{
 				name: 'upcoming',

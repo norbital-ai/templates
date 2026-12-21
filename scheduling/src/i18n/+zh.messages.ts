@@ -207,6 +207,10 @@ export default messages({
 	'app.customers.notices': '通知记录',
 	'app.customers.history_summary': '已完成 {completed} 次 · 已取消 {cancelled} 次',
 	'app.customers.history_empty': '暂无已完成或已取消的预约记录。',
+	'app.customers.erase': '抹除个人资料',
+	'app.customers.erase_title': '抹除该客户的个人资料？',
+	'app.customers.erase_body':
+		'其姓名、号码、邮箱、地址、位置和备注，以及通知和门户请求中的相同资料，将被覆盖并从历史记录中移除。预订和预约保留。此操作无法撤销。',
 
 	'app.providers.title': '服务人员',
 	'app.providers.description': '服务人员档案、技能标签、工作时段、休假与已派任务。',
@@ -508,6 +512,8 @@ export default messages({
 	'errors.cancel_not_scheduled': '仅已排程的预约可以取消。',
 	'errors.provider_already_inactive': '{name} 已处于停用状态。',
 	'errors.customer_not_created': '创建客户记录失败。',
+	'errors.customer_missing': '该客户已不存在。',
+	'errors.customer_erase_too_large': '该客户的记录过多，无法一次抹除。',
 	'errors.preferred_provider_required': '请至少指定一位偏好服务人员。',
 	'errors.customer_service_required': '请选择客户和已启用的服务项目。',
 	'errors.provider_unavailable': '所选服务人员当前未在岗。',
@@ -574,6 +580,8 @@ export default messages({
 		'取消预约及所有后续已排程场次，处于免费变更窗口内的场次标记为临期取消。',
 	'automations.check_drives.description':
 		'缓存后续行程的 Google Routes 车程，改派无法按时到达的预约，并优化可调整预约的分配。',
+	'automations.customers_erase.description':
+		'应客户要求（PDPA）抹除其个人资料：客户记录、通知，以及以其号码提交的门户报价和预约请求。预订和预约保留，关联的客户已匿名化。',
 	'automations.deliver_notices.description':
 		'通过 WhatsApp 发送排队中的客户通知，并记录消息或失败原因。',
 	'automations.eta_check.description':

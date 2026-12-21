@@ -4,6 +4,7 @@ import { DELIVERY, moves } from '../../../../lib/notice-delivery.js';
 /**
  * Outbound notice to a customer about their booking or appointment. Sent on WhatsApp via
  * `deliver_notices` and by email via the `mail` sync whenever the customer has an email address.
+ * Its text, address and the customer's reply are theirs, so it opts into erasure (`customers_erase`).
  */
 export default model('customer_notices', {
 	description: 'models.customer_notices.description',
@@ -95,5 +96,6 @@ export default model('customer_notices', {
 				set.delivery == null || moves(before.delivery, set.delivery) ? set : {}
 			);
 		}
-	}
+	},
+	erase: { fields: ['body', 'to_address', 'reply_excerpt'] }
 });

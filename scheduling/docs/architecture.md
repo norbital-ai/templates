@@ -141,7 +141,7 @@ Providers get their own alert, in the app and on WhatsApp, when an upcoming appo
 
 | Policy                | Held by                      | May                                                                                                                                           |
 | --------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `operations`          | Team **Operations**          | Use Scheduling, Configuration and My Day; maintain every record; run every desk action                                                        |
+| `operations`          | Team **Operations**          | Use Scheduling, Configuration and My Day; maintain every record; run every desk action; erase a customer's personal data on request           |
 | `provider`            | Team **Providers**           | Use My Day; read their own profile, time off, appointments and those customers; report their position; confirm or decline; start and complete |
 | `customer`            | Anyone who verifies a number | Use the portal; read their own bookings, appointments and notices; get a quote; submit a request; rate a completed visit once                 |
 | `portal_visitor`      | The public                   | Read active services and published open times                                                                                                 |
@@ -194,13 +194,13 @@ Request rates per policy are in `src/+workspace.ts`.
 
 ### Automations (`src/automation/`)
 
-| Started by                    | Automations                                                                                                                                                                                                                                                            |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A record change or a deadline | `publish_openings`, `check_drives`, `shift_watch`, `eta_watch`                                                                                                                                                                                                         |
-| Another part of the workspace | `portal_intake`, `deliver_notices`, `eta_check`                                                                                                                                                                                                                        |
-| A customer                    | `portal_quote`                                                                                                                                                                                                                                                         |
-| A provider or operations      | `appointments_confirm_shift`, `appointments_decline_shift`                                                                                                                                                                                                             |
-| Operations                    | `bookings_book`, `bookings_cancel`, `booking_requests_convert`, `appointments_cancel`, `appointments_rebook`, `appointments_recommend`, `appointments_accept_proposal`, `appointments_report_unavailable`, `appointments_mark_shift_confirmed`, `providers_deactivate` |
+| Started by                    | Automations                                                                                                                                                                                                                                                                               |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A record change or a deadline | `publish_openings`, `check_drives`, `shift_watch`, `eta_watch`                                                                                                                                                                                                                            |
+| Another part of the workspace | `portal_intake`, `deliver_notices`, `eta_check`                                                                                                                                                                                                                                           |
+| A customer                    | `portal_quote`                                                                                                                                                                                                                                                                            |
+| A provider or operations      | `appointments_confirm_shift`, `appointments_decline_shift`                                                                                                                                                                                                                                |
+| Operations                    | `bookings_book`, `bookings_cancel`, `booking_requests_convert`, `appointments_cancel`, `appointments_rebook`, `appointments_recommend`, `appointments_accept_proposal`, `appointments_report_unavailable`, `appointments_mark_shift_confirmed`, `providers_deactivate`, `customers_erase` |
 
 ### Shared code (`src/lib/`)
 

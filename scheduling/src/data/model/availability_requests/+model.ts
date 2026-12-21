@@ -1,7 +1,10 @@
 import { model } from '@norbital-ai/fuselage';
 import { REPEATS } from '../../../lib/matching.js';
 
-/** The open start times `portal_quote` offered a customer for a service at their address; a booking takes one of them. */
+/**
+ * The open start times `portal_quote` offered a customer for a service at their address; a booking takes one of them.
+ * It carries the customer's number and address, so it opts into erasure (`customers_erase`).
+ */
 export default model('availability_requests', {
 	description: 'models.availability_requests.description',
 	icon: 'lucide:calendar-search',
@@ -20,5 +23,6 @@ export default model('availability_requests', {
 		default: { fields: 'all', service: { fields: ['name'] }, provider: { fields: ['name'] } },
 		customer: { fields: { exclude: ['location'] } }
 	},
-	create: { fields: 'all' }
+	create: { fields: 'all' },
+	erase: { fields: ['phone', 'address', 'location'] }
 });

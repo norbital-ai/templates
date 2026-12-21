@@ -35,6 +35,8 @@ Customers book one-off or recurring visits online or through your desk. The work
 
 Open a scheduled appointment's **Recovery** tab to assign a ranked replacement, choose another time or mark the provider unavailable.
 
+When a customer asks you to erase their personal data (PDPA), open their record and choose **Erase personal data**. Their name, number, email, address, location and notes, and the same details on their notices and portal requests, are overwritten and removed from history. Their bookings and appointments stay.
+
 ### Configuration
 
 | Page                 | What you do there                                                                                                                                                                             |
