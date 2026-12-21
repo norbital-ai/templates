@@ -268,10 +268,10 @@
 					a.index - b.index
 			)
 			.map(({ row }) => row);
-		// what is late counts for nothing until it has a new date, so it comes first; a past day tells its own
+		// what is late counts for nothing until it has a new date: it stands on today, as on the board, and comes first
 		const late = projection.uncounted.map(({ line }) => ({
 			$id: line.lineId,
-			day: line.date ?? today,
+			day: today,
 			arrival: line.direction === 'purchasing',
 			held: false,
 			...lineOf({ line }),
