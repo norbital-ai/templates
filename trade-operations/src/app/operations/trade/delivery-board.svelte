@@ -323,8 +323,9 @@
 			...(cell.change === null ? [] : [cell.change]),
 			...(day === null ? [] : [ordersText(day.orders), ctx.t(`plan.board.state.${day.state}`)])
 		].join(' · ');
+	/** A day opens that product on that day, orders or none; the product column opens all of it. */
 	const open = (row: Row, date: PlainDate) => {
-		on_open({ product: row.id, day: row.days.has(date) ? date : null });
+		on_open({ product: row.id, day: date });
 	};
 
 	function exportDays() {
