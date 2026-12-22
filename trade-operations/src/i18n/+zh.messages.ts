@@ -287,7 +287,8 @@ export default messages({
 	'models.commission_lines.fields.reason': '原因',
 	'models.commission_lines.fields.reason.paid_late': '超过30天付款',
 	'models.commission_lines.fields.reason.not_eligible': '不符合提成规则',
-	'models.commission_lines.fields.reason.owner_unverified': '没有成员或有多名成员使用此金蝶职员内码',
+	'models.commission_lines.fields.reason.owner_unverified':
+		'没有成员或有多名成员使用此金蝶职员内码',
 	'models.commission_lines.fields.reason.rule_missing': '无提成规则',
 	'models.commission_lines.fields.reason.floor_missing': '无底价',
 	'models.commission_lines.fields.reason.unit_mismatch': '单位无法换算',
