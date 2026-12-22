@@ -491,8 +491,9 @@ delivery.
 
 The other three states: NOT PLACED becomes OPEN, or RESERVED, when a manager approves it, and until then everyone
 counts what was approved before it, with a flag; nothing can be started from it meanwhile. CANCELLED becomes OPEN when its salesperson restores it.
-SHIPPED is the end. Its quantity cannot go below what has shipped. A DO that is saved and not audited is not an event. A
-row or an order that is closed or voided in Kingdee is a Cancel that came from Kingdee.
+SHIPPED is the end. Its quantity cannot go below what has shipped. A DO that is saved and not audited is not an event:
+Kingdee closes an order as soon as all of it is on saved DOs, and the workspace goes on counting it until they are
+audited. A row or an order that is closed or voided in Kingdee is a Cancel that came from Kingdee.
 
 **Closure.** Every box has one outcome: it happens, it is refused, or there is nothing to act on. A program tried all 13
 events on all 6 states, 78 boxes, in every situation two orders can reach (126,126) and three orders (993,642), and

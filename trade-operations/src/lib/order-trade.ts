@@ -1,4 +1,5 @@
 import type { Row } from '@norbital-ai/fuselage';
+import { workspaceCurrency } from './workspace-defaults.js';
 
 /** Incoterms 2020. Documents print the code in capitals. */
 export const incoterms = [
@@ -27,6 +28,28 @@ export const orderTrade = {
 } as const;
 
 export type OrderTrade = Row<'orders'>['trade'];
+
+/** What a new order, sales or purchase, starts with once its type is chosen: a domestic one is priced with its tax. */
+export const tradeStart = <T extends Pick<OrderTrade, 'kind'>>(
+	kind: OrderTrade['kind'],
+	supplied: { readonly tax_inclusive?: boolean | undefined; readonly trade?: T | undefined }
+) => ({
+	tax_inclusive: supplied.tax_inclusive ?? kind === 'domestic',
+	trade: supplied.trade?.kind === kind ? supplied.trade : { kind }
+});
+
+/**
+ * The currency a new order, sales or purchase, takes from the party picked for it: the party's own, on a domestic order,
+ * until someone types another. `null` leaves the order's as it is.
+ */
+export const partyCurrency = <C extends string>(
+	order: { readonly trade: unknown; readonly currency: unknown; readonly typed: boolean },
+	before: C | undefined,
+	next: C | undefined
+) =>
+	order.trade === 'domestic' && (!order.typed || order.currency === before)
+		? (next ?? workspaceCurrency)
+		: null;
 
 /** Document language derived from order type: domestic → Chinese, foreign → English. */
 export const orderLocale = (trade: Pick<OrderTrade, 'kind'> | null | undefined): 'zh' | 'en' =>

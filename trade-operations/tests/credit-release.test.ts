@@ -22,6 +22,7 @@ import {
 	type DeliveryNow,
 	type OpenRelease
 } from '../src/lib/credit-release.js';
+import { releaseAsker } from '../src/lib/order-review.js';
 import { kingdeeCatalogue, kingdeeFixture, Ledger, ledger } from './kingdee-fixture.js';
 import { firstRow, fixtureId } from './test-runtime.js';
 
@@ -815,4 +816,32 @@ it('warns on an order that its customer has no room for, in the currency the lim
 		projectedUsed: null,
 		projectedOver: null
 	});
+});
+
+it('is asked for by Finance and managers on any order, and by a salesperson on their own', () => {
+	const seller = fixtureId('sys_user', 'seller');
+	const member = {
+		kind: 'member' as const,
+		id: seller,
+		email: null,
+		phone: null,
+		external: false,
+		teams: [],
+		team_path: [],
+		admin: false,
+		party: null
+	};
+	const own = { direction: 'sales' as const, owner: seller, kingdee: null };
+	const colleagues = { ...own, owner: fixtureId('sys_user', 'colleague') };
+	const sales = { actor: member, policies: ['sales', 'all_orders'] as const };
+	expect(releaseAsker(sales, own)).toBe('may');
+	expect(releaseAsker(sales, colleagues)).toBe('may_not');
+	// a delivery order of no order here, and one whose order is still being read
+	expect(releaseAsker(sales, null)).toBe('may_not');
+	expect(releaseAsker(sales, undefined)).toBe('reading');
+	for (const policy of ['finance', 'manager'] as const)
+		expect(releaseAsker({ actor: member, policies: [policy] }, colleagues)).toBe('may');
+	expect(releaseAsker({ actor: { ...member, admin: true }, policies: [] }, colleagues)).toBe('may');
+	expect(releaseAsker({ actor: member, policies: ['logistics'] }, own)).toBe('may_not');
+	expect(releaseAsker({ actor: null, policies: ['finance'] }, own)).toBe('may_not');
 });

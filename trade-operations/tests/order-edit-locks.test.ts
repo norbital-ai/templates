@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import { lineProductEditable } from '../src/lib/order-review.js';
 import { canDeleteOrderLine, orderAllows, orderFormLock } from '../src/lib/order-state.js';
+import { partyCurrency, tradeStart } from '../src/lib/order-trade.js';
 
 const baseOrder = {
 	direction: 'sales' as const,
@@ -53,5 +54,25 @@ describe('Kingdee order and line edit locks', () => {
 		expect(canDeleteOrderLine(auditedSo, '0')).toBe(true);
 		expect(canDeleteOrderLine(auditedSo, null)).toBe(true);
 		expect(canDeleteOrderLine(auditedSo, '5')).toBe(false);
+	});
+});
+
+describe('What a new order starts with, sales or purchase', () => {
+	it('is priced with its tax when domestic, unless it was opened with another answer', () => {
+		expect(tradeStart('domestic', {})).toEqual({
+			tax_inclusive: true,
+			trade: { kind: 'domestic' }
+		});
+		expect(tradeStart('foreign', {}).tax_inclusive).toBe(false);
+		expect(tradeStart('domestic', { tax_inclusive: false }).tax_inclusive).toBe(false);
+	});
+
+	it('takes the currency of the party picked, until someone types another', () => {
+		const order = { trade: 'domestic', currency: null, typed: false };
+		expect(partyCurrency(order, undefined, 'CNY')).toBe('CNY');
+		// what the party before it brought goes with that party
+		expect(partyCurrency({ ...order, currency: 'CNY', typed: true }, 'CNY', 'USD')).toBe('USD');
+		expect(partyCurrency({ ...order, currency: 'EUR', typed: true }, 'CNY', 'USD')).toBeNull();
+		expect(partyCurrency({ ...order, trade: 'foreign' }, undefined, 'CNY')).toBeNull();
 	});
 });

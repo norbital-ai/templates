@@ -452,7 +452,8 @@
 			field: 'held',
 			card_label: ctx.t('cover.answer.label'),
 			label: ctx.t('cover.answer.label'),
-			cell: answerCell
+			cell: answerCell,
+			width: 212
 		},
 		{
 			field: 'quantity',

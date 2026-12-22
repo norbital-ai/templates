@@ -62,7 +62,7 @@
 	);
 	// what decides comes first and stays in view: which product, its status, and what that was without this order
 	const columns = $derived<readonly Col<ImpactRow>[]>([
-		{ field: 'name', label: ctx.t('cover.column.order'), kind: text, width: 132 },
+		{ field: 'name', label: ctx.t('cover.column.order'), kind: text, width: 168 },
 		{ field: 'product', label: ctx.t('cover.column.product'), kind: text, width: 124 },
 		{
 			field: 'answer',
@@ -70,7 +70,7 @@
 			label: ctx.t('cover.answer.label'),
 			kind: text,
 			cell: answerCell,
-			width: 142
+			width: 212
 		},
 		{ field: 'was', hide: 'narrow', label: ctx.t('cover.impact.was'), kind: text, width: 208 },
 		{

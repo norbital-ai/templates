@@ -10,6 +10,8 @@
 		isSelfPickupTerms,
 		incoterms,
 		orderTrade,
+		partyCurrency,
+		tradeStart,
 		warehousePlace,
 		type OrderTrade
 	} from '../../../lib/order-trade.js';
@@ -66,7 +68,7 @@
 		qtyToDisplay
 	} from '../../../lib/unit-display.js';
 	import { orderCreditAssessment, releaseStatus } from '../../../lib/credit-release.js';
-	import { evaluateSalesLineFloor, price } from '../../../lib/commercial.js';
+	import { evaluateSalesLineFloor, floorsFor, price } from '../../../lib/commercial.js';
 	import {
 		canDeleteOrderLine,
 		orderAllows,
@@ -126,8 +128,7 @@
 	function lineFloorCheck(form: FormState, book: LineBook, row: Row): LineFloorCheck | null {
 		const direction = form.get('direction');
 		if (direction !== 'sales') return null;
-		const floors = book.floors;
-		if (!floors) return null;
+		if (!book.floors) return null;
 		const productVal = row['product'];
 		const productId = typeof productVal === 'string' && productVal !== '' ? productVal : null;
 		if (!productId) return null;
@@ -140,6 +141,8 @@
 			typeof currencyRaw === 'string' && currencyRaw !== '' ? currencyRaw : null;
 		if (!groupCode || !orderCurrency)
 			return { status: !groupCode ? 'no_warehouse' : 'no_currency' };
+		const floors = floorsFor(book.floors, groupCode, productId);
+		if (!floors) return null;
 		const rowUnit =
 			(typeof row['unit'] === 'string' && row['unit'].trim() !== '' ? row['unit'] : null) ??
 			book.units.get(productId) ??
@@ -437,15 +440,11 @@
 	const creationValues = $derived.by(() => {
 		if (view.mode !== 'create') return {};
 		const supplied = { ...preset, ...view.values };
-		const sales = supplied.direction === 'sales';
 		return {
 			ordered_on: day.today,
 			...(ctx.actor?.kind === 'member' && isOwner(ctx.actor.id) ? { owner: ctx.actor.id } : {}),
-			...(sales && choice ? { tax_inclusive: choice === 'domestic' } : {}),
 			...supplied,
-			...(choice
-				? { trade: supplied.trade?.kind === choice ? supplied.trade : { kind: choice } }
-				: {})
+			...(choice ? tradeStart(choice, supplied) : {})
 		};
 	});
 	const tradeValue = (value: Value) =>
@@ -840,9 +839,7 @@
 		field.on_change(next);
 		if (next === before) return;
 		form.set('contact', null);
-		const creatingSale =
-			view.mode === 'create' && (view.values.direction ?? preset.direction) === 'sales';
-		const currencyPreset = view.mode === 'create' && (view.values.currency ?? preset.currency);
+		const takesCurrency = view.mode === 'create' && !(view.values.currency ?? preset.currency);
 		if (next === null && !before) return;
 		const warehouseId = form.id<'warehouses'>('warehouse');
 		const termsId = form.id<'settlements'>('payment_terms');
@@ -899,15 +896,19 @@
 						})
 					);
 				}
-				if (creatingSale) {
-					const oldParty = answer.parties.rows.find((row) => row.id === before);
-					const newParty = answer.parties.rows.find((row) => row.id === next);
-					if (
-						tradeValue(form.get('trade')).kind === 'domestic' &&
-						!currencyPreset &&
-						(!form.field_dirty('currency') || form.get('currency') === oldParty?.currency)
-					)
-						form.set('currency', newParty?.currency ?? workspaceCurrency);
+				if (takesCurrency) {
+					const currencyOf = (p: Id<'parties'> | null) =>
+						answer.parties.rows.find((row) => row.id === p)?.currency;
+					const currency = partyCurrency(
+						{
+							trade: tradeValue(form.get('trade')).kind,
+							currency: form.get('currency'),
+							typed: form.field_dirty('currency')
+						},
+						currencyOf(before),
+						currencyOf(next)
+					);
+					if (currency !== null) form.set('currency', currency);
 				}
 				if (!form.get('contact') && answer.contacts.rows[0])
 					form.set('contact', answer.contacts.rows[0].id);

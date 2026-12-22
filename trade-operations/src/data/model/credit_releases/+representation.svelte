@@ -18,7 +18,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
@@ -29,6 +29,7 @@
 		raiseAgreed,
 		raiseToFit
 	} from '../../../lib/credit-release.js';
+	import { releaseAsker } from '../../../lib/order-review.js';
 	import { accountsRead, agedAccounts, agedEntries } from '../../../lib/reports/accounts.js';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
@@ -83,7 +84,7 @@
 					},
 					orders: {
 						where: { id: { in: view.record.order ? [view.record.order] : [] } },
-						fields: ['id'],
+						fields: ['direction', 'owner', 'kingdee'],
 						limit: 1,
 						payment_terms: { fields: ['name'] }
 					}
@@ -188,13 +189,21 @@
 			outgrown ? bad(ctx.t('component.credit_release_outgrown')) : null
 		].filter((notice) => notice !== null);
 	});
-	const canRequest = $derived(
-		view.mode !== 'create' &&
-			view.record.source_status === 'blocked' &&
-			view.record.approval_status === 'none' &&
-			!view.record.$approval &&
-			Boolean(ctx.catalog?.credit_releases?.update)
-	);
+	/** Whether this person may ask for the release; `closed` where there is none to ask for. */
+	const asking = $derived.by(() => {
+		if (
+			view.mode === 'create' ||
+			view.record.source_status !== 'blocked' ||
+			view.record.approval_status !== 'none' ||
+			view.record.$approval
+		)
+			return 'closed';
+		return releaseAsker(
+			ctx,
+			customerRead?.current ? (customerRead.current.orders.rows[0] ?? null) : undefined
+		);
+	});
+	const canRequest = $derived(asking === 'may');
 	// an approved release changes the limit in Kingdee itself, or someone does it there
 	const written = $derived(
 		kingdeeSummary?.state === 'connected' && kingdeeSummary.directCreditWrite
@@ -497,7 +506,7 @@
 	{/if}
 {/snippet}
 {#snippet approval()}
-	{#if view.mode !== 'create'}<ReleaseApproval {ctx} row={view.record} />{/if}
+	{#if view.mode !== 'create'}<Inline><ReleaseApproval {ctx} row={view.record} /></Inline>{/if}
 {/snippet}
 
 <RecordShell
@@ -588,7 +597,7 @@
 			{/if}
 		</Form>
 		{#if view.mode !== 'create' && view.record.status === 'approved'}{@render figures()}{/if}
-		{#if canRequest}
+		{#if asking !== 'closed'}
 			<!-- the request's own inputs sit beside the form, not in it: a readonly form's controls read as text -->
 			<Section
 				name="request"
@@ -596,7 +605,11 @@
 				title={ctx.t('component.credit_release_request')}
 				collapsible={false}
 			>
-				{#if askedAlready}
+				{#if asking === 'may_not'}
+					<p class="text-meta">{ctx.t('component.credit_release_not_yours')}</p>
+				{:else if asking === 'reading'}
+					<p class="text-meta">{customerRead?.error?.message ?? ctx.t('dashboard.loading')}</p>
+				{:else if askedAlready}
 					<p class="text-meta">{ctx.t('errors.credit_release_open_request')}</p>
 				{:else}
 					{@render request()}

@@ -1,15 +1,12 @@
 <script lang="ts" module>
-	import type { CurrencyCode, Id, Row } from '@norbital-ai/fuselage';
-	type Floor = Pick<
-		Row<'pricing_floors'>,
-		'product' | 'currency' | 'group_code' | 'effective_on' | 'unit' | 'floor_net'
-	>;
+	import type { CurrencyCode, Id } from '@norbital-ai/fuselage';
+	import type { FloorBook } from '../../../lib/commercial.js';
 	/** What an order's line grid prices against, as its form stands. */
 	export type LineBook = {
 		/** The warehouse's region: no floor applies without one. */
 		readonly group_code: string | null;
-		/** Each product's newest floor on or before the order date; `null` while it loads. */
-		readonly floors: readonly Floor[] | null;
+		/** The newest floor on or before the order date of each product read so far; `null` until the warehouse is read. */
+		readonly floors: FloorBook | null;
 		/** The unit of a product an unsaved line names (a stored line keeps its own). */
 		readonly units: ReadonlyMap<string, string | null>;
 		readonly error: { readonly message: string } | null;
@@ -183,10 +180,14 @@
 	);
 	// fuselage-check:allow page-read-waterfall -- the floors are of the warehouse's region and the lines' products, which only those reads name
 	const rowsRead = $derived(scope ? ctx.query(orderFloorsRead(scope)) : null);
-	const floors = $derived.by((): readonly Floor[] | null => {
+	const floors = $derived.by((): FloorBook | null => {
 		if (!bookRead?.current || products === null) return null;
-		if (!scope) return [];
-		return rowsRead?.current?.products.rows.flatMap((product) => product.pricing_floors) ?? null;
+		const priced = rowsRead?.current?.products.rows ?? [];
+		return {
+			groups: groupCode === null ? [] : [groupCode],
+			products: priced.map((product) => product.id),
+			floors: priced.flatMap((product) => product.pricing_floors)
+		};
 	});
 	const failure = $derived(
 		productsRead?.error ??

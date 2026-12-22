@@ -8,7 +8,12 @@ import {
 	refusalOf,
 	sourceAmendmentSql
 } from '../src/integration/kingdee/amendment.js';
-import { sourceOrderUuid, submitOrder } from '../src/integration/kingdee/submission.js';
+import { unauditedDelivery } from '../src/integration/kingdee/bills.js';
+import {
+	kingdeeOrderStatusSql,
+	sourceOrderUuid,
+	submitOrder
+} from '../src/integration/kingdee/submission.js';
 
 const original = {
 	id: 'line-retained',
@@ -272,6 +277,18 @@ it('does not compare Kingdee varchar FComplexQty packaging text or stale FAllStd
 	expect(sourceAmendmentSql).not.toContain('actual.[FComplexQty]=');
 	expect(sourceAmendmentSql).not.toContain('actual.FAllStdAmount=expected.standard_total');
 	expect(sourceAmendmentSql).toContain('[FComplexQty] nvarchar(255)');
+});
+
+it('names the unaudited delivery, not a closed order, when all of the order is on one', () => {
+	for (const sql of [sourceAmendmentSql, purchaseAmendmentSql]) {
+		const unaudited = sql.indexOf(unauditedDelivery);
+		expect(unaudited).toBeGreaterThan(-1);
+		expect(unaudited).toBeLessThan(sql.indexOf('The Kingdee order is void, archived or closed.'));
+	}
+	for (const direction of ['sales', 'purchasing'] as const) {
+		expect(kingdeeOrderStatusSql(direction, 'close')).toContain(unauditedDelivery);
+		expect(kingdeeOrderStatusSql(direction, 'approve')).not.toContain(unauditedDelivery);
+	}
 });
 
 it('tells the refusals of its own SQL by their code, and leaves any other error as it is', () => {

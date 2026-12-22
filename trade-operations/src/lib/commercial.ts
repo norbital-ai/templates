@@ -215,6 +215,16 @@ export function floorFor<F extends Floor>(
 		.sort((a, b) => b.effective_on.localeCompare(a.effective_on))[0];
 }
 
+/** A floor read's answer beside what it was asked: only of those products and regions can it say there is no floor. */
+export type FloorBook = {
+	readonly groups: readonly string[];
+	readonly products: readonly string[];
+	readonly floors: readonly Floor[];
+};
+/** The floors to price a product against in a region; `null` until a read has answered for the two. */
+export const floorsFor = (book: FloorBook | null, group: string, product: string) =>
+	book?.groups.includes(group) && book.products.includes(product) ? book.floors : null;
+
 /** What a floor is picked and priced by. */
 export const floorFields = [
 	'product',

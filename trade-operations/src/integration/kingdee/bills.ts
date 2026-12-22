@@ -62,6 +62,16 @@ export const bills = {
 	}
 } as const;
 export type Bill = (typeof bills)[Direction];
+/**
+ * Whether a delivery (or receipt) of the order `head` is saved and not audited, on a line still open. Kingdee closes an
+ * order the moment all of it is on saved deliveries, but its goods only move when they are audited: until then the order
+ * still wants them.
+ */
+export const awaitsAudit = (bill: Bill, head: string) =>
+	`EXISTS(SELECT 1 FROM dbo.${bill.order}Entry waiting JOIN dbo.ICStockBillEntry moved ON moved.FOrderInterID=waiting.FInterID AND moved.FOrderEntryID=waiting.FEntryID JOIN dbo.ICStockBill doc ON doc.FInterID=moved.FInterID WHERE waiting.FBrNO=${head}.FBrNo AND waiting.FInterID=${head}.FInterID AND waiting.FMrpClosed=0 AND doc.FTranType=${bill.movement} AND doc.FStatus=0 AND doc.FCancellation=0 AND doc.FROB<>-1)`;
+/** Why such an order takes no change. */
+export const unauditedDelivery =
+	'All of this order is on a delivery that Kingdee has not audited. Audit or delete that delivery first.';
 /** The directions a ledger syncs: its POs too once its purchase documents are verified. */
 export const directionsOf = (configuration: unknown): readonly Direction[] =>
 	kingdeePurchaseAccount(configuration) === null ? ['sales'] : ['sales', 'purchasing'];

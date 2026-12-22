@@ -37,7 +37,7 @@ import {
 } from './amendment.js';
 import { kingdeeWriteTarget, orderMapping, orderSetup } from './configuration.js';
 import { requireWriteAccount } from './sql.js';
-import { bills, type Direction } from './bills.js';
+import { awaitsAudit, bills, unauditedDelivery, type Direction } from './bills.js';
 
 export class SourceOrderConflict extends Schema.TaggedError<SourceOrderConflict>()(
 	'SourceOrderConflict',
@@ -642,6 +642,7 @@ IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remo
  UPDATE dbo.${bill.order} SET FCancellation=1 WHERE FBrNo=@branch AND FInterID=@remote;
 END;`
 				: `IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND FCancellation<>0) ${fail('Cannot close a void Kingdee order')}
+IF EXISTS(SELECT 1 FROM dbo.${bill.order} head WHERE head.FBrNo=@branch AND head.FInterID=@remote AND ${awaitsAudit(bill, 'head')}) ${fail(unauditedDelivery)}
 IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (FClosed<>0 OR FStatus=3)) BEGIN
  IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)=0 OR FCheckDate IS NULL OR FCheckDate<CONVERT(datetime,'19010102',112))) ${fail('Only an audited Kingdee order can be closed')}
  UPDATE dbo.${bill.order} SET FClosed=1 WHERE FBrNo=@branch AND FInterID=@remote;

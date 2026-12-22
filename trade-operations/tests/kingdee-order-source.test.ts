@@ -1,5 +1,5 @@
 import { notedLines } from '../src/integration/kingdee/noted-invoices.js';
-import { bills } from '../src/integration/kingdee/bills.js';
+import { awaitsAudit, bills } from '../src/integration/kingdee/bills.js';
 import { expect, it as test } from '@effect/vitest';
 import { Effect, Predicate, Schema } from 'effect';
 import type { InstanceId } from '@norbital-ai/fuselage';
@@ -350,6 +350,22 @@ test.effect('native child listings key-page beyond one request and retain the lo
 		expect(ctx.calls[1]).toMatchObject({ op: 'call', arguments: { after: key(999) } });
 	})
 );
+test('an order Kingdee closed while its delivery waits for the audit is still open: its goods have not moved', () => {
+	for (const [direction, movement] of [
+		['sales', 21],
+		['purchasing', 1]
+	] as const) {
+		const bill = bills[direction];
+		const waits = awaitsAudit(bill, 'head');
+		expect(waits).toContain(`dbo.${bill.order}Entry waiting`);
+		expect(waits).toContain(`doc.FTranType=${movement} AND doc.FStatus=0`);
+		// a line Kingdee or this workspace closed wants nothing more, whatever is on its way
+		expect(waits).toContain('waiting.FMrpClosed=0');
+		const closed = `CASE WHEN (head.FClosed<>0 OR head.FStatus=3) AND NOT ${waits} THEN 1 ELSE 0 END AS closed`;
+		expect(headerWindow([direction])).toContain(closed);
+		expect(familyProjection(bill)(['34135']).sql).toContain(closed);
+	}
+});
 test.effect(
 	'a first order window takes every live order, and skips the history scan when requested',
 	() =>

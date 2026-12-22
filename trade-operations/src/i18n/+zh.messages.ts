@@ -936,6 +936,7 @@ export default messages({
 	'component.credit_release_audit_asked': '已再次请金蝶审核该出库单。',
 	'errors.credit_release_not_approved': '只有已批准的放行才能再次发送到金蝶。',
 	'component.credit_release_request': '发起信用放行审批',
+	'component.credit_release_not_yours': '只有订单的业务员、财务或经理可以申请此放行。',
 	'component.credit_release_submit': '提交审批',
 	'component.credit_release_submitting': '提交中…',
 	'component.credit_release_submitted': '信用放行申请已提交审批。',

@@ -90,7 +90,7 @@
 		type NestedTableColumn,
 		type Row
 	} from '@norbital-ai/ui';
-	import { evaluateSalesLineFloor } from '../../../lib/commercial.js';
+	import { evaluateSalesLineFloor, floorsFor, type FloorBook } from '../../../lib/commercial.js';
 	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
 	import { deliveredByLine, fulfillmentLine } from '../../../data/model/orders/order-delivery.js';
 	import {
@@ -100,7 +100,6 @@
 		qtyToDisplay
 	} from '../../../lib/unit-display.js';
 
-	type FloorEntry = Parameters<typeof evaluateSalesLineFloor>[0]['floors'][number];
 	const isOrderId = Schema.is(id_of('orders'));
 	const KingdeeEnded = Schema.Struct({
 		status: Schema.optional(Schema.String),
@@ -119,7 +118,8 @@
 		order: Row;
 		direction: 'sales' | 'purchasing';
 		commercial: boolean;
-		floors: readonly FloorEntry[];
+		/** The page's floors as last read; `null` before the first answer. */
+		floors: FloorBook | null;
 	} = $props();
 
 	const orderId = $derived(isOrderId(order['id']) ? order['id'] : null);
@@ -190,6 +190,8 @@
 		const currency = orderCurrency ?? line.currency ?? null;
 		if (!groupCode) return { status: 'no_warehouse' as const };
 		if (!currency) return { status: 'no_currency' as const };
+		const known = floorsFor(floors, groupCode, line.product);
+		if (!known) return null;
 		const evaluation = evaluateSalesLineFloor({
 			order: {
 				direction: 'sales',
@@ -203,7 +205,7 @@
 			unitPrice: line.unit_price ?? null,
 			discountPct: line.discount_pct ?? null,
 			taxRate: line.tax_rate ?? null,
-			floors
+			floors: known
 		});
 		const floorNet = evaluation.status === 'missing' ? null : evaluation.floorNet;
 		const deltaNet =

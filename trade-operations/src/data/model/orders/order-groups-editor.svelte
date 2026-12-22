@@ -56,6 +56,7 @@
 	import LineLink from '../../../lib/ui/line-link.svelte';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
+	import { batchMovedTo } from './order-delivery.js';
 
 	let {
 		ctx,
@@ -507,6 +508,23 @@
 	watch(
 		() => latestBatchDate,
 		(date) => on_latest_date(date)
+	);
+	/** The date a person typed at a new order's head; `null` while the head follows the batches. */
+	const typedDate = $derived(
+		mode === 'create' && form.derive_state('estimated_delivery_date').status === 'overridden'
+			? (PlainDateCodec.parse(text(form.get('estimated_delivery_date'))) ?? null)
+			: null
+	);
+	watch(
+		() => typedDate,
+		(date) => {
+			const moved = date === null ? null : batchMovedTo(date, draftGroups);
+			if (date === null || moved === null) return;
+			setBatchDate(moved.id, date);
+			// the head and the only batch are one date again, so the head goes on following it
+			on_latest_date(date);
+			form.reattach_derive('estimated_delivery_date');
+		}
 	);
 
 	const written = $derived.by((): OrderNow['written'] => {

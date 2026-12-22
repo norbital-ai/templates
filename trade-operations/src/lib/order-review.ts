@@ -4,6 +4,7 @@ import type {
 	Clock,
 	Id,
 	PolicyCtx,
+	PolicyName,
 	Row,
 	StoredRow,
 	StoredTree,
@@ -199,6 +200,23 @@ export const reviewRelease = Effect.fnUntraced(function* (
 		? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
 		: yield* review(ctx);
 });
+/**
+ * Whether a person may ask for a credit release, as the policies judge it: Finance and managers on any order, a
+ * salesperson on their own. `reading` until the order says whose it is.
+ */
+export const releaseAsker = (
+	{
+		actor,
+		policies
+	}: { readonly actor: Clock['actor'] | null; readonly policies: readonly PolicyName[] },
+	order: Scope | null | undefined
+): 'may' | 'may_not' | 'reading' => {
+	if (actor?.kind !== 'member') return 'may_not';
+	if (actor.admin || policies.includes('finance') || policies.includes('manager')) return 'may';
+	if (!policies.includes('sales')) return 'may_not';
+	if (order === undefined) return 'reading';
+	return order !== null && ownSales({ actor })(order) ? 'may' : 'may_not';
+};
 /** Only an unarchived unlinked order is deleted. */
 export const unlinkedOrders = (orders: readonly Pick<Row<'orders'>, 'linked' | 'archived'>[]) =>
 	orders.findIndex((order) => order.linked || order.archived);

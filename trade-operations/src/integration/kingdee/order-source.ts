@@ -19,7 +19,7 @@ import {
 import { invalid } from './order-batch.js';
 import { sourceOrderUuid } from './submission.js';
 import { requireReadAccount } from './sql.js';
-import { bills, type Bill, type Direction } from './bills.js';
+import { awaitsAudit, bills, type Bill, type Direction } from './bills.js';
 import { kingdeeWriteTarget } from './configuration.js';
 import {
 	columns,
@@ -218,7 +218,7 @@ WHERE line.FBrNO=@branch AND line.FInterID IN ${ids}`
 const familyColumns = (bill: Bill) => `${textId('head.FInterID')} AS fid,head.FBrNo AS branch,
  CONVERT(varchar(36),head.${bill.correlation}) AS uuid,head.FBillNo AS reference,cur.FNumber AS currency,
  head.FVersionNo AS version,head.FCancellation AS cancelled,head.FChangeMark AS archive,
- CASE WHEN head.FClosed<>0 OR head.FStatus=3 THEN 1 ELSE 0 END AS closed,
+ CASE WHEN (head.FClosed<>0 OR head.FStatus=3) AND NOT ${awaitsAudit(bill, 'head')} THEN 1 ELSE 0 END AS closed,
  ${textId('head.FCheckerID')} AS checker,CONVERT(varchar(10),head.FCheckDate,23) AS checked_on,
  ${textId('head.FEmpID')} AS employee_id,seller.FName AS employee_name,${textId('head.FDeptID')} AS department_id,${textId(`head.${bill.party}`)} AS party_id,party.FName AS party_name,
  CONVERT(varchar(10),head.FDate,23) AS ordered_on,settlement.FNumber AS settlement,

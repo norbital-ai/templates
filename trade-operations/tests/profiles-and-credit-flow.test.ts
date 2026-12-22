@@ -5,7 +5,7 @@ import { Effect, Layer } from 'effect';
 import type { DatabaseRequest } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
-import { evaluateSalesLineFloor } from '../src/lib/commercial.js';
+import { evaluateSalesLineFloor, floorsFor } from '../src/lib/commercial.js';
 import { planCreditFormula } from '../src/lib/credit-release.js';
 import {
 	kingdeeCreditPolicy,
@@ -590,6 +590,14 @@ it('evaluateSalesLineFloor classifies met/below/missing and tolerates partial nu
 	expect(evaluateSalesLineFloor({ ...base, product: prodOther, unitPrice: '10.00' })).toEqual({
 		status: 'missing'
 	});
+});
+
+it('says there is no floor only of a product and region its read was asked for', () => {
+	const book = { groups: ['EAST'], products: ['asked'], floors: [] };
+	expect(floorsFor(null, 'EAST', 'asked')).toBeNull();
+	expect(floorsFor(book, 'EAST', 'picked since')).toBeNull();
+	expect(floorsFor(book, 'WEST', 'asked')).toBeNull();
+	expect(floorsFor(book, 'EAST', 'asked')).toEqual([]);
 });
 
 it.effect(

@@ -1,6 +1,6 @@
 import { BigDecimal } from 'effect';
 import { requireWriteAccount } from './sql.js';
-import { bills, type Direction } from './bills.js';
+import { awaitsAudit, bills, unauditedDelivery, type Direction } from './bills.js';
 import { batchTypes, escape, type OrderPayload, type SourceOrderBatch } from './order-batch.js';
 import { formatDecimal } from './polling.js';
 import { currencyDigits } from '../../lib/purchase-listing.js';
@@ -211,6 +211,7 @@ END;
 IF @actual_version<>@source_version ${moved}
 IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND CAST(FExchangeRate AS decimal(28,10))=@source_exchange_rate) ${moved}
 IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND FCheckerID>0 AND FCheckDate>=CONVERT(datetime,'19010102',112)) ${fail('The source order is no longer audited')}
+IF EXISTS(SELECT 1 FROM dbo.${bill.order} head WHERE head.FBrNo=@branch AND head.FInterID=@remote AND (head.FClosed<>0 OR head.FStatus=3) AND ${awaitsAudit(bill, 'head')}) ${fail(unauditedDelivery)}
 IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (FCancellation<>0 OR FChangeMark<>0 OR FClosed<>0 OR FStatus=3)) ${fail('The Kingdee order is void, archived or closed.')}
 IF (SELECT COUNT(*) FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FBillNo=expected.FBillNo AND actual.FCancellation=0 AND actual.FChangeMark=0)<>1 ${fail('The source document family has an ambiguous live order')}
 IF (SELECT COUNT(*) FROM dbo.${entryTable} WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @previous) OR EXISTS(SELECT 1 FROM @previous expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${entryTable} actual JOIN dbo.t_Item unit ON unit.FItemID=actual.FUnitID AND unit.FItemClassID=7 WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND actual.FEntryID=expected.entry_id AND actual.FItemID=expected.item_id AND ${sameText('unit.FName', 'expected.unit_name')} AND ${priorLineMatch} AND (expected.delivery_on='' OR CONVERT(varchar(10),actual.FDate,23)=expected.delivery_on))) ${moved}

@@ -36,6 +36,7 @@
 		orderMapping,
 		orderSetupMessage
 	} from '../../../integration/kingdee/configuration.js';
+	import type { FloorBook } from '../../../lib/commercial.js';
 	import { linkDrafts } from './link-orders.js';
 	import { Period, periodRange } from '../../../lib/period.js';
 	import { orderTotals, orderTotalsRead } from '../../../lib/order-totals.js';
@@ -195,17 +196,18 @@
 				})
 			: null
 	);
-	type PageFloor = NonNullable<
-		NonNullable<typeof pageFloorsRead>['current']
-	>['pricing_floors']['rows'][number];
-	let settledFloors = $state.raw<readonly PageFloor[]>([]);
+	const answeredFloors = $derived.by((): FloorBook | null => {
+		const floors = pageFloorsRead?.current?.pricing_floors.rows;
+		return floors ? { groups: salesGroupCodes, products: salesProductIds, floors } : null;
+	});
+	let settledFloors = $state.raw<FloorBook | null>(null);
 	watch(
-		() => pageFloorsRead?.current?.pricing_floors.rows,
+		() => answeredFloors,
 		(next) => {
-			if (next !== undefined) settledFloors = next;
+			if (next !== null) settledFloors = next;
 		}
 	);
-	const pageFloors = $derived(pageFloorsRead?.current?.pricing_floors.rows ?? settledFloors);
+	const pageFloors = $derived(answeredFloors ?? settledFloors);
 	const canSync = $derived(
 		Boolean(ctx.catalog?.orders?.update && ctx.catalog?.orders?.fields?.total)
 	);
@@ -398,13 +400,7 @@
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	{#snippet orderLinesDetail(row: Row)}
-		<OrderLinesSubtable
-			{ctx}
-			order={row}
-			{direction}
-			{commercial}
-			floors={direction === 'sales' ? pageFloors : []}
-		/>
+		<OrderLinesSubtable {ctx} order={row} {direction} {commercial} floors={pageFloors} />
 	{/snippet}
 	<Table
 		{ctx}

@@ -959,6 +959,8 @@ export default messages({
 	'component.credit_release_audit_asked': 'Kingdee is asked again to audit this delivery order.',
 	'errors.credit_release_not_approved': 'Only an approved release can be sent to Kingdee again.',
 	'component.credit_release_request': 'Request credit release',
+	'component.credit_release_not_yours':
+		'Only the order’s owner, Finance or a manager can ask for this release.',
 	'component.credit_release_submit': 'Submit for approval',
 	'component.credit_release_submitting': 'Submitting…',
 	'component.credit_release_submitted': 'Credit release request submitted for approval.',

@@ -1,6 +1,7 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
-import { expect, layer } from '@effect/vitest';
+import { expect, it, layer } from '@effect/vitest';
+import { batchMovedTo } from '../src/data/model/orders/order-delivery.js';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
 import { businessRows } from './business-source.js';
 import { CUSTOMER, NET30, PRODUCT, SUPPLIER, committed, shared, Trade, type T } from './kit.js';
@@ -328,4 +329,14 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 				});
 			})
 	);
+});
+
+it('a date typed at a new order’s head moves its only batch, and none of several', () => {
+	const today = { id: 'first', estimated_delivery_date: PlainDate.make('2026-10-15') };
+	const later = { id: 'second', estimated_delivery_date: PlainDate.make('2026-10-22') };
+	const typed = PlainDate.make('2026-11-02');
+	expect(batchMovedTo(typed, [today])).toBe(today);
+	expect(batchMovedTo(today.estimated_delivery_date, [today])).toBeNull();
+	expect(batchMovedTo(typed, [today, later])).toBeNull();
+	expect(batchMovedTo(typed, [])).toBeNull();
 });

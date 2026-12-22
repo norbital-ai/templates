@@ -694,8 +694,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 						]
 					};
 				}
-				// the table the rows come from, not the one a header's price basis or delivery date is judged by
-				const table = /FROM dbo\.([A-Za-z0-9_]+)\s(?!priced|due)/.exec(statement)?.[1];
+				// the table the rows come from, not the one a header's price basis, delivery date or closing is judged by
+				const table = /FROM dbo\.([A-Za-z0-9_]+)\s(?!priced|due|waiting)/.exec(statement)?.[1];
 				if (table && tables[table]) {
 					const ids = new Set(
 						[...string(args.ids, 'native IDs').matchAll(/<id>(.*?)<\/id>/g)].map(
