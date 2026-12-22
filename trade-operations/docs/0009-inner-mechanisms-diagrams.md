@@ -634,10 +634,10 @@ the lots in stock.
   on: 08:00 | stock_snapshots.on_hand | order_groups date | order_lines | orders   (batch 10 s)
        |
        v
-  stockAvailability(book) --> every product's projection
+  stockAvailability(book as_of 'approved') --> every product's approved projection
        |
        +--> tellAttention: ledgers asking for attention -> administrators, once a day
-       +--> atOnce: short (worse)            -> its salesperson, with what took the goods
+       +--> atOnce: short (worse)            -> its salesperson (no blame attribution)
        |            reserved_short (once)    -> who reserved there + managers
        |
        +--> 08:00 only:

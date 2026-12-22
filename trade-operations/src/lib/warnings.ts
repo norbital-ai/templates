@@ -52,8 +52,6 @@ export type Finding = {
 	/** Whose order that is: their list opens its first order, since the report behind it is a manager's. */
 	readonly owner?: Member;
 };
-/** A delivery that is short: its `subject` is the line. */
-export type Shortage = Finding & { readonly product: Id<'products'> };
 export type Findings = Readonly<Partial<Record<Warning, readonly Finding[]>>>;
 
 /** A quantity as a notice writes it. Every recipient reads the same list, so its units are the trade's own. */
@@ -102,7 +100,7 @@ type Stock = {
 };
 /** What is told at once, whenever an order, a reservation or Kingdee's stock changes: short deliveries, missing goods. */
 export function atOnce({ products }: Stock, staff: Staff) {
-	const short: Shortage[] = [];
+	const short: Finding[] = [];
 	const reserved_short: Finding[] = [];
 	for (const product of products) {
 		const { unit } = product.parts;
@@ -114,8 +112,7 @@ export function atOnce({ products }: Stock, staff: Staff) {
 					subject: line.lineId,
 					stage: formatQty(answer.by),
 					line: `${joined(orderName(line), product.product, line.date)} · −${amount(answer.by, unit)}${answer.until ? ` → ${answer.until}` : ''}`,
-					...theirs(line, staff),
-					product: product.$id
+					...theirs(line, staff)
 				});
 		for (const { regionKey, reserved, stock } of regions) {
 			if (!BigDecimal.isGreaterThan(reserved, stock)) continue;

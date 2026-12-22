@@ -1,6 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
 import { orderLogisticsTargets } from '../lib/logistics.js';
-import { orderImpactOf } from '../lib/order-impact.js';
 import { datedBefore } from '../lib/past-orders.js';
 import { accountsRead, agedEntries } from '../lib/reports/accounts.js';
 import { stockAvailability, stockAvailabilityRead } from '../lib/stock-availability.js';
@@ -12,16 +11,15 @@ import {
 	staffOf,
 	tell,
 	tellAttention,
-	upcomingOrders,
-	type Shortage
+	upcomingOrders
 } from '../lib/warnings.js';
 import { DEFAULT_CHECKS } from '../lib/workspace-defaults.js';
 
 /**
- * The workspace's one background job: it tells people what is wrong and changes nothing they decide. Whenever an order,
- * a reservation or Kingdee's stock changes it works the projection out again, and tells at once of each delivery that
- * became short, or short by more, and of reserved goods that are gone. Every morning it tells the rest: what is due
- * soon, what was not fulfilled by its date, which rows need putting right, old stock and unpaid invoices.
+ * The workspace's one background job: it tells people what is wrong and changes nothing they decide. Whenever an
+ * approved order, a reservation or Kingdee's stock changes it works the projection out again, and tells at once of each
+ * delivery that became short, or short by more, and of reserved goods that are gone. Every morning it tells the rest:
+ * what is due soon, what was not fulfilled by its date, which rows need putting right, old stock and unpaid invoices.
  */
 export default automation({
 	description: 'automations.warnings.description',
@@ -42,72 +40,28 @@ export default automation({
 	run: function* (_input, ctx) {
 		const { trigger, today } = ctx;
 		const morning = trigger.kind === 'system' && trigger.cause === 'cron';
-		const written =
-			trigger.kind === 'system' && trigger.cause === 'write' && !trigger.overflow ? trigger : null;
-		const changed = written?.records ?? [];
 		const now = Date.parse(ctx.now);
-		const book = yield* ctx.query(stockAvailabilityRead);
+		const book = yield* ctx.query({
+			...stockAvailabilityRead,
+			// only approved orders, edits and reservations trigger warnings; pending requests show in live UI impact alone
+			order_lines: { ...stockAvailabilityRead.order_lines, as_of: 'approved' }
+		});
 		const stock = stockAvailability(book, { today, now });
-		const { commercial_settings, sys_user, sys_team, orders, stock_snapshots } = yield* ctx.query({
+		const { commercial_settings, sys_user, sys_team } = yield* ctx.query({
 			commercial_settings: {
 				where: { code: { eq: 'default' } },
 				fields: ['remind_days', 'old_stock_days', 'overdue_days'],
 				limit: 1
 			},
 			sys_user: { where: { active: { eq: true } }, fields: ['team', 'admin'], limit: 10_000 },
-			sys_team: { fields: ['policies'], limit: 1000 },
-			// what started this run: a delivery that became short is told with what took its goods
-			orders: {
-				where:
-					written?.model === 'orders'
-						? { id: { in: [...written.records] } }
-						: written?.model === 'order_lines'
-							? { lines: { some: { id: { in: [...written.records] } } } }
-							: written?.model === 'order_groups'
-								? { groups: { some: { id: { in: [...written.records] } } } }
-								: { id: { in: [] } },
-				fields: ['number', 'direction'],
-				lines: { fields: ['product'], limit: 1000 },
-				limit: 20
-			},
-			stock_snapshots: {
-				where: { id: { in: written?.model === 'stock_snapshots' ? [...written.records] : [] } },
-				fields: ['product'],
-				limit: 10_000
-			}
+			sys_team: { fields: ['policies'], limit: 1000 }
 		});
 		const settings = commercial_settings.rows[0] ?? DEFAULT_CHECKS;
 		const staff = staffOf(sys_user.rows, sys_team.rows);
 		const admins = sys_user.rows.flatMap(({ id, admin }) => (admin ? [id] : []));
 		yield* tellAttention(ctx, book.sys_integration.rows, admins);
 
-		// a shortage may be older than what started this run, so only what can have made it is named: a sales order that
-		// leaves it short, or a purchase or a lot of its product
-		const causes = orders.rows.map(({ id, number, direction, lines }) => {
-			const made: ReadonlySet<string> = new Set(
-				direction === 'sales'
-					? orderImpactOf(book, { order: id, written: null }, { today, now }).affected.flatMap(
-							({ part, delivery }) => (part === 'short' ? delivery.line.lineId : [])
-						)
-					: lines.map(({ product }) => product)
-			);
-			return { name: number, made };
-		});
-		// a lot that is gone cannot say of which product it was
-		const gone =
-			written?.model === 'stock_snapshots' && stock_snapshots.rows.length < changed.length;
-		const lots = new Set(stock_snapshots.rows.map(({ product }) => product));
-		const caused = (shortage: Shortage): Shortage => {
-			const by = [
-				...(gone || lots.has(shortage.product) ? ['Kingdee'] : []),
-				...causes.flatMap(({ name, made }) =>
-					made.has(shortage.subject) || made.has(shortage.product) ? name : []
-				)
-			];
-			return by.length > 0 ? { ...shortage, under: [`← ${by.join(', ')}`] } : shortage;
-		};
-		const { short, reserved_short } = atOnce(stock, staff);
-		yield* tell(ctx, { short: short.map(caused), reserved_short }, morning);
+		yield* tell(ctx, atOnce(stock, staff), morning);
 		if (!morning) return;
 
 		const {
@@ -129,6 +83,7 @@ export default automation({
 			// a reservation counts while its batch is dated today or later: what is left of one is cleared away
 			order_lines: {
 				output: 'schedule',
+				as_of: 'approved',
 				where: { reserved: { gt: '0' }, ...datedBefore(today) },
 				fields: ['revision'],
 				limit: 10_000
@@ -155,9 +110,10 @@ export default automation({
 			},
 			morning
 		);
-		if (lapsed.rows.length > 0)
+		const clear = lapsed.rows.filter((row) => !row.$approval);
+		if (clear.length > 0)
 			yield* ctx.act({
-				'order_lines.update': lapsed.rows.map(({ id, revision }) => ({
+				'order_lines.update': clear.map(({ id, revision }) => ({
 					target: { id, revision },
 					set: { reserved: '0' }
 				}))

@@ -1419,6 +1419,8 @@ export default messages({
 		'{product} 在 {region} 仅可再预留 {available} {unit}。请减少数量，或向已在该区域预留的人提出请求。',
 	'errors.reserve_stock_gone':
 		'金蝶在 {region} 现有 {product} {stock} {unit}，少于该处已预留的数量。请先调低预留再审批。',
+	'errors.reserve_available_gone':
+		'{region} 现有 {product} 库存 {stock} {unit}，今天到期 {due} {unit}，余量已不足以覆盖该处已预留的 {reserved} {unit}。请先调低预留再审批。',
 	'stock.availability.stock': '库存',
 	'stock.availability.reserved': '已预留',
 	'stock.availability.due': '今天到期',
@@ -1469,6 +1471,7 @@ export default messages({
 	'stock.availability.read_at': '库存 · 读取于 {time}',
 	'stock.forecast.horizon': '向后天数',
 	'stock.forecast.horizon_days': '{days} 天',
+	'stock.forecast.horizon_all': '全部',
 	'cover.dialog.reserve_none':
 		'其区域没有可预留的货物：库存 {stock} {unit}，已预留 {reserved}，今天到期 {due}。请向已在该区域预留的人申请。',
 	'cover.dialog.own_after': '您的交货届时：{answer}',

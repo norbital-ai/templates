@@ -90,14 +90,15 @@
 	const least = (a: BigDecimal.BigDecimal, b: BigDecimal.BigDecimal) =>
 		BigDecimal.isLessThan(a, b) ? a : b;
 	/**
-	 * What its own region can still give it. A delivery due today is itself among what is due there, so what it still
-	 * wants is not held against it: reserving moves that from due to reserved.
+	 * What its own region can still give it. A delivery due today is itself among what is due there, so while Available is
+	 * not negative its own unreserved quantity is not held against it (reserving moves it from due to reserved). Once
+	 * Available is negative, reserving anything still leaves Available negative and is refused.
 	 */
 	const reservable = $derived.by(() => {
-		if (!region) return ZERO;
-		const own = delivery.day === day.today ? delivery.rest : ZERO;
-		const free = BigDecimal.sum(region.available, own);
-		return BigDecimal.isPositive(free) ? free : ZERO;
+		if (!region || BigDecimal.isNegative(region.available)) return ZERO;
+		return delivery.day === day.today
+			? BigDecimal.sum(region.available, delivery.rest)
+			: region.available;
 	});
 	/** The most this can be: what is Available, what is reserved, or what the other delivery still wants. */
 	const most = $derived(
@@ -204,7 +205,7 @@
 		if (!open) on_close();
 	}}
 >
-	<Dialog.Content class="max-w-lg">
+	<Dialog.Content class="max-h-[85dvh] max-w-lg overflow-y-auto">
 		<Dialog.Title>{ctx.t(`cover.dialog.${kind}_title`)}</Dialog.Title>
 		<!-- an Ask goes to whoever has goods reserved in the region, so it names the region -->
 		<Dialog.Description>
@@ -269,10 +270,12 @@
 							{#if effect.hit.length === 0}
 								{ctx.t('cover.impact.nobody')}
 							{:else}
-								{ctx.t('cover.impact.makes_short', { count: effect.hit.length })}
-								{#each effect.hit as { becomes } (becomes.line.lineId)}
-									<br />{named(becomes)} · {answerText(ctx, becomes.answer, unit)}
-								{/each}
+								<div>{ctx.t('cover.impact.makes_short', { count: effect.hit.length })}</div>
+								<ul class="mt-1 max-h-48 space-y-0.5 overflow-y-auto tabular-nums">
+									{#each effect.hit as { becomes } (becomes.line.lineId)}
+										<li>{named(becomes)} · {answerText(ctx, becomes.answer, unit)}</li>
+									{/each}
+								</ul>
 							{/if}
 						</Alert.Description>
 					</Alert.Root>

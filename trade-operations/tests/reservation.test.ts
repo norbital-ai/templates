@@ -205,7 +205,34 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				if (!order) throw new Error('Expected the approved order');
 				const own = fixtureId('orders', order.id);
 				expect((yield* reserve(t, sales, [own, '20'])).kind).toBe('committed');
-				expect((yield* reserve(t, sales, [own, '30'])).kind).toBe('pending_approval');
+				const raising = yield* reserve(t, sales, [own, '50']);
+				if (raising.kind !== 'pending_approval') throw new Error(JSON.stringify(raising));
+				// a new today order arrives while the reservation waits, pushing Available negative (100 - 50 - 60 = -10)
+				const dueToday = yield* place(manager, '60', TODAY, { warehouse: here });
+				expect(
+					yield* Effect.flip(manager.approvals.decide(raising.request_id, { decision: 'approve' }))
+				).toMatchObject({
+					_tag: 'ActRefused',
+					message: expect.stringContaining(
+						'with 0.06 MT due today leaves less than the 0.05 MT reserved'
+					)
+				});
+				// overbooked today orders cannot reserve either while Available is negative
+				expect(yield* Effect.flip(reserve(t, manager, [dueToday, '10']))).toMatchObject(
+					refused('errors.reserve_unavailable')
+				);
+				// once stock covers today's demand + reservation again, approval succeeds
+				yield* stock(t, '110', 'WAIT');
+				yield* manager.approvals.decide(raising.request_id, { decision: 'approve' });
+				// an unrelated edit on an already-reserved order still approves even when Available later goes negative
+				yield* place(manager, '20', TODAY, { warehouse: here });
+				const remarkEdit = yield* sales.act({
+					'orders.update': [
+						{ target: yield* t.at('orders', own), set: { contract_remarks: 'Approved note' } }
+					]
+				});
+				if (remarkEdit.kind !== 'pending_approval') throw new Error(JSON.stringify(remarkEdit));
+				yield* manager.approvals.decide(remarkEdit.request_id, { decision: 'approve' });
 			})
 	);
 

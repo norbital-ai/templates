@@ -444,9 +444,8 @@ export default model('orders', {
 		filled: { fields: ['ledger'], lines: { fields: ['unit_price', 'tax_rate'] } },
 		transform: function* (changes, ctx) {
 			if (ctx.approving) {
-				// what the order's lines reserve must still be in Kingdee's stock in their regions
-				const gone = yield* reservedGone(ctx, { orders: changes.map(({ after }) => after.id) });
-				if (gone) return yield* ctx.refuse('errors.reserve_stock_gone', gone);
+				// what the order's lines reserve must still fit in Kingdee's stock and Available in their regions
+				yield* reservedGone(ctx, { orders: changes.map(({ after }) => after.id) });
 				return changes.map(({ set }) => set);
 			}
 			// the Kingdee read brings an SO created there in as it stands
@@ -654,9 +653,8 @@ export default model('orders', {
 		},
 		transform: function* (changes, ctx) {
 			if (ctx.approving) {
-				// what the order's lines reserve must still be in Kingdee's stock in their regions
-				const gone = yield* reservedGone(ctx, { orders: changes.map(({ after }) => after.id) });
-				if (gone) return yield* ctx.refuse('errors.reserve_stock_gone', gone);
+				// what the order's lines reserve must still fit in Kingdee's stock and Available in their regions
+				yield* reservedGone(ctx, { orders: changes.map(({ after }) => after.id) });
 				return changes.map(({ set }) => set);
 			}
 			// the Kingdee read writes what the SO holds; the guarded status automation mirrors explicit Kingdee status transitions

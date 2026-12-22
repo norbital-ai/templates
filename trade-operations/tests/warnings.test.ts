@@ -170,7 +170,7 @@ const invoice = (t: T, remaining: string) =>
 	]);
 
 test.live(
-	'each person hears once what concerns them, with the order that made it short, and every morning what was not fulfilled',
+	'each person hears once what concerns them, and every morning what was not fulfilled',
 	() =>
 		Effect.gen(function* () {
 			// 18:00 on 9 October
@@ -180,13 +180,6 @@ test.live(
 			const heard = yield* listener(t, people);
 			const admin = yield* t.as(t.admin);
 			const morning = (day: string) => t.clock.set(`${day}T00:00:30Z`);
-			const numberOf = (order: Id<'orders'>) =>
-				Effect.map(
-					admin.query({
-						orders: { where: { id: { eq: order } }, fields: ['number'], limit: 1 }
-					}),
-					({ orders }) => orders.rows[0]?.number ?? 'none'
-				);
 
 			// an invoice of the customer's is due today, and unpaid
 			yield* invoice(t, '1200.50');
@@ -197,16 +190,13 @@ test.live(
 			t.clock.advance('15s');
 			expect((yield* heard).who).toEqual([]);
 
-			// Anna's 30 on the 12th leave 20, and Ben's 40 are 20 too many: its own salesperson hears of a short delivery,
-			// at once, with the order that left it short
-			const earlier = yield* sell(t, anna, '30', '2026-10-12');
+			// Anna's 30 on the 12th leave 20, and Ben's 40 are 20 too many: its own salesperson hears of a short delivery at once
+			yield* sell(t, anna, '30', '2026-10-12');
 			t.clock.advance('15s');
 			const said = yield* heard;
 			expect(said.who).toEqual(['ben: Deliveries with a shortage: 1']);
-			expect(said.body('ben: Deliveries with a shortage: 1')).toMatch(/2026-10-20 · −20 MT/);
-			expect(said.body('ben: Deliveries with a shortage: 1')).toContain(
-				`← ${yield* numberOf(earlier)}`
-			);
+			expect(said.body('ben: Deliveries with a shortage: 1')).toMatch(/2026-10-20 · −20 MT$/);
+			expect(said.body('ben: Deliveries with a shortage: 1')).not.toContain('←');
 
 			morning('2026-10-10');
 			const first = yield* heard;
@@ -236,12 +226,13 @@ test.live(
 				'mia: Not fulfilled by their date, by salesperson'
 			]);
 
-			// it becomes short by more: told again at once, with what did it
+			// it becomes short by more: told again at once
 			yield* stock(t, '40', '2026-07-01');
 			t.clock.advance('15s');
 			const deeper = yield* heard;
 			expect(deeper.who).toEqual(['ben: Deliveries with a shortage: 1']);
-			expect(deeper.body('ben: Deliveries with a shortage: 1')).toMatch(/−30 MT\n +← Kingdee$/);
+			expect(deeper.body('ben: Deliveries with a shortage: 1')).toMatch(/−30 MT$/);
+			expect(deeper.body('ben: Deliveries with a shortage: 1')).not.toContain('←');
 			// short by less, or the same on another day: nobody needs to hear that
 			yield* stock(t, '45', '2026-07-01');
 			t.clock.advance('15s');
@@ -557,6 +548,122 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 			})
 	);
 });
+
+test.live(
+	'a pending order or reservation never notifies before approval, even when Kingdee stock updates meanwhile',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace({ now: '2026-10-10T02:00:00Z', links: null });
+			const people = staff(t);
+			const { anna, ben, mia } = people;
+			const heard = yield* listener(t, people);
+			const annaAs = yield* t.as(anna);
+			const miaAs = yield* t.as(mia);
+			const admin = yield* t.as(t.admin);
+
+			// 50 MT in stock; Ben has 40 MT due in 7 days (OK) and Anna has 10 MT due in 14 days (OK)
+			yield* stock(t, '50');
+			yield* sell(t, ben, '40', '2026-10-17');
+			const later = yield* sell(t, anna, '10', '2026-10-24');
+			t.clock.advance('15s');
+			expect((yield* heard).who).toEqual([]);
+
+			// Anna submits a 20 MT order for today -> pending approval
+			const pendingCreate = yield* annaAs.act({
+				'orders.create': [
+					{
+						direction: 'sales',
+						party: CUSTOMER,
+						warehouse: WEST,
+						owner: fixtureId('sys_user', anna.id),
+						currency: 'SGD',
+						payment_terms: NET30,
+						estimated_delivery_date: PlainDate.unsafe('2026-10-10'),
+						groups: [{ sequence: 1, estimated_delivery_date: PlainDate.unsafe('2026-10-10') }],
+						lines: [
+							{
+								batch_sequence: 1,
+								product: PRODUCT,
+								quantity: '20000',
+								unit_price: '4',
+								tax_rate: '9'
+							}
+						]
+					}
+				]
+			});
+			if (pendingCreate.kind !== 'pending_approval') throw new Error(JSON.stringify(pendingCreate));
+
+			const shortages = (who: readonly string[]) =>
+				who.filter((line) => !/: (Approval needed|Approved) · /.test(line));
+
+			// Stock sync ticks while Anna's order is still pending: Ben must NOT hear early
+			yield* businessRows(t, 'stock_snapshots', [
+				{
+					external_code: 'lot-1',
+					product_code: 'RESIN-A',
+					warehouse_code: 'WEST',
+					lot_number: 'LOT-1',
+					unit: 'kg',
+					on_hand: '50001',
+					received_on: null,
+					as_of: t.clock.now()
+				}
+			]);
+			t.clock.advance('15s');
+			expect(shortages((yield* heard).who)).toEqual([]);
+
+			// Once Mia approves Anna's today order, Ben hears immediately (without blaming any specific order)
+			yield* miaAs.approvals.decide(pendingCreate.request_id, { decision: 'approve' });
+			t.clock.advance('15s');
+			const onCreateApprove = yield* heard;
+			expect(shortages(onCreateApprove.who)).toContain('ben: Deliveries with a shortage: 1');
+			expect(onCreateApprove.body('ben: Deliveries with a shortage: 1')).toMatch(
+				/2026-10-17 · −9\.999 MT$/
+			);
+			expect(onCreateApprove.body('ben: Deliveries with a shortage: 1')).not.toContain('←');
+
+			// Anna now requests reserving 10 MT on her later (+14d) order -> pending approval
+			const { order_lines } = yield* admin.query({
+				order_lines: { where: { order: { eq: later } }, fields: ['revision'] }
+			});
+			const [laterLine] = order_lines.rows;
+			if (!laterLine) throw new Error('Expected Anna later line');
+			const pendingReserve = yield* annaAs.act({
+				'order_lines.update': [
+					{ target: { id: laterLine.id, revision: laterLine.revision }, set: { reserved: '10000' } }
+				]
+			});
+			if (pendingReserve.kind !== 'pending_approval')
+				throw new Error(JSON.stringify(pendingReserve));
+
+			// Another stock tick while reservation is pending: still no premature alert
+			yield* businessRows(t, 'stock_snapshots', [
+				{
+					external_code: 'lot-1',
+					product_code: 'RESIN-A',
+					warehouse_code: 'WEST',
+					lot_number: 'LOT-1',
+					unit: 'kg',
+					on_hand: '50002',
+					received_on: null,
+					as_of: t.clock.now()
+				}
+			]);
+			t.clock.advance('15s');
+			expect(shortages((yield* heard).who)).toEqual([]);
+
+			// Once Mia approves the reservation, Ben immediately hears of the deeper shortage
+			yield* miaAs.approvals.decide(pendingReserve.request_id, { decision: 'approve' });
+			t.clock.advance('15s');
+			const onReserveApprove = yield* heard;
+			expect(shortages(onReserveApprove.who)).toContain('ben: Deliveries with a shortage: 1');
+			expect(onReserveApprove.body('ben: Deliveries with a shortage: 1')).toMatch(
+				/2026-10-17 · −19\.998 MT$/
+			);
+			expect(onReserveApprove.body('ben: Deliveries with a shortage: 1')).not.toContain('←');
+		})
+);
 
 const buy = (t: T, owner: { readonly id: string }, tonnes: string, due: string) =>
 	Effect.gen(function* () {

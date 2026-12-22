@@ -315,9 +315,10 @@ or goods that today's deliveries need. POs never count. Only a sales order reser
   That goes by Kingdee's stock as it was last read: 5 minutes ago at most when all runs well, and refused when that is
   older than **Say that stock is out of date after** (Trade configuration → Reminders, 30 minutes to start with).
   When two reach for the last goods at once, one gets them. While it waits it counts as it stands, so nobody
-  else can reserve those goods meanwhile. At the approval it must still fit Kingdee's stock (`reservedGone`): if goods
-  have left since, the approval is refused until the reservation is lowered or the stock holds it again. Once approved
-  it is written into Kingdee as a lock, where that is switched on (section 6).
+  else can reserve those goods meanwhile. At the approval it must still fit Kingdee's stock and — when the approval
+  raises what is reserved in that region — Available (`reservedGone`): if stock has left or new deliveries due today
+  leave Available negative, the approval is refused until the reservation is lowered or the stock holds it again. Once
+  approved it is written into Kingdee as a lock, where that is switched on (section 6).
 - **Release** lets go of all or part. Only the delivery's own salesperson can. It takes effect at once, with no
   approval, because it can make nobody short.
 - **Released at its date.** A reservation counts while its delivery is dated today or later. From the day after, it
@@ -701,13 +702,13 @@ books, not before.
 
 **An answer changed.**
 
-| What is seen                            | How                                                | Who is told                                                                                         |
-| --------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| A delivery becomes SHORT, or more SHORT | Its answer is worse than what was last told        | Its salesperson, at once, with what took the goods, when the workspace can tell (section 4)         |
-| A delivery was not fulfilled            | Its date has passed and it is not shipped          | Its salesperson, every morning. The managers hear how many, by salesperson                          |
-| A PO did not come                       | Its date has passed and it is not received in full | Its buyer, every morning. Who leaned on it is now SHORT, and is told so                             |
-| A reservation has run out               | Its delivery's date has passed                     | What is left of it is cleared that morning. The delivery is told as not fulfilled                   |
-| A delivery is coming up                 | It is due within the next days (14 to start with)  | Its salesperson and whoever handles its logistics, once per order and date, marked when it is short |
+| What is seen                            | How                                                                | Who is told                                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| A delivery becomes SHORT, or more SHORT | Its answer is worse than what was last told (over approved orders) | Its salesperson, at once, once the change is approved (pending approvals show in live Impact only)  |
+| A delivery was not fulfilled            | Its date has passed and it is not shipped                          | Its salesperson, every morning. The managers hear how many, by salesperson                          |
+| A PO did not come                       | Its date has passed and it is not received in full                 | Its buyer, every morning. Who leaned on it is now SHORT, and is told so                             |
+| A reservation has run out               | Its delivery's date has passed                                     | What is left of it is cleared that morning. The delivery is told as not fulfilled                   |
+| A delivery is coming up                 | It is due within the next days (14 to start with)                  | Its salesperson and whoever handles its logistics, once per order and date, marked when it is short |
 
 **A row needs putting right** (section 3).
 
@@ -854,8 +855,10 @@ saying why. This is what P's salesperson sees:
 - A row of one's own has **Reserve**, or **Release** and **Give**. A row of goods that someone else has reserved in the
   same region, their order or the line of other people's orders, has **Ask**. The buttons show on the row under the pointer; a tap picks the row, and they stand at the foot of
   the sheet. No column is kept for them.
-- Each button shows the same Impact view before it is sent, wherever the change starts.
-- Picking a day on the chart shows that day's rows.
+- Each button shows the same Impact view before it is sent (with a scrollable list when many deliveries are hit),
+  wherever the change starts.
+- Picking a day on the chart shows that day's rows, and the horizon picker (`14 / 30 / 60 days / All`) lets you view all
+  future deliveries regardless of how far ahead they sit.
 
 **On a phone.** The same board: it keeps its product column and shows a few days at a time, with one past day in
 sight; the others are a swipe away. A product is the same two tabs.
@@ -913,9 +916,9 @@ stock.
 
 **How one change is handled.**
 
-1. A row of a product changes: a delivery, a PO row, the stock, a reservation.
+1. An approved order, edit, reservation, PO row or Kingdee stock figure changes.
 2. The `warnings` job, which runs on those changes, waits 10 seconds, so that what belongs together is looked at once,
-   and reads the open rows of every product.
+   and reads the approved open rows of every product (`as_of: 'approved'`).
 3. For each product it leaves out the rows dated before today and those with no date, sorts the rest by day, and goes
    down them once with the two running totals of section 2. What is kept in memory of that walk is one step for each
    day on which something moves; any day asked for is looked up there.

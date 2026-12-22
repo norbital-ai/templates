@@ -79,10 +79,11 @@ Seven teams come set up:
   customer and supplier balances, and purchase progress, and send linked sales and purchase orders, with their
   later changes, back to the ledger. Opted in, Kingdee's own stock lock holds what is reserved here, so Kingdee refuses
   a delivery that would take it for another order.
-- **One warning job:** Within seconds of a change to an order, a reservation or Kingdee's stock, the salesperson of a
-  delivery that became short hears of it, with what took the goods, and so do the people whose reserved goods went
-  missing. Every morning each person gets one notice per kind: deliveries coming up, what was not fulfilled by its date,
-  rows to put right, old lots and unpaid invoices past a limit. Nothing else runs in the background.
+- **One warning job:** Within seconds of an approved order, edit, reservation or Kingdee stock change, the salesperson
+  of each downstream delivery that became short (or short by more) hears of it, and so do the people whose reserved
+  goods went missing. Pending approvals show in live Impact without alerting early. Every morning each person gets one
+  notice per kind: deliveries coming up, what was not fulfilled by its date, rows to put right, old lots and unpaid
+  invoices past a limit. Nothing else runs in the background.
 - **Automated Credit-Release Monitoring & Notifications:** Continuously monitors unaudited deliveries
   against ledger credit rules, alerts CRC, Commercial Managers, Finance and the order's owner when a
   delivery is blocked, tells CRC, Finance, Logistics and the owner once it is approved,

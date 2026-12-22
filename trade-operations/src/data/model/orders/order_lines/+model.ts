@@ -636,9 +636,8 @@ export default model('order_lines', {
 		filled: { fields: ['unit_price', 'tax_rate', ...derived] },
 		transform: function* (changes, ctx) {
 			if (ctx.approving) {
-				// what the held lines reserve must still be in Kingdee's stock in their regions
-				const gone = yield* reservedGone(ctx, { lines: changes.map(({ after }) => after.id) });
-				if (gone) return yield* ctx.refuse('errors.reserve_stock_gone', gone);
+				// what the held lines reserve must still fit in Kingdee's stock and Available in their regions
+				yield* reservedGone(ctx, { lines: changes.map(({ after }) => after.id) });
 				return changes.map(({ set }) => set);
 			}
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
@@ -731,9 +730,8 @@ export default model('order_lines', {
 		],
 		transform: function* (changes, ctx) {
 			if (ctx.approving) {
-				// what the held lines reserve must still be in Kingdee's stock in their regions
-				const gone = yield* reservedGone(ctx, { lines: changes.map(({ after }) => after.id) });
-				if (gone) return yield* ctx.refuse('errors.reserve_stock_gone', gone);
+				// what the held lines reserve must still fit in Kingdee's stock and Available in their regions
+				yield* reservedGone(ctx, { lines: changes.map(({ after }) => after.id) });
 				return changes.map(({ set }) => set);
 			}
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;

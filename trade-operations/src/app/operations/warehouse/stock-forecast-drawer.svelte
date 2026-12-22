@@ -82,7 +82,7 @@
 
 	const day = ctx.clock('day');
 	const today = $derived(day.today);
-	let horizon = $state<'14' | '30' | '60'>('30');
+	let horizon = $state<'14' | '30' | '60' | 'all'>('30');
 	let includeDraftPurchases = $state(false);
 	let shown = $state<Showing>(untrack(() => showing));
 	const selectedDate = $derived(shown.kind === 'day' ? shown.day : null);
@@ -126,11 +126,17 @@
 	const fmt = (value: BigDecimal.BigDecimal | null) => shownText(ctx, value, unit) ?? '—';
 	const point = (value: number | null) =>
 		value === null ? null : Number(qtyToDisplay(String(value), unit) ?? value);
+	const aheadDays = $derived.by(() => {
+		if (horizon !== 'all') return Number(horizon);
+		const last = projection.steps.at(-1)?.day;
+		if (!last || last <= today) return 60;
+		return Math.min(Math.max(60, PlainDate.diffDays(last, today)), 365);
+	});
 	const chartData = $derived(
 		supplyPoints(projection, {
 			today,
 			unit,
-			ahead: Number(horizon),
+			ahead: aheadDays,
 			back: HISTORY_DAYS,
 			history: historyRead?.current?.stock_balance_history.rows ?? [],
 			known_through: knownThrough(product.parts.days_read_at, ctx.tz)
@@ -201,7 +207,7 @@
 	 * The lines of orders the reader may not read are one row a day, by how many they are, where they stand last.
 	 */
 	const sheet = $derived.by(() => {
-		const until = addDays(today, Number(horizon));
+		const until = horizon === 'all' ? null : addDays(today, Number(horizon));
 		type Entry = {
 			readonly $id: string;
 			/** Its own, or what it shares with the lines of others told with it on one row. */
@@ -293,8 +299,8 @@
 		const listed = [
 			...uncounted,
 			...held,
-			// a day picked on the timeline may lie further ahead
-			...walked.filter((one) => selectedDate !== null || (one.day ?? '') <= until)
+			// a day picked on the timeline may lie further ahead; "All" shows every future delivery
+			...walked.filter((one) => selectedDate !== null || until === null || (one.day ?? '') <= until)
 		].filter((one) =>
 			shown.kind === 'all' ? true : shown.kind === 'day' ? one.day === shown.day : one.day === null
 		);
@@ -506,12 +512,13 @@
 		label={ctx.t('stock.forecast.horizon')}
 		value={horizon}
 		on_change={(next) => {
-			if (next === '14' || next === '30' || next === '60') horizon = next;
+			if (next === '14' || next === '30' || next === '60' || next === 'all') horizon = next;
 		}}
 		options={[
 			{ value: '14', label: ctx.t('stock.forecast.horizon_days', { days: 14 }) },
 			{ value: '30', label: ctx.t('stock.forecast.horizon_days', { days: 30 }) },
-			{ value: '60', label: ctx.t('stock.forecast.horizon_days', { days: 60 }) }
+			{ value: '60', label: ctx.t('stock.forecast.horizon_days', { days: 60 }) },
+			{ value: 'all', label: ctx.t('stock.forecast.horizon_all') }
 		]}
 	/>
 {/snippet}

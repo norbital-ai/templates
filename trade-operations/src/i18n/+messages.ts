@@ -1493,6 +1493,8 @@ export default messages({
 		'Only {available} {unit} of {product} can still be reserved in {region}. Reserve less, or ask whoever has reserved goods there.',
 	'errors.reserve_stock_gone':
 		'Kingdee now holds {stock} {unit} of {product} in {region}, less than is reserved there. Have the reservation lowered before approving.',
+	'errors.reserve_available_gone':
+		'{stock} {unit} in stock in {region} with {due} {unit} due today leaves less than the {reserved} {unit} reserved for {product}. Have the reservation lowered before approving.',
 	'stock.availability.stock': 'Stock',
 	'stock.availability.reserved': 'Reserved',
 	'stock.availability.due': 'Due today',
@@ -1547,6 +1549,7 @@ export default messages({
 	'stock.availability.read_at': 'Stock · read {time}',
 	'stock.forecast.horizon': 'Days ahead',
 	'stock.forecast.horizon_days': '{days} days',
+	'stock.forecast.horizon_all': 'All',
 	'cover.dialog.reserve_none':
 		'Nothing is Available in its region: {stock} {unit} in stock, {reserved} reserved, {due} due today. Ask whoever has reserved goods there.',
 	'cover.dialog.own_after': 'Your delivery then: {answer}',
