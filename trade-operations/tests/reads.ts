@@ -1,9 +1,10 @@
 // The reads the pages make, as a test caller makes them: each former declared query is the page's read request
 // (`src/lib`) answered under the caller's authority, then the same pure helper the page and the file sync call.
 import { BigDecimal, Effect } from 'effect';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import type { Typed } from './test-runtime.js';
-import { commissionRead, monthOf, readCommission } from '../src/lib/monthly-commission.js';
+import { commissionRead, readCommission } from '../src/lib/monthly-commission.js';
+import { firstOfMonth } from '../src/lib/period.js';
 import { fixedDecimal } from '../src/lib/purchase-listing.js';
 import {
 	documentRead,
@@ -15,6 +16,7 @@ import {
 	stockAvailabilityRead
 } from '../src/lib/stock-availability.js';
 import { floorFields } from '../src/lib/commercial.js';
+import { commissionRuleFields } from '../src/lib/commission-expressions.js';
 import { commissionLines, reportFields, reportLayers } from '../src/lib/reports/commission.js';
 import {
 	tradeGroups,
@@ -22,7 +24,6 @@ import {
 	type TradeDays,
 	type TradeScope
 } from '../src/lib/reports/trade.js';
-import { ReportRowsChanged } from '../src/lib/reports/reader.js';
 type Reader = Pick<Typed, 'query'>;
 export const documentOf = Effect.fnUntraced(function* (
 	as: Reader,
@@ -34,12 +35,12 @@ export const documentOf = Effect.fnUntraced(function* (
 		input.mode
 	);
 });
-/** Each synced sales order's commission on its agreed lines, under the rule it was synced with. */
+/** Each synced sales order's commission on its agreed lines, under the rule of its day. */
 export const commissionOf = Effect.fnUntraced(function* (
 	as: Reader,
 	input: { order?: Id<'orders'> | null } = {}
 ) {
-	const { orders, pricing_floors, warehouses } = yield* as.query({
+	const { orders, commission_rules, pricing_floors, warehouses } = yield* as.query({
 		orders: {
 			where: {
 				direction: { eq: 'sales' },
@@ -49,11 +50,13 @@ export const commissionOf = Effect.fnUntraced(function* (
 			fields: reportFields,
 			...reportLayers
 		},
+		commission_rules: { fields: commissionRuleFields },
 		pricing_floors: { fields: floorFields },
 		warehouses: { fields: ['group_code'] }
 	});
 	return orders.rows.map((order) => {
-		const lines = commissionLines(order, undefined, {
+		const lines = commissionLines(order, {
+			rules: commission_rules.rows,
 			floors: pricing_floors.rows,
 			warehouses: warehouses.rows
 		});
@@ -82,11 +85,13 @@ export const stockOf = Effect.fnUntraced(function* (as: Reader, logistics = fals
 /** A month's commission table, as the analysis page reads it. */
 export const commissionTableOf = Effect.fnUntraced(function* (
 	as: Reader,
-	input: { period: string; commercial?: boolean; limit?: number }
+	input: { period: string; commercial?: boolean; owner?: Id<'sys_user'>; limit?: number }
 ) {
-	const period = monthOf(input.period);
+	const period = firstOfMonth(PlainDate.unsafe(input.period));
 	const commercial = input.commercial ?? false;
 	const request = commissionRead(period, input.limit);
-	const { rows } = yield* readCommission(as, request, yield* as.query(request), period, commercial);
-	return rows ?? (yield* new ReportRowsChanged());
+	return (yield* readCommission(as, request, yield* as.query(request), period, {
+		commercial,
+		owner: input.owner ?? null
+	})).rows;
 });

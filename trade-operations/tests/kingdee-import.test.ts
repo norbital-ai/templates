@@ -1,4 +1,3 @@
-import { PlainDate } from '@norbital-ai/fuselage';
 import { importedOrderKey } from '../src/integration/kingdee/order-identity.js';
 import { Effect, Schema } from 'effect';
 import { expect, layer } from '@effect/vitest';
@@ -90,7 +89,7 @@ const sourceSale = Effect.fnUntraced(function* () {
 });
 
 // One workspace and one scripted Kingdee: each test imports its own Kingdee-created SO. The test that reads the
-// workspace's import health runs first; the one that leaves a commission rule and the one whose SO vanishes run last.
+// workspace's import health runs first, and the one whose SO vanishes last.
 layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it) => {
 	it.effect('a Kingdee-created SO missing its settlement waits instead of failing the read', () =>
 		Effect.gen(function* () {
@@ -251,31 +250,6 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 					(yield* s.read()).orders.rows[0]?.lines.map((line) => line.source_entry_id).sort()
 				).toEqual(['1', '2']);
 			})
-	);
-
-	it.effect('an imported Kingdee SO keeps the commission rule in force on its order date', () =>
-		Effect.gen(function* () {
-			const s = yield* sourceSale();
-			const rule = committed(
-				'commission_rules',
-				yield* s.as.act({
-					'commission_rules.create': [
-						{
-							currency: 'CNY',
-							effective_on: PlainDate.make('2026-01-01'),
-							basis_unit: 't',
-							fixed_rate: '10',
-							spread_pct: '20'
-						}
-					]
-				})
-			);
-			yield* s.pull;
-			expect((yield* s.read()).orders.rows[0]).toMatchObject({
-				linked: true,
-				commission: { rule_id: rule, currency: 'CNY', fixed_rate: '10' }
-			});
-		})
 	);
 
 	it.effect(

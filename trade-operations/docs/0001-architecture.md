@@ -34,7 +34,7 @@ at the read mirrors and the two-way order sync (SO and PO).
 | Operations → Orders    | Sales orders; Purchase orders; Delivery plan                         | Draft, single-order and multi-select bulk **Link to Kingdee**, unified local + Kingdee **Status** column (`OrderStatusBadge` with inline sync-failure badges), change, approve, print, archive and read one agreement, with its batches, Impact tab, transactions, payments and filed documents; the Delivery plan's board, filtered to what is at risk  |
 | Operations → Partners  | Partners; Credit release                                             | Parties, contacts, each customer's credit releases and snapshots, orders, agreement fulfilment, and dual-approved credit releases for blocked deliveries                                                                                                                                                                                                 |
 | Operations → Warehouse | Products; Stock; Warehouses                                          | Product master, the projection and what can be reserved, warehouse regions                                                                                                                                                                                                                                                                               |
-| Operations → Analysis  | Reports                                                              | Sales, purchases, AR and AP aging, credit report, inventory aging, and commission board — each tab places its period/date controls inline in its table header RHS (`toolbar.trailing`) with explicit currency-/unit-safe matrix aggregations                                                                                                             |
+| Operations → Analysis  | Reports                                                              | Sales, purchases, AR and AP aging, credit report, inventory aging, and commission board — each report's scope reads label, pick, label, pick on its title's line, flush right (`ReportScope`), with explicit currency-/unit-safe matrix aggregations                                                                                                     |
 | Trade configuration    | Documents, Pricing, Commission, Brand logistics, Profiles, Reminders | Each document case's layout per language; single unnested monthly price book board with floor rule and `.xlsx` matrix import/export; code-first CEL commission rules catalog; who handles each brand; centralized workspace member Kingdee profile bindings; reminder limits and when stock counts as out of date                                        |
 
 The navigation is one shell; apps are capability-scoped. `operations` is the commercial application family;
@@ -54,8 +54,7 @@ its lines go in the same save (a line names an added batch by `batch_sequence`),
 
 The order and its lines hold the terms: header terms on `orders`, contract SKU, quantity, price, tax and floor
 on `order_lines`. There are no contract versions; native record history is the
-audit trail of every change. Linking to Kingdee (`linked: true`) stamps the commission rule in force on the
-signing date (`ordered_on` → `commission`) and, for an order written to Kingdee, the
+audit trail of every change. Linking to Kingdee (`linked: true`) stamps, for an order written to Kingdee, the
 account set and branch (`write_target`); the order also keeps the SO or PO as last read (`kingdee`). The Orders list and Dashboard drill-down merge `linked`, `$sync.kingdee`, and `kingdee` into one **Status** column (`OrderStatusBadge`): `Draft`, `Going to Kingdee`, `Pending Kingdee audit`, `Linked`, `Closed`, `Void`, or `Not accepted by Kingdee` with its reason. Both Sales and Purchase Orders tables also expose a multi-select bulk **Link to Kingdee** action that confirms the selected active drafts in one act; when some cannot go, the rest are linked and those are listed with why. A stamp is a record of the basis, not a lock.
 
 A linked order is the shadow of its Kingdee SO or PO, and the `orders` and `order_lines` `kingdee` syncs keep the two
@@ -155,16 +154,48 @@ product · group_code · currency · effective_on
 
 ### Commission
 
-`commission_rules` are versioned CEL code expressions, presented in a catalog-style table (`+commission.page.svelte`) with syntax-highlighted CEL columns and a two-section drawer with open-by-default CEL code editors (`eligibility_expression`, `amount_expression`, `parameters`). At link time the order stamps the rule in force on its signing date: its expressions,
-engine version, currency, basis unit, fixed rate and spread. Commission resolves each line's floor from `pricing_floors` by the order's signing date (`ordered_on`).
+`commission_rules` are versioned CEL code expressions, presented in a catalog-style table (`+commission.page.svelte`) with syntax-highlighted CEL columns and a two-section drawer with open-by-default CEL code editors (`eligibility_expression`, `amount_expression`, `parameters`). An order is paid by the latest active rule of its currency dated on or before its signing date (`ordered_on`), and each line's floor is the `pricing_floors` price of that date. A new rate is a new rule with its own date. Correcting a rule in place corrects every order it dates.
 
-**Analysis → Commission** is one table: each salesperson's commission for a month, per currency. It is calculated live from
-the records; nothing is approved, locked or marked as paid, so a corrected floor or a reassigned order changes past months
-too. `commission_statements` and `commission_payouts` hold what was approved and paid before this and are read only.
+**Analysis → Commission** shows the month as it stands (calculated live, so a corrected floor or a reassigned order changes
+it), the runs that pay it, and the exceptions a manager agreed to. A salesperson sees what they were paid on the Dashboard.
+
+`commission_runs` pay it, one open at a time:
+
+```text
+ Finance: Prepare November           commission_run works every closed month out again,
+          |                          then November, then adds it up
+          v
+   preparing ----> draft ----------> closed        a commercial manager closes it, or agrees
+          ^          |                             to Finance's request to (commission_closings)
+          +----------+
+     any input changed                             closed never changes; salespeople see it from here
+```
+
+- A **monthly** run pays the month after the last one, once that month has ended. Finance picks the first month; no earlier
+  month is ever paid here. An **off-cycle** run pays only corrections, between two months.
+- A run holds one `commission_statements` row per salesperson and currency, and its `commission_lines` say why: each
+  receipt on an invoice line with what it earned, that it came too late (with the days it took), or why it cannot be worked out yet.
+- **A draft keeps itself right.** A change to anything commission is counted from starts `commission_run` a minute later. It
+  goes through the open run again and writes only what comes out differently, and the run cannot be closed until its
+  statements add up again. While a closing waits for a manager the run stays as it was asked for; sent back, it catches up
+  within five minutes.
+- **Nothing records a correction.** Each run works every closed month out again and compares it with what closed runs
+  paid for that month, an invoice line at a time. The difference is one adjustment line with the month it is for, however
+  often the order, price, salesperson or receipt changed. A line that could not be worked out is paid this way once it can be.
+- **A statement never pays less than nothing.** What is left is carried into the next run, or shown as to recover
+  outside commission when the salesperson has left.
+- **Exceptions** (`commission_overrides`) add an amount to, or take it from, one salesperson's month. Finance enters
+  one and a commercial manager agrees to it; one for a closed month is paid by the next run.
 
 ### Choices
 
-- **Commission follows money that comes in time.** Commission is earned on money that arrives within 30 days of the invoice date. Later money earns nothing. The day the money arrived decides (`source_payments.received_on`), not the day Kingdee matched it to the invoice (`settled_on`), because matching often takes weeks. The amount shows in the month it was matched, so a closed month does not gain late entries. Only receipts and refunds on issued invoices of linked, non-void sales orders count; offsets are not money. For each line, evaluate the order's rule and order-date floor on the full invoiced line, then take the share paid in time, capped at the invoice. A refund takes its share back whenever it happens. A line without a rule, floor or verified salesperson is counted beside the amount as not calculated.
+- **Commission is a closed system.** What goes in: invoices and their lines, receipts and refunds, the salesperson on each
+  invoice, the order's date, currency and warehouse, the rules, the floors and the agreed exceptions. What comes out follows
+  from those alone, so nothing is stored on the order and nothing has to be pressed. `tests/commission-any-change.test.ts`
+  changes every input at random, across closed runs, and holds what each person was paid to an independent definition.
+- **The salesperson is the one on the invoice** (`transactions.employee`, matched to `user_profiles.kingdee_employee_id`).
+  Whoever takes over a customer or an order earns on invoices issued in their name. Earlier invoices stay with whoever sold them.
+- **Commission follows money that comes in time.** Commission is earned on money that arrives within 30 days of the invoice date. Later money earns nothing. The day the money arrived decides (`source_payments.received_on`), not the day Kingdee matched it to the invoice (`settled_on`), because matching often takes weeks. The amount counts in the month it was matched: money received in November and matched in December is December's, so a closed month does not gain late entries. Only receipts and refunds on issued invoices of linked, non-void sales orders count; offsets are not money. For each line, evaluate the order's rule and order-date floor on the full invoiced line, then take the share paid in time, capped at the invoice. A refund takes its share back whenever it happens. A line without a rule, floor or verified salesperson is counted beside the amount as not calculated.
 - **Below-floor is a setting.** The floor rule chooses a hint or a refusal.
 - **Kingdee mirrors store Kingdee's base unit (`KG`), while pricing and user surfaces present tonnes (`吨` / `MT`).** `pricing_floors` default to `吨` (`元/吨`), commission rules use `t`, and order lines, stock, pricing history and sales analysis convert `KG ↔ 吨` at the presentation/input boundary via `src/lib/unit-display.ts` and `unitRatio`.
 
@@ -180,15 +211,19 @@ too. `commission_statements` and `commission_payouts` hold what was approved and
   balance is what is left now plus what was settled after that day. Each credit note is taken off the invoice it belongs
   to, the surest sign first (Kingdee's own offsets, the invoice it reverses, the one standalone VAT invoice of the same
   amount within 45 days, the same order); what is left over, with receipts no invoice names, pays the oldest due first.
-  **Receipts and credits not taken off** shows the invoices as billed. Buckets: not due, 1–30, 31–60, 61–90, over 90 and undated days past
+  **Receipts and credits not taken off** shows the invoices as billed. **Shown** lists the accounts, or the invoices and
+  payments of all of them; an account's row opens its own. Buckets: not due, 1–30, 31–60, 61–90, over 90 and undated days past
   due.
 - **Credit** sets each customer's Kingdee limit beside what it owes, from the same read: what is overdue splits into the
-  same 1–30, 31–60, 61–90 and over 90 days, with how many invoices that is. The held come first, then the most overdue. A
-  customer's row opens its open invoices, the oldest due first: order, salesperson, days overdue, what is left, and the
-  credit notes and receipts taken off each.
+  same 1–30, 31–60, 61–90 and over 90 days, with how many invoices that is. The held come first, then the most overdue.
+  **Shown** switches to the open invoices of every customer listed, and a customer's row to its own, the oldest due
+  first: order, salesperson, days overdue, what is left, and the credit notes and receipts taken off each.
 - Every entry names its salesperson or buyer: its order's, or where no one order says, the one Kingdee has on the entry.
 - **Inventory aging** lists every lot oldest first. Age counts from the lot's first receipt into the company, not its
-  arrival in its current warehouse, which shows beside it.
+  arrival in its current warehouse, which shows beside it. **Shown** adds the same lots up by product or by warehouse, a
+  unit at a time; a row opens its lots.
+- What a report is scoped to sits on its title's line, flush right: above the totals where a report has them, in the
+  table's own title line where it has none. What a row opened is named there, with the way back before it.
 - **Commission** is described above.
 
 ## 5. Documents and files
@@ -228,14 +263,15 @@ linked order and the floor rule are enforced by the model and policies, not by a
 
 ## 7. Automations and effects
 
-One job runs in the background, and it only tells; the other automations are called from a page.
+`warnings` runs in the background, and it only tells; the other automations are started from a page.
 
-| Name                   | Trigger                                                                  | Policy                | What it does                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `warnings`             | 08:00 daily, and writes to stock, batches, lines and orders (10 s batch) | `reports`, `warnings` | Works out every projection again. At once: deliveries that became short, and regions where reserved goods are missing. Every morning: deliveries coming up, what was not fulfilled by its date, rows to put right, old lots and unpaid invoices past a limit; it clears reservations whose date has passed. It also tells administrators what a ledger's reads ask for. `check_alerts` remembers what was told |
-| `kingdee_order_status` | `mode: 'call'` (page RPC)                                                | `kingdee_sync`        | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the outcome                                                                                                                                                                                                                                                                                     |
-| `ask_for_goods`        | `mode: 'call'` (page RPC)                                                | `kingdee_sync`        | Asks the salesperson who reserved goods to give some to another order                                                                                                                                                                                                                                                                                                                                          |
-| `kingdee_choices`      | `mode: 'call'` (page RPC)                                                | `kingdee_sync`        | Lists the users, employees, currencies and terms a connection's settings are picked from                                                                                                                                                                                                                                                                                                                       |
+| Name                   | Trigger                                                                             | Policy                  | What it does                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `warnings`             | 08:00 daily, and writes to stock, batches, lines and orders (10 s batch)            | `reports`, `warnings`   | Works out every projection again. At once: deliveries that became short, and regions where reserved goods are missing. Every morning: deliveries coming up, what was not fulfilled by its date, rows to put right, old lots and unpaid invoices past a limit; it clears reservations whose date has passed. It also tells administrators what a ledger's reads ask for. `check_alerts` remembers what was told |
+| `commission_run`       | Finance; a change to what commission is counted from; then itself a month at a time | `reports`, `commission` | Works out what a commission run pays, and keeps a draft right until it is closed                                                                                                                                                                                                                                                                                                                               |
+| `kingdee_order_status` | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the outcome                                                                                                                                                                                                                                                                                     |
+| `ask_for_goods`        | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Asks the salesperson who reserved goods to give some to another order                                                                                                                                                                                                                                                                                                                                          |
+| `kingdee_choices`      | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Lists the users, employees, currencies and terms a connection's settings are picked from                                                                                                                                                                                                                                                                                                                       |
 
 `credit_releases` declares `create.effect` and `update.effect` to emit deduped native `ctx.notify` alerts when
 a blocked delivery is detected, approved for KIS release (to Finance, Logistics and the order owner), blocked again
@@ -275,7 +311,7 @@ The output/write inventory is [the source reference](0003-source-reference.md); 
 5. Missing source facts stay missing; never fill a price, cost, credit limit or exchange rate.
 6. Money and currency travel together.
 7. A price floor's unit must match the line unit; a missing compatible floor never becomes zero.
-8. A linked order keeps the commission rule in force on its signing date, and its floors are that day's, not today's.
+8. An order's commission rule and floors are its signing date's, not today's. A closed commission run never changes.
 9. No order is refused for stock, and reserved goods are never taken: only the order's own salesperson releases or
    gives them ([0008](0008-stock-projection-and-reservation.md)).
 

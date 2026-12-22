@@ -93,6 +93,6 @@ export default policy({
 		account_entries: {
 			read: { where: { direction: { eq: 'purchasing' }, order: { is_null: false } } }
 		},
-		user_profiles: ownProfile
+		user_profiles: { ...ownProfile, outputs: { employees: {} } }
 	}
 });

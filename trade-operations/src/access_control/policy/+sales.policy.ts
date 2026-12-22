@@ -27,6 +27,11 @@ const reviewed = {
 		return yield* review(ctx, 'manager');
 	}
 } as const;
+/** Their own statement of a commission run whose closing was agreed to. */
+const ownPaid = {
+	owner: { eq: { var: 'actor.id' } },
+	run: { is: { closings: { some: {} } } }
+} as const;
 
 export default policy({
 	description: 'sales commercial work scoped by order.',
@@ -85,6 +90,11 @@ export default policy({
 		commercial_settings: { read: true },
 		pricing_floors: { read: { history: true } },
 		commission_rules: { read: true },
+		// their own commission, once its run is closed
+		commission_runs: { read: { where: { statements: { some: ownPaid } } } },
+		commission_closings: { read: { where: { run: { is: { statements: { some: ownPaid } } } } } },
+		commission_statements: { read: { where: ownPaid } },
+		commission_lines: { read: { where: { statement: { is: ownPaid } } } },
 		contacts: { read: { history: true }, ...localContacts },
 		orders: {
 			// the layers under an own order (its party, lines and documents) are read with it
@@ -157,6 +167,6 @@ export default policy({
 		source_payments: { read: { where: own, history: true } },
 		trade_lines: { outputs: { commercial: { where: own } } },
 		account_entries: { read: { where: own } },
-		user_profiles: ownProfile
+		user_profiles: { ...ownProfile, outputs: { employees: {} } }
 	}
 });

@@ -12,11 +12,10 @@ A quotation and the sale linked to Kingdee are one order. Linking happens once. 
 - the salesperson's Kingdee employee and department IDs (**Dashboard → Kingdee profile**), when the connection can
   write.
 
-It stamps the commission rule in force on the signing date (`ordered_on`) and the account set and branch to write
-(`write_target`). A manager first approves the SO or PO in Norbital. It stays unlinked until a user explicitly chooses **Link to Kingdee**. Each new order is audited in the same Kingdee transaction. Historical drafts remain unchanged. An order linked while the connection could not write stays here, and setting a write account later
+It stamps the account set and branch to write (`write_target`). A manager first approves the SO or PO in Norbital. It stays unlinked until a user explicitly chooses **Link to Kingdee**. Each new order is audited in the same Kingdee transaction. Historical drafts remain unchanged. An order linked while the connection could not write stays here, and setting a write account later
 does not send it. A PO is sent once the ledger's purchase documents are verified too.
 
-An order entered in Kingdee arrives as a draft. The next read links it under the rule in force. Orders arrive only while the connection can write. An order already void or closed is skipped.
+An order entered in Kingdee arrives as a draft. The next read links it. Orders arrive only while the connection can write. An order already void or closed is skipped.
 
 Trade keeps the employee and department from each Kingdee order. Exactly one active member must match the
 employee ID to verify ownership. A new order without a match can be routed via `defaultEmployeeId` if it

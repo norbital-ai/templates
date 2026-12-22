@@ -5,20 +5,24 @@ import type { PageContext } from '@norbital-ai/fuselage/page';
 import {
 	commissionMark,
 	commissionRead,
-	monthOf,
 	readCommission,
-	type CommissionBook
+	type MonthCommission
 } from './monthly-commission.js';
+import { firstOfMonth } from './period.js';
 import { cachedReport, createReportCache, viewerCacheKey } from './report-cache.svelte.js';
 
-const commissions = createReportCache<CommissionBook>();
+const commissions = createReportCache<MonthCommission>();
 /**
  * The commission of everyone the reader's policies let them see: their own as a salesperson, their team's and that of
  * every team under it as a manager. Nothing is read while `shown` says no.
  */
 export function commissionReport(ctx: PageContext, month: () => PlainDate, shown: () => boolean) {
-	const period = $derived(monthOf(month()));
+	const period = $derived(firstOfMonth(month()));
 	const commercial = $derived(ctx.catalog?.trade_lines?.output === 'commercial');
+	/** Whoever answers for commission sees everyone's; a salesperson their own. */
+	const owner = $derived(
+		ctx.actor?.kind === 'member' && !ctx.catalog?.commission_overrides ? ctx.actor.id : null
+	);
 	const request = $derived(commissionRead(period));
 	const first = $derived(shown() ? ctx.query(request) : null);
 	const key = $derived(first ? `commission:${viewerCacheKey(ctx)}:${period}` : null);
@@ -26,7 +30,7 @@ export function commissionReport(ctx: PageContext, month: () => PlainDate, shown
 		key: () => key,
 		first: () => first?.current,
 		now: (): string | undefined => (changes?.current ? commissionMark(changes.current) : undefined),
-		load: (answer) => readCommission(ctx, request, answer, period, commercial)
+		load: (answer) => readCommission(ctx, request, answer, period, { commercial, owner })
 	});
 	// the invoices, payments and invoice lines it was worked out from, watched while it is held
 	const changes = $derived(report.current === undefined ? null : ctx.query(report.current.changes));
@@ -38,11 +42,7 @@ export function commissionReport(ctx: PageContext, month: () => PlainDate, shown
 			return report.current?.rows ?? null;
 		},
 		get failed() {
-			return Boolean(
-				first?.error ||
-				report.error ||
-				(report.current !== undefined && report.current.rows === null && !report.pending)
-			);
+			return Boolean(first?.error || report.error);
 		}
 	};
 }

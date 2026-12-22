@@ -85,8 +85,8 @@ SELECT RIGHT(REPLICATE('0',20)+${id('h.FInterID')},20)+':'+RIGHT(REPLICATE('0',1
  ${id(`NULLIF(${of.order},0)`)} AS [order],${id(of.entry)} AS order_entry,${id('e.FItemID')} AS product,${of.lot} AS lot,
  money.FNumber AS currency,${amount('e.FQty')} AS quantity,${day(terms.due)} AS due_on,${
 		of.goods === null
-			? 'NULL AS net,NULL AS gross,NULL AS delivery,NULL AS delivered_on'
-			: `${amount('e.FAmount')} AS net,${amount(`CASE WHEN h.FTranType=${bill.ordinaryInvoice} THEN e.FAmount ELSE ${bill.invoiceGross.replaceAll('line.', 'e.')} END`)} AS gross,
+			? 'NULL AS employee,NULL AS net,NULL AS gross,NULL AS delivery,NULL AS delivered_on'
+			: `${book.direction === 'sales' ? id('NULLIF(h.FEmpID,0)') : 'NULL'} AS employee,${amount('e.FAmount')} AS net,${amount(`CASE WHEN h.FTranType=${bill.ordinaryInvoice} THEN e.FAmount ELSE ${bill.invoiceGross.replaceAll('line.', 'e.')} END`)} AS gross,
  moved.FBillNo+'/'+${id(`${of.goods}.FEntryID`)} AS delivery,${day('moved.FDate')} AS delivered_on`
  },${terms.method === null ? 'NULL AS settlement,NULL AS settlement_code' : 'method.FName AS settlement,method.FNumber AS settlement_code'}
 FROM ${of.from} ${terms.from}
@@ -239,6 +239,7 @@ type Found = {
 				| 'issued_on'
 				| 'due_on'
 				| 'total'
+				| 'employee'
 				| 'items'
 		  > & { readonly $id: string })
 		| null;
@@ -313,6 +314,7 @@ export function documentRows(
 							issued_on,
 							due_on: dueOn(direction, kind, issued_on, own, rules),
 							total: kind === 'invoice' ? fixedDecimal(total, currencyDigits(currency)) : null,
+							employee: nullableText(head, 'employee'),
 							items: [...items.values()]
 						}
 					}

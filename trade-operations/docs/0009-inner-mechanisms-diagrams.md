@@ -14,7 +14,7 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 | 7   | Credit exposure, release approvals and the DO audit      | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit-limit-write.ts` |
 | 8   | Stock projection, reservation, warnings and lot cost     | `src/lib/projection.ts`, `src/lib/reservation.ts`, `src/lib/warnings.ts`, `src/lib/lot-cost.ts` |
 | 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/lib/order-document/`             |
-| 10  | Commission rule lock, CEL evaluation and 30-day rule     | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`                            |
+| 10  | Commission: rule by date, CEL evaluation, 30-day rule    | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`                            |
 | 11  | Financial analysis, as-at balances and trade lines       | `src/lib/reports/`, `src/integration/kingdee/accounts.ts`, `trade-lines.ts`, `monthly.ts`       |
 | 12  | Access control, output masking and separation of duties  | `src/lib/order-review.ts`, `src/access_control/policy/+*.policy.ts`                             |
 
@@ -92,7 +92,7 @@ CDC jobs are installed in Kingdee.
 Models split cleanly into local commercial authority (orders, user profiles, configuration, approvals, statements)
 and ERP mirrors populated under `kingdee_sync` (with workspace-owned profile fields on `parties`). Foreign keys are `restrict`
 unless marked `owned` (cascade delete) or `opt` (optional reference). The diagram leaves out
-`brand_logistics`, `check_alerts`, `commission_payouts`, `credit_controls`, `order_amendments` and
+`brand_logistics`, `check_alerts`, `commission_closings`, `commission_overrides`, `credit_controls`, `order_amendments` and
 `stock_balance_history`.
 
 ```text
@@ -111,12 +111,12 @@ unless marked `owned` (cascade delete) or `opt` (optional reference). The diagra
                                                               +------------------------------+
 
  +------------------------------+  +-------------------------+  +-----------------------------+
- | commission_statements        |  | user_profiles           |  | credit_releases             |
- | seq: CS-{yyyy}-{0000}        |  | UK: (user_id)           |  | UK: (source, external_code) |
- | UK: (owner, period,          |  | -> user_id (sys_user)   |  | source_status: blocked ->   |
- |      currency, calc_hash)    |  | kingdee_{employee,dept, |  |   released|cleared|         |
- | - owner -> sys_user          |  |   biller,customer}_id   |  |   withdrawn|bypassed        |
- | - snapshot[] (immutable)     |  | phone, notes            |  |   (-> blocked again)        |
+ | commission_runs              |  | user_profiles           |  | credit_releases             |
+ | seq: CR-{yyyy}-{0000}        |  | UK: (user_id)           |  | UK: (source, external_code) |
+ | preparing -> draft -> closed |  | -> user_id (sys_user)   |  | source_status: blocked ->   |
+ | DB LOCK when closed          |  | kingdee_{employee,dept, |  |   released|cleared|         |
+ | - commission_statements(own) |  |   biller,customer}_id   |  |   withdrawn|bypassed        |
+ |   - commission_lines (own)   |  | phone, notes            |  |   (-> blocked again)        |
  +------------------------------+  +-------------------------+  | approval_status: none|appr. |
                                                                 | computed status (CEL)       |
                                                                 | -> party, order/deliv (opt) |
@@ -246,7 +246,6 @@ other edits and line deletes until unarchived.
                                 |   - source_order_key (preserve or UUID)
                                 |   - party_name
                                 |   - write_target (kingdeeWriteTarget of ledger)
-                                |   - commission (active commissionRule for currency+ordered_on)
                                 v
                +---------------------------------+
                |        linked = true            |  (never reverts to draft)
@@ -367,7 +366,7 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
        |
        +---> Unmatched live open order created in Kingdee:
        |       - Pass 1: stage draft row (source_order_key='kingdee:...', user-edit locked)
-       |       - Pass 2: link the draft (linked=true) & stamp commission
+       |       - Pass 2: link the draft (linked=true)
        |
        +---> Order waiting on missing master (party/product/settlement):
                - Queued in cursor waiting list (up to 500 UUIDs) with persisted cursor.attention;
@@ -739,21 +738,20 @@ demand in memory without creating stored file rows unless a user files a signed 
 
 ---
 
-## 10. Commission rule lock, CEL evaluation and the 30-day rule
+## 10. Commission: the rule of the order's date, CEL evaluation and the 30-day rule
 
-Commission rules are never applied retroactively to linked orders: linking an order stamps
-the active rule permanently onto `orders.commission`. The
-month's table is calculated live from the records.
+Commission is a closed system: it is worked out from the records as they stand and from nothing else. The month's table
+is calculated live; a commission run keeps what was paid, and the next one pays the difference to what the records say by then.
 
 ```text
-  1. ORDER CONFIRMATION SNAPSHOT (orders/+model.ts)
-  =================================================
-  orders (linked: false -> true) [local link OR Kingdee Pass-2 import]
-       |
-       +--> commissionRule(active 'default' rules, order.currency, order.ordered_on)
-       |      picks newest effective_on <= ordered_on
-       +--> stamps orders.commission { rule_id, engine_version, eligibility_expression,
-       |      amount_expression, parameters[], basis_unit, fixed_rate, spread_pct }
+  1. WHAT GOES IN
+  ===============
+  invoice line    trade_lines (net, quantity, date)
+  whose it is     transactions.employee -> user_profiles.kingdee_employee_id -> member
+  money           source_payments (received_on, settled_on, allocations)
+  rule            commissionRule(commission_rules, order.currency, order.ordered_on)
+                    newest active rule with effective_on <= ordered_on
+  floor           pricing_floors on ordered_on, for the order's warehouse group
 
   2. MONTHLY COMMISSION EVALUATION (monthly-commission.ts & commission-expressions.ts)
   ====================================================================================
@@ -762,8 +760,8 @@ month's table is calculated live from the records.
    - A receipt counts when received_on <= invoice date + 30 days. Later money earns nothing.
    - A refund always takes its share back. Offsets are not money.
    - The month is the one Kingdee matched the payment in (settled_on).
-   - Cap the money of each line at 0-100% of it, before the month and through its end. Apply both
-     shares to the full commission below, round each, and subtract the opening amount.
+   - Each receipt earns its share of the full commission below, capped at 100% of the line: what is
+     earned up to it, rounded, less what was earned before it. No cent is lost or paid twice.
        |
        v
   For each invoiced line (trade_lines, with what source_payments.allocations settled of it),
@@ -782,12 +780,27 @@ month's table is calculated live from the records.
   Line status classification:
    - resolved | ineligible (0)
    - Unresolved blockers: rule_missing | floor_missing |
-                          unit_mismatch | expression_error
+                          unit_mismatch | expression_error | owner_unverified |
+                          receipt_unmatched (its invoice lines have not arrived)
        |
        v
   Aggregate per (owner, currency):
    - amount     = the resolved lines added up
    - unresolved = how many lines could not be calculated, shown beside the amount
+
+  3. WHAT A RUN PAYS (+commission_run.automation.ts & commission-run.ts)
+  ======================================================================
+  any input changes -> a minute later the open run is gone through again; only differences are written
+  each closed month M, oldest first, one automation run a month:
+     due(M, line)  = the calculation above, today          e.g. INV-2 in October    52.50
+     paid(M, line) = closed runs' lines for M added up                               0.00
+     adjustment    = due - paid, where it is not zero                               52.50
+     a line that cannot be worked out moves no money and is named again
+  then the run's own month, line by line, and the exceptions agreed to for it
+
+  statement = earned + adjustments + carried in
+     >= 0 : paid
+     <  0 : pays nothing; carried to the next run, or to recover if the salesperson has left
 ```
 
 ---

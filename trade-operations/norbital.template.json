@@ -6,9 +6,9 @@
 	"description": "Order-centered B2B trading, distribution and manufacturing commerce with approved pricing and contracts, purchasing, fulfillment and ERP-synced models.",
 	"visibility": "public",
 	"counts": {
-		"models": 33,
+		"models": 36,
 		"apps": 6,
-		"automations": 4
+		"automations": 5
 	},
 	"capabilities": [
 		"data_modeling",

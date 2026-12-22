@@ -91,6 +91,68 @@ export function stockAging(
 }
 export type StockAgingRow = ReturnType<typeof stockAging>[number];
 
+const total = (amounts: readonly (string | null)[], digits: number) =>
+	fixedDecimal(
+		BigDecimal.sumAll(amounts.map((amount) => BigDecimal.fromStringUnsafe(amount ?? '0'))),
+		digits
+	);
+
+/** The lots of each product or warehouse added up, a unit at a time, the most held first. */
+export const stockHeld = (rows: readonly StockAgingRow[], by: 'product' | 'warehouse') =>
+	[...Map.groupBy(rows, (row) => stockHolder(row, by))]
+		.flatMap(([key, held]) => {
+			const [first] = held;
+			if (!first) return [];
+			const aged = (age: StockAge) => {
+				const own = held.filter((row) => stockAgeOf(row.days_held) === age);
+				return own.length === 0
+					? null
+					: total(
+							own.map(({ quantity }) => quantity),
+							3
+						);
+			};
+			// a lot without a price leaves the value of the whole unknown
+			const valued =
+				first.currency !== null &&
+				held.every((row) => row.value !== null && row.currency === first.currency);
+			return [
+				{
+					key,
+					name: first[by],
+					code: by === 'product' ? first.code : first.region,
+					unit: first.unit,
+					lots: held.length,
+					quantity: total(
+						held.map(({ quantity }) => quantity),
+						3
+					),
+					'0_30': aged('0_30'),
+					'31_90': aged('31_90'),
+					'91_180': aged('91_180'),
+					over_180: aged('over_180'),
+					unknown: aged('unknown'),
+					oldest: held.reduce<number | null>(
+						(most, { days_held: days }) => (days === null ? most : Math.max(most ?? 0, days)),
+						null
+					),
+					currency: first.currency,
+					value:
+						valued && first.currency !== null
+							? total(
+									held.map(({ value }) => value),
+									currencyDigits(first.currency)
+								)
+							: null
+				}
+			];
+		})
+		.sort((a, b) => Number(b.quantity) - Number(a.quantity) || a.name.localeCompare(b.name));
+export type StockHeldRow = ReturnType<typeof stockHeld>[number];
+/** Which product or warehouse, in which unit, a lot counts towards. */
+export const stockHolder = (row: StockAgingRow, by: 'product' | 'warehouse') =>
+	JSON.stringify([row[by], by === 'product' ? row.code : row.region, row.unit]);
+
 /** How much is in stock per age group, for each unit. */
 export const stockAgeTotals = (rows: readonly StockAgingRow[]) =>
 	[...Map.groupBy(rows, (row) => row.unit)].map(([unit, held]) => ({
@@ -103,10 +165,8 @@ export const stockAgeTotals = (rows: readonly StockAgingRow[]) =>
 						{
 							age,
 							lots: aged.length,
-							quantity: fixedDecimal(
-								BigDecimal.sumAll(
-									aged.map((row) => BigDecimal.fromStringUnsafe(row.quantity ?? '0'))
-								),
+							quantity: total(
+								aged.map(({ quantity }) => quantity),
 								3
 							)
 						}

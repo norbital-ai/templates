@@ -1,0 +1,164 @@
+<script lang="ts">
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import {
+		Alert,
+		Button,
+		confirm_action,
+		Field,
+		Form,
+		format,
+		RecordShell,
+		Section,
+		Table,
+		use_act,
+		type RecordView
+	} from '@norbital-ai/ui';
+	import { fork } from '@norbital-ai/ui/effect';
+	import { Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Effect } from 'effect';
+	import { payTotals } from '../../../lib/commission-pay.js';
+	import ReportTotals from '../../../lib/ui/report-totals.svelte';
+
+	const FIGURES = ['earned', 'adjustments', 'amount'] as const;
+
+	let { view, ctx }: { view: RecordView<'commission_runs'>; ctx: PageContext } = $props();
+
+	const run = $derived(view.mode === 'create' ? null : view.record);
+	const month = $derived(
+		run === null
+			? ''
+			: format({ kind: 'date', precision: 'month' }, run.period, { locale: ctx.locale })
+	);
+	const paid = $derived(
+		run === null || run.status === 'preparing'
+			? null
+			: ctx.query({
+					commission_statements: {
+						where: { run: { eq: run.id } },
+						aggregate: { by: ['currency'], sum: ['earned', 'adjustments', 'amount', 'unresolved'] }
+					}
+				})
+	);
+	const totals = $derived(
+		(paid?.current?.commission_statements.rows ?? []).map(({ key, sum }) => ({
+			currency: key.currency,
+			earned: sum?.earned ?? '0',
+			adjustments: sum?.adjustments ?? '0',
+			amount: sum?.amount ?? '0',
+			unresolved: Number(sum?.unresolved ?? 0)
+		}))
+	);
+	const said = (name: (typeof FIGURES)[number]) =>
+		ctx.t(`models.commission_statements.fields.${name}`);
+	const figures = $derived(
+		totals.map((row) => ({
+			key: row.currency,
+			figures: FIGURES.map((name) => ({
+				label: said(name),
+				value: format({ kind: 'money' }, row[name], { locale: ctx.locale, currency: row.currency })
+			}))
+		}))
+	);
+	const unresolved = $derived(totals.reduce((count, row) => count + row.unresolved, 0));
+
+	const act = use_act(ctx);
+	/** Closing it outright, or asking a commercial manager to. */
+	const closes = $derived(
+		view.mode !== 'create' && view.capabilities?.moves['status']?.includes('closed') === true
+			? 'close'
+			: view.mode !== 'create' &&
+				  view.capabilities?.proposal_moves['status']?.includes('closed') === true
+				? 'ask_to_close'
+				: null
+	);
+	const draft = $derived(run?.status === 'draft' && !run.$approval ? run : null);
+	function close() {
+		if (draft === null || closes === null || act.pending) return;
+		const target = { id: draft.id, revision: draft.revision };
+		const set = { status: 'closed' } as const;
+		fork(
+			confirm_action({
+				title: ctx.t(`commission.${closes}_confirm`, {
+					month,
+					amount: payTotals(ctx, totals)
+				}),
+				body: ctx.t('commission.close_effect'),
+				confirm_label: ctx.t(`commission.${closes}`),
+				cancel_label: ctx.t('component.cancel')
+			}).pipe(
+				Effect.map((agreed) => {
+					if (agreed) act.run(ctx.act({ 'commission_runs.update': [{ target, set }] }));
+				})
+			)
+		);
+	}
+</script>
+
+{#snippet actions()}
+	{#if draft !== null && closes !== null}
+		<Button disabled={act.pending || !paid?.current} onclick={close}>
+			{ctx.t(`commission.${closes}`)}
+		</Button>
+	{/if}
+{/snippet}
+
+<RecordShell
+	{ctx}
+	of="commission_runs"
+	mode={view.mode}
+	{...run === null
+		? { values: view.mode === 'create' ? view.values : {} }
+		: { id: run.id, title: month, subtitle: run.number }}
+	footer_actions={actions}
+>
+	{#if run !== null}
+		<Stack size="fill" gap="md">
+			{#if run.status === 'preparing'}
+				<Alert.Root variant="info" size="sm">
+					<Alert.Description>{ctx.t('commission.preparing', { month })}</Alert.Description>
+				</Alert.Root>
+			{:else if unresolved > 0}
+				<Alert.Root variant="warning" size="sm">
+					<Alert.Description>
+						{ctx.t('commission.unresolved_notice', { count: unresolved })}
+					</Alert.Description>
+				</Alert.Root>
+			{/if}
+			<Form {ctx} of="commission_runs" mode={view.mode} id={run.id} record={run} size="content">
+				<Section first name="commission_run">
+					<Grid gap="md" minimum="compact">
+						<Field {ctx} name="period" />
+						<Field {ctx} name="kind" />
+						<Field {ctx} name="status" />
+						<Field {ctx} name="prepared_by" />
+						<Field {ctx} name="prepared_at" />
+						<Field {ctx} name="note" wide />
+					</Grid>
+				</Section>
+			</Form>
+			{#if paid !== null}
+				<ReportTotals rows={paid.current ? figures : null} labels={FIGURES.map(said)} />
+			{/if}
+			<Table
+				{ctx}
+				of="commission_statements"
+				key="run_statements"
+				hidden_where={{ run: { eq: run.id } }}
+				order_by={[{ amount: 'desc' }]}
+				page_size={50}
+				columns={[
+					'owner',
+					'amount',
+					'earned',
+					'adjustments',
+					'carried_in',
+					'carried_out',
+					'to_recover',
+					'invoices',
+					'unresolved'
+				]}
+				toolbar={{ new: false, delete: false }}
+			/>
+		</Stack>
+	{/if}
+</RecordShell>

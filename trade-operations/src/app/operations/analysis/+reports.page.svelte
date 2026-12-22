@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { EmptyState, InputGroup, Tabs, TimeInput } from '@norbital-ai/ui';
+	import { EmptyState, Tabs } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
@@ -28,7 +28,7 @@
 		on: parseOptDate(linked.get('on'))
 	});
 	let as_of = $state<PlainDate>(parseOptDate(linked.get('as_of')) ?? day.today);
-	let commissionMonth = $state<PlainDate | null>(month('month') ?? currentMonth);
+	let commissionMonth = $state<PlainDate>(month('month') ?? currentMonth);
 	// each report shows to whoever reads its root: sales lines, purchase orders, AR/AP, credit, stock, commission
 	const seesCommission = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
@@ -67,7 +67,7 @@
 		for (const key of ['as_of', 'month', 'from', 'to', 'basis', 'step', 'on']) q.delete(key);
 		q.set('tab', tab);
 		if (tab === 'aging' || tab === 'payables') q.set('as_of', as_of);
-		if (tab === 'commission') q.set('month', commissionMonth ?? currentMonth);
+		if (tab === 'commission') q.set('month', commissionMonth);
 		if (tab === 'sales' || tab === 'purchases') {
 			q.set('basis', period.basis);
 			q.set('step', period.step);
@@ -77,19 +77,6 @@
 	});
 </script>
 
-{#snippet commissionControls()}
-	<InputGroup label={ctx.t('component.price_book_month')} for="commission-month">
-		<TimeInput
-			{ctx}
-			id="commission-month"
-			of="date"
-			precision="month"
-			value={commissionMonth}
-			on_change={(value: string | null) =>
-				(commissionMonth = value ? parseOptDate(value.slice(0, 7) + '-01') : null)}
-		/>
-	</InputGroup>
-{/snippet}
 {#snippet sales()}<TradeReport
 		{ctx}
 		direction="sales"
@@ -116,8 +103,9 @@
 {#snippet stock()}<StockAging {ctx} />{/snippet}
 {#snippet commission()}<CommissionBoard
 		{ctx}
-		period={commissionMonth ?? currentMonth}
-		scope={commissionControls}
+		period={commissionMonth}
+		on_period={(month) => (commissionMonth = month)}
+		opens="runs"
 	/>{/snippet}
 
 <AppShell

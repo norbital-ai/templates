@@ -80,7 +80,7 @@ test('CEL decimals configure tiers, eligibility, caps and exact large monetary v
 });
 layer(shared(), { excludeTestServices: true })('configured commission', (test) => {
 	test.effect(
-		'configured expressions and parameters stay with each confirmed SO; later rules cannot rewrite its commission',
+		'an SO is paid by the rule of its day as that rule stands: put right, it reaches every SO it dates',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* Trade;
@@ -106,17 +106,6 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 					})
 				);
 				yield* confirm(t, own.order);
-				const confirmed = (yield* as.query({
-					orders: { where: { id: { eq: own.order } }, limit: 1 }
-				})).orders.rows[0];
-				expect(confirmed?.commission).toMatchObject({
-					engine_version: 'cel-decimal-v1',
-					amount_expression: 'min(net * params.rate, params.cap)',
-					parameters: [
-						{ name: 'rate', value: '0.15' },
-						{ name: 'cap', value: '250' }
-					]
-				});
 				const f = yield* t.as(t.member(['finance']));
 				expect(yield* commissionOf(f, {})).toMatchObject([
 					{ order: own.order, amount: decimalText('250.00') }
@@ -127,18 +116,14 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 						'commission_rules.update': [
 							{
 								target: yield* t.at('commission_rules', rule),
-								set: { amount_expression: 'net', parameters: [] }
+								set: { amount_expression: 'net * decimal("0.2")', parameters: [] }
 							}
 						]
 					})
 				);
 				expect(yield* commissionOf(f, {})).toMatchObject([
-					{ order: own.order, amount: decimalText('250.00') }
+					{ order: own.order, amount: decimalText('400.00') }
 				]);
-				expect(
-					(yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } })).orders
-						.rows[0]
-				).toEqual(confirmed);
 				expect(
 					yield* Effect.flip(
 						as.act({

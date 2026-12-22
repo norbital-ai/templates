@@ -34,8 +34,7 @@ with its Kingdee PO, as a sales order does with its SO.
 
 1. **One agreement per deal.** A quote, a confirmed sales contract and a supplier purchase order are states of
    one order record. The order holds its terms; native history keeps every earlier value.
-2. **Sync once, then stay in step.** Syncing an order to Kingdee happens once and stamps the commission rule in
-   force on its order date. A synced order never returns to draft; what can still change here
+2. **Sync once, then stay in step.** Syncing an order to Kingdee happens once. A synced order never returns to draft; what can still change here
    [follows to its Kingdee order](0005-kingdee-order-lifecycle.md), and a change there comes back. A Commercial Manager
    approves what Sales and Procurement write; linking an approved order needs no second approval.
 3. **Use the ERP as evidence, not as the workflow.** Kingdee supplies observed
@@ -44,8 +43,9 @@ with its Kingdee PO, as a sales order does with its SO.
 4. **Price with a dated floor book.** Pricing floors are per product, warehouse region, currency and effective
    day. The floor rule warns about a sales line below its floor or with none,
    or refuses it.
-5. **Calculate commission from stamped facts.** A commission rule is a versioned CEL expression. Syncing stamps
-   the rule in force on the order date and its parameters; a line's floor is the price book's on that date.
+5. **Commission is a closed system.** It is worked out from the records alone: invoices, receipts, the salesperson on
+   each invoice, and the rule and floor of the order's date. The same records always give the same commission. A month is
+   paid by a run that a manager closes; whatever changes later, the next run pays or takes back the difference.
 6. **Generate the document from the order.** The order's terms in its document case's newest published layout
    (quotation, sales contract or purchase contract) and language produce the PDF. The signed copy the customer
    returns, filed on the order, is the evidence of what was signed. Preview and download use the same generated

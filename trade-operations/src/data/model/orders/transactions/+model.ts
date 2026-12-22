@@ -28,6 +28,8 @@ export default model('transactions', {
 		issued_on: { kind: 'date', optional: true },
 		due_on: { kind: 'date', optional: true },
 		total: { kind: 'money', currency: 'currency', optional: true },
+		// the Kingdee employee who sold it, on an invoice: whose commission it is, whoever holds the order since
+		employee: { kind: 'text', hidden: true, optional: true },
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		order: { kind: 'ref', to: 'orders', inverse: 'transactions' }
 	},

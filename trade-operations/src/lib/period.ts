@@ -2,7 +2,8 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Schema } from 'effect';
 import { addDays } from './quantities.js';
 
-const firstOfMonth = (day: PlainDate, shift = 0) =>
+/** The first day of `day`'s month, or of the month `shift` months from it. */
+export const firstOfMonth = (day: PlainDate, shift = 0) =>
 	PlainDate.unsafe(
 		DateTime.formatIsoDateUtc(
 			DateTime.add(DateTime.makeUnsafe(`${day.slice(0, 7)}-01`), { months: shift })

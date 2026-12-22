@@ -14,11 +14,9 @@ import {
 
 // A manager's sales orders are their team's and those of every team under it: the team graph says who answers to
 // whom, and a salesperson still reads only their own. Purchasing is the managers' own desk.
+const teamMember = { team: { in: { var: 'actor.team_tree' } } } as const;
 const teamOrder = {
-	or: [
-		{ direction: { eq: 'purchasing' } },
-		{ owner: { is: { team: { in: { var: 'actor.team_tree' } } } } }
-	]
+	or: [{ direction: { eq: 'purchasing' } }, { owner: { is: teamMember } }]
 } as const;
 const team = { order: { is: teamOrder } } as const;
 /** The open lines of those orders, which the stock pages read in full; the other teams' only in sums (`flow`). */
@@ -45,8 +43,15 @@ export default policy({
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: team, history: true } },
 		order_amendments: { read: { where: team, history: true } },
-		commission_payouts: { read: { history: true } },
-		commission_statements: { read: { history: true } },
+		// closing a run is the commercial manager's to do or to agree to
+		commission_runs: {
+			read: { history: true },
+			update: { fields: ['status', 'note'], moves: { status: ['draft->closed'] } }
+		},
+		commission_closings: { read: true },
+		commission_statements: { read: { where: { owner: { is: teamMember } } } },
+		commission_lines: { read: { where: { statement: { is: { owner: { is: teamMember } } } } } },
+		commission_overrides: { read: { where: { owner: { is: teamMember } }, history: true } },
 		parties: {
 			read: { history: true },
 			// related_party belongs to Finance; managers maintain partner profile locally
@@ -137,6 +142,6 @@ export default policy({
 		source_purchase_orders: { read: { history: true } },
 		// every purchase, and the sales of their team
 		trade_lines: { read: { where: { or: [{ direction: { eq: 'purchasing' } }, team] } } },
-		user_profiles: { crud: true, read: { history: true } }
+		user_profiles: { crud: true, read: { history: true }, outputs: { employees: {} } }
 	}
 });

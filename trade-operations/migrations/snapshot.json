@@ -464,86 +464,211 @@
 				}
 			]
 		},
-		"commission_payouts": {
+		"commission_closings": {
 			"audit": true,
 			"fields": {
-				"allocations": {
-					"hidden": true,
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"fields": {
-							"before": {
-								"kind": "text"
-							},
-							"line": {
-								"kind": "text"
-							},
-							"period": {
-								"kind": "text"
-							},
-							"receipts": {
-								"fields": {
-									"amount": {
-										"kind": "text"
-									},
-									"payment": {
-										"kind": "text"
-									}
-								},
-								"kind": "object",
-								"many": true
-							},
-							"through": {
-								"kind": "text"
-							},
-							"total": {
-								"kind": "text"
-							}
-						},
-						"kind": "object",
-						"many": true
-					}
-				},
-				"order": {
-					"inverse": "commission_payouts",
+				"run": {
+					"inverse": "closings",
 					"kind": "ref",
-					"to": "orders"
-				},
-				"paid_at": {
-					"kind": "instant"
-				},
-				"paid_by": {
-					"kind": "ref",
-					"to": "sys_user"
-				},
-				"sequence": {
-					"kind": "int",
-					"optional": true
-				},
-				"statement": {
-					"inverse": "payouts",
-					"kind": "ref",
-					"to": "commission_statements"
+					"to": "commission_runs"
 				}
 			},
-			"record_label": "record.order.number",
+			"record_label": "record.run.number",
 			"unique": [
 				{
 					"fields": [
-						"order",
-						"statement"
+						"run"
 					],
-					"name": "one_order_per_statement"
-				},
-				{
-					"fields": [
-						"order",
-						"sequence"
-					],
-					"name": "payout_sequence"
+					"name": "closed_once"
 				}
 			]
+		},
+		"commission_lines": {
+			"audit": true,
+			"check": {
+				"unresolved_has_no_amount": {
+					"or": [
+						{
+							"amount": {
+								"is_null": true
+							},
+							"status": {
+								"eq": "unresolved"
+							}
+						},
+						{
+							"amount": {
+								"is_null": false
+							},
+							"status": {
+								"ne": "unresolved"
+							}
+						}
+					]
+				}
+			},
+			"fields": {
+				"amount": {
+					"currency": "currency",
+					"kind": "money",
+					"optional": true
+				},
+				"basis_unit": {
+					"kind": "text",
+					"optional": true
+				},
+				"currency": {
+					"kind": "currency"
+				},
+				"days_to_pay": {
+					"kind": "int",
+					"optional": true
+				},
+				"floor_net": {
+					"kind": "decimal",
+					"optional": true,
+					"scale": 8
+				},
+				"invoiced_on": {
+					"kind": "date",
+					"optional": true
+				},
+				"order": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "orders"
+				},
+				"paid_before": {
+					"currency": "currency",
+					"kind": "money",
+					"optional": true
+				},
+				"period": {
+					"kind": "date",
+					"precision": "month"
+				},
+				"product": {
+					"kind": "text",
+					"optional": true
+				},
+				"quantity": {
+					"kind": "decimal",
+					"optional": true,
+					"scale": 3
+				},
+				"reason": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"paid_late",
+						"not_eligible",
+						"owner_unverified",
+						"rule_missing",
+						"floor_missing",
+						"unit_mismatch",
+						"expression_error",
+						"receipt_unmatched"
+					]
+				},
+				"receipt": {
+					"kind": "text",
+					"optional": true
+				},
+				"received": {
+					"currency": "currency",
+					"kind": "money",
+					"optional": true
+				},
+				"received_on": {
+					"kind": "date",
+					"optional": true
+				},
+				"reference": {
+					"kind": "text"
+				},
+				"spread": {
+					"kind": "decimal",
+					"optional": true,
+					"scale": 8
+				},
+				"statement": {
+					"inverse": "lines",
+					"kind": "ref",
+					"owned": true,
+					"to": "commission_statements"
+				},
+				"status": {
+					"kind": "enum",
+					"values": [
+						"earned",
+						"ineligible",
+						"unresolved",
+						"adjustment"
+					]
+				},
+				"subject": {
+					"hidden": true,
+					"kind": "text"
+				},
+				"unit": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"period",
+						"subject"
+					]
+				}
+			],
+			"record_label": "record.reference"
+		},
+		"commission_overrides": {
+			"audit": true,
+			"check": {
+				"an_amount": {
+					"amount": {
+						"ne": "0"
+					}
+				}
+			},
+			"fields": {
+				"amount": {
+					"currency": "currency",
+					"kind": "money"
+				},
+				"currency": {
+					"kind": "currency"
+				},
+				"order": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "orders"
+				},
+				"owner": {
+					"kind": "ref",
+					"to": "sys_user"
+				},
+				"period": {
+					"kind": "date",
+					"precision": "month"
+				},
+				"reason": {
+					"kind": "text"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"period"
+					]
+				}
+			],
+			"record_label": "record.reason"
 		},
 		"commission_rules": {
 			"audit": true,
@@ -635,71 +760,64 @@
 				}
 			]
 		},
-		"commission_statements": {
+		"commission_runs": {
 			"audit": true,
 			"fields": {
-				"acknowledged_at": {
-					"kind": "instant"
+				"kind": {
+					"default": "monthly",
+					"kind": "enum",
+					"values": [
+						"monthly",
+						"off_cycle"
+					]
 				},
-				"acknowledged_by": {
-					"default": {
-						"var": "actor.id"
-					},
-					"kind": "ref",
-					"to": "sys_user"
-				},
-				"amount": {
-					"currency": "currency",
-					"kind": "money"
-				},
-				"calculation_hash": {
-					"hidden": true,
-					"kind": "text"
-				},
-				"currency": {
-					"kind": "currency"
+				"note": {
+					"kind": "text",
+					"optional": true
 				},
 				"number": {
 					"kind": "seq",
-					"pattern": "CS-{yyyy}-{0000}"
-				},
-				"order_count": {
-					"kind": "int"
-				},
-				"owner": {
-					"kind": "ref",
-					"to": "sys_user"
+					"pattern": "CR-{yyyy}-{0000}"
 				},
 				"period": {
-					"kind": "date"
+					"kind": "date",
+					"precision": "month"
 				},
-				"snapshot": {
-					"hidden": true,
-					"kind": "json",
-					"shape": {
-						"fields": {
-							"amount": {
-								"kind": "text",
-								"optional": true
-							},
-							"awaiting_approval": {
-								"kind": "bool"
-							},
-							"calculation_hash": {
-								"kind": "text"
-							},
-							"number": {
-								"kind": "text"
-							},
-							"order": {
-								"kind": "text"
-							},
-							"unresolved_lines": {
-								"kind": "int"
-							}
+				"prepared_at": {
+					"kind": "instant"
+				},
+				"prepared_by": {
+					"kind": "ref",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"status": {
+					"initial": "preparing",
+					"kind": "state",
+					"states": {
+						"closed": {
+							"to": []
 						},
-						"kind": "object",
-						"many": true
+						"draft": {
+							"to": [
+								"preparing",
+								"closed"
+							]
+						},
+						"preparing": {
+							"to": [
+								"draft"
+							]
+						}
+					}
+				}
+			},
+			"locks": {
+				"closed_run": {
+					"where": {
+						"status": {
+							"eq": "closed"
+						}
 					}
 				}
 			},
@@ -707,12 +825,101 @@
 			"unique": [
 				{
 					"fields": [
-						"owner",
-						"period",
-						"currency",
-						"calculation_hash"
+						"period"
 					],
-					"name": "one_monthly_commission_statement"
+					"name": "one_run_a_month",
+					"where": {
+						"kind": {
+							"eq": "monthly"
+						}
+					}
+				}
+			]
+		},
+		"commission_statements": {
+			"audit": true,
+			"check": {
+				"pays_or_carries": {
+					"amount": {
+						"gte": "0"
+					},
+					"carried_out": {
+						"lte": "0"
+					}
+				}
+			},
+			"fields": {
+				"adjustments": {
+					"currency": "currency",
+					"default": "0",
+					"kind": "money"
+				},
+				"amount": {
+					"currency": "currency",
+					"default": "0",
+					"kind": "money"
+				},
+				"carried_in": {
+					"currency": "currency",
+					"default": "0",
+					"kind": "money"
+				},
+				"carried_out": {
+					"currency": "currency",
+					"default": "0",
+					"kind": "money"
+				},
+				"currency": {
+					"kind": "currency"
+				},
+				"earned": {
+					"currency": "currency",
+					"default": "0",
+					"kind": "money"
+				},
+				"invoices": {
+					"default": 0,
+					"kind": "int",
+					"min": 0
+				},
+				"owner": {
+					"kind": "ref",
+					"to": "sys_user"
+				},
+				"run": {
+					"inverse": "statements",
+					"kind": "ref",
+					"owned": true,
+					"to": "commission_runs"
+				},
+				"to_recover": {
+					"currency": "currency",
+					"default": "0",
+					"kind": "money"
+				},
+				"unresolved": {
+					"default": 0,
+					"kind": "int",
+					"min": 0
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"owner",
+						"currency"
+					]
+				}
+			],
+			"record_label": "record.owner.name",
+			"unique": [
+				{
+					"fields": [
+						"run",
+						"owner",
+						"currency"
+					],
+					"name": "one_statement_a_run"
 				}
 			]
 		},
@@ -1820,59 +2027,6 @@
 					"kind": "ref",
 					"optional": true,
 					"to": "contacts"
-				},
-				"commission": {
-					"hidden": true,
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"fields": {
-							"amount_expression": {
-								"kind": "text",
-								"optional": true
-							},
-							"basis_unit": {
-								"kind": "text"
-							},
-							"currency": {
-								"kind": "text"
-							},
-							"effective_on": {
-								"kind": "text"
-							},
-							"eligibility_expression": {
-								"kind": "text",
-								"optional": true
-							},
-							"engine_version": {
-								"kind": "text",
-								"optional": true
-							},
-							"fixed_rate": {
-								"kind": "text"
-							},
-							"parameters": {
-								"fields": {
-									"name": {
-										"kind": "text"
-									},
-									"value": {
-										"kind": "text"
-									}
-								},
-								"kind": "object",
-								"many": true,
-								"optional": true
-							},
-							"rule_id": {
-								"kind": "text"
-							},
-							"spread_pct": {
-								"kind": "text"
-							}
-						},
-						"kind": "object"
-					}
 				},
 				"contract_remarks": {
 					"kind": "text",
@@ -5219,6 +5373,11 @@
 				},
 				"due_on": {
 					"kind": "date",
+					"optional": true
+				},
+				"employee": {
+					"hidden": true,
+					"kind": "text",
 					"optional": true
 				},
 				"erp_id": {

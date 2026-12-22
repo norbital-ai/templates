@@ -7,8 +7,8 @@
 		Button,
 		Combobox,
 		InputGroup,
+		InputGroupLabel,
 		Table,
-		Tabs,
 		TimeInput,
 		format,
 		sum_money,
@@ -30,10 +30,10 @@
 	import { creditRead, overLimits } from '../../../lib/reports/credit.js';
 	import AgingName from '../../../lib/ui/aging-name.svelte';
 	import ListState from '../../../lib/ui/list-state.svelte';
+	import ReportScope from '../../../lib/ui/report-scope.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import { exportAction } from '../../../lib/xlsx.js';
 	import AccountEntries from './account-entries.svelte';
-	import ReportScope from './report-scope.svelte';
 
 	let {
 		ctx,
@@ -174,7 +174,7 @@
 {#snippet related({ row }: { row: AgedAccount })}
 	{#if row.related_party}<Badge variant="outline">{ctx.t('reports.party.related')}</Badge>{/if}
 {/snippet}
-{#snippet accountsTab()}
+{#snippet accountsTable()}
 	<Table
 		{ctx}
 		layout="grid"
@@ -215,7 +215,7 @@
 		{/snippet}
 	</Table>
 {/snippet}
-{#snippet entriesTab()}
+{#snippet entriesTable()}
 	<AccountEntries
 		{ctx}
 		{direction}
@@ -239,19 +239,44 @@
 			'credit',
 			'unapplied'
 		]}
-		title={picked?.name ?? false}
 		description={about}
 		nothing={said('empty')}
 	/>
 {/snippet}
 
 <Stack size="fill" gap="sm">
-	<ReportScope label={ctx.t('reports.scope.filters')}>
-		<InputGroup label={ctx.t('component.aging_as_of')} for="aging-on">
+	<ReportScope
+		label={ctx.t('reports.scope.filters')}
+		title={picked?.name ??
+			ctx.t(direction === 'sales' ? 'component.ar_aging' : 'component.ap_aging')}
+		back={picked && {
+			label: ctx.t(`reports.aging.${direction}.back`),
+			run: () => {
+				picked = null;
+				view = 'accounts';
+			}
+		}}
+	>
+		<InputGroup label={ctx.t('reports.trade.view')} for="aging-view">
+			<Combobox
+				id="aging-view"
+				searchable={false}
+				value={view}
+				options={[
+					{ value: 'accounts', label: said('accounts') },
+					{ value: 'entries', label: ctx.t('reports.aging.entries') }
+				] as const}
+				on_change={(next) => {
+					if (next === null) return;
+					view = next;
+					picked = null;
+				}}
+			/>
+			<InputGroupLabel for="aging-on">{ctx.t('component.aging_as_of')}</InputGroupLabel>
 			<TimeInput {ctx} id="aging-on" value={on} {on_change} />
+			<InputGroupLabel for="aging-basis">{ctx.t('reports.aging.basis')}</InputGroupLabel>
 			<Combobox
 				id="aging-basis"
-				aria-label={ctx.t('reports.aging.basis')}
 				searchable={false}
 				value={basis}
 				options={(['left', 'invoiced'] as const).map((value) => ({
@@ -263,31 +288,13 @@
 				}}
 			/>
 		</InputGroup>
-		{#if picked}
-			<Button
-				variant="outline"
-				onclick={() => {
-					picked = null;
-					view = 'accounts';
-				}}
-			>
-				{ctx.t(`reports.aging.${direction}.back`)}
-			</Button>
-		{/if}
 	</ReportScope>
 	<ReportTotals rows={failure === null ? totals : null} labels={figures.map(figureLabel)} />
 	<Bound size="fill" min_height="18rem">
-		<Tabs
-			level={2}
-			value={view}
-			on_value_change={(next) => {
-				view = next === 'entries' ? 'entries' : 'accounts';
-				picked = null;
-			}}
-			tabs={[
-				{ name: 'accounts', title: said('accounts'), body: accountsTab },
-				{ name: 'entries', title: ctx.t('reports.aging.entries'), body: entriesTab }
-			]}
-		/>
+		{#if view === 'accounts'}
+			{@render accountsTable()}
+		{:else}
+			{@render entriesTable()}
+		{/if}
 	</Bound>
 </Stack>

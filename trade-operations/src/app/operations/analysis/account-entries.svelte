@@ -12,7 +12,6 @@
 		type Col,
 		type Kind
 	} from '@norbital-ai/ui';
-	import type { Snippet } from 'svelte';
 	import { lateness, type AgedEntry } from '../../../lib/reports/accounts.js';
 	import AgingName from '../../../lib/ui/aging-name.svelte';
 	import ListState from '../../../lib/ui/list-state.svelte';
@@ -49,10 +48,8 @@
 		entries,
 		failure,
 		fields,
-		title,
 		description,
-		nothing,
-		trailing
+		nothing
 	}: {
 		ctx: PageContext;
 		direction: 'sales' | 'purchasing';
@@ -64,11 +61,9 @@
 		failure: string | null;
 		/** The columns, in order. The ledger follows by itself where there are several. */
 		fields: readonly Field[];
-		title: string | false;
 		description: string;
 		/** What is said when there are none. */
 		nothing: string;
-		trailing?: Snippet;
 	} = $props();
 
 	const shown = $derived<readonly Shown[]>(
@@ -155,11 +150,10 @@
 		else open_record('account_entries', row.id);
 	}}
 	toolbar={{
-		title,
+		title: false,
 		description,
 		new: false,
 		export: true,
-		...(trailing ? { trailing } : {}),
 		actions: exportAction(ctx.t('reports.export_all'), key.replaceAll('_', '-'), on, columns, shown)
 	}}
 >

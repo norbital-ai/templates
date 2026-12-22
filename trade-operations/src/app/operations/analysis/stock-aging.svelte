@@ -1,7 +1,18 @@
 <script lang="ts">
+	import ReportScope from '../../../lib/ui/report-scope.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Table, format, label, sum_money, sum_quantity_by_unit, type Col } from '@norbital-ai/ui';
+	import {
+		Button,
+		Combobox,
+		InputGroup,
+		Table,
+		format,
+		label,
+		sum_money,
+		sum_quantity_by_unit,
+		type Col
+	} from '@norbital-ai/ui';
 	import { Bound, Stack } from '@norbital-ai/ui/layout';
 	import {
 		logisticsStockAgingRead,
@@ -10,7 +21,10 @@
 		stockAges,
 		stockAging,
 		stockAgingRead,
-		type StockAgingRow
+		stockHeld,
+		stockHolder,
+		type StockAgingRow,
+		type StockHeldRow
 	} from '../../../lib/stock-aging.js';
 	import { exportAction } from '../../../lib/xlsx.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
@@ -33,9 +47,24 @@
 				}
 			: null
 	);
-	const rows = $derived(
+	const VIEWS = ['lots', 'product', 'warehouse'] as const;
+	let view = $state<(typeof VIEWS)[number]>('lots');
+	/** The product or warehouse whose lots are shown. */
+	let picked = $state<{
+		readonly by: 'product' | 'warehouse';
+		readonly key: string;
+		readonly name: string;
+	} | null>(null);
+	const lots = $derived(
 		answer ? stockAging(answer.lots.rows, answer.prices, day.today, ctx.locale) : null
 	);
+	const rows = $derived.by(() => {
+		const one = picked;
+		return one === null
+			? lots
+			: (lots?.filter((row) => stockHolder(row, one.by) === one.key) ?? null);
+	});
+	const held = $derived(rows && view !== 'lots' ? stockHeld(rows, view) : null);
 	const quantityKind = { kind: 'decimal', scale: 3, optional: true } as const;
 	const failure = $derived(
 		stock.error || prices?.error || answer?.lots.next ? ctx.t('reports.stock.incomplete') : null
@@ -48,11 +77,11 @@
 				// every age has its place, held or not; goods of no known receipt show only where there are any
 				figures: [...dated, ...groups.flatMap(({ age }) => (age === 'unknown' ? [age] : []))].map(
 					(age) => {
-						const held = groups.find((group) => group.age === age);
+						const aged = groups.find((group) => group.age === age);
 						return {
 							label: ctx.t(`reports.stock.age.${age}`),
-							value: held
-								? `${format(quantityKind, held.quantity, { locale: ctx.locale })} ${unit} · ${ctx.t('reports.stock.lots', { count: held.lots })}`
+							value: aged
+								? `${format(quantityKind, aged.quantity, { locale: ctx.locale })} ${unit} · ${ctx.t('reports.stock.lots', { count: aged.lots })}`
 								: `0 ${unit}`
 						};
 					}
@@ -110,49 +139,152 @@
 				]
 			: [])
 	]);
+	const heldQuantity = (field: 'quantity' | (typeof stockAges)[number]) => ({
+		field,
+		label:
+			field === 'quantity' ? label(ctx, 'orders', 'quantity') : ctx.t(`reports.stock.age.${field}`),
+		kind: quantityKind,
+		align: 'end' as const,
+		cell: heldCell
+	});
+	const heldColumns = $derived<readonly Col<StockHeldRow>[]>([
+		...(view === 'product'
+			? [{ field: 'code' as const, label: ctx.t('models.products.fields.source_number') }]
+			: []),
+		{
+			field: 'name',
+			label: ctx.t(`models.stock_snapshots.fields.${view === 'product' ? 'product' : 'warehouse'}`)
+		},
+		...(view === 'warehouse'
+			? [{ field: 'code' as const, label: ctx.t('models.warehouses.fields.group_code') }]
+			: []),
+		{ field: 'lots', label: ctx.t('reports.stock.view.lots'), kind: { kind: 'int' }, align: 'end' },
+		heldQuantity('quantity'),
+		...dated.map(heldQuantity),
+		// goods of no known receipt take no room where there are none
+		...(held?.some((row) => row.unknown !== null) ? [heldQuantity('unknown')] : []),
+		{
+			field: 'oldest',
+			label: ctx.t('reports.stock.oldest'),
+			kind: { kind: 'int', optional: true },
+			align: 'end'
+		},
+		...(seesCosts
+			? [
+					{
+						field: 'value' as const,
+						label: ctx.t('reports.stock.value'),
+						kind: { kind: 'money', currency: 'currency', optional: true } as const,
+						align: 'end' as const
+					}
+				]
+			: [])
+	]);
+	const title = $derived(
+		ctx.t('reports.scope.today', {
+			report: ctx.t('component.stock_aging'),
+			date: format({ kind: 'date' }, day.today, { locale: ctx.locale })
+		})
+	);
+	const about = $derived(
+		[ctx.t('reports.stock.scope'), ...(seesCosts ? [ctx.t('reports.stock.value_scope')] : [])].join(
+			'\n\n'
+		)
+	);
 </script>
 
 {#snippet quantityCell({ row }: { row: StockAgingRow })}
 	<Quantity {ctx} value={row.quantity} unit={row.unit} />
 {/snippet}
+{#snippet heldCell({ row, value }: { row: StockHeldRow; value: string | null | undefined })}
+	<Quantity {ctx} {value} unit={row.unit} />
+{/snippet}
+{#snippet empty()}
+	<ListState {ctx} {failure} loading={!rows} title={ctx.t('reports.stock.empty')} />
+{/snippet}
 
 <Stack size="fill" gap="sm">
+	<ReportScope
+		label={ctx.t('reports.scope.filters')}
+		title={picked?.name ?? title}
+		back={picked && {
+			label: ctx.t(`reports.stock.back.${picked.by}`),
+			run: () => {
+				if (picked) view = picked.by;
+				picked = null;
+			}
+		}}
+	>
+		<InputGroup label={ctx.t('reports.trade.view')} for="stock-view" class="min-w-48">
+			<Combobox
+				id="stock-view"
+				searchable={false}
+				value={view}
+				options={VIEWS.map((value) => ({ value, label: ctx.t(`reports.stock.view.${value}`) }))}
+				on_change={(next) => {
+					if (next === null) return;
+					view = next;
+					picked = null;
+				}}
+			/>
+		</InputGroup>
+	</ReportScope>
 	<ReportTotals
 		rows={failure === null ? totals : null}
 		labels={dated.map((age) => ctx.t(`reports.stock.age.${age}`))}
 	/>
 	<Bound size="fill" min_height="18rem">
-		<Table
-			{ctx}
-			of={rows ?? []}
-			key="stock_aging"
-			{columns}
-			selection_matrix_aggregation={{
-				quantity: sum_quantity_by_unit(label(ctx, 'orders', 'quantity')),
-				...(seesCosts ? { value: sum_money(ctx.t('reports.stock.value')) } : {})
-			}}
-			toolbar={{
-				title: ctx.t('reports.scope.today', {
-					date: format({ kind: 'date' }, day.today, { locale: ctx.locale })
-				}),
-				description: [
-					ctx.t('reports.stock.scope'),
-					...(seesCosts ? [ctx.t('reports.stock.value_scope')] : [])
-				].join('\n\n'),
-				new: false,
-				export: true,
-				actions: exportAction(
-					ctx.t('reports.export_all'),
-					'inventory-aging',
-					day.today,
-					columns,
-					rows
-				)
-			}}
-		>
-			{#snippet empty()}
-				<ListState {ctx} {failure} loading={!rows} title={ctx.t('reports.stock.empty')} />
-			{/snippet}
-		</Table>
+		{#if view === 'lots'}
+			<Table
+				{ctx}
+				of={rows ?? []}
+				key="stock_aging"
+				{columns}
+				selection_matrix_aggregation={{
+					quantity: sum_quantity_by_unit(label(ctx, 'orders', 'quantity')),
+					...(seesCosts ? { value: sum_money(ctx.t('reports.stock.value')) } : {})
+				}}
+				toolbar={{
+					title: false,
+					description: about,
+					new: false,
+					export: true,
+					actions: exportAction(
+						ctx.t('reports.export_all'),
+						'inventory-aging',
+						day.today,
+						columns,
+						rows
+					)
+				}}
+				{empty}
+			/>
+		{:else}
+			{@const by = view}
+			<Table
+				{ctx}
+				of={held ?? []}
+				key={`stock_aging_${by}`}
+				columns={heldColumns}
+				on_open={({ key, name }) => {
+					picked = { by, key, name };
+					view = 'lots';
+				}}
+				toolbar={{
+					title: false,
+					description: about,
+					new: false,
+					export: true,
+					actions: exportAction(
+						ctx.t('reports.export_all'),
+						`inventory-aging-${by}`,
+						day.today,
+						heldColumns,
+						held
+					)
+				}}
+				{empty}
+			/>
+		{/if}
 	</Bound>
 </Stack>

@@ -9,7 +9,9 @@ import {
 	stockAgeOf,
 	stockAgeTotals,
 	stockAging,
-	stockAgingRead
+	stockAgingRead,
+	stockHeld,
+	stockHolder
 } from '../src/lib/stock-aging.js';
 import { businessRows } from './business-source.js';
 import { shared, Trade } from './kit.js';
@@ -103,6 +105,31 @@ layer(shared(), { excludeTestServices: true })('inventory aging on a workspace',
 							{ age: 'unknown', lots: 1, quantity: '1.250' }
 						]
 					}
+				]);
+
+				// held by the warehouse, the same stock adds up across its ages; one lot without a price leaves no value
+				const [west, ...others] = stockHeld(rows, 'warehouse');
+				expect(others).toEqual([]);
+				expect(west).toMatchObject({
+					unit: 'MT',
+					lots: 3,
+					quantity: '4.751',
+					'0_30': '1.500',
+					'31_90': null,
+					'91_180': null,
+					over_180: '2.001',
+					unknown: '1.250',
+					oldest: 209,
+					value: null
+				});
+				expect(rows.every((row) => stockHolder(row, 'warehouse') === west?.key)).toBe(true);
+				// two products: the most held first, and each value stands where all its lots have a price
+				const two = rows.map((row) =>
+					row.lot_number === 'MOVED' ? row : { ...row, product: 'RESIN-B', code: 'B' }
+				);
+				expect(stockHeld(two, 'product')).toMatchObject([
+					{ name: 'RESIN-B', lots: 2, quantity: '2.750', value: null },
+					{ lots: 1, quantity: '2.001', currency: 'CNY', value: '24006.00' }
 				]);
 
 				const sales = yield* t.as(t.member(['sales']));

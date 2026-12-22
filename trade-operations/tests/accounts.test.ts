@@ -199,7 +199,7 @@ it('an open invoice names what was taken off it, the oldest receipts first, and 
 	);
 	const key = `${fixtureId('parties', 'A')}:CNY`;
 	expect(
-		openInvoices(rows, key).map((row) => [
+		openInvoices(rows, new Set([key])).map((row) => [
 			row.code,
 			row.staff_name,
 			row.days_overdue,
@@ -333,7 +333,7 @@ it('whatever is taken off what, an account comes to its invoices less its credit
 		).toBe(true);
 		// what is overdue is its ages, and the overdue invoices behind it
 		const late = account
-			? openInvoices(aged, account.key).filter((row) => row.days_overdue !== null)
+			? openInvoices(aged, new Set([account.key])).filter((row) => row.days_overdue !== null)
 			: [];
 		for (const parts of [
 			overdueBuckets.map((age) => account?.[age] ?? null),

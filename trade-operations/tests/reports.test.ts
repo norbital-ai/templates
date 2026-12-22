@@ -25,18 +25,6 @@ test.effect(
 					warehouse: null,
 					currency: 'CNY',
 					ordered_on: PlainDate.make('2026-10-01'),
-					commission: {
-						rule_id: fixtureId('commission_rules', 'rule-1'),
-						currency: 'CNY',
-						effective_on: '2026-10-01',
-						basis_unit: 't',
-						fixed_rate: '0',
-						spread_pct: '0',
-						eligibility_expression: 'true',
-						amount_expression: 'net * 0.05',
-						engine_version: 'cel-decimal-v1',
-						parameters: []
-					},
 					party: { external_code: '101' },
 					lines: [
 						{
@@ -50,6 +38,23 @@ test.effect(
 							floor_net: '8'
 						}
 					]
+				},
+				{
+					rules: [
+						{
+							currency: 'CNY',
+							effective_on: PlainDate.make('2026-10-01'),
+							active: true,
+							basis_unit: 't',
+							fixed_rate: '0',
+							spread_pct: '0',
+							eligibility_expression: 'true',
+							amount_expression: 'net * 0.05',
+							parameters: []
+						}
+					],
+					floors: [],
+					warehouses: []
 				},
 				[
 					{
@@ -218,7 +223,7 @@ test.live(
 				commReq,
 				yield* commSpy.reader.query(commReq),
 				october.from,
-				false
+				{ commercial: false }
 			);
 			expect(Array.isArray(commBoard)).toBe(true);
 		})

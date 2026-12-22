@@ -9,6 +9,7 @@
 		Chart,
 		Combobox,
 		InputGroup,
+		InputGroupLabel,
 		Table,
 		format,
 		label,
@@ -42,10 +43,10 @@
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import PeriodPicker from '../../../lib/ui/period-picker.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
+	import ReportScope from '../../../lib/ui/report-scope.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
-	import ReportScope from './report-scope.svelte';
 	import { basesFor, type TradePeriod } from './trade-period.js';
 
 	let {
@@ -321,7 +322,7 @@
 			: held.from.slice(0, period.step === 'year' ? 4 : period.step === 'month' ? 7 : 10)
 	);
 	const toolbar = $derived({
-		title: picked?.name ?? false,
+		title: false,
 		description: about,
 		new: false,
 		export: true,
@@ -434,7 +435,11 @@
 {/snippet}
 
 <Stack size="fill" min_height="18rem" gap="sm">
-	<ReportScope label={ctx.t('reports.scope.filters')}>
+	<ReportScope
+		label={ctx.t('reports.scope.filters')}
+		title={picked?.name ?? ctx.t(sales ? 'reports.trade.sales' : 'reports.trade.purchases')}
+		back={picked && { label: ctx.t('reports.trade.show_all'), run: () => (picked = null) }}
+	>
 		<InputGroup label={ctx.t('reports.trade.counted')} for={`${direction}-basis`}>
 			<Combobox
 				id={`${direction}-basis`}
@@ -451,6 +456,7 @@
 					if (found) move({ ...period, basis: found });
 				}}
 			/>
+			<InputGroupLabel for={`${direction}-view`}>{ctx.t('reports.trade.view')}</InputGroupLabel>
 			<Combobox
 				id={`${direction}-view`}
 				searchable={false}
@@ -475,16 +481,13 @@
 		<PeriodPicker
 			{ctx}
 			id={direction}
-			label={ctx.t('reports.period')}
+			label={ctx.t(
+				`reports.trade.dated.${basis === 'delivery' ? (`${direction}_delivery` as const) : basis}`
+			)}
 			{period}
 			paginate={false}
 			on_change={({ step, on }) => move({ ...period, step, on })}
 		/>
-		{#if picked}
-			<Button variant="outline" onclick={() => (picked = null)}>
-				{ctx.t('reports.trade.show_all')}
-			</Button>
-		{/if}
 	</ReportScope>
 	<ReportTotals rows={failure === null ? totals : null} labels={strip} />
 	<Bound size="fill" min_height="18rem">

@@ -1,12 +1,12 @@
 // What a confirmed sale earns its salesperson.
 import { BigDecimal, Option } from 'effect';
 import { type Row } from '@norbital-ai/fuselage';
-import { cashPortion, type CashShare } from '../commission-cash.js';
 import {
 	commissionContext,
+	commissionRule,
 	evaluateCommission,
 	DEFAULT_COMMISSION_EXPRESSION,
-	COMMISSION_ENGINE
+	type CommissionRule
 } from '../commission-expressions.js';
 import { floorFields, floorFor, floorNetInUnit, unitRatio } from '../commercial.js';
 import { currencyDigits } from '../purchase-listing.js';
@@ -19,8 +19,7 @@ export const reportFields = [
 	'owner',
 	'warehouse',
 	'currency',
-	'ordered_on',
-	'commission'
+	'ordered_on'
 ] as const;
 const reportLineFields = [
 	'product',
@@ -42,8 +41,9 @@ export type ReportOrder = Pick<Row<'orders'>, 'id' | (typeof reportFields)[numbe
 		readonly lines: readonly Pick<Row<'order_lines'>, 'id' | (typeof reportLineFields)[number]>[];
 	};
 export type CommissionFloor = Pick<Row<'pricing_floors'>, (typeof floorFields)[number]>;
-export type CommissionFloorBook = {
-	readonly planStarts?: ReadonlyMap<string, string>;
+/** What commission is counted with, whatever was sold: every rule, and the minimum prices with where they hold. */
+export type CommissionBook = {
+	readonly rules: readonly CommissionRule[];
 	readonly floors: readonly CommissionFloor[];
 	readonly warehouses: readonly Pick<Row<'warehouses'>, 'id' | 'group_code'>[];
 };
@@ -63,7 +63,7 @@ export const commissionFactFields = [
 export type CommissionFact = Pick<
 	Row<'trade_lines'>,
 	'id' | Exclude<(typeof commissionFactFields)[number], 'external_code' | 'tax'>
-> & { readonly cash?: CashShare };
+>;
 const sameUnit = (a: string, b: string) => {
 	if (a === b) return true;
 	if (a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase())
@@ -74,11 +74,11 @@ const sameUnit = (a: string, b: string) => {
 /** Commission per line of a confirmed sales order: its quoted lines, or the `actual` source facts against them. */
 export function commissionLines(
 	order: ReportOrder,
-	actual?: readonly CommissionFact[],
-	book?: CommissionFloorBook
+	book: CommissionBook,
+	actual?: readonly CommissionFact[]
 ) {
 	if (order.direction !== 'sales' || !order.linked) return [];
-	const rule = order.commission;
+	const rule = commissionRule(book.rules, order);
 	const entries = actual
 		? actual.map((fact) => ({
 				line: order.lines.find((line) => line.id === fact.order_line),
@@ -95,12 +95,10 @@ export function commissionLines(
 			product: line?.product_name ?? '',
 			quantity: rawQuantity,
 			basis_unit: rule?.basis_unit ?? '',
+			floor_net: null,
 			spread: null,
 			amount: null
 		};
-		// Routing a fallback order never establishes the beneficiary of a commission.
-		if (order.kingdee && order.kingdee.owner_verified !== true)
-			return { ...base, reason: 'owner_unverified' as const };
 		if (
 			!line ||
 			(fact &&
@@ -117,17 +115,9 @@ export function commissionLines(
 			factNet == null
 				? line.net
 				: BigDecimal.format(BigDecimal.abs(BigDecimal.fromStringUnsafe(factNet)));
-		const groupCode = book
-			? book.warehouses.find((w) => w.id === order.warehouse)?.group_code
-			: undefined;
-		const resolvedFloor = book ? floorFor(order, groupCode, line, book.floors) : undefined;
-		const floorNet = book
-			? resolvedFloor
-				? floorNetInUnit(resolvedFloor, line.unit)
-				: null
-			: line.floor_net;
-		if (rule.engine_version && rule.engine_version !== COMMISSION_ENGINE)
-			return { ...base, reason: 'expression_error' as const };
+		const groupCode = book.warehouses.find((w) => w.id === order.warehouse)?.group_code;
+		const floor = floorFor(order, groupCode, line, book.floors);
+		const floorNet = floor ? floorNetInUnit(floor, line.unit) : null;
 		const parameters = rule.parameters ?? [];
 		if (
 			[quantity, net, rule.fixed_rate, rule.spread_pct, ...parameters.map((p) => p.value)].some(
@@ -154,13 +144,12 @@ export function commissionLines(
 			parameters
 		});
 		const evaluated = evaluateCommission(
-			rule.eligibility_expression ?? 'true',
-			rule.amount_expression ?? DEFAULT_COMMISSION_EXPRESSION,
+			rule.eligibility_expression,
+			rule.amount_expression,
 			context
 		);
 		if (!evaluated.ok) {
-			const isDefaultExpr =
-				!rule.amount_expression || rule.amount_expression === DEFAULT_COMMISSION_EXPRESSION;
+			const isDefaultExpr = rule.amount_expression === DEFAULT_COMMISSION_EXPRESSION;
 			const reason =
 				evaluated.phase === 'amount_eval' && isDefaultExpr
 					? !floorNet
@@ -208,8 +197,9 @@ export function commissionLines(
 		);
 		return {
 			...base,
+			floor_net: floorNet,
 			spread,
-			amount: fact?.cash ? cashPortion(full, fact.cash, digits) : full,
+			amount: full,
 			reason: evaluated.eligible ? ('resolved' as const) : ('ineligible' as const)
 		};
 	});

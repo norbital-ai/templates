@@ -4,7 +4,6 @@ import { compile, context, evaluate, formula } from '@norbital-ai/fuselage';
 
 export const DEFAULT_COMMISSION_EXPRESSION =
 	'basis_quantity * (rule.fixed_rate + max(spread, 0) * rule.spread_pct / 100)';
-export const COMMISSION_ENGINE = 'cel-decimal-v1';
 /** A CEL argument as a figure: a boxed decimal carries its `BigDecimal` as `value`. */
 const decimal = (value: unknown): BigDecimal.BigDecimal =>
 	Predicate.hasProperty(value, 'value') && BigDecimal.isBigDecimal(value.value)
@@ -155,10 +154,11 @@ export function evaluateCommission(
 	return { ok: true, eligible: true, amount: computed.success };
 }
 
-/** What `commissionRule` stamps on an order: a commission rule read projects these. */
+/** What tells which commission rule an order falls under, and what that rule pays. */
 export const commissionRuleFields = [
 	'currency',
 	'effective_on',
+	'active',
 	'eligibility_expression',
 	'amount_expression',
 	'parameters',
@@ -166,27 +166,12 @@ export const commissionRuleFields = [
 	'fixed_rate',
 	'spread_pct'
 ] as const;
-/** The commission rule in force for an order's currency and day, as the order keeps it. */
-export function commissionRule(
-	rules: readonly Pick<Row<'commission_rules'>, 'id' | (typeof commissionRuleFields)[number]>[],
-	currency: string,
-	ordered_on: string
-) {
-	const rule = rules
-		.filter((r) => r.currency === currency && r.effective_on <= ordered_on)
-		.sort((a, b) => b.effective_on.localeCompare(a.effective_on))[0];
-	return rule
-		? {
-				rule_id: rule.id,
-				engine_version: COMMISSION_ENGINE,
-				eligibility_expression: rule.eligibility_expression,
-				amount_expression: rule.amount_expression,
-				parameters: rule.parameters ?? [],
-				effective_on: rule.effective_on,
-				currency: rule.currency,
-				basis_unit: rule.basis_unit ?? '',
-				fixed_rate: rule.fixed_rate,
-				spread_pct: rule.spread_pct
-			}
-		: null;
-}
+export type CommissionRule = Pick<Row<'commission_rules'>, (typeof commissionRuleFields)[number]>;
+/** The commission rule in force for an order's currency on its day: the latest one that is on. */
+export const commissionRule = (
+	rules: readonly CommissionRule[],
+	{ currency, ordered_on }: Pick<Row<'orders'>, 'currency' | 'ordered_on'>
+) =>
+	rules
+		.filter((r) => r.active && r.currency === currency && r.effective_on <= ordered_on)
+		.toSorted((a, b) => b.effective_on.localeCompare(a.effective_on))[0];

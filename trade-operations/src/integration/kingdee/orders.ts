@@ -17,7 +17,6 @@ import {
 } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { hash } from '../../lib/commercial.js';
-import { commissionRule, commissionRuleFields } from '../../lib/commission-expressions.js';
 import { kingdeeWriteTarget } from './configuration.js';
 import { columns, formatDecimal, SourceRowInvalid, type SqlRow } from './polling.js';
 import {
@@ -363,18 +362,6 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	const { settlements } = yield* ctx.query({
 		settlements: { where: { source: { eq: instance } }, fields: ['code'], limit: 10_000 }
 	});
-	// an order confirmed here keeps the commission rule in force, as a local confirmation does
-	const { commission_rules } =
-		staged.size > 0
-			? yield* ctx.query({
-					commission_rules: {
-						where: { active: { eq: true }, code: { eq: 'default' } },
-						fields: commissionRuleFields,
-						order_by: { effective_on: 'desc' },
-						limit: 1000
-					}
-				})
-			: { commission_rules: { rows: [] } };
 	const target = kingdeeWriteTarget(ctx.configuration);
 	const sentinelDeletedFids = new Set<string>();
 	const realWindowHeaders: SqlRow[] = [];
@@ -813,10 +800,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			tax_inclusive: source.tax_inclusive,
 			...header(source, terms, employee !== undefined),
 			...(staged.has(uuid)
-				? {
-						linked: true,
-						commission: commissionRule(commission_rules.rows, source.currency, source.ordered_on)
-					}
+				? { linked: true }
 				: {
 						linked: false,
 						customer_po_no: source.customer_po_no,

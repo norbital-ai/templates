@@ -5,6 +5,8 @@
 		Badge,
 		Button,
 		Combobox,
+		InputGroup,
+		InputGroupLabel,
 		Table,
 		format,
 		label,
@@ -23,6 +25,7 @@
 	} from '../../../lib/reports/accounts.js';
 	import { creditPositions, creditRead } from '../../../lib/reports/credit.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
+	import ReportScope from '../../../lib/ui/report-scope.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import { exportAction } from '../../../lib/xlsx.js';
 	import AccountEntries from './account-entries.svelte';
@@ -40,8 +43,9 @@
 			? ctx.t('reports.aging.incomplete')
 			: null
 	);
+	let view = $state<'customers' | 'invoices'>('customers');
 	let filter = $state<'all' | 'exceptions'>('all');
-	/** The customer whose open invoices are shown. */
+	/** The customer whose open invoices are shown; every one shown while none is picked. */
 	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
 	const entries = $derived(
 		failure === null && owing.current
@@ -59,6 +63,17 @@
 			: null
 	);
 	type Shown = NonNullable<typeof rows>[number];
+	const invoices = $derived(
+		entries &&
+			rows &&
+			openInvoices(entries, new Set(picked ? [picked.key] : rows.map(({ key }) => key)))
+	);
+	const title = $derived(
+		ctx.t('reports.scope.today', {
+			report: ctx.t('reports.credit.title'),
+			date: format({ kind: 'date' }, day.today, { locale: ctx.locale })
+		})
+	);
 	const figures = $derived(
 		(['owed', 'overdue', 'over_limit'] as const).filter(
 			(field) => field !== 'over_limit' || seesLimits
@@ -127,39 +142,62 @@
 		{/each}
 	</Inline>
 {/snippet}
-{#snippet filterControl()}
-	<Combobox
-		id="credit-report-filter"
-		value={filter}
-		options={(['all', 'exceptions'] as const).map((value) => ({
-			value,
-			label: ctx.t(`reports.credit.filter_${value}`)
-		}))}
-		on_change={(value) => {
-			if (value !== null) filter = value;
-		}}
-	/>
-{/snippet}
-
-{#snippet back()}
-	<Button variant="outline" onclick={() => (picked = null)}>
-		{ctx.t('reports.aging.sales.back')}
-	</Button>
-{/snippet}
 
 <Stack size="fill" gap="sm">
+	<ReportScope
+		label={ctx.t('reports.scope.filters')}
+		title={picked?.name ?? title}
+		back={picked && {
+			label: ctx.t('reports.aging.sales.back'),
+			run: () => {
+				picked = null;
+				view = 'customers';
+			}
+		}}
+	>
+		<InputGroup label={ctx.t('reports.trade.view')} for="credit-view">
+			<Combobox
+				id="credit-view"
+				searchable={false}
+				value={view}
+				options={(['customers', 'invoices'] as const).map((value) => ({
+					value,
+					label: ctx.t(`reports.credit.view.${value}`)
+				}))}
+				on_change={(next) => {
+					if (next === null) return;
+					view = next;
+					picked = null;
+				}}
+			/>
+			<InputGroupLabel for="credit-filter">{ctx.t('reports.credit.filter')}</InputGroupLabel>
+			<Combobox
+				id="credit-filter"
+				searchable={false}
+				value={filter}
+				options={(['all', 'exceptions'] as const).map((value) => ({
+					value,
+					label: ctx.t(`reports.credit.filter_${value}`)
+				}))}
+				on_change={(next) => {
+					if (next !== null) filter = next;
+				}}
+			/>
+		</InputGroup>
+	</ReportScope>
 	<ReportTotals rows={failure === null ? totals : null} labels={figures.map(said)} />
 	<Bound size="fill" min_height="18rem">
-		{#if picked}
+		{#if view === 'invoices'}
 			<AccountEntries
 				{ctx}
 				direction="sales"
 				on={day.today}
 				key="credit_entries"
-				entries={entries && openInvoices(entries, picked.key)}
+				entries={invoices}
 				{failure}
 				fields={[
 					'reference',
+					...(picked ? [] : (['party_name'] as const)),
 					'order_number',
 					'staff_name',
 					'due_on',
@@ -168,10 +206,8 @@
 					'left',
 					'taken_by'
 				]}
-				title={picked.name}
 				description={ctx.t('reports.aging.left_help')}
-				nothing={ctx.t('reports.credit.no_open_invoice')}
-				trailing={back}
+				nothing={ctx.t(picked ? 'reports.credit.no_open_invoice' : 'reports.credit.empty_all')}
 			/>
 		{:else}
 			<Table
@@ -191,13 +227,11 @@
 				}}
 				on_open={(row) => {
 					picked = { key: row.key, name: `${row.party_name} · ${row.currency}` };
+					view = 'invoices';
 				}}
 				toolbar={{
-					title: ctx.t('reports.scope.today', {
-						date: format({ kind: 'date' }, day.today, { locale: ctx.locale })
-					}),
+					title: false,
 					description: ctx.t('reports.credit.scope_all'),
-					trailing: filterControl,
 					new: false,
 					export: true,
 					actions: exportAction(

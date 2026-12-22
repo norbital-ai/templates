@@ -9,9 +9,7 @@
 		Button,
 		EmptyState,
 		Icon,
-		InputGroup,
 		Table,
-		TimeInput,
 		format,
 		open_record,
 		singular,
@@ -289,19 +287,6 @@
 	<OrderStatusBadge {ctx} {row} />
 {/snippet}
 
-{#snippet commissionPicker()}
-	<InputGroup label={ctx.t('component.price_book_month')} for="dashboard-commission-month">
-		<TimeInput
-			{ctx}
-			id="dashboard-commission-month"
-			of="date"
-			precision="month"
-			value={commission.period}
-			on_change={(value: string | null) =>
-				(commissionMonth = value === null ? null : (PlainDate.parse(value) ?? null))}
-		/>
-	</InputGroup>
-{/snippet}
 {#snippet table()}
 	{#if opened === 'approvals'}
 		<Table
@@ -318,7 +303,11 @@
 			toolbar={{ title: ctx.t('dashboard.approvals'), new: false, delete: false }}
 		/>
 	{:else if opened === 'commission'}
-		<CommissionBoard {ctx} period={commission.period} scope={commissionPicker} />
+		<CommissionBoard
+			{ctx}
+			period={commission.period}
+			on_period={(month) => (commissionMonth = month)}
+		/>
 	{:else if opened}
 		<Table
 			{ctx}
@@ -437,7 +426,7 @@
 					<Tile
 						{...viewToggle.item_attrs('commission')}
 						{@attach viewToggle.item('commission')}
-						title={`${ctx.t('component.commission')} · ${commission.period.slice(0, 7)}`}
+						title={`${ctx.t('component.commission')} · ${format({ kind: 'date', precision: 'month' }, commission.period, { locale: ctx.locale })}`}
 						icon="lucide:hand-coins"
 						selected={opened === 'commission'}
 						{...moneyed(commissionTotals, commission.failed)}

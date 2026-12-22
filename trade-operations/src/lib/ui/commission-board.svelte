@@ -1,31 +1,82 @@
 <script lang="ts">
-	// A month's commission, one row a salesperson: everyone the reader's policies let them see.
-	import type { Snippet } from 'svelte';
-	import type { PlainDate } from '@norbital-ai/fuselage';
+	// Commission: the month as it stands, the runs that pay it, and the exceptions agreed to; a salesperson sees what
+	// they were paid. One table at a time, picked and scoped on its title's line.
+	import { PlainDate, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Show, Table, type Col, type Kind } from '@norbital-ai/ui';
+	import {
+		Badge,
+		Button,
+		Combobox,
+		EmptyState,
+		InputGroup,
+		InputGroupLabel,
+		Show,
+		Table,
+		TimeInput,
+		format,
+		use_act,
+		type Col,
+		type Kind
+	} from '@norbital-ai/ui';
 	import { Bound, Inline } from '@norbital-ai/ui/layout';
+	import { Option, Schema } from 'effect';
+	import { tick } from 'svelte';
 	import { commissionReport } from '../commission-report.svelte.js';
 	import { PAID_WITHIN_DAYS, type CommissionRow } from '../monthly-commission.js';
+	import { firstOfMonth } from '../period.js';
+	import { payTotals } from '../commission-pay.js';
 	import { exportAction } from '../xlsx.js';
 	import ListState from './list-state.svelte';
+	import ReportScope from './report-scope.svelte';
+
+	const VIEWS = ['month', 'runs', 'paid', 'exceptions'] as const;
+	type View = (typeof VIEWS)[number];
 
 	let {
 		ctx,
-		period: month,
-		scope
+		period,
+		on_period,
+		opens = 'month'
 	}: {
 		ctx: PageContext;
+		/** The month shown as it stands. */
 		period: PlainDate;
-		/** The month's picker, at the end of the table's toolbar. */
-		scope?: Snippet;
+		on_period: (month: PlainDate) => void;
+		/** The view it opens on, where the reader has it. */
+		opens?: View;
 	} = $props();
+
+	type RunRow = Pick<Row<'commission_runs'>, 'status'> & {
+		readonly statements?: Parameters<typeof payTotals>[1];
+	};
+	/** The run a statement comes with. */
+	const decodeRun = Schema.decodeUnknownOption(
+		Schema.Struct({ period: Schema.String, kind: Schema.Literals(['monthly', 'off_cycle']) })
+	);
+	const day = ctx.clock('day');
+	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
+	/** Whoever answers for commission reads the exceptions to it; a salesperson only what they were paid. */
+	const oversees = $derived(Boolean(ctx.catalog?.commission_overrides));
+	const prepares = $derived(admin || ctx.policies.includes('finance'));
+	const views = $derived(
+		VIEWS.filter((name) =>
+			name === 'paid'
+				? !oversees && Boolean(ctx.catalog?.commission_statements)
+				: name === 'month' || oversees
+		)
+	);
+	let chosen = $state<View | null>(null);
+	const view = $derived(views.find((name) => name === (chosen ?? opens)) ?? 'month');
+
 	const report = commissionReport(
 		ctx,
-		() => month,
-		() => true
+		() => period,
+		() => view === 'month'
 	);
-	const moneyKind: Kind = { kind: 'money', currency: 'currency' };
+	const money: Kind = { kind: 'money', currency: 'currency' };
+	const monthly: Kind = { kind: 'date', precision: 'month' };
+	const picked = (value: string | null) => (value && PlainDate.parse(value)) || null;
+	const nameOf = (month: string) => format(monthly, month, { locale: ctx.locale });
 	const columns = $derived<readonly Col<CommissionRow>[]>([
 		{ field: 'owner_name', label: ctx.t('reports.trade.staff.sales') },
 		{
@@ -38,11 +89,47 @@
 		{
 			field: 'amount',
 			label: ctx.t('component.commission'),
-			kind: moneyKind,
+			kind: money,
 			align: 'end',
 			cell: amountCell
 		}
 	]);
+
+	const known = $derived(
+		oversees
+			? ctx.query({
+					commission_runs: {
+						fields: ['kind', 'period', 'status'],
+						order_by: [{ period: 'desc' }, { prepared_at: 'desc' }],
+						limit: 25
+					}
+				})
+			: null
+	);
+	/** What a run would pay next. */
+	type Next =
+		| { readonly state: 'unknown' }
+		/** Commission was never run here: the first month is Finance's to pick. */
+		| { readonly state: 'first' }
+		| { readonly state: 'open' }
+		| { readonly state: 'waiting' }
+		| { readonly state: 'ready'; readonly month: PlainDate };
+	const next = $derived.by((): Next => {
+		const runs = known?.current?.commission_runs.rows;
+		if (!runs) return { state: 'unknown' };
+		// a closing that waits for approval still has its run open
+		if (runs.some((run) => run.status !== 'closed' || run.$approval)) return { state: 'open' };
+		const last = runs.find(({ kind }) => kind === 'monthly');
+		if (!last) return { state: 'first' };
+		const month = firstOfMonth(last.period, 1);
+		return month < firstOfMonth(day.today) ? { state: 'ready', month } : { state: 'waiting' };
+	});
+	const start = use_act(ctx);
+	/** The first month ever paid here; the month before this one unless picked. */
+	let first = $state<PlainDate | null>(null);
+	const firstMonth = $derived(first ?? firstOfMonth(day.today, -1));
+	const prepare = (input: { kind?: 'monthly' | 'off_cycle'; month?: PlainDate }) =>
+		start.run(ctx.run('commission_run', input));
 </script>
 
 {#snippet amountCell({ row }: { row: CommissionRow })}
@@ -53,46 +140,199 @@
 			</Badge>
 		{/if}
 		<span class="font-medium tabular-nums">
-			<Show {ctx} kind={moneyKind} value={row.amount} {row} />
+			<Show {ctx} kind={money} value={row.amount} {row} />
 		</span>
 	</Inline>
 {/snippet}
+{#snippet periodCell({ value }: { value: PlainDate | undefined })}
+	{value === undefined ? '' : nameOf(value)}
+{/snippet}
+{#snippet payCell({ row }: { row: RunRow })}
+	<span class="tabular-nums">
+		{row.status === 'preparing' ? '—' : payTotals(ctx, row.statements)}
+	</span>
+{/snippet}
+{#snippet monthCell({ value }: { value: unknown })}
+	{@const run = Option.getOrNull(decodeRun(value))}
+	{#if run}
+		<Inline as="span" gap="xs">
+			{nameOf(run.period)}
+			{#if run.kind === 'off_cycle'}
+				<Badge variant="outline">{ctx.t('models.commission_runs.fields.kind.off_cycle')}</Badge>
+			{/if}
+		</Inline>
+	{/if}
+{/snippet}
+{#snippet noRuns()}
+	<EmptyState
+		title={ctx.t('commission.no_runs')}
+		hint={ctx.t(prepares ? 'commission.no_runs_hint' : 'commission.no_runs_wait')}
+		icon="inbox"
+	/>
+{/snippet}
+
+{#snippet scope()}
+	<ReportScope label={ctx.t('reports.scope.filters')}>
+		<InputGroup label={ctx.t('reports.trade.view')} for="commission-view" class="min-w-48">
+			<Combobox
+				id="commission-view"
+				searchable={false}
+				value={view}
+				options={views.map((value) => ({ value, label: ctx.t(`commission.view.${value}`) }))}
+				on_change={(name) => {
+					chosen = views.find((one) => one === name) ?? null;
+					// the bar moves to the next table's title line, and the reader's place with it
+					void tick().then(() => document.getElementById('commission-view')?.focus());
+				}}
+			/>
+			{#if view === 'month'}
+				<InputGroupLabel for="commission-month">
+					{ctx.t('component.price_book_month')}
+				</InputGroupLabel>
+				<TimeInput
+					{ctx}
+					id="commission-month"
+					of="date"
+					precision="month"
+					value={period}
+					on_change={(value: string | null) => on_period(firstOfMonth(picked(value) ?? day.today))}
+				/>
+			{:else if view === 'runs' && prepares && next.state === 'first'}
+				<InputGroupLabel for="commission-first-month">
+					{ctx.t('commission.first_month')}
+				</InputGroupLabel>
+				<TimeInput
+					{ctx}
+					id="commission-first-month"
+					of="date"
+					precision="month"
+					value={firstMonth}
+					on_change={(value: string | null) => (first = picked(value))}
+				/>
+			{/if}
+		</InputGroup>
+		{#if view === 'runs' && prepares}
+			{#if next.state === 'first'}
+				<Button disabled={start.pending} onclick={() => prepare({ month: firstMonth })}>
+					{ctx.t('commission.prepare', { month: nameOf(firstMonth) })}
+				</Button>
+			{:else if next.state === 'ready'}
+				<Button disabled={start.pending} onclick={() => prepare({ kind: 'monthly' })}>
+					{ctx.t('commission.prepare', { month: nameOf(next.month) })}
+				</Button>
+			{/if}
+		{/if}
+	</ReportScope>
+{/snippet}
 
 <Bound size="fill" min_height="18rem">
-	<!-- the table stays while a month loads or fails, so the month picked in its toolbar never leaves -->
-	<Table
-		{ctx}
-		of={report.rows ?? []}
-		key="monthly_commission"
-		{columns}
-		toolbar={{
-			title: ctx.t('component.commission'),
-			description: ctx.t('reports.commission.rule', { days: PAID_WITHIN_DAYS }),
-			new: false,
-			...(scope ? { trailing: scope } : {}),
-			actions: exportAction(
-				ctx.t('component.export_xlsx'),
-				'commission',
-				report.period.slice(0, 7),
-				[
-					...columns,
-					{
-						field: 'unresolved',
-						label: ctx.t('reports.commission.left_out'),
-						kind: { kind: 'int' }
-					}
-				],
-				report.rows
-			)
-		}}
-	>
-		{#snippet empty()}
-			<ListState
-				{ctx}
-				failure={report.failed ? ctx.t('errors.commission_incomplete') : null}
-				loading={!report.rows}
-				title={ctx.t('reports.commission.empty')}
-			/>
-		{/snippet}
-	</Table>
+	{#if view === 'month'}
+		<Table
+			{ctx}
+			of={report.rows ?? []}
+			key="monthly_commission"
+			{columns}
+			toolbar={{
+				title: ctx.t('component.commission'),
+				trailing: scope,
+				description: ctx.t('reports.commission.rule', { days: PAID_WITHIN_DAYS }),
+				new: false,
+				actions: exportAction(
+					ctx.t('component.export_xlsx'),
+					'commission',
+					report.period.slice(0, 7),
+					[
+						...columns,
+						{
+							field: 'unresolved',
+							label: ctx.t('reports.commission.left_out'),
+							kind: { kind: 'int' }
+						}
+					],
+					report.rows
+				)
+			}}
+		>
+			{#snippet empty()}
+				<ListState
+					{ctx}
+					failure={report.failed ? ctx.t('errors.commission_incomplete') : null}
+					loading={!report.rows}
+					title={ctx.t('reports.commission.empty')}
+				/>
+			{/snippet}
+		</Table>
+	{:else if view === 'runs'}
+		<Table
+			{ctx}
+			of="commission_runs"
+			key="commission_runs"
+			order_by={[{ period: 'desc' }, { prepared_at: 'desc' }]}
+			include={{ statements: { fields: ['currency', 'amount'] } }}
+			columns={[
+				{ field: 'period', cell: periodCell },
+				'kind',
+				'status',
+				{
+					field: 'statements',
+					label: ctx.t('commission.to_pay'),
+					align: 'end',
+					width: 200,
+					cell: payCell
+				},
+				'number',
+				'prepared_by',
+				'prepared_at',
+				'note'
+			]}
+			toolbar={{
+				new: false,
+				delete: false,
+				trailing: scope,
+				actions:
+					prepares && (next.state === 'ready' || next.state === 'waiting')
+						? [
+								{
+									name: ctx.t('commission.prepare_corrections'),
+									icon: 'lucide:file-pen-line',
+									run: () => prepare({ kind: 'off_cycle' })
+								}
+							]
+						: []
+			}}
+			empty={noRuns}
+		/>
+	{:else if view === 'paid'}
+		<Table
+			{ctx}
+			of="commission_statements"
+			key="commission_paid"
+			order_by={[{ created_at: 'desc' }]}
+			include={{ run: { fields: ['period', 'kind'] } }}
+			columns={[
+				{ field: 'run', label: ctx.t('component.price_book_month'), cell: monthCell },
+				'invoices',
+				'earned',
+				'adjustments',
+				'carried_in',
+				'amount',
+				'carried_out'
+			]}
+			toolbar={{
+				title: ctx.t('commission.view.paid'),
+				new: false,
+				delete: false,
+				trailing: scope
+			}}
+		/>
+	{:else}
+		<Table
+			{ctx}
+			of="commission_overrides"
+			key="commission_exceptions"
+			order_by={[{ period: 'desc' }]}
+			columns={['period', 'owner', 'amount', 'order', 'reason']}
+			toolbar={{ trailing: scope }}
+		/>
+	{/if}
 </Bound>

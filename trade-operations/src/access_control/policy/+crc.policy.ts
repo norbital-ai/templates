@@ -67,6 +67,6 @@ export default policy({
 		order_files: { read: { history: true } },
 		activities: { read: { history: true }, create: {}, update: {} },
 		contacts: { read: { history: true } },
-		user_profiles: ownProfile
+		user_profiles: { ...ownProfile, outputs: { employees: {} } }
 	}
 });

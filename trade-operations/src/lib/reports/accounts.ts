@@ -277,8 +277,10 @@ export const agedEntries = (entries: readonly Entry[], on: PlainDate, gross = fa
 };
 export type AgedEntry = ReturnType<typeof agedEntries>[number];
 /** The invoices of one account with something left, the oldest due first: what is overdue of it leads. */
-export const openInvoices = (entries: readonly AgedEntry[], key: string) =>
-	entries.filter((row) => row.left !== null && accountKey(row) === key).toSorted(oldestDueFirst);
+export const openInvoices = (entries: readonly AgedEntry[], accounts: ReadonlySet<string>) =>
+	entries
+		.filter((row) => row.left !== null && accounts.has(accountKey(row)))
+		.toSorted(oldestDueFirst);
 
 /** What looks off about a balance: above its party's credit limit, or overdue past 30, 60 or 90 days. */
 export type AgingConcern =

@@ -13,12 +13,13 @@
 		DateMatrix,
 		type DateMatrixChange,
 		InputGroup,
+		InputGroupLabel,
 		notify_outcome,
 		open_record,
 		TimeInput,
 		use_act
 	} from '@norbital-ai/ui';
-	import { AppShell, Cluster, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import {
 		buildFloorMatrixXlsx,
 		FloorMatrixError,
@@ -415,8 +416,8 @@
 />
 
 {#snippet bookScope()}
-	<Cluster gap="sm" align="center" class="max-w-full" {@attach ctx.ui.landmarks?.anchor('scope')}>
-		<InputGroup label={ctx.t('component.price_book_region')} for="price-book-group" class="w-60">
+	<div class="max-w-full" {@attach ctx.ui.landmarks?.anchor('scope')}>
+		<InputGroup label={ctx.t('component.price_book_region')} for="price-book-group">
 			<Combobox
 				id="price-book-group"
 				options={groups}
@@ -424,8 +425,9 @@
 				on_change={(value) => (chosenGroup = value)}
 				placeholder={ctx.t('models.pricing_floors.fields.group_code')}
 			/>
-		</InputGroup>
-		<InputGroup label={ctx.t('models.pricing_floors.fields.currency')} for="price-book-currency">
+			<InputGroupLabel for="price-book-currency">
+				{ctx.t('models.pricing_floors.fields.currency')}
+			</InputGroupLabel>
 			<Combobox
 				id="price-book-currency"
 				options={currencyOptions.map((value) => ({ value, label: value }))}
@@ -433,8 +435,9 @@
 				on_change={(value) => (chosenCurrency = currencyCode(value) ? value : null)}
 				placeholder={ctx.t('models.pricing_floors.fields.currency')}
 			/>
-		</InputGroup>
-		<InputGroup label={ctx.t('component.price_book_month')} for="price-book-month">
+			<InputGroupLabel for="price-book-month">
+				{ctx.t('component.price_book_month')}
+			</InputGroupLabel>
 			<TimeInput
 				{ctx}
 				id="price-book-month"
@@ -446,7 +449,7 @@
 				}}
 			/>
 		</InputGroup>
-	</Cluster>
+	</div>
 {/snippet}
 
 {#snippet floorRule()}

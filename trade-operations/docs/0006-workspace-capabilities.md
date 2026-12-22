@@ -13,6 +13,7 @@ Supplier purchase orders use the same agreement model and editor. Supporting cus
 POs and signed returns remain attached to the order.
 
 Dated price floors guide pricing. Commission rules use the retained commercial facts.
+Commission runs pay a month, close it, and pay later corrections with the next.
 
 ## Stock
 

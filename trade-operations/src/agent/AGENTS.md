@@ -15,8 +15,11 @@ check_alerts/
 commercial_settings/
   commission_rules/
   document_templates/
-commission_statements/
-  commission_payouts/
+commission_closings/
+commission_runs/
+  commission_overrides/
+  commission_statements/
+    commission_lines/
 credit_controls/
 credit_releases/
 source_lot_costs/
@@ -61,7 +64,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 ## Invariants
 
-- An order holds its own terms; there are no contract versions. Linking it to Kingdee (`linked: true`, displayed as **Linked**) happens once — stamping its signing-date (`ordered_on`) commission rule and syncing both ways with its Kingdee SO or PO (`orders` and `order_lines` `kingdee` syncs) with record history as its audit trail. Pricing floors are referenced live by the order's signing date (`ordered_on`); only linked, non-void sales orders with issued invoices earn commission, on receipts whose `received_on` is within 30 days of the invoice date (`PAID_WITHIN_DAYS`); refunds always take their share back. Use Kingdee’s matching month (`settled_on`) and the exact invoice detail for each receipt or refund. Cap each line at its signed gross and exclude non-cash offsets. Never infer cash from an invoice total or a delivery. An account invoice without a linked order counts in invoice analysis only, never commission. `commission_statements` and `commission_payouts` are read-only history.
+- An order holds its own terms; there are no contract versions. Linking it to Kingdee (`linked: true`, displayed as **Linked**) happens once, syncing both ways with its Kingdee SO or PO (`orders` and `order_lines` `kingdee` syncs) with record history as its audit trail. Commission rules and pricing floors are read by the order's signing date (`ordered_on`), never copied onto it. Commission belongs to the salesperson on the invoice (`transactions.employee`), not the order's owner; only linked, non-void sales orders with issued invoices earn commission, on receipts whose `received_on` is within 30 days of the invoice date (`PAID_WITHIN_DAYS`); refunds always take their share back. Use Kingdee’s matching month (`settled_on`) and the exact invoice detail for each receipt or refund. Cap each line at its signed gross and exclude non-cash offsets. Never infer cash from an invoice total or a delivery. An account invoice without a linked order counts in invoice analysis only, never commission. A `commission_runs` row pays a month and is closed for good; `src/automation/+commission_run.automation.ts` works every closed month out again and pays the difference, so nothing has to record a correction, and goes through a draft again whenever an input changes. A new input to commission needs a trigger in its `on` list and a case in `tests/commission-any-change.test.ts`.
 - A linked order stays linked. Its currency is Kingdee's; the rest stays editable within Kingdee's rules until Kingdee voids or closes it ([order lifecycle](../../docs/0005-kingdee-order-lifecycle.md)). Never delete a line with goods shipped. A Commercial Manager reviews what Sales and Procurement write (`review` in `src/lib/order-review.ts`), and a credit-release request goes to `crc` and then `manager` (`credit_releases`: let through once, or raise the limit to fit; the sole path that mutates Kingdee credit).
 - Settlement methods and each party's primary contact are Kingdee's (`settlements`, `contacts` `kingdee` syncs); members add other contacts, manage partner profile metadata (`tax_id`, `bank_name`, `bank_account`, `profile_notes`), and maintain their own `user_profiles` Kingdee IDs.
 - Source confirmations, transactions (`draft` unaudited documents + `issued`/`void`), payments, `account_entries`, `trade_lines`, stock facts and `credit_releases.source_status` are read-only to members (written only by sync).

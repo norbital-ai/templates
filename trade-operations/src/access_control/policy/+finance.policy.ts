@@ -4,14 +4,20 @@ import {
 	localContacts,
 	ownProfile,
 	releaseFields,
+	review,
 	reviewRelease
 } from '../../lib/order-review.js';
+
+/** An exception to commission is a commercial manager's to agree to. */
+function* managerAgrees(_: unknown, ctx: Parameters<typeof review>[0]) {
+	return yield* review(ctx, 'manager');
+}
 
 export default policy({
 	description: 'Finance manages order-scoped billing and payment evidence.',
 	capabilities: {
 		apps: ['operations'],
-		automations: ['kingdee_order_status', 'ask_for_goods']
+		automations: ['kingdee_order_status', 'ask_for_goods', 'commission_run']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -19,8 +25,29 @@ export default policy({
 		source_stock_commitments: { read: true },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { history: true } },
-		commission_payouts: { read: { history: true } },
-		commission_statements: { read: { history: true } },
+		// Finance has a run worked out, sees it whole, and asks a commercial manager to close it
+		commission_runs: {
+			read: { history: true },
+			update: {
+				fields: ['status', 'note'],
+				moves: { status: ['draft->closed'] },
+				verdict: function* (changes, ctx) {
+					return changes.some(({ after }) => after.status === 'closed')
+						? yield* review(ctx, 'manager')
+						: ctx.allow();
+				}
+			},
+			delete: {}
+		},
+		commission_closings: { read: true },
+		commission_statements: { read: true },
+		commission_lines: { read: true },
+		commission_overrides: {
+			read: { history: true },
+			create: { verdict: managerAgrees },
+			update: { verdict: managerAgrees },
+			delete: { verdict: managerAgrees }
+		},
 		source_payments: { read: { history: true } },
 		trade_lines: { read: true },
 		account_entries: { read: true },
@@ -72,6 +99,6 @@ export default policy({
 		order_files: { read: { history: true } },
 		activities: { read: { history: true }, create: {}, update: {} },
 		contacts: { read: { history: true }, ...localContacts },
-		user_profiles: ownProfile
+		user_profiles: { ...ownProfile, outputs: { employees: {} } }
 	}
 });

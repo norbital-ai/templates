@@ -21,7 +21,6 @@ import {
 } from '../../../lib/logistics.js';
 import { reservedGone } from '../../../lib/reservation.js';
 import { regionKeyOf } from '../../../lib/quantities.js';
-import { commissionRule, commissionRuleFields } from '../../../lib/commission-expressions.js';
 import {
 	orderMapping,
 	orderSetup,
@@ -47,38 +46,6 @@ import {
 	orderedPrintValues,
 	validPrintValues
 } from '../../../lib/print-details.js';
-const commissionShape = {
-	kind: 'object',
-	fields: {
-		engine_version: { kind: 'text', optional: true },
-		eligibility_expression: { kind: 'text', optional: true },
-		amount_expression: { kind: 'text', optional: true },
-		parameters: {
-			kind: 'object',
-			fields: { name: { kind: 'text' }, value: { kind: 'text' } },
-			optional: true,
-			many: true
-		},
-		rule_id: {
-			kind: 'text'
-		},
-		effective_on: {
-			kind: 'text'
-		},
-		currency: {
-			kind: 'text'
-		},
-		basis_unit: {
-			kind: 'text'
-		},
-		fixed_rate: {
-			kind: 'text'
-		},
-		spread_pct: {
-			kind: 'text'
-		}
-	}
-} as const;
 const terms = [
 	'direction',
 	'party',
@@ -323,13 +290,6 @@ export default model('orders', {
 		line_count: {
 			kind: 'count',
 			of: 'lines'
-		},
-		// the commission rule in force on the order date, stamped when it syncs: a later rule edit leaves it be
-		commission: {
-			hidden: true,
-			kind: 'json',
-			optional: true,
-			shape: commissionShape
 		},
 		// the Kingdee account set and branch a synced order is written to
 		write_target: {
@@ -630,8 +590,7 @@ export default model('orders', {
 			'source_order_key',
 			'kingdee',
 			'party_name',
-			'owner_name',
-			'commission'
+			'owner_name'
 		],
 		groups: {
 			fields: ['sequence', 'label', 'estimated_delivery_date', 'notes']
@@ -728,7 +687,6 @@ export default model('orders', {
 					order_lines: lines,
 					order_groups: orderGroups,
 					commercial_settings: settings,
-					commission_rules: rules,
 					warehouses,
 					contacts,
 					sys_integration: ledgers,
@@ -740,16 +698,6 @@ export default model('orders', {
 			] = yield* Effect.all(
 				[
 					ctx.query({
-						commission_rules: {
-							where: {
-								active: { eq: true },
-								code: { eq: 'default' },
-								currency: { in: [...new Set(confirming.map((order) => order.currency))] }
-							},
-							fields: commissionRuleFields,
-							order_by: { effective_on: 'desc' },
-							limit: 1000
-						},
 						parties: {
 							where: { id: { in: partyIds } },
 							fields: partyFields,
@@ -875,8 +823,7 @@ export default model('orders', {
 				if (
 					input.kingdee !== undefined ||
 					input.party_name !== undefined ||
-					input.owner_name !== undefined ||
-					input.commission !== undefined
+					input.owner_name !== undefined
 				)
 					return yield* ctx.refuse('errors.evidence_sealed');
 				if (
@@ -1120,8 +1067,7 @@ export default model('orders', {
 					...common,
 					source_order_key: old.source_order_key ?? crypto.randomUUID(),
 					party_name: admitted.name,
-					write_target,
-					commission: commissionRule(rules.rows, old.currency, old.ordered_on)
+					write_target
 				});
 			}
 			const holding = letGo.filter((line) => Number(line.reserved) > 0);
