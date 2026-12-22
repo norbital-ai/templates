@@ -107,8 +107,8 @@ draft --(Link to Kingdee, once)--> linked --(saved change: follows to Kingdee)--
   (`orderCreditAssessment`) when the customer is on hold or over the limit, or a draft would take it over.
 - `credit_releases` holds each delivery Kingdee's credit control blocks. Its sync owns `source_status` (`blocked`,
   `released`, `cleared`, `withdrawn`, `bypassed`; a DO changed or un-audited in Kingdee is `blocked` again); members own
-  the request (`approval_status`, `route`, `reason`), which CRC and then a Commercial Manager approve, and what a raise may
-  come to is worked out with it (`raise_from`, `raise_to`). Logistics reads it through the price-free `logistics` output. [Credit](0002-integration.md#9-credit) has the policies and what is written to Kingdee.
+  the request (`approval_status`, `route`, `reason`), which a Commercial Manager approves, and what a raise may
+  come to is worked out with it (`raise_from`, `raise_to`). The `logistics` policy alone reads it through the price-free `logistics` output. [Credit](0002-integration.md#9-credit) has the policies and what is written to Kingdee.
 - `products` holds the SKU, code, category (`FComCategoryID`, class 2037), base unit and tax rate.
 - `warehouses` holds warehouse rows, their `group_code` and `group_name`; a price floor is keyed by the region (`group_code`), not a single
   warehouse.
@@ -246,17 +246,22 @@ returns, filed on the order (`order_files`), is the evidence of what was signed.
 
 ## 6. Access control
 
-The starting teams are seed rows (`seed/public/sys_team.json`) an administrator edits; each holds one policy:
+The starting teams are seed rows (`seed/public/sys_team.json`) an administrator edits; each holds its own policy, and all but Configurators
+hold `all_orders` beside it:
 
-| Team                | Policy          | Scope                                                                                            |
-| ------------------- | --------------- | ------------------------------------------------------------------------------------------------ |
-| Sales               | `sales`         | Own sales orders, lines, activities and files; own commission                                    |
-| Procurement         | `procurement`   | Supplier commitments and their changes                                                           |
-| Commercial Managers | `manager`       | Their team's sales orders and every purchase order, approvals, order audit/void/close in Kingdee |
-| Credit Risk Control | `crc`           | Customer credit and aging; first approval of a credit release                                    |
-| Finance             | `finance`       | Payments, invoices, credit, receivables and reports, order audit/void/close in Kingdee           |
-| Logistics           | `logistics`     | Operational quantities; commercial fields masked via an output                                   |
-| Configurators       | `configuration` | Business defaults, floors, rules, layouts, brand logistics and member profiles                   |
+| Team                | Policy          | Scope                                                                                                  |
+| ------------------- | --------------- | ------------------------------------------------------------------------------------------------------ |
+| Sales               | `sales`         | Own sales orders, lines, activities and files; own commission                                          |
+| Procurement         | `procurement`   | Supplier commitments and their changes                                                                 |
+| Commercial Managers | `manager`       | Their team's sales orders and every purchase order, approvals, order audit/void/close in Kingdee       |
+| Finance             | `finance`       | Payments, invoices, credit and aging notes, receivables and reports, order audit/void/close in Kingdee |
+| Logistics           | `logistics`     | Operational quantities; commercial fields masked via an output                                         |
+| Configurators       | `configuration` | Business defaults, floors, rules, layouts, brand logistics and member profiles                         |
+
+The table is what each policy gives on its own. `all_orders` opens every order, price, cost, invoice, payment, credit figure
+and report to a team, read-only, whoever owns the record; without it a team is back to its own policy's scope. Commission
+is pay and stays personal: a salesperson reads their own, a manager their team's, Finance everyone's. Every approval is a
+Commercial Manager's, and never the requester's own.
 
 Policies filter rows and choose read outputs; they never reshape a model. The `logistics` output removes
 commercial prices and totals while preserving quantities, dates and references. Direct permission executes; a

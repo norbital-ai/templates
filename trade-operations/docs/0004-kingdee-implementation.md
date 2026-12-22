@@ -96,8 +96,8 @@ For balances, set **Verified SQL account for receivables aging** and **Verified 
 one verified account identity, on one ledger per account set, and set its verified base currency. Apply **Verified
 legacy AR contact exclusions** (and the AP ones) only to entries approved by that account's finance team. Exclusion
 identifiers belong to the selected account set; start with an empty list and configure only the entries that its
-finance team has verified. Finance and Commercial Managers read every balance and Credit Risk Control the customers';
-Sales reads its own orders' and Procurement the purchase orders'.
+finance team has verified. Finance, Commercial Managers and every team holding `all_orders` read every balance;
+without it Sales reads its own orders' and Procurement the purchase orders'.
 
 A linked order retains the configured account and branch (`write_target`). A write
 authorized for a different account or branch cannot run against the new destination. Clear the field to stop outbound writes. Review old or unpinned queued

@@ -7,9 +7,9 @@ export type TradePeriod = Period & { readonly basis: TradeBasis };
 
 /** Whoever only buys: they see no sales, nor what customers owe. */
 export const buysOnly = (ctx: PageContext) =>
-	Boolean(ctx.catalog?.source_purchase_orders && !ctx.catalog.source_receivables) &&
+	Boolean(ctx.catalog?.source_purchase_orders) &&
 	!(ctx.actor?.kind === 'member' && ctx.actor.admin) &&
-	!ctx.policies.some((policy) => ['sales', 'manager', 'finance'].includes(policy));
+	!ctx.policies.some((policy) => ['all_orders', 'sales', 'manager', 'finance'].includes(policy));
 
 /** The dates the reader's lines can be counted by: orders with their prices, and the documents their policies read. */
 export const basesFor = (ctx: PageContext, direction: TradeDirection): readonly TradeBasis[] => {

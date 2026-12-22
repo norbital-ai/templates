@@ -54,8 +54,7 @@
 	const readsAll = $derived(
 		Boolean(
 			member &&
-			(member.admin ||
-				ctx.policies.some((p) => ['manager', 'finance', 'crc', 'logistics'].includes(p)))
+			(member.admin || ctx.policies.some((p) => ['manager', 'finance', 'logistics'].includes(p)))
 		)
 	);
 	const buys = $derived(ctx.policies.includes('procurement'));

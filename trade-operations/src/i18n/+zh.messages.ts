@@ -1156,9 +1156,7 @@ export default messages({
 	'component.credit_release_kis_permanent_sent':
 		'已批准。金蝶会将客户额度调高至所需金额（最高 {limit}），并审核 {bill}。',
 	'component.credit_release_kis_limit': '已批准。金蝶更新该客户额度后，即可审核 {bill}。',
-	'approvals.crc_review': '风控复核（CRC）',
 	'approvals.manager_review': '商务审批',
-	'approvals.finance_review': '财务审批',
 	'models.brand_logistics.label': '品牌物流负责人',
 	'models.brand_logistics.singular': '品牌物流分配',
 	'models.brand_logistics.description':

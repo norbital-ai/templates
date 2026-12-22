@@ -1231,9 +1231,7 @@ export default messages({
 		'Approved. Kingdee raises the credit limit to what the customer needs, {limit} at most, and audits {bill}.',
 	'component.credit_release_kis_limit':
 		'Approved. Audit {bill} in Kingdee once the customer’s new limit is there.',
-	'approvals.crc_review': 'CRC review',
 	'approvals.manager_review': 'Commercial review',
-	'approvals.finance_review': 'Finance review',
 	'models.brand_logistics.label': 'Brand logistics',
 	'models.brand_logistics.singular': 'Brand logistics mapping',
 	'models.brand_logistics.description':

@@ -10,7 +10,7 @@ import {
 
 /** An exception to commission is a commercial manager's to agree to. */
 function* managerAgrees(_: unknown, ctx: Parameters<typeof review>[0]) {
-	return yield* review(ctx, 'manager');
+	return yield* review(ctx);
 }
 
 export default policy({
@@ -33,7 +33,7 @@ export default policy({
 				moves: { status: ['draft->closed'] },
 				verdict: function* (changes, ctx) {
 					return changes.some(({ after }) => after.status === 'closed')
-						? yield* review(ctx, 'manager')
+						? yield* review(ctx)
 						: ctx.allow();
 				}
 			},
@@ -71,7 +71,17 @@ export default policy({
 			update: {
 				fields: releaseFields,
 				verdict: function* (changes, ctx) {
-					return yield* reviewRelease(changes, ctx, 'crc', 'manager');
+					// a note on the customer's aging, on a release nobody has asked for yet, decides nothing
+					const noteOnly = changes.every(({ before, set }) => {
+						const keys = Object.keys(set);
+						return (
+							before.source_status === 'blocked' &&
+							before.approval_status === 'none' &&
+							keys.length === 1 &&
+							keys[0] === 'ageing_note'
+						);
+					});
+					return noteOnly ? ctx.allow() : yield* reviewRelease(changes, ctx);
 				}
 			}
 		},

@@ -370,8 +370,8 @@ holds one row for each unaudited blue delivery Kingdee would block, linked to an
   another. One that no longer needs a release closes as `cleared`, and a deleted or voided one as
   `withdrawn`. A DO changed or un-audited in Kingdee can be blocked again, whatever its release came to.
 
-A release only requested changes nothing in Kingdee and reads **Waiting for approval**. Approval takes CRC and a
-Commercial Manager; when one of them asks, the other decides.
+A release only requested changes nothing in Kingdee and reads **Waiting for approval**. A Commercial Manager
+approves it; when a manager asks, another manager decides.
 
 ### Limits written to Kingdee, and the DO audited
 

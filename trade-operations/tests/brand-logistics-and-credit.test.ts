@@ -11,7 +11,7 @@ const held = (outcome: NativeActAnswer) => {
 	return outcome.request_id;
 };
 
-// a Kingdee ledger of two products, each of its own brand; the CRC test reads only its own order and release
+// a Kingdee ledger of two products, each of its own brand; the credit test reads only its own order and release
 const brands = Layer.effect(
 	Ledger,
 	Effect.gen(function* () {
@@ -36,7 +36,7 @@ const brands = Layer.effect(
 	})
 );
 
-layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => {
+layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) => {
 	it.effect(
 		'auto-assigns first matched brand logistics handler, notifies all matched handlers, and writes handler biller ID as Kingdee 制单 (FBillerID)',
 		() =>
@@ -193,16 +193,16 @@ layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => 
 	);
 
 	it.effect(
-		'CRC records AR ageing notes directly and serves as first-line approver ahead of Sales Manager on credit releases',
+		'Finance notes a customer’s ageing directly, and a credit release takes one manager’s approval and nobody else’s',
 		() =>
 			Effect.gen(function* () {
 				const { t } = yield* Ledger;
 				const admin = yield* t.as(t.admin);
 				const seller = t.member(['sales'], { teams: ['sales'] });
-				const crc = t.member(['crc'], { teams: ['crc'] });
+				const finance = t.member(['finance'], { teams: ['finance'] });
 				const manager = t.member(['manager'], { teams: ['commercial_managers'] });
 				const salesAs = yield* t.as(seller);
-				const crcAs = yield* t.as(crc);
+				const financeAs = yield* t.as(finance);
 				const managerAs = yield* t.as(manager);
 
 				// the ledger's customer: a pull leaves a party it no longer lists inactive
@@ -225,7 +225,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => 
 					yield* admin.act({
 						'orders.create': [
 							{
-								contract_remarks: 'CRC test SO',
+								contract_remarks: 'Credit test SO',
 								direction: 'sales',
 								party: party.id,
 								owner: fixtureId('sys_user', seller.id),
@@ -243,7 +243,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => 
 								external_code: 'do:99001',
 								source: instance,
 								delivery_fid: '99001',
-								bill_number: 'XOUT-CRC-1',
+								bill_number: 'XOUT-CREDIT-1',
 								bill_on: PlainDate.make('2026-10-15'),
 								party: party.id,
 								order,
@@ -257,10 +257,10 @@ layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => 
 					})
 				);
 
-				// CRC can record an AR ageing note directly without approval
+				// Finance can record an AR ageing note directly without approval
 				committed(
 					'credit_releases',
-					yield* crcAs.act({
+					yield* financeAs.act({
 						'credit_releases.update': [
 							{
 								target: yield* t.at('credit_releases', releaseId),
@@ -273,12 +273,12 @@ layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => 
 				);
 				expect(
 					firstRow(
-						(yield* crcAs.query({ credit_releases: { where: { id: { eq: releaseId } } } }))
+						(yield* financeAs.query({ credit_releases: { where: { id: { eq: releaseId } } } }))
 							.credit_releases.rows
 					).ageing_note
 				).toBe('Customer has 12d overdue INV-OLD-1; remittance confirmed for Friday');
 
-				// Sales requests credit release -> Step 1: CRC, Step 2: Sales Manager
+				// Sales asks for the release
 				const req = held(
 					yield* salesAs.act({
 						'credit_releases.update': [
@@ -293,15 +293,12 @@ layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => 
 						]
 					})
 				);
-				// Sales Manager cannot bypass CRC first-line review
-				yield* Effect.flip(managerAs.approvals.decide(req, { decision: 'approve' }));
-				// CRC approves Step 1 -> Manager approves Step 2 (final)
-				yield* crcAs.approvals.decide(req, { decision: 'approve' });
+				yield* Effect.flip(financeAs.approvals.decide(req, { decision: 'approve' }));
 				yield* managerAs.approvals.decide(req, { decision: 'approve' });
 
 				expect(
 					firstRow(
-						(yield* crcAs.query({ credit_releases: { where: { id: { eq: releaseId } } } }))
+						(yield* financeAs.query({ credit_releases: { where: { id: { eq: releaseId } } } }))
 							.credit_releases.rows
 					)
 				).toMatchObject({ status: 'approved', approval_status: 'approved' });

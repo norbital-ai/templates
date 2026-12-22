@@ -152,7 +152,7 @@
 	// ── what a reader is told of it ──
 	const whole = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-			ctx.policies.some((policy) => policy === 'finance' || policy === 'crc')
+			ctx.policies.some((policy) => policy === 'finance' || policy === 'all_orders')
 	);
 	const about = $derived(
 		[

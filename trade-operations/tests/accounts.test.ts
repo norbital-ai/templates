@@ -696,7 +696,9 @@ it.effect('each role sees the accounts its work needs', () =>
 		]);
 		const seen = (policies: readonly string[]) =>
 			Effect.gen(function* () {
-				const reader = yield* t.as(policies[0] === 'sales' ? sales : t.member([...policies]));
+				const reader = yield* t.as(
+					policies.length === 1 && policies[0] === 'sales' ? sales : t.member([...policies])
+				);
 				const { account_entries } = yield* reader.query({
 					account_entries: { fields: ['external_code'], order_by: 'external_code', limit: 20 }
 				});
@@ -705,10 +707,11 @@ it.effect('each role sees the accounts its work needs', () =>
 		const all = ['another', 'bought', 'expense', 'own', 'receipt'];
 		expect(yield* seen(['manager'])).toEqual(all);
 		expect(yield* seen(['finance'])).toEqual(all);
-		expect(yield* seen(['crc'])).toEqual(['another', 'own', 'receipt']);
 		expect(yield* seen(['sales'])).toEqual(['own']);
 		expect(yield* seen(['procurement'])).toEqual(['bought']);
 		expect((yield* Effect.exit(seen(['logistics'])))._tag).toBe('Failure');
+		expect(yield* seen(['logistics', 'all_orders'])).toEqual(all);
+		expect(yield* seen(['sales', 'all_orders'])).toEqual(all);
 		expect(
 			agedAccounts(
 				agedEntries((yield* as.query(accountsRead('sales', TODAY))).account_entries.rows, TODAY)

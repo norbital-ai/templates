@@ -328,7 +328,7 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	const { t, fixture } = yield* Ledger;
 	Object.assign(kingdee, fresh());
 	const admin = yield* t.as(t.admin);
-	const crc = yield* t.as(t.member(['crc'], { teams: ['crc'] }));
+	const finance = yield* t.as(t.member(['finance'], { teams: ['finance'] }));
 	const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 	const instance = fixtureId('sys_integration', 'kingdee');
 	yield* admin.act({
@@ -381,7 +381,7 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 		const targets = yield* Effect.forEach(fids, (fid) =>
 			Effect.flatMap(one(fid), ({ id }) => t.at('credit_releases', id))
 		);
-		return yield* crc.act({
+		return yield* finance.act({
 			'credit_releases.update': targets.map((target) => ({
 				target,
 				set: { approval_status: 'approved' as const, route, reason: 'A good customer' }
@@ -399,7 +399,7 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	/** Kingdee is asked once more to let an approved DO through. */
 	const again = Effect.fnUntraced(function* (fid: string) {
 		const { id } = yield* one(fid);
-		yield* crc.act({
+		yield* finance.act({
 			'credit_releases.update': [
 				{
 					target: yield* t.at('credit_releases', id),
@@ -419,7 +419,7 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 		customer,
 		add,
 		admin,
-		crc,
+		finance,
 		manager,
 		releases,
 		one,

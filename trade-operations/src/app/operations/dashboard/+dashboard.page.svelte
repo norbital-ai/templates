@@ -150,7 +150,7 @@
 	// whoever reads the whole receivables ledger opens its report; anyone else's own figure opens nothing
 	const seesLedger = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-			ctx.policies.some((policy) => ['manager', 'finance', 'crc'].includes(policy))
+			ctx.policies.some((policy) => ['all_orders', 'manager', 'finance'].includes(policy))
 	);
 	// what customers the viewer may see owe past its due date, on the receivables report's own figures
 	const owing = $derived(ages ? ctx.query(accountsRead('sales', day.today)) : null);

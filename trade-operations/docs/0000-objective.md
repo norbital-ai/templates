@@ -20,15 +20,14 @@ with its Kingdee PO, as a sales order does with its SO.
 
 ## Who it serves
 
-| Team                | What they own                                                                                      |
-| ------------------- | -------------------------------------------------------------------------------------------------- |
-| Sales               | Customer quotations, agreements, activities, own financial facts                                   |
-| Procurement         | Supplier purchase orders and their changes                                                         |
-| Commercial Managers | Approval of orders, edits, draft deletions and credit releases; order audit, void and close        |
-| Credit Risk Control | First approval of a credit release; credit and aging notes                                         |
-| Finance             | Payments, invoices and reports; order audit, void and close                                        |
-| Logistics           | Operational quantities, delivery evidence and credit-release status, with commercial values masked |
-| Configurators       | Pricing floors, commission rules, document layouts and commercial settings                         |
+| Team                | What they own                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| Sales               | Customer quotations, agreements, activities, own financial facts                            |
+| Procurement         | Supplier purchase orders and their changes                                                  |
+| Commercial Managers | Approval of orders, edits, draft deletions and credit releases; order audit, void and close |
+| Finance             | Payments, invoices and reports; credit and aging notes; order audit, void and close         |
+| Logistics           | Quantities, delivery evidence and credit-release status                                     |
+| Configurators       | Pricing floors, commission rules, document layouts and commercial settings                  |
 
 ## What the product must do
 

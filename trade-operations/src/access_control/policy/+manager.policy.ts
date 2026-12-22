@@ -67,7 +67,7 @@ export default policy({
 			update: {
 				fields: releaseFields,
 				verdict: function* (changes, ctx) {
-					return yield* reviewRelease(changes, ctx, 'crc');
+					return yield* reviewRelease(changes, ctx);
 				}
 			}
 		},

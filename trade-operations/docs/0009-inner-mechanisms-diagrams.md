@@ -531,7 +531,7 @@ transforms.
 
 Kingdee credit control runs under two supported KIS policies (`kis-sales-out-v1` and
 `kis-org-credit-v1`). Under both policies, unaudited blue delivery orders (SO-linked and unlinked)
-blocked by credit limits or overdue AR enter `credit_releases` for approval by CRC and a Commercial Manager. Kingdee
+blocked by credit limits or overdue AR enter `credit_releases` for approval by a Commercial Manager. Kingdee
 never says that it refused an audit, so each unaudited DO is judged here as Kingdee would judge it.
 
 ```text
@@ -554,7 +554,7 @@ never says that it refused an audit, so each unaudited DO is judged here as King
   Sync judges every unaudited blue DO (ICStockBill type 21) as Kingdee would; one it would refuse:
   Computes content_hash = SHA-256(customer + sorted [item_id, qty, amount]), in SQL
   Creates row: external_code = 'do:<fid>', source_status='blocked'
-  Effect notifies: crc + manager + finance + order.owner
+  Effect notifies: manager + finance + order.owner
        |
        v
   +-------------------------------------------------------------------+
@@ -567,13 +567,12 @@ never says that it refused an audit, so each unaudited DO is judged here as King
      |  reason; several DOs of a         |  - no longer blocked      --> 'cleared'
      |  customer in one request)         |  - audited without an     --> 'bypassed'
      | permanent: raise_from = the limit |    approval here              Effect alerts Managers,
-     |  now, raise_to = owed + the DOs   |                               CRC & Finance
+     |  now, raise_to = owed + the DOs   |                               & Finance
      |  asked for or approved before     |  While held, the read leaves the row alone and
-     | Initiator-dependent SoD gate:     |  goes on with the others, until it is decided
-     |  - Sales, Finance -> CRC -> CM    |
-     |  - Manager        -> CRC          |
-     |  - CRC            -> CM           |
-     | (No single role can self-approve) |
+     | One approval, a manager's:        |  goes on with the others, until it is decided
+     |  - Sales, Finance -> a manager    |
+     |  - A manager -> another manager   |
+     | (Nobody approves their own)       |
      | While held: 'Waiting for approval'|
      |   and nothing changes in Kingdee  |
      v
@@ -581,7 +580,7 @@ never says that it refused an audit, so each unaudited DO is judged here as King
   |  source_status = 'blocked', approval_status = 'approved'          |
   |  computed status = 'approved'                                     |
   |  Transform locks: approved_content_hash = before.content_hash     |
-  |  Effect notifies: crc + finance + logistics + order.owner         |
+  |  Effect notifies: finance + logistics + order.owner               |
   |  With directWriteCreditLimit (credit_releases kingdee write):     |
   |   one transaction under the customer's lock:                      |
   |   - permanent -> limit = max(limit, owed + approved DOs not yet   |

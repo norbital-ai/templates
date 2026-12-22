@@ -43,7 +43,7 @@
 
 	const commercial = $derived(ctx.catalog?.credit_releases?.output === undefined);
 	const day = ctx.clock('day');
-	const isCrc = $derived(ctx.policies.includes('crc'));
+	const isFinance = $derived(ctx.policies.includes('finance'));
 	const kingdeeRead = $derived(
 		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
 	);
@@ -285,7 +285,7 @@
 	});
 
 	function saveAgeingNote() {
-		if (view.mode === 'create' || !canRequest || !isCrc || save.pending) return;
+		if (view.mode === 'create' || !canRequest || !isFinance || save.pending) return;
 		save.run(
 			ctx.act({
 				'credit_releases.update': [
@@ -463,7 +463,7 @@
 			></span>
 		</span>
 	</Button>
-	{#if isCrc}
+	{#if isFinance}
 		<Button variant="outline" disabled={save.pending} onclick={saveAgeingNote}>
 			{ctx.t('component.credit_release_save_ageing_note')}
 		</Button>

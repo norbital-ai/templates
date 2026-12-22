@@ -24,7 +24,7 @@ const reviewed = {
 	where: own,
 	refuse: 'errors.sales_scope',
 	verdict: function* (_changes: unknown, ctx: Parameters<typeof review>[0]) {
-		return yield* review(ctx, 'manager');
+		return yield* review(ctx);
 	}
 } as const;
 /** Their own statement of a commission run whose closing was agreed to. */
@@ -83,7 +83,7 @@ export default policy({
 						!(yield* ordersIn(ctx, orderIds, ownSales(ctx)))
 					)
 						return yield* ctx.refuse('errors.sales_scope');
-					return yield* reviewRelease(changes, ctx, 'crc', 'manager');
+					return yield* reviewRelease(changes, ctx);
 				}
 			}
 		},
@@ -110,7 +110,7 @@ export default policy({
 					);
 					if (away >= 0)
 						return yield* ctx.refuse('errors.sales_scope', { row: away, field: 'direction' });
-					return yield* review(ctx, 'manager');
+					return yield* review(ctx);
 				}
 			},
 			update: {
@@ -118,7 +118,7 @@ export default policy({
 					yield* scopedOrders(changes, ctx, ownSales(ctx), 'errors.sales_scope');
 					// Linking an approved draft executes directly; any other edit to an existing SO (unlinked or linked) requires manager approval.
 					if (pureLinkUpdate(changes)) return ctx.allow();
-					return yield* review(ctx, 'manager');
+					return yield* review(ctx);
 				}
 			},
 			// an own unlinked order is deleted once a commercial manager agrees
@@ -130,7 +130,7 @@ export default policy({
 					const sealed = unlinkedOrders(befores);
 					return sealed >= 0
 						? yield* ctx.refuse('errors.order_sealed', { row: sealed })
-						: yield* review(ctx, 'manager');
+						: yield* review(ctx);
 				}
 			}
 		},
@@ -150,7 +150,7 @@ export default policy({
 						return yield* ctx.refuse('errors.sales_scope');
 					// letting go of reserved goods takes effect at once; any other edit of a line goes to a manager
 					if (releaseOnly(changes)) return ctx.allow();
-					return yield* review(ctx, 'manager');
+					return yield* review(ctx);
 				}
 			},
 			delete: reviewed

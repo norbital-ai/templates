@@ -19,7 +19,7 @@ const reviewed = {
 	where: own,
 	refuse: 'errors.purchasing_scope',
 	verdict: function* (_changes: unknown, ctx: Parameters<typeof review>[0]) {
-		return yield* review(ctx, 'manager');
+		return yield* review(ctx);
 	}
 } as const;
 /** A purchase order's batches and lines alike. */
@@ -64,7 +64,7 @@ export default policy({
 					const away = changes.findIndex(({ after: row }) => row.direction !== 'purchasing');
 					if (away >= 0)
 						return yield* ctx.refuse('errors.purchasing_scope', { row: away, field: 'direction' });
-					return yield* review(ctx, 'manager');
+					return yield* review(ctx);
 				}
 			},
 			// procurement links its own purchase orders directly; any other edit to an existing PO (unlinked or linked) requires manager approval
@@ -72,7 +72,7 @@ export default policy({
 				verdict: function* (changes, ctx) {
 					yield* scopedOrders(changes, ctx, purchasing, 'errors.purchasing_scope');
 					if (pureLinkUpdate(changes)) return ctx.allow();
-					return yield* review(ctx, 'manager');
+					return yield* review(ctx);
 				}
 			}
 		},

@@ -365,9 +365,9 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 			Effect.gen(function* () {
 				const { t, fixture } = yield* Ledger;
 				const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-				const crc = t.member(['crc'], { teams: ['crc'] });
+				const colleague = t.member(['manager'], { teams: ['commercial_managers'] });
 				const asManager = yield* t.as(manager);
-				const asCrc = yield* t.as(crc);
+				const asColleague = yield* t.as(colleague);
 				const admin = yield* t.as(t.admin);
 				const instance = fixtureId('sys_integration', 'kingdee');
 				const cfg = fixture.configuration();
@@ -460,7 +460,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				const secondRelease = releases.find((r) => r.bill_number === 'XOUT-8002');
 				if (!firstRelease || !secondRelease) throw new Error('Expected seeded credit releases');
 
-				// A manager asks for a raise, held for the credit committee, and then sent to Kingdee
+				// A manager asks for a raise, which another manager agrees to, and then it is sent to Kingdee
 				const raiseReq = held(
 					yield* asManager.act({
 						'credit_releases.update': [
@@ -475,7 +475,8 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 						]
 					})
 				);
-				yield* asCrc.approvals.decide(raiseReq, { decision: 'approve' });
+				yield* Effect.flip(asManager.approvals.decide(raiseReq, { decision: 'approve' }));
+				yield* asColleague.approvals.decide(raiseReq, { decision: 'approve' });
 				yield* t.deliver();
 				expect(creditWrites.sent).toEqual(['8001']);
 

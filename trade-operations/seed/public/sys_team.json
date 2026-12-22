@@ -18,17 +18,12 @@
 	{
 		"id": "finance",
 		"name": "Finance",
-		"policies": ["finance"]
-	},
-	{
-		"id": "crc",
-		"name": "Credit Risk Control (CRC)",
-		"policies": ["crc"]
+		"policies": ["finance", "all_orders"]
 	},
 	{
 		"id": "logistics",
 		"name": "Logistics",
-		"policies": ["logistics"]
+		"policies": ["logistics", "all_orders"]
 	},
 	{
 		"id": "configurators",

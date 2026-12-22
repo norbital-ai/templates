@@ -18,7 +18,7 @@ import {
 } from '../src/lib/stock-availability.js';
 import { committed, CUSTOMER, workspace, type T } from './kit.js';
 import { LAST_WEEK, NEXT_WEEK, TODAY, orderOf, stock } from './stock-kit.js';
-import { fixtureId } from './test-runtime.js';
+import { firstRow, fixtureId } from './test-runtime.js';
 
 type Member = ReturnType<T['member']>;
 /** An order of one line for a salesperson, at a price of its own. */
@@ -223,5 +223,18 @@ it.live(
 				orders: { where: { id: { eq: theirs } }, fields: ['number'] }
 			});
 			expect(orders.rows).toHaveLength(1);
+			// Logistics holding it reads the same order with its prices, but nobody's commission
+			const vera = yield* t.as(t.member(['logistics', 'all_orders'], { teams: ['logistics'] }));
+			const priced = yield* vera.query({
+				orders: {
+					where: { id: { eq: theirs } },
+					fields: ['number'],
+					lines: { fields: ['unit_price'] }
+				}
+			});
+			expect(Number(firstRow(firstRow(priced.orders.rows).lines).unit_price)).toBeGreaterThan(0);
+			expect(
+				(yield* Effect.exit(vera.query({ commission_runs: { fields: ['id'], limit: 1 } })))._tag
+			).toBe('Failure');
 		})
 );

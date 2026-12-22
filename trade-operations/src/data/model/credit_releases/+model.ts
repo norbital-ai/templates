@@ -15,8 +15,7 @@ import {
 } from '../../../lib/logistics.js';
 
 type Recipient =
-	| { readonly policy: 'manager' | 'finance' | 'crc' | 'logistics' }
-	| { readonly user: Id<'sys_user'> };
+	{ readonly policy: 'manager' | 'finance' | 'logistics' } | { readonly user: Id<'sys_user'> };
 
 const APPROVAL_FIELDS = [
 	'approval_status',
@@ -67,9 +66,9 @@ const customersOf = Effect.fnUntraced(function* (
 });
 
 type Release = Pick<Row<'credit_releases'>, 'id' | 'bill_number' | 'released_by'>;
-/** A release Kingdee says was bypassed: managers, the credit committee and finance hear of it. */
+/** A release Kingdee says was bypassed: managers and finance hear of it. */
 const bypassedNotice = (after: Release, once: string) => {
-	const to: Recipient[] = [{ policy: 'manager' }, { policy: 'crc' }, { policy: 'finance' }];
+	const to: Recipient[] = [{ policy: 'manager' }, { policy: 'finance' }];
 	return {
 		to,
 		title: msg('notifications.credit_release.bypassed_title', { bill: after.bill_number }),
@@ -83,10 +82,9 @@ const bypassedNotice = (after: Release, once: string) => {
 		once
 	};
 };
-/** A delivery Kingdee blocked: the credit committee, managers, finance and the order's salesperson hear of it. */
+/** A delivery Kingdee blocked: managers, finance and the order's salesperson hear of it. */
 const blockedNotice = (after: Release, owner: Id<'sys_user'> | undefined, once: string) => {
 	const to: Recipient[] = [
-		{ policy: 'crc' },
 		{ policy: 'manager' },
 		{ policy: 'finance' },
 		...(owner ? [{ user: owner } as const] : [])
@@ -276,7 +274,6 @@ export default model('credit_releases', {
 				const owner = after.order ? owners.get(after.order) : undefined;
 				if (before.approval_status === 'none' && after.approval_status === 'approved') {
 					const to: Recipient[] = [
-						{ policy: 'crc' },
 						{ policy: 'finance' },
 						{ policy: 'logistics' },
 						...(owner ? [{ user: owner } as const] : [])
@@ -312,7 +309,6 @@ export default model('credit_releases', {
 					after.approval_status === 'none'
 				) {
 					const to: Recipient[] = [
-						{ policy: 'crc' },
 						{ policy: 'finance' },
 						{ policy: 'logistics' },
 						...(owner ? [{ user: owner } as const] : [])

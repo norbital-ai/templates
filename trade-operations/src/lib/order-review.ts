@@ -150,23 +150,15 @@ export const ownOrGiven = Effect.fnUntraced(function* (
 /** Only a Release: the writer lets go of goods reserved for their own lines, which makes nobody short. */
 export const releaseOnly = (changes: readonly LineChange[]) =>
 	changes.every((change) => reservedOnly(change) && lowers(change));
-const stepNames = {
-	crc: 'approvals.crc_review',
-	manager: 'approvals.manager_review',
-	finance: 'approvals.finance_review'
-} as const;
-/** An approval held for the teams holding each policy, one step per policy in order: the commercial manager's review, Finance's sign-off, or both. */
+/** Every approval in this workspace is a commercial manager's. */
 export const review = Effect.fnUntraced(function* (
-	ctx: Pick<PolicyCtx<'orders', 'update'>, 'approve'>,
-	first: keyof typeof stepNames,
-	...rest: readonly (keyof typeof stepNames)[]
+	ctx: Pick<PolicyCtx<'orders', 'update'>, 'approve'>
 ) {
-	const step = (policy: keyof typeof stepNames) => ({
-		name: stepNames[policy],
-		policy,
-		no_approver: 'errors.no_approver' as const
+	return ctx.approve({
+		steps: [
+			{ name: 'approvals.manager_review', policy: 'manager', no_approver: 'errors.no_approver' }
+		]
 	});
-	return ctx.approve({ steps: [step(first), ...rest.map(step)] });
 });
 /** What a person may write on a credit release: its approval, and what is asked for with it. What a raise comes to is worked out. */
 export const releaseFields = [
@@ -186,8 +178,7 @@ export const reviewRelease = Effect.fnUntraced(function* (
 		readonly after: Pick<StoredRow<'credit_releases'>, 'approval_status'>;
 		readonly set: object;
 	}[],
-	ctx: PolicyCtx<'credit_releases', 'update'>,
-	...steps: Parameters<typeof review> extends readonly [unknown, ...infer Steps] ? Steps : never
+	ctx: PolicyCtx<'credit_releases', 'update'>
 ) {
 	if (
 		changes.every(
@@ -206,7 +197,7 @@ export const reviewRelease = Effect.fnUntraced(function* (
 	);
 	return invalid >= 0
 		? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })
-		: yield* review(ctx, ...steps);
+		: yield* review(ctx);
 });
 /** Only an unarchived unlinked order is deleted. */
 export const unlinkedOrders = (orders: readonly Pick<Row<'orders'>, 'linked' | 'archived'>[]) =>

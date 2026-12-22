@@ -63,7 +63,7 @@
 			!actor.admin &&
 			ctx.policies.includes('procurement') &&
 			!ctx.policies.some((policy) =>
-				['sales', 'manager', 'finance', 'crc', 'logistics'].includes(policy)
+				['all_orders', 'sales', 'manager', 'finance', 'logistics'].includes(policy)
 			)
 		)
 	);
@@ -71,7 +71,7 @@
 		Boolean(
 			actor?.admin ||
 			ctx.policies.some((policy) =>
-				['procurement', 'manager', 'finance', 'logistics'].includes(policy)
+				['all_orders', 'procurement', 'manager', 'finance', 'logistics'].includes(policy)
 			)
 		)
 	);

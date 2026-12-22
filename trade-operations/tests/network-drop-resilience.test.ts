@@ -101,9 +101,9 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 					return fixture.request(op);
 				};
 				const admin = yield* t.as(t.admin);
-				const crc = t.member(['crc'], { teams: ['crc'] });
+				const finance = t.member(['finance'], { teams: ['finance'] });
 				const manager = t.member(['manager'], { teams: ['commercial_managers'] });
-				const crcAs = yield* t.as(crc);
+				const financeAs = yield* t.as(finance);
 				const managerAs = yield* t.as(manager);
 				const instance = fixtureId('sys_integration', 'kingdee');
 				const cfg = fixture.configuration();
@@ -161,7 +161,7 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 					})).credit_releases.rows
 				);
 				const req = held(
-					yield* crcAs.act({
+					yield* financeAs.act({
 						'credit_releases.update': [
 							{
 								target: yield* t.at('credit_releases', release.id),
