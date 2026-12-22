@@ -16,6 +16,7 @@
 		CustomView,
 		Icon,
 		TimeRangeInput,
+		Tooltip,
 		cn,
 		format,
 		open_record,
@@ -146,9 +147,33 @@
 	);
 	const riskOf = $derived(new Map(risks.map((risk) => [risk.$id, risk])));
 	/** The rows with something at risk that is the reader's to put right; a row no product is known for goes by its name. */
-	const owed = $derived(
-		new Set(risks.filter(mine).map((risk): string => risk.product?.$id ?? risk.productName))
+	const owedRisks = $derived(
+		Map.groupBy(risks.filter(mine), (risk): string => risk.product?.$id ?? risk.productName)
 	);
+	const owed = $derived(new Set(owedRisks.keys()));
+	/** Severity and short breakdown for an at-risk product row. */
+	const rowRisk = (id: string) => {
+		const items = owedRisks.get(id);
+		if (!items || items.length === 0) return null;
+		let shortages = 0;
+		let overdue = 0;
+		let details = 0;
+		for (const item of items) {
+			const kind = item.reasons[0].kind;
+			if (kind === 'shortage') shortages += 1;
+			else if (kind === 'overdue_sale' || kind === 'overdue_purchase') overdue += 1;
+			else details += 1;
+		}
+		const parts = [
+			...(shortages > 0 ? [ctx.t('plan.board.risk_shortage', { count: shortages })] : []),
+			...(overdue > 0 ? [ctx.t('plan.board.risk_overdue', { count: overdue })] : []),
+			...(details > 0 ? [ctx.t('plan.board.risk_details', { count: details })] : [])
+		];
+		return {
+			grave: shortages > 0 || overdue > 0,
+			summary: parts.join(' · ')
+		};
+	};
 	const inUnit = ({ parts: { unit } }: ProjectedStock, value: BigDecimal.BigDecimal | null) =>
 		`${shownText(ctx, value, unit) ?? '—'} ${shownUnit(ctx, unit)}`;
 	const booksOf = (product: ProjectedStock): Books => ({
@@ -423,14 +448,33 @@
 {/snippet}
 
 {#snippet risky()}
-	<Button
-		variant={atRisk ? 'default' : 'outline'}
-		aria-pressed={atRisk}
-		onclick={() => (atRisk = !atRisk)}
+	<Tooltip
+		text={ctx.t('plan.board.at_risk_tooltip')}
+		side="bottom"
+		content_class="max-w-72 whitespace-pre-line"
 	>
-		{ctx.t('plan.board.at_risk')}
-		<span class="tabular-nums">{products === null ? '—' : atRiskRows}</span>
-	</Button>
+		{#snippet trigger({ props })}
+			{@const { onclick: onTipClick, ...tipProps } = props as {
+				onclick?: (event: MouseEvent) => void;
+			} & Record<string, unknown>}
+			<Button
+				{...tipProps}
+				variant={atRisk ? 'default' : 'outline'}
+				aria-label={ctx.t('plan.board.at_risk')}
+				aria-pressed={atRisk}
+				onclick={(event) => {
+					onTipClick?.(event);
+					atRisk = !atRisk;
+				}}
+			>
+				<Icon
+					name="lucide:alert-triangle"
+					class={cn('size-3.5', !atRisk && atRiskRows > 0 && 'text-destructive')}
+				/>
+				<span class="tabular-nums">{products === null ? '—' : atRiskRows}</span>
+			</Button>
+		{/snippet}
+	</Tooltip>
 {/snippet}
 {#snippet dayHead(date: PlainDate)}
 	<th
@@ -573,23 +617,36 @@
 						</tr>
 					{/if}
 					{#each list.slice(shownRows) as row (row.id)}
+						{@const risk = rowRisk(row.id)}
 						<tr style:height={`${ROW_REM}rem`}>
 							<th
 								scope="row"
-								class="sticky left-0 z-10 border-r border-b bg-card p-0 text-left font-normal"
+								class={cn(
+									'sticky left-0 z-10 border-r border-b bg-card p-0 text-left font-normal',
+									risk &&
+										(risk.grave ? 'border-l-2 border-l-destructive' : 'border-l-2 border-l-warning')
+								)}
 							>
-								<!-- the product opens all its orders, from the whole cell; the orders with no date, at the end of its second
-								line, open apart -->
+								<!-- the product opens its Outlook breakdown from the whole cell; undated orders open apart -->
 								<div class="flex flex-col px-3">
 									<button
 										type="button"
 										class="absolute inset-0 enabled:hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-										aria-label={[row.product, row.under].join(' · ')}
-										title={row.product}
+										aria-label={[row.product, row.under, ...(risk ? [risk.summary] : [])].join(
+											' · '
+										)}
+										title={risk ? `${row.product} · ${risk.summary}` : row.product}
 										disabled={row.held === null}
 										onclick={() => on_open({ product: row.id, showing: { kind: 'all' } })}
 									></button>
-									<span class="pointer-events-none relative truncate text-sm" aria-hidden="true">
+									<span
+										class={cn(
+											'pointer-events-none relative truncate text-sm',
+											risk &&
+												(risk.grave ? 'font-medium text-destructive' : 'font-medium text-warning')
+										)}
+										aria-hidden="true"
+									>
 										{row.product}
 									</span>
 									<!-- the line keeps its place in every row; both lines end where the day cells' lines do -->

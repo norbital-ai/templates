@@ -90,7 +90,7 @@
 	import OrderLineBook, { isCurrency, type LineBook } from './order-line-book.svelte';
 	import OrderGroupsEditor, { type LineFigure } from './order-groups-editor.svelte';
 	import OrderImpact from './order-impact.svelte';
-	import type { OrderNow } from '../../../lib/order-impact.js';
+	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
 	import { orderImpact } from '../../../lib/order-impact.svelte.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
@@ -914,27 +914,43 @@
 			: null;
 	});
 	/** A sales order's effect on the others, for whoever reads stock: as it is committed, or as its form would leave it. */
-	const weighed = $derived(
-		Boolean(ctx.catalog?.stock_snapshots) &&
-			(view.mode === 'create' || view.record.direction === 'sales')
-	);
 	let written = $state.raw<OrderNow['written']>(null);
+	const effectiveLock = $derived(
+		orderLock ?? (managerViewingOtherSo ? 'component.manager_other_so_readonly' : null)
+	);
+	const locked = $derived(effectiveLock !== null && view.mode !== 'create');
+	const editingOrder = $derived(view.mode === 'edit' && !locked);
+	const openLines = $derived(
+		(linesRead?.current?.order_lines.rows ?? []).filter(
+			(line) =>
+				openOf({
+					quantity: line.quantity,
+					shipped: line.shipped_quantity,
+					closed: line.line_closed
+				}) !== null
+		)
+	);
+	const hasCurrentOrUndatedOpenBatch = $derived(
+		openLines.some((line) => {
+			const date =
+				line.group?.estimated_delivery_date ??
+				(view.mode !== 'create' ? view.record.estimated_delivery_date : null);
+			return date === null || date >= day.today;
+		})
+	);
+	const weighed = $derived.by(() => {
+		if (!ctx.catalog?.stock_snapshots) return false;
+		if (view.mode === 'create') return (view.values.direction ?? preset.direction) !== 'purchasing';
+		if (view.record.direction !== 'sales' || !view.record.active) return false;
+		if (openLines.length === 0) return editingOrder && (written?.lines.length ?? 0) > 0;
+		return editingOrder || hasCurrentOrUndatedOpenBatch;
+	});
 	const impact = orderImpact(ctx, () => (weighed ? { order: id, written } : null));
 	/** The actions of the delivery picked on the Impact tab, in place of the order's own at the foot of the sheet. */
 	let coverBar = $state.raw<Snippet | null>(null);
 	let batchesShown = $state(false);
 	const fieldRow =
 		'[&>*]:min-w-0 [&>*]:grow [&>*]:basis-[clamp(9rem,calc(50%-0.5rem),12rem)] [&>[data-field-large]]:basis-full';
-	function archiveOrder(archive: boolean) {
-		if (!id || view.mode === 'create') return;
-		save.run(
-			ctx.act({
-				'orders.update': [
-					{ target: { id, revision: view.record.revision }, set: { archived: archive } }
-				]
-			})
-		);
-	}
 	function runKingdeeStatus(action: 'void' | 'close') {
 		if (!id || view.mode === 'create' || archived || sourceState !== 'connected' || disabled)
 			return;
@@ -1666,19 +1682,6 @@
 		</Button>
 	{:else if view.mode !== 'create'}
 		{#if archived}<Badge variant="outline">{ctx.t('component.order_archived')}</Badge>{/if}
-		{#if ctx.catalog?.orders?.update && !managerViewingOtherSo}
-			{@const action = ctx.t(archived ? 'component.order_unarchive' : 'component.order_archive')}
-			<Button
-				variant="ghost"
-				size="icon"
-				{disabled}
-				hint={action}
-				aria-label={action}
-				onclick={() => archiveOrder(!archived)}
-			>
-				<Icon name={archived ? 'lucide:archive-restore' : 'lucide:archive'} />
-			</Button>
-		{/if}
 	{/if}
 {/snippet}
 {#if view.mode === 'create' && choice === null}
@@ -1728,9 +1731,6 @@
 		</Form>
 	</RecordShell>
 {:else}
-	{@const effectiveLock =
-		orderLock ?? (managerViewingOtherSo ? 'component.manager_other_so_readonly' : null)}
-	{@const locked = effectiveLock !== null && view.mode !== 'create'}
 	<RecordShell
 		{ctx}
 		of="orders"

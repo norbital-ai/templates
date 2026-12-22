@@ -7,6 +7,7 @@ export const fulfillmentLines = (order: Id<'orders'>, logistics: boolean) =>
 			...(logistics ? { output: 'logistics' as const } : {}),
 			where: { order: { eq: order } },
 			fields: ['id', 'product_name', 'quantity', 'unit', 'shipped_quantity', 'line_closed'],
+			group: { fields: ['estimated_delivery_date'] },
 			limit: 200
 		}
 	}) as const;

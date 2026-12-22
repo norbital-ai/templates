@@ -59,7 +59,6 @@
 			: null
 	);
 	let basis = $state<'left' | 'invoiced'>('left');
-	let relation = $state<'all' | 'related' | 'third'>('all');
 	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
 	let view = $state<'accounts' | 'entries'>('accounts');
 
@@ -76,9 +75,7 @@
 	const entries = $derived(
 		answer && failure === null
 			? agedEntries(answer.rows, on, basis === 'invoiced').filter(
-					(row) =>
-						(relation === 'all' || (relation === 'related') === row.related_party) &&
-						(!picked || accountKey(row) === picked.key)
+					(row) => !picked || accountKey(row) === picked.key
 				)
 			: null
 	);
@@ -99,9 +96,7 @@
 		format({ kind: 'money', currency }, value, { locale: ctx.locale, currency });
 	// the whole ledger's: it is no one party's, nor of one kind of them
 	const accrued = $derived(
-		answer && direction === 'purchasing' && relation === 'all' && !picked
-			? accrualsOn(answer.rows)
-			: []
+		answer && direction === 'purchasing' && !picked ? accrualsOn(answer.rows) : []
 	);
 	const totals = $derived(
 		accounts &&
@@ -131,7 +126,7 @@
 			...(basis === 'left' ? [ctx.t('reports.aging.left_help')] : []),
 			...(accounts?.some((row) => row.unaged) ? [ctx.t('reports.aging.unaged_help')] : []),
 			...(accrued.length > 0 ? [ctx.t('reports.aging.accrued_help')] : [])
-		].join(' ')
+		].join('\n\n')
 	);
 
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
@@ -158,7 +153,7 @@
 	});
 	const accountColumns = $derived<readonly Col<AgedAccount>[]>([
 		{ field: 'party_name', label: ctx.t(`reports.trade.party.${direction}`), cell: accountName },
-		...(relation === 'all' && accounts?.some((row) => row.related_party)
+		...(accounts?.some((row) => row.related_party)
 			? [
 					{
 						field: 'related_party' as const,
@@ -311,22 +306,6 @@
 				}))}
 				on_change={(value) => {
 					if (value !== null) basis = value;
-				}}
-			/>
-		</InputGroup>
-		<InputGroup label={ctx.t('reports.party.filter')} for="aging-relation">
-			<Combobox
-				id="aging-relation"
-				value={relation}
-				options={[
-					{ value: 'all', label: ctx.t('reports.party.all') },
-					{ value: 'related', label: ctx.t('reports.party.related') },
-					{ value: 'third', label: ctx.t('reports.party.third_party') }
-				]}
-				on_change={(value) => {
-					if (value === null) return;
-					relation = value;
-					picked = null;
 				}}
 			/>
 		</InputGroup>

@@ -162,7 +162,7 @@ export default messages({
 	'component.pricing_history_loading': 'Loading pricing history…',
 	'component.pricing_history_empty': 'No price history yet',
 	'component.price_book_help':
-		"Each cell is the minimum price entered for that day; an order references the latest price effective on its signing date. Below the floor sets what happens to a sales line under its minimum or without one: a warning, a commercial manager's approval, or a refusal.",
+		'Each cell is the minimum unit price effective from that date. Orders match the latest floor on or before their signing date.\n\n“Below the floor” sets the rule for lines under minimum or without a floor: warn, require approval, or refuse.',
 	'component.price_book_empty': 'No prices this month. Choose another month.',
 	'component.price_book_loading': 'Loading price book…',
 	'component.price_book_region': 'Region',
@@ -194,8 +194,6 @@ export default messages({
 	'component.inventory_cost_unavailable': 'Inventory cost is unavailable',
 	'component.below_inventory_cost': 'Price is below average inventory cost',
 	'errors.order_archived': 'Unarchive the order before changing it.',
-	'component.order_archive': 'Archive this order',
-	'component.order_unarchive': 'Unarchive this order',
 	'component.new_order_sales': 'New sales order',
 	'component.new_order_purchasing': 'New purchase order',
 	'section.order_contract': 'Contract details',
@@ -564,7 +562,7 @@ export default messages({
 	'errors.commission_expression_invalid':
 		'The commission expression or named parameters are invalid. Review the CEL source and unique decimal parameters.',
 	'component.commission_rules_hint':
-		'Only allocated cash on an issued invoice line of a linked sales order earns commission. Receipts and refunds count in the month Kingdee applies them. Offsets and order estimates are excluded. The calculation uses net invoice prices and the floor in effect on the signing date. Approved statements stay sealed.',
+		'How commission is calculated:\n• Only cash allocated to issued invoices of linked sales orders counts\n• Receipts and refunds count in the month Kingdee matches them (offsets excluded)\n• Uses net invoice price and the floor active on the signing date\n\nApproved statements stay sealed.',
 	'section.lines': 'Items',
 	'component.orders': 'Orders',
 	'component.export_xlsx': 'Export XLSX',
@@ -610,7 +608,7 @@ export default messages({
 		'Document layouts, minimum prices and commission for orders.',
 	'settings.documents.description': 'The layout of each document orders print, in each language.',
 	'settings.documents.help':
-		'Each document has one layout per language. A sales order prints its quotation until it syncs to Kingdee, then its sales contract; a purchase order prints its purchase contract, in the language the order chooses. Revise a layout to change it: publishing the revision changes it for every order.',
+		"One print layout per document type and language:\n• Sales orders print a Quotation before Kingdee sync, and a Sales Contract after\n• Purchase orders print a Purchase Contract in the order's language\n\nPublishing a revision updates every order using that layout.",
 	'settings.pricing.description': 'Daily minimum prices by product and warehouse region.',
 	'section.pricing': 'Pricing',
 	'settings.commission.description': 'Commission rules for sales orders.',
@@ -856,8 +854,6 @@ export default messages({
 	'reports.aging.concern.overdue':
 		'Overdue past {past} days: the oldest invoice is {days} days late.',
 	'reports.party.relation': 'Party relation',
-	'reports.party.filter': 'Relation',
-	'reports.party.all': 'All parties',
 	'reports.party.related': 'Related party',
 	'reports.party.third_party': 'Third party',
 	'models.credit_releases.label': 'Credit releases',
@@ -1296,18 +1292,23 @@ export default messages({
 	'orders.groups.sync_header_action': 'Sync date',
 	'orders.groups.duplicate_date': 'Another batch already uses this date.',
 	'orders.groups.late': 'Late',
+	'orders.groups.late_tooltip':
+		'This batch is no longer counted in daily stock projections because its date has passed. Update the date if it will still move.',
 	'orders.groups.empty_batch': 'Add an item, or remove this batch.',
 	'orders.groups.empty_lines': 'No items in this batch yet.',
 	'orders.groups.unassigned_batch': 'Unassigned batch',
 	'stock.availability.basis':
-		"Available = Kingdee's stock − what is reserved − what is due today and not reserved. It is what can still be reserved; purchases never count.",
+		'Available = Kingdee stock − Reserved − Unreserved due today.\n\nPurchases never count toward what can be reserved.',
 	'stock.forecast.today': 'Today',
 	'stock.forecast.past': 'Past stock',
 	'stock.availability.all_regions': 'All regions',
 	'stock.forecast.include_draft_pos': 'Include draft purchases',
 	'stock.forecast.short_banner': 'Shortage from {from}: {by} {unit}.',
-	'stock.forecast.passed_banner':
-		'Not counted, because their date has passed: deliveries {sales}, purchases {purchases}. Give a new date to any that is still to move.',
+	'stock.forecast.passed_title': 'Past-dated (not counted)',
+	'stock.forecast.passed_tooltip':
+		'Orders whose date has passed are not counted in daily stock projections until given a new date.',
+	'stock.forecast.passed_deliveries': 'Deliveries',
+	'stock.forecast.passed_purchases': 'Purchases',
 	'stock.forecast.to_buy': 'To buy, if every purchase arrives on its date',
 	'stock.forecast.to_buy_1': 'By tomorrow',
 	'stock.forecast.to_buy_7': 'Within 7 days',
@@ -1383,7 +1384,7 @@ export default messages({
 	'reports.commission.left_out': 'Invoice lines not calculated',
 	'reports.commission.unresolved': '{count} not calculated',
 	'reports.commission.rule':
-		'Paid on invoices whose money arrived within {days} days of the invoice date. Later money earns nothing. Each month shows the payments Kingdee matched to invoices in that month. Not calculated means the line has no floor price, commission rule or confirmed salesperson.',
+		'Commission eligibility:\n• Paid only on invoices settled within {days} days of invoice date\n• Each month shows payments Kingdee matched in that month\n• “Not calculated” means a floor price, commission rule, or confirmed salesperson is missing',
 	'plan.title': 'Delivery plan',
 	'plan.board.title': 'Orders and balance by day',
 	'plan.board.state.short': 'the goods will not be there',
@@ -1393,7 +1394,7 @@ export default messages({
 	'plan.board.state.closed': 'closed before all of it moved',
 	'plan.board.state.done': 'done',
 	'plan.board.basis':
-		"Every day reads the same way, and a row adds up from left to right. The figure is the balance at the end of the day: before today Kingdee's stock by the date on each document; from today on the stock that is not reserved, with every purchase due by then, less every delivery due by then. Beneath it are the day's orders and how the day changed the balance: before today what Kingdee moved, from today on what is planned to move. Today also sets aside what is reserved. Red: the goods will not be there, or the day passed and not all of it moved. Amber: a detail is missing. Struck through: closed before all of it moved. An order stays on its own date: one whose date has passed stays there, red, and is never carried forward. An order with no delivery date is not counted on any day, today included, until it gets one: the product column says how many there are, in amber, and opens them. The orders you may not open count all the same, by how many and how much, without their numbers, customers, prices or terms. Open a day for its orders, or a product for all of them.",
+		'Each cell shows end-of-day stock and the orders moving that day:\n• Before today: Kingdee stock by document date\n• Today onward: unreserved stock + confirmed purchases − planned deliveries\n\n• Red: shortage ahead, or a past day not moved in full\n• Amber: missing date, warehouse, or Kingdee audit\n• Struck through: closed before moving in full\n\nLate and undated orders stay out of projections until given a new date. Click a product for its breakdown, or a day for its orders.',
 	'plan.board.orders': '{count} orders',
 	'plan.board.order': '1 order',
 	'plan.board.undated': '{count} undated',
@@ -1410,6 +1411,11 @@ export default messages({
 	'plan.day.order_total': 'Order total',
 	'plan.day.items': '{count} items',
 	'plan.board.at_risk': 'At risk',
+	'plan.board.at_risk_tooltip':
+		'Filter to at-risk products:\n• Stock shortage on a future day\n• Late delivery or purchase\n• Missing date, warehouse, or Kingdee audit',
+	'plan.board.risk_shortage': '{count} short',
+	'plan.board.risk_overdue': '{count} overdue',
+	'plan.board.risk_details': '{count} missing details',
 	'plan.board.no_risk': 'Nothing is at risk.',
 	'plan.risk.overdue_sale': 'Overdue delivery',
 	'plan.risk.overdue_purchase': 'Overdue purchase',
@@ -1464,7 +1470,7 @@ export default messages({
 	'cover.impact.tab': 'Impact',
 	'cover.impact.empty': 'Add a product and a quantity to see what this order does to the others.',
 	'cover.impact.live':
-		"Worked out with this order and without it, and the deliveries that differ are listed. It follows every change: the order as you write it, other orders, reservations and Kingdee's stock.",
+		'Compares daily stock projections with and without this order, listing deliveries whose outcome changes.\n\nUpdates live as you edit, and as orders, reservations, or Kingdee stock change.',
 	'cover.impact.own': 'This order',
 	'cover.impact.was': 'Status without this order',
 	'cover.impact.own_short': 'Shortage for this order',
@@ -1685,7 +1691,7 @@ export default messages({
 	'reports.aging.purchasing.about':
 		'What each supplier was owed at the end of the day, as Kingdee has it: invoices less credit notes and payments.',
 	'reports.credit.scope_all':
-		'What each customer owes today, with receipts and credit notes taken off. Credit used can also count deliveries not yet invoiced.',
+		'What each customer owes today after receipts and credit notes.\n\nCredit used may also include delivered goods not yet invoiced.',
 	'models.account_entries.label': 'Account entries',
 	'models.account_entries.singular': 'Account entry',
 	'models.account_entries.description':

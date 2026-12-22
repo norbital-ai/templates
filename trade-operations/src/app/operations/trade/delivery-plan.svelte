@@ -89,8 +89,12 @@
 	bind:turned
 	{failure}
 	on_open={(next) => {
-		// a product opens on all its orders, those not counted first; a day on the orders of that day
-		opened = { product: next.product, on: 'movements', showing: next.showing };
+		// a product opens on its Outlook breakdown; a day or undated link opens those orders directly
+		opened = {
+			product: next.product,
+			on: next.showing.kind === 'all' ? 'overview' : 'movements',
+			showing: next.showing
+		};
 	}}
 />
 <!-- it keeps the product it was given while it closes, so a read that drops the product takes only the sheet -->

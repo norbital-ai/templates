@@ -138,7 +138,7 @@
 				description: [
 					ctx.t('reports.stock.scope'),
 					...(seesCosts ? [ctx.t('reports.stock.value_scope')] : [])
-				].join(' '),
+				].join('\n\n'),
 				new: false,
 				export: true,
 				actions: exportAction(

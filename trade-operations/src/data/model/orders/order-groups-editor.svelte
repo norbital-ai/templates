@@ -42,6 +42,7 @@
 		NestedTable,
 		Picker,
 		Show,
+		Tooltip,
 		format,
 		type FormState,
 		type NestedTableColumn,
@@ -975,7 +976,18 @@
 				{batchTitle(shown.label, shown.index)}
 			</button>
 			{#if shown.date < day.today && shown.stored.some(isOpen)}
-				<Badge variant="destructive">{ctx.t('orders.groups.late')}</Badge>
+				<Tooltip
+					text={ctx.t('orders.groups.late_tooltip')}
+					side="bottom"
+					content_class="max-w-80 whitespace-normal"
+				>
+					{#snippet trigger({ props })}
+						<Badge {...props} tabindex={0} variant="destructive" class="cursor-help gap-1">
+							{ctx.t('orders.groups.late')}
+							<Icon name="lucide:info" class="size-3 shrink-0" />
+						</Badge>
+					{/snippet}
+				</Tooltip>
 			{:else if stock && shown.stored.length > 0 && !shown.stored.some(isOpen)}
 				<Badge variant="success">{ctx.t('component.order_balance_complete')}</Badge>
 			{/if}

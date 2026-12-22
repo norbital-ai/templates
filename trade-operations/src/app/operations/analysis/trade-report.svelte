@@ -9,9 +9,7 @@
 		Chart,
 		Combobox,
 		InputGroup,
-		SegmentedControl,
 		Table,
-		Tabs,
 		format,
 		label,
 		type Col,
@@ -69,14 +67,13 @@
 	const held = $derived(periodRange(period, day.today));
 
 	// ── what is asked ──
-	let relation = $state<'all' | 'related' | 'third'>('all');
 	const scope = $derived<TradeScope>({
 		direction,
 		basis,
 		...(held === null
 			? { from: null, to: null }
 			: { from: held.from, to: addDays(held.until, -1) }),
-		parties: relation === 'all' ? null : relation
+		parties: null
 	});
 	// how it is counted stays with the viewer; a single day has no course over time
 	const chosen = new PersistedState<typeof TradeView.Type>('trade:report-view', 'party', {
@@ -169,7 +166,7 @@
 							: [])
 					]
 				: [])
-		].join(' ')
+		].join('\n\n')
 	);
 
 	// ── the rows ──
@@ -438,41 +435,51 @@
 
 <Stack size="fill" min_height="18rem" gap="sm">
 	<ReportScope label={ctx.t('reports.scope.filters')}>
-		<SegmentedControl
-			label={ctx.t('reports.trade.counted')}
-			value={basis}
-			options={bases.map((value) => ({
-				value,
-				label: ctx.t(
-					`reports.trade.counted.${value === 'delivery' ? (`${direction}_delivery` as const) : value}`
-				)
-			}))}
-			on_change={(next) => {
-				const basis = bases.find((name) => name === next);
-				if (basis) move({ ...period, basis });
-			}}
-		/>
+		<InputGroup label={ctx.t('reports.trade.counted')} for={`${direction}-basis`}>
+			<Combobox
+				id={`${direction}-basis`}
+				searchable={false}
+				value={basis}
+				options={bases.map((value) => ({
+					value,
+					label: ctx.t(
+						`reports.trade.counted.${value === 'delivery' ? (`${direction}_delivery` as const) : value}`
+					)
+				}))}
+				on_change={(next) => {
+					const found = bases.find((name) => name === next);
+					if (found) move({ ...period, basis: found });
+				}}
+			/>
+			<Combobox
+				id={`${direction}-view`}
+				searchable={false}
+				value={view}
+				options={views.map((name) => ({
+					value: name,
+					label:
+						name === 'lines'
+							? ctx.t(
+									basis === 'order' ? 'reports.trade.documents.order' : 'reports.trade.view.lines'
+								)
+							: nameOf(name)
+				}))}
+				on_change={(next) => {
+					const name = views.find((one) => one === next);
+					if (!name) return;
+					chosen.current = name;
+					picked = null;
+				}}
+			/>
+		</InputGroup>
 		<PeriodPicker
 			{ctx}
 			id={direction}
 			label={ctx.t('reports.period')}
 			{period}
+			paginate={false}
 			on_change={({ step, on }) => move({ ...period, step, on })}
 		/>
-		<InputGroup label={ctx.t('reports.party.filter')} for={`${direction}-relation`}>
-			<Combobox
-				id={`${direction}-relation`}
-				value={relation}
-				options={[
-					{ value: 'all', label: ctx.t('reports.party.all') },
-					{ value: 'related', label: ctx.t('reports.party.related') },
-					{ value: 'third', label: ctx.t('reports.party.third_party') }
-				]}
-				on_change={(next) => {
-					if (next === 'all' || next === 'related' || next === 'third') relation = next;
-				}}
-			/>
-		</InputGroup>
 		{#if picked}
 			<Button variant="outline" onclick={() => (picked = null)}>
 				{ctx.t('reports.trade.show_all')}
@@ -481,25 +488,10 @@
 	</ReportScope>
 	<ReportTotals rows={failure === null ? totals : null} labels={strip} />
 	<Bound size="fill" min_height="18rem">
-		<Tabs
-			level={2}
-			value={view}
-			on_value_change={(next) => {
-				const name = views.find((one) => one === next);
-				if (!name) return;
-				chosen.current = name;
-				picked = null;
-			}}
-			tabs={views.map((name) => ({
-				name,
-				title:
-					name === 'lines'
-						? ctx.t(
-								basis === 'order' ? 'reports.trade.documents.order' : 'reports.trade.view.lines'
-							)
-						: nameOf(name),
-				body: name === 'lines' ? linesTab : groupTab
-			}))}
-		/>
+		{#if view === 'lines'}
+			{@render linesTab()}
+		{:else}
+			{@render groupTab()}
+		{/if}
 	</Bound>
 </Stack>

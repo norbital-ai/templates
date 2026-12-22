@@ -98,8 +98,6 @@ export default messages({
 	'component.inventory_cost_unavailable': '库存成本暂不可用',
 	'component.below_inventory_cost': '价格低于库存加权平均成本',
 	'errors.order_archived': '请先取消归档再修改订单。',
-	'component.order_archive': '归档此订单',
-	'component.order_unarchive': '取消归档',
 	'component.new_order_sales': '新建销售订单',
 	'component.new_order_purchasing': '新建采购订单',
 	'section.order_contract': '合同明细',
@@ -503,12 +501,12 @@ export default messages({
 	'section.custom_formula': '计算公式',
 	'app.trade_configuration.description': '订单的单据模板、最低价格和提成。',
 	'component.price_book_help':
-		'每个单元格是当天录入的最低价格；订单以签约日期为锚点引用当天生效的最新底价。“低于底价时”决定低于底价或无底价的销售明细如何处理：提示、经理审批或拒绝。',
+		'每个单元格为该日起生效的最低单价；订单按签约日匹配当天及之前最新的有效底价。\n\n“低于底价时”决定低于底价或无底价明细的处理方式：提示、经理审批或拒绝。',
 	'component.commission_rules_hint':
-		'仅关联销售订单的已审核发票明细按实际核销的收款金额计提。收款和退款按金蝶核销月计入，抵销和订单预估不计入。按发票不含税单价和签约日有效底价计算，已确认的提成单保持不变。',
+		'提成计算规则：\n• 仅统计关联销售订单已审核发票的实收核销金额\n• 收款与退款按金蝶核销月份计入（不含抵销与预估）\n• 按发票不含税单价及签约日有效底价计算\n\n已确认的提成单保持封存。',
 	'settings.documents.description': '订单打印的每种单据在各语言下的版式。',
 	'settings.documents.help':
-		'每种单据在每种语言下有一个版式。销售订单在同步金蝶前打印报价单，同步后打印销售合同；采购订单打印采购合同，语言由订单选择。修订版式即可更改：发布修订后，所有订单都使用新版式。',
+		'每种单据在每种语言下对应一个版式：\n• 销售订单同步金蝶前打印报价单，同步后打印销售合同\n• 采购订单按订单语言打印采购合同\n\n发布修订后，所有订单自动使用新版式。',
 	'settings.pricing.description': '按商品和仓库区域维护每日最低底价。',
 	'section.pricing': '底价管理',
 	'settings.commission.description': '销售订单的提成规则。',
@@ -842,8 +840,6 @@ export default messages({
 	'reports.aging.concern.over_limit': '超出信用额度 {amount}。',
 	'reports.aging.concern.overdue': '逾期超过 {past} 天：最早的发票已逾期 {days} 天。',
 	'reports.party.relation': '关联/第三方',
-	'reports.party.filter': '往来方',
-	'reports.party.all': '全部往来方',
 	'reports.party.related': '关联方',
 	'reports.party.third_party': '第三方',
 	'models.credit_releases.label': '信用放行',
@@ -1234,18 +1230,21 @@ export default messages({
 	'orders.groups.sync_header_action': '同步日期',
 	'orders.groups.duplicate_date': '已有其他批次使用该日期。',
 	'orders.groups.late': '逾期',
+	'orders.groups.late_tooltip': '该批次日期已过，不再计入每日库存推算。如仍需收发，请更新日期。',
 	'orders.groups.empty_batch': '请添加明细，或删除该批次。',
 	'orders.groups.empty_lines': '此批次暂无明细行。',
 	'orders.groups.unassigned_batch': '未分批明细',
 	'stock.availability.basis':
-		'可预留 = 金蝶库存 − 已预留 − 今天到期且未预留的销售。即还能预留的数量，采购一律不计入。',
+		'可预留 = 金蝶库存 − 已预留 − 今日到期未预留销售。\n\n采购不计入可预留数量。',
 	'stock.forecast.today': '今日',
 	'stock.forecast.past': '历史库存',
 	'stock.availability.all_regions': '全部区域',
 	'stock.forecast.include_draft_pos': '包含草稿采购单',
 	'stock.forecast.short_banner': '自 {from} 起缺货：{by} {unit}。',
-	'stock.forecast.passed_banner':
-		'日期已过，不再计入：交货 {sales} 行，采购 {purchases} 行。仍需收发的请改为新日期。',
+	'stock.forecast.passed_title': '已逾期（未计入推算）',
+	'stock.forecast.passed_tooltip': '日期已过的订单不再计入每日库存推算，更新日期后将重新计入。',
+	'stock.forecast.passed_deliveries': '交货',
+	'stock.forecast.passed_purchases': '采购',
 	'stock.forecast.to_buy': '需采购量（假设采购均按期到货）',
 	'stock.forecast.to_buy_1': '截至明天',
 	'stock.forecast.to_buy_7': '7 天内',
@@ -1316,7 +1315,7 @@ export default messages({
 	'reports.commission.left_out': '未计算的发票行数',
 	'reports.commission.unresolved': '{count} 行未计算',
 	'reports.commission.rule':
-		'仅对开票后 {days} 天内到账的发票计提，逾期到账不计提。每月显示金蝶在当月核销的收款。未计算表示该行缺少底价、提成规则或已确认的业务员。',
+		'提成计提说明：\n• 仅对开票后 {days} 天内到账的发票计提，逾期不计\n• 每月显示金蝶在当月核销的收款\n• “未计算”表示缺少底价、提成规则或已确认的业务员',
 	'plan.title': '交货计划',
 	'plan.board.title': '每日订单与结余',
 	'plan.board.state.short': '届时没有货',
@@ -1326,7 +1325,7 @@ export default messages({
 	'plan.board.state.closed': '未全部收发即关闭',
 	'plan.board.state.done': '已完成',
 	'plan.board.basis':
-		'每一天的看法相同，每一行从左到右都能对上。数字是当天结束时的结余：今天之前为金蝶按单据日期计算的库存；今天起为未预留的库存，加上届时应到的采购，减去届时应交的订单。下方是当天的订单，以及当天结余的变动：今天之前为金蝶实际收发，今天起为计划收发。今天还要扣除已预留的数量。红色：届时没有货，或日期已过仍未全部收发。琥珀色：缺少信息。删除线：未全部收发即关闭。订单始终显示在自己的日期：日期已过的留在原日并标红，不会移到之后。没有交货日期的订单在补上日期之前不计入任何一天，包括今天：产品列以琥珀色标出这类订单的数量，点击即可查看。您无权查看的订单同样计入，只显示单数和数量，不显示单号、客户、价格或条款。点开某天查看当天订单，点开产品查看全部订单。',
+		'每个单元格显示当日结余及当天变动：\n• 今天之前：按金蝶单据日期还原的实际库存\n• 今天起：未预留库存 + 已确认采购 − 计划发货\n\n• 红色：未来缺货，或日期已过仍未全部收发\n• 琥珀色：缺少日期、仓库或金蝶审核\n• 删除线：未全部收发即关闭\n\n逾期和无日期订单不计入推算，更新日期后重新计入。点击产品查看汇总，点击日期查看当天订单。',
 	'plan.board.orders': '{count} 单',
 	'plan.board.order': '1 单',
 	'plan.board.undated': '{count} 单无日期',
@@ -1343,6 +1342,11 @@ export default messages({
 	'plan.day.order_total': '订单总额',
 	'plan.day.items': '{count} 项',
 	'plan.board.at_risk': '有风险',
+	'plan.board.at_risk_tooltip':
+		'仅显示有风险的产品：\n• 未来某天库存不足\n• 逾期未收发的销售或采购\n• 缺少日期、仓库或金蝶审核',
+	'plan.board.risk_shortage': '{count} 项缺货',
+	'plan.board.risk_overdue': '{count} 项逾期',
+	'plan.board.risk_details': '{count} 项缺信息',
 	'plan.board.no_risk': '没有风险。',
 	'plan.risk.overdue_sale': '逾期交货',
 	'plan.risk.overdue_purchase': '逾期采购',
@@ -1394,7 +1398,7 @@ export default messages({
 	'cover.impact.tab': '影响',
 	'cover.impact.empty': '添加产品和数量后，可查看此订单对其他订单的影响。',
 	'cover.impact.live':
-		'分别按有、无本订单推算，列出结果不同的交货。会随每次变动更新：正在填写的订单、其他订单、预留以及金蝶库存。',
+		'对比含与不含本订单的每日库存推算，仅列出结果发生变化的交货。\n\n随编辑过程以及其他订单、预留和金蝶库存变动实时更新。',
 	'cover.impact.own': '本订单',
 	'cover.impact.was': '无本订单时的状态',
 	'cover.impact.own_short': '本订单缺货',
@@ -1591,7 +1595,7 @@ export default messages({
 	'reports.aging.purchasing.about':
 		'按金蝶数据，该日结束时应付各供应商的款项：发票减去红字发票与付款。',
 	'reports.credit.scope_all':
-		'各客户今日欠款，已扣除收款与红字发票。已用额度还可能包含已出库未开票的金额。',
+		'各客户今日欠款（已扣除收款与红字发票）。\n\n已用额度还可能包含已出库未开票的金额。',
 	'models.account_entries.label': '往来明细',
 	'models.account_entries.singular': '往来明细',
 	'models.account_entries.description':

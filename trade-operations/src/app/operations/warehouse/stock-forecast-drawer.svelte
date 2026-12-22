@@ -16,6 +16,7 @@
 		SegmentedControl,
 		Sheet,
 		Table,
+		Tooltip,
 		format,
 		open_record,
 		type Col,
@@ -168,20 +169,15 @@
 	const short = $derived(firstShort(projection));
 	/** How many order lines a line stands for: one, or as many of others' as it counts together. */
 	const linesOf = (line: OpenLine) => (line.kind === 'others' ? line.lines : 1);
-	/** What is counted on no day, in a notice of how many deliveries and purchases. */
-	const apart = (why: Uncounted['why'], key: 'passed_banner' | 'undated_banner') => {
+	/** What is counted on no day, counted by deliveries and purchases. */
+	const countUncounted = (why: Uncounted['why']) => {
 		const lines = projection.uncounted.filter((one) => one.why === why);
 		const count = (direction: OpenLine['direction']) =>
 			lines.reduce((sum, { line }) => sum + (line.direction === direction ? linesOf(line) : 0), 0);
-		return lines.length > 0
-			? [
-					ctx.t(`stock.forecast.${key}`, {
-						sales: count('sales'),
-						purchases: count('purchasing')
-					})
-				]
-			: [];
+		return { total: lines.length, sales: count('sales'), purchases: count('purchasing') };
 	};
+	const undatedCounts = $derived(countUncounted('no_date'));
+	const passedCounts = $derived(countUncounted('passed'));
 	/** What the reader must know before the figures, in one notice. */
 	const notices = $derived([
 		...(projection.stocked && !projection.known ? [ctx.t('stock.forecast.unknown_banner')] : []),
@@ -194,8 +190,14 @@
 					})
 				]
 			: []),
-		...apart('no_date', 'undated_banner'),
-		...apart('passed', 'passed_banner')
+		...(undatedCounts.total > 0
+			? [
+					ctx.t('stock.forecast.undated_banner', {
+						sales: undatedCounts.sales,
+						purchases: undatedCounts.purchases
+					})
+				]
+			: [])
 	]);
 
 	const actorId = $derived(ctx.actor?.kind === 'member' ? ctx.actor.id : null);
@@ -576,6 +578,52 @@
 				/>
 			</Stack>
 
+			{#if passedCounts.total > 0}
+				<div
+					class="min-w-0 shrink-0 rounded-control border border-tone-warning-border bg-tone-warning-bg px-4 py-2"
+				>
+					<div class="mb-1 flex items-center gap-1.5">
+						<span class="text-xs font-medium text-tone-warning-text">
+							{ctx.t('stock.forecast.passed_title')}
+						</span>
+						<Tooltip
+							text={ctx.t('stock.forecast.passed_tooltip')}
+							side="bottom"
+							content_class="max-w-80 whitespace-normal"
+						>
+							{#snippet trigger({ props })}
+								<button
+									{...props}
+									type="button"
+									class="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-tone-warning-text/80 hover:text-tone-warning-text focus-visible:outline-2 focus-visible:outline-ring"
+									aria-label={ctx.t('stock.forecast.passed_title')}
+								>
+									<Icon name="lucide:info" class="size-3.5" />
+								</button>
+							{/snippet}
+						</Tooltip>
+					</div>
+					<dl class="grid grid-cols-2 gap-x-4 gap-y-1">
+						<div class="min-w-0">
+							<dt class="truncate text-xs text-tone-warning-text/80">
+								{ctx.t('stock.forecast.passed_deliveries')}
+							</dt>
+							<dd class="truncate text-sm font-medium tabular-nums text-tone-warning-text">
+								{passedCounts.sales}
+							</dd>
+						</div>
+						<div class="min-w-0">
+							<dt class="truncate text-xs text-tone-warning-text/80">
+								{ctx.t('stock.forecast.passed_purchases')}
+							</dt>
+							<dd class="truncate text-sm font-medium tabular-nums text-tone-warning-text">
+								{passedCounts.purchases}
+							</dd>
+						</div>
+					</dl>
+				</div>
+			{/if}
+
 			<Inline align="center" justify="end" gap="sm">{@render horizonControl()}</Inline>
 			<Bound height="18rem">
 				{#if projection.known}
@@ -633,14 +681,18 @@
 		</Button>
 	{/if}
 {/snippet}
-{#snippet scope()}
-	<Checkbox
-		id="stock-draft-purchases"
-		checked={includeDraftPurchases}
-		on_checked_change={(checked) => (includeDraftPurchases = checked === true)}
-	/>
-	<Label for="stock-draft-purchases">{ctx.t('stock.forecast.include_draft_pos')}</Label>
-	{@render horizonControl()}
+{#snippet movementControls()}
+	{@render pickedDay()}
+	<Inline align="center" gap="xs" class="ps-1">
+		<Checkbox
+			id="stock-draft-purchases"
+			checked={includeDraftPurchases}
+			on_checked_change={(checked) => (includeDraftPurchases = checked === true)}
+		/>
+		<Label for="stock-draft-purchases" class="cursor-pointer whitespace-nowrap">
+			{ctx.t('stock.forecast.include_draft_pos')}
+		</Label>
+	</Inline>
 {/snippet}
 {#snippet rowActions(row: SheetRow)}
 	{#if picked?.$id !== row.$id}
@@ -683,7 +735,13 @@
 		}}
 		row_class={(row) => (row.$id === pickedId ? PICKED_ROW : undefined)}
 		row_trailing={rowActions}
-		toolbar={{ title: false, new: false, export: true, controls: pickedDay, trailing: scope }}
+		toolbar={{
+			title: false,
+			new: false,
+			export: true,
+			controls: movementControls,
+			trailing: horizonControl
+		}}
 	>
 		{#snippet empty()}
 			<EmptyState title={ctx.t('stock.forecast.movements_empty')} />

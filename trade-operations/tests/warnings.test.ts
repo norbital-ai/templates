@@ -2,8 +2,10 @@ import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test, layer } from '@effect/vitest';
 import { Context, Effect, Layer, Schema } from 'effect';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
+import { project } from '../src/lib/projection.js';
 import { agedEntries } from '../src/lib/reports/accounts.js';
 import { regionKeyOf } from '../src/lib/quantities.js';
+import { stockAvailabilityRead, stockProjection } from '../src/lib/stock-availability.js';
 import { noticeLink, oldMoney, staffOf, telling, type Finding } from '../src/lib/warnings.js';
 import { DEFAULT_CHECKS } from '../src/lib/workspace-defaults.js';
 import { businessRows } from './business-source.js';
@@ -662,6 +664,66 @@ test.live(
 				/2026-10-17 · −19\.998 MT$/
 			);
 			expect(onReserveApprove.body('ben: Deliveries with a shortage: 1')).not.toContain('←');
+		})
+);
+
+test.live(
+	'posting a Kingdee DO against a late order removes it from uncounted, drops stock, and notifies newly short future orders',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace({ now: '2026-10-10T02:00:00Z', links: null });
+			const people = staff(t);
+			const { anna, ben } = people;
+			const heard = yield* listener(t, people);
+			const admin = yield* t.as(t.admin);
+			const today = PlainDate.unsafe('2026-10-10');
+
+			const readProjection = () =>
+				Effect.gen(function* () {
+					const answer = yield* admin.query(stockAvailabilityRead);
+					const product = stockProjection(answer, { today }).products.find(
+						({ $id }) => $id === PRODUCT
+					);
+					if (!product) throw new Error('Expected RESIN-A in stock projection');
+					return project({
+						today,
+						stock: product.parts.stock,
+						unit: product.parts.unit,
+						lines: product.parts.lines
+					});
+				});
+
+			// 50 MT on hand; Anna has a late 25 MT order (dated < today) and Ben has a 30 MT future order
+			yield* stock(t, '50');
+			const late = yield* sell(t, anna, '25', '2026-10-08');
+			yield* inKingdee(t, late, { fid: '9101' });
+			yield* sell(t, ben, '30', '2026-10-15');
+			t.clock.advance('15s');
+			expect((yield* heard).who).toEqual([]);
+
+			const before = yield* readProjection();
+			expect(
+				before.uncounted.some(
+					({ why, line }) => why === 'passed' && line.kind === 'order' && line.orderId === late
+				)
+			).toBe(true);
+			expect(before.deliveries.every(({ answer }) => answer.kind !== 'short')).toBe(true);
+
+			// Kingdee posts the DO for Anna's late order: shipped_quantity fills to 25 MT and physical stock drops to 25 MT
+			yield* fromKingdee(t, late, { shipped_quantity: '25000' });
+			yield* stock(t, '25');
+
+			const after = yield* readProjection();
+			expect(
+				after.uncounted.some(({ line }) => line.kind === 'order' && line.orderId === late)
+			).toBe(false);
+			expect(after.deliveries.some(({ answer }) => answer.kind === 'short')).toBe(true);
+
+			t.clock.advance('15s');
+			const notified = yield* heard;
+			expect(notified.who).toEqual(['ben: Deliveries with a shortage: 1']);
+			expect(notified.body('ben: Deliveries with a shortage: 1')).toMatch(/2026-10-15 · −5 MT$/);
+			expect(notified.body('ben: Deliveries with a shortage: 1')).not.toContain('←');
 		})
 );
 
