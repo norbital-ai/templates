@@ -29,7 +29,6 @@ export default sync('fx_rate', 'mas_rates', {
 	with: 'mas_rates',
 	policies: ['fx_rates'],
 	// three reads a day in the workspace's zone; today's rates are asked for once they are out
-	every: '8h',
 	read: function* ({ cursor }, ctx) {
 		const today = ctx.today_in(ZONE);
 		const out =

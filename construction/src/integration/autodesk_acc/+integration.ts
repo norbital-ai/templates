@@ -34,6 +34,7 @@ export default integration('autodesk_acc', {
 		default_project_id: { kind: 'text', optional: true }
 	},
 	rate: '10/s',
+	every: '30min',
 	test: function* (ctx) {
 		yield* ctx.request({ method: 'GET', path: '/project/v1/hubs', output: { kind: 'json' } });
 	}

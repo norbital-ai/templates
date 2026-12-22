@@ -28,6 +28,7 @@ export default integration('gps_transponder', {
 		verify: { scheme: 'hmac-sha256', secret: 'webhook_secret' }
 	},
 	rate: '20/s',
+	every: '5min',
 	test: function* (ctx) {
 		yield* ctx.request({
 			method: 'GET',

@@ -20,6 +20,7 @@ export default integration('apollo', {
 		email_account_id: { kind: 'text', optional: true }
 	},
 	rate: '50/min',
+	every: '1h',
 	test: function* (ctx) {
 		yield* ctx.request({ method: 'GET', path: '/api/v1/auth/health', output: { kind: 'json' } });
 	}

@@ -41,7 +41,6 @@ const trimmed = (v: string | null | undefined): string | null => {
 export default sync('project_files', 'autodesk_files', {
 	with: 'autodesk_acc',
 	policies: ['construction_automation'],
-	every: '1h',
 	read: function* (input, ctx) {
 		return yield* accPage(
 			input,

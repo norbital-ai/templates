@@ -27,7 +27,6 @@ const later = (a: string | null, b: string | null) =>
 export default sync('apollo_contacts', 'apollo', {
 	with: 'apollo',
 	policies: ['hq_automation'],
-	every: '1h',
 	read: function* ({ cursor }, ctx) {
 		const unreadable = (error: Schema.SchemaError) =>
 			ctx.refuse('errors.apollo_unreadable', { values: { error: error.message } });

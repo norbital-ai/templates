@@ -6,6 +6,7 @@ import { integration } from '@norbital-ai/fuselage';
 export default integration('mas_rates', {
 	description: 'integrations.mas_rates.description',
 	driver: 'http',
+	every: '8h',
 	credential: { api_key: { kind: 'text' } },
 	http: {
 		base_url: 'https://eservices.mas.gov.sg/apimg-gw/server/',

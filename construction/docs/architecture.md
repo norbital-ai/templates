@@ -135,7 +135,7 @@ Tasks nest by `wbs_path`: `3.1.2` sits under `3.1`. They come from three places:
 | -------------------------------------------------- | ------------------------------ | ------------------------------------------------------------ |
 | Primavera P6 `.xer`, MS Project `.xml`, Excel, CSV | `tasks.schedule_file`          | Import; export as a spreadsheet                              |
 | Autodesk Construction Cloud schedule               | `tasks.autodesk_schedule`      | Reads every 30 minutes; sends back progress and actual dates |
-| Autodesk Construction Cloud sheets                 | `project_files.autodesk_files` | Reads every hour; sends back title changes                   |
+| Autodesk Construction Cloud sheets                 | `project_files.autodesk_files` | Reads every 30 minutes; sends back title changes             |
 
 A project takes part in the Autodesk syncs when its Autodesk project ID is filled in. **Programme & Tasks** shows the tasks as a timeline, table or board. Drag the timeline to a date, and its **BIM** button isolates the elements being built that day.
 

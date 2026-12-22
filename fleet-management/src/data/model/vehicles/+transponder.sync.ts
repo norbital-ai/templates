@@ -23,7 +23,6 @@ const HEARTBEAT_WRITE_MS = 15 * 60_000;
 export default sync('vehicles', 'transponder', {
 	with: 'gps_transponder',
 	policies: ['fleet_automation'],
-	every: '5min',
 	read: function* ({ cursor }, ctx) {
 		const pollPath = ctx.configuration.poll_path || '/api/positions';
 		const payload = yield* ctx.request({
