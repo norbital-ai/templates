@@ -89,7 +89,6 @@ const terms = [
 	'print_values',
 	'currency',
 	'tax_inclusive',
-	'valid_until',
 	'payment_terms',
 	'trade',
 	'payment_method',
@@ -262,7 +261,6 @@ export default model('orders', {
 			kind: 'bool',
 			default: false
 		},
-		valid_until: { kind: 'date', optional: true },
 		// Kingdee's settlement method (结算方式), written to the SO or PO
 		payment_terms: {
 			kind: 'ref',
@@ -382,7 +380,9 @@ export default model('orders', {
 				},
 				packaging: { fields: ['name'] }
 			},
-			transactions: { fields: 'all' }
+			transactions: { fields: 'all' },
+			// which orders hold none of Kingdee's amendments yet: the amendment read asks for those alone
+			amendments: { fields: ['version'] }
 		},
 		logistics: {
 			fields: logisticsOrder,

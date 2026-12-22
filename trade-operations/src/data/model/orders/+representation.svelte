@@ -36,6 +36,8 @@
 		EmptyState,
 		Tooltip,
 		Icon,
+		NestedTable,
+		type NestedTableColumn,
 		TimeRangeInput,
 		label,
 		create_values,
@@ -343,18 +345,23 @@
 		refunds: 'component.order_ledger_refunds'
 	} as const;
 	type LedgerRow = NonNullable<typeof financialLedger>['rows'][number];
+	type Settlement = LedgerRow['settledBy'][number];
+	const settlementColumns = $derived<readonly NestedTableColumn<Settlement>[]>([
+		{ key: 'date', label: ctx.t('component.order_ledger_date'), cell: settlementDate },
+		{ key: 'kind', label: ctx.t('component.order_ledger_type'), cell: settlementKind },
+		{ key: 'document', label: ctx.t('component.order_ledger_document'), cell: settlementDocument },
+		{
+			key: 'amount',
+			label: ctx.t('component.order_ledger_amount'),
+			align: 'end',
+			cell: settlementAmount
+		}
+	]);
 	const ledgerColumns = $derived<readonly Col<LedgerRow>[]>([
 		{ field: 'date', label: ctx.t('component.order_ledger_date'), kind: ledgerDateKind },
 		{ field: 'rowKind', label: ctx.t('component.order_ledger_type'), cell: ledgerTypeCell },
 		{ field: 'reference', label: ctx.t('component.order_ledger_document') },
-		...(financialLedger?.rows.some((row) => row.linkedInvoiceReference !== null)
-			? [
-					{
-						field: 'linkedInvoiceReference' as const,
-						label: ctx.t('component.order_ledger_applies_to')
-					}
-				]
-			: []),
+		{ field: 'state', label: ctx.t('component.order_ledger_state'), cell: ledgerStateCell },
 		{ field: 'dueOn', label: label(ctx, 'orders', 'due_on'), kind: ledgerDateKind },
 		{
 			field: 'amount',
@@ -697,13 +704,13 @@
 			read.pipe(
 				Effect.map((answer) => {
 					if (!stands()) return;
-					if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
+					if (form.notice?.text === 'component.order_defaults_unavailable') form.notice = null;
 					apply(answer);
 				})
 			),
 			() => {
 				if (stands())
-					form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+					form.notice = { tone: 'danger', text: 'component.order_defaults_unavailable' };
 			}
 		);
 	}
@@ -948,7 +955,6 @@
 	const impact = orderImpact(ctx, () => (weighed ? { order: id, written } : null));
 	/** The actions of the delivery picked on the Impact tab, in place of the order's own at the foot of the sheet. */
 	let coverBar = $state.raw<Snippet | null>(null);
-	let batchesShown = $state(false);
 	const fieldRow =
 		'[&>*]:min-w-0 [&>*]:grow [&>*]:basis-[clamp(9rem,calc(50%-0.5rem),12rem)] [&>[data-field-large]]:basis-full';
 	function runKingdeeStatus(action: 'void' | 'close') {
@@ -1110,12 +1116,6 @@
 	{@const kind = data.kind === 'foreign' ? 'foreign' : 'domestic'}
 	{@const isSalesOrder = form.get('direction') !== 'purchasing'}
 	{@const editable = canEditOrderField(form, 'trade') && changeable}
-	{@const currentHeaderDate = form.get('estimated_delivery_date')}
-	{@const staleHeaderDate =
-		form.mode === 'edit' &&
-		changeable &&
-		latestBatchDate !== null &&
-		currentHeaderDate !== latestBatchDate}
 	{#if kind === 'foreign'}
 		{@const fieldId = 'order-trade-shipment'}
 		{@const value = data['shipment'] ?? null}
@@ -1170,36 +1170,16 @@
 			{/if}
 		</FieldControl>
 	{/if}
-	<!-- a new order's is its latest batch's, and the batches ask for it -->
-	{#if view.mode !== 'create'}
-		<Stack gap="xs">
-			<Field
-				{ctx}
-				name="estimated_delivery_date"
-				label={ctx.t(
-					isSalesOrder
-						? 'orders.groups.estimated_delivery_date'
-						: 'orders.groups.estimated_arrival_date'
-				)}
-				readonly={!changeable}
-			/>
-			{#if staleHeaderDate && latestBatchDate}
-				<Inline align="center" gap="xs">
-					<span class="text-xs text-muted-foreground">
-						{ctx.t('orders.groups.sync_header_hint', { date: latestBatchDate })}
-					</span>
-					<Button
-						type="button"
-						variant="link"
-						class="h-auto p-0 text-xs"
-						onclick={() => form.set('estimated_delivery_date', latestBatchDate)}
-					>
-						{ctx.t('orders.groups.sync_header_action')}
-					</Button>
-				</Inline>
-			{/if}
-		</Stack>
-	{/if}
+	<Field
+		{ctx}
+		name="estimated_delivery_date"
+		label={ctx.t(
+			isSalesOrder
+				? 'orders.groups.estimated_delivery_date'
+				: 'orders.groups.estimated_arrival_date'
+		)}
+		readonly={!changeable}
+	/>
 {/snippet}
 {#snippet orderPrintDetails(form: FormState)}
 	{@const printEditable = canEditOrderField(form, 'print_values')}
@@ -1510,7 +1490,6 @@
 		floors={commercial && Boolean(ctx.catalog?.pricing_floors)}
 		stock={!draft}
 		line_count={view.mode === 'create' ? 0 : (view.record.line_count ?? 0)}
-		on_read={() => (batchesShown = true)}
 		on_written={(next) => (written = next)}
 		on_latest_date={(date) => {
 			latestBatchDate = date;
@@ -1573,27 +1552,49 @@
 				/>
 			{/snippet}
 		</Table>{/if}{/snippet}
-{#snippet ledgerTypeCell({ row }: { field: string; row: LedgerRow })}
-	{@const variant =
-		row.status === 'void'
-			? ('destructive' as const)
-			: row.status === 'draft'
-				? ('outline' as const)
-				: row.rowKind === 'credit_note' || row.rowKind === 'refund'
-					? ('warning' as const)
-					: row.rowKind === 'offset'
-						? ('info' as const)
-						: row.rowKind === 'receipt' || row.rowKind === 'payment'
-							? ('success' as const)
-							: ('outline' as const)}
-	{@const typeLabel = ctx.t(`component.order_ledger_kind_${row.rowKind}`)}
-	<Badge {variant}>
-		{row.status === 'void'
-			? `${typeLabel} · ${ctx.t('component.order_ledger_void_suffix')}`
-			: row.status === 'draft'
-				? `${typeLabel} · ${ctx.t('models.transactions.fields.status.draft')}`
-				: typeLabel}
+{#snippet ledgerKind(kind: LedgerRow['rowKind'])}
+	<Badge
+		variant={kind === 'credit_note' || kind === 'refund'
+			? 'warning'
+			: kind === 'offset'
+				? 'info'
+				: 'outline'}
+	>
+		{ctx.t(`component.order_ledger_kind_${kind}`)}
 	</Badge>
+{/snippet}
+{#snippet ledgerTypeCell({ row }: { field: string; row: LedgerRow })}
+	{@render ledgerKind(row.rowKind)}
+{/snippet}
+{#snippet ledgerStateCell({ row }: { field: string; row: LedgerRow })}
+	<Badge
+		variant={row.state === 'settled'
+			? 'success'
+			: row.state === 'void'
+				? 'destructive'
+				: row.state === 'part' || row.state === 'unmatched'
+					? 'warning'
+					: 'outline'}
+	>
+		{ctx.t(`component.order_ledger_state_${row.state}`)}
+	</Badge>
+{/snippet}
+{#snippet settlementDate({ row }: { row: Settlement })}
+	{format({ kind: 'date' }, row.date, { locale: ctx.locale })}
+{/snippet}
+{#snippet settlementKind({ row }: { row: Settlement })}
+	{@render ledgerKind(row.rowKind)}
+{/snippet}
+{#snippet settlementDocument({ row }: { row: Settlement })}{row.reference}{/snippet}
+{#snippet settlementAmount({ row }: { row: Settlement })}
+	{format({ kind: 'money' }, row.amount, { locale: ctx.locale, currency: row.currency })}
+{/snippet}
+{#snippet settledByDetail(row: LedgerRow)}
+	<NestedTable
+		columns={settlementColumns}
+		rows={row.settledBy}
+		on_row_click={({ target }) => open_record(target.model, target.id)}
+	/>
 {/snippet}
 {#snippet billingTab()}{#if id}
 		{@const summary = financialLedger?.summary}
@@ -1640,6 +1641,9 @@
 				key="order_billing_ledger"
 				columns={ledgerColumns}
 				on_open={(row) => open_record(row.target.model, row.target.id)}
+				row_detail={settledByDetail}
+				has_row_detail={(row) => row.settledBy.length > 0}
+				collapsible_detail
 				toolbar={{ new: false }}
 			>
 				{#snippet empty()}
@@ -1762,7 +1766,6 @@
 				...(commercial
 					? [
 							'currency',
-							'valid_until',
 							'payment_terms',
 							'trade',
 							'payment_method',
@@ -1848,8 +1851,8 @@
 				: { id: view.record.id, record: view.record }}
 			derive={{
 				estimated_delivery_date: {
-					fn: () => latestBatchDate,
-					enabled: (f) => f.mode === 'create',
+					fn: () => latestBatchDate ?? undefined,
+					enabled: (f) => f.mode !== 'view' && changeable,
 					source: ctx.t('orders.derive.latest_batch')
 				}
 			}}
@@ -1864,42 +1867,93 @@
 						view.mode !== 'create' || (view.values.direction ?? preset.direction) != null}
 					<Section first name="order">
 						<!-- fields stretch to fill each row, whatever an order's type adds or hides -->
-						<Cluster gap="md" align="start" class={fieldRow}>
-							<!-- the page a new order is opened from fixes its direction (`open_record`) -->
-							{#if !fixedDirection}<Field {ctx} name="direction" />{/if}
-							<Field {ctx} name="party">
-								{#snippet editor(field)}{@render party(form, field)}{/snippet}
-							</Field>
-							<Field
-								{ctx}
-								name="owner"
-								readonly={isSalesOrder &&
-									!isAdmin &&
-									(ctx.policies.includes('sales') || ctx.policies.includes('manager'))}
-							>
-								{#snippet editor(field)}{@render salesOwner(form, field)}{/snippet}
-							</Field>
-							<Field {ctx} name="ordered_on" />
-							{#if commercial}
-								{@render deliveryDateField(form)}
-								<Field {ctx} name="warehouse">
-									{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
+						<Stack gap="md">
+							<Cluster gap="md" align="start" class={fieldRow}>
+								<!-- the page a new order is opened from fixes its direction (`open_record`) -->
+								{#if !fixedDirection}<Field {ctx} name="direction" />{/if}
+								<Field {ctx} name="party">
+									{#snippet editor(field)}{@render party(form, field)}{/snippet}
 								</Field>
-								<Field {ctx} name="currency" />
 								<Field
 									{ctx}
-									name="payment_terms"
-									{...view.mode === 'create'
-										? { label: ctx.t('component.order_terms_required') }
-										: {}}
+									name="owner"
+									readonly={isSalesOrder &&
+										!isAdmin &&
+										(ctx.policies.includes('sales') || ctx.policies.includes('manager'))}
 								>
-									{#snippet editor(field)}{@render paymentTerms(form, field)}{/snippet}
+									{#snippet editor(field)}{@render salesOwner(form, field)}{/snippet}
 								</Field>
-								<Field {ctx} name="tax_inclusive" />
-							{:else}
-								<Field {ctx} name="warehouse" />
+								<Field {ctx} name="ordered_on" />
+								{#if commercial}
+									{@render deliveryDateField(form)}
+									<Field {ctx} name="warehouse">
+										{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
+									</Field>
+									<Field {ctx} name="currency" />
+									<Field
+										{ctx}
+										name="payment_terms"
+										{...view.mode === 'create'
+											? { label: ctx.t('component.order_terms_required') }
+											: {}}
+									>
+										{#snippet editor(field)}{@render paymentTerms(form, field)}{/snippet}
+									</Field>
+									<Field {ctx} name="tax_inclusive" />
+								{:else}
+									<Field {ctx} name="warehouse" />
+								{/if}
+							</Cluster>
+							{#if commercial}
+								<hr class="border-border" />
+								<Cluster gap="md" align="start" class={fieldRow}>
+									<!-- a new order's type was chosen before the form, and its heading changes it -->
+									{#if view.mode !== 'create'}{@render orderTypeField(form)}{/if}
+									{#if isSalesOrder}
+										<Field {ctx} name="customer_po_no" />
+									{/if}
+									<Field {ctx} name="buyer_contact">
+										{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
+									</Field>
+									<Field {ctx} name="logistics_handler">
+										{#snippet editor(field)}{@render logisticsPicker(form, field)}{/snippet}
+									</Field>
+									<Field {ctx} name="payment_method" />
+									{#if tradeKind === 'foreign'}
+										{#each Object.entries(orderTrade.arms.foreign).filter(([n]) => n !== 'shipment') as [name, descriptor] (name)}
+											{@const fieldId = `order-trade-${name}`}
+											{@const value = tradeData[name] ?? null}
+											{@const change = (next: Value) =>
+												form.set('trade', { ...tradeValue(form.get('trade')), [name]: next })}
+											{@const wideSub = name === 'other_terms'}
+											<FieldControl
+												id={fieldId}
+												label={tradeFieldLabel(name)}
+												readonly={!tradeEditable}
+												wide={wideSub}
+												class={wideSub ? 'col-span-full' : undefined}
+												data-field={`trade-${name}`}
+											>
+												{#if !tradeEditable}<Show {ctx} kind={descriptor} {value} readonly />
+												{:else}<Editor
+														{ctx}
+														kind={descriptor}
+														{name}
+														id={fieldId}
+														{value}
+														on_change={change}
+														disabled={form.pending}
+													/>{/if}
+											</FieldControl>
+										{/each}
+									{/if}
+									<Field {ctx} name="delivery_address" wide />
+									<Field {ctx} name="contract_remarks" wide />
+									<Field {ctx} name="ai_remarks" wide />
+								</Cluster>
+								{@render orderPrintDetails(form)}
 							{/if}
-						</Cluster>
+						</Stack>
 					</Section>
 					<OrderLineBook
 						{ctx}
@@ -1937,67 +1991,6 @@
 							</Section>
 						{/snippet}
 					</OrderLineBook>
-					{#if commercial && batchesShown}
-						<!-- what only the contract needs: a foreign order's own terms are typed, so they show from the start. It
-					     waits for the lines above, which decide where it stands -->
-						<Section
-							name={`contract_${tradeKind}`}
-							icon="lucide:file-text"
-							title={ctx.t('section.order_contract')}
-							default_open={tradeKind === 'foreign'}
-							summary={ctx.t('section.order_contract_summary')}
-						>
-							<Stack gap="md">
-								<Cluster gap="md" align="start" class={fieldRow}>
-									<!-- a new order's type was chosen before the form, and its heading changes it -->
-									{#if view.mode !== 'create'}{@render orderTypeField(form)}{/if}
-									{#if isSalesOrder}
-										<Field {ctx} name="customer_po_no" />
-									{/if}
-									<Field {ctx} name="buyer_contact">
-										{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
-									</Field>
-									<Field {ctx} name="logistics_handler">
-										{#snippet editor(field)}{@render logisticsPicker(form, field)}{/snippet}
-									</Field>
-									<Field {ctx} name="payment_method" />
-									<Field {ctx} name="valid_until" />
-									{#if tradeKind === 'foreign'}
-										{#each Object.entries(orderTrade.arms.foreign).filter(([n]) => n !== 'shipment') as [name, descriptor] (name)}
-											{@const fieldId = `order-trade-${name}`}
-											{@const value = tradeData[name] ?? null}
-											{@const change = (next: Value) =>
-												form.set('trade', { ...tradeValue(form.get('trade')), [name]: next })}
-											{@const wideSub = name === 'other_terms'}
-											<FieldControl
-												id={fieldId}
-												label={tradeFieldLabel(name)}
-												readonly={!tradeEditable}
-												wide={wideSub}
-												class={wideSub ? 'col-span-full' : undefined}
-												data-field={`trade-${name}`}
-											>
-												{#if !tradeEditable}<Show {ctx} kind={descriptor} {value} readonly />
-												{:else}<Editor
-														{ctx}
-														kind={descriptor}
-														{name}
-														id={fieldId}
-														{value}
-														on_change={change}
-														disabled={form.pending}
-													/>{/if}
-											</FieldControl>
-										{/each}
-									{/if}
-									<Field {ctx} name="delivery_address" wide />
-									<Field {ctx} name="contract_remarks" wide />
-									<Field {ctx} name="ai_remarks" wide />
-								</Cluster>
-								{@render orderPrintDetails(form)}
-							</Stack>
-						</Section>
-					{/if}
 				{/snippet}
 				{#if view.mode === 'create' && isSalesOrder && ctx.catalog?.stock_snapshots}
 					<Tabs

@@ -15,7 +15,6 @@ const orderHeader = [
 	'Order date',
 	'Currency',
 	'Tax inclusive',
-	'Valid until',
 	'Payment terms',
 	'Shipping terms',
 	'Place of loading',

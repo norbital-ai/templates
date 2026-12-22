@@ -515,8 +515,7 @@ const Attention = Schema.Struct({
 	failing: Schema.optionalKey(Schema.Record(Schema.String, Schema.String))
 });
 const reasons: Readonly<Record<string, PlainMessageKey>> = {
-	windowLag: 'notifications.source_health.window_lag',
-	lockOff: 'notifications.source_health.lock_off'
+	windowLag: 'notifications.source_health.window_lag'
 };
 /** What a ledger's reads ask of the administrators: a read that fell behind, or records Kingdee holds back. */
 export const attentionNotices = (

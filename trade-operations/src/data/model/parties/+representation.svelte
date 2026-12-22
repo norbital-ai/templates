@@ -140,7 +140,8 @@
 					label: ctx.t('models.credit_releases.fields.approval_status'),
 					cell: approvalCell
 				},
-				...(commercial ? (['bill_amount', 'over_limit', 'overdue_days'] as const) : []),
+				'block_reasons',
+				...(commercial ? (['bill_amount'] as const) : []),
 				'route',
 				'observed_at'
 			]}

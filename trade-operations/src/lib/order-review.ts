@@ -168,11 +168,10 @@ export const review = Effect.fnUntraced(function* (
 	});
 	return ctx.approve({ steps: [step(first), ...rest.map(step)] });
 });
-/** What a person may write on a credit release: its approval, and what is asked for with it. */
+/** What a person may write on a credit release: its approval, and what is asked for with it. What a raise comes to is worked out. */
 export const releaseFields = [
 	'approval_status',
 	'route',
-	'proposed_limit',
 	'reason',
 	'ageing_note',
 	'audit_asked_at'

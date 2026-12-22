@@ -1,275 +1,313 @@
-import { BigDecimal, Effect, Option, Schema } from 'effect';
+// Lets one delivery order through that Kingdee holds for credit: its customer's limit is raised where that was agreed,
+// and the DO is audited, in one transaction. The audit is as Kingdee's own program does it, read off 39,000 audited DOs:
+// the DO is marked, the stock of each lot goes down, what its order line has shipped goes up, the order closes once
+// nothing of it is left to ship, and the audit is logged. Asked again for a DO already audited, it changes nothing.
+import { Effect, Schema } from 'effect';
+import { msg } from '@norbital-ai/fuselage';
 import { FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
-import { fixedDecimal } from '../../lib/purchase-listing.js';
+import type { AgreedRaise } from '../../lib/credit-release.js';
 import {
+	kingdeeCreditPolicy,
 	kingdeeCreditPolicyOf,
 	kingdeeOrgCreditPolicy,
-	kingdeeWriteTarget
+	kingdeeWriteTarget,
+	type KingdeeCreditPolicy
 } from './configuration.js';
-import { orgCreditLimit, orgCreditManaged } from './credit-sql.js';
+import { creditSettings } from './credit-source.js';
+import {
+	creditAmounts,
+	deliveryContents,
+	deliveryTotal,
+	deliveryWaits,
+	orgCreditLimit,
+	orgCreditManaged,
+	populateExposureSql
+} from './credit-sql.js';
 import { sourceInteger } from './order-batch.js';
 import {
 	columns,
 	query,
 	SourceRowInvalid,
 	SourceUnavailable,
-	type DatabaseContext,
-	type SqlRow
+	type DatabaseContext
 } from './polling.js';
 import { requireWriteAccount } from './sql.js';
 
-const creditObjectGuardSql = `IF OBJECT_ID('dbo.ICCreditObject','U') IS NULL
-BEGIN
- SELECT 'denied' AS status, 'dbo.ICCreditObject table is unavailable' AS detail, '' AS customer_id, '' AS credit_limit, '0' AS credit_days;
- RETURN;
-END;
-IF HAS_PERMS_BY_NAME('dbo.ICCreditObject','OBJECT','SELECT')<>1
- OR HAS_PERMS_BY_NAME('dbo.ICCreditObject','OBJECT','INSERT')<>1
- OR HAS_PERMS_BY_NAME('dbo.ICCreditObject','OBJECT','UPDATE')<>1
-BEGIN
- SELECT 'denied' AS status, 'Msg 229: SELECT/INSERT/UPDATE permission was denied on dbo.ICCreditObject' AS detail, '' AS customer_id, '' AS credit_limit, '0' AS credit_days;
- RETURN;
-END;
-IF @sync_org='1' AND HAS_PERMS_BY_NAME('dbo.t_Organization','OBJECT','UPDATE')<>1
-BEGIN
- SELECT 'denied' AS status, 'Msg 229: UPDATE permission was denied on dbo.t_Organization' AS detail, '' AS customer_id, '' AS credit_limit, '0' AS credit_days;
- RETURN;
-END;`;
-
-const creditCustomerLookupSql = `DECLARE @currency_id int;
-SELECT TOP (1) @currency_id = FCurrencyID FROM dbo.t_Currency WHERE FDeleted=0 AND FNumber IN ('CNY','RMB') ORDER BY FCurrencyID;
-IF @currency_id IS NULL SET @currency_id = 1;
-IF NOT EXISTS (SELECT 1 FROM dbo.t_Organization WHERE FItemID=@cust AND FDeleted=0)
- BEGIN RAISERROR('Kingdee customer does not exist or is deleted',16,1); RETURN; END;`;
-
-/** Starts a write from the customer card's limit, which Kingdee enforces and its users edit. */
-const adoptOrgCreditLimitSql = `IF @sync_org='1'
- UPDATE c SET FAmount=CONVERT(decimal(28,4),o.card_limit)
- FROM dbo.ICCreditObject c
- JOIN (SELECT o.FItemID,${orgCreditLimit} AS card_limit FROM dbo.t_Organization o WHERE o.FItemID=@cust AND ${orgCreditManaged}) o ON o.FItemID=c.FItemID
- WHERE o.card_limit NOT LIKE '%[^0-9.]%' AND o.card_limit NOT LIKE '%.%.%' AND o.card_limit LIKE '%[0-9]%';`;
-
-const syncOrgCreditLimitSql = (guardExpr: string) => `IF @sync_org = '1' AND (${guardExpr})
- UPDATE o SET FCreditLimit = CONVERT(varchar(100), CONVERT(decimal(28,2), c.FAmount)), FIsCreditMgr = 1
- FROM dbo.t_Organization o
- JOIN dbo.ICCreditObject c ON c.FItemID=o.FItemID AND c.FCreditClass=0
- WHERE o.FItemID=@cust AND o.FDeleted=0 AND c.FAmount IS NOT NULL;`;
-
-const selectCreditObjectSql = `SELECT TOP (1) 'ok' AS status, '' AS detail, CONVERT(varchar(20),@cust) AS customer_id, CONVERT(varchar(100),FAmount) AS credit_limit, CONVERT(varchar(20),ISNULL(FCreditDays,0)) AS credit_days FROM dbo.ICCreditObject WHERE FCreditClass=0 AND FItemID=@cust`;
-
-/** Read-only check run by integration `test()` when `directWriteCreditLimit` is enabled: an approved release audits its DO too. */
-export const testCreditLimitWriteSql = `${requireWriteAccount}
-${creditObjectGuardSql}
-IF HAS_PERMS_BY_NAME('dbo.ICStockBill','OBJECT','UPDATE')<>1
- OR HAS_PERMS_BY_NAME('dbo.ICInventory','OBJECT','UPDATE')<>1
- OR HAS_PERMS_BY_NAME('dbo.SEOrderEntry','OBJECT','UPDATE')<>1
- OR HAS_PERMS_BY_NAME('dbo.SEOrder','OBJECT','UPDATE')<>1
- OR HAS_PERMS_BY_NAME('dbo.t_Log','OBJECT','INSERT')<>1
-BEGIN
- SELECT 'denied' AS status, 'Msg 229: auditing a delivery order needs UPDATE on dbo.ICStockBill, dbo.ICInventory, dbo.SEOrderEntry and dbo.SEOrder, and INSERT on dbo.t_Log' AS detail, '' AS customer_id, '' AS credit_limit, '0' AS credit_days;
- RETURN;
-END;
-SELECT 'ok' AS status, '' AS detail, '' AS customer_id, '0' AS credit_limit, '0' AS credit_days; /* kingdee-credit-limit-write-test */`;
-
-/**
- * Upserts a customer's CNY credit limit and/or credit days in `dbo.ICCreditObject`, and surfaces missing
- * `SELECT, INSERT, UPDATE` grants cleanly before running DML.
- */
-export const writeCreditLimitSql = `SET XACT_ABORT ON;
-SET LOCK_TIMEOUT 5000;
-${requireWriteAccount}
-${creditObjectGuardSql}
-DECLARE @cust int = CAST(@party AS int);
-DECLARE @amt decimal(28,4) = CASE WHEN @amount = '' THEN NULL ELSE CAST(@amount AS decimal(28,4)) END;
-DECLARE @days int = CASE WHEN @credit_days = '' THEN NULL ELSE CAST(@credit_days AS int) END;
-${creditCustomerLookupSql}
-${adoptOrgCreditLimitSql}
-IF EXISTS (SELECT 1 FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FCreditClass=0 AND FItemID=@cust)
- UPDATE dbo.ICCreditObject
-  SET FAmount = CASE WHEN @amt IS NOT NULL AND (@raise_only <> '1' OR FAmount < @amt) THEN @amt ELSE FAmount END,
-      FCreditDays = CASE WHEN @days IS NOT NULL AND (@raise_only <> '1' OR ISNULL(FCreditDays,0) < @days) THEN @days ELSE FCreditDays END,
-      FDayControl = CASE WHEN CASE WHEN @days IS NOT NULL AND (@raise_only <> '1' OR ISNULL(FCreditDays,0) < @days) THEN @days ELSE ISNULL(FCreditDays,0) END > 0 THEN 1 ELSE 0 END
-  WHERE FCreditClass=0 AND FItemID=@cust;
-ELSE
- INSERT INTO dbo.ICCreditObject (FItemID, FCreditClass, FCreditLevel, FCurrencyID, FAmount, FQty, FDayControl, FCreditDays)
- VALUES (@cust, 0, '', @currency_id, COALESCE(@amt, 0), 0, CASE WHEN COALESCE(@days, 0) > 0 THEN 1 ELSE 0 END, COALESCE(@days, 0));
-${syncOrgCreditLimitSql('@amt IS NOT NULL')}
-${selectCreditObjectSql}; /* kingdee-credit-limit-write */`;
-
-const CreditWriteConfig = Schema.Struct({
-	baseCurrency: Schema.String,
-	directWriteCreditLimit: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-	creditPolicy: Schema.optionalKey(Schema.NullOr(Schema.String))
-});
-
-type WriteCreditLimitInput = {
-	readonly partyCode: string;
-	readonly limit?: string | null;
-	readonly creditDays?: number | null;
-	/** Monotonic guard: only raise when current Kingdee limit/days is below the requested target (safe under out-of-order replays). */
-	readonly raiseOnly?: boolean;
+const outcomes = [
+	'audited',
+	'already_audited',
+	'denied',
+	'gone',
+	'void',
+	'changed',
+	'return',
+	'closed_period',
+	'no_stock',
+	'kept_for_others',
+	'no_user',
+	'no_limit',
+	'limit_lowered',
+	'more_needed'
+] as const;
+type Refusal = Exclude<(typeof outcomes)[number], 'audited' | 'already_audited'>;
+/** Why Kingdee was left as it is, for the logs and whoever reads them; `errors.credit_write.*` says it to a person. */
+const refusals: Readonly<Record<Refusal, string>> = {
+	denied: 'The Kingdee login may not write credit limits or audit delivery orders.',
+	gone: 'Kingdee no longer holds this delivery order.',
+	void: 'The delivery order is void in Kingdee.',
+	changed:
+		'The delivery order was changed in Kingdee after it was approved. Ask for approval again.',
+	return: 'A return is not audited from here.',
+	closed_period: 'The delivery order is dated in a month that is closed in Kingdee.',
+	no_stock: 'Kingdee does not have the stock of every lot on the delivery order.',
+	kept_for_others: 'Stock on the delivery order is reserved in Kingdee for another order.',
+	no_user: 'The Kingdee user who audits is not set up on the connection.',
+	no_limit: 'The customer’s credit limit in Kingdee is not an amount.',
+	limit_lowered:
+		'The customer’s credit limit was lowered in Kingdee after the approval. Ask for approval again.',
+	more_needed:
+		'The customer now needs a higher credit limit than was approved. Ask for approval again.'
 };
 
-const invalid = (message: string) => new FacilityFailure({ kind: 'invalid', message });
+/** Each table a release writes, and the right it takes. The limit is kept on the customer's card, or in the credit table. */
+const grants = (policy: KingdeeCreditPolicy) =>
+	[
+		...(policy === kingdeeOrgCreditPolicy ? ([['t_Organization', 'UPDATE']] as const) : []),
+		['ICCreditObject', 'SELECT'],
+		['ICCreditObject', 'UPDATE'],
+		['ICStockBill', 'UPDATE'],
+		['ICInventory', 'UPDATE'],
+		['SEOrderEntry', 'UPDATE'],
+		['SEOrder', 'UPDATE'],
+		['t_Log', 'INSERT']
+	] as const;
+const missingGrant = (policy: KingdeeCreditPolicy) =>
+	grants(policy)
+		.map(([table, right]) => `ISNULL(HAS_PERMS_BY_NAME('dbo.${table}','OBJECT','${right}'),0)<>1`)
+		.join(' OR ');
 
-const syncOrgOf = (creditPolicy: string | null | undefined) =>
-	kingdeeCreditPolicyOf(creditPolicy) === kingdeeOrgCreditPolicy ? '1' : '0';
+const say = (outcome: (typeof outcomes)[number]) =>
+	`BEGIN SELECT '${outcome}' AS outcome; RETURN; END;`;
+const lot = (stock: string, need: string) =>
+	`${stock}.FItemID=${need}.item AND ${stock}.FStockID=${need}.stock AND ${stock}.FStockPlaceID=${need}.place AND ${stock}.FBatchNo=${need}.batch AND ${stock}.FAuxPropID=${need}.prop AND ISNULL(${stock}.FMTONo,'')=${need}.mto`;
 
-const resolveCreditWriteAccount = Effect.fnUntraced(function* (configuration: unknown) {
-	const config = yield* Schema.decodeUnknownEffect(CreditWriteConfig)(configuration).pipe(
-		Effect.mapError((cause) => invalid(String(cause)))
-	);
-	if (config.directWriteCreditLimit !== true) return null;
-	const target = kingdeeWriteTarget(configuration);
-	if (target === null || config.baseCurrency !== 'CNY')
-		return yield* invalid(
-			'Direct Kingdee credit limit writes require CNY baseCurrency and a verified writeAccount pin.'
-		);
-	return {
-		account: target.account,
-		syncOrg: syncOrgOf(config.creditPolicy)
-	};
-});
+const typedLimit = {
+	[kingdeeOrgCreditPolicy]: `SELECT @typed=${orgCreditLimit} FROM dbo.t_Organization o WHERE o.FItemID=@customer AND ${orgCreditManaged};`,
+	[kingdeeCreditPolicy]: `SELECT @typed=CONVERT(varchar(100),FAmount) FROM dbo.ICCreditObject WITH (UPDLOCK,HOLDLOCK) WHERE FItemID=@customer AND ISNULL(FCreditClass,0)=0;`
+} as const satisfies Record<KingdeeCreditPolicy, string>;
 
-const creditGrants =
-	'Ask DBA to run: GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject TO <write_login>; GRANT UPDATE ON dbo.t_Organization TO <write_login>;';
+/**
+ * The limit is worked out here and now, while the customer is locked: what the customer owes, and every approved DO of
+ * theirs still to be audited as it was approved. It is raised to that, never lowered, and only as far as an approver
+ * agreed. `raiseAgreed` in `lib/credit-release.ts` is the same rule. All that can refuse comes before the first write.
+ */
+const releaseSql = (policy: KingdeeCreditPolicy) => `/* kingdee-credit-write */
+SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 5000;
+${requireWriteAccount}
+IF ${missingGrant(policy)} ${say('denied')}
+DECLARE @id int=CONVERT(int,@fid),@customer int=CONVERT(int,@party),@user int=CONVERT(int,@auditor),@locked int,@number nvarchar(255),@checker int,@void int,@sign int,@on datetime,@contents varchar(64),@at_save bit,@opens datetime,
+ @typed varchar(100),@limit decimal(28,4),@owed decimal(28,2),@needed decimal(28,2),@raise decimal(28,2);
+-- one release of a customer at a time: the next one sees the limit and the audits this one leaves
+SELECT @locked=FItemID FROM dbo.t_Organization WITH (UPDLOCK,HOLDLOCK) WHERE FItemID=@customer;
+SELECT @number=b.FBillNo,@checker=ISNULL(b.FCheckerID,0),@void=b.FCancellation,@sign=b.FROB,@on=b.FDate,@at_save=ISNULL(b.FUpStockWhenSave,0),
+ @contents=${deliveryContents}
+FROM dbo.ICStockBill b WITH (UPDLOCK,HOLDLOCK) WHERE b.FInterID=@id AND b.FTranType=21;
+IF @number IS NULL ${say('gone')}
+IF @void<>0 ${say('void')}
+IF @checker>0 ${say('already_audited')}
+IF @contents<>@seen ${say('changed')}
+IF @sign<>1 ${say('return')}
+IF NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=@user) ${say('no_user')}
+SELECT @opens=CONVERT(datetime,MAX(CASE WHEN FKey='CurrentYear' THEN CONVERT(varchar(4),FValue) END)+RIGHT('0'+MAX(CASE WHEN FKey='CurrentPeriod' THEN CONVERT(varchar(2),FValue) END),2)+'01',112)
+FROM dbo.t_SystemProfile WHERE FCategory='IC' AND FKey IN ('CurrentYear','CurrentPeriod');
+IF @opens IS NULL OR @on<@opens ${say('closed_period')}
+DECLARE @need TABLE (item int,stock int,place int,batch nvarchar(255),prop int,mto nvarchar(100),quantity decimal(28,10),second decimal(28,10));
+INSERT INTO @need SELECT FItemID,FDCStockID,ISNULL(FDCSPID,0),ISNULL(FBatchNo,''),ISNULL(FAuxPropID,0),ISNULL(FMTONo,''),SUM(FQty),SUM(ISNULL(FSecQty,0))
+FROM dbo.ICStockBillEntry WHERE FInterID=@id GROUP BY FItemID,FDCStockID,ISNULL(FDCSPID,0),ISNULL(FBatchNo,''),ISNULL(FAuxPropID,0),ISNULL(FMTONo,'');
+-- a DO saved under the other stock setting moved its stock then
+IF @at_save=0 BEGIN
+ IF EXISTS(SELECT 1 FROM @need n LEFT JOIN dbo.ICInventory i WITH (UPDLOCK,HOLDLOCK) ON ${lot('i', 'n')} WHERE ISNULL(i.FQty,0)<n.quantity) ${say('no_stock')}
+ IF EXISTS(SELECT 1 FROM (SELECT item,stock,SUM(quantity) AS quantity FROM @need GROUP BY item,stock) n
+  CROSS APPLY (SELECT ISNULL(SUM(FQty),0) AS held FROM dbo.ICInventory WHERE FItemID=n.item AND FStockID=n.stock) i
+  CROSS APPLY (SELECT ISNULL(SUM(k.FQty),0) AS kept FROM dbo.t_LockStock k WHERE k.FItemID=n.item AND k.FStockID=n.stock
+   AND NOT EXISTS(SELECT 1 FROM dbo.ICStockBillEntry e WHERE e.FInterID=@id AND e.FSourceTranType=k.FTranType AND e.FSourceInterId=k.FInterID)) l
+  WHERE i.held-n.quantity<l.kept) ${say('kept_for_others')}
+END;
+DECLARE @waiting TABLE (fid int PRIMARY KEY,contents varchar(64) NOT NULL,raise_from decimal(28,4) NULL,raise_to decimal(28,2) NULL);
+INSERT INTO @waiting SELECT n.value('@id','int'),n.value('@contents','varchar(64)'),n.value('@from','decimal(28,4)'),n.value('@to','decimal(28,2)')
+FROM @approved.nodes('/dos/do') AS w(n);
+-- a DO let through once leaves the limit alone, and a customer without credit control has none to raise
+IF EXISTS(SELECT 1 FROM @waiting WHERE fid=@id AND raise_to IS NOT NULL) ${typedLimit[policy]}
+IF @typed IS NOT NULL BEGIN
+ IF @typed LIKE '%[^0-9.]%' OR @typed LIKE '%.%.%' OR @typed NOT LIKE '%[0-9]%' ${say('no_limit')}
+ SET @limit=CONVERT(decimal(28,4),@typed);
+ SELECT @customer AS FItemID INTO #customer;
+ ${populateExposureSql('SELECT FItemID FROM #customer')}
+ SELECT @owed=ISNULL(SUM(f.sign*a.amount),0) FROM @exp x
+ CROSS APPLY (VALUES ${creditAmounts.map((name) => `('${name}',x.${name})`).join(',')}) a(name,amount)
+ JOIN (SELECT n.value('@name','varchar(40)') AS name,n.value('@sign','int') AS sign FROM @formula.nodes('/formula/item') AS i(n)) f ON f.name=a.name;
+ DELETE w FROM @waiting w WHERE NOT EXISTS(SELECT 1 FROM dbo.ICStockBill b WHERE b.FInterID=w.fid AND ${deliveryWaits} AND b.FSupplyID=@customer AND ${deliveryContents}=w.contents);
+ SELECT @needed=ISNULL(@owed,0)+ISNULL(SUM(d.total),0) FROM @waiting w JOIN dbo.ICStockBill b ON b.FInterID=w.fid CROSS APPLY (SELECT ${deliveryTotal} AS total) d;
+ IF @needed>@limit BEGIN
+  IF NOT EXISTS(SELECT 1 FROM @waiting WHERE raise_from<=@limit) ${say('limit_lowered')}
+  IF NOT EXISTS(SELECT 1 FROM @waiting WHERE raise_from<=@limit AND raise_to>=@needed) ${say('more_needed')}
+  SET @raise=@needed;
+ END;
+END;
+-- nothing is refused from here on
+IF @raise IS NOT NULL BEGIN
+ ${policy === kingdeeOrgCreditPolicy ? 'UPDATE dbo.t_Organization SET FCreditLimit=CONVERT(varchar(100),@raise) WHERE FItemID=@customer;' : ''}
+ UPDATE dbo.ICCreditObject SET FAmount=@raise WHERE FItemID=@customer AND ISNULL(FCreditClass,0)=0;
+END;
+IF @at_save=0 UPDATE i SET FQty=i.FQty-n.quantity,FSecQty=ISNULL(i.FSecQty,0)-n.second FROM dbo.ICInventory i JOIN @need n ON ${lot('i', 'n')};
+DECLARE @lines TABLE (so int,entry int,quantity decimal(28,10),aux decimal(28,10));
+INSERT INTO @lines SELECT FSourceInterId,FSourceEntryID,SUM(FQty),SUM(FAuxQty) FROM dbo.ICStockBillEntry
+WHERE FInterID=@id AND FSourceTranType=81 GROUP BY FSourceInterId,FSourceEntryID;
+UPDATE l SET FStockQty=ISNULL(l.FStockQty,0)+d.quantity,FAuxStockQty=ISNULL(l.FAuxStockQty,0)+d.aux FROM dbo.SEOrderEntry l JOIN @lines d ON d.so=l.FInterID AND d.entry=l.FEntryID;
+UPDATE l SET FMrpClosed=1 FROM dbo.SEOrderEntry l JOIN @lines d ON d.so=l.FInterID AND d.entry=l.FEntryID WHERE l.FStockQty>=l.FQty AND ISNULL(l.FMrpClosed,0)=0;
+UPDATE o SET FStatus=CASE WHEN left_open.n=0 THEN 3 ELSE 2 END,FClosed=CASE WHEN left_open.n=0 THEN 1 ELSE o.FClosed END FROM dbo.SEOrder o
+CROSS APPLY (SELECT COUNT(*) AS n FROM dbo.SEOrderEntry l WHERE l.FInterID=o.FInterID AND ISNULL(l.FMrpClosed,0)=0) left_open
+WHERE o.FInterID IN (SELECT so FROM @lines) AND o.FCancellation=0;
+UPDATE dbo.ICStockBill SET FStatus=1,FCheckerID=@user,FCheckDate=CONVERT(datetime,CONVERT(date,GETDATE())) WHERE FInterID=@id;
+INSERT INTO dbo.t_Log (FDate,FUserID,FFunctionID,FStatement,FDescription,FMachineName,FIPAddress) VALUES (GETDATE(),@user,'K030501',3,N'编号为'+@number+N'的单据审核成功！','Trade Operations','');
+SELECT 'audited' AS outcome;`;
 
-const decodeCreditDays = (raw: string) =>
-	Schema.decodeUnknownSync(Schema.Int)(Schema.decodeUnknownSync(Schema.NumberFromString)(raw));
-
-const parseCreditWriteRow = Effect.fnUntraced(function* (rows: readonly SqlRow[]) {
-	const row = rows[0];
-	if (!row) return yield* invalid('Kingdee did not return the updated ICCreditObject row.');
-	const header = yield* Effect.try({
-		try: () => {
-			const r = columns(row);
-			return { status: r.one('status', ['ok', 'denied']), detail: r.text('detail', 'Msg 229') };
-		},
-		catch: (cause) => invalid(cause instanceof Error ? cause.message : String(cause))
-	});
-	if (header.status === 'denied')
-		return yield* invalid(
-			`Kingdee SQL login lacks permission to write credit limits (${header.detail}). ${creditGrants}`
-		);
-	return yield* Effect.try({
-		try: () => {
-			const r = columns(row);
-			return {
-				customerId: r.text('customer_id'),
-				creditLimit: r.text('credit_limit'),
-				creditDays: decodeCreditDays(r.text('credit_days'))
-			};
-		},
-		catch: (cause) => invalid(cause instanceof Error ? cause.message : String(cause))
-	});
-});
-
-/** Verifies the configured SQL login may write credit limits, on the customer card too when `creditPolicy` reads it. */
+/** Proves, changing nothing, that the login may write what a release writes. */
 export const testCreditLimitWrite = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
 	account: string,
-	creditPolicy?: string | null
+	creditPolicy: string | null | undefined
 ) {
-	const rows = yield* query(ctx, {
+	const policy = kingdeeCreditPolicyOf(creditPolicy);
+	if (policy === null)
+		return yield* new SourceUnavailable({
+			reason: 'Direct credit limit writes require a supported KIS credit policy'
+		});
+	const [row] = yield* query(ctx, {
 		op: 'call',
 		procedure: { schema: 'sys', name: 'sp_executesql' },
 		max_rows: 1,
 		arguments: {
-			stmt: testCreditLimitWriteSql,
-			params: '@write_account nvarchar(73),@sync_org varchar(1)',
-			write_account: account,
-			sync_org: syncOrgOf(creditPolicy)
+			stmt: `/* kingdee-credit-write-test */ ${requireWriteAccount}
+SELECT CASE WHEN ${missingGrant(policy)} THEN 'denied' ELSE 'granted' END AS outcome;`,
+			params: '@write_account nvarchar(73)',
+			write_account: account
 		}
 	});
-	const row = rows[0];
-	if (!row)
-		return yield* new SourceUnavailable({
-			reason: 'Kingdee did not return a permission check for dbo.ICCreditObject'
-		});
-	const parsed = yield* Effect.try({
-		try: () => {
-			const r = columns(row);
-			return { status: r.one('status', ['ok', 'denied']), detail: r.text('detail', 'Msg 229') };
-		},
+	const outcome = yield* Effect.try({
+		try: () => columns(row ?? {}).one('outcome', ['granted', 'denied']),
 		catch: (cause) =>
 			new SourceUnavailable({ reason: cause instanceof Error ? cause.message : String(cause) })
 	});
-	if (parsed.status === 'denied')
+	if (outcome === 'denied')
 		return yield* new SourceUnavailable({
-			reason: `Credit releases need more permission in Kingdee (${parsed.detail}). ${creditGrants} GRANT UPDATE ON dbo.ICStockBill, dbo.ICInventory, dbo.SEOrderEntry, dbo.SEOrder TO <write_login>; GRANT INSERT ON dbo.t_Log TO <write_login>;`
+			reason: `${refusals.denied} Ask the database administrator to run: ${grants(policy)
+				.map(([table, right]) => `GRANT ${right} ON dbo.${table} TO <write_login>;`)
+				.join(' ')}`
 		});
 });
 
-/** Writes a raised or reduced credit limit (and/or credit days) directly to Kingdee `ICCreditObject` when opt-in enabled. */
-export const writeCustomerCreditLimit = Effect.fnUntraced(function* (
-	input: WriteCreditLimitInput,
-	ctx: DatabaseContext & { readonly configuration: unknown }
-) {
-	const target = yield* resolveCreditWriteAccount(ctx.configuration);
-	if (target === null || (input.limit == null && input.creditDays == null)) return null;
-	const party = yield* Effect.try({
-		try: () => sourceInteger(input.partyCode, 'FItemID'),
-		catch: (cause) => invalid(cause instanceof SourceRowInvalid ? cause.message : String(cause))
-	});
-	let amountText = '';
-	if (input.limit != null) {
-		const amount = BigDecimal.fromString(input.limit.trim());
-		if (Option.isNone(amount)) return yield* invalid(`Invalid credit limit: ${input.limit}`);
-		if (BigDecimal.isNegative(amount.value))
-			return yield* invalid('Kingdee credit limit must be nonnegative.');
-		amountText = fixedDecimal(amount.value, 2);
-	}
-	let daysText = '';
-	if (input.creditDays != null) {
-		if (!Number.isInteger(input.creditDays) || input.creditDays < 0 || input.creditDays > 3660)
-			return yield* invalid('Kingdee credit days must be an integer between 0 and 3660.');
-		daysText = String(input.creditDays);
-	}
-	const rows = yield* query(ctx, {
-		op: 'call',
-		procedure: { schema: 'sys', name: 'sp_executesql' },
-		transaction: 'serializable',
-		max_rows: 2,
-		arguments: {
-			stmt: writeCreditLimitSql,
-			params:
-				'@write_account nvarchar(73),@party varchar(20),@amount varchar(40),@credit_days varchar(20),@sync_org varchar(1),@raise_only varchar(1)',
-			write_account: target.account,
-			party,
-			amount: amountText,
-			credit_days: daysText,
-			sync_org: target.syncOrg,
-			raise_only: input.raiseOnly ? '1' : '0'
-		}
-	}).pipe(
-		Effect.mapError((cause) => {
-			// Preserve transient transport/network failures so Fuselage's outbox retries automatically on reconnect.
-			if (
-				cause._tag === 'Unavailable' ||
-				(cause._tag === 'FacilityFailure' &&
-					(cause.kind === 'upstream' || cause.kind === 'timeout' || cause.kind === 'rate_limited'))
-			)
-				return cause;
-			const text = cause instanceof Error ? cause.message : String(cause);
-			return invalid(
-				`Kingdee credit limit write failed (${text}). Verify writeAccount pin and SQL grants (GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject).`
-			);
+/** A DO approved as `contents`, and the raise agreed with it; none where it is let through once. */
+export type ApprovedDelivery = {
+	readonly fid: string;
+	readonly contents: string;
+	readonly raise: AgreedRaise | null;
+};
+const Connection = Schema.Struct({
+	approverId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	billerId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	baseCurrency: Schema.String,
+	creditPolicy: Schema.optionalKey(Schema.NullOr(Schema.String))
+});
+const invalid = (message: string) => new FacilityFailure({ kind: 'invalid', message });
+/** What cannot be sent as it stands is refused; a dropped link stays as it is, and the release is sent again. */
+const refusing = <A, R>(
+	effect: Effect.Effect<A, FacilityFailure | Unavailable | SourceRowInvalid | SourceUnavailable, R>
+) =>
+	effect.pipe(
+		Effect.catchTags({
+			SourceRowInvalid: ({ message }) => Effect.fail(invalid(message)),
+			SourceUnavailable: ({ reason }) => Effect.fail(invalid(reason))
 		})
 	);
-	return yield* parseCreditWriteRow(rows);
-});
 
-/** A credit write's answer for its record: one Kingdee refuses is that record's alone, and the others of its batch stand. */
-export const acknowledged = <I extends string, R>(
-	id: I,
-	$id: string,
-	write: Effect.Effect<unknown, FacilityFailure | Unavailable, R>
-) =>
-	write.pipe(
-		Effect.map((written) => (written === null ? null : { id, $id })),
-		Effect.catchTag('FacilityFailure', (cause) =>
-			cause.kind === 'invalid'
-				? Effect.succeed({ id, failed: { kind: cause.kind, message: cause.message } })
-				: Effect.fail(cause)
-		)
+/** Kingdee as this connection's releases are written to it. */
+export const creditWriter = Effect.fnUntraced(function* (
+	ctx: DatabaseContext & { readonly configuration: unknown }
+) {
+	const { configuration } = ctx;
+	const connection = Effect.gen(function* () {
+		const target = kingdeeWriteTarget(configuration);
+		const { approverId, billerId, baseCurrency, creditPolicy } = yield* Schema.decodeUnknownEffect(
+			Connection
+		)(configuration).pipe(Effect.mapError((cause) => invalid(String(cause))));
+		const policy = kingdeeCreditPolicyOf(creditPolicy);
+		if (target === null || policy === null || baseCurrency !== 'CNY')
+			return yield* invalid('This Kingdee connection is not set up to write credit releases.');
+		const auditor = approverId?.trim() || billerId?.trim();
+		if (!auditor) return yield* invalid(refusals.no_user);
+		return { account: target.account, policy, auditor };
+	});
+	/** The formula goes by the settings as they are now; one batch reads them once. */
+	const formula = yield* Effect.cached(
+		Effect.gen(function* () {
+			const { account, policy } = yield* connection;
+			const { settings } = yield* creditSettings(ctx, account, policy);
+			if (settings === null) return yield* invalid('Kingdee did not return its credit settings.');
+			return `<formula>${settings.plan
+				.map(({ key, sign }) => `<item name="${key}" sign="${sign}"/>`)
+				.join('')}</formula>`;
+		})
 	);
+	/** Lets `delivery` through; `approved` is every DO of its customer that is approved and not audited yet, it included. */
+	return Effect.fnUntraced(function* (
+		delivery: ApprovedDelivery & { readonly bill: string; readonly customer: string },
+		approved: readonly ApprovedDelivery[]
+	) {
+		const { account, policy, auditor } = yield* connection;
+		const arguments_ = {
+			stmt: releaseSql(policy),
+			params:
+				'@write_account nvarchar(73),@fid varchar(20),@party varchar(20),@seen varchar(64),@auditor varchar(20),@approved xml,@formula xml',
+			write_account: account,
+			...(yield* Effect.try({
+				try: () => ({
+					fid: sourceInteger(delivery.fid, 'FInterID'),
+					party: sourceInteger(delivery.customer, 'FSupplyID'),
+					seen: delivery.contents,
+					auditor: sourceInteger(auditor, 'approverId'),
+					approved: `<dos>${approved
+						.map(
+							({ fid, contents, raise }) =>
+								`<do id="${sourceInteger(fid, 'FInterID')}" contents="${contents}"${raise ? ` from="${raise.raise_from}" to="${raise.raise_to}"` : ''}/>`
+						)
+						.join('')}</dos>`
+				}),
+				catch: (cause) => invalid(cause instanceof SourceRowInvalid ? cause.message : String(cause))
+			})),
+			formula: delivery.raise === null ? '<formula/>' : yield* formula
+		};
+		const [row] = yield* query(ctx, {
+			op: 'call',
+			procedure: { schema: 'sys', name: 'sp_executesql' },
+			transaction: 'serializable',
+			max_rows: 1,
+			arguments: arguments_
+		});
+		const outcome = yield* Effect.try({
+			try: () => columns(row ?? {}).one('outcome', outcomes),
+			catch: (cause) => invalid(String(cause))
+		});
+		return outcome === 'audited' || outcome === 'already_audited'
+			? ({ _tag: 'audited' } as const)
+			: ({
+					_tag: 'refused',
+					failed: {
+						kind: 'invalid',
+						message: `${delivery.bill}: ${refusals[outcome]}`,
+						i18n: msg(`errors.credit_write.${outcome}`, { bill: delivery.bill })
+					}
+				} as const);
+	}, refusing);
+});

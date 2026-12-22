@@ -6,7 +6,6 @@ import { preserveSource } from '../../../integration/kingdee/reconciliation.js';
 export default sync('warehouses', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '10min',
 	read: function* ({ cursor, instance }, ctx) {
 		return fromSource(
 			yield* readSource(

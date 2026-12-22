@@ -14,7 +14,23 @@ export const xmlValues = (types: Readonly<Record<string, string>>) =>
 	Object.entries(types)
 		.map(([name, type]) => `item.value('(@${name})[1]','${type}')`)
 		.join(',');
-export const fail = (message: string) => `BEGIN RAISERROR('${message}',16,1); RETURN; END;`;
+/**
+ * Refusals the order writer tells apart: `locked`, Kingdee holds the order in a state that takes no such change;
+ * `diverged`, the order Kingdee holds is not the one sent. The driver passes on only the text of a raise, so the code
+ * goes in front of it.
+ */
+export type RefusalCode = 'locked' | 'diverged';
+export const fail = (message: string, code?: RefusalCode) =>
+	`BEGIN RAISERROR('${code === undefined ? '' : `[${code}] `}${message}',16,1); RETURN; END;`;
+/** The code a raise carries, and its text without it: `null` for one with no code. */
+export const refusalOf = (
+	raised: string
+): { readonly code: RefusalCode; readonly message: string } | null => {
+	const [mark, code] = /\[(locked|diverged)\] /.exec(raised) ?? [];
+	return mark !== undefined && (code === 'locked' || code === 'diverged')
+		? { code, message: raised.replace(mark, '') }
+		: null;
+};
 /** A race with another Kingdee writer: no RAISERROR (the driver reports those as refusals); the writer reads again and retries. */
 export const moved = `BEGIN SELECT 'moved' AS remote,@fingerprint AS hash; RETURN; END;`;
 export const sameText = (left: string, right: string) =>
@@ -204,7 +220,7 @@ IF EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.t_Ite
 IF EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND ${editableHeaderMatches}) AND (SELECT COUNT(*) FROM dbo.${entryTable} WHERE FBrNO=@branch AND FInterID=@remote)=(SELECT COUNT(*) FROM @lines) AND NOT EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${entryTable} actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND ${targetMatches})) BEGIN
  SELECT CONVERT(varchar(32),@remote) AS remote,@fingerprint AS hash; RETURN;
 END;
-IF EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND (actual.${q(partyCol)}<>expected.${q(partyCol)} OR actual.FCurrencyID<>expected.FCurrencyID)) AND (${linkedOrder(direction)}) ${fail('Kingdee cannot change party or currency after deliveries or invoices exist')}
+IF EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND (actual.${q(partyCol)}<>expected.${q(partyCol)} OR actual.FCurrencyID<>expected.FCurrencyID)) AND (${linkedOrder(direction)}) ${fail('Kingdee cannot change party or currency after deliveries or invoices exist', 'locked')}
 IF EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote AND ((actual.${q(partyCol)}<>expected.${q(partyCol)} AND NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${q(partyCol)} AND FDeleted=0)) OR (actual.FCurrencyID<>expected.FCurrencyID AND NOT EXISTS(SELECT 1 FROM dbo.t_Currency WHERE FCurrencyID=expected.FCurrencyID AND FDeleted=0)) OR (actual.FSettleID<>expected.FSettleID AND NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0)) OR (actual.FEmpID<>expected.FEmpID AND NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0)) OR (actual.FDeptID<>expected.FDeptID AND NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)))) ${fail('Source order master data is unavailable')}
 IF EXISTS(SELECT 1 FROM dbo.${entryTable} old JOIN @lines target ON target.FEntryID=old.FEntryID WHERE old.FBrNO=@branch AND old.FInterID=@remote AND target.FQty<>old.FQty AND (${qtyFloor})) ${fail('The quantity cannot be less than what Kingdee has shipped or has been told to ship.')}
 IF EXISTS(SELECT 1 FROM dbo.${entryTable} old WHERE old.FBrNO=@branch AND old.FInterID=@remote AND NOT EXISTS(SELECT 1 FROM @lines target WHERE target.FEntryID=old.FEntryID) AND (ISNULL(old.FStockQty,0)<>0 OR ${linkedLine(direction, 'old')})) ${fail('A line that has shipped or been invoiced in Kingdee cannot be removed.')}

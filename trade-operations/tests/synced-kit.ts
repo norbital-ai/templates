@@ -82,15 +82,15 @@ export const setKingdeeOrder = (
 	key: string,
 	status: 'draft' | 'issued' | 'void',
 	exchange_rate = '1',
-	owner_verified: boolean | null = true
+	owner_verified: boolean | null = true,
+	bill: { readonly fid: string; readonly version: string } = { fid: '9001', version: '000' }
 ) =>
 	t.syncs.write('orders.sync.kingdee', [
 		{
 			source_order_key: key,
 			kingdee: {
-				fid: '9001',
+				...bill,
 				reference: 'CONFIRMED',
-				version: '000',
 				status,
 				closed: false,
 				...(owner_verified === null ? {} : { owner_verified }),

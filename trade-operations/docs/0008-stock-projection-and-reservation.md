@@ -3,10 +3,9 @@
 How the workspace says whether each delivery will have its goods, and how a salesperson keeps goods for one. It serves
 two rules:
 
-1. **No overselling.** The same goods are never reserved twice, and a DO for another order cannot take them: the
-   workspace refuses the first, and Kingdee's own lock refuses the second where it is switched on (section 6). Where it
-   is off, such a DO is seen within 5 minutes. Every other shortage is seen with the orders it hits: before approval
-   when the change is made here, within 5 minutes when it is made in Kingdee.
+1. **No overselling.** The same goods are never reserved twice: the workspace refuses it. A DO audited in Kingdee that
+   takes them for another order is seen within 5 minutes (section 6). Every other shortage is seen with the orders it
+   hits: before approval when the change is made here, within 5 minutes when it is made in Kingdee.
 2. **Full flexibility.** Any order can be written and changed, and reserved goods can move between orders.
 
 Sections 1 to 5 are the rules, told on one example. Section 6 says what a reservation stops, here and in Kingdee.
@@ -36,10 +35,8 @@ what the workspace can stop and what it can only see:
    reservations              <-- read every 5 min  stock, by warehouse and lot
    the projection
 
-   A change made here is checked       A stock bill audited there is checked by
-   before it happens: ENFORCED.        Kingdee's own lock (section 6): ENFORCED
-                                       where that is switched on.
-                                       Anything else is seen after: WARNING.
+   A change made here is checked       What is done there is seen after,
+   before it happens: ENFORCED.        within 5 minutes: WARNING.
 ```
 
 **Kingdee's stock is the only count of goods.** Goods have come in when a receipt is audited, and they have left when a
@@ -47,13 +44,13 @@ DO is audited. Nothing else moves the count.
 
 A delivery gets one of three answers:
 
-|                              | **RESERVED**                                                                                                                  | **OK**                                         | **SHORT**                   |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------- |
-| What it means                | Goods in stock in its region are reserved for it                                                                              | The projection has goods for it on its date    | The projection has not      |
-| It leans on                  | Stock that is there now                                                                                                       | Stock, or a PO due in time                     | Nothing                     |
-| Can another order take them? | No. The workspace refuses a second reservation, and Kingdee's own lock, where switched on, a DO for another order (section 6) | Yes. A change approved later can make it SHORT | It has none                 |
-| Who decides that             | Its salesperson                                                                                                               | The approver of that change, who sees it first | —                           |
-| On the screens it reads      | Reserved                                                                                                                      | Enough stock, or Enough with PO 114            | Shortage 50 MT until 25 Jan |
+|                              | **RESERVED**                                                                                                        | **OK**                                         | **SHORT**                   |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------- |
+| What it means                | Goods in stock in its region are reserved for it                                                                    | The projection has goods for it on its date    | The projection has not      |
+| It leans on                  | Stock that is there now                                                                                             | Stock, or a PO due in time                     | Nothing                     |
+| Can another order take them? | Not here: the workspace refuses a second reservation. A DO in Kingdee can, and is seen within 5 minutes (section 6) | Yes. A change approved later can make it SHORT | It has none                 |
+| Who decides that             | Its salesperson                                                                                                     | The approver of that change, who sees it first | —                           |
+| On the screens it reads      | Reserved                                                                                                            | Enough stock, or Enough with PO 114            | Shortage 50 MT until 25 Jan |
 
 A product whose quantities cannot be read in one unit, or whose stock was never read, says **Cannot tell**.
 
@@ -91,15 +88,15 @@ more, which makes 90 wanted, and only 40 are there until PO 114 comes: P is shor
 
 **What goes in.** Everything is read from Kingdee, except the reservations, which the workspace keeps.
 
-| What                 | How it counts                                                                                                     |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Stock                | Kingdee's figure now                                                                                              |
-| A delivery of an SO  | What is still to ship, on its date, from today on                                                                 |
-| A PO row             | What is still to come, on its date, as it is written, from today on                                               |
-| A DO, a receipt      | Nothing until it is audited. From then it counts on the day it is dated, and less is still to ship or to come     |
-| A reservation        | Its goods are out of the projection for everyone else                                                             |
-| Waiting for approval | Counted as it stands, with a flag, from the moment it is saved. A rejection takes it back                         |
-| Not counted          | A cancelled delivery, and every SO or PO row whose date has passed or that has no date, with what it had reserved |
+| What                 | How it counts                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Stock                | Kingdee's figure now                                                                                                                  |
+| A delivery of an SO  | What is still to ship, on its date, from today on                                                                                     |
+| A PO row             | What is still to come, on its date, as it is written, from today on                                                                   |
+| A DO, a receipt      | Nothing until it is audited. From then it counts on the day it is dated, and less is still to ship or to come                         |
+| A reservation        | Its goods are out of the projection for everyone else                                                                                 |
+| Waiting for approval | Not counted: everyone goes on counting what is approved, with a flag. Its Impact tab alone counts it, for its writer and its approver |
+| Not counted          | A cancelled delivery, and every SO or PO row whose date has passed or that has no date, with what it had reserved                     |
 
 A sale counts whether it is linked to Kingdee or not; a purchase counts once it is in Kingdee. An order only Kingdee
 holds counts too (`source_stock_commitments`), and so does one archived here that Kingdee still holds open. A product's
@@ -258,8 +255,22 @@ beside the order. Its counter is the number of deliveries in it that are short, 
 is seen without opening it. The same view stands in every Reserve and Give dialog, and on the approval of a
 reservation.
 
-It is live from the first line typed, on a new order and on an edit. It is worked out from two things: what is committed
-now, and the order as it stands in the form (`src/lib/order-impact.ts`). Whenever either changes (another salesperson
+There are two worlds, and one calculation for both. **Everyone's** is what is approved. **The request's** is the same with
+the one order as it was asked for, and only whoever opens that order sees it:
+
+```text
+        EVERYONE'S                                 THE REQUEST'S (its Impact tab)
+        what is approved                           what is approved + this one request
+  +----------------------------+            +--------------------------------------+
+  | stock                100   |            | stock                          100   |
+  | N, due today         -10   |   ----->   | N, asked to go from 10 to 95   -95   |
+  | Available             90   |            | Available                        5   |
+  +----------------------------+            +--------------------------------------+
+        approved: the request's world becomes everyone's.  rejected: nobody else ever saw it.
+```
+
+It is live from the first line typed, on a new order and on an edit. It is worked out from two things: what is approved
+now, and the order as it stands in the form or in its request (`src/lib/order-impact.ts`). Whenever either changes (another salesperson
 saves, a manager approves, Kingdee's stock moves, or a quantity is typed), it is worked out again, with nobody
 refreshing. Nothing is stored, so there is nothing to bring up to date and no _As of_. What the form shows is what saving
 would show, as long as nobody else saves in between; and when somebody does, the form shows that too. Part 3 of the
@@ -328,17 +339,15 @@ or goods that today's deliveries need. POs never count. Only a sales order reser
   as every change does. It is checked against Available when it is saved (`checkReserve` in `src/lib/reservation.ts`).
   That goes by Kingdee's stock as it was last read: 5 minutes ago at most when all runs well, and refused when that is
   older than **Say that stock is out of date after** (Trade configuration → Reminders, 30 minutes to start with).
-  When two reach for the last goods at once, one gets them. While it waits it counts as it stands, so nobody
-  else can reserve those goods meanwhile. At the approval it must still fit Kingdee's stock and — when the approval
+  When two reach for the last goods at once, one gets them. A reservation that waits for approval keeps nobody else from
+  the goods: whichever is approved first has them. At the approval it must still fit Kingdee's stock and — when the approval
   raises what is reserved in that region — Available (`reservedGone`): if stock has left or new deliveries due today
-  leave Available negative, the approval is refused until the reservation is lowered or the stock holds it again. Once
-  approved it is written into Kingdee as a lock, where that is switched on (section 6).
+  leave Available negative, the approval is refused until the reservation is lowered or the stock holds it again.
 - **Release** lets go of all or part. Only the delivery's own salesperson can. It takes effect at once, with no
   approval, because it can make nobody short.
 - **Released at its date.** A reservation counts while its delivery is dated today or later. From the day after, it
   counts for nothing, and a new date does not bring it back. Nothing has to run at midnight for this: the projection and
-  Available leave it out, Kingdee's lock comes off at the next read of the order lines, and the 08:00 run of `warnings`
-  clears what is left of it on the line. The delivery leaves the projection the same day (section 2).
+  Available leave it out, and the 08:00 run of `warnings` clears what is left of it on the line. The delivery leaves the projection the same day (section 2).
 - **Give** moves all or part of a reservation to another delivery of the same product that ships from the same region
   and still wants goods. Only the salesperson who reserved the goods can start it, and it goes to a manager with the
   Impact tab. Nothing has to be Available, because the total that is reserved in the region stays the same.
@@ -396,104 +405,42 @@ P ships from the East and could reserve 10. Nothing can be reserved in the North
 today, still needs.
 
 **When goods leave.** A DO counts once it is audited. Kingdee's stock goes down in the region the goods left from, and
-the delivery's reservation goes down by the same amount, as Kingdee lowers its own lock. A line that is closed, or wants
+the delivery's reservation goes down by the same amount. A line that is closed, or wants
 less, keeps no more reserved than it still has to ship. A DO that is saved and not audited reserves nothing. It does not
 have to: in each region the goods that a delivery due today needs are left out of Available, so nobody else can reserve
 them while the DO waits for its audit.
 
 ## 6. What a reservation stops
 
-**Here it stops every other order. In Kingdee it stops a DO through Kingdee's own lock. That stop is in the Kingdee
-program, not in the database itself. Nothing is added to Kingdee's database: no table, no trigger, no setting.**
+**Here it stops every other order. In Kingdee it stops nothing: a DO that takes reserved goods is seen within 5 minutes.**
 
-**The workspace's half is one choice, and it starts off.** It is **Reserved stock** in the Kingdee connection's settings
-(`stockLocks`), and it stays at **Do not lock it** until the check of section 12 has passed on the account set. Until
-then the workspace writes no lock, and a DO that takes reserved goods is a WARNING: it is seen within 5 minutes.
-Everything this section says of locks holds from the day it is switched on.
-
-**Why the workspace alone is not enough.** Kingdee keeps one figure for each lot in each warehouse: what is in stock.
-_Reserved_ and _Available_ are figures of the workspace, so without help Kingdee takes any DO, and the workspace could
-only see it afterwards.
-
-**Kingdee's own lock.** Kingdee can lock stock for an SO row: so many KG of one lot in one warehouse. Its setting is
-`UseLockStock` (`t_SystemProfile`, category `IC`). The workspace writes each reservation as such a lock, the same row
-that Kingdee's own Lock button writes (`t_LockStock`, type 81, for the SO row, lot and warehouse), and marks the SO row
-as locked (`SEOrderEntry.FLockFlag`). Kingdee's users then see reserved goods as locked in Kingdee itself.
+Kingdee keeps one figure for each lot in each warehouse: what is in stock. _Reserved_ and _Available_ are figures of the
+workspace, so Kingdee takes any DO its stock covers.
 
 ```text
-  L has reserved 60 MT of RESIN in the East. The workspace has written it into
-  Kingdee as a lock for L on a lot of 100 MT, so 40 MT of that lot are free.
+  L has reserved 60 MT of RESIN in the East, out of 100 MT.
 
   IN THE WORKSPACE                    IN THE KINGDEE PROGRAM
-  another order tries to reserve      the warehouse audits a DO out of that lot
-  more than is Available                    |
-        |                             for another order, 40 MT or less -->  AUDITED
-        v                             for another order, 70 MT ---------->  REFUSED
-  REFUSED, before it happens          for L itself, its 60 MT ----------->  AUDITED
-
-  Both say no before any goods move: ENFORCED.
+  another order tries to reserve      the warehouse audits a DO for another
+  more than the 40 MT Available       order, 70 MT
+        |                                   |
+        v                                   v
+  REFUSED, before it happens          AUDITED. 30 MT are left and 60 MT are
+                                      reserved: L's salesperson is told within
+                                      5 minutes, and nothing more is reserved
+                                      there until it is put right
 ```
 
-**What Kingdee does with a lock.** This is read from the Kingdee program's own audit code and its own Lock function.
+**A DO audited from the workspace,** on an approved credit release, is checked first. It is refused when it would take
+stock that Kingdee itself holds for another order (`t_LockStock`, which the warehouse can set by hand).
 
-| When                                               | What the Kingdee program does                                                                                                                                                                                                                                                                 |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A stock bill is audited: a DO, a move, a write-off | For every lot the bill takes from, it compares what is left in the lot with what is locked there. If less is left, it refuses and says: 有锁库，当前操作会导致库存不足锁库！不能更新库存！ (there is locked stock, this would leave the stock short of the lock, the stock cannot be updated) |
-| The locked order's own DO is audited               | It first lowers that order's lock by what the DO ships, so the order's own goods pass                                                                                                                                                                                                         |
-| An audit would take a lot below zero               | It refuses, unless the warehouse is set to allow it                                                                                                                                                                                                                                           |
-| Someone presses Kingdee's Lock button              | It refuses when the lot holds less than what is locked already plus the new lock                                                                                                                                                                                                              |
-
-**Tried on a test copy of Kingdee.** These are Kingdee's own checks, run by hand in one step that was undone, with a lock
-written the way Kingdee writes one:
-
-| With 100 MT in one lot                    | What Kingdee's check said                |
-| ----------------------------------------- | ---------------------------------------- |
-| L locks 60 MT                             | Taken                                    |
-| Another order locks 50 MT more            | Refused by the Lock function             |
-| A DO for another order, 70 MT, is audited | Refused                                  |
-| A DO for another order, 40 MT, is audited | Taken                                    |
-| Then 1 KG more for another order          | Refused                                  |
-| L's own DO for its 60 MT is audited       | Taken, and L's lock went down to nothing |
-
-**The database itself refuses nothing.** On a test account set, a DO for another order was written straight into the
-database, for more than the free part of a locked lot. The database took the save and the audit, left the lot holding
-less than was locked, and then let it go below zero. All of it was undone. A database refuses only through a trigger or
-a check. Kingdee's database has some: it refuses the deleting of an audited DO or SO, for one. It has none about
-quantities, neither for a lock nor for stock below zero, and the workspace adds none. So Kingdee's lock stops whoever
-works in the Kingdee program, which is how DOs are made, and it does not stop anything that writes into the database
-directly.
-
-**How sure this is.** Kingdee's own code was read, and its checks were run by hand on test copies. Someone still has to
-see the refusal once on the screen of the Kingdee program (section 12).
-
-**What follows for the workspace** (`src/integration/kingdee/stock-locks.ts`).
-
-- **A lock names a lot.** For each reservation the workspace takes the free part of its region's lots, in a fixed order,
-  and writes one lock for each lot. The same stock and the same reservations always give the same rows. What no lot of
-  the region can hold is left unlocked.
-- **It checks as Kingdee does.** Before writing a lock it makes the Lock function's own check, in the same transaction:
-  the lot must hold what is locked there already plus the new lock.
-- **Kingdee refuses at the audit,** not when the DO is saved. Until the audit nothing has moved.
-- **The workspace keeps Kingdee's locks equal to its reservations.** The `order_lines` `kingdee` sync compares the two
-  and puts right what differs whenever a reservation is sent, and at the end of every read of the order lines, every 5
-  minutes. So a lock follows Kingdee's stock, an ended order and a date that has passed within 5 minutes.
-- **The warehouse stays free** to ship any order out of the unlocked part of a lot, or out of another lot.
-- **The workspace owns Kingdee's sales-order locks.** A lock made by hand in Kingdee for an SO row that reserves nothing
-  here is taken off at the next read: reservations are made only here. So one workspace only, for each Kingdee
-  database, switches it on. Release the reservations before switching it off: what is locked then stays locked.
-- **A DO audited from the workspace,** on an approved credit release, is checked the same way, and is refused when it
-  would take stock locked for another order.
-
-**What it does not stop.** A stock figure changed by hand, anything that writes into Kingdee's database without going
-through the Kingdee program, and an order closed or given to another salesperson. These stay warnings (section 9).
-
-**What was set aside.** A rule of the workspace's own inside Kingdee's database would also stop a DO, and Kingdee's
-database is not changed. Holding the stock row locked from an open connection would stop everyone, the reserved order's
-own DO included, and would make Kingdee hang. Making every DO from the workspace would work too, and it would change how
+**What was set aside.** Writing each reservation into Kingdee as its own stock lock, which nobody used. A rule of the
+workspace's own inside Kingdee's database, which is not changed. Holding the stock row from an open connection, which
+would stop everyone, the reserved order's own DO included. Making every DO from the workspace, which would change how
 the warehouse works.
 
-So in this document **ENFORCED** means it is refused before it happens, here or by the Kingdee program through its lock.
-**WARNING** means it can still happen, and is seen after.
+So in this document **ENFORCED** means it is refused before it happens. **WARNING** means it can still happen, and is
+seen after.
 
 ## 7. Every case has an outcome
 
@@ -501,7 +448,7 @@ So in this document **ENFORCED** means it is refused before it happens, here or 
 
 | State      | What it means                                                              | Has goods reserved |
 | ---------- | -------------------------------------------------------------------------- | ------------------ |
-| NOT PLACED | Written here, waiting for a manager's approval                             | What it asked for  |
+| NOT PLACED | It, or a change to it, waits for a manager's approval                      | What was approved  |
 | OPEN       | Placed. The projection says OK or SHORT                                    | No                 |
 | RESERVED   | Goods in stock in its region are reserved for all or part of it            | Yes                |
 | PASSED     | Its date is before today and not all of it has left. Not in the projection | No                 |
@@ -542,8 +489,8 @@ delivery.
 | Cancel                                | CANCELLED                                                             | CANCELLED, and its goods are released                                                           | CANCELLED                                                           |
 | A DO is audited                       | SHIPPED if that is all of it. If not, stays                           | Its reservation goes down by what left. OPEN when none is left, SHIPPED when all of it has left | SHIPPED if that is all of it. If not, stays                         |
 
-The other three states: NOT PLACED becomes OPEN, or RESERVED, when a manager approves it, and until then it counts as it
-stands, with a flag; nothing can be started from it meanwhile. CANCELLED becomes OPEN when its salesperson restores it.
+The other three states: NOT PLACED becomes OPEN, or RESERVED, when a manager approves it, and until then everyone
+counts what was approved before it, with a flag; nothing can be started from it meanwhile. CANCELLED becomes OPEN when its salesperson restores it.
 SHIPPED is the end. Its quantity cannot go below what has shipped. A DO that is saved and not audited is not an event. A
 row or an order that is closed or voided in Kingdee is a Cancel that came from Kingdee.
 
@@ -588,15 +535,14 @@ Available there.
 
 **The smaller machines.** Nothing else has hidden states:
 
-| Thing                                               | Its states                                      | What moves it                                                                                                                             |
-| --------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| An order                                            | WRITTEN, then IN KINGDEE, then FINISHED or VOID | A manager approves it, and it is linked. It is FINISHED when every delivery is SHIPPED or CANCELLED                                       |
-| A change to an order                                | SAVED, then APPROVED or REJECTED                | A manager. It counts as it stands while it waits, and a rejection takes it back                                                           |
-| A PO row                                            | DUE, PASSED or RECEIVED                         | Its date, and the receipt in Kingdee                                                                                                      |
-| A row read from Kingdee                             | PLACED, PLACED WITH A FLAG, or NOT PLACED       | What it is missing (section 3)                                                                                                            |
-| The link to Kingdee                                 | UP or DOWN                                      | DOWN is when the stock was last read longer ago than the setting allows. The screens then show when that was, and nothing can be reserved |
-| Kingdee's lock for a reservation, where switched on | WRITTEN or DIFFERENT                            | Compared whenever a reservation is sent and at every read of the order lines. The workspace writes again what differs                     |
-| The stock of a product in a region                  | ENOUGH or SHORT                                 | SHORT is when Kingdee's stock there is below what is reserved there (section 9)                                                           |
+| Thing                              | Its states                                      | What moves it                                                                                                                             |
+| ---------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| An order                           | WRITTEN, then IN KINGDEE, then FINISHED or VOID | A manager approves it, and it is linked. It is FINISHED when every delivery is SHIPPED or CANCELLED                                       |
+| A change to an order               | SAVED, then APPROVED or REJECTED                | A manager. While it waits, everyone counts what was approved before it                                                                    |
+| A PO row                           | DUE, PASSED or RECEIVED                         | Its date, and the receipt in Kingdee                                                                                                      |
+| A row read from Kingdee            | PLACED, PLACED WITH A FLAG, or NOT PLACED       | What it is missing (section 3)                                                                                                            |
+| The link to Kingdee                | UP or DOWN                                      | DOWN is when the stock was last read longer ago than the setting allows. The screens then show when that was, and nothing can be reserved |
+| The stock of a product in a region | ENOUGH or SHORT                                 | SHORT is when Kingdee's stock there is below what is reserved there (section 9)                                                           |
 
 The projection and an Ask have no states: one is worked out from the inputs each time, the other is a message.
 
@@ -604,27 +550,26 @@ The projection and an Ask have no states: one is worked out from the inputs each
 
 **The rules, and who keeps each.**
 
-| #   | Rule                                                                                                                                                | When it is done here                                                                                                     | When it is done in Kingdee                                                                                                                                                                                                                                                                        |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | In every region, what is reserved is never more than Kingdee's stock there                                                                          | **ENFORCED,** by the stock as last read. A Reserve beyond Available is refused, and Give stays inside a region           | **ENFORCED** by Kingdee's own lock, where switched on, for every stock bill audited in the Kingdee program: a DO, a move, a write-off. **WARNING** otherwise, and for a stock figure changed any other way: it is seen within 5 minutes, and nothing more is reserved there until it is put right |
-| 2   | A reservation is never taken from its salesperson                                                                                                   | **ENFORCED.** Nobody else has a way to release or give it                                                                | **WARNING.** Whoever closes, voids or reassigns the order in Kingdee ends it. Its salesperson is told at once                                                                                                                                                                                     |
-| 3   | A reservation never uses goods that a delivery due today needs in its region                                                                        | **ENFORCED.** Available leaves them out                                                                                  | Cannot be done there: reservations are made only here                                                                                                                                                                                                                                             |
-| 4   | No change makes another order short without someone seeing it                                                                                       | **ENFORCED.** The Impact tab lists them before the approval                                                              | **WARNING.** Their salespeople are told after, and that it came from Kingdee                                                                                                                                                                                                                      |
-| 5   | A delivery is in exactly one state, and the same inputs give the same answers                                                                       | **ENFORCED** by how it is built                                                                                          | —                                                                                                                                                                                                                                                                                                 |
-| 6   | A row that cannot be placed is never dropped in silence                                                                                             | **ENFORCED.** It is counted the cautious way or listed, with its flag                                                    | —                                                                                                                                                                                                                                                                                                 |
-| 7   | An answer holds while the inputs hold: if POs come by their dates and nothing else changes, every RESERVED or OK delivery has its goods on its date | Nobody enforces this. It follows when the three assumptions below hold                                                   |                                                                                                                                                                                                                                                                                                   |
-| 8   | Every day, passed, today or ahead, says what the documents and the open orders make of it, as they stood at the last read                           | **ENFORCED** from 92 days back to the last day anything is dated. Worked out anew at every read, every 5 minutes. Proven | It rests on the two facts about Kingdee below                                                                                                                                                                                                                                                     |
+| #   | Rule                                                                                                                                                | When it is done here                                                                                                     | When it is done in Kingdee                                                                                                                            |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | In every region, what is reserved is never more than Kingdee's stock there                                                                          | **ENFORCED,** by the stock as last read. A Reserve beyond Available is refused, and Give stays inside a region           | **WARNING.** A DO, a move or a write-off that takes reserved goods is seen within 5 minutes, and nothing more is reserved there until it is put right |
+| 2   | A reservation is never taken from its salesperson                                                                                                   | **ENFORCED.** Nobody else has a way to release or give it                                                                | **WARNING.** Whoever closes, voids or reassigns the order in Kingdee ends it. Its salesperson is told at once                                         |
+| 3   | A reservation never uses goods that a delivery due today needs in its region                                                                        | **ENFORCED.** Available leaves them out                                                                                  | Cannot be done there: reservations are made only here                                                                                                 |
+| 4   | No change makes another order short without someone seeing it                                                                                       | **ENFORCED.** The Impact tab lists them before the approval                                                              | **WARNING.** Their salespeople are told after, and that it came from Kingdee                                                                          |
+| 5   | A delivery is in exactly one state, and the same inputs give the same answers                                                                       | **ENFORCED** by how it is built                                                                                          | —                                                                                                                                                     |
+| 6   | A row that cannot be placed is never dropped in silence                                                                                             | **ENFORCED.** It is counted the cautious way or listed, with its flag                                                    | —                                                                                                                                                     |
+| 7   | An answer holds while the inputs hold: if POs come by their dates and nothing else changes, every RESERVED or OK delivery has its goods on its date | Nobody enforces this. It follows when the three assumptions below hold                                                   |                                                                                                                                                       |
+| 8   | Every day, passed, today or ahead, says what the documents and the open orders make of it, as they stood at the last read                           | **ENFORCED** from 92 days back to the last day anything is dated. Worked out anew at every read, every 5 minutes. Proven | It rests on the two facts about Kingdee below                                                                                                         |
 
-**What is assumed about people.** A and C cannot be enforced by anything. B is enforced by Kingdee's own lock, where it
-is switched on.
+**What is assumed about people.** None of the three can be enforced from here.
 
-| #   | Assumed                                                                                                                                                        | If it is wrong                                                | How it shows                                                                                                                                                                                           |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A   | Kingdee's stock is right: a receipt is audited when goods have come in, a DO when they leave                                                                   | Goods that are not there get reserved                         | Not seen until the stock is put right or the late DO is audited. Then the product may be SHORT: a **WARNING**                                                                                          |
-| B   | The warehouse takes goods out of a region, for a delivery or for a move, only out of that delivery's own reservation or out of goods nobody has reserved there | Reserved goods leave for another order, or for another region | **ENFORCED** by Kingdee's own lock where it is switched on (section 6): the audit is refused. Otherwise, and for anything that does not go through the Kingdee program, a **WARNING** within 5 minutes |
-| C   | PO dates and delivery dates are kept true                                                                                                                      | A row says OK or SHORT wrongly                                | A **WARNING** every morning for each delivery and PO whose date passed unfulfilled, or that has none. Every row shows what it leans on                                                                 |
+| #   | Assumed                                                                                                                                                        | If it is wrong                                                | How it shows                                                                                                                           |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| A   | Kingdee's stock is right: a receipt is audited when goods have come in, a DO when they leave                                                                   | Goods that are not there get reserved                         | Not seen until the stock is put right or the late DO is audited. Then the product may be SHORT: a **WARNING**                          |
+| B   | The warehouse takes goods out of a region, for a delivery or for a move, only out of that delivery's own reservation or out of goods nobody has reserved there | Reserved goods leave for another order, or for another region | A **WARNING** within 5 minutes                                                                                                         |
+| C   | PO dates and delivery dates are kept true                                                                                                                      | A row says OK or SHORT wrongly                                | A **WARNING** every morning for each delivery and PO whose date passed unfulfilled, or that has none. Every row shows what it leans on |
 
-So that B is not a surprise at the audit, the product's sheet shows the warehouse both figures for each region: what
+So that B is kept, the product's sheet shows the warehouse both figures for each region: what
 the delivery has reserved, and Stock less Reserved.
 
 **What rule 8 rests on.** Three facts about Kingdee:
@@ -661,17 +606,14 @@ Anything that writes into Kingdee's database directly breaks the first fact, and
   ([`0008-proof.lean`](0008-proof.lean)).
 - The pictures of sections 1, 4 and 5 pass as tests, row by row. 3,000 random steps against a plain count left no
   region with more reserved than it holds. 200 random commits gave the same answer in the form as on the saved order.
-- Kingdee's own lock was read in the Kingdee program, and its checks were run by hand on a test copy (section 6). The
-  lock job ran on a test account set through the workspace's own code: reserve, release, two at once, a DO that ships
-  part, and 40 random rounds. No lot was ever locked past its stock.
 
 **What it does not promise.**
 
 - That an OK order keeps its goods. A change approved later can make it SHORT. The approver sees it first, and a
   reservation rules it out.
 - That a PO comes on its date.
-- That the figures are Kingdee's of this second. The stock, the days and the orders are each read every 5 minutes, one
-  after another: just after an audit they can differ for a few minutes.
+- That the figures are Kingdee's of this second. Every 5 minutes one question asks Kingdee what moved, and only that is
+  read, one part after another: just after an audit they can differ for a few minutes.
 - That the refusal has been seen on the screen of the Kingdee program. Its code says it refuses, and its checks did refuse
   when run by hand. One person has to see it once (section 12).
 - That goods on a truck are off the books. Until their DO is audited Kingdee still counts them, and so does the
@@ -700,9 +642,9 @@ stock in the order's region, and making another order short without an approver 
 
 ## 9. Detection
 
-What Kingdee's own lock does not refuse, the workspace cannot stop. It sees it at its next read of Kingdee, which is
-every 5 minutes for orders, audited DOs and the stock, and tells whoever must act. The stock is read as often as the DOs
-on purpose: goods that the workspace knows have left must not still count as there.
+What is done in Kingdee the workspace cannot stop. It sees it at its next read of Kingdee, which is
+every 5 minutes for orders, audited DOs and the stock together, and tells whoever must act. They are asked about in one
+question on purpose: goods that the workspace knows have left must not still count as there.
 
 Two things tell. The `warnings` job (`src/automation/+warnings.automation.ts`, words in `src/lib/warnings.ts`) runs within
 10 seconds of a change to an order, a reservation or Kingdee's stock, and at 08:00. The models tell what Kingdee did to
@@ -748,10 +690,9 @@ books, not before.
 
 **The workspace itself.**
 
-| What is seen                                                                                  | How                                                        | What happens                                                                                                                        |
-| --------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Kingdee cannot be reached, or its stock is stale                                              | The stock was last read longer ago than the setting allows | Every screen shows when it was read. Nothing can be reserved                                                                        |
-| Kingdee's lock setting is switched off, or a lock that the workspace wrote is gone or changed | Looked for at every read of the order lines                | The workspace writes the lock again. If the setting is off, the read asks for attention and the administrators are told, once a day |
+| What is seen                                     | How                                                        | What happens                                                 |
+| ------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------ |
+| Kingdee cannot be reached, or its stock is stale | The stock was last read longer ago than the setting allows | Every screen shows when it was read. Nothing can be reserved |
 
 **What cannot be seen.** That Kingdee's stock is wrong, until someone counts the goods. And goods that have left, until
 their DO is audited.
@@ -960,19 +901,14 @@ history. That is why the job takes every product each time, and nobody has to sa
 
 ## 12. What the books must keep true
 
-1. **Before switching on Kingdee's lock, someone sees it work once, in the Kingdee program on a test account set.** The
-   workspace, or a person with Kingdee's Lock button, locks part of a lot for one SO. Then a DO for another SO, for more
-   than the free part of that lot, is audited: the program must refuse it. And the locked SO's own DO is audited: it
-   must go through, and the lock must go down. Check too that `UseLockStock` is on, that no warehouse allows stock below
-   zero, and that the write login may write, change and remove rows of `t_LockStock`.
-2. **Kingdee should refuse DOs above the ordered quantity.** A setting allows them; until it is changed, each one is
+1. **Kingdee should refuse DOs above the ordered quantity.** A setting allows them; until it is changed, each one is
    told.
-3. **What slips gets a new date the same day.** From the day after its date a delivery keeps nothing (section 7). SOs
+2. **What slips gets a new date the same day.** From the day after its date a delivery keeps nothing (section 7). SOs
    that nobody collects are closed: they no longer take goods from others, but they fill the morning notices.
-4. **POs that did not come get a true date.** Until then nobody can lean on them.
-5. **SOs name their warehouse, and SOs typed in Kingdee are audited there.** Both are counted and flagged when they do
+3. **POs that did not come get a true date.** Until then nobody can lean on them.
+4. **SOs name their warehouse, and SOs typed in Kingdee are audited there.** Both are counted and flagged when they do
    not, and cannot do everything (section 3).
-6. **Decide whether goods at a port or in transit count as stock.** Kingdee counts whatever its warehouses hold, and so
+5. **Decide whether goods at a port or in transit count as stock.** Kingdee counts whatever its warehouses hold, and so
    does the projection.
 
 ## 13. What is not built
@@ -980,7 +916,6 @@ history. That is why the job takes every product each time, and nobody has to sa
 - A DO that names no SO row is not read one by one: it shows only as stock that left.
 - A DO for a cancelled delivery is not told on its own; it shows as stock that left, and as SHORT where it takes
   reserved goods.
-- The refusal of Kingdee's lock has not yet been seen on the screen of the Kingdee program (section 12).
 
 ## Where it lives
 
@@ -993,7 +928,6 @@ history. That is why the job takes every product each time, and nobody has to sa
 | Ask                                  | `src/automation/+ask_for_goods.automation.ts`                                                |
 | Other people's orders, in sums       | `order_lines` `flow` output, `src/lib/stock-availability.ts`, `src/lib/past-orders.ts`       |
 | Past days, and documents dated ahead | `src/integration/kingdee/stock-days.ts`, `stock_balance_history` `+days.sync.ts`             |
-| Kingdee's lock                       | `src/integration/kingdee/stock-locks.ts`, `order_lines` `+kingdee.sync.ts`                   |
 | Screens                              | `src/app/operations/trade/delivery-plan.svelte`, `src/app/operations/warehouse/`             |
 | Proofs                               | [`0008-proof.lean`](0008-proof.lean)                                                         |
 

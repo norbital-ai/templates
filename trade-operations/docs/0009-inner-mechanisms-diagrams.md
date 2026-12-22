@@ -11,7 +11,7 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 | 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`          |
 | 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`      |
 | 6   | Pricing math, floor rules and price-book concurrency     | `src/lib/commercial.ts`, `src/lib/order-review.ts`, `src/data/model/products/pricing_floors/`   |
-| 7   | Credit exposure, release approvals and the DO audit      | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `delivery-audit.ts`     |
+| 7   | Credit exposure, release approvals and the DO audit      | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit-limit-write.ts` |
 | 8   | Stock projection, reservation, warnings and lot cost     | `src/lib/projection.ts`, `src/lib/reservation.ts`, `src/lib/warnings.ts`, `src/lib/lot-cost.ts` |
 | 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/lib/order-document/`             |
 | 10  | Commission rule lock, CEL evaluation and 30-day rule     | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`                            |
@@ -68,10 +68,9 @@ CDC jobs are installed in Kingdee.
 |  |  [Automations]                    [Sheet Syncs (XLSX/CSV)]     [Kingdee SQL Syncs]     |  |
 |  |   - warnings (08:00 + writes:      orders (sheet, lines)        4 write-capable        |  |
 |  |     the one background job)        pricing_floors (price_book)   (orders, order_groups,|  |
-|  |   - kingdee_order_status, ask_     commission_rules (sheet)      order_lines + stock   |  |
-|  |     for_goods, kingdee_choices     parties, warehouses (out)     locks, credit_        |  |
-|  |     (RPC)                                                        releases); the rest   |  |
-|  |                                                                 read only              |  |
+|  |   - kingdee_order_status, ask_     commission_rules (sheet)      order_lines, credit_  |  |
+|  |     for_goods, kingdee_choices     parties, warehouses (out)     releases); the rest   |  |
+|  |     (RPC)                                                        read only             |  |
 |  +----------------------------------------------------+-----------------------------------+  |
 +-------------------------------------------------------|--------------------------------------+
                                                         | sqlserver (TDS, encrypted)
@@ -82,7 +81,7 @@ CDC jobs are installed in Kingdee.
 |  - Dynamic runtime connections (Settings -> Integrations -> Connections, no seeded creds)    |
 |  - Read-only projections on masters, stock, credit, DO/PO/invoices, payments, t_RP_Contact   |
 |  - Transactional write path (SERIALIZABLE + sp_getapplock) for SEOrder/POOrder, order notes, |
-|    audit/void/close; opt-in t_LockStock locks, ICCreditObject limits and a released DO audit |
+|    audit/void/close; opt-in ICCreditObject limits and a released DO audit                    |
 +----------------------------------------------------------------------------------------------+
 ```
 
@@ -106,7 +105,7 @@ unless marked `owned` (cascade delete) or `opt` (optional reference). The diagra
  | - stock_fresh_minutes  |   | - eligibility_expression  |   | - kind x locale (6 slots)    |
  | - remind_days, old_    |   | - amount_expression       |   | - version (auto-increment)   |
  |   stock_days, overdue_ |   | - parameters[]            |   | - print_layout / letterhead  |
- |   days                 |   |                           |   |                              |
+ |   days, validity_months|   |                           |   |                              |
  +------------------------+   |                           |   |                              |
                               +---------------------------+   |   / contract_stamp           |
                                                               +------------------------------+
@@ -173,7 +172,8 @@ unless marked `owned` (cascade delete) or `opt` (optional reference). The diagra
  +-----------------+         +-----------------------------+
                              | order_groups (batches)      |
                              | sequence, label,            |
-                             | estimated_delivery_date     |
+                             | estimated_delivery_date,    |
+                             | source_key (Kingdee sync)   |
                              +-----------------------------+
 
 ================================= ERP REPORTING MIRRORS (READ-ONLY) ============================
@@ -204,7 +204,7 @@ other edits and line deletes until unarchived.
 ```text
   [NEW DRAFT ORDER]  (orders create.transform)
    - Must start linked=false; cannot inject write_target / kingdee / ledger / party_name
-   - Require payment_terms, valid_until >= valid_from, valid print_values, active handler
+   - Require payment_terms, valid print_values, active handler
    - admitParty: active party, direction matches customer|supplier|both, same warehouse ledger
    - Auto-fill: ledger=party.source, party_name=party.name, source_order_key=UUID,
      defaultPlaces (delivery_place / place_of_loading / place_of_delivery / delivery_address),
@@ -272,8 +272,8 @@ other edits and line deletes until unarchived.
 ## 4. Two-way Kingdee SO/PO sync, create and audited amendment
 
 The rules are in [the order lifecycle](0005-kingdee-order-lifecycle.md).
-`orders/+kingdee.sync.ts` and `order_lines/+kingdee.sync.ts` run on a `5min` cadence plus immediate
-outbox pushes, each read back at once. Every SQL batch checks `writeAccount` (`database_guid/recovery_fork_guid`), runs
+`orders/+kingdee.sync.ts`, `order_groups/+kingdee.sync.ts` and `order_lines/+kingdee.sync.ts` read when the connection's 5-minute check says their tables
+moved ([one timer, one question](0002-integration.md)), and push at once from the outbox, each push read back at once. Every SQL batch checks `writeAccount` (`database_guid/recovery_fork_guid`), runs
 in a single-trip T-SQL `SERIALIZABLE` batch with `SET LOCK_TIMEOUT 5000`, and acquires an
 exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
 
@@ -296,8 +296,10 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
    - Line count 1..200; verify writeAccount GUID inside SQL via sys.database_recovery_status
        |
        v
-  Build the order: Kingdee's as just read (observe), with the header fields, lines and deletes
-  changed here over it; a brand-new order as saved here
+  Build the order: Kingdee's as just read (observe), with the header fields, lines, batch dates and
+  deletes changed here over it; a brand-new order as saved here
+       |
+       +---> Kingdee already holds it (an earlier write of the same save took it): acknowledge, send nothing
        |
        v
   Acquire tx lock: sp_getapplock('norbital:trade:order:<FUUID>', 'Exclusive', 'Transaction')
@@ -353,7 +355,11 @@ exclusive transaction `sp_getapplock` keyed by the deterministic `FUUID`.
        |       - Overwrites Kingdee header fields (party, currency, ordered_on, owner, terms); an edit
        |         here not sent yet is left alone
        |       - Updates kingdee JSON { fid, reference, version, status, closed, exchange_rate }
-       |       - Syncs order_lines entries; removes local orphans & re-versions refused lines
+       |       - Syncs order_groups by the entries' dates; an order with a batch date still to be sent waits
+       |       - Syncs order_lines entries; removes local orphans
+       |
+       +---> Header, batch date or line Kingdee refused: read again though Kingdee never moved, and
+       |       written back to what Kingdee holds
        |
        +---> Unaudited order gone from Kingdee (watched, at most 500): void here
        |
@@ -404,7 +410,7 @@ contamination when multiple Kingdee account sets are connected.
 
 +----------------------------------------------------------------------------------------------+
 | PATTERN C: OWNED ORDER WINDOWS (orderWindow, kingdee-owned-v1)                               |
-|  Syncs: orders, order_groups, order_lines (+ stock locks at the end of each pass)            |
+|  Syncs: orders, order_groups, order_lines                                                    |
 |                                                                                              |
 |  1. Idle 1-trip Kingdee + 0-query DB: orderWindow skips movedSql when bookmark == upper      |
 |     and no unaudited orders are watched; when local_unchanged = true, quietOwnedPage returns |
@@ -548,7 +554,7 @@ never says that it refused an audit, so each unaudited DO is judged here as King
   CREDIT RELEASE STATE MACHINE & SEPARATION OF DUTIES (credit_releases/+model.ts, releaseMove)
   ==============================================================================================
   Sync judges every unaudited blue DO (ICStockBill type 21) as Kingdee would; one it would refuse:
-  Computes content_hash = SHA-256(total + sorted [item_id, qty, amount])
+  Computes content_hash = SHA-256(customer + sorted [item_id, qty, amount]), in SQL
   Creates row: external_code = 'do:<fid>', source_status='blocked'
   Effect notifies: crc + manager + finance + order.owner
        |
@@ -560,10 +566,12 @@ never says that it refused an audit, so each unaudited DO is judged here as King
      |                                   |
      | Member requests release           | Kingdee state changes before approval:
      | (sets route: one_time|permanent,  |  - DO deleted/cancelled   --> 'withdrawn'
-     |  reason, proposed_limit > limit   |  - no longer blocked      --> 'cleared'
-     |  when permanent)                  |  - audited without an     --> 'bypassed'
-     |                                   |    approval here              Effect alerts Managers,
-     | Initiator-dependent SoD gate:     |                               CRC & Finance
+     |  reason; several DOs of a         |  - no longer blocked      --> 'cleared'
+     |  customer in one request)         |  - audited without an     --> 'bypassed'
+     | permanent: raise_from = the limit |    approval here              Effect alerts Managers,
+     |  now, raise_to = owed + the DOs   |                               CRC & Finance
+     |  asked for or approved before     |  While held, the read leaves the row alone and
+     | Initiator-dependent SoD gate:     |  goes on with the others, until it is decided
      |  - Sales, Finance -> CRC -> CM    |
      |  - Manager        -> CRC          |
      |  - CRC            -> CM           |
@@ -577,17 +585,20 @@ never says that it refused an audit, so each unaudited DO is judged here as King
   |  Transform locks: approved_content_hash = before.content_hash     |
   |  Effect notifies: crc + finance + logistics + order.owner         |
   |  With directWriteCreditLimit (credit_releases kingdee write):     |
-  |   - permanent -> raise ICCreditObject / card limit (never lower)  |
+  |   one transaction under the customer's lock:                      |
+  |   - permanent -> limit = max(limit, owed + approved DOs not yet   |
+  |     audited), within raise_to and never from below raise_from     |
   |   - one_time  -> limit untouched                                  |
-  |   - then audit that DO as Kingdee does (delivery-audit.ts), or    |
-  |     refuse with its reason (gone, void, changed, return, closed   |
-  |     period, no stock, kept for others, no user)                   |
+  |   - and audit that DO as Kingdee does (credit-limit-write.ts)     |
+  |   or write nothing and say why (gone, void, changed, return,      |
+  |   closed period, no stock, kept for others, no user, no limit,    |
+  |   limit lowered, more needed)                                     |
   |  Without it: someone audits the DO in Kingdee                     |
   +--+---------------------------+-----------------------+------------+
      |                           |                       |
      v                           v                       v
-  [DO changed in Kingdee      [DO audited, hash        [DO audited, hash
-   and still blocked]          matches approval]        differs]
+  [DO changed, or more        [DO audited, hash        [DO audited, hash
+   needed than agreed]         matches approval]        differs]
      |                           |                       |
      v                           v                       v
   source_status stays         'released'              'bypassed'
@@ -652,28 +663,6 @@ the lots in stock.
        |
        v
   check_alerts remembers what was told 'once' or 'worse'; what no longer holds is forgotten
-
-  KINGDEE'S STOCK LOCK (src/integration/kingdee/stock-locks.ts, order_lines kingdee sync)
-  ========================================================================================
-  stockLocks on? --no--> nothing written
-       | yes
-       v
-  wanted = sales lines with reserved > 0, dated today or later, of a Kingdee SO row,
-           with the warehouses of their order's region
-       |
-       v
-  read (one statement): UseLockStock setting, each SO row's unit ratio, the lots of those
-                        products, every t_LockStock row of type 81
-       |
-       v
-  planLocks: each reservation takes the free part of its region's lots, in a fixed order
-       |
-       v
-  write (one transaction): remove / lower first, then put or raise each row only if
-        the lot holds what is locked there already + the new lock; set SEOrderEntry.FLockFlag
-       |
-       v
-  setting off while locks are wanted --> attention 'lockOff'
 
   WEIGHTED-AVERAGE LOT COST UNDER A PRICING FLOOR (averageLotCost, src/lib/lot-cost.ts)
   =====================================================================================
@@ -837,7 +826,7 @@ Kingdee exchange rate so a sale's margin is computed accurately.
   As-at balance:
    left(as_of) = remaining now + SUM(settlements.amount WHERE settlement.on > as_of)
        |
-       +-- basis == 'invoiced' (Not taken off): each invoice as billed
+       +-- basis == 'invoiced' (not taken off): each invoice as billed
        |
        +-- basis == 'left' (agedEntries): per (ledger, party, currency) take each credit
        |     note off the invoice it belongs to: Kingdee's offsets; the invoice it reverses
@@ -849,7 +838,8 @@ Kingdee exchange rate so a sale's margin is computed accurately.
   Buckets by (as_of - due_on): not_due | 1_30 | 31_60 | 61_90 | over_90 | undated
   Concerns: over limit, or overdue past 30 / 60 / 90; "Unaged" = owed with no open invoice
   Payables: related parties apart; the month's accrual (GL 2202.03) as "Not yet invoiced"
-  Credit (credit-report.svelte, src/lib/reports/credit.ts): the same read beside each limit
+  Credit (credit-report.svelte, src/lib/reports/credit.ts): the same read and buckets beside each limit;
+   a row opens the customer's open invoices (openInvoices), each with what was taken off it
 
   C. CUSTOMS CHARGES OF A PURCHASE (src/lib/purchase-listing.ts)
   ==============================================================
@@ -881,8 +871,8 @@ The policies of background work:
 | (System)          | (none - syncs/RPC) | kingdee_sync: writes every ERP mirror + orders      |
 | -> kingdee_sync   |                    |   (linking) + order_lines; powers the               |
 |                   |                    |   kingdee_order_status RPC (approve/void/close); on |
-|                   |                    |   credit_releases can write ONLY sync fields (not   |
-|                   |                    |   approval_status/route/proposed_limit/hash).       |
+|                   |                    |   credit_releases writes sync fields only (never    |
+|                   |                    |   approve; it takes a lapsed approval back).        |
 +-------------------+--------------------+-----------------------------------------------------+
 | (System)          | (none - auto)      | reports + warnings: read what the projection and    |
 | -> warnings job   |                    |   the morning checks need, and the members to tell; |

@@ -51,6 +51,7 @@
 				<Field {ctx} name="stock_fresh_minutes" />
 				<Field {ctx} name="overdue_days" editor={numbers} />
 				<Field {ctx} name="old_stock_days" editor={numbers} />
+				<Field {ctx} name="validity_months" />
 			</Stack>
 		</Form>
 	{:else}

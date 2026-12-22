@@ -67,8 +67,6 @@ All named runs use the reserved system identity and the listed policies. A manua
 | [ask_for_goods](../src/automation/+ask_for_goods.automation.ts)               | `mode: 'call'` (page RPC)                                                                   | kingdee_sync      | Asks the salesperson who reserved goods to give some to another order.                                                                                                                                                                                                                                                                                     |
 | [kingdee_choices](../src/automation/+kingdee_choices.automation.ts)           | `mode: 'call'` (page RPC)                                                                   | kingdee_sync      | Lists the users, employees, currencies and terms a connection's settings are picked from.                                                                                                                                                                                                                                                                  |
 
-Kingdee's stock locks follow the reservations inside the `order_lines` `kingdee` sync, not in an automation.
-
 ## Integrations and source roles
 
 - Integration definitions: `kingdee`.

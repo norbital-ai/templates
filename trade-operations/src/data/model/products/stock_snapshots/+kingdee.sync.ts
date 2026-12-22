@@ -11,8 +11,6 @@ import { readLotDates } from '../../../../integration/kingdee/lot-dates.js';
 
 export default sync('stock_snapshots', 'kingdee', {
 	with: 'kingdee',
-	// as often as the deliveries: goods known to have left must not still count as in stock
-	every: '5min',
 	report_observation: true,
 	policies: ['kingdee_sync'],
 	read: function* ({ cursor, instance }, ctx) {

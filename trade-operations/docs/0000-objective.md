@@ -65,7 +65,7 @@ In scope:
 - price floors and commission rules;
 - document layouts per case and language, previews and PDFs;
 - Kingdee SQL Server read mirrors and the verified sales- and purchase-order write path;
-- the stock projection of every delivery, reservations, and Kingdee's own stock lock for them;
+- the stock projection of every delivery, and reservations;
 - stock and its age, AR/AP aging, sales, purchases and commission reports;
 - English and Chinese workspace copy.
 

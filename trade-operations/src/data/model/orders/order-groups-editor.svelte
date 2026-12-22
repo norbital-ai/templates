@@ -69,7 +69,6 @@
 		floors,
 		stock,
 		line_count,
-		on_read,
 		on_written,
 		on_latest_date
 	}: {
@@ -88,8 +87,6 @@
 		stock: boolean;
 		/** How many lines the order says it has, for the place they take while they are read. */
 		line_count: number;
-		/** The stored batches and lines are on screen: nothing below them moves any more. */
-		on_read: () => void;
 		/** The sales order as this form would leave it; `null` while nothing is being written. */
 		on_written: (written: OrderNow['written']) => void;
 		on_latest_date: (date: PlainDate | null) => void;
@@ -175,12 +172,6 @@
 		[storedGroupsRead, storedLinesRead].some(
 			(read) => read !== null && read.current === undefined && read.error === undefined
 		)
-	);
-	watch(
-		() => reading,
-		(busy) => {
-			if (!busy) on_read();
-		}
 	);
 	const savedGroups = $derived(storedGroupsRead?.current?.order_groups.rows ?? []);
 	const savedLines = $derived(storedLinesRead?.current?.order_lines.rows ?? []);

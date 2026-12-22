@@ -17,6 +17,8 @@ export default model('account_entries', {
 		due_on: { kind: 'date', optional: true },
 		settlement: { kind: 'text', optional: true },
 		delivered_on: { kind: 'date', optional: true },
+		// the salesperson or buyer Kingdee has on it, by name: who to ask where no one order says
+		staff_name: { kind: 'text', optional: true },
 		// the one order it bills; none where it bills several
 		order: { kind: 'ref', to: 'orders', optional: true, on_delete: 'set_null' },
 		currency: { kind: 'currency' },

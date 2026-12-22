@@ -1,5 +1,7 @@
+import type { Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
+import { PlainDate } from '../src/integration/kingdee/polling.js';
 import { committed, PROBE_NET30, PROBE_NET60 } from './kit.js';
 import {
 	Ledger,
@@ -7,6 +9,7 @@ import {
 	kingdeeQuantity,
 	kingdeeSale,
 	ledger,
+	refusal,
 	setQuantity,
 	syncedSale,
 	type SyncedSale
@@ -19,6 +22,72 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 		rows[index]?.quantity;
 	const liveOrders = (s: SyncedSale) =>
 		(s.fixture.tables.SEOrder ?? []).filter((row) => !row.archive);
+	/** The order's batches by date, each with the Kingdee entries of its lines and where its own write stands. */
+	const batches = Effect.fnUntraced(function* (s: SyncedSale) {
+		const { order_groups } = yield* s.as.query({
+			order_groups: {
+				where: { order: { eq: s.sale.order } },
+				lines: { fields: ['source_entry_id'] },
+				order_by: { estimated_delivery_date: 'asc' }
+			}
+		});
+		return order_groups.rows.map((row) => ({
+			id: row.id,
+			on: String(row.estimated_delivery_date),
+			entries: row.lines.map((line) => line.source_entry_id),
+			status: row.$sync?.kingdee?.status
+		}));
+	});
+	const moveBatch = Effect.fnUntraced(function* (
+		s: SyncedSale,
+		id: Id<'order_groups'> | undefined,
+		on: string
+	) {
+		if (id === undefined) throw new Error('Expected a batch');
+		committed(
+			'order_groups',
+			yield* s.as.act({
+				'order_groups.update': [
+					{
+						target: yield* s.t.at('order_groups', id),
+						set: { estimated_delivery_date: PlainDate(on) }
+					}
+				]
+			})
+		);
+	});
+	/** The delivery date Kingdee holds on each entry of the SO. */
+	const kingdeeDates = (s: SyncedSale) =>
+		Object.fromEntries(s.entries().map((row) => [String(row.entry_id), row.delivery_on]));
+	/** Kingdee refuses the next amendment, as the trigger of an audited SO with deliveries does. */
+	const refuseNext = (s: SyncedSale) => {
+		s.fixture.state.beforeAmendment = () => {
+			throw refusal(
+				'[locked] Kingdee cannot change party or currency after deliveries or invoices exist'
+			);
+		};
+	};
+	/** The sale with a second line, each in the batch of its own Kingdee date. */
+	const twoBatches = Effect.fnUntraced(function* (first: string, second: string) {
+		const s = yield* syncedSale();
+		const [entry] = s.entries();
+		if (!entry) throw new Error('SO entry required');
+		const detail = String(Number(entry.detail_id) + 500);
+		s.setEntries([
+			{ ...entry, delivery_on: first },
+			{
+				...entry,
+				__key: detail.padStart(20, '0'),
+				detail_id: detail,
+				entry_id: '2',
+				delivery_on: second
+			}
+		]);
+		yield* s.pull;
+		// the lines leave the order's first batch; it goes with the next read
+		yield* s.pull;
+		return s;
+	});
 
 	it.effect(
 		'a confirmed order writes its SO and reads its Kingdee state and line entries back',
@@ -698,6 +767,165 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 				expect(sameDecimal(String(s.entries()[0]?.quantity), '10')).toBe(true);
 				expect(s.alters()).toHaveLength(0);
 			})
+	);
+
+	it.effect(
+		"a header change Kingdee refuses on an audited SO returns to the SO's terms, and no later save calls it sent",
+		() =>
+			Effect.gen(function* () {
+				const s = yield* syncedSale();
+				committed(
+					'orders',
+					yield* s.as.act({
+						'orders.update': [
+							{ target: yield* s.t.at('orders', s.sale.order), set: { payment_terms: PROBE_NET60 } }
+						]
+					})
+				);
+				refuseNext(s);
+				yield* s.t.deliver();
+				// the person reads why, without the code the raise carries
+				const [refused] = (yield* s.read()).orders.rows;
+				expect(refused?.$sync?.kingdee).toEqual({
+					status: 'failed',
+					message: `${refused?.number}: Kingdee cannot change party or currency after deliveries or invoices exist`
+				});
+				// Kingdee's header never moved
+				yield* s.pull;
+				expect((yield* s.read()).orders.rows[0]?.payment_terms).toBe(PROBE_NET30);
+				yield* setQuantity(s.t, s.sale.line, '12');
+				yield* s.t.deliver();
+				yield* s.pull;
+				expect((yield* s.read()).orders.rows[0]).toMatchObject({
+					payment_terms: PROBE_NET30,
+					$sync: { kingdee: { status: 'ok' } }
+				});
+				expect(liveOrders(s).find((row) => row.fid === s.fid)).toMatchObject({
+					settlement: 'PROBE-NET30',
+					version: '001'
+				});
+			})
+	);
+
+	it.effect(
+		'a batch date edited here outlasts a read of the order, reaches Kingdee, and the next read finds the batch',
+		() =>
+			Effect.gen(function* () {
+				const s = yield* syncedSale();
+				const [batch] = yield* batches(s);
+				yield* moveBatch(s, batch?.id, '2026-11-10');
+				// a clerk saves the order in Kingdee before our date goes out
+				kingdeeQuantity(s, '12');
+				yield* s.pull;
+				expect(yield* batches(s)).toEqual([
+					{ id: batch?.id, on: '2026-11-10', entries: ['1'], status: 'pending' }
+				]);
+				yield* s.t.deliver();
+				expect(kingdeeDates(s)).toEqual({ '1': '2026-11-10' });
+				yield* s.pull;
+				yield* s.pull;
+				expect(yield* batches(s)).toEqual([
+					{ id: batch?.id, on: '2026-11-10', entries: ['1'], status: 'ok' }
+				]);
+				expect(sameDecimal(quantity((yield* s.read()).order_lines.rows), '12')).toBe(true);
+				expect(sameDecimal(String(s.entries()[0]?.quantity), '12')).toBe(true);
+			})
+	);
+
+	it.effect("a batch date Kingdee refuses goes back to the SO's own", () =>
+		Effect.gen(function* () {
+			const s = yield* twoBatches('2026-11-10', '2026-11-17');
+			const before = yield* batches(s);
+			yield* moveBatch(s, before[0]?.id, '2026-12-01');
+			refuseNext(s);
+			yield* s.t.deliver();
+			expect((yield* batches(s)).map(({ on, status }) => [on, status])).toContainEqual([
+				'2026-12-01',
+				'failed'
+			]);
+			yield* s.pull;
+			expect((yield* batches(s)).map(({ id, on, entries }) => ({ id, on, entries }))).toEqual(
+				before.map(({ id, on, entries }) => ({ id, on, entries }))
+			);
+			yield* s.t.deliver();
+			yield* s.pull;
+			expect((yield* batches(s))[0]?.status).toBe('ok');
+			expect(kingdeeDates(s)).toEqual({ '1': '2026-11-10', '2': '2026-11-17' });
+			expect(s.alters()).toHaveLength(0);
+		})
+	);
+
+	it.effect(
+		'batches moved onto the dates others left stay themselves, here and when Kingdee moves one back',
+		() =>
+			Effect.gen(function* () {
+				const s = yield* twoBatches('2026-11-10', '2026-11-17');
+				const [first, second] = yield* batches(s);
+				yield* moveBatch(s, second?.id, '2026-11-24');
+				yield* moveBatch(s, first?.id, '2026-11-17');
+				yield* s.t.deliver();
+				expect(kingdeeDates(s)).toEqual({ '1': '2026-11-17', '2': '2026-11-24' });
+				expect(s.alters()).toHaveLength(1);
+				yield* s.pull;
+				yield* s.pull;
+				expect(yield* batches(s)).toEqual([
+					{ id: first?.id, on: '2026-11-17', entries: ['1'], status: 'ok' },
+					{ id: second?.id, on: '2026-11-24', entries: ['2'], status: 'ok' }
+				]);
+				s.setEntries(
+					s
+						.entries()
+						.map((row) => (row.entry_id === '1' ? { ...row, delivery_on: '2026-11-10' } : row))
+				);
+				yield* s.pull;
+				yield* s.pull;
+				expect((yield* batches(s)).map(({ on, entries }) => [on, entries])).toEqual([
+					['2026-11-10', ['1']],
+					['2026-11-24', ['2']]
+				]);
+			})
+	);
+
+	it.effect('one save of terms, a quantity and a delivery date makes one Kingdee version', () =>
+		Effect.gen(function* () {
+			const s = yield* syncedSale();
+			committed(
+				'orders',
+				yield* s.as.act({
+					'orders.update': [
+						{
+							target: yield* s.t.at('orders', s.sale.order),
+							set: {
+								payment_terms: PROBE_NET60,
+								estimated_delivery_date: PlainDate('2026-12-01'),
+								lines: {
+									update: [
+										{ target: yield* s.t.at('order_lines', s.sale.line), set: { quantity: '6' } }
+									]
+								}
+							}
+						}
+					]
+				})
+			);
+			yield* s.t.deliver();
+			expect(s.alters()).toHaveLength(1);
+			expect(liveOrders(s).find((row) => row.fid === s.fid)).toMatchObject({
+				settlement: 'PROBE-NET60',
+				version: '001'
+			});
+			expect(kingdeeDates(s)).toEqual({ '1': '2026-12-01' });
+			expect(sameDecimal(String(s.entries()[0]?.quantity), '6')).toBe(true);
+			yield* s.pull;
+			yield* s.t.deliver();
+			expect(s.alters()).toHaveLength(1);
+			const { orders, order_lines } = yield* s.read();
+			expect(orders.rows[0]?.$sync?.kingdee?.status).toBe('ok');
+			expect(order_lines.rows[0]?.$sync?.kingdee?.status).toBe('ok');
+			expect((yield* batches(s)).map(({ on, status }) => [on, status])).toEqual([
+				['2026-12-01', 'ok']
+			]);
+		})
 	);
 
 	it.effect('an SO deleted in Kingdee is never recreated by a later change', () =>

@@ -73,6 +73,10 @@ type Terms = Pick<
 /** The id map's identity for an owned order: `<direction>:<branch>:<FInterID>:<source_order_key>`. */
 const binding = (direction: Direction, branch: string, fid: string, key: string) =>
 	`${direction}:${branch}:${fid}:${key}`;
+/** What a batch is known by within its order, in the id map and to the write that answers for it. */
+const groupKey = (group: Pick<Row<'order_groups'>, 'source_key' | 'estimated_delivery_date'>) =>
+	group.source_key ?? group.estimated_delivery_date;
+const groupIdentity = (order: string, key: string) => `${order}:group:${key}`;
 /** The order header the order mirrors; its hash is the order row's `$version`. */
 const headerVersion = ({ lines: _, uuid: __, ...header }: KingdeeOrder) => hash(header);
 /** A line and the currency its order is in; its hash is the line row's `$version`. */
@@ -136,6 +140,67 @@ const decidedAt = (ctx: OrderSourceContext, instance: InstanceId<'kingdee'>) =>
 				order_lines.max?.updated_at ?? null
 			])
 		);
+/** The state of a record's last write that Kingdee has yet to take, or refused. */
+type Unsettled = 'pending' | 'failed';
+/** The records whose last write stands so: found by a filter, since a delivery moves no row a read could notice. */
+const whoseWrite = (states: readonly Unsettled[]) => ({
+	$sync: { kingdee: { status: { in: states } } }
+});
+/**
+ * The batches of this ledger's orders whose last edit Kingdee has not taken (`pending`) or refused (`failed`), with the Kingdee
+ * entries of their lines: what those entries are due on is not yet, or no longer, what the batch says here.
+ */
+const unsettledGroups = Effect.fnUntraced(function* (
+	ctx: OrderSourceContext,
+	instance: InstanceId<'kingdee'>
+) {
+	const groups: (Pick<
+		Row<'order_groups'>,
+		'id' | 'order' | 'revision' | 'estimated_delivery_date' | 'source_key'
+	> & { readonly write: Unsettled; readonly entries: Set<string> })[] = [];
+	yield* ctx.query(
+		{
+			order_groups: {
+				where: {
+					order: { is: { ledger: { eq: instance }, archived: { eq: false } } },
+					...whoseWrite(['pending', 'failed'])
+				},
+				fields: ['order', 'revision', 'estimated_delivery_date', 'source_key'],
+				limit: 1000
+			}
+		},
+		function* (batch) {
+			for (const group of batch)
+				groups.push({
+					...group,
+					write: group.$sync?.kingdee?.status === 'failed' ? 'failed' : 'pending',
+					entries: new Set()
+				});
+		}
+	);
+	const byId = new Map(groups.map((group) => [group.id, group]));
+	if (groups.length > 0)
+		yield* ctx.query(
+			{
+				order_lines: {
+					where: {
+						or: inChunks([...byId.keys()]).map((ids) => ({ group: { in: ids } })),
+						source_entry_id: { is_null: false }
+					},
+					fields: ['group', 'source_entry_id'],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				for (const { group, source_entry_id } of batch)
+					if (group && source_entry_id) byId.get(group)?.entries.add(source_entry_id);
+			}
+		);
+	return groups;
+});
+/** Changes when one of them is edited, sent or refused: what an order that waits on a batch waits for. */
+const groupsStand = (groups: Effect.Success<ReturnType<typeof unsettledGroups>>) =>
+	hash(groups.map(({ id, revision, write }) => [id, revision, write]).sort());
 /** An order the read holds back, and why. */
 type Waiting = { readonly order: string; readonly reason: string };
 const ORDERS_NAMED = 3;
@@ -277,13 +342,21 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				window.waits ? yield* decidedAt(ctx, instance) : null
 			])
 	);
+	// an edit Kingdee refused is over: the order is read again, though Kingdee never moved, and its own terms return
+	const refused = window.first
+		? yield* readOwned(ctx, instance, directions, {
+				kingdee: { is_null: false },
+				...whoseWrite(['failed'])
+			})
+		: [];
 	if (
 		window.headers.length === 0 &&
 		!rebind &&
 		!window.initial &&
 		window.ownedAfter === null &&
 		staged.size === 0 &&
-		retry.length === 0
+		retry.length === 0 &&
+		refused.length === 0
 	) {
 		return { rows: [], ...(yield* close([], window.drafts)) };
 	}
@@ -334,15 +407,15 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 					size: ORDERS_BATCH + 1
 				})
 			: [];
+	const found = [...named, ...swept, ...refused];
 	const ownedOrders = distinctOrders([
-		...named,
-		...swept,
+		...found,
 		...(yield* ownedByUuid(
 			ctx,
 			instance,
 			directions,
 			retry.filter((uuid) => !staged.has(uuid) && !moved.includes(uuid)),
-			[...named, ...swept]
+			found
 		))
 	]);
 	const sides = directions.map((direction) => {
@@ -363,19 +436,13 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			)
 			.flatMap((order) => own.find((a) => a.order === order.id)?.uuid ?? [])
 	);
-	// an edit Kingdee refused is over: its own terms return
-	const refusedOwned = window.first
-		? ownedOrders.flatMap((order) =>
-				order.write === 'failed' && order.kingdee?.status === 'draft' ? [order.uuid] : []
-			)
-		: [];
 	const wanted = [
 		...new Set([
 			...moved.flatMap((uuid) => uuid ?? []),
 			...forced,
 			...deletedDraftUuids,
 			...swept.map((order) => order.uuid),
-			...refusedOwned
+			...refused.map((order) => order.uuid)
 		])
 	];
 	// a waiting or staged order that did not move is read by its UUID; the rest are the window's own rows
@@ -793,7 +860,8 @@ const GROUPS_ORDER_BATCH = 60;
 /**
  * Syncs dated delivery/arrival batches (`order_groups`) for confirmed Kingdee orders from their entries' `FDate`.
  * Each distinct `(order, FDate)` upserts 1:1 via `unique(order, estimated_delivery_date)`; a batch left empty on a date
- * Kingdee no longer holds is deleted.
+ * Kingdee no longer holds is deleted. An order one of whose batches has yet to take its new date to Kingdee waits for
+ * it, and a batch whose new date Kingdee refused goes back to the date its lines have there.
  */
 export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
@@ -806,8 +874,10 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 		skipInitialScan: true
 	});
 	if (unchanged && window.quiet) return quietOwnedPage(cursor);
+	const edited = yield* unsettledGroups(ctx, instance);
+	const refused = edited.filter(({ write }) => write === 'failed');
 	const { retry, close } = window.with(
-		JSON.stringify([window.waits ? yield* decidedAt(ctx, instance) : null])
+		JSON.stringify([window.waits ? [yield* decidedAt(ctx, instance), groupsStand(edited)] : null])
 	);
 	const moved = yield* Effect.forEach(window.headers, (row) => uuidOf(row));
 	const initialSweep = window.initial && window.first;
@@ -835,7 +905,10 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 				)
 			: [];
 	// batches no line is left in, but those a person added to fill: gone once Kingdee holds no line due on their date
-	const vacated = new Map<Id<'orders'>, PlainDate[]>();
+	const vacated = new Map<
+		Id<'orders'>,
+		Pick<Row<'order_groups'>, 'estimated_delivery_date' | 'source_key'>[]
+	>();
 	if (window.first && !initialSweep)
 		yield* ctx.query(
 			{
@@ -848,22 +921,26 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 						lines: { none: {} },
 						created_by: { is_null: true }
 					},
-					fields: ['order', 'estimated_delivery_date'],
+					fields: ['order', 'estimated_delivery_date', 'source_key'],
 					limit: 1000
 				}
 			},
 			function* (batch) {
-				for (const { order, estimated_delivery_date } of batch)
-					vacated.set(order, [...(vacated.get(order) ?? []), estimated_delivery_date]);
+				for (const group of batch)
+					vacated.set(group.order, [...(vacated.get(group.order) ?? []), group]);
 			}
 		);
-	const emptied =
-		vacated.size > 0
+	const outdated =
+		window.first && !initialSweep
+			? [...new Set([...vacated.keys(), ...refused.map(({ order }) => order)])]
+			: [];
+	const behind =
+		outdated.length > 0
 			? yield* readOwned(ctx, instance, directions, {
-					or: inChunks([...vacated.keys()]).map((ids) => ({ id: { in: ids } }))
+					or: inChunks(outdated).map((ids) => ({ id: { in: ids } }))
 				})
 			: [];
-	const found = distinctOrders([...named, ...ungrouped, ...emptied]);
+	const found = distinctOrders([...named, ...ungrouped, ...behind]);
 	const ownedOrders =
 		window.first && !initialSweep && retry.length > 0
 			? distinctOrders([
@@ -881,7 +958,7 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 		...moved.flatMap((uuid) => uuid ?? []),
 		...(initialSweep ? ownedOrders.map((order) => order.uuid) : []),
 		...ungrouped.map((order) => order.uuid),
-		...emptied.map((order) => order.uuid),
+		...behind.map((order) => order.uuid),
 		...(window.first ? retry : [])
 	]);
 	const { batch, next: nextOwnedAfter } = nextOwned(
@@ -897,8 +974,32 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 	const waiting: string[] = [];
 	const rows = [];
 	const ownedById = new Map(ownedOrders.map((order) => [order.id, order]));
-	const heldOrders = new Set(ownedOrders.filter((order) => order.held).map((order) => order.id));
+	const heldOrders = new Set([
+		...ownedOrders.filter((order) => order.held).map((order) => order.id),
+		// a batch whose lines are due in Kingdee on another date than it has here until its own date is sent
+		...edited.flatMap(({ order, write, entries }) =>
+			write === 'pending' && entries.size > 0 ? [order] : []
+		)
+	]);
 	for (const { anchor } of anchorBatch) if (heldOrders.has(anchor.order)) waiting.push(anchor.uuid);
+	const groupsOf = new Map<
+		Id<'orders'>,
+		Pick<Row<'order_groups'>, 'id' | 'estimated_delivery_date' | 'source_key'>[]
+	>();
+	if (anchorBatch.length > 0)
+		yield* ctx.query(
+			{
+				order_groups: {
+					where: { order: { in: anchorBatch.map(({ anchor }) => anchor.order) } },
+					fields: ['order', 'estimated_delivery_date', 'source_key'],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				for (const group of batch)
+					groupsOf.set(group.order, [...(groupsOf.get(group.order) ?? []), group]);
+			}
+		);
 	const sources = (yield* Effect.forEach(directions, (direction) =>
 		readSourceOrderFamilies(
 			bills[direction],
@@ -921,28 +1022,56 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 		const owned = ownedById.get(ownedId);
 		if (!owned) continue;
 		const id = binding(direction, ctx.configuration.branchNo, source.fid, owned.source_order_key);
-		const dates = [
-			...new Set(source.lines.map((entry) => entry.delivery_on ?? source.ordered_on))
-		].sort();
+		const entriesOn = Map.groupBy(source.lines, (entry) => entry.delivery_on ?? source.ordered_on);
+		const dates = [...entriesOn.keys()].sort();
+		const here = groupsOf.get(owned.id) ?? [];
+		const keys = new Set(here.map(groupKey));
+		// the batches that go back to a date of Kingdee's: those no line there is due on
+		const returning = refused.filter(
+			(group) => group.order === owned.id && !dates.includes(group.estimated_delivery_date)
+		);
 		for (const [i, date] of dates.entries()) {
+			const back = here.some((group) => group.estimated_delivery_date === date)
+				? -1
+				: returning.findIndex(({ entries }) =>
+						entriesOn.get(date)?.some(({ entry }) => entries.has(entry))
+					);
+			const group =
+				back === -1
+					? here.find((own) => own.estimated_delivery_date === date)
+					: returning.splice(back, 1)[0];
+			// a new batch is known by its date, unless one that has left that date still is
+			let key = group?.source_key ?? date;
+			for (let n = 2; !group && keys.has(key); n++) key = `${date}#${n}`;
+			keys.add(key);
+			// an unchanged date has the version the id map holds: a refused batch needs another to be written
+			const undone = refused.find((own) => own.id === group?.id);
 			rows.push({
-				$id: `${id}:group:${date}`,
-				$version: hash({ order: owned.id, date, sequence: i + 1 }),
+				$id: groupIdentity(id, key),
+				$version: hash({
+					order: owned.id,
+					date,
+					sequence: i + 1,
+					...(undone ? { refused: undone.revision } : {})
+				}),
 				order: owned.id,
 				sequence: i + 1,
-				estimated_delivery_date: date
+				estimated_delivery_date: date,
+				...(group || key === date ? {} : { source_key: key })
 			});
 		}
-		for (const date of vacated.get(owned.id) ?? [])
+		for (const group of vacated.get(owned.id) ?? []) {
+			const date = group.estimated_delivery_date;
 			if (!dates.includes(date))
 				rows.push({
-					$id: `${id}:group:${date}`,
+					$id: groupIdentity(id, groupKey(group)),
 					// another version than the batch held, so the date can come back
 					$version: hash({ order: owned.id, date, gone: true }),
 					$deleted: true as const,
 					order: owned.id,
 					estimated_delivery_date: date
 				});
+		}
 	}
 	const closed = yield* close(
 		waiting,
@@ -984,6 +1113,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		localTokenPrefix: LINE_BASIS
 	});
 	if (unchanged && window.quiet) return quietOwnedPage(cursor);
+	const edited = yield* unsettledGroups(ctx, instance);
 	const { products: productCount, packagings } = yield* ctx.query({
 		products: {
 			where: { source: { eq: instance } },
@@ -992,12 +1122,12 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 		packagings: { where: { source: { eq: instance } }, fields: ['external_code'], limit: 1000 }
 	});
 	const packagingByCode = new Map(packagings.rows.map((row) => [row.external_code, row.id]));
-	// a waiting order waits on an item or its packaging arriving, or an approval's decision
+	// a waiting order waits on an item or its packaging arriving, an approval's decision, or a batch's date being sent
 	const { retry, close } = window.with(
 		`lines|${LINE_BASIS}${JSON.stringify([
 			productCount.count ?? 0,
 			packagingByCode.size,
-			window.waits ? yield* decidedAt(ctx, instance) : null
+			window.waits ? [yield* decidedAt(ctx, instance), groupsStand(edited)] : null
 		])}`
 	);
 	const moved = yield* Effect.forEach(window.headers, (row) => uuidOf(row));
@@ -1016,10 +1146,31 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 					]
 				})
 			: [];
-	// an order with no line, a line no entry is bound to or outside the batch its entry is due in, one whose own write
-	// Kingdee refused, or one still in the currency its order left, is read again
-	const behind = new Set<Id<'orders'>>();
-	if (window.first && !initialSweep)
+	// an order with no line, a line no entry is bound to or outside the batch its entry is due in, one whose own write or
+	// batch Kingdee refused, or one still in the currency its order left, is read again
+	const behind = new Set(edited.flatMap(({ order, write }) => (write === 'failed' ? [order] : [])));
+	if (window.first && !initialSweep) {
+		yield* ctx.query(
+			{
+				order_lines: {
+					where: {
+						order: {
+							is: {
+								ledger: { eq: instance },
+								direction: { in: [...directions] },
+								archived: { eq: false }
+							}
+						},
+						...whoseWrite(['failed'])
+					},
+					fields: ['order'],
+					limit: 1000
+				}
+			},
+			function* (batch) {
+				for (const { order } of batch) behind.add(order);
+			}
+		);
 		yield* ctx.query(
 			{
 				order_lines: {
@@ -1038,11 +1189,11 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 				}
 			},
 			function* (batch) {
-				for (const { order, currency, $sync } of batch)
-					if (order && ($sync?.kingdee?.status === 'failed' || currency !== order.currency))
-						behind.add(order.id);
+				for (const { order, currency } of batch)
+					if (order && currency !== order.currency) behind.add(order.id);
 			}
 		);
+	}
 	const unsettled =
 		window.first && !initialSweep
 			? yield* readOwned(
@@ -1181,6 +1332,7 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			}
 		);
 	}
+	const editedById = new Map(edited.map((group) => [group.id, group]));
 	const linesOf = Map.groupBy(batchLines, (line) => line.order);
 	const state = (line: { readonly id: string }) => lineStatus.get(line.id);
 	const ownedById = new Map(ownedOrders.map((order) => [order.id, order]));
@@ -1271,8 +1423,12 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			// the local price and discount stand while they give the SO's price
 			const kept = line && BigDecimal.equals(price, effective(line));
 			const entryDate = entry.delivery_on ?? source.ordered_on;
-			// a batch not read yet leaves the line outside any, to be read again once it is
-			const matchedGroup = groupByOrderDate.get(`${order.id}\0${entryDate}`) ?? null;
+			// a batch not read yet leaves the line outside any, to be read again once it is; one whose own new date is still
+			// to be sent, or was refused and has yet to go back, keeps its lines
+			const own = line?.group ? editedById.get(line.group) : undefined;
+			const due = groupByOrderDate.get(`${order.id}\0${entryDate}`);
+			const matchedGroup = own?.write === 'pending' ? own.id : (due ?? own?.id ?? null);
+			if (matchedGroup !== null && matchedGroup !== due) waiting.push(source.uuid);
 			// the line's own transform prices it; a sync page names every field it writes
 			rows.push({
 				$id: `${id}:${entry.entry}`,
@@ -1371,9 +1527,12 @@ const refuse = (message: string) => new FacilityFailure({ kind: 'invalid', messa
  * its header and lines where they differ. An audited SO is amended into a new version, its header untouched; a PO
  * changes only while it is unaudited, as in Kingdee. The packaging and order
  * numbers people note on an order change at any time, with no version. `changed` names what changed of the order itself:
- * only those of its party, owner, date and terms are sent, the rest staying as Kingdee holds them, its trade gives every
- * line outside a delivery batch the order's own delivery date, and the id of a batch gives that batch's lines its date. A line its approvers hold stays here until they decide. It answers the identity and its entries as written, `failed` for an
- * order Kingdee refused or that waits, or `null` for one this sync does not send.
+ * only those of its party, owner, date and terms are sent, the rest staying as Kingdee holds them, and its trade gives
+ * every line outside a delivery batch the order's own delivery date. The lines and batch dates still to be sent go with
+ * whichever of the order, a batch or a line is written first, so one save makes one Kingdee version and the writes after
+ * it find Kingdee the same. A line its approvers hold stays here until they decide. It answers the identity and its
+ * entries as Kingdee now holds them, `failed` for an order Kingdee refused or that waits, or `null` for one this sync
+ * does not send.
  */
 export const orderWriter = Effect.fnUntraced(function* (
 	ids: readonly Id<'orders'>[],
@@ -1425,10 +1584,8 @@ export const orderWriter = Effect.fnUntraced(function* (
 	const orders = new Map(
 		batch.flatMap((page) => page.orders.rows).map((order) => [order.id, order] as const)
 	);
-	const groupDateById = new Map(
-		batch
-			.flatMap((page) => page.order_groups.rows)
-			.map((group) => [group.id, group.estimated_delivery_date] as const)
+	const groupById = new Map(
+		batch.flatMap((page) => page.order_groups.rows).map((group) => [group.id, group] as const)
 	);
 	const linesOf = Map.groupBy(
 		batch.flatMap((page) => page.order_lines.rows),
@@ -1535,12 +1692,13 @@ export const orderWriter = Effect.fnUntraced(function* (
 		const delivery = headerDateChanged ? due : undefined;
 		/** The delivery date set here for a line, for Kingdee to take; `undefined` leaves the one Kingdee holds. */
 		const dateSetHere = (line: (typeof lines)[number]) => {
-			const batch = line.group ? groupDateById.get(line.group) : undefined;
-			if (batch === undefined) return delivery;
+			if (line.$approval) return undefined;
+			const group = line.group ? groupById.get(line.group) : undefined;
+			if (group === undefined) return delivery;
 			return !line.source_entry_id ||
 				regrouped(line.id) ||
-				(line.group !== null && changed.includes(line.group))
-				? batch
+				group.$sync?.kingdee?.status === 'pending'
+				? group.estimated_delivery_date
 				: undefined;
 		};
 		const own = { party: order.party.external_code, terms: order.payment_terms.code };
@@ -1601,8 +1759,8 @@ export const orderWriter = Effect.fnUntraced(function* (
 			...(entry.delivery_on ? { delivery_on: entry.delivery_on } : {})
 		});
 		/**
-		 * The whole order to send: Kingdee's as just read, with the lines edited, added and deleted here over it. An edit in
-		 * Kingdee no read has brought in yet stands.
+		 * The whole order to send: Kingdee's as just read, with the lines edited, added and deleted here over it, and the
+		 * delivery dates set here. An edit in Kingdee no read has brought in yet stands.
 		 */
 		const buildPayload = (
 			before: KingdeeOrder | null,
@@ -1629,12 +1787,15 @@ export const orderWriter = Effect.fnUntraced(function* (
 					...(before?.lines ?? []).flatMap((entry) => {
 						if (gone?.has(entry.entry)) return [];
 						const line = pairs.get(entry.entry);
-						const wantedDate = line ? dateSetHere(line) : undefined;
-						const dateDiffers = wantedDate !== undefined && wantedDate !== entry.delivery_on;
-						return line &&
-							((unsent(line) && !sameLine(line, entry, order.tax_inclusive)) || dateDiffers)
-							? [ownLine(line, entry)]
-							: [heldLine(entry, line?.id ?? `kingdee:${entry.entry}`)];
+						if (line && unsent(line) && !sameLine(line, entry, order.tax_inclusive))
+							return [ownLine(line, entry)];
+						const dated = line ? dateSetHere(line) : undefined;
+						return [
+							{
+								...heldLine(entry, line?.id ?? `kingdee:${entry.entry}`),
+								...(dated === undefined ? {} : { delivery_on: dated })
+							}
+						];
 					}),
 					...lines
 						.filter((line) => !paired.has(line) && (before === null || unsent(line)))
@@ -1647,15 +1808,20 @@ export const orderWriter = Effect.fnUntraced(function* (
 			return {
 				$id: binding(direction, ctx.configuration.branchNo, so.fid, key),
 				fid: so.fid,
-				lines: so.lines.map((entry) => ({ line: written.get(entry.entry)?.id, entry: entry.entry }))
+				lines: so.lines.map((entry) => ({
+					line: written.get(entry.entry)?.id,
+					entry: entry.entry,
+					due: entry.delivery_on ?? so.ordered_on
+				}))
 			};
 		};
 		const committed = (fid: string, payload: OrderPayload) => ({
 			$id: binding(direction, ctx.configuration.branchNo, fid, key),
 			fid,
-			lines: sourceEntryIds(payload).map((entry) => ({
+			lines: sourceEntryIds(payload).map((entry, i) => ({
 				line: entry.local_line_id,
-				entry: entry.entry_id
+				entry: entry.entry_id,
+				due: payload.lines[i]?.delivery_on ?? payload.delivery_on ?? payload.ordered_on
 			}))
 		});
 		/** Writes the packaging and numbers that changed here, and those of the lines `sent` added. */
@@ -1772,8 +1938,14 @@ export const orderWriter = Effect.fnUntraced(function* (
 			return yield* defer(
 				`Waiting for the next read of the Kingdee ${bills[direction].label} header.`
 			);
+		const dueOnEntry = new Map(before.lines.map((entry) => [entry.entry, entry.delivery_on]));
 		const sameLines =
-			payload.lines.length === before.lines.length && payload.lines.every((line) => line.held);
+			payload.lines.length === before.lines.length &&
+			payload.lines.every(
+				(line) =>
+					line.held &&
+					(line.delivery_on ?? null) === (dueOnEntry.get(line.source_entry_id ?? '') ?? null)
+			);
 		const same = !headerDiffers && sameLines;
 		// nothing to send: what was just read is what Kingdee holds
 		if (same) return yield* annotated(bound(before), before.fid, before);
@@ -1820,6 +1992,31 @@ export const orderWriter = Effect.fnUntraced(function* (
 			? `${binding(order.direction, ctx.configuration.branchNo, order.kingdee.fid, order.source_order_key)}:${line.source_entry_id}`
 			: null;
 	};
+	/**
+	 * What a batch's own write answers once its order was `sent`: taken only when Kingdee holds its date on every line of
+	 * it there, and `null` where Kingdee holds none of them.
+	 */
+	const groupAck = (
+		group: Pick<Row<'order_groups'>, 'id' | 'order' | 'source_key' | 'estimated_delivery_date'>,
+		sent: {
+			readonly $id: string;
+			readonly lines: readonly { readonly line: string | undefined; readonly due: string }[];
+		}
+	) => {
+		const lines = (linesOf.get(group.order) ?? []).filter((line) => line.group === group.id);
+		const held = sent.lines.filter((entry) => lines.some(({ id }) => id === entry.line));
+		if (held.length === 0) return null;
+		// the date it has now: a later edit of it goes with this one
+		const date = groupById.get(group.id)?.estimated_delivery_date;
+		return held.every(({ due }) => due === date)
+			? { $id: groupIdentity(sent.$id, groupKey(group)) }
+			: {
+					failed: {
+						kind: 'upstream' as const,
+						message: 'Waiting for a line of the batch to be approved.'
+					}
+				};
+	};
 	/** `push`, with what stops this order alone as its answer: what stops every order (the link) still fails the write. */
 	const send = (
 		id: Id<'orders'>,
@@ -1846,5 +2043,5 @@ export const orderWriter = Effect.fnUntraced(function* (
 			})
 		);
 	};
-	return { send, importedLineId };
+	return { send, importedLineId, groupAck };
 });

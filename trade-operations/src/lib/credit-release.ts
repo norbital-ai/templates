@@ -1,5 +1,4 @@
 import { BigDecimal } from 'effect';
-import { PlainDate, sha256_hex } from '@norbital-ai/fuselage';
 import { fixedDecimal } from './purchase-listing.js';
 
 export type CreditFormulaKey =
@@ -282,74 +281,72 @@ export function computeCreditExposure(
 	return fixedDecimal(used, 2);
 }
 
-export type OverdueInvoiceItem = {
-	readonly bill_no: string;
-	readonly basis_date: string;
-	readonly amount: string;
-};
-
-export type CreditBlockVerdict =
-	| { readonly blocked: false }
-	| {
-			readonly blocked: true;
-			readonly reasons: readonly CreditBlockReason[];
-			readonly over_limit: string | null;
-			readonly overdue_days: number | null;
-			readonly oldest_overdue_bill: string | null;
-	  };
-
-/** Would KIS block this 销售出库 at 审核? Exactly at limit (`used == limit`) or due boundary (`days == 0`) passes. */
-export function evaluateCreditBlock(input: {
+/** Why KIS would refuse this 销售出库 at 审核; none lets it through. Exactly at the limit, or on the last credit day, passes. */
+export function creditBlockReasons(input: {
 	readonly controlRange: number;
 	readonly limit: string;
 	readonly used: string;
 	readonly creditDays: number;
-	readonly overdueInvoices: readonly OverdueInvoiceItem[];
-	readonly today: string;
-}): CreditBlockVerdict {
-	const amountControl = (input.controlRange & 1) !== 0;
-	const termControl = (input.controlRange & 2) !== 0;
-	const reasons: CreditBlockReason[] = [];
-	let over_limit: string | null = null;
-	const used = BigDecimal.fromStringUnsafe(input.used);
-	const limit = BigDecimal.fromStringUnsafe(input.limit);
-	if (amountControl && BigDecimal.isGreaterThan(used, limit)) {
-		reasons.push('over_limit');
-		over_limit = fixedDecimal(BigDecimal.subtract(used, limit), 2);
-	}
-	let overdue_days: number | null = null;
-	let oldest_overdue_bill: string | null = null;
-	if (termControl) {
-		const today = PlainDate.unsafe(input.today);
-		for (const inv of input.overdueInvoices) {
-			const days = PlainDate.diffDays(today, PlainDate.unsafe(inv.basis_date)) - input.creditDays;
-			if (days <= 0) continue;
-			if (
-				overdue_days === null ||
-				days > overdue_days ||
-				(days === overdue_days &&
-					(oldest_overdue_bill === null || inv.bill_no < oldest_overdue_bill))
-			) {
-				overdue_days = days;
-				oldest_overdue_bill = inv.bill_no;
-			}
-		}
-		if (overdue_days !== null) reasons.push('overdue');
-	}
-	return reasons.length === 0
-		? { blocked: false }
-		: { blocked: true, reasons, over_limit, overdue_days, oldest_overdue_bill };
+	/** The age in days of the customer's oldest open receivable. */
+	readonly oldestDays: number | null;
+}): readonly CreditBlockReason[] {
+	const overLimit =
+		(input.controlRange & 1) !== 0 &&
+		BigDecimal.isGreaterThan(
+			BigDecimal.fromStringUnsafe(input.used),
+			BigDecimal.fromStringUnsafe(input.limit)
+		);
+	const overdue =
+		(input.controlRange & 2) !== 0 &&
+		input.oldestDays !== null &&
+		input.oldestDays > input.creditDays;
+	return [
+		...(overLimit ? (['over_limit'] as const) : []),
+		...(overdue ? (['overdue'] as const) : [])
+	];
 }
 
-export type CreditBillLine = {
-	readonly item_id: string;
-	readonly quantity: string;
-	readonly amount: string;
+/** What a customer owes once these delivery orders are audited too: the least limit that lets all of them through. */
+export const creditNeeded = (owed: string, deliveries: readonly string[]) =>
+	fixedDecimal(
+		BigDecimal.sumAll([owed, ...deliveries].map((amount) => BigDecimal.fromStringUnsafe(amount))),
+		2
+	);
+/** What an approver agreed to: a raise of the limit from `raise_from`, to `raise_to` at the most. */
+export type AgreedRaise = { readonly raise_from: string; readonly raise_to: string };
+/** The raise that lets these delivery orders of a customer through, never below the limit there is. */
+export const raiseToFit = (
+	credit: { readonly credit_limit: string; readonly credit_used: string },
+	deliveries: readonly string[]
+): AgreedRaise => ({
+	raise_from: credit.credit_limit,
+	raise_to: fixedDecimal(
+		BigDecimal.max(
+			BigDecimal.fromStringUnsafe(credit.credit_limit),
+			BigDecimal.fromStringUnsafe(creditNeeded(credit.credit_used, deliveries))
+		),
+		2
+	)
+});
+/**
+ * Whether a customer's limit may be brought to `needed`. It may where the limit has room already, or where an approver
+ * agreed to that much and the limit is no lower than it was then: one lowered since was lowered on purpose.
+ */
+export const raiseAgreed = (
+	limit: string,
+	needed: string,
+	agreed: readonly AgreedRaise[]
+): boolean => {
+	const [now, need] = [BigDecimal.fromStringUnsafe(limit), BigDecimal.fromStringUnsafe(needed)];
+	return (
+		!BigDecimal.isGreaterThan(need, now) ||
+		agreed.some(
+			({ raise_from, raise_to }) =>
+				!BigDecimal.isGreaterThan(BigDecimal.fromStringUnsafe(raise_from), now) &&
+				!BigDecimal.isGreaterThan(need, BigDecimal.fromStringUnsafe(raise_to))
+		)
+	);
 };
-
-function canonicalDecimal(value: string): string {
-	return BigDecimal.format(BigDecimal.normalize(BigDecimal.fromStringUnsafe(value)));
-}
 
 export const ORG_CREDIT_PLAN: readonly PlannedCreditItem[] = [
 	{ key: 'current_bill', caption: '当前单据金额', bit: 1, sign: 1 },
@@ -465,17 +462,21 @@ export type DeliveryNow =
 	| { readonly kind: 'audited'; readonly content_hash: string }
 	/** Its customer's credit cannot be worked out: whatever was said of it stands. */
 	| { readonly kind: 'unjudged' }
-	| { readonly kind: 'unaudited'; readonly content_hash: string; readonly blocked: boolean };
+	| {
+			readonly kind: 'unaudited';
+			readonly content_hash: string;
+			readonly blocked: boolean;
+			/** Letting it through takes no higher limit than its approver agreed to. */
+			readonly agreed: boolean;
+	  };
 /** Its release here, while it is open. */
 export type OpenRelease =
 	| { readonly state: 'blocked' }
 	| { readonly state: 'approved'; readonly approved_content_hash: string | null };
 export type ReleaseMove =
 	| 'none'
-	/** Open a release, or bring an open one to what Kingdee now says. */
+	/** Open a release, or bring an open one to what Kingdee now says: an approval it had is for something else. */
 	| 'block'
-	/** It was changed after its approval and is still blocked: it needs another. */
-	| 'block_again'
 	/** It can be audited as it stands. */
 	| 'clear'
 	| 'withdraw'
@@ -495,22 +496,6 @@ export const releaseMove = (open: OpenRelease | null, now: DeliveryNow): Release
 	const asApproved = open.state === 'approved' && open.approved_content_hash === now.content_hash;
 	if (now.kind === 'audited') return asApproved ? 'release' : 'bypass';
 	// an approval stands until the DO is audited, even once a raised limit lets it through
-	if (asApproved) return 'none';
-	return !now.blocked ? 'clear' : open.state === 'approved' ? 'block_again' : 'block';
-};
-
-/** A DO's total, and an order-independent SHA-256 over total + sorted `[item, qty, amount]` tuples; binds approval to DO contents. */
-export const hashBillLines = (lines: readonly CreditBillLine[]) => {
-	const total = fixedDecimal(
-		BigDecimal.sumAll(lines.map((line) => BigDecimal.fromStringUnsafe(line.amount))),
-		2
-	);
-	const tuples = lines
-		.map((line) => [line.item_id, canonicalDecimal(line.quantity), canonicalDecimal(line.amount)])
-		.sort((a, b) => {
-			const x = JSON.stringify(a);
-			const y = JSON.stringify(b);
-			return x < y ? -1 : x > y ? 1 : 0;
-		});
-	return { total, contentHash: sha256_hex(JSON.stringify({ total, lines: tuples })) };
+	if (asApproved && now.agreed) return 'none';
+	return now.blocked ? 'block' : 'clear';
 };

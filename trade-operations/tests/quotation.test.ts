@@ -21,10 +21,7 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 					'orders.update': [
 						{
 							target: yield* t.at('orders', own.order),
-							set: {
-								payment_terms: NET60,
-								valid_until: PlainDate.make('2026-12-31')
-							}
+							set: { payment_terms: NET60, ordered_on: PlainDate.make('2026-08-31') }
 						}
 					]
 				})
@@ -37,12 +34,21 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 					]
 				})
 			);
+			committed(
+				'commercial_settings',
+				yield* as.act({
+					'commercial_settings.update': [
+						{ target: yield* t.at('commercial_settings', SETTINGS), set: { validity_months: 6 } }
+					]
+				})
+			);
 			// quotation preview prints the saved terms regardless of link state
 			const quoted = yield* documentOf(as, { order: own.order, mode: 'quotation' });
 			expect(quoted.reference).toBe(before?.number);
 			expect(quoted.filename).toMatch(/-(quotation|draft)\.pdf$/);
 			expect(quoted.html).toContain('Net 60');
-			expect(quoted.html).toContain('2026-12-31');
+			// six months from the order date, at the end of a shorter month
+			expect(quoted.html).toContain('2027-02-28');
 			yield* confirm(t, own.order);
 			const after = (yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } }))
 				.orders.rows[0];
@@ -50,8 +56,7 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 				id: before?.id,
 				number: before?.number,
 				linked: true,
-				payment_terms: NET60,
-				valid_until: '2026-12-31'
+				payment_terms: NET60
 			});
 			expect(
 				(yield* as.query({ order_lines: { where: { order: { eq: own.order } } } })).order_lines.rows

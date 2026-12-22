@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, layer } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
+import type { DatabaseResult } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
@@ -11,16 +12,17 @@ import {
 import { judge } from '../src/integration/kingdee/credit-release-source.js';
 import {
 	computeCreditExposure,
-	evaluateCreditBlock,
-	hashBillLines,
+	creditBlockReasons,
 	orderCreditAssessment,
 	planCreditFormula,
+	raiseAgreed,
+	raiseToFit,
 	releaseMove,
 	resolveGlobalCreditPolicy,
 	type DeliveryNow,
 	type OpenRelease
 } from '../src/lib/credit-release.js';
-import { Ledger, ledger } from './kingdee-fixture.js';
+import { kingdeeCatalogue, kingdeeFixture, Ledger, ledger } from './kingdee-fixture.js';
 import { firstRow, fixtureId } from './test-runtime.js';
 
 const fields = (
@@ -39,11 +41,11 @@ const fields = (
 describe('what becomes of a release', () => {
 	const blocked: OpenRelease = { state: 'blocked' };
 	const approved: OpenRelease = { state: 'approved', approved_content_hash: 'as approved' };
-	const unaudited = (isBlocked: boolean, content_hash = 'as approved'): DeliveryNow => ({
-		kind: 'unaudited',
-		content_hash,
-		blocked: isBlocked
-	});
+	const unaudited = (
+		isBlocked: boolean,
+		content_hash = 'as approved',
+		agreed = true
+	): DeliveryNow => ({ kind: 'unaudited', content_hash, blocked: isBlocked, agreed });
 	const audited = (content_hash = 'as approved'): DeliveryNow => ({
 		kind: 'audited',
 		content_hash
@@ -72,10 +74,12 @@ describe('what becomes of a release', () => {
 			releaseMove(approved, unaudited(false)),
 			releaseMove(approved, unaudited(true, 'edited')),
 			releaseMove(approved, unaudited(false, 'edited')),
+			// the same DO, and its customer needs more than was agreed
+			releaseMove(approved, unaudited(true, 'as approved', false)),
 			releaseMove(approved, audited()),
 			releaseMove(approved, audited('edited')),
 			releaseMove(approved, { kind: 'void' })
-		]).toEqual(['none', 'none', 'block_again', 'clear', 'release', 'bypass', 'withdraw']);
+		]).toEqual(['none', 'none', 'block', 'clear', 'block', 'release', 'bypass', 'withdraw']);
 	});
 });
 
@@ -94,58 +98,84 @@ it("adds up what a customer owes by Kingdee's own formula, and refuses one it do
 	expect(computeCreditExposure(plan.items, owed, '7')).toBe('100.00');
 	expect(computeCreditExposure(plan.items, owed, null)).toBe('93.00');
 	expect(planCreditFormula('8', fields)).toMatchObject({ ok: false });
-	const at = { limit: '100', creditDays: 30, today: '2026-10-15' };
-	const late = [{ bill_no: 'INV-1', basis_date: '2026-09-14', amount: '1' }];
-	expect(evaluateCreditBlock({ ...at, controlRange: 3, used: '100', overdueInvoices: [] })).toEqual(
-		{
-			blocked: false
-		}
-	);
+	const at = { limit: '100', creditDays: 30, controlRange: 3 };
+	expect(creditBlockReasons({ ...at, used: '100', oldestDays: 30 })).toEqual([]);
+	expect(creditBlockReasons({ ...at, used: '100.01', oldestDays: 31 })).toEqual([
+		'over_limit',
+		'overdue'
+	]);
+});
+
+it('raises a limit just enough, only as far as was agreed, and never one lowered since', () => {
 	expect(
-		evaluateCreditBlock({ ...at, controlRange: 3, used: '100.01', overdueInvoices: late })
-	).toEqual({
-		blocked: true,
-		reasons: ['over_limit', 'overdue'],
-		over_limit: '0.01',
-		overdue_days: 1,
-		oldest_overdue_bill: 'INV-1'
+		raiseToFit({ credit_limit: '1000.00', credit_used: '900.10' }, ['200.20', '0.05'])
+	).toEqual({ raise_from: '1000.00', raise_to: '1100.35' });
+	// what there is room for needs no raise
+	expect(raiseToFit({ credit_limit: '1000.00', credit_used: '-50.00' }, ['200.00'])).toEqual({
+		raise_from: '1000.00',
+		raise_to: '1000.00'
 	});
+	const agreed = [{ raise_from: '1000.00', raise_to: '1100.00' }];
+	expect([
+		raiseAgreed('1000.00', '1100.00', agreed),
+		raiseAgreed('1050.00', '1100.00', agreed),
+		raiseAgreed('1000.00', '1100.01', agreed),
+		raiseAgreed('999.99', '1100.00', agreed),
+		raiseAgreed('999.99', '999.99', []),
+		raiseAgreed('1000.00', '1000.01', [])
+	]).toEqual([true, true, false, false, true, false]);
 });
 
 type Do = {
 	readonly fid: string;
+	readonly customer: Customer;
 	amount: string;
-	version: number;
+	/** How often it was saved: Kingdee stamps every save, whether or not anything on it changed. */
+	saves: number;
 	checker: number;
 	cancelled: boolean;
 };
+type Customer = '101' | '102';
 const held = (outcome: NativeActAnswer) => {
 	if (outcome.kind !== 'pending_approval') throw new Error(JSON.stringify(outcome));
 	return outcome.request_id;
 };
 
-/** A Kingdee that keeps one customer's limit and its DOs, audits when asked, and can be short of stock or lose a reply. */
+/** What Kingdee keeps of one customer. */
+type Account = {
+	managed: boolean;
+	limit: string;
+	days: number;
+	owed: string;
+	/** The age of its oldest open receivable. */
+	oldest: number | null;
+};
+const account = (): Account => ({
+	managed: true,
+	limit: '1000.00',
+	days: 30,
+	owed: '900.00',
+	oldest: null
+});
+/** A Kingdee that keeps two customers' limits and DOs, releases one when asked, and can be short of stock or lose a reply. */
 const fresh = () => ({
 	enabled: '1',
 	/** 1 the balance, 2 overdue receivables, 3 both. */
 	range: '1',
 	/** 0 off, 1 warns, 2 asks a password, 3 refuses. */
 	control: 3,
-	managed: true,
-	limit: '1000.00',
-	days: 30,
-	owed: '900.00',
-	overdue: new Array<{ bill_no: string; basis_date: string; amount: string }>(),
+	customers: { '101': account(), '102': account() },
 	dos: new Array<Do>(),
 	stock: true,
-	/** How often a DO really was audited, and the limit really raised. */
+	/** How often a DO really was audited, and a limit really raised. */
 	audits: 0,
 	raises: 0,
 	losesReply: false
 });
 /** This test's Kingdee: each test starts from a fresh one, and the DOs of the tests before are gone from it. */
 const kingdee = fresh();
-const version = (n: number) => `0x${n.toString(16).padStart(16, '0')}`;
+const sha = (text: string) => createHash('sha256').update(text).digest('hex').toUpperCase();
+const contents = (one: Do) => sha(`${one.customer}|${one.amount}`);
 const shown = (one: Do) => ({
 	fid: one.fid,
 	checker_id: one.checker,
@@ -153,99 +183,17 @@ const shown = (one: Do) => ({
 	cancelled: one.cancelled,
 	bill_no: `XOUT${one.fid}`,
 	bill_on: '2026-10-15',
-	customer_id: '101',
-	oper_date: version(one.version),
-	lines: [
-		{
-			entry_id: 1,
-			item_id: '301',
-			quantity: '1',
-			amount: one.amount,
-			order_fid: null,
-			settle_name: ''
-		}
-	]
+	customer_id: one.customer,
+	stamp: one.saves,
+	contents: contents(one),
+	total: one.amount,
+	order_fid: null,
+	settle_name: ''
 });
-const releasing = ledger({
-	now: '2026-10-15T04:00:00.000Z',
-	source: (fixture) => (op) => {
-		if (op.op !== 'call') return fixture.request(op);
-		const { stmt, ...args } = op.arguments;
-		const statement = String(stmt);
-		const answer = (rows: readonly Record<string, string | boolean | null>[]) => {
-			if (!kingdee.losesReply) return Effect.succeed({ rows });
-			kingdee.losesReply = false;
-			return Effect.fail(new FacilityFailure({ kind: 'timeout', message: 'the reply was lost' }));
-		};
-		if (statement.includes('kingdee-credit-release')) {
-			const watched = new Set(
-				[...String(args['ids']).matchAll(/<id>(\d+)<\/id>/g)].map(([, fid]) => fid)
-			);
-			const unaudited = kingdee.managed
-				? kingdee.dos.filter(({ checker, cancelled }) => checker === 0 && !cancelled)
-				: [];
-			const entries = JSON.stringify({
-				today: '2026-10-15',
-				credit_enabled: kingdee.enabled,
-				options: [
-					{
-						mask: '83271',
-						control_range: kingdee.range,
-						control: kingdee.control,
-						credit_object: 1
-					}
-				],
-				fields,
-				customers: unaudited.length === 0 ? [] : [customer(kingdee)],
-				unaudited: unaudited.map(shown),
-				watched: kingdee.dos.filter(({ fid }) => watched.has(fid)).map(shown)
-			});
-			const fingerprint = createHash('sha256').update(entries).digest('hex').toUpperCase();
-			return Effect.succeed({
-				rows: [
-					{
-						fingerprint,
-						oversized: false,
-						entries: fingerprint === args['prior'] ? null : entries,
-						observed_at: '2026-10-15T04:00:00.000Z'
-					}
-				]
-			});
-		}
-		if (statement.includes('kingdee-credit-limit-write')) {
-			const asked = String(args['amount']);
-			if (Number(asked) > Number(kingdee.limit)) {
-				kingdee.limit = asked;
-				kingdee.raises += 1;
-			}
-			return answer([
-				{
-					status: 'ok',
-					detail: '',
-					customer_id: '101',
-					credit_limit: kingdee.limit,
-					credit_days: '30'
-				}
-			]);
-		}
-		if (statement.includes('kingdee-delivery-audit')) {
-			const one = kingdee.dos.find(({ fid }) => fid === args['fid']);
-			if (!one) return answer([{ outcome: 'gone' }]);
-			if (one.cancelled) return answer([{ outcome: 'void' }]);
-			if (one.checker > 0) return answer([{ outcome: 'already_audited' }]);
-			if (args['seen'] !== version(one.version)) return answer([{ outcome: 'changed' }]);
-			if (!kingdee.stock) return answer([{ outcome: 'no_stock' }]);
-			one.checker = Number(args['auditor']);
-			one.version += 1;
-			kingdee.audits += 1;
-			return answer([{ outcome: 'audited' }]);
-		}
-		return fixture.request(op);
-	}
-});
-/** The one customer's credit as Kingdee reads it to judge a DO. */
-const customer = (holds: Pick<typeof kingdee, 'limit' | 'days' | 'owed' | 'overdue'>) => ({
-	customer_id: '101',
+/** One customer's credit as Kingdee reads it to judge a DO. */
+const credit = (customer_id: string, holds: Account) => ({
+	customer_id,
+	known_customer: true,
 	currency: 'CNY',
 	credit_limit: holds.limit,
 	credit_days: holds.days,
@@ -257,8 +205,124 @@ const customer = (holds: Pick<typeof kingdee, 'limit' | 'days' | 'owed' | 'overd
 	advances_unsettled: '0',
 	stock_out_audited: '0',
 	stock_out_hooked: '0',
-	invalid_terms: 0,
-	overdue_invoices: holds.overdue
+	oldest_days: holds.oldest,
+	invalid_terms: 0
+});
+const waiting = (one: Do) => one.checker === 0 && !one.cancelled;
+/** What the write does in Kingdee, by the rule its SQL goes by. */
+const release = (args: Readonly<Record<string, unknown>>) => {
+	const one = kingdee.dos.find(({ fid }) => fid === args['fid']);
+	if (!one) return 'gone';
+	if (one.cancelled) return 'void';
+	if (one.checker > 0) return 'already_audited';
+	if (args['seen'] !== contents(one)) return 'changed';
+	if (!kingdee.stock) return 'no_stock';
+	const holds = kingdee.customers[one.customer];
+	const approved = [
+		...String(args['approved']).matchAll(
+			/<do id="(\d+)" contents="([0-9A-F]{64})"(?: from="([\d.]+)" to="([\d.]+)")?\/>/g
+		)
+	].map(([, fid, seen, from, to]) => ({ fid, seen, from, to }));
+	if (holds.managed && approved.some(({ fid, to }) => fid === one.fid && to !== undefined)) {
+		const standing = approved.flatMap((agreed) => {
+			const its = kingdee.dos.find(({ fid }) => fid === agreed.fid);
+			return its && waiting(its) && its.customer === one.customer && contents(its) === agreed.seen
+				? [{ ...agreed, amount: Number(its.amount) }]
+				: [];
+		});
+		const limit = Number(holds.limit);
+		const needed = standing.reduce((sum, { amount }) => sum + amount, Number(holds.owed));
+		if (needed > limit) {
+			const still = standing.filter(({ from }) => from !== undefined && Number(from) <= limit);
+			if (still.length === 0) return 'limit_lowered';
+			if (!still.some(({ to }) => Number(to) >= needed)) return 'more_needed';
+			holds.limit = needed.toFixed(2);
+			kingdee.raises += 1;
+		}
+	}
+	one.checker = Number(args['auditor']);
+	holds.owed = (Number(holds.owed) + Number(one.amount)).toFixed(2);
+	kingdee.audits += 1;
+	return 'audited';
+};
+let answers = 0;
+const releasing = ledger({
+	now: '2026-10-15T04:00:00.000Z',
+	fixture: () =>
+		kingdeeFixture(() => {
+			const catalogue = kingdeeCatalogue();
+			const [customer] = catalogue['/parties'] ?? [];
+			if (customer === null || typeof customer !== 'object') throw new Error('No customer');
+			return {
+				...catalogue,
+				'/parties': [
+					...(catalogue['/parties'] ?? []),
+					{ ...customer, external_code: '102', source_number: 'CUST-102', customer_name: 'Other' }
+				]
+			};
+		}),
+	source: (fixture) => (op) => {
+		if (op.op !== 'call') return fixture.request(op);
+		const { stmt, ...args } = op.arguments;
+		const statement = String(stmt);
+		/** A snapshot travels only when it is not the one the caller has. */
+		const snapshot = (payload: object): Effect.Effect<DatabaseResult> => {
+			const entries = JSON.stringify(payload);
+			const fingerprint = sha(entries);
+			answers += 1;
+			return Effect.succeed({
+				rows: [
+					{
+						fingerprint,
+						oversized: false,
+						entries: fingerprint === args['prior'] ? null : entries,
+						observed_at: new Date(Date.UTC(2026, 9, 15, 4, 0, answers)).toISOString()
+					}
+				]
+			});
+		};
+		const settings = {
+			credit_enabled: kingdee.enabled,
+			options: [
+				{ mask: '83271', control_range: kingdee.range, control: kingdee.control, credit_object: 1 }
+			],
+			fields
+		};
+		const managed = Object.entries(kingdee.customers).filter(([, holds]) => holds.managed);
+		if (statement.includes('kingdee-credit-control')) return snapshot(settings);
+		if (/kingdee-(?:org|native)-credit/.test(statement))
+			return snapshot({
+				...settings,
+				customers: managed.map(([code, holds]) => credit(code, holds))
+			});
+		if (statement.includes('kingdee-credit-release')) {
+			// Kingdee moves a DO's stamp at every save: nothing here goes by it
+			expect(statement).not.toContain('FOperDate');
+			const watched = new Set(
+				[...String(args['ids']).matchAll(/<id>(\d+)<\/id>/g)].map(([, fid]) => fid)
+			);
+			const judged = kingdee.dos.filter(
+				(one) => waiting(one) && kingdee.customers[one.customer].managed
+			);
+			return snapshot({
+				...settings,
+				customers: managed
+					.filter(([code]) => judged.some(({ customer }) => customer === code))
+					.map(([code, holds]) => credit(code, holds)),
+				unaudited: judged.map(shown),
+				watched: kingdee.dos.filter(({ fid }) => watched.has(fid)).map(shown)
+			});
+		}
+		if (statement.includes('/* kingdee-credit-write */')) {
+			// the limit and the audit are one Kingdee transaction
+			expect(op.transaction).toBe('serializable');
+			const outcome = release(args);
+			if (!kingdee.losesReply) return Effect.succeed({ rows: [{ outcome }] });
+			kingdee.losesReply = false;
+			return Effect.fail(new FacilityFailure({ kind: 'timeout', message: 'the reply was lost' }));
+		}
+		return fixture.request(op);
+	}
 });
 
 const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boolean } = {}) {
@@ -286,8 +350,8 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	yield* t.pull('parties');
 	/** The DOs this test made: it reads only their releases. */
 	const mine = new Set<string>();
-	const add = (fid: string, amount = '200.00') => {
-		const one: Do = { fid, amount, version: 1, checker: 0, cancelled: false };
+	const add = (fid: string, amount = '200.00', customer: Customer = '101') => {
+		const one: Do = { fid, customer, amount, saves: 1, checker: 0, cancelled: false };
 		kingdee.dos.push(one);
 		mine.add(fid);
 		return one;
@@ -302,47 +366,315 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	const stands = releases.pipe(
 		Effect.map((rows) => rows.map((row) => `${row.delivery_fid} ${row.status}`))
 	);
-	const read = Effect.andThen(t.pull('credit_releases'), stands);
-	const approve = Effect.fnUntraced(function* (
-		set: { route: 'one_time' } | { route: 'permanent'; proposed_limit: string } = {
-			route: 'one_time'
-		}
+	const read = Effect.gen(function* () {
+		yield* t.pull('credit_snapshots');
+		yield* t.pull('credit_releases');
+		return yield* stands;
+	});
+	const one = Effect.fnUntraced(function* (fid: string) {
+		return firstRow((yield* releases).filter(({ delivery_fid }) => delivery_fid === fid));
+	});
+	/** Asks for these DOs' release, together. */
+	const ask = Effect.fnUntraced(function* (
+		fids: readonly string[],
+		route: 'one_time' | 'permanent' = 'one_time'
 	) {
-		const release = firstRow((yield* releases).filter(({ status }) => status === 'blocked'));
-		const request = held(
-			yield* crc.act({
-				'credit_releases.update': [
-					{
-						target: yield* t.at('credit_releases', release.id),
-						set: { approval_status: 'approved', reason: 'A good customer', ...set }
-					}
-				]
-			})
+		const targets = yield* Effect.forEach(fids, (fid) =>
+			Effect.flatMap(one(fid), ({ id }) => t.at('credit_releases', id))
 		);
+		return yield* crc.act({
+			'credit_releases.update': targets.map((target) => ({
+				target,
+				set: { approval_status: 'approved' as const, route, reason: 'A good customer' }
+			}))
+		});
+	});
+	const approve = Effect.fnUntraced(function* (...asked: Parameters<typeof ask>) {
+		const done = [kingdee.audits, kingdee.raises];
+		const request = held(yield* ask(...asked));
 		// nothing reaches Kingdee while its approvers decide
 		yield* t.deliver();
-		expect([kingdee.audits, kingdee.raises]).toEqual([0, 0]);
+		expect([kingdee.audits, kingdee.raises]).toEqual(done);
 		yield* manager.approvals.decide(request, { decision: 'approve' });
 	});
-	return { t, kingdee, add, admin, crc, releases, stands, read, approve };
+	/** Kingdee is asked once more to let an approved DO through. */
+	const again = Effect.fnUntraced(function* (fid: string) {
+		const { id } = yield* one(fid);
+		yield* crc.act({
+			'credit_releases.update': [
+				{
+					target: yield* t.at('credit_releases', id),
+					set: { audit_asked_at: Instant.unsafe('2026-10-15T05:00:00.000Z') }
+				}
+			]
+		});
+		yield* t.deliver();
+	});
+	/** What Kingdee said the last time it would not. */
+	const refusal = (fid: string) =>
+		Effect.map(one(fid), ({ $sync }) => $sync?.kingdee?.message ?? null);
+	const { '101': customer } = kingdee.customers;
+	return {
+		t,
+		kingdee,
+		customer,
+		add,
+		admin,
+		crc,
+		manager,
+		releases,
+		one,
+		stands,
+		read,
+		ask,
+		approve,
+		again,
+		refusal
+	};
 });
 
 // One workspace and one scripted Kingdee: each test judges its own DOs, of their own numbers. Writing to Kingdee
 // switched off leaves its approval unsent, so that test runs last.
 layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 	it.effect(
+		'a release its approvers hold stops no other, and its customer’s figures stay live',
+		() =>
+			Effect.gen(function* () {
+				const s = yield* setup();
+				const asked = s.add('9001');
+				s.add('9002', '200.00', '102');
+				expect(yield* s.read).toEqual(['9001 blocked', '9002 blocked']);
+				const request = held(yield* s.ask(['9001'], 'permanent'));
+				// the customer pays part of what it owes, and another customer's DO is saved
+				s.customer.owed = '850.00';
+				s.add('9003', '300.00', '102');
+				expect(yield* s.read).toEqual(['9001 approved', '9002 blocked', '9003 blocked']);
+				const waits = yield* s.one('9001');
+				expect(waits.$approval).toBeDefined();
+				const { credit_snapshots } = yield* s.admin.query({
+					credit_snapshots: { where: { party: { eq: waits.party } } }
+				});
+				expect(firstRow(credit_snapshots.rows).credit_used).toBe('850.00');
+				s.kingdee.customers['102'].owed = '0';
+				expect(yield* s.read).toEqual(['9001 approved', '9002 cleared', '9003 cleared']);
+				// what is approved is what was asked for: the DO grew meanwhile
+				asked.amount = '260.00';
+				yield* s.read;
+				yield* s.manager.approvals.decide(request, { decision: 'approve' });
+				yield* s.t.deliver();
+				expect([s.kingdee.audits, s.customer.limit]).toEqual([0, '1000.00']);
+				expect((yield* s.read)[0]).toBe('9001 blocked');
+				expect(yield* s.one('9001')).toMatchObject({
+					approval_status: 'none',
+					bill_amount: '260.00',
+					raise_to: null
+				});
+			})
+	);
+
+	it.effect('a DO saved again as it was keeps its approval, and one changed asks for another', () =>
+		Effect.gen(function* () {
+			const s = yield* setup();
+			const same = s.add('9101');
+			const changed = s.add('9102');
+			yield* s.read;
+			yield* s.approve(['9101', '9102']);
+			same.saves += 1;
+			changed.saves += 1;
+			changed.amount = '900.00';
+			yield* s.t.deliver();
+			expect([s.kingdee.audits, same.checker > 0, changed.checker]).toEqual([1, true, 0]);
+			expect(yield* s.refusal('9102')).toContain('changed in Kingdee');
+			expect(yield* s.read).toEqual(['9101 released', '9102 blocked']);
+			expect(yield* s.one('9102')).toMatchObject({
+				bill_amount: '900.00',
+				approval_status: 'none',
+				route: null
+			});
+			// and it can be approved again
+			yield* s.approve(['9102']);
+			yield* s.t.deliver();
+			expect(yield* s.read).toEqual(['9101 released', '9102 released']);
+		})
+	);
+
+	it.effect('raises of one customer end at a limit that lets all of its DOs through', () =>
+		Effect.gen(function* () {
+			// asked for together, they are one request
+			const s = yield* setup();
+			s.add('9201', '200.00');
+			s.add('9202', '300.00');
+			yield* s.read;
+			yield* s.approve(['9201', '9202'], 'permanent');
+			expect((yield* s.releases).map(({ raise_from, raise_to }) => [raise_from, raise_to])).toEqual(
+				[
+					['1000.00', '1400.00'],
+					['1000.00', '1400.00']
+				]
+			);
+			yield* s.t.deliver();
+			expect([s.customer.limit, s.kingdee.raises, s.kingdee.audits]).toEqual(['1400.00', 1, 2]);
+			expect(yield* s.read).toEqual(['9201 released', '9202 released']);
+
+			// asked for one after the other, the second counts the first, which still waits for its stock
+			const later = yield* setup();
+			later.add('9211', '200.00');
+			later.add('9212', '300.00');
+			yield* later.read;
+			later.kingdee.stock = false;
+			yield* later.approve(['9211'], 'permanent');
+			yield* later.t.deliver();
+			expect(later.customer.limit).toBe('1000.00');
+			yield* later.approve(['9212'], 'permanent');
+			expect(yield* later.one('9212')).toMatchObject({ raise_to: '1400.00' });
+			later.kingdee.stock = true;
+			yield* later.t.deliver();
+			yield* later.again('9211');
+			expect([later.customer.limit, later.kingdee.audits]).toEqual(['1400.00', 2]);
+			expect(yield* later.read).toEqual(['9211 released', '9212 released']);
+		})
+	);
+
+	it.effect(
+		'a limit finance lowered on purpose is never raised again by an approval of before',
+		() =>
+			Effect.gen(function* () {
+				const s = yield* setup();
+				s.add('9301');
+				yield* s.read;
+				s.kingdee.stock = false;
+				yield* s.approve(['9301'], 'permanent');
+				yield* s.t.deliver();
+				expect(yield* s.refusal('9301')).toContain('does not have the stock');
+				s.kingdee.stock = true;
+				s.customer.limit = '500.00';
+				yield* s.again('9301');
+				expect([s.customer.limit, s.kingdee.raises, s.kingdee.audits]).toEqual(['500.00', 0, 0]);
+				expect(yield* s.refusal('9301')).toContain('lowered in Kingdee');
+				expect(yield* s.read).toEqual(['9301 blocked']);
+				// asked again, it starts from the limit there is now
+				yield* s.approve(['9301'], 'permanent');
+				expect(yield* s.one('9301')).toMatchObject({ raise_from: '500.00', raise_to: '1100.00' });
+				yield* s.t.deliver();
+				expect([s.customer.limit, s.kingdee.audits]).toEqual(['1100.00', 1]);
+
+				// a limit that went up after the approval and came down again was lowered too
+				const seen = yield* setup();
+				seen.add('9311', '400.00');
+				yield* seen.read;
+				seen.kingdee.stock = false;
+				yield* seen.approve(['9311'], 'permanent');
+				yield* seen.t.deliver();
+				seen.customer.limit = '1200.00';
+				expect(yield* seen.read).toEqual(['9311 approved']);
+				expect(yield* seen.one('9311')).toMatchObject({ raise_from: '1200.00' });
+				seen.customer.limit = '1000.00';
+				seen.kingdee.stock = true;
+				expect(yield* seen.read).toEqual(['9311 blocked']);
+				yield* seen.t.deliver();
+				expect([seen.customer.limit, seen.kingdee.audits]).toEqual(['1000.00', 0]);
+			})
+	);
+
+	it.effect(
+		'a raise goes no further than was agreed: more needed writes nothing and asks again',
+		() =>
+			Effect.gen(function* () {
+				const s = yield* setup();
+				s.add('9401');
+				yield* s.read;
+				yield* s.approve(['9401'], 'permanent');
+				s.customer.owed = '950.00';
+				yield* s.t.deliver();
+				expect([s.customer.limit, s.kingdee.raises, s.kingdee.audits]).toEqual(['1000.00', 0, 0]);
+				expect(yield* s.refusal('9401')).toContain('higher credit limit than was approved');
+				expect(yield* s.read).toEqual(['9401 blocked']);
+
+				// less than agreed is raised by just that, and a limit raised further meanwhile stays
+				const less = yield* setup();
+				less.add('9411');
+				yield* less.read;
+				yield* less.approve(['9411'], 'permanent');
+				less.customer.owed = '850.00';
+				yield* less.t.deliver();
+				expect([less.customer.limit, less.kingdee.audits]).toEqual(['1050.00', 1]);
+				const higher = yield* setup();
+				higher.add('9421');
+				yield* higher.read;
+				yield* higher.approve(['9421'], 'permanent');
+				higher.customer.limit = '9000.00';
+				yield* higher.t.deliver();
+				expect([higher.customer.limit, higher.kingdee.raises, higher.kingdee.audits]).toEqual([
+					'9000.00',
+					0,
+					1
+				]);
+			})
+	);
+
+	it.effect('sent twice, or with its reply lost, a release changes Kingdee once', () =>
+		Effect.gen(function* () {
+			for (const [route, fid, limit, raises] of [
+				['one_time', '9501', '1000.00', 0],
+				['permanent', '9511', '1100.00', 1]
+			] as const) {
+				const s = yield* setup();
+				s.add(fid);
+				yield* s.read;
+				yield* s.approve([fid], route);
+				// the first reply is lost after Kingdee has done it: sent again, it finds its work done
+				s.kingdee.losesReply = true;
+				yield* s.t.deliver();
+				s.t.clock.advance('1h');
+				yield* s.t.deliver();
+				expect([s.kingdee.audits, s.kingdee.raises, s.customer.limit]).toEqual([1, raises, limit]);
+				expect(yield* s.read).toEqual([`${fid} released`]);
+				expect(yield* s.one(fid)).toMatchObject({ released_by: 'warehouse' });
+				yield* s.t.deliver();
+				expect(s.kingdee.audits).toBe(1);
+			}
+		})
+	);
+
+	it.effect(
+		'offers a raise only where a higher limit helps, and one request of a customer at a time',
+		() =>
+			Effect.gen(function* () {
+				const s = yield* setup();
+				Object.assign(s.kingdee, { range: '3' });
+				Object.assign(s.customer, { owed: '0', oldest: 90 });
+				s.add('9601');
+				s.add('9602');
+				yield* s.read;
+				expect((yield* s.one('9601')).block_reasons).toEqual(['overdue']);
+				expect(yield* Effect.flip(s.ask(['9601'], 'permanent'))).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.credit_raise_overdue_only'
+				});
+				const request = held(yield* s.ask(['9601']));
+				expect(yield* Effect.flip(s.ask(['9602']))).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.credit_release_open_request'
+				});
+				yield* s.manager.approvals.decide(request, { decision: 'approve' });
+				yield* s.t.deliver();
+				// the other DO of the customer is no part of it, and the limit stays
+				expect(yield* s.read).toEqual(['9601 released', '9602 blocked']);
+				expect([s.kingdee.audits, s.customer.limit]).toEqual([1, '1000.00']);
+			})
+	);
+
+	it.effect(
 		'judges an unaudited DO by the setting Kingdee itself goes by, and one it lets through opens nothing',
 		() =>
 			Effect.gen(function* () {
-				const late = [{ bill_no: 'INV-1', basis_date: '2026-08-01', amount: '1.00' }];
-				let next = 9000;
+				let next = 9700;
 				for (const policy of [kingdeeOrgCreditPolicy, kingdeeCreditPolicy]) {
 					const s = yield* setup({ policy });
-					const settings = { ...s.kingdee };
 					// each case is one DO alone: the one before is voided first
-					const asked = Effect.fnUntraced(function* (set: Partial<typeof settings>) {
+					const asked = Effect.fnUntraced(function* (owed: string) {
 						for (const one of s.kingdee.dos) one.cancelled = true;
-						Object.assign(s.kingdee, settings, { dos: s.kingdee.dos }, set);
+						s.customer.owed = owed;
 						const fid = String((next += 1));
 						s.add(fid);
 						yield* s.read;
@@ -350,13 +682,16 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 							row.delivery_fid === fid ? [row.block_reasons] : []
 						);
 					});
-					// 900 owed and a DO of 200, against a limit of 1,000
-					expect(yield* asked({}), policy).toEqual([['over_limit']]);
-					expect(yield* asked({ owed: '800.00' }), 'exactly at the limit').toEqual([]);
+					// a DO of 200, against a limit of 1,000
+					expect(yield* asked('900.00'), policy).toEqual([['over_limit']]);
+					expect(yield* asked('800.00'), 'exactly at the limit').toEqual([]);
 				}
 				// each setting, as the read judges a DO of 200 by it under either policy
 				for (const isOrgPolicy of [true, false]) {
-					const asked = (set: Partial<ReturnType<typeof fresh>>) => {
+					const asked = (
+						set: Partial<ReturnType<typeof fresh>>,
+						customer: Partial<Account> = {}
+					) => {
 						const holds = { ...fresh(), ...set };
 						const policy = resolveGlobalCreditPolicy({
 							isOrgPolicy,
@@ -372,74 +707,21 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 							fields
 						});
 						if (!policy.ok) throw new Error(policy.reason);
-						const said = judge(
-							policy,
-							holds.managed ? customer(holds) : undefined,
-							hashBillLines([{ item_id: '301', quantity: '1', amount: '200.00' }]).total,
-							'2026-10-15'
-						);
-						return said.kind === 'judged' && said.verdict.blocked ? [said.verdict.reasons] : [];
+						const of = { ...account(), ...customer };
+						const said = judge(policy, of.managed ? credit('101', of) : undefined, '200.00');
+						return said.kind === 'judged' ? said.reasons : said.reason;
 					};
-					expect(asked({}), String(isOrgPolicy)).toEqual([['over_limit']]);
-					expect(asked({ owed: '800.00' }), 'exactly at the limit').toEqual([]);
+					expect(asked({}), String(isOrgPolicy)).toEqual(['over_limit']);
+					expect(asked({}, { owed: '800.00' }), 'exactly at the limit').toEqual([]);
 					// by the balance alone, an overdue invoice is no reason
-					expect(asked({ owed: '0', overdue: late })).toEqual([]);
-					expect(asked({ range: '2', overdue: late })).toEqual([['overdue']]);
-					expect(asked({ range: '3', overdue: late })).toEqual([['over_limit', 'overdue']]);
-					for (const off of [{ enabled: '0' }, { control: 0 }, { control: 1 }, { managed: false }])
+					expect(asked({}, { owed: '0', oldest: 45 })).toEqual([]);
+					expect(asked({ range: '2' }, { oldest: 45 })).toEqual(['overdue']);
+					expect(asked({ range: '3' }, { oldest: 45 })).toEqual(['over_limit', 'overdue']);
+					expect(asked({}, { managed: false })).toEqual([]);
+					for (const off of [{ enabled: '0' }, { control: 0 }, { control: 1 }])
 						expect(asked(off), JSON.stringify(off)).toEqual([]);
 				}
 			})
-	);
-
-	it.effect(
-		'a one-time release audits that DO alone and leaves the limit as it is, however often it is sent',
-		() =>
-			Effect.gen(function* () {
-				const s = yield* setup();
-				s.add('9101');
-				s.add('9102');
-				expect(yield* s.read).toEqual(['9101 blocked', '9102 blocked']);
-				yield* s.approve();
-				expect(yield* s.stands).toEqual(['9101 approved', '9102 blocked']);
-				// the first reply is lost after Kingdee has audited it: sent again, it finds its work done
-				s.kingdee.losesReply = true;
-				yield* s.t.deliver();
-				s.t.clock.advance('1h');
-				yield* s.t.deliver();
-				expect([s.kingdee.audits, s.kingdee.limit]).toEqual([1, '1000.00']);
-				expect(yield* s.read).toEqual(['9101 released', '9102 blocked']);
-				expect(firstRow(yield* s.releases)).toMatchObject({ released_by: 'warehouse' });
-				// read and sent once more, nothing moves
-				yield* s.t.deliver();
-				expect(yield* s.read).toEqual(['9101 released', '9102 blocked']);
-				expect(s.kingdee.audits).toBe(1);
-			})
-	);
-
-	it.effect('a permanent release raises the limit, never lowers one, and then audits the DO', () =>
-		Effect.gen(function* () {
-			const s = yield* setup();
-			s.add('9201');
-			yield* s.read;
-			yield* s.approve({ route: 'permanent', proposed_limit: '5000.00' });
-			yield* s.t.deliver();
-			expect([s.kingdee.limit, s.kingdee.raises, s.kingdee.audits]).toEqual(['5000.00', 1, 1]);
-			expect(yield* s.read).toEqual(['9201 released']);
-
-			const higher = yield* setup();
-			higher.add('9211');
-			yield* higher.read;
-			yield* higher.approve({ route: 'permanent', proposed_limit: '5000.00' });
-			// someone raised it further in Kingdee meanwhile
-			higher.kingdee.limit = '9000.00';
-			yield* higher.t.deliver();
-			expect([higher.kingdee.limit, higher.kingdee.raises, higher.kingdee.audits]).toEqual([
-				'9000.00',
-				0,
-				1
-			]);
-		})
 	);
 
 	it.effect(
@@ -447,50 +729,21 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 		() =>
 			Effect.gen(function* () {
 				const s = yield* setup();
-				s.add('9301');
+				s.add('9801');
 				yield* s.read;
-				yield* s.approve();
+				yield* s.approve(['9801']);
 				s.kingdee.stock = false;
 				yield* s.t.deliver();
-				const waiting = firstRow(yield* s.releases);
-				expect(waiting.status).toBe('approved');
-				expect(waiting.$sync?.kingdee).toMatchObject({
+				const waits = yield* s.one('9801');
+				expect(waits.status).toBe('approved');
+				expect(waits.$sync?.kingdee).toMatchObject({
 					status: 'failed',
 					message: expect.stringContaining('does not have the stock')
 				});
 				s.kingdee.stock = true;
-				yield* s.crc.act({
-					'credit_releases.update': [
-						{
-							target: yield* s.t.at('credit_releases', waiting.id),
-							set: { audit_asked_at: Instant.unsafe('2026-10-15T05:00:00.000Z') }
-						}
-					]
-				});
-				yield* s.t.deliver();
+				yield* s.again('9801');
 				expect(s.kingdee.audits).toBe(1);
-				expect(yield* s.read).toEqual(['9301 released']);
-			})
-	);
-
-	it.effect(
-		'an approval is for the DO as it was: one changed since is not audited, and asks for another',
-		() =>
-			Effect.gen(function* () {
-				const s = yield* setup();
-				const one = s.add('9401');
-				yield* s.read;
-				yield* s.approve();
-				one.amount = '900.00';
-				one.version += 1;
-				yield* s.t.deliver();
-				expect(s.kingdee.audits).toBe(0);
-				expect(yield* s.read).toEqual(['9401 blocked']);
-				expect(firstRow(yield* s.releases)).toMatchObject({
-					bill_amount: '900.00',
-					approval_status: 'none',
-					route: null
-				});
+				expect(yield* s.read).toEqual(['9801 released']);
 			})
 	);
 
@@ -499,21 +752,20 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 		() =>
 			Effect.gen(function* () {
 				const s = yield* setup();
-				const [audited, voided, paid] = [s.add('9501'), s.add('9502'), s.add('9503')];
-				expect(yield* s.read).toEqual(['9501 blocked', '9502 blocked', '9503 blocked']);
+				const [audited, voided, paid] = [s.add('9901'), s.add('9902'), s.add('9903')];
+				expect(yield* s.read).toEqual(['9901 blocked', '9902 blocked', '9903 blocked']);
 				// audited in Kingdee with nobody's approval here, and one never seen before its audit
 				audited.checker = 7;
-				s.add('9504').checker = 7;
+				s.add('9904').checker = 7;
 				voided.cancelled = true;
-				expect(yield* s.read).toEqual(['9501 bypassed', '9502 withdrawn', '9503 blocked']);
-				s.kingdee.owed = '0';
-				expect(yield* s.read).toEqual(['9501 bypassed', '9502 withdrawn', '9503 cleared']);
+				expect(yield* s.read).toEqual(['9901 bypassed', '9902 withdrawn', '9903 blocked']);
+				s.customer.owed = '0';
+				expect(yield* s.read).toEqual(['9901 bypassed', '9902 withdrawn', '9903 cleared']);
 				// an audited DO is never judged by what its customer owes later
-				s.kingdee.owed = '99999.00';
+				s.customer.owed = '99999.00';
 				paid.checker = 7;
 				audited.checker = 0;
-				audited.version += 1;
-				expect(yield* s.read).toEqual(['9501 blocked', '9502 withdrawn', '9503 cleared']);
+				expect(yield* s.read).toEqual(['9901 blocked', '9902 withdrawn', '9903 cleared']);
 			})
 	);
 
@@ -524,12 +776,12 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 				t.db.value(Schema.Int, { text: 'SELECT count(*)::int FROM sys_notification', params: [] });
 			const before = yield* notifications();
 			const s = yield* setup({ writes: false });
-			s.add('9601');
+			s.add('9991');
 			yield* s.read;
-			yield* s.approve({ route: 'permanent', proposed_limit: '5000.00' });
+			yield* s.approve(['9991'], 'permanent');
 			yield* s.t.deliver();
-			expect([s.kingdee.limit, s.kingdee.audits]).toEqual(['1000.00', 0]);
-			expect(yield* s.stands).toEqual(['9601 approved']);
+			expect([s.customer.limit, s.kingdee.audits]).toEqual(['1000.00', 0]);
+			expect(yield* s.stands).toEqual(['9991 approved']);
 			expect(yield* notifications()).toBeGreaterThan(before);
 		})
 	);

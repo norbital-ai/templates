@@ -6,25 +6,31 @@ import type { Id, InstanceId, Json, PlainDate, SyncCtx } from '@norbital-ai/fuse
 import { hash } from '../../lib/commercial.js';
 import {
 	computeCreditExposure,
+	creditBlockReasons,
+	creditNeeded,
 	effectiveCustomerControlRange,
-	evaluateCreditBlock,
-	hashBillLines,
+	raiseAgreed,
 	releaseMove,
 	resolveGlobalCreditPolicy,
-	type CreditBlockVerdict,
+	type AgreedRaise,
+	type CreditBlockReason,
 	type DeliveryNow
 } from '../../lib/credit-release.js';
-import { fixedDecimal } from '../../lib/purchase-listing.js';
 import {
 	kingdeeCreditAccount,
 	kingdeeCreditPolicyOf,
-	kingdeeOrgCreditPolicy
+	kingdeeOrgCreditPolicy,
+	oneLedgerPerAccount
 } from './configuration.js';
 import {
+	creditAmounts,
+	deliveryContents,
+	deliveryTotal,
+	deliveryWaits,
 	orgCreditLimit,
 	orgCreditManaged,
 	populateExposureSql,
-	populateOverdueItemsSql,
+	populateOverdueSummarySql,
 	READ_CREDIT_ENABLED_SQL
 } from './credit-sql.js';
 import { checked, inChunks } from './order-source.js';
@@ -34,7 +40,6 @@ import {
 	PlainDate as decodePlainDate,
 	query,
 	SourceRowInvalid,
-	SourceUnavailable,
 	type DatabaseContext
 } from './polling.js';
 import { requireReadAccount } from './sql.js';
@@ -62,39 +67,25 @@ const limits = {
 	}
 } as const;
 
-const amounts = [
-	'invoices_audited',
-	'invoices_paid',
-	'refunds_unsettled',
-	'receipts_unsettled',
-	'advances_unsettled',
-	'stock_out_audited',
-	'stock_out_hooked'
-] as const;
-
 /** The settings, every unaudited DO of a customer under credit control, what those customers owe, and the DOs watched. */
 const releaseSnapshot = (kept: keyof typeof limits) => {
 	const { customer, from, managed, currency, limit } = limits[kept];
-	const unaudited = `b.FTranType=21 AND b.FStatus=0 AND b.FCancellation=0 AND b.FROB<>-1`;
 	const judged = `SELECT DISTINCT ${customer} AS FItemID FROM ${from} WHERE ${managed}
- AND EXISTS (SELECT 1 FROM dbo.ICStockBill b WHERE ${unaudited} AND b.FSupplyID=${customer})`;
+ AND EXISTS (SELECT 1 FROM dbo.ICStockBill b WHERE ${deliveryWaits} AND b.FSupplyID=${customer})`;
 	const delivery = `CONVERT(varchar(20),b.FInterID) AS fid,ISNULL(b.FCheckerID,0) AS checker_id,
    LTRIM(RTRIM(ISNULL((SELECT TOP (1) FName FROM dbo.t_User WHERE FUserID=b.FCheckerID),''))) AS checker,b.FCancellation AS cancelled,
    LTRIM(RTRIM(ISNULL(b.FBillNo,''))) AS bill_no,CONVERT(varchar(10),b.FDate,23) AS bill_on,CONVERT(varchar(20),b.FSupplyID) AS customer_id,
-   CONVERT(varchar(18),CONVERT(binary(8),b.FOperDate),1) AS oper_date,
-   JSON_QUERY(COALESCE((
-    SELECT e.FEntryID AS entry_id,CONVERT(varchar(20),e.FItemID) AS item_id,CONVERT(varchar(100),e.FQty) AS quantity,
-     CONVERT(varchar(100),e.FConsignAmount) AS amount,CASE WHEN e.FSourceTranType=81 THEN CONVERT(varchar(20),e.FSourceInterId) END AS order_fid,
-     LTRIM(RTRIM(ISNULL(st.FName,''))) AS settle_name
-    FROM dbo.ICStockBillEntry e LEFT JOIN dbo.SEOrder so ON e.FSourceTranType=81 AND so.FInterID=e.FSourceInterId
-     LEFT JOIN dbo.t_Settle st ON st.FItemID=so.FSettleID
-    WHERE e.FInterID=b.FInterID ORDER BY e.FEntryID FOR JSON PATH, INCLUDE_NULL_VALUES),'[]')) AS lines`;
+   ${deliveryContents} AS contents,CONVERT(varchar(40),${deliveryTotal}) AS total,first_so.order_fid,ISNULL(first_so.settle_name,'') AS settle_name`;
+	const bills = `dbo.ICStockBill b OUTER APPLY (
+    SELECT TOP (1) CONVERT(varchar(20),e.FSourceInterId) AS order_fid,LTRIM(RTRIM(ISNULL(st.FName,''))) AS settle_name
+    FROM dbo.ICStockBillEntry e LEFT JOIN dbo.SEOrder so ON so.FInterID=e.FSourceInterId LEFT JOIN dbo.t_Settle st ON st.FItemID=so.FSettleID
+    WHERE e.FInterID=b.FInterID AND e.FSourceTranType=81 ORDER BY e.FEntryID) first_so`;
 	return `${requireReadAccount}
 ${READ_CREDIT_ENABLED_SQL}
 ${populateExposureSql(judged)}
-${populateOverdueItemsSql(judged)}
+${populateOverdueSummarySql(judged)}
 DECLARE @data nvarchar(max) = (
- SELECT CONVERT(varchar(10),GETDATE(),23) AS today,ISNULL(@credit_enabled,'0') AS credit_enabled,
+ SELECT ISNULL(@credit_enabled,'0') AS credit_enabled,
   JSON_QUERY(COALESCE((
    SELECT TOP (2) LTRIM(RTRIM(CONVERT(varchar(1000),FMainAmtCustom))) AS mask,LTRIM(RTRIM(CONVERT(varchar(1000),FRangeCustom))) AS control_range,
     ISNULL(FCreditControl,0) AS control,ISNULL(FCreditObject,0) AS credit_object
@@ -105,21 +96,17 @@ DECLARE @data nvarchar(max) = (
   JSON_QUERY(COALESCE((
    SELECT TOP (${CUSTOMERS + 1}) CONVERT(varchar(20),${customer}) AS customer_id,${currency} AS currency,${limit} AS credit_limit,
     ISNULL(c.FCreditDays,0) AS credit_days,CONVERT(bit,CASE WHEN ISNULL(c.FDayControl,0)<>0 THEN 1 ELSE 0 END) AS day_control,
-    ${amounts.map((name) => `CONVERT(varchar(100),ISNULL(x.${name},0)) AS ${name}`).join(',')},
-    COALESCE((SELECT SUM(CASE WHEN v.invalid_term=1 THEN 1 ELSE 0 END) FROM @ovItems v WHERE v.customer_id=${customer}),0) AS invalid_terms,
-    JSON_QUERY(COALESCE((
-     SELECT TOP (100) v.bill_no,v.basis_date,CONVERT(varchar(100),v.amount) AS amount FROM @ovItems v
-     WHERE v.customer_id=${customer} AND v.basis_date IS NOT NULL AND DATEDIFF(day,CONVERT(date,v.basis_date),GETDATE())>ISNULL(c.FCreditDays,0)
-     ORDER BY v.basis_date,v.bill_no FOR JSON PATH, INCLUDE_NULL_VALUES),'[]')) AS overdue_invoices
-   FROM ${from} LEFT JOIN @exp x ON x.customer_id=${customer}
+    ${creditAmounts.map((name) => `CONVERT(varchar(100),ISNULL(x.${name},0)) AS ${name}`).join(',')},
+    v.oldest_days,ISNULL(v.invalid_terms,0) AS invalid_terms
+   FROM ${from} LEFT JOIN @exp x ON x.customer_id=${customer} LEFT JOIN @ovSummary v ON v.customer_id=${customer}
    WHERE ${customer} IN (${judged}) ORDER BY ${customer} FOR JSON PATH, INCLUDE_NULL_VALUES),'[]')) AS customers,
   JSON_QUERY(COALESCE((
    SELECT TOP (${DELIVERIES + 1}) ${delivery}
-   FROM dbo.ICStockBill b WHERE ${unaudited} AND b.FSupplyID IN (${judged})
+   FROM ${bills} WHERE ${deliveryWaits} AND b.FSupplyID IN (${judged})
    ORDER BY b.FInterID FOR JSON PATH, INCLUDE_NULL_VALUES),'[]')) AS unaudited,
   JSON_QUERY(COALESCE((
    SELECT ${delivery}
-   FROM dbo.ICStockBill b WHERE b.FTranType=21 AND b.FInterID IN (SELECT CONVERT(int,n.value('.','varchar(20)')) FROM @ids.nodes('/ids/id') AS w(n))
+   FROM ${bills} WHERE b.FTranType=21 AND b.FInterID IN (SELECT CONVERT(int,n.value('.','varchar(20)')) FROM @ids.nodes('/ids/id') AS w(n))
    ORDER BY b.FInterID FOR JSON PATH, INCLUDE_NULL_VALUES),'[]')) AS watched
  FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
 SET @data=COALESCE(@data,N'{}');
@@ -142,17 +129,11 @@ const Delivery = Schema.Struct({
 	bill_no: Schema.String,
 	bill_on: Schema.NullOr(Schema.String),
 	customer_id: Schema.String,
-	oper_date: Schema.String.check(Schema.isPattern(/^0x[0-9a-fA-F]{16}$/)),
-	lines: Schema.Array(
-		Schema.Struct({
-			entry_id: whole,
-			item_id: Schema.String,
-			quantity: decimal,
-			amount: decimal,
-			order_fid: Schema.NullOr(Schema.String),
-			settle_name: Schema.String
-		})
-	)
+	/** The hash of what is on it, and what it adds to what its customer owes. */
+	contents: Schema.String.check(Schema.isPattern(/^[0-9A-F]{64}$/)),
+	total: decimal,
+	order_fid: Schema.NullOr(Schema.String),
+	settle_name: Schema.String
 });
 const Customer = Schema.Struct({
 	customer_id: id,
@@ -168,14 +149,11 @@ const Customer = Schema.Struct({
 	advances_unsettled: decimal,
 	stock_out_audited: decimal,
 	stock_out_hooked: decimal,
-	invalid_terms: whole,
-	overdue_invoices: Schema.Array(
-		Schema.Struct({ bill_no: Schema.String, basis_date: Schema.String, amount: decimal })
-	)
+	oldest_days: Schema.NullOr(whole),
+	invalid_terms: whole
 });
 const Snapshot = Schema.fromJsonString(
 	Schema.Struct({
-		today: Schema.String,
 		credit_enabled: Schema.String,
 		options: Schema.Array(
 			Schema.Struct({
@@ -201,6 +179,7 @@ const Cursor = Schema.Struct({
 	watched: Schema.Array(id)
 });
 const invalid = (column: string, reason: string) => new SourceRowInvalid({ column, reason });
+const isAmount = (typed: string) => /^\d+(\.\d+)?$/.test(typed);
 
 /** Asks for nothing that changes: it proves that the login may read all a release is judged by. */
 export const testCreditReleaseSource = (
@@ -222,28 +201,15 @@ export const testCreditReleaseSource = (
 	});
 
 type Judged =
-	| {
-			readonly kind: 'judged';
-			readonly verdict: CreditBlockVerdict;
-			readonly used: string;
-			readonly limit: string;
-			readonly days: number;
-	  }
+	| { readonly kind: 'judged'; readonly reasons: readonly CreditBlockReason[] }
 	| { readonly kind: 'unjudged'; readonly reason: string };
-/** What Kingdee would say of one DO, were it audited now. */
+/** What Kingdee would say of one DO, were it audited now: why it would refuse it, or nothing. */
 export const judge = (
 	policy: Extract<ReturnType<typeof resolveGlobalCreditPolicy>, { readonly ok: true }>,
 	customer: typeof Customer.Type | undefined,
-	total: string,
-	today: string
+	total: string
 ): Judged => {
-	const passes = {
-		kind: 'judged',
-		verdict: { blocked: false },
-		used: '0',
-		limit: '0',
-		days: 0
-	} as const;
+	const passes = { kind: 'judged', reasons: [] } as const;
 	if (!customer || !policy.blocking) return passes;
 	const { controlRange } = effectiveCustomerControlRange(policy, {
 		dayControl: isOn(customer.day_control)
@@ -252,24 +218,18 @@ export const judge = (
 	const unjudged = (reason: string) =>
 		({ kind: 'unjudged', reason: `Kingdee customer ${customer.customer_id}: ${reason}` }) as const;
 	if (customer.currency !== 'CNY') return unjudged('its credit is not in CNY');
-	if (!/^\d+(\.\d+)?$/.test(customer.credit_limit))
-		return unjudged('its credit limit is no amount');
+	if (!isAmount(customer.credit_limit)) return unjudged('its credit limit is no amount');
 	if (customer.credit_days < 0) return unjudged('its credit days are below zero');
 	if ((controlRange & 2) !== 0 && customer.invalid_terms > 0)
 		return unjudged('an open invoice has no valid due date');
-	const used = computeCreditExposure(policy.plan, customer, total);
 	return {
 		kind: 'judged',
-		used,
-		limit: fixedDecimal(BigDecimal.fromStringUnsafe(customer.credit_limit), 2),
-		days: customer.credit_days,
-		verdict: evaluateCreditBlock({
+		reasons: creditBlockReasons({
 			controlRange,
 			limit: customer.credit_limit,
-			used,
+			used: computeCreditExposure(policy.plan, customer, total),
 			creditDays: customer.credit_days,
-			overdueInvoices: customer.overdue_invoices,
-			today
+			oldestDays: customer.oldest_days
 		})
 	};
 };
@@ -295,10 +255,15 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	const openReleases = ctx.query({
 		credit_releases: {
 			where: { source: { eq: instance }, source_status: { eq: 'blocked' } },
-			fields: ['delivery_fid', 'approval_status', 'approved_content_hash'],
+			fields: [
+				'delivery_fid',
+				'approval_status',
+				'approved_content_hash',
+				'raise_from',
+				'raise_to'
+			],
 			limit: 5000
-		},
-		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
+		}
 	});
 	const watched =
 		prior?.watched ??
@@ -331,15 +296,13 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	});
 	if (seen.now === null) return { rows: [], cursor, more: false };
 	const { now, observed_at } = seen;
-	const { credit_releases: releases, sys_integration: ledgers } = yield* openReleases;
-	if (
-		ledgers.rows.some(
-			(row) => row.id !== instance && kingdeeCreditAccount(row.configuration) === account
-		)
-	)
-		return yield* new SourceUnavailable({
-			reason: 'Enable account-wide credit on one ledger per account set'
-		});
+	yield* oneLedgerPerAccount(
+		ctx,
+		instance,
+		(configuration) => kingdeeCreditAccount(configuration) === account,
+		'Enable account-wide credit on one ledger per account set'
+	);
+	const { credit_releases: releases } = yield* openReleases;
 
 	const issues: string[] = [];
 	if (now.unaudited.length > DELIVERIES)
@@ -359,43 +322,77 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		[...now.watched, ...now.unaudited.slice(0, DELIVERIES)].map((one) => [one.fid, one])
 	);
 
+	/** The approval a DO's release has, once its approvers have decided it. */
+	const approvalOf = (fid: string) => {
+		const release = open.get(fid);
+		return release?.approval_status === 'approved' && !release.$approval ? release : null;
+	};
+	const waits = (delivery: typeof Delivery.Type) =>
+		delivery.checker_id === 0 && !isOn(delivery.cancelled);
+	/** Each customer's DOs that are approved and still to be audited: a raise of the limit is for all of them. */
+	const approved = Map.groupBy(
+		[...deliveries.values()].flatMap((delivery) => {
+			const release = approvalOf(delivery.fid);
+			return release && waits(delivery) && release.approved_content_hash === delivery.contents
+				? [{ delivery, release }]
+				: [];
+		}),
+		({ delivery }) => delivery.customer_id
+	);
+	const raiseOf = ({
+		raise_from,
+		raise_to
+	}: Pick<(typeof releases.rows)[number], 'raise_from' | 'raise_to'>): AgreedRaise | null =>
+		raise_from === null || raise_to === null ? null : { raise_from, raise_to };
+	/** Whether what was agreed for this customer still covers its approved DOs, by the rule the write goes by. */
+	const agreed = (customer: typeof Customer.Type | undefined) => {
+		if (!customer || !settings.ok || !isAmount(customer.credit_limit)) return true;
+		const own = approved.get(customer.customer_id) ?? [];
+		return raiseAgreed(
+			customer.credit_limit,
+			creditNeeded(
+				computeCreditExposure(settings.plan, customer, null),
+				own.map(({ delivery }) => delivery.total)
+			),
+			own.flatMap(({ release }) => raiseOf(release) ?? [])
+		);
+	};
+
 	const moves = [...new Set([...watched, ...deliveries.keys()])].flatMap((fid) => {
 		const delivery = deliveries.get(fid);
 		const held = open.get(fid);
-		const lines = delivery && hashBillLines(delivery.lines);
+		const customer = delivery && customers.get(delivery.customer_id);
 		const judged: Judged | null =
-			delivery && lines && settings.ok && delivery.checker_id === 0 && !isOn(delivery.cancelled)
-				? judge(settings, customers.get(delivery.customer_id), lines.total, now.today)
-				: null;
+			delivery && settings.ok && waits(delivery) ? judge(settings, customer, delivery.total) : null;
 		if (judged?.kind === 'unjudged') issues.push(judged.reason);
+		const approval = approvalOf(fid);
 		const state: DeliveryNow =
-			!delivery || !lines || isOn(delivery.cancelled)
+			!delivery || isOn(delivery.cancelled)
 				? { kind: 'void' }
 				: delivery.checker_id > 0
-					? { kind: 'audited', content_hash: lines.contentHash }
+					? { kind: 'audited', content_hash: delivery.contents }
 					: judged?.kind === 'judged'
 						? {
 								kind: 'unaudited',
-								content_hash: lines.contentHash,
-								blocked: judged.verdict.blocked
+								content_hash: delivery.contents,
+								blocked: judged.reasons.length > 0,
+								agreed: approval === null || raiseOf(approval) === null || agreed(customer)
 							}
 						: { kind: 'unjudged' };
 		const move = releaseMove(
 			held
-				? held.approval_status === 'approved' && !held.$approval
-					? { state: 'approved', approved_content_hash: held.approved_content_hash }
+				? approval
+					? { state: 'approved', approved_content_hash: approval.approved_content_hash }
 					: { state: 'blocked' }
 				: null,
 			state
 		);
-		return move === 'none' ? [] : [{ fid, move, delivery, lines, judged }];
+		// one its approvers have yet to decide is theirs, and a write to it would refuse every other release with it
+		return move === 'none' || held?.$approval ? [] : [{ fid, move, delivery, judged }];
 	});
-
 	const blocked = moves.flatMap(({ delivery, move }) =>
-		delivery && (move === 'block' || move === 'block_again') ? [delivery] : []
+		delivery && move === 'block' ? [delivery] : []
 	);
-	const orderFid = (delivery: typeof Delivery.Type) =>
-		delivery.lines.find(({ order_fid }) => order_fid !== null)?.order_fid ?? null;
 	const chunked = <A, E, R>(
 		values: readonly string[],
 		read: (chunk: string[]) => Effect.Effect<A, E, R>
@@ -432,7 +429,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	);
 	const orders = new Map(
 		(yield* chunked(
-			blocked.flatMap((delivery) => orderFid(delivery) ?? []),
+			blocked.flatMap(({ order_fid }) => order_fid ?? []),
 			(fids) =>
 				ctx.query({
 					orders: {
@@ -472,7 +469,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	const billDate = (value: string | null): PlainDate | null =>
 		value === null || value <= '1901-01-01' ? null : decodePlainDate(value);
 
-	const own = (fid: string) => ({ $id: `do:${fid}`, external_code: `do:${fid}`, observed_at });
+	const identity = (fid: string) => ({ $id: `do:${fid}`, external_code: `do:${fid}`, observed_at });
 	const closed = moves.flatMap(({ fid, move, delivery }) => {
 		const source_status =
 			move === 'clear'
@@ -488,8 +485,8 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			? []
 			: [
 					{
-						...own(fid),
-						$version: hash([source_status, delivery?.oper_date ?? null]),
+						...identity(fid),
+						$version: hash([source_status]),
 						source_status,
 						...(move === 'release' || move === 'bypass'
 							? { released_by: delivery?.checker || null, released_at: observed_at }
@@ -497,10 +494,25 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 					}
 				];
 	});
+	// the highest limit seen since a raise was agreed: one lower than it was lowered on purpose
+	const seenLimits = [...approved].flatMap(([customer_id, own]) => {
+		const limit = customers.get(customer_id)?.credit_limit;
+		return limit === undefined || !isAmount(limit)
+			? []
+			: own.flatMap(({ delivery: { fid }, release }) =>
+					release.raise_from !== null &&
+					!moves.some((move) => move.fid === fid) &&
+					BigDecimal.isGreaterThan(
+						BigDecimal.fromStringUnsafe(limit),
+						BigDecimal.fromStringUnsafe(release.raise_from)
+					)
+						? [{ ...identity(fid), $version: hash(['raise_from', limit]), raise_from: limit }]
+						: []
+				);
+	});
 	const opened = yield* checked(() =>
-		moves.flatMap(({ fid, move, delivery, lines, judged }) => {
-			if (move !== 'block' && move !== 'block_again') return [];
-			if (!delivery || !lines || judged?.kind !== 'judged' || !judged.verdict.blocked) return [];
+		moves.flatMap(({ fid, move, delivery, judged }) => {
+			if (move !== 'block' || !delivery || judged?.kind !== 'judged') return [];
 			const party = parties.get(delivery.customer_id);
 			if (!party) {
 				issues.push(
@@ -509,40 +521,36 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 				return [];
 			}
 			const document = documents.get(`delivery:${fid}`);
-			const so = orderFid(delivery);
 			const said = {
 				delivery_fid: fid,
 				bill_number: delivery.bill_no,
 				bill_on: billDate(delivery.bill_on),
 				party,
-				order: document?.order ?? (so === null ? null : (orders.get(so) ?? null)),
+				order:
+					document?.order ??
+					(delivery.order_fid === null ? null : (orders.get(delivery.order_fid) ?? null)),
 				delivery: document?.id ?? null,
-				settlement_name: delivery.lines.find(({ settle_name }) => settle_name)?.settle_name ?? null,
+				settlement_name: delivery.settle_name || null,
 				currency: 'CNY' as const,
 				source_status: 'blocked' as const,
-				bill_amount: lines.total,
-				credit_limit: judged.limit,
-				credit_days: judged.days,
-				credit_used: judged.used,
-				over_limit: judged.verdict.over_limit,
-				overdue_days: judged.verdict.overdue_days,
-				oldest_overdue_bill: judged.verdict.oldest_overdue_bill,
-				block_reasons: [...judged.verdict.reasons],
-				source_oper_date: delivery.oper_date,
-				content_hash: lines.contentHash,
+				bill_amount: delivery.total,
+				block_reasons: [...judged.reasons],
+				content_hash: delivery.contents,
 				released_by: null,
 				released_at: null
 			};
 			return [
 				{
-					...own(fid),
-					$version: hash([said, move]),
+					...identity(fid),
+					// an approval may be taken back twice for the same reason, and each time is news
+					$version: hash([said, approvedBefore.has(fid) ? observed_at : null]),
 					...said,
 					...(approvedBefore.has(fid)
 						? {
 								approval_status: 'none' as const,
 								route: null,
-								proposed_limit: null,
+								raise_from: null,
+								raise_to: null,
 								approved_content_hash: null
 							}
 						: {})
@@ -552,11 +560,15 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	);
 	const done = new Set(closed.map(({ external_code }) => external_code));
 	return {
-		rows: [...closed, ...opened],
+		rows: [...closed, ...seenLimits, ...opened],
 		cursor: {
 			account,
 			policy,
-			fingerprint: issues.length > 0 ? '' : seen.fingerprint,
+			// a release left to its approvers is looked at again, until what they decide meets what Kingdee holds then
+			fingerprint:
+				issues.length > 0 || releases.rows.some(({ $approval }) => $approval)
+					? ''
+					: seen.fingerprint,
 			watched: [...new Set([...watched, ...opened.map(({ delivery_fid }) => delivery_fid)])]
 				.filter((fid) => !done.has(`do:${fid}`))
 				.sort()

@@ -19,11 +19,10 @@
 		'order',
 		'source_status',
 		approval,
-		...(commercialReleases
-			? (['bill_amount', 'credit_limit', 'credit_used', 'over_limit', 'overdue_days'] as const)
-			: []),
+		'block_reasons',
+		...(commercialReleases ? (['bill_amount'] as const) : []),
 		'route',
-		...(commercialReleases ? (['proposed_limit'] as const) : []),
+		...(commercialReleases ? (['raise_to'] as const) : []),
 		'released_by',
 		'observed_at'
 	] as const);

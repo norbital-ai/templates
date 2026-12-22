@@ -15,6 +15,7 @@ import {
 	kingdeeStockLotCostAccount,
 	kingdeeWriteAccount
 } from './configuration.js';
+import { checkKingdee } from './check.js';
 import { testCreditLimitWrite } from './credit-limit-write.js';
 import { testCreditReleaseSource } from './credit-release-source.js';
 import { observeCredit } from './credit-source.js';
@@ -38,6 +39,10 @@ export default integration('kingdee', {
 		connectionString: { kind: 'text' }
 	},
 	configuration: kingdeeConfiguration,
+	every: '5min',
+	check: function* (ctx) {
+		return yield* checkKingdee(ctx);
+	},
 	test: function* (ctx) {
 		// A ledger may be read-only or configured solely for direct credit changes.
 		const writesOrders = Boolean(ctx.configuration.currencyBindings?.trim());

@@ -18,9 +18,35 @@ import {
 	toBaseQty
 } from './quantities.js';
 
+/** Every open sales and purchase line as it is stored, what still waits for approval included. */
+export const openLinesRead = {
+	output: 'schedule',
+	where: {
+		open_qty: { gt: '0' },
+		order: { is: { active: { eq: true } } }
+	},
+	fields: ['order', 'group', 'product', 'unit', 'open_qty', 'reserved', 'created_at'],
+	order: {
+		fields: [
+			'number',
+			'direction',
+			'ledger',
+			'warehouse',
+			'linked',
+			'unaudited',
+			'owner',
+			'owner_name',
+			'estimated_delivery_date'
+		]
+	},
+	group: { fields: ['sequence', 'label', 'estimated_delivery_date'] },
+	limit: 10000
+} as const;
+
 /**
- * Stock by product and warehouse, and every open sales and purchase line. `stock_balance_history` is read only once a
- * row is opened.
+ * Stock by product and warehouse, and every open sales and purchase line as it stands approved: what waits for approval
+ * moves nobody's figures (`Asked.request` adds one request to them). `stock_balance_history` is read only once a row is
+ * opened.
  */
 export const stockAvailabilityRead = {
 	sys_integration: {
@@ -41,29 +67,7 @@ export const stockAvailabilityRead = {
 		aggregate: { by: ['source', 'product', 'warehouse', 'unit'], sum: ['on_hand'] },
 		limit: 10000
 	},
-	order_lines: {
-		output: 'schedule' as const,
-		where: {
-			open_qty: { gt: '0' },
-			order: { is: { active: { eq: true } } }
-		},
-		fields: ['order', 'group', 'product', 'unit', 'open_qty', 'reserved', 'created_at'],
-		order: {
-			fields: [
-				'number',
-				'direction',
-				'ledger',
-				'warehouse',
-				'linked',
-				'unaudited',
-				'owner',
-				'owner_name',
-				'estimated_delivery_date'
-			]
-		},
-		group: { fields: ['sequence', 'label', 'estimated_delivery_date'] },
-		limit: 10000
-	},
+	order_lines: { ...openLinesRead, as_of: 'approved' },
 	source_stock_commitments: {
 		fields: ['source', 'observed_at', 'entries'],
 		source: { fields: ['name'] },
@@ -93,9 +97,11 @@ export const daysAheadRead = (today: PlainDate) =>
 export type StockAvailabilityAnswer = ReadAnswer<typeof logisticsStockAvailabilityRead> &
 	Partial<ReadAnswer<ReturnType<typeof daysAheadRead>>>;
 type Product = StockAvailabilityAnswer['products']['rows'][number];
+/** An open line, as it is approved or as a request would leave it. */
+export type StoredLine = StockAvailabilityAnswer['order_lines']['rows'][number];
 
 /**
- * Every open line in sums alone (`flow`): how much of a product goes which way, on which day, from which warehouse,
+ * Every open line in sums alone (`flow`), as approved: how much of a product goes which way, on which day, from which warehouse,
  * placed when. It is all the stock pages are told of the lines whose orders the reader may not read, and it holds the
  * reader's own too, which `stockParts` takes back out: so whoever reads it counts everything once and names only what
  * they may.
@@ -103,6 +109,7 @@ type Product = StockAvailabilityAnswer['products']['rows'][number];
 export const othersRead = {
 	order_lines: {
 		output: 'flow' as const,
+		as_of: 'approved',
 		where: { open_qty: { gt: '0' }, order: { is: { active: { eq: true } } } },
 		aggregate: {
 			by: [
@@ -157,11 +164,21 @@ export type Asked = {
 	readonly also?: ReadonlySet<Id<'products'>> | undefined;
 	/** Every open line in sums (`othersRead`), where the reader may not read them all: the rest count as others'. */
 	readonly others?: readonly OthersRow[] | undefined;
+	/**
+	 * One request over the approved figures: the open lines it would leave (`openLinesRead`), in place of the approved ones
+	 * it is about. For its writer and its approver alone.
+	 */
+	readonly request?:
+		| {
+				readonly about: (line: StoredLine) => boolean;
+				readonly leaves: readonly StoredLine[];
+		  }
+		| undefined;
 };
 /** What the page, a reservation and the daily checks all start from: every product that is held, needed or coming. */
 export function stockParts(
 	answer: StockAvailabilityAnswer,
-	{ only, also, others = [] }: Asked = {}
+	{ only, also, others = [], request }: Asked = {}
 ): StockParts {
 	const ledgers = new Map(answer.sys_integration.rows.map((row) => [row.id, row]));
 	const warehouses = answer.warehouses.rows;
@@ -199,7 +216,10 @@ export function stockParts(
 				unit: key.unit
 			});
 	}
-	for (const line of answer.order_lines.rows) {
+	const lines = request
+		? [...answer.order_lines.rows.filter((line) => !request.about(line)), ...request.leaves]
+		: answer.order_lines.rows;
+	for (const line of lines) {
 		const { order, group } = line;
 		const product = productsById.get(line.product);
 		// a line is saved only with its order and a product of that order's ledger

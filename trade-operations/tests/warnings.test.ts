@@ -276,6 +276,7 @@ test('an unpaid invoice is told once past its date and once past each limit', ()
 		due_on: PlainDate.make('2026-10-09'),
 		settlement: null,
 		delivered_on: null,
+		staff_name: null,
 		currency: 'CNY',
 		remaining,
 		settlements: [],

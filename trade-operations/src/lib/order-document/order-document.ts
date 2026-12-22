@@ -4,8 +4,10 @@ import { BigDecimal, Effect, Schema } from 'effect';
 import type { AutomationCtx, Id, ReadAnswer, Row } from '@norbital-ai/fuselage';
 import * as Base64 from 'effect/encoding/Base64';
 import { contract, numeric, shipmentText, snapshot, type Terms } from '../commercial.js';
+import { paymentTiming } from '../contract-terms.js';
 import { orderLocale } from '../order-trade.js';
 import { displayUnit, qtyToDisplay } from '../unit-display.js';
+import { DEFAULT_VALIDITY_MONTHS } from '../workspace-defaults.js';
 import { commercialDocument, escape, paragraphs } from './commercial-document.js';
 
 type ConvertSource = Parameters<AutomationCtx['convert']['document']>[0];
@@ -187,8 +189,9 @@ function printValues(
 			party: seal.party_name,
 			ordered_on: date,
 			currency: seal.currency,
-			valid_until: seal.valid_until ?? '',
+			valid_until: seal.valid_until,
 			payment_terms: seal.payment_terms,
+			payment_timing: paymentTiming(seal.payment_terms),
 			shipping_terms: seal.shipping_terms,
 			place_of_loading: seal.place_of_loading,
 			place_of_delivery: seal.place_of_delivery,
@@ -292,7 +295,6 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 				'estimated_delivery_date',
 				'print_values',
 				'tax_inclusive',
-				'valid_until',
 				'trade',
 				'payment_method',
 				'customer_po_no',
@@ -312,6 +314,11 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 			groups: { fields: ['estimated_delivery_date'], order_by: { estimated_delivery_date: 'asc' } }
 		},
 		document_templates: { where: { status: { eq: 'published' } } },
+		commercial_settings: {
+			where: { code: { eq: 'default' } },
+			fields: ['validity_months'],
+			limit: 1
+		},
 		// the seller's people by name: every member reads the directory
 		sys_user: { output: 'directory', fields: ['name'] }
 	}) as const;
@@ -394,7 +401,8 @@ export const orderDocument = Effect.fnUntraced(function* (
 	const packaging = linePackagings.join(template.locale === 'zh' ? '、' : ', ');
 	// documents list lines as they were entered; the snapshot keeps its own (id) order
 	const entered = new Map(order.lines.map((line) => [line.id, line.created_at]));
-	const sealed = snapshot(order, order.party, lines, template.version, {
+	const validity = answer.commercial_settings.rows[0]?.validity_months ?? DEFAULT_VALIDITY_MONTHS;
+	const sealed = snapshot(order, order.party, lines, template.version, validity, {
 		payment_terms: order.payment_terms?.name ?? '',
 		buyer: {
 			name: order.buyer_contact?.name ?? '',

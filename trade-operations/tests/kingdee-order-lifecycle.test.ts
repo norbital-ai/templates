@@ -548,10 +548,6 @@ it.live(
 			expect(writes[0]?.kind).toBe('order');
 			expect(writes[0]?.doc).toContain('FDate="2026-11-20T00:00:00"');
 			expect(writes[0]?.doc).toContain('FAdviceConsignDate="2026-11-20T00:00:00"');
-			// Keep fixture delivery_on in sync as real SQL Server does
-			fixture.tables.SEOrderEntry = (fixture.tables.SEOrderEntry ?? []).map((row) =>
-				row.fid === fid ? { ...row, delivery_on: '2026-11-20' } : row
-			);
 
 			// 2. Unaudited SO: editing ordered_on & payment_terms succeeds and pushes header XML to Kingdee
 			writes.length = 0;

@@ -274,7 +274,7 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 							set(
 								next === 'on'
 									? { writeAccount: account, ...bind(Object.keys(currencies)) }
-									: { writeAccount: null, stockLocks: false, directWriteCreditLimit: false }
+									: { writeAccount: null, directWriteCreditLimit: false }
 							)}
 					/>
 				{/snippet}
@@ -415,24 +415,6 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 							</li>
 						</ul>
 					</details>
-					{#snippet locks()}
-						<Combobox
-							searchable={false}
-							options={[
-								{ value: 'on', label: ctx.t('kingdee_settings.locks.on') },
-								{ value: 'off', label: ctx.t('kingdee_settings.locks.off') }
-							]}
-							value={value['stockLocks'] === true ? 'on' : 'off'}
-							{disabled}
-							aria-label={ctx.t('kingdee_settings.locks')}
-							on_change={(next) => set({ stockLocks: next === 'on' })}
-						/>
-					{/snippet}
-					{@render row(
-						ctx.t('kingdee_settings.locks'),
-						ctx.t('kingdee_settings.locks.hint'),
-						locks
-					)}
 					{#snippet limits()}
 						<Combobox
 							searchable={false}

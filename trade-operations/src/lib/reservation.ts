@@ -1,8 +1,13 @@
 import { BigDecimal, Duration, Effect } from 'effect';
 import type { AutomationCtx, Id, PlainDate, WriteCtx } from '@norbital-ai/fuselage';
 import { project, type OpenLine } from './projection.js';
-import { stockAvailabilityRead, stockParts } from './stock-availability.js';
-import { DEFAULT_STOCK_FRESH_MINUTES, formatQty, toBaseQty } from './quantities.js';
+import {
+	openLinesRead,
+	stockAvailabilityRead,
+	stockParts,
+	type ProductParts
+} from './stock-availability.js';
+import { DEFAULT_STOCK_FRESH_MINUTES, formatQty } from './quantities.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
 type ReserveCtx = Pick<WriteCtx<'order_lines'>, 'query' | 'today' | 'now' | 'refuse'>;
@@ -25,7 +30,7 @@ export type Reserving = {
 };
 
 const ZERO = BigDecimal.fromBigInt(0n);
-/** The stock, open lines and Kingdee-only orders of some products, as stored. */
+/** The stock, approved open lines and Kingdee-only orders of some products. */
 const stockOf = (products: readonly Id<'products'>[]) =>
 	({
 		...stockAvailabilityRead,
@@ -44,7 +49,7 @@ const stockOf = (products: readonly Id<'products'>[]) =>
  * What a write may not do to stock: reserve goods that are not Available in the region its order ships from.
  *
  * Available is Kingdee's stock there, less what is reserved there, less what is due today there and not
- * reserved. Each region is judged as the whole write leaves it, against what was stored: a write that leaves no more
+ * reserved. Each region is judged as the whole write leaves it, against what is approved: a write that leaves no more
  * reserved in a region than it found (a Give, a Release, an edit of something else) needs nothing Available. Purchases
  * never count.
  */
@@ -75,7 +80,7 @@ export const checkReserve = Effect.fnUntraced(function* (
 	const written = new Set<string>(rows.flatMap(({ line }) => line ?? []));
 	for (const [product, held] of Map.groupBy(holding, (row) => row.product)) {
 		const parts = products.find((candidate) => candidate.product.id === product);
-		const stored = parts?.lines ?? [];
+		const approved = parts?.lines ?? [];
 		const leaves = rows
 			.filter((row) => row.product === product)
 			.map((row): OpenLine => ({
@@ -103,18 +108,18 @@ export const checkReserve = Effect.fnUntraced(function* (
 			stock: parts?.stock ?? null,
 			unit: parts?.unit ?? null
 		};
-		const was = project({ ...basis, lines: stored });
+		const was = project({ ...basis, lines: approved });
 		const becomes = project({
 			...basis,
-			lines: [...stored.filter((line) => !written.has(line.lineId)), ...leaves]
+			lines: [...approved.filter((line) => !written.has(line.lineId)), ...leaves]
 		});
 		for (const [regionKey, [first]] of Map.groupBy(held, (row) => regionOf(row.warehouse))) {
 			if (!first) continue;
 			const at = { row: first.row, field: 'reserved' } as const;
-			/** A row that holds goods it did not hold as stored: more, in another region, or under a date that had passed. */
+			/** A row that holds goods it did not hold as approved: more, in another region, or under a date that had passed. */
 			const claims = held.some((row) => {
 				if (regionOf(row.warehouse) !== regionKey) return false;
-				const before = stored.find((line) => line.lineId === row.line);
+				const before = approved.find((line) => line.lineId === row.line);
 				return (
 					row.raised ||
 					!before ||
@@ -152,8 +157,9 @@ export const checkReserve = Effect.fnUntraced(function* (
 
 /**
  * What an approval may not leave: more reserved in a region than Kingdee holds there, or — when this approval raises
- * what is reserved in that region — negative Available (`stock - reserved - due today`). A held reservation has counted
- * since it was saved, so stock leaving Kingdee or new deliveries due today meanwhile can break it.
+ * what is reserved in that region — negative Available (`stock - reserved - due today`). A request keeps nobody else from
+ * the goods while it waits, so stock leaving Kingdee, another reservation or new deliveries due today meanwhile can
+ * break it.
  */
 export const reservedGone = Effect.fnUntraced(function* (
 	ctx: Pick<ReserveCtx, 'query' | 'today'> & Pick<AutomationCtx, 'refuse'>,
@@ -161,83 +167,71 @@ export const reservedGone = Effect.fnUntraced(function* (
 	held:
 		{ readonly orders: readonly Id<'orders'>[] } | { readonly lines: readonly Id<'order_lines'>[] }
 ) {
-	const heldQuery = {
-		where: 'orders' in held ? { order: { in: held.orders } } : { id: { in: held.lines } },
-		fields: ['product', 'reserved', 'unit'] as const,
-		order: { fields: ['warehouse', 'estimated_delivery_date'] as const },
-		group: { fields: ['estimated_delivery_date'] as const },
-		limit: 10_000
-	};
-	const { order_lines } = yield* ctx.query({ order_lines: heldQuery });
+	const { where } = openLinesRead;
+	const { order_lines } = yield* ctx.query({
+		order_lines: {
+			...openLinesRead,
+			where:
+				'orders' in held
+					? { ...where, order: { is: { ...where.order.is, id: { in: held.orders } } } }
+					: { ...where, id: { in: held.lines } }
+		}
+	});
 	const holding = order_lines.rows.filter((row) =>
 		BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.reserved))
 	);
 	if (holding.length === 0) return;
-	const [{ order_lines: approved }, stockAnswer] = yield* Effect.all([
-		ctx.query({ order_lines: { ...heldQuery, as_of: 'approved' } }),
-		ctx.query(stockOf([...new Set(holding.map((row) => row.product))]))
-	]);
-	const { products, regionOf, regionLabel } = stockParts(stockAnswer);
+	const answer = yield* ctx.query(stockOf([...new Set(holding.map((row) => row.product))]));
+	const ids = new Set<string>('orders' in held ? held.orders : held.lines);
+	const approved = stockParts(answer);
+	const { products, regionOf, regionLabel } = stockParts(answer, {
+		request: {
+			about: (line) => ids.has('orders' in held ? (line.order?.id ?? '') : line.id),
+			leaves: order_lines.rows
+		}
+	});
+	const regionIn = (parts: ProductParts | undefined, regionKey: string | null) =>
+		parts &&
+		project({
+			today: ctx.today,
+			stock: parts.stock,
+			unit: parts.unit,
+			lines: parts.lines
+		}).regions.find((region) => region.regionKey === regionKey);
 	const qty = (value: BigDecimal.BigDecimal, unit: string | null) => {
 		const text = formatQty(value);
 		return qtyToDisplay(text, unit) ?? text;
 	};
-	const activeReserved = (
-		rows: readonly (typeof order_lines.rows)[number][],
-		productId: Id<'products'>,
-		regionKey: string | null,
-		unit: string | null
-	) =>
-		BigDecimal.sumAll(
-			rows.flatMap((row) => {
-				if (row.product !== productId || regionKey === null) return [];
-				if (regionOf(row.order?.warehouse) !== regionKey) return [];
-				const date =
-					row.group?.estimated_delivery_date ?? row.order?.estimated_delivery_date ?? null;
-				if (date === null || date < ctx.today) return [];
-				const converted = unit ? toBaseQty(row.reserved, row.unit, unit) : null;
-				return converted ? [converted] : [];
-			})
-		);
 	const checked = new Set<string>();
 	for (const row of holding) {
-		const parts = products.find(({ product }) => product.id === row.product);
+		const isIts = ({ product }: ProductParts) => product.id === row.product;
+		const parts = products.find(isIts);
 		if (!parts) continue;
 		const regionKey = regionOf(row.order?.warehouse);
 		const pair = `${row.product}:${regionKey ?? ''}`;
 		if (checked.has(pair)) continue;
 		checked.add(pair);
-		const region = project({
-			today: ctx.today,
-			stock: parts.stock,
-			unit: parts.unit,
-			lines: parts.lines
-		}).regions.find((count) => count.regionKey === regionKey);
+		const region = regionIn(parts, regionKey);
 		if (!region) continue;
-		const unit = displayUnit(parts.unit, 'en') || parts.unit || '';
+		const values = {
+			product: parts.product.name,
+			region: regionLabel(regionKey) ?? '',
+			stock: qty(region.stock, parts.unit),
+			unit: displayUnit(parts.unit, 'en') || parts.unit || ''
+		};
 		if (BigDecimal.isGreaterThan(region.reserved, region.stock))
-			return yield* ctx.refuse('errors.reserve_stock_gone', {
+			return yield* ctx.refuse('errors.reserve_stock_gone', { values });
+		const before = regionIn(approved.products.find(isIts), regionKey)?.reserved ?? ZERO;
+		if (
+			BigDecimal.isNegative(region.available) &&
+			BigDecimal.isGreaterThan(region.reserved, before)
+		)
+			return yield* ctx.refuse('errors.reserve_available_gone', {
 				values: {
-					product: parts.product.name,
-					region: regionLabel(regionKey) ?? '',
-					stock: qty(region.stock, parts.unit),
-					unit
+					...values,
+					due: qty(region.due, parts.unit),
+					reserved: qty(region.reserved, parts.unit)
 				}
 			});
-		if (BigDecimal.isNegative(region.available)) {
-			const nowHeld = activeReserved(order_lines.rows, row.product, regionKey, parts.unit);
-			const wasHeld = activeReserved(approved.rows, row.product, regionKey, parts.unit);
-			if (BigDecimal.isGreaterThan(nowHeld, wasHeld))
-				return yield* ctx.refuse('errors.reserve_available_gone', {
-					values: {
-						product: parts.product.name,
-						region: regionLabel(regionKey) ?? '',
-						stock: qty(region.stock, parts.unit),
-						due: qty(region.due, parts.unit),
-						reserved: qty(region.reserved, parts.unit),
-						unit
-					}
-				});
-		}
 	}
 });

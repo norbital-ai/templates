@@ -11,7 +11,9 @@ import {
 	agedAccounts,
 	agedEntries,
 	agingBucket,
-	agingBuckets
+	agingBuckets,
+	openInvoices,
+	overdueBuckets
 } from '../src/lib/reports/accounts.js';
 import { creditPositions, creditRead, overLimits } from '../src/lib/reports/credit.js';
 import { kingdeeFixture } from './kingdee-fixture.js';
@@ -36,6 +38,7 @@ const entry = (code: string, remaining: string, over: Partial<Entry> = {}): Entr
 	due_on: PlainDate.make('2026-10-15'),
 	settlement: null,
 	delivered_on: null,
+	staff_name: null,
 	currency: 'CNY',
 	remaining,
 	settlements: [],
@@ -54,7 +57,8 @@ const receipt = (code: string, amount: string, over: Partial<Entry> = {}) =>
 const order = (name: string) => ({
 	id: fixtureId('orders', name),
 	number: name,
-	owner: fixtureId('sys_user', 'seller')
+	owner: fixtureId('sys_user', 'seller'),
+	owner_name: 'Sample Seller'
 });
 const day = (value: string) => PlainDate.unsafe(value);
 /** What is left of each invoice. */
@@ -177,6 +181,48 @@ describe('what is left of an invoice', () => {
 	});
 });
 
+it('an open invoice names what was taken off it, the oldest receipts first, and whose it is', () => {
+	const rows = agedEntries(
+		[
+			entry('1', '100', { due_on: day('2026-08-01'), order: order('SO-A'), staff_name: 'Other' }),
+			entry('2', '80', { due_on: day('2026-11-10'), staff_name: 'Ledger Seller' }),
+			entry('3', '60', { due_on: null }),
+			entry('4', '50', { due_on: day('2026-12-01') }),
+			note('5', '30', { reverses: '2' }),
+			// the refund takes its 15 back from the later receipt
+			receipt('6', '-15', { dated_on: day('2026-11-02') }),
+			receipt('7', '70', { dated_on: day('2026-10-20') }),
+			receipt('8', '55', { dated_on: day('2026-11-05') }),
+			entry('9', '999', { party: customer('B') })
+		],
+		TODAY
+	);
+	const key = `${fixtureId('parties', 'A')}:CNY`;
+	expect(
+		openInvoices(rows, key).map((row) => [
+			row.code,
+			row.staff_name,
+			row.days_overdue,
+			row.bucket,
+			row.left,
+			row.taken.map(({ reference, amount }) => `${reference} ${amount}`)
+		])
+	).toEqual([
+		['2', 'Ledger Seller', 12, '1_30', '40.00', ['INV-5 30.00', 'INV-8 10.00']],
+		['4', null, null, 'not_due', '50.00', []],
+		['3', null, null, 'undated', '60.00', []]
+	]);
+	// the oldest is paid whole, and an order says who sold it before the ledger does
+	expect(rows.find(({ code }) => code === '1')).toMatchObject({
+		left: null,
+		staff_name: 'Sample Seller',
+		taken: [
+			{ reference: 'INV-7', amount: '70.00' },
+			{ reference: 'INV-8', amount: '30.00' }
+		]
+	});
+});
+
 it('an age runs from the due date, and a balance without one has none', () => {
 	const ages = [0, 1, 30, 31, 60, 61, 90, 91].map((days) =>
 		agingBucket(PlainDate.addDays(TODAY, -days), TODAY)
@@ -285,11 +331,25 @@ it('whatever is taken off what, an account comes to its invoices less its credit
 				sum([account?.owed ?? null])
 			)
 		).toBe(true);
+		// what is overdue is its ages, and the overdue invoices behind it
+		const late = account
+			? openInvoices(aged, account.key).filter((row) => row.days_overdue !== null)
+			: [];
+		for (const parts of [
+			overdueBuckets.map((age) => account?.[age] ?? null),
+			late.map((row) => row.left)
+		])
+			expect(BigDecimal.equals(sum(parts), sum([account?.overdue ?? null]))).toBe(true);
+		expect(account?.overdue_invoices ?? 0).toBe(late.length);
+		for (const row of aged)
+			expect(
+				BigDecimal.equals(sum(row.taken.map(({ amount }) => amount)), sum([row.applied]))
+			).toBe(true);
 		for (const row of aged) expect(Number(row.left ?? 0)).toBeGreaterThanOrEqual(0);
 	}
 });
 
-it('credit puts what a customer owes beside their limit, the held and the latest first', () => {
+it('credit puts what a customer owes beside their limit, the held and the most overdue first', () => {
 	const limit = (name: string, credit_limit: string | null, credit_used: string, held = false) => ({
 		id: fixtureId('credit_snapshots', name),
 		currency: 'CNY' as const,
@@ -306,8 +366,11 @@ it('credit puts what a customer owes beside their limit, the held and the latest
 	const accounts = agedAccounts(
 		agedEntries(
 			[
-				entry('1', '130'),
-				entry('2', '40', { party: customer('D', true), due_on: day('2026-12-01') })
+				entry('1', '100'),
+				entry('3', '30', { due_on: day('2026-11-20') }),
+				entry('2', '40', { party: customer('D', true), due_on: day('2026-12-01') }),
+				// a trifle, however old, is not looked at before a large balance
+				entry('4', '0.10', { party: customer('E'), due_on: day('2018-12-26') })
 			],
 			TODAY
 		),
@@ -322,16 +385,39 @@ it('credit puts what a customer owes beside their limit, the held and the latest
 	// B owes nothing and has used nothing
 	expect(positions).toMatchObject([
 		{ party_name: 'C', reasons: ['held'], owed: null, credit_available: '30.00' },
-		{ party_name: 'A', reasons: ['over_limit', 'overdue'], owed: '130.00', over_limit: '30.00' },
+		{
+			party_name: 'A',
+			reasons: ['over_limit', 'overdue'],
+			owed: '130.00',
+			over_limit: '30.00',
+			overdue: '130.00',
+			'1_30': '30.00',
+			'31_60': '100.00',
+			'61_90': null,
+			over_90: null,
+			overdue_invoices: 2
+		},
+		{
+			party_name: 'E',
+			reasons: ['overdue'],
+			overdue: '0.10',
+			over_90: '0.10',
+			overdue_invoices: 1
+		},
 		{ party_name: 'D', reasons: [], owed: '40.00', overdue: null, related_party: true }
 	]);
+	// and every age is the one Receivables aging gives the same customer
+	for (const position of positions) {
+		const account = accounts.find(({ key }) => key === position.key);
+		for (const age of overdueBuckets) expect(position[age]).toBe(account?.[age] ?? null);
+	}
 	expect(accountTotals(positions, ['owed', 'overdue'])).toEqual([
 		{
 			currency: 'CNY',
-			accounts: 3,
+			accounts: 4,
 			figures: [
-				{ field: 'owed', value: '170.00' },
-				{ field: 'overdue', value: '130.00' }
+				{ field: 'owed', value: '170.10' },
+				{ field: 'overdue', value: '130.10' }
 			]
 		}
 	]);
@@ -415,6 +501,7 @@ const sent = (
 	reference: `INV-${code}`,
 	dated_on: '2026-09-10',
 	due_on: '2026-10-10',
+	staff_name: null,
 	settlement: null,
 	settlement_code: null,
 	delivered_on: '2026-09-09',
@@ -453,6 +540,7 @@ it.live('a month of the accounts is read when its sums move, and no other', () =
 							'remaining',
 							'settled_on',
 							'due_on',
+							'staff_name',
 							'reverses'
 						],
 						party: { fields: ['name'] },
@@ -465,6 +553,7 @@ it.live('a month of the accounts is read when its sums move, and no other', () =
 			sent('sales', '501', '70.5', {
 				settlements: '[{"on":"2026-10-02","amount":"30.00"}]',
 				due_on: null,
+				staff_name: 'Ledger\tSeller',
 				settlement: 'Probe net 30',
 				settlement_code: 'PROBE-NET30'
 			}),
@@ -496,9 +585,16 @@ it.live('a month of the accounts is read when its sums move, and no other', () =
 				remaining: '70.50',
 				settled_on: '2026-10-02',
 				// no plan: thirty days from the delivery
-				due_on: '2026-10-09'
+				due_on: '2026-10-09',
+				staff_name: 'Ledger Seller'
 			},
-			{ external_code: '502', kind: 'invoice', remaining: '-20.00', reverses: '501' },
+			{
+				external_code: '502',
+				staff_name: null,
+				kind: 'invoice',
+				remaining: '-20.00',
+				reverses: '501'
+			},
 			{ external_code: '503', kind: 'receipt', due_on: null },
 			{ external_code: '601', kind: 'expense', party: { id: SUPPLIER }, due_on: '2026-10-10' },
 			{ external_code: 'accrual:2026-09', kind: 'accrual', party: null },

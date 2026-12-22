@@ -4,13 +4,14 @@
 		Alert,
 		Badge,
 		Button,
-		Combobox,
+		Checkbox,
 		Field,
 		FieldControl,
 		Form,
-		Input,
+		Label,
 		RecordShell,
 		Section,
+		SegmentedControl,
 		Textarea,
 		format,
 		use_act,
@@ -22,7 +23,12 @@
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
-	import { isAdvanceSettlement } from '../../../lib/credit-release.js';
+	import {
+		creditNeeded,
+		isAdvanceSettlement,
+		raiseAgreed,
+		raiseToFit
+	} from '../../../lib/credit-release.js';
 	import { accountsRead, agedAccounts, agedEntries } from '../../../lib/reports/accounts.js';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
@@ -52,6 +58,46 @@
 		const accounts = agedAccounts(agedEntries(owing.current.account_entries.rows, day.today));
 		return accounts.find((one) => one.currency === currency) ?? accounts[0] ?? null;
 	});
+	/** The customer's credit as it is now, and their DOs held for it: no approval holds these figures still. */
+	const customerRead = $derived(
+		view.mode !== 'create' && commercial
+			? ctx.query({
+					credit_snapshots: {
+						where: { party: { eq: view.record.party } },
+						fields: ['credit_limit', 'credit_used', 'credit_available', 'credit_days'],
+						limit: 1
+					},
+					credit_releases: {
+						where: { party: { eq: view.record.party }, source_status: { eq: 'blocked' } },
+						fields: [
+							'revision',
+							'bill_number',
+							'bill_amount',
+							'block_reasons',
+							'approval_status',
+							'raise_from',
+							'raise_to'
+						],
+						order_by: { bill_number: 'asc' },
+						limit: 500
+					}
+				})
+			: null
+	);
+	const snapshot = $derived(customerRead?.current?.credit_snapshots.rows[0]);
+	const credit = $derived(
+		snapshot && snapshot.credit_limit !== null && snapshot.credit_used !== null
+			? { credit_limit: snapshot.credit_limit, credit_used: snapshot.credit_used }
+			: null
+	);
+	const others = $derived(
+		(customerRead?.current?.credit_releases.rows ?? []).filter(
+			(one) => view.mode !== 'create' && one.id !== view.record.id
+		)
+	);
+	const approved = $derived(others.filter((one) => one.approval_status === 'approved'));
+	/** One request at a time for a customer: its approvers decide on all it comes to. */
+	const askedAlready = $derived(approved.some((one) => one.$approval));
 	const kingdeeSummary = $derived.by(() => {
 		const rows = kingdeeRead?.current?.sys_integration.rows;
 		if (!rows) return null;
@@ -77,6 +123,11 @@
 			}
 		];
 	});
+	const money = (amount: string) =>
+		format({ kind: 'money' }, amount, {
+			locale: ctx.locale,
+			currency: view.mode === 'create' ? 'CNY' : view.record.currency
+		});
 	/** Where the release stands, in one notice: what failed or waits in Kingdee, then what it means. */
 	const notices = $derived.by(() => {
 		if (view.mode === 'create') return [];
@@ -89,17 +140,14 @@
 			: rec.status === 'approved'
 				? told(
 						rec.route === 'permanent'
-							? commercial && rec.proposed_limit != null
+							? commercial && rec.raise_to != null
 								? ctx.t(
 										written
 											? 'component.credit_release_kis_permanent_sent'
 											: 'component.credit_release_kis_permanent',
 										{
 											bill: rec.bill_number,
-											limit: format({ kind: 'money' }, rec.proposed_limit, {
-												locale: ctx.locale,
-												currency: rec.currency
-											})
+											limit: money(rec.raise_to)
 										}
 									)
 								: ctx.t('component.credit_release_kis_limit', { bill: rec.bill_number })
@@ -128,7 +176,8 @@
 					  kingdeeSummary.state !== 'connected'
 					? told(ctx.t('component.credit_release_sync_queued'))
 					: null,
-			standing
+			standing,
+			outgrown ? bad(ctx.t('component.credit_release_outgrown')) : null
 		].filter((notice) => notice !== null);
 	});
 	const canRequest = $derived(
@@ -145,7 +194,8 @@
 	const save = use_act(ctx);
 
 	let route = $state<'one_time' | 'permanent'>('one_time');
-	let proposedLimit = $state('');
+	/** The customer's other blocked DOs that go with this one. */
+	let ticked = $state<readonly string[]>([]);
 	let reason = $state('');
 	let ageingNote = $state('');
 	let noteFor: string | null = null;
@@ -155,8 +205,76 @@
 			if (key === null || key === noteFor || view.mode === 'create') return;
 			noteFor = key;
 			ageingNote = view.record.ageing_note ?? '';
+			ticked = [];
 		}
 	);
+	const askable = $derived(others.filter((one) => one.approval_status === 'none'));
+	const together = $derived(askable.filter((one) => ticked.includes(one.id)));
+	const amounts = (rows: readonly { readonly bill_amount: string | null }[]) =>
+		rows.flatMap(({ bill_amount }) => bill_amount ?? []);
+	/** What the customer owes once this DO, those that go with it and those approved before are audited. */
+	const needed = $derived(
+		view.mode === 'create' || credit === null
+			? null
+			: creditNeeded(credit.credit_used, amounts([view.record, ...together, ...approved]))
+	);
+	const overLimit = $derived(
+		view.mode !== 'create' &&
+			[view.record, ...together].some(({ block_reasons }) => block_reasons?.includes('over_limit'))
+	);
+	/** The raise that would be asked for; none where a higher limit would not help, or the limit is not known. */
+	const raise = $derived(
+		view.mode === 'create' || credit === null || !overLimit
+			? null
+			: raiseToFit(credit, amounts([view.record, ...together, ...approved]))
+	);
+	const asks = $derived(raise === null ? 'one_time' : route);
+	/** What was asked for no longer covers what the customer needs: Kingdee's write would refuse it. */
+	const outgrown = $derived.by(() => {
+		if (view.mode === 'create' || credit === null || needed === null) return false;
+		const { approval_status, source_status, raise_from, raise_to } = view.record;
+		if (approval_status !== 'approved' || source_status !== 'blocked') return false;
+		if (raise_from == null || raise_to == null) return false;
+		return !raiseAgreed(
+			credit.credit_limit,
+			needed,
+			[{ raise_from, raise_to }, ...approved].flatMap((one) =>
+				one.raise_from === null || one.raise_to === null
+					? []
+					: [{ raise_from: one.raise_from, raise_to: one.raise_to }]
+			)
+		);
+	});
+	const position = $derived.by(() => {
+		if (!customerRead?.current) return null;
+		if (view.mode === 'create') return [];
+		const said = (amount: string | null | undefined) => (amount == null ? '—' : money(amount));
+		return [
+			{
+				key: view.record.currency,
+				figures: [
+					{
+						label: ctx.t('models.credit_snapshots.fields.credit_limit'),
+						value: said(snapshot?.credit_limit)
+					},
+					{
+						label: ctx.t('models.credit_snapshots.fields.credit_used'),
+						value: said(snapshot?.credit_used)
+					},
+					{
+						label: ctx.t('models.credit_snapshots.fields.credit_available'),
+						value: said(snapshot?.credit_available)
+					},
+					view.record.source_status === 'blocked'
+						? { label: ctx.t('component.credit_release_needed'), value: said(needed) }
+						: {
+								label: ctx.t('models.credit_snapshots.fields.credit_days'),
+								value: snapshot?.credit_days == null ? '—' : String(snapshot.credit_days)
+							}
+				]
+			}
+		];
+	});
 
 	function saveAgeingNote() {
 		if (view.mode === 'create' || !canRequest || !isCrc || save.pending) return;
@@ -198,7 +316,7 @@
 	}
 
 	function submitRelease() {
-		if (view.mode === 'create' || !canRequest || save.pending) return;
+		if (view.mode === 'create' || !canRequest || askedAlready || save.pending) return;
 		save.run(
 			ctx.act({
 				'credit_releases.update': [
@@ -206,19 +324,26 @@
 						target: { id: view.record.id, revision: view.record.revision },
 						set: {
 							approval_status: 'approved',
-							route,
-							proposed_limit: route === 'permanent' ? proposedLimit.trim() || null : null,
+							route: asks,
 							reason: reason.trim() || null,
 							ageing_note: ageingNote.trim() || null
 						}
-					}
+					},
+					...together.map(({ id, revision }) => ({
+						target: { id, revision },
+						set: {
+							approval_status: 'approved' as const,
+							route: asks,
+							reason: reason.trim() || null
+						}
+					}))
 				]
 			}),
 			{
 				saved: ctx.t('component.credit_release_submitted'),
 				then: () => {
 					route = 'one_time';
-					proposedLimit = '';
+					ticked = [];
 					reason = '';
 				}
 			}
@@ -226,6 +351,20 @@
 	}
 </script>
 
+<!-- the customer's credit in a row that keeps its place while it is read -->
+{#snippet figures()}
+	{#if customerRead && !customerRead.error}
+		<ReportTotals
+			rows={position}
+			labels={[
+				ctx.t('models.credit_snapshots.fields.credit_limit'),
+				ctx.t('models.credit_snapshots.fields.credit_used'),
+				ctx.t('models.credit_snapshots.fields.credit_available'),
+				ctx.t('component.credit_release_needed')
+			]}
+		/>
+	{/if}
+{/snippet}
 {#snippet request()}
 	{#if view.mode !== 'create'}
 		{@const rec = view.record}
@@ -240,42 +379,57 @@
 					})}
 				</p>
 			{/if}
-			<Grid gap="md" minimum="compact">
-				<FieldControl
-					id="credit-release-route"
-					label={ctx.t('models.credit_releases.fields.route')}
-				>
-					<Combobox
-						id="credit-release-route"
-						value={route}
+			{@render figures()}
+			{#if askable.length > 0}
+				<Stack gap="xs">
+					<span class="text-xs text-muted-foreground">
+						{ctx.t('component.credit_release_together')}
+					</span>
+					{#each askable as one (one.id)}
+						<div class="flex min-w-0 items-center gap-2">
+							<Checkbox
+								id="credit-release-with-{one.id}"
+								checked={ticked.includes(one.id)}
+								on_checked_change={(checked) => {
+									ticked = checked ? [...ticked, one.id] : ticked.filter((id) => id !== one.id);
+								}}
+							/>
+							<Label for="credit-release-with-{one.id}" class="min-w-0 flex-1 truncate">
+								{one.bill_number}
+							</Label>
+							<span class="tabular-nums">
+								{one.bill_amount === null ? '—' : money(one.bill_amount)}
+							</span>
+						</div>
+					{/each}
+				</Stack>
+			{/if}
+			<Stack gap="xs">
+				{#if raise !== null}
+					<SegmentedControl
+						label={ctx.t('models.credit_releases.fields.route')}
 						options={[
-							{
-								value: 'one_time',
-								label: ctx.t('models.credit_releases.fields.route.one_time')
-							},
-							{
-								value: 'permanent',
-								label: ctx.t('models.credit_releases.fields.route.permanent')
-							}
+							{ value: 'one_time', label: ctx.t('models.credit_releases.fields.route.one_time') },
+							{ value: 'permanent', label: ctx.t('models.credit_releases.fields.route.permanent') }
 						]}
-						on_change={(value) => {
-							if (value === 'one_time' || value === 'permanent') route = value;
-						}}
+						value={asks}
+						on_change={(next) => (route = next)}
 					/>
-				</FieldControl>
-				{#if route === 'permanent'}
-					<FieldControl
-						id="credit-release-proposed-limit"
-						label={ctx.t('models.credit_releases.fields.proposed_limit')}
-					>
-						<Input
-							id="credit-release-proposed-limit"
-							inputmode="decimal"
-							bind:value={proposedLimit}
-						/>
-					</FieldControl>
 				{/if}
-			</Grid>
+				<p class="text-meta">
+					{#if raise !== null && asks === 'permanent'}
+						{ctx.t('component.credit_release_raise_hint', {
+							from: money(raise.raise_from),
+							to: money(raise.raise_to)
+						})}
+					{:else if credit !== null}
+						{ctx.t('component.credit_release_once_hint', { limit: money(credit.credit_limit) })}
+					{/if}
+					{#if raise === null && customerRead?.current}
+						{ctx.t(overLimit ? 'errors.credit_limit_unknown' : 'errors.credit_raise_overdue_only')}
+					{/if}
+				</p>
+			</Stack>
 			<FieldControl
 				id="credit-release-reason"
 				label={ctx.t('models.credit_releases.fields.reason')}
@@ -318,31 +472,24 @@
 {/snippet}
 {#snippet creditTab()}
 	{#if view.mode !== 'create'}
-		<Form {ctx} of="credit_releases" mode="view" readonly id={view.record.id} record={view.record}>
-			<Stack gap="md">
-				{#if account?.overdue}<div>
-						<Badge variant="warning">{ctx.t('component.credit_release_ar_ageing_overdue')}</Badge>
-					</div>{/if}
-				<Grid gap="md" minimum="compact">
-					<Field {ctx} name="credit_limit" />
-					<Field {ctx} name="credit_used" />
-					<Field {ctx} name="credit_days" />
-					<Field {ctx} name="oldest_overdue_bill" />
-				</Grid>
-				<!-- the customer's receivables by age, in a row that keeps its place while they are read -->
-				{#if owing && !owing.error}
-					<Stack gap="xs">
-						<span class="text-xs text-muted-foreground">
-							{ctx.t('component.credit_release_ar_ageing')}
-						</span>
-						<ReportTotals
-							rows={agingFigures}
-							labels={ages.map((age) => ctx.t(`reports.aging.${age}`))}
-						/>
-					</Stack>
-				{/if}
-			</Stack>
-		</Form>
+		<Stack gap="md">
+			{#if account?.overdue}<div>
+					<Badge variant="warning">{ctx.t('component.credit_release_ar_ageing_overdue')}</Badge>
+				</div>{/if}
+			{@render figures()}
+			<!-- the customer's receivables by age, in a row that keeps its place while they are read -->
+			{#if owing && !owing.error}
+				<Stack gap="xs">
+					<span class="text-xs text-muted-foreground">
+						{ctx.t('component.credit_release_ar_ageing')}
+					</span>
+					<ReportTotals
+						rows={agingFigures}
+						labels={ages.map((age) => ctx.t(`reports.aging.${age}`))}
+					/>
+				</Stack>
+			{/if}
+		</Stack>
 	{/if}
 {/snippet}
 {#snippet approval()}
@@ -361,7 +508,7 @@
 					? ctx.t('component.credit_release_waiting', { bill: view.record.bill_number })
 					: ctx.t('component.readonly')
 			}}
-	{...canRequest
+	{...canRequest && !askedAlready
 		? { footer_actions: requestActions }
 		: canAuditAgain
 			? { footer_actions: auditActions }
@@ -407,8 +554,6 @@
 					<Field {ctx} name="block_reasons" />
 					<Field {ctx} name="bill_amount" />
 					<Field {ctx} name="bill_on" />
-					<Field {ctx} name="over_limit" />
-					<Field {ctx} name="overdue_days" />
 					<Field {ctx} name="delivery" />
 					<Field {ctx} name="settlement_name" />
 				</Grid>
@@ -417,7 +562,10 @@
 				<Section name="release" icon="lucide:stamp" title={ctx.t('section.credit_release')}>
 					<Grid gap="md" minimum="compact">
 						<Field {ctx} name="route" />
-						<Field {ctx} name="proposed_limit" />
+						{#if view.record.route === 'permanent'}
+							<Field {ctx} name="raise_from" />
+							<Field {ctx} name="raise_to" />
+						{/if}
 						<Field {ctx} name="released_by" />
 						<Field {ctx} name="released_at" />
 						<Field {ctx} name="observed_at" />
@@ -427,6 +575,7 @@
 				</Section>
 			{/if}
 		</Form>
+		{#if view.mode !== 'create' && view.record.status === 'approved'}{@render figures()}{/if}
 		{#if canRequest}
 			<!-- the request's own inputs sit beside the form, not in it: a readonly form's controls read as text -->
 			<Section
@@ -435,7 +584,11 @@
 				title={ctx.t('component.credit_release_request')}
 				collapsible={false}
 			>
-				{@render request()}
+				{#if askedAlready}
+					<p class="text-meta">{ctx.t('errors.credit_release_open_request')}</p>
+				{:else}
+					{@render request()}
+				{/if}
 			</Section>
 		{/if}
 	</Stack>

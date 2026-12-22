@@ -418,143 +418,116 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 	);
 
 	it.effect(
-		'writes permanent credit raises to Kingdee under kis-org-credit-v1 with guarded t_Organization.FCreditLimit sync',
+		'raises the limit where Kingdee keeps it: on the customer’s card, or in the credit table',
 		() =>
 			Effect.gen(function* () {
 				const { t, fixture } = yield* Ledger;
-				const writes: Array<{ stmt: string; args: Record<string, unknown> }> = [];
+				const writes: Extract<DatabaseRequest, { op: 'call' }>[] = [];
+				const settings = JSON.stringify({
+					credit_enabled: '1',
+					options: page.options,
+					fields: page.fields
+				});
 				answer = (op) => {
-					if (
-						op.op === 'call' &&
-						String(op.arguments.stmt).includes('kingdee-credit-limit-write')
-					) {
-						const stmt = String(op.arguments.stmt);
-						writes.push({ stmt, args: { ...op.arguments } });
+					if (op.op !== 'call') return fixture.request(op);
+					const stmt = String(op.arguments.stmt);
+					if (stmt.includes('kingdee-credit-control'))
 						return Effect.succeed({
 							rows: [
 								{
-									status: 'ok',
-									detail: '',
-									customer_id: String(op.arguments.party ?? ''),
-									credit_limit: String(op.arguments.amount || '0'),
-									credit_days: String(op.arguments.credit_days || '0')
+									fingerprint: '2'.repeat(64),
+									oversized: false,
+									entries: settings,
+									observed_at: '2026-11-17T03:00:00.000Z'
 								}
 							]
 						});
-					}
-					return fixture.request(op);
+					if (!stmt.includes('/* kingdee-credit-write */')) return fixture.request(op);
+					writes.push(op);
+					return Effect.succeed({ rows: [{ outcome: 'audited' }] });
 				};
 				const as = yield* t.as(t.admin);
 				const instance = fixtureId('sys_integration', 'kingdee');
-				const configuration = {
-					...fixture.configuration(),
-					creditAccount: fixture.configuration().writeAccount,
-					creditPolicy: kingdeeOrgCreditPolicy,
-					directWriteCreditLimit: true
-				};
-				yield* as.act({
-					'sys_integration.update': [{ target: { id: instance }, set: { configuration } }]
-				});
 				yield* t.pull('parties');
 				const party = firstRow(
 					(yield* as.query({ parties: { where: { external_code: { eq: '101' } } } })).parties.rows
 				);
-				yield* t.syncs.write('credit_releases.sync.kingdee', [
+				yield* t.syncs.write('credit_snapshots.sync.kingdee', [
 					{
-						external_code: 'do:9001:1',
+						$id: '101',
+						external_code: '101',
 						source: instance,
-						delivery_fid: '9001',
-						source_oper_date: '0x0000000000000001',
-						bill_number: 'XOUT-9001',
 						party: party.id,
 						currency: 'CNY',
-						source_status: 'blocked',
 						credit_limit: '100000.00',
 						credit_days: 30,
-						credit_used: '120000.00',
-						over_limit: '20000.00',
-						observed_at: '2026-11-17T03:00:00.000Z'
-					},
-					{
-						external_code: 'do:9002:1',
-						source: instance,
-						delivery_fid: '9002',
-						source_oper_date: '0x0000000000000001',
-						bill_number: 'XOUT-9002',
-						party: party.id,
-						currency: 'CNY',
-						source_status: 'blocked',
-						credit_limit: '250000.00',
-						credit_days: 30,
-						credit_used: '280000.00',
-						over_limit: '30000.00',
-						observed_at: '2026-11-17T03:00:00.000Z'
+						credit_used: '90000.00',
+						as_of: '2026-11-17T03:00:00.000Z'
 					}
 				]);
-				const releases = (yield* as.query({
-					credit_releases: { where: { source: { eq: instance } } }
-				})).credit_releases.rows;
-				const first = releases.find((r) => r.bill_number === 'XOUT-9001');
-				const second = releases.find((r) => r.bill_number === 'XOUT-9002');
-				if (!first || !second) throw new Error('Expected seeded credit releases');
-				yield* as.act({
-					'credit_releases.update': [
-						{
-							target: yield* t.at('credit_releases', first.id),
-							set: {
-								approval_status: 'approved',
-								route: 'permanent',
-								proposed_limit: '250000.00',
-								reason: 'Raise under org credit policy'
+				for (const [creditPolicy, fid, table] of [
+					[kingdeeOrgCreditPolicy, '9001', 'UPDATE dbo.t_Organization SET FCreditLimit='],
+					[kingdeeCreditPolicy, '9002', 'UPDATE dbo.ICCreditObject SET FAmount=']
+				] as const) {
+					yield* as.act({
+						'sys_integration.update': [
+							{
+								target: { id: instance },
+								set: {
+									configuration: {
+										...fixture.configuration(),
+										creditAccount: fixture.configuration().writeAccount,
+										creditPolicy,
+										directWriteCreditLimit: true
+									}
+								}
 							}
-						}
-					]
-				});
-				yield* t.deliver();
-				expect(writes).toHaveLength(1);
-				expect(writes[0]?.args).toMatchObject({
-					party: '101',
-					amount: '250000.00',
-					sync_org: '1'
-				});
-				expect(writes[0]?.stmt).toContain('UPDATE o SET FCreditLimit =');
-				expect(writes[0]?.stmt).toContain(
-					"HAS_PERMS_BY_NAME('dbo.t_Organization','OBJECT','UPDATE')<>1"
-				);
-				// the write starts from the card's own limit, so a change made in Kingdee is never undone by an old one
-				expect(writes[0]?.stmt).toContain(
-					'UPDATE c SET FAmount=CONVERT(decimal(28,4),o.card_limit)'
-				);
-
-				// Under kis-sales-out-v1, sync_org stays '0'
-				yield* as.act({
-					'sys_integration.update': [
+						]
+					});
+					yield* t.syncs.write('credit_releases.sync.kingdee', [
 						{
-							target: { id: instance },
-							set: { configuration: { ...configuration, creditPolicy: kingdeeCreditPolicy } }
+							external_code: `do:${fid}`,
+							source: instance,
+							delivery_fid: fid,
+							bill_number: `XOUT-${fid}`,
+							party: party.id,
+							currency: 'CNY',
+							source_status: 'blocked',
+							bill_amount: '30000.00',
+							block_reasons: ['over_limit'],
+							content_hash: 'A'.repeat(64),
+							observed_at: '2026-11-17T03:00:00.000Z'
 						}
-					]
-				});
-				yield* as.act({
-					'credit_releases.update': [
-						{
-							target: yield* t.at('credit_releases', second.id),
-							set: {
-								approval_status: 'approved',
-								route: 'permanent',
-								proposed_limit: '300000.00',
-								reason: 'Raise under sales-out policy'
+					]);
+					const release = firstRow(
+						(yield* as.query({ credit_releases: { where: { delivery_fid: { eq: fid } } } }))
+							.credit_releases.rows
+					);
+					yield* as.act({
+						'credit_releases.update': [
+							{
+								target: yield* t.at('credit_releases', release.id),
+								set: { approval_status: 'approved', route: 'permanent', reason: 'Volume grew' }
 							}
-						}
-					]
-				});
-				yield* t.deliver();
+						]
+					});
+					yield* t.deliver();
+					const write = writes.at(-1);
+					// the limit is worked out in Kingdee: it is sent what was agreed, never the limit to set
+					expect(write?.transaction).toBe('serializable');
+					expect(write?.arguments).toMatchObject({
+						fid,
+						party: '101',
+						seen: 'A'.repeat(64),
+						approved: expect.stringContaining(
+							`<do id="${fid}" contents="${'A'.repeat(64)}" from="100000.00" to="`
+						),
+						formula: expect.stringContaining('<item name="invoices_paid" sign="-1"/>')
+					});
+					expect(write?.arguments.stmt).toContain(table);
+				}
 				expect(writes).toHaveLength(2);
-				expect(writes[1]?.args).toMatchObject({
-					party: '101',
-					amount: '300000.00',
-					sync_org: '0'
-				});
+				expect(String(writes[1]?.arguments.stmt)).not.toContain('UPDATE dbo.t_Organization');
 			})
 	);
 

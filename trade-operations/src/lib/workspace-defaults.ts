@@ -1,6 +1,8 @@
 /** Authoring defaults shared by the workspace, new orders and empty price books. */
 export const workspaceCurrency = 'SGD';
 export const documentLanguages = ['en', 'zh'] as const;
+/** How many months after its date an order's offer stands, until an administrator sets otherwise. */
+export const DEFAULT_VALIDITY_MONTHS = 3;
 /** What the daily checks look for until an administrator sets otherwise, in days. */
 export const DEFAULT_CHECKS = {
 	remind_days: 14,

@@ -118,12 +118,6 @@ layer(ledger(), { excludeTestServices: true })(
 					yield* setQuantity(s.t, s.sale.line, '7');
 					yield* s.t.deliver();
 					expect(sentDates()).toEqual({ '1': '2026-11-10', '2': '2026-12-20' });
-					// the fixture keeps no line date, which SQL Server does
-					const dates: Readonly<Record<string, string>> = { '1': '2026-11-10', '2': '2026-12-20' };
-					s.setEntries(
-						s.entries().map((row) => ({ ...row, delivery_on: dates[String(row.entry_id)] ?? null }))
-					);
-
 					yield* s.pull;
 					const placed = () =>
 						Effect.gen(function* () {

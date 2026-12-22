@@ -5,6 +5,7 @@ import { sourceEntryIds, type OrderPayload } from '../src/integration/kingdee/or
 import {
 	previousOrderDocument,
 	purchaseAmendmentSql,
+	refusalOf,
 	sourceAmendmentSql
 } from '../src/integration/kingdee/amendment.js';
 import { sourceOrderUuid, submitOrder } from '../src/integration/kingdee/submission.js';
@@ -271,6 +272,17 @@ it('does not compare Kingdee varchar FComplexQty packaging text or stale FAllStd
 	expect(sourceAmendmentSql).not.toContain('actual.[FComplexQty]=');
 	expect(sourceAmendmentSql).not.toContain('actual.FAllStdAmount=expected.standard_total');
 	expect(sourceAmendmentSql).toContain('[FComplexQty] nvarchar(255)');
+});
+
+it('tells the refusals of its own SQL by their code, and leaves any other error as it is', () => {
+	expect(sourceAmendmentSql).toContain(
+		"RAISERROR('[locked] Kingdee cannot change party or currency"
+	);
+	expect(refusalOf('RequestError: [diverged] Source order lines differ')).toEqual({
+		code: 'diverged',
+		message: 'RequestError: Source order lines differ'
+	});
+	expect(refusalOf('Only an unaudited and open order differs from the submission')).toBeNull();
 });
 
 it('supports versioned header and line amendments for both SEOrder (81) and POOrder (71)', () => {

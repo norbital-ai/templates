@@ -18,7 +18,7 @@ Dated price floors guide pricing. Commission rules use the retained commercial f
 
 An order is never refused for stock. The projection says of every delivery whether goods will be there on its date,
 and a salesperson can reserve goods that are in stock now, in the region the order ships from; reserved goods are never
-taken from them. Where the connection asks for it, Kingdee's own stock lock holds the reservation there too.
+taken from them here.
 [Stock projection and reservation](0008-stock-projection-and-reservation.md) has the rules. Reports must keep date basis, currency and permission
 scope explicit so a total can be reconciled with its underlying records.
 

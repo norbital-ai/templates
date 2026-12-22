@@ -37,33 +37,26 @@ export default policy({
 					'source_status',
 					'approval_status',
 					'route',
-					'proposed_limit',
+					'raise_from',
+					'raise_to',
 					'reason',
 					'ageing_note',
 					'approved_content_hash',
 					'bill_amount',
-					'credit_limit',
-					'credit_days',
-					'credit_used',
-					'over_limit',
-					'overdue_days',
-					'oldest_overdue_bill',
 					'block_reasons',
-					'source_oper_date',
 					'content_hash',
 					'released_by',
 					'released_at',
 					'observed_at'
 				],
 				verdict: function* (changes, ctx) {
-					// Sync may take back the approval of a DO changed since, never grant one.
+					// Sync may take an approval back, never grant one or let a raise go further than was agreed.
 					const invalid = changes.findIndex(
 						({ set }) =>
 							set.approval_status === 'approved' ||
+							set.raise_to != null ||
 							(set.approval_status === 'none' &&
-								(set.route != null ||
-									set.proposed_limit != null ||
-									set.approved_content_hash != null))
+								(set.route != null || set.raise_from != null || set.approved_content_hash != null))
 					);
 					return invalid >= 0
 						? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })

@@ -108,8 +108,8 @@ draft --(Link to Kingdee, once)--> linked --(saved change: follows to Kingdee)--
   (`orderCreditAssessment`) when the customer is on hold or over the limit, or a draft would take it over.
 - `credit_releases` holds each delivery Kingdee's credit control blocks. Its sync owns `source_status` (`blocked`,
   `released`, `cleared`, `withdrawn`, `bypassed`; a DO changed or un-audited in Kingdee is `blocked` again); members own
-  the request (`approval_status`, `route`, `proposed_limit`, `reason`), which CRC and then a Commercial Manager approve. Logistics reads it through the
-  price-free `logistics` output. [Credit](0002-integration.md#9-credit) has the policies and what is written to Kingdee.
+  the request (`approval_status`, `route`, `reason`), which CRC and then a Commercial Manager approve, and what a raise may
+  come to is worked out with it (`raise_from`, `raise_to`). Logistics reads it through the price-free `logistics` output. [Credit](0002-integration.md#9-credit) has the policies and what is written to Kingdee.
 - `products` holds the SKU, code, category (`FComCategoryID`, class 2037), base unit, tax rate and optional price.
 - `warehouses` holds warehouse rows, their `group_code` and `group_name`; a price floor is keyed by the region (`group_code`), not a single
   warehouse.
@@ -180,9 +180,13 @@ too. `commission_statements` and `commission_payouts` hold what was approved and
   balance is what is left now plus what was settled after that day. Each credit note is taken off the invoice it belongs
   to, the surest sign first (Kingdee's own offsets, the invoice it reverses, the one standalone VAT invoice of the same
   amount within 45 days, the same order); what is left over, with receipts no invoice names, pays the oldest due first.
-  **Not taken off** shows the invoices as billed. Buckets: not due, 1–30, 31–60, 61–90, over 90 and undated days past
+  **Receipts and credits not taken off** shows the invoices as billed. Buckets: not due, 1–30, 31–60, 61–90, over 90 and undated days past
   due.
-- **Credit** sets each customer's Kingdee limit beside what it owes, from the same read.
+- **Credit** sets each customer's Kingdee limit beside what it owes, from the same read: what is overdue splits into the
+  same 1–30, 31–60, 61–90 and over 90 days, with how many invoices that is. The held come first, then the most overdue. A
+  customer's row opens its open invoices, the oldest due first: order, salesperson, days overdue, what is left, and the
+  credit notes and receipts taken off each.
+- Every entry names its salesperson or buyer: its order's, or where no one order says, the one Kingdee has on the entry.
 - **Inventory aging** lists every lot oldest first. Age counts from the lot's first receipt into the company, not its
   arrival in its current warehouse, which shows beside it.
 - **Commission** is described above.
@@ -233,12 +237,9 @@ One job runs in the background, and it only tells; the other automations are cal
 | `ask_for_goods`        | `mode: 'call'` (page RPC)                                                | `kingdee_sync`        | Asks the salesperson who reserved goods to give some to another order                                                                                                                                                                                                                                                                                                                                          |
 | `kingdee_choices`      | `mode: 'call'` (page RPC)                                                | `kingdee_sync`        | Lists the users, employees, currencies and terms a connection's settings are picked from                                                                                                                                                                                                                                                                                                                       |
 
-Kingdee's own stock locks follow the reservations inside the `order_lines` `kingdee` sync, where the connection switches
-them on ([0008](0008-stock-projection-and-reservation.md#6-what-a-reservation-stops)).
-
 `credit_releases` declares `create.effect` and `update.effect` to emit deduped native `ctx.notify` alerts when
 a blocked delivery is detected, approved for KIS release (to Finance, Logistics and the order owner), blocked again
-after an edit in KIS, or bypassed (either via an unapproved `XS100016` password release under
+once its approval no longer fits the DO or its customer's credit, or bypassed (either via an unapproved `XS100016` password release under
 `kis-sales-out-v1` or an unapproved over-limit audit under `kis-org-credit-v1`). `orders` tells the logistics handler of
 a new or linked sale, and the salesperson of an order Kingdee voided, closed or gave to someone else. `order_lines`
 lowers a reservation as its goods ship and tells of a DO for more than the order says. Other models declare no

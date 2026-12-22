@@ -28,6 +28,7 @@ export const accountsRead = (
 				'due_on',
 				'settlement',
 				'delivered_on',
+				'staff_name',
 				'currency',
 				'remaining',
 				'settlements',
@@ -37,7 +38,7 @@ export const accountsRead = (
 			],
 			source: { fields: ['name'] },
 			party: { fields: ['name', 'related_party'] },
-			order: { fields: ['number', 'owner'] },
+			order: { fields: ['number', 'owner', 'owner_name'] },
 			limit: 10_000
 		}
 	}) as const;
@@ -50,7 +51,7 @@ const money = (value: BigDecimal.BigDecimal, currency: string) =>
 
 export const agingBuckets = ['not_due', '1_30', '31_60', '61_90', 'over_90', 'undated'] as const;
 type AgingBucket = (typeof agingBuckets)[number];
-const overdueBuckets = ['1_30', '31_60', '61_90', 'over_90'] as const;
+export const overdueBuckets = ['1_30', '31_60', '61_90', 'over_90'] as const;
 /** How old a balance is. One with no due date is neither current nor late. */
 export const agingBucket = (due: PlainDate | null, on: PlainDate): AgingBucket => {
 	if (due === null) return 'undated';
@@ -116,6 +117,8 @@ const standing = (entries: readonly Entry[], on: PlainDate) =>
 				order: order?.id ?? null,
 				order_number: order?.number ?? null,
 				owner: order?.owner ?? null,
+				// the order says who sold or bought it; without one, the name Kingdee has on the entry
+				staff_name: order?.owner_name ?? entry.staff_name,
 				dated_on: entry.dated_on,
 				due_on: cash ? null : entry.due_on,
 				settlement: entry.settlement,
@@ -140,33 +143,39 @@ export const accountKey = ({
 }) => `${party}:${currency}`;
 
 type Slot = { readonly row: Standing; left: BigDecimal.BigDecimal };
-const oldestDueFirst = (a: Slot, b: Slot) =>
-	(a.row.due_on ?? '9999').localeCompare(b.row.due_on ?? '9999') ||
-	Number(a.row.code) - Number(b.row.code);
+/** An invoice, and how much each credit note or receipt took off it. */
+type Invoice = Slot & { readonly taken: Map<Standing, BigDecimal.BigDecimal> };
+type Dated = Pick<Standing, 'code' | 'dated_on' | 'due_on'>;
+const oldestDueFirst = (a: Dated, b: Dated) =>
+	(a.due_on ?? '9999').localeCompare(b.due_on ?? '9999') || Number(a.code) - Number(b.code);
+const oldestFirst = (a: Slot, b: Slot) =>
+	a.row.dated_on.localeCompare(b.row.dated_on) || Number(a.row.code) - Number(b.row.code);
 /**
- * What is left of each invoice of one account once its credits are taken off it. A credit note goes to the invoice it
- * belongs to, the surest sign first; whatever is left over, with the receipts no invoice names, pays the oldest due.
- * What the party owes in all is the same either way.
+ * What is left of each invoice of one account once its credits are taken off it, and what took it off. A credit note goes
+ * to the invoice it belongs to, the surest sign first; whatever is left over, with the receipts no invoice names, pays the
+ * oldest due. What the party owes in all is the same either way.
  */
 function settleAccount(rows: readonly Standing[]) {
 	const invoices = rows
-		.flatMap((row): Slot[] => (row.balance === null ? [] : [{ row, left: decimal(row.balance) }]))
-		.sort(oldestDueFirst);
+		.flatMap((row): Invoice[] =>
+			row.balance === null ? [] : [{ row, left: decimal(row.balance), taken: new Map() }]
+		)
+		.sort((a, b) => oldestDueFirst(a.row, b.row));
 	const credits = rows
 		.flatMap((row): Slot[] => (row.credit === null ? [] : [{ row, left: decimal(row.credit) }]))
-		.sort(
-			(a, b) =>
-				a.row.dated_on.localeCompare(b.row.dated_on) || Number(a.row.code) - Number(b.row.code)
-		);
+		.sort(oldestFirst);
 	const byCode = new Map(invoices.map((slot) => [slot.row.code, slot]));
-	const apply = (credit: Slot, invoice: Slot | undefined, most = credit.left) => {
-		if (!invoice) return;
+	const apply = (credit: Slot, invoice: Invoice | undefined, most = credit.left) => {
+		if (!invoice) return zero;
 		const part = BigDecimal.max(
 			zero,
 			BigDecimal.min(BigDecimal.min(credit.left, most), invoice.left)
 		);
 		credit.left = BigDecimal.subtract(credit.left, part);
 		invoice.left = BigDecimal.subtract(invoice.left, part);
+		if (BigDecimal.isPositive(part))
+			invoice.taken.set(credit.row, BigDecimal.sum(invoice.taken.get(credit.row) ?? zero, part));
+		return part;
 	};
 	const reversed = ({ row }: Slot) => byCode.get(row.reverses ?? '');
 	/** Month end bills a delivery provisionally and the first of the next month reverses that bill. */
@@ -216,16 +225,21 @@ function settleAccount(rows: readonly Standing[]) {
 		}
 	];
 	for (const sign of signs) for (const credit of credits) sign(credit);
-	let pool = BigDecimal.sumAll([
-		...credits.map(({ left }) => left),
-		...rows.map(({ unapplied }) => decimal(unapplied))
-	]);
-	for (const invoice of invoices) {
-		const part = BigDecimal.max(zero, BigDecimal.min(pool, invoice.left));
-		pool = BigDecimal.subtract(pool, part);
-		invoice.left = BigDecimal.subtract(invoice.left, part);
-	}
-	return new Map(invoices.map(({ row, left }) => [row.id, left]));
+	const pool = [
+		...credits,
+		...rows.flatMap((row): Slot[] =>
+			row.unapplied === null ? [] : [{ row, left: decimal(row.unapplied) }]
+		)
+	].sort(oldestFirst);
+	// a refund is less than nothing: it takes its amount back from the latest of them
+	let most = BigDecimal.sumAll(pool.map(({ left }) => left));
+	const due = [...invoices];
+	for (const credit of pool)
+		while (due[0] && BigDecimal.isPositive(most) && BigDecimal.isPositive(credit.left)) {
+			most = BigDecimal.subtract(most, apply(credit, due[0], most));
+			if (!BigDecimal.isPositive(due[0].left)) due.shift();
+		}
+	return invoices;
 }
 
 /** Whole days past due; `null` when it is not, or has no due date. */
@@ -237,25 +251,34 @@ const daysLate = (due: PlainDate | null, on: PlainDate) =>
  */
 export const agedEntries = (entries: readonly Entry[], on: PlainDate, gross = false) => {
 	const rows = standing(entries, on);
-	const left = new Map(
-		gross
-			? []
-			: [...Map.groupBy(rows, accountKey).values()].flatMap((own) => [...settleAccount(own)])
+	const settled = new Map(
+		(gross ? [] : [...Map.groupBy(rows, accountKey).values()])
+			.flatMap(settleAccount)
+			.map((invoice) => [invoice.row.id, invoice])
 	);
 	return rows.map((row) => {
-		const rest = row.balance === null ? null : (left.get(row.id) ?? decimal(row.balance));
+		const invoice = settled.get(row.id);
+		const rest = row.balance === null ? null : (invoice?.left ?? decimal(row.balance));
 		const late = rest !== null && BigDecimal.isPositive(rest) ? daysLate(row.due_on, on) : null;
 		return {
 			...row,
 			applied:
 				rest === null ? null : money(BigDecimal.subtract(decimal(row.balance), rest), row.currency),
 			left: rest === null ? null : money(rest, row.currency),
+			/** The credit notes and receipts taken off it, and how much of each. */
+			taken: [...(invoice?.taken ?? [])].map(([{ reference }, amount]) => ({
+				reference,
+				amount: fixedDecimal(amount, currencyDigits(row.currency))
+			})),
 			days_overdue: late,
 			bucket: row.balance === null ? ('unapplied' as const) : agingBucket(row.due_on, on)
 		};
 	});
 };
 export type AgedEntry = ReturnType<typeof agedEntries>[number];
+/** The invoices of one account with something left, the oldest due first: what is overdue of it leads. */
+export const openInvoices = (entries: readonly AgedEntry[], key: string) =>
+	entries.filter((row) => row.left !== null && accountKey(row) === key).toSorted(oldestDueFirst);
 
 /** What looks off about a balance: above its party's credit limit, or overdue past 30, 60 or 90 days. */
 export type AgingConcern =
@@ -318,6 +341,7 @@ export const agedAccounts = (
 					over_90: told(of('over_90')),
 					undated: told(of('undated')),
 					overdue: told(BigDecimal.sumAll(overdueBuckets.map(of))),
+					overdue_invoices: late.length > 0 ? late.length : null,
 					unaged: told(BigDecimal.max(zero, BigDecimal.subtract(net, aged))),
 					credit: told(credit),
 					unapplied: told(unapplied),

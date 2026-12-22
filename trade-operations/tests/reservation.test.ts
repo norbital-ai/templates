@@ -1,9 +1,6 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test, layer } from '@effect/vitest';
 import { Effect, Result } from 'effect';
-import deliveries from '../src/data/model/orders/transactions/+kingdee.sync.js';
-import lines from '../src/data/model/orders/order_lines/+kingdee.sync.js';
-import stockRead from '../src/data/model/products/stock_snapshots/+kingdee.sync.js';
 import { Trade, committed, confirm, shared, workspace, type T } from './kit.js';
 import {
 	LAST_WEEK,
@@ -166,7 +163,7 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 	);
 
 	test.effect(
-		'a reservation waiting for approval counts as it stands, and must still fit when it is approved',
+		'a reservation waiting for approval keeps nobody else from the goods, and must still fit when it is approved',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* Trade;
@@ -184,11 +181,16 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 					]
 				});
 				if (waiting.kind !== 'pending_approval') throw new Error(JSON.stringify(waiting));
-				// nobody else can reserve its goods meanwhile
+				// it takes nothing yet: another may reserve the same goods, and whichever is approved first has them
 				const other = yield* place(manager, '60', NEXT_WEEK, { warehouse: here });
-				expect(yield* Effect.flip(reserve(t, manager, [other, '41']))).toMatchObject(
-					refused('errors.reserve_unavailable')
-				);
+				expect((yield* reserve(t, manager, [other, '41'])).kind).toBe('committed');
+				expect(
+					yield* Effect.flip(manager.approvals.decide(waiting.request_id, { decision: 'approve' }))
+				).toMatchObject({
+					_tag: 'ActRefused',
+					message: expect.stringContaining('Kingdee now holds 0.1 MT')
+				});
+				expect((yield* reserve(t, manager, [other, '0'])).kind).toBe('committed');
 				// goods leave Kingdee before the approval: it is refused until the stock holds it again
 				yield* stock(t, '50', 'WAIT');
 				expect(
@@ -217,7 +219,11 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 						'with 0.06 MT due today leaves less than the 0.05 MT reserved'
 					)
 				});
-				// overbooked today orders cannot reserve either while Available is negative
+				// what waits is in nobody's way: 100 - 20 reserved - 60 due leaves 20 to the others
+				expect((yield* reserve(t, manager, [dueToday, '10'])).kind).toBe('committed');
+				expect((yield* reserve(t, manager, [dueToday, '0'])).kind).toBe('committed');
+				// but an overbooked today, where Available is negative, reserves nothing
+				yield* stock(t, '70', 'WAIT');
 				expect(yield* Effect.flip(reserve(t, manager, [dueToday, '10']))).toMatchObject(
 					refused('errors.reserve_unavailable')
 				);
@@ -524,8 +530,3 @@ test.live(
 			expect(Math.min(tally.yes, tally.no)).toBeGreaterThan(10);
 		})
 );
-
-test('the stock is read as often as what leaves it, so goods that have left are not reserved again', () => {
-	expect(stockRead.spec.every).toBe(lines.spec.every);
-	expect(stockRead.spec.every).toBe(deliveries.spec.every);
-});

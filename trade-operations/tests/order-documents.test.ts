@@ -174,7 +174,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			const admin = yield* t.as(t.admin);
 			const html =
 				'<!doctype html><html><style>@page{size:A4;margin:20mm}</style><body>' +
-				'<h1>{{title}}</h1><p>{{reference}} · {{party}} · {{detail_buyer_reference}} · {{customer_po_no}} · {{detail_terms}}</p><ul>' +
+				'<h1>{{title}}</h1><p>{{reference}} · {{party}} · {{detail_buyer_reference}} · {{customer_po_no}} · {{detail_freight}} · {{payment_timing}}</p><ul>' +
 				'{{#lines}}<li>{{product_code}}: {{quantity_tonnes}} t · {{gross_unit_price_per_tonne}} · {{detail_brand}}</li>{{/lines}}</ul><b>{{total}}</b><p>{{terms}}</p></body></html>';
 			const upload = yield* admin.upload('document_templates.print_layout', {
 				name: 'approved-print.html',
@@ -200,12 +200,12 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 									multiline: true
 								},
 								{
-									key: 'terms',
-									label: 'Terms',
-									translation: '条款版本',
+									key: 'freight',
+									label: 'Freight',
+									translation: '运费',
 									scope: 'order',
-									options: 'Advance | 预收款\nCredit | 账期',
-									default_value: 'Advance'
+									options: 'Prepaid | 预付\nCollect | 到付',
+									default_value: 'Prepaid'
 								},
 								{ key: 'brand', label: 'Brand', scope: 'line', default_value: 'Standard' }
 							]
@@ -257,7 +257,9 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			expect(printed[0]).toContain('<h1>Approved print layout</h1>');
 			expect(printed[0]).toContain('<b>21.80</b><p>Delivery by arrangement.</p>');
 			expect(printed[0]).toContain('0.010 t · 2,180.00 · Synthetic &amp; Co');
-			expect(printed[0]).toContain('BUY &lt;42&gt;\nNorth entrance · PO-77 · Advance');
+			expect(printed[0]).toContain(
+				'BUY &lt;42&gt;\nNorth entrance · PO-77 · Prepaid · after_delivery'
+			);
 			const saved = firstRow((yield* admin.query(documentRead([order]))).orders.rows);
 			if (!saved.party) throw new Error('Expected the saved print fixture');
 			const sealed = snapshot(
@@ -267,6 +269,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					product ? [{ ...line, product: product.id }] : []
 				),
 				'1',
+				3,
 				{
 					payment_terms: saved.payment_terms?.name ?? '',
 					buyer: { name: '', phone: '', email: '' }

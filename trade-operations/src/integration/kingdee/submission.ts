@@ -30,6 +30,7 @@ import {
 	previousOrderDocument,
 	purchaseAmendmentSql,
 	q,
+	refusalOf,
 	salesAmounts,
 	sameText,
 	sourceAmendmentSql,
@@ -262,13 +263,13 @@ IF @remote IS NULL BEGIN
 END;
 IF @remote IS NULL OR NOT EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND ${corrMatch}) ${fail('Source correlation was not preserved')}
 IF @created=0 AND ${editableHeaderDiffers} BEGIN
- IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0 OR ISNULL(FChangeMark,0)<>0)) ${fail('Kingdee changes order header only while the order is unaudited and open')}
- IF EXISTS(SELECT 1 FROM dbo.ICStockBillEntry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) OR EXISTS(SELECT 1 FROM dbo.${bill.invoice}Entry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) ${fail('Kingdee changes order header only while the order has no linked deliveries or invoices')}
+ IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0 OR ISNULL(FChangeMark,0)<>0)) ${fail('Kingdee changes order header only while the order is unaudited and open', 'locked')}
+ IF EXISTS(SELECT 1 FROM dbo.ICStockBillEntry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) OR EXISTS(SELECT 1 FROM dbo.${bill.invoice}Entry WHERE FSourceTranType=${bill.type} AND FSourceInterId=@remote) ${fail('Kingdee changes order header only while the order has no linked deliveries or invoices', 'locked')}
  IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Currency WHERE FCurrencyID=expected.FCurrencyID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)) ${fail('Source order master data is unavailable')}
  UPDATE actual SET FDate=expected.FDate,${bill.party}=expected.${bill.party},FCurrencyID=expected.FCurrencyID,FExchangeRate=expected.FExchangeRate,FEmpID=expected.FEmpID,FDeptID=expected.FDeptID,FSettleID=expected.FSettleID,FSettleDate=expected.FSettleDate FROM dbo.${bill.order} actual CROSS JOIN @header expected WHERE actual.FBrNo=@branch AND actual.FInterID=@remote;
 END;
 IF ${lineCount} OR ${lineDiffers} BEGIN
- IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0 OR ISNULL(FChangeMark,0)<>0)) ${fail('Kingdee changes order lines in place only while the order is unaudited and open')}
+ IF EXISTS(SELECT 1 FROM dbo.${bill.order} WHERE FBrNo=@branch AND FInterID=@remote AND (ISNULL(FCheckerID,0)<>0 OR FCancellation<>0 OR FClosed<>0 OR FStatus<>0 OR ISNULL(FChangeMark,0)<>0)) ${fail('Kingdee changes order lines in place only while the order is unaudited and open', 'locked')}
  DECLARE @read TABLE (FEntryID int NOT NULL,FItemID int NOT NULL,FQty decimal(28,10) NOT NULL,FAmount decimal(28,10) NOT NULL);
  INSERT INTO @read SELECT item.value('(@FEntryID)[1]','int'),item.value('(@FItemID)[1]','int'),item.value('(@FQty)[1]','decimal(28,10)'),item.value('(@FAmount)[1]','decimal(28,10)') FROM @basis.nodes('/order/items/item') AS source(item);
  IF (SELECT COUNT(*) FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @read) OR EXISTS(SELECT 1 FROM @read expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.order}Entry actual WHERE actual.FBrNO=@branch AND actual.FInterID=@remote AND actual.FEntryID=expected.FEntryID AND actual.FItemID=expected.FItemID AND actual.FQty=expected.FQty AND actual.FAmount=expected.FAmount)) ${moved}
@@ -289,9 +290,9 @@ IF NOT EXISTS(SELECT 1 FROM dbo.${bill.order} actual CROSS JOIN @header expected
 				return `((${same}) OR (@created=0 AND CONVERT(date,actual.FDate)=CONVERT(date,expected.FDate)))`;
 			return `(@created=0 OR (${same}))`;
 		})
-		.join(' AND ')}) ${fail('Source order header differs from the submission')}
-IF ${lineCount} ${fail('Source order line count differs from the submission')}
-IF ${lineDiffers} ${fail('Source order lines differ from the submission')}
+		.join(' AND ')}) ${fail('Source order header differs from the submission', 'diverged')}
+IF ${lineCount} ${fail('Source order line count differs from the submission', 'diverged')}
+IF ${lineDiffers} ${fail('Source order lines differ from the submission', 'diverged')}
 SELECT CONVERT(varchar(32),@remote) AS remote,@fingerprint AS hash;`;
 };
 export const sourceOrderSql = orderSql('sales');
@@ -531,16 +532,10 @@ export const submitOrder = Effect.fnUntraced(function* (
 		})
 		.pipe(
 			Effect.mapError((err) => {
-				if (err._tag !== 'FacilityFailure') return err;
-				if (
-					err.message.includes('unaudited and open') ||
-					err.message.includes('linked deliveries or invoices') ||
-					err.message.includes('after deliveries or invoices exist')
-				)
-					return new SourceOrderConflict({ reason: 'locked', message: err.message });
-				if (err.message.includes('differs from the submission'))
-					return new SourceOrderConflict({ reason: 'diverged', message: err.message });
-				return err;
+				const refusal = err._tag === 'FacilityFailure' ? refusalOf(err.message) : null;
+				return refusal === null
+					? err
+					: new SourceOrderConflict({ reason: refusal.code, message: refusal.message });
 			})
 		);
 	const result = yield* decode(Receipt, rawResult);

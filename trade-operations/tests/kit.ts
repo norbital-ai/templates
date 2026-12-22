@@ -12,6 +12,7 @@ import {
 	type FuselageError
 } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
+import { unlisted } from './kingdee-tables.js';
 export const CUSTOMER = fixtureId('parties', '019b76dc-51c8-7000-a2d1-819d9cbbbf03');
 export const SUPPLIER = fixtureId('parties', '019b76dc-55b0-7000-843e-8a138a0a4dae');
 export const PRODUCT = fixtureId('products', '019b76dc-5d80-7000-b01f-e12b4af40d08');
@@ -68,12 +69,25 @@ export const workspace = Effect.fnUntraced(function* <P extends TestPorts = neve
 		text: `UPDATE sys_integration SET status = '{"state":"connected","databaseVerified":true}'::jsonb WHERE integration = 'kingdee'`,
 		params: []
 	});
+	/** The feed being read: what it asks of Kingdee is held to the tables the connection's check watches for it. */
+	let feed: string | null = null;
 	if (source !== undefined)
 		t.fakes.links.answer = (_instance, op) =>
 			Schema.decodeUnknownEffect(DatabaseRequest)(op).pipe(
 				Effect.mapError(
 					(cause) => new FacilityFailure({ kind: 'invalid', message: String(cause) })
 				),
+				Effect.tap((request) => {
+					const missed = feed === null ? [] : unlisted(feed, request);
+					return missed.length === 0
+						? Effect.void
+						: Effect.fail(
+								new FacilityFailure({
+									kind: 'invalid',
+									message: `check.ts does not list ${missed.join(', ')} for ${feed}`
+								})
+							);
+				}),
 				Effect.flatMap((request) =>
 					source(request).pipe(
 						Effect.mapError((cause) =>
@@ -84,11 +98,23 @@ export const workspace = Effect.fnUntraced(function* <P extends TestPorts = neve
 					)
 				)
 			);
+	const read: typeof t.syncs.read = (sync, options) =>
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				feed = sync.replace('.sync.', '.');
+			}),
+			() => t.syncs.read(sync, options),
+			() =>
+				Effect.sync(() => {
+					feed = null;
+				})
+		);
 	return {
 		...t,
+		syncs: { ...t.syncs, read },
 		/** One run of the model's `kingdee` sync read for an instance: every page while `more`, failures surfaced. */
 		pull: (model: Synced, instance: string = 'kingdee') =>
-			t.syncs.read(`${model}.sync.kingdee`, { instance }),
+			read(`${model}.sync.kingdee`, { instance }),
 		/** One pass over the due sync writes (the `orders` submissions). */
 		deliver: () => t.syncs.deliver()
 	};

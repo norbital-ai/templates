@@ -35,6 +35,8 @@ const string = (value: Json | undefined, name: string) => {
 	return value;
 };
 const padded = (value: string) => value.padStart(20, '0');
+/** A `RAISERROR` of the template's own SQL, as the driver passes it on. */
+export const refusal = (message: string) => new FacilityFailure({ kind: 'invalid', message });
 
 /** Use the adapter’s projected aliases and numeric FItemID identities. */
 export function kingdeeCatalogue(name = 'Kingdee'): KingdeeRecords {
@@ -131,7 +133,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 		loseNextReceipt: boolean;
 		lostReceipts: number;
 		abortAmendments: number;
-		/** Runs once as the next amendment reaches Kingdee: another Kingdee writer's change in between. */
+		/** Runs once as the next amendment reaches Kingdee: another writer's change in between, or a refusal it throws. */
 		beforeAmendment?: (() => void) | undefined;
 	} = { unreachable: 0, loseNextReceipt: false, lostReceipts: 0, abortAmendments: 0 };
 	// SQL Server stamps a row it writes; KIS saves a bill whole, so an entry edit moves its header too
@@ -217,10 +219,11 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					};
 				}
 				// a DO approved for release is audited as asked
-				if (statement.includes('kingdee-delivery-audit')) return { rows: [{ outcome: 'audited' }] };
+				if (statement.includes('/* kingdee-credit-write */'))
+					return { rows: [{ outcome: 'audited' }] };
 				if (statement.includes('kingdee-credit-release')) {
 					const empty =
-						'{"today":"2026-10-10","options":[],"fields":[],"unaudited":[],"customers":[],"watched":[]}';
+						'{"credit_enabled":"0","options":[],"fields":[],"unaudited":[],"customers":[],"watched":[]}';
 					const fingerprint = '0'.repeat(64);
 					return {
 						rows: [
@@ -320,6 +323,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							entry_id: line.FEntryID ?? '',
 							item_id: line.FItemID ?? '',
 							unit: 'kg',
+							delivery_on: line.FDate?.slice(0, 10) ?? null,
 							quantity: line.FQty ?? '',
 							unit_price: line.FPrice ?? '',
 							unit_price_inclusive: line.FAuxTaxPrice ?? '',
@@ -382,7 +386,9 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					)
 						return { rows: [{ remote: 'moved', hash }] };
 					if (head.checker !== '0' || head.cancelled || head.closed)
-						throw new Error('Kingdee changes PO lines only while the PO is unaudited and open');
+						throw refusal(
+							'[locked] Kingdee changes order lines in place only while the order is unaudited and open'
+						);
 					tables.POOrder = (tables.POOrder ?? []).map((row) =>
 						row === head
 							? {
@@ -488,6 +494,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 							entry_id: line.FEntryID ?? '',
 							item_id: line.FItemID ?? '',
 							unit: 'kg',
+							delivery_on: line.FDate?.slice(0, 10) ?? null,
 							quantity: line.FQty ?? '',
 							unit_price: (isSales ? line.Fauxprice : line.FPrice) ?? '',
 							unit_price_inclusive: (isSales ? line.FTaxPrice : line.FAuxTaxPrice) ?? '',
@@ -533,8 +540,8 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 						)
 							return { rows: [{ remote: 'moved', hash }] };
 						if (head.checker !== '0' || head.cancelled || head.closed)
-							throw new Error(
-								'Kingdee changes order lines in place only while the order is unaudited and open'
+							throw refusal(
+								'[locked] Kingdee changes order lines in place only while the order is unaudited and open'
 							);
 						const document = string(args.document, 'source document');
 						const header = attributes(/<header\s+([^>]*)\/>/.exec(document)?.[1] ?? '');
@@ -561,6 +568,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 								entry_id: line.FEntryID ?? '',
 								item_id: line.FItemID ?? '',
 								unit: 'kg',
+								delivery_on: line.FDate?.slice(0, 10) ?? null,
 								quantity: line.FQty ?? '',
 								unit_price: line.Fauxprice ?? '',
 								unit_price_inclusive: line.FTaxPrice ?? '',
@@ -616,6 +624,7 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 								entry_id: line.FEntryID ?? '',
 								item_id: line.FItemID ?? '',
 								unit: 'kg',
+								delivery_on: line.FDate?.slice(0, 10) ?? null,
 								quantity: line.FQty ?? '',
 								unit_price: line.Fauxprice ?? '',
 								unit_price_inclusive: line.FTaxPrice ?? '',
@@ -730,7 +739,10 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 				}
 				return null;
 			},
-			catch: (cause) => new FacilityFailure({ kind: 'upstream', message: String(cause) })
+			catch: (cause) =>
+				cause instanceof FacilityFailure
+					? cause
+					: new FacilityFailure({ kind: 'upstream', message: String(cause) })
 		}).pipe(
 			Effect.flatMap((answer) => (answer === null ? read(operation) : Effect.succeed(answer)))
 		);

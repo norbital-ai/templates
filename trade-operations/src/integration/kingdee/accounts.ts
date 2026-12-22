@@ -117,7 +117,7 @@ const entriesRead = ({ direction, left }: Side, months: readonly string[]) => {
 		sql: `/* kingdee-accounts-entries */
 SELECT RIGHT(REPLICATE('0',20)+${id('c.FID')},20) AS __key,${id('c.FID')} AS entry,${id('c.FType')} AS type,${id('c.FCustomer')} AS party,
  COALESCE(i.FBillNo,c.FNumber) AS reference,${day('c.FFincDate')} AS dated_on,${day(of.due)} AS due_on,
- method.FName AS settlement,method.FNumber AS settlement_code,${day('made.delivered_on')} AS delivered_on,${id('made.order_fid')} AS [order],
+ staff.FName AS staff_name,method.FName AS settlement,method.FNumber AS settlement_code,${day('made.delivered_on')} AS delivered_on,${id('made.order_fid')} AS [order],
  ${amount('c.FRemainAmount')} AS remaining,CASE WHEN c.FAmount<0 THEN ${id('origin.FID')} END AS reverses,
  CONVERT(bit,CASE WHEN c.FAmount>0 AND made.sourced=0 THEN 1 ELSE 0 END) AS standalone,
  (SELECT ${day('k.FCheckDate')} AS [on],${amount('SUM(k.FCheckAmount)')} AS amount FROM dbo.t_RP_NewCheckInfo k
@@ -143,6 +143,8 @@ LEFT JOIN (SELECT e.FInterID,billed.FCustomer,MIN(billed.FID) AS FID FROM dbo.${
   JOIN dbo.t_RP_Contact billed ON billed.FRP=${bill.settlement.rp} AND billed.FType=${type} AND billed.FInvoiceID=e.FSourceInterID
   WHERE e.FSourceTranType IN (${red}) AND e.FSourceInterID>0 GROUP BY e.FInterID,billed.FCustomer HAVING COUNT(DISTINCT billed.FID)=1
  ) origin ON origin.FInterID=i.FInterID AND origin.FCustomer=c.FCustomer
+-- Kingdee puts the invoice's or receipt's own salesperson or buyer on its entry
+LEFT JOIN dbo.t_Emp staff ON staff.FItemID=c.FEmployee
 LEFT JOIN dbo.t_Settle method ON method.FItemID=${sales ? 'i.FSettleID' : 'made.settle_id'}
 WHERE ${of.where} AND CONVERT(varchar(7),c.FFincDate,23) IN (${monthsIn(months)})`
 	};
@@ -356,6 +358,7 @@ type Found = {
 		| 'due_on'
 		| 'settlement'
 		| 'delivered_on'
+		| 'staff_name'
 		| 'order'
 		| 'currency'
 		| 'remaining'
@@ -371,6 +374,7 @@ const none = {
 	due_on: null,
 	settlement: null,
 	delivered_on: null,
+	staff_name: null,
 	order: null,
 	settled_on: null,
 	settlements: [],
@@ -454,6 +458,7 @@ function accountEntry(
 						: settlementDate(dated_on, rule.creditDays, rule.fromMonthEnd)),
 			settlement,
 			delivered_on,
+			staff_name: clean(nullableText(row, 'staff_name')),
 			order: held,
 			currency: base,
 			remaining: fixedDecimal(r.decimal('remaining'), currencyDigits(base)),

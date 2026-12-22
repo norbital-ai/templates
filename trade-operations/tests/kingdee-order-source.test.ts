@@ -462,8 +462,7 @@ test.effect(
 					branchNo: '0',
 					maxWindowMinutes: 15,
 
-					directWriteCreditLimit: false,
-					stockLocks: false
+					directWriteCreditLimit: false
 				},
 				query: decodeQuery((spec: unknown, onBatch?: OnBatch) => {
 					const req = Predicate.isObject(spec) ? spec : {};
@@ -529,10 +528,13 @@ test.effect(
 					? [orders['where']]
 					: [];
 			});
-			expect(ownedReads).toHaveLength(1);
-			expect(ownedReads[0]).toMatchObject({
-				or: expect.arrayContaining([{ kingdee_fid: { in: ['34135'] } }])
-			});
+			expect(ownedReads).toEqual([
+				// the orders whose last edit Kingdee refused
+				expect.objectContaining({ $sync: { kingdee: { status: { in: ['failed'] } } } }),
+				expect.objectContaining({
+					or: expect.arrayContaining([{ kingdee_fid: { in: ['34135'] } }])
+				})
+			]);
 		})
 );
 
@@ -580,8 +582,7 @@ test.effect('a write batch reads its orders and their owners once, whatever its 
 				branchNo: '0',
 				maxWindowMinutes: 15,
 
-				directWriteCreditLimit: false,
-				stockLocks: false
+				directWriteCreditLimit: false
 			},
 			query: decodeQuery((spec: unknown) => {
 				const roots = Object.keys(Predicate.isObject(spec) ? spec : {});

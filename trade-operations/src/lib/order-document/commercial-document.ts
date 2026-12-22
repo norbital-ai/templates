@@ -73,7 +73,6 @@ export function paragraphs(text: string) {
 export function commercialDocument(seal: Terms, locale: Locale, reference: string, date: string) {
 	const label = labels[locale];
 	const parties = seal.direction === 'purchasing' ? label.supplier : label.customer;
-	const validity = seal.valid_until ?? '';
 	const delivery = shipmentText(seal, locale === 'zh' ? ' 至 ' : ' – ');
 	const estimatedDelivery = delivery
 		? locale === 'zh'
@@ -86,7 +85,7 @@ export function commercialDocument(seal: Terms, locale: Locale, reference: strin
 		[label.delivery, estimatedDelivery],
 		[parties, seal.party_name],
 		[label.currency, seal.currency],
-		[label.validity, validity],
+		[label.validity, seal.valid_until],
 		[label.payment, seal.payment_terms],
 		[label.shipping, seal.shipping_terms],
 		[label.remarks, seal.contract_remarks]

@@ -38,7 +38,7 @@ name and certificate.
 | Direction           | Supported behavior                                                                                                                                                                                                                             |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Kingdee → workspace | Masters, orders, deliveries (unaudited ones as `draft`), invoices, payments, stock, receivables, payables, credit and sales facts.                                                                                                             |
-| Workspace → Kingdee | Linked SOs and POs, their line notes, audit, void and close; opted in, stock locks for the reservations, credit limits and the DO an approved credit release lets through.                                                                     |
+| Workspace → Kingdee | Linked SOs and POs, their line notes, audit, void and close; opted in, credit limits and the DO an approved credit release lets through.                                                                                                       |
 | Ownership           | [The order lifecycle](0005-kingdee-order-lifecycle.md) says who owns each part of a linked order. A delivery (`ICStockBill`) is written only when an approved credit release audits it. Workspace profile fields survive a master's next read. |
 
 ## Credentials and repeat deployment
@@ -112,8 +112,7 @@ salesperson's `kingdee_employee_id` and `kingdee_department_id` in `user_profile
 write toggles:
 
 - Manager approval in Norbital does not write to Kingdee. The subsequent explicit link writes a new SO or PO already audited. The connection checks the configured `approverId` (or the biller) against `dbo.t_User`. Purchasing requires matching verified purchase and write accounts.
-- `stockLocks` (bool, default `false`, shown as **Reserved stock**): keeps Kingdee's sales-order stock locks equal to the reservations here ([0008](0008-stock-projection-and-reservation.md#6-what-a-reservation-stops)). The `order_lines` sync takes off every such lock it did not make, so switch it on in one workspace only for each Kingdee database. Release the reservations before switching it off: what is locked then stays locked.
-- `directWriteCreditLimit` (bool, default `false`): on an approved credit release, raises a permanent limit and audits the DO ([credit](0002-integration.md#limits-written-to-kingdee-and-the-do-audited)). The connection test checks the credit-table grants.
+- `directWriteCreditLimit` (bool, default `false`): an approved credit release audits the DO, and raises the limit by what is needed where that was agreed, in one transaction ([credit](0002-integration.md#limits-written-to-kingdee-and-the-do-audited)). The connection test checks every grant it takes.
 
 An order's payment terms name a `settlements` row and the writer
 sends its code. IDs and business rules must be
@@ -213,23 +212,24 @@ the invoice is split between orders. `allocations` holds what it settled of each
 
 **Balances** (`accounts.ts`, `account_entries`) are every audited `t_RP_Contact` entry of both sides, kept by its
 accounting date (`FFincDate`): invoices (type 3 for customers, 4 for suppliers), supplier expenses (2), receipts (5) and
-payments (6) that are still open or were settled since 1 January 2025. Each keeps its party, reference, order, due
-date, settlement method, first delivery, what is left (`FRemainAmount`, in the verified base currency), every dated
-settlement (`t_RP_NewCheckInfo`), the invoice it reverses and Kingdee's own offsets. An invoice falls due by its earliest
-open plan date, then the last plan date (then, for a sale, the AR contact date); only one with none of them falls due by
-its settlement method's rule. The month-end balance of GL 2202.03 (goods received and not yet invoiced) is kept from
-December 2024 as an `accrual:<month>` row. Each month's checkpoint carries the count, id sum, remaining, due dates,
-latest `FModifyTime`, latest invoice `FOperDate` and settlement sums, so an edited due plan, a settlement's date or an
-entry deleted outright moves its month. Entries of a kind the read does not know, and settlements with no date, are
-counted (`accountsIncomplete`), never dropped in silence.
+payments (6) that are still open or were settled since 1 January 2025. Each keeps its party, reference, order, due date,
+settlement method, first delivery, salesperson or buyer (`FEmployee`, named by `t_Emp`; Kingdee copies it from the
+invoice's `FEmpID`, and it is empty on some opening balances), what is left (`FRemainAmount`, in the verified base
+currency), every dated settlement (`t_RP_NewCheckInfo`), the invoice it reverses and Kingdee's own offsets. An invoice
+falls due by its earliest open plan date, then the last plan date (then, for a sale, the AR contact date); only one with
+none of them falls due by its settlement method's rule. The month-end balance of GL 2202.03 (goods received and not yet
+invoiced) is kept from December 2024 as an `accrual:<month>` row. Each month's checkpoint carries the count, id sum,
+remaining, due dates, latest `FModifyTime`, latest invoice `FOperDate` and settlement sums, so an edited due plan, a
+settlement's date or an entry deleted outright moves its month. Entries of a kind the read does not know, and
+settlements with no date, are counted (`accountsIncomplete`), never dropped in silence.
 
 The reports restate any day from 31 December 2024 on: a past balance is what is left now plus what was settled after
 that day (`src/lib/reports/accounts.ts`). Each credit note is taken off the invoice it belongs to, in this order:
 Kingdee's recorded offsets; the invoice it reverses (unless that was a month-end estimate); the one standalone VAT
 invoice of the same amount within 45 days, else several that add up exactly; the reversed invoice as a fallback; the
 same order. What is left of the credits, with receipts no invoice names, pays the oldest due first, invoices with no due
-date last. **Not taken off** shows each invoice as billed. Both show what the party owes in all, which is the same either
-way.
+date last. Each invoice keeps which of them it was paid with, the oldest first. **Receipts and credits not taken off** shows each invoice as
+billed. Both show what the party owes in all, which is the same either way.
 
 **Trade lines** (`trade-lines.ts`, `trade_lines`) are every audited delivery, receipt and invoice line of the account
 set, sales and purchases alike. A delivery is worth what its order line sells it at; an invoice line is dated by its
@@ -242,28 +242,25 @@ and counted.
 
 ### Stock availability
 
-The projection, reservations and Kingdee's stock lock are [their own document](0008-stock-projection-and-reservation.md).
+The projection and reservations are [their own document](0008-stock-projection-and-reservation.md).
 What they read from Kingdee:
 
-- **Stock** (`stock_snapshots`) is Kingdee's `ICInventory`, read whole every 5 minutes when its fingerprint moved,
-  as often as the deliveries that take from it.
+- **Stock** (`stock_snapshots`) is Kingdee's `ICInventory`, read whole when the connection's 5-minute check says it
+  moved, in the same question as the deliveries that take from it.
 - **Orders only Kingdee holds** (`source_stock_commitments`). Set `stockAvailabilityAccount` to the verified database
   and recovery-fork identity on one ledger per account set. The connection test checks the open-order projection and
-  account without loading business rows. The five-minute reader groups source lines by branch, order and item before
+  account without loading business rows. The read groups source lines by branch, order and item before
   transfer. SQL Server hashes that exact result and sends the groups only when the result or local warehouse
   attribution changes. Each transfer is bounded to 10,000 groups and 1 MB of source JSON. The local snapshot stores
   quantities per product and warehouse with the orders behind them, and no customer or price. A failed poll keeps the
   previous snapshot.
 - **The stock of each past day** (`stock_balance_history`, `stock-days.ts`), on the same account. Kingdee's books go by
   the date written on a document (`FDate`), not by the day it was audited (`FCheckDate`), and a document audited today
-  may be dated weeks back, or days ahead. So every 5 minutes the read works every day of the last 92, and those around a
+  may be dated weeks back, or days ahead. So whenever a stock document or the stock moved, and on a new day, the read works every day of the last 92, and those around a
   document dated ahead, out anew: the stock now, less every audited document dated after the day. Only the days that come out different are written, and an unchanged
   answer is not even sent (its fingerprint is compared in Kingdee's database). Stock and documents are read as one
   moment: if a row version moved meanwhile, the read is made again. A document type whose direction has not been
   verified stops it. A page shows a day once a read made after its end has completed (`knownThrough`).
-- **Kingdee's lock** (`stock-locks.ts`), where `stockLocks` is on: `t_SystemProfile` (`UseLockStock`), the lots of the
-  reserved products, and every sales-order lock (`t_LockStock`, type 81). It writes lock rows as Kingdee's own Lock
-  function does, with the same check, and the SO row's lock mark (`SEOrderEntry.FLockFlag`).
 
 An order line's warehouse comes from its Trade Operations order (KIS order lines name none). The figures are blank
 before the first stock read and where units disagree. **Stock as of** is highlighted once the last read is older than
@@ -303,10 +300,13 @@ The `orders` `kingdee` sync mirrors the header (`kingdee`: FInterID, bill number
 closed state, exchange rate) and the `order_lines` one its entries, bound by `source_entry_id`. Each read
 row carries a content hash as its `$version`; an unchanged order is skipped. A write acknowledges only
 the order's identity (`$id`), so the next read brings back what Kingdee holds (version, audit
-state, entry ids) as the same values, never as a change that bounces back.
+state, entry ids) as the same values, never as a change that bounces back. A batch (`order_groups`) is known by its
+`source_key`, not by the date its lines are due on: a batch the read makes is known by that date, one made here by a key
+of its own, and either keeps it when its date moves.
 
 A new order's write creates its SO or PO; a later one reads it first. Several local changes before the write runs
-are sent as one change of the latest terms, so it lands whole or not at all. A change refused as it is saved, with no
+are sent as one change of the latest terms, so it lands whole or not at all. The header, batch and line writes of one save
+each send the whole order; the first lands it, and the others find Kingdee the same. A change refused as it is saved, with no
 write: on an order Kingdee voided or closed, and a quantity or a removal below what shipped. A line
 write that meets a Kingdee header the read has not brought in yet waits for it.
 
@@ -342,8 +342,10 @@ timestamps are UTC instants. The connector does not invent a timezone or histori
 A failed delivery preserves the local order and its lines. Fuselage keeps the queued payload and
 idempotency key across a temporary SQL failure and retries roughly every minute while the
 verified connection is active. Inbound SQL reads retry on their usual schedule after a temporary
-failure. Restoring the network is sufficient for these failures. A refused SQL write names its reason on the
-record, and Kingdee's terms [come back](0005-kingdee-order-lifecycle.md#when-kingdee-refuses). Use **Replay dead letters** in Settings →
+failure. Restoring the network is sufficient for these failures. The order SQL puts a code in front of the text of a
+refusal the writer has to tell apart: `[locked]` where Kingdee holds the order in a state that takes no such change,
+`[diverged]` where the order it holds is not the one sent. The person reads the text alone. A refused SQL write names its
+reason on the record, and Kingdee's terms [come back](0005-kingdee-order-lifecycle.md#when-kingdee-refuses). Use **Replay dead letters** in Settings →
 Integrations → Kingdee → Sync after fixing a source prerequisite, or **Retire write** for a write
 that should not run. Retiring retains its original payload, error, operator and retirement time,
 marks it skipped and releases later writes. It neither cancels an in-flight SQL request nor undoes
@@ -370,7 +372,6 @@ it.
 | Settlement placement           | `SELECT k.FType, ce.FType, ce.FType_SRC, COUNT(*) FROM dbo.t_rp_CheckEntry ce JOIN dbo.t_RP_NewCheckInfo k ON k.FInterID=ce.FInterID GROUP BY k.FType, ce.FType, ce.FType_SRC`                                                   | The payment feed reads the invoice side of each link, under its receivable (`FType` 3) or payable (4); another placement holds payments for review.                                                                                                                                                                                                  |
 | Order-line units               | `SELECT e.FUnitID, d.FUnitID AS base_unit, COUNT(*) FROM dbo.SEOrderEntry e JOIN dbo.t_ICItem d ON d.FItemID=e.FItemID GROUP BY e.FUnitID, d.FUnitID`                                                                            | Lines read `FQty` in the base unit. A line entered in a pack unit (25kg/包) would carry the pack's name and price beside a base quantity.                                                                                                                                                                                                            |
 | Credit control                 | `SELECT FValue FROM dbo.t_SystemProfile WHERE FCategory='IC' AND FKey='CreditEnable'`; `SELECT FCreditControl, FMainAmtCustom, FRangeCustom FROM dbo.ICCreditOption WHERE FGroupID=2`; `SELECT COUNT(*) FROM dbo.ICCreditObject` | `kis-sales-out-v1` needs `CreditEnable=1` and one group-2 option with `FCreditControl=2`. Auditing a released DO also needs write grants on `ICStockBill`, `ICInventory`, `SEOrderEntry`, `SEOrder` and `t_Log`.                                                                                                                                     |
-| Stock lock                     | `SELECT FValue FROM dbo.t_SystemProfile WHERE FCategory='IC' AND FKey='UseLockStock'`; the warehouses that allow stock below zero; `SELECT COUNT(*) FROM dbo.t_LockStock WHERE FTranType=81`                                     | `stockLocks` needs the setting on, no warehouse below zero, and grants to write, change and remove `t_LockStock` rows and update `SEOrderEntry.FLockFlag`. It takes off every sales-order lock it did not make. See [0008 section 12](0008-stock-projection-and-reservation.md#12-what-the-books-must-keep-true).                                    |
 | Rowversion indexes             | `sys.indexes` on `SEOrder.FOperDate`, `ICStockBill.FOperDate`, `ICSale.FOperDate`, `t_RP_Contact.FModifyTime`                                                                                                                    | Without them each window scans its table on the server. It costs ERP CPU, not link bytes; adding an index is the account set owner's decision.                                                                                                                                                                                                       |
 | Collation                      | `SELECT DATABASEPROPERTYEX(DB_NAME(), 'Collation')`                                                                                                                                                                              | Text columns may be `varchar` in GBK.                                                                                                                                                                                                                                                                                                                |
 

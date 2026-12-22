@@ -11,8 +11,6 @@
 		Tabs,
 		TimeInput,
 		format,
-		label,
-		open_record,
 		sum_money,
 		type Col,
 		type Kind
@@ -27,15 +25,14 @@
 		agedAccounts,
 		agedEntries,
 		agingBuckets,
-		lateness,
-		type AgedAccount,
-		type AgedEntry
+		type AgedAccount
 	} from '../../../lib/reports/accounts.js';
 	import { creditRead, overLimits } from '../../../lib/reports/credit.js';
 	import AgingName from '../../../lib/ui/aging-name.svelte';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import { exportAction } from '../../../lib/xlsx.js';
+	import AccountEntries from './account-entries.svelte';
 	import ReportScope from './report-scope.svelte';
 
 	let {
@@ -87,7 +84,7 @@
 	);
 	const manyLedgers = $derived(new Set(entries?.map((row) => row.ledger_name)).size > 1);
 	/** What one side calls something. */
-	const said = (word: 'owed' | 'in_credit' | 'unapplied' | 'moved_on' | 'accounts' | 'empty') =>
+	const said = (word: 'owed' | 'in_credit' | 'unapplied' | 'accounts' | 'empty') =>
 		ctx.t(`reports.aging.${direction}.${word}`);
 	const figures = ['owed', 'overdue', 'in_credit'] as const;
 	const figureLabel = (field: (typeof figures)[number]) =>
@@ -130,16 +127,6 @@
 	);
 
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
-	const daysKind: Kind = { kind: 'int', optional: true };
-	const dateKind: Kind = { kind: 'date', optional: true };
-	const ledger = $derived(
-		manyLedgers ? [{ field: 'ledger_name' as const, label: ctx.t('reports.aging.ledger') }] : []
-	);
-	/** Columns with something in them: a kind of balance nobody has takes no room. */
-	const filled = <F extends string>(
-		rows: readonly Readonly<Record<F, string | null>>[] | null,
-		fields: readonly F[]
-	) => fields.filter((field) => rows?.some((row) => row[field] !== null));
 	const accountMoney = (
 		field: 'owed' | 'in_credit' | 'credit' | 'unapplied' | 'unaged' | (typeof agingBuckets)[number]
 	) => ({
@@ -168,43 +155,16 @@
 		{
 			field: 'oldest_overdue',
 			label: ctx.t('reports.aging.oldest_overdue'),
-			kind: daysKind,
+			kind: { kind: 'int', optional: true },
 			align: 'end'
 		},
-		...filled(accounts, ['undated', 'unaged', 'credit', 'unapplied']).map(accountMoney),
-		...ledger
-	]);
-	const entryMoney = (field: 'balance' | 'applied' | 'left' | 'credit' | 'unapplied') => ({
-		field,
-		kind: moneyKind,
-		align: 'end' as const,
-		label: field === 'unapplied' ? said(field) : ctx.t(`reports.aging.${field}`)
-	});
-	type ShownEntry = AgedEntry & { readonly kind_name: string };
-	const shownEntries = $derived<readonly ShownEntry[]>(
-		(entries ?? []).map((row) => ({ ...row, kind_name: ctx.t(`reports.aging.kind.${row.kind}`) }))
-	);
-	const entryColumns = $derived<readonly Col<ShownEntry>[]>([
-		{ field: 'reference', label: ctx.t('reports.aging.reference'), cell: entryName },
-		{ field: 'kind_name', label: ctx.t('reports.aging.kind') },
-		...(picked
-			? []
-			: [{ field: 'party_name' as const, label: ctx.t(`reports.trade.party.${direction}`) }]),
-		{ field: 'order_number', label: ctx.t('models.orders.singular') },
-		{ field: 'dated_on', label: ctx.t('reports.aging.dated_on'), kind: dateKind },
-		{ field: 'delivered_on', label: said('moved_on'), kind: dateKind },
-		{ field: 'due_on', label: label(ctx, 'orders', 'due_on'), kind: dateKind },
-		{
-			field: 'days_overdue',
-			label: ctx.t('reports.aging.days_overdue'),
-			kind: daysKind,
-			align: 'end'
-		},
-		{ field: 'settlement', label: ctx.t('reports.aging.settlement') },
-		entryMoney('balance'),
-		...(basis === 'left' ? [entryMoney('applied'), entryMoney('left')] : []),
-		...filled(entries, ['credit', 'unapplied']).map(entryMoney),
-		...ledger
+		// a kind of balance nobody has takes no room
+		...(['undated', 'unaged', 'credit', 'unapplied'] as const)
+			.filter((field) => accounts?.some((row) => row[field] !== null))
+			.map(accountMoney),
+		...(manyLedgers
+			? [{ field: 'ledger_name' as const, label: ctx.t('reports.aging.ledger') }]
+			: [])
 	]);
 </script>
 
@@ -213,12 +173,6 @@
 {/snippet}
 {#snippet related({ row }: { row: AgedAccount })}
 	{#if row.related_party}<Badge variant="outline">{ctx.t('reports.party.related')}</Badge>{/if}
-{/snippet}
-{#snippet entryName({ row }: { row: ShownEntry })}
-	<AgingName {ctx} name={row.reference} concerns={lateness(row.days_overdue)} />
-{/snippet}
-{#snippet empty()}
-	<ListState {ctx} {failure} loading={!accounts} title={said('empty')} />
 {/snippet}
 {#snippet accountsTab()}
 	<Table
@@ -255,39 +209,39 @@
 				accounts
 			)
 		}}
-		{empty}
-	/>
+	>
+		{#snippet empty()}
+			<ListState {ctx} {failure} loading={!accounts} title={said('empty')} />
+		{/snippet}
+	</Table>
 {/snippet}
 {#snippet entriesTab()}
-	<Table
+	<AccountEntries
 		{ctx}
-		layout="grid"
-		of={shownEntries}
+		{direction}
+		{on}
 		key={`account_entries_${direction}`}
-		columns={entryColumns}
-		selection_matrix_aggregation={{
-			balance: sum_money(ctx.t('reports.aging.balance')),
-			left: sum_money(ctx.t('reports.aging.left')),
-			credit: sum_money(ctx.t('reports.aging.credit')),
-			unapplied: sum_money(said('unapplied'))
-		}}
-		on_open={(row) => {
-			if (row.order) open_record('orders', row.order);
-		}}
-		toolbar={{
-			title: picked?.name ?? false,
-			description: about,
-			new: false,
-			export: true,
-			actions: exportAction(
-				ctx.t('reports.export_all'),
-				`account-entries-${direction}`,
-				on,
-				entryColumns,
-				shownEntries
-			)
-		}}
-		{empty}
+		{entries}
+		{failure}
+		fields={[
+			'reference',
+			'kind_name',
+			...(picked ? [] : (['party_name'] as const)),
+			'order_number',
+			'staff_name',
+			'dated_on',
+			'delivered_on',
+			'due_on',
+			'days_overdue',
+			'settlement',
+			'balance',
+			...(basis === 'left' ? (['applied', 'left'] as const) : []),
+			'credit',
+			'unapplied'
+		]}
+		title={picked?.name ?? false}
+		description={about}
+		nothing={said('empty')}
 	/>
 {/snippet}
 
@@ -295,10 +249,10 @@
 	<ReportScope label={ctx.t('reports.scope.filters')}>
 		<InputGroup label={ctx.t('component.aging_as_of')} for="aging-on">
 			<TimeInput {ctx} id="aging-on" value={on} {on_change} />
-		</InputGroup>
-		<InputGroup label={ctx.t('reports.aging.basis')} for="aging-basis">
 			<Combobox
 				id="aging-basis"
+				aria-label={ctx.t('reports.aging.basis')}
+				searchable={false}
 				value={basis}
 				options={(['left', 'invoiced'] as const).map((value) => ({
 					value,

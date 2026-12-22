@@ -8,6 +8,7 @@ import { orderImpactOf, type Affected, type OrderNow } from '../src/lib/order-im
 import { impact, project } from '../src/lib/projection.js';
 import { addDays, formatQty } from '../src/lib/quantities.js';
 import {
+	openLinesRead,
 	stockAvailability,
 	stockAvailabilityRead,
 	type StockAvailabilityAnswer
@@ -263,53 +264,92 @@ test.live('what a form shows is what the saved order shows, however the book mov
 	})
 );
 
-test.live('an order waiting for approval has the impact it keeps once it is approved', () =>
-	Effect.gen(function* () {
-		const t = yield* workspace();
-		const manager = yield* seller(t);
-		const person = t.member(['sales'], { teams: ['sales'] });
-		const sales = yield* t.as(person);
-		yield* stock(t, '100');
-		const later = yield* place(manager, '70', addDays(TODAY, 9));
-		const form: OrderNow = {
-			order: null,
-			written: {
-				warehouse: WEST,
-				lines: [{ id: null, product: PRODUCT, open: '60', date: addDays(TODAY, 3) }]
-			}
-		};
-		// someone else is writing one at the same time, for a later day: it is OK until the first one is there
-		const meanwhile: OrderNow = {
-			order: null,
-			written: {
-				warehouse: WEST,
-				lines: [{ id: null, product: PRODUCT, open: '20', date: addDays(TODAY, 12) }]
-			}
-		};
-		const answers = ({ affected }: { readonly affected: readonly Affected[] }) =>
-			affected.map(({ part, delivery }) => [part, delivery.answer.kind]);
-		expect(answers(orderImpactOf(yield* book(manager), meanwhile, at(t)))).toEqual([['own', 'ok']]);
-		const before = told(orderImpactOf(yield* book(manager), form, at(t)));
-		expect(before.filter(({ part }) => part === 'short')).toHaveLength(1);
-		t.clock.set('2026-10-10T00:01:00Z');
-		const waiting = yield* sales.act({
-			'orders.create': [
-				{ ...orderOf('60', addDays(TODAY, 3)), owner: fixtureId('sys_user', person.id) }
-			]
-		});
-		if (waiting.kind !== 'pending_approval') throw new Error(JSON.stringify(waiting));
-		const made = waiting.records.find(({ model }) => model === 'orders');
-		if (!made) throw new Error('Expected the order');
-		const now: OrderNow = { order: fixtureId('orders', made.id), written: null };
-		// it counts from the moment it waits, for whoever is writing another
-		expect(told(orderImpactOf(yield* book(manager), now, at(t)))).toEqual(before);
-		expect(answers(orderImpactOf(yield* book(manager), meanwhile, at(t)))).toEqual([
-			['own', 'short']
-		]);
-		yield* manager.approvals.decide(waiting.request_id, { decision: 'approve' });
-		expect(told(orderImpactOf(yield* book(manager), now, at(t)))).toEqual(before);
-		expect(later).toBeTruthy();
-	})
+test.live(
+	'an order waiting for approval has its impact for its readers, and none for others yet',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const manager = yield* seller(t);
+			const person = t.member(['sales'], { teams: ['sales'] });
+			const sales = yield* t.as(person);
+			yield* stock(t, '100');
+			const later = yield* place(manager, '70', addDays(TODAY, 9));
+			const form: OrderNow = {
+				order: null,
+				written: {
+					warehouse: WEST,
+					lines: [{ id: null, product: PRODUCT, open: '60', date: addDays(TODAY, 3) }]
+				}
+			};
+			// someone else is writing one at the same time, for a later day: it is OK until the first one is there
+			const meanwhile: OrderNow = {
+				order: null,
+				written: {
+					warehouse: WEST,
+					lines: [{ id: null, product: PRODUCT, open: '20', date: addDays(TODAY, 12) }]
+				}
+			};
+			const answers = ({ affected }: { readonly affected: readonly Affected[] }) =>
+				affected.map(({ part, delivery }) => [part, delivery.answer.kind]);
+			expect(answers(orderImpactOf(yield* book(manager), meanwhile, at(t)))).toEqual([
+				['own', 'ok']
+			]);
+			const before = told(orderImpactOf(yield* book(manager), form, at(t)));
+			expect(before.filter(({ part }) => part === 'short')).toHaveLength(1);
+			t.clock.set('2026-10-10T00:01:00Z');
+			const waiting = yield* sales.act({
+				'orders.create': [
+					{ ...orderOf('60', addDays(TODAY, 3)), owner: fixtureId('sys_user', person.id) }
+				]
+			});
+			if (waiting.kind !== 'pending_approval') throw new Error(JSON.stringify(waiting));
+			const made = waiting.records.find(({ model }) => model === 'orders');
+			if (!made) throw new Error('Expected the order');
+			const now = { order: fixtureId('orders', made.id), written: null } satisfies OrderNow;
+			const stored = Effect.map(
+				manager.query({
+					order_lines: {
+						...openLinesRead,
+						where: { ...openLinesRead.where, order: { is: { id: { eq: now.order } } } }
+					}
+				}),
+				({ order_lines }) => order_lines.rows
+			);
+			// whoever reads the order sees what it would do; whoever is writing another does not have it in the way
+			const requested = yield* stored;
+			expect(
+				told(orderImpactOf(yield* book(manager), now, { ...at(t), stored: requested }))
+			).toEqual(before);
+			expect(answers(orderImpactOf(yield* book(manager), meanwhile, at(t)))).toEqual([
+				['own', 'ok']
+			]);
+			yield* manager.approvals.decide(waiting.request_id, { decision: 'approve' });
+			expect(
+				told(orderImpactOf(yield* book(manager), now, { ...at(t), stored: yield* stored }))
+			).toEqual(before);
+			expect(answers(orderImpactOf(yield* book(manager), meanwhile, at(t)))).toEqual([
+				['own', 'short']
+			]);
+
+			// an edit that waits: everyone else still counts the 60 that are approved, its readers the 90 it asks for
+			const line = requested[0]?.id;
+			if (!line) throw new Error('Expected its line');
+			const raised = yield* sales.act({
+				'order_lines.update': [
+					{ target: yield* t.at('order_lines', line), set: { quantity: '90' } }
+				]
+			});
+			if (raised.kind !== 'pending_approval') throw new Error(JSON.stringify(raised));
+			const everyone = yield* book(manager);
+			expect(
+				everyone.order_lines.rows.filter(({ id }) => id === line).map(({ open_qty }) => open_qty)
+			).toEqual(['60']);
+			const own = orderImpactOf(everyone, now, { ...at(t), stored: yield* stored }).affected.filter(
+				({ part }) => part === 'own'
+			);
+			expect(own.map(({ delivery }) => formatQty(delivery.open))).toEqual(['90']);
+			expect(later).toBeTruthy();
+		})
 );
 
 test.live('a line with no date yet is counted on no day: it makes nobody short, and says why', () =>

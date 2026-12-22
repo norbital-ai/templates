@@ -14,10 +14,7 @@ It prints the axioms the main statements rest on. Any error means a statement is
 One region. `stock` is Kingdee's figure there, the only count of goods: a DO counts once it is audited. `reserved` is
 everything reserved there. `today` is what is due today there and not reserved. A delivery whose date has passed is in
 neither: it holds nothing and wants nothing until it has a new date.
-Available = stock - reserved - today.
-
-Kingdee's own lock keeps the same statements lot by lot: read `stock` as what a lot holds and `reserved` as what is
-locked on it. -/
+Available = stock - reserved - today. -/
 
 /-- DIRECTIVE 1. A reservation is allowed only within Available, so what is reserved never passes the stock. -/
 theorem reserve_is_safe (stock reserved today x : Nat) (safe : reserved ≤ stock)

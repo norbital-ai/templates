@@ -5,7 +5,6 @@ import { sync } from '@norbital-ai/fuselage';
 export default sync('order_amendments', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '15min',
 	read: function* ({ cursor, instance }, ctx) {
 		return fromSource(yield* readOrderAmendments(instance, cursor, ctx), instance);
 	}

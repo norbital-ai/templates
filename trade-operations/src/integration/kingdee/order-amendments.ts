@@ -17,6 +17,8 @@ import { Instant, SourceRowInvalid, type SqlRow } from './polling.js';
 
 /** How many entries of the log one page takes. */
 const PAGE = 500;
+/** The most orders one statement names; past them the whole log is the cheaper read. */
+const ORDERS = 200;
 
 const checkpointProjection = (billTypes: readonly number[]): NativeProjection => ({
 	sql: `/* kingdee-order-amendments-checkpoint */
@@ -30,7 +32,11 @@ FROM sys.database_recovery_status r
 WHERE r.database_id=DB_ID()`
 });
 
-const amendmentsProjection = (billTypes: readonly number[], after: string): NativeProjection => ({
+/** The log's entries after `since`, and every entry of `orders`: those past `after`, the last one taken. */
+const amendmentsProjection = (
+	billTypes: readonly number[],
+	{ after, since, orders }: { after: string; since: string; orders: readonly string[] }
+): NativeProjection => ({
 	sql: `/* kingdee-order-amendments */
 SELECT TOP ${PAGE} RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),a.FID),20) AS __key,
  CONVERT(varchar(30),a.FID) AS alter_id,
@@ -49,7 +55,8 @@ SELECT TOP ${PAGE} RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),a.FID),20) AS __k
  CAST(a.FEChangeValue AS nvarchar(400)) AS after_value,
  CAST(a.FChangeCauses AS nvarchar(400)) AS reason
 FROM dbo.ICOrderAlter a
-WHERE a.FBillType IN (${billTypes.join(',')}) AND a.FID>${after} ORDER BY a.FID`
+WHERE a.FBillType IN (${billTypes.join(',')}) AND a.FID>${after} AND (a.FID>${since}${orders.length === 0 ? '' : ` OR a.FInterID IN (${orders.map((_, i) => `@k${i}`).join(',')})`}) ORDER BY a.FID`,
+	keys: orders.map((value) => ({ type: 'int', value }))
 });
 
 const Cursor = Schema.Struct({
@@ -60,8 +67,10 @@ const Cursor = Schema.Struct({
 	total_rows: Schema.String,
 	order_count: Schema.Int,
 	order_fid_bounds: Schema.String,
-	/** The last entry a read still under way has taken. */
-	after: Schema.optionalKey(Schema.String)
+	/** Of a read still under way: the last entry taken, and what it reads (`amendmentsProjection`). */
+	after: Schema.optionalKey(Schema.String),
+	since: Schema.optionalKey(Schema.String),
+	orders: Schema.optionalKey(Schema.Array(Schema.String))
 });
 
 const classifyChangeType = (raw: string | null): 'add' | 'edit' | 'delete' => {
@@ -133,8 +142,8 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 	const orderCount = orderStats.count ?? 0;
 	const orderFidBounds = `${orderStats.min?.kingdee_fid ?? ''}|${orderStats.max?.kingdee_fid ?? ''}`;
 
-	const now: typeof Cursor.Type = {
-		protocol: 'kingdee-order-amendments-v2',
+	const now = {
+		protocol: 'kingdee-order-amendments-v2' as const,
 		source: sourceIdentity,
 		directions: directionsKey,
 		max_fid: maxFid,
@@ -142,28 +151,46 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 		order_count: orderCount,
 		order_fid_bounds: orderFidBounds
 	};
-	// what it reads by is Kingdee's log and the orders linked here: where both stand, so does what it read
 	const sameOrders =
+		prior !== null && prior.order_count === orderCount && prior.order_fid_bounds === orderFidBounds;
+	const under = prior?.after !== undefined;
+	// a first read, one of another direction and one of a log that lost entries take the log from its start; any other the
+	// entries added since
+	const added =
 		prior !== null &&
 		prior.directions === directionsKey &&
-		prior.order_count === orderCount &&
-		prior.order_fid_bounds === orderFidBounds;
-	if (
-		sameOrders &&
-		prior.after === undefined &&
-		prior.max_fid === maxFid &&
-		prior.total_rows === totalRows
-	)
-		return { rows: [], cursor, more: false };
-
-	// a read under way goes on from its last entry, and ends on what stood when it began; with the same orders only the
-	// entries added since are read; anything else reads the log from its start
-	const { after: taken, ...began } = prior?.after === undefined ? now : prior;
-	const added = sameOrders && BigInt(totalRows) >= BigInt(prior.total_rows);
-	const after = taken ?? (added ? prior.max_fid : '0');
+		BigInt(totalRows) >= BigInt(prior.total_rows);
+	// The orders linked here since: the log was read past their entries, so those are read by order. An order Kingdee
+	// never amended (version `000`) has none.
+	const linked =
+		added && !under && !sameOrders
+			? (yield* ctx.query({
+					orders: {
+						where: {
+							ledger: { eq: instance },
+							direction: { in: [...directions] },
+							kingdee_fid: { is_null: false },
+							not: { kingdee: { contains: { version: '000' } } },
+							amendments: { none: {} }
+						},
+						fields: ['kingdee_fid'],
+						limit: ORDERS + 1
+					}
+				})).orders.rows.flatMap(({ kingdee_fid }) => kingdee_fid ?? [])
+			: [];
+	// a read under way goes on from its last entry, and ends on what stood when it began
+	const reading: typeof Cursor.Type = under
+		? prior
+		: added && linked.length <= ORDERS
+			? { ...now, since: prior.max_fid, orders: linked }
+			: now;
+	const { after = '0', since = '0', orders: own = [], ...began } = reading;
+	// nothing was added to the log, nor an order with entries in it
+	if (!under && since === maxFid && own.length === 0)
+		return { rows: [], cursor: began, more: false };
 	const entries: readonly SqlRow[] = yield* readNativeRows(
 		ctx,
-		amendmentsProjection(billTypes, after)
+		amendmentsProjection(billTypes, { after, since, orders: own })
 	);
 	const read = yield* checked(() =>
 		entries.flatMap((row) => {
@@ -258,7 +285,9 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 	const last = entries.length === PAGE ? entries.at(-1) : undefined;
 	return {
 		rows: out,
-		cursor: last ? { ...began, after: yield* checked(() => exactId(last, 'alter_id')) } : began,
+		cursor: last
+			? { ...began, after: yield* checked(() => exactId(last, 'alter_id')), since, orders: own }
+			: began,
 		more: last !== undefined
 	};
 });

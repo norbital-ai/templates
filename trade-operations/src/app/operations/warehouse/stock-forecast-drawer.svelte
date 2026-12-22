@@ -201,6 +201,41 @@
 			: [])
 	]);
 
+	const storedRead = $derived(
+		ctx.query({
+			order_lines: {
+				output: 'flow',
+				where: {
+					product: { eq: product.$id },
+					open_qty: { gt: '0' },
+					order: { is: { active: { eq: true }, direction: { eq: 'sales' } } }
+				},
+				aggregate: { by: ['unit'], sum: ['open_qty'] },
+				limit: 100
+			}
+		})
+	);
+	/** What requests waiting for approval want beyond the approved lines: no figure here counts it. */
+	const waiting = $derived.by(() => {
+		if (!storedRead.current || !unit) return null;
+		const total = (lines: readonly { readonly openQty: string; readonly unit: string }[]) =>
+			BigDecimal.sumAll(lines.flatMap((line) => toBaseQty(line.openQty, line.unit, unit) ?? []));
+		const more = BigDecimal.subtract(
+			total(
+				storedRead.current.order_lines.rows.map(({ key, sum }) => ({
+					openQty: sum?.open_qty ?? '0',
+					unit: key.unit
+				}))
+			),
+			total(
+				product.parts.lines.filter(
+					(line) => line.direction === 'sales' && (line.kind === 'others' || line.orderId !== null)
+				)
+			)
+		);
+		return BigDecimal.isPositive(more) ? more : null;
+	});
+
 	const actorId = $derived(ctx.actor?.kind === 'member' ? ctx.actor.id : null);
 	/** A row of an order opens it: the reader reads the order whole, as they read its line. The lines of others never do. */
 	const canOpen = (row: SheetRow) => row.orderId !== null;
@@ -560,6 +595,11 @@
 					{/each}
 				</tbody>
 			</table>
+			{#if waiting}
+				<p class="text-xs text-muted-foreground">
+					{ctx.t('stock.forecast.waiting', { quantity: fmt(waiting), unit: unitName })}
+				</p>
+			{/if}
 
 			<Stack gap="xs">
 				<span class="text-xs text-muted-foreground">{ctx.t('stock.forecast.to_buy')}</span>

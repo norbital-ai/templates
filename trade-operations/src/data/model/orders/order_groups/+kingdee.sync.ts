@@ -6,42 +6,33 @@ import { orderWriter, readKingdeeOrderGroups } from '../../../../integration/kin
 export default sync('order_groups', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '5min',
 	initialize: 'unbound',
 	batch: 3,
 	read: function* ({ cursor, instance, local_unchanged }, ctx) {
 		return yield* readKingdeeOrderGroups(instance, cursor, ctx, local_unchanged);
 	},
 	write: function* (changes, ctx) {
-		const dateEdits = changes.filter(
-			({ op, changed }) => op === 'update' && changed.includes('estimated_delivery_date')
+		// a new batch goes to Kingdee with the lines put in it
+		const dated = changes.filter(
+			({ op, changed }) =>
+				op !== 'delete' && changed.includes('estimated_delivery_date') && !changed.includes('order')
 		);
-		if (dateEdits.length === 0) return;
+		if (dated.length === 0) return;
 		const writer = yield* orderWriter(
-			dateEdits.map(({ row }) => row.order),
+			dated.map(({ row }) => row.order),
 			ctx
 		);
 		const orders = new Map<string, Effect.Success<ReturnType<(typeof writer)['send']>>>();
 		const acks = [];
-		for (const { row, instance } of dateEdits) {
+		for (const { row, instance } of dated) {
 			const key = `${instance}:${row.order}`;
 			const known = orders.get(key);
-			const sent =
-				known === undefined
-					? yield* writer.send(
-							row.order,
-							instance,
-							dateEdits.flatMap((edit) => (edit.row.order === row.order ? [edit.row.id] : []))
-						)
-					: known;
+			const sent = known === undefined ? yield* writer.send(row.order, instance) : known;
 			orders.set(key, sent);
-			acks.push(
-				sent !== null && 'failed' in sent
-					? { id: row.id, failed: sent.failed }
-					: sent === null
-						? null
-						: { id: row.id, $id: `${sent.$id}:group:${row.estimated_delivery_date}` }
-			);
+			if (sent === null) continue;
+			const ack = 'failed' in sent ? { failed: sent.failed } : writer.groupAck(row, sent);
+			// `null`: Kingdee holds no line of the batch, so there was nothing to send
+			if (ack !== null) acks.push({ id: row.id, ...ack });
 		}
 		return acks;
 	}

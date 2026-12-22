@@ -2,6 +2,7 @@ import { BigDecimal, Effect, Schema } from 'effect';
 import type { InstanceId, StoredRow, SyncCtx, Json } from '@norbital-ai/fuselage';
 import {
 	computeCreditExposure,
+	creditBlockReasons,
 	effectiveCustomerControlRange,
 	resolveGlobalCreditPolicy,
 	type CreditControlScope,
@@ -222,20 +223,22 @@ const tableCredit = (entries: string) => {
 			);
 		seen.add(row.customer_id);
 		// A customer snapshot has no proposed DO: current-document credit is added only at audit.
-		const usedText = computeCreditExposure(resolved.plan, row, null);
-		const used = BigDecimal.fromStringUnsafe(usedText);
+		const used = computeCreditExposure(resolved.plan, row, null);
 		const credit_hold =
 			effective.blocking &&
-			(((effective.controlRange & 1) !== 0 && BigDecimal.isGreaterThan(used, limit)) ||
-				((effective.controlRange & 2) !== 0 &&
-					row.oldest_days !== null &&
-					row.oldest_days > row.credit_days));
+			creditBlockReasons({
+				controlRange: effective.controlRange,
+				limit: row.credit_limit,
+				used,
+				creditDays: row.credit_days,
+				oldestDays: row.oldest_days
+			}).length > 0;
 		return {
 			customer_id: row.customer_id,
 			currency: row.currency,
 			credit_limit: row.credit_limit,
 			credit_days: row.credit_days,
-			credit_used: usedText,
+			credit_used: used,
 			credit_hold,
 			credit_managed: true,
 			credit_object_present: true,
@@ -306,20 +309,22 @@ const cardCredit = (entries: string) => {
 				'Credit requires a unique nonnegative CNY limit and valid invoice dates'
 			);
 		seen.add(row.customer_id);
-		const usedText = computeCreditExposure(resolved.plan, row, null);
-		const used = BigDecimal.fromStringUnsafe(usedText);
+		const used = computeCreditExposure(resolved.plan, row, null);
 		const credit_hold =
 			effective.blocking &&
-			(((effective.controlRange & 1) !== 0 && BigDecimal.isGreaterThan(used, limit)) ||
-				((effective.controlRange & 2) !== 0 &&
-					row.oldest_days != null &&
-					row.oldest_days > creditDays));
+			creditBlockReasons({
+				controlRange: effective.controlRange,
+				limit: row.credit_limit,
+				used,
+				creditDays,
+				oldestDays: row.oldest_days ?? null
+			}).length > 0;
 		return {
 			customer_id: row.customer_id,
 			currency: row.currency,
 			credit_limit: row.credit_limit,
 			credit_days: creditDays,
-			credit_used: usedText,
+			credit_used: used,
 			credit_hold,
 			credit_managed: true,
 			credit_object_present: creditObjectPresent,
@@ -357,6 +362,37 @@ export const observeCredit = Effect.fnUntraced(function* (
 	};
 });
 
+/** Kingdee's sales-out credit settings and the formula they choose; none where they are what `prior` fingerprints. */
+export const creditSettings = Effect.fnUntraced(function* (
+	ctx: DatabaseContext,
+	account: string,
+	policy: KingdeeCreditPolicy,
+	prior = ''
+) {
+	const current = yield* readChangedSnapshot(
+		{ request: (op) => ctx.request({ ...op, transaction: 'serializable' }) },
+		creditControlSnapshot,
+		account,
+		prior
+	);
+	const { entries } = current;
+	const settings =
+		entries === null
+			? null
+			: yield* checked(() => {
+					const page = Schema.decodeUnknownSync(controlPayload)(entries);
+					const resolved = resolveGlobalCreditPolicy({
+						isOrgPolicy: policy === kingdeeOrgCreditPolicy,
+						creditEnabled: page.credit_enabled,
+						options: page.options,
+						fields: page.fields
+					});
+					if (!resolved.ok) throw invalid(resolved.column, resolved.reason);
+					return resolved;
+				});
+	return { settings, fingerprint: current.fingerprint, observedAt: current.observed_at };
+});
+
 export const readCreditControlSource = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
 	cursor: Json | null,
@@ -378,13 +414,8 @@ export const readCreditControlSource = Effect.fnUntraced(function* (
 			'$cursor',
 			'The credit account changed. Review the retained credit control status before resetting.'
 		);
-	const current = yield* readChangedSnapshot(
-		{ request: (op) => ctx.request({ ...op, transaction: 'serializable' }) },
-		creditControlSnapshot,
-		account,
-		prior?.fingerprint ?? ''
-	);
-	if (current.entries === null && unchanged) return { rows: [], cursor, more: false };
+	const current = yield* creditSettings(ctx, account, policy, prior?.fingerprint);
+	if (current.settings === null && unchanged) return { rows: [], cursor, more: false };
 	yield* oneLedgerPerAccount(
 		ctx,
 		instance,
@@ -392,28 +423,17 @@ export const readCreditControlSource = Effect.fnUntraced(function* (
 		'Enable account-wide credit on one ledger per account set'
 	);
 	const cursorAfter = { account, fingerprint: current.fingerprint };
-	if (current.entries === null) return { rows: [], cursor: cursorAfter, more: false };
-	const entries = current.entries;
-	const resolved = yield* checked(() => {
-		const page = Schema.decodeUnknownSync(controlPayload)(entries);
-		const parsed = resolveGlobalCreditPolicy({
-			isOrgPolicy: policy === kingdeeOrgCreditPolicy,
-			creditEnabled: page.credit_enabled,
-			options: page.options,
-			fields: page.fields
-		});
-		if (!parsed.ok) throw invalid(parsed.column, parsed.reason);
-		return parsed;
-	});
+	const { settings } = current;
+	if (settings === null) return { rows: [], cursor: cursorAfter, more: false };
 	return {
 		rows: [
 			{
 				$id: 'policy',
 				external_code: 'policy',
-				enforcement: resolved.enforcement,
-				control_scope: resolved.scope,
-				customer_targeted: resolved.customerTargeted,
-				observed_at: current.observed_at
+				enforcement: settings.enforcement,
+				control_scope: settings.scope,
+				customer_targeted: settings.customerTargeted,
+				observed_at: current.observedAt
 			}
 		],
 		cursor: cursorAfter,

@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { DEFAULT_CHECKS } from '../../../lib/workspace-defaults.js';
+import { DEFAULT_CHECKS, DEFAULT_VALIDITY_MONTHS } from '../../../lib/workspace-defaults.js';
 
 export default model('commercial_settings', {
 	description: 'models.commercial_settings.description',
@@ -18,6 +18,8 @@ export default model('commercial_settings', {
 			min: 1,
 			default: 30
 		},
+		// a quotation or contract stands this many calendar months from the order's date
+		validity_months: { kind: 'int', min: 1, max: 24, default: DEFAULT_VALIDITY_MONTHS },
 		// what the daily checks look for: deliveries this many days ahead, lots and unpaid invoices past these ages
 		remind_days: { kind: 'int', min: 2, max: 60, default: DEFAULT_CHECKS.remind_days },
 		old_stock_days: { kind: 'int', many: true, default: [...DEFAULT_CHECKS.old_stock_days] },
@@ -31,6 +33,13 @@ export default model('commercial_settings', {
 	},
 	constraints: { natural_key: { unique: ['code'], import_key: true } },
 	update: {
-		fields: ['floor_rule', 'stock_fresh_minutes', 'remind_days', 'old_stock_days', 'overdue_days']
+		fields: [
+			'floor_rule',
+			'stock_fresh_minutes',
+			'validity_months',
+			'remind_days',
+			'old_stock_days',
+			'overdue_days'
+		]
 	}
 });

@@ -7,6 +7,7 @@ import {
 	type ReadRequestBase,
 	type Row
 } from '@norbital-ai/fuselage';
+import { validUntil } from './contract-terms.js';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 import { KILOGRAMS, TONNES } from './unit-display.js';
 
@@ -92,7 +93,7 @@ type Header = Pick<
 	| 'payment_method'
 	| 'customer_po_no'
 	| 'delivery_address'
-	| 'valid_until'
+	| 'ordered_on'
 	| 'warehouse'
 	| 'estimated_delivery_date'
 	| 'contract_remarks'
@@ -108,6 +109,7 @@ export function snapshot(
 	party: Pick<Row<'parties'>, 'name' | 'external_code' | 'source_number'>,
 	lines: readonly Omit<Row<'order_lines'>, 'packaging'>[],
 	contractVersion: string,
+	validityMonths: number,
 	named: Named
 ) {
 	const foreign = order.trade.kind === 'foreign' ? order.trade : null;
@@ -124,7 +126,7 @@ export function snapshot(
 		direction: order.direction,
 		currency: order.currency,
 		tax_inclusive: order.tax_inclusive,
-		valid_until: order.valid_until ?? '',
+		valid_until: validUntil(order.ordered_on, validityMonths),
 		payment_terms: named.payment_terms,
 		...(order.print_values?.length ? { print_values: order.print_values } : {}),
 		shipping_terms: foreign?.shipping_terms?.toUpperCase() ?? '',
@@ -182,7 +184,7 @@ export function contract(template: string, seal: Terms, reference: string) {
 		reference,
 		party: seal.party_name,
 		currency: seal.currency,
-		valid_until: seal.valid_until ?? '',
+		valid_until: seal.valid_until,
 		payment_terms: seal.payment_terms,
 		shipping_terms: seal.shipping_terms,
 		time_of_shipment: shipmentText(seal),

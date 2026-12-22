@@ -296,11 +296,6 @@ layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => 
 								currency: 'CNY',
 								source_status: 'blocked',
 								bill_amount: '50000.00',
-								credit_limit: '100000.00',
-								credit_used: '130000.00',
-								over_limit: '30000.00',
-								overdue_days: 12,
-								oldest_overdue_bill: 'INV-OLD-1',
 								block_reasons: ['over_limit', 'overdue'],
 								observed_at: Instant.make('2026-10-15T04:00:00.000Z')
 							}

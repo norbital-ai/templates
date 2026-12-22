@@ -1,4 +1,4 @@
-// What one sales order does to the others, live and in words: `orderImpactOf` over what is committed and the order as it
+// What one sales order does to the others, live and in words: `orderImpactOf` over what is approved and the order as it
 // stands now, whichever of the two changes. It is only ever read: nothing of it is stored.
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import {
@@ -12,6 +12,7 @@ import {
 } from './cover.js';
 import { orderImpactOf, type Affected, type OrderNow } from './order-impact.js';
 import type { Delivery, Uncounted } from './projection.js';
+import { openLinesRead } from './stock-availability.js';
 
 export type ImpactRow = {
 	readonly $id: string;
@@ -37,14 +38,30 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	const day = ctx.clock('day');
 	const order = $derived(now());
 	const read = $derived(order === null ? null : stockReadFor(ctx));
+	// everyone's figures are the approved ones: whoever reads the order sees them with what it asks for
+	const id = $derived(order?.order ?? null);
+	const own = $derived(
+		id === null
+			? null
+			: ctx.query({
+					order_lines: {
+						...openLinesRead,
+						where: {
+							...openLinesRead.where,
+							order: { is: { ...openLinesRead.where.order.is, id: { eq: id } } }
+						}
+					}
+				})
+	);
 	// the read is live: it changes when an order, a reservation or Kingdee's stock does. Whatever changed, and however
 	// much of it, one frame works it out once.
 	const found = $derived(
-		order && read?.current
+		order && read?.current && (own === null || own.current)
 			? orderImpactOf(read.current.answer, order, {
 					today: day.today,
 					now: Date.parse(clock.now),
-					others: read.current.others.rows
+					others: read.current.others.rows,
+					stored: own?.current?.order_lines.rows
 				})
 			: null
 	);
@@ -120,7 +137,7 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 			return rows?.filter((row) => row.short).length ?? 0;
 		},
 		get failure() {
-			return read?.error?.message ?? null;
+			return (read?.error ?? own?.error)?.message ?? null;
 		},
 		sourceOf: (id: string) => worked?.sources.get(id)
 	};

@@ -1,3 +1,5 @@
+import type { CreditAmountKey } from '../../lib/credit-release.js';
+
 /**
  * Shared SQL Server (compatibility level 100+) credit exposure & overdue queries: Kingdee's own
  * `p_IC_InitCreditInstantData` & `v_IC_CreditPlan_AR` formula (partial DO hooking `FAllHookQty / FQty * FConsignAmount`,
@@ -140,25 +142,30 @@ LEFT JOIN dbo.v_IC_CreditPlan_AR p ON p.FCustID=c.FItemID AND p.FChecked=1
 GROUP BY c.FItemID;`;
 }
 
-const OVERDUE_ITEMS_TABLE_DECL = `DECLARE @ovItems TABLE (
- customer_id int NOT NULL,
- bill_no nvarchar(200) NOT NULL,
- basis_date varchar(10) NULL,
- amount numeric(28,4) NOT NULL,
- invalid_term bit NOT NULL
-);`;
+/** The amounts of a customer that Kingdee's credit formula adds and takes, each a column of `@exp`. */
+export const creditAmounts = [
+	'invoices_audited',
+	'invoices_paid',
+	'refunds_unsettled',
+	'receipts_unsettled',
+	'advances_unsettled',
+	'stock_out_audited',
+	'stock_out_hooked'
+] as const satisfies readonly CreditAmountKey[];
 
-/** Populates `@ovItems` (open AR rows per customer) from `v_IC_CreditPlan_AR`. */
-export function populateOverdueItemsSql(customerSourceSql: string): string {
-	return `${OVERDUE_ITEMS_TABLE_DECL}
-INSERT INTO @ovItems SELECT p.FCustID AS customer_id,
- LTRIM(RTRIM(ISNULL(p.FBillNo,''))) AS bill_no,
- CASE WHEN p.FDate>'19010101' THEN CONVERT(varchar(10),p.FDate,23) END AS basis_date,
- CONVERT(numeric(28,4), p.FRemainAmount) AS amount,
- CONVERT(bit, CASE WHEN p.FDate IS NULL OR p.FDate<='19010101' THEN 1 ELSE 0 END) AS invalid_term
-FROM (${customerSourceSql}) c
-JOIN dbo.v_IC_CreditPlan_AR p ON p.FCustID=c.FItemID AND p.FChecked=1 AND p.FRemainAmount>0;`;
-}
+/** A delivery order `b` that still waits for its audit. */
+export const deliveryWaits = 'b.FTranType=21 AND b.FStatus=0 AND b.FCancellation=0 AND b.FROB<>-1';
+/**
+ * What is on a delivery order `b`, as one hash: its customer and its lines (goods, quantity, amount), in any order. A DO
+ * saved again as it was keeps it. The read and the write both take it from here, so an approval compares like with like.
+ */
+export const deliveryContents = `CONVERT(varchar(64),HASHBYTES('SHA2_256',CONVERT(nvarchar(20),b.FSupplyID)+N'|'+ISNULL((
+  SELECT CONVERT(nvarchar(20),e.FItemID)+N' '+CONVERT(nvarchar(40),CONVERT(decimal(28,10),ISNULL(e.FQty,0)))+N' '+CONVERT(nvarchar(40),CONVERT(decimal(28,10),ISNULL(e.FConsignAmount,0)))+N';'
+  FROM dbo.ICStockBillEntry e WHERE e.FInterID=b.FInterID
+  ORDER BY e.FItemID,CONVERT(decimal(28,10),ISNULL(e.FQty,0)),CONVERT(decimal(28,10),ISNULL(e.FConsignAmount,0)) FOR XML PATH('')),N'')),2)`;
+/** What a delivery order `b` adds to what its customer owes. */
+export const deliveryTotal =
+	'(SELECT CONVERT(decimal(28,2),ISNULL(SUM(e.FConsignAmount),0)) FROM dbo.ICStockBillEntry e WHERE e.FInterID=b.FInterID)';
 
 /** Reads KIS `t_SystemProfile` `IC/CreditEnable` into `@credit_enabled`. */
 export const READ_CREDIT_ENABLED_SQL = `DECLARE @credit_enabled varchar(20) = (SELECT TOP (1) LTRIM(RTRIM(ISNULL(CONVERT(varchar(20),FValue),''))) FROM dbo.t_SystemProfile WHERE FCategory='IC' AND FKey='CreditEnable');`;

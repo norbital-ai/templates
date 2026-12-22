@@ -3,6 +3,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
+		Button,
 		Combobox,
 		Table,
 		format,
@@ -16,12 +17,15 @@
 		accountTotals,
 		accountsRead,
 		agedAccounts,
-		agedEntries
+		agedEntries,
+		openInvoices,
+		overdueBuckets
 	} from '../../../lib/reports/accounts.js';
 	import { creditPositions, creditRead } from '../../../lib/reports/credit.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import { exportAction } from '../../../lib/xlsx.js';
+	import AccountEntries from './account-entries.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
@@ -37,12 +41,16 @@
 			: null
 	);
 	let filter = $state<'all' | 'exceptions'>('all');
+	/** The customer whose open invoices are shown. */
+	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
+	const entries = $derived(
+		failure === null && owing.current
+			? agedEntries(owing.current.account_entries.rows, day.today)
+			: null
+	);
 	const rows = $derived(
-		failure === null && owing.current && (!limits || limits.current)
-			? creditPositions(
-					limits?.current?.credit_snapshots.rows ?? [],
-					agedAccounts(agedEntries(owing.current.account_entries.rows, day.today))
-				)
+		entries && (!limits || limits.current)
+			? creditPositions(limits?.current?.credit_snapshots.rows ?? [], agedAccounts(entries))
 					.filter(({ reasons }) => filter === 'all' || reasons.length > 0)
 					.map((row) => ({
 						...row,
@@ -61,6 +69,7 @@
 			| 'owed'
 			| 'not_due'
 			| 'overdue'
+			| (typeof overdueBuckets)[number]
 			| 'credit_limit'
 			| 'credit_used'
 			| 'credit_available'
@@ -68,14 +77,17 @@
 	) =>
 		field === 'owed'
 			? ctx.t('reports.aging.sales.owed')
-			: field === 'not_due' || field === 'overdue'
-				? ctx.t(`reports.aging.${field}`)
-				: field === 'over_limit'
-					? ctx.t('reports.credit.over_limit')
-					: label(ctx, 'credit_snapshots', field);
+			: field === 'over_limit'
+				? ctx.t('reports.credit.over_limit')
+				: field === 'credit_limit' || field === 'credit_used' || field === 'credit_available'
+					? label(ctx, 'credit_snapshots', field)
+					: ctx.t(`reports.aging.${field}`);
 	const totals = $derived(
 		rows &&
-			accountTotals(rows, figures).map(({ currency, figures: sums }) => ({
+			accountTotals(
+				rows.filter(({ key }) => !picked || key === picked.key),
+				figures
+			).map(({ currency, figures: sums }) => ({
 				key: currency,
 				figures: sums.map(({ field, value }) => ({
 					label: said(field),
@@ -95,9 +107,10 @@
 		{ field: 'why', label: ctx.t('reports.credit.reasons'), cell: why },
 		money('owed'),
 		money('overdue'),
+		...overdueBuckets.map(money),
 		{
-			field: 'oldest_overdue',
-			label: ctx.t('reports.aging.oldest_overdue'),
+			field: 'overdue_invoices',
+			label: ctx.t('reports.aging.overdue_invoices'),
 			kind: { kind: 'int', optional: true },
 			align: 'end'
 		},
@@ -128,40 +141,78 @@
 	/>
 {/snippet}
 
+{#snippet back()}
+	<Button variant="outline" onclick={() => (picked = null)}>
+		{ctx.t('reports.aging.sales.back')}
+	</Button>
+{/snippet}
+
 <Stack size="fill" gap="sm">
 	<ReportTotals rows={failure === null ? totals : null} labels={figures.map(said)} />
 	<Bound size="fill" min_height="18rem">
-		<Table
-			{ctx}
-			layout="grid"
-			of={rows ?? []}
-			key="credit_report"
-			{columns}
-			selection_matrix_aggregation={{
-				owed: sum_money(said('owed')),
-				overdue: sum_money(said('overdue')),
-				over_limit: sum_money(said('over_limit'))
-			}}
-			toolbar={{
-				title: ctx.t('reports.scope.today', {
-					date: format({ kind: 'date' }, day.today, { locale: ctx.locale })
-				}),
-				description: ctx.t('reports.credit.scope_all'),
-				trailing: filterControl,
-				new: false,
-				export: true,
-				actions: exportAction(
-					ctx.t('reports.export_all'),
-					'credit-report',
-					day.today,
-					columns,
-					rows
-				)
-			}}
-		>
-			{#snippet empty()}
-				<ListState {ctx} {failure} loading={!rows} title={ctx.t('reports.credit.empty_all')} />
-			{/snippet}
-		</Table>
+		{#if picked}
+			<AccountEntries
+				{ctx}
+				direction="sales"
+				on={day.today}
+				key="credit_entries"
+				entries={entries && openInvoices(entries, picked.key)}
+				{failure}
+				fields={[
+					'reference',
+					'order_number',
+					'staff_name',
+					'due_on',
+					'days_overdue',
+					'age',
+					'left',
+					'taken_by'
+				]}
+				title={picked.name}
+				description={ctx.t('reports.aging.left_help')}
+				nothing={ctx.t('reports.credit.no_open_invoice')}
+				trailing={back}
+			/>
+		{:else}
+			<Table
+				{ctx}
+				layout="grid"
+				of={rows ?? []}
+				key="credit_report"
+				{columns}
+				selection_matrix_aggregation={{
+					owed: sum_money(said('owed')),
+					overdue: sum_money(said('overdue')),
+					'1_30': sum_money(said('1_30')),
+					'31_60': sum_money(said('31_60')),
+					'61_90': sum_money(said('61_90')),
+					over_90: sum_money(said('over_90')),
+					over_limit: sum_money(said('over_limit'))
+				}}
+				on_open={(row) => {
+					picked = { key: row.key, name: `${row.party_name} · ${row.currency}` };
+				}}
+				toolbar={{
+					title: ctx.t('reports.scope.today', {
+						date: format({ kind: 'date' }, day.today, { locale: ctx.locale })
+					}),
+					description: ctx.t('reports.credit.scope_all'),
+					trailing: filterControl,
+					new: false,
+					export: true,
+					actions: exportAction(
+						ctx.t('reports.export_all'),
+						'credit-report',
+						day.today,
+						columns,
+						rows
+					)
+				}}
+			>
+				{#snippet empty()}
+					<ListState {ctx} {failure} loading={!rows} title={ctx.t('reports.credit.empty_all')} />
+				{/snippet}
+			</Table>
+		{/if}
 	</Bound>
 </Stack>

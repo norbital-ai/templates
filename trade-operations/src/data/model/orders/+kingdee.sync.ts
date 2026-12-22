@@ -17,7 +17,6 @@ const held: readonly string[] = [
 export default sync('orders', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '5min',
 	// Kingdee owns mapped snapshots. Only committed edits may amend them.
 	initialize: 'unbound',
 	// Each amendment can observe a family, submit and annotate it within the guest call budget.

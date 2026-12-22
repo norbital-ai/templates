@@ -1,8 +1,8 @@
 // What one sales order does to the others: the projection worked out with the order and without it, and the deliveries
 // that differ.
 //
-// It is one function of two things, and keeps nothing: what is committed, and the order as it stands now. The order as it
-// stands now is the committed one, or what its form would leave of it. So however many changes came since it was last
+// It is one function of two things, and keeps nothing: what is approved, and the order as it stands now. The order as it
+// stands now is the stored one, waiting for approval or not, or what its form would leave of it. So however many changes came since it was last
 // worked out, working it out once gives the same as working it out after each; and what a form shows before its save is
 // what the saved order shows after it. `docs/0008-proof.lean`, part 3, proves both.
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
@@ -19,7 +19,8 @@ import {
 	stockAvailability,
 	type OthersRow,
 	type ProductStock,
-	type StockAvailabilityAnswer
+	type StockAvailabilityAnswer,
+	type StoredLine
 } from './stock-availability.js';
 
 /** What a form says of one line: one its order has already, or (`id` null) one it adds. */
@@ -61,28 +62,36 @@ export function orderImpactOf(
 	{
 		today,
 		now,
-		others
+		others,
+		stored
 	}: {
 		readonly today: PlainDate;
 		readonly now: number;
 		/** The open lines in sums, where the reader may not read them all (`othersRead`). */
 		readonly others?: readonly OthersRow[] | undefined;
+		/** The open lines of the order as they are stored, where a request on it may wait; without, as they are approved. */
+		readonly stored?: readonly StoredLine[] | undefined;
 	}
 ): {
 	readonly affected: readonly Affected[];
 	/** Why lines of its own are not counted: dated before today, or with no date. */
 	readonly uncounted: ReadonlySet<Uncounted['why']>;
 } {
+	const about = (line: StoredLine) => order !== null && line.order?.id === order;
 	// only the order's own products can feel it, and each from its own rows
 	const only = new Set([
-		...committed.order_lines.rows.flatMap((line) =>
-			order !== null && line.order?.id === order ? [line.product] : []
-		),
+		...(stored ?? committed.order_lines.rows.filter(about)).map(({ product }) => product),
 		...(written?.lines.map(({ product }) => product) ?? [])
 	]);
 	const uncounted = new Set<Uncounted['why']>();
 	if (only.size === 0) return { affected: [], uncounted };
-	const { products, regionOf } = stockAvailability(committed, { today, now, only, others });
+	const { products, regionOf } = stockAvailability(committed, {
+		today,
+		now,
+		only,
+		others,
+		request: stored && { about, leaves: stored }
+	});
 	const affected = products.flatMap((product): Affected[] => {
 		const { parts } = product;
 		const isOwn = (line: OpenLine): line is OrderLine =>

@@ -41,11 +41,7 @@ export default automation({
 		const { trigger, today } = ctx;
 		const morning = trigger.kind === 'system' && trigger.cause === 'cron';
 		const now = Date.parse(ctx.now);
-		const book = yield* ctx.query({
-			...stockAvailabilityRead,
-			// only approved orders, edits and reservations trigger warnings; pending requests show in live UI impact alone
-			order_lines: { ...stockAvailabilityRead.order_lines, as_of: 'approved' }
-		});
+		const book = yield* ctx.query(stockAvailabilityRead);
 		const stock = stockAvailability(book, { today, now });
 		const { commercial_settings, sys_user, sys_team } = yield* ctx.query({
 			commercial_settings: {

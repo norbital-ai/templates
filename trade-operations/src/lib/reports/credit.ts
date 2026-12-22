@@ -44,7 +44,7 @@ export const overLimits = (snapshots: readonly Snapshot[]) =>
 			.flatMap(({ key, over_limit }) => (over_limit === null ? [] : [[key, over_limit] as const]))
 	);
 
-/** Every customer who owes something or has used some of their credit, the ones to look at first. */
+/** Every customer who owes something or has used some of their credit: the held first, then the most overdue. */
 export function creditPositions(snapshots: readonly Snapshot[], accounts: readonly AgedAccount[]) {
 	const limits = new Map(snapshots.flatMap(standingOf).map((row) => [row.key, row]));
 	const owing = new Map(accounts.map((row) => [row.key, row]));
@@ -73,7 +73,11 @@ export function creditPositions(snapshots: readonly Snapshot[], accounts: readon
 					owed: account?.owed ?? null,
 					not_due: account?.not_due ?? null,
 					overdue: account?.overdue ?? null,
-					oldest_overdue: account?.oldest_overdue ?? null,
+					'1_30': account?.['1_30'] ?? null,
+					'31_60': account?.['31_60'] ?? null,
+					'61_90': account?.['61_90'] ?? null,
+					over_90: account?.over_90 ?? null,
+					overdue_invoices: account?.overdue_invoices ?? null,
 					reasons
 				}
 			];
@@ -85,7 +89,7 @@ export function creditPositions(snapshots: readonly Snapshot[], accounts: readon
 		.toSorted(
 			(a, b) =>
 				Number(b.held) - Number(a.held) ||
-				(b.oldest_overdue ?? 0) - (a.oldest_overdue ?? 0) ||
+				BigDecimal.Order(decimal(b.overdue), decimal(a.overdue)) ||
 				BigDecimal.Order(decimal(b.owed ?? b.credit_used), decimal(a.owed ?? a.credit_used)) ||
 				a.party_name.localeCompare(b.party_name)
 		);

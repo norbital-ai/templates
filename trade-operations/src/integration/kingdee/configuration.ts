@@ -59,8 +59,6 @@ export const kingdeeConfiguration = {
 	/** Whose profile owns an order Kingdee gives to someone with no profile here; unset, such an order waits. */
 	defaultEmployeeId: { kind: 'text', optional: true },
 	directWriteCreditLimit: { kind: 'bool', default: false },
-	/** This workspace keeps Kingdee's stock locks equal to its reservations: one workspace only for each Kingdee database. */
-	stockLocks: { kind: 'bool', default: false },
 	currencyBindings: {
 		kind: 'text',
 		optional: true
@@ -141,12 +139,6 @@ export function kingdeeWriteTarget(configuration: unknown) {
 		return null;
 	return { account, branch: configuration.branchNo };
 }
-
-/** Where this workspace writes its reservations as stock locks; `null` where it leaves Kingdee's locks alone. */
-export const kingdeeLockTarget = (configuration: unknown) =>
-	isConfiguration(configuration) && configuration['stockLocks'] === true
-		? kingdeeWriteTarget(configuration)
-		: null;
 
 /** Each Kingdee settlement number's credit days, counted from the day or from month end: the ledger's term rules. */
 export const SettlementRules = Schema.Record(

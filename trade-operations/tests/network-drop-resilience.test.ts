@@ -3,7 +3,7 @@ import { expect, it, layer } from '@effect/vitest';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/fuselage/engine';
 import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
-import { kingdeeCreditPolicy } from '../src/integration/kingdee/configuration.js';
+import { kingdeeOrgCreditPolicy } from '../src/integration/kingdee/configuration.js';
 import {
 	kingdeeIntegrationRead,
 	workspaceKingdeeSummary
@@ -77,17 +77,16 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 	);
 
 	it.effect(
-		'retries direct ICCreditObject permanent limit writes across transient upstream/timeout network drops without dead-lettering',
+		'sends a credit release again across dropped and timed-out links without dead-lettering it',
 		() =>
 			Effect.gen(function* () {
 				const { t, fixture } = yield* Ledger;
 				t.clock.set('2026-10-15T04:00:00.000Z');
 				let writeAttempts = 0;
-				let kisLimit = '100.00';
 				answer = (op) => {
 					if (
 						op.op === 'call' &&
-						String(op.arguments.stmt).includes('kingdee-credit-limit-write')
+						String(op.arguments.stmt).includes('/* kingdee-credit-write */')
 					) {
 						writeAttempts += 1;
 						if (writeAttempts === 1)
@@ -98,18 +97,6 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 							return Effect.fail(
 								new FacilityFailure({ kind: 'timeout', message: 'SQL Server timed out' })
 							);
-						kisLimit = String(op.arguments.amount);
-						return Effect.succeed({
-							rows: [
-								{
-									status: 'ok',
-									detail: '',
-									customer_id: String(op.arguments.party),
-									credit_limit: kisLimit,
-									credit_days: String(op.arguments.credit_days || '30')
-								}
-							]
-						});
 					}
 					return fixture.request(op);
 				};
@@ -128,7 +115,7 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 								configuration: {
 									...cfg,
 									creditAccount: cfg.writeAccount,
-									creditPolicy: kingdeeCreditPolicy,
+									creditPolicy: kingdeeOrgCreditPolicy,
 									directWriteCreditLimit: true
 								}
 							}
@@ -141,20 +128,30 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 						parties: { where: { source: { eq: instance }, external_code: { eq: '101' } }, limit: 1 }
 					})).parties.rows
 				);
+				yield* t.syncs.write('credit_snapshots.sync.kingdee', [
+					{
+						external_code: '101',
+						source: instance,
+						party: customer.id,
+						currency: 'CNY',
+						credit_limit: '100.00',
+						credit_days: 30,
+						credit_used: '100.00',
+						as_of: '2026-10-15T04:00:00.000Z'
+					}
+				]);
 				yield* t.syncs.write('credit_releases.sync.kingdee', [
 					{
-						external_code: 'do:7001:1',
+						external_code: 'do:7001',
 						source: instance,
 						delivery_fid: '7001',
-						source_oper_date: '0x0000000000000001',
 						bill_number: 'XOUT-RETRY-01',
 						party: customer.id,
 						currency: 'CNY',
 						source_status: 'blocked',
-						credit_limit: '100.00',
-						credit_days: 30,
-						credit_used: '250.00',
-						over_limit: '150.00',
+						bill_amount: '150.00',
+						block_reasons: ['over_limit'],
+						content_hash: 'A'.repeat(64),
 						observed_at: '2026-10-15T04:00:00.000Z'
 					}
 				]);
@@ -171,8 +168,7 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 								set: {
 									approval_status: 'approved',
 									route: 'permanent',
-									proposed_limit: '500000.00',
-									reason: 'Retry permanent limit raise across network drop'
+									reason: 'Raise across a network drop'
 								}
 							}
 						]
@@ -204,7 +200,6 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				t.clock.advance('2min');
 				yield* t.deliver();
 				expect(writeAttempts).toBe(3);
-				expect(kisLimit).toBe('500000.00');
 				const recovered = firstRow(
 					(yield* admin.query({
 						credit_releases: { where: { id: { eq: release.id } }, limit: 1 }

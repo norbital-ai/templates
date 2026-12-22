@@ -22,13 +22,14 @@ export const datedBefore = (
 	} as const;
 };
 
-/** Every line planned on the past days of a range, of one product or of all: a purchase once it is in Kingdee. */
+/** Every line planned, as approved, on the past days of a range, of one product or of all: a purchase once in Kingdee. */
 export const pastLinesRead = (
 	today: PlainDate,
 	range: { readonly from: PlainDate; readonly until: PlainDate },
 	product?: Id<'products'>
 ) =>
 	({
+		as_of: 'approved',
 		where: {
 			...datedBefore(today, range),
 			...(product === undefined ? {} : { product: { eq: product } }),
@@ -54,6 +55,7 @@ export const pastOthersRead = (...asked: Parameters<typeof pastLinesRead>) =>
 	({
 		order_lines: {
 			output: 'flow',
+			as_of: 'approved',
 			where: pastLinesRead(...asked).where,
 			aggregate: {
 				by: [

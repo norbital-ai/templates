@@ -4,7 +4,7 @@ import type { PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 
 export type DeliveryState =
-	/** Written or changed here, and an approval holds it. It counts as it stands. */
+	/** An approval holds a change of it: it counts as it stands approved, and nothing is done with it until that is decided. */
 	| 'waiting'
 	| 'open'
 	/** Goods in stock in its region are reserved for all or part of it. */

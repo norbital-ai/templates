@@ -90,21 +90,37 @@ type HistoryPaymentInput = {
 
 const txCurrency = (tx: HistoryTransactionInput): string | null =>
 	'currency' in tx ? tx.currency : null;
-type OrderFinancialRow = {
+/** What settled a document, or money no document of this order is matched to yet. */
+type Settlement = {
 	readonly id: string;
-	readonly date: PlainDate | null;
-	readonly rowKind: 'invoice' | 'credit_note' | 'receipt' | 'payment' | 'refund' | 'offset';
-	readonly status: 'issued' | 'void' | 'draft' | 'settled';
+	readonly date: PlainDate;
+	readonly rowKind: HistoryPaymentInput['kind'];
 	readonly reference: string;
-	readonly linkedInvoiceReference: string | null;
-	readonly dueOn: PlainDate | null;
 	readonly currency: string;
 	readonly amount: string;
-	readonly open: string | null;
-	readonly target:
-		| { readonly model: 'transactions'; readonly id: Id<'transactions'> }
-		| { readonly model: 'source_payments'; readonly id: Id<'source_payments'> };
+	readonly target: { readonly model: 'source_payments'; readonly id: Id<'source_payments'> };
 };
+type OrderFinancialRow =
+	| {
+			readonly id: string;
+			readonly date: PlainDate | null;
+			readonly rowKind: 'invoice' | 'credit_note';
+			/** How much of it is settled; a void or draft document settles nothing. */
+			readonly state: 'void' | 'draft' | 'open' | 'part' | 'settled';
+			readonly reference: string;
+			readonly dueOn: PlainDate | null;
+			readonly currency: string;
+			readonly amount: string;
+			readonly open: string | null;
+			readonly settledBy: readonly Settlement[];
+			readonly target: { readonly model: 'transactions'; readonly id: Id<'transactions'> };
+	  }
+	| (Settlement & {
+			readonly state: 'unmatched';
+			readonly dueOn: null;
+			readonly open: null;
+			readonly settledBy: readonly [];
+	  });
 
 type OrderFinancialSummary = {
 	readonly currency: string;
@@ -121,7 +137,8 @@ type OrderFinancialSummary = {
 
 /**
  * Reconciles all commercial billing (invoices + red credit notes) and settlements (receipts/payments,
- * offsets, refunds) on one order into a single coherent ledger + summary strip.
+ * offsets, refunds) on one order into a single coherent ledger + summary strip: a row for each document with what settled
+ * it inside, and one for each settlement no document here is matched to.
  * Only issued invoices and active settlements denominated in `orderCurrency` (and not linked to a
  * void/draft invoice) enter the summary totals; every row keeps its own currency precision.
  */
@@ -164,7 +181,32 @@ export function buildOrderFinancialLedger(input: {
 	let offsets = zero;
 	let refunds = zero;
 
-	const rows: OrderFinancialRow[] = [];
+	const newestFirst = <T extends { readonly date: PlainDate | null; readonly reference: string }>(
+		a: T,
+		b: T
+	) => (b.date ?? '').localeCompare(a.date ?? '') || b.reference.localeCompare(a.reference);
+	const settledBy = Map.groupBy(activePayments, (p) =>
+		p.invoice && invoiceById.has(p.invoice) ? p.invoice : null
+	);
+	const settlementsOf = (invoice: Id<'transactions'> | null) =>
+		(settledBy.get(invoice) ?? [])
+			.map((p): Settlement => ({
+				id: `pay:${p.id}`,
+				date: p.settled_on,
+				rowKind: p.kind,
+				reference: p.offset_against ?? p.reference,
+				currency: p.currency,
+				amount: fmt(BigDecimal.fromStringUnsafe(p.amount), p.currency),
+				target: { model: 'source_payments', id: p.id }
+			}))
+			.toSorted(newestFirst);
+	const rows: OrderFinancialRow[] = settlementsOf(null).map((settlement) => ({
+		...settlement,
+		state: 'unmatched',
+		dueOn: null,
+		open: null,
+		settledBy: []
+	}));
 
 	for (const inv of invoices) {
 		const total =
@@ -186,13 +228,22 @@ export function buildOrderFinancialLedger(input: {
 			id: `inv:${inv.id}`,
 			date: inv.issued_on,
 			rowKind: isCreditNote ? 'credit_note' : 'invoice',
-			status: inv.status,
+			state:
+				invOpen === null
+					? inv.status === 'draft'
+						? 'draft'
+						: 'void'
+					: BigDecimal.isZero(invOpen)
+						? 'settled'
+						: BigDecimal.isZero(invSettled)
+							? 'open'
+							: 'part',
 			reference: inv.reference,
-			linkedInvoiceReference: null,
 			dueOn: 'due_on' in inv ? inv.due_on : null,
 			currency: rowCurrency,
 			amount: fmt(total, rowCurrency),
 			open: invOpen !== null ? fmt(invOpen, rowCurrency) : null,
+			settledBy: settlementsOf(inv.id),
 			target: { model: 'transactions', id: inv.id }
 		});
 	}
@@ -212,31 +263,9 @@ export function buildOrderFinancialLedger(input: {
 				cashSettled = BigDecimal.sum(cashSettled, amt);
 			}
 		}
-		rows.push({
-			id: `pay:${p.id}`,
-			date: p.settled_on,
-			rowKind: p.kind,
-			status: 'settled',
-			reference: p.offset_against ?? p.reference,
-			linkedInvoiceReference: linked?.reference ?? null,
-			dueOn: null,
-			currency: p.currency,
-			amount: fmt(amt, p.currency),
-			open: null,
-			target: { model: 'source_payments', id: p.id }
-		});
 	}
 
-	rows.sort((a, b) => {
-		const ad = a.date ?? '';
-		const bd = b.date ?? '';
-		if (ad !== bd) return bd.localeCompare(ad);
-		const rank = (k: OrderFinancialRow['rowKind']) =>
-			k === 'invoice' || k === 'credit_note' ? 1 : 0;
-		const rd = rank(a.rowKind) - rank(b.rowKind);
-		if (rd !== 0) return rd;
-		return b.reference.localeCompare(a.reference);
-	});
+	rows.sort(newestFirst);
 
 	const invoicedNet = BigDecimal.subtract(invoicedGross, creditNotes);
 	const totalSettled = BigDecimal.sum(BigDecimal.subtract(cashSettled, refunds), offsets);

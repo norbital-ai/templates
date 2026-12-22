@@ -94,7 +94,6 @@ export default messages({
 	'models.orders.syncs.sheet.schema.fields.ordered_on': 'Estimated order date',
 	'models.orders.syncs.sheet.schema.fields.currency': 'Currency',
 	'models.orders.syncs.sheet.schema.fields.tax_inclusive': 'Tax inclusive',
-	'models.orders.syncs.sheet.schema.fields.valid_until': 'Valid until',
 	'models.orders.syncs.sheet.schema.fields.payment_terms': 'Payment terms',
 	'models.orders.syncs.sheet.schema.fields.shipping_terms': 'Shipping terms',
 	'models.orders.syncs.sheet.schema.fields.place_of_loading': 'Place of loading',
@@ -196,8 +195,6 @@ export default messages({
 	'errors.order_archived': 'Unarchive the order before changing it.',
 	'component.new_order_sales': 'New sales order',
 	'component.new_order_purchasing': 'New purchase order',
-	'section.order_contract': 'Contract details',
-	'section.order_contract_summary': 'Buyer, address, remarks and signing',
 	'component.order_archived': 'Archived',
 	'component.period_all': 'All dates',
 	'component.period_day': 'Day',
@@ -314,6 +311,8 @@ export default messages({
 	'component.aging_as_of': 'As of',
 	'component.catalog_defaults_unavailable':
 		'Catalog defaults could not be loaded. Retry selecting the product or enter the price and tax rate.',
+	'component.order_defaults_unavailable':
+		'Could not load defaults for this selection. Check your connection or fill the remaining fields manually.',
 	'component.reports_loading': 'Loading reports…',
 	'reports.aging.undated': 'Missing due date',
 
@@ -443,7 +442,6 @@ export default messages({
 	'models.orders.fields.ordered_on': 'Order date',
 	'models.orders.fields.currency': 'Currency',
 	'models.orders.fields.tax_inclusive': 'Tax inclusive',
-	'models.orders.fields.valid_until': 'Valid until',
 	'errors.document_layout_unpublished': 'Choose a published document layout.',
 	'models.orders.fields.payment_terms': 'Payment terms',
 	'models.orders.fields.shipping_terms': 'Shipping terms',
@@ -622,6 +620,8 @@ export default messages({
 	'reports.aging.overdue': 'Overdue',
 	'reports.aging.oldest_overdue': 'Oldest overdue (days)',
 	'reports.aging.days_overdue': 'Days overdue',
+	'reports.aging.overdue_invoices': 'Overdue invoices',
+	'reports.aging.age': 'Age',
 	'component.credit_exceptions': 'Credit release',
 	'reports.credit.held': 'Held in Kingdee',
 	'reports.credit.over_limit': 'Over limit',
@@ -885,19 +885,14 @@ export default messages({
 	'models.credit_releases.fields.status.withdrawn': 'Void',
 	'models.credit_releases.fields.status.bypassed': 'Audited without approval',
 	'models.credit_releases.fields.bill_amount': 'Delivery amount',
-	'models.credit_releases.fields.credit_limit': 'Credit limit',
-	'models.credit_releases.fields.credit_days': 'Credit days',
-	'models.credit_releases.fields.credit_used': 'Exposure with DO',
-	'models.credit_releases.fields.over_limit': 'Over limit',
-	'models.credit_releases.fields.overdue_days': 'Overdue days',
-	'models.credit_releases.fields.oldest_overdue_bill': 'Oldest overdue invoice',
 	'models.credit_releases.fields.block_reasons': 'Block reasons',
 	'models.credit_releases.fields.block_reasons.over_limit': 'Over limit',
 	'models.credit_releases.fields.block_reasons.overdue': 'Overdue',
 	'models.credit_releases.fields.route': 'Release type',
-	'models.credit_releases.fields.route.one_time': 'One-time special release',
-	'models.credit_releases.fields.route.permanent': 'Permanent credit limit increase',
-	'models.credit_releases.fields.proposed_limit': 'Proposed credit limit',
+	'models.credit_releases.fields.route.one_time': 'Let through once',
+	'models.credit_releases.fields.route.permanent': 'Raise the limit to fit',
+	'models.credit_releases.fields.raise_from': 'Limit when asked',
+	'models.credit_releases.fields.raise_to': 'Raise to at most',
 	'models.credit_releases.fields.reason': 'Justification',
 	'models.credit_releases.fields.released_by': 'Audited by',
 	'models.credit_releases.fields.released_at': 'Seen audited at',
@@ -917,12 +912,44 @@ export default messages({
 	'component.credit_release_kis_one_time':
 		'Approved. Audit {bill} in Kingdee with the credit manager’s password (特批).',
 	'component.credit_release_kis_permanent':
-		'Approved. Set the customer’s credit limit to {limit} in Kingdee, then audit {bill}.',
+		'Approved. Raise the customer’s credit limit in Kingdee to what they need, {limit} at most, then audit {bill}.',
 	'component.credit_release_bypass_notice':
 		'{bill} was released in Kingdee KIS by {user} without a matching approval.',
-	'errors.credit_route_required':
-		'Choose a release type (one-time pass or permanent limit increase).',
-	'errors.credit_proposed_limit': 'Enter a proposed credit limit greater than the current limit.',
+	'errors.credit_route_required': 'Choose to let it through once or to raise the limit to fit.',
+	'errors.credit_release_open_request':
+		'Another release of this customer is waiting for approval. Ask again once it is decided.',
+	'errors.credit_raise_overdue_only':
+		'Held for overdue invoices only: a higher limit would not release it.',
+	'errors.credit_limit_unknown':
+		'The customer’s limit in Kingdee is not known here, so it cannot be raised.',
+	'errors.credit_write.denied':
+		'{bill}: the Kingdee login may not write credit limits or audit delivery orders.',
+	'errors.credit_write.gone': '{bill}: Kingdee no longer has this delivery order.',
+	'errors.credit_write.void': '{bill}: the delivery order is void in Kingdee.',
+	'errors.credit_write.changed':
+		'{bill}: the delivery order changed in Kingdee after it was approved. Ask for approval again.',
+	'errors.credit_write.return': '{bill}: a return is audited in Kingdee, not from here.',
+	'errors.credit_write.closed_period':
+		'{bill}: the delivery order is dated in a month that is closed in Kingdee.',
+	'errors.credit_write.no_stock':
+		'{bill}: Kingdee does not have the stock of every lot on the delivery order.',
+	'errors.credit_write.kept_for_others':
+		'{bill}: its stock is reserved in Kingdee for another order.',
+	'errors.credit_write.no_user':
+		'{bill}: the Kingdee user who audits is not set up on the connection.',
+	'errors.credit_write.no_limit':
+		'{bill}: the customer’s credit limit in Kingdee is not an amount.',
+	'errors.credit_write.limit_lowered':
+		'{bill}: the customer’s limit was lowered in Kingdee after the approval. Ask for approval again.',
+	'errors.credit_write.more_needed':
+		'{bill}: the customer now needs a higher limit than was approved. Ask for approval again.',
+	'component.credit_release_needed': 'Owed after release',
+	'component.credit_release_together': 'Release together with',
+	'component.credit_release_once_hint': 'It is audited this once. The credit limit stays {limit}.',
+	'component.credit_release_raise_hint':
+		'The credit limit goes from {from} to {to} at most: just enough for what is released.',
+	'component.credit_release_outgrown':
+		'The customer now needs a higher limit than was asked for, so Kingdee will not be changed. Ask again.',
 	'errors.credit_release_not_blocked':
 		'Only a currently blocked delivery can be submitted for credit release.',
 	'errors.credit_release_approval_only':
@@ -975,10 +1002,8 @@ export default messages({
 	'integrations.kingdee.configuration.fields.defaultEmployeeId':
 		'Kingdee employee ID for orders whose salesperson has no profile here',
 
-	'integrations.kingdee.configuration.fields.stockLocks':
-		'Keep reservations as stock locks in Kingdee',
 	'integrations.kingdee.configuration.fields.directWriteCreditLimit':
-		'Write approved credit limit changes directly to Kingdee ICCreditObject',
+		'Carry out approved credit releases in Kingdee',
 	'errors.kingdee_id_invalid': 'Enter a positive numeric Kingdee internal ID.',
 	'errors.profile_own_only': 'You can only manage your own profile.',
 	'component.kingdee_not_configured': 'Kingdee not set up',
@@ -1018,6 +1043,7 @@ export default messages({
 	'component.order_line_balance': 'Open quantity',
 	'reports.credit.title': 'Credit',
 	'reports.credit.empty_all': 'No outstanding customer balances in the available records',
+	'reports.credit.no_open_invoice': 'This customer has no open invoice',
 	'reports.credit.filter_all': 'All reported customers',
 	'reports.credit.filter_exceptions': 'Exceptions only',
 	'component.kingdee_void': 'Void in Kingdee',
@@ -1080,8 +1106,6 @@ export default messages({
 	'notifications.source_health.attention_title': '{name} needs attention',
 	'notifications.source_health.window_lag':
 		'An accounting source window is taking longer than the configured limit.',
-	'notifications.source_health.lock_off':
-		"Reservations are written to Kingdee as locks, but Kingdee checks no lock while its setting is off: a DO can take reserved goods. Switch stock locking back on in Kingdee's inventory settings.",
 	'notifications.source_health.check_status': 'Check its status.',
 	'notifications.source_health.detail': '{message}',
 	'notifications.credit_release.bypassed_title': 'Unapproved Kingdee credit release: {bill}',
@@ -1094,12 +1118,12 @@ export default messages({
 		'Delivery {bill} is blocked by Kingdee credit control and needs release approval or settlement.',
 	'notifications.credit_release.approved_title': 'Credit release approved: {bill}',
 	'notifications.credit_release.approved_permanent_body':
-		'The customer’s credit limit becomes {limit} {currency}. Open it for how to release {bill}.',
+		'The customer’s credit limit may rise to {limit} {currency}. Open it for how to release {bill}.',
 	'notifications.credit_release.approved_one_time_body':
 		'Open it for how to release {bill} in Kingdee.',
 	'notifications.credit_release.superseded_title': 'Approved credit release superseded: {bill}',
 	'notifications.credit_release.superseded_body':
-		'{bill} was edited in Kingdee KIS after approval; do not release under the prior approval.',
+		'{bill} or the customer’s credit changed in Kingdee after approval. Ask for approval again before releasing it.',
 	'component.credit_release_awaiting': 'Waiting for approval',
 	'component.credit_release_waiting': 'Waiting for approval. Do not release {bill} yet.',
 	'models.credit_releases.fields.status.awaiting': 'Waiting for approval',
@@ -1138,7 +1162,7 @@ export default messages({
 	'errors.kingdee_owner_unbound':
 		'Ask a manager to add the order owner’s Kingdee employee and department IDs in Profiles.',
 	'component.credit_release_kis_permanent_sent':
-		'Approved. Kingdee takes the new credit limit, {limit}: audit {bill} as usual.',
+		'Approved. Kingdee raises the credit limit to what the customer needs, {limit} at most, and audits {bill}.',
 	'component.credit_release_kis_limit':
 		'Approved. Audit {bill} in Kingdee once the customer’s new limit is there.',
 	'approvals.crc_review': 'CRC review',
@@ -1188,10 +1212,8 @@ export default messages({
 	'integrations.kingdee.configuration.help.defaultEmployeeId':
 		'Who owns an order whose Kingdee salesperson has no profile here. Empty: such an order waits.',
 
-	'integrations.kingdee.configuration.help.stockLocks':
-		'Kingdee then refuses a DO that would take reserved goods. Switch it on in one workspace only for each Kingdee database: that workspace takes off every sales-order lock it did not make.',
 	'integrations.kingdee.configuration.help.directWriteCreditLimit':
-		'On: an approved limit or one-time release changes the limit in Kingdee. Off: someone sets it there.',
+		'On: an approved release raises the limit where agreed and audits the delivery order. Off: someone does it in Kingdee.',
 	'integrations.kingdee.configuration.help.currencyBindings':
 		'Each currency’s Kingdee ID, as JSON.',
 	'integrations.kingdee.configuration.help.settlementRules':
@@ -1233,7 +1255,6 @@ export default messages({
 	'component.order_ledger_ordered': 'Ordered',
 	'component.order_ledger_invoiced_net': 'Net invoiced',
 	'component.order_ledger_credits': 'Credit notes',
-	'component.order_ledger_settled': 'Settled',
 	'component.order_ledger_cash_sales': 'Collected',
 	'component.order_ledger_cash_purchasing': 'Paid',
 	'component.order_ledger_offsets': 'Offsets',
@@ -1242,7 +1263,13 @@ export default messages({
 	'component.order_ledger_date': 'Date',
 	'component.order_ledger_type': 'Type',
 	'component.order_ledger_document': 'Document',
-	'component.order_ledger_applies_to': 'Applies to',
+	'component.order_ledger_state': 'Status',
+	'component.order_ledger_state_settled': 'Settled',
+	'component.order_ledger_state_part': 'Part settled',
+	'component.order_ledger_state_open': 'Open',
+	'component.order_ledger_state_unmatched': 'Not matched yet',
+	'component.order_ledger_state_draft': 'Draft',
+	'component.order_ledger_state_void': 'Void',
 	'component.order_ledger_amount': 'Amount',
 	'component.order_ledger_invoice_open': 'Open',
 	'component.order_ledger_kind_invoice': 'Invoice',
@@ -1251,7 +1278,6 @@ export default messages({
 	'component.order_ledger_kind_payment': 'Payment',
 	'component.order_ledger_kind_offset': 'Offset',
 	'component.order_ledger_kind_refund': 'Refund',
-	'component.order_ledger_void_suffix': 'Void',
 	'models.orders.fields.estimated_delivery_date': 'Est. delivery date',
 	'models.orders.fields.groups': 'Delivery batches',
 	'models.order_groups.label': 'Order batches',
@@ -1263,6 +1289,7 @@ export default messages({
 	'models.order_groups.fields.label': 'Batch label',
 	'models.order_groups.fields.estimated_delivery_date': 'Est. delivery date',
 	'models.order_groups.fields.notes': 'Batch notes',
+	'models.order_groups.fields.source_key': 'Kingdee batch key',
 	'models.order_groups.fields.lines': 'Batch lines',
 	'models.order_lines.fields.group': 'Delivery batch',
 	'models.order_lines.fields.batch_sequence': 'Batch #',
@@ -1280,7 +1307,7 @@ export default messages({
 	'errors.group_order_mismatch': 'The selected batch does not belong to this order.',
 	'errors.group_has_lines': 'Move or remove all lines from this batch before deleting it.',
 	'errors.ask_nobody': 'Nobody else has goods of this product reserved in that region now.',
-	'orders.derive.latest_batch': 'Latest batch',
+	'orders.derive.latest_batch': 'Tracks the latest batch’s estimated delivery date.',
 	'orders.groups.batch_default': 'Batch {index}',
 	'orders.groups.add_batch': 'Add batch',
 	'orders.groups.remove_batch': 'Remove batch',
@@ -1288,8 +1315,6 @@ export default messages({
 	'orders.groups.add_line': 'Add line',
 	'orders.groups.estimated_delivery_date': 'Est. delivery date',
 	'orders.groups.estimated_arrival_date': 'Est. arrival date (ETA)',
-	'orders.groups.sync_header_hint': 'Latest batch is {date}.',
-	'orders.groups.sync_header_action': 'Sync date',
 	'orders.groups.duplicate_date': 'Another batch already uses this date.',
 	'orders.groups.late': 'Late',
 	'orders.groups.late_tooltip':
@@ -1318,6 +1343,8 @@ export default messages({
 	'stock.forecast.undated': 'No date: not counted until it has one',
 	'stock.forecast.undated_banner':
 		'Not counted on any day, because they have no delivery date: deliveries {sales}, purchases {purchases}. Give each a date to count it.',
+	'stock.forecast.waiting':
+		'Requests waiting for approval want {quantity} {unit} more. Not counted until approved.',
 	'stock.forecast.movements_empty': 'No open sales or purchases in this period.',
 	'stock.forecast.col_date': 'Date',
 	'stock.forecast.col_left': 'Balance',
@@ -1343,6 +1370,10 @@ export default messages({
 	'models.commercial_settings.fields.remind_days': 'Remind about a delivery this many days before',
 	'models.commercial_settings.fields.old_stock_days': 'Count stock as old after (days)',
 	'models.commercial_settings.fields.overdue_days': 'Group late invoices at (days late)',
+	'models.commercial_settings.fields.validity_months':
+		'Quotations and contracts stay valid for (months)',
+	'models.commercial_settings.help.validity_months':
+		'Counted from the order date. It sets the “Valid until” date on every quotation and contract.',
 	'notifications.checks.reminder_title': 'Deliveries coming up: {count}',
 	'notifications.checks.reminder_body': 'The projection has goods for them all.\n{items}',
 	'notifications.checks.reminder_marked':
@@ -1623,14 +1654,8 @@ export default messages({
 	'kingdee_settings.terms.from_month': 'days after the month ends',
 	'kingdee_settings.terms.add': 'Add a payment term',
 	'kingdee_settings.terms.remove': 'Remove this term',
-	'kingdee_settings.locks': 'Reserved stock',
-	'kingdee_settings.locks.hint':
-		'A lock makes Kingdee refuse a delivery that would take goods reserved here. Turn it on in one workspace only: it removes every sales-order lock it did not make.',
-	'kingdee_settings.locks.on': 'Lock it in Kingdee',
-	'kingdee_settings.locks.off': 'Do not lock it',
 	'kingdee_settings.limits': 'Approved credit changes',
-	'kingdee_settings.limits.hint':
-		'What happens when a new limit or a one-time release is approved here.',
+	'kingdee_settings.limits.hint': 'What happens when a credit release is approved here.',
 	'kingdee_settings.limits.on': 'Change it in Kingdee',
 	'kingdee_settings.limits.off': 'Someone changes it there',
 	'kingdee_settings.owner': 'Orders with no salesperson here',
@@ -1651,11 +1676,11 @@ export default messages({
 		'Kingdee did not answer with its users and payment terms. Test the connection and try again.',
 	'section.reminders': 'Reminders',
 	'settings.reminders.description':
-		'When this workspace warns people, and from which day something counts as old or late.',
+		'When this workspace warns people, from which day something counts as old or late, and how long an offer stands.',
 	'reports.aging.unaged_help': 'Other / unaged is owed with no open invoice behind it.',
 	'reports.aging.basis': 'Receipts and credits',
-	'reports.aging.basis.left': 'Taken off',
-	'reports.aging.basis.invoiced': 'Not taken off',
+	'reports.aging.basis.left': 'Receipts and credits taken off',
+	'reports.aging.basis.invoiced': 'Receipts and credits not taken off',
 	'reports.aging.left_help':
 		'A credit note is taken off the invoice it belongs to. Receipts and payments no invoice names yet are taken off the oldest due first.',
 	'reports.aging.incomplete': 'The balances could not be loaded whole. Refresh to try again.',
@@ -1712,6 +1737,7 @@ export default messages({
 	'models.account_entries.fields.due_on': 'Due',
 	'models.account_entries.fields.settlement': 'Settlement method',
 	'models.account_entries.fields.delivered_on': 'Delivered or received',
+	'models.account_entries.fields.staff_name': 'Salesperson or buyer',
 	'models.account_entries.fields.order': 'Order',
 	'models.account_entries.fields.currency': 'Currency',
 	'models.account_entries.fields.remaining': 'Left',

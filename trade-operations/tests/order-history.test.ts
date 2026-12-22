@@ -154,21 +154,28 @@ describe('Kingdee amendment fields & order ledger', () => {
 		expect(summary.totalSettled).toBe('1000.00');
 		expect(summary.openBalance).toBe('0.00');
 
-		const invRow = rows.find((r) => r.rowKind === 'invoice' && r.reference === 'INV-001');
-		const cnRow = rows.find((r) => r.rowKind === 'credit_note');
-		const rcpRow = rows.find((r) => r.reference === 'RCP-001/1');
-		expect(invRow?.open).toBe('0.00');
-		expect(cnRow?.open).toBe('0.00');
-		expect(rcpRow?.linkedInvoiceReference).toBe('INV-001');
-		// an offset reads as the document it settled the invoice against
+		// a row for each document, with what settled it inside: nothing that is matched stands beside it
 		expect(
-			rows
-				.filter((r) => r.rowKind === 'offset')
-				.map((r) => [r.reference, r.linkedInvoiceReference, r.amount])
-				.toSorted()
+			rows.map((row) => [
+				row.reference,
+				row.rowKind,
+				row.state,
+				row.open,
+				row.settledBy.map(({ rowKind, reference, amount }) => [rowKind, reference, amount])
+			])
 		).toEqual([
-			['CN-001', 'INV-001', '200.00'],
-			['INV-001', 'CN-001', '-200.00']
+			['CN-001', 'credit_note', 'settled', '0.00', [['offset', 'INV-001', '-200.00']]],
+			[
+				'INV-001',
+				'invoice',
+				'settled',
+				'0.00',
+				[
+					['offset', 'CN-001', '200.00'],
+					['receipt', 'RCP-001/1', '1000.00']
+				]
+			],
+			['INV-VOID', 'invoice', 'void', null, [['receipt', 'RCP-VOID', '500.00']]]
 		]);
 
 		// Mixed currencies format with their own minor units and do not pollute orderCurrency totals
@@ -205,5 +212,27 @@ describe('Kingdee amendment fields & order ledger', () => {
 		const jpyInv = mixed.rows.find((r) => r.reference === 'INV-JPY');
 		expect(jpyInv?.amount).toBe('15000');
 		expect(jpyInv?.open).toBe('10000');
+		expect(jpyInv?.state).toBe('part');
+		// money no document here is matched to is a row of its own
+		const early = buildOrderFinancialLedger({
+			orderCurrency: 'CNY',
+			transactions: [],
+			payments: [
+				{
+					id: PAY_JPY,
+					kind: 'receipt',
+					reference: 'RCP-EARLY',
+					offset_against: null,
+					settled_on: PlainDate.make('2026-10-14'),
+					amount: '50',
+					currency: 'CNY',
+					invoice: null,
+					active: true
+				}
+			]
+		});
+		expect(early.rows.map(({ reference, state }) => [reference, state])).toEqual([
+			['RCP-EARLY', 'unmatched']
+		]);
 	});
 });

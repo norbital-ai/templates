@@ -58,6 +58,11 @@ A refused first link can be mended the same way. A quantity never goes below wha
 - **A line edit** takes the SO or PO as Kingdee holds it now, with the lines edited, added and deleted here over it. A
   line nobody changed here goes back as it was. An unaudited order's lines change in place; an audited order is
   amended into a new version.
+- **A batch's delivery date** goes to every line of that batch.
+- **One save goes as one change.** The first write of an order takes its terms, lines, new batches and batch dates
+  together, so an audited order gets one new version; the writes after it find Kingdee the same and send nothing. A line
+  moved to another existing batch, or deleted, goes with the lines' own write: saved together with new terms, that makes
+  a second version.
 - **A packaging or order-number edit** (包装规格备注, 采购订单号, 客户订单号) sends only that note, with no new version: the
   line's quantity and price stay as Kingdee has them.
 - **Every write**, notes included, needs the write account. It also moves the Kingdee header's rowversion, so the next
@@ -68,7 +73,9 @@ leaves the writes queued, and a lost reply never makes a second order or a secon
 
 ## What a read brings
 
-- A change made in Kingdee applies directly. A line or header edit here that is not sent yet is left alone.
+- A change made in Kingdee applies directly. A line, header or batch date edited here and not sent yet is left alone.
+- A batch stays the same batch whichever side moves its date. Its order's batches are read again once a date edited here
+  has been sent.
 - A customer changed there moves the order to that customer, and a salesperson to the member bound to that employee.
 - A record an approval holds is not written. It is read again after the decision, and the feed goes on.
 - An unaudited SO or PO deleted in Kingdee becomes void here. The feed watches at most 500 of them.
@@ -88,8 +95,11 @@ Closing ends work. Voiding cancels a document. Neither action supplies evidence 
 
 ## When Kingdee refuses
 
-- The order or line shows Kingdee's reason. A refused line or header edit returns to Kingdee's terms at the next read, a
-  new line Kingdee never took leaves, and a line whose delete it refused comes back.
+- The order, batch or line shows Kingdee's reason. A refused line, header or batch date returns to what Kingdee holds at
+  the next read, audited or not and though nothing moved there. A new line Kingdee never took leaves, and a line whose
+  delete it refused comes back.
+- A batch date counts as sent only when every line of the batch has it in Kingdee. While one of them waits for approval,
+  the batch waits too.
 - A write that waits or is refused stops its own order alone.
 - An SO or PO gone from Kingdee is never created again.
 - An order Kingdee holds in an unreadable way (amended, renumbered and then deleted, say) is set aside with a reason.

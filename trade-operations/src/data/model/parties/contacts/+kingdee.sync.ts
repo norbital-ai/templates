@@ -14,7 +14,6 @@ import { bindings } from '../../../../integration/kingdee/source-bindings.js';
 export default sync('contacts', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],
-	every: '10min',
 	read: function* ({ cursor, instance }, ctx) {
 		const page = yield* readSource(bindings.contacts, cursor, ctx, (row) => row);
 		const externalCodes = yield* checked(() =>

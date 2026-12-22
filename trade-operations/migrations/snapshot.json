@@ -117,6 +117,10 @@
 						}
 					}
 				},
+				"staff_name": {
+					"kind": "text",
+					"optional": true
+				},
 				"standalone": {
 					"default": false,
 					"hidden": true,
@@ -440,6 +444,12 @@
 				"stock_fresh_minutes": {
 					"default": 30,
 					"kind": "int",
+					"min": 1
+				},
+				"validity_months": {
+					"default": 3,
+					"kind": "int",
+					"max": 24,
 					"min": 1
 				}
 			},
@@ -885,20 +895,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"credit_days": {
-					"kind": "int",
-					"optional": true
-				},
-				"credit_limit": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"credit_used": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
 				"currency": {
 					"kind": "currency"
 				},
@@ -917,29 +913,21 @@
 				"observed_at": {
 					"kind": "instant"
 				},
-				"oldest_overdue_bill": {
-					"kind": "text",
-					"optional": true
-				},
 				"order": {
 					"kind": "ref",
 					"optional": true,
 					"to": "orders"
 				},
-				"over_limit": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"overdue_days": {
-					"kind": "int",
-					"optional": true
-				},
 				"party": {
 					"kind": "ref",
 					"to": "parties"
 				},
-				"proposed_limit": {
+				"raise_from": {
+					"currency": "currency",
+					"kind": "money",
+					"optional": true
+				},
+				"raise_to": {
 					"currency": "currency",
 					"kind": "money",
 					"optional": true
@@ -977,11 +965,6 @@
 						}
 					}
 				},
-				"source_oper_date": {
-					"hidden": true,
-					"kind": "text",
-					"optional": true
-				},
 				"source_status": {
 					"default": "blocked",
 					"kind": "enum",
@@ -999,7 +982,6 @@
 				"text": [
 					"bill_number",
 					"delivery_fid",
-					"oldest_overdue_bill",
 					"released_by"
 				]
 			},
@@ -1409,6 +1391,11 @@
 					"default": 1,
 					"kind": "int",
 					"min": 1
+				},
+				"source_key": {
+					"hidden": true,
+					"kind": "text",
+					"optional": true
 				}
 			},
 			"indexes": [
@@ -2134,10 +2121,6 @@
 							"is_null": true
 						}
 					}
-				},
-				"valid_until": {
-					"kind": "date",
-					"optional": true
 				},
 				"warehouse": {
 					"kind": "ref",

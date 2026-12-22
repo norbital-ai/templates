@@ -7,12 +7,11 @@ import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
 import { evaluateSalesLineFloor } from '../src/lib/commercial.js';
 import { planCreditFormula } from '../src/lib/credit-release.js';
-import { kingdeeCreditPolicy } from '../src/integration/kingdee/configuration.js';
 import {
-	testCreditLimitWrite,
-	testCreditLimitWriteSql,
-	writeCreditLimitSql
-} from '../src/integration/kingdee/credit-limit-write.js';
+	kingdeeCreditPolicy,
+	kingdeeOrgCreditPolicy
+} from '../src/integration/kingdee/configuration.js';
+import { testCreditLimitWrite } from '../src/integration/kingdee/credit-limit-write.js';
 import { sourceOrderBatch } from '../src/integration/kingdee/order-batch.js';
 import {
 	directApprovedSalesOrderSql,
@@ -176,50 +175,20 @@ it.effect(
 		})
 );
 
-/** What the shared ledger did with the credit limits written to `ICCreditObject`, and whether it now denies them. */
-const creditLimits: {
-	deny: boolean;
-	readonly writes: { party: string; amount: string; days: string }[];
-} = { deny: false, writes: [] };
+/** The releases the shared ledger was sent, by DO, and whether it now denies them. */
+const creditWrites: { deny: boolean; readonly sent: string[] } = { deny: false, sent: [] };
 // one scripted ledger for both Kingdee tests: the first reads only its own members, profile and order; the second
-// configures the ledger to write credit limits, so it runs last
+// configures the ledger to carry out credit releases, so it runs last
 const credit = Layer.effect(
 	Ledger,
 	Effect.gen(function* () {
 		const fixture = kingdeeFixture();
 		const t = yield* workspace({
 			source: (op) => {
-				if (op.op === 'call' && String(op.arguments.stmt).includes('kingdee-credit-limit-write')) {
-					expect(op.arguments.stmt).toBe(writeCreditLimitSql);
-					if (creditLimits.deny) {
-						return Effect.succeed({
-							rows: [
-								{
-									status: 'denied',
-									detail:
-										'Msg 229: SELECT/INSERT/UPDATE permission was denied on dbo.ICCreditObject',
-									customer_id: '',
-									credit_limit: '',
-									credit_days: 0
-								}
-							]
-						});
-					}
-					const party = String(op.arguments.party);
-					const amount = String(op.arguments.amount);
-					const days = String(op.arguments.credit_days);
-					creditLimits.writes.push({ party, amount, days });
-					return Effect.succeed({
-						rows: [
-							{
-								status: 'ok',
-								detail: '',
-								customer_id: party,
-								credit_limit: amount || '0',
-								credit_days: days || '0'
-							}
-						]
-					});
+				if (op.op === 'call' && String(op.arguments.stmt).includes('/* kingdee-credit-write */')) {
+					if (creditWrites.deny) return Effect.succeed({ rows: [{ outcome: 'denied' }] });
+					creditWrites.sent.push(String(op.arguments.fid));
+					return Effect.succeed({ rows: [{ outcome: 'audited' }] });
 				}
 				return fixture.request(op);
 			}
@@ -400,12 +369,10 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 	);
 
 	test.effect(
-		'supports partner extra profile fields surviving Kingdee re-sync and permanent credit release Msg 229 surfacing',
+		'keeps a partner’s own profile fields across a Kingdee re-sync, and shows a release Kingdee’s login may not write',
 		() =>
 			Effect.gen(function* () {
 				const { t, fixture } = yield* Ledger;
-				const written = creditLimits.writes.length;
-				const creditWrites = () => creditLimits.writes.slice(written);
 				const manager = t.member(['manager'], { teams: ['commercial_managers'] });
 				const crc = t.member(['crc'], { teams: ['crc'] });
 				const asManager = yield* t.as(manager);
@@ -417,7 +384,14 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 					'sys_integration.update': [
 						{
 							target: { id: instance },
-							set: { configuration: { ...cfg, directWriteCreditLimit: true } }
+							set: {
+								configuration: {
+									...cfg,
+									creditAccount: cfg.writeAccount,
+									creditPolicy: kingdeeOrgCreditPolicy,
+									directWriteCreditLimit: true
+								}
+							}
 						}
 					]
 				});
@@ -455,36 +429,44 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 					profile_notes: 'Key synthetic customer'
 				});
 
-				// Seed two blocked credit releases: one approved permanently via dual approval, one hitting Msg 229
+				// Two blocked releases: one its approvers let through, one Kingdee's login may not write
+				yield* t.syncs.write('credit_snapshots.sync.kingdee', [
+					{
+						external_code: '101',
+						source: instance,
+						party: customer.id,
+						currency: 'CNY',
+						credit_limit: '100000.00',
+						credit_days: 30,
+						credit_used: '100000.00',
+						as_of: '2026-10-15T04:00:00.000Z'
+					}
+				]);
 				yield* t.syncs.write('credit_releases.sync.kingdee', [
 					{
-						external_code: 'do:8001:1',
+						external_code: 'do:8001',
 						source: instance,
 						delivery_fid: '8001',
-						source_oper_date: '0x0000000000000001',
 						bill_number: 'XOUT-8001',
 						party: customer.id,
 						currency: 'CNY',
 						source_status: 'blocked',
-						credit_limit: '100000.00',
-						credit_days: 30,
-						credit_used: '120000.00',
-						over_limit: '20000.00',
+						bill_amount: '20000.00',
+						block_reasons: ['over_limit'],
+						content_hash: 'A'.repeat(64),
 						observed_at: '2026-10-15T04:00:00.000Z'
 					},
 					{
-						external_code: 'do:8002:1',
+						external_code: 'do:8002',
 						source: instance,
 						delivery_fid: '8002',
-						source_oper_date: '0x0000000000000001',
 						bill_number: 'XOUT-8002',
 						party: customer.id,
 						currency: 'CNY',
 						source_status: 'blocked',
-						credit_limit: '100000.00',
-						credit_days: 30,
-						credit_used: '150000.00',
-						over_limit: '50000.00',
+						bill_amount: '50000.00',
+						block_reasons: ['over_limit'],
+						content_hash: 'A'.repeat(64),
 						observed_at: '2026-10-15T04:00:00.000Z'
 					}
 				]);
@@ -495,7 +477,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				const secondRelease = releases.find((r) => r.bill_number === 'XOUT-8002');
 				if (!firstRelease || !secondRelease) throw new Error('Expected seeded credit releases');
 
-				// Manager proposes permanent cap raise on credit release -> held for Finance approval -> synced to ICCreditObject
+				// A manager asks for a raise, held for the credit committee, and then sent to Kingdee
 				const raiseReq = held(
 					yield* asManager.act({
 						'credit_releases.update': [
@@ -504,7 +486,6 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 								set: {
 									approval_status: 'approved',
 									route: 'permanent',
-									proposed_limit: '250000.00',
 									reason: 'Customer volume grew'
 								}
 							}
@@ -513,9 +494,9 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				);
 				yield* asCrc.approvals.decide(raiseReq, { decision: 'approve' });
 				yield* t.deliver();
-				expect(creditWrites()).toEqual([{ party: '101', amount: '250000.00', days: '' }]);
+				expect(creditWrites.sent).toEqual(['8001']);
 
-				// Editing non-credit profile fields never touches ICCreditObject
+				// Editing a partner's own profile fields sends no release
 				committed(
 					'parties',
 					yield* asManager.act({
@@ -528,10 +509,10 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 					})
 				);
 				yield* t.deliver();
-				expect(creditWrites()).toHaveLength(1);
+				expect(creditWrites.sent).toHaveLength(1);
 
-				// When DBA hasn't granted ICCreditObject, Msg 229 surfaces clearly on credit_releases.$sync.kingdee
-				creditLimits.deny = true;
+				// A right the database administrator has not given is said on the release
+				creditWrites.deny = true;
 				committed(
 					'credit_releases',
 					yield* admin.act({
@@ -541,8 +522,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 								set: {
 									approval_status: 'approved',
 									route: 'permanent',
-									proposed_limit: '300000.00',
-									reason: 'Test Msg 229'
+									reason: 'The login has no right to write it'
 								}
 							}
 						]
@@ -556,7 +536,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				);
 				expect(failedRelease.$sync?.kingdee?.status).toBe('failed');
 				expect(failedRelease.$sync?.kingdee?.message).toContain(
-					'GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject'
+					'login may not write credit limits'
 				);
 			})
 	);
@@ -629,53 +609,26 @@ it('evaluateSalesLineFloor classifies met/below/missing and tolerates partial nu
 });
 
 it.effect(
-	'connection test helpers fail fast on missing ICCreditObject grants or unknown approverId',
+	'connection test helpers fail fast on missing credit write grants or unknown approverId',
 	() =>
 		Effect.gen(function* () {
 			const account = '11111111-1111-4111-8111-111111111111/11111111-1111-4111-8111-111111111111';
-			const deniedCredit = yield* Effect.flip(
-				testCreditLimitWrite(
-					{
-						request: (op) => {
-							expect(op.op === 'call' && op.arguments.stmt).toBe(testCreditLimitWriteSql);
-							return Effect.succeed({
-								rows: [
-									{
-										status: 'denied',
-										detail:
-											'Msg 229: SELECT/INSERT/UPDATE permission was denied on dbo.ICCreditObject',
-										customer_id: '',
-										credit_limit: '',
-										credit_days: '0'
-									}
-								]
-							});
-						}
-					},
-					account
-				)
-			);
-			expect(deniedCredit._tag).toBe('SourceUnavailable');
-			if (deniedCredit._tag === 'SourceUnavailable')
-				expect(deniedCredit.reason).toContain('GRANT SELECT, INSERT, UPDATE ON dbo.ICCreditObject');
-
-			yield* testCreditLimitWrite(
-				{
-					request: () =>
-						Effect.succeed({
-							rows: [
-								{
-									status: 'ok',
-									detail: '',
-									customer_id: '',
-									credit_limit: '0',
-									credit_days: '0'
-								}
-							]
-						})
-				},
-				account
-			);
+			const answering = (outcome: 'granted' | 'denied') => ({
+				request: () => Effect.succeed({ rows: [{ outcome }] })
+			});
+			// a customer's card is written only where the card holds the limit
+			for (const [policy, card] of [
+				[kingdeeOrgCreditPolicy, true],
+				[kingdeeCreditPolicy, false]
+			] as const) {
+				const denied = yield* Effect.flip(
+					testCreditLimitWrite(answering('denied'), account, policy)
+				);
+				if (denied._tag !== 'SourceUnavailable') throw new Error(denied._tag);
+				expect(denied.reason).toContain('GRANT UPDATE ON dbo.ICStockBill TO <write_login>;');
+				expect(denied.reason.includes('ON dbo.t_Organization')).toBe(card);
+				yield* testCreditLimitWrite(answering('granted'), account, policy);
+			}
 
 			const missingUser = yield* Effect.flip(
 				testDirectApproveOrder(

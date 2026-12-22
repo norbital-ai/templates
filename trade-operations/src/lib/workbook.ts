@@ -16,7 +16,6 @@ export const orderWorkbook = {
 	ordered_on: { kind: 'date', optional: true },
 	currency: { kind: 'currency', optional: true },
 	tax_inclusive: { kind: 'bool', optional: true },
-	valid_until: { kind: 'date', optional: true },
 	// the Kingdee settlement method's code
 	payment_terms: { kind: 'text', optional: true },
 	shipping_terms: { kind: 'enum', values: incoterms, optional: true },

@@ -30,7 +30,6 @@ export default sync('orders', 'sheet', {
 					'estimated_delivery_date',
 					'currency',
 					'tax_inclusive',
-					'valid_until',
 					'payment_terms',
 					'trade',
 					'payment_method',
@@ -226,10 +225,7 @@ export default sync('orders', 'sheet', {
 				const value = text(record[field]);
 				if (value !== undefined) row[field] = value;
 			}
-			for (const field of ['ordered_on', 'valid_until'] as const) {
-				const value = record[field] == null ? undefined : String(record[field]);
-				if (value !== undefined) row[field] = value;
-			}
+			if (record.ordered_on != null) row.ordered_on = String(record.ordered_on);
 			if (record.tax_inclusive != null) row.tax_inclusive = record.tax_inclusive;
 			const before = new Map<string, unknown>(existing ? Object.entries(existing) : []);
 			const changed =
@@ -255,7 +251,6 @@ export default sync('orders', 'sheet', {
 					'estimated_delivery_date',
 					'currency',
 					'tax_inclusive',
-					'valid_until',
 					'trade',
 					'payment_method',
 					'customer_po_no',
@@ -310,7 +305,6 @@ export default sync('orders', 'sheet', {
 				ordered_on: date(order.ordered_on),
 				currency: order.currency,
 				tax_inclusive: order.tax_inclusive,
-				valid_until: date(order.valid_until),
 				payment_terms: date(order.payment_terms?.code),
 				shipping_terms: date(foreign?.shipping_terms),
 				place_of_loading: date(foreign?.place_of_loading),

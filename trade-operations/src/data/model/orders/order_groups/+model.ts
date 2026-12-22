@@ -11,7 +11,9 @@ export default model('order_groups', {
 		sequence: { kind: 'int', min: 1, default: 1 },
 		label: { kind: 'text', optional: true },
 		estimated_delivery_date: { kind: 'date' },
-		notes: { kind: 'text', optional: true }
+		notes: { kind: 'text', optional: true },
+		// What the Kingdee sync knows the batch by (`groupKey`), whatever date it moves to. Without one, it is its date.
+		source_key: { kind: 'text', optional: true, hidden: true }
 	},
 	outputs: {
 		default: {
@@ -62,7 +64,8 @@ export default model('order_groups', {
 		by_date: { on: ['estimated_delivery_date'] }
 	},
 	create: {
-		fields: ['order', 'sequence', 'label', 'estimated_delivery_date', 'notes'],
+		// `source_key` is the Kingdee read's to give; a batch made here gets its own below
+		fields: ['order', 'sequence', 'label', 'estimated_delivery_date', 'notes', 'source_key'],
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
@@ -89,7 +92,7 @@ export default model('order_groups', {
 				if (ctx.actor.kind !== 'system' && kingdeeEnded(order))
 					return yield* ctx.refuse('errors.kingdee_ended', { row });
 			}
-			return changes.map(({ set }) => set);
+			return changes.map(({ set }) => ({ ...set, source_key: crypto.randomUUID() }));
 		}
 	},
 	update: {
@@ -109,6 +112,7 @@ export default model('order_groups', {
 			});
 			const orderById = new Map(orders.rows.map((o) => [o.id, o]));
 			const revived: (typeof changes)[number]['before']['id'][] = [];
+			const sets = [];
 			for (const [row, { before, set }] of changes.entries()) {
 				const order = orderById.get(before.order);
 				if (!order || order.archived) return yield* ctx.refuse('errors.order_archived', { row });
@@ -127,8 +131,13 @@ export default model('order_groups', {
 						field: 'estimated_delivery_date'
 					});
 				if (dateChanged && before.estimated_delivery_date < ctx.today) revived.push(before.id);
+				// Kingdee's read knew the batch by the date it leaves
+				sets.push(
+					dateChanged && before.source_key === null
+						? { ...set, source_key: before.estimated_delivery_date }
+						: set
+				);
 			}
-			const sets = changes.map(({ set }) => set);
 			if (revived.length === 0) return sets;
 			// a reservation ran out when its batch's date passed: a new date does not bring it back
 			const { order_lines: expired } = yield* ctx.query({
