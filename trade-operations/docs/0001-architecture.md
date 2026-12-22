@@ -114,7 +114,8 @@ draft --(Link to Kingdee, once)--> linked --(saved change: follows to Kingdee)--
 - `warehouses` holds warehouse rows, their `group_code` and `group_name`; a price floor is keyed by the region (`group_code`), not a single
   warehouse.
 - `stock_snapshots` is the remaining-lot mirror: each lot's quantity, first receipt, arrival in its warehouse and last
-  shipment. `stock_balance_history` holds what was in stock at the end of each past day. `source_stock_commitments`
+  shipment. `stock_balance_history` holds what was in stock at the end of each past day, and around each document
+  dated ahead. `source_stock_commitments`
   holds open source sales and purchase quantities, from which the projection counts the orders only Kingdee holds;
   `source_lot_costs` holds audited purchase cost for a lot; `source_purchase_orders` is a purchase ledger's own list,
   with the duty and import VAT it shares out. They are read-only.

@@ -256,8 +256,8 @@ What they read from Kingdee:
   previous snapshot.
 - **The stock of each past day** (`stock_balance_history`, `stock-days.ts`), on the same account. Kingdee's books go by
   the date written on a document (`FDate`), not by the day it was audited (`FCheckDate`), and a document audited today
-  may be dated weeks back. So every 15 minutes the read works every day of the last 92 out anew: the stock now, less
-  every audited document dated after the day. Only the days that come out different are written, and an unchanged
+  may be dated weeks back, or days ahead. So every 5 minutes the read works every day of the last 92, and those around a
+  document dated ahead, out anew: the stock now, less every audited document dated after the day. Only the days that come out different are written, and an unchanged
   answer is not even sent (its fingerprint is compared in Kingdee's database). Stock and documents are read as one
   moment: if a row version moved meanwhile, the read is made again. A document type whose direction has not been
   verified stops it. A page shows a day once a read made after its end has completed (`knownThrough`).

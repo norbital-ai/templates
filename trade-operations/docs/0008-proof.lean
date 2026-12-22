@@ -4,7 +4,8 @@ stock, and a change pushes down only the deliveries it names.
 
 Part 1 is one product in one region, where reservations live. Part 2 is the product over all regions, where the
 projection lives. Part 3 is the impact of one order, live while it is written. Part 4 is the days that have passed: what
-the app says of them is what Kingdee's books say, also after a document is dated back. Check it with:  lean 0008-proof.lean
+the app says of them is what Kingdee's books say, also after a document is dated back. Part 5 is every day, passed, today
+and ahead, after any input dated any day. Check it with:  lean 0008-proof.lean
 It prints the axioms the main statements rest on. Any error means a statement is not proven.
 -/
 
@@ -395,6 +396,309 @@ theorem every_day_reads_right (row : Nat → Option Int) (f : Nat → Int) (n : 
       · simp [reads, corrected, h, same, ih]
       · simp [reads, corrected, h, same]
 
+/-! ## Part 5. Every day, after any input
+
+One product as a closed system: what it opened with, its audited stock documents, and its open SO and PO rows. Nothing
+else moves its balance. Inputs come in any order, dated any day: a document is audited, changed, dated back, dated ahead
+or undone; a row is written, changed, shipped, closed, voided or opened again. After each of them every day, past, today
+or ahead, is what the books and the open rows say. A balance may be below zero: these are whole numbers, not counts. -/
+
+/-- An open SO or PO row: its date, or none, and what it still has to move (a sale is negative). -/
+structure Open where
+  date : Option Nat
+  qty : Int
+
+inductive Input where
+  /-- A document is audited, or stands now with another date or quantity. -/
+  | audit : Nat → Doc → Input
+  /-- Its audit is undone, or it is voided or deleted. -/
+  | undo : Nat → Input
+  /-- A row is written, changed, partly shipped or opened again: this is what is open of it now. -/
+  | order : Nat → Open → Input
+  /-- A row has nothing open: shipped, closed or voided. -/
+  | done : Nat → Input
+
+/-- What Kingdee holds. It keeps `now` by adding and taking off as each document comes and goes. -/
+structure System where
+  now : Int
+  docs : List (Nat × Doc)
+  rows : List (Nat × Open)
+
+def without {A : Type} (i : Nat) (all : List (Nat × A)) : List (Nat × A) := all.filter (fun one => one.1 != i)
+
+/-- What the document `i` has moved so far. -/
+def moved (i : Nat) : List (Nat × Doc) → Int
+  | [] => 0
+  | x :: docs => moved i docs + (if x.1 = i then x.2.qty else 0)
+
+def System.take (s : System) : Input → System
+  | .audit i x => { s with now := s.now - moved i s.docs + x.qty, docs := (i, x) :: without i s.docs }
+  | .undo i => { s with now := s.now - moved i s.docs, docs := without i s.docs }
+  | .order i p => { s with rows := (i, p) :: without i s.rows }
+  | .done i => { s with rows := without i s.rows }
+
+/-- The system after any inputs, from what it opened with. -/
+def after (start : Int) (inputs : List Input) : System := inputs.foldl System.take ⟨start, [], []⟩
+
+/-- What the open rows due from `today` up to day `d` move. One whose date has passed, or that has none, is not in it. -/
+def due (today : Nat) : List (Nat × Open) → Nat → Int
+  | [], _ => 0
+  | p :: rows, d => due today rows d + match p.2.date with
+    | some on => if today ≤ on ∧ on ≤ d then p.2.qty else 0
+    | none => 0
+
+/-- THE TRUTH of day `d`: what it opened with, every document dated up to then, and every open row due by then. -/
+def truth (start : Int) (s : System) (today d : Nat) : Int := books start (s.docs.map (·.2)) d + due today s.rows d
+
+/-- WHAT THE APP SHOWS, one rule for every day (`balanceOn`): the stock now, less every document dated after the day,
+and with every open row due by then. -/
+def shown (s : System) (today d : Nat) : Int := closing s.now (s.docs.map (·.2)) d + due today s.rows d
+
+theorem stockNow_without (start : Int) (i : Nat) (docs : List (Nat × Doc)) :
+    stockNow start ((without i docs).map (·.2)) = stockNow start (docs.map (·.2)) - moved i docs := by
+  induction docs with
+  | nil => simp [without, stockNow, moved]
+  | cons x docs ih =>
+    simp only [without] at ih
+    by_cases same : x.1 = i
+    · simp [without, same, stockNow, moved, ih]; omega
+    · simp [without, same, stockNow, moved, ih]; omega
+
+/-- However the inputs came, Kingdee's stock now is what it opened with and every document that stands. -/
+theorem stock_now_is_the_sum (start : Int) (inputs : List Input) :
+    (after start inputs).now = stockNow start ((after start inputs).docs.map (·.2)) := by
+  suffices h : ∀ s : System, s.now = stockNow start (s.docs.map (·.2)) →
+      (inputs.foldl System.take s).now = stockNow start ((inputs.foldl System.take s).docs.map (·.2)) from h _ rfl
+  induction inputs with
+  | nil => intro s h; exact h
+  | cons x inputs ih =>
+    intro s h
+    apply ih
+    cases x with
+    | audit i x => simp only [System.take, List.map_cons, stockNow, stockNow_without, h]
+    | undo i => simp only [System.take, stockNow_without, h]
+    | order i p => exact h
+    | done i => exact h
+
+/-- EVERY DAY IS RIGHT, past, today and ahead, after any inputs in any order, however far back or ahead they are dated. -/
+theorem every_day_is_right (start : Int) (inputs : List Input) (today d : Nat) :
+    shown (after start inputs) today d = truth start (after start inputs) today d := by
+  simp only [shown, truth, stock_now_is_the_sum start inputs, the_past_is_kingdees_books]
+
+theorem books_perm (start : Int) (d : Nat) {one two : List Doc} (same : one.Perm two) :
+    books start one d = books start two d := by
+  induction same with
+  | nil => rfl
+  | cons x _ ih => simp only [books, ih]
+  | swap x y docs => simp only [books]; omega
+  | trans _ _ ih₁ ih₂ => rw [ih₁, ih₂]
+
+theorem due_perm (today d : Nat) {one two : List (Nat × Open)} (same : one.Perm two) :
+    due today one d = due today two d := by
+  induction same with
+  | nil => rfl
+  | cons x _ ih => simp only [due, ih]
+  | swap x y rows => simp only [due]; omega
+  | trans _ _ ih₁ ih₂ => rw [ih₁, ih₂]
+
+/-- WHEN AN INPUT CAME DOES NOT MATTER. Two histories that leave the same documents and the same open rows show the same
+on every day. -/
+theorem only_what_stands_matters (start : Int) (one two : List Input) (today d : Nat)
+    (docs : (after start one).docs.Perm (after start two).docs)
+    (rows : (after start one).rows.Perm (after start two).rows) :
+    shown (after start one) today d = shown (after start two) today d := by
+  rw [every_day_is_right, every_day_is_right]
+  simp only [truth, books_perm start d (docs.map (·.2)), due_perm today d rows]
+
+theorem closing_cons (now : Int) (x : Doc) (docs : List Doc) (d : Nat) :
+    closing (now + x.qty) (x :: docs) d = closing now docs d + (if x.date ≤ d then x.qty else 0) := by
+  simp only [closing, closing_shift]
+  split <;> split <;> omega
+
+theorem moved_none (i : Nat) (docs : List (Nat × Doc)) (new : ∀ x ∈ docs, x.1 ≠ i) : moved i docs = 0 := by
+  induction docs with
+  | nil => rfl
+  | cons x docs ih =>
+    have h := new x (by simp)
+    simp [moved, h, ih (fun y hy => new y (by simp [hy]))]
+
+theorem without_none {A : Type} (i : Nat) (all : List (Nat × A)) (new : ∀ x ∈ all, x.1 ≠ i) : without i all = all := by
+  simp only [without, List.filter_eq_self]
+  intro x h
+  simp [new x h]
+
+/-- A NEW DOCUMENT moves the days from its own date on, each by what it moved, and no other day. So one dated back puts
+right every day since its date, and one dated ahead leaves today as it was. -/
+theorem a_document_moves_the_days_from_its_date (s : System) (i : Nat) (x : Doc) (today d : Nat)
+    (new : ∀ y ∈ s.docs, y.1 ≠ i) :
+    shown (s.take (.audit i x)) today d = shown s today d + (if x.date ≤ d then x.qty else 0) := by
+  simp only [shown, System.take, moved_none i s.docs new, without_none i s.docs new, List.map_cons, Int.sub_zero,
+    closing_cons]
+  omega
+
+theorem due_cons (today d i on : Nat) (q : Int) (rows : List (Nat × Open)) :
+    due today ((i, ⟨some on, q⟩) :: rows) d = due today rows d + (if today ≤ on ∧ on ≤ d then q else 0) := rfl
+
+/-- A DELIVERY LEAVES, dated `a`, for a row due on `b`. From the later of the two on, no day changes: the goods are gone,
+and so is the row. Dated before `b`, only the days in between are lower. -/
+theorem a_delivery_ends_its_row (s : System) (i j a b : Nat) (q : Int) (rows : List (Nat × Open)) (today d : Nat)
+    (new : ∀ y ∈ s.docs, y.1 ≠ i) (row : s.rows = (j, ⟨some b, -q⟩) :: rows) (others : ∀ y ∈ rows, y.1 ≠ j)
+    (ahead : today ≤ b) :
+    shown ((s.take (.audit i ⟨a, -q⟩)).take (.done j)) today d
+      = shown s today d + (if a ≤ d then -q else 0) + (if b ≤ d then q else 0) := by
+  have h := a_document_moves_the_days_from_its_date s i ⟨a, -q⟩ today d new
+  have gone : without j s.rows = rows := by
+    rw [row]
+    have := without_none j rows others
+    simp only [without] at this ⊢
+    simp [this]
+  simp only [shown, System.take, row, due_cons] at h ⊢
+  simp only [ahead, true_and] at h ⊢
+  split at h <;> split at h <;> simp_all <;> omega
+
+/-- What the documents dated on day `d` moved. -/
+def on (docs : List Doc) (d : Nat) : Int :=
+  match docs with
+  | [] => 0
+  | x :: docs => on docs d + (if x.date = d then x.qty else 0)
+
+theorem closing_next (now : Int) (docs : List Doc) (d : Nat) :
+    closing now docs (d + 1) = closing now docs d + on docs (d + 1) := by
+  induction docs with
+  | nil => simp [closing, on]
+  | cons x docs ih =>
+    simp only [closing, on, ih]
+    split <;> split <;> split <;> omega
+
+/-- What the open rows due on day `d` move. -/
+def dueOn (today : Nat) (rows : List (Nat × Open)) (d : Nat) : Int :=
+  match rows with
+  | [] => 0
+  | p :: rows => dueOn today rows d + match p.2.date with
+    | some at_ => if today ≤ at_ ∧ at_ = d then p.2.qty else 0
+    | none => 0
+
+theorem due_next (today : Nat) (rows : List (Nat × Open)) (d : Nat) :
+    due today rows (d + 1) = due today rows d + dueOn today rows (d + 1) := by
+  induction rows with
+  | nil => simp [due, dueOn]
+  | cons p rows ih =>
+    simp only [due, dueOn, ih]
+    split
+    · split <;> split <;> split <;> omega
+    · omega
+
+/-- THE DAYS ADD UP, across today too: a day is the day before it, and what is dated on it. -/
+theorem the_days_add_up (s : System) (today d : Nat) :
+    shown s today (d + 1) = shown s today d + on (s.docs.map (·.2)) (d + 1) + dueOn today s.rows (d + 1) := by
+  simp only [shown, closing_next, due_next]
+  omega
+
+theorem due_before_today (today d : Nat) (rows : List (Nat × Open)) (past : d < today) : due today rows d = 0 := by
+  induction rows with
+  | nil => rfl
+  | cons p rows ih =>
+    simp only [due, ih]
+    split
+    · split <;> omega
+    · rfl
+
+/-- A PAST DAY IS THE BOOKS ALONE, whatever is planned, and it is the same whatever day it is asked on: that time passes
+changes no day that has passed. -/
+theorem time_changes_no_past_day (s : System) (today later d : Nat) (past : d < today) (on : today ≤ later) :
+    shown s later d = shown s today d := by
+  simp only [shown, due_before_today today d s.rows past, due_before_today later d s.rows (by omega)]
+
+/-- MIDNIGHT. When a day has ended, each later day is as it was but for the rows due on the day that ended and still open:
+they are late now, and counted no more. -/
+theorem midnight_drops_only_what_is_late (s : System) (today d : Nat) (ahead : today < d) :
+    shown s (today + 1) d = shown s today d - dueOn today s.rows today := by
+  have h : ∀ rows : List (Nat × Open), due (today + 1) rows d = due today rows d - dueOn today rows today := by
+    intro rows
+    induction rows with
+    | nil => rfl
+    | cons p rows ih =>
+      simp only [due, dueOn, ih]
+      split
+      · split <;> split <;> split <;> omega
+      · omega
+  simp only [shown, h]
+  omega
+
+/-- The open rows that count, those whose date has passed, and those with no date. -/
+def late (today : Nat) : List (Nat × Open) → Int
+  | [] => 0
+  | p :: rows => late today rows + match p.2.date with
+    | some at_ => if at_ < today then p.2.qty else 0
+    | none => 0
+def undated : List (Nat × Open) → Int
+  | [] => 0
+  | p :: rows => undated rows + match p.2.date with
+    | some _ => 0
+    | none => p.2.qty
+def allOpen : List (Nat × Open) → Int
+  | [] => 0
+  | p :: rows => allOpen rows + p.2.qty
+
+/-- NOTHING IS LOST. Every open row is counted on its day, or is late, or has no date: the three add up to all of them. -/
+theorem nothing_is_lost (today last : Nat) (rows : List (Nat × Open))
+    (reach : ∀ p ∈ rows, ∀ at_, p.2.date = some at_ → at_ ≤ last) :
+    due today rows last + late today rows + undated rows = allOpen rows := by
+  induction rows with
+  | nil => rfl
+  | cons p rows ih =>
+    have h := ih (fun q hq => reach q (by simp [hq]))
+    have r := reach p (by simp)
+    simp only [due, late, undated, allOpen]
+    split
+    · rename_i at_ e
+      have := r at_ e
+      split <;> split <;> omega
+    · omega
+
+/-- What the app keeps of the documents dated ahead (`datedAhead`): the closing of the day, and of the last day any is
+dated, which is the stock now. Their difference is what those documents have moved before their day. -/
+theorem dated_ahead_is_added_back (now : Int) (docs : List Doc) (d last : Nat) (reach : ∀ x ∈ docs, x.date ≤ last) :
+    closing now docs d = now + (closing now docs d - closing now docs last) := by
+  have h : closing now docs last = now := by
+    induction docs with
+    | nil => rfl
+    | cons x docs ih =>
+      have r := reach x (by simp)
+      have : ¬ last < x.date := by omega
+      simp [closing, this, ih (fun y hy => reach y (by simp [hy]))]
+  omega
+
+/-- A sale from today on: its day, what is open of it, and how much of that is reserved. -/
+structure Sale where
+  date : Nat
+  qty : Int
+  reserved : Int
+
+def soldBy (sales : List Sale) (d : Nat) : Int :=
+  match sales with | [] => 0 | x :: sales => soldBy sales d + (if x.date ≤ d then x.qty else 0)
+def restBy (sales : List Sale) (d : Nat) : Int :=
+  match sales with | [] => 0 | x :: sales => restBy sales d + (if x.date ≤ d then x.qty - x.reserved else 0)
+def allReserved : List Sale → Int
+  | [] => 0 | x :: sales => allReserved sales + x.reserved
+def reservedAfter (sales : List Sale) (d : Nat) : Int :=
+  match sales with | [] => 0 | x :: sales => reservedAfter sales d + (if d < x.date then x.reserved else 0)
+
+/-- WHAT IS LEFT FROM TODAY ON (`leftBy`) takes reserved goods off at once, not on the day they leave. It is the balance
+less what is reserved for later days, so on and after the last reserved delivery the two are one. -/
+theorem left_is_the_balance_less_what_is_reserved_for_later (stock coming : Int) (sales : List Sale) (d : Nat) :
+    stock - allReserved sales + coming - restBy sales d = (stock + coming - soldBy sales d) - reservedAfter sales d := by
+  induction sales with
+  | nil => simp [allReserved, restBy, soldBy, reservedAfter]
+  | cons x sales ih =>
+    simp only [allReserved, restBy, soldBy, reservedAfter]
+    split <;> split <;> omega
+
+/-- A PAST DAY CAN BE BELOW ZERO. 3 on day 6, 7 come in on day 8, 10 now on day 10. A delivery of 4 dated day 6 is audited:
+days 6 and 7 say -1, and from day 8 on they say 6. -/
+theorem a_past_day_can_be_below_zero :
+    [5, 6, 7, 8, 9, 10].map (shown (after 3 [.audit 1 ⟨8, 7⟩, .audit 2 ⟨6, -4⟩]) 10) = [3, -1, -1, 6, 6, 6] := by decide
+
 /-! Every statement above depends only on the standard axioms, and none on `sorry`. -/
 
 #print axioms reserve_is_safe
@@ -414,3 +718,14 @@ theorem every_day_reads_right (row : Nat → Option Int) (f : Nat → Int) (n : 
 #print axioms a_past_day_can_change
 #print axioms older_documents_are_not_needed
 #print axioms every_day_reads_right
+#print axioms every_day_is_right
+#print axioms only_what_stands_matters
+#print axioms a_document_moves_the_days_from_its_date
+#print axioms a_delivery_ends_its_row
+#print axioms the_days_add_up
+#print axioms time_changes_no_past_day
+#print axioms midnight_drops_only_what_is_late
+#print axioms nothing_is_lost
+#print axioms dated_ahead_is_added_back
+#print axioms left_is_the_balance_less_what_is_reserved_for_later
+#print axioms a_past_day_can_be_below_zero
