@@ -56,8 +56,8 @@ export default model('user_profiles', {
 	// a profile shows its member by name in its own read
 	outputs: {
 		default: { fields: 'all', user_id: { fields: ['name'] } },
-		// who a Kingdee employee is here: an invoice names its salesperson by it
-		employees: { fields: ['user_id', 'kingdee_employee_id'] }
+		// who a Kingdee employee is here, and whether they still sign in: an invoice names its salesperson by it
+		employees: { fields: ['user_id', 'kingdee_employee_id'], user_id: { fields: ['active'] } }
 	},
 	create: {
 		fields: 'all',

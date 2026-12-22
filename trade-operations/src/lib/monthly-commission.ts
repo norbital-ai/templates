@@ -398,7 +398,8 @@ export const commissionRead = (period: PlainDate, limit = 500) => {
 		user_profiles: {
 			output: 'employees' as const,
 			where: { kingdee_employee_id: { is_null: false } },
-			fields: ['user_id', 'kingdee_employee_id'] as const,
+			fields: ['kingdee_employee_id'] as const,
+			user_id: { fields: ['active'] as const },
 			limit
 		},
 		sys_user: { output: 'directory' as const, fields: ['name'] as const, limit },
@@ -479,16 +480,21 @@ const markOf = (rows: readonly { readonly updated_at: string }[]): Mark => ({
 export const commissionMark = (answer: ReadAnswer<CommissionChangesRead>) =>
 	marked([answer.transactions, answer.source_payments, answer.trade_lines]);
 
-/** Who each Kingdee employee is here: one member each, and nobody while two members claim the same one. */
-const sellersOf = (
-	profiles: readonly Pick<Row<'user_profiles'>, 'user_id' | 'kingdee_employee_id'>[]
-) =>
+/**
+ * Who each Kingdee employee is here: the one member who signs in as them, or the one who did until they left. Nobody
+ * while two claim the same employee.
+ */
+const sellersOf = (profiles: ReadAnswer<CommissionRead>['user_profiles']['rows']) =>
 	new Map(
 		[...Map.groupBy(profiles, (profile) => profile.kingdee_employee_id)].flatMap(
-			([employee, [member, ...others]]) =>
-				employee !== null && member && others.length === 0
-					? [[employee, member.user_id] as const]
-					: []
+			([employee, claims]) => {
+				const members = claims.flatMap(({ user_id }) => user_id ?? []);
+				const active = members.filter((member) => member.active);
+				const [member, ...others] = active.length > 0 ? active : members;
+				return employee !== null && member && others.length === 0
+					? [[employee, member.id] as const]
+					: [];
+			}
 		)
 	);
 

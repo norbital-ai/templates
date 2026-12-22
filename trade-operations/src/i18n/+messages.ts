@@ -390,7 +390,8 @@ export default messages({
 	'models.commission_lines.fields.reason': 'Why',
 	'models.commission_lines.fields.reason.paid_late': 'Paid after 30 days',
 	'models.commission_lines.fields.reason.not_eligible': 'Outside the commission rule',
-	'models.commission_lines.fields.reason.owner_unverified': 'Salesperson not confirmed in Kingdee',
+	'models.commission_lines.fields.reason.owner_unverified':
+		'No member, or more than one, has this Kingdee employee ID',
 	'models.commission_lines.fields.reason.rule_missing': 'No commission rule',
 	'models.commission_lines.fields.reason.floor_missing': 'No minimum price',
 	'models.commission_lines.fields.reason.unit_mismatch': 'Units do not convert',

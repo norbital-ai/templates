@@ -524,6 +524,12 @@ it.live('whatever commission is counted from, a change to it reaches the open ru
 			const target = yield* s.t.at('user_profiles', profile.id);
 			yield* admin.act({ 'user_profiles.update': [{ target, set: { kingdee_employee_id } }] });
 		});
+		const twin = s.t.member(['sales'], { teams: ['sales'] });
+		const second = bindKingdeeOwner(s.t, fixtureId('sys_user', twin.id));
+		const switchedOff = Effect.gen(function* () {
+			const target = yield* s.t.at('sys_user', fixtureId('sys_user', twin.id));
+			yield* admin.act({ 'sys_user.update': [{ target, set: { active: false } }] });
+		});
 		const region = ({ id: _, ...warehouse }: typeof west, group_code: string) =>
 			businessRows(s.t, 'warehouses', [{ ...warehouse, group_code }]);
 		const both = ['draft', ['210.00', 0]];
@@ -536,6 +542,8 @@ it.live('whatever commission is counted from, a change to it reaches the open ru
 			['the region again', region(west, 'WEST'), both],
 			['whose Kingdee employee it is', employee('799'), neither],
 			['the employee again', employee('701'), both],
+			['a second login of the same employee', second, neither],
+			['that login switched off', switchedOff, both],
 			['an order voided', setKingdeeOrder(s.t, order.source_order_key ?? '', 'void'), ['draft']],
 			['the order restored', setKingdeeOrder(s.t, order.source_order_key ?? '', 'issued'), both],
 			[
