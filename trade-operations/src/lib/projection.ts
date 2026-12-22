@@ -117,6 +117,8 @@ export type Step = {
 	readonly there: BigDecimal.BigDecimal;
 	readonly wanted: BigDecimal.BigDecimal;
 };
+/** What audited documents move on a day still to come, though the stock has it already: a delivery is negative. */
+export type DatedAhead = { readonly day: PlainDate; readonly quantity: BigDecimal.BigDecimal };
 export type Projection = {
 	/** Every quantity could be read in the stock's unit, and the stock itself is known. */
 	readonly known: boolean;
@@ -131,6 +133,7 @@ export type Projection = {
 	readonly arrivals: readonly Arrival[];
 	/** Today, and each later day on which something moves: whatever is asked of a day is read from here. */
 	readonly steps: readonly Step[];
+	readonly dated_ahead: readonly DatedAhead[];
 	readonly uncounted: readonly Uncounted[];
 };
 
@@ -142,6 +145,8 @@ export type ProjectionInput = {
 	readonly lines: readonly OpenLine[];
 	/** Purchases not yet in Kingdee count too, to see what they would change. */
 	readonly includeDraftPurchases?: boolean;
+	/** It moves the days' balances and no answer: what can still ship goes by the stock now, as Kingdee's own audit does. */
+	readonly datedAhead?: readonly DatedAhead[];
 };
 
 type Placed = Pick<Delivery, 'day' | 'line'>;
@@ -321,16 +326,23 @@ export function project(input: ProjectionInput): Projection {
 		deliveries,
 		arrivals,
 		steps,
+		dated_ahead: (input.datedAhead ?? []).filter((moved) => moved.day > today),
 		uncounted
 	};
 }
 
 const leftOf = ({ there, wanted }: Step) => BigDecimal.subtract(there, wanted);
 const stepBy = ({ steps }: Projection, day: PlainDate) => steps.findLast((step) => step.day <= day);
-/** What is left at the end of a day: the goods there by then, less all that is wanted. `null` before today, or unknown. */
+/** What documents dated after a day have moved already: a day's balance is the stock now without it. */
+export const movedAfter = ({ dated_ahead }: Projection, day: PlainDate) =>
+	BigDecimal.sumAll(dated_ahead.flatMap((moved) => (moved.day > day ? [moved.quantity] : [])));
+/**
+ * What is left at the end of a day: the goods there by then, less all that is wanted, with every document counted on the
+ * day it is dated. `null` before today, or unknown.
+ */
 export const leftBy = (projection: Projection, day: PlainDate) => {
 	const step = stepBy(projection, day);
-	return step ? leftOf(step) : null;
+	return step ? BigDecimal.subtract(leftOf(step), movedAfter(projection, day)) : null;
 };
 /** The first day the product is short, and by how much at the end of it. */
 export const firstShort = ({ steps }: Projection) => {
@@ -343,7 +355,7 @@ export const toBuyBy = ({ steps }: Projection, day: PlainDate) =>
 		.filter((step) => step.day <= day)
 		.reduce((most, step) => BigDecimal.max(most, BigDecimal.negate(leftOf(step))), ZERO);
 
-/** What a past day ended with (`stock_balance_history`). */
+/** What a day ends with (`stock_balance_history`): each passed day that changed, and those around a document dated ahead. */
 export type HistoryBalanceRow = {
 	readonly region_key: string;
 	readonly on_date: PlainDate;
@@ -393,6 +405,27 @@ export const closingOn = (
 	}
 	return total;
 };
+/**
+ * What the documents dated after today have moved already, from the days recorded from today on: each region's last is
+ * the stock now, and a day before its first says what the first says. `null` where one cannot be read in the stock's unit.
+ */
+export const datedAhead = (
+	recorded: readonly HistoryBalanceRow[],
+	unit: string | null
+): readonly DatedAhead[] | null => {
+	const moved: DatedAhead[] = [];
+	for (const rows of Map.groupBy(recorded, (row) => row.region_key).values()) {
+		let before: BigDecimal.BigDecimal | null = null;
+		for (const row of rows.toSorted((a, b) => a.on_date.localeCompare(b.on_date))) {
+			const closing = toBaseQty(row.closing_on_hand, row.unit ?? unit, unit);
+			if (closing === null) return null;
+			if (before !== null && !BigDecimal.equals(before, closing))
+				moved.push({ day: row.on_date, quantity: BigDecimal.subtract(closing, before) });
+			before = closing;
+		}
+	}
+	return moved;
+};
 const plotted = (value: BigDecimal.BigDecimal) => Number(formatQty(value));
 /** The product day by day for a chart: before today what Kingdee's stock was, from today what the projection says. */
 export const supplyPoints = (
@@ -411,11 +444,15 @@ export const supplyPoints = (
 				const date = addDays(range.today, index - range.back);
 				const past = date < range.today ? closingOn(range.history, date, range) : null;
 				const step = stepBy(projection, date);
+				const early = movedAfter(projection, date);
 				return {
 					date,
-					past: date === range.today ? plotted(projection.stock) : past && plotted(past),
+					past:
+						date === range.today
+							? plotted(BigDecimal.subtract(projection.stock, early))
+							: past && plotted(past),
 					needed: step ? plotted(step.wanted) : null,
-					available: step ? plotted(step.there) : null
+					available: step ? plotted(BigDecimal.subtract(step.there, early)) : null
 				};
 			})
 		: [];

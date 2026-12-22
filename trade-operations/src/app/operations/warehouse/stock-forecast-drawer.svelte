@@ -119,6 +119,7 @@
 			stock: product.parts.stock,
 			unit,
 			lines: product.parts.lines,
+			datedAhead: product.parts.dated_ahead,
 			includeDraftPurchases
 		})
 	);

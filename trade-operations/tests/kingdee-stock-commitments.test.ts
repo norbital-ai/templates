@@ -58,3 +58,57 @@ it.effect(
 			expect(page.cursor).toMatchObject({ protocol: 'kingdee-open-stock-v4', account: ACCOUNT });
 		})
 );
+
+it.effect(
+	'an order archived here counts still while Kingdee holds it open, as one of its own',
+	() =>
+		Effect.gen(function* () {
+			const held = (fid: string, archived: boolean) => ({
+				id: `order-${fid}`,
+				kingdee: { fid },
+				warehouse: 'west',
+				direction: 'sales',
+				archived
+			});
+			const line = (fid: string) => ({
+				branch: '0',
+				fid,
+				reference: `SO-${fid}`,
+				direction: 'out',
+				item: '301',
+				unit: 'kg',
+				delivery_on: '2026-10-20',
+				quantity: '5.000'
+			});
+			const ctx = decodeCtx({
+				configuration: { branchNo: '0', baseCurrency: 'CNY', stockAvailabilityAccount: ACCOUNT },
+				query: (
+					_asked: unknown,
+					each?: (batch: readonly ReturnType<typeof held>[]) => Generator<never, void>
+				) =>
+					each
+						? Effect.gen(() => each([held('1', false), held('2', true)]))
+						: Effect.succeed({
+								sys_integration: { rows: [] },
+								orders: { rows: [], count: 2, max: null }
+							}),
+				request: () =>
+					Effect.succeed({
+						rows: [
+							{
+								fingerprint: 'A'.repeat(64),
+								oversized: false,
+								entries: JSON.stringify([line('1'), line('2')]),
+								observed_at: '2026-10-10T01:00:00.000Z'
+							}
+						]
+					})
+			});
+			const page = yield* readStockCommitments(instance, null, ctx, false);
+			// the pages count an order that is here from its own lines, and one with no order here from this list
+			expect(page.rows.flatMap(({ entries }) => entries.flatMap(({ orders }) => orders))).toEqual([
+				{ reference: 'SO-1', order_id: 'order-1', delivery_on: '2026-10-20', quantity: '5.000' },
+				{ reference: 'SO-2', order_id: null, delivery_on: '2026-10-20', quantity: '5.000' }
+			]);
+		})
+);

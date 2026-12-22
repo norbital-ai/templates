@@ -6,6 +6,7 @@ import { BigDecimal, Effect } from 'effect';
 import type { Reason } from './delivery-risks.js';
 import type { Answer, Delivery, Flag, OpenLine } from './projection.js';
 import {
+	daysAheadRead,
 	logisticsStockAvailabilityRead,
 	othersRead,
 	stockAvailabilityRead
@@ -16,7 +17,8 @@ import { displayUnit, qtyToDisplay } from './unit-display.js';
 
 /**
  * The stock read a page may make: each role reads stock through its own output, and every open line in sums
- * (`othersRead`), so the lines of orders it may not read count without being named. Both together, once both are read.
+ * (`othersRead`), so the lines of orders it may not read count without being named, and the days recorded ahead. All
+ * together, once all are read.
  */
 export const stockReadFor = (ctx: PageContext) => {
 	const read =
@@ -24,14 +26,16 @@ export const stockReadFor = (ctx: PageContext) => {
 			? ctx.query(logisticsStockAvailabilityRead)
 			: ctx.query(stockAvailabilityRead);
 	const sums = ctx.query(othersRead);
+	const ahead = ctx.query(daysAheadRead(ctx.clock('day').today));
 	return {
 		get current() {
 			const answer = read.current;
 			const others = sums.current?.order_lines;
-			return answer && others ? { answer, others } : undefined;
+			const days = ahead.current;
+			return answer && others && days ? { answer: { ...answer, ...days }, others } : undefined;
 		},
 		get error() {
-			return read.error ?? sums.error;
+			return read.error ?? sums.error ?? ahead.error;
 		}
 	};
 };

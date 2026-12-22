@@ -1,7 +1,14 @@
 import type { Id, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal, Duration } from 'effect';
 import { confirmedAt, feeds } from '../integration/kingdee/connection-status.js';
-import { firstShort, project, type OpenLine, type Projection } from './projection.js';
+import {
+	datedAhead,
+	firstShort,
+	project,
+	type DatedAhead,
+	type OpenLine,
+	type Projection
+} from './projection.js';
 import {
 	DEFAULT_STOCK_FRESH_MINUTES,
 	formatQty,
@@ -71,7 +78,20 @@ export const logisticsStockAvailabilityRead = {
 	stock_snapshots: { ...stockAvailabilityRead.stock_snapshots, output: 'logistics' }
 } as const;
 
-export type StockAvailabilityAnswer = ReadAnswer<typeof logisticsStockAvailabilityRead>;
+/**
+ * The days recorded from today on, which only a document dated ahead has (`stock-days.ts`): a page that shows the balance
+ * of a day reads them with the rest.
+ */
+export const daysAheadRead = (today: PlainDate) =>
+	({
+		stock_balance_history: {
+			where: { on_date: { gte: today } },
+			fields: ['source', 'product', 'region_key', 'on_date', 'closing_on_hand', 'unit'],
+			limit: 10_000
+		}
+	}) as const;
+export type StockAvailabilityAnswer = ReadAnswer<typeof logisticsStockAvailabilityRead> &
+	Partial<ReadAnswer<ReturnType<typeof daysAheadRead>>>;
 type Product = StockAvailabilityAnswer['products']['rows'][number];
 
 /**
@@ -115,6 +135,8 @@ export type ProductParts = {
 	/** `null` before the ledger's first stock read, without a unit, or where a lot cannot be read in it. */
 	readonly stock: ReadonlyMap<string | null, BigDecimal.BigDecimal> | null;
 	readonly lines: readonly OpenLine[];
+	/** What audited documents dated after today have moved of the stock already. */
+	readonly dated_ahead: readonly DatedAhead[];
 	readonly stock_as_of: string | null;
 	/** When its ledger's passed days were last asked for: the day before that one is known (`knownThrough`). */
 	readonly days_read_at: string | null;
@@ -314,6 +336,9 @@ export function stockParts(
 				});
 			}
 
+	const daysAhead = Map.groupBy(answer.stock_balance_history?.rows ?? [], ({ source, product }) =>
+		JSON.stringify([source, product])
+	);
 	return {
 		unplaced,
 		regionOf: regionFor,
@@ -326,8 +351,12 @@ export function stockParts(
 				)
 			);
 			const unit = units.size === 1 ? (lots[0]?.unit ?? product.unit ?? null) : null;
+			const dated_ahead = datedAhead(
+				daysAhead.get(JSON.stringify([product.source, product.id])) ?? [],
+				unit
+			);
 			const stock =
-				unit === null || !listed.has(product.source)
+				unit === null || dated_ahead === null || !listed.has(product.source)
 					? null
 					: lots.reduce<Map<string | null, BigDecimal.BigDecimal> | null>((byRegion, lot) => {
 							const quantity = toBaseQty(lot.on_hand, lot.unit ?? unit, unit);
@@ -342,6 +371,7 @@ export function stockParts(
 				unit,
 				stock,
 				lines,
+				dated_ahead: dated_ahead ?? [],
 				stock_as_of: ledger && listed.has(product.source) ? confirmedAt(ledger, feeds.stock) : null,
 				days_read_at: ledger ? confirmedAt(ledger, feeds.days) : null
 			};
@@ -400,8 +430,8 @@ export function stockProjection(
 			)
 		),
 		products: products.map((parts): ProjectedStock => {
-			const { product, unit, stock, lines, stock_as_of } = parts;
-			const projection = project({ today, stock, unit, lines });
+			const { product, unit, stock, lines, dated_ahead, stock_as_of } = parts;
+			const projection = project({ today, stock, unit, lines, datedAhead: dated_ahead });
 			const other = lines.find((line) => unit && toBaseQty('1', line.unit, unit) === null)?.unit;
 			const shown = (value: BigDecimal.BigDecimal) => (projection.known ? formatQty(value) : null);
 			return {

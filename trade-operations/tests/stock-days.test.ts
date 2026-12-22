@@ -4,8 +4,13 @@ import { expect, it as test } from '@effect/vitest';
 import { BigDecimal, Effect } from 'effect';
 import { restatedDays } from '../src/integration/kingdee/stock-days.js';
 import { knownThrough } from '../src/lib/past-orders.js';
-import { closingOn } from '../src/lib/projection.js';
-import { addDays } from '../src/lib/quantities.js';
+import { closingOn, leftBy } from '../src/lib/projection.js';
+import { addDays, formatQty } from '../src/lib/quantities.js';
+import {
+	daysAheadRead,
+	stockAvailabilityRead,
+	stockProjection
+} from '../src/lib/stock-availability.js';
 import { businessRows } from './business-source.js';
 import { workspace } from './kit.js';
 import { fixtureId } from './test-runtime.js';
@@ -48,7 +53,6 @@ test('every past day says what the books say of it, whatever was dated back, dat
 					undone: whole(0, 5) === 0 ? today + whole(0, 4) : null
 				});
 			// the link is down on some days, and on others it is read more than once
-			const days = Array.from({ length: today }, (_, index) => addDays(START, index));
 			for (let reads = whole(0, 2); reads > 0; reads -= 1) {
 				const there = documents.filter(({ undone }) => undone === null || undone > today);
 				const rows = restatedDays(
@@ -60,7 +64,8 @@ test('every past day says what the books say of it, whatever was dated back, dat
 						})),
 						written
 					},
-					days
+					START,
+					addDays(START, today)
 				);
 				for (const row of rows) {
 					expect(written.get(row.on_date)).not.toBe(row.closing_on_hand);
@@ -236,18 +241,55 @@ test.live(
 			];
 			expect(yield* history).toEqual([...corrected, ...north]);
 
-			// one dated the 12th is audited on the 11th: the stock is lower at once, and the 10th and the days before it are not
+			// one dated the 12th is audited on the 11th: the stock is lower at once, and the 11th and the days before it are not
 			t.clock.set('2026-10-10T16:05:00Z');
 			const ahead = at('72', -7, '2026-10-12');
 			entries = [at('71', 45), at('72', 3), at('73', 10), ...moved, back, ahead];
 			yield* closing;
-			expect(yield* history).toEqual([...corrected, ...north]);
+			const until = [...corrected, 'EAST 2026-10-11 55', 'EAST 2026-10-12 48'];
+			expect(yield* history).toEqual([...until, ...north]);
+
+			// a page that day: 65 on the 11th, and 58 from the 12th on, though Kingdee holds 58 already
+			yield* businessRows(
+				t,
+				'stock_snapshots',
+				(
+					[
+						['71', '45'],
+						['72', '3'],
+						['73', '10']
+					] as const
+				).map(([warehouse_code, on_hand]) => ({
+					external_code: `lot-${warehouse_code}`,
+					product_code: '501',
+					warehouse_code,
+					lot_number: 'LOT-1',
+					unit: 'kg',
+					on_hand,
+					as_of: t.clock.now()
+				}))
+			);
+			const eleventh = PlainDate.make('2026-10-11');
+			const answer = yield* admin.query({
+				...stockAvailabilityRead,
+				...daysAheadRead(eleventh)
+			});
+			const resin = stockProjection(answer, { today: eleventh }).products.find(
+				({ code }) => code === 'H-501'
+			);
+			expect(resin?.stock).toBe('58');
+			expect(
+				[eleventh, addDays(eleventh, 1), addDays(eleventh, 30)].map((day) => {
+					const left = resin && leftBy(resin.projection, day);
+					return left && formatQty(left);
+				})
+			).toEqual(['65', '58', '58']);
 
 			// the 12th has passed, and Kingdee holds just what it held: the day is read in full all the same
 			t.clock.set('2026-10-12T16:05:00Z');
 			yield* closing;
 			expect(asked.at(-1)).toEqual({ prior: '', sent: true });
-			expect(yield* east).toEqual([...corrected, 'EAST 2026-10-12 48']);
+			expect(yield* east).toEqual(until);
 
 			// the audit of the delivery of the 6th is undone, and it is deleted: the days go back to what they were
 			entries = [at('71', 50), at('72', 3), at('73', 10), ...moved, ahead];
@@ -258,8 +300,39 @@ test.live(
 				'EAST 2026-10-06 100',
 				'EAST 2026-10-08 70',
 				'EAST 2026-10-09 60',
+				'EAST 2026-10-11 60',
 				'EAST 2026-10-12 53'
 			]);
+
+			// goods of a product that is not here yet show on no day; once it comes they do, though Kingdee holds just what it held
+			const both = [...entries, { ...at('71', 20), product: '502' }];
+			entries = both;
+			yield* closing;
+			yield* closing;
+			expect(asked.at(-1)?.sent).toBe(false);
+			const of502 = Effect.gen(function* () {
+				const { products, stock_balance_history } = yield* admin.query({
+					products: { where: { external_code: { eq: '502' } }, fields: ['external_code'] },
+					stock_balance_history: { fields: ['product', 'on_date', 'closing_on_hand'] }
+				});
+				return stock_balance_history.rows
+					.filter((row) => products.rows.some(({ id }) => id === row.product))
+					.map((row) => `${row.on_date} ${Number(row.closing_on_hand)}`);
+			});
+			expect(yield* of502).toEqual([]);
+			yield* businessRows(t, 'products', [
+				{
+					...masters,
+					external_code: '502',
+					source_number: 'H-502',
+					name: 'Resin I',
+					unit: 'kg',
+					currency: 'SGD'
+				}
+			]);
+			yield* closing;
+			expect(asked.at(-1)).toEqual({ prior: '', sent: true });
+			expect(yield* of502).toEqual(['2026-07-13 20']);
 
 			// nothing is said out of a document type whose direction nobody has verified
 			const before = yield* history;

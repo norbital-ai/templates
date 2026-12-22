@@ -2,7 +2,8 @@ import { model } from '@norbital-ai/fuselage';
 
 /**
  * A product's closing stock per warehouse region, on the days it changed: between two rows the earlier one stands. It is
- * what Kingdee's books say of the day, so a document dated back changes it, for as long as Kingdee takes one.
+ * what Kingdee's books say of the day, so a document dated back changes it, for as long as Kingdee takes one. From today
+ * on there are rows only where an audited document is dated ahead (`datedAhead`).
  */
 export default model('stock_balance_history', {
 	description: 'models.stock_balance_history.description',

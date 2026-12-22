@@ -1,7 +1,8 @@
 // The delivery plan as one board: for each product, the balance each day leaves, how it changed that day, and the orders
 // of that day. Every day reads the same way, so a row adds up from left to right: what the day before left, changed by
 // what the day moved, is what the day leaves. Before today the balance and its change are Kingdee's books; from today on
-// they are the projection's, and today also sets aside what is reserved. An order with no date is on no day: the
+// they are the projection's, with every audited document on the day it is dated, and today also sets aside what is
+// reserved. An order with no date is on no day: the
 // product holds it apart, counted nowhere. The orders a reader may not read count all the same, by how many they are.
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
@@ -11,6 +12,7 @@ import {
 	BOOK_DAYS,
 	closingOn,
 	leftBy,
+	movedAfter,
 	type HistoryBalanceRow,
 	type OpenLine,
 	type Projection
@@ -226,7 +228,12 @@ export const rowDays = (
 		}
 		while (steps[step + 1] !== undefined && (steps[step + 1]?.day ?? day) <= day) step++;
 		const at = steps[step];
-		return at === undefined ? null : BigDecimal.subtract(at.there, at.wanted);
+		return at === undefined
+			? null
+			: BigDecimal.subtract(
+					BigDecimal.subtract(at.there, at.wanted),
+					movedAfter(books.projection, day)
+				);
 	};
 	let before = balance(addDays(first, -1));
 	return dates.map((day) => {
@@ -240,7 +247,8 @@ export const rowDays = (
 const over = (value: BigDecimal.BigDecimal) => BigDecimal.max(value, ZERO);
 /**
  * A day in figures that add up: the balance before it, less what goes out, plus what comes in, is the balance after.
- * Today also sets aside what is reserved, and what Kingdee moved since yesterday ended went out or came in already.
+ * Today also sets aside what is reserved, and what Kingdee moved since yesterday ended went out or came in already. What
+ * an audited document dated ahead moves goes out or comes in on its own day.
  */
 export type DayFigures =
 	| {
@@ -282,16 +290,26 @@ export const dayFigures = (books: Books, today: PlainDate, day: PlainDate): DayF
 	const coming = BigDecimal.sumAll(
 		projection.arrivals.flatMap((one) => (one.day === day ? [one.quantity] : []))
 	);
-	if (day > today) return { kind: 'ahead', before, out: due, in: coming, after };
-	// yesterday's balance, or what is in stock now where the books were not read through yesterday
-	const start = before ?? projection.stock;
-	const moved = BigDecimal.subtract(projection.stock, start);
+	const early = movedAfter(projection, day);
+	const withMoved = (moved: BigDecimal.BigDecimal) => ({
+		out: BigDecimal.sum(due, over(BigDecimal.negate(moved))),
+		in: BigDecimal.sum(coming, over(moved))
+	});
+	if (day > today)
+		return {
+			kind: 'ahead',
+			before,
+			...withMoved(BigDecimal.subtract(movedAfter(projection, addDays(day, -1)), early)),
+			after
+		};
+	// yesterday's balance, or what is in stock today where the books were not read through yesterday
+	const stock = BigDecimal.subtract(projection.stock, early);
+	const start = before ?? stock;
 	return {
 		kind: 'today',
 		before: start,
 		reserved: projection.reserved,
-		out: BigDecimal.sum(due, over(BigDecimal.negate(moved))),
-		in: BigDecimal.sum(coming, over(moved)),
+		...withMoved(BigDecimal.subtract(stock, start)),
 		after
 	};
 };

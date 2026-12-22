@@ -108,8 +108,9 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			});
 		return `${orderAgg.count ?? 0}:${orderAgg.max?.updated_at ?? ''}`;
 	});
-	type Placed = Pick<Row<'orders'>, 'id' | 'kingdee' | 'warehouse' | 'direction'>;
-	// each Kingdee order's warehouse, keyed as the snapshot names it; one held by two orders has none
+	type Placed = Pick<Row<'orders'>, 'id' | 'kingdee' | 'warehouse' | 'direction' | 'archived'>;
+	// each Kingdee order's warehouse, keyed as the snapshot names it; one held by two orders has none. Archiving only takes
+	// an order off the lists here: while Kingdee holds it open it counts still, as one of Kingdee's own
 	const placements = (orders: readonly Placed[]) => {
 		const warehouses = new Map<string, { warehouse: string | null; orderId: string | null }>();
 		for (const order of orders) {
@@ -123,7 +124,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 				key,
 				warehouses.has(key)
 					? { warehouse: null, orderId: null }
-					: { warehouse: order.warehouse, orderId: order.id }
+					: { warehouse: order.warehouse, orderId: order.archived ? null : order.id }
 			);
 		}
 		return warehouses;
@@ -135,7 +136,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			{
 				orders: {
 					where: { ledger: { eq: instance }, kingdee: { is_null: false } },
-					fields: ['kingdee', 'warehouse', 'direction'],
+					fields: ['kingdee', 'warehouse', 'direction', 'archived'],
 					limit: 1000
 				}
 			},
@@ -178,7 +179,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 				ctx.query({
 					orders: {
 						where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
-						fields: ['kingdee', 'warehouse', 'direction'],
+						fields: ['kingdee', 'warehouse', 'direction', 'archived'],
 						limit: 10_000
 					}
 				})

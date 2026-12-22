@@ -1,12 +1,14 @@
-// What was in stock at the end of each day that has passed, by Kingdee's own documents.
+// What is in stock at the end of each day, by Kingdee's own documents.
 //
-// Kingdee's books go by the date written on a document, not by the day it was audited, and one audited today may be dated
-// weeks ago. So a day that has passed can still change. Each read works every day out anew: what is in stock now, less
-// every audited document dated after that day. Whatever was added, dated back, undone or deleted since the last read is in
-// that sum, and only the days that come out different are written. `docs/0008-proof.lean`, part 4, proves that a
-// day then says what Kingdee's books say of it.
+// Kingdee's books go by the date written on a document, not by the day it was audited: one audited today may be dated
+// weeks ago, or days ahead, and the stock moves at once either way. So a day that has passed can still change, and the
+// stock now is not yet today's where a document is dated ahead. Each read works every day out anew: what is in stock now,
+// less every audited document dated after that day. Whatever was added, dated back, dated ahead, undone or deleted since
+// the last read is in that sum, and only the days that come out different are written. `docs/0008-proof.lean`, parts 4 and
+// 5, prove that a day then says what Kingdee's books say of it.
 import {
 	PlainDate,
+	sha256_hex,
 	type Id,
 	type InstanceId,
 	type Json,
@@ -65,10 +67,14 @@ const payloadSchema = Schema.fromJsonString(
 		})
 	)
 );
-/** What the last read found. It only spares a transfer: without it, or on a later day, everything is read. */
+/**
+ * What the last read found, and by which products and regions. It only spares a transfer: without it, on a later day, or
+ * once a product or a warehouse has come or moved, everything is read.
+ */
 const cursorSchema = Schema.Struct({
 	account: Schema.String,
 	day,
+	masters: Schema.String,
 	fingerprint: snapshotFingerprint
 });
 const invalid = (column: string, reason: string) => new SourceRowInvalid({ column, reason });
@@ -81,19 +87,29 @@ export const testStockDays = (ctx: DatabaseContext, account: string) =>
 type Pool = {
 	readonly now: BigDecimal.BigDecimal;
 	/** What each audited document moved, on the day it is dated; one dated ahead too. */
-	readonly moves: readonly { readonly on: string; readonly quantity: BigDecimal.BigDecimal }[];
+	readonly moves: readonly { readonly on: PlainDate; readonly quantity: BigDecimal.BigDecimal }[];
 	/** What its days say already, by day; the latest before the first day asked too. */
 	readonly written: ReadonlyMap<string, string>;
 };
 /**
- * The days of a pool that do not say yet what was in stock at their end. A day without a row says what the one before it
- * says, so one that ended the same gets none.
+ * The days of a pool that do not say yet what is in stock at their end, from `first` on. A passed day without a row says
+ * what the one before it says, so one that ended the same gets none. From today on only the days around a document dated
+ * ahead have one: its own, and the one before it, which says what is there until then (`datedAhead`).
  */
 export function restatedDays(
 	{ now, moves, written }: Pool,
-	days: readonly PlainDate[]
+	first: PlainDate,
+	today: PlainDate
 ): readonly { readonly on_date: PlainDate; readonly closing_on_hand: string }[] {
 	const later = [...moves].sort((a, b) => a.on.localeCompare(b.on));
+	const passed = Array.from({ length: PlainDate.diffDays(today, first) }, (_, index) =>
+		addDays(first, index)
+	);
+	const ahead = [
+		...moves.flatMap(({ on }) => (on > today ? [on, addDays(on, -1)] : [])),
+		...[...written.keys()].flatMap((on) => (on >= today ? [PlainDate.unsafe(on)] : []))
+	];
+	const days = [...passed, ...[...new Set(ahead)].sort()];
 	let left = now;
 	const closings = days.toReversed().map((on_date) => {
 		for (let move = later.at(-1); move && move.on > on_date; move = later.at(-1)) {
@@ -102,23 +118,24 @@ export function restatedDays(
 		}
 		return { on_date, closing_on_hand: fixedQty3(left) };
 	});
-	const [first] = days;
 	let before = [...written]
-		.filter(([on]) => first !== undefined && on < first)
+		.filter(([on]) => on < first)
 		.sort()
 		.at(-1)?.[1];
 	return closings.reverse().filter(({ on_date, closing_on_hand }) => {
-		const says = written.get(on_date) ?? before;
+		const says = written.get(on_date) ?? (on_date < today ? before : undefined);
 		before = closing_on_hand;
 		return says !== closing_on_hand;
 	});
 }
 
-/** Brings every day of the last months to what Kingdee's documents now say of it, product by product and region by region. */
+/** Brings every day of the last months, and those ahead, to what Kingdee's documents now say of it, pool by pool. */
 export const readStockDays = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
 	cursor: Json | null,
-	ctx: SyncCtx<'kingdee'>
+	ctx: SyncCtx<'kingdee'>,
+	/** Nothing was written here since the last read: the products and warehouses it read stand. */
+	unchanged: boolean
 ) {
 	if (!ctx.configuration.stockAvailabilityAccount?.trim()) return { rows: [], cursor, more: false };
 	const account = kingdeeStockAvailabilityAccount(ctx.configuration);
@@ -132,11 +149,33 @@ export const readStockDays = Effect.fnUntraced(function* (
 			'$cursor',
 			'The verified stock account changed. Review its days before resetting.'
 		);
+	const readMasters = Effect.gen(function* () {
+		const { products, warehouses } = yield* ctx.query({
+			products: {
+				where: { source: { eq: instance } },
+				fields: ['external_code'],
+				limit: 10_000
+			},
+			warehouses: {
+				where: { source: { eq: instance } },
+				fields: ['external_code', 'group_code'],
+				limit: 10_000
+			}
+		});
+		return {
+			productByCode: new Map(products.rows.map((row) => [row.external_code, row.id])),
+			regionByCode: new Map(warehouses.rows.map((row) => [row.external_code, regionKeyOf(row)]))
+		};
+	});
+	const known = unchanged && prior ? null : yield* readMasters;
+	const masters = known
+		? sha256_hex(JSON.stringify([[...known.productByCode].sort(), [...known.regionByCode].sort()]))
+		: (prior?.masters ?? '');
 	const current = yield* readChangedSnapshot(
 		ctx,
 		stockDays,
 		account,
-		prior?.day === ctx.today ? prior.fingerprint : ''
+		prior?.day === ctx.today && prior.masters === masters ? prior.fingerprint : ''
 	);
 	const payload = current.entries;
 	if (payload === null) return { rows: [], cursor, more: false };
@@ -151,21 +190,8 @@ export const readStockDays = Effect.fnUntraced(function* (
 		);
 
 	const first = addDays(ctx.today, -BOOK_DAYS);
-	const {
-		products,
-		warehouses,
-		stock_balance_history: latest
-	} = yield* ctx.query({
-		products: {
-			where: { source: { eq: instance } },
-			fields: ['external_code'],
-			limit: 10_000
-		},
-		warehouses: {
-			where: { source: { eq: instance } },
-			fields: ['external_code', 'group_code'],
-			limit: 10_000
-		},
+	const { productByCode, regionByCode } = known ?? (yield* readMasters);
+	const { stock_balance_history: latest } = yield* ctx.query({
 		stock_balance_history: {
 			where: { source: { eq: instance }, on_date: { lt: first } },
 			aggregate: { by: ['product', 'region_key'], max: ['on_date'] },
@@ -183,15 +209,13 @@ export const readStockDays = Effect.fnUntraced(function* (
 			limit: 10_000
 		}
 	});
-	const productByCode = new Map(products.rows.map((row) => [row.external_code, row.id]));
-	const regionByCode = new Map(warehouses.rows.map((row) => [row.external_code, regionKeyOf(row)]));
 	type Kept = {
 		readonly product: Id<'products'>;
 		readonly region_key: string;
 		unit: string | null;
 		now: BigDecimal.BigDecimal;
-		readonly moves: { readonly on: string; readonly quantity: BigDecimal.BigDecimal }[];
-		readonly written: Map<string, string>;
+		readonly moves: { readonly on: PlainDate; readonly quantity: BigDecimal.BigDecimal }[];
+		readonly stored: (typeof stored.rows)[number][];
 	};
 	const pools = new Map<string, Kept>();
 	const poolOf = (product: Id<'products'>, region_key: string) => {
@@ -202,7 +226,7 @@ export const readStockDays = Effect.fnUntraced(function* (
 			unit: null,
 			now: ZERO,
 			moves: [],
-			written: new Map()
+			stored: []
 		};
 		pools.set(key, pool);
 		return pool;
@@ -210,10 +234,10 @@ export const readStockDays = Effect.fnUntraced(function* (
 	for (const row of stored.rows) {
 		const pool = poolOf(row.product, row.region_key);
 		pool.unit = row.unit;
-		pool.written.set(row.on_date, row.closing_on_hand);
+		pool.stored.push(row);
 	}
 	for (const entry of entries) {
-		// a product or warehouse the masters have not brought yet has no row to show
+		// a product or warehouse the masters have not brought yet has no row to show; once it comes, all is read again
 		const product = productByCode.get(entry.product_code);
 		const region = regionByCode.get(entry.warehouse_code);
 		if (!product || !region) continue;
@@ -221,23 +245,26 @@ export const readStockDays = Effect.fnUntraced(function* (
 		const quantity = BigDecimal.fromStringUnsafe(entry.quantity);
 		pool.unit = entry.unit?.trim() || pool.unit;
 		if (entry.moved_on === undefined) pool.now = BigDecimal.sum(pool.now, quantity);
-		else pool.moves.push({ on: entry.moved_on, quantity });
+		else pool.moves.push({ on: PlainDate.unsafe(entry.moved_on), quantity });
 	}
-	const days = Array.from({ length: BOOK_DAYS }, (_, index) => addDays(first, index));
-	const rows = [...pools.values()].flatMap((pool) =>
-		restatedDays(pool, days).map((closed) => ({
+	const rows = [...pools.values()].flatMap((pool) => {
+		// a day written in another unit says nothing in this one
+		const written = new Map(
+			pool.stored.map((row) => [row.on_date, row.unit === pool.unit ? row.closing_on_hand : ''])
+		);
+		return restatedDays({ ...pool, written }, first, ctx.today).map((closed) => ({
 			$id: JSON.stringify([pool.product, pool.region_key, closed.on_date]),
 			product: pool.product,
 			region_key: pool.region_key,
 			...closed,
 			unit: pool.unit
-		}))
-	);
+		}));
+	});
 	// what does not fit is found again at the next page: what is written by then is right, and the rest comes out the same
 	const more = rows.length > PAGE_ROWS;
 	return {
 		rows: rows.slice(0, PAGE_ROWS),
-		cursor: more ? cursor : { account, day: ctx.today, fingerprint: current.fingerprint },
+		cursor: more ? cursor : { account, day: ctx.today, masters, fingerprint: current.fingerprint },
 		more
 	};
 });
