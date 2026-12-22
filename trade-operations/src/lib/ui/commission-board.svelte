@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Commission: the month as it stands, the runs that pay it, and the exceptions agreed to; a salesperson sees what
 	// they were paid. One table at a time, picked and scoped on its title's line.
-	import { PlainDate, type Row } from '@norbital-ai/fuselage';
+	import { id_of, PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
@@ -19,7 +19,7 @@
 		type Kind
 	} from '@norbital-ai/ui';
 	import { Bound, Inline } from '@norbital-ai/ui/layout';
-	import { Option, Schema } from 'effect';
+	import { Schema } from 'effect';
 	import { tick } from 'svelte';
 	import { commissionReport } from '../commission-report.svelte.js';
 	import { PAID_WITHIN_DAYS, type CommissionRow } from '../monthly-commission.js';
@@ -49,10 +49,7 @@
 	type RunRow = Pick<Row<'commission_runs'>, 'status'> & {
 		readonly statements?: Parameters<typeof payTotals>[1];
 	};
-	/** The run a statement comes with. */
-	const decodeRun = Schema.decodeUnknownOption(
-		Schema.Struct({ period: Schema.String, kind: Schema.Literals(['monthly', 'off_cycle']) })
-	);
+	const isRun = Schema.is(id_of('commission_runs'));
 	const day = ctx.clock('day');
 	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
 	/** Whoever answers for commission reads the exceptions to it; a salesperson only what they were paid. */
@@ -106,6 +103,24 @@
 				})
 			: null
 	);
+	/** The runs of the statements listed, for the month each paid. */
+	let paidIn = $state.raw<readonly Id<'commission_runs'>[]>([]);
+	const paidRunsRead = $derived(
+		paidIn.length > 0
+			? ctx.query({
+					commission_runs: {
+						where: { id: { in: paidIn } },
+						fields: ['kind', 'period'],
+						limit: paidIn.length
+					}
+				})
+			: null
+	);
+	const paidRuns = $derived(
+		new Map<unknown, Pick<Row<'commission_runs'>, 'kind' | 'period'>>(
+			paidRunsRead?.current?.commission_runs.rows.map((run) => [run.id, run])
+		)
+	);
 	/** What a run would pay next. */
 	type Next =
 		| { readonly state: 'unknown' }
@@ -153,7 +168,7 @@
 	</span>
 {/snippet}
 {#snippet monthCell({ value }: { value: unknown })}
-	{@const run = Option.getOrNull(decodeRun(value))}
+	{@const run = paidRuns.get(value)}
 	{#if run}
 		<Inline as="span" gap="xs">
 			{nameOf(run.period)}
@@ -271,7 +286,7 @@
 			include={{ statements: { fields: ['currency', 'amount'] } }}
 			columns={[
 				{ field: 'period', cell: periodCell },
-				'kind',
+				{ field: 'kind', width: 160 },
 				'status',
 				{
 					field: 'statements',
@@ -308,7 +323,9 @@
 			of="commission_statements"
 			key="commission_paid"
 			order_by={[{ created_at: 'desc' }]}
-			include={{ run: { fields: ['period', 'kind'] } }}
+			on_rows={(rows: readonly { readonly run?: unknown }[]) => {
+				paidIn = [...new Set(rows.map(({ run }) => run).filter(isRun))];
+			}}
 			columns={[
 				{ field: 'run', label: ctx.t('component.price_book_month'), cell: monthCell },
 				'invoices',

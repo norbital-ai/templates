@@ -331,12 +331,12 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 	);
 });
 
-it('a date typed at a new order’s head moves its only batch, and none of several', () => {
-	const today = { id: 'first', estimated_delivery_date: PlainDate.make('2026-10-15') };
-	const later = { id: 'second', estimated_delivery_date: PlainDate.make('2026-10-22') };
+it('a date typed at an order’s head moves its only batch, and none of several', () => {
+	const today = { id: 'first', date: PlainDate.make('2026-10-15') };
+	const later = { id: 'second', date: PlainDate.make('2026-10-22') };
 	const typed = PlainDate.make('2026-11-02');
 	expect(batchMovedTo(typed, [today])).toBe(today);
-	expect(batchMovedTo(today.estimated_delivery_date, [today])).toBeNull();
+	expect(batchMovedTo(today.date, [today])).toBeNull();
 	expect(batchMovedTo(typed, [today, later])).toBeNull();
 	expect(batchMovedTo(typed, [])).toBeNull();
 });

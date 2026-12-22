@@ -21,16 +21,13 @@ export const orderDeliveries = (order: Id<'orders'>) =>
 		}
 	}) as const;
 
-/**
- * The batch a date typed at a new order's head moves: its only one, as saving moves a stored order's. Several batches
- * keep their own dates.
- */
-export const batchMovedTo = <B extends { readonly estimated_delivery_date: PlainDate }>(
+/** The batch a date typed at an order's head moves: its only one, as saving does. Several batches keep their own dates. */
+export const batchMovedTo = <B extends { readonly date: PlainDate }>(
 	date: PlainDate,
 	batches: readonly B[]
 ): B | null => {
 	const [only] = batches;
-	return only && batches.length === 1 && only.estimated_delivery_date !== date ? only : null;
+	return only && batches.length === 1 && only.date !== date ? only : null;
 };
 
 /** Delivered quantity per order line and unit, keyed `<line id>/<unit>`. */

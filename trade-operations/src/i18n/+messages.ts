@@ -213,7 +213,7 @@ export default messages({
 	'component.contract_pending': 'Kingdee draft',
 	'component.kingdee_version': 'Kingdee version',
 	'component.kingdee_status_closed': 'Closed',
-	'models.orders.fields.archived': 'Order status',
+	'models.orders.fields.archived': 'Archived',
 	'component.confirmation_confirmed': 'Audited in Kingdee',
 	'component.confirmation_error': 'Confirmation unresolved',
 	'component.kingdee_waiting':

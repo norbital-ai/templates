@@ -496,30 +496,39 @@
 		}
 	);
 
-	// Keep latest batch date reported upward for `<Form derive={{ estimated_delivery_date }}>` and edit hint.
-	const latestBatchDate = $derived.by<PlainDate | null>(() => {
-		const dates =
-			mode === 'create'
-				? draftGroups.map((g) => g.estimated_delivery_date)
-				: savedGroups.map(dateOf);
-		if (dates.length === 0) return null;
-		return [...dates].sort().at(-1) ?? null;
-	});
+	const shownGroups = $derived(savedGroups.filter((g) => !removedGroups.includes(g.id)));
+	/** Every batch on screen, stored ones first, as a line may be moved between them. */
+	const batches = $derived([
+		...shownGroups.map((g) => ({ id: g.id, date: dateOf(g) })),
+		...draftGroups.map((g) => ({ id: g.id, date: g.estimated_delivery_date }))
+	]);
+	// the head's date follows the latest batch's
+	const latestBatchDate = $derived(
+		batches
+			.map(({ date }) => date)
+			.toSorted()
+			.at(-1) ?? null
+	);
 	watch(
 		() => latestBatchDate,
 		(date) => on_latest_date(date)
 	);
-	/** The date a person typed at a new order's head; `null` while the head follows the batches. */
-	const typedDate = $derived(
-		mode === 'create' && form.derive_state('estimated_delivery_date').status === 'overridden'
-			? (PlainDateCodec.parse(text(form.get('estimated_delivery_date'))) ?? null)
-			: null
+	const headDate = $derived(
+		PlainDateCodec.parse(text(form.get('estimated_delivery_date'))) ?? null
 	);
+	// a date typed at the head moves the only batch on screen, so what is shown before Save is what Save will do
 	watch(
-		() => typedDate,
-		(date) => {
-			const moved = date === null ? null : batchMovedTo(date, draftGroups);
-			if (date === null || moved === null) return;
+		() => headDate,
+		(date, before) => {
+			if (
+				date === null ||
+				form.derive_state('estimated_delivery_date').status !== 'overridden' ||
+				// a stored order may open with a head that never followed its batch: only typing moves it
+				(mode !== 'create' && before === undefined)
+			)
+				return;
+			const moved = batchMovedTo(date, batches);
+			if (moved === null) return;
 			setBatchDate(moved.id, date);
 			// the head and the only batch are one date again, so the head goes on following it
 			on_latest_date(date);
@@ -628,14 +637,9 @@
 	);
 
 	// ── What the batch controls change: only what is typed here ──
-	const shownGroups = $derived(savedGroups.filter((g) => !removedGroups.includes(g.id)));
-	const takenDates = $derived([
-		...shownGroups.map((g) => ({ id: g.id, date: dateOf(g) })),
-		...draftGroups.map((g) => ({ id: g.id, date: g.estimated_delivery_date }))
-	]);
 	const nextFreeDate = (): PlainDate => {
-		const taken = new Set<string>(takenDates.map((entry) => entry.date));
-		const last = [...takenDates.map((entry) => entry.date)].sort().at(-1);
+		const taken = new Set<string>(batches.map((entry) => entry.date));
+		const last = [...batches.map((entry) => entry.date)].sort().at(-1);
 		let candidate = last && last >= day.today ? addDays(last, 7) : day.today;
 		while (taken.has(candidate)) candidate = addDays(candidate, 1);
 		return candidate;
@@ -665,7 +669,7 @@
 	function setBatchDate(groupId: Id<'order_groups'>, nextRaw: Value) {
 		const next = typeof nextRaw === 'string' ? PlainDateCodec.parse(nextRaw) : undefined;
 		if (!next) return;
-		if (takenDates.some((entry) => entry.id !== groupId && entry.date === next)) {
+		if (batches.some((entry) => entry.id !== groupId && entry.date === next)) {
 			duplicateDateError = ctx.t('orders.groups.duplicate_date');
 			return;
 		}
@@ -715,11 +719,6 @@
 	const ungroupedSavedLines = $derived(
 		mode === 'create' ? [] : savedLines.filter((l) => groupOf(l) === null && !isRemoved(l))
 	);
-	/** Every batch on screen, stored ones first, as a line may be moved between them. */
-	const batches = $derived([
-		...shownGroups.map((g) => ({ id: g.id, date: dateOf(g) })),
-		...draftGroups.map((g) => ({ id: g.id, date: g.estimated_delivery_date }))
-	]);
 	const typing = $derived(editing || mode === 'create');
 	/** Lines may be typed into a batch: every column of such a line is an editor. */
 	const adding = $derived(
@@ -810,13 +809,13 @@
 									{
 										key: 'floor',
 										label: ctx.t('component.pricing_floor_check'),
-										width: 200,
+										width: 248,
 										cell: floorCell
 									},
 									{
 										key: 'delta',
 										label: ctx.t('component.floor_delta'),
-										width: 120,
+										width: 148,
 										align: 'end' as const,
 										cell: deltaCell
 									}

@@ -124,7 +124,7 @@ export default messages({
 	'component.contract_pending': '金蝶草稿',
 	'component.kingdee_version': '金蝶版本',
 	'component.kingdee_status_closed': '已关闭',
-	'models.orders.fields.archived': '订单状态',
+	'models.orders.fields.archived': '已归档',
 	'component.confirmation_confirmed': '金蝶已审核',
 	'component.confirmation_error': '确认结果待核对',
 	'component.kingdee_waiting': '正在等待金蝶确认。核对前请保留此订单。',

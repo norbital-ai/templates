@@ -23,8 +23,8 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { orderFloorsRead } from '../../../lib/commercial.js';
 	import { buildBrandLogisticsMap, resolveOrderLogisticsHandlers } from '../../../lib/logistics.js';
+	import { orderFloors } from '../../../lib/order-floors.svelte.js';
 
 	let {
 		ctx,
@@ -160,46 +160,16 @@
 		const value = form.get('ordered_on');
 		return (typeof value === 'string' ? PlainDate.parse(value) : undefined) ?? day.today;
 	});
-	const bookRead = $derived(
-		sales
-			? ctx.query({
-					warehouses: {
-						where: { id: { in: warehouse ? [warehouse] : [] } },
-						fields: ['group_code'],
-						limit: 1
-					}
-				})
-			: null
-	);
-	const groupCode = $derived(bookRead?.current?.warehouses.rows[0]?.group_code ?? null);
 	const products = $derived(storedRead === null || storedRead.current ? orderedProductIds : null);
-	const scope = $derived(
-		groupCode !== null && currency !== null && products?.length
-			? { currency, group_code: groupCode, on: orderedOn, products }
-			: null
+	const priceBook = orderFloors(ctx, () =>
+		sales ? { warehouse, currency, on: orderedOn, products } : null
 	);
-	// fuselage-check:allow page-read-waterfall -- the floors are of the warehouse's region and the lines' products, which only those reads name
-	const rowsRead = $derived(scope ? ctx.query(orderFloorsRead(scope)) : null);
-	const floors = $derived.by((): FloorBook | null => {
-		if (!bookRead?.current || products === null) return null;
-		const priced = rowsRead?.current?.products.rows ?? [];
-		return {
-			groups: groupCode === null ? [] : [groupCode],
-			products: priced.map((product) => product.id),
-			floors: priced.flatMap((product) => product.pricing_floors)
-		};
-	});
 	const failure = $derived(
-		productsRead?.error ??
-			brandLogisticsRead?.error ??
-			bookRead?.error ??
-			storedRead?.error ??
-			rowsRead?.error ??
-			null
+		productsRead?.error ?? brandLogisticsRead?.error ?? storedRead?.error ?? priceBook.error
 	);
 	const book = $derived<LineBook>({
-		group_code: groupCode,
-		floors,
+		group_code: priceBook.group_code,
+		floors: priceBook.book,
 		units,
 		error: failure
 	});

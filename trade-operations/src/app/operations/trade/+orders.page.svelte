@@ -17,7 +17,7 @@
 		Tabs,
 		type Row
 	} from '@norbital-ai/ui';
-	import { PersistedState, watch } from '@norbital-ai/ui/behaviors';
+	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Inline, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import {
@@ -36,7 +36,6 @@
 		orderMapping,
 		orderSetupMessage
 	} from '../../../integration/kingdee/configuration.js';
-	import type { FloorBook } from '../../../lib/commercial.js';
 	import { linkDrafts } from './link-orders.js';
 	import { Period, periodRange } from '../../../lib/period.js';
 	import { orderTotals, orderTotalsRead } from '../../../lib/order-totals.js';
@@ -46,11 +45,7 @@
 	import PeriodPicker from '../../../lib/ui/period-picker.svelte';
 	import ReportScope from '../../../lib/ui/report-scope.svelte';
 	import OrderTotals from '../../../lib/ui/order-totals.svelte';
-	import OrderLinesSubtable, {
-		inlineGroupCodeOf,
-		inlineLinesOf,
-		isLateOrder
-	} from './order-lines-subtable.svelte';
+	import OrderLinesSubtable, { inlineLinesOf, isLateOrder } from './order-lines-subtable.svelte';
 
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const canCreate = (direction: 'sales' | 'purchasing') =>
@@ -104,7 +99,6 @@
 		'line_closed'
 	];
 	const orderInclude = $derived({
-		...(commercial ? { warehouse: { fields: ['name', 'group_code'] } } : {}),
 		lines: {
 			fields: commercial
 				? [
@@ -160,54 +154,6 @@
 			: null
 	);
 	const totals = $derived(totalsRead?.current ? orderTotals(totalsRead.current, ctx.locale) : null);
-	let salesPageRows = $state.raw<readonly Row[]>([]);
-	const salesProductIds = $derived(
-		commercial && ctx.catalog?.pricing_floors
-			? [
-					...new Set(salesPageRows.flatMap((row) => inlineLinesOf(row).map((line) => line.product)))
-				].sort()
-			: []
-	);
-	const salesGroupCodes = $derived(
-		commercial && ctx.catalog?.pricing_floors
-			? [
-					...new Set(
-						salesPageRows.flatMap((row) => {
-							const code = inlineGroupCodeOf(row);
-							return code ? [code] : [];
-						})
-					)
-				].sort()
-			: []
-	);
-	const pageFloorsRead = $derived(
-		salesProductIds.length > 0 && salesGroupCodes.length > 0
-			? ctx.query({
-					pricing_floors: {
-						where: {
-							product: { in: salesProductIds },
-							group_code: { in: salesGroupCodes }
-						},
-						fields: ['product', 'group_code', 'currency', 'unit', 'effective_on', 'floor_net'],
-						order_by: [{ effective_on: 'desc' }, { id: 'desc' }],
-						// fuselage-check:allow page-read-limit -- every floor of the page's products in their regions: the one in force on each order's date comes from all of them
-						limit: 1000
-					}
-				})
-			: null
-	);
-	const answeredFloors = $derived.by((): FloorBook | null => {
-		const floors = pageFloorsRead?.current?.pricing_floors.rows;
-		return floors ? { groups: salesGroupCodes, products: salesProductIds, floors } : null;
-	});
-	let settledFloors = $state.raw<FloorBook | null>(null);
-	watch(
-		() => answeredFloors,
-		(next) => {
-			if (next !== null) settledFloors = next;
-		}
-	);
-	const pageFloors = $derived(answeredFloors ?? settledFloors);
 	const canSync = $derived(
 		Boolean(ctx.catalog?.orders?.update && ctx.catalog?.orders?.fields?.total)
 	);
@@ -400,7 +346,7 @@
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	{#snippet orderLinesDetail(row: Row)}
-		<OrderLinesSubtable {ctx} order={row} {direction} {commercial} floors={pageFloors} />
+		<OrderLinesSubtable {ctx} order={row} {direction} {commercial} />
 	{/snippet}
 	<Table
 		{ctx}
@@ -414,13 +360,6 @@
 		}}
 		order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
 		include={orderInclude}
-		{...direction === 'sales'
-			? {
-					on_rows: (rows: readonly Row[]) => {
-						salesPageRows = rows;
-					}
-				}
-			: {}}
 		row_detail={orderLinesDetail}
 		has_row_detail={(row) => inlineLinesOf(row).length > 0}
 		collapsible_detail

@@ -150,6 +150,8 @@ product · group_code · currency · effective_on
   pricing floor for the signing date (`evaluateSalesLineFloor` in `src/lib/commercial.ts`), displaying directional
   delta indicators (green up-chevron when at/above floor, red down-chevron when below floor) alongside
   the effective minimum price and floor date, plus per-line delivery fulfillment (`delivered / agreed` from issued Kingdee deliveries).
+  The orders list and the order form read an order's floors the same way (`src/lib/order-floors.svelte.ts`): the newest
+  row of each of its products on or before its date, however long ago.
 - The floor is a commercial warning/gate; cost-based margin warnings are separate.
 
 ### Commission

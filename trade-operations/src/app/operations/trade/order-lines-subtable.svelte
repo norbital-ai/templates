@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import { id_of } from '@norbital-ai/fuselage';
+	import { id_of, PlainDate } from '@norbital-ai/fuselage';
 	import { BigDecimal, Option, Schema } from 'effect';
 	import LineLink from '../../../lib/ui/line-link.svelte';
 	import { computeOpenQty } from '../../../lib/quantities.js';
@@ -31,9 +31,6 @@
 	});
 	type InlineLine = Schema.Schema.Type<typeof InlineOrderLine>;
 	const InlineOrderLines = Schema.Array(InlineOrderLine);
-	const InlineWarehouse = Schema.Struct({
-		group_code: Schema.optional(Schema.NullOr(Schema.String))
-	});
 	const InlineDelivery = Schema.Struct({
 		items: Schema.optional(
 			Schema.NullOr(
@@ -51,7 +48,6 @@
 	const InlineDeliveries = Schema.Array(InlineDelivery);
 
 	const decodeLines = Schema.decodeUnknownOption(InlineOrderLines);
-	const decodeWarehouse = Schema.decodeUnknownOption(InlineWarehouse);
 	const decodeDeliveries = Schema.decodeUnknownOption(InlineDeliveries);
 
 	export const inlineLinesOf = (row: { readonly [key: string]: unknown }): readonly InlineLine[] =>
@@ -72,12 +68,6 @@
 					})
 				)
 		);
-
-	export const inlineGroupCodeOf = (row: { readonly [key: string]: unknown }): string | null =>
-		Option.match(decodeWarehouse(row['warehouse']), {
-			onNone: () => null,
-			onSome: (w) => (w.group_code && w.group_code.trim() !== '' ? w.group_code : null)
-		});
 </script>
 
 <script lang="ts">
@@ -90,9 +80,11 @@
 		type NestedTableColumn,
 		type Row
 	} from '@norbital-ai/ui';
-	import { evaluateSalesLineFloor, floorsFor, type FloorBook } from '../../../lib/commercial.js';
+	import { evaluateSalesLineFloor, floorsFor } from '../../../lib/commercial.js';
+	import { orderFloors } from '../../../lib/order-floors.svelte.js';
 	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
 	import { deliveredByLine, fulfillmentLine } from '../../../data/model/orders/order-delivery.js';
+	import { isCurrency } from '../../../data/model/orders/order-line-book.svelte';
 	import {
 		displayUnit,
 		isKgUnit,
@@ -101,6 +93,7 @@
 	} from '../../../lib/unit-display.js';
 
 	const isOrderId = Schema.is(id_of('orders'));
+	const isWarehouseId = Schema.is(id_of('warehouses'));
 	const KingdeeEnded = Schema.Struct({
 		status: Schema.optional(Schema.String),
 		closed: Schema.optional(Schema.Boolean)
@@ -111,20 +104,16 @@
 		ctx,
 		order,
 		direction,
-		commercial,
-		floors
+		commercial
 	}: {
 		ctx: PageContext;
 		order: Row;
 		direction: 'sales' | 'purchasing';
 		commercial: boolean;
-		/** The page's floors as last read; `null` before the first answer. */
-		floors: FloorBook | null;
 	} = $props();
 
 	const orderId = $derived(isOrderId(order['id']) ? order['id'] : null);
 	const lines = $derived(inlineLinesOf(order));
-	const groupCode = $derived(inlineGroupCodeOf(order));
 	const delivered = $derived(
 		deliveredByLine(
 			Option.getOrElse(decodeDeliveries(order['transactions']), () => []).map((tx) => ({
@@ -147,14 +136,21 @@
 	);
 	const day = ctx.clock('day');
 	const orderedOn = $derived(
-		typeof order['ordered_on'] === 'string' && order['ordered_on'].trim() !== ''
-			? order['ordered_on']
-			: day.today
+		(typeof order['ordered_on'] === 'string' ? PlainDate.parse(order['ordered_on']) : undefined) ??
+			day.today
 	);
-	const orderCurrency = $derived(
-		typeof order['currency'] === 'string' && order['currency'] !== '' ? order['currency'] : null
-	);
+	const orderCurrency = $derived(isCurrency(order['currency']) ? order['currency'] : null);
 	const taxInclusive = $derived(Boolean(order['tax_inclusive']));
+	const priceBook = orderFloors(ctx, () =>
+		showFloors
+			? {
+					warehouse: isWarehouseId(order['warehouse']) ? order['warehouse'] : null,
+					currency: orderCurrency,
+					on: orderedOn,
+					products: lines.map((line) => line.product)
+				}
+			: null
+	);
 
 	const formatDisplayQty = (stored: string | null | undefined, unit: string | null): string => {
 		const shown = qtyToDisplay(stored, unit);
@@ -188,9 +184,11 @@
 	const floorCheckFor = (line: InlineLine) => {
 		if (!showFloors) return null;
 		const currency = orderCurrency ?? line.currency ?? null;
+		const { book, group_code: groupCode } = priceBook;
+		if (!book) return null;
 		if (!groupCode) return { status: 'no_warehouse' as const };
 		if (!currency) return { status: 'no_currency' as const };
-		const known = floorsFor(floors, groupCode, line.product);
+		const known = floorsFor(book, groupCode, line.product);
 		if (!known) return null;
 		const evaluation = evaluateSalesLineFloor({
 			order: {
@@ -291,7 +289,7 @@
 								{
 									key: 'floor_delta',
 									label: ctx.t('component.floor_delta'),
-									width: 110,
+									width: 140,
 									align: 'end' as const,
 									cell: floorDeltaCell
 								}
@@ -390,13 +388,11 @@
 			{ctx.t('component.floor_status_missing')}
 		</span>
 	{:else if floor.displayFloorNet !== null}
-		{@const floorText = `${floor.currency} ${format(
-			{ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 },
-			floor.displayFloorNet,
-			{ locale: ctx.locale }
-		)}/${floor.displayFloorUnit}${floor.effectiveOn ? ` · ${floor.effectiveOn}` : ''}`}
-		<span class="text-muted-foreground font-mono tabular-nums" title={floorText}>
-			{floorText}
+		<span class="text-muted-foreground font-mono tabular-nums" title={floor.effectiveOn}>
+			{floor.currency}
+			{format({ kind: 'decimal', scale: isKgUnit(floor.rowUnit) ? 2 : 4 }, floor.displayFloorNet, {
+				locale: ctx.locale
+			})}/{floor.displayFloorUnit}
 		</span>
 	{:else}
 		<span class="text-muted-foreground">—</span>

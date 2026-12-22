@@ -19,7 +19,18 @@
 	import { payTotals } from '../../../lib/commission-pay.js';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 
-	const FIGURES = ['earned', 'adjustments', 'amount'] as const;
+	/** How a run comes to what it pays, in the order it is added up. */
+	const FIGURES = [
+		'earned',
+		'adjustments',
+		'carried_in',
+		'amount',
+		'carried_out',
+		'to_recover'
+	] as const;
+	type Figure = (typeof FIGURES)[number];
+	/** Said even at nothing; the rest only where there is some. */
+	const ALWAYS: ReadonlyArray<Figure> = ['earned', 'adjustments', 'amount'];
 
 	let { view, ctx }: { view: RecordView<'commission_runs'>; ctx: PageContext } = $props();
 
@@ -35,7 +46,7 @@
 			: ctx.query({
 					commission_statements: {
 						where: { run: { eq: run.id } },
-						aggregate: { by: ['currency'], sum: ['earned', 'adjustments', 'amount', 'unresolved'] }
+						aggregate: { by: ['currency'], sum: [...FIGURES, 'unresolved'] }
 					}
 				})
 	);
@@ -44,16 +55,21 @@
 			currency: key.currency,
 			earned: sum?.earned ?? '0',
 			adjustments: sum?.adjustments ?? '0',
+			carried_in: sum?.carried_in ?? '0',
 			amount: sum?.amount ?? '0',
+			carried_out: sum?.carried_out ?? '0',
+			to_recover: sum?.to_recover ?? '0',
 			unresolved: Number(sum?.unresolved ?? 0)
 		}))
 	);
-	const said = (name: (typeof FIGURES)[number]) =>
-		ctx.t(`models.commission_statements.fields.${name}`);
+	const said = (name: Figure) => ctx.t(`models.commission_statements.fields.${name}`);
+	const shown = $derived(
+		FIGURES.filter((name) => ALWAYS.includes(name) || totals.some((row) => Number(row[name]) !== 0))
+	);
 	const figures = $derived(
 		totals.map((row) => ({
 			key: row.currency,
-			figures: FIGURES.map((name) => ({
+			figures: shown.map((name) => ({
 				label: said(name),
 				value: format({ kind: 'money' }, row[name], { locale: ctx.locale, currency: row.currency })
 			}))
@@ -137,7 +153,7 @@
 				</Section>
 			</Form>
 			{#if paid !== null}
-				<ReportTotals rows={paid.current ? figures : null} labels={FIGURES.map(said)} />
+				<ReportTotals rows={paid.current ? figures : null} labels={shown.map(said)} />
 			{/if}
 			<Table
 				{ctx}
