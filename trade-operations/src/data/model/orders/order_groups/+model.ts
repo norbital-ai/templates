@@ -5,13 +5,11 @@ import { kingdeeEnded } from '../../../../lib/order-state.js';
 export default model('order_groups', {
 	description: 'models.order_groups.description',
 	record_label:
-		"(record.label != null ? record.label : 'B' + string(record.sequence)) + ' (' + string(record.estimated_delivery_date) + ')'",
+		"'B' + string(record.sequence) + ' (' + string(record.estimated_delivery_date) + ')'",
 	fields: {
 		order: { kind: 'ref', to: 'orders', inverse: 'groups', owned: true },
 		sequence: { kind: 'int', min: 1, default: 1 },
-		label: { kind: 'text', optional: true },
 		estimated_delivery_date: { kind: 'date' },
-		notes: { kind: 'text', optional: true },
 		// What the Kingdee sync knows the batch by (`groupKey`), whatever date it moves to. Without one, it is its date.
 		source_key: { kind: 'text', optional: true, hidden: true }
 	},
@@ -35,7 +33,7 @@ export default model('order_groups', {
 			lines: { fields: ['source_entry_id'] }
 		},
 		schedule: {
-			fields: ['order', 'sequence', 'label', 'estimated_delivery_date'],
+			fields: ['order', 'sequence', 'estimated_delivery_date'],
 			order: {
 				fields: [
 					'number',
@@ -65,7 +63,7 @@ export default model('order_groups', {
 	},
 	create: {
 		// `source_key` is the Kingdee read's to give; a batch made here gets its own below
-		fields: ['order', 'sequence', 'label', 'estimated_delivery_date', 'notes', 'source_key'],
+		fields: ['order', 'sequence', 'estimated_delivery_date', 'source_key'],
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
@@ -96,7 +94,7 @@ export default model('order_groups', {
 		}
 	},
 	update: {
-		fields: ['sequence', 'label', 'estimated_delivery_date', 'notes'],
+		fields: ['sequence', 'estimated_delivery_date'],
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)

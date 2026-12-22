@@ -15,7 +15,7 @@ export default model('account_entries', {
 		reference: { kind: 'text' },
 		dated_on: { kind: 'date' },
 		due_on: { kind: 'date', optional: true },
-		settlement: { kind: 'text', optional: true },
+		settlement: { kind: 'ref', to: 'settlements', optional: true },
 		delivered_on: { kind: 'date', optional: true },
 		// the salesperson or buyer Kingdee has on it, by name: who to ask where no one order says
 		staff_name: { kind: 'text', optional: true },
@@ -58,6 +58,7 @@ export default model('account_entries', {
 			fields: 'all',
 			source: { fields: ['name'] },
 			party: { fields: ['name', 'related_party'] },
+			settlement: { fields: ['name'] },
 			// the trade report adds up what is unpaid of a period's orders
 			order: { fields: 'all' }
 		}

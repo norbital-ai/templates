@@ -12,7 +12,7 @@
 </script>
 
 <RecordForm {ctx} {view}>
-	<Section first name="controls" icon="lucide:sliders-horizontal" title={ctx.t('section.general')}>
+	<Section first name="controls">
 		<Grid gap="md" minimum="compact">
 			<Field {ctx} name="floor_rule" />
 		</Grid>

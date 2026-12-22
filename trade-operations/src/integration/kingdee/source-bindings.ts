@@ -444,8 +444,6 @@ export function normalizeSourceRow(
 			spec: text('spec', true),
 			category: rawCategory === '*' ? null : rawCategory,
 			unit: text('unit', true),
-			currency: baseCurrency,
-			unit_price: null,
 			tax_rate: text('tax_rate', true),
 			active: common.active && !flag('detail_deleted', true)
 		};

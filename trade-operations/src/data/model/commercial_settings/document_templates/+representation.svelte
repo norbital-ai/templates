@@ -116,12 +116,10 @@
 					{#if values.kind == null}<Field {ctx} name="kind" />{/if}
 					{#if values.locale == null}<Field {ctx} name="locale" />{/if}
 					{#if values.title == null}<Field {ctx} name="title" />{/if}
-					{#if values.layout == null}<Field {ctx} name="layout" />{/if}
 					{#if view.mode === 'create'}<Field {ctx} name="status" />
 					{:else}<Field {ctx} name="status" editor={statusMoves} />{/if}
 					{#if values.body == null}<Field {ctx} name="body" wide editor={longText} />{/if}
 					{#if values.print_layout == null}<Field {ctx} name="print_layout" wide />{/if}
-					{#if values.print_fields == null}<Field {ctx} name="print_fields" wide />{/if}
 					{#if values.letterhead == null}<Field {ctx} name="letterhead" wide />{/if}
 					{#if values.contract_stamp == null}<Field {ctx} name="contract_stamp" wide />{/if}
 				</Grid>

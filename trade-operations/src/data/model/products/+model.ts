@@ -1,33 +1,5 @@
-import { Effect } from 'effect';
-import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
-import { logisticsProduct, logisticsStaff, logisticsTeams } from '../../../lib/logistics.js';
-
-const validateLogisticsHandlers = Effect.fnUntraced(function* (
-	ctx: WriteCtx<'products'>,
-	changes: readonly {
-		readonly set: { readonly logistics_handler?: Id<'sys_user'> | null | undefined };
-	}[]
-) {
-	const handlers = [
-		...new Set(changes.flatMap(({ set }) => (set.logistics_handler ? [set.logistics_handler] : [])))
-	];
-	if (!handlers.length) return;
-	const { sys_user, sys_team } = yield* ctx.query({
-		sys_user: {
-			where: { id: { in: handlers } },
-			fields: ['team', 'active'],
-			limit: handlers.length
-		},
-		sys_team: logisticsTeams
-	});
-	for (const [i, { set }] of changes.entries()) {
-		if (
-			set.logistics_handler &&
-			!logisticsStaff(sys_user.rows, sys_team.rows, set.logistics_handler)
-		)
-			return yield* ctx.refuse('errors.logistics_handler', { row: i, field: 'logistics_handler' });
-	}
-});
+import { model } from '@norbital-ai/fuselage';
+import { logisticsProduct } from '../../../lib/logistics.js';
 
 export default model('products', {
 	description: 'models.products.description',
@@ -48,23 +20,8 @@ export default model('products', {
 		producing_area: { kind: 'text', optional: true },
 		brand: { kind: 'text', optional: true },
 		brand_en: { kind: 'text', optional: true },
-		logistics_handler: {
-			kind: 'ref',
-			to: 'sys_user',
-			optional: true,
-			where: { active: { eq: true } }
-		},
 		unit: {
 			kind: 'text',
-			optional: true
-		},
-		currency: {
-			kind: 'currency'
-		},
-		unit_price: {
-			kind: 'money',
-			currency: 'currency',
-			scale: 4,
 			optional: true
 		},
 		tax_rate: {
@@ -95,25 +52,7 @@ export default model('products', {
 		},
 		logistics: { fields: logisticsProduct, source: { fields: ['active', 'status'] } }
 	},
-	constraints: {
-		natural_key: { unique: ['source', 'external_code'], import_key: true },
-		unit_price_nonnegative: {
-			check: {
-				or: [
-					{
-						unit_price: {
-							is_null: true
-						}
-					},
-					{
-						unit_price: {
-							gte: '0'
-						}
-					}
-				]
-			}
-		}
-	},
+	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: { search: { text: ['name', 'external_code', 'source_number'] } },
 	create: {
 		fields: [
@@ -126,19 +65,11 @@ export default model('products', {
 			'brand',
 			'brand_en',
 			'unit',
-			'currency',
-			'unit_price',
 			'tax_rate',
 			'active',
 			'source_updated_at',
 			'source'
 		]
 	},
-	update: {
-		fields: 'all',
-		transform: function* (changes, ctx) {
-			if (ctx.actor.kind !== 'system') yield* validateLogisticsHandlers(ctx, changes);
-			return changes.map(({ set }) => set);
-		}
-	}
+	update: { fields: 'all' }
 });

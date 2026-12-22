@@ -12,7 +12,6 @@ import {
 	batchTypes,
 	escape,
 	invalid,
-	NO_CUSTOMER_PO,
 	approvalHeaderTypes,
 	sourceInteger,
 	sourceOrderBatch,
@@ -219,7 +218,7 @@ const orderSql = (direction: Direction, directApprove = false) => {
 		? directApprove
 			? [...immutableSalesHeader, ...Object.keys(approvalHeaderTypes)]
 			: immutableSalesHeader
-		: Object.keys(headerTypes);
+		: Object.keys(headerTypes).filter((name) => name !== bill.notes.partyOrder.column);
 	const immutableItems: readonly string[] = sales ? immutableSalesItems : immutablePurchaseItems;
 	const lineCount = `(SELECT COUNT(*) FROM dbo.${bill.order}Entry WHERE FBrNO=@branch AND FInterID=@remote)<>(SELECT COUNT(*) FROM @lines)`;
 	// a line already there keeps what only Kingdee holds of it: its remark, packaging and pack size
@@ -573,7 +572,7 @@ DECLARE @payload xml=CONVERT(xml,@document),@noted int;
 DECLARE @notes TABLE (entry int NOT NULL PRIMARY KEY,packaging int NOT NULL,purchase_order nvarchar(255) NOT NULL);
 INSERT INTO @notes SELECT item.value('(@entry)[1]','int'),item.value('(@packaging)[1]','int'),item.value('(@purchase_order)[1]','nvarchar(255)') FROM @payload.nodes('/notes/line') AS source(item);
 IF EXISTS(SELECT 1 FROM @notes WHERE packaging<>0 AND packaging NOT IN (SELECT FItemID FROM dbo.t_Item WHERE FItemClassID=3001 AND FDeleted=0 AND FUnUsed=0)) ${fail('Kingdee no longer uses this packaging.')}
-${notes.customerOrder === null ? '' : `UPDATE dbo.${order} SET ${notes.customerOrder}=@customer_order WHERE FBrNo=@branch AND FInterID=CAST(@remote AS int) AND @customer_order IS NOT NULL;`}
+UPDATE dbo.${order} SET ${notes.partyOrder.column}=@party_order WHERE FBrNo=@branch AND FInterID=CAST(@remote AS int) AND @party_order IS NOT NULL;
 UPDATE line SET ${notes.packaging}=note.packaging${notes.purchaseOrder === null ? '' : `,${notes.purchaseOrder}=note.purchase_order`} FROM dbo.${order}Entry line JOIN @notes note ON note.entry=line.FEntryID WHERE line.FBrNO=@branch AND line.FInterID=CAST(@remote AS int);
 SET @noted=@@ROWCOUNT;
 ${movesHeader(order)}
@@ -586,8 +585,8 @@ export const writeOrderNotes = Effect.fnUntraced(function* (
 	fid: string,
 	notes: {
 		readonly lines: readonly LineNote[];
-		/** The buyer's number for the order, where it changed; `null` takes it off. */
-		readonly customer_po_no?: string | null;
+		/** The other side's number for the order, where it changed; `null` takes it off. */
+		readonly party_order_no?: string | null;
 	}
 ) {
 	const result = yield* decode(
@@ -600,9 +599,11 @@ export const writeOrderNotes = Effect.fnUntraced(function* (
 			arguments: {
 				stmt: orderNotesSql(direction),
 				params:
-					'@document nvarchar(max),@branch nvarchar(20),@remote varchar(32),@write_account nvarchar(73),@customer_order nvarchar(255)',
-				customer_order:
-					notes.customer_po_no === undefined ? null : (notes.customer_po_no ?? NO_CUSTOMER_PO),
+					'@document nvarchar(max),@branch nvarchar(20),@remote varchar(32),@write_account nvarchar(73),@party_order nvarchar(255)',
+				party_order:
+					notes.party_order_no === undefined
+						? null
+						: (notes.party_order_no ?? bills[direction].notes.partyOrder.unnamed),
 				document: `<notes>${notes.lines.map((note) => `<line entry="${escape(note.entry)}" packaging="${escape(note.packaging ?? '0')}" purchase_order="${escape(note.purchase_order_no ?? '')}"/>`).join('')}</notes>`,
 				branch: target.branch,
 				remote: fid,

@@ -70,12 +70,11 @@ layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => 
 						'user_profiles.create': [
 							{
 								user_id: sellerId,
-								name: 'Sales Rep',
 								kingdee_employee_id: '701',
 								kingdee_department_id: '601',
 								kingdee_biller_id: '900'
 							},
-							{ user_id: logisticsAId, name: 'Logistics Alpha', kingdee_biller_id: '777' }
+							{ user_id: logisticsAId, kingdee_biller_id: '777' }
 						]
 					})
 				);
@@ -190,51 +189,6 @@ layer(brands, { excludeTestServices: true })('brand logistics and CRC', (it) => 
 				expect(linkedNotices.map((row) => row.member).sort()).toEqual(
 					[logisticsA.id, logisticsB.id].sort()
 				);
-
-				// Product-level logistics_handler override takes precedence over brand_logistics
-				const logisticsC = t.member(['logistics'], { teams: ['logistics'] });
-				const logisticsCId = fixtureId('sys_user', logisticsC.id);
-				committed(
-					'products',
-					yield* managerAs.act({
-						'products.update': [
-							{
-								target: yield* t.at('products', prodAlpha.id),
-								set: { logistics_handler: logisticsCId }
-							}
-						]
-					})
-				);
-				const overrideReq = held(
-					yield* salesAs.act({
-						'orders.create': [
-							{
-								contract_remarks: 'Product override SO',
-								direction: 'sales',
-								party: party.id,
-								currency: 'CNY',
-								payment_terms: PROBE_NET30,
-								lines: [
-									{
-										product: prodAlpha.id,
-										quantity: '5',
-										unit_price: '5',
-										discount_pct: '0',
-										tax_rate: '13'
-									}
-								]
-							}
-						]
-					})
-				);
-				yield* managerAs.approvals.decide(overrideReq, { decision: 'approve' });
-				yield* t.run_due();
-				const overridden = firstRow(
-					(yield* admin.query({
-						orders: { where: { contract_remarks: { eq: 'Product override SO' } } }
-					})).orders.rows
-				);
-				expect(overridden.logistics_handler).toBe(logisticsCId);
 			})
 	);
 

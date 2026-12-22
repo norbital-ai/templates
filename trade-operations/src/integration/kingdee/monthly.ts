@@ -145,6 +145,27 @@ export const ordersHere = Effect.fnUntraced(function* (
 		)
 	);
 });
+/** The settlement methods (结算方式) the numbers read name, by that number. */
+export const settlementsHere = Effect.fnUntraced(function* (
+	ctx: Reader,
+	instance: InstanceId<'kingdee'>,
+	codes: readonly string[]
+) {
+	const answers = yield* Effect.forEach(inChunks([...new Set(codes)]), (chunk) =>
+		ctx.query({
+			settlements: {
+				where: { source: { eq: instance }, code: { in: chunk } },
+				fields: ['code'],
+				limit: chunk.length
+			}
+		})
+	);
+	return new Map(
+		answers.flatMap(({ settlements }) =>
+			settlements.rows.map(({ id, code }) => [code, id] as const)
+		)
+	);
+});
 /** The customers and suppliers held here by their Kingdee ids, of those ids. */
 export const partiesHere = Effect.fnUntraced(function* (
 	ctx: Reader,

@@ -13,12 +13,9 @@ export default policy({
 			create: {},
 			update: { moves: { status: ['draft->published'] } }
 		},
-		parties: {
-			read: { history: true },
-			update: { fields: ['tax_id', 'bank_name', 'bank_account', 'profile_notes'] }
-		},
+		parties: { read: { history: true } },
 		brand_logistics: { crud: true, read: { history: true } },
-		products: { read: true, update: { fields: ['logistics_handler'] } },
+		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { read: true },
 		credit_controls: { read: true },

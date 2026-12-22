@@ -75,10 +75,9 @@ const releaseSnapshot = (kept: keyof typeof limits) => {
 	const delivery = `CONVERT(varchar(20),b.FInterID) AS fid,ISNULL(b.FCheckerID,0) AS checker_id,
    LTRIM(RTRIM(ISNULL((SELECT TOP (1) FName FROM dbo.t_User WHERE FUserID=b.FCheckerID),''))) AS checker,b.FCancellation AS cancelled,
    LTRIM(RTRIM(ISNULL(b.FBillNo,''))) AS bill_no,CONVERT(varchar(10),b.FDate,23) AS bill_on,CONVERT(varchar(20),b.FSupplyID) AS customer_id,
-   ${deliveryContents} AS contents,CONVERT(varchar(40),${deliveryTotal}) AS total,first_so.order_fid,ISNULL(first_so.settle_name,'') AS settle_name`;
+   ${deliveryContents} AS contents,CONVERT(varchar(40),${deliveryTotal}) AS total,first_so.order_fid`;
 	const bills = `dbo.ICStockBill b OUTER APPLY (
-    SELECT TOP (1) CONVERT(varchar(20),e.FSourceInterId) AS order_fid,LTRIM(RTRIM(ISNULL(st.FName,''))) AS settle_name
-    FROM dbo.ICStockBillEntry e LEFT JOIN dbo.SEOrder so ON so.FInterID=e.FSourceInterId LEFT JOIN dbo.t_Settle st ON st.FItemID=so.FSettleID
+    SELECT TOP (1) CONVERT(varchar(20),e.FSourceInterId) AS order_fid FROM dbo.ICStockBillEntry e
     WHERE e.FInterID=b.FInterID AND e.FSourceTranType=81 ORDER BY e.FEntryID) first_so`;
 	return `${requireReadAccount}
 ${READ_CREDIT_ENABLED_SQL}
@@ -132,8 +131,7 @@ const Delivery = Schema.Struct({
 	/** The hash of what is on it, and what it adds to what its customer owes. */
 	contents: Schema.String.check(Schema.isPattern(/^[0-9A-F]{64}$/)),
 	total: decimal,
-	order_fid: Schema.NullOr(Schema.String),
-	settle_name: Schema.String
+	order_fid: Schema.NullOr(Schema.String)
 });
 const Customer = Schema.Struct({
 	customer_id: id,
@@ -530,7 +528,6 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 					document?.order ??
 					(delivery.order_fid === null ? null : (orders.get(delivery.order_fid) ?? null)),
 				delivery: document?.id ?? null,
-				settlement_name: delivery.settle_name || null,
 				currency: 'CNY' as const,
 				source_status: 'blocked' as const,
 				bill_amount: delivery.total,

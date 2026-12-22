@@ -797,12 +797,14 @@ is for everyone, and so are the day's figures and its count of orders.
 
 **A product: where goods are managed** (`src/app/operations/warehouse/stock-forecast-drawer.svelte`). It is the sheet
 that opens from the Stock tab and the Delivery plan, in two tabs. **Outlook** has the four figures, one line for each region
-the product is in, the chart of both running totals and what to buy. **Sales and purchases** has the rows by day, each
-with its status. Rows that are not counted come first: those with no date, then those whose date has passed, each
-saying why. This is what P's salesperson sees:
+the product is in, and the chart of both running totals, under one notice when goods run short: from which day, and by
+how much. **Sales and purchases** has the rows by day, each with one status. A purchase that is in Kingdee and still to
+come needs none; a draft one says **Draft purchase**. Rows that are not counted come first: those with no date, then
+those whose date has passed (**Arrival overdue**, **Delivery overdue**), under a line that says they are left out. This
+is what P's salesperson sees:
 
 ```text
-  RESIN                    To buy 50                        Stock read 09:12
+  RESIN                                                     Stock read 09:12
   East        Stock 100    Reserved 60    Due today 30    Available 10
 
   ( chart: the goods there by each day, and the goods wanted so far )
@@ -811,7 +813,7 @@ saying why. This is what P's salesperson sees:
   L          20 Jan        -60         —   Reserved                       [Ask]
   N           6 Jan        -30        10   Enough stock
   P           7 Jan        -60       -50   Shortage 50 MT until 25 Jan    [Reserve]
-  PO 114     25 Jan       +150         —   Confirmed purchase
+  PO 114     25 Jan       +150         —
   Q           2 Feb        -80        20   Enough with PO 114
 ```
 

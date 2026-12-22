@@ -27,7 +27,7 @@
 	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
 	import StockRegionPicker from './stock-region-picker.svelte';
-	import { displayUnit, priceToDisplay, qtyToDisplay } from '../../../lib/unit-display.js';
+	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
 
 	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
@@ -165,12 +165,6 @@
 		...(logistics
 			? []
 			: [
-					{ field: 'currency', label: ctx.t('models.products.fields.currency') },
-					{
-						field: 'unit_price',
-						label: ctx.t('models.products.fields.unit_price'),
-						format: { kind: 'number', scale: 4 } as const
-					},
 					{
 						field: 'tax_rate',
 						label: ctx.t('models.products.fields.tax_rate'),
@@ -192,17 +186,14 @@
 					})
 				: yield* ctx.query({
 						products: {
-							fields: [...productFields, 'currency', 'unit_price', 'tax_rate', 'active'] as const,
+							fields: [...productFields, 'tax_rate', 'active'] as const,
 							// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
 							limit: 10000
 						}
 					});
 			const mapped = answer.products.rows.map((row) => ({
 				...row,
-				unit: displayUnit(row.unit, ctx.locale) || row.unit,
-				...('unit_price' in row && (typeof row.unit_price === 'string' || row.unit_price === null)
-					? { unit_price: priceToDisplay(row.unit_price, row.unit) }
-					: {})
+				unit: displayUnit(row.unit, ctx.locale) || row.unit
 			}));
 			const bytes = xlsxWorkbook('products', productColumns, mapped);
 			downloadWorkbook('products.xlsx', bytes);

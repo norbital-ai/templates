@@ -6,8 +6,7 @@ const MAX_SQL_INT = 2147483647;
 const kingdeeIdFields = [
 	'kingdee_employee_id',
 	'kingdee_department_id',
-	'kingdee_biller_id',
-	'kingdee_customer_id'
+	'kingdee_biller_id'
 ] as const;
 
 type KingdeeIdSet = Partial<Record<(typeof kingdeeIdFields)[number], string | null | undefined>>;
@@ -36,23 +35,20 @@ const normalizeProfileSets = Effect.fnUntraced(function* <T extends KingdeeIdSet
 	return sets;
 });
 
-/** Per-user workspace profile carrying Kingdee employee/department/biller/customer bindings and contact details. */
+/** Per-user workspace profile carrying Kingdee employee, department and biller. */
 export default model('user_profiles', {
 	description: 'models.user_profiles.description',
 	icon: 'lucide:id-card',
-	record_label: 'record.name',
+	record_label: 'record.user_id.name',
 	fields: {
 		user_id: { kind: 'ref', to: 'sys_user' },
-		name: { kind: 'text' },
 		kingdee_employee_id: { kind: 'text', optional: true },
 		kingdee_department_id: { kind: 'text', optional: true },
 		kingdee_biller_id: { kind: 'text', optional: true },
-		kingdee_customer_id: { kind: 'text', optional: true },
-		phone: { kind: 'text', format: 'phone', optional: true },
 		notes: { kind: 'text', optional: true }
 	},
 	constraints: { user: { unique: ['user_id'] } },
-	indexes: { search: { text: ['name', 'kingdee_employee_id', 'kingdee_customer_id'] } },
+	indexes: { search: { text: ['kingdee_employee_id'] } },
 	// a profile shows its member by name in its own read
 	outputs: {
 		default: { fields: 'all', user_id: { fields: ['name'] } },

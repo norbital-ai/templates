@@ -1,5 +1,5 @@
 import { BigDecimal } from 'effect';
-import { PlainDate, type Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
 import { fixedDecimal, currencyDigits } from '../../../lib/purchase-listing.js';
 
 /**
@@ -43,7 +43,7 @@ const LOGISTICS_SAFE_AMENDMENT_FIELDS = new Set<string>([
 	'packaging',
 	'warehouse',
 	'purchase_order_no',
-	'customer_po_no',
+	'party_order_no',
 	'note',
 	'notes',
 	'remark',
@@ -73,6 +73,7 @@ type HistoryTransactionInput =
 			readonly due_on: PlainDate | null;
 			readonly total: string | null;
 			readonly currency: string;
+			readonly items: Row<'transactions'>['items'];
 	  });
 
 type HistoryPaymentInput = {
@@ -90,6 +91,8 @@ type HistoryPaymentInput = {
 
 const txCurrency = (tx: HistoryTransactionInput): string | null =>
 	'currency' in tx ? tx.currency : null;
+/** What a document moves or bills. */
+export type DocumentItems = NonNullable<Row<'transactions'>['items']>;
 /** What settled a document, or money no document of this order is matched to yet. */
 type Settlement = {
 	readonly id: string;
@@ -98,7 +101,6 @@ type Settlement = {
 	readonly reference: string;
 	readonly currency: string;
 	readonly amount: string;
-	readonly target: { readonly model: 'source_payments'; readonly id: Id<'source_payments'> };
 };
 type OrderFinancialRow =
 	| {
@@ -112,13 +114,14 @@ type OrderFinancialRow =
 			readonly currency: string;
 			readonly amount: string;
 			readonly open: string | null;
+			readonly items: DocumentItems;
 			readonly settledBy: readonly Settlement[];
-			readonly target: { readonly model: 'transactions'; readonly id: Id<'transactions'> };
 	  }
 	| (Settlement & {
 			readonly state: 'unmatched';
 			readonly dueOn: null;
 			readonly open: null;
+			readonly items: DocumentItems;
 			readonly settledBy: readonly [];
 	  });
 
@@ -196,8 +199,7 @@ export function buildOrderFinancialLedger(input: {
 				rowKind: p.kind,
 				reference: p.offset_against ?? p.reference,
 				currency: p.currency,
-				amount: fmt(BigDecimal.fromStringUnsafe(p.amount), p.currency),
-				target: { model: 'source_payments', id: p.id }
+				amount: fmt(BigDecimal.fromStringUnsafe(p.amount), p.currency)
 			}))
 			.toSorted(newestFirst);
 	const rows: OrderFinancialRow[] = settlementsOf(null).map((settlement) => ({
@@ -205,6 +207,7 @@ export function buildOrderFinancialLedger(input: {
 		state: 'unmatched',
 		dueOn: null,
 		open: null,
+		items: [],
 		settledBy: []
 	}));
 
@@ -243,8 +246,8 @@ export function buildOrderFinancialLedger(input: {
 			currency: rowCurrency,
 			amount: fmt(total, rowCurrency),
 			open: invOpen !== null ? fmt(invOpen, rowCurrency) : null,
-			settledBy: settlementsOf(inv.id),
-			target: { model: 'transactions', id: inv.id }
+			items: ('items' in inv && inv.items) || [],
+			settledBy: settlementsOf(inv.id)
 		});
 	}
 

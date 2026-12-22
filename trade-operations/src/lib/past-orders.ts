@@ -43,7 +43,7 @@ export const pastLinesRead = (
 		},
 		fields: ['product', 'unit', 'quantity', 'shipped_quantity', 'line_closed'],
 		order: { fields: ['number', 'direction', 'owner_name', 'estimated_delivery_date', 'active'] },
-		group: { fields: ['sequence', 'label', 'estimated_delivery_date'] },
+		group: { fields: ['sequence', 'estimated_delivery_date'] },
 		order_by: [{ created_at: 'asc' }],
 		limit: 10_000
 	}) as const;

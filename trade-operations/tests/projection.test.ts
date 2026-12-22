@@ -8,7 +8,6 @@ import {
 	leftBy,
 	project,
 	supplyPoints,
-	toBuyBy,
 	type Answer,
 	type OpenLine,
 	type OrderLine,
@@ -109,11 +108,6 @@ test('reserved goods come out first, then each day in turn, and each delivery ge
 	});
 	const short = firstShort(projection);
 	expect(short && [short.from, formatQty(short.by)]).toEqual(['2027-01-07', '50']);
-	expect([0, 1, 7].map((days) => formatQty(toBuyBy(projection, addDays(TODAY, days))))).toEqual([
-		'0',
-		'50',
-		'50'
-	]);
 	// the list itself: today, and each later day on which something moves, with its two running totals
 	expect(
 		projection.steps.map(({ day, there, wanted }) => [day, formatQty(there), formatQty(wanted)])

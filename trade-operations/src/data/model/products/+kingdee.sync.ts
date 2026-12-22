@@ -24,8 +24,6 @@ export default sync('products', 'kingdee', {
 						brand: r.text('brand', null),
 						brand_en: r.text('brand_en', null),
 						unit: r.text('unit', null),
-						currency: r.currency('currency'),
-						unit_price: r.decimalText('unit_price', null),
 						tax_rate: r.decimalText('tax_rate', null),
 						active: r.bool('active', true),
 						source_updated_at: r.instant('source_updated_at')

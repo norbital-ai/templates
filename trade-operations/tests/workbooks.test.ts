@@ -17,14 +17,8 @@ const orderHeader = [
 	'Tax inclusive',
 	'Payment terms',
 	'Shipping terms',
-	'Place of loading',
-	'Place of delivery',
-	'Shipping mark',
-	'Ships from',
-	'Ships by',
-	'Other terms',
-	'Payment method',
-	'Buyer contact',
+	'Contact',
+	'Customer or supplier order no.',
 	'Delivery address',
 	'Logistics handler id',
 	'Contract remarks'
@@ -105,8 +99,9 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 				'Payment terms': 'NET60',
 				'Delivery address': '1 Sheet Road',
 				'Order type': 'foreign',
-				'Ships from': '2026-10-20',
-				'Ships by': '2026-11-01',
+				'Estimated delivery date': '2026-11-01',
+				'Shipping terms': 'fob',
+				'Customer or supplier order no.': 'CUST-7',
 				'Contract remarks': 'Sheet remark'
 			});
 			expect(yield* load([updated])).toMatchObject([
@@ -118,7 +113,9 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 				contract_remarks: 'Sheet remark',
 				payment_terms: NET60,
 				delivery_address: '1 Sheet Road',
-				trade: { kind: 'foreign', shipment: { from: '2026-10-20', to: '2026-11-01' } }
+				party_order_no: 'CUST-7',
+				estimated_delivery_date: '2026-11-01',
+				trade: { kind: 'foreign', shipping_terms: 'fob' }
 			});
 			expect(yield* load([updated])).toMatchObject([
 				{ state: 'succeeded', output: { applied: true, created: 0, updated: 0 } }

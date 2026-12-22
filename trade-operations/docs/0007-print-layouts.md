@@ -36,12 +36,12 @@ it does not supply a tenant's artwork or impose a separate signing workflow.
 
 ## Fields
 
-| Where                      | Fields                                                                                                                                                                                                                                                                                                                                                                       |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Document header            | `title`, `reference`, `order_title`, `party`, `party_code`, `party_address`, `party_phone`, `ordered_on`, `currency`, `currency_symbol`, `valid_until`, `owner`, `logistics_handler`                                                                                                                                                                                         |
-| Document amounts and terms | `payment_terms`, `payment_timing`, `payment_method`, `customer_po_no`, `delivery_address`, `delivery_date`, `shipping_terms`, `place_of_loading`, `place_of_delivery`, `time_of_shipment`, `packaging`, `shipping_mark`, `other_terms`, `other_terms_first`, `other_terms_more`, `buyer_contact`, `buyer_mobile`, `buyer_email`, `terms`, `agreement`, `net`, `tax`, `total` |
-| Images                     | `letterhead`, `stamp`, `signature`                                                                                                                                                                                                                                                                                                                                           |
-| Inside the line block      | `line_number`, `product`, `product_code`, `product_spec`, `brand`, `brand_en`, `producing_area`, `unit`, `quantity`, `unit_price`, `discount`, `tax_rate`, `net`, `tax`, `total`                                                                                                                                                                                             |
+| Where                      | Fields                                                                                                                                                                                                                                   |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Document header            | `title`, `reference`, `order_title`, `party`, `party_code`, `party_address`, `party_phone`, `ordered_on`, `currency`, `currency_symbol`, `valid_until`, `owner`, `logistics_handler`                                                     |
+| Document amounts and terms | `payment_terms`, `payment_timing`, `customer_po_no`, `delivery_address`, `delivery_date`, `shipping_terms`, `packaging`, `contract_remarks`, `buyer_contact`, `buyer_mobile`, `buyer_email`, `terms`, `agreement`, `net`, `tax`, `total` |
+| Images                     | `letterhead`, `stamp`, `signature`                                                                                                                                                                                                       |
+| Inside the line block      | `line_number`, `product`, `product_code`, `product_spec`, `brand`, `brand_en`, `producing_area`, `unit`, `quantity`, `unit_price`, `discount`, `tax_rate`, `net`, `tax`, `total`                                                         |
 
 `valid_until` is the order date plus the months set in **Trade configuration → Reminders**
 (**Quotations and contracts stay valid for**, 3 to start with): calendar months, never past the end of the month reached, so
@@ -50,11 +50,12 @@ it does not supply a tenant's artwork or impose a separate signing workflow.
 `payment_terms` prints the settlement method's name. `payment_timing` prints `before_delivery` when that name asks for all
 the money before the goods (款到发货, a deposit with 余款发货前付清, T/T before shipment), and `after_delivery` for
 everything else, names it does not recognize included (`src/lib/contract-terms.ts`). It is for switching clauses, not for
-reading. `payment_method` prints Wire transfer or Acceptance
-bill (电汇 or 承兑 in Chinese). `shipping_terms` prints the Incoterm code (CIF); the named place is in
-`place_of_loading` or `place_of_delivery`. `customer_po_no` is the buyer's own reference (需方合同号), and `product_code` the SKU's own code. `buyer_contact`, `buyer_mobile` and `buyer_email` are the buyer contact's name,
-phone and email. `time_of_shipment` prints the shipment window: one day, or `from – to` (`from 至 to` in
-Chinese). For a domestic order, `place_of_delivery` and `delivery_date` print its delivery place and date. For a foreign order, `delivery_date` prints the last day of its shipment window. An order that ships in several batches prints each date with its quantity, such as `2026-12-04 (1,990 MT), 2026-12-11 (5 MT)`.
+reading. `shipping_terms` prints the Incoterm code (CIF). `customer_po_no` is the other side's own number for the order:
+the buyer's (需方合同号) on a sale, the supplier's (供方订单号) on a purchase. `product_code` is the SKU's own code.
+`buyer_contact`, `buyer_mobile` and `buyer_email` are the name, phone and email of the order's contact, who is the
+supplier's on a purchase. `delivery_date` prints the order's delivery date; an order that ships in several batches prints
+each date with its quantity, such as `2026-12-04 (1,990 MT), 2026-12-11 (5 MT)`. A clause that one deal needs is written in
+the order's **Contract remarks**; one that every deal needs is written in the layout.
 
 Write fields with double braces. Use one `{{#lines}}` … `{{/lines}}` block for line items. Lines print in the order they were entered.
 Values are escaped as text. Write CSS and markup in the layout itself. The `terms` field holds
@@ -62,19 +63,10 @@ the additional wording from the published body. The `agreement` field holds the 
 saved agreement text, including lines and totals. Use `terms` when the layout already
 prints the order lines and amounts.
 
-Add named fields in the layout's **Document fields** list when a contract needs extra
-details. Choose **order** for a header field or **line** for an item field. Use a unique
-lowercase key in that scope, a label people will recognize, its translation into the workspace's other
-language, and an optional default. Enable
-**Multiline** for addresses and clauses. List **Options**, one per line, when the order picks
-one of fixed choices instead of typing, each optionally followed by a bar and its translation
-(`预收款 | Advance payment`); the default must be one of them. The layout prints the value; a reader of
-the other language sees the translations. A layout can switch
-whole clauses on a value with an attribute selector, for example
-`<div data-terms="{{payment_timing}}">` with `[data-terms="after_delivery"] .advance { display: none; }`. Use `white-space: pre-line` in the layout to print
-the saved line breaks. For
-example, `buyer_reference` appears in HTML as `{{detail_buyer_reference}}`. The order form
-and each item show the fields for the selected layout. A blank saved value clears a default.
+A layout can switch whole clauses on a value with an attribute selector, for example
+`<div data-terms="{{payment_timing}}">` with `[data-terms="after_delivery"] .advance { display: none; }`. Use
+`white-space: pre-line` in the layout to print the saved line breaks. A layout that names a field not listed here is
+refused when it prints.
 
 Templates may use `quantity_tonnes`, `total_cny_words`, `total_grouped`, `net_grouped` and
 `tax_grouped` on the header. In the line block, use `quantity_tonnes`, `gross_unit_price`,
@@ -86,8 +78,7 @@ the header, such as `reference`, are also available inside the line block.
 Quotations can print a kilogram line in tonnes: `quantity_display` (the quantity in tonnes,
 without trailing zeros), `unit_display` (吨, or MT in English) and `unit_price_display` (the
 price per tonne to two places); other units print as saved. `tax_rate_display` has two
-decimals (13.00). Put `currency_symbol` before an amount for ¥ or $. `other_terms_first` is the first line
-of the other terms; `other_terms_more` holds the later lines lettered a.), b.), ….
+decimals (13.00). Put `currency_symbol` before an amount for ¥ or $.
 
 Export layouts can print `quantity_grouped`, `unit_export` and `unit_price_grouped` inside
 the line block. The unit label follows the export sheet’s KGS and MT conventions. Unit prices

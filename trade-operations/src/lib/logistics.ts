@@ -10,6 +10,7 @@ export const logisticsOrder = [
 	'warehouse',
 	'linked',
 	'archived',
+	'voided',
 	'active',
 	'open_line_count',
 	'unreported_line_count',
@@ -19,13 +20,7 @@ export const logisticsOrder = [
 	'party_name',
 	'kingdee'
 ] as const;
-export const logisticsOrderGroup = [
-	'order',
-	'sequence',
-	'label',
-	'estimated_delivery_date',
-	'notes'
-] as const;
+export const logisticsOrderGroup = ['order', 'sequence', 'estimated_delivery_date'] as const;
 export const logisticsLine = [
 	'order',
 	'group',
@@ -56,7 +51,6 @@ export const logisticsCreditRelease = [
 	'party',
 	'order',
 	'delivery',
-	'settlement_name',
 	'source_status',
 	'approval_status',
 	'status',
@@ -76,7 +70,6 @@ export const logisticsProduct = [
 	'producing_area',
 	'brand',
 	'brand_en',
-	'logistics_handler',
 	'unit',
 	'active'
 ] as const;
@@ -110,7 +103,6 @@ export function buildBrandLogisticsMap(
 }
 
 type BrandedProduct = {
-	readonly logistics_handler?: Id<'sys_user'> | null | undefined;
 	readonly brand?: string | null | undefined;
 	readonly brand_en?: string | null | undefined;
 };
@@ -118,7 +110,6 @@ export function matchProductLogistics(
 	product: BrandedProduct,
 	brandMap: ReadonlyMap<string, Id<'sys_user'>>
 ): Id<'sys_user'> | null {
-	if (product.logistics_handler) return product.logistics_handler;
 	for (const brand of [product.brand, product.brand_en]) {
 		const key = normalizeBrandKey(brand);
 		const hit = key && brandMap.get(key);
@@ -181,7 +172,7 @@ export const orderLogisticsTargets = Effect.fnUntraced(function* (
 		? yield* ctx.query({
 				products: {
 					where: { id: { in: productIds } },
-					fields: ['brand', 'brand_en', 'logistics_handler'],
+					fields: ['brand', 'brand_en'],
 					limit: productIds.length
 				}
 			})

@@ -48,8 +48,7 @@
 						where: { user_id: { eq: me } },
 						fields: ['kingdee_employee_id', 'kingdee_department_id'],
 						limit: 1
-					},
-					sys_user: { where: { id: { eq: me } }, fields: ['name'], limit: 1 }
+					}
 				})
 			: null
 	);
@@ -64,10 +63,7 @@
 	);
 	function openMyProfile() {
 		if (myProfile) open_record('user_profiles', myProfile.id);
-		else
-			open_record('user_profiles', 'new', {
-				values: { user_id: me, name: mine?.current?.sys_user.rows[0]?.name ?? '' }
-			});
+		else open_record('user_profiles', 'new', { values: { user_id: me } });
 	}
 	const kingdeeRead = $derived(
 		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null

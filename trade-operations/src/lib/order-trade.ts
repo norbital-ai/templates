@@ -1,4 +1,4 @@
-import type { PlainDate, Row } from '@norbital-ai/fuselage';
+import type { Row } from '@norbital-ai/fuselage';
 
 /** Incoterms 2020. Documents print the code in capitals. */
 export const incoterms = [
@@ -15,19 +15,13 @@ export const incoterms = [
 	'ddp'
 ] as const;
 
-const text = { kind: 'text', optional: true } as const;
 export const orderTrade = {
 	kind: 'union',
 	by: 'kind',
 	arms: {
 		domestic: {},
 		foreign: {
-			shipping_terms: { kind: 'enum', values: incoterms, optional: true },
-			place_of_loading: text,
-			place_of_delivery: text,
-			shipping_mark: text,
-			shipment: { kind: 'period', of: 'date', optional: true },
-			other_terms: text
+			shipping_terms: { kind: 'enum', values: incoterms, optional: true }
 		}
 	}
 } as const;
@@ -37,38 +31,6 @@ export type OrderTrade = Row<'orders'>['trade'];
 /** Document language derived from order type: domestic → Chinese, foreign → English. */
 export const orderLocale = (trade: Pick<OrderTrade, 'kind'> | null | undefined): 'zh' | 'en' =>
 	trade?.kind === 'foreign' ? 'en' : 'zh';
-
-/**
- * The order's delivery date: top-level `estimated_delivery_date` first, falling back to a foreign
- * order's shipment range when present.
- */
-export function deliveryOn(
-	order:
-		| {
-				readonly estimated_delivery_date?: PlainDate | null | undefined;
-				readonly trade?: OrderTrade | null | undefined;
-		  }
-		| null
-		| undefined
-): PlainDate | undefined {
-	if (!order) return undefined;
-	if (order.estimated_delivery_date) return order.estimated_delivery_date;
-	if (order.trade?.kind === 'foreign')
-		return order.trade.shipment?.to ?? order.trade.shipment?.from;
-	return undefined;
-}
-
-/** Updates a foreign order's shipment window to end on `on`; domestic orders store the date on `orders.estimated_delivery_date`. */
-export const dueOn = (trade: OrderTrade, on: PlainDate): OrderTrade =>
-	trade.kind === 'domestic'
-		? trade
-		: {
-				...trade,
-				shipment: {
-					from: trade.shipment?.from && trade.shipment.from < on ? trade.shipment.from : on,
-					to: on
-				}
-			};
 
 /** A warehouse's Kingdee-synced address, falling back to its name when Kingdee holds no address. */
 export const warehousePlace = (

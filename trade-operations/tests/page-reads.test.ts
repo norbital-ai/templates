@@ -132,23 +132,20 @@ it.live('a profile names its member in its own read, to whoever may read the pro
 		committed(
 			'user_profiles',
 			yield* admin.act({
-				'user_profiles.create': [
-					{ user_id: person, name: 'Own profile' },
-					{ user_id: someone, name: 'Other profile' }
-				]
+				'user_profiles.create': [{ user_id: person }, { user_id: someone }]
 			})
 		);
 		const { sys_user } = yield* admin.query({ sys_user: { fields: ['name'], limit: 100 } });
 		const names = new Map(sys_user.rows.map(({ id, name }) => [id, name]));
 		// a salesperson reads their own profile, and so only their own name
 		const own = yield* (yield* t.as(sales)).query({
-			user_profiles: { fields: ['name'], user_id: { fields: ['name'] } }
+			user_profiles: { fields: ['notes'], user_id: { fields: ['name'] } }
 		});
 		expect(own.user_profiles.rows.map(({ user_id }) => user_id?.name)).toEqual([names.get(person)]);
 		// whoever reads every profile reads each member's name as the directory has it
 		const configuration = yield* t.as(t.member(['configuration']));
 		const named = yield* configuration.query({
-			user_profiles: { fields: ['name'], user_id: { fields: ['name'] } }
+			user_profiles: { fields: ['notes'], user_id: { fields: ['name'] } }
 		});
 		const plain = yield* configuration.query({ user_profiles: { fields: ['user_id'] } });
 		expect(plain.user_profiles.rows.length).toBeGreaterThanOrEqual(2);

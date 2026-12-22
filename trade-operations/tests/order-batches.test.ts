@@ -170,12 +170,10 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 								groups: [
 									{
 										sequence: 1,
-										label: 'Batch 1',
 										estimated_delivery_date: PlainDate.make('2026-10-14')
 									},
 									{
 										sequence: 2,
-										label: 'Batch 2',
 										estimated_delivery_date: PlainDate.make('2026-10-25')
 									}
 								],

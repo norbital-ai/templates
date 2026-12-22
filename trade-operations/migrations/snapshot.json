@@ -88,8 +88,9 @@
 					"optional": true
 				},
 				"settlement": {
-					"kind": "text",
-					"optional": true
+					"kind": "ref",
+					"optional": true,
+					"to": "settlements"
 				},
 				"settlements": {
 					"hidden": true,
@@ -931,10 +932,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"job_title": {
-					"kind": "text",
-					"optional": true
-				},
 				"name": {
 					"kind": "text"
 				},
@@ -1159,10 +1156,6 @@
 						"permanent"
 					]
 				},
-				"settlement_name": {
-					"kind": "text",
-					"optional": true
-				},
 				"source": {
 					"kind": "ref",
 					"to": "sys_integration",
@@ -1344,14 +1337,6 @@
 						"purchase_contract"
 					]
 				},
-				"layout": {
-					"kind": "enum",
-					"optional": true,
-					"values": [
-						"text",
-						"table_v1"
-					]
-				},
 				"letterhead": {
 					"accept": [
 						"image/png"
@@ -1367,52 +1352,12 @@
 						"zh"
 					]
 				},
-				"print_fields": {
-					"fields": {
-						"default_value": {
-							"kind": "text",
-							"optional": true
-						},
-						"key": {
-							"kind": "text"
-						},
-						"label": {
-							"kind": "text"
-						},
-						"multiline": {
-							"kind": "bool",
-							"optional": true
-						},
-						"options": {
-							"kind": "text",
-							"optional": true
-						},
-						"scope": {
-							"kind": "enum",
-							"values": [
-								"order",
-								"line"
-							]
-						},
-						"translation": {
-							"kind": "text",
-							"optional": true
-						}
-					},
-					"kind": "object",
-					"many": true,
-					"optional": true
-				},
 				"print_layout": {
 					"accept": [
 						"text/html"
 					],
 					"kind": "file",
 					"max": "3MiB",
-					"optional": true
-				},
-				"published_at": {
-					"kind": "instant",
 					"optional": true
 				},
 				"status": {
@@ -1487,14 +1432,6 @@
 				"field_name": {
 					"kind": "text"
 				},
-				"item_code": {
-					"kind": "text",
-					"optional": true
-				},
-				"item_name": {
-					"kind": "text",
-					"optional": true
-				},
 				"line_no": {
 					"kind": "text",
 					"optional": true
@@ -1503,6 +1440,11 @@
 					"inverse": "amendments",
 					"kind": "ref",
 					"to": "orders"
+				},
+				"product": {
+					"kind": "ref",
+					"optional": true,
+					"to": "products"
 				},
 				"reason": {
 					"kind": "text",
@@ -1580,14 +1522,6 @@
 				"estimated_delivery_date": {
 					"kind": "date"
 				},
-				"label": {
-					"kind": "text",
-					"optional": true
-				},
-				"notes": {
-					"kind": "text",
-					"optional": true
-				},
 				"order": {
 					"inverse": "groups",
 					"kind": "ref",
@@ -1618,7 +1552,7 @@
 					]
 				}
 			],
-			"record_label": "(record.label != null ? record.label : 'B' + string(record.sequence)) + ' (' + string(record.estimated_delivery_date) + ')'",
+			"record_label": "'B' + string(record.sequence) + ' (' + string(record.estimated_delivery_date) + ')'",
 			"unique": [
 				{
 					"fields": [
@@ -1795,19 +1729,6 @@
 							"eq": true
 						}
 					}
-				},
-				"print_values": {
-					"fields": {
-						"key": {
-							"kind": "text"
-						},
-						"value": {
-							"kind": "text"
-						}
-					},
-					"kind": "object",
-					"many": true,
-					"optional": true
 				},
 				"product": {
 					"kind": "ref",
@@ -2015,18 +1936,15 @@
 				}
 			},
 			"fields": {
-				"ai_remarks": {
-					"kind": "text",
-					"optional": true
-				},
 				"archived": {
 					"default": false,
 					"kind": "bool"
 				},
-				"buyer_contact": {
+				"contact": {
 					"kind": "ref",
 					"optional": true,
-					"to": "contacts"
+					"to": "contacts",
+					"was": "buyer_contact"
 				},
 				"contract_remarks": {
 					"kind": "text",
@@ -2034,11 +1952,6 @@
 				},
 				"currency": {
 					"kind": "currency"
-				},
-				"customer_po_no": {
-					"kind": "text",
-					"max": 100,
-					"optional": true
 				},
 				"delivery_address": {
 					"kind": "text",
@@ -2166,13 +2079,11 @@
 					"kind": "text",
 					"optional": true
 				},
-				"payment_method": {
-					"kind": "enum",
+				"party_order_no": {
+					"kind": "text",
+					"max": 100,
 					"optional": true,
-					"values": [
-						"wire_transfer",
-						"acceptance_bill"
-					]
+					"was": "customer_po_no"
 				},
 				"payment_terms": {
 					"kind": "ref",
@@ -2183,19 +2094,6 @@
 							"eq": true
 						}
 					}
-				},
-				"print_values": {
-					"fields": {
-						"key": {
-							"kind": "text"
-						},
-						"value": {
-							"kind": "text"
-						}
-					},
-					"kind": "object",
-					"many": true,
-					"optional": true
 				},
 				"source_order_key": {
 					"hidden": true,
@@ -2223,27 +2121,6 @@
 						"arms": {
 							"domestic": {},
 							"foreign": {
-								"other_terms": {
-									"kind": "text",
-									"optional": true
-								},
-								"place_of_delivery": {
-									"kind": "text",
-									"optional": true
-								},
-								"place_of_loading": {
-									"kind": "text",
-									"optional": true
-								},
-								"shipment": {
-									"kind": "period",
-									"of": "date",
-									"optional": true
-								},
-								"shipping_mark": {
-									"kind": "text",
-									"optional": true
-								},
 								"shipping_terms": {
 									"kind": "enum",
 									"optional": true,
@@ -2401,14 +2278,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"bank_account": {
-					"kind": "text",
-					"optional": true
-				},
-				"bank_name": {
-					"kind": "text",
-					"optional": true
-				},
 				"currency": {
 					"kind": "currency"
 				},
@@ -2431,10 +2300,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"profile_notes": {
-					"kind": "text",
-					"optional": true
-				},
 				"related_party": {
 					"default": false,
 					"kind": "bool"
@@ -2454,10 +2319,6 @@
 				},
 				"source_updated_at": {
 					"kind": "instant"
-				},
-				"tax_id": {
-					"kind": "text",
-					"optional": true
 				}
 			},
 			"record_label": "record.name",
@@ -2465,8 +2326,7 @@
 				"text": [
 					"name",
 					"external_code",
-					"source_number",
-					"tax_id"
+					"source_number"
 				]
 			},
 			"unique": [
@@ -2607,22 +2467,6 @@
 		},
 		"products": {
 			"audit": true,
-			"check": {
-				"unit_price_nonnegative": {
-					"or": [
-						{
-							"unit_price": {
-								"is_null": true
-							}
-						},
-						{
-							"unit_price": {
-								"gte": "0"
-							}
-						}
-					]
-				}
-			},
 			"fields": {
 				"active": {
 					"default": true,
@@ -2640,21 +2484,8 @@
 					"kind": "text",
 					"optional": true
 				},
-				"currency": {
-					"kind": "currency"
-				},
 				"external_code": {
 					"kind": "text"
-				},
-				"logistics_handler": {
-					"kind": "ref",
-					"optional": true,
-					"to": "sys_user",
-					"where": {
-						"active": {
-							"eq": true
-						}
-					}
 				},
 				"name": {
 					"kind": "text"
@@ -2693,12 +2524,6 @@
 				"unit": {
 					"kind": "text",
 					"optional": true
-				},
-				"unit_price": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true,
-					"scale": 4
 				}
 			},
 			"record_label": "record.name",
@@ -5510,10 +5335,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"kingdee_customer_id": {
-					"kind": "text",
-					"optional": true
-				},
 				"kingdee_department_id": {
 					"kind": "text",
 					"optional": true
@@ -5522,15 +5343,7 @@
 					"kind": "text",
 					"optional": true
 				},
-				"name": {
-					"kind": "text"
-				},
 				"notes": {
-					"kind": "text",
-					"optional": true
-				},
-				"phone": {
-					"format": "phone",
 					"kind": "text",
 					"optional": true
 				},
@@ -5539,12 +5352,10 @@
 					"to": "sys_user"
 				}
 			},
-			"record_label": "record.name",
+			"record_label": "record.user_id.name",
 			"search": {
 				"text": [
-					"name",
-					"kingdee_employee_id",
-					"kingdee_customer_id"
+					"kingdee_employee_id"
 				]
 			},
 			"unique": [

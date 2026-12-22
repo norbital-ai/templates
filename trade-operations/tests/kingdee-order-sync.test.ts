@@ -322,29 +322,29 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 				['2722', 'PO-4']
 			]);
 			// so does the customer's own number for the order, and its removal
-			const numbered = (customer_po_no: string | null) => {
+			const numbered = (party_order_no: string | null) => {
 				fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
-					row.fid === fid ? { ...row, customer_po_no } : row
+					row.fid === fid ? { ...row, party_order_no } : row
 				);
 			};
 			numbered('CUST-1');
 			yield* pull;
-			expect((yield* read()).orders.rows[0]?.customer_po_no).toBe('CUST-1');
+			expect((yield* read()).orders.rows[0]?.party_order_no).toBe('CUST-1');
 			numbered(null);
 			yield* pull;
-			expect((yield* read()).orders.rows[0]?.customer_po_no).toBeNull();
-			for (const customer_po_no of ['CUST-2', null]) {
+			expect((yield* read()).orders.rows[0]?.party_order_no).toBeNull();
+			for (const party_order_no of ['CUST-2', null]) {
 				committed(
 					'orders',
 					yield* as.act({
 						'orders.update': [
-							{ target: yield* t.at('orders', sale.order), set: { customer_po_no } }
+							{ target: yield* t.at('orders', sale.order), set: { party_order_no } }
 						]
 					})
 				);
 				yield* t.deliver();
-				expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.customer_po_no).toBe(
-					customer_po_no ?? '-'
+				expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.party_order_no).toBe(
+					party_order_no ?? '-'
 				);
 			}
 			// a closed order takes none

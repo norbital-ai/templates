@@ -19,7 +19,14 @@ import {
 	oneLedgerPerAccount,
 	type SettlementRules
 } from './configuration.js';
-import { deleted, monthsIn, ordersHere, partiesHere, readMonths } from './monthly.js';
+import {
+	deleted,
+	monthsIn,
+	ordersHere,
+	partiesHere,
+	readMonths,
+	settlementsHere
+} from './monthly.js';
 import { notedLines } from './noted-invoices.js';
 import { settlementDate, termDueOn } from './order-batch.js';
 import {
@@ -260,7 +267,7 @@ export const readAccounts = Effect.fnUntraced(function* (
 	);
 	const answer = yield* readMonths({
 		cursor,
-		protocol: 'kingdee-accounts-v1',
+		protocol: 'kingdee-accounts-v2',
 		account,
 		scope: sha256_hex(
 			JSON.stringify([base, rules, sides.map((side) => entriesRead(side, []).sql)])
@@ -269,7 +276,7 @@ export const readAccounts = Effect.fnUntraced(function* (
 		page: 1500,
 		gone: deleted,
 		waits: (months) =>
-			`Balances of ${months.join(', ')} name an order or party that is not here yet. They are read again.`,
+			`Balances of ${months.join(', ')} name an order, a party or payment terms that are not here yet. They are read again.`,
 		read: Effect.fnUntraced(function* (page) {
 			const asked = (book: string) =>
 				page.flatMap((key) => (key.endsWith(`:${book}`) ? [key.slice(0, 7)] : []));
@@ -294,6 +301,11 @@ export const readAccounts = Effect.fnUntraced(function* (
 				ctx,
 				instance,
 				native.map(({ row }) => text(row, 'party'))
+			);
+			const settlements = yield* settlementsHere(
+				ctx,
+				instance,
+				native.flatMap(({ row }) => nullableText(row, 'settlement_code') ?? [])
 			);
 			const held: string[] = [];
 			yield* ctx.query(
@@ -325,7 +337,7 @@ export const readAccounts = Effect.fnUntraced(function* (
 				held,
 				found: yield* checked(() => [
 					...native.map(({ direction, row }) =>
-						accountEntry(direction, row, { orders, parties }, rules, base)
+						accountEntry(direction, row, { orders, parties, settlements }, rules, base)
 					),
 					...accrued.map((row) => accrual(row, base))
 				])
@@ -407,6 +419,7 @@ function accountEntry(
 	here: {
 		readonly orders: Effect.Success<ReturnType<typeof ordersHere>>;
 		readonly parties: Effect.Success<ReturnType<typeof partiesHere>>;
+		readonly settlements: Effect.Success<ReturnType<typeof settlementsHere>>;
 	},
 	rules: typeof SettlementRules.Type,
 	base: ReturnType<typeof currency>
@@ -426,9 +439,11 @@ function accountEntry(
 	const party = here.parties.get(text(row, 'party')) ?? null;
 	const held = order === null ? null : (here.orders.get(`${direction}:${order}`) ?? null);
 	// KIS names "no settlement method" `*`
-	const settlement = [clean(nullableText(row, 'settlement'))].find((name) => name !== '*') ?? null;
+	const terms = [clean(nullableText(row, 'settlement'))].find((name) => name !== '*') ?? null;
+	const settlement_code = nullableText(row, 'settlement_code') ?? '';
+	const settlement = here.settlements.get(settlement_code) ?? null;
 	const delivered_on = sourceDate(row, 'delivered_on');
-	const rule = kind === 'invoice' ? rules[nullableText(row, 'settlement_code') ?? ''] : undefined;
+	const rule = kind === 'invoice' ? rules[settlement_code] : undefined;
 	const r = columns(row);
 	const parts = Schema.decodeUnknownSync(Settlements)(r.text('settlements', '[]')).map(
 		({ on, amount }) => ({ on: PlainDate(on), amount })
@@ -438,7 +453,10 @@ function accountEntry(
 	);
 	return {
 		month: `${dated_on.slice(0, 7)}:${direction}`,
-		whole: party !== null && (order === null || held !== null),
+		whole:
+			party !== null &&
+			(order === null || held !== null) &&
+			(terms === null || settlement !== null),
 		row: {
 			...none,
 			$id: external_code,
@@ -454,7 +472,7 @@ function accountEntry(
 				(!rule
 					? null
 					: direction === 'sales'
-						? termDueOn(rule, settlement, dated_on, delivered_on)
+						? termDueOn(rule, terms, dated_on, delivered_on)
 						: settlementDate(dated_on, rule.creditDays, rule.fromMonthEnd)),
 			settlement,
 			delivered_on,

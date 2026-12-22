@@ -98,7 +98,7 @@
 			{ctx}
 			of="contacts"
 			where={{ party: { eq: id } }}
-			columns={['name', 'email', 'phone', 'job_title', 'primary']}
+			columns={['name', 'email', 'phone', 'primary']}
 			order_by={[{ primary: 'desc' }, { name: 'asc' }]}
 			toolbar={{
 				new: ctx.catalog?.contacts?.create
@@ -297,27 +297,18 @@
 			: [])
 	]}
 >
-	<!-- Kingdee owns master fields; workspace profile fields live locally and survive re-sync -->
+	<!-- Kingdee owns a partner; only whether it is related to the company is kept here -->
 	<Section first name="partner">
 		<Grid gap="md" minimum="compact">
 			<Field {ctx} name="name" readonly />
-			<Field {ctx} name="external_code" readonly />
 			<Field {ctx} name="source_number" readonly />
 			<Field {ctx} name="kind" readonly />
 			<Field {ctx} name="currency" readonly />
-			<Field {ctx} name="phone" readonly />
+			<Field {ctx} name="phone" readonly wide={false} />
+			<Field {ctx} name="related_party" />
 			<Field {ctx} name="active" readonly />
 			<Field {ctx} name="source_updated_at" readonly />
 			<Field {ctx} name="address" readonly wide />
-		</Grid>
-	</Section>
-	<Section name="profile" icon="lucide:id-card" title={ctx.t('section.partner_profile')}>
-		<Grid gap="md" minimum="compact">
-			<Field {ctx} name="related_party" />
-			<Field {ctx} name="tax_id" />
-			<Field {ctx} name="bank_name" />
-			<Field {ctx} name="bank_account" />
-			<Field {ctx} name="profile_notes" wide />
 		</Grid>
 	</Section>
 </RecordForm>

@@ -19,20 +19,12 @@ export const orderWorkbook = {
 	// the Kingdee settlement method's code
 	payment_terms: { kind: 'text', optional: true },
 	shipping_terms: { kind: 'enum', values: incoterms, optional: true },
-	place_of_loading: { kind: 'text', optional: true },
-	place_of_delivery: { kind: 'text', optional: true },
-	shipping_mark: { kind: 'text', optional: true },
-	shipment_from: { kind: 'date', optional: true },
-	shipment_to: { kind: 'date', optional: true },
-	other_terms: { kind: 'text', optional: true },
-	payment_method: { kind: 'enum', values: ['wire_transfer', 'acceptance_bill'], optional: true },
 	// the name of one of the party's contacts
-	buyer_contact: { kind: 'text', optional: true },
-	customer_po_no: { kind: 'text', optional: true },
+	contact: { kind: 'text', optional: true },
+	party_order_no: { kind: 'text', optional: true },
 	delivery_address: { kind: 'text', optional: true },
 	logistics_handler: { kind: 'text', optional: true },
-	contract_remarks: { kind: 'text', optional: true },
-	ai_remarks: { kind: 'text', optional: true }
+	contract_remarks: { kind: 'text', optional: true }
 } as const satisfies InputFields;
 
 export const orderLineWorkbook = {
@@ -53,7 +45,6 @@ export const partyWorkbook = {
 	kind: { kind: 'enum', values: ['customer', 'supplier', 'both'] },
 	currency: { kind: 'currency' },
 	active: { kind: 'bool' },
-	region: { kind: 'text', optional: true },
 	related_party: { kind: 'bool', optional: true },
 	address: { kind: 'text', optional: true },
 	phone: { kind: 'text', optional: true }

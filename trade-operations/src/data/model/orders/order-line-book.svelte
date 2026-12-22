@@ -102,7 +102,7 @@
 		return ctx.query({
 			products: {
 				where: { id: { in: orderedProductIds } },
-				fields: ['unit', 'tax_rate', 'brand', 'brand_en', 'logistics_handler'],
+				fields: ['unit', 'tax_rate', 'brand', 'brand_en'],
 				limit: orderedProductIds.length
 			}
 		});

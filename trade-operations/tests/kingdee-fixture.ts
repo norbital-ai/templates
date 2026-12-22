@@ -284,11 +284,10 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 					};
 				}
 				if (statement.includes('kingdee-order-notes')) {
-					if (typeof args.customer_order === 'string')
-						tables.SEOrder = (tables.SEOrder ?? []).map((row) =>
-							row.fid === args.remote
-								? { ...row, customer_po_no: args.customer_order ?? null }
-								: row
+					const orders = statement.includes('dbo.SEOrderEntry') ? 'SEOrder' : 'POOrder';
+					if (typeof args.party_order === 'string')
+						tables[orders] = (tables[orders] ?? []).map((row) =>
+							row.fid === args.remote ? { ...row, party_order_no: args.party_order ?? null } : row
 						);
 					const table = statement.includes('dbo.SEOrderEntry') ? 'SEOrderEntry' : 'POOrderEntry';
 					const notes = [

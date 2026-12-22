@@ -11,6 +11,7 @@ import {
 	type TradeBy,
 	type TradeGroup
 } from '../src/lib/reports/trade.js';
+import { orderScopes, ordersIn, type OrderScope } from '../src/lib/order-scope.js';
 import { orderTotals, orderTotalsRead } from '../src/lib/order-totals.js';
 import { businessRows } from './business-source.js';
 import { CUSTOMER, PRODUCT, SUPPLIER, Trade, committed, confirm, draft, shared } from './kit.js';
@@ -25,6 +26,22 @@ const days = (from: string, to: string) => ({
 	from: PlainDate.unsafe(from),
 	to: PlainDate.unsafe(to)
 });
+/** What Kingdee answers of an order. */
+const kingdee = (t: Trade['Service'], order: string, status: 'issued' | 'void', closed: boolean) =>
+	t.db.write({
+		text: 'UPDATE orders SET kingdee = $1::jsonb WHERE id = $2',
+		params: [
+			JSON.stringify({
+				fid: order,
+				reference: order,
+				status,
+				closed,
+				version: '1',
+				exchange_rate: '1'
+			}),
+			order
+		]
+	});
 // each `draft` is 10 kg of the test resin at 2.00 with 9% tax: 0.01 tonnes for 20.00 without it
 
 layer(shared(), { excludeTestServices: true })('what was sold in a period', (test) => {
@@ -39,25 +56,10 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 					yield* confirm(t, order);
 					return order;
 				});
-				const kingdee = (order: string, status: 'issued' | 'void', closed: boolean) =>
-					t.db.write({
-						text: 'UPDATE orders SET kingdee = $1::jsonb WHERE id = $2',
-						params: [
-							JSON.stringify({
-								fid: order,
-								reference: order,
-								status,
-								closed,
-								version: '1',
-								exchange_rate: '1'
-							}),
-							order
-						]
-					});
 				yield* sell('2026-10-05');
 				yield* sell('2026-10-06');
-				yield* kingdee(yield* sell('2026-10-06'), 'issued', true);
-				yield* kingdee(yield* sell('2026-10-06'), 'void', false);
+				yield* kingdee(t, yield* sell('2026-10-06'), 'issued', true);
+				yield* kingdee(t, yield* sell('2026-10-06'), 'void', false);
 				const archived = yield* draft(t, 'sales', undefined, '2026-10-06');
 				committed(
 					'orders',
@@ -75,7 +77,7 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 					within: Parameters<typeof orderTotalsRead>[1]
 				) =>
 					as
-						.query(orderTotalsRead(direction, within))
+						.query(orderTotalsRead(direction, within, 'all'))
 						.pipe(Effect.map((answer) => orderTotals(answer, 'en')));
 				expect(yield* summary('sales', until('2026-10-06', '2026-10-07'))).toMatchObject({
 					orders: 2,
@@ -101,13 +103,69 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 			})
 	);
 
+	test.effect(
+		'an order is active, fulfilled or archived: one of the three, and all shows each',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const as = yield* t.as(t.admin);
+				const on = '2019-02-11';
+				const write = draft(t, 'sales', undefined, on).pipe(Effect.map(({ order }) => order));
+				const open = yield* write;
+				const closed = yield* write;
+				yield* kingdee(t, closed, 'issued', true);
+				const voided = yield* write;
+				yield* kingdee(t, voided, 'void', false);
+				const delivered = yield* write;
+				yield* kingdee(t, delivered, 'issued', false);
+				yield* t.db.write({
+					text: 'UPDATE orders SET open_line_count = 0, unreported_line_count = 0 WHERE id = $1',
+					params: [delivered]
+				});
+				const archived = yield* write;
+				committed(
+					'orders',
+					yield* as.act({
+						'orders.update': [{ target: yield* t.at('orders', archived), set: { archived: true } }]
+					})
+				);
+				const within = (scope: OrderScope) =>
+					as
+						.query({
+							orders: {
+								where: { ...ordersIn[scope], ordered_on: { eq: PlainDate.unsafe(on) } },
+								fields: ['id'],
+								limit: 50
+							}
+						})
+						.pipe(Effect.map(({ orders }) => orders.rows.map(({ id }) => id).toSorted()));
+				// whoever reads orders without their prices lists them the same way
+				const logistics = yield* t.as(t.member(['logistics']));
+				for (const scope of orderScopes)
+					yield* logistics.query({
+						orders: { output: 'logistics', where: ordersIn[scope], fields: ['id'], limit: 1 }
+					});
+				// the totals under the list count the orders it lists
+				for (const scope of ['active', 'fulfilled', 'all'] as const) {
+					const totals = yield* as.query(orderTotalsRead('sales', until(on, '2019-02-12'), scope));
+					expect(orderTotals(totals, 'en').orders).toBe({ active: 1, fulfilled: 2, all: 3 }[scope]);
+				}
+				expect(yield* within('active')).toEqual([open]);
+				expect(yield* within('fulfilled')).toEqual([closed, delivered].toSorted());
+				expect(yield* within('archived')).toEqual([voided, archived].toSorted());
+				expect(yield* within('all')).toEqual(
+					[open, closed, voided, delivered, archived].toSorted()
+				);
+			})
+	);
+
 	test.effect('every day counts each side whole, and its course goes by month', () =>
 		Effect.gen(function* () {
 			const t = yield* Trade;
 			const as = yield* t.as(t.admin);
 			const counted = (direction: 'sales' | 'purchasing') =>
 				as
-					.query(orderTotalsRead(direction, null))
+					.query(orderTotalsRead(direction, null, 'all'))
 					.pipe(Effect.map((answer) => orderTotals(answer, 'en').orders));
 			const before = [yield* counted('sales'), yield* counted('purchasing')];
 			for (const on of ['2019-03-14', '2019-03-20'])

@@ -1,7 +1,7 @@
 <script lang="ts" module>
 	import { id_of } from '@norbital-ai/fuselage';
 	import { BigDecimal, Option, Schema } from 'effect';
-	import ProductLink from '../../../lib/ui/product-link.svelte';
+	import LineLink from '../../../lib/ui/line-link.svelte';
 	import { computeOpenQty } from '../../../lib/quantities.js';
 
 	const InlinePackaging = Schema.NullOr(
@@ -91,6 +91,7 @@
 		type Row
 	} from '@norbital-ai/ui';
 	import { evaluateSalesLineFloor } from '../../../lib/commercial.js';
+	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
 	import { deliveredByLine, fulfillmentLine } from '../../../data/model/orders/order-delivery.js';
 	import {
 		displayUnit,
@@ -135,6 +136,9 @@
 		)
 	);
 	const isSales = $derived(direction === 'sales');
+	const purchases = $derived(
+		purchaseOrdersNamed(ctx, isSales ? lines.map((line) => line.purchase_order_no) : [])
+	);
 	const showFloors = $derived(commercial && isSales && Boolean(ctx.catalog?.pricing_floors));
 	const ended = $derived(
 		Boolean(order['archived']) ||
@@ -335,7 +339,7 @@
 </script>
 
 {#snippet productCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	<ProductLink product={line.product} name={line.product_name} />
+	<LineLink to={{ model: 'products', id: line.product }} name={line.product_name} />
 {/snippet}
 
 {#snippet fulfilledCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
@@ -456,7 +460,10 @@
 {/snippet}
 
 {#snippet poNoCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	{#if line.purchase_order_no}
+	{@const purchase = purchaseOrderOf(purchases, line.purchase_order_no)}
+	{#if purchase}
+		<LineLink to={{ model: 'orders', id: purchase }} name={line.purchase_order_no} />
+	{:else if line.purchase_order_no}
 		{line.purchase_order_no}
 	{:else}
 		<span class="text-muted-foreground">—</span>

@@ -14,7 +14,6 @@
 			<Field {ctx} name="lot_number" />
 			<Field {ctx} name="unit" />
 			<Field {ctx} name="on_hand" />
-			<Field {ctx} name="external_code" />
 			<Field {ctx} name="as_of" />
 		</Grid>
 	</Section>

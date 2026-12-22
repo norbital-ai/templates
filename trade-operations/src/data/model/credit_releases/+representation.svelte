@@ -80,11 +80,19 @@
 						],
 						order_by: { bill_number: 'asc' },
 						limit: 500
+					},
+					orders: {
+						where: { id: { in: view.record.order ? [view.record.order] : [] } },
+						fields: ['id'],
+						limit: 1,
+						payment_terms: { fields: ['name'] }
 					}
 				})
 			: null
 	);
 	const snapshot = $derived(customerRead?.current?.credit_snapshots.rows[0]);
+	/** What the order it ships is paid by. */
+	const terms = $derived(customerRead?.current?.orders.rows[0]?.payment_terms?.name ?? null);
 	const credit = $derived(
 		snapshot && snapshot.credit_limit !== null && snapshot.credit_used !== null
 			? { credit_limit: snapshot.credit_limit, credit_used: snapshot.credit_used }
@@ -372,12 +380,8 @@
 			{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
 				<p class="text-meta">{ctx.t('component.credit_release_kingdee_disconnected')}</p>
 			{/if}
-			{#if isAdvanceSettlement(rec.settlement_name)}
-				<p class="text-meta">
-					{ctx.t('component.credit_release_advance_hint', {
-						terms: rec.settlement_name ?? ''
-					})}
-				</p>
+			{#if terms !== null && isAdvanceSettlement(terms)}
+				<p class="text-meta">{ctx.t('component.credit_release_advance_hint', { terms })}</p>
 			{/if}
 			{@render figures()}
 			{#if askable.length > 0}
@@ -544,7 +548,7 @@
 				? { values: view.values }
 				: { id: view.record.id, record: view.record }}
 		>
-			<Section first name="credit_release">
+			<Section first name="credit_release" icon="lucide:file-text" title={ctx.t('section.details')}>
 				<Grid gap="md" minimum="compact">
 					<Field {ctx} name="bill_number" />
 					<Field {ctx} name="party" />
@@ -555,7 +559,15 @@
 					<Field {ctx} name="bill_amount" />
 					<Field {ctx} name="bill_on" />
 					<Field {ctx} name="delivery" />
-					<Field {ctx} name="settlement_name" />
+					{#if terms !== null}
+						<FieldControl
+							id="credit-release-terms"
+							label={ctx.t('models.orders.fields.payment_terms')}
+							readonly
+						>
+							{terms}
+						</FieldControl>
+					{/if}
 				</Grid>
 			</Section>
 			{#if view.mode !== 'create' && view.record.approval_status !== 'none'}

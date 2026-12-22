@@ -26,7 +26,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 		const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 		return { t, seller, sales: yield* t.as(seller), manager };
 	});
-	const contact = (name: string) => ({ party: CUSTOMER, name, job_title: 'Buyer' });
+	const contact = (name: string) => ({ party: CUSTOMER, name });
 
 	test.effect('a sales rep adds contacts directly; the Kingdee contact changes only there', () =>
 		Effect.gen(function* () {
@@ -41,7 +41,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				yield* Effect.flip(
 					sales.act({
 						'contacts.update': [
-							{ target: yield* t.at('contacts', kingdee), set: { job_title: 'Owner' } }
+							{ target: yield* t.at('contacts', kingdee), set: { name: 'Owner' } }
 						]
 					})
 				)

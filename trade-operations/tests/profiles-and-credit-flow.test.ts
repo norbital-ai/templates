@@ -220,9 +220,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				expect(
 					yield* Effect.flip(
 						asManager.act({
-							'user_profiles.create': [
-								{ user_id: salesAId, name: 'Seller A', kingdee_employee_id: 'abc' }
-							]
+							'user_profiles.create': [{ user_id: salesAId, kingdee_employee_id: 'abc' }]
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
@@ -231,9 +229,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				expect(
 					yield* Effect.flip(
 						asA.act({
-							'user_profiles.create': [
-								{ user_id: salesBId, name: 'Spoof B', kingdee_employee_id: '701' }
-							]
+							'user_profiles.create': [{ user_id: salesBId, kingdee_employee_id: '701' }]
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
@@ -242,21 +238,17 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				expect(
 					yield* Effect.flip(
 						asA.act({
-							'user_profiles.create': [
-								{ user_id: salesAId, name: 'Seller A', kingdee_employee_id: '701' }
-							]
+							'user_profiles.create': [{ user_id: salesAId, kingdee_employee_id: '701' }]
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
-				// A seller may still maintain their own contact information.
+				// A seller may still maintain their own notes.
 				const profileId = committed(
 					'user_profiles',
 					yield* asA.act({
 						'user_profiles.create': [
 							{
 								user_id: salesAId,
-								name: 'Seller A',
-								phone: '+65 9123 4567',
 								notes: 'Primary export desk'
 							}
 						]
@@ -282,8 +274,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 							set: {
 								kingdee_employee_id: '701',
 								kingdee_department_id: '601',
-								kingdee_biller_id: '1',
-								kingdee_customer_id: '101'
+								kingdee_biller_id: '1'
 							}
 						}
 					]
@@ -369,7 +360,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 	);
 
 	test.effect(
-		'keeps a partner’s own profile fields across a Kingdee re-sync, and shows a release Kingdee’s login may not write',
+		'keeps what Finance says of a partner across a Kingdee re-sync, and shows a release Kingdee’s login may not write',
 		() =>
 			Effect.gen(function* () {
 				const { t, fixture } = yield* Ledger;
@@ -402,19 +393,15 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 					})).parties.rows
 				);
 
-				// Direct local profile edits by Manager without approval, surviving Kingdee re-sync
+				// what Finance says of a partner survives the next read of Kingdee
+				const asFinance = yield* t.as(t.member(['finance']));
 				committed(
 					'parties',
-					yield* asManager.act({
+					yield* asFinance.act({
 						'parties.update': [
 							{
 								target: yield* t.at('parties', customer.id),
-								set: {
-									tax_id: '91310000SYNTH001X',
-									bank_name: 'Bank of China',
-									bank_account: '6222000100020003',
-									profile_notes: 'Key synthetic customer'
-								}
+								set: { related_party: true }
 							}
 						]
 					})
@@ -423,11 +410,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				const afterPull = firstRow(
 					(yield* admin.query({ parties: { where: { id: { eq: customer.id } } } })).parties.rows
 				);
-				expect(afterPull).toMatchObject({
-					tax_id: '91310000SYNTH001X',
-					bank_name: 'Bank of China',
-					profile_notes: 'Key synthetic customer'
-				});
+				expect(afterPull.related_party).toBe(true);
 
 				// Two blocked releases: one its approvers let through, one Kingdee's login may not write
 				yield* t.syncs.write('credit_snapshots.sync.kingdee', [
@@ -496,14 +479,14 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				yield* t.deliver();
 				expect(creditWrites.sent).toEqual(['8001']);
 
-				// Editing a partner's own profile fields sends no release
+				// Editing a partner's own fields sends no release
 				committed(
 					'parties',
-					yield* asManager.act({
+					yield* asFinance.act({
 						'parties.update': [
 							{
 								target: yield* t.at('parties', customer.id),
-								set: { tax_id: '91310000SYNTH002Y', profile_notes: 'Updated notes only' }
+								set: { related_party: false }
 							}
 						]
 					})

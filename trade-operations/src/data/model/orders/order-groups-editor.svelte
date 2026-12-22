@@ -5,7 +5,6 @@
 	type DraftGroup = {
 		readonly id: Id<'order_groups'>;
 		sequence: number;
-		label: string | null;
 		estimated_delivery_date: PlainDate;
 	};
 
@@ -51,9 +50,10 @@
 	import { disclosure_slide, watch } from '@norbital-ai/ui/behaviors';
 	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
+	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
 	import { addDays } from '../../../lib/quantities.js';
 	import { displayUnit, plainDecimal, qtyToDisplay } from '../../../lib/unit-display.js';
-	import ProductLink from '../../../lib/ui/product-link.svelte';
+	import LineLink from '../../../lib/ui/line-link.svelte';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
 
@@ -108,7 +108,7 @@
 							? { output: 'logistics' as const }
 							: {}),
 						where: { order: { eq: order_id } },
-						fields: ['sequence', 'label', 'estimated_delivery_date', 'revision'],
+						fields: ['sequence', 'estimated_delivery_date', 'revision'],
 						order_by: [{ estimated_delivery_date: 'asc' }, { sequence: 'asc' }],
 						limit: 200
 					}
@@ -175,12 +175,14 @@
 	);
 	const savedGroups = $derived(storedGroupsRead?.current?.order_groups.rows ?? []);
 	const savedLines = $derived(storedLinesRead?.current?.order_lines.rows ?? []);
+	const purchaseNumber = (line: (typeof savedLines)[number]) =>
+		'purchase_order_no' in line ? line.purchase_order_no : null;
+	const purchases = $derived(purchaseOrdersNamed(ctx, savedLines.map(purchaseNumber)));
 
 	// ── Batches and lines being typed: a new order's, or the ones an edit adds. Nothing is written before the form's Save ──
 	const firstBatch = (): DraftGroup => ({
 		id: new_id('order_groups'),
 		sequence: 1,
-		label: null,
 		estimated_delivery_date: day.today
 	});
 	let draftGroups = $state<DraftGroup[]>(mode === 'create' ? [firstBatch()] : []);
@@ -356,7 +358,6 @@
 					draftGroups.push({
 						id: new_id('order_groups'),
 						sequence: values['sequence'],
-						label: null,
 						estimated_delivery_date: date
 					});
 				continue;
@@ -460,7 +461,7 @@
 		}
 	);
 
-	// Resolve product units/tax rates for unsaved draft lines in Create mode.
+	// Resolve product units and tax rates for unsaved draft lines in Create mode.
 	const draftProductIds = $derived([
 		...new Set(draftLines.flatMap((l) => (l.product ? [l.product] : [])))
 	]);
@@ -469,7 +470,7 @@
 			? ctx.query({
 					products: {
 						where: { id: { in: draftProductIds } },
-						fields: ['unit', 'tax_rate', 'unit_price'],
+						fields: ['unit', 'tax_rate'],
 						limit: draftProductIds.length
 					}
 				})
@@ -478,10 +479,9 @@
 	watch(
 		[
 			() => draftProductsRead?.current?.products.rows,
-			() => isSales,
-			() => draftLines.map((line) => [line.product, line.tax_rate, line.unit_price])
+			() => draftLines.map((line) => [line.product, line.tax_rate])
 		],
-		([rows, sales]) => {
+		([rows]) => {
 			if (!rows) return;
 			draftUnits = Object.fromEntries(rows.map((p) => [p.id, p.unit]));
 			// Default tax rate on newly selected products without overwriting user-entered values.
@@ -490,9 +490,6 @@
 				const found = rows.find((p) => p.id === line.product);
 				if (found?.tax_rate != null) {
 					line.tax_rate = plainDecimal(BigDecimal.fromStringUnsafe(String(found.tax_rate)));
-				}
-				if (sales && line.unit_price === '' && found?.unit_price != null) {
-					line.unit_price = String(found.unit_price);
 				}
 			}
 		}
@@ -588,7 +585,6 @@
 			seqByGroupId.set(g.id, seq);
 			return {
 				sequence: seq,
-				...(g.label ? { label: g.label } : {}),
 				estimated_delivery_date: g.estimated_delivery_date
 			};
 		});
@@ -634,7 +630,6 @@
 			sequence:
 				Math.max(0, ...savedGroups.map((g) => g.sequence), ...draftGroups.map((g) => g.sequence)) +
 				1,
-			label: null,
 			estimated_delivery_date: nextFreeDate()
 		};
 		draftGroups = [...draftGroups, added];
@@ -704,16 +699,15 @@
 	);
 	/** Every batch on screen, stored ones first, as a line may be moved between them. */
 	const batches = $derived([
-		...shownGroups.map((g) => ({ id: g.id, label: g.label, date: dateOf(g) })),
-		...draftGroups.map((g) => ({ id: g.id, label: g.label, date: g.estimated_delivery_date }))
+		...shownGroups.map((g) => ({ id: g.id, date: dateOf(g) })),
+		...draftGroups.map((g) => ({ id: g.id, date: g.estimated_delivery_date }))
 	]);
 	const typing = $derived(editing || mode === 'create');
 	/** Lines may be typed into a batch: every column of such a line is an editor. */
 	const adding = $derived(
 		mode === 'create' || (editing && changeable && Boolean(lineInput?.create))
 	);
-	const batchTitle = (label: string | null, index: number) =>
-		label || ctx.t('orders.groups.batch_default', { index: index + 1 });
+	const batchTitle = (index: number) => ctx.t('orders.groups.batch_default', { index: index + 1 });
 
 	/** A row of a batch's table: a stored line, or one being typed. */
 	type LineRow =
@@ -940,7 +934,6 @@
 {#snippet batch(shown: {
 	id: Id<'order_groups'>;
 	index: number;
-	label: string | null;
 	date: PlainDate;
 	bare: boolean;
 	stored: readonly SavedLine[];
@@ -964,7 +957,7 @@
 						? 'size-4 rotate-90 transition-transform duration-[180ms] ease-[cubic-bezier(0.45,0,0.55,1)] motion-reduce:transition-none'
 						: 'size-4 transition-transform duration-[180ms] ease-[cubic-bezier(0.45,0,0.55,1)] motion-reduce:transition-none'}
 				/>
-				{batchTitle(shown.label, shown.index)}
+				{batchTitle(shown.index)}
 			</button>
 			{#if shown.date < day.today && shown.stored.some(isOpen)}
 				<Tooltip
@@ -1071,7 +1064,7 @@
 
 {#snippet productCell({ row }: LineCell)}
 	{#if row.kind === 'stored'}
-		<ProductLink product={row.line.product} name={row.line.product_name} />
+		<LineLink to={{ model: 'products', id: row.line.product }} name={row.line.product_name} />
 	{:else}
 		{@const line = row.line}
 		<div class="px-0.5 py-1.5">
@@ -1097,7 +1090,7 @@
 			<Combobox
 				options={batches.map((g, i) => ({
 					value: g.id,
-					label: `${batchTitle(g.label, i)} · ${g.date}`
+					label: `${batchTitle(i)} · ${g.date}`
 				}))}
 				value={groupOf(line) === null ? null : String(groupOf(line))}
 				on_change={(next) => {
@@ -1267,7 +1260,13 @@
 			/>
 		</div>
 	{:else}
-		{shownLine(row.line)['purchase_order_no'] ?? '—'}
+		{@const number = purchaseNumber(row.line)}
+		{@const purchase = purchaseOrderOf(purchases, number)}
+		{#if purchase}
+			<LineLink to={{ model: 'orders', id: purchase }} name={number} />
+		{:else}
+			{number ?? '—'}
+		{/if}
 	{/if}
 {/snippet}
 

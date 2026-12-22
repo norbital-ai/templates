@@ -92,7 +92,7 @@
 				{
 					$id: line.id,
 					order: order.id,
-					name: [order.number, group ? (group.label ?? `B${group.sequence}`) : ''].join(' ').trim(),
+					name: [order.number, group ? `B${group.sequence}` : ''].join(' ').trim(),
 					tone: tones[outcome],
 					status: ctx.t(`cover.past.${outcome}`),
 					moved_on: movedOn.get(line.id) ?? null,
@@ -172,7 +172,13 @@
 			align: 'end',
 			cell: plannedCell
 		},
-		{ field: 'order_total', label: ctx.t('plan.day.order_total'), kind: words, align: 'end' },
+		{
+			field: 'order_total',
+			label: ctx.t('plan.day.order_total'),
+			kind: words,
+			align: 'end',
+			width: 150
+		},
 		{
 			field: 'moved',
 			label: ctx.t('cover.past.moved'),

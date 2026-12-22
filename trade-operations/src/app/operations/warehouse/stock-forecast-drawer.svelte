@@ -16,7 +16,6 @@
 		SegmentedControl,
 		Sheet,
 		Table,
-		Tooltip,
 		format,
 		open_record,
 		type Col,
@@ -40,7 +39,6 @@
 		firstShort,
 		project,
 		supplyPoints,
-		toBuyBy,
 		type Answer,
 		type Delivery,
 		type Flag,
@@ -56,15 +54,12 @@
 		type ReservationIntent
 	} from '../../../lib/ui/reservation-dialog.svelte';
 	import DeliveryActions from '../../../lib/ui/delivery-actions.svelte';
-	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import DayTotals from './day-totals.svelte';
 	import PastDay from './past-day.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
 
 	/** Days of past stock left of today. */
 	const HISTORY_DAYS = 14;
-	/** The days ahead a purchase is sized for. */
-	const BUY_DAYS = [1, 7, 14] as const;
 
 	let {
 		ctx,
@@ -175,10 +170,8 @@
 		const lines = projection.uncounted.filter((one) => one.why === why);
 		const count = (direction: OpenLine['direction']) =>
 			lines.reduce((sum, { line }) => sum + (line.direction === direction ? linesOf(line) : 0), 0);
-		return { total: lines.length, sales: count('sales'), purchases: count('purchasing') };
+		return { sales: count('sales'), purchases: count('purchasing') };
 	};
-	const undatedCounts = $derived(countUncounted('no_date'));
-	const passedCounts = $derived(countUncounted('passed'));
 	/** What the reader must know before the figures, in one notice. */
 	const notices = $derived([
 		...(projection.stocked && !projection.known ? [ctx.t('stock.forecast.unknown_banner')] : []),
@@ -191,14 +184,12 @@
 					})
 				]
 			: []),
-		...(undatedCounts.total > 0
-			? [
-					ctx.t('stock.forecast.undated_banner', {
-						sales: undatedCounts.sales,
-						purchases: undatedCounts.purchases
-					})
-				]
-			: [])
+		...(['no_date', 'passed'] as const).flatMap((why) => {
+			const uncounted = countUncounted(why);
+			return uncounted.sales + uncounted.purchases > 0
+				? [ctx.t(`stock.forecast.uncounted.${why}`, uncounted)]
+				: [];
+		})
 	]);
 
 	const storedRead = $derived(
@@ -472,6 +463,7 @@
 		{
 			field: 'order_total',
 			label: ctx.t('plan.day.order_total'),
+			width: 150,
 			kind: { kind: 'text', optional: true },
 			align: 'end'
 		},
@@ -521,11 +513,6 @@
 	{#if row.ownerName}
 		<span class="ms-1 text-xs text-muted-foreground">{row.ownerName}</span>
 	{/if}
-	{#if row.arrival}
-		<Badge inline variant={row.linked ? 'info' : 'outline'}>
-			{ctx.t(row.linked ? 'stock.forecast.status_confirmed_po' : 'stock.forecast.status_draft_po')}
-		</Badge>
-	{/if}
 	{#each row.flags as flag (flag)}
 		<Badge inline variant="outline">{flagText(ctx, flag)}</Badge>
 	{/each}
@@ -537,10 +524,15 @@
 		<CoverAnswer {ctx} {answer} {unit} />
 	{:else if row.date === null}
 		<Badge inline variant="warning">{ctx.t('stock.forecast.undated')}</Badge>
+	{:else if row.arrival && !row.linked}
+		<!-- a purchase not in Kingdee yet cannot be late -->
+		<Badge inline variant="outline">{ctx.t('stock.forecast.status_draft_po')}</Badge>
 	{:else if row.date < today}
 		<Badge inline variant="destructive">
 			{ctx.t(row.arrival ? 'plan.risk.overdue_purchase' : 'plan.risk.overdue_sale')}
 		</Badge>
+	{:else if row.arrival}
+		<Badge inline variant="info">{ctx.t('stock.forecast.status_arriving')}</Badge>
 	{/if}
 {/snippet}
 
@@ -599,70 +591,6 @@
 				<p class="text-xs text-muted-foreground">
 					{ctx.t('stock.forecast.waiting', { quantity: fmt(waiting), unit: unitName })}
 				</p>
-			{/if}
-
-			<Stack gap="xs">
-				<span class="text-xs text-muted-foreground">{ctx.t('stock.forecast.to_buy')}</span>
-				<ReportTotals
-					rows={projection.known
-						? [
-								{
-									key: 'buy',
-									figures: BUY_DAYS.map((days) => ({
-										label: ctx.t(`stock.forecast.to_buy_${days}`),
-										value: `${fmt(toBuyBy(projection, addDays(today, days)))} ${unitName}`
-									}))
-								}
-							]
-						: null}
-					labels={BUY_DAYS.map((days) => ctx.t(`stock.forecast.to_buy_${days}`))}
-				/>
-			</Stack>
-
-			{#if passedCounts.total > 0}
-				<div
-					class="min-w-0 shrink-0 rounded-control border border-tone-warning-border bg-tone-warning-bg px-4 py-2"
-				>
-					<div class="mb-1 flex items-center gap-1.5">
-						<span class="text-xs font-medium text-tone-warning-text">
-							{ctx.t('stock.forecast.passed_title')}
-						</span>
-						<Tooltip
-							text={ctx.t('stock.forecast.passed_tooltip')}
-							side="bottom"
-							content_class="max-w-80 whitespace-normal"
-						>
-							{#snippet trigger({ props })}
-								<button
-									{...props}
-									type="button"
-									class="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-tone-warning-text/80 hover:text-tone-warning-text focus-visible:outline-2 focus-visible:outline-ring"
-									aria-label={ctx.t('stock.forecast.passed_title')}
-								>
-									<Icon name="lucide:info" class="size-3.5" />
-								</button>
-							{/snippet}
-						</Tooltip>
-					</div>
-					<dl class="grid grid-cols-2 gap-x-4 gap-y-1">
-						<div class="min-w-0">
-							<dt class="truncate text-xs text-tone-warning-text/80">
-								{ctx.t('stock.forecast.passed_deliveries')}
-							</dt>
-							<dd class="truncate text-sm font-medium tabular-nums text-tone-warning-text">
-								{passedCounts.sales}
-							</dd>
-						</div>
-						<div class="min-w-0">
-							<dt class="truncate text-xs text-tone-warning-text/80">
-								{ctx.t('stock.forecast.passed_purchases')}
-							</dt>
-							<dd class="truncate text-sm font-medium tabular-nums text-tone-warning-text">
-								{passedCounts.purchases}
-							</dd>
-						</div>
-					</dl>
-				</div>
 			{/if}
 
 			<Inline align="center" justify="end" gap="sm">{@render horizonControl()}</Inline>

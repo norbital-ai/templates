@@ -18,11 +18,12 @@ export const bills = {
 		party: 'FCustID',
 		parties: 't_Organization',
 		price: { exclusive: 'FAuxPrice', inclusive: 'FTaxPrice', rate: 'FCESS', tax: 'FTaxAmt' },
-		// the account set's custom columns: a line's 包装规格备注 and 采购订单号 (the PO that supplies it), the order's 客户订单号
+		// the account set's custom columns: a line's 包装规格备注 and 采购订单号 (the PO that supplies it), and the other
+		// side's own number for the order (客户订单号), which reads `unnamed` where it has none
 		notes: {
 			packaging: 'FEntrySelfS0172',
 			purchaseOrder: 'FEntrySelfS0173',
-			customerOrder: 'FHeadSelfS0192'
+			partyOrder: { column: 'FHeadSelfS0192', unnamed: '-' }
 		},
 		movement: 21,
 		invoice: 'ICSale',
@@ -44,7 +45,12 @@ export const bills = {
 		parties: 't_Supplier',
 		// FTaxRate is a PO line's discount; its VAT rate is FCess
 		price: { exclusive: 'FPrice', inclusive: 'FAuxTaxPrice', rate: 'FCess', tax: 'FTaxAmount' },
-		notes: { packaging: 'FEntrySelfP0263', purchaseOrder: null, customerOrder: null },
+		// the supplier's own number for the order is 供应商订单编号
+		notes: {
+			packaging: 'FEntrySelfP0263',
+			purchaseOrder: null,
+			partyOrder: { column: 'FHeadSelfP0255', unnamed: '' }
+		},
 		movement: 1,
 		invoice: 'ICPurchase',
 		invoiceTypes: ['75', '76'],

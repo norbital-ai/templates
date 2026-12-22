@@ -20,12 +20,12 @@ const OWN_PROFILE = { user_id: { eq: { var: 'actor.id' } } } as const;
 export const ownProfile = {
 	read: { where: OWN_PROFILE, history: true },
 	create: {
-		fields: ['user_id', 'name', 'phone', 'notes'],
+		fields: ['user_id', 'notes'],
 		where: OWN_PROFILE,
 		refuse: 'errors.profile_own_only'
 	},
 	update: {
-		fields: ['name', 'phone', 'notes'],
+		fields: ['notes'],
 		where: OWN_PROFILE,
 		refuse: 'errors.profile_own_only'
 	}
@@ -33,9 +33,9 @@ export const ownProfile = {
 const LOCAL_CONTACT = { primary: { eq: false } } as const;
 /** Contacts added here; the Kingdee contact changes in Kingdee, and only its sync writes it. */
 export const localContacts = {
-	create: { fields: ['party', 'name', 'email', 'phone', 'job_title'] },
+	create: { fields: ['party', 'name', 'email', 'phone'] },
 	update: {
-		fields: ['name', 'email', 'phone', 'job_title'],
+		fields: ['name', 'email', 'phone'],
 		where: LOCAL_CONTACT,
 		refuse: 'errors.kingdee_contact'
 	},

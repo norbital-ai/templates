@@ -15,15 +15,13 @@
 		{ctx}
 		of="user_profiles"
 		toolbar={{ title: ctx.t('section.profiles') }}
-		order_by="name"
+		order_by="user_id"
 		columns={[
-			'name',
 			'user_id',
 			'kingdee_employee_id',
 			'kingdee_department_id',
 			'kingdee_biller_id',
-			'kingdee_customer_id',
-			'phone'
+			'notes'
 		]}
 	/>
 </AppShell>

@@ -10,7 +10,6 @@
 	<Section first name="warehouses">
 		<Grid gap="md" minimum="compact">
 			<Field {ctx} name="name" />
-			<Field {ctx} name="external_code" />
 			<Field {ctx} name="source_number" />
 			<Field {ctx} name="group_code" />
 			<Field {ctx} name="group_name" />

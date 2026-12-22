@@ -63,7 +63,6 @@ const second = (t: T) =>
 				source_number: 'RESIN-B',
 				name: 'Resin B',
 				unit: 'kg',
-				currency: 'SGD',
 				active: true,
 				source_updated_at: '2026-10-09T00:00:00Z'
 			}

@@ -4,8 +4,12 @@
 	import { Effect, Schema } from 'effect';
 	import {
 		Badge,
+		Button,
+		Combobox,
 		Dialog,
+		EmptyState,
 		format,
+		InputGroup,
 		label,
 		open_record,
 		sum_money,
@@ -37,7 +41,9 @@
 	import { orderTotals, orderTotalsRead } from '../../../lib/order-totals.js';
 	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
 	import DeliveryPlan from './delivery-plan.svelte';
+	import { orderScopes, ordersIn, type OrderScope } from '../../../lib/order-scope.js';
 	import PeriodPicker from '../../../lib/ui/period-picker.svelte';
+	import ReportScope from '../../../lib/ui/report-scope.svelte';
 	import OrderTotals from '../../../lib/ui/order-totals.svelte';
 	import OrderLinesSubtable, {
 		inlineGroupCodeOf,
@@ -137,15 +143,19 @@
 		{ schema: Period }
 	);
 	const range = $derived(periodRange(period.current, day.today));
-	// what the period's orders add up to, under their list, for whoever reads orders with their prices
+	// what is still open, each time the page opens
+	let scope = $state<OrderScope>('active');
+	// what the listed orders add up to, under their list, for whoever reads orders with their prices; what is archived
+	// or void was never a sale or a purchase, so it adds up to nothing
 	const totalled = $derived(
-		commercial &&
+		scope !== 'archived' &&
+			commercial &&
 			ctx.catalog?.order_lines !== undefined &&
 			ctx.catalog.order_lines.output === undefined
 	);
 	const totalsRead = $derived(
 		totalled && (tab === 'sales' || tab === 'purchasing')
-			? ctx.query(orderTotalsRead(tab, range))
+			? ctx.query(orderTotalsRead(tab, range, scope))
 			: null
 	);
 	const totals = $derived(totalsRead?.current ? orderTotals(totalsRead.current, ctx.locale) : null);
@@ -360,15 +370,31 @@
 		</div>
 	{/if}
 {/snippet}
-{#snippet periodPicker()}
-	<PeriodPicker
-		{ctx}
-		id="orders-period"
-		label={label(ctx, 'orders', 'ordered_on')}
-		period={period.current}
-		paginate={false}
-		on_change={(next) => (period.current = next)}
-	/>
+{#snippet scopeBar()}
+	<ReportScope label={ctx.t('reports.scope.filters')}>
+		<InputGroup label={ctx.t('component.scope_show')} for="orders-scope">
+			<Combobox
+				id="orders-scope"
+				searchable={false}
+				value={scope}
+				options={orderScopes.map((value) => ({
+					value,
+					label: ctx.t(`component.order_scope.${value}`)
+				}))}
+				on_change={(next) => {
+					scope = orderScopes.find((name) => name === next) ?? scope;
+				}}
+			/>
+		</InputGroup>
+		<PeriodPicker
+			{ctx}
+			id="orders-period"
+			label={label(ctx, 'orders', 'ordered_on')}
+			period={period.current}
+			paginate={false}
+			on_change={(next) => (period.current = next)}
+		/>
+	</ReportScope>
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	{#snippet orderLinesDetail(row: Row)}
@@ -380,15 +406,14 @@
 			floors={direction === 'sales' ? pageFloors : []}
 		/>
 	{/snippet}
-	<!-- a period lists every order signed in it, as its totals count them: an order delivered since is still a sale -->
 	<Table
 		{ctx}
 		of="orders"
 		key={direction === 'sales' ? 'sales_orders' : 'purchase_orders'}
 		landmark="orders"
 		where={{
+			...ordersIn[scope],
 			direction: { eq: direction },
-			voided: { eq: false },
 			...(range ? { ordered_on: { gte: range.from, lt: range.until } } : {})
 		}}
 		order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
@@ -428,7 +453,7 @@
 			new: canCreate(direction)
 				? () => open_record('orders', 'new', { values: { direction } })
 				: false,
-			trailing: periodPicker,
+			trailing: scopeBar,
 			actions: [
 				...(canSync
 					? [
@@ -459,13 +484,23 @@
 					: [])
 			]
 		}}
-	/>
+	>
+		{#snippet empty()}
+			<EmptyState title={ctx.t(`component.order_scope_empty.${scope}`)}>
+				{#if scope !== 'all'}
+					<Button variant="outline" onclick={() => (scope = 'all')}>
+						{ctx.t('component.order_scope_show_all')}
+					</Button>
+				{/if}
+			</EmptyState>
+		{/snippet}
+	</Table>
 {/snippet}
 {#snippet withTotals(direction: 'sales' | 'purchasing')}
 	{#if totalled}
 		<Stack size="fill" min_height="18rem" gap="sm">
-			{@render orders(direction)}
 			<OrderTotals {ctx} {direction} summary={totals} failed={Boolean(totalsRead?.error)} />
+			{@render orders(direction)}
 		</Stack>
 	{:else}{@render orders(direction)}{/if}
 {/snippet}

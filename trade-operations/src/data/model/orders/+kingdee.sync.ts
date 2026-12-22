@@ -10,7 +10,7 @@ const held: readonly string[] = [
 	'estimated_delivery_date',
 	'payment_terms',
 	'trade',
-	'customer_po_no'
+	'party_order_no'
 ];
 
 // The Kingdee SO or PO: the read mirrors its header, the write creates it or changes it.

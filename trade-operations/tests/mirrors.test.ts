@@ -58,8 +58,6 @@ layer(shared(), { excludeTestServices: true })('source-owned masters', (test) =>
 					external_code: 'ERP-P',
 					name: 'ERP resin',
 					unit: 'kg',
-					currency: 'SGD',
-					unit_price: '2',
 					tax_rate: '9',
 					active: true,
 					source_updated_at: now
@@ -109,7 +107,6 @@ layer(shared(), { excludeTestServices: true })('source-owned masters', (test) =>
 					{
 						...sourceProduct,
 						name: 'Changed catalogue description',
-						unit_price: '99',
 						tax_rate: '20'
 					}
 				]);

@@ -39,7 +39,7 @@ export const openLinesRead = {
 			'estimated_delivery_date'
 		]
 	},
-	group: { fields: ['sequence', 'label', 'estimated_delivery_date'] },
+	group: { fields: ['sequence', 'estimated_delivery_date'] },
 	limit: 10000
 } as const;
 
@@ -234,7 +234,7 @@ export function stockParts(
 			linked: order.linked,
 			ownerId: order.owner,
 			ownerName: order.owner_name ?? null,
-			batchLabel: group ? (group.label ?? `B${group.sequence}`) : '',
+			batchLabel: group ? `B${group.sequence}` : '',
 			date: group?.estimated_delivery_date ?? order.estimated_delivery_date ?? null,
 			openQty: line.open_qty,
 			reserved: order.direction === 'sales' ? line.reserved : '0',

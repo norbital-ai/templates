@@ -26,7 +26,6 @@ export const accountsRead = (
 				'reference',
 				'dated_on',
 				'due_on',
-				'settlement',
 				'delivered_on',
 				'staff_name',
 				'currency',
@@ -37,6 +36,7 @@ export const accountsRead = (
 				'standalone'
 			],
 			source: { fields: ['name'] },
+			settlement: { fields: ['name'] },
 			party: { fields: ['name', 'related_party'] },
 			order: { fields: ['number', 'owner', 'owner_name'] },
 			limit: 10_000
@@ -121,7 +121,7 @@ const standing = (entries: readonly Entry[], on: PlainDate) =>
 				staff_name: order?.owner_name ?? entry.staff_name,
 				dated_on: entry.dated_on,
 				due_on: cash ? null : entry.due_on,
-				settlement: entry.settlement,
+				settlement: entry.settlement?.name ?? null,
 				delivered_on: entry.delivered_on,
 				reverses: entry.reverses,
 				standalone: entry.standalone,

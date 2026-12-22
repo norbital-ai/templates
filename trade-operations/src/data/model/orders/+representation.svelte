@@ -2,19 +2,17 @@
 	import { workspaceCurrency } from '../../../lib/workspace-defaults.js';
 	import type { Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal, DateTime, Effect, Schema } from 'effect';
+	import { BigDecimal, Effect, Schema } from 'effect';
 	import { id_of, type Id, type PlainDate } from '@norbital-ai/fuselage';
 	import { fork } from '@norbital-ai/ui/effect';
-	import { isMessageKey } from '../../../lib/message-key.js';
 	import {
 		defaultDeliveryAddress,
 		isSelfPickupTerms,
-		orderLocale,
+		incoterms,
 		orderTrade,
 		warehousePlace,
 		type OrderTrade
 	} from '../../../lib/order-trade.js';
-	import { PrintValues } from '../../../lib/print-details.js';
 	import {
 		Popover,
 		confirm_action,
@@ -29,7 +27,6 @@
 		Tabs,
 		Button,
 		format,
-		Show,
 		Picker,
 		Combobox,
 		Badge,
@@ -38,7 +35,6 @@
 		Icon,
 		NestedTable,
 		type NestedTableColumn,
-		TimeRangeInput,
 		label,
 		create_values,
 		open_record,
@@ -52,7 +48,7 @@
 		type RecordView,
 		type Row
 	} from '@norbital-ai/ui';
-	import { Bound, Grid, Inline, Stack, Cluster } from '@norbital-ai/ui/layout';
+	import { Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		orderMapping,
 		orderSetup,
@@ -63,8 +59,6 @@
 		kingdeeIntegrationRead,
 		kingdeeStatusDetail
 	} from '../../../integration/kingdee/connection-status.js';
-	import PrintDetails from '../../../lib/ui/print-details.svelte';
-	import { contractKind, currentTemplate } from '../../../lib/order-document/order-document.js';
 	import {
 		displayUnit,
 		isKgUnit,
@@ -88,21 +82,16 @@
 		orderDeliveries,
 		orderFulfillmentTotals
 	} from './order-delivery.js';
-	import { buildOrderFinancialLedger } from './order-history.js';
+	import { buildOrderFinancialLedger, type DocumentItems } from './order-history.js';
 	import OrderLineBook, { isCurrency, type LineBook } from './order-line-book.svelte';
 	import OrderGroupsEditor, { type LineFigure } from './order-groups-editor.svelte';
 	import OrderImpact from './order-impact.svelte';
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
 	import { orderImpact } from '../../../lib/order-impact.svelte.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
+	import Quantity from '../../../lib/ui/quantity.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 
-	const DateBounds = Schema.Struct({
-		from: Schema.NullOr(Schema.String),
-		to: Schema.NullOr(Schema.String)
-	});
-	// "within N days" of the order date, the way contracts state a shipment
-	const shipWithin = [7, 15, 30, 45, 60, 90] as const;
 	let {
 		view,
 		ctx
@@ -226,13 +215,13 @@
 			).total
 		);
 	}
-	const canEditOrderField = (form: FormState, name: 'trade' | 'print_values') =>
+	const canEditTrade = (form: FormState) =>
 		recordController?.historical !== true &&
 		(form.mode === 'edit' || form.mode === 'create') &&
-		!form.locked(name) &&
+		!form.locked('trade') &&
 		(form.capabilities == null ||
 			Boolean(
-				form.capabilities.fields[name]?.writable || form.capabilities.fields[name]?.proposal
+				form.capabilities.fields['trade']?.writable || form.capabilities.fields['trade']?.proposal
 			));
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
 	const orderTransactionsRead = $derived(
@@ -258,7 +247,8 @@
 										'issued_on',
 										'due_on',
 										'total',
-										'currency'
+										'currency',
+										'items'
 									],
 									order_by: [{ issued_on: 'desc' }, { id: 'desc' }],
 									limit: 200
@@ -337,6 +327,69 @@
 			payments: orderPaymentsRead?.current?.source_payments.rows ?? []
 		});
 	});
+	/** An order's deliveries, or receipts, each with what it moved. */
+	const deliveries = $derived(
+		(orderTransactionsRead?.current?.transactions.rows ?? []).flatMap((document) =>
+			document.kind === 'delivery'
+				? [
+						{
+							id: document.id,
+							reference: document.reference,
+							status: document.status,
+							issued_on: document.issued_on,
+							items: ('items' in document && document.items) || []
+						}
+					]
+				: []
+		)
+	);
+	type DocumentItem = DocumentItems[number];
+	/** An invoice line may name no delivery or lot, and a delivery bills nothing: an empty column says nothing. */
+	const itemColumns = (items: DocumentItems): readonly NestedTableColumn<DocumentItem>[] => {
+		const names = (field: 'delivery' | 'lot_number' | 'net_amount') =>
+			items.some((item) => item[field] != null);
+		return [
+			{
+				key: 'product',
+				label: ctx.t('models.order_lines.fields.product_name'),
+				cell: itemProduct
+			},
+			...(names('delivery')
+				? [
+						{
+							key: 'delivery',
+							label: ctx.t('models.transactions.fields.kind.delivery'),
+							cell: itemDelivery
+						}
+					]
+				: []),
+			...(names('lot_number')
+				? [
+						{
+							key: 'lot',
+							label: ctx.t('models.stock_snapshots.fields.lot_number'),
+							cell: itemLot
+						}
+					]
+				: []),
+			{
+				key: 'quantity',
+				label: ctx.t('models.orders.fields.quantity'),
+				align: 'end',
+				cell: itemQuantity
+			},
+			...(names('net_amount')
+				? [
+						{
+							key: 'net',
+							label: ctx.t('models.order_lines.fields.net'),
+							align: 'end' as const,
+							cell: itemNet
+						}
+					]
+				: [])
+		];
+	};
 	const ledgerMoneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const ledgerDateKind: Kind = { kind: 'date', optional: true };
 	const ledgerExtra = {
@@ -444,25 +497,6 @@
 				(ctx.policies.includes('manager') && !managerViewingOtherSo))
 		)
 	);
-	// the contract layout the order's print details belong to: its case's current version
-	const layouts = ctx.query({
-		document_templates: {
-			where: { status: { eq: 'published' } },
-			fields: ['kind', 'locale', 'status', 'version'],
-			// fuselage-check:allow page-read-limit -- every published version: a document's layout in force is its newest, which only all of them tell
-			limit: 1000
-		}
-	});
-	const contractLayout = (form: FormState) => {
-		const kind = contractKind(form.get('direction') === 'purchasing' ? 'purchasing' : 'sales');
-		const trade = tradeValue(form.get('trade'));
-		const locale = orderLocale({ kind: trade.kind === 'foreign' ? 'foreign' : 'domestic' });
-		const rows = layouts.current?.document_templates.rows ?? [];
-		return (
-			currentTemplate(rows, kind, locale) ??
-			currentTemplate(rows, kind, locale === 'zh' ? 'en' : 'zh')
-		)?.id;
-	};
 	const ledgerRead = $derived(
 		id && commercial
 			? ctx.query({
@@ -673,26 +707,11 @@
 			})
 		);
 	}
-	// the warehouse and party fill the places and the buyer while the form still holds their previous defaults
-	const follow = (
-		form: FormState,
-		field: 'place_of_loading' | 'place_of_delivery' | 'delivery_address',
-		was: string | null,
-		next: string | null
-	) => {
-		const trade = tradeValue(form.get('trade'));
-		if (field === 'delivery_address') {
-			if (!form.get(field) || form.get(field) === was) form.set(field, next);
-		} else if (trade.kind === 'foreign' && (!trade[field] || trade[field] === was)) {
-			form.set('trade', { ...trade, [field]: next });
-		}
+	// the warehouse, party and terms fill the delivery address while the form still holds their previous default
+	const followAddress = (form: FormState, was: string | null, next: string | null) => {
+		if (!form.get('delivery_address') || form.get('delivery_address') === was)
+			form.set('delivery_address', next);
 	};
-	const tradeFieldLabel = (name: string) => {
-		const key = `models.orders.fields.${name}`;
-		return isMessageKey(key) ? ctx.t(key) : '';
-	};
-	const printValuesOf = (raw: Value): PrintValues | null =>
-		Schema.is(PrintValues)(raw) ? raw : null;
 	/** What a pick defaults from, applied while the pick stands; a read that fails says so instead. */
 	function defaultsFrom<A, E>(
 		form: FormState,
@@ -718,7 +737,6 @@
 		const before = form.id<'warehouses'>('warehouse');
 		field.on_change(next);
 		const direction = form.get('direction') === 'purchasing' ? 'purchasing' : 'sales';
-		const site = direction === 'purchasing' ? 'place_of_delivery' : 'place_of_loading';
 		const partyId = form.id<'parties'>('party');
 		const termsId = form.id<'settlements'>('payment_terms');
 		defaultsFrom(
@@ -752,25 +770,11 @@
 			(answer) => {
 				const place = (w: Id<'warehouses'> | null) =>
 					warehousePlace(answer.warehouses.rows.find((row) => row.id === w));
-				const beforePlace = place(before);
-				const afterPlace = place(next);
-				follow(form, site, beforePlace, afterPlace);
 				const partyAddress = answer.parties?.rows[0]?.address ?? null;
 				const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
-				follow(
-					form,
-					'delivery_address',
-					defaultDeliveryAddress(direction, {
-						warehouse: beforePlace,
-						partyAddress,
-						selfPickup
-					}),
-					defaultDeliveryAddress(direction, {
-						warehouse: afterPlace,
-						partyAddress,
-						selfPickup
-					})
-				);
+				const addressAt = (w: Id<'warehouses'> | null) =>
+					defaultDeliveryAddress(direction, { warehouse: place(w), partyAddress, selfPickup });
+				followAddress(form, addressAt(before), addressAt(next));
 			}
 		);
 	}
@@ -814,9 +818,8 @@
 					answer.settlements.rows.find((row) => row.id === s)?.name ?? null;
 				const partyAddress = answer.parties?.rows[0]?.address ?? null;
 				const whPlace = warehousePlace(answer.warehouses?.rows[0]);
-				follow(
+				followAddress(
 					form,
-					'delivery_address',
 					defaultDeliveryAddress('sales', {
 						warehouse: whPlace,
 						partyAddress,
@@ -836,7 +839,7 @@
 		partyPick = { key: id, id: next };
 		field.on_change(next);
 		if (next === before) return;
-		form.set('buyer_contact', null);
+		form.set('contact', null);
 		const creatingSale =
 			view.mode === 'create' && (view.values.direction ?? preset.direction) === 'sales';
 		const currencyPreset = view.mode === 'create' && (view.values.currency ?? preset.currency);
@@ -882,9 +885,8 @@
 				if (form.get('direction') !== 'purchasing') {
 					const whPlace = warehousePlace(answer.warehouses?.rows[0]);
 					const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
-					follow(
+					followAddress(
 						form,
-						'delivery_address',
 						defaultDeliveryAddress('sales', {
 							warehouse: whPlace,
 							partyAddress: address(before),
@@ -907,8 +909,8 @@
 					)
 						form.set('currency', newParty?.currency ?? workspaceCurrency);
 				}
-				if (!form.get('buyer_contact') && answer.contacts.rows[0])
-					form.set('buyer_contact', answer.contacts.rows[0].id);
+				if (!form.get('contact') && answer.contacts.rows[0])
+					form.set('contact', answer.contacts.rows[0].id);
 			}
 		);
 	}
@@ -955,8 +957,6 @@
 	const impact = orderImpact(ctx, () => (weighed ? { order: id, written } : null));
 	/** The actions of the delivery picked on the Impact tab, in place of the order's own at the foot of the sheet. */
 	let coverBar = $state.raw<Snippet | null>(null);
-	const fieldRow =
-		'[&>*]:min-w-0 [&>*]:grow [&>*]:basis-[clamp(9rem,calc(50%-0.5rem),12rem)] [&>[data-field-large]]:basis-full';
 	function runKingdeeStatus(action: 'void' | 'close') {
 		if (!id || view.mode === 'create' || archived || sourceState !== 'connected' || disabled)
 			return;
@@ -1062,13 +1062,13 @@
 		on_change={(next) => pickPaymentTerms(form, field, next)}
 	/>
 {/snippet}
-{#snippet buyer(form: FormState, field: FieldEditor)}
+{#snippet contactPicker(form: FormState, field: FieldEditor)}
 	{@const party = form.id<'parties'>('party')}
 	<Picker
 		{ctx}
 		of="contacts"
 		id={field.id}
-		value={form.id<'contacts'>('buyer_contact')}
+		value={form.id<'contacts'>('contact')}
 		where={party ? { party: { eq: party } } : { id: { in: [] } }}
 		disabled={field.disabled || !party}
 		invalid={Boolean(field.error)}
@@ -1078,7 +1078,7 @@
 {#snippet orderTypeField(form: FormState)}
 	{@const data = tradeValue(form.get('trade'))}
 	{@const kind = data.kind === 'foreign' ? 'foreign' : 'domestic'}
-	{@const editable = canEditOrderField(form, 'trade')}
+	{@const editable = canEditTrade(form)}
 	{@const tradeError = form.field_errors.get('trade')}
 	<FieldControl
 		id="order-trade-kind"
@@ -1107,109 +1107,10 @@
 				}}
 			/>
 		{:else}
-			<span class="text-sm font-medium">{ctx.t(`component.order_${kind}`)}</span>
+			<Inline><Badge variant="outline">{ctx.t(`component.order_${kind}`)}</Badge></Inline>
 		{/if}
 	</FieldControl>
 {/snippet}
-{#snippet deliveryDateField(form: FormState)}
-	{@const data = tradeValue(form.get('trade'))}
-	{@const kind = data.kind === 'foreign' ? 'foreign' : 'domestic'}
-	{@const isSalesOrder = form.get('direction') !== 'purchasing'}
-	{@const editable = canEditOrderField(form, 'trade') && changeable}
-	{#if kind === 'foreign'}
-		{@const fieldId = 'order-trade-shipment'}
-		{@const value = data['shipment'] ?? null}
-		{@const change = (next: Value) =>
-			form.set('trade', { ...tradeValue(form.get('trade')), shipment: next })}
-		<FieldControl
-			id={fieldId}
-			label={tradeFieldLabel('shipment')}
-			readonly={!editable}
-			wide={editable}
-			data-field="trade-shipment"
-		>
-			{#if !editable}
-				<Show {ctx} kind={orderTrade.arms.foreign.shipment} {value} readonly />
-			{:else}
-				<Cluster gap="sm" class="max-w-full">
-					<TimeRangeInput
-						{ctx}
-						of="date"
-						precision="day"
-						id={fieldId}
-						value={Schema.is(DateBounds)(value) ? value : { from: null, to: null }}
-						disabled={form.pending}
-						on_change={(range) => {
-							if (Schema.is(DateBounds)(range))
-								change(range.from ? { from: range.from, to: range.to } : null);
-						}}
-					/>
-					<div class="w-40">
-						<Combobox
-							options={shipWithin.map((days) => ({
-								value: String(days),
-								label: ctx.t('component.ship_within', { days })
-							}))}
-							value={null}
-							placeholder={ctx.t('component.ship_within_placeholder')}
-							aria-label={ctx.t('component.ship_within_placeholder')}
-							disabled={form.pending}
-							on_change={(days) => {
-								const from = String(form.get('ordered_on') ?? day.today);
-								if (days)
-									change({
-										from,
-										to: DateTime.formatIsoDateUtc(
-											DateTime.add(DateTime.makeUnsafe(from), { days: Number(days) })
-										)
-									});
-							}}
-						/>
-					</div>
-				</Cluster>
-			{/if}
-		</FieldControl>
-	{/if}
-	<Field
-		{ctx}
-		name="estimated_delivery_date"
-		label={ctx.t(
-			isSalesOrder
-				? 'orders.groups.estimated_delivery_date'
-				: 'orders.groups.estimated_arrival_date'
-		)}
-		readonly={!changeable}
-	/>
-{/snippet}
-{#snippet orderPrintDetails(form: FormState)}
-	{@const printEditable = canEditOrderField(form, 'print_values')}
-	{@const layout = contractLayout(form)}
-	{@const tradeError = form.field_errors.get('trade')}
-	{#if tradeError}<p class="text-xs text-destructive">{tradeError}</p>{/if}
-	{#if layout}
-		{#if printEditable}
-			<PrintDetails
-				{ctx}
-				{layout}
-				scope="order"
-				mode="edit"
-				value={printValuesOf(form.get('print_values'))}
-				on_change={(next) => form.set('print_values', next)}
-				id="order-print-values"
-				disabled={form.pending}
-			/>
-		{:else}
-			<PrintDetails
-				{ctx}
-				{layout}
-				scope="order"
-				mode="readonly"
-				value={printValuesOf(form.get('print_values'))}
-			/>
-		{/if}
-	{/if}
-{/snippet}
-
 {#snippet confirmationNotices(form: FormState, book: LineBook)}
 	{@const failure = readError ?? book.error}
 	{@const orderCurrency =
@@ -1499,14 +1400,20 @@
 {#snippet deliveriesTab()}{#if id}
 		{@const isSalesOrder = view.mode !== 'create' && view.record.direction === 'sales'}
 		<!-- what credit says of a delivery is its release's: one Kingdee would audit as it stands has none -->
-		{#snippet deliveryStatus({ row }: { field: string; row: Row })}
+		{#snippet deliveryStatus({ row }: { field: string; row: (typeof deliveries)[number] })}
 			{@const release = orderReleasesRead?.current?.credit_releases.rows.find(
-				({ delivery }) => delivery === row['id']
+				({ delivery }) => delivery === row.id
 			)}
 			<Inline align="center" gap="xs">
-				{#if row['status'] === 'draft' || row['status'] === 'issued' || row['status'] === 'void'}
-					<span>{ctx.t(`models.transactions.fields.status.${row['status']}`)}</span>
-				{/if}
+				<Badge
+					variant={row.status === 'void'
+						? 'destructive'
+						: row.status === 'draft'
+							? 'warning'
+							: 'outline'}
+				>
+					{ctx.t(`models.transactions.fields.status.${row.status}`)}
+				</Badge>
 				{#if release && release.source_status !== 'cleared' && release.source_status !== 'withdrawn'}
 					{@const stands = releaseStatus(release)}
 					<Badge
@@ -1524,18 +1431,26 @@
 		{/snippet}
 		<Table
 			{ctx}
-			of="transactions"
-			where={{ order: { eq: id }, kind: { eq: 'delivery' } }}
+			of={deliveries}
+			key="order_deliveries"
 			columns={[
-				'reference',
+				{ field: 'reference', label: label(ctx, 'transactions', 'reference') },
 				{ field: 'status', label: label(ctx, 'transactions', 'status'), cell: deliveryStatus },
-				'issued_on'
+				{
+					field: 'issued_on',
+					label: label(ctx, 'transactions', 'issued_on'),
+					kind: ledgerDateKind
+				}
 			]}
-			order_by={{ issued_on: 'desc' }}
+			row_detail={itemsDetail}
+			has_row_detail={(row) => row.items.length > 0}
+			collapsible_detail
 			toolbar={{ new: false, title: false }}
 		>
 			{#snippet empty()}
-				<EmptyState
+				<ListState
+					{ctx}
+					loading={orderTransactionsRead !== null && orderTransactionsRead.current === undefined}
 					title={ctx.t(
 						isSalesOrder ? 'component.order_deliveries_empty' : 'component.order_receipts_empty'
 					)}
@@ -1589,12 +1504,30 @@
 {#snippet settlementAmount({ row }: { row: Settlement })}
 	{format({ kind: 'money' }, row.amount, { locale: ctx.locale, currency: row.currency })}
 {/snippet}
-{#snippet settledByDetail(row: LedgerRow)}
-	<NestedTable
-		columns={settlementColumns}
-		rows={row.settledBy}
-		on_row_click={({ target }) => open_record(target.model, target.id)}
+{#snippet itemProduct({ row }: { row: DocumentItem })}{row.product_name}{/snippet}
+{#snippet itemDelivery({ row }: { row: DocumentItem })}{row.delivery ?? '—'}{/snippet}
+{#snippet itemLot({ row }: { row: DocumentItem })}{row.lot_number ?? '—'}{/snippet}
+{#snippet itemQuantity({ row }: { row: DocumentItem })}
+	<Quantity
+		{ctx}
+		value={qtyToDisplay(row.quantity, row.unit)}
+		unit={displayUnit(row.unit, ctx.locale)}
 	/>
+{/snippet}
+{#snippet itemNet({ row }: { row: DocumentItem })}
+	{row.net_amount == null
+		? '—'
+		: format({ kind: 'decimal', scale: 2 }, row.net_amount, { locale: ctx.locale })}
+{/snippet}
+{#snippet itemsDetail({ items }: { readonly items: DocumentItems })}
+	<NestedTable columns={itemColumns(items)} rows={items} />
+{/snippet}
+<!-- what a document bills, then what settled it: all there is of it, so nothing opens -->
+{#snippet ledgerDetail(row: LedgerRow)}
+	{#if row.items.length > 0}{@render itemsDetail(row)}{/if}
+	{#if row.settledBy.length > 0}
+		<NestedTable columns={settlementColumns} rows={row.settledBy} />
+	{/if}
 {/snippet}
 {#snippet billingTab()}{#if id}
 		{@const summary = financialLedger?.summary}
@@ -1640,9 +1573,8 @@
 				of={financialLedger?.rows ?? []}
 				key="order_billing_ledger"
 				columns={ledgerColumns}
-				on_open={(row) => open_record(row.target.model, row.target.id)}
-				row_detail={settledByDetail}
-				has_row_detail={(row) => row.settledBy.length > 0}
+				row_detail={ledgerDetail}
+				has_row_detail={(row) => row.items.length > 0 || row.settledBy.length > 0}
 				collapsible_detail
 				toolbar={{ new: false }}
 			>
@@ -1768,13 +1700,11 @@
 							'currency',
 							'payment_terms',
 							'trade',
-							'payment_method',
-							'buyer_contact',
-							'customer_po_no',
+							'contact',
+							'party_order_no',
 							'delivery_address',
 							'logistics_handler',
-							'contract_remarks',
-							'ai_remarks'
+							'contract_remarks'
 						]
 					: [])
 			],
@@ -1860,100 +1790,108 @@
 			{#snippet children(form)}
 				{@const isSalesOrder = form.get('direction') !== 'purchasing'}
 				{@const tradeData = tradeValue(form.get('trade'))}
-				{@const tradeKind = tradeData.kind === 'foreign' ? 'foreign' : 'domestic'}
-				{@const tradeEditable = canEditOrderField(form, 'trade')}
+				{@const side = isSalesOrder ? 'sales' : 'purchasing'}
+				{@const tradeEditable = canEditTrade(form)}
 				{#snippet order()}
 					{@const fixedDirection =
 						view.mode !== 'create' || (view.values.direction ?? preset.direction) != null}
-					<Section first name="order">
-						<!-- fields stretch to fill each row, whatever an order's type adds or hides -->
-						<Stack gap="md">
-							<Cluster gap="md" align="start" class={fieldRow}>
-								<!-- the page a new order is opened from fixes its direction (`open_record`) -->
-								{#if !fixedDirection}<Field {ctx} name="direction" />{/if}
-								<Field {ctx} name="party">
-									{#snippet editor(field)}{@render party(form, field)}{/snippet}
+					<Section first name="order" icon="lucide:file-text" title={ctx.t('section.details')}>
+						<!-- every field takes one equal column; only long text takes a row of its own, remarks last -->
+						<Grid gap="md" minimum="compact">
+							<!-- the page a new order is opened from fixes its direction (`open_record`) -->
+							{#if !fixedDirection}<Field {ctx} name="direction" />{/if}
+							<Field {ctx} name="party">
+								{#snippet editor(field)}{@render party(form, field)}{/snippet}
+							</Field>
+							{#if commercial}
+								<Field {ctx} name="contact" label={ctx.t(`component.order_contact_${side}`)}>
+									{#snippet editor(field)}{@render contactPicker(form, field)}{/snippet}
 								</Field>
 								<Field
 									{ctx}
-									name="owner"
-									readonly={isSalesOrder &&
-										!isAdmin &&
-										(ctx.policies.includes('sales') || ctx.policies.includes('manager'))}
-								>
-									{#snippet editor(field)}{@render salesOwner(form, field)}{/snippet}
-								</Field>
-								<Field {ctx} name="ordered_on" />
-								{#if commercial}
-									{@render deliveryDateField(form)}
-									<Field {ctx} name="warehouse">
-										{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
-									</Field>
-									<Field {ctx} name="currency" />
-									<Field
-										{ctx}
-										name="payment_terms"
-										{...view.mode === 'create'
-											? { label: ctx.t('component.order_terms_required') }
-											: {}}
-									>
-										{#snippet editor(field)}{@render paymentTerms(form, field)}{/snippet}
-									</Field>
-									<Field {ctx} name="tax_inclusive" />
-								{:else}
-									<Field {ctx} name="warehouse" />
-								{/if}
-							</Cluster>
-							{#if commercial}
-								<hr class="border-border" />
-								<Cluster gap="md" align="start" class={fieldRow}>
-									<!-- a new order's type was chosen before the form, and its heading changes it -->
-									{#if view.mode !== 'create'}{@render orderTypeField(form)}{/if}
-									{#if isSalesOrder}
-										<Field {ctx} name="customer_po_no" />
-									{/if}
-									<Field {ctx} name="buyer_contact">
-										{#snippet editor(field)}{@render buyer(form, field)}{/snippet}
-									</Field>
-									<Field {ctx} name="logistics_handler">
-										{#snippet editor(field)}{@render logisticsPicker(form, field)}{/snippet}
-									</Field>
-									<Field {ctx} name="payment_method" />
-									{#if tradeKind === 'foreign'}
-										{#each Object.entries(orderTrade.arms.foreign).filter(([n]) => n !== 'shipment') as [name, descriptor] (name)}
-											{@const fieldId = `order-trade-${name}`}
-											{@const value = tradeData[name] ?? null}
-											{@const change = (next: Value) =>
-												form.set('trade', { ...tradeValue(form.get('trade')), [name]: next })}
-											{@const wideSub = name === 'other_terms'}
-											<FieldControl
-												id={fieldId}
-												label={tradeFieldLabel(name)}
-												readonly={!tradeEditable}
-												wide={wideSub}
-												class={wideSub ? 'col-span-full' : undefined}
-												data-field={`trade-${name}`}
-											>
-												{#if !tradeEditable}<Show {ctx} kind={descriptor} {value} readonly />
-												{:else}<Editor
-														{ctx}
-														kind={descriptor}
-														{name}
-														id={fieldId}
-														{value}
-														on_change={change}
-														disabled={form.pending}
-													/>{/if}
-											</FieldControl>
-										{/each}
-									{/if}
-									<Field {ctx} name="delivery_address" wide />
-									<Field {ctx} name="contract_remarks" wide />
-									<Field {ctx} name="ai_remarks" wide />
-								</Cluster>
-								{@render orderPrintDetails(form)}
+									name="party_order_no"
+									label={ctx.t(`component.party_order_no_${side}`)}
+								/>
 							{/if}
-						</Stack>
+							<Field
+								{ctx}
+								name="owner"
+								readonly={isSalesOrder &&
+									!isAdmin &&
+									(ctx.policies.includes('sales') || ctx.policies.includes('manager'))}
+							>
+								{#snippet editor(field)}{@render salesOwner(form, field)}{/snippet}
+							</Field>
+							<Field {ctx} name="ordered_on" />
+							{#if commercial}
+								<Field
+									{ctx}
+									name="estimated_delivery_date"
+									label={ctx.t(
+										isSalesOrder
+											? 'orders.groups.estimated_delivery_date'
+											: 'orders.groups.estimated_arrival_date'
+									)}
+									readonly={!changeable}
+								/>
+								<Field {ctx} name="warehouse">
+									{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
+								</Field>
+								<Field {ctx} name="logistics_handler">
+									{#snippet editor(field)}{@render logisticsPicker(form, field)}{/snippet}
+								</Field>
+								<Field
+									{ctx}
+									name="payment_terms"
+									{...view.mode === 'create'
+										? { label: ctx.t('component.order_terms_required') }
+										: {}}
+								>
+									{#snippet editor(field)}{@render paymentTerms(form, field)}{/snippet}
+								</Field>
+								<Field {ctx} name="currency" />
+								<Field {ctx} name="tax_inclusive" />
+								<!-- a new order's type was chosen before the form, and its heading changes it -->
+								{#if view.mode !== 'create'}{@render orderTypeField(form)}{/if}
+								{#if tradeData.kind === 'foreign'}
+									<FieldControl
+										id="order-trade-shipping-terms"
+										label={ctx.t('models.orders.fields.shipping_terms')}
+										readonly={!tradeEditable}
+										data-field="trade-shipping_terms"
+									>
+										{#if tradeEditable}
+											<Editor
+												{ctx}
+												kind={orderTrade.arms.foreign.shipping_terms}
+												name="shipping_terms"
+												id="order-trade-shipping-terms"
+												value={tradeData['shipping_terms'] ?? null}
+												on_change={(next: Value) =>
+													form.set('trade', {
+														kind: 'foreign',
+														...(next === null ? {} : { shipping_terms: next })
+													})}
+												disabled={form.pending}
+											/>
+										{:else}
+											{@const term = incoterms.find((one) => one === tradeData['shipping_terms'])}
+											<Inline>
+												{#if term}
+													<Badge variant="outline">
+														{ctx.t(`models.orders.fields.shipping_terms.${term}`)}
+													</Badge>
+												{:else}—{/if}
+											</Inline>
+										{/if}
+									</FieldControl>
+								{/if}
+								<Field {ctx} name="delivery_address" wide />
+								<Field {ctx} name="contract_remarks" wide />
+							{:else}
+								<Field {ctx} name="warehouse" />
+							{/if}
+						</Grid>
 					</Section>
 					<OrderLineBook
 						{ctx}
@@ -1983,8 +1921,8 @@
 							{/snippet}
 							<Section
 								name="lines"
-								icon="lucide:calendar-days"
-								title={label(ctx, 'order_groups')}
+								icon="lucide:list"
+								title={ctx.t('section.lines')}
 								actions={linesActions}
 							>
 								{@render batches(form, book, locked)}

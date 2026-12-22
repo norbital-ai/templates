@@ -23,26 +23,10 @@ export default model('parties', {
 			kind: 'bool',
 			default: true
 		},
-		// workspace-owned profile fields (never overwritten by Kingdee polling)
+		// the workspace's own: never overwritten by the Kingdee read
 		related_party: {
 			kind: 'bool',
 			default: false
-		},
-		tax_id: {
-			kind: 'text',
-			optional: true
-		},
-		bank_name: {
-			kind: 'text',
-			optional: true
-		},
-		bank_account: {
-			kind: 'text',
-			optional: true
-		},
-		profile_notes: {
-			kind: 'text',
-			optional: true
 		},
 		address: {
 			kind: 'text',
@@ -60,11 +44,10 @@ export default model('parties', {
 	},
 	outputs: {
 		default: { fields: 'all' },
-		// no bank account, tax number or notes
 		logistics: { fields: logisticsParty }
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
-	indexes: { search: { text: ['name', 'external_code', 'source_number', 'tax_id'] } },
+	indexes: { search: { text: ['name', 'external_code', 'source_number'] } },
 	create: {
 		fields: [
 			'external_code',
@@ -88,10 +71,6 @@ export default model('parties', {
 			'currency',
 			'active',
 			'related_party',
-			'tax_id',
-			'bank_name',
-			'bank_account',
-			'profile_notes',
 			'address',
 			'phone',
 			'source_updated_at',

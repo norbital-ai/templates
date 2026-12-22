@@ -1,6 +1,6 @@
 import type { Terms } from '../commercial.js';
 import type { Row } from '@norbital-ai/fuselage';
-import { numeric, shipmentText } from '../commercial.js';
+import { numeric } from '../commercial.js';
 import { currencyDigits } from '../purchase-listing.js';
 
 type Locale = Row<'document_templates'>['locale'];
@@ -73,11 +73,10 @@ export function paragraphs(text: string) {
 export function commercialDocument(seal: Terms, locale: Locale, reference: string, date: string) {
 	const label = labels[locale];
 	const parties = seal.direction === 'purchasing' ? label.supplier : label.customer;
-	const delivery = shipmentText(seal, locale === 'zh' ? ' 至 ' : ' – ');
-	const estimatedDelivery = delivery
+	const estimatedDelivery = seal.delivery_on
 		? locale === 'zh'
-			? `${delivery} 左右`
-			: `Approx. ${delivery}`
+			? `${seal.delivery_on} 左右`
+			: `Approx. ${seal.delivery_on}`
 		: '';
 	const terms = [
 		[label.reference, reference],

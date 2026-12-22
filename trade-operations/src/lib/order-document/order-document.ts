@@ -1,9 +1,8 @@
 import { printAmounts } from './print-amounts.js';
-import { printDetailFields } from '../print-details.js';
 import { BigDecimal, Effect, Schema } from 'effect';
 import type { AutomationCtx, Id, ReadAnswer, Row } from '@norbital-ai/fuselage';
 import * as Base64 from 'effect/encoding/Base64';
-import { contract, numeric, shipmentText, snapshot, type Terms } from '../commercial.js';
+import { numeric, snapshot, type Terms } from '../commercial.js';
 import { paymentTiming } from '../contract-terms.js';
 import { orderLocale } from '../order-trade.js';
 import { displayUnit, qtyToDisplay } from '../unit-display.js';
@@ -27,18 +26,6 @@ export function validateDocumentTemplate(body: string): Effect.Effect<void, Docu
 			return Effect.fail(new DocumentUnavailable({ message: 'Unknown variable' }));
 	return Effect.void;
 }
-export function renderOrderDocument(
-	title: string,
-	body: string,
-	values: Readonly<Record<string, string>>
-): Effect.Effect<string, DocumentUnavailable> {
-	return validateDocumentTemplate(body).pipe(
-		Effect.map(() => {
-			const text = body.replace(/\{([^{}]+)\}/g, (_, key: string) => values[key] ?? '');
-			return documentPage(title, paragraphs(text));
-		})
-	);
-}
 const tableStyles = `
 	h1 { text-align: center; margin: 0 0 5mm; }
 	.terms { margin-bottom: 4mm; }
@@ -54,13 +41,9 @@ const tableStyles = `
 	.totals th, .totals td { border: 0; border-bottom: 1px solid #c9cfcb; }
 	.totals tr:last-child { font-weight: bold; }
 `;
-function documentPage(
-	title: string,
-	content: string,
-	locale?: Row<'document_templates'>['locale']
-) {
+function documentPage(title: string, content: string, locale: Row<'document_templates'>['locale']) {
 	// The visible heading supplies the title in the native converter.
-	return `<!doctype html><html${locale ? ` lang="${locale}"` : ''}><head><meta charset="utf-8"><style>@page{size:A4;margin:20mm}body{font:12pt/1.5 Arial,sans-serif;color:#202724;margin:0}h1{font-size:20pt}p{margin:0;overflow-wrap:anywhere}${locale ? tableStyles : ''}</style></head><body><h1>${escape(title)}</h1>${content}</body></html>`;
+	return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><style>@page{size:A4;margin:20mm}body{font:12pt/1.5 Arial,sans-serif;color:#202724;margin:0}h1{font-size:20pt}p{margin:0;overflow-wrap:anywhere}${tableStyles}</style></head><body><h1>${escape(title)}</h1>${content}</body></html>`;
 }
 type DocumentTemplate = Row<'document_templates'>;
 
@@ -115,24 +98,6 @@ function renderTableDocument(
 		})
 	);
 }
-function agreementText(
-	template: Pick<DocumentTemplate, 'body' | 'version' | 'locale' | 'layout'>,
-	seal: Terms,
-	reference: string,
-	date: string
-): Effect.Effect<string, DocumentUnavailable> {
-	const agreement =
-		template.layout === 'table_v1'
-			? commercialDocument(seal, template.locale, reference, date).text
-			: contract(
-					template.locale === 'zh'
-						? '商务协议 {reference}\n往来单位：{party}\n币种：{currency}\n结算方式：{payment_terms}\n有效期至：{valid_until}\n贸易术语：{shipping_terms}\n交货期：{time_of_shipment}\n{lines}\n合计：{total}'
-						: 'Commercial agreement {reference}\nParty: {party}\nCurrency: {currency}\nCredit / payment: {payment_terms}\nValid until: {valid_until}\nShipping terms: {shipping_terms}\nDelivery period: {time_of_shipment}\n{lines}\nTotal: {total}',
-					seal,
-					reference
-				);
-	return templateBody(template, seal, reference, agreement);
-}
 function templateBody(
 	template: Pick<DocumentTemplate, 'body' | 'version'>,
 	seal: Terms,
@@ -148,11 +113,6 @@ function templateBody(
 	);
 }
 type PrintFields = Readonly<Record<string, string>>;
-/** A payment method as each document language prints it. */
-const paymentMethods = {
-	wire_transfer: { en: 'Wire transfer', zh: '电汇' },
-	acceptance_bill: { en: 'Acceptance bill', zh: '承兑' }
-} as const;
 
 type PrintContext = {
 	owner: string;
@@ -174,11 +134,6 @@ function printValues(
 ) {
 	if (!template.print_layout) return null;
 	const amounts = printAmounts(seal, template.locale);
-	// a contract's other terms: the first line beside its label, later lines lettered a.), b.), …
-	const [otherFirst = '', ...otherMore] = seal.other_terms
-		.split('\n')
-		.map((line) => line.trim())
-		.filter(Boolean);
 	return {
 		file: template.print_layout,
 		fields: {
@@ -193,33 +148,20 @@ function printValues(
 			payment_terms: seal.payment_terms,
 			payment_timing: paymentTiming(seal.payment_terms),
 			shipping_terms: seal.shipping_terms,
-			place_of_loading: seal.place_of_loading,
-			place_of_delivery: seal.place_of_delivery,
 			packaging: seal.packaging,
-			shipping_mark: seal.shipping_mark,
-			time_of_shipment: shipmentText(seal, template.locale === 'zh' ? ' 至 ' : ' – '),
-			other_terms: seal.other_terms,
-			other_terms_first: otherFirst,
-			other_terms_more: otherMore
-				.map((line, index) => `${String.fromCharCode(97 + index)}.) ${line}`)
-				.join('\n'),
-			payment_method:
-				Object.entries(paymentMethods).find(([method]) => method === seal.payment_method)?.[1][
-					template.locale
-				] ?? '',
-			buyer_contact: seal.buyer_contact,
-			buyer_mobile: seal.buyer_mobile,
-			buyer_email: seal.buyer_email,
-			customer_po_no: seal.customer_po_no,
+			// a layout's own words for whom it names: the buyer on a sale, the supplier on a purchase
+			buyer_contact: seal.contact.name,
+			buyer_mobile: seal.contact.phone,
+			buyer_email: seal.contact.email,
+			customer_po_no: seal.party_order_no,
 			delivery_address: seal.delivery_address,
-			delivery_date: context.batch_dates ?? seal.shipment_to,
+			delivery_date: context.batch_dates ?? seal.delivery_on,
 			contract_remarks: seal.contract_remarks,
 			party_code: seal.party_code,
 			party_address: context.party_address,
 			party_phone: context.party_phone,
 			owner: context.owner,
 			logistics_handler: context.logistics_handler,
-			...printDetailFields(template.print_fields, 'order', seal.print_values),
 			terms: termsText.trim(),
 			agreement,
 			net: seal.net,
@@ -229,7 +171,6 @@ function printValues(
 		lines: amounts.lines.map(({ line, ...amount }) => ({
 			...amount,
 			...(context.products.get(line.product) ?? { brand: '', brand_en: '', producing_area: '' }),
-			...printDetailFields(template.print_fields, 'line', line.print_values),
 			product: line.product_name,
 			product_code: line.product_code,
 			product_spec: line.product_spec ?? '',
@@ -293,11 +234,9 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 				'currency',
 				'ordered_on',
 				'estimated_delivery_date',
-				'print_values',
 				'tax_inclusive',
 				'trade',
-				'payment_method',
-				'customer_po_no',
+				'party_order_no',
 				'delivery_address',
 				'contract_remarks',
 				'owner',
@@ -306,7 +245,7 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 			limit: Math.max(1, orders.length),
 			party: { fields: ['name', 'external_code', 'source_number', 'address', 'phone'] },
 			payment_terms: { fields: ['name'] },
-			buyer_contact: { fields: ['name', 'phone', 'email'] },
+			contact: { fields: ['name', 'phone', 'email'] },
 			lines: {
 				product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] },
 				packaging: { fields: ['name'] }
@@ -404,10 +343,10 @@ export const orderDocument = Effect.fnUntraced(function* (
 	const validity = answer.commercial_settings.rows[0]?.validity_months ?? DEFAULT_VALIDITY_MONTHS;
 	const sealed = snapshot(order, order.party, lines, template.version, validity, {
 		payment_terms: order.payment_terms?.name ?? '',
-		buyer: {
-			name: order.buyer_contact?.name ?? '',
-			phone: order.buyer_contact?.phone ?? '',
-			email: order.buyer_contact?.email ?? ''
+		contact: {
+			name: order.contact?.name ?? '',
+			phone: order.contact?.phone ?? '',
+			email: order.contact?.email ?? ''
 		},
 		packaging
 	});
@@ -419,12 +358,10 @@ export const orderDocument = Effect.fnUntraced(function* (
 		)
 	};
 	const names = new Map(answer.sys_user.rows.map((user) => [user.id, user.name]));
-	const text = yield* agreementText(template, terms, reference, order.ordered_on);
+	const agreement = commercialDocument(terms, template.locale, reference, order.ordered_on).text;
+	const text = yield* templateBody(template, terms, reference, agreement);
 	const termsText = yield* templateBody(template, terms, reference, '');
-	const html =
-		template.layout === 'table_v1'
-			? yield* renderTableDocument(template, terms, reference, order.ordered_on)
-			: yield* renderOrderDocument(template.title, '{agreement}', { agreement: text });
+	const html = yield* renderTableDocument(template, terms, reference, order.ordered_on);
 	return {
 		title: template.title,
 		html,

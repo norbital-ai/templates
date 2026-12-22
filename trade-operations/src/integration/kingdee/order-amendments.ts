@@ -49,7 +49,6 @@ SELECT TOP ${PAGE} RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),a.FID),20) AS __k
  a.FChangeType AS change_type,
  a.FChangeField AS field_name,
  a.FNumbers AS item_code,
- a.FitemName AS item_name,
  a.FoldNo AS line_no,
  CAST(a.FBChangeValue AS nvarchar(400)) AS before_value,
  CAST(a.FEChangeValue AS nvarchar(400)) AS after_value,
@@ -212,6 +211,15 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 			limit: 2 * PAGE
 		}
 	});
+	const codes = [...new Set(read.flatMap(({ row }) => cleanText(row, 'item_code') ?? []))];
+	const { products } = yield* ctx.query({
+		products: {
+			where: { source: { eq: instance }, source_number: { in: codes } },
+			fields: ['source_number'],
+			limit: Math.max(1, codes.length)
+		}
+	});
+	const byCode = new Map(products.rows.map(({ id, source_number }) => [source_number, id]));
 	const byOrder = new Map(
 		owned.rows.map(({ id, direction, kingdee_fid }) => [`${direction}:${kingdee_fid}`, id])
 	);
@@ -228,8 +236,7 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 		readonly change_type: 'add' | 'edit' | 'delete';
 		readonly scope: 'header' | 'line';
 		readonly field_name: string;
-		readonly item_code: string | null;
-		readonly item_name: string | null;
+		readonly product: Id<'products'> | null;
 		readonly line_no: string | null;
 		readonly before_value: string | null;
 		readonly after_value: string | null;
@@ -264,8 +271,7 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 				change_type: classifyChangeType(nullableText(row, 'change_type')),
 				scope: classifyScope(nullableText(row, 'table_name')),
 				field_name: fieldName,
-				item_code: cleanText(row, 'item_code'),
-				item_name: cleanText(row, 'item_name'),
+				product: byCode.get(cleanText(row, 'item_code')) ?? null,
 				// Kingdee uses sentinel 99999 for newly added lines in FoldNo.
 				line_no: rawLineNo === '99999' ? null : rawLineNo,
 				before_value: cleanText(row, 'before_value'),

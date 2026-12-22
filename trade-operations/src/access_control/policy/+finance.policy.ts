@@ -54,10 +54,8 @@ export default policy({
 		source_purchase_orders: { read: { history: true } },
 		parties: {
 			read: { history: true },
-			// the rest mirrors Kingdee; Finance maintains related-party classification & partner profile locally
-			update: {
-				fields: ['related_party', 'tax_id', 'bank_name', 'bank_account', 'profile_notes']
-			}
+			// the rest mirrors Kingdee; Finance says which partners are related parties
+			update: { fields: ['related_party'] }
 		},
 		settlements: { read: true },
 		packagings: { read: true },

@@ -1,27 +1,33 @@
 import type { PlainDate, ReadAnswer, Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
+import { ordersIn, type OrderScope } from './order-scope.js';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
 /** From a day up to another; `null` is every day. */
 type Range = { readonly from: PlainDate; readonly until: PlainDate } | null;
 /** A sale or a purchase: an order written in the range, never one archived here or voided in Kingdee. */
-const traded = (direction: Row<'orders'>['direction'], range: Range) =>
+const traded = (direction: Row<'orders'>['direction'], range: Range, scope: OrderScope) =>
 	({
+		...ordersIn[scope],
 		direction: { eq: direction },
 		voided: { eq: false },
 		...(range === null ? {} : { ordered_on: { gte: range.from, lt: range.until } })
 	}) as const;
 
-/** What a range's sales or purchase orders add up to. An order without a line traded nothing: it is not counted. */
-export const orderTotalsRead = (direction: Row<'orders'>['direction'], range: Range) =>
+/** What a range's sales or purchase orders add up to: how many the list shows, and what their lines hold. */
+export const orderTotalsRead = (
+	direction: Row<'orders'>['direction'],
+	range: Range,
+	scope: OrderScope
+) =>
 	({
 		orders: {
-			where: { ...traded(direction, range), line_count: { gt: 0 } },
+			where: traded(direction, range, scope),
 			aggregate: { count: true }
 		},
 		order_lines: {
-			where: { order: { is: traded(direction, range) } },
+			where: { order: { is: traded(direction, range, scope) } },
 			aggregate: { by: ['unit', 'currency'], sum: ['quantity', 'total'] },
 			limit: 10000
 		}

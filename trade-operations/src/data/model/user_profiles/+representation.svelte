@@ -28,24 +28,17 @@
 </script>
 
 <RecordForm {ctx} {view}>
-	<Section first name="profile" icon="lucide:id-card" title={ctx.t('section.profile')}>
+	<Section first name="profile">
 		<Grid gap="md" minimum="compact">
 			<Field
 				{ctx}
 				name="user_id"
 				readonly={view.mode !== 'create' || preset.user_id !== undefined}
 			/>
-			<Field {ctx} name="name" />
-			<Field {ctx} name="phone" />
-			<Field {ctx} name="notes" wide />
-		</Grid>
-	</Section>
-	<Section name="kingdee_bindings" icon="lucide:link" title={ctx.t('section.kingdee_profile')}>
-		<Grid gap="md" minimum="compact">
 			<Field {ctx} name="kingdee_employee_id" readonly={!manageBindings} />
 			<Field {ctx} name="kingdee_department_id" readonly={!manageBindings} />
 			<Field {ctx} name="kingdee_biller_id" readonly={!manageBindings} />
-			<Field {ctx} name="kingdee_customer_id" readonly={!manageBindings} />
+			<Field {ctx} name="notes" wide />
 		</Grid>
 	</Section>
 </RecordForm>

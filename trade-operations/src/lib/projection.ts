@@ -349,11 +349,6 @@ export const firstShort = ({ steps }: Projection) => {
 	const step = steps.find((one) => BigDecimal.isNegative(leftOf(one)));
 	return step ? { from: step.day, by: BigDecimal.negate(leftOf(step)) } : null;
 };
-/** What has to be bought to cover every delivery up to a day. */
-export const toBuyBy = ({ steps }: Projection, day: PlainDate) =>
-	steps
-		.filter((step) => step.day <= day)
-		.reduce((most, step) => BigDecimal.max(most, BigDecimal.negate(leftOf(step))), ZERO);
 
 /** What a day ends with (`stock_balance_history`): each passed day that changed, and those around a document dated ahead. */
 export type HistoryBalanceRow = {

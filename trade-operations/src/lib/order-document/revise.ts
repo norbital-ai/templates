@@ -17,8 +17,6 @@ export const reviseTemplate = (
 				? {
 						title: from.title,
 						body: from.body,
-						layout: from.layout,
-						print_fields: from.print_fields,
 						...(from.print_layout ? { print_layout: from.print_layout } : {}),
 						...(from.letterhead ? { letterhead: from.letterhead } : {}),
 						...(from.contract_stamp ? { contract_stamp: from.contract_stamp } : {})

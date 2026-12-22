@@ -4,7 +4,7 @@ import { Effect } from 'effect';
 import { expect, it as test } from '@effect/vitest';
 import { committed, CUSTOMER, SUPPLIER, PRODUCT, workspace, NET30 } from './kit.js';
 test.live(
-	'sales uses product defaults, explicit zero tax is retained, and purchasing requires cost',
+	'a line takes the product tax rate, keeps an explicit zero, and always needs a price',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace();
@@ -27,14 +27,13 @@ test.live(
 			const line = committed(
 				'order_lines',
 				yield* as.act({
-					'order_lines.create': [{ order, product: PRODUCT, quantity: '10' }]
+					'order_lines.create': [{ order, product: PRODUCT, quantity: '10', unit_price: '2' }]
 				})
 			);
 			expect(
 				(yield* as.query({ order_lines: { where: { id: { eq: line } }, limit: 1 } })).order_lines
 					.rows[0]
 			).toMatchObject({
-				unit_price: decimalText('2.0000'),
 				tax_rate: decimalText('9'),
 				total: decimalText('21.80')
 			});
@@ -46,6 +45,7 @@ test.live(
 							order,
 							product: PRODUCT,
 							quantity: '1',
+							unit_price: '2',
 							tax_rate: '0'
 						}
 					]
@@ -99,6 +99,6 @@ test.live(
 						'order_lines.create': [{ order: usd, product: PRODUCT, quantity: '1' }]
 					})
 				)
-			).toMatchObject({ _tag: 'ActRefused', key: 'errors.currency_price' });
+			).toMatchObject({ _tag: 'ActRefused', key: 'errors.price_required' });
 		})
 );

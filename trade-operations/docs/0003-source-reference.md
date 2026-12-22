@@ -57,7 +57,7 @@ Outputs fix field visibility. Policies select outputs and scope rows; write colu
 | [user_profiles](../src/data/model/user_profiles/+model.ts)                                             | default                      | create, update, delete | none                  |
 | [warehouses](../src/data/model/warehouses/+model.ts)                                                   | default                      | create, update         | kingdee, sheet        |
 
-Import is available on a model with an `import_key` constraint; it matches by that key and names its conflict rule (`on_conflict`). Writes listed on a source mirror are the sync’s path (`kingdee_sync`), not a member permission: policies grant members read-only access, except a party's local profile fields (`related_party`, `tax_id`, `bank_name`, `bank_account`, `profile_notes`), and its contacts other than its primary one.
+Import is available on a model with an `import_key` constraint; it matches by that key and names its conflict rule (`on_conflict`). Writes listed on a source mirror are the sync’s path (`kingdee_sync`), not a member permission: policies grant members read-only access, except whether a party is a related one (`related_party`, Finance's), and its contacts other than its primary one.
 
 ## Automations
 

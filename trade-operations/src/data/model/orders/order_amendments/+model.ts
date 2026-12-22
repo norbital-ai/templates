@@ -11,8 +11,7 @@ export default model('order_amendments', {
 		change_type: { kind: 'enum', values: ['add', 'edit', 'delete'] },
 		scope: { kind: 'enum', values: ['header', 'line'] },
 		field_name: { kind: 'text' },
-		item_code: { kind: 'text', optional: true },
-		item_name: { kind: 'text', optional: true },
+		product: { kind: 'ref', to: 'products', optional: true },
 		line_no: { kind: 'text', optional: true },
 		before_value: { kind: 'text', optional: true },
 		after_value: { kind: 'text', optional: true },
@@ -23,7 +22,11 @@ export default model('order_amendments', {
 		order: { kind: 'ref', to: 'orders', inverse: 'amendments' }
 	},
 	outputs: {
-		default: { fields: 'all', order: { fields: ['number', 'direction'] } },
+		default: {
+			fields: 'all',
+			order: { fields: ['number', 'direction'] },
+			product: { fields: ['name'] }
+		},
 		logistics: {
 			fields: [
 				'version',
@@ -32,8 +35,7 @@ export default model('order_amendments', {
 				'change_type',
 				'scope',
 				'field_name',
-				'item_code',
-				'item_name',
+				'product',
 				'line_no',
 				'before_value',
 				'after_value',
@@ -42,7 +44,8 @@ export default model('order_amendments', {
 				'source',
 				'order'
 			],
-			order: { fields: ['number', 'direction'] }
+			order: { fields: ['number', 'direction'] },
+			product: { fields: ['name'] }
 		}
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },

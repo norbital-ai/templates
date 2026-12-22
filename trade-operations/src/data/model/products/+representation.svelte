@@ -1,16 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
-	import {
-		Chart,
-		EmptyState,
-		Field,
-		Picker,
-		RecordForm,
-		Section,
-		type FieldEditor,
-		type RecordView
-	} from '@norbital-ai/ui';
+	import { Chart, EmptyState, Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
 	import { Bound, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { fixedDecimal } from '../../../lib/purchase-listing.js';
 	import { addDays } from '../../../lib/quantities.js';
@@ -23,22 +14,6 @@
 		ctx: PageContext;
 	} = $props();
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
-	const canAssignLogistics = $derived(Boolean(ctx.catalog?.products?.update));
-	const logisticsTeamsQuery = $derived(
-		ctx.catalog?.sys_team
-			? ctx.query({
-					sys_team: { where: { policies: { has: 'logistics' } }, fields: ['id'], limit: 100 }
-				})
-			: null
-	);
-	const logisticsTeamIds = $derived(
-		logisticsTeamsQuery?.current?.sys_team.rows.map((team) => team.id) ?? []
-	);
-	const logisticsWhere = $derived(
-		logisticsTeamIds.length > 0
-			? { active: { eq: true }, team: { in: logisticsTeamIds } }
-			: { active: { eq: true } }
-	);
 	const day = ctx.clock('day');
 	// what it was sold at in the last year, order by order, against the floor of its day
 	const sales = $derived(
@@ -249,24 +224,11 @@
 		</Stack>
 	</Scroll>
 {/snippet}
-{#snippet logisticsPicker(field: FieldEditor)}
-	<Picker
-		{ctx}
-		of="sys_user"
-		where={logisticsWhere}
-		id={field.id}
-		value={typeof field.value === 'string' ? field.value : null}
-		on_change={field.on_change}
-		disabled={field.disabled}
-		invalid={Boolean(field.error)}
-	/>
-{/snippet}
-
-<!-- Kingdee owns master fields; logistics_handler lives locally and survives re-sync -->
+<!-- Kingdee owns a product: nothing of it is typed here -->
 <RecordForm
 	{ctx}
 	{view}
-	{...canAssignLogistics ? {} : { lock: ctx.t('component.kingdee_readonly') }}
+	lock={ctx.t('component.kingdee_readonly')}
 	tabs={id && (ctx.catalog?.pricing_floors || ctx.catalog?.order_lines)
 		? [
 				{
@@ -280,18 +242,14 @@
 >
 	<Section first name="product">
 		<Grid gap="md" minimum="compact">
-			<Field {ctx} name="external_code" readonly />
 			<Field {ctx} name="source_number" readonly />
 			<Field {ctx} name="name" readonly />
 			<Field {ctx} name="category" readonly />
 			<Field {ctx} name="spec" readonly />
 			<Field {ctx} name="brand" readonly />
 			<Field {ctx} name="brand_en" readonly />
-			<Field {ctx} name="logistics_handler" editor={logisticsPicker} />
 			<Field {ctx} name="producing_area" readonly />
 			<Field {ctx} name="unit" readonly />
-			<Field {ctx} name="currency" readonly />
-			<Field {ctx} name="unit_price" readonly />
 			<Field {ctx} name="tax_rate" readonly />
 			<Field {ctx} name="active" readonly />
 		</Grid>

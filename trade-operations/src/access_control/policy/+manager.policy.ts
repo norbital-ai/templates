@@ -52,17 +52,11 @@ export default policy({
 		commission_statements: { read: { where: { owner: { is: teamMember } } } },
 		commission_lines: { read: { where: { statement: { is: { owner: { is: teamMember } } } } } },
 		commission_overrides: { read: { where: { owner: { is: teamMember } }, history: true } },
-		parties: {
-			read: { history: true },
-			// related_party belongs to Finance; managers maintain partner profile locally
-			update: {
-				fields: ['tax_id', 'bank_name', 'bank_account', 'profile_notes']
-			}
-		},
+		parties: { read: { history: true } },
 		settlements: { read: true },
 		packagings: { read: true },
 		brand_logistics: { crud: true, read: { history: true } },
-		products: { read: true, update: { fields: ['logistics_handler'] } },
+		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { read: true },
 		credit_controls: { read: true },

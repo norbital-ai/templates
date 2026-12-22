@@ -13,7 +13,7 @@
 </script>
 
 <RecordForm {ctx} {view} subtitle={['basis_unit']}>
-	<Section first name="rule">
+	<Section first name="rule" icon="lucide:percent" title={ctx.t('section.details')}>
 		<Grid minimum="compact" gap="md">
 			<Field {ctx} name="currency" />
 			<Field {ctx} name="effective_on" />

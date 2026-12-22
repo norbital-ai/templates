@@ -40,7 +40,7 @@ Seven teams come set up:
 - **Nobody approves their own credit release.** A release needs CRC and a Commercial Manager. When one of them asks, the other
   decides.
 - **Kingdee owns the master data.** Customers, suppliers, products, warehouses, payment terms and each partner's main contact
-  change in Kingdee. Here you add other contacts and partner details such as tax ID and bank account.
+  change in Kingdee. Here you add other contacts and mark related parties.
 
 ## Apps & Functionality
 
@@ -68,7 +68,7 @@ Seven teams come set up:
 | **Pricing**         | The price book: one row per product and one column per day, for a region, currency and month. Edit it like a spreadsheet, or download and upload it as `.xlsx`. The floor rule says whether a low price warns, goes to a manager or is refused.                                                                                                                                                    |
 | **Commission**      | Commission rules as expressions, each from its date.                                                                                                                                                                                                                                                                                                                                               |
 | **Brand logistics** | The person in Logistics who handles each brand.                                                                                                                                                                                                                                                                                                                                                    |
-| **Profiles**        | Centralized administrator register of workspace member profiles (`user_profiles`) carrying per-user Kingdee employee, department, biller, and customer ID bindings (members can review these IDs and maintain contact details under **Dashboard → Kingdee profile**).                                                                                                                              |
+| **Profiles**        | Centralized administrator register of workspace member profiles (`user_profiles`) carrying per-user Kingdee employee, department and biller ID bindings (members can review these IDs and maintain contact details under **Dashboard → Kingdee profile**).                                                                                                                                         |
 
 ## Automations & Connections
 

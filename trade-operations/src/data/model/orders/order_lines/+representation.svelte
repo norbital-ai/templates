@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { BigDecimal, Effect, Schema } from 'effect';
+	import { BigDecimal, Effect } from 'effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { run } from '@norbital-ai/ui/effect';
-	import { PrintValues } from '../../../../lib/print-details.js';
 	import {
 		create_values,
 		EmptyState,
@@ -23,11 +22,8 @@
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import OrderImpact from '../order-impact.svelte';
 	import { orderImpact } from '../../../../lib/order-impact.svelte.js';
-	import PrintDetails from '../../../../lib/ui/print-details.svelte';
 	import UnitPriceInput from '../../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../../lib/ui/unit-quantity-input.svelte';
-	import { contractKind, currentTemplate } from '../../../../lib/order-document/order-document.js';
-	import { orderLocale } from '../../../../lib/order-trade.js';
 	import {
 		evaluateSalesLineFloor,
 		floorFor,
@@ -87,30 +83,6 @@
 		view.mode !== 'create'
 			? view.record.unit
 			: (selectedProduct?.current?.products.rows[0]?.unit ?? null)
-	);
-	// a line's print details belong to its order's current contract layout
-	const layouts = ctx.query({
-		document_templates: {
-			where: { status: { eq: 'published' } },
-			fields: ['kind', 'locale', 'status', 'version'],
-			// fuselage-check:allow page-read-limit -- every published version: a document's layout in force is its newest, which only all of them tell
-			limit: 1000
-		}
-	});
-	const layout = $derived(
-		header &&
-			(
-				currentTemplate(
-					layouts.current?.document_templates.rows ?? [],
-					contractKind(header.direction),
-					orderLocale(header.trade)
-				) ??
-				currentTemplate(
-					layouts.current?.document_templates.rows ?? [],
-					contractKind(header.direction),
-					orderLocale(header.trade) === 'zh' ? 'en' : 'zh'
-				)
-			)?.id
 	);
 	// the floor a sales line is priced against, read as the order stands: its region's newest on or before the order date
 	const bookRead = $derived.by(() => {
@@ -288,20 +260,17 @@
 		if (id === null) return;
 		const orderId = form.id<'orders'>('order');
 		if (orderId === null) return;
-		const oldPrice = form.get('unit_price'),
-			oldTax = form.get('tax_rate');
+		const oldTax = form.get('tax_rate');
 		const current = () => form.id('product') === id && form.id('order') === orderId;
 		yield* ctx
 			.query({
-				products: { where: { id: { eq: id } }, limit: 1 },
-				orders: { where: { id: { eq: orderId } }, limit: 1 }
+				products: { where: { id: { eq: id } }, limit: 1 }
 			})
 			.pipe(
-				Effect.tap(({ products, orders }) =>
+				Effect.tap(({ products }) =>
 					Effect.sync(() => {
-						const productRow = products.rows[0],
-							orderHeader = orders.rows[0];
-						if (!current() || productRow === undefined || orderHeader === undefined) return;
+						const productRow = products.rows[0];
+						if (!current() || productRow === undefined) return;
 						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
 						if (form.get('tax_rate') === oldTax)
 							form.set(
@@ -309,13 +278,6 @@
 								productRow.tax_rate == null
 									? null
 									: plainDecimal(BigDecimal.fromStringUnsafe(String(productRow.tax_rate)))
-							);
-						if (form.get('unit_price') === oldPrice)
-							form.set(
-								'unit_price',
-								orderHeader.direction === 'sales' && orderHeader.currency === productRow.currency
-									? (productRow.unit_price?.toString() ?? null)
-									: null
 							);
 					})
 				),
@@ -327,8 +289,6 @@
 				)
 			);
 	});
-	const printValuesOf = (raw: unknown): PrintValues | null =>
-		Schema.is(PrintValues)(raw) ? raw : null;
 </script>
 
 {#snippet product(field: FieldEditor)}
@@ -453,21 +413,6 @@
 		{/if}
 	</Stack>
 {/snippet}
-{#snippet printDetails(field: FieldEditor)}
-	<PrintDetails
-		{ctx}
-		{layout}
-		scope="line"
-		mode="edit"
-		value={printValuesOf(field.value)}
-		on_change={field.on_change}
-		id={field.id}
-		disabled={field.disabled}
-	/>
-{/snippet}
-{#snippet printDetailsView(field: FieldView)}
-	<PrintDetails {ctx} {layout} scope="line" mode="readonly" value={printValuesOf(field.value)} />
-{/snippet}
 {#snippet cover()}
 	<OrderImpact {ctx} {impact} />
 {/snippet}
@@ -517,13 +462,6 @@
 				<Field {ctx} name="tax_rate" readonly={pricingLocked} />
 				<Field {ctx} name="packaging" />
 				{#if header?.direction === 'sales'}<Field {ctx} name="purchase_order_no" />{/if}
-				{#if layout}<Field
-						{ctx}
-						name="print_values"
-						wide
-						editor={printDetails}
-						view={printDetailsView}
-					/>{/if}
 			</Grid>
 		</Section>
 		{#if covered && reviewed}

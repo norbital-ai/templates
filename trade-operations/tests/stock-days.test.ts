@@ -179,8 +179,7 @@ test.live(
 					external_code: '501',
 					source_number: 'H-501',
 					name: 'Resin H',
-					unit: 'kg',
-					currency: 'SGD'
+					unit: 'kg'
 				}
 			]);
 			const history = Effect.gen(function* () {
@@ -326,8 +325,7 @@ test.live(
 					external_code: '502',
 					source_number: 'H-502',
 					name: 'Resin I',
-					unit: 'kg',
-					currency: 'SGD'
+					unit: 'kg'
 				}
 			]);
 			yield* closing;

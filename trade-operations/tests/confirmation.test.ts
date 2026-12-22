@@ -132,8 +132,6 @@ const syncWorkspace = (floor_rule: 'warn' | 'approve' | 'refuse' = 'warn') =>
 					external_code: 'PRODUCT',
 					name: 'Synthetic product',
 					unit: 'kg',
-					currency: 'SGD',
-					unit_price: '2',
 					tax_rate: '9',
 					active: true,
 					source_updated_at: '2026-10-10T00:00:00Z',
@@ -169,8 +167,7 @@ const syncWorkspace = (floor_rule: 'warn' | 'approve' | 'refuse' = 'warn') =>
 					version: '1',
 					title: 'Synthetic agreement',
 					body: '{agreement}',
-					status: 'published',
-					published_at: '2026-01-01T00:00:00Z'
+					status: 'published'
 				}
 			]
 		}
@@ -242,7 +239,7 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 								set: {
 									currency: 'USD',
 									payment_terms: NET60,
-									trade: { kind: 'foreign', shipping_terms: 'fob', place_of_loading: 'Shanghai' }
+									trade: { kind: 'foreign', shipping_terms: 'fob' }
 								}
 							}
 						]
@@ -360,34 +357,13 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 			})
 		);
 
-		test.effect('places and the buyer follow the warehouse and party until typed over', () =>
+		test.effect('the address and the contact follow the party', () =>
 			Effect.gen(function* () {
 				const t = yield* Orders;
 				const { as, order } = yield* draftWithLine(t);
 				expect(yield* orderOf(as, order)).toMatchObject({
-					trade: { kind: 'foreign', place_of_loading: 'East warehouse' },
 					delivery_address: '1 Test Road, Singapore',
-					buyer_contact: KINGDEE_CONTACT
-				});
-				yield* as.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { warehouse: WEST } }]
-				});
-				expect(yield* orderOf(as, order)).toMatchObject({
-					trade: { kind: 'foreign', place_of_loading: 'West warehouse' }
-				});
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.at('orders', order),
-							set: { trade: { kind: 'foreign', place_of_loading: 'Shanghai port' } }
-						}
-					]
-				});
-				yield* as.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { warehouse: EAST } }]
-				});
-				expect(yield* orderOf(as, order)).toMatchObject({
-					trade: { kind: 'foreign', place_of_loading: 'Shanghai port' }
+					contact: KINGDEE_CONTACT
 				});
 			})
 		);
@@ -478,33 +454,31 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 				})
 		);
 
-		test.effect('a document prints the buyer contact, payment terms and shipment window', () =>
-			Effect.gen(function* () {
-				const t = yield* Orders;
-				const { as, order } = yield* draftWithLine(t);
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.at('orders', order),
-							set: {
-								payment_method: 'acceptance_bill',
-								trade: {
-									kind: 'foreign',
-									shipping_terms: 'fob',
-									shipment: { from: PlainDate.make('2026-10-10'), to: PlainDate.make('2026-10-25') }
+		test.effect(
+			'a document prints the payment terms, the shipping terms and the delivery date',
+			() =>
+				Effect.gen(function* () {
+					const t = yield* Orders;
+					const { as, order } = yield* draftWithLine(t);
+					yield* as.act({
+						'orders.update': [
+							{
+								target: yield* t.at('orders', order),
+								set: {
+									estimated_delivery_date: PlainDate.make('2026-10-25'),
+									trade: { kind: 'foreign', shipping_terms: 'fob' }
 								}
 							}
-						}
-					]
-				});
-				yield* as.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
-				});
-				const document = yield* documentOf(as, { order });
-				expect(document.html).toContain('Net 30');
-				expect(document.html).toContain('FOB');
-				expect(document.html).toContain('2026-10-10 – 2026-10-25');
-			})
+						]
+					});
+					yield* as.act({
+						'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
+					});
+					const document = yield* documentOf(as, { order });
+					expect(document.html).toContain('Net 30');
+					expect(document.html).toContain('FOB');
+					expect(document.html).toContain('2026-10-25');
+				})
 		);
 
 		test.effect('a domestic delivery date prints and foreign fields cannot be stored on it', () =>
@@ -527,7 +501,7 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 					'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
 				});
 				expect((yield* documentOf(as, { order })).html).toContain('2026-11-09');
-				const mixed = { ...trade, shipping_mark: 'Export only' };
+				const mixed = { ...trade, shipping_terms: 'fob' } as const;
 				yield* Effect.flip(
 					as.act({
 						'orders.update': [{ target: yield* t.at('orders', order), set: { trade: mixed } }]

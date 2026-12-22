@@ -1,5 +1,5 @@
 <script lang="ts">
-	// What a period's sales or purchase orders add up to, as the row under their list. A figure waits as a dash, so the
+	// What a period's sales or purchase orders add up to, over their list. A figure waits as a dash, so the
 	// row keeps its height and its three places while it loads; the amounts, in more than one currency, get the most room.
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';

@@ -12,7 +12,6 @@ import {
 	batchDates,
 	documentRead,
 	documentSource,
-	renderOrderDocument,
 	renderPrintLayout,
 	validateDocumentTemplate
 } from '../src/lib/order-document/order-document.js';
@@ -33,7 +32,7 @@ it('a contract prints each delivery date with its quantity only where the order 
 	expect(batchDates(groups, lines, 'zh')).toBe('2026-12-04（1,990 吨）、2026-12-11（5 吨）');
 	expect(batchDates(groups, lines.slice(0, 1), 'en')).toBeNull();
 });
-it.effect('document templates keep agreement content and escape all substituted text', () =>
+it.effect('a document template holds the agreement and names only what a document has', () =>
 	Effect.gen(function* () {
 		expect(yield* Effect.flip(validateDocumentTemplate('{title}'))).toMatchObject({
 			_tag: 'DocumentUnavailable'
@@ -44,15 +43,6 @@ it.effect('document templates keep agreement content and escape all substituted 
 		expect(yield* Effect.flip(validateDocumentTemplate('{agreement} {amendment}'))).toMatchObject({
 			_tag: 'DocumentUnavailable'
 		});
-		const html = yield* renderOrderDocument('<script>Title</script>', '{agreement}\n{reference}', {
-			agreement: '<img src="https://example.test" onerror="alert(1)">\n{amendment}',
-			reference: '<script>alert(1)</script>'
-		});
-		expect(html).not.toContain('<script>');
-		expect(html).not.toContain('<img');
-		expect(html).toContain('&lt;img');
-		expect(html).toContain('{amendment}');
-		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
 	})
 );
 it.effect('a print layout escapes fields and rejects unknown fields or repeated line blocks', () =>
@@ -174,8 +164,8 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			const admin = yield* t.as(t.admin);
 			const html =
 				'<!doctype html><html><style>@page{size:A4;margin:20mm}</style><body>' +
-				'<h1>{{title}}</h1><p>{{reference}} · {{party}} · {{detail_buyer_reference}} · {{customer_po_no}} · {{detail_freight}} · {{payment_timing}}</p><ul>' +
-				'{{#lines}}<li>{{product_code}}: {{quantity_tonnes}} t · {{gross_unit_price_per_tonne}} · {{detail_brand}}</li>{{/lines}}</ul><b>{{total}}</b><p>{{terms}}</p></body></html>';
+				'<h1>{{title}}</h1><p>{{reference}} · {{party}} · {{customer_po_no}} · {{payment_timing}}</p><ul>' +
+				'{{#lines}}<li>{{product_code}}: {{quantity_tonnes}} t · {{gross_unit_price_per_tonne}} · {{product_spec}}</li>{{/lines}}</ul><b>{{total}}</b><p>{{terms}}</p></body></html>';
 			const upload = yield* admin.upload('document_templates.print_layout', {
 				name: 'approved-print.html',
 				mime: 'text/html',
@@ -191,24 +181,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 							title: 'Approved print layout',
 							locale: 'en',
 							body: '{agreement}\nDelivery by arrangement.',
-							print_layout: upload.output,
-							print_fields: [
-								{
-									key: 'buyer_reference',
-									label: 'Buyer reference',
-									scope: 'order',
-									multiline: true
-								},
-								{
-									key: 'freight',
-									label: 'Freight',
-									translation: '运费',
-									scope: 'order',
-									options: 'Prepaid | 预付\nCollect | 到付',
-									default_value: 'Prepaid'
-								},
-								{ key: 'brand', label: 'Brand', scope: 'line', default_value: 'Standard' }
-							]
+							print_layout: upload.output
 						}
 					]
 				})
@@ -225,19 +198,9 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 						target: yield* t.at('orders', order),
 						set: {
 							trade: { kind: 'foreign' },
-							customer_po_no: 'PO-77',
-							contract_remarks: 'Ship with certificate of analysis.',
-							ai_remarks: 'Internal AI note never printed.',
-							print_values: [{ key: 'buyer_reference', value: 'BUY <42>\nNorth entrance' }]
+							party_order_no: 'PO <77>',
+							contract_remarks: 'Ship with certificate of analysis.'
 						}
-					}
-				]
-			});
-			yield* admin.act({
-				'order_lines.update': [
-					{
-						target: yield* t.at('order_lines', line),
-						set: { print_values: [{ key: 'brand', value: 'Synthetic & Co' }] }
 					}
 				]
 			});
@@ -247,19 +210,14 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			expect(print?.file.id).toBe(upload.output.id);
 			if (!print) throw new Error('Print layout required');
 			expect(print.fields.contract_remarks).toBe('Ship with certificate of analysis.');
-			expect(Object.values(print.fields).join('\n')).not.toContain(
-				'Internal AI note never printed.'
-			);
 			printed.length = 0;
 			const renderedLayout = yield* renderPrintLayout(html, print.fields, print.lines);
 			expect(yield* renderPreview(t, document)).toBe(renderedLayout);
 			expect(printed).toEqual([renderedLayout]);
 			expect(printed[0]).toContain('<h1>Approved print layout</h1>');
 			expect(printed[0]).toContain('<b>21.80</b><p>Delivery by arrangement.</p>');
-			expect(printed[0]).toContain('0.010 t · 2,180.00 · Synthetic &amp; Co');
-			expect(printed[0]).toContain(
-				'BUY &lt;42&gt;\nNorth entrance · PO-77 · Prepaid · after_delivery'
-			);
+			expect(printed[0]).toContain('0.010 t · 2,180.00');
+			expect(printed[0]).toContain('PO &lt;77&gt; · after_delivery');
 			const saved = firstRow((yield* admin.query(documentRead([order]))).orders.rows);
 			if (!saved.party) throw new Error('Expected the saved print fixture');
 			const sealed = snapshot(
@@ -272,7 +230,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				3,
 				{
 					payment_terms: saved.payment_terms?.name ?? '',
-					buyer: { name: '', phone: '', email: '' }
+					contact: { name: '', phone: '', email: '' }
 				}
 			);
 			const lineBasis = firstRow(sealed.lines);
@@ -322,24 +280,15 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				lines: [{}, { quantity_grouped: '1.25', unit_export: 'MT' }]
 			});
 			yield* admin.act({
-				'orders.update': [
-					{
-						target: yield* t.at('orders', order),
-						set: { print_values: [{ key: 'buyer_reference', value: 'BUY 43' }] }
-					}
-				]
-			});
-			yield* admin.act({
 				'order_lines.update': [
 					{
 						target: yield* t.at('order_lines', line),
-						set: { quantity: '20', print_values: [{ key: 'brand', value: '' }] }
+						set: { quantity: '20' }
 					}
 				]
 			});
 			const next = yield* documentOf(admin, { order });
-			expect(next.print?.fields).toMatchObject({ detail_buyer_reference: 'BUY 43' });
-			expect(next.print?.lines[0]).toMatchObject({ detail_brand: '', quantity_tonnes: '0.020' });
+			expect(next.print?.lines[0]).toMatchObject({ quantity_tonnes: '0.020' });
 		})
 	);
 	test.effect('a document lists lines in the order they were entered', () =>
@@ -667,7 +616,6 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 										locale: 'en',
 										title,
 										body,
-										layout: 'table_v1',
 										letterhead: file.output
 									}
 								]
@@ -694,13 +642,8 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 						{
 							target: yield* t.at('orders', order),
 							set: {
-								trade: {
-									kind: 'foreign',
-									shipment: {
-										from: PlainDate.make('2026-10-15'),
-										to: PlainDate.make('2026-10-20')
-									}
-								}
+								estimated_delivery_date: PlainDate.make('2026-10-20'),
+								trade: { kind: 'foreign' }
 							}
 						}
 					]
@@ -709,7 +652,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				expect(draftPdf.filename).toMatch(/-contract\.pdf$/);
 				expect(draftPdf.html).toContain('A-110 &lt;grade&gt;');
 				expect(draftPdf.html).toContain('Order date:</strong> 2026-10-09');
-				expect(draftPdf.html).toContain('Approx. 2026-10-15 – 2026-10-20');
+				expect(draftPdf.html).toContain('Approx. 2026-10-20');
 				yield* confirm(t, order);
 				const original = yield* documentOf(admin, { order, mode: 'contract' });
 				expect(original.html).toContain('<thead>');

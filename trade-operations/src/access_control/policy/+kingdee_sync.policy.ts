@@ -32,7 +32,6 @@ export default policy({
 					'party',
 					'order',
 					'delivery',
-					'settlement_name',
 					'currency',
 					'source_status',
 					'approval_status',

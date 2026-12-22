@@ -190,7 +190,6 @@ export const bindKingdeeOwner = Effect.fnUntraced(function* (
 				'user_profiles.create': [
 					{
 						user_id: user,
-						name: 'Kingdee owner',
 						kingdee_employee_id: employee,
 						kingdee_department_id: department
 					}

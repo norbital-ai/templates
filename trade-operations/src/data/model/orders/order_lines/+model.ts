@@ -13,11 +13,6 @@ import {
 	scopedFloors
 } from '../../../../lib/commercial.js';
 import { fixedDecimal } from '../../../../lib/purchase-listing.js';
-import {
-	printValueKind,
-	orderedPrintValues,
-	validPrintValues
-} from '../../../../lib/print-details.js';
 
 const sameNumber = (left: string, right: string) =>
 	BigDecimal.equals(BigDecimal.fromStringUnsafe(left), BigDecimal.fromStringUnsafe(right));
@@ -43,9 +38,9 @@ type Pricing = {
 	readonly group: Id<'order_groups'> | null;
 	readonly batch_sequence?: number | null;
 	readonly product: Id<'products'>;
-	readonly cells: { readonly [K in (typeof cells)[number]]?: string | null } & {
-		readonly print_values?: StoredRow<'order_lines'>['print_values'];
-	} & Partial<Pick<StoredRow<'order_lines'>, (typeof notes)[number]>>;
+	readonly cells: { readonly [K in (typeof cells)[number]]?: string | null } & Partial<
+		Pick<StoredRow<'order_lines'>, (typeof notes)[number]>
+	>;
 	readonly before: StoredRow<'order_lines'> | null;
 	readonly source_entry_id?: string | null;
 	/** Kingdee's amounts for a line its read brings in: they stand, whatever price they were computed from. */
@@ -104,17 +99,7 @@ const priced = Effect.fnUntraced(function* (
 		},
 		products: {
 			where: { id: { in: productIds } },
-			fields: [
-				'active',
-				'source',
-				'currency',
-				'unit_price',
-				'tax_rate',
-				'unit',
-				'external_code',
-				'name',
-				'spec'
-			],
+			fields: ['active', 'source', 'tax_rate', 'unit', 'external_code', 'name', 'spec'],
 			limit: Math.max(1, productIds.length)
 		},
 		commercial_settings: {
@@ -169,7 +154,7 @@ const priced = Effect.fnUntraced(function* (
 				: [];
 		})
 	);
-	const out: (Pick<
+	const out: Pick<
 		StoredRow<'order_lines'>,
 		| 'source_entry_id'
 		| 'quantity'
@@ -186,8 +171,7 @@ const priced = Effect.fnUntraced(function* (
 		| 'total'
 		| 'floor_net'
 		| 'floor_on'
-	> &
-		Partial<Pick<StoredRow<'order_lines'>, 'print_values'>>)[] = [];
+	>[] = [];
 	for (const {
 		order: orderId,
 		group: groupId,
@@ -219,18 +203,13 @@ const priced = Effect.fnUntraced(function* (
 			return yield* ctx.refuse('errors.product_inactive');
 		if (product.source !== order.ledger)
 			return yield* ctx.refuse('errors.ledger_mismatch', { field: 'product' });
-		if (order.currency !== product.currency && input.unit_price == null && !old)
-			return yield* ctx.refuse('errors.currency_price');
 		const source_entry_id =
 			requestedEntry !== undefined ? requestedEntry : (old?.source_entry_id ?? null);
 		// only the Kingdee read binds a line to its SO entry
 		if (source_entry_id !== (old?.source_entry_id ?? null) && ctx.actor.kind !== 'system')
 			return yield* ctx.refuse('errors.evidence_sealed');
 		const quantity = input.quantity ?? old?.quantity;
-		const unit_price =
-			input.unit_price ??
-			old?.unit_price ??
-			(order.direction === 'sales' ? product.unit_price : null);
+		const unit_price = input.unit_price ?? old?.unit_price;
 		// the field's `default: 0` reaches the callback as a number, not its decimal text
 		const discount_pct = String(input.discount_pct ?? old?.discount_pct ?? '0');
 		const tax_rate = input.tax_rate ?? old?.tax_rate ?? product.tax_rate;
@@ -276,11 +255,7 @@ const priced = Effect.fnUntraced(function* (
 			)
 				return yield* ctx.refuse('errors.quantity_shipped', { field: 'quantity' });
 		}
-		if (
-			unit_price === null ||
-			unit_price === undefined ||
-			BigDecimal.isNegative(BigDecimal.fromStringUnsafe(unit_price))
-		)
+		if (unit_price == null || BigDecimal.isNegative(BigDecimal.fromStringUnsafe(unit_price)))
 			return yield* ctx.refuse('errors.price_required', { field: 'unit_price' });
 		if (
 			BigDecimal.isNegative(BigDecimal.fromStringUnsafe(discount_pct)) ||
@@ -292,11 +267,6 @@ const priced = Effect.fnUntraced(function* (
 			BigDecimal.isGreaterThan(BigDecimal.fromStringUnsafe(tax_rate), BigDecimal.fromBigInt(100n))
 		)
 			return yield* ctx.refuse('errors.percentage');
-		const details =
-			input.print_values !== undefined ? input.print_values : (old?.print_values ?? null);
-		if (details && !validPrintValues(details))
-			return yield* ctx.refuse('errors.print_values_invalid', { field: 'print_values' });
-		const print_values = details ? orderedPrintValues(details) : null;
 		const floor = floorFor(
 			order,
 			groupOf(order.warehouse),
@@ -322,7 +292,6 @@ const priced = Effect.fnUntraced(function* (
 			unit_price,
 			discount_pct,
 			tax_rate,
-			...(input.print_values !== undefined ? { print_values } : {}),
 			product_code: changedProduct
 				? product.external_code
 				: (old?.product_code ?? product.external_code),
@@ -402,7 +371,6 @@ export default model('order_lines', {
 			kind: 'text'
 		},
 		product_spec: { kind: 'text', optional: true },
-		print_values: printValueKind,
 		unit: {
 			kind: 'text'
 		},
@@ -514,13 +482,16 @@ export default model('order_lines', {
 					'archived',
 					'voided',
 					'active',
+					'line_count',
+					'open_line_count',
+					'unreported_line_count',
 					'kingdee',
 					'ordered_on',
 					'estimated_delivery_date',
 					'trade'
 				]
 			},
-			group: { fields: ['sequence', 'label', 'estimated_delivery_date'] }
+			group: { fields: ['sequence', 'estimated_delivery_date'] }
 		},
 		schedule: {
 			fields: [
@@ -552,7 +523,7 @@ export default model('order_lines', {
 					'estimated_delivery_date'
 				]
 			},
-			group: { fields: ['sequence', 'label', 'estimated_delivery_date'] }
+			group: { fields: ['sequence', 'estimated_delivery_date'] }
 		},
 		// what anyone planning stock is told of a line whose order they may not read, and only in sums: how much of a
 		// product moves, which way, on which day, from which warehouse, and how it stands. No number, party, owner, price
@@ -598,7 +569,7 @@ export default model('order_lines', {
 					'estimated_delivery_date'
 				]
 			},
-			group: { fields: ['sequence', 'label', 'estimated_delivery_date'] }
+			group: { fields: ['sequence', 'estimated_delivery_date'] }
 		}
 	},
 	constraints: {
@@ -629,7 +600,6 @@ export default model('order_lines', {
 			'shipped_quantity',
 			'line_closed',
 			'reserved',
-			'print_values',
 			'source_entry_id',
 			...derived
 		],
@@ -724,7 +694,6 @@ export default model('order_lines', {
 			'shipped_quantity',
 			'line_closed',
 			'reserved',
-			'print_values',
 			'source_entry_id',
 			...derived
 		],

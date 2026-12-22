@@ -160,7 +160,7 @@ and lock behavior in deployment acceptance. [SQL Server locking and row versioni
 
 Stock is an aggregate complete read of ICInventory by item, warehouse and batch, of rows with a non-zero
 quantity: a spent lot leaves the listing. A product the listing leaves out has no stock as of that listing,
-so its projection shows the shortfall. Unknown product prices, tax and units are not
+so its projection shows the shortfall. Unknown tax rates and units are not
 invented; order entry requires the missing commercial values before confirming.
 
 Owned orders are anchored by the `SEOrder.FUUID` (or `POOrder.FTplOrderID` / `POOrder.FUUID`) derived from the
@@ -317,8 +317,10 @@ Linking creates the order header and its entries in `SEOrder` and `SEOrderEntry`
 `POOrderEntry` for purchases. The same transaction audits it: it writes
 `FStatus=1`, `FCheckerID` and `FCheckDate`.
 Each line's delivery date (`SEOrderEntry.FDate` and
-`FAdviceConsignDate`; `POOrderEntry.FDate`) is the domestic delivery date or the last day of the foreign shipment window. It defaults to the order date
+`FAdviceConsignDate`; `POOrderEntry.FDate`) is its batch's delivery date, or the order's. It defaults to the order date
 when unspecified, and is sent with the order and whenever it changes here.
+The other side's own order number (`party_order_no`) is the header's `FHeadSelfS0192` on an SO, where none is `-`, and
+`FHeadSelfP0255` (供应商订单编号) on a PO, where none is empty; it is read and written both ways.
 One serializable SQL batch takes a transaction-owned application lock, allocates the numeric
 FInterID through ICMaxNum, and writes the complete header/line set. Retries use the original sales `FUUID` or purchase `FTplOrderID`
 independently of the nonunique bill number. A missing previously linked order stops the write. A retry verifies the written

@@ -1,10 +1,8 @@
 import {
 	defaultDeliveryAddress,
-	deliveryOn,
 	isSelfPickupTerms,
 	orderTrade,
-	warehousePlace,
-	type OrderTrade
+	warehousePlace
 } from '../../../lib/order-trade.js';
 import { kingdeeEnded } from '../../../lib/order-state.js';
 import {
@@ -41,11 +39,6 @@ import {
 	quoteBelowFloor,
 	scopedFloors
 } from '../../../lib/commercial.js';
-import {
-	printValueKind,
-	orderedPrintValues,
-	validPrintValues
-} from '../../../lib/print-details.js';
 const terms = [
 	'direction',
 	'party',
@@ -53,18 +46,15 @@ const terms = [
 	'warehouse',
 	'ordered_on',
 	'estimated_delivery_date',
-	'print_values',
 	'currency',
 	'tax_inclusive',
 	'payment_terms',
 	'trade',
-	'payment_method',
-	'buyer_contact',
-	'customer_po_no',
+	'contact',
+	'party_order_no',
 	'delivery_address',
 	'logistics_handler',
-	'contract_remarks',
-	'ai_remarks'
+	'contract_remarks'
 ] as const;
 const noStaff = { sys_user: { rows: [] }, sys_team: { rows: [] } } as const;
 /** The handlers a write names and the teams holding `logistics`: read only when it names one. */
@@ -81,8 +71,8 @@ const staffOf = (ctx: WriteCtx<'orders'>, handlers: readonly Id<'sys_user'>[]) =
 		: Effect.succeed(noStaff);
 /** A remark or archive change: it touches no commercial term, line or status. */
 const metadataOnly = (set: object) =>
-	Object.keys(set).every((key) => ['contract_remarks', 'ai_remarks', 'archived'].includes(key));
-// what `admitParty`, the places and the floors read of an order's party and warehouse
+	Object.keys(set).every((key) => ['contract_remarks', 'archived'].includes(key));
+// what `admitParty`, the delivery address and the floors read of an order's party and warehouse
 const partyFields = ['active', 'kind', 'source', 'name', 'address'] as const;
 const warehouseFields = ['name', 'address', 'active', 'source', 'group_code'] as const;
 // a synced order's Kingdee-mirrored header fields: editable while active; synced via Kingdee versioning
@@ -107,11 +97,11 @@ const admitParty = Effect.fnUntraced(function* <
 	return party;
 });
 type Contact = Pick<StoredRow<'contacts'>, 'id' | 'party' | 'primary'>;
-/** The contact an order's buyer is: one of its party's, by default the party's Kingdee contact. */
-const buyerOf = (contacts: readonly Contact[], party: Id<'parties'>) =>
+/** The contact an order names: one of its party's, by default the party's Kingdee contact. */
+const contactOf = (contacts: readonly Contact[], party: Id<'parties'>) =>
 	contacts.find((c) => c.party === party && c.primary)?.id ?? null;
-/** The contacts a batch of orders can name: each party's Kingdee contact and each buyer contact set. */
-const buyersRead = (parties: readonly Id<'parties'>[], named: readonly Id<'contacts'>[]) =>
+/** The contacts a batch of orders can name: each party's Kingdee contact and each contact set. */
+const contactsRead = (parties: readonly Id<'parties'>[], named: readonly Id<'contacts'>[]) =>
 	({
 		where: {
 			or: [{ party: { in: [...parties] }, primary: { eq: true } }, { id: { in: [...named] } }]
@@ -120,36 +110,6 @@ const buyersRead = (parties: readonly Id<'parties'>[], named: readonly Id<'conta
 		// a party Kingdee keeps as customer and supplier has a contact from each
 		limit: Math.max(1, 2 * parties.length + named.length)
 	}) as const;
-/** Follow the previous party or warehouse default until the writer supplies their own place. */
-function defaultPlaces(
-	direction: Row<'orders'>['direction'],
-	trade: OrderTrade,
-	address: string | null | undefined,
-	set: { trade?: OrderTrade; delivery_address?: string | null },
-	before: { warehouse?: string | null | undefined; deliveryAddress?: string | null | undefined },
-	after: { warehouse?: string | null | undefined; deliveryAddress?: string | null | undefined }
-) {
-	const foreignPlace =
-		trade.kind === 'foreign'
-			? (() => {
-					const site = direction === 'sales' ? 'place_of_loading' : 'place_of_delivery';
-					const current = direction === 'sales' ? trade.place_of_loading : trade.place_of_delivery;
-					return after.warehouse !== undefined &&
-						!(set.trade && Object.hasOwn(set.trade, site) && current == null) &&
-						(!current || current === before.warehouse)
-						? { trade: { ...trade, [site]: after.warehouse } }
-						: {};
-				})()
-			: {};
-	return {
-		...foreignPlace,
-		...(set.delivery_address === undefined &&
-		after.deliveryAddress !== undefined &&
-		(!address || address === before.deliveryAddress)
-			? { delivery_address: after.deliveryAddress }
-			: {})
-	};
-}
 
 /** Tells a logistics handler of a sales order theirs to ship. */
 const assignedNotice = (
@@ -236,11 +196,10 @@ export default model('orders', {
 			where: { active: { eq: true } }
 		},
 		trade: { kind: 'json', shape: orderTrade, default: { kind: 'domestic' } },
-		payment_method: { kind: 'enum', values: ['wire_transfer', 'acceptance_bill'], optional: true },
 		// one of the party's contacts: its name, phone and email print on the documents
-		buyer_contact: { kind: 'ref', to: 'contacts', optional: true },
-		// the buyer's own reference for this order (需方合同号); Kingdee keeps 100 characters of it
-		customer_po_no: { kind: 'text', optional: true, max: 100 },
+		contact: { kind: 'ref', to: 'contacts', optional: true, was: 'buyer_contact' },
+		// the party's own number for this order: Kingdee's 客户订单号 on an SO, its 供应商订单编号 on a PO, 100 characters of it
+		party_order_no: { kind: 'text', optional: true, max: 100, was: 'customer_po_no' },
 		delivery_address: { kind: 'text', optional: true },
 		// the seller's own logistics staff; it prints in the contract's signature block
 		logistics_handler: {
@@ -254,12 +213,6 @@ export default model('orders', {
 			kind: 'text',
 			optional: true
 		},
-		// internal remarks written by Norbius when keying in an order and a detail cannot map to a structured field; never printed
-		ai_remarks: {
-			kind: 'text',
-			optional: true
-		},
-		print_values: printValueKind,
 		party_name: {
 			kind: 'text',
 			optional: true
@@ -328,16 +281,14 @@ export default model('orders', {
 			party: { fields: 'all' },
 			ledger: { fields: ['name', 'active', 'status'] },
 			payment_terms: { fields: ['code', 'name', 'active'] },
-			buyer_contact: { fields: ['name', 'phone', 'email'] },
+			contact: { fields: ['name', 'phone', 'email'] },
 			warehouse: { fields: ['name', 'address', 'group_code'] },
 			groups: { fields: 'all' },
 			// documents print each product's code, brand, origin and line packaging
 			lines: {
 				fields: 'all',
-				group: { fields: ['sequence', 'label', 'estimated_delivery_date'] },
-				product: {
-					fields: ['source_number', 'brand', 'brand_en', 'producing_area', 'logistics_handler']
-				},
+				group: { fields: ['sequence', 'estimated_delivery_date'] },
+				product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] },
 				packaging: { fields: ['name'] }
 			},
 			transactions: { fields: 'all' },
@@ -351,7 +302,7 @@ export default model('orders', {
 			groups: { fields: logisticsOrderGroup },
 			lines: {
 				fields: logisticsLine,
-				group: { fields: ['sequence', 'label', 'estimated_delivery_date'] },
+				group: { fields: ['sequence', 'estimated_delivery_date'] },
 				packaging: { fields: ['name'] }
 			},
 			transactions: { fields: logisticsDocument },
@@ -382,7 +333,7 @@ export default model('orders', {
 			'owner_name'
 		],
 		groups: {
-			fields: ['sequence', 'label', 'estimated_delivery_date', 'notes']
+			fields: ['sequence', 'estimated_delivery_date']
 		},
 		lines: {
 			fields: [
@@ -396,7 +347,6 @@ export default model('orders', {
 				'packaging',
 				'purchase_order_no',
 				'reserved',
-				'print_values',
 				'line_key',
 				'source_entry_id'
 			]
@@ -453,9 +403,9 @@ export default model('orders', {
 							fields: warehouseFields,
 							limit: Math.max(1, warehouseIds.length)
 						},
-						contacts: buyersRead(
+						contacts: contactsRead(
 							partyIds,
-							rows.flatMap((r) => r.buyer_contact ?? [])
+							rows.flatMap((r) => r.contact ?? [])
 						),
 						settlements: {
 							where: { id: { in: settlementIds } },
@@ -472,7 +422,7 @@ export default model('orders', {
 						? ctx.query({
 								products: {
 									where: { id: { in: lineProductIds } },
-									fields: ['brand', 'brand_en', 'logistics_handler'],
+									fields: ['brand', 'brand_en'],
 									limit: lineProductIds.length
 								},
 								brand_logistics: {
@@ -508,8 +458,6 @@ export default model('orders', {
 			const teams = { rows: [...explicitStaff.sys_team.rows, ...autoStaff.sys_team.rows] };
 			const out = [];
 			for (const [index, { after: row, set }] of changes.entries()) {
-				if (row.print_values && !validPrintValues(row.print_values))
-					return yield* ctx.refuse('errors.print_values_invalid', { field: 'print_values' });
 				// Kingdee takes no order without its settlement method, so an order starts with one
 				if (!row.payment_terms)
 					return yield* ctx.refuse('errors.payment_terms_required', { field: 'payment_terms' });
@@ -529,34 +477,22 @@ export default model('orders', {
 					warehouse
 				);
 				if (
-					row.buyer_contact &&
-					!contacts.rows.some((c) => c.id === row.buyer_contact && c.party === row.party)
+					row.contact &&
+					!contacts.rows.some((c) => c.id === row.contact && c.party === row.party)
 				)
-					return yield* ctx.refuse('errors.contact_party', { field: 'buyer_contact' });
-				const place = warehousePlace(warehouse);
+					return yield* ctx.refuse('errors.contact_party', { field: 'contact' });
 				const deliveryDefault = defaultDeliveryAddress(row.direction, {
-					warehouse: place,
+					warehouse: warehousePlace(warehouse),
 					partyAddress: party.address,
 					selfPickup: isSelfPickupTerms(settlementNameById.get(row.payment_terms))
 				});
 				out.push({
 					...set,
 					...(autoLogisticsHandler ? { logistics_handler: autoLogisticsHandler } : {}),
-					...(row.print_values ? { print_values: orderedPrintValues(row.print_values) } : {}),
-					...defaultPlaces(
-						row.direction,
-						row.trade ?? { kind: 'domestic' },
-						row.delivery_address,
-						set,
-						{},
-						{
-							...(place !== null ? { warehouse: place } : {}),
-							...(deliveryDefault !== null ? { deliveryAddress: deliveryDefault } : {})
-						}
-					),
-					...(set.buyer_contact === undefined
-						? { buyer_contact: buyerOf(contacts.rows, row.party) }
+					...(set.delivery_address === undefined && deliveryDefault !== null
+						? { delivery_address: deliveryDefault }
 						: {}),
+					...(set.contact === undefined ? { contact: contactOf(contacts.rows, row.party) } : {}),
 					source_order_key: row.source_order_key ?? crypto.randomUUID(),
 					ledger: party.source,
 					party_name: party.name,
@@ -593,7 +529,7 @@ export default model('orders', {
 			'owner_name'
 		],
 		groups: {
-			fields: ['sequence', 'label', 'estimated_delivery_date', 'notes']
+			fields: ['sequence', 'estimated_delivery_date']
 		},
 		lines: {
 			fields: [
@@ -606,8 +542,7 @@ export default model('orders', {
 				'tax_rate',
 				'packaging',
 				'purchase_order_no',
-				'reserved',
-				'print_values'
+				'reserved'
 			]
 		},
 		transform: function* (changes, ctx) {
@@ -733,9 +668,9 @@ export default model('orders', {
 							fields: warehouseFields,
 							limit: Math.max(1, warehouseIds.length)
 						},
-						contacts: buyersRead(
+						contacts: contactsRead(
 							partyIds,
-							priced.flatMap(({ after }) => after.buyer_contact ?? [])
+							priced.flatMap(({ after }) => after.contact ?? [])
 						),
 						settlements: {
 							where: { id: { in: settlementIds } },
@@ -834,8 +769,6 @@ export default model('orders', {
 					return yield* ctx.refuse('errors.evidence_sealed');
 				if (old.linked && input.linked === false)
 					return yield* ctx.refuse('errors.evidence_sealed');
-				if (input.print_values && !validPrintValues(input.print_values))
-					return yield* ctx.refuse('errors.print_values_invalid', { field: 'print_values' });
 				if (input.direction !== undefined && input.direction !== old.direction)
 					return yield* ctx.refuse('errors.line_basis_locked', { field: 'direction' });
 				if (input.payment_terms === null)
@@ -885,11 +818,13 @@ export default model('orders', {
 							return yield* ctx.refuse(orderSetupMessage(mapping.field));
 					}
 				}
-				// Kingdee takes a customer's order number until the order ends
-				if (after.customer_po_no !== old.customer_po_no && kingdeeEnded(old))
-					return yield* ctx.refuse('errors.kingdee_ended', { field: 'customer_po_no' });
+				// Kingdee takes the party's order number until the order ends
+				if (after.party_order_no !== old.party_order_no && kingdeeEnded(old))
+					return yield* ctx.refuse('errors.kingdee_ended', { field: 'party_order_no' });
 				// the delivery date is Kingdee's lines' own
-				if (old.linked && deliveryOn(after) !== deliveryOn(old) && kingdeeEnded(old))
+				const due = after.estimated_delivery_date;
+				const movedDue = due !== old.estimated_delivery_date;
+				if (old.linked && movedDue && kingdeeEnded(old))
 					return yield* ctx.refuse('errors.kingdee_ended', { field: 'estimated_delivery_date' });
 				const party = parties.rows.find((p) => p.id === after.party);
 				const warehouse = after.warehouse ? byWarehouse.get(after.warehouse) : undefined;
@@ -897,10 +832,10 @@ export default model('orders', {
 				if (old.linked && admitted.source !== old.ledger)
 					return yield* ctx.refuse('errors.ledger_mismatch', { field: 'party' });
 				if (
-					after.buyer_contact &&
-					!contacts.rows.some((c) => c.id === after.buyer_contact && c.party === after.party)
+					after.contact &&
+					!contacts.rows.some((c) => c.id === after.contact && c.party === after.party)
 				)
-					return yield* ctx.refuse('errors.contact_party', { field: 'buyer_contact' });
+					return yield* ctx.refuse('errors.contact_party', { field: 'contact' });
 				const own = byOrder.get(old.id) ?? [];
 				// a batch goes only with nothing left in it: this save may move or drop its lines first
 				const leaving = new Set([
@@ -918,45 +853,30 @@ export default model('orders', {
 				const movedRegion = movedWarehouse && regionOf(after.warehouse) !== regionOf(old.warehouse);
 				const movedParty = after.party !== old.party;
 				const movedTerms = after.payment_terms !== old.payment_terms;
-				const movedTradeKind = old.trade.kind !== after.trade.kind;
-				const beforeWarehousePlace = warehousePlace(
-					old.warehouse ? byWarehouse.get(old.warehouse) : undefined
-				);
-				const afterWarehousePlace = warehousePlace(warehouse);
 				const beforeDeliveryDefault = defaultDeliveryAddress(old.direction, {
-					warehouse: beforeWarehousePlace,
+					warehouse: warehousePlace(old.warehouse ? byWarehouse.get(old.warehouse) : undefined),
 					partyAddress: parties.rows.find((p) => p.id === old.party)?.address,
 					selfPickup: isSelfPickupTerms(
 						old.payment_terms ? settlementNameById.get(old.payment_terms) : null
 					)
 				});
 				const afterDeliveryDefault = defaultDeliveryAddress(old.direction, {
-					warehouse: afterWarehousePlace,
+					warehouse: warehousePlace(warehouse),
 					partyAddress: admitted.address,
 					selfPickup: isSelfPickupTerms(
 						after.payment_terms ? settlementNameById.get(after.payment_terms) : null
 					)
 				});
 				const defaults = {
-					...defaultPlaces(
-						old.direction,
-						after.trade,
-						after.delivery_address,
-						input,
-						{
-							warehouse: beforeWarehousePlace,
-							deliveryAddress: beforeDeliveryDefault
-						},
-						{
-							...(movedWarehouse || movedTradeKind ? { warehouse: afterWarehousePlace } : {}),
-							...(movedParty || movedWarehouse || movedTerms || movedTradeKind
-								? { deliveryAddress: afterDeliveryDefault }
-								: {})
-						}
-					),
+					// the address follows its default until the writer gives their own
+					...(input.delivery_address === undefined &&
+					(movedParty || movedWarehouse || movedTerms) &&
+					(!old.delivery_address || old.delivery_address === beforeDeliveryDefault)
+						? { delivery_address: afterDeliveryDefault }
+						: {}),
 					// a new party brings its own contact unless the writer names one
-					...(movedParty && input.buyer_contact === undefined
-						? { buyer_contact: buyerOf(contacts.rows, after.party) }
+					...(movedParty && input.contact === undefined
+						? { contact: contactOf(contacts.rows, after.party) }
 						: {})
 				};
 				// a changed pricing basis re-prices every line through this order's layer (each line's own transform)
@@ -983,9 +903,8 @@ export default model('orders', {
 				// an order shipping in one batch moves it with its own date; several batches keep theirs
 				const batches = groupsOf.get(old.id) ?? [];
 				const [only] = batches;
-				const due = deliveryOn(after);
 				const rebatched =
-					only && batches.length === 1 && due && due !== deliveryOn(old) && !input.groups
+					only && batches.length === 1 && due && movedDue && !input.groups
 						? {
 								groups: {
 									update: [
@@ -1010,8 +929,7 @@ export default model('orders', {
 						? { owner_name: movedOwnerNameById.get(after.owner) ?? null }
 						: {}),
 					ledger: admitted.source,
-					...(movedParty ? { party_name: admitted.name } : {}),
-					...(input.print_values ? { print_values: orderedPrintValues(input.print_values) } : {})
+					...(movedParty ? { party_name: admitted.name } : {})
 				};
 				if (old.linked || !after.linked) {
 					transformed.push(common);

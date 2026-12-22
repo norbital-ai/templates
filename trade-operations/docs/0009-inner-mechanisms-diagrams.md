@@ -153,7 +153,7 @@ unless marked `owned` (cascade delete) or `opt` (optional reference). The diagra
                                | linked: false -> true (once)      |
                                | -> party, warehouse(opt), ledger, |
                                |    owner, payment_terms(opt),     |
-                               |    buyer_contact(opt), handler    |
+                               |    contact(opt), handler          |
                                | rollups: net, tax, total, count   |
                                +-+--+--+---------+-----------+---+-+
                                  |  |  |         |           |   |
@@ -171,7 +171,7 @@ unless marked `owned` (cascade delete) or `opt` (optional reference). The diagra
  | reserved        |                   v (1:N)
  +-----------------+         +-----------------------------+
                              | order_groups (batches)      |
-                             | sequence, label,            |
+                             | sequence,                   |
                              | estimated_delivery_date,    |
                              | source_key (Kingdee sync)   |
                              +-----------------------------+
@@ -204,11 +204,10 @@ other edits and line deletes until unarchived.
 ```text
   [NEW DRAFT ORDER]  (orders create.transform)
    - Must start linked=false; cannot inject write_target / kingdee / ledger / party_name
-   - Require payment_terms, valid print_values, active handler
+   - Require payment_terms, active handler
    - admitParty: active party, direction matches customer|supplier|both, same warehouse ledger
    - Auto-fill: ledger=party.source, party_name=party.name, source_order_key=UUID,
-     defaultPlaces (delivery_place / place_of_loading / place_of_delivery / delivery_address),
-     buyer_contact = primary contact of party
+     delivery_address = party address (sales), contact = primary contact of party
                                 |
                                 v
                +---------------------------------+       archived=true
@@ -701,13 +700,13 @@ demand in memory without creating stored file rows unless a user files a signed 
 
   TEMPLATE VERSION LIFECYCLE (document_templates/+model.ts)
   =========================================================
-  [draft (v1)] --edit/validate--> [published (v1)]  (sets published_at; DB constraint LOCKED)
+  [draft (v1)] --edit/validate--> [published (v1)]  (DB constraint LOCKED)
                                         |
                                         +--- "Revise" clones fields ---> [draft (v2)] -> ...
 
   RENDERING & STAMP PIPELINE
   ==========================
-  Resolved template + Order + Lines + Party + Buyer Contact + Logistics Handler + print_values
+  Resolved template + Order + Lines + Party + Contact + Logistics Handler
        |
        +--> Seller contract_stamp gate:
        |      - sales (quotation / sales_contract): optional in preview, ON in batch .zip

@@ -2,6 +2,7 @@ import type { PlainDate as FuselagePlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { price } from '../../lib/commercial.js';
 import { currencyDigits } from '../../lib/purchase-listing.js';
+import { bills } from './bills.js';
 import { currency, formatDecimal, PlainDate, SourceRowInvalid } from './polling.js';
 
 type OrderLine = {
@@ -21,8 +22,6 @@ type OrderLine = {
 	/** The line's own delivery date, where the order names none. */
 	readonly delivery_on?: string;
 };
-/** What KIS puts in 客户订单号 on an order that names none. */
-export const NO_CUSTOMER_PO = '-';
 export type OrderPayload = {
 	readonly order_id: string;
 	/** The order's `source_order_key`: with its id, the Kingdee order's FUUID. */
@@ -42,8 +41,8 @@ export type OrderPayload = {
 	readonly payment_terms: string;
 	/** The day the goods ship by: each line's delivery date (交货日期), else the order date. */
 	readonly delivery_on?: string;
-	/** The buyer's own number for the order (客户订单号). */
-	readonly customer_po_no?: string | null;
+	/** The other side's own number for the order: the buyer's (客户订单号) or the supplier's (供应商订单编号). */
+	readonly party_order_no?: string | null;
 	readonly write_target?: { readonly account: string; readonly branch: string };
 	readonly lines: readonly OrderLine[];
 	/** The Kingdee order as it was read, when this write changes its header or lines. */
@@ -180,6 +179,7 @@ const purchaseHeaderTypes = {
 	FAreaPS: 'int',
 	FPOStyle: 'int',
 	FRelateBrID: 'int',
+	FHeadSelfP0255: 'nvarchar(255)',
 	FVersionNo: 'nvarchar(40)'
 } as const;
 const purchaseItemTypes = {
@@ -386,7 +386,7 @@ export function sourceOrderBatch(
 		FOutStoreTime: '',
 		FTplOrderID: '',
 		FHeadSelfS0191: '',
-		FHeadSelfS0192: payload.customer_po_no ?? NO_CUSTOMER_PO,
+		FHeadSelfS0192: payload.party_order_no ?? bills.sales.notes.partyOrder.unnamed,
 		FSettleDate: `${settlementDate(payload.ordered_on, bindings.creditDays, bindings.fromMonthEnd)}T00:00:00`,
 		// the original version, as Kingdee's own create sends it: the column's default on the account set is unmeasured
 		FVersionNo: '000'
@@ -411,6 +411,7 @@ export function sourceOrderBatch(
 					FAreaPS: '20302',
 					FPOStyle: '252',
 					FRelateBrID: '0',
+					FHeadSelfP0255: payload.party_order_no ?? bills.purchasing.notes.partyOrder.unnamed,
 					FVersionNo: '000'
 				};
 	const entries = sourceEntryIds(payload);

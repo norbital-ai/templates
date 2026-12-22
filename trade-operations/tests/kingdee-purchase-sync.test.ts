@@ -613,6 +613,32 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 		})
 	);
 
+	it.effect("the supplier's own number for a PO travels both ways", () =>
+		Effect.gen(function* () {
+			const s = yield* kingdeeCreatedPurchase();
+			s.setHeader({ party_order_no: 'SUP-1' });
+			yield* s.pull;
+			const order = (yield* s.read()).orders.rows[0];
+			expect(order?.party_order_no).toBe('SUP-1');
+			if (!order) throw new Error('Imported PO required');
+			for (const party_order_no of ['SUP-2', null]) {
+				committed(
+					'orders',
+					yield* s.as.act({
+						'orders.update': [
+							{ target: yield* s.t.at('orders', order.id), set: { party_order_no } }
+						]
+					})
+				);
+				yield* s.t.deliver();
+				// Kingdee holds none as an empty text, where an SO holds a dash
+				expect(s.fixture.tables.POOrder?.find((row) => row.fid === s.fid)?.party_order_no).toBe(
+					party_order_no ?? ''
+				);
+			}
+		})
+	);
+
 	it.effect('a PO voided before it is first seen arrives void', () =>
 		Effect.gen(function* () {
 			const s = yield* kingdeeCreatedPurchase({ cancelled: true });

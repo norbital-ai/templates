@@ -188,7 +188,7 @@ read through an order, party, product, stock or report surface. The table name i
 
 | Local table                | Source read (SQL Server)                                                                                                                                                                                                      | Read and gate                                                                    | Surfaced as                                                                                                  |
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `parties`                  | `t_Item`, `t_Organization`, `t_SubMessage` (list 26), `t_Supplier`                                                                                                                                                            | —                                                                                | Partners list/record, partner profile, order party picker                                                    |
+| `parties`                  | `t_Item`, `t_Organization`, `t_SubMessage` (list 26), `t_Supplier`                                                                                                                                                            | —                                                                                | Partners list/record, order party picker                                                                     |
 | `products`                 | `t_Item`, `t_ICItem`, unit, brand (class 2038) and category (class 2037) `t_Item`                                                                                                                                             | —                                                                                | Warehouse products, order line picker, price book, reports                                                   |
 | `warehouses`               | `t_Item`, `t_Stock`, parent `t_Item`                                                                                                                                                                                          | —                                                                                | Warehouse tab, order warehouse picker, price group                                                           |
 | `stock_snapshots`          | `ICInventory`, `t_ICItem`, unit `t_Item`; a lot's first receipt, arrival in its warehouse and last delivery from `ICStockBill`, `ICStockBillEntry`                                                                            | Listed when its fingerprint moved                                                | Warehouse → Stock; the projection; inventory aging                                                           |
@@ -227,9 +227,8 @@ account, Kingdee's cost and the margin. A credit note's goods are those of the i
 VAT line's those its note names. It is the one source of the sales and purchases reports and of commission.
 
 Local-only tables (never written by Kingdee): `user_profiles`, `order_files`, `activities`, `commercial_settings`,
-`document_templates`, `pricing_floors`, `commission_rules`. A party's workspace profile
-fields (`related_party`, `tax_id`, `bank_name`, `bank_account`, `profile_notes`) and non-primary contacts are
-local too; only its Kingdee master fields and primary contact come from Kingdee.
+`document_templates`, `pricing_floors`, `commission_rules`. A party's `related_party` and non-primary contacts are
+local too; the rest of it and its primary contact come from Kingdee.
 
 The platform tables beside them carry the sync machinery, not business rows:
 

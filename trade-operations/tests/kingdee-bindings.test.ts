@@ -126,10 +126,8 @@ test('product dependencies include detail and unit edits, and deleted details re
 		name: 'Resin',
 		category: 'Polymer',
 		unit: null,
-		unit_price: null,
 		tax_rate: null,
 		active: true,
-		currency: 'CNY',
 		source_updated_at: observedAt
 	});
 	expect(

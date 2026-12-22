@@ -30,16 +30,7 @@
 		<Table
 			{ctx}
 			of="parties"
-			columns={[
-				'name',
-				'kind',
-				'related_party',
-				'external_code',
-				'source_number',
-				'tax_id',
-				'active',
-				'source_updated_at'
-			]}
+			columns={['name', 'kind', 'related_party', 'source_number', 'active', 'source_updated_at']}
 			toolbar={{ new: false }}
 		>
 			{#snippet empty()}

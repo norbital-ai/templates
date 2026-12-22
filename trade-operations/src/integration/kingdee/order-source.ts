@@ -16,7 +16,7 @@ import {
 	importedOrderKey,
 	queryIdForOrderUuid
 } from './order-identity.js';
-import { invalid, NO_CUSTOMER_PO } from './order-batch.js';
+import { invalid } from './order-batch.js';
 import { sourceOrderUuid } from './submission.js';
 import { requireReadAccount } from './sql.js';
 import { bills, type Bill, type Direction } from './bills.js';
@@ -225,7 +225,7 @@ const familyColumns = (bill: Bill) => `${textId('head.FInterID')} AS fid,head.FB
  CONVERT(varchar(100),CAST(head.FExchangeRate AS decimal(28,10))) AS exchange_rate,
  CASE WHEN EXISTS(SELECT 1 FROM dbo.${bill.order}Entry priced WHERE priced.FBrNO=head.FBrNo AND priced.FInterID=head.FInterID AND priced.${bill.price.inclusive}<>ROUND(priced.${bill.price.inclusive},4)) THEN 0 ELSE 1 END AS tax_inclusive,
  (SELECT CONVERT(varchar(10),MAX(due.FDate),23) FROM dbo.${bill.order}Entry due WHERE due.FBrNO=head.FBrNo AND due.FInterID=head.FInterID) AS delivery_on,
- ${bill.notes.customerOrder === null ? 'NULL' : `NULLIF(head.${bill.notes.customerOrder},'${NO_CUSTOMER_PO}')`} AS customer_po_no,
+ NULLIF(LTRIM(RTRIM(head.${bill.notes.partyOrder.column})),'${bill.notes.partyOrder.unnamed}') AS party_order_no,
  CONVERT(varchar(18),CONVERT(binary(8),head.FOperDate),1) AS rowversion
 FROM dbo.${bill.order} head
  LEFT JOIN dbo.t_Currency cur ON cur.FCurrencyID=head.FCurrencyID
@@ -435,7 +435,7 @@ export const kingdeeOrder = (family: SourceFamily, direction: Direction) => {
 		department: header['department_id'] == null ? null : exactId(header, 'department_id'),
 		payment_terms: text(header, 'settlement'),
 		ordered_on: PlainDate(text(header, 'ordered_on')),
-		customer_po_no: nullableText(header, 'customer_po_no'),
+		party_order_no: nullableText(header, 'party_order_no'),
 		/** The delivery date its lines share, if they share one. */
 		delivery_on: header['delivery_on'] == null ? null : sourceDate(header, 'delivery_on'),
 		lines: namedEntries(family.lines.filter((line) => exactId(line, 'fid') === fid))
@@ -730,7 +730,7 @@ SELECT n.value('@d','varchar(20)') AS direction,
  LEFT(n.value('@d','varchar(20)'),1)+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),n.value('@f','int')),20) AS __key,
  CONVERT(varchar(30),n.value('@f','int')) AS fid,@branch AS branch,NULL AS uuid,NULL AS reference,NULL AS currency,
  '000' AS version,1 AS cancelled,0 AS archive,0 AS closed,'0' AS checker,NULL AS checked_on,NULL AS employee_id,NULL AS employee_name,NULL AS department_id,
- NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS tax_inclusive,NULL AS delivery_on,NULL AS customer_po_no,NULL AS rowversion
+ NULL AS party_id,NULL AS party_name,NULL AS ordered_on,NULL AS settlement,NULL AS exchange_rate,NULL AS tax_inclusive,NULL AS delivery_on,NULL AS party_order_no,NULL AS rowversion
 FROM @ids.nodes('/ids/r') AS watched(n)
 WHERE (n.value('@d','varchar(20)')='sales' AND NOT EXISTS (SELECT 1 FROM dbo.SEOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int') AND h.FChangeMark=0))
  OR (n.value('@d','varchar(20)')='purchasing' AND NOT EXISTS (SELECT 1 FROM dbo.POOrder h WHERE h.FBrNo=@branch AND h.FInterID=n.value('@f','int') AND h.FChangeMark=0))`;

@@ -15,7 +15,6 @@
 			<Field {ctx} name="credit_used" />
 			<Field {ctx} name="credit_available" />
 			<Field {ctx} name="credit_hold" />
-			<Field {ctx} name="external_code" />
 			<Field {ctx} name="as_of" />
 		</Grid>
 	</Section>

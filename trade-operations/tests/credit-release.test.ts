@@ -187,8 +187,7 @@ const shown = (one: Do) => ({
 	stamp: one.saves,
 	contents: contents(one),
 	total: one.amount,
-	order_fid: null,
-	settle_name: ''
+	order_fid: null
 });
 /** One customer's credit as Kingdee reads it to judge a DO. */
 const credit = (customer_id: string, holds: Account) => ({

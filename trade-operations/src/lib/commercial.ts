@@ -88,20 +88,18 @@ type Header = Pick<
 	| 'direction'
 	| 'currency'
 	| 'tax_inclusive'
-	| 'print_values'
 	| 'trade'
-	| 'payment_method'
-	| 'customer_po_no'
+	| 'party_order_no'
 	| 'delivery_address'
 	| 'ordered_on'
 	| 'warehouse'
 	| 'estimated_delivery_date'
 	| 'contract_remarks'
 >;
-/** The names an order's references print as: its settlement method, buyer contact and derived line packaging. */
+/** The names an order's references print as: its settlement method, the party's contact and derived line packaging. */
 export type Named = {
 	readonly payment_terms: string;
-	readonly buyer: { readonly name: string; readonly phone: string; readonly email: string };
+	readonly contact: { readonly name: string; readonly phone: string; readonly email: string };
 	readonly packaging?: string;
 };
 export function snapshot(
@@ -112,7 +110,6 @@ export function snapshot(
 	validityMonths: number,
 	named: Named
 ) {
-	const foreign = order.trade.kind === 'foreign' ? order.trade : null;
 	const net = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.net)));
 	const tax = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.tax)));
 	const total = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.total)));
@@ -128,21 +125,12 @@ export function snapshot(
 		tax_inclusive: order.tax_inclusive,
 		valid_until: validUntil(order.ordered_on, validityMonths),
 		payment_terms: named.payment_terms,
-		...(order.print_values?.length ? { print_values: order.print_values } : {}),
-		shipping_terms: foreign?.shipping_terms?.toUpperCase() ?? '',
-		place_of_loading: foreign?.place_of_loading ?? '',
-		place_of_delivery: foreign?.place_of_delivery ?? '',
+		shipping_terms:
+			(order.trade.kind === 'foreign' ? order.trade.shipping_terms?.toUpperCase() : null) ?? '',
 		packaging: named.packaging ?? '',
-		shipping_mark: foreign?.shipping_mark ?? '',
-		shipment_from: foreign?.shipment?.from ?? order.estimated_delivery_date ?? '',
-		shipment_to:
-			foreign?.shipment?.to ?? foreign?.shipment?.from ?? order.estimated_delivery_date ?? '',
-		other_terms: foreign?.other_terms ?? '',
-		payment_method: order.payment_method ?? '',
-		buyer_contact: named.buyer.name,
-		buyer_mobile: named.buyer.phone,
-		buyer_email: named.buyer.email,
-		customer_po_no: order.customer_po_no ?? '',
+		delivery_on: order.estimated_delivery_date ?? '',
+		contact: named.contact,
+		party_order_no: order.party_order_no ?? '',
 		delivery_address: order.delivery_address ?? '',
 		contract_remarks: order.contract_remarks ?? '',
 		contract_version: contractVersion,
@@ -154,7 +142,6 @@ export function snapshot(
 				product: l.product,
 				product_code: l.product_code,
 				product_name: l.product_name,
-				...(l.print_values?.length ? { print_values: l.print_values } : {}),
 				...(l.product_spec ? { product_spec: l.product_spec } : {}),
 				unit: l.unit,
 				quantity: l.quantity,
@@ -173,35 +160,6 @@ export function snapshot(
 }
 /** An order's commercial terms as its documents render them. */
 export type Terms = ReturnType<typeof snapshot>;
-/** The shipment window as a document prints it: one day, or its first and last. */
-export const shipmentText = (seal: Pick<Terms, 'shipment_from' | 'shipment_to'>, to = ' – ') =>
-	!seal.shipment_from || seal.shipment_from === seal.shipment_to
-		? seal.shipment_from
-		: `${seal.shipment_from}${to}${seal.shipment_to}`;
-export function contract(template: string, seal: Terms, reference: string) {
-	const values = {
-		number: reference,
-		reference,
-		party: seal.party_name,
-		currency: seal.currency,
-		valid_until: seal.valid_until,
-		payment_terms: seal.payment_terms,
-		shipping_terms: seal.shipping_terms,
-		time_of_shipment: shipmentText(seal),
-		contract_remarks: seal.contract_remarks ?? '',
-		total: seal.total,
-		lines: seal.lines
-			.map(
-				(l) =>
-					`${l.product_code} · ${l.product_name} · ${l.quantity} ${l.unit} × ${l.unit_price} · ${l.total} ${seal.currency}`
-			)
-			.join('\n')
-	};
-	return template.replace(
-		/\{(number|party|currency|payment_terms|shipping_terms|time_of_shipment|contract_remarks|total|lines|reference|valid_until)\}/g,
-		(_, key: keyof typeof values) => values[key]
-	);
-}
 /** How many `to` units equal one `from` unit (exact SI mass conversion), or `null` when incompatible. */
 export function unitRatio(from: string, to: string): BigDecimal.BigDecimal | null {
 	const a = from.trim().toLowerCase();

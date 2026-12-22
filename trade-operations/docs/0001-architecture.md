@@ -46,7 +46,7 @@ The navigation is one shell; apps are capability-scoped. `operations` is the com
 
 `orders` is one record for a quotation, sales agreement or supplier commitment. `direction` is fixed at
 creation (`sales` or `purchasing`). `order_lines` are owned contract lines. Lines ship in dated batches
-(`order_groups`: a sequence, a label and an `estimated_delivery_date`); each line names its batch.
+(`order_groups`: a sequence and an `estimated_delivery_date`); each line names its batch.
 
 Editing an order is one save. The order, its batches and its lines are saved together, or not at all: a new batch and
 its lines go in the same save (a line names an added batch by `batch_sequence`), a batch needs at least one line, and
@@ -76,19 +76,19 @@ draft --(Link to Kingdee, once)--> linked --(saved change: follows to Kingdee)--
 - A synced order never returns to draft. A later change to it or its lines is approved the same way; a Kingdee change
   applies directly.
 - A change to the warehouse, currency, tax basis, order date or party re-prices the order's lines through its
-  lines layer. On create, and when the warehouse or party changes, a blank or still-default place of loading
-  (sales) or delivery (purchases) takes the warehouse name, a sale's delivery address the party address, and a
-  party change resets the buyer contact to the new party's primary contact.
+  lines layer. On create, and when the party changes, a sale's blank or still-default delivery address takes the
+  party's address, and the contact becomes the party's primary one.
 - Archive is reversible and keeps the agreement, history, source evidence and sync. It never voids the source.
 
 ### Parties, products and warehouses
 
-- `parties` holds customers and suppliers (`customer`, `supplier`, `both`), their Kingdee ID (`external_code`), Kingdee customer/supplier code (`source_number`), Kingdee region (`t_SubMessage` list 26), local profile fields (`related_party`, `tax_id`, `bank_name`, `bank_account`, `profile_notes`), and source evidence.
-- `user_profiles` stores each member's workspace profile and Kingdee identifiers (`kingdee_employee_id`, `kingdee_department_id`, `kingdee_biller_id`, `kingdee_customer_id`, phone, notes), with contact details editable by the member via **Dashboard → Kingdee profile**. Administrators, managers and configuration staff maintain ERP bindings under **Trade configuration → Profiles**. Orders take their Kingdee salesperson from it and give theirs back by it, so where the connection can write, an order links only once its owner has an employee and a department ID.
+- `parties` holds customers and suppliers (`customer`, `supplier`, `both`), their Kingdee ID (`external_code`), Kingdee customer/supplier code (`source_number`), Kingdee region (`t_SubMessage` list 26), whether Finance counts it a related party (`related_party`, ours), and source evidence.
+- `user_profiles` stores each member's Kingdee identifiers (`kingdee_employee_id`, `kingdee_department_id`, `kingdee_biller_id`) and notes; their name is their account's. Each member reads their own and edits its notes. Administrators, managers and configuration staff maintain ERP bindings under **Trade configuration → Profiles**. Orders take their Kingdee salesperson from it and give theirs back by it, so where the connection can write, an order links only once its owner has an employee and a department ID.
 - `contacts` are many per party. The `contacts` `kingdee` sync keeps the one contact on the party's Kingdee
   customer or supplier master as its `primary` contact, listed first and read-only to members
-  (`errors.kingdee_contact`); members add, edit and delete the others directly. An order's `buyer_contact` is
-  one of its party's contacts.
+  (`errors.kingdee_contact`); members add, edit and delete the others directly. An order's `contact` is
+  one of its party's contacts: the buyer's on a sale, the supplier's on a purchase. `party_order_no` is that side's own
+  number for the order.
 - `settlements` mirrors Kingdee's settlement methods (`t_Settle`), read-only; an order's `payment_terms` names
   one.
 - `packagings` mirrors Kingdee's packaging list (包装规格), read-only; an order line's `packaging` names one.
@@ -109,7 +109,7 @@ draft --(Link to Kingdee, once)--> linked --(saved change: follows to Kingdee)--
   `released`, `cleared`, `withdrawn`, `bypassed`; a DO changed or un-audited in Kingdee is `blocked` again); members own
   the request (`approval_status`, `route`, `reason`), which CRC and then a Commercial Manager approve, and what a raise may
   come to is worked out with it (`raise_from`, `raise_to`). Logistics reads it through the price-free `logistics` output. [Credit](0002-integration.md#9-credit) has the policies and what is written to Kingdee.
-- `products` holds the SKU, code, category (`FComCategoryID`, class 2037), base unit, tax rate and optional price.
+- `products` holds the SKU, code, category (`FComCategoryID`, class 2037), base unit and tax rate.
 - `warehouses` holds warehouse rows, their `group_code` and `group_name`; a price floor is keyed by the region (`group_code`), not a single
   warehouse.
 - `stock_snapshots` is the remaining-lot mirror: each lot's quantity, first receipt, arrival in its warehouse and last

@@ -32,13 +32,11 @@ export default sync('orders', 'sheet', {
 					'tax_inclusive',
 					'payment_terms',
 					'trade',
-					'payment_method',
-					'buyer_contact',
-					'customer_po_no',
+					'contact',
+					'party_order_no',
 					'delivery_address',
 					'logistics_handler',
-					'contract_remarks',
-					'ai_remarks'
+					'contract_remarks'
 				],
 				limit: Math.max(1, numbers.length)
 			},
@@ -71,7 +69,7 @@ export default sync('orders', 'sheet', {
 				where: {
 					party: { in: parties.rows.map((party) => party.id) },
 					name: {
-						in: [...new Set(records.flatMap((r) => (r.buyer_contact ? [r.buyer_contact] : [])))]
+						in: [...new Set(records.flatMap((r) => (r.contact ? [r.contact] : [])))]
 					}
 				},
 				fields: ['party', 'name'],
@@ -140,13 +138,13 @@ export default sync('orders', 'sheet', {
 				);
 				continue;
 			}
-			const buyers = record.buyer_contact
-				? contacts.rows.filter((row) => row.party === party.id && row.name === record.buyer_contact)
+			const named = record.contact
+				? contacts.rows.filter((row) => row.party === party.id && row.name === record.contact)
 				: [];
-			if (record.buyer_contact && buyers.length !== 1) {
+			if (record.contact && named.length !== 1) {
 				refuse(
-					'Buyer contact',
-					buyers.length === 0
+					'Contact',
+					named.length === 0
 						? 'The party has no contact with this name.'
 						: 'The party has more than one contact with this name.'
 				);
@@ -157,49 +155,25 @@ export default sync('orders', 'sheet', {
 				direction: record.direction
 			};
 			if (terms[0]) row.payment_terms = terms[0].id;
-			if (buyers[0]) row.buyer_contact = buyers[0].id;
-			if (record.payment_method) row.payment_method = record.payment_method;
-			const hasForeign = Boolean(
-				record.shipping_terms ||
-				record.place_of_loading ||
-				record.place_of_delivery ||
-				record.shipping_mark ||
-				record.shipment_from ||
-				record.shipment_to ||
-				record.other_terms
-			);
-			const hasDomestic = Boolean(record.delivery_date);
+			if (named[0]) row.contact = named[0].id;
 			const kind =
-				record.trade_kind ?? existing?.trade.kind ?? (hasForeign ? 'foreign' : 'domestic');
-			if (kind === 'domestic' ? hasForeign : hasDomestic) {
+				record.trade_kind ??
+				existing?.trade.kind ??
+				(record.shipping_terms ? 'foreign' : 'domestic');
+			if (kind === 'domestic' && record.shipping_terms) {
 				refuse('Order type', 'Use only the fields for the selected order type.');
 				continue;
 			}
-			if (record.shipment_to && !record.shipment_from) {
-				refuse('Ships from', 'Enter the start of the shipment window.');
-				continue;
-			}
-			const prior = existing?.trade;
-			if (kind === 'foreign') {
-				row.trade = {
-					...(prior?.kind === kind ? prior : {}),
-					kind,
-					...(record.shipping_terms ? { shipping_terms: record.shipping_terms } : {}),
-					...(record.place_of_loading ? { place_of_loading: record.place_of_loading } : {}),
-					...(record.place_of_delivery ? { place_of_delivery: record.place_of_delivery } : {}),
-					...(record.shipping_mark ? { shipping_mark: record.shipping_mark } : {}),
-					...(record.other_terms ? { other_terms: record.other_terms } : {}),
-					...(record.shipment_from
-						? { shipment: { from: record.shipment_from, to: record.shipment_to ?? null } }
-						: {})
-				};
-				if (record.shipment_to || record.shipment_from) {
-					row.estimated_delivery_date = String(record.shipment_to ?? record.shipment_from);
-				}
-			} else {
-				row.trade = { kind };
-				if (record.delivery_date) row.estimated_delivery_date = String(record.delivery_date);
-			}
+			const prior = existing?.trade.kind === 'foreign' ? existing.trade : null;
+			row.trade =
+				kind === 'foreign'
+					? {
+							...prior,
+							kind,
+							...(record.shipping_terms ? { shipping_terms: record.shipping_terms } : {})
+						}
+					: { kind };
+			if (record.delivery_date) row.estimated_delivery_date = String(record.delivery_date);
 			if (record.currency) row.currency = record.currency;
 			if (existing) {
 				if (existing.source_order_key == null) {
@@ -216,12 +190,7 @@ export default sync('orders', 'sheet', {
 			if (owner) row.owner = owner;
 			const handler = text(record.logistics_handler);
 			if (handler) row.logistics_handler = handler;
-			for (const field of [
-				'customer_po_no',
-				'delivery_address',
-				'contract_remarks',
-				'ai_remarks'
-			] as const) {
+			for (const field of ['party_order_no', 'delivery_address', 'contract_remarks'] as const) {
 				const value = text(record[field]);
 				if (value !== undefined) row[field] = value;
 			}
@@ -252,17 +221,15 @@ export default sync('orders', 'sheet', {
 					'currency',
 					'tax_inclusive',
 					'trade',
-					'payment_method',
-					'customer_po_no',
+					'party_order_no',
 					'delivery_address',
 					'logistics_handler',
-					'contract_remarks',
-					'ai_remarks'
+					'contract_remarks'
 				],
 				order_by: { number: 'asc' },
 				limit: 10000,
 				payment_terms: { fields: ['code'] },
-				buyer_contact: { fields: ['name'] }
+				contact: { fields: ['name'] }
 			}
 		});
 		if (orders.rows.length === 0) return [];
@@ -293,10 +260,9 @@ export default sync('orders', 'sheet', {
 			if (party_code === undefined) return yield* ctx.refuse('errors.evidence_sealed');
 			const warehouse_code = order.warehouse === null ? '' : warehouseCode.get(order.warehouse);
 			if (warehouse_code === undefined) return yield* ctx.refuse('errors.evidence_sealed');
-			const foreign = order.trade.kind === 'foreign' ? order.trade : null;
 			exported.push({
 				trade_kind: order.trade.kind,
-				delivery_date: order.trade.kind === 'domestic' ? date(order.estimated_delivery_date) : null,
+				delivery_date: date(order.estimated_delivery_date),
 				number: order.number,
 				direction: order.direction,
 				party_code,
@@ -306,20 +272,12 @@ export default sync('orders', 'sheet', {
 				currency: order.currency,
 				tax_inclusive: order.tax_inclusive,
 				payment_terms: date(order.payment_terms?.code),
-				shipping_terms: date(foreign?.shipping_terms),
-				place_of_loading: date(foreign?.place_of_loading),
-				place_of_delivery: date(foreign?.place_of_delivery),
-				shipping_mark: date(foreign?.shipping_mark),
-				shipment_from: date(foreign?.shipment?.from),
-				shipment_to: date(foreign?.shipment?.to),
-				other_terms: date(foreign?.other_terms),
-				payment_method: date(order.payment_method),
-				buyer_contact: date(order.buyer_contact?.name),
-				customer_po_no: date(order.customer_po_no),
+				shipping_terms: order.trade.kind === 'foreign' ? date(order.trade.shipping_terms) : null,
+				contact: date(order.contact?.name),
+				party_order_no: date(order.party_order_no),
 				delivery_address: date(order.delivery_address),
 				logistics_handler: date(order.logistics_handler),
-				contract_remarks: date(order.contract_remarks),
-				ai_remarks: date(order.ai_remarks)
+				contract_remarks: date(order.contract_remarks)
 			});
 		}
 		return exported;

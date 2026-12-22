@@ -1,4 +1,3 @@
-import { deliveryOn, dueOn } from '../../lib/order-trade.js';
 import { bills, directionsOf, type Direction } from './bills.js';
 import {
 	fallbackOrderUuid,
@@ -7,14 +6,7 @@ import {
 	queryIdForOrderUuid
 } from './order-identity.js';
 import { BigDecimal, Effect, Result, Schema } from 'effect';
-import {
-	msg,
-	type Id,
-	type InstanceId,
-	type Json,
-	type PlainDate,
-	type Row
-} from '@norbital-ai/fuselage';
+import { msg, type Id, type InstanceId, type Json, type Row } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { hash } from '../../lib/commercial.js';
 import { kingdeeWriteTarget } from './configuration.js';
@@ -699,16 +691,11 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 						}),
 				// a date set here and not yet sent stands
 				...(source.delivery_on === null ||
-				source.delivery_on === deliveryOn(order) ||
+				source.delivery_on === order.estimated_delivery_date ||
 				order.write === 'pending'
 					? {}
-					: {
-							estimated_delivery_date: source.delivery_on,
-							...(order.trade.kind === 'foreign'
-								? { trade: dueOn(order.trade, source.delivery_on) }
-								: {})
-						}),
-				...(order.write === 'pending' ? {} : { customer_po_no: source.customer_po_no })
+					: { estimated_delivery_date: source.delivery_on }),
+				...(order.write === 'pending' ? {} : { party_order_no: source.party_order_no })
 			});
 		}
 	}
@@ -803,7 +790,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 				? { linked: true }
 				: {
 						linked: false,
-						customer_po_no: source.customer_po_no,
+						party_order_no: source.party_order_no,
 						trade: { kind: 'domestic' as const },
 						...(source.delivery_on === null ? {} : { estimated_delivery_date: source.delivery_on })
 					})
@@ -1551,7 +1538,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 					'trade',
 					'ordered_on',
 					'estimated_delivery_date',
-					'customer_po_no'
+					'party_order_no'
 				],
 				limit: chunk.length,
 				party: { fields: ['external_code'] },
@@ -1669,9 +1656,8 @@ export const orderWriter = Effect.fnUntraced(function* (
 		const unsent = (line: (typeof lines)[number]) =>
 			!line.$approval &&
 			(!line.source_entry_id || (status(line) === 'pending' && !onlyNoted(line.id)));
-		const due = deliveryOn(order);
-		const headerDateChanged =
-			changed.includes('trade') || changed.includes('estimated_delivery_date') || !order.kingdee;
+		const due = order.estimated_delivery_date ?? undefined;
+		const headerDateChanged = changed.includes('estimated_delivery_date') || !order.kingdee;
 		// the lines keep the dates Kingdee holds unless the order's own date or their batch date changes here
 		const delivery = headerDateChanged ? due : undefined;
 		/** The delivery date set here for a line, for Kingdee to take; `undefined` leaves the one Kingdee holds. */
@@ -1765,7 +1751,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				party_code: header.party,
 				payment_terms: header.terms,
 				...(delivery ? { delivery_on: delivery } : {}),
-				customer_po_no: order.customer_po_no,
+				party_order_no: order.party_order_no,
 				write_target: writeTarget,
 				lines: [
 					...(before?.lines ?? []).flatMap((entry) => {
@@ -1848,9 +1834,8 @@ export const orderWriter = Effect.fnUntraced(function* (
 				});
 			const renumbered =
 				before !== null &&
-				direction === 'sales' &&
-				changed.includes('customer_po_no') &&
-				order.customer_po_no !== before.customer_po_no;
+				changed.includes('party_order_no') &&
+				order.party_order_no !== before.party_order_no;
 			if (notes.length === 0 && !renumbered) return sent;
 			if (before && (before.status === 'void' || before.closed))
 				return yield* new OrderRefusal({
@@ -1870,7 +1855,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				});
 			yield* writeOrderNotes(ctx, direction, writeTarget, fid, {
 				lines: notes,
-				...(renumbered ? { customer_po_no: order.customer_po_no } : {})
+				...(renumbered ? { party_order_no: order.party_order_no } : {})
 			}).pipe(
 				Effect.catchTag('SourceRowInvalid', sourceRefused),
 				Effect.catchTag('SourceOrderConflict', conflictToFacility)

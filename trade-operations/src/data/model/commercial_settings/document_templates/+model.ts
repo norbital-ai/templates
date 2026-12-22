@@ -1,7 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { validateDocumentTemplate } from '../../../../lib/order-document/order-document.js';
-import { printFieldKind, validPrintFields } from '../../../../lib/print-details.js';
 
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
 const parseVersion = (version: string) =>
@@ -16,12 +15,9 @@ export default model('document_templates', {
 		version: { kind: 'text' },
 		title: { kind: 'text' },
 		body: { kind: 'text', default: '{agreement}' },
-		layout: { kind: 'enum', values: ['text', 'table_v1'], optional: true },
-		print_fields: printFieldKind,
 		print_layout: { kind: 'file', accept: ['text/html'], max: '3MiB', optional: true },
 		letterhead: { kind: 'file', accept: ['image/png'], max: '512KiB', optional: true },
 		contract_stamp: { kind: 'file', accept: ['image/png'], max: '512KiB', optional: true },
-		published_at: { kind: 'instant', optional: true },
 		status: {
 			kind: 'state',
 			initial: 'draft',
@@ -37,9 +33,7 @@ export default model('document_templates', {
 			'version',
 			'title',
 			'body',
-			'layout',
 			'print_layout',
-			'print_fields',
 			'letterhead',
 			'contract_stamp'
 		],
@@ -58,11 +52,6 @@ export default model('document_templates', {
 					return yield* ctx.refuse('errors.document_template_invalid', {
 						row: i,
 						field: 'version'
-					});
-				if (!validPrintFields(after.print_fields ?? []))
-					return yield* ctx.refuse('errors.print_fields_invalid', {
-						row: i,
-						field: 'print_fields'
 					});
 			}
 			const { document_templates: existing } = yield* ctx.query({
@@ -91,32 +80,15 @@ export default model('document_templates', {
 		}
 	},
 	update: {
-		fields: [
-			'title',
-			'body',
-			'layout',
-			'print_layout',
-			'print_fields',
-			'letterhead',
-			'contract_stamp',
-			'status'
-		],
+		fields: ['title', 'body', 'print_layout', 'letterhead', 'contract_stamp', 'status'],
 		transform: function* (changes, ctx) {
-			for (const [i, { set, after }] of changes.entries()) {
+			for (const [i, { after }] of changes.entries())
 				yield* validateDocumentTemplate(after.body).pipe(
 					Effect.catchTag('DocumentUnavailable', () =>
 						ctx.refuse('errors.document_template_invalid', { row: i, field: 'body' })
 					)
 				);
-				if (set.print_fields != null && !validPrintFields(set.print_fields))
-					return yield* ctx.refuse('errors.print_fields_invalid', {
-						row: i,
-						field: 'print_fields'
-					});
-			}
-			return changes.map(({ set }) =>
-				set.status === 'published' ? { ...set, published_at: ctx.now } : set
-			);
+			return changes.map(({ set }) => set);
 		}
 	},
 	// a published layout is the evidence a sealed agreement was rendered from

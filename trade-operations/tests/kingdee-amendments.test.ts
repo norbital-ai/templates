@@ -19,7 +19,6 @@ const entry = (id: number, order: string) => ({
 	change_type: '修改',
 	field_name: '数量',
 	item_code: null,
-	item_name: null,
 	line_no: '1',
 	before_value: '5',
 	after_value: '6',

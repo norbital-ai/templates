@@ -112,7 +112,6 @@ export default model('credit_releases', {
 		party: { kind: 'ref', to: 'parties' },
 		order: { kind: 'ref', to: 'orders', optional: true },
 		delivery: { kind: 'ref', to: 'transactions', optional: true },
-		settlement_name: { kind: 'text', optional: true },
 		currency: { kind: 'currency' },
 		source_status: {
 			kind: 'enum',
