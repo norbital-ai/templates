@@ -7505,5 +7505,222 @@
 				}
 			}
 		}
+	},
+	{
+		"id": "01a36e30-f800-7000-95c6-519f61226c35",
+		"jurisdiction_code": "VN",
+		"effective_from": "2027-02-01",
+		"law": {
+			"lookup": {
+				"constants": {
+					"si_employer_rate": 0.173
+				}
+			},
+			"entity_statutory_parameters": {
+				"properties": {
+					"occupational_accident_reduced": {
+						"type": "boolean",
+						"default": false,
+						"title": "Reduced accident rate",
+						"description": "Decree 424/2026/NĐ-CP art.7(2): an employer granted the 0.3% occupational accident and disease fund rate by a decision under Decree 58/2020/NĐ-CP before 1 February 2027 keeps 0.3% until that decision’s period ends, then pays the general rate of art.3(1) (0.3% to 31 December 2027, 0.5% from 1 January 2028). Record it only for the decision’s months; unrecorded is the general rate."
+					},
+					"occupational_accident_zero_rate": {
+						"type": "boolean",
+						"default": false,
+						"title": "Accident fund at 0%",
+						"description": "Decree 424/2026/NĐ-CP art.3(1)(c)–(d): an enterprise newly formed from a cooperative or converted from a household business between 1 February 2027 and 31 December 2030, with 1 to 10 workers under compulsory social insurance, pays 0% to the occupational accident and disease fund for 12 months from the month it was formed or converted; from the month it has more than 10 such workers it pays the general rate. Record it only for those months; unrecorded is the general rate."
+					}
+				}
+			},
+			"statutory_contribution_catalog": {
+				"SI": {
+					"lookup": {
+						"employer_zero_accident_rate": 0.17
+					},
+					"description": "Social insurance: 8% from the employee and 17.3% from the employer (3% sickness and maternity, 14% retirement and survivorship, 0.3% occupational accident and disease) on the monthly salary, capped at 20 times the statutory reference level (Law on Social Insurance 41/2024 arts.33–34; Decree 424/2026/NĐ-CP art.3(1)(a)).",
+					"references": [
+						{
+							"title": "Law 41/2024 arts.31(1)(b), 37(2)",
+							"locator": "s.31(1)(b), 37(2)",
+							"url": "https://xaydungchinhsach.chinhphu.vn/toan-van-luat-so-41-2024-qh15-bao-hiem-xa-hoi-119240723163650489.htm",
+							"quote": "use actual qualifying stoppage salary; temporarily suspend compulsory SI during detention/disciplinary suspension, restore arrears when full wages are back-paid.",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "Law on Social Insurance 41/2024/QH15 (Luật Bảo hiểm xã hội)",
+							"locator": "art.2(1)(a), (l), art.2(2), (7)(b), art.31(1)(b), (đ), art.33–34, art.53(1), (8)",
+							"url": "https://xaydungchinhsach.chinhphu.vn/toan-van-luat-so-41-2024-qh15-bao-hiem-xa-hoi-119240723163650489.htm",
+							"quote": "Art.33–34: 8% employee; employer 3% to the sickness and maternity fund and 14% to the retirement and survivorship fund, on a salary capped at 20 times the statutory reference level (2,530,000, ceiling 50,600,000).",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "Decree 158/2025/NĐ-CP (Nghị định 158/2025/NĐ-CP)",
+							"locator": "art.7(1)(a)–(c), art.7(2)",
+							"url": "https://xaydungchinhsach.chinhphu.vn/toan-van-nghi-dinh-158-2025-nd-cp-quy-dinh-ve-bao-hiem-xa-hoi-bat-buoc-119250629171336803.htm",
+							"quote": "Insurance salary = the monthly job or title wage, plus the wage allowances and the other supplements of a stated amount agreed in the contract and paid regularly and stably each pay period, excluding items that depend on or vary with.",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "Decree 424/2026/NĐ-CP of 27 November 2026 (the occupational accident and disease fund rate, under Law on Occupational Safety and Hygiene 84/2015/QH13 art.44(3))",
+							"locator": "art.3(1), art.7(1)–(2), art.8",
+							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/11/424_2026_ndcp_27112026-signed.signed.pdf",
+							"quote": "Art.3(1): the employer pays 0.3% of the social insurance salary fund from 1 February 2027 to 31 December 2027 and 0.5% from 1 January 2028; with the 17% of Law 41/2024 art.34(1) the employer’s rate is 17.3%, then 17.5%. An enterprise newly formed from a cooperative or converted from a household business between 1 February 2027 and 31 December 2030, with 1 to 10 workers under compulsory social insurance, pays 0% for 12 months from the month it was formed or converted, and the general rate from the month it has more than 10. Art.7(1)–(2): an application under Decree 58/2020/NĐ-CP still pending is no longer considered; an employer already granted 0.3% keeps it until that decision’s period ends. Art.8: in force 1 February 2027; Decree 58/2020/NĐ-CP and Decree 158/2025/NĐ-CP art.43(2) cease to have effect.",
+							"effective_from": "2027-02-01"
+						},
+						{
+							"title": "Circular 12/2025/TT-BNV (Thông tư 12/2025/TT-BNV)",
+							"locator": "art.9(4)(c), art.20(2)(b)",
+							"url": "https://xaydungchinhsach.chinhphu.vn/toan-van-thong-tu-12-2025-tt-bnv-quy-dinh-chi-tiet-mot-so-dieu-cua-luat-bhxh-ve-bhxh-bat-buoc-11925070415595016.htm",
+							"quote": "art.20(2)(b) repealed Circular 06/2021/TT-BLĐTBXH from 1 July 2025. With Law 41/2024 art.53(1), art.9(4)(c) requires compulsory SI after an early return from birth leave while the maternity allowance continues.",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "BHXH letter 371/BHXH-QLT",
+							"locator": "section 1.2, 7 July 2025",
+							"url": "https://baohiemxahoi.gov.vn",
+							"quote": "A paid half-day counts as a working day; the 14-working-day threshold counts fully unpaid working dates, not summed wage-deduction fractions.",
+							"effective_from": "2025-07-07"
+						},
+						{
+							"title": "Government policy portal guidance on SI contribution months",
+							"locator": "Statutory provision",
+							"url": "https://chinhsachonline.chinhphu.vn/xac-dinh-thoi-gian-lam-viec-de-dong-bhxh-82176.htm",
+							"quote": "Official application: birth leave starting 14 August 2025 is exempt that month.",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "Decree 135/2020/NĐ-CP (Nghị định 135/2020/NĐ-CP)",
+							"locator": "art.4 and Annex I",
+							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2020/11/135.signed.pdf",
+							"quote": "Retirement age by month and year of birth: the age of the year in which the worker reaches it (a man born 7/1964 retires at 61y3m in 10/2025).",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "Labour Code (Bộ luật Lao động)",
+							"locator": "art.168(3)",
+							"url": "https://vanban.chinhphu.vn",
+							"quote": "For a fixed-term contract under one full month (outside SI), the employer owes the worker the insurance equivalent with the wage.",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "Circular 10/2020/TT-BLĐTBXH",
+							"locator": "art.3(5)(c)",
+							"url": "https://vanban.chinhphu.vn",
+							"quote": "Phone, stationery, travel and uniform support is a welfare support outside the insurance salary.",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "Official Letter 1198/CTL&BHXH-BHXH (2025)",
+							"locator": "under Decree 158/2025/NĐ-CP art.7",
+							"url": "https://vanban.chinhphu.vn",
+							"quote": "Phone, stationery, travel and uniform support (WORK_EXPENSE_ALLOWANCE) is a welfare support outside the insurance salary.",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "SI monthly wage and suspension rules",
+							"locator": "Statutory provision",
+							"url": "https://xaydungchinhsach.chinhphu.vn/toan-van-luat-so-41-2024-qh15-bao-hiem-xa-hoi-119240723163650489.htm",
+							"quote": "SI monthly wage and suspension rules",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "Law on Social Insurance 41/2024/QH15 art.2(1)(a); Labour Code 45/2019/QH14 art.24(1)",
+							"locator": "Statutory provision",
+							"url": "https://xaydungchinhsach.chinhphu.vn/toan-van-luat-so-41-2024-qh15-bao-hiem-xa-hoi-119240723163650489.htm",
+							"quote": "Thử việc được ghi trong hợp đồng lao động. Có đóng BHXH đầy đủ trong thời gian thử việc.",
+							"effective_from": "2026-07-01"
+						},
+						{
+							"title": "Decree 161/2026/NĐ-CP of 15 May 2026 (base salary, the SI reference level; replaces Decree 73/2024)",
+							"locator": "Statutory provision",
+							"url": "https://vanban.chinhphu.vn",
+							"quote": "tăng lên 2.530.000 đồng/tháng kể từ ngày 01/7/2026",
+							"effective_from": "2026-07-01"
+						}
+					],
+					"employer_amount": "// Law 41/2024 arts.31(1)(b), 37(2): employer statutory calculation.\nconst employment = ctx.subject.employment;\nconst terms = employment.terms;\nconst extension = get(employment, 'statutory_parameters', {});\nconst review = get(extension, 'insurance_review', null);\nconst month = get(ctx.balances, 'month', {});\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst paid = Number(get(ctx.subtotals, 'BASIC', 0)) + before('BASIC');\nconst fixed = Object.entries(get(terms, 'allowances', {})).reduce(\n\t(total, [code, allowance]) => !(ctx.allowance ?? []).some((row) => row.code === code && row.include_in_rate === true) ? total : total + Number(get(allowance, 'amount', 0)),\n\t0\n);\nconst reviewed = get(review, 'month', '') === String(ctx.as_of).substring(0, 7) ? Number(get(review, 'salary_vnd', paid + fixed)) : paid + fixed;\nconst paidBasic = Number(get(ctx.subtotals, 'PAID_BASIC', 0)) + before('PAID_BASIC');\nconst isPartTime = employment.engagement === 'PART_TIME';\nconst actual = isPartTime ? paidBasic : paid + fixed;\nif (get(review, 'month', '') !== String(ctx.as_of).substring(0, 7) && paidBasic <= 0) return 0;\nconst effReviewed = get(review, 'month', '') === String(ctx.as_of).substring(0, 7) ? Number(get(review, 'salary_vnd', actual)) : actual;\n\nconst base = Math.min(Math.max(effReviewed, ctx.lookup.insurance_floor), ctx.lookup.insurance_ceiling);\n// Decree 424/2026/NĐ-CP art.3(1)(c)–(d): 0% to the occupational accident and disease fund in the first 12 months of a new\n// enterprise with 1 to 10 insured workers; art.7(2): 0.3% until a decision under Decree 58/2020/NĐ-CP ends.\nconst rate =\n\tget(ctx.subject.employer.statutory_parameters, 'occupational_accident_zero_rate', false) === true\n\t\t? ctx.lookup.employer_zero_accident_rate\n\t\t: get(ctx.subject.employer.statutory_parameters, 'occupational_accident_reduced', false) === true\n\t\t\t? ctx.lookup.employer_reduced_rate\n\t\t\t: ctx.lookup.si_employer_rate;\nreturn Math.max(0, base * rate - before('SI.employer'));"
+				}
+			},
+			"allowance_catalog": {
+				"INSURANCE_EQUIVALENT": {
+					"description": "Cash paid in lieu of compulsory social, health and unemployment insurance to a monthly employee outside those schemes: 17.3% SI, 3% HI and 1% UI of the full monthly insurance salary for each scheme the employee is outside. Not prorated.",
+					"references": [
+						{
+							"title": "Labour Code 2019 art.168(3)",
+							"locator": "Statutory provision",
+							"url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
+							"quote": "The employer’s own contribution for each scheme the employee is outside, paid with the wage: for SI the 17% of Law 41/2024 art.34(1) plus the occupational accident and disease fund rate, 3% HI and 1% UI of the monthly wage (HI Law art.13; Law 74/2025 art.33).",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Decree 424/2026/NĐ-CP of 27 November 2026",
+							"locator": "art.3(1)(a)–(b), art.8(1)",
+							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/11/424_2026_ndcp_27112026-signed.signed.pdf",
+							"quote": "The employer pays 0.3% of the social insurance salary fund to the occupational accident and disease fund from 1 February 2027 to 31 December 2027, and 0.5% from 1 January 2028.",
+							"effective_from": "2027-02-01"
+						}
+					]
+				}
+			}
+		}
+	},
+	{
+		"id": "01a3fe63-0800-7000-98eb-cd3f2fefe0b1",
+		"jurisdiction_code": "VN",
+		"effective_from": "2027-03-01",
+		"law": {
+			"leave_catalog": {
+				"PUBLIC_HOLIDAY": {
+					"lookup": {
+						"grant_days": 13
+					},
+					"references": [
+						{
+							"title": "Labour Code 45/2019/QH14",
+							"locator": "art.112(1)(a)–(e)",
+							"url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
+							"quote": "Off work on full pay: New Year’s Day (1 day), Lunar New Year (5 days), Victory Day on 30 April (1 day), International Labour Day on 1 May (1 day), National Day (2 days: 2 September and the day before or after) and Hung Kings Commemoration Day (1 day, the 10th of the third lunar month): eleven days.",
+							"effective_from": "2021-01-01"
+						},
+						{
+							"title": "Law 52/2026/QH16 of 21 November 2026 (amending the Labour Code)",
+							"locator": "art.1(8), art.6(1)",
+							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/12/luatso52suadoibosungmotsodieucuablld_luat.signed.pdf",
+							"quote": "Art.112(1) gains “g) Ngày Tổ quốc tri ân và Ngày Thương binh, liệt sĩ: 01 ngày (ngày 27 tháng 7 dương lịch); h) Ngày Văn hóa Việt Nam: 01 ngày (ngày 24 tháng 11 dương lịch)”: thirteen days off on full pay from 1 March 2027. Art.112(3): the Prime Minister fixes the Lunar New Year and National Day dates each year, and the Minister of Home Affairs announces the next year’s holiday calendar before 30 September.",
+							"effective_from": "2027-03-01"
+						},
+						{
+							"title": "Nghị quyết 28/2026/QH16 art.2, in force 1 July 2026",
+							"locator": "Statutory provision",
+							"url": "https://xaydungchinhsach.chinhphu.vn/toan-van-nghi-quyet-so-28-2026-qh16-ve-phat-trien-van-hoa-viet-nam-119260508142130402.htm",
+							"quote": "24 November each year, off work on full pay; the same day as Labour Code art.112(1)(h) from 1 March 2027.",
+							"effective_from": "2026-07-01"
+						}
+					]
+				}
+			}
+		}
+	},
+	{
+		"id": "01aa263d-0000-7000-aee9-fd38285879d5",
+		"jurisdiction_code": "VN",
+		"effective_from": "2028-01-01",
+		"law": {
+			"lookup": {
+				"constants": {
+					"si_employer_rate": 0.175
+				}
+			},
+			"statutory_contribution_catalog": {
+				"SI": {
+					"description": "Social insurance: 8% from the employee and 17.5% from the employer (3% sickness and maternity, 14% retirement and survivorship, 0.5% occupational accident and disease) on the monthly salary, capped at 20 times the statutory reference level (Law on Social Insurance 41/2024 arts.33–34; Decree 424/2026/NĐ-CP art.3(1)(b))."
+				}
+			},
+			"allowance_catalog": {
+				"INSURANCE_EQUIVALENT": {
+					"description": "Cash paid in lieu of compulsory social, health and unemployment insurance to a monthly employee outside those schemes: 17.5% SI, 3% HI and 1% UI of the full monthly insurance salary for each scheme the employee is outside. Not prorated."
+				}
+			}
+		}
 	}
 ]

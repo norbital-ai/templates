@@ -5512,7 +5512,7 @@
 									"continued_after_65": {
 										"type": "boolean",
 										"default": false,
-										"description": "LI — a worker over 65 who has not claimed the old-age benefit and continues in labour insurance (勞工保險條例 §9-1; BLI 年逾65歲繼續工作者得繼續參加勞保): charged the 11.5% ordinary-risk premium (2025–2026; 12% from 2027), with no employment insurance after 65."
+										"description": "LI — a worker over 65 who has not claimed the old-age benefit and continues in labour insurance (勞工保險條例 §9-1; BLI 年逾65歲繼續工作者得繼續參加勞保): charged the 11.5% ordinary-risk premium (2025–2026; 12% from 2027); employment insurance stopped at 65 until 2026-12-31 and has no upper age from 2027 (就業保險法 §5)."
 									},
 									"disability_subsidy": {
 										"type": "number",
@@ -6845,7 +6845,8 @@
 			},
 			"lookup": {
 				"constants": {
-					"monthly_wage": 30900
+					"monthly_wage": 30900,
+					"maximum_coverage_age_years": null
 				},
 				"li_grades": [30900, 31800, 33300, 34800, 36300, 38200, 40100, 42000, 43900, 45800],
 				"li_part_time_grades": [
@@ -6885,7 +6886,8 @@
 				},
 				"LI": {
 					"lookup": {
-						"rate": 0.12
+						"rate": 0.12,
+						"maximum_coverage_age_years": 65
 					},
 					"references": [
 						{
@@ -6942,6 +6944,304 @@
 							"effective_from": "2027-01-01"
 						}
 					]
+				},
+				"EI": {
+					"employee_amount": "// 就業保險法 §8, §40–41: 1% of the LI grade, 20% employee, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst born = get(employment, 'payroll.date_of_birth', null);\n// 就業保險法 §5(1), (2)(2): covered from age 15 with no upper age; not once the labour insurance old-age benefit or the 公教人員保險 pension benefit has been drawn.\nif (born != null && born !== '' && age_on(born, ctx.run.salary_coverage.to) < 15) return 0;\nif (get(facts, 'old_age_benefit_claimed', false) === true) return 0;\nconst residency = get(employment, 'terms.residency_status', 'CITIZEN');\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst covered = residency === 'CITIZEN' || spouse || (residency === 'PERMANENT_RESIDENT' && professional);\nif (!covered) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst grades = get(employment, 'engagement', '') === 'PART_TIME'\n  ? ctx.lookup.li_part_time_grades.concat(ctx.lookup.li_grades)\n  : ctx.lookup.li_grades;\nconst grade = grades.find((row) => row >= wage) ?? grades.at(-1);\nconst insured = Number(get(facts, 'statutory.LI.insured_amount', grade));\nconst subsidy = Number(get(facts, 'statutory.LI.disability_subsidy', 0)) / 100;\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst effTo = get(employment, 'effective_range.to', null);\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ['PARENTAL_LEAVE', 'PARENTAL_LEAVE_BY_DAY'].includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employee_share * (1 - subsidy) * days / month_days, 1, 'HALF_UP');",
+					"employer_amount": "// 就業保險法 §8, §40–41: 1% of the LI grade, 70% employer, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst born = get(employment, 'payroll.date_of_birth', null);\n// 就業保險法 §5(1), (2)(2): covered from age 15 with no upper age; not once the labour insurance old-age benefit or the 公教人員保險 pension benefit has been drawn.\nif (born != null && born !== '' && age_on(born, ctx.run.salary_coverage.to) < 15) return 0;\nif (get(facts, 'old_age_benefit_claimed', false) === true) return 0;\nconst residency = get(employment, 'terms.residency_status', 'CITIZEN');\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst covered = residency === 'CITIZEN' || spouse || (residency === 'PERMANENT_RESIDENT' && professional);\nif (!covered) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst grades = get(employment, 'engagement', '') === 'PART_TIME'\n  ? ctx.lookup.li_part_time_grades.concat(ctx.lookup.li_grades)\n  : ctx.lookup.li_grades;\nconst grade = grades.find((row) => row >= wage) ?? grades.at(-1);\nconst insured = Number(get(facts, 'statutory.LI.insured_amount', grade));\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst effTo = get(employment, 'effective_range.to', null);\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ['PARENTAL_LEAVE', 'PARENTAL_LEAVE_BY_DAY'].includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employer_share * days / month_days, 1, 'HALF_UP');",
+					"references": [
+						{
+							"title": "就業保險法 §5 (amended 2026-12-02, in force 2027-01-01)",
+							"locator": "§5(1)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0050021&flno=5",
+							"quote": "年滿十五歲以上之下列受僱勞工，應以其雇主為投保單位，參加本保險為被保險人",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "就業保險法 §5 (amended 2026-12-02, in force 2027-01-01)",
+							"locator": "§5(2)(2)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0050021&flno=5",
+							"quote": "已領取勞工保險老年給付或公教人員保險養老給付。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "行政院 115年12月16日院臺勞字第1151033278號令: 就業保險法修正條文之施行日期",
+							"locator": "就業保險法 沿革 (臺北市法規查詢系統)",
+							"url": "https://www.laws.taipei.gov.tw/Law/LawSearch/LawInformation/FL023221",
+							"quote": "中華民國115年12月16日行政院院臺勞字第1151033278號令發布定自116年1月1日施行",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "就業保險法 §8",
+							"locator": "§8",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0050021&flno=8",
+							"quote": "本保險之保險費率，由中央主管機關按被保險人當月之月投保薪資百分之一至百分之二擬訂，報請行政院核定之。",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "就業保險法 §40",
+							"locator": "§40",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0050021&flno=40",
+							"quote": "本保險保險效力之開始及停止、月投保薪資、投保薪資調整、保險費負擔、保險費繳納、保險費寬限期與滯納金之徵收及處理、基金之運用與管理，除本法另有規定外，準用勞工保險條例及其相關規定辦理。",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "外國專業人才延攬及僱用法 §25",
+							"locator": "§25(1)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=A0030295&flno=25",
+							"quote": "外國專業人才、外國特定專業人才及外國高級專業人才受僱在我國從事工作，並經內政部移民署許可永久居留者，除本法另有規定外，適用就業保險法之規定。",
+							"effective_from": "2026-01-01"
+						}
+					],
+					"description": "Employment insurance premium: 1% of the insured salary for the days covered in the month, shared 20% by the worker, 70% by the employer and 10% by the government; for covered workers aged 15 or over, with no upper age from 2027-01-01, who have not drawn the labour insurance old-age benefit (就業保險法 §5, §40)."
+				}
+			},
+			"leave_catalog": {
+				"MATERNITY_LEAVE": {
+					"references": [
+						{
+							"title": "性別平等工作法 §15 (amended 2026-12-02, in force 2027-01-01)",
+							"locator": "§15(1)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=15",
+							"quote": "雇主於女性受僱者分娩前後，應使其停止工作，給予產假十四星期；妊娠三個月以上流產者，應使其停止工作，給予產假四星期；妊娠二個月以上未滿三個月流產者，應使其停止工作，給予產假二星期；妊娠未滿二個月流產者，應使其停止工作，給予產假十日。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "性別平等工作法 §15 (amended 2026-12-02, in force 2027-01-01)",
+							"locator": "§15(2)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=15",
+							"quote": "受僱者於分娩產假第九星期至第十四星期之期間內，有工作意願者，得申請提前銷假，雇主除有正當事由，無法使受僱者提前回復工作外，應予同意。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "勞動基準法 §50",
+							"locator": "§50(2)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030001&flno=50",
+							"quote": "前項女工受僱工作在六個月以上者，停止工作期間工資照給；未滿六個月者減半發給。",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "行政院 115年12月16日院臺勞字第1151033284號令: 性別平等工作法修正條文之施行日期",
+							"locator": "性別平等工作法 沿革 (臺北市法規查詢系統)",
+							"url": "https://www.laws.taipei.gov.tw/Law/LawSearch/LawInformation/FL015149",
+							"quote": "中華民國115年12月16日行政院院臺勞字第1151033284號令發布定自116年1月1日施行",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"description": "Maternity leave: full pay after six months’ service and half pay before (勞基法 §50(2)); 14 weeks for a birth, weeks nine to fourteen ended early if she asks; 4 weeks for a miscarriage at three months or more, 2 weeks at two months to under three, 10 days under two months (性平法 §15(1)–(2)), all paid on the same rule. Before 2027-01-01: 8 weeks, 4 weeks, 1 week and 5 days."
+				},
+				"PRENATAL_CHECKUP_LEAVE": {
+					"references": [
+						{
+							"title": "性別平等工作法 §15 (amended 2026-12-02, in force 2027-01-01)",
+							"locator": "§15(5)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=15",
+							"quote": "受僱者妊娠期間，雇主應給予產檢假七日；受僱者未請畢之日數，雇主應合併第一項產假給予，並得依第八項規定申請補助。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "行政院 115年12月16日院臺勞字第1151033284號令: 性別平等工作法修正條文之施行日期",
+							"locator": "性別平等工作法 沿革 (臺北市法規查詢系統)",
+							"url": "https://www.laws.taipei.gov.tw/Law/LawSearch/LawInformation/FL015149",
+							"quote": "中華民國115年12月16日行政院院臺勞字第1151033284號令發布定自116年1月1日施行",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"description": "Prenatal checkup leave: 7 days at full pay per pregnancy; from 2027-01-01 the days not taken are given with the maternity leave (性平法 §15(5))."
+				},
+				"PATERNITY_LEAVE": {
+					"lookup": {
+						"grant_days": 14
+					},
+					"references": [
+						{
+							"title": "性別平等工作法 §15 (amended 2026-12-02, in force 2027-01-01)",
+							"locator": "§15(6)–(7)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=15",
+							"quote": "受僱者陪伴其配偶妊娠產檢或其配偶分娩前後，雇主應給予陪產檢及陪產假十四日。產檢假、陪產檢及陪產假期間，薪資照給。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "行政院 115年12月16日院臺勞字第1151033284號令: 性別平等工作法修正條文之施行日期",
+							"locator": "性別平等工作法 沿革 (臺北市法規查詢系統)",
+							"url": "https://www.laws.taipei.gov.tw/Law/LawSearch/LawInformation/FL015149",
+							"quote": "中華民國115年12月16日行政院院臺勞字第1151033284號令發布定自116年1月1日施行",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"description": "Paternity (陪產檢及陪產) leave: 14 days at full pay per pregnancy (7 before 2027-01-01)."
+				},
+				"PARENTAL_LEAVE": {
+					"references": [
+						{
+							"title": "性別平等工作法 §16 (amended 2026-12-02, in force 2027-01-01)",
+							"locator": "§16(1)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=16",
+							"quote": "受僱者任職滿六個月後，為撫育八歲以下子女，得申請育兒留職停薪，期間至該子女滿九歲止，但不得逾二年。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "行政院 115年12月16日院臺勞字第1151033284號令: 性別平等工作法修正條文之施行日期",
+							"locator": "性別平等工作法 沿革 (臺北市法規查詢系統)",
+							"url": "https://www.laws.taipei.gov.tw/Law/LawSearch/LawInformation/FL015149",
+							"quote": "中華民國115年12月16日行政院院臺勞字第1151033284號令發布定自116年1月1日施行",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"description": "Parental leave (育兒留職停薪): unpaid, after six months’ service, for a child aged eight or under, until the child turns nine, at most two years per child. Before 2027-01-01: until the child turned three."
+				},
+				"PARENTAL_LEAVE_BY_DAY": {
+					"lookup": {
+						"grant_days": 60,
+						"opened_by": {
+							"CHILD_BIRTH": {
+								"use_within_months": 108
+							}
+						}
+					},
+					"references": [
+						{
+							"title": "性別平等工作法 §16-1 (added 2026-12-02, in force 2027-01-01)",
+							"locator": "§16-1(1)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=16-1",
+							"quote": "受僱者任職滿六個月後，有八歲以下子女，因生病、停托、停課、預防接種、托育與教保服務機構及學校舉辦親職活動，或其他事由須親自照顧者，得請育兒假。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "性別平等工作法 §16-1 (added 2026-12-02, in force 2027-01-01)",
+							"locator": "§16-1(2)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=16-1",
+							"quote": "前項受僱者請育兒假之日數，於每一子女不得超過六十日。育兒假之日數，併入前條育兒留職停薪期間計算。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "行政院 115年12月16日院臺勞字第1151033284號令: 性別平等工作法修正條文之施行日期",
+							"locator": "性別平等工作法 沿革 (臺北市法規查詢系統)",
+							"url": "https://www.laws.taipei.gov.tw/Law/LawSearch/LawInformation/FL015149",
+							"quote": "中華民國115年12月16日行政院院臺勞字第1151033284號令發布定自116年1月1日施行",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"description": "Childcare leave (育兒假), taken by the day: unpaid, after six months’ service, at most 60 days per child aged eight or under (until the day before the child turns nine), counted inside the two years of parental leave. Before 2027-01-01: parental leave by the day, at most 30 days."
+				}
+			},
+			"employee_statutory_parameters": {
+				"properties": {
+					"foreign_spouse_of_national": {
+						"type": "boolean",
+						"default": false,
+						"description": "就業保險法 §5(1)(2)–(3) and 勞工退休金條例 §7(1)(2)–(3): a foreigner (or mainland, Hong Kong or Macao resident) married to a national with household registration and permitted to reside and work in Taiwan, or one who after divorce from that spouse or the spouse’s death may lawfully go on residing and working here (for employment insurance from 2027-01-01); covered by employment insurance and the new labour pension. Unrecorded is no."
+					},
+					"old_age_benefit_claimed": {
+						"type": "boolean",
+						"default": false,
+						"description": "就業保險法 §5(2)(2): the worker has drawn the labour insurance old-age benefit (勞工保險老年給付) or the 公教人員保險 pension benefit (養老給付) and may not join employment insurance. Unrecorded is no: from 2027-01-01 a worker of any age is charged employment insurance unless this is recorded."
+					}
+				}
+			},
+			"registered_effect": {
+				"PATERNITY_LEAVE_TRANSITION": {
+					"name": "Paternity leave of 14 days for births of late December 2026",
+					"references": [
+						{
+							"title": "勞動部 性別平等工作法部分條文修正新制Q&A (更新 2026-12-04)",
+							"locator": "Q1",
+							"url": "https://www.mol.gov.tw/1607/28162/28166/90735/100097/post",
+							"quote": "陪產檢及陪產假總日數增加為14日，116年1月1日還在配偶生產日15日內﹐原本陪產檢及陪產假日數尚未請完7日，例如僅請5天，則還有9天可以請。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "勞動部 性別平等工作法部分條文修正新制Q&A (更新 2026-12-04)",
+							"locator": "Q1",
+							"url": "https://www.mol.gov.tw/1607/28162/28166/90735/100097/post",
+							"quote": "受僱者依性工法原規定得請的「8週產假、7日陪產檢及陪產假」如已請完，則不適用新規定。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "勞動部 性別平等工作法施行細則 Q&A (更新 2026-12-23)",
+							"locator": "Q7 案例一",
+							"url": "https://www.mol.gov.tw/1607/28162/28166/90735/102471/post",
+							"quote": "配偶於115年12月18日分娩，受僱者尚未請畢7日之陪產檢及陪產假，且116年1月1日仍處於配偶分娩之當日起算15日內，則其陪產之請假，即可適用新制規定。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "性別平等工作法施行細則 §7",
+							"locator": "§7",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030015&flno=7",
+							"quote": "受僱者陪產之請假，應於配偶分娩之當日及其前後合計十五日期間內為之。",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "性別平等工作法 §15 (amended 2026-12-02, in force 2027-01-01)",
+							"locator": "§15(6)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=15",
+							"quote": "受僱者陪伴其配偶妊娠產檢或其配偶分娩前後，雇主應給予陪產檢及陪產假十四日。",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"source_collection": "payroll_run",
+					"events": ["update"],
+					"reads": {
+						"obligation": {
+							"where": {
+								"occurrence_key": {
+									"eq": {
+										"var": "'PATERNITY_LEAVE_TRANSITION:' + ctx.entry.entity_id"
+									}
+								}
+							},
+							"limit": 1
+						}
+					},
+					"condition": "// 性別平等工作法 §15(6) from 2027-01-01; 勞動部 新制Q&A Q1: raised once for the company, when a run of January 2027 closes.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.salary_coverage.from.substring(0, 7) === '2027-01';",
+					"target_collection": "obligation",
+					"target_action": "create",
+					"effects": "// 性別平等工作法 §15(6) from 2027-01-01; 勞動部 新制Q&A Q1: raised once for the company, when a run of January 2027 closes.\nconst key = 'PATERNITY_LEAVE_TRANSITION:' + ctx.entry.entity_id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Add 7 days of paternity leave for births from 18 to 31 December 2026 (14 days from 1 January 2027)',\n\tdue_on: '2027-01-01',\n\toccurrence_key: key\n}];",
+					"description": "Paternity leave is 14 days from 1 January 2027. A birth keeps the leave of the law on its date: 7 days before 2027. By the Ministry of Labor’s transition rule, an employee whose spouse gave birth before 1 January 2027 takes the 14 days, less those taken, where 1 January was still within the fifteen days around the birth in which the leave is taken (births from 18 to 31 December 2026) and the 7 days were not used up; one who had taken all 7 gets no more. For each such employee, add 7 days of paternity leave dated 1 January 2027 by a manual adjustment on the leave balance. Raised once for the company, when a payroll run of January 2027 closes."
+				},
+				"PARENTAL_LEAVE_BY_DAY_TRANSITION": {
+					"name": "Childcare leave of 60 days for children born before 2027",
+					"references": [
+						{
+							"title": "勞動部 性別平等工作法部分條文修正新制Q&A (更新 2026-12-04)",
+							"locator": "Q2",
+							"url": "https://www.mol.gov.tw/1607/28162/28166/90735/100097/post",
+							"quote": "只要在性工法修法生效時，子女未滿9歲，且2年育兒留職停薪尚未請畢，即可適用修正後育兒留職停薪及育兒假。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "勞動部 性別平等工作法部分條文修正新制Q&A (更新 2026-12-04)",
+							"locator": "Q4",
+							"url": "https://www.mol.gov.tw/1607/28162/28166/90735/100097/post",
+							"quote": "只要受僱者符合子女年齡，且2年育兒留停尚未請畢，勞工於修法後仍可依規定申請額外完整的60日育兒假，過往已請的以日育嬰留職停薪日數無須扣除。",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "性別平等工作法 §16-1 (added 2026-12-02, in force 2027-01-01)",
+							"locator": "§16-1(2)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030014&flno=16-1",
+							"quote": "前項受僱者請育兒假之日數，於每一子女不得超過六十日。育兒假之日數，併入前條育兒留職停薪期間計算。",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"source_collection": "payroll_run",
+					"events": ["update"],
+					"reads": {
+						"obligation": {
+							"where": {
+								"occurrence_key": {
+									"eq": {
+										"var": "'PARENTAL_LEAVE_BY_DAY_TRANSITION:' + ctx.entry.entity_id"
+									}
+								}
+							},
+							"limit": 1
+						}
+					},
+					"condition": "// 性別平等工作法 §16-1 from 2027-01-01; 勞動部 新制Q&A Q2, Q4: raised once for the company, when a run of January 2027 closes.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.salary_coverage.from.substring(0, 7) === '2027-01';",
+					"target_collection": "obligation",
+					"target_action": "create",
+					"effects": "// 性別平等工作法 §16-1 from 2027-01-01; 勞動部 新制Q&A Q2, Q4: raised once for the company, when a run of January 2027 closes.\nconst key = 'PARENTAL_LEAVE_BY_DAY_TRANSITION:' + ctx.entry.entity_id;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Childcare leave (育兒假) from 1 January 2027: add back by-day days taken before 2027, and 30 days for children born in 2026',\n\tdue_on: '2027-01-01',\n\toccurrence_key: key\n}];",
+					"description": "Childcare leave (育兒假) is 60 days per child under nine from 1 January 2027, and by the Ministry of Labor’s transition rule parental leave taken by the day before then is not deducted from it. A birth keeps the leave of the law on its date: a child born in 2026 holds 30 days, and by-day days taken before 2027 stay counted as used. By manual adjustments dated 1 January 2027 on the leave balance add, for each child under nine, the by-day days taken before 2027, and 30 more days for a child born in 2026. Raised once for the company, when a payroll run of January 2027 closes."
 				}
 			}
 		}

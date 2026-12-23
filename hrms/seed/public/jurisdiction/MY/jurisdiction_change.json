@@ -5829,6 +5829,199 @@
 		"effective_from": "2027-01-01",
 		"law": {
 			"statutory_contribution_catalog": {
+				"PCB": {
+					"lookup": {
+						"personal_relief": 12000,
+						"tax_bands": [
+							{
+								"up_to": 5000,
+								"rate": 0
+							},
+							{
+								"up_to": 20000,
+								"rate": 0.01
+							},
+							{
+								"up_to": 35000,
+								"rate": 0.03
+							},
+							{
+								"up_to": 50000,
+								"rate": 0.06
+							},
+							{
+								"up_to": 70000,
+								"rate": 0.11
+							},
+							{
+								"up_to": 100000,
+								"rate": 0.18
+							},
+							{
+								"up_to": 150000,
+								"rate": 0.24
+							},
+							{
+								"up_to": 400000,
+								"rate": 0.25
+							},
+							{
+								"up_to": 600000,
+								"rate": 0.26
+							},
+							{
+								"up_to": 1000000,
+								"rate": 0.28
+							},
+							{
+								"up_to": null,
+								"rate": 0.3
+							}
+						]
+					},
+					"references": [
+						{
+							"title": "Income Tax Act 1967 (Act 53)",
+							"locator": "ss.6A, 7(1), 46(1)(n), 47, 48, 107(2); Schedule 1",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "s.6A(2)(a) RM400 rebate and s.6A(2)(b) RM400 spouse rebate when chargeable income P ≤ RM35,000. s.107(2): a non-resident is charged 30% of all remuneration.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "Income Tax Act 1967 (Act 53)",
+							"locator": "Schedule 6 paras 13, 15(1)(b), 21-22, 25C",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3345910_BI/Act%2053%20(Online%202026).pdf",
+							"quote": "AGC online text as at 1 January 2026. Para 15(1)(b): compensation for loss of employment exempt up to RM10,000 a completed year of service.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "Income Tax (Deduction from Remuneration) Rules 1994",
+							"locator": "Statutory provision",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "Income Tax (Deduction from Remuneration) Rules 1994",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN, Specification for Monthly Tax Deduction (MTD) 2026",
+							"locator": "sections D and E; D(a) note p.9; D(2) Steps 1(C/E) and 4; D(3)-(5); E(9) item",
+							"url": "https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
+							"quote": "Resident: year-to-date formula P = Σ(Y − K*) + (Y1 − K1) + (Y2 − K2)n + (Yt − Kt) − (D + S + DU + SU + QC); all EPF relief within RM4,000.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN, Form TP1 2026",
+							"locator": "Statutory provision",
+							"url": "https://www.hasil.gov.my/wp-content/uploads/bm-borang-tp1-2026.pdf",
+							"quote": "Category caps, medical and education sublimits, shared contribution limits, alimony/spouse limits, claim intervals and joint-home interest shares apply to the tax-year totals.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN, Nota Penerangan TP1 2026",
+							"locator": "Statutory provision",
+							"url": "https://www.hasil.gov.my/wp-content/uploads/nota-penerangan-tp1-2026.pdf",
+							"quote": "LHDN, Nota Penerangan TP1 2026",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN Public Ruling 7/2025",
+							"locator": "Statutory provision",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "A qualifying child under 18 at any time in the basis year remains eligible for that year.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN Public Ruling 1/2026",
+							"locator": "Statutory provision",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "An approved resident Malaysian REP individual and five consecutive assessment years are required.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN Public Ruling 2/2026",
+							"locator": "Statutory provision",
+							"url": "https://www.hasil.gov.my/wp-content/uploads/pr-2-2026-tax-treatment-of-foreign-nationals-exercising-employment-in-malaysia.pdf",
+							"quote": "Schedule 6 paragraph 21 applies to employment exercised while in Malaysia for no more than 60 days, not physical presence days alone.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "Income Tax (Real Estate Property Gains) — REP incentive order",
+							"locator": "P.U. (A) 151/2012 rules 2-5, as amended",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "Requires an approved resident Malaysian REP individual and five consecutive assessment years.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "Knowledge-worker incentive order",
+							"locator": "P.U. (A) 344/2010 rules 2, 4-7",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "Ministerial approval through IRDA and current employment in a qualifying activity with a designated company while residing in the specified region.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "Relocation C-suite incentive order",
+							"locator": "P.U. (A) 242/2023 rules 3-7; rule 5(d); rule 7",
+							"url": "https://www.mida.gov.my/",
+							"quote": "A non-citizen resident in a C-suite position with the approved company, the conditions in the Minister’s approval letter, minimum basic salary RM25,000 monthly (rule 5(d)), exactly five consecutive assessment years (rule 7).",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "Employment Act 1955",
+							"locator": "s.60A(3)(b), s.60A(4) proviso, s.60D(3)(a)(i)",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "AGC reprint as at 1 August 2023. Overtime is only the hours beyond the normal hours of work (s.60A(3)(b)); holiday work \"shall not be construed as overtime work\" (s.60A(4) proviso);",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN, Specification for Monthly Tax Deduction (MTD) 2026",
+							"locator": "claims and accumulated amounts",
+							"url": "https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
+							"quote": "Actual dated TP1/TP3 claims and rebates; actual employee EPF ordinary parts/total contributions; before-salary amounts require reviewed evidence; bonus-only year-end corrections remain payable.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN, Specification for Monthly Tax Deduction (MTD) 2026",
+							"locator": "section D, additional remuneration, Step 1E; examples E1, E3, E5",
+							"url": "https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
+							"quote": "Truncate K2 to two decimals and apply the under-RM10 normal-MTD rule before computing annual normal MTD; Step 2 recomputes K2 after actual additional EPF.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN, Specification for Monthly Tax Deduction (MTD) 2026; Income Tax Act 1967 (Act 53)",
+							"locator": "section D, additional-remuneration note; Act 53 s.25(1)",
+							"url": "https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
+							"quote": "Employment income is taxed in the year received. PCB uses actual payment-date month/year and the balance for that tax year; EPF and insurance retain their salary-period basis.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "LHDN, MTD Calculation Specifications 2026 Using Computerized Calculation",
+							"locator": "paras 1-2 (normal and additional remuneration): P, K, K1, K2, Kt, n and n + 1",
+							"url": "https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
+							"quote": "MTD = [(P - M) R + B - (Z + X)] / (n + 1), where P = [sum(Y - K) + (Y1 - K1) + (Y2 - K2) n + (Yt - Kt)] - [D + S + DU + SU + QC + (sum LP + LP1)].",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "actual year-to-date and a bonus paid once",
+							"locator": "Statutory provision",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "sum(Y - K) and X come from this employee's ctx.balances for the tax year: ytd.FINAL_PAY less the year's exempt pay, and statutory_contribution for the EPF, SOCSO, EIS, SKBBK and PCB employee shares, never from a contract rate or a.",
+							"effective_from": "2026-06-01"
+						},
+						{
+							"title": "Income Tax (Deduction from Remuneration) (Amendment) Rules 2026 [P.U.(A) 436/2026]",
+							"locator": "rules 1(2) and 2: Table 1 in subparagraph 4(1) of the Schedule to the Income Tax (Deduction from Remuneration) Rules 1994 [P.U.(A) 507/1994]",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputp/3894175/PUA%20436_2026.pdf",
+							"quote": "Made 18 December 2026, gazetted 23 December 2026, in operation on 1 January 2027. Table 1 (P, M, R, B) is substituted: 1% on RM5,001-20,000, 3% to RM35,000, 6% to RM50,000, 11% to RM70,000, 18% to RM100,000, 24% to RM150,000, 25% to RM400,000, 26% to RM600,000, 28% to RM1,000,000 and 30% above. B for the two lowest ranges is -400 and -250 (-800 and -650 in Category 2).",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "LHDN, Amendment to Specification for Monthly Tax Deduction (MTD) Calculations Using Computerized Calculation for 2027",
+							"locator": "Part C items 1-2; Part D Table 1; Part E(14)(i)(a); Exhibit 5",
+							"url": "https://web.archive.org/web/20261215055225id_/https://www.hasil.gov.my/wp-content/uploads/Spesifikasi-Kaedah-Pengiraan-Berkomputer-PCB-2027.pdf",
+							"quote": "Updated 1 January 2027. Part C(2) applies the Budget 2027 measure raising the relief for an individual and dependent relatives from RM9,000 to RM12,000 from the year of assessment 2027; Part E(14)(i)(a) sets deduction D at RM12,000, granted automatically, and the January 2027 example in Exhibit 5 deducts it. Part D Table 1 gives the 2027 rates. Part E(14)(i) keeps spouse RM4,000, child RM2,000, EPF RM4,000, disabled individual RM7,000 and disabled spouse RM6,000. Employers apply the amendment in their payroll system; the MTD formula is not amended.",
+							"effective_from": "2027-01-01"
+						}
+					]
+				},
 				"HRDF": {
 					"lookup": {
 						"education_schedule_exempt": false

@@ -8451,5 +8451,5590 @@
 				}
 			}
 		}
+	},
+	{
+		"id": "01a271d9-5c00-7000-844d-b722f8058a9f",
+		"jurisdiction_code": "PH",
+		"effective_from": "2026-12-14",
+		"law": {
+			"lookup": {
+				"minimum_wage_by_region": [
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-12-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-08-06",
+						"monthly": 10459.42
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2025-12-01",
+						"monthly": 9807.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 13172.08
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "I-LOW",
+						"from": "2026-12-14",
+						"monthly": 13172.08
+					},
+					{
+						"region": "I-LOW",
+						"from": "2025-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2026-12-14",
+						"monthly": 14215.42
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14215.42
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13824.17
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 15650
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 14606.67
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 11215.83
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2025-12-01",
+						"monthly": 10537.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12102.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-01-01",
+						"monthly": 11450.58
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2025-12-01",
+						"monthly": 10798.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-06-01",
+						"monthly": 11763.58
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-01-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2025-12-01",
+						"monthly": 10459.42
+					},
+					{
+						"region": "NCR",
+						"from": "2026-09-26",
+						"monthly": 19692.92
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 18127.92
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2026-09-26",
+						"monthly": 18727.83
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2025-12-01",
+						"monthly": 17162.83
+					},
+					{
+						"region": "V",
+						"from": "2026-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "V",
+						"from": "2026-04-08",
+						"monthly": 11867.92
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13563.33
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2026-11-20",
+						"monthly": 15389.17
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "VII-A",
+						"from": "2026-10-14",
+						"monthly": 15180.5
+					},
+					{
+						"region": "VII-A",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "VII-B",
+						"from": "2026-10-14",
+						"monthly": 14137.17
+					},
+					{
+						"region": "VII-B",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-08",
+						"monthly": 11789.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2026-06-01",
+						"monthly": 11476.67
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-08",
+						"monthly": 11007.17
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-01",
+						"monthly": 10563.75
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-05-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-01-16",
+						"monthly": 12676.5
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2025-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-05-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-01-16",
+						"monthly": 12285.25
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2025-12-01",
+						"monthly": 11633.17
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-09-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-03-13",
+						"monthly": 13432.92
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-09-01",
+						"monthly": 14085
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-03-13",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2027-01-01",
+						"monthly": 12624.33
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2026-11-22",
+						"monthly": 11972.25
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-15",
+						"monthly": 11554.92
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-01",
+						"monthly": 11294.08
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2027-01-01",
+						"monthly": 13067.75
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2026-11-22",
+						"monthly": 12415.67
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-15",
+						"monthly": 11998.33
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 11737.5
+					},
+					{
+						"region": "XIII",
+						"from": "2026-05-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 11867.92
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					}
+				],
+				"minimum_wage_domestic": [
+					{
+						"region": "BARMM",
+						"from": "2026-01-08",
+						"monthly": 5500
+					},
+					{
+						"region": "BARMM",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 6600
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "I",
+						"from": "2026-12-14",
+						"monthly": 7150
+					},
+					{
+						"region": "I",
+						"from": "2025-12-01",
+						"monthly": 6700
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "III",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 7500
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 6750
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 7000
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IX",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2026-05-20",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "NCR",
+						"from": "2026-02-07",
+						"monthly": 7800
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "VII",
+						"from": "2026-10-14",
+						"monthly": 7500
+					},
+					{
+						"region": "VII",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-08",
+						"monthly": 6400
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-08",
+						"monthly": 5800
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "X",
+						"from": "2026-01-16",
+						"monthly": 6500
+					},
+					{
+						"region": "X",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "XII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 6500
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2026-11-20",
+						"monthly": 7000
+					},
+					{
+						"region": "XII",
+						"from": "2026-11-22",
+						"monthly": 6450
+					}
+				]
+			},
+			"registered_rule": {
+				"MINIMUM_WAGE_FLOOR": {
+					"references": [
+						{
+							"title": "NWPC / RTWPB-XII — WO No. XII-(SOCCSKSARGEN)-DW-06",
+							"locator": "Region XII Kasambahay PHP6,450",
+							"url": "https://nwpc.dole.gov.ph/western-visayas-soccsksargen-private-sector-workers-kasambahays-to-receive-wage-increases/",
+							"quote": "Effective 22 November 2026, monthly minimum wage for domestic workers in Region XII rises from PHP6,000 to PHP6,450.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC — Summary of Latest Regional Wage Orders",
+							"locator": "All 17 regions",
+							"url": "https://nwpc.dole.gov.ph/statistics/summary-of-latest-wage-orders-issued-by-the-regional-boards/",
+							"quote": "Official NWPC summary of current private-sector and domestic worker minimum wage orders.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-25",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-25.pdf",
+							"quote": "Effective 14 December 2026. Non-agriculture establishments employing 10 or more employees: ₱545 a day, from ₱505. Non-agriculture establishments employing less than 10 employees, and agriculture: ₱505 a day, from ₱480, and ₱515 from 20 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-14"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-DW-07",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-DW-07.pdf",
+							"quote": "Effective 14 December 2026. The monthly minimum wage of domestic workers in Region I rises from ₱6,700 to ₱7,150.",
+							"effective_from": "2026-12-14"
+						}
+					]
+				}
+			}
+		}
+	},
+	{
+		"id": "01a27c26-1400-7000-a37b-be14f876503d",
+		"jurisdiction_code": "PH",
+		"effective_from": "2026-12-16",
+		"law": {
+			"lookup": {
+				"minimum_wage_by_region": [
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-12-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-08-06",
+						"monthly": 10459.42
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2025-12-01",
+						"monthly": 9807.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 13172.08
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "I-LOW",
+						"from": "2026-12-14",
+						"monthly": 13172.08
+					},
+					{
+						"region": "I-LOW",
+						"from": "2025-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2026-12-14",
+						"monthly": 14215.42
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 13563.33
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2026-12-16",
+						"monthly": 13824.17
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14215.42
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13824.17
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 15650
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 14606.67
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 11215.83
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2025-12-01",
+						"monthly": 10537.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12102.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-01-01",
+						"monthly": 11450.58
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2025-12-01",
+						"monthly": 10798.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-06-01",
+						"monthly": 11763.58
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-01-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2025-12-01",
+						"monthly": 10459.42
+					},
+					{
+						"region": "NCR",
+						"from": "2026-09-26",
+						"monthly": 19692.92
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 18127.92
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2026-09-26",
+						"monthly": 18727.83
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2025-12-01",
+						"monthly": 17162.83
+					},
+					{
+						"region": "V",
+						"from": "2026-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "V",
+						"from": "2026-04-08",
+						"monthly": 11867.92
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13563.33
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2026-11-20",
+						"monthly": 15389.17
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "VII-A",
+						"from": "2026-10-14",
+						"monthly": 15180.5
+					},
+					{
+						"region": "VII-A",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "VII-B",
+						"from": "2026-10-14",
+						"monthly": 14137.17
+					},
+					{
+						"region": "VII-B",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-08",
+						"monthly": 11789.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2026-06-01",
+						"monthly": 11476.67
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-08",
+						"monthly": 11007.17
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-01",
+						"monthly": 10563.75
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-05-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-01-16",
+						"monthly": 12676.5
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2025-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-05-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-01-16",
+						"monthly": 12285.25
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2025-12-01",
+						"monthly": 11633.17
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-09-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-03-13",
+						"monthly": 13432.92
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-09-01",
+						"monthly": 14085
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-03-13",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2027-01-01",
+						"monthly": 12624.33
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2026-11-22",
+						"monthly": 11972.25
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-15",
+						"monthly": 11554.92
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-01",
+						"monthly": 11294.08
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2027-01-01",
+						"monthly": 13067.75
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2026-11-22",
+						"monthly": 12415.67
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-15",
+						"monthly": 11998.33
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 11737.5
+					},
+					{
+						"region": "XIII",
+						"from": "2026-05-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 11867.92
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					}
+				],
+				"minimum_wage_domestic": [
+					{
+						"region": "BARMM",
+						"from": "2026-01-08",
+						"monthly": 5500
+					},
+					{
+						"region": "BARMM",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 6600
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "I",
+						"from": "2026-12-14",
+						"monthly": 7150
+					},
+					{
+						"region": "I",
+						"from": "2025-12-01",
+						"monthly": 6700
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 7000
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "III",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 7500
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 6750
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 7000
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IX",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2026-05-20",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "NCR",
+						"from": "2026-02-07",
+						"monthly": 7800
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "VII",
+						"from": "2026-10-14",
+						"monthly": 7500
+					},
+					{
+						"region": "VII",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-08",
+						"monthly": 6400
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-08",
+						"monthly": 5800
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "X",
+						"from": "2026-01-16",
+						"monthly": 6500
+					},
+					{
+						"region": "X",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "XII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 6500
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2026-11-20",
+						"monthly": 7000
+					},
+					{
+						"region": "XII",
+						"from": "2026-11-22",
+						"monthly": 6450
+					}
+				]
+			},
+			"work_regions": {
+				"II-CITIES": "II-CITIES"
+			},
+			"registered_rule": {
+				"MINIMUM_WAGE_FLOOR": {
+					"references": [
+						{
+							"title": "NWPC / RTWPB-XII — WO No. XII-(SOCCSKSARGEN)-DW-06",
+							"locator": "Region XII Kasambahay PHP6,450",
+							"url": "https://nwpc.dole.gov.ph/western-visayas-soccsksargen-private-sector-workers-kasambahays-to-receive-wage-increases/",
+							"quote": "Effective 22 November 2026, monthly minimum wage for domestic workers in Region XII rises from PHP6,000 to PHP6,450.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC — Summary of Latest Regional Wage Orders",
+							"locator": "All 17 regions",
+							"url": "https://nwpc.dole.gov.ph/statistics/summary-of-latest-wage-orders-issued-by-the-regional-boards/",
+							"quote": "Official NWPC summary of current private-sector and domestic worker minimum wage orders.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-25",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-25.pdf",
+							"quote": "Effective 14 December 2026. Non-agriculture establishments employing 10 or more employees: ₱545 a day, from ₱505. Non-agriculture establishments employing less than 10 employees, and agriculture: ₱505 a day, from ₱480, and ₱515 from 20 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-14"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-DW-07",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-DW-07.pdf",
+							"quote": "Effective 14 December 2026. The monthly minimum wage of domestic workers in Region I rises from ₱6,700 to ₱7,150.",
+							"effective_from": "2026-12-14"
+						},
+						{
+							"title": "NWPC / RTWPB-II — Wage Order No. RTWPB II (CAGAYAN VALLEY)-25",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-RTWPB-II-CAGAYAN-VALLEY-25.pdf",
+							"quote": "Effective 16 December 2026. Cities of Tuguegarao, Cauayan, Ilagan and Santiago (region II-CITIES): ₱530 a day, from ₱500, and ₱540 from 1 May 2027. All other municipalities of Batanes, Cagayan, Isabela, Nueva Vizcaya and Quirino (region II): ₱520 a day, from ₱500, and ₱530 from 1 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-16"
+						},
+						{
+							"title": "NWPC / RTWPB-II — Wage Order No. RTWPB II (CAGAYAN VALLEY)-DW-08",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-RTWPB-II-CAGAYAN-VALLEY-DW-08.pdf",
+							"quote": "Effective 16 December 2026. The monthly minimum wage of domestic workers in all cities and municipalities of Region II rises from ₱6,500 to ₱7,000.",
+							"effective_from": "2026-12-16"
+						}
+					]
+				}
+			}
+		}
+	},
+	{
+		"id": "01a2c43f-1c00-7000-a0e7-6cd590378329",
+		"jurisdiction_code": "PH",
+		"effective_from": "2026-12-30",
+		"law": {
+			"lookup": {
+				"minimum_wage_by_region": [
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-12-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-08-06",
+						"monthly": 10459.42
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2025-12-01",
+						"monthly": 9807.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 13172.08
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "I-LOW",
+						"from": "2026-12-14",
+						"monthly": 13172.08
+					},
+					{
+						"region": "I-LOW",
+						"from": "2025-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2026-12-14",
+						"monthly": 14215.42
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 13563.33
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2026-12-16",
+						"monthly": 13824.17
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-12-30",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14215.42
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 15780.42
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13824.17
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-12-30",
+						"monthly": 16041.25
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 16823.75
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 15650
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 16562.92
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 14606.67
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 11215.83
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2025-12-01",
+						"monthly": 10537.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12102.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-01-01",
+						"monthly": 11450.58
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2025-12-01",
+						"monthly": 10798.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-06-01",
+						"monthly": 11763.58
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-01-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2025-12-01",
+						"monthly": 10459.42
+					},
+					{
+						"region": "NCR",
+						"from": "2026-09-26",
+						"monthly": 19692.92
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 18127.92
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2026-09-26",
+						"monthly": 18727.83
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2025-12-01",
+						"monthly": 17162.83
+					},
+					{
+						"region": "V",
+						"from": "2026-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "V",
+						"from": "2026-04-08",
+						"monthly": 11867.92
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13563.33
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2026-11-20",
+						"monthly": 15389.17
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "VII-A",
+						"from": "2026-10-14",
+						"monthly": 15180.5
+					},
+					{
+						"region": "VII-A",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "VII-B",
+						"from": "2026-10-14",
+						"monthly": 14137.17
+					},
+					{
+						"region": "VII-B",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-08",
+						"monthly": 11789.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2026-06-01",
+						"monthly": 11476.67
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-08",
+						"monthly": 11007.17
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-01",
+						"monthly": 10563.75
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-05-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-01-16",
+						"monthly": 12676.5
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2025-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-05-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-01-16",
+						"monthly": 12285.25
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2025-12-01",
+						"monthly": 11633.17
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-09-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-03-13",
+						"monthly": 13432.92
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-09-01",
+						"monthly": 14085
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-03-13",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2027-01-01",
+						"monthly": 12624.33
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2026-11-22",
+						"monthly": 11972.25
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-15",
+						"monthly": 11554.92
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-01",
+						"monthly": 11294.08
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2027-01-01",
+						"monthly": 13067.75
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2026-11-22",
+						"monthly": 12415.67
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-15",
+						"monthly": 11998.33
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 11737.5
+					},
+					{
+						"region": "XIII",
+						"from": "2026-05-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 11867.92
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					}
+				],
+				"minimum_wage_domestic": [
+					{
+						"region": "BARMM",
+						"from": "2026-01-08",
+						"monthly": 5500
+					},
+					{
+						"region": "BARMM",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 6600
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "I",
+						"from": "2026-12-14",
+						"monthly": 7150
+					},
+					{
+						"region": "I",
+						"from": "2025-12-01",
+						"monthly": 6700
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 7000
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "III",
+						"from": "2026-12-30",
+						"monthly": 7500
+					},
+					{
+						"region": "III",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 7500
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 6750
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 7000
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IX",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2026-05-20",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "NCR",
+						"from": "2026-02-07",
+						"monthly": 7800
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "VII",
+						"from": "2026-10-14",
+						"monthly": 7500
+					},
+					{
+						"region": "VII",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-08",
+						"monthly": 6400
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-08",
+						"monthly": 5800
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "X",
+						"from": "2026-01-16",
+						"monthly": 6500
+					},
+					{
+						"region": "X",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "XII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 6500
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2026-11-20",
+						"monthly": 7000
+					},
+					{
+						"region": "XII",
+						"from": "2026-11-22",
+						"monthly": 6450
+					}
+				]
+			},
+			"registered_rule": {
+				"MINIMUM_WAGE_FLOOR": {
+					"references": [
+						{
+							"title": "NWPC / RTWPB-XII — WO No. XII-(SOCCSKSARGEN)-DW-06",
+							"locator": "Region XII Kasambahay PHP6,450",
+							"url": "https://nwpc.dole.gov.ph/western-visayas-soccsksargen-private-sector-workers-kasambahays-to-receive-wage-increases/",
+							"quote": "Effective 22 November 2026, monthly minimum wage for domestic workers in Region XII rises from PHP6,000 to PHP6,450.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC — Summary of Latest Regional Wage Orders",
+							"locator": "All 17 regions",
+							"url": "https://nwpc.dole.gov.ph/statistics/summary-of-latest-wage-orders-issued-by-the-regional-boards/",
+							"quote": "Official NWPC summary of current private-sector and domestic worker minimum wage orders.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-25",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-25.pdf",
+							"quote": "Effective 14 December 2026. Non-agriculture establishments employing 10 or more employees: ₱545 a day, from ₱505. Non-agriculture establishments employing less than 10 employees, and agriculture: ₱505 a day, from ₱480, and ₱515 from 20 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-14"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-DW-07",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-DW-07.pdf",
+							"quote": "Effective 14 December 2026. The monthly minimum wage of domestic workers in Region I rises from ₱6,700 to ₱7,150.",
+							"effective_from": "2026-12-14"
+						},
+						{
+							"title": "NWPC / RTWPB-II — Wage Order No. RTWPB II (CAGAYAN VALLEY)-25",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-RTWPB-II-CAGAYAN-VALLEY-25.pdf",
+							"quote": "Effective 16 December 2026. Cities of Tuguegarao, Cauayan, Ilagan and Santiago (region II-CITIES): ₱530 a day, from ₱500, and ₱540 from 1 May 2027. All other municipalities of Batanes, Cagayan, Isabela, Nueva Vizcaya and Quirino (region II): ₱520 a day, from ₱500, and ₱530 from 1 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-16"
+						},
+						{
+							"title": "NWPC / RTWPB-II — Wage Order No. RTWPB II (CAGAYAN VALLEY)-DW-08",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-RTWPB-II-CAGAYAN-VALLEY-DW-08.pdf",
+							"quote": "Effective 16 December 2026. The monthly minimum wage of domestic workers in all cities and municipalities of Region II rises from ₱6,500 to ₱7,000.",
+							"effective_from": "2026-12-16"
+						},
+						{
+							"title": "NWPC / RTWPB-III — Wage Order No. RTWPB III (CENTRAL LUZON)-27",
+							"locator": "Sections 1, 2 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-III-CENTRAL-LUZON-27.pdf",
+							"quote": "Effective 30 December 2026, ₱45 more a day. Bataan, Bulacan, Nueva Ecija, Pampanga, Tarlac and Zambales: non-agriculture ₱645, agriculture ₱615, retail and service ₱635. Aurora: non-agriculture ₱605, agriculture ₱590, retail and service ₱560. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-30"
+						},
+						{
+							"title": "NWPC / RTWPB-III — Wage Order No. RTWPB III (CENTRAL LUZON)-DW-06",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-III-CENTRAL-LUZON-DW-06.pdf",
+							"quote": "Effective 30 December 2026. The monthly minimum wage of domestic workers in Region III rises from ₱6,500 to ₱7,500.",
+							"effective_from": "2026-12-30"
+						}
+					]
+				}
+			}
+		}
+	},
+	{
+		"id": "01a2d3b2-3000-7000-bcb0-ff9784c8d69b",
+		"jurisdiction_code": "PH",
+		"effective_from": "2027-01-02",
+		"law": {
+			"lookup": {
+				"minimum_wage_by_region": [
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-12-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-08-06",
+						"monthly": 10459.42
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2025-12-01",
+						"monthly": 9807.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "CAR",
+						"from": "2027-01-02",
+						"monthly": 14215.42
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 13172.08
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "I-LOW",
+						"from": "2026-12-14",
+						"monthly": 13172.08
+					},
+					{
+						"region": "I-LOW",
+						"from": "2025-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2026-12-14",
+						"monthly": 14215.42
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 13563.33
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2026-12-16",
+						"monthly": 13824.17
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-12-30",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14215.42
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 15780.42
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13824.17
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-12-30",
+						"monthly": 16041.25
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 16823.75
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 15650
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 16562.92
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 14606.67
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 11215.83
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2025-12-01",
+						"monthly": 10537.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12102.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-01-01",
+						"monthly": 11450.58
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2025-12-01",
+						"monthly": 10798.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-06-01",
+						"monthly": 11763.58
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-01-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2025-12-01",
+						"monthly": 10459.42
+					},
+					{
+						"region": "NCR",
+						"from": "2026-09-26",
+						"monthly": 19692.92
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 18127.92
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2026-09-26",
+						"monthly": 18727.83
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2025-12-01",
+						"monthly": 17162.83
+					},
+					{
+						"region": "V",
+						"from": "2026-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "V",
+						"from": "2026-04-08",
+						"monthly": 11867.92
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13563.33
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2026-11-20",
+						"monthly": 15389.17
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "VII-A",
+						"from": "2026-10-14",
+						"monthly": 15180.5
+					},
+					{
+						"region": "VII-A",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "VII-B",
+						"from": "2026-10-14",
+						"monthly": 14137.17
+					},
+					{
+						"region": "VII-B",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-08",
+						"monthly": 11789.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2026-06-01",
+						"monthly": 11476.67
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-08",
+						"monthly": 11007.17
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-01",
+						"monthly": 10563.75
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-05-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-01-16",
+						"monthly": 12676.5
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2025-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-05-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-01-16",
+						"monthly": 12285.25
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2025-12-01",
+						"monthly": 11633.17
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-09-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-03-13",
+						"monthly": 13432.92
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-09-01",
+						"monthly": 14085
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-03-13",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2027-01-01",
+						"monthly": 12624.33
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2026-11-22",
+						"monthly": 11972.25
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-15",
+						"monthly": 11554.92
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-01",
+						"monthly": 11294.08
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2027-01-01",
+						"monthly": 13067.75
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2026-11-22",
+						"monthly": 12415.67
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-15",
+						"monthly": 11998.33
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 11737.5
+					},
+					{
+						"region": "XIII",
+						"from": "2026-05-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 11867.92
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					}
+				],
+				"minimum_wage_domestic": [
+					{
+						"region": "BARMM",
+						"from": "2026-01-08",
+						"monthly": 5500
+					},
+					{
+						"region": "BARMM",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "CAR",
+						"from": "2027-01-02",
+						"monthly": 7000
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 6600
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "I",
+						"from": "2026-12-14",
+						"monthly": 7150
+					},
+					{
+						"region": "I",
+						"from": "2025-12-01",
+						"monthly": 6700
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 7000
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "III",
+						"from": "2026-12-30",
+						"monthly": 7500
+					},
+					{
+						"region": "III",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 7500
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 6750
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 7000
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IX",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2026-05-20",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "NCR",
+						"from": "2026-02-07",
+						"monthly": 7800
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "VII",
+						"from": "2026-10-14",
+						"monthly": 7500
+					},
+					{
+						"region": "VII",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-08",
+						"monthly": 6400
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-08",
+						"monthly": 5800
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "X",
+						"from": "2026-01-16",
+						"monthly": 6500
+					},
+					{
+						"region": "X",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "XII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 6500
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2026-11-20",
+						"monthly": 7000
+					},
+					{
+						"region": "XII",
+						"from": "2026-11-22",
+						"monthly": 6450
+					}
+				]
+			},
+			"registered_rule": {
+				"MINIMUM_WAGE_FLOOR": {
+					"references": [
+						{
+							"title": "NWPC / RTWPB-XII — WO No. XII-(SOCCSKSARGEN)-DW-06",
+							"locator": "Region XII Kasambahay PHP6,450",
+							"url": "https://nwpc.dole.gov.ph/western-visayas-soccsksargen-private-sector-workers-kasambahays-to-receive-wage-increases/",
+							"quote": "Effective 22 November 2026, monthly minimum wage for domestic workers in Region XII rises from PHP6,000 to PHP6,450.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC — Summary of Latest Regional Wage Orders",
+							"locator": "All 17 regions",
+							"url": "https://nwpc.dole.gov.ph/statistics/summary-of-latest-wage-orders-issued-by-the-regional-boards/",
+							"quote": "Official NWPC summary of current private-sector and domestic worker minimum wage orders.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-25",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-25.pdf",
+							"quote": "Effective 14 December 2026. Non-agriculture establishments employing 10 or more employees: ₱545 a day, from ₱505. Non-agriculture establishments employing less than 10 employees, and agriculture: ₱505 a day, from ₱480, and ₱515 from 20 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-14"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-DW-07",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-DW-07.pdf",
+							"quote": "Effective 14 December 2026. The monthly minimum wage of domestic workers in Region I rises from ₱6,700 to ₱7,150.",
+							"effective_from": "2026-12-14"
+						},
+						{
+							"title": "NWPC / RTWPB-II — Wage Order No. RTWPB II (CAGAYAN VALLEY)-25",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-RTWPB-II-CAGAYAN-VALLEY-25.pdf",
+							"quote": "Effective 16 December 2026. Cities of Tuguegarao, Cauayan, Ilagan and Santiago (region II-CITIES): ₱530 a day, from ₱500, and ₱540 from 1 May 2027. All other municipalities of Batanes, Cagayan, Isabela, Nueva Vizcaya and Quirino (region II): ₱520 a day, from ₱500, and ₱530 from 1 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-16"
+						},
+						{
+							"title": "NWPC / RTWPB-II — Wage Order No. RTWPB II (CAGAYAN VALLEY)-DW-08",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-RTWPB-II-CAGAYAN-VALLEY-DW-08.pdf",
+							"quote": "Effective 16 December 2026. The monthly minimum wage of domestic workers in all cities and municipalities of Region II rises from ₱6,500 to ₱7,000.",
+							"effective_from": "2026-12-16"
+						},
+						{
+							"title": "NWPC / RTWPB-III — Wage Order No. RTWPB III (CENTRAL LUZON)-27",
+							"locator": "Sections 1, 2 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-III-CENTRAL-LUZON-27.pdf",
+							"quote": "Effective 30 December 2026, ₱45 more a day. Bataan, Bulacan, Nueva Ecija, Pampanga, Tarlac and Zambales: non-agriculture ₱645, agriculture ₱615, retail and service ₱635. Aurora: non-agriculture ₱605, agriculture ₱590, retail and service ₱560. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-30"
+						},
+						{
+							"title": "NWPC / RTWPB-III — Wage Order No. RTWPB III (CENTRAL LUZON)-DW-06",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-III-CENTRAL-LUZON-DW-06.pdf",
+							"quote": "Effective 30 December 2026. The monthly minimum wage of domestic workers in Region III rises from ₱6,500 to ₱7,500.",
+							"effective_from": "2026-12-30"
+						},
+						{
+							"title": "NWPC / RTWPB-CAR — Wage Order No. RTWPB-CAR (Cordillera Administrative Region)-25",
+							"locator": "Sections 1, 2 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-CAR-Cordillera-Administrative-Region-25.pdf",
+							"quote": "Effective 2 January 2027. The daily minimum wage in the Cordillera Administrative Region rises from ₱505 to ₱545. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2027-01-02"
+						},
+						{
+							"title": "NWPC / RTWPB-CAR — Wage Order No. RTWPB-CAR (Cordillera Administrative Region)-DW-08",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-CAR-Cordillera-Administrative-Region-DW-08.pdf",
+							"quote": "Effective 2 January 2027. The monthly minimum wage of domestic workers in the Cordillera Administrative Region rises from ₱6,600 to ₱7,000.",
+							"effective_from": "2027-01-02"
+						}
+					]
+				}
+			}
+		}
+	},
+	{
+		"id": "01a2ddfe-e800-7000-a5f6-a4cc8ec5f196",
+		"jurisdiction_code": "PH",
+		"effective_from": "2027-01-04",
+		"law": {
+			"lookup": {
+				"minimum_wage_by_region": [
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-12-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-08-06",
+						"monthly": 10459.42
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2025-12-01",
+						"monthly": 9807.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "CAR",
+						"from": "2027-01-02",
+						"monthly": 14215.42
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 13172.08
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "I-LOW",
+						"from": "2026-12-14",
+						"monthly": 13172.08
+					},
+					{
+						"region": "I-LOW",
+						"from": "2025-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2026-12-14",
+						"monthly": 14215.42
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 13563.33
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2026-12-16",
+						"monthly": 13824.17
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-12-30",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14215.42
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 15780.42
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13824.17
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-12-30",
+						"monthly": 16041.25
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 16823.75
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 15650
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 16562.92
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 14606.67
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 11215.83
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2025-12-01",
+						"monthly": 10537.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12102.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-01-01",
+						"monthly": 11450.58
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2025-12-01",
+						"monthly": 10798.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-06-01",
+						"monthly": 11763.58
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-01-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2025-12-01",
+						"monthly": 10459.42
+					},
+					{
+						"region": "NCR",
+						"from": "2026-09-26",
+						"monthly": 19692.92
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 18127.92
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2026-09-26",
+						"monthly": 18727.83
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2025-12-01",
+						"monthly": 17162.83
+					},
+					{
+						"region": "V",
+						"from": "2026-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "V",
+						"from": "2026-04-08",
+						"monthly": 11867.92
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13563.33
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2026-11-20",
+						"monthly": 15389.17
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "VII-A",
+						"from": "2026-10-14",
+						"monthly": 15180.5
+					},
+					{
+						"region": "VII-A",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "VII-B",
+						"from": "2026-10-14",
+						"monthly": 14137.17
+					},
+					{
+						"region": "VII-B",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-08",
+						"monthly": 11789.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2026-06-01",
+						"monthly": 11476.67
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-08",
+						"monthly": 11007.17
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-01",
+						"monthly": 10563.75
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-05-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-01-16",
+						"monthly": 12676.5
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2025-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-05-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-01-16",
+						"monthly": 12285.25
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2025-12-01",
+						"monthly": 11633.17
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-09-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-03-13",
+						"monthly": 13432.92
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-09-01",
+						"monthly": 14085
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-03-13",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2027-01-01",
+						"monthly": 12624.33
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2026-11-22",
+						"monthly": 11972.25
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-15",
+						"monthly": 11554.92
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-01",
+						"monthly": 11294.08
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2027-01-01",
+						"monthly": 13067.75
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2026-11-22",
+						"monthly": 12415.67
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-15",
+						"monthly": 11998.33
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 11737.5
+					},
+					{
+						"region": "XIII",
+						"from": "2027-01-04",
+						"monthly": 12989.5
+					},
+					{
+						"region": "XIII",
+						"from": "2026-05-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 11867.92
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					}
+				],
+				"minimum_wage_domestic": [
+					{
+						"region": "BARMM",
+						"from": "2026-01-08",
+						"monthly": 5500
+					},
+					{
+						"region": "BARMM",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "CAR",
+						"from": "2027-01-02",
+						"monthly": 7000
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 6600
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "I",
+						"from": "2026-12-14",
+						"monthly": 7150
+					},
+					{
+						"region": "I",
+						"from": "2025-12-01",
+						"monthly": 6700
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 7000
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "III",
+						"from": "2026-12-30",
+						"monthly": 7500
+					},
+					{
+						"region": "III",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 7500
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 6750
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 7000
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "IX",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2026-05-20",
+						"monthly": 5500
+					},
+					{
+						"region": "IX-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2026-05-20",
+						"monthly": 6000
+					},
+					{
+						"region": "IX-SULU-1ST",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "NCR",
+						"from": "2026-02-07",
+						"monthly": 7800
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2025-12-01",
+						"monthly": 6500
+					},
+					{
+						"region": "VII",
+						"from": "2026-10-14",
+						"monthly": 7500
+					},
+					{
+						"region": "VII",
+						"from": "2025-12-01",
+						"monthly": 7000
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-08",
+						"monthly": 6400
+					},
+					{
+						"region": "VIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-08",
+						"monthly": 5800
+					},
+					{
+						"region": "VIII-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5500
+					},
+					{
+						"region": "X",
+						"from": "2026-01-16",
+						"monthly": 6500
+					},
+					{
+						"region": "X",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2026-03-13",
+						"monthly": 6500
+					},
+					{
+						"region": "XI-OTHER",
+						"from": "2025-12-01",
+						"monthly": 5000
+					},
+					{
+						"region": "XII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "XIII",
+						"from": "2027-01-04",
+						"monthly": 7000
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 6500
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 6000
+					},
+					{
+						"region": "VI",
+						"from": "2026-11-20",
+						"monthly": 7000
+					},
+					{
+						"region": "XII",
+						"from": "2026-11-22",
+						"monthly": 6450
+					}
+				]
+			},
+			"registered_rule": {
+				"MINIMUM_WAGE_FLOOR": {
+					"references": [
+						{
+							"title": "NWPC / RTWPB-XII — WO No. XII-(SOCCSKSARGEN)-DW-06",
+							"locator": "Region XII Kasambahay PHP6,450",
+							"url": "https://nwpc.dole.gov.ph/western-visayas-soccsksargen-private-sector-workers-kasambahays-to-receive-wage-increases/",
+							"quote": "Effective 22 November 2026, monthly minimum wage for domestic workers in Region XII rises from PHP6,000 to PHP6,450.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC — Summary of Latest Regional Wage Orders",
+							"locator": "All 17 regions",
+							"url": "https://nwpc.dole.gov.ph/statistics/summary-of-latest-wage-orders-issued-by-the-regional-boards/",
+							"quote": "Official NWPC summary of current private-sector and domestic worker minimum wage orders.",
+							"effective_from": "2026-11-22"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-25",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-25.pdf",
+							"quote": "Effective 14 December 2026. Non-agriculture establishments employing 10 or more employees: ₱545 a day, from ₱505. Non-agriculture establishments employing less than 10 employees, and agriculture: ₱505 a day, from ₱480, and ₱515 from 20 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-14"
+						},
+						{
+							"title": "NWPC / RTWPB-I — Wage Order No. I (ILOCOS REGION)-DW-07",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-I-ILOCOS-REGION-DW-07.pdf",
+							"quote": "Effective 14 December 2026. The monthly minimum wage of domestic workers in Region I rises from ₱6,700 to ₱7,150.",
+							"effective_from": "2026-12-14"
+						},
+						{
+							"title": "NWPC / RTWPB-II — Wage Order No. RTWPB II (CAGAYAN VALLEY)-25",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-RTWPB-II-CAGAYAN-VALLEY-25.pdf",
+							"quote": "Effective 16 December 2026. Cities of Tuguegarao, Cauayan, Ilagan and Santiago (region II-CITIES): ₱530 a day, from ₱500, and ₱540 from 1 May 2027. All other municipalities of Batanes, Cagayan, Isabela, Nueva Vizcaya and Quirino (region II): ₱520 a day, from ₱500, and ₱530 from 1 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-16"
+						},
+						{
+							"title": "NWPC / RTWPB-II — Wage Order No. RTWPB II (CAGAYAN VALLEY)-DW-08",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/11/Wage-Order-No.-RTWPB-II-CAGAYAN-VALLEY-DW-08.pdf",
+							"quote": "Effective 16 December 2026. The monthly minimum wage of domestic workers in all cities and municipalities of Region II rises from ₱6,500 to ₱7,000.",
+							"effective_from": "2026-12-16"
+						},
+						{
+							"title": "NWPC / RTWPB-III — Wage Order No. RTWPB III (CENTRAL LUZON)-27",
+							"locator": "Sections 1, 2 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-III-CENTRAL-LUZON-27.pdf",
+							"quote": "Effective 30 December 2026, ₱45 more a day. Bataan, Bulacan, Nueva Ecija, Pampanga, Tarlac and Zambales: non-agriculture ₱645, agriculture ₱615, retail and service ₱635. Aurora: non-agriculture ₱605, agriculture ₱590, retail and service ₱560. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2026-12-30"
+						},
+						{
+							"title": "NWPC / RTWPB-III — Wage Order No. RTWPB III (CENTRAL LUZON)-DW-06",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-III-CENTRAL-LUZON-DW-06.pdf",
+							"quote": "Effective 30 December 2026. The monthly minimum wage of domestic workers in Region III rises from ₱6,500 to ₱7,500.",
+							"effective_from": "2026-12-30"
+						},
+						{
+							"title": "NWPC / RTWPB-CAR — Wage Order No. RTWPB-CAR (Cordillera Administrative Region)-25",
+							"locator": "Sections 1, 2 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-CAR-Cordillera-Administrative-Region-25.pdf",
+							"quote": "Effective 2 January 2027. The daily minimum wage in the Cordillera Administrative Region rises from ₱505 to ₱545. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2027-01-02"
+						},
+						{
+							"title": "NWPC / RTWPB-CAR — Wage Order No. RTWPB-CAR (Cordillera Administrative Region)-DW-08",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-CAR-Cordillera-Administrative-Region-DW-08.pdf",
+							"quote": "Effective 2 January 2027. The monthly minimum wage of domestic workers in the Cordillera Administrative Region rises from ₱6,600 to ₱7,000.",
+							"effective_from": "2027-01-02"
+						},
+						{
+							"title": "NWPC / RTWPB-XIII — Wage Order No. RTWPB XIII (CARAGA)-21",
+							"locator": "Sections 1, 2 and 7; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RTWPB-XIII-CARAGA-21.pdf",
+							"quote": "Effective 4 January 2027. The daily minimum wage in the Caraga Region, in every sector, rises from ₱475 to ₱498, and to ₱518 from 1 May 2027. The wage table holds each daily rate as a month, × 313 ÷ 12.",
+							"effective_from": "2027-01-04"
+						},
+						{
+							"title": "NWPC / RTWPB-XIII — Wage Order No. RXIII (CARAGA)-DW-07",
+							"locator": "Sections 1 and 8; date of effectivity noted at the end",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2026/12/Wage-Order-No.-RXIII-CARAGA-DW-07.pdf",
+							"quote": "Effective 4 January 2027. The monthly minimum wage of domestic workers in the Caraga Region rises from ₱6,500 to ₱7,000, in chartered cities, first-class municipalities and other municipalities alike.",
+							"effective_from": "2027-01-04"
+						}
+					]
+				}
+			}
+		}
+	},
+	{
+		"id": "01a53886-f400-7000-8c08-e7f7f68057b5",
+		"jurisdiction_code": "PH",
+		"effective_from": "2027-05-01",
+		"law": {
+			"lookup": {
+				"minimum_wage_by_region": [
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-12-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-08-06",
+						"monthly": 10459.42
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2025-12-01",
+						"monthly": 9807.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "CAR",
+						"from": "2027-01-02",
+						"monthly": 14215.42
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 13172.08
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "I-LOW",
+						"from": "2026-12-14",
+						"monthly": 13172.08
+					},
+					{
+						"region": "I-LOW",
+						"from": "2025-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2026-12-14",
+						"monthly": 14215.42
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "II",
+						"from": "2027-05-01",
+						"monthly": 13824.17
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 13563.33
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2027-05-01",
+						"monthly": 14085
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2026-12-16",
+						"monthly": 13824.17
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-12-30",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14215.42
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 15780.42
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13824.17
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-12-30",
+						"monthly": 16041.25
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 16823.75
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 15650
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 16562.92
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 14606.67
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 11215.83
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2025-12-01",
+						"monthly": 10537.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12102.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-01-01",
+						"monthly": 11450.58
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2025-12-01",
+						"monthly": 10798.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-06-01",
+						"monthly": 11763.58
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-01-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2025-12-01",
+						"monthly": 10459.42
+					},
+					{
+						"region": "NCR",
+						"from": "2026-09-26",
+						"monthly": 19692.92
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 18127.92
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2026-09-26",
+						"monthly": 18727.83
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2025-12-01",
+						"monthly": 17162.83
+					},
+					{
+						"region": "V",
+						"from": "2026-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "V",
+						"from": "2026-04-08",
+						"monthly": 11867.92
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13563.33
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2026-11-20",
+						"monthly": 15389.17
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "VII-A",
+						"from": "2026-10-14",
+						"monthly": 15180.5
+					},
+					{
+						"region": "VII-A",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "VII-B",
+						"from": "2026-10-14",
+						"monthly": 14137.17
+					},
+					{
+						"region": "VII-B",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-08",
+						"monthly": 11789.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2026-06-01",
+						"monthly": 11476.67
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-08",
+						"monthly": 11007.17
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-01",
+						"monthly": 10563.75
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-05-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-01-16",
+						"monthly": 12676.5
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2025-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-05-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-01-16",
+						"monthly": 12285.25
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2025-12-01",
+						"monthly": 11633.17
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-09-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-03-13",
+						"monthly": 13432.92
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-09-01",
+						"monthly": 14085
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-03-13",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2027-01-01",
+						"monthly": 12624.33
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2026-11-22",
+						"monthly": 11972.25
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-15",
+						"monthly": 11554.92
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-01",
+						"monthly": 11294.08
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2027-01-01",
+						"monthly": 13067.75
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2026-11-22",
+						"monthly": 12415.67
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-15",
+						"monthly": 11998.33
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 11737.5
+					},
+					{
+						"region": "XIII",
+						"from": "2027-05-01",
+						"monthly": 13511.17
+					},
+					{
+						"region": "XIII",
+						"from": "2027-01-04",
+						"monthly": 12989.5
+					},
+					{
+						"region": "XIII",
+						"from": "2026-05-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 11867.92
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					}
+				]
+			}
+		}
+	},
+	{
+		"id": "01a59a5f-c800-7000-b3f5-b3423458dcd5",
+		"jurisdiction_code": "PH",
+		"effective_from": "2027-05-20",
+		"law": {
+			"lookup": {
+				"minimum_wage_by_region": [
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-CITY-AGRI-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-CITY-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-12-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2026-08-06",
+						"monthly": 10459.42
+					},
+					{
+						"region": "BARMM-PROV-AGRI",
+						"from": "2025-12-01",
+						"monthly": 9807.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-12-01",
+						"monthly": 11372.33
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2026-08-06",
+						"monthly": 10720.25
+					},
+					{
+						"region": "BARMM-PROV-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 10068.17
+					},
+					{
+						"region": "CAR",
+						"from": "2027-01-02",
+						"monthly": 14215.42
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-30",
+						"monthly": 13172.08
+					},
+					{
+						"region": "CAR",
+						"from": "2025-12-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "I-LOW",
+						"from": "2027-05-20",
+						"monthly": 13432.92
+					},
+					{
+						"region": "I-LOW",
+						"from": "2026-12-14",
+						"monthly": 13172.08
+					},
+					{
+						"region": "I-LOW",
+						"from": "2025-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2026-12-14",
+						"monthly": 14215.42
+					},
+					{
+						"region": "I-NONAGRI-10PLUS",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "II",
+						"from": "2027-05-01",
+						"monthly": 13824.17
+					},
+					{
+						"region": "II",
+						"from": "2026-12-16",
+						"monthly": 13563.33
+					},
+					{
+						"region": "II",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2027-05-01",
+						"monthly": 14085
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2026-12-16",
+						"monthly": 13824.17
+					},
+					{
+						"region": "II-CITIES",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-12-30",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14215.42
+					},
+					{
+						"region": "III-AURORA-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 15780.42
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13824.17
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 14606.67
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 13432.92
+					},
+					{
+						"region": "III-AURORA-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-12-30",
+						"monthly": 16041.25
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2026-04-16",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-AGRI",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-12-30",
+						"monthly": 16823.75
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2026-04-16",
+						"monthly": 15650
+					},
+					{
+						"region": "III-CORE-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 14867.5
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-12-30",
+						"monthly": 16562.92
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2026-04-16",
+						"monthly": 15389.17
+					},
+					{
+						"region": "III-CORE-RETAIL",
+						"from": "2025-12-01",
+						"monthly": 14606.67
+					},
+					{
+						"region": "IV-A",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-1ST",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-AGRI-2ND-5TH",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-COMPONENT-1ST",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "IV-A-AGRI-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-10-26",
+						"monthly": 15389.17
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2026-04-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RECLASSIFIED-1ST",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2026-10-26",
+						"monthly": 16823.75
+					},
+					{
+						"region": "IV-A-ROSARIO-CAVITE",
+						"from": "2025-12-01",
+						"monthly": 15650
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-10-26",
+						"monthly": 14345.83
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2026-04-01",
+						"monthly": 13250.33
+					},
+					{
+						"region": "IV-A-RETAIL-SMALL",
+						"from": "2025-12-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "IV-B",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B",
+						"from": "2025-12-01",
+						"monthly": 11215.83
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2026-01-01",
+						"monthly": 11867.92
+					},
+					{
+						"region": "IV-B-SMALL",
+						"from": "2025-12-01",
+						"monthly": 10537.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12102.67
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2026-01-01",
+						"monthly": 11450.58
+					},
+					{
+						"region": "IX-HIGH",
+						"from": "2025-12-01",
+						"monthly": 10798.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-06-01",
+						"monthly": 11763.58
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2026-01-01",
+						"monthly": 11111.5
+					},
+					{
+						"region": "IX-LOW",
+						"from": "2025-12-01",
+						"monthly": 10459.42
+					},
+					{
+						"region": "NCR",
+						"from": "2026-09-26",
+						"monthly": 19692.92
+					},
+					{
+						"region": "NCR",
+						"from": "2025-12-01",
+						"monthly": 18127.92
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2026-09-26",
+						"monthly": 18727.83
+					},
+					{
+						"region": "NCR-AGRI-SMALL",
+						"from": "2025-12-01",
+						"monthly": 17162.83
+					},
+					{
+						"region": "V",
+						"from": "2026-12-01",
+						"monthly": 12520
+					},
+					{
+						"region": "V",
+						"from": "2026-04-08",
+						"monthly": 11867.92
+					},
+					{
+						"region": "V",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13563.33
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2026-11-20",
+						"monthly": 14737.08
+					},
+					{
+						"region": "VI-NONAGRI-10ORLESS",
+						"from": "2025-12-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2026-11-20",
+						"monthly": 15389.17
+					},
+					{
+						"region": "VI-NONAGRI-11PLUS",
+						"from": "2025-12-01",
+						"monthly": 14345.83
+					},
+					{
+						"region": "VII-A",
+						"from": "2026-10-14",
+						"monthly": 15180.5
+					},
+					{
+						"region": "VII-A",
+						"from": "2025-12-01",
+						"monthly": 14085
+					},
+					{
+						"region": "VII-B",
+						"from": "2026-10-14",
+						"monthly": 14137.17
+					},
+					{
+						"region": "VII-B",
+						"from": "2025-12-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2026-06-01",
+						"monthly": 12259.17
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-08",
+						"monthly": 11789.67
+					},
+					{
+						"region": "VIII-HIGH",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2026-06-01",
+						"monthly": 11476.67
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-08",
+						"monthly": 11007.17
+					},
+					{
+						"region": "VIII-LOW",
+						"from": "2025-12-01",
+						"monthly": 10563.75
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-05-01",
+						"monthly": 13041.67
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2026-01-16",
+						"monthly": 12676.5
+					},
+					{
+						"region": "X-CAT-I",
+						"from": "2025-12-01",
+						"monthly": 12024.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-05-01",
+						"monthly": 12650.42
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2026-01-16",
+						"monthly": 12285.25
+					},
+					{
+						"region": "X-CAT-II",
+						"from": "2025-12-01",
+						"monthly": 11633.17
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-09-01",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2026-03-13",
+						"monthly": 13432.92
+					},
+					{
+						"region": "XI-AGRI",
+						"from": "2025-12-01",
+						"monthly": 13172.08
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-09-01",
+						"monthly": 14085
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2026-03-13",
+						"monthly": 13693.75
+					},
+					{
+						"region": "XI-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 13302.5
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2027-01-01",
+						"monthly": 12624.33
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2026-11-22",
+						"monthly": 11972.25
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-15",
+						"monthly": 11554.92
+					},
+					{
+						"region": "XII-AGRI",
+						"from": "2025-12-01",
+						"monthly": 11294.08
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2027-01-01",
+						"monthly": 13067.75
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2026-11-22",
+						"monthly": 12415.67
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-15",
+						"monthly": 11998.33
+					},
+					{
+						"region": "XII-NONAGRI",
+						"from": "2025-12-01",
+						"monthly": 11737.5
+					},
+					{
+						"region": "XIII",
+						"from": "2027-05-01",
+						"monthly": 13511.17
+					},
+					{
+						"region": "XIII",
+						"from": "2027-01-04",
+						"monthly": 12989.5
+					},
+					{
+						"region": "XIII",
+						"from": "2026-05-01",
+						"monthly": 12389.58
+					},
+					{
+						"region": "XIII",
+						"from": "2026-01-03",
+						"monthly": 11867.92
+					},
+					{
+						"region": "XIII",
+						"from": "2025-12-01",
+						"monthly": 11346.25
+					}
+				]
+			}
+		}
 	}
 ]

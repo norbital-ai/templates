@@ -70,7 +70,7 @@
 						{
 							"title": "Revenue Code ss.40(1), 50(1)",
 							"locator": "ss.40(1), 50(1)",
-							"url": "https://www.rd.go.th/59670.html",
+							"url": "https://www.rd.go.th/5937.html",
 							"quote": "A bonus is employment income withheld under s.50(1); it is not SSO or WCF wage.",
 							"effective_from": "2025-12-01"
 						}
@@ -743,7 +743,7 @@
 						{
 							"title": "Revenue Code ss.39, 40(1)",
 							"locator": "ss.39, 40(1)",
-							"url": "https://www.rd.go.th/59670.html",
+							"url": "https://www.rd.go.th/5937.html",
 							"quote": "Income from employment includes money's worth and other benefits the employer provides, including housing, a car and income tax the employer bears.",
 							"effective_from": "2025-12-01"
 						}
@@ -5668,7 +5668,6 @@
 						{
 							"title": "Skill Development Promotion Act B.E. 2545 (as amended B.E. 2557) s.30",
 							"locator": "s.30",
-							"url": "https://infocenter.oic.go.th/FILEWEB/CABINFOCENTER3/DRAWER004/GENERAL/DATA0001/00001838.PDF",
 							"quote": "Department of Skill Development guidance for employers in the compulsory scheme (contribution formula and example) ;",
 							"effective_from": "2025-12-01"
 						},
@@ -6929,13 +6928,6 @@
 						{
 							"title": "Skill Development Promotion Committee notice dated 21 September 2016, clause 4",
 							"locator": "Guidance",
-							"url": "https://eit2.dsd.go.th/~qrcode/qr1/PLAN/Plan_2566.pdf",
-							"quote": "within 60 calendar days after completion, including public holidays, and no later than 15 January of the following year.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "Skill Development Promotion Committee notice dated 21 September 2016, clause 4",
-							"locator": "Guidance",
 							"url": "https://infocenter.oic.go.th/FILEWEB/CABINFOCENTER3/DRAWER004/GENERAL/DATA0001/00001838.PDF",
 							"quote": "within 60 calendar days after completion, including public holidays, and no later than 15 January of the following year.",
 							"effective_from": "2025-12-01"
@@ -7002,7 +6994,7 @@
 						{
 							"title": "Skill Development Promotion Committee notice dated 21 September 2016, clause 4",
 							"locator": "Guidance",
-							"url": "https://eit2.dsd.go.th/~qrcode/qr1/PLAN/Plan_2566.pdf",
+							"url": "https://infocenter.oic.go.th/FILEWEB/CABINFOCENTER3/DRAWER004/GENERAL/DATA0001/00001838.PDF",
 							"quote": "within 60 calendar days after completion, including public holidays, and no later than 15 January of the following year.",
 							"effective_from": "2025-12-01"
 						}
@@ -7974,9 +7966,8 @@
 					},
 					"ewf_exempt": {
 						"type": "boolean",
-						"default": false,
 						"title": "EWF exempt",
-						"description": "Record only a verified legal business exemption or qualifying equivalent termination/death welfare covering the employees. Offering a provident fund to only some employees does not exempt others, including probationers and opt-outs. Individual PVD membership is read separately from each employee’s dated statutory standing. DLPW Legal Division guidance 2.2(5)(2), page 6. https://www.siamsafety.com/Employee_welfare_fund.pdf"
+						"description": "Labour Protection Act B.E. 2541 s.130: the Employee Welfare Fund covers an employer of ten or more employees, counted over all its branches. Yes: the Fund does not cover the company, because it has fewer than ten employees, every employee is a member of its provident fund, it provides the termination and death welfare of the Ministerial Regulation B.E. 2567, or the law leaves its business out (for example a non-profit body, sea fishing or a private higher-education institution). No: the Fund covers it; every employee who is not a member of its provident fund contributes, probationers and those who opted out of that fund included, and it stays covered if its employees later fall below ten. Until one of the two is recorded nothing is charged. Department of Labour Protection and Welfare, questions and answers on Fund membership (EP.1), answers 2 to 4, 13 and 14: https://itserver15.labour.go.th/ewfundTemplate/media-file.php?id=17"
 					},
 					"wcf_instalments": {
 						"type": "boolean",
@@ -8333,7 +8324,8 @@
 									"kind": {
 										"type": "string",
 										"enum": ["MEMBER", "VOLUNTARY", "EXEMPT"],
-										"title": "Registration status"
+										"title": "Registration status",
+										"description": "Labour Protection Act B.E. 2541 s.130. Nothing recorded: the employee follows the company, a member where the Fund covers it unless a member of its provident fund. MEMBER: a member under s.130 para 1, which needs the company to have recorded that the Fund covers it. VOLUNTARY: a member by consent with the employer (s.130 para 4), in a company the Fund does not cover or beside the provident fund; contributions are charged. EXEMPT: outside the Fund though it covers the company, such as a teacher of a private school; nothing is charged."
 									}
 								}
 							},
@@ -9163,6 +9155,81 @@
 					"target_action": "create",
 					"effects": "// Ministerial Regulation prescribing employee welfare on termination: Raises the response to an equivalent-welfare account inspection request (B.E.\nconst entry = ctx.entry;\nconst key = \"EWF_WELFARE_ACCOUNT_INSPECTION\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Respond to an equivalent-welfare account inspection request\",\n  due_on: add_days(entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
 					"description": "Respond to an equivalent-welfare account inspection request (B.E. 2567 regulation cl.6)."
+				},
+				"EWF_COVERAGE": {
+					"name": "Record whether the Employee Welfare Fund covers the company",
+					"lookup": {
+						"employee_count_threshold": 10,
+						"date_offset_days": 14
+					},
+					"references": [
+						{
+							"title": "Labour Protection Act B.E. 2541 (1998) s.130",
+							"locator": "s.130 paras 1, 2 and 5",
+							"url": "https://mekongmigration.org/labourlaw/images/labourlaw/pdf/thailand/8%20Labour%20Protection%20Act%20of%20Thailand%201998.pdf",
+							"quote": "The employees of an undertaking with ten or more employees are members of the Employee Welfare Fund unless the employer provides a provident fund or the prescribed welfare; the employer of members files a list of its employees with the Department of Labour Protection and Welfare, which issues a certificate of registration (Office of the Council of State translation).",
+							"effective_from": "1998-08-19"
+						},
+						{
+							"title": "Department of Labour Protection and Welfare, Questions and answers on Employee Welfare Fund membership (EP.1)",
+							"locator": "Answers 2, 3 and 13",
+							"url": "https://itserver15.labour.go.th/ewfundTemplate/media-file.php?id=17",
+							"quote": "The ten employees are counted over all branches of one employer; an employer of fewer than ten is outside the Fund.",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "Department of Labour Protection and Welfare, Questions and answers on registration and remittance to the Employee Welfare Fund (EP.2)",
+							"locator": "Answers 2, 4 and 11",
+							"url": "https://itserver15.labour.go.th/ewfundTemplate/media-file.php?id=18",
+							"quote": "The employer registers with form Sor Kor Lor 3, and files and remits by the 15th of the month after the month the wages are paid.",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"source_collection": "payroll_run",
+					"events": ["update"],
+					"reads": {
+						"obligation": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								},
+								"employee_id": {
+									"is_null": true
+								},
+								"occurrence_key": {
+									"eq": {
+										"var": "'EWF_COVERAGE:' + ctx.entry.entity_id"
+									}
+								}
+							},
+							"limit": 1
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							}
+						},
+						"statutory_contribution_catalog": {
+							"where": {
+								"code": {
+									"eq": "EWF"
+								}
+							},
+							"fields": ["lookup"],
+							"limit": 1
+						}
+					},
+					"condition": "// Labour Protection Act B.E. 2541 s.130 para 1: the Employee Welfare Fund covers an employer of ten or more employees.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst entry = ctx.entry;\nconst at = entry.salary_coverage.from;\nconst collectFrom = get(first(ctx.reads.statutory_contribution_catalog), 'lookup.collection_from', null);\nif (collectFrom == null || at < collectFrom) return false;\nif (get(ctx.subject.employer, 'statutory_parameters.ewf_exempt', null) !== null) return false;\nconst on = (contract) => {\n\tconst from = get(contract, 'effective_range.from', null);\n\tconst to = get(contract, 'effective_range.to', null);\n\treturn from !== null && from <= at && (to === null || at <= to);\n};\nconst people = get(ctx, 'reads.employment', []).filter(\n\t(contract) =>\n\t\tcontract.entity_id === entry.entity_id &&\n\t\tcontract.engagement !== 'PAYEE' &&\n\t\ton(contract)\n);\nconst byEmployee = Object.fromEntries(\n\tpeople.map((contract) => [String(contract.employee_id), true])\n);\nreturn Object.keys(byEmployee).length >= ctx.lookup.employee_count_threshold;",
+					"target_collection": "obligation",
+					"target_action": "create",
+					"effects": "// Labour Protection Act B.E. 2541 s.130 paras 1, 2 and 5: the company records whether the Fund covers it; a covered employer registers its employees.\nconst entry = ctx.entry;\nconst key = 'EWF_COVERAGE:' + entry.entity_id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  title: 'Record whether the Employee Welfare Fund covers the company (10+ employees)',\n  due_on: add_days(add_months(month_start(entry.pay_date), 1), ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
+					"description": "For a company with ten or more employees that has not recorded whether the Employee Welfare Fund covers it: record it in the company’s parameters and, where the Fund covers it, register the employees and remit by the 15th of the month after the wages are paid (Labour Protection Act B.E. 2541 s.130)."
 				}
 			},
 			"statutory_contribution_catalog": {
@@ -9173,24 +9240,31 @@
 					},
 					"references": [
 						{
-							"title": "Labour Protection Act B.E. 2541 (1998) ss.126-131",
-							"locator": "LPA ss.130-131; MR B.E. 2568 cl.1, 3; Royal Decree B.E. 2569 ss.3-4",
+							"title": "Labour Protection Act B.E. 2541 (1998) ss.130, 131 and 163",
+							"locator": "s.130 paras 1, 2 and 4; s.131 para 1; s.163",
+							"url": "https://mekongmigration.org/labourlaw/images/labourlaw/pdf/thailand/8%20Labour%20Protection%20Act%20of%20Thailand%201998.pdf",
+							"quote": "The employees of an undertaking with ten or more employees are members of the Employee Welfare Fund, except where the employer provides a provident fund or the termination and death welfare prescribed by Ministerial Regulation; an employee of an undertaking outside the Fund may join with the employer’s consent. From membership the employer deducts the employee’s savings at each wage payment and adds its own contribution, at the rate the Ministerial Regulation sets, not above five percent of wages. Collection starts when a Royal Decree says so (Office of the Council of State translation).",
+							"effective_from": "1998-08-19"
+						},
+						{
+							"title": "Royal Decree fixing the start of collection of savings and contributions to the Employee Welfare Fund B.E. 2569 (2026)",
+							"locator": "ss.2-4; Royal Gazette vol.143 part 65 Kor, 22 October 2026, p.1",
 							"url": "https://ratchakitcha.soc.go.th/documents/135427.pdf",
-							"quote": "Royal Decree gazetted 22 October 2026, in force from 1 October 2026: collection starts 1 January 2027; 0.25 percent of wages each from employee and employer to 31 December 2031, 0.50 percent each from 1 January 2032.",
+							"quote": "In force from 1 October 2026; repeals the Royal Decree B.E. 2568; savings and contributions are collected from 1 January 2027.",
+							"effective_from": "2026-10-01"
+						},
+						{
+							"title": "Ministerial Regulation prescribing the rates of savings and contributions to the Employee Welfare Fund B.E. 2569 (2026)",
+							"locator": "cl.1-3; Royal Gazette vol.143 part 72 Kor, 13 November 2026, pp.6-8",
+							"url": "https://www.ocs.go.th/searchlaw/law-index/item/19403",
+							"quote": "In force from 1 January 2027; repeals the Ministerial Regulation B.E. 2568. Employers and employees who are members under s.130 para 1 pay 0.25 percent of the member’s wages each from 1 January 2027 to 31 December 2031, and 0.5 percent each from 1 January 2032.",
 							"effective_from": "2027-01-01"
 						},
 						{
-							"title": "Forvis Mazars, Thailand postpones Employee Welfare Fund contributions to 1 January 2027",
-							"locator": "Royal Decree B.E. 2569, Royal Gazette 22 October 2026",
-							"url": "https://ratchakitcha.soc.go.th/documents/135427.pdf",
-							"quote": "moves the commencement of Employee Welfare Fund (EWF) collections from 1 October 2026 to 1 January 2027",
-							"effective_from": "2027-01-01"
-						},
-						{
-							"title": "DFDL, Thailand Labour Law Update: Postponement of Employee Welfare Fund Contributions to 1 January 2027",
-							"locator": "Scope: employers with 10 or more employees; provident-fund exemption",
-							"url": "https://ratchakitcha.soc.go.th/documents/135427.pdf",
-							"quote": "postpones the commencement of mandatory contributions to the Employee Welfare Fund",
+							"title": "Department of Labour Protection and Welfare, Questions and answers on Employee Welfare Fund membership (EP.1)",
+							"locator": "Answers 2-4, 6, 13 and 14",
+							"url": "https://itserver15.labour.go.th/ewfundTemplate/media-file.php?id=17",
+							"quote": "Employees are counted over all branches of one employer. Outside the Fund: an employer of fewer than ten; one whose employees are all members of its provident fund; one providing the prescribed termination and death welfare; and undertakings the law leaves out. Where only some employees are in the provident fund, the others join the Fund. A provident fund member may also join with the employer’s consent. An employer whose employees have joined stays in when they later fall below ten.",
 							"effective_from": "2027-01-01"
 						}
 					],
@@ -9198,11 +9272,4397 @@
 					"employer_cost_subtotal": "NET",
 					"kind": "CONTRIBUTION",
 					"depends_on": [],
-					"eligibility": "// Labour Protection Act B.E. 2541 (1998) ss.126-131 LPA ss.130-131; MR B.E. 2568 cl.1, 3; Royal Decree B.E. 2569 ss.3-4: eligibility gate.\nconst entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst data = get(ctx.subject.employment, 'statutory_parameters', {});\nconst standing = get(data, 'statutory', {});\nconst pvd = get(get(standing, 'PVD', {}), 'kind', '');\nconst ewf = get(get(standing, 'EWF', {}), 'kind', '');\nif (ctx.run.salary_coverage.from < ctx.lookup.collection_from) return false;\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nif (base === 0) return false;\nconst exempt = get(entity, 'ewf_exempt', null);\nif (exempt === null || pvd === '' || ewf === '')\n  throw 'Record the employer EWF exemption decision and each employee PVD/EWF standing.';\nif (exempt === true) return false;\nif (ewf === 'VOLUNTARY') return true;\nif (ewf !== 'MEMBER') return false;\nreturn pvd !== 'MEMBER';\n",
-					"employee_amount": "// Labour Protection Act B.E. 2541 (1998) ss.126-131 LPA ss.130-131; MR B.E. 2568 cl.1, 3; Royal Decree B.E. 2569 ss.3-4: employee statutory calculation.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nreturn round(wages * ctx.lookup.rate, ctx.lookup.rounding_step, 'HALF_UP');\n",
-					"employer_amount": "// Labour Protection Act B.E. 2541 (1998) ss.126-131 LPA ss.130-131; MR B.E. 2568 cl.1, 3; Royal Decree B.E. 2569 ss.3-4: employer statutory calculation.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nreturn Math.max(0, round(wages * ctx.lookup.rate, ctx.lookup.rounding_step, 'HALF_UP'));\n",
+					"eligibility": "// Royal Decree B.E. 2569 s.4: savings and contributions are collected from 1 January 2027.\nif (ctx.run.salary_coverage.from < ctx.lookup.collection_from) return false;\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nif (base === 0) return false;\nconst standing = get(ctx.subject.employment, 'statutory_parameters.statutory', {});\nconst ewf = get(get(standing, 'EWF', {}), 'kind', '');\n// Labour Protection Act s.130 para 4: a member by consent, in an undertaking outside the Fund or beside its provident fund.\nif (ewf === 'VOLUNTARY') return true;\nif (ewf === 'EXEMPT') return false;\n// s.130 paras 1-2: the Fund covers an undertaking of ten or more employees, unless all of them are in its provident\n// fund or it provides the prescribed welfare. The company records which (ewf_exempt); until it does, nothing is charged.\nconst exempt = get(ctx.subject.employer, 'statutory_parameters.ewf_exempt', null);\nif (exempt === null && ewf === 'MEMBER')\n  throw 'Record whether the Employee Welfare Fund covers the company (ewf_exempt): ' + get(ctx.subject, 'employee.name', 'an employee') + ' is recorded as a member.';\nif (exempt !== false) return false;\n// Every employee of a covered undertaking is a member; one in the employer's provident fund stays outside the Fund.\nreturn get(get(standing, 'PVD', {}), 'kind', '') !== 'MEMBER';\n",
+					"employee_amount": "// Labour Protection Act s.131 para 1; Ministerial Regulation on Employee Welfare Fund rates B.E. 2569 cl.3: the employee's savings, deducted at each wage payment.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nreturn round(wages * ctx.lookup.rate, ctx.lookup.rounding_step, 'HALF_UP');\n",
+					"employer_amount": "// Labour Protection Act s.131 para 1; Ministerial Regulation on Employee Welfare Fund rates B.E. 2569 cl.3: the employer's contribution, equal to the savings.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nreturn Math.max(0, round(wages * ctx.lookup.rate, ctx.lookup.rounding_step, 'HALF_UP'));\n",
 					"balance_window": "YEAR",
-					"description": "Employee Welfare Fund contribution: 0.25% of the month’s ordinary wages each from the employee and the employer, not prorated, from 1 January 2027. Only for employers of ten or more that are not exempt; members of the employer’s provident fund are excluded. HR records the employer exemption and each employee’s standing (Labour Protection Act B.E. 2541 ss.126–131; Royal Decree B.E. 2569)."
+					"description": "Employee Welfare Fund contribution: 0.25% of the month’s ordinary wages each from the employee and the employer, with no wage floor or ceiling, from 1 January 2027. It is charged where the company has recorded that the Fund covers it (ten or more employees, counted over all its branches), for every employee who is not a member of its provident fund, and for an employee recorded as a voluntary member. A company that has recorded nothing is charged nothing; with ten or more employees it gets a task to record whether the Fund covers it (Labour Protection Act B.E. 2541 ss.130–131; Royal Decree B.E. 2569; Ministerial Regulation on rates B.E. 2569)."
+				},
+				"WCF": {
+					"lookup": {
+						"rates": [
+							{
+								"code": "10111",
+								"percent": 0.25
+							},
+							{
+								"code": "10112",
+								"percent": 0.25
+							},
+							{
+								"code": "10120",
+								"percent": 0.2
+							},
+							{
+								"code": "10131",
+								"percent": 0.3
+							},
+							{
+								"code": "10132",
+								"percent": 0.2
+							},
+							{
+								"code": "10133",
+								"percent": 0.2
+							},
+							{
+								"code": "10134",
+								"percent": 0.2
+							},
+							{
+								"code": "10139",
+								"percent": 0.2
+							},
+							{
+								"code": "10211",
+								"percent": 0.2
+							},
+							{
+								"code": "10212",
+								"percent": 0.2
+							},
+							{
+								"code": "10221",
+								"percent": 0.2
+							},
+							{
+								"code": "10222",
+								"percent": 0.2
+							},
+							{
+								"code": "10291",
+								"percent": 0.2
+							},
+							{
+								"code": "10292",
+								"percent": 0.2
+							},
+							{
+								"code": "10293",
+								"percent": 0.25
+							},
+							{
+								"code": "10294",
+								"percent": 0.35
+							},
+							{
+								"code": "10295",
+								"percent": 0.2
+							},
+							{
+								"code": "10299",
+								"percent": 0.2
+							},
+							{
+								"code": "10301",
+								"percent": 0.2
+							},
+							{
+								"code": "10302",
+								"percent": 0.2
+							},
+							{
+								"code": "10303",
+								"percent": 0.2
+							},
+							{
+								"code": "10304",
+								"percent": 0.2
+							},
+							{
+								"code": "10305",
+								"percent": 0.25
+							},
+							{
+								"code": "10306",
+								"percent": 0.2
+							},
+							{
+								"code": "10307",
+								"percent": 0.2
+							},
+							{
+								"code": "10309",
+								"percent": 0.35
+							},
+							{
+								"code": "10411",
+								"percent": 0.2
+							},
+							{
+								"code": "10412",
+								"percent": 0.25
+							},
+							{
+								"code": "10413",
+								"percent": 0.25
+							},
+							{
+								"code": "10414",
+								"percent": 0.3
+							},
+							{
+								"code": "10419",
+								"percent": 0.3
+							},
+							{
+								"code": "10420",
+								"percent": 0.25
+							},
+							{
+								"code": "10491",
+								"percent": 0.35
+							},
+							{
+								"code": "10499",
+								"percent": 0.2
+							},
+							{
+								"code": "10501",
+								"percent": 0.2
+							},
+							{
+								"code": "10502",
+								"percent": 0.2
+							},
+							{
+								"code": "10503",
+								"percent": 0.2
+							},
+							{
+								"code": "10504",
+								"percent": 0.2
+							},
+							{
+								"code": "10505",
+								"percent": 0.25
+							},
+							{
+								"code": "10509",
+								"percent": 0.2
+							},
+							{
+								"code": "10611",
+								"percent": 0.4
+							},
+							{
+								"code": "10612",
+								"percent": 0.25
+							},
+							{
+								"code": "10613",
+								"percent": 0.5
+							},
+							{
+								"code": "10614",
+								"percent": 0.4
+							},
+							{
+								"code": "10615",
+								"percent": 0.45
+							},
+							{
+								"code": "10616",
+								"percent": 0.2
+							},
+							{
+								"code": "10617",
+								"percent": 0.35
+							},
+							{
+								"code": "10619",
+								"percent": 0.2
+							},
+							{
+								"code": "10621",
+								"percent": 0.55
+							},
+							{
+								"code": "10622",
+								"percent": 0.35
+							},
+							{
+								"code": "10623",
+								"percent": 0.25
+							},
+							{
+								"code": "10629",
+								"percent": 0.2
+							},
+							{
+								"code": "10711",
+								"percent": 0.2
+							},
+							{
+								"code": "10712",
+								"percent": 0.2
+							},
+							{
+								"code": "10713",
+								"percent": 0.25
+							},
+							{
+								"code": "10721",
+								"percent": 0.5
+							},
+							{
+								"code": "10722",
+								"percent": 0.45
+							},
+							{
+								"code": "10723",
+								"percent": 0.2
+							},
+							{
+								"code": "10731",
+								"percent": 0.2
+							},
+							{
+								"code": "10732",
+								"percent": 0.2
+							},
+							{
+								"code": "10733",
+								"percent": 0.2
+							},
+							{
+								"code": "10734",
+								"percent": 0.2
+							},
+							{
+								"code": "10739",
+								"percent": 0.2
+							},
+							{
+								"code": "10741",
+								"percent": 0.2
+							},
+							{
+								"code": "10742",
+								"percent": 0.2
+							},
+							{
+								"code": "10743",
+								"percent": 0.2
+							},
+							{
+								"code": "10749",
+								"percent": 0.2
+							},
+							{
+								"code": "10751",
+								"percent": 0.2
+							},
+							{
+								"code": "10752",
+								"percent": 0.2
+							},
+							{
+								"code": "10761",
+								"percent": 0.2
+							},
+							{
+								"code": "10762",
+								"percent": 0.2
+							},
+							{
+								"code": "10769",
+								"percent": 0.2
+							},
+							{
+								"code": "10771",
+								"percent": 0.35
+							},
+							{
+								"code": "10772",
+								"percent": 0.2
+							},
+							{
+								"code": "10773",
+								"percent": 0.2
+							},
+							{
+								"code": "10774",
+								"percent": 0.2
+							},
+							{
+								"code": "10775",
+								"percent": 0.2
+							},
+							{
+								"code": "10779",
+								"percent": 0.2
+							},
+							{
+								"code": "10791",
+								"percent": 0.25
+							},
+							{
+								"code": "10792",
+								"percent": 0.2
+							},
+							{
+								"code": "10793",
+								"percent": 0.2
+							},
+							{
+								"code": "10794",
+								"percent": 0.2
+							},
+							{
+								"code": "10795",
+								"percent": 0.45
+							},
+							{
+								"code": "10796",
+								"percent": 0.2
+							},
+							{
+								"code": "10799",
+								"percent": 0.2
+							},
+							{
+								"code": "10801",
+								"percent": 0.5
+							},
+							{
+								"code": "10802",
+								"percent": 0.2
+							},
+							{
+								"code": "11011",
+								"percent": 0.2
+							},
+							{
+								"code": "11012",
+								"percent": 0.2
+							},
+							{
+								"code": "11021",
+								"percent": 0.25
+							},
+							{
+								"code": "11022",
+								"percent": 0.2
+							},
+							{
+								"code": "11029",
+								"percent": 0.2
+							},
+							{
+								"code": "11030",
+								"percent": 0.2
+							},
+							{
+								"code": "11041",
+								"percent": 0.25
+							},
+							{
+								"code": "11042",
+								"percent": 0.45
+							},
+							{
+								"code": "11043",
+								"percent": 0.2
+							},
+							{
+								"code": "11044",
+								"percent": 0.2
+							},
+							{
+								"code": "11049",
+								"percent": 0.2
+							},
+							{
+								"code": "12001",
+								"percent": 0.2
+							},
+							{
+								"code": "12002",
+								"percent": 0.2
+							},
+							{
+								"code": "12009",
+								"percent": 0.3
+							},
+							{
+								"code": "13111",
+								"percent": 0.2
+							},
+							{
+								"code": "13112",
+								"percent": 0.4
+							},
+							{
+								"code": "13113",
+								"percent": 0.3
+							},
+							{
+								"code": "13121",
+								"percent": 0.2
+							},
+							{
+								"code": "13122",
+								"percent": 0.3
+							},
+							{
+								"code": "13129",
+								"percent": 0.35
+							},
+							{
+								"code": "13131",
+								"percent": 0.35
+							},
+							{
+								"code": "13132",
+								"percent": 0.2
+							},
+							{
+								"code": "13139",
+								"percent": 0.25
+							},
+							{
+								"code": "13910",
+								"percent": 0.2
+							},
+							{
+								"code": "13921",
+								"percent": 0.2
+							},
+							{
+								"code": "13922",
+								"percent": 0.2
+							},
+							{
+								"code": "13929",
+								"percent": 0.2
+							},
+							{
+								"code": "13930",
+								"percent": 0.2
+							},
+							{
+								"code": "13940",
+								"percent": 0.2
+							},
+							{
+								"code": "13991",
+								"percent": 0.25
+							},
+							{
+								"code": "13992",
+								"percent": 0.2
+							},
+							{
+								"code": "13999",
+								"percent": 0.2
+							},
+							{
+								"code": "14111",
+								"percent": 0.2
+							},
+							{
+								"code": "14112",
+								"percent": 0.2
+							},
+							{
+								"code": "14113",
+								"percent": 0.2
+							},
+							{
+								"code": "14114",
+								"percent": 0.2
+							},
+							{
+								"code": "14115",
+								"percent": 0.2
+							},
+							{
+								"code": "14116",
+								"percent": 0.2
+							},
+							{
+								"code": "14120",
+								"percent": 0.2
+							},
+							{
+								"code": "14131",
+								"percent": 0.2
+							},
+							{
+								"code": "14139",
+								"percent": 0.2
+							},
+							{
+								"code": "14200",
+								"percent": 0.2
+							},
+							{
+								"code": "14301",
+								"percent": 0.2
+							},
+							{
+								"code": "14302",
+								"percent": 0.2
+							},
+							{
+								"code": "15110",
+								"percent": 0.2
+							},
+							{
+								"code": "15121",
+								"percent": 0.2
+							},
+							{
+								"code": "15122",
+								"percent": 0.3
+							},
+							{
+								"code": "15129",
+								"percent": 0.2
+							},
+							{
+								"code": "15201",
+								"percent": 0.2
+							},
+							{
+								"code": "15202",
+								"percent": 0.35
+							},
+							{
+								"code": "15203",
+								"percent": 0.5
+							},
+							{
+								"code": "15204",
+								"percent": 0.2
+							},
+							{
+								"code": "15209",
+								"percent": 0.25
+							},
+							{
+								"code": "16101",
+								"percent": 0.65
+							},
+							{
+								"code": "16102",
+								"percent": 0.45
+							},
+							{
+								"code": "16210",
+								"percent": 0.4
+							},
+							{
+								"code": "16220",
+								"percent": 0.75
+							},
+							{
+								"code": "16230",
+								"percent": 0.55
+							},
+							{
+								"code": "16291",
+								"percent": 0.4
+							},
+							{
+								"code": "16292",
+								"percent": 0.2
+							},
+							{
+								"code": "16299",
+								"percent": 0.65
+							},
+							{
+								"code": "17011",
+								"percent": 0.35
+							},
+							{
+								"code": "17012",
+								"percent": 0.45
+							},
+							{
+								"code": "17020",
+								"percent": 0.35
+							},
+							{
+								"code": "17091",
+								"percent": 0.2
+							},
+							{
+								"code": "17092",
+								"percent": 0.3
+							},
+							{
+								"code": "17099",
+								"percent": 0.4
+							},
+							{
+								"code": "18111",
+								"percent": 0.2
+							},
+							{
+								"code": "18112",
+								"percent": 0.2
+							},
+							{
+								"code": "18119",
+								"percent": 0.2
+							},
+							{
+								"code": "18121",
+								"percent": 0.2
+							},
+							{
+								"code": "18122",
+								"percent": 0.25
+							},
+							{
+								"code": "18200",
+								"percent": 0.2
+							},
+							{
+								"code": "19100",
+								"percent": 0.6
+							},
+							{
+								"code": "19201",
+								"percent": 0.2
+							},
+							{
+								"code": "19202",
+								"percent": 0.25
+							},
+							{
+								"code": "19209",
+								"percent": 0.2
+							},
+							{
+								"code": "20111",
+								"percent": 0.25
+							},
+							{
+								"code": "20112",
+								"percent": 0.2
+							},
+							{
+								"code": "20113",
+								"percent": 0.45
+							},
+							{
+								"code": "20114",
+								"percent": 0.25
+							},
+							{
+								"code": "20115",
+								"percent": 0.5
+							},
+							{
+								"code": "20121",
+								"percent": 0.2
+							},
+							{
+								"code": "20122",
+								"percent": 0.25
+							},
+							{
+								"code": "20131",
+								"percent": 0.2
+							},
+							{
+								"code": "20132",
+								"percent": 0.2
+							},
+							{
+								"code": "20210",
+								"percent": 0.2
+							},
+							{
+								"code": "20221",
+								"percent": 0.2
+							},
+							{
+								"code": "20222",
+								"percent": 0.2
+							},
+							{
+								"code": "20231",
+								"percent": 0.2
+							},
+							{
+								"code": "20232",
+								"percent": 0.2
+							},
+							{
+								"code": "20291",
+								"percent": 0.25
+							},
+							{
+								"code": "20292",
+								"percent": 0.2
+							},
+							{
+								"code": "20293",
+								"percent": 0.2
+							},
+							{
+								"code": "20294",
+								"percent": 0.25
+							},
+							{
+								"code": "20299",
+								"percent": 0.2
+							},
+							{
+								"code": "20300",
+								"percent": 0.3
+							},
+							{
+								"code": "21001",
+								"percent": 0.2
+							},
+							{
+								"code": "21002",
+								"percent": 0.2
+							},
+							{
+								"code": "22111",
+								"percent": 0.2
+							},
+							{
+								"code": "22112",
+								"percent": 0.5
+							},
+							{
+								"code": "22191",
+								"percent": 0.3
+							},
+							{
+								"code": "22192",
+								"percent": 0.25
+							},
+							{
+								"code": "22193",
+								"percent": 0.2
+							},
+							{
+								"code": "22199",
+								"percent": 0.2
+							},
+							{
+								"code": "22210",
+								"percent": 0.3
+							},
+							{
+								"code": "22220",
+								"percent": 0.25
+							},
+							{
+								"code": "22230",
+								"percent": 0.2
+							},
+							{
+								"code": "22291",
+								"percent": 0.25
+							},
+							{
+								"code": "22292",
+								"percent": 0.2
+							},
+							{
+								"code": "22299",
+								"percent": 0.2
+							},
+							{
+								"code": "23101",
+								"percent": 0.25
+							},
+							{
+								"code": "23102",
+								"percent": 0.3
+							},
+							{
+								"code": "23103",
+								"percent": 0.25
+							},
+							{
+								"code": "23109",
+								"percent": 0.2
+							},
+							{
+								"code": "23910",
+								"percent": 0.4
+							},
+							{
+								"code": "23921",
+								"percent": 0.45
+							},
+							{
+								"code": "23922",
+								"percent": 0.2
+							},
+							{
+								"code": "23923",
+								"percent": 0.2
+							},
+							{
+								"code": "23929",
+								"percent": 0.25
+							},
+							{
+								"code": "23931",
+								"percent": 0.2
+							},
+							{
+								"code": "23932",
+								"percent": 0.2
+							},
+							{
+								"code": "23933",
+								"percent": 0.2
+							},
+							{
+								"code": "23939",
+								"percent": 0.45
+							},
+							{
+								"code": "23941",
+								"percent": 0.2
+							},
+							{
+								"code": "23942",
+								"percent": 0.25
+							},
+							{
+								"code": "23951",
+								"percent": 0.5
+							},
+							{
+								"code": "23952",
+								"percent": 0.35
+							},
+							{
+								"code": "23953",
+								"percent": 0.5
+							},
+							{
+								"code": "23954",
+								"percent": 0.5
+							},
+							{
+								"code": "23959",
+								"percent": 0.25
+							},
+							{
+								"code": "23961",
+								"percent": 0.6
+							},
+							{
+								"code": "23969",
+								"percent": 0.25
+							},
+							{
+								"code": "23991",
+								"percent": 0.25
+							},
+							{
+								"code": "23992",
+								"percent": 0.2
+							},
+							{
+								"code": "23999",
+								"percent": 0.95
+							},
+							{
+								"code": "24101",
+								"percent": 0.35
+							},
+							{
+								"code": "24102",
+								"percent": 0.3
+							},
+							{
+								"code": "24103",
+								"percent": 0.5
+							},
+							{
+								"code": "24109",
+								"percent": 0.45
+							},
+							{
+								"code": "24201",
+								"percent": 0.25
+							},
+							{
+								"code": "24202",
+								"percent": 0.4
+							},
+							{
+								"code": "24203",
+								"percent": 0.35
+							},
+							{
+								"code": "24204",
+								"percent": 0.25
+							},
+							{
+								"code": "24209",
+								"percent": 0.4
+							},
+							{
+								"code": "24311",
+								"percent": 0.45
+							},
+							{
+								"code": "24312",
+								"percent": 0.5
+							},
+							{
+								"code": "24320",
+								"percent": 0.3
+							},
+							{
+								"code": "25111",
+								"percent": 0.4
+							},
+							{
+								"code": "25112",
+								"percent": 0.3
+							},
+							{
+								"code": "25113",
+								"percent": 0.3
+							},
+							{
+								"code": "25119",
+								"percent": 0.4
+							},
+							{
+								"code": "25121",
+								"percent": 0.3
+							},
+							{
+								"code": "25122",
+								"percent": 0.7
+							},
+							{
+								"code": "25129",
+								"percent": 0.3
+							},
+							{
+								"code": "25130",
+								"percent": 0.4
+							},
+							{
+								"code": "25201",
+								"percent": 0.5
+							},
+							{
+								"code": "25209",
+								"percent": 0.2
+							},
+							{
+								"code": "25910",
+								"percent": 0.55
+							},
+							{
+								"code": "25921",
+								"percent": 0.25
+							},
+							{
+								"code": "25922",
+								"percent": 0.45
+							},
+							{
+								"code": "25931",
+								"percent": 0.4
+							},
+							{
+								"code": "25932",
+								"percent": 0.45
+							},
+							{
+								"code": "25939",
+								"percent": 0.3
+							},
+							{
+								"code": "25941",
+								"percent": 0.5
+							},
+							{
+								"code": "25949",
+								"percent": 0.45
+							},
+							{
+								"code": "25951",
+								"percent": 0.35
+							},
+							{
+								"code": "25952",
+								"percent": 0.35
+							},
+							{
+								"code": "25991",
+								"percent": 0.45
+							},
+							{
+								"code": "25992",
+								"percent": 0.4
+							},
+							{
+								"code": "25993",
+								"percent": 0.45
+							},
+							{
+								"code": "25999",
+								"percent": 0.4
+							},
+							{
+								"code": "26101",
+								"percent": 0.2
+							},
+							{
+								"code": "26102",
+								"percent": 0.2
+							},
+							{
+								"code": "26103",
+								"percent": 0.2
+							},
+							{
+								"code": "26104",
+								"percent": 0.2
+							},
+							{
+								"code": "26109",
+								"percent": 0.2
+							},
+							{
+								"code": "26201",
+								"percent": 0.2
+							},
+							{
+								"code": "26202",
+								"percent": 0.2
+							},
+							{
+								"code": "26203",
+								"percent": 0.2
+							},
+							{
+								"code": "26209",
+								"percent": 0.2
+							},
+							{
+								"code": "26301",
+								"percent": 0.2
+							},
+							{
+								"code": "26302",
+								"percent": 0.2
+							},
+							{
+								"code": "26303",
+								"percent": 0.2
+							},
+							{
+								"code": "26309",
+								"percent": 0.2
+							},
+							{
+								"code": "26401",
+								"percent": 0.2
+							},
+							{
+								"code": "26402",
+								"percent": 0.2
+							},
+							{
+								"code": "26403",
+								"percent": 0.2
+							},
+							{
+								"code": "26409",
+								"percent": 0.2
+							},
+							{
+								"code": "26511",
+								"percent": 0.3
+							},
+							{
+								"code": "26512",
+								"percent": 0.2
+							},
+							{
+								"code": "26521",
+								"percent": 0.2
+							},
+							{
+								"code": "26529",
+								"percent": 0.2
+							},
+							{
+								"code": "26600",
+								"percent": 0.2
+							},
+							{
+								"code": "26701",
+								"percent": 0.2
+							},
+							{
+								"code": "26702",
+								"percent": 0.2
+							},
+							{
+								"code": "26703",
+								"percent": 0.2
+							},
+							{
+								"code": "26800",
+								"percent": 0.2
+							},
+							{
+								"code": "27101",
+								"percent": 0.2
+							},
+							{
+								"code": "27102",
+								"percent": 0.3
+							},
+							{
+								"code": "27103",
+								"percent": 0.2
+							},
+							{
+								"code": "27200",
+								"percent": 0.25
+							},
+							{
+								"code": "27310",
+								"percent": 0.2
+							},
+							{
+								"code": "27320",
+								"percent": 0.25
+							},
+							{
+								"code": "27330",
+								"percent": 0.2
+							},
+							{
+								"code": "27401",
+								"percent": 0.2
+							},
+							{
+								"code": "27409",
+								"percent": 0.2
+							},
+							{
+								"code": "27501",
+								"percent": 0.2
+							},
+							{
+								"code": "27502",
+								"percent": 0.25
+							},
+							{
+								"code": "27503",
+								"percent": 0.35
+							},
+							{
+								"code": "27901",
+								"percent": 0.2
+							},
+							{
+								"code": "27902",
+								"percent": 0.2
+							},
+							{
+								"code": "27909",
+								"percent": 0.2
+							},
+							{
+								"code": "28110",
+								"percent": 0.2
+							},
+							{
+								"code": "28120",
+								"percent": 0.2
+							},
+							{
+								"code": "28131",
+								"percent": 0.3
+							},
+							{
+								"code": "28132",
+								"percent": 0.35
+							},
+							{
+								"code": "28140",
+								"percent": 0.35
+							},
+							{
+								"code": "28150",
+								"percent": 0.55
+							},
+							{
+								"code": "28160",
+								"percent": 0.25
+							},
+							{
+								"code": "28170",
+								"percent": 0.2
+							},
+							{
+								"code": "28180",
+								"percent": 0.25
+							},
+							{
+								"code": "28191",
+								"percent": 0.2
+							},
+							{
+								"code": "28199",
+								"percent": 0.2
+							},
+							{
+								"code": "28211",
+								"percent": 0.3
+							},
+							{
+								"code": "28219",
+								"percent": 0.45
+							},
+							{
+								"code": "28221",
+								"percent": 0.2
+							},
+							{
+								"code": "28229",
+								"percent": 0.25
+							},
+							{
+								"code": "28230",
+								"percent": 0.35
+							},
+							{
+								"code": "28240",
+								"percent": 0.2
+							},
+							{
+								"code": "28250",
+								"percent": 0.3
+							},
+							{
+								"code": "28261",
+								"percent": 0.45
+							},
+							{
+								"code": "28269",
+								"percent": 0.2
+							},
+							{
+								"code": "28291",
+								"percent": 0.2
+							},
+							{
+								"code": "28292",
+								"percent": 0.3
+							},
+							{
+								"code": "28299",
+								"percent": 0.3
+							},
+							{
+								"code": "29101",
+								"percent": 0.25
+							},
+							{
+								"code": "29102",
+								"percent": 0.2
+							},
+							{
+								"code": "29103",
+								"percent": 0.2
+							},
+							{
+								"code": "29104",
+								"percent": 0.2
+							},
+							{
+								"code": "29109",
+								"percent": 0.2
+							},
+							{
+								"code": "29201",
+								"percent": 0.25
+							},
+							{
+								"code": "29202",
+								"percent": 0.3
+							},
+							{
+								"code": "29203",
+								"percent": 0.25
+							},
+							{
+								"code": "29301",
+								"percent": 0.25
+							},
+							{
+								"code": "29302",
+								"percent": 0.2
+							},
+							{
+								"code": "29309",
+								"percent": 0.25
+							},
+							{
+								"code": "30110",
+								"percent": 0.6
+							},
+							{
+								"code": "30120",
+								"percent": 0.2
+							},
+							{
+								"code": "30200",
+								"percent": 0.2
+							},
+							{
+								"code": "30300",
+								"percent": 0.2
+							},
+							{
+								"code": "30400",
+								"percent": 0.6
+							},
+							{
+								"code": "30911",
+								"percent": 0.2
+							},
+							{
+								"code": "30912",
+								"percent": 0.3
+							},
+							{
+								"code": "30921",
+								"percent": 0.35
+							},
+							{
+								"code": "30922",
+								"percent": 0.2
+							},
+							{
+								"code": "30990",
+								"percent": 0.5
+							},
+							{
+								"code": "31001",
+								"percent": 0.35
+							},
+							{
+								"code": "31002",
+								"percent": 0.45
+							},
+							{
+								"code": "31003",
+								"percent": 0.25
+							},
+							{
+								"code": "31009",
+								"percent": 0.45
+							},
+							{
+								"code": "32111",
+								"percent": 0.2
+							},
+							{
+								"code": "32112",
+								"percent": 0.2
+							},
+							{
+								"code": "32113",
+								"percent": 0.2
+							},
+							{
+								"code": "32120",
+								"percent": 0.2
+							},
+							{
+								"code": "32201",
+								"percent": 0.7
+							},
+							{
+								"code": "32209",
+								"percent": 0.2
+							},
+							{
+								"code": "32301",
+								"percent": 0.2
+							},
+							{
+								"code": "32302",
+								"percent": 0.2
+							},
+							{
+								"code": "32303",
+								"percent": 0.2
+							},
+							{
+								"code": "32309",
+								"percent": 0.2
+							},
+							{
+								"code": "32401",
+								"percent": 0.5
+							},
+							{
+								"code": "32402",
+								"percent": 0.2
+							},
+							{
+								"code": "32409",
+								"percent": 0.2
+							},
+							{
+								"code": "32501",
+								"percent": 0.2
+							},
+							{
+								"code": "32502",
+								"percent": 0.2
+							},
+							{
+								"code": "32901",
+								"percent": 0.25
+							},
+							{
+								"code": "32902",
+								"percent": 0.2
+							},
+							{
+								"code": "32903",
+								"percent": 0.2
+							},
+							{
+								"code": "32904",
+								"percent": 0.2
+							},
+							{
+								"code": "32909",
+								"percent": 0.2
+							},
+							{
+								"code": "33110",
+								"percent": 0.45
+							},
+							{
+								"code": "33121",
+								"percent": 0.25
+							},
+							{
+								"code": "33122",
+								"percent": 0.2
+							},
+							{
+								"code": "33131",
+								"percent": 0.2
+							},
+							{
+								"code": "33132",
+								"percent": 0.2
+							},
+							{
+								"code": "33133",
+								"percent": 0.2
+							},
+							{
+								"code": "33141",
+								"percent": 0.35
+							},
+							{
+								"code": "33142",
+								"percent": 0.2
+							},
+							{
+								"code": "33149",
+								"percent": 0.2
+							},
+							{
+								"code": "33151",
+								"percent": 0.5
+							},
+							{
+								"code": "33152",
+								"percent": 0.2
+							},
+							{
+								"code": "33159",
+								"percent": 0.5
+							},
+							{
+								"code": "33190",
+								"percent": 0.2
+							},
+							{
+								"code": "33200",
+								"percent": 0.2
+							},
+							{
+								"code": "35101",
+								"percent": 0.25
+							},
+							{
+								"code": "35102",
+								"percent": 1
+							},
+							{
+								"code": "35201",
+								"percent": 0.25
+							},
+							{
+								"code": "35202",
+								"percent": 0.45
+							},
+							{
+								"code": "35301",
+								"percent": 0.4
+							},
+							{
+								"code": "35302",
+								"percent": 0.2
+							},
+							{
+								"code": "36001",
+								"percent": 1
+							},
+							{
+								"code": "36002",
+								"percent": 0.25
+							},
+							{
+								"code": "36003",
+								"percent": 0.2
+							},
+							{
+								"code": "36009",
+								"percent": 0.3
+							},
+							{
+								"code": "37000",
+								"percent": 0.2
+							},
+							{
+								"code": "38110",
+								"percent": 0.35
+							},
+							{
+								"code": "38120",
+								"percent": 0.2
+							},
+							{
+								"code": "38211",
+								"percent": 0.35
+							},
+							{
+								"code": "38212",
+								"percent": 0.2
+							},
+							{
+								"code": "38213",
+								"percent": 0.35
+							},
+							{
+								"code": "38219",
+								"percent": 0.2
+							},
+							{
+								"code": "38221",
+								"percent": 1
+							},
+							{
+								"code": "38222",
+								"percent": 0.25
+							},
+							{
+								"code": "38300",
+								"percent": 0.7
+							},
+							{
+								"code": "39000",
+								"percent": 0.2
+							},
+							{
+								"code": "41001",
+								"percent": 0.35
+							},
+							{
+								"code": "41002",
+								"percent": 0.3
+							},
+							{
+								"code": "42101",
+								"percent": 0.7
+							},
+							{
+								"code": "42102",
+								"percent": 0.35
+							},
+							{
+								"code": "42201",
+								"percent": 0.2
+							},
+							{
+								"code": "42202",
+								"percent": 0.45
+							},
+							{
+								"code": "42901",
+								"percent": 0.4
+							},
+							{
+								"code": "42909",
+								"percent": 0.3
+							},
+							{
+								"code": "43110",
+								"percent": 0.6
+							},
+							{
+								"code": "43120",
+								"percent": 0.55
+							},
+							{
+								"code": "43210",
+								"percent": 0.25
+							},
+							{
+								"code": "43221",
+								"percent": 0.3
+							},
+							{
+								"code": "43222",
+								"percent": 0.2
+							},
+							{
+								"code": "43223",
+								"percent": 0.3
+							},
+							{
+								"code": "43291",
+								"percent": 0.2
+							},
+							{
+								"code": "43299",
+								"percent": 0.35
+							},
+							{
+								"code": "43301",
+								"percent": 0.25
+							},
+							{
+								"code": "43302",
+								"percent": 0.25
+							},
+							{
+								"code": "43303",
+								"percent": 0.4
+							},
+							{
+								"code": "43309",
+								"percent": 0.2
+							},
+							{
+								"code": "43901",
+								"percent": 0.8
+							},
+							{
+								"code": "43909",
+								"percent": 0.45
+							},
+							{
+								"code": "45101",
+								"percent": 0.2
+							},
+							{
+								"code": "45102",
+								"percent": 0.2
+							},
+							{
+								"code": "45103",
+								"percent": 0.2
+							},
+							{
+								"code": "45104",
+								"percent": 0.4
+							},
+							{
+								"code": "45201",
+								"percent": 0.2
+							},
+							{
+								"code": "45202",
+								"percent": 0.2
+							},
+							{
+								"code": "45203",
+								"percent": 0.2
+							},
+							{
+								"code": "45301",
+								"percent": 0.2
+							},
+							{
+								"code": "45302",
+								"percent": 0.2
+							},
+							{
+								"code": "45303",
+								"percent": 0.25
+							},
+							{
+								"code": "45401",
+								"percent": 0.2
+							},
+							{
+								"code": "45402",
+								"percent": 0.2
+							},
+							{
+								"code": "45403",
+								"percent": 0.2
+							},
+							{
+								"code": "45404",
+								"percent": 0.2
+							},
+							{
+								"code": "45405",
+								"percent": 0.2
+							},
+							{
+								"code": "46101",
+								"percent": 0.2
+							},
+							{
+								"code": "46102",
+								"percent": 0.2
+							},
+							{
+								"code": "46103",
+								"percent": 0.2
+							},
+							{
+								"code": "46104",
+								"percent": 0.2
+							},
+							{
+								"code": "46105",
+								"percent": 0.2
+							},
+							{
+								"code": "46106",
+								"percent": 0.2
+							},
+							{
+								"code": "46107",
+								"percent": 0.2
+							},
+							{
+								"code": "46108",
+								"percent": 0.2
+							},
+							{
+								"code": "46109",
+								"percent": 0.2
+							},
+							{
+								"code": "46201",
+								"percent": 0.2
+							},
+							{
+								"code": "46202",
+								"percent": 0.35
+							},
+							{
+								"code": "46203",
+								"percent": 0.2
+							},
+							{
+								"code": "46204",
+								"percent": 0.2
+							},
+							{
+								"code": "46205",
+								"percent": 0.2
+							},
+							{
+								"code": "46206",
+								"percent": 0.2
+							},
+							{
+								"code": "46209",
+								"percent": 0.25
+							},
+							{
+								"code": "46311",
+								"percent": 0.2
+							},
+							{
+								"code": "46312",
+								"percent": 0.2
+							},
+							{
+								"code": "46313",
+								"percent": 0.2
+							},
+							{
+								"code": "46314",
+								"percent": 0.2
+							},
+							{
+								"code": "46315",
+								"percent": 0.2
+							},
+							{
+								"code": "46316",
+								"percent": 0.2
+							},
+							{
+								"code": "46317",
+								"percent": 0.25
+							},
+							{
+								"code": "46318",
+								"percent": 0.2
+							},
+							{
+								"code": "46319",
+								"percent": 0.2
+							},
+							{
+								"code": "46321",
+								"percent": 0.2
+							},
+							{
+								"code": "46322",
+								"percent": 0.2
+							},
+							{
+								"code": "46323",
+								"percent": 0.2
+							},
+							{
+								"code": "46411",
+								"percent": 0.2
+							},
+							{
+								"code": "46412",
+								"percent": 0.2
+							},
+							{
+								"code": "46413",
+								"percent": 0.2
+							},
+							{
+								"code": "46414",
+								"percent": 0.2
+							},
+							{
+								"code": "46415",
+								"percent": 0.2
+							},
+							{
+								"code": "46421",
+								"percent": 0.2
+							},
+							{
+								"code": "46422",
+								"percent": 0.2
+							},
+							{
+								"code": "46431",
+								"percent": 0.2
+							},
+							{
+								"code": "46432",
+								"percent": 0.2
+							},
+							{
+								"code": "46433",
+								"percent": 0.2
+							},
+							{
+								"code": "46434",
+								"percent": 0.2
+							},
+							{
+								"code": "46439",
+								"percent": 0.2
+							},
+							{
+								"code": "46441",
+								"percent": 0.2
+							},
+							{
+								"code": "46442",
+								"percent": 0.2
+							},
+							{
+								"code": "46443",
+								"percent": 0.2
+							},
+							{
+								"code": "46491",
+								"percent": 0.2
+							},
+							{
+								"code": "46492",
+								"percent": 0.2
+							},
+							{
+								"code": "46493",
+								"percent": 0.2
+							},
+							{
+								"code": "46494",
+								"percent": 0.2
+							},
+							{
+								"code": "46495",
+								"percent": 0.2
+							},
+							{
+								"code": "46499",
+								"percent": 0.2
+							},
+							{
+								"code": "46510",
+								"percent": 0.2
+							},
+							{
+								"code": "46521",
+								"percent": 0.2
+							},
+							{
+								"code": "46522",
+								"percent": 0.2
+							},
+							{
+								"code": "46530",
+								"percent": 0.2
+							},
+							{
+								"code": "46591",
+								"percent": 0.3
+							},
+							{
+								"code": "46592",
+								"percent": 0.25
+							},
+							{
+								"code": "46593",
+								"percent": 0.2
+							},
+							{
+								"code": "46594",
+								"percent": 0.2
+							},
+							{
+								"code": "46599",
+								"percent": 0.2
+							},
+							{
+								"code": "46611",
+								"percent": 0.5
+							},
+							{
+								"code": "46612",
+								"percent": 0.2
+							},
+							{
+								"code": "46613",
+								"percent": 0.3
+							},
+							{
+								"code": "46614",
+								"percent": 0.2
+							},
+							{
+								"code": "46621",
+								"percent": 0.2
+							},
+							{
+								"code": "46622",
+								"percent": 0.45
+							},
+							{
+								"code": "46631",
+								"percent": 0.25
+							},
+							{
+								"code": "46632",
+								"percent": 0.25
+							},
+							{
+								"code": "46633",
+								"percent": 0.2
+							},
+							{
+								"code": "46634",
+								"percent": 0.2
+							},
+							{
+								"code": "46639",
+								"percent": 0.2
+							},
+							{
+								"code": "46691",
+								"percent": 0.2
+							},
+							{
+								"code": "46692",
+								"percent": 0.2
+							},
+							{
+								"code": "46693",
+								"percent": 0.2
+							},
+							{
+								"code": "46694",
+								"percent": 0.2
+							},
+							{
+								"code": "46695",
+								"percent": 0.55
+							},
+							{
+								"code": "46699",
+								"percent": 0.2
+							},
+							{
+								"code": "46900",
+								"percent": 0.2
+							},
+							{
+								"code": "47111",
+								"percent": 0.2
+							},
+							{
+								"code": "47112",
+								"percent": 0.2
+							},
+							{
+								"code": "47113",
+								"percent": 0.2
+							},
+							{
+								"code": "47114",
+								"percent": 0.2
+							},
+							{
+								"code": "47190",
+								"percent": 0.2
+							},
+							{
+								"code": "47211",
+								"percent": 0.2
+							},
+							{
+								"code": "47212",
+								"percent": 0.2
+							},
+							{
+								"code": "47213",
+								"percent": 0.2
+							},
+							{
+								"code": "47214",
+								"percent": 0.2
+							},
+							{
+								"code": "47215",
+								"percent": 0.2
+							},
+							{
+								"code": "47219",
+								"percent": 0.2
+							},
+							{
+								"code": "47221",
+								"percent": 0.2
+							},
+							{
+								"code": "47222",
+								"percent": 0.2
+							},
+							{
+								"code": "47230",
+								"percent": 0.2
+							},
+							{
+								"code": "47300",
+								"percent": 0.2
+							},
+							{
+								"code": "47411",
+								"percent": 0.2
+							},
+							{
+								"code": "47412",
+								"percent": 0.2
+							},
+							{
+								"code": "47413",
+								"percent": 0.2
+							},
+							{
+								"code": "47420",
+								"percent": 0.2
+							},
+							{
+								"code": "47511",
+								"percent": 0.2
+							},
+							{
+								"code": "47512",
+								"percent": 0.2
+							},
+							{
+								"code": "47513",
+								"percent": 0.2
+							},
+							{
+								"code": "47521",
+								"percent": 0.25
+							},
+							{
+								"code": "47522",
+								"percent": 0.2
+							},
+							{
+								"code": "47523",
+								"percent": 0.2
+							},
+							{
+								"code": "47524",
+								"percent": 0.25
+							},
+							{
+								"code": "47525",
+								"percent": 0.2
+							},
+							{
+								"code": "47530",
+								"percent": 0.25
+							},
+							{
+								"code": "47591",
+								"percent": 0.2
+							},
+							{
+								"code": "47592",
+								"percent": 0.2
+							},
+							{
+								"code": "47593",
+								"percent": 0.2
+							},
+							{
+								"code": "47594",
+								"percent": 0.2
+							},
+							{
+								"code": "47595",
+								"percent": 0.2
+							},
+							{
+								"code": "47599",
+								"percent": 0.2
+							},
+							{
+								"code": "47611",
+								"percent": 0.2
+							},
+							{
+								"code": "47612",
+								"percent": 0.2
+							},
+							{
+								"code": "47620",
+								"percent": 0.2
+							},
+							{
+								"code": "47630",
+								"percent": 0.2
+							},
+							{
+								"code": "47640",
+								"percent": 0.2
+							},
+							{
+								"code": "47691",
+								"percent": 0.2
+							},
+							{
+								"code": "47699",
+								"percent": 0.2
+							},
+							{
+								"code": "47711",
+								"percent": 0.2
+							},
+							{
+								"code": "47712",
+								"percent": 0.2
+							},
+							{
+								"code": "47713",
+								"percent": 0.2
+							},
+							{
+								"code": "47721",
+								"percent": 0.2
+							},
+							{
+								"code": "47722",
+								"percent": 0.2
+							},
+							{
+								"code": "47723",
+								"percent": 0.2
+							},
+							{
+								"code": "47731",
+								"percent": 0.2
+							},
+							{
+								"code": "47732",
+								"percent": 0.2
+							},
+							{
+								"code": "47733",
+								"percent": 0.2
+							},
+							{
+								"code": "47734",
+								"percent": 0.2
+							},
+							{
+								"code": "47735",
+								"percent": 0.35
+							},
+							{
+								"code": "47739",
+								"percent": 0.2
+							},
+							{
+								"code": "47741",
+								"percent": 0.2
+							},
+							{
+								"code": "47742",
+								"percent": 0.2
+							},
+							{
+								"code": "47743",
+								"percent": 0.2
+							},
+							{
+								"code": "47744",
+								"percent": 0.2
+							},
+							{
+								"code": "47745",
+								"percent": 0.2
+							},
+							{
+								"code": "47749",
+								"percent": 0.2
+							},
+							{
+								"code": "47811",
+								"percent": 0.2
+							},
+							{
+								"code": "47812",
+								"percent": 0.2
+							},
+							{
+								"code": "47813",
+								"percent": 0.2
+							},
+							{
+								"code": "47821",
+								"percent": 0.2
+							},
+							{
+								"code": "47822",
+								"percent": 0.4
+							},
+							{
+								"code": "47891",
+								"percent": 0.2
+							},
+							{
+								"code": "47892",
+								"percent": 0.2
+							},
+							{
+								"code": "47893",
+								"percent": 0.2
+							},
+							{
+								"code": "47894",
+								"percent": 0.2
+							},
+							{
+								"code": "47895",
+								"percent": 0.2
+							},
+							{
+								"code": "47896",
+								"percent": 0.2
+							},
+							{
+								"code": "47897",
+								"percent": 0.2
+							},
+							{
+								"code": "47899",
+								"percent": 0.2
+							},
+							{
+								"code": "47911",
+								"percent": 0.2
+							},
+							{
+								"code": "47912",
+								"percent": 0.2
+							},
+							{
+								"code": "47991",
+								"percent": 0.2
+							},
+							{
+								"code": "47999",
+								"percent": 0.2
+							},
+							{
+								"code": "49110",
+								"percent": 0.4
+							},
+							{
+								"code": "49120",
+								"percent": 0.2
+							},
+							{
+								"code": "49201",
+								"percent": 0.5
+							},
+							{
+								"code": "49202",
+								"percent": 0.5
+							},
+							{
+								"code": "49203",
+								"percent": 0.35
+							},
+							{
+								"code": "49204",
+								"percent": 0.25
+							},
+							{
+								"code": "49209",
+								"percent": 0.25
+							},
+							{
+								"code": "49310",
+								"percent": 0.2
+							},
+							{
+								"code": "49321",
+								"percent": 0.25
+							},
+							{
+								"code": "49322",
+								"percent": 0.2
+							},
+							{
+								"code": "49329",
+								"percent": 0.25
+							},
+							{
+								"code": "49331",
+								"percent": 0.75
+							},
+							{
+								"code": "49332",
+								"percent": 0.4
+							},
+							{
+								"code": "49333",
+								"percent": 1
+							},
+							{
+								"code": "49334",
+								"percent": 0.5
+							},
+							{
+								"code": "49339",
+								"percent": 0.4
+							},
+							{
+								"code": "49400",
+								"percent": 0.2
+							},
+							{
+								"code": "50111",
+								"percent": 0.3
+							},
+							{
+								"code": "50112",
+								"percent": 0.25
+							},
+							{
+								"code": "50119",
+								"percent": 0.2
+							},
+							{
+								"code": "50121",
+								"percent": 0.3
+							},
+							{
+								"code": "50122",
+								"percent": 0.3
+							},
+							{
+								"code": "50211",
+								"percent": 0.2
+							},
+							{
+								"code": "50212",
+								"percent": 0.4
+							},
+							{
+								"code": "50219",
+								"percent": 0.55
+							},
+							{
+								"code": "50221",
+								"percent": 0.55
+							},
+							{
+								"code": "50222",
+								"percent": 0.2
+							},
+							{
+								"code": "51101",
+								"percent": 0.2
+							},
+							{
+								"code": "51102",
+								"percent": 0.2
+							},
+							{
+								"code": "51201",
+								"percent": 0.2
+							},
+							{
+								"code": "51202",
+								"percent": 0.2
+							},
+							{
+								"code": "52101",
+								"percent": 0.2
+							},
+							{
+								"code": "52102",
+								"percent": 0.2
+							},
+							{
+								"code": "52109",
+								"percent": 0.2
+							},
+							{
+								"code": "52211",
+								"percent": 0.4
+							},
+							{
+								"code": "52212",
+								"percent": 0.2
+							},
+							{
+								"code": "52213",
+								"percent": 0.2
+							},
+							{
+								"code": "52214",
+								"percent": 0.25
+							},
+							{
+								"code": "52219",
+								"percent": 0.2
+							},
+							{
+								"code": "52221",
+								"percent": 0.3
+							},
+							{
+								"code": "52229",
+								"percent": 0.2
+							},
+							{
+								"code": "52231",
+								"percent": 0.2
+							},
+							{
+								"code": "52239",
+								"percent": 0.2
+							},
+							{
+								"code": "52241",
+								"percent": 0.2
+							},
+							{
+								"code": "52242",
+								"percent": 0.2
+							},
+							{
+								"code": "52291",
+								"percent": 0.2
+							},
+							{
+								"code": "52292",
+								"percent": 0.2
+							},
+							{
+								"code": "52293",
+								"percent": 0.2
+							},
+							{
+								"code": "52299",
+								"percent": 0.2
+							},
+							{
+								"code": "53100",
+								"percent": 0.3
+							},
+							{
+								"code": "53200",
+								"percent": 0.25
+							},
+							{
+								"code": "55101",
+								"percent": 0.2
+							},
+							{
+								"code": "55102",
+								"percent": 0.2
+							},
+							{
+								"code": "55103",
+								"percent": 0.2
+							},
+							{
+								"code": "55109",
+								"percent": 0.4
+							},
+							{
+								"code": "55200",
+								"percent": 0.2
+							},
+							{
+								"code": "55901",
+								"percent": 0.2
+							},
+							{
+								"code": "55909",
+								"percent": 0.2
+							},
+							{
+								"code": "56101",
+								"percent": 0.2
+							},
+							{
+								"code": "56102",
+								"percent": 0.2
+							},
+							{
+								"code": "56103",
+								"percent": 0.2
+							},
+							{
+								"code": "56210",
+								"percent": 0.2
+							},
+							{
+								"code": "56291",
+								"percent": 0.2
+							},
+							{
+								"code": "56292",
+								"percent": 0.2
+							},
+							{
+								"code": "56299",
+								"percent": 0.2
+							},
+							{
+								"code": "56301",
+								"percent": 0.2
+							},
+							{
+								"code": "56302",
+								"percent": 0.2
+							},
+							{
+								"code": "56303",
+								"percent": 0.2
+							},
+							{
+								"code": "56304",
+								"percent": 0.2
+							},
+							{
+								"code": "58111",
+								"percent": 0.2
+							},
+							{
+								"code": "58112",
+								"percent": 0.2
+							},
+							{
+								"code": "58113",
+								"percent": 0.2
+							},
+							{
+								"code": "58114",
+								"percent": 0.2
+							},
+							{
+								"code": "58121",
+								"percent": 0.3
+							},
+							{
+								"code": "58122",
+								"percent": 0.3
+							},
+							{
+								"code": "58131",
+								"percent": 0.2
+							},
+							{
+								"code": "58132",
+								"percent": 0.2
+							},
+							{
+								"code": "58133",
+								"percent": 0.2
+							},
+							{
+								"code": "58134",
+								"percent": 0.2
+							},
+							{
+								"code": "58191",
+								"percent": 0.2
+							},
+							{
+								"code": "58192",
+								"percent": 0.2
+							},
+							{
+								"code": "58193",
+								"percent": 0.2
+							},
+							{
+								"code": "58201",
+								"percent": 0.2
+							},
+							{
+								"code": "58202",
+								"percent": 0.2
+							},
+							{
+								"code": "58203",
+								"percent": 0.2
+							},
+							{
+								"code": "59111",
+								"percent": 0.2
+							},
+							{
+								"code": "59112",
+								"percent": 0.2
+							},
+							{
+								"code": "59121",
+								"percent": 0.2
+							},
+							{
+								"code": "59122",
+								"percent": 0.2
+							},
+							{
+								"code": "59129",
+								"percent": 0.2
+							},
+							{
+								"code": "59131",
+								"percent": 0.2
+							},
+							{
+								"code": "59132",
+								"percent": 0.2
+							},
+							{
+								"code": "59140",
+								"percent": 0.2
+							},
+							{
+								"code": "59201",
+								"percent": 0.2
+							},
+							{
+								"code": "59202",
+								"percent": 0.2
+							},
+							{
+								"code": "59203",
+								"percent": 0.2
+							},
+							{
+								"code": "60101",
+								"percent": 0.2
+							},
+							{
+								"code": "60102",
+								"percent": 0.2
+							},
+							{
+								"code": "60201",
+								"percent": 0.2
+							},
+							{
+								"code": "60202",
+								"percent": 0.4
+							},
+							{
+								"code": "60203",
+								"percent": 0.2
+							},
+							{
+								"code": "61101",
+								"percent": 0.2
+							},
+							{
+								"code": "61102",
+								"percent": 0.2
+							},
+							{
+								"code": "61109",
+								"percent": 0.2
+							},
+							{
+								"code": "61201",
+								"percent": 0.2
+							},
+							{
+								"code": "61202",
+								"percent": 0.2
+							},
+							{
+								"code": "61209",
+								"percent": 0.2
+							},
+							{
+								"code": "61301",
+								"percent": 0.2
+							},
+							{
+								"code": "61302",
+								"percent": 0.2
+							},
+							{
+								"code": "61900",
+								"percent": 0.2
+							},
+							{
+								"code": "62011",
+								"percent": 0.2
+							},
+							{
+								"code": "62012",
+								"percent": 0.2
+							},
+							{
+								"code": "62021",
+								"percent": 0.2
+							},
+							{
+								"code": "62022",
+								"percent": 0.2
+							},
+							{
+								"code": "62023",
+								"percent": 0.2
+							},
+							{
+								"code": "62090",
+								"percent": 0.2
+							},
+							{
+								"code": "63111",
+								"percent": 0.2
+							},
+							{
+								"code": "63112",
+								"percent": 0.2
+							},
+							{
+								"code": "63120",
+								"percent": 0.2
+							},
+							{
+								"code": "63911",
+								"percent": 0.2
+							},
+							{
+								"code": "63912",
+								"percent": 0.2
+							},
+							{
+								"code": "63990",
+								"percent": 0.2
+							},
+							{
+								"code": "64110",
+								"percent": 0.2
+							},
+							{
+								"code": "64191",
+								"percent": 0.2
+							},
+							{
+								"code": "64192",
+								"percent": 0.2
+							},
+							{
+								"code": "64193",
+								"percent": 0.2
+							},
+							{
+								"code": "64194",
+								"percent": 0.2
+							},
+							{
+								"code": "64195",
+								"percent": 0.2
+							},
+							{
+								"code": "64201",
+								"percent": 0.2
+							},
+							{
+								"code": "64202",
+								"percent": 0.2
+							},
+							{
+								"code": "64301",
+								"percent": 0.2
+							},
+							{
+								"code": "64302",
+								"percent": 0.2
+							},
+							{
+								"code": "64309",
+								"percent": 0.2
+							},
+							{
+								"code": "64911",
+								"percent": 0.2
+							},
+							{
+								"code": "64912",
+								"percent": 0.2
+							},
+							{
+								"code": "64913",
+								"percent": 0.2
+							},
+							{
+								"code": "64921",
+								"percent": 0.2
+							},
+							{
+								"code": "64922",
+								"percent": 0.2
+							},
+							{
+								"code": "64923",
+								"percent": 0.2
+							},
+							{
+								"code": "64924",
+								"percent": 0.2
+							},
+							{
+								"code": "64925",
+								"percent": 0.2
+							},
+							{
+								"code": "64929",
+								"percent": 0.2
+							},
+							{
+								"code": "64991",
+								"percent": 0.2
+							},
+							{
+								"code": "64992",
+								"percent": 0.2
+							},
+							{
+								"code": "64999",
+								"percent": 0.2
+							},
+							{
+								"code": "65110",
+								"percent": 0.2
+							},
+							{
+								"code": "65120",
+								"percent": 0.2
+							},
+							{
+								"code": "65200",
+								"percent": 0.2
+							},
+							{
+								"code": "65300",
+								"percent": 0.2
+							},
+							{
+								"code": "66111",
+								"percent": 0.2
+							},
+							{
+								"code": "66112",
+								"percent": 0.2
+							},
+							{
+								"code": "66113",
+								"percent": 0.2
+							},
+							{
+								"code": "66121",
+								"percent": 0.2
+							},
+							{
+								"code": "66122",
+								"percent": 0.2
+							},
+							{
+								"code": "66123",
+								"percent": 0.2
+							},
+							{
+								"code": "66191",
+								"percent": 0.2
+							},
+							{
+								"code": "66192",
+								"percent": 0.2
+							},
+							{
+								"code": "66193",
+								"percent": 0.2
+							},
+							{
+								"code": "66199",
+								"percent": 0.2
+							},
+							{
+								"code": "66210",
+								"percent": 0.2
+							},
+							{
+								"code": "66221",
+								"percent": 0.2
+							},
+							{
+								"code": "66222",
+								"percent": 0.2
+							},
+							{
+								"code": "66290",
+								"percent": 0.2
+							},
+							{
+								"code": "66301",
+								"percent": 0.2
+							},
+							{
+								"code": "66302",
+								"percent": 0.2
+							},
+							{
+								"code": "68101",
+								"percent": 0.2
+							},
+							{
+								"code": "68102",
+								"percent": 0.2
+							},
+							{
+								"code": "68103",
+								"percent": 0.2
+							},
+							{
+								"code": "68104",
+								"percent": 0.2
+							},
+							{
+								"code": "68201",
+								"percent": 0.2
+							},
+							{
+								"code": "68202",
+								"percent": 0.2
+							},
+							{
+								"code": "69100",
+								"percent": 0.2
+							},
+							{
+								"code": "69200",
+								"percent": 0.2
+							},
+							{
+								"code": "70100",
+								"percent": 0.2
+							},
+							{
+								"code": "70201",
+								"percent": 0.2
+							},
+							{
+								"code": "70202",
+								"percent": 0.2
+							},
+							{
+								"code": "70209",
+								"percent": 0.2
+							},
+							{
+								"code": "71101",
+								"percent": 0.2
+							},
+							{
+								"code": "71102",
+								"percent": 0.2
+							},
+							{
+								"code": "71103",
+								"percent": 0.2
+							},
+							{
+								"code": "71201",
+								"percent": 0.2
+							},
+							{
+								"code": "71202",
+								"percent": 0.2
+							},
+							{
+								"code": "71209",
+								"percent": 0.2
+							},
+							{
+								"code": "72101",
+								"percent": 0.2
+							},
+							{
+								"code": "72102",
+								"percent": 0.2
+							},
+							{
+								"code": "72109",
+								"percent": 0.2
+							},
+							{
+								"code": "72200",
+								"percent": 0.2
+							},
+							{
+								"code": "73101",
+								"percent": 0.2
+							},
+							{
+								"code": "73102",
+								"percent": 0.2
+							},
+							{
+								"code": "73200",
+								"percent": 0.2
+							},
+							{
+								"code": "74101",
+								"percent": 0.2
+							},
+							{
+								"code": "74109",
+								"percent": 0.2
+							},
+							{
+								"code": "74200",
+								"percent": 0.2
+							},
+							{
+								"code": "74901",
+								"percent": 0.2
+							},
+							{
+								"code": "74902",
+								"percent": 0.2
+							},
+							{
+								"code": "74909",
+								"percent": 0.2
+							},
+							{
+								"code": "75000",
+								"percent": 0.2
+							},
+							{
+								"code": "77101",
+								"percent": 0.2
+							},
+							{
+								"code": "77109",
+								"percent": 0.45
+							},
+							{
+								"code": "77210",
+								"percent": 0.2
+							},
+							{
+								"code": "77220",
+								"percent": 0.2
+							},
+							{
+								"code": "77291",
+								"percent": 0.2
+							},
+							{
+								"code": "77299",
+								"percent": 0.2
+							},
+							{
+								"code": "77301",
+								"percent": 0.2
+							},
+							{
+								"code": "77302",
+								"percent": 0.2
+							},
+							{
+								"code": "77303",
+								"percent": 0.2
+							},
+							{
+								"code": "77304",
+								"percent": 0.2
+							},
+							{
+								"code": "77305",
+								"percent": 0.3
+							},
+							{
+								"code": "77306",
+								"percent": 0.2
+							},
+							{
+								"code": "77309",
+								"percent": 0.2
+							},
+							{
+								"code": "77400",
+								"percent": 0.2
+							},
+							{
+								"code": "78101",
+								"percent": 0.2
+							},
+							{
+								"code": "78109",
+								"percent": 0.2
+							},
+							{
+								"code": "78200",
+								"percent": 0.2
+							},
+							{
+								"code": "78300",
+								"percent": 0.2
+							},
+							{
+								"code": "79110",
+								"percent": 0.2
+							},
+							{
+								"code": "79120",
+								"percent": 0.2
+							},
+							{
+								"code": "79901",
+								"percent": 0.2
+							},
+							{
+								"code": "79909",
+								"percent": 0.2
+							},
+							{
+								"code": "80100",
+								"percent": 0.2
+							},
+							{
+								"code": "80200",
+								"percent": 0.2
+							},
+							{
+								"code": "80300",
+								"percent": 0.2
+							},
+							{
+								"code": "81100",
+								"percent": 0.2
+							},
+							{
+								"code": "81210",
+								"percent": 0.2
+							},
+							{
+								"code": "81291",
+								"percent": 0.2
+							},
+							{
+								"code": "81292",
+								"percent": 0.2
+							},
+							{
+								"code": "81293",
+								"percent": 0.2
+							},
+							{
+								"code": "81299",
+								"percent": 0.2
+							},
+							{
+								"code": "81300",
+								"percent": 0.2
+							},
+							{
+								"code": "82110",
+								"percent": 0.2
+							},
+							{
+								"code": "82191",
+								"percent": 0.2
+							},
+							{
+								"code": "82199",
+								"percent": 0.2
+							},
+							{
+								"code": "82200",
+								"percent": 0.2
+							},
+							{
+								"code": "82301",
+								"percent": 0.2
+							},
+							{
+								"code": "82302",
+								"percent": 0.2
+							},
+							{
+								"code": "82911",
+								"percent": 0.2
+							},
+							{
+								"code": "82912",
+								"percent": 0.2
+							},
+							{
+								"code": "82920",
+								"percent": 0.2
+							},
+							{
+								"code": "82990",
+								"percent": 0.2
+							},
+							{
+								"code": "84111",
+								"percent": 0.2
+							},
+							{
+								"code": "84112",
+								"percent": 0.2
+							},
+							{
+								"code": "84113",
+								"percent": 0.2
+							},
+							{
+								"code": "84114",
+								"percent": 0.2
+							},
+							{
+								"code": "84121",
+								"percent": 0.2
+							},
+							{
+								"code": "84122",
+								"percent": 0.2
+							},
+							{
+								"code": "84123",
+								"percent": 0.2
+							},
+							{
+								"code": "84124",
+								"percent": 0.2
+							},
+							{
+								"code": "84131",
+								"percent": 0.2
+							},
+							{
+								"code": "84132",
+								"percent": 0.2
+							},
+							{
+								"code": "84133",
+								"percent": 0.2
+							},
+							{
+								"code": "84134",
+								"percent": 0.2
+							},
+							{
+								"code": "84135",
+								"percent": 0.2
+							},
+							{
+								"code": "84136",
+								"percent": 0.2
+							},
+							{
+								"code": "84137",
+								"percent": 0.2
+							},
+							{
+								"code": "84210",
+								"percent": 0.2
+							},
+							{
+								"code": "84220",
+								"percent": 0.2
+							},
+							{
+								"code": "84231",
+								"percent": 0.2
+							},
+							{
+								"code": "84232",
+								"percent": 0.2
+							},
+							{
+								"code": "84239",
+								"percent": 0.2
+							},
+							{
+								"code": "84300",
+								"percent": 0.2
+							},
+							{
+								"code": "85101",
+								"percent": 0.2
+							},
+							{
+								"code": "85102",
+								"percent": 0.2
+							},
+							{
+								"code": "85103",
+								"percent": 0.2
+							},
+							{
+								"code": "85211",
+								"percent": 0.2
+							},
+							{
+								"code": "85212",
+								"percent": 0.2
+							},
+							{
+								"code": "85213",
+								"percent": 0.2
+							},
+							{
+								"code": "85220",
+								"percent": 0.2
+							},
+							{
+								"code": "85301",
+								"percent": 0.2
+							},
+							{
+								"code": "85302",
+								"percent": 0.2
+							},
+							{
+								"code": "85303",
+								"percent": 0.2
+							},
+							{
+								"code": "85410",
+								"percent": 0.2
+							},
+							{
+								"code": "85421",
+								"percent": 0.2
+							},
+							{
+								"code": "85422",
+								"percent": 0.2
+							},
+							{
+								"code": "85423",
+								"percent": 0.2
+							},
+							{
+								"code": "85429",
+								"percent": 0.2
+							},
+							{
+								"code": "85491",
+								"percent": 0.2
+							},
+							{
+								"code": "85492",
+								"percent": 0.2
+							},
+							{
+								"code": "85493",
+								"percent": 0.2
+							},
+							{
+								"code": "85494",
+								"percent": 0.2
+							},
+							{
+								"code": "85495",
+								"percent": 0.2
+							},
+							{
+								"code": "85496",
+								"percent": 0.2
+							},
+							{
+								"code": "85497",
+								"percent": 0.2
+							},
+							{
+								"code": "85499",
+								"percent": 0.2
+							},
+							{
+								"code": "85500",
+								"percent": 0.2
+							},
+							{
+								"code": "85601",
+								"percent": 0.2
+							},
+							{
+								"code": "85602",
+								"percent": 0.2
+							},
+							{
+								"code": "86101",
+								"percent": 0.2
+							},
+							{
+								"code": "86102",
+								"percent": 0.2
+							},
+							{
+								"code": "86201",
+								"percent": 0.2
+							},
+							{
+								"code": "86202",
+								"percent": 0.2
+							},
+							{
+								"code": "86203",
+								"percent": 0.2
+							},
+							{
+								"code": "86901",
+								"percent": 0.2
+							},
+							{
+								"code": "86902",
+								"percent": 0.2
+							},
+							{
+								"code": "86903",
+								"percent": 0.2
+							},
+							{
+								"code": "86909",
+								"percent": 0.2
+							},
+							{
+								"code": "87100",
+								"percent": 0.2
+							},
+							{
+								"code": "87201",
+								"percent": 0.2
+							},
+							{
+								"code": "87202",
+								"percent": 0.2
+							},
+							{
+								"code": "87203",
+								"percent": 0.2
+							},
+							{
+								"code": "87301",
+								"percent": 0.2
+							},
+							{
+								"code": "87302",
+								"percent": 0.2
+							},
+							{
+								"code": "87303",
+								"percent": 0.2
+							},
+							{
+								"code": "87901",
+								"percent": 0.2
+							},
+							{
+								"code": "87902",
+								"percent": 0.2
+							},
+							{
+								"code": "87909",
+								"percent": 0.2
+							},
+							{
+								"code": "88101",
+								"percent": 0.2
+							},
+							{
+								"code": "88102",
+								"percent": 0.2
+							},
+							{
+								"code": "88901",
+								"percent": 0.2
+							},
+							{
+								"code": "88909",
+								"percent": 0.2
+							},
+							{
+								"code": "90001",
+								"percent": 0.2
+							},
+							{
+								"code": "90002",
+								"percent": 0.2
+							},
+							{
+								"code": "91011",
+								"percent": 0.2
+							},
+							{
+								"code": "91012",
+								"percent": 0.2
+							},
+							{
+								"code": "91021",
+								"percent": 0.2
+							},
+							{
+								"code": "91022",
+								"percent": 0.25
+							},
+							{
+								"code": "91031",
+								"percent": 0.3
+							},
+							{
+								"code": "91032",
+								"percent": 0.2
+							},
+							{
+								"code": "92001",
+								"percent": 0.2
+							},
+							{
+								"code": "92009",
+								"percent": 0.2
+							},
+							{
+								"code": "93111",
+								"percent": 0.2
+							},
+							{
+								"code": "93112",
+								"percent": 0.2
+							},
+							{
+								"code": "93120",
+								"percent": 0.2
+							},
+							{
+								"code": "93191",
+								"percent": 0.2
+							},
+							{
+								"code": "93192",
+								"percent": 0.2
+							},
+							{
+								"code": "93199",
+								"percent": 0.2
+							},
+							{
+								"code": "93210",
+								"percent": 0.2
+							},
+							{
+								"code": "93291",
+								"percent": 0.2
+							},
+							{
+								"code": "93292",
+								"percent": 0.6
+							},
+							{
+								"code": "93293",
+								"percent": 0.2
+							},
+							{
+								"code": "93299",
+								"percent": 0.2
+							},
+							{
+								"code": "94110",
+								"percent": 0.2
+							},
+							{
+								"code": "94120",
+								"percent": 0.2
+							},
+							{
+								"code": "94200",
+								"percent": 0.2
+							},
+							{
+								"code": "94910",
+								"percent": 0.2
+							},
+							{
+								"code": "94920",
+								"percent": 0.2
+							},
+							{
+								"code": "94991",
+								"percent": 0.2
+							},
+							{
+								"code": "94992",
+								"percent": 0.2
+							},
+							{
+								"code": "94993",
+								"percent": 0.2
+							},
+							{
+								"code": "94994",
+								"percent": 0.2
+							},
+							{
+								"code": "94999",
+								"percent": 0.2
+							},
+							{
+								"code": "95110",
+								"percent": 0.2
+							},
+							{
+								"code": "95120",
+								"percent": 0.2
+							},
+							{
+								"code": "95210",
+								"percent": 0.3
+							},
+							{
+								"code": "95220",
+								"percent": 0.25
+							},
+							{
+								"code": "95230",
+								"percent": 0.2
+							},
+							{
+								"code": "95240",
+								"percent": 0.4
+							},
+							{
+								"code": "95291",
+								"percent": 0.2
+							},
+							{
+								"code": "95292",
+								"percent": 0.2
+							},
+							{
+								"code": "95293",
+								"percent": 0.2
+							},
+							{
+								"code": "95294",
+								"percent": 0.2
+							},
+							{
+								"code": "95295",
+								"percent": 0.25
+							},
+							{
+								"code": "95299",
+								"percent": 0.3
+							},
+							{
+								"code": "96101",
+								"percent": 0.2
+							},
+							{
+								"code": "96102",
+								"percent": 0.2
+							},
+							{
+								"code": "96103",
+								"percent": 0.2
+							},
+							{
+								"code": "96104",
+								"percent": 0.2
+							},
+							{
+								"code": "96109",
+								"percent": 0.2
+							},
+							{
+								"code": "96201",
+								"percent": 0.2
+							},
+							{
+								"code": "96202",
+								"percent": 0.2
+							},
+							{
+								"code": "96203",
+								"percent": 0.2
+							},
+							{
+								"code": "96301",
+								"percent": 0.2
+							},
+							{
+								"code": "96302",
+								"percent": 0.2
+							},
+							{
+								"code": "96303",
+								"percent": 0.2
+							},
+							{
+								"code": "96304",
+								"percent": 0.2
+							},
+							{
+								"code": "96305",
+								"percent": 0.2
+							},
+							{
+								"code": "96309",
+								"percent": 0.2
+							},
+							{
+								"code": "97000",
+								"percent": 0.2
+							},
+							{
+								"code": "98100",
+								"percent": 0.2
+							},
+							{
+								"code": "98200",
+								"percent": 0.2
+							},
+							{
+								"code": "99001",
+								"percent": 0.2
+							},
+							{
+								"code": "99009",
+								"percent": 0.2
+							},
+							{
+								"code": "01111",
+								"percent": 0.2
+							},
+							{
+								"code": "01112",
+								"percent": 0.2
+							},
+							{
+								"code": "01113",
+								"percent": 0.2
+							},
+							{
+								"code": "01114",
+								"percent": 0.2
+							},
+							{
+								"code": "01115",
+								"percent": 0.2
+							},
+							{
+								"code": "01121",
+								"percent": 0.2
+							},
+							{
+								"code": "01122",
+								"percent": 0.2
+							},
+							{
+								"code": "01131",
+								"percent": 0.2
+							},
+							{
+								"code": "01132",
+								"percent": 0.2
+							},
+							{
+								"code": "01133",
+								"percent": 0.2
+							},
+							{
+								"code": "01134",
+								"percent": 0.2
+							},
+							{
+								"code": "01135",
+								"percent": 0.2
+							},
+							{
+								"code": "01136",
+								"percent": 0.45
+							},
+							{
+								"code": "01139",
+								"percent": 0.2
+							},
+							{
+								"code": "01140",
+								"percent": 0.2
+							},
+							{
+								"code": "01150",
+								"percent": 0.2
+							},
+							{
+								"code": "01161",
+								"percent": 0.2
+							},
+							{
+								"code": "01169",
+								"percent": 0.2
+							},
+							{
+								"code": "01191",
+								"percent": 0.2
+							},
+							{
+								"code": "01192",
+								"percent": 0.2
+							},
+							{
+								"code": "01193",
+								"percent": 0.2
+							},
+							{
+								"code": "01194",
+								"percent": 0.2
+							},
+							{
+								"code": "01199",
+								"percent": 0.2
+							},
+							{
+								"code": "01210",
+								"percent": 0.2
+							},
+							{
+								"code": "01221",
+								"percent": 0.2
+							},
+							{
+								"code": "01222",
+								"percent": 0.2
+							},
+							{
+								"code": "01223",
+								"percent": 0.2
+							},
+							{
+								"code": "01224",
+								"percent": 0.2
+							},
+							{
+								"code": "01225",
+								"percent": 0.2
+							},
+							{
+								"code": "01226",
+								"percent": 0.2
+							},
+							{
+								"code": "01227",
+								"percent": 0.2
+							},
+							{
+								"code": "01228",
+								"percent": 0.2
+							},
+							{
+								"code": "01229",
+								"percent": 0.2
+							},
+							{
+								"code": "01231",
+								"percent": 0.3
+							},
+							{
+								"code": "01239",
+								"percent": 0.2
+							},
+							{
+								"code": "01241",
+								"percent": 0.2
+							},
+							{
+								"code": "01249",
+								"percent": 0.2
+							},
+							{
+								"code": "01251",
+								"percent": 0.2
+							},
+							{
+								"code": "01252",
+								"percent": 0.2
+							},
+							{
+								"code": "01259",
+								"percent": 0.2
+							},
+							{
+								"code": "01261",
+								"percent": 0.2
+							},
+							{
+								"code": "01262",
+								"percent": 0.2
+							},
+							{
+								"code": "01269",
+								"percent": 0.2
+							},
+							{
+								"code": "01271",
+								"percent": 0.2
+							},
+							{
+								"code": "01272",
+								"percent": 0.2
+							},
+							{
+								"code": "01279",
+								"percent": 0.2
+							},
+							{
+								"code": "01281",
+								"percent": 0.2
+							},
+							{
+								"code": "01282",
+								"percent": 0.2
+							},
+							{
+								"code": "01289",
+								"percent": 0.2
+							},
+							{
+								"code": "01291",
+								"percent": 0.2
+							},
+							{
+								"code": "01292",
+								"percent": 0.2
+							},
+							{
+								"code": "01299",
+								"percent": 0.2
+							},
+							{
+								"code": "01301",
+								"percent": 0.2
+							},
+							{
+								"code": "01302",
+								"percent": 0.2
+							},
+							{
+								"code": "01411",
+								"percent": 0.2
+							},
+							{
+								"code": "01412",
+								"percent": 0.2
+							},
+							{
+								"code": "01419",
+								"percent": 0.3
+							},
+							{
+								"code": "01420",
+								"percent": 0.2
+							},
+							{
+								"code": "01430",
+								"percent": 0.2
+							},
+							{
+								"code": "01441",
+								"percent": 0.25
+							},
+							{
+								"code": "01442",
+								"percent": 0.25
+							},
+							{
+								"code": "01450",
+								"percent": 0.2
+							},
+							{
+								"code": "01461",
+								"percent": 0.2
+							},
+							{
+								"code": "01462",
+								"percent": 0.2
+							},
+							{
+								"code": "01463",
+								"percent": 0.3
+							},
+							{
+								"code": "01469",
+								"percent": 0.2
+							},
+							{
+								"code": "01491",
+								"percent": 0.55
+							},
+							{
+								"code": "01492",
+								"percent": 0.2
+							},
+							{
+								"code": "01493",
+								"percent": 0.35
+							},
+							{
+								"code": "01494",
+								"percent": 0.2
+							},
+							{
+								"code": "01495",
+								"percent": 0.2
+							},
+							{
+								"code": "01496",
+								"percent": 0.2
+							},
+							{
+								"code": "01499",
+								"percent": 0.2
+							},
+							{
+								"code": "01500",
+								"percent": 0.2
+							},
+							{
+								"code": "01611",
+								"percent": 0.2
+							},
+							{
+								"code": "01612",
+								"percent": 0.2
+							},
+							{
+								"code": "01619",
+								"percent": 0.2
+							},
+							{
+								"code": "01621",
+								"percent": 0.2
+							},
+							{
+								"code": "01629",
+								"percent": 0.2
+							},
+							{
+								"code": "01630",
+								"percent": 0.2
+							},
+							{
+								"code": "01640",
+								"percent": 0.2
+							},
+							{
+								"code": "01700",
+								"percent": 0.3
+							},
+							{
+								"code": "02100",
+								"percent": 0.2
+							},
+							{
+								"code": "02200",
+								"percent": 1
+							},
+							{
+								"code": "02300",
+								"percent": 0.3
+							},
+							{
+								"code": "02400",
+								"percent": 0.2
+							},
+							{
+								"code": "03111",
+								"percent": 0.2
+							},
+							{
+								"code": "03112",
+								"percent": 0.2
+							},
+							{
+								"code": "03113",
+								"percent": 0.2
+							},
+							{
+								"code": "03114",
+								"percent": 0.2
+							},
+							{
+								"code": "03115",
+								"percent": 0.2
+							},
+							{
+								"code": "03119",
+								"percent": 0.2
+							},
+							{
+								"code": "03121",
+								"percent": 0.2
+							},
+							{
+								"code": "03122",
+								"percent": 0.2
+							},
+							{
+								"code": "03129",
+								"percent": 0.2
+							},
+							{
+								"code": "03211",
+								"percent": 0.3
+							},
+							{
+								"code": "03212",
+								"percent": 0.2
+							},
+							{
+								"code": "03213",
+								"percent": 0.35
+							},
+							{
+								"code": "03214",
+								"percent": 0.2
+							},
+							{
+								"code": "03219",
+								"percent": 0.3
+							},
+							{
+								"code": "03221",
+								"percent": 0.3
+							},
+							{
+								"code": "03222",
+								"percent": 0.4
+							},
+							{
+								"code": "03223",
+								"percent": 0.3
+							},
+							{
+								"code": "03224",
+								"percent": 0.5
+							},
+							{
+								"code": "03225",
+								"percent": 0.2
+							},
+							{
+								"code": "03229",
+								"percent": 0.2
+							},
+							{
+								"code": "05100",
+								"percent": 0.25
+							},
+							{
+								"code": "05200",
+								"percent": 0.25
+							},
+							{
+								"code": "06100",
+								"percent": 0.25
+							},
+							{
+								"code": "06200",
+								"percent": 0.25
+							},
+							{
+								"code": "07100",
+								"percent": 1
+							},
+							{
+								"code": "07210",
+								"percent": 0.5
+							},
+							{
+								"code": "07291",
+								"percent": 0.25
+							},
+							{
+								"code": "07292",
+								"percent": 0.5
+							},
+							{
+								"code": "07299",
+								"percent": 0.25
+							},
+							{
+								"code": "07300",
+								"percent": 0.25
+							},
+							{
+								"code": "08101",
+								"percent": 0.45
+							},
+							{
+								"code": "08102",
+								"percent": 0.3
+							},
+							{
+								"code": "08103",
+								"percent": 0.6
+							},
+							{
+								"code": "08104",
+								"percent": 0.2
+							},
+							{
+								"code": "08910",
+								"percent": 0.35
+							},
+							{
+								"code": "08920",
+								"percent": 1
+							},
+							{
+								"code": "08931",
+								"percent": 0.2
+							},
+							{
+								"code": "08932",
+								"percent": 0.2
+							},
+							{
+								"code": "08991",
+								"percent": 0.25
+							},
+							{
+								"code": "08999",
+								"percent": 0.3
+							},
+							{
+								"code": "09100",
+								"percent": 0.2
+							},
+							{
+								"code": "09900",
+								"percent": 0.4
+							}
+						]
+					},
+					"references": [
+						{
+							"title": "Workmen's Compensation Act B.E. 2537 (1994) ss.5, 44-45",
+							"locator": "WCA ss.5, 44-45; notification Table 1, cl.11, 14, 19",
+							"url": "https://www.sso.go.th",
+							"quote": "1,091 business codes at 0.20-1.00 percent of wages; annual wage ceiling 240,000 baht a person; the annual assessment rounds to the whole baht, while the payroll line accrues at currency precision.",
+							"effective_from": "2019-03-20"
+						},
+						{
+							"title": "Ministry of Labour Notification on business types, sizes and areas liable to contribute, contribution rates, deposit rates and the assessment and collection of contributions (No. 2), 11 September 2026",
+							"locator": "cl.1-3, annexed Table 1 and Table 2; Royal Gazette vol.143 special part 243 Ngor, 6 October 2026, p.17",
+							"url": "https://ratchakitcha.soc.go.th/documents/131201.pdf",
+							"quote": "In force from 1 January 2027: Table 1 and Table 2 annexed to the notification of 21 February 2019 are repealed and replaced. Table 1 keeps the 1,091 business codes at 0.20 to 1.00 percent of wages; set beside the 2019 table, 452 codes are lower and none is higher. Table 2 lowers the rate by up to 70 percent or raises it by up to 50 percent with the employer’s loss ratio.",
+							"effective_from": "2027-01-01"
+						}
+					]
 				}
 			}
 		}
@@ -9221,7 +13681,7 @@
 						{
 							"title": "Ministerial Regulation B.E. 2568 on SSO insured wage ceiling (20,000 THB)",
 							"locator": "Royal Gazette 12 Dec 2025; SSA s.46",
-							"url": "https://ratchakitcha.soc.go.th/documents/98261.pdf",
+							"url": "https://ratchakitcha.soc.go.th/documents/98728.pdf",
 							"quote": "SSO monthly insured wage ceiling steps up to 20,000 baht from 2029-01-01.",
 							"effective_from": "2029-01-01"
 						}
@@ -9245,7 +13705,7 @@
 						{
 							"title": "Ministerial Regulation B.E. 2568 on SSO insured wage ceiling (23,000 THB)",
 							"locator": "Royal Gazette 12 Dec 2025; SSA s.46",
-							"url": "https://ratchakitcha.soc.go.th/documents/98261.pdf",
+							"url": "https://ratchakitcha.soc.go.th/documents/98728.pdf",
 							"quote": "SSO monthly insured wage ceiling steps up to 23,000 baht from 2032-01-01.",
 							"effective_from": "2032-01-01"
 						}
@@ -9256,16 +13716,7 @@
 					"lookup": {
 						"rate": 0.005
 					},
-					"description": "Employee Welfare Fund contribution: 0.50% of the month's ordinary wages each from the employee and the employer, not prorated, from 1 January 2032 (LPA ss.126-131; MR B.E. 2568; Royal Decree B.E. 2569).",
-					"references": [
-						{
-							"title": "Royal Decree B.E. 2569 & Ministerial Regulation B.E. 2568 on EWF contribution rates",
-							"locator": "Royal Gazette 22 Oct 2026 (135427.pdf); LPA ss.130-131",
-							"url": "https://ratchakitcha.soc.go.th/documents/135427.pdf",
-							"quote": "Employee Welfare Fund rate steps up from 0.25% to 0.50% each for employee and employer from 1 January 2032.",
-							"effective_from": "2032-01-01"
-						}
-					]
+					"description": "Employee Welfare Fund contribution: 0.50% of the month’s ordinary wages each from the employee and the employer, with no wage floor or ceiling, from 1 January 2032. It is charged where the company has recorded that the Fund covers it (ten or more employees, counted over all its branches), for every employee who is not a member of its provident fund, and for an employee recorded as a voluntary member. A company that has recorded nothing is charged nothing; with ten or more employees it gets a task to record whether the Fund covers it (Labour Protection Act B.E. 2541 ss.130–131; Royal Decree B.E. 2569; Ministerial Regulation on rates B.E. 2569)."
 				}
 			}
 		}
