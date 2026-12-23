@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
 import type { EffectCtx } from '@norbital-ai/fuselage';
-import { evaluate } from './expressions.js';
+import { contextReads, evaluate } from './expressions.js';
 import {
 	Refusal,
 	getErrorMessage,
@@ -242,9 +242,11 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 	return warnings;
 });
 
+/** What a save holds of a rule's roots: the entry, its subject and the row's lookup over its law's constants. */
+const SAVE_ROOTS = new Set(['entry', 'subject', 'lookup']);
 /**
- * A catalogue row's own `eligibility` decides whether an entry may be raised on it. It reads what a rule reads: the
- * entry, its subject and the row's lookup over its law's constants, within the family's declared roots.
+ * A catalogue row's own `eligibility` decides whether an entry may be raised on it, where it reads only what a save
+ * holds. A rule that reads what a run works out (the month's wage) is the run's to judge.
  */
 export const refuseIneligible = Effect.fn('payroll.refuseIneligible')(function* (
 	read: Reader,
@@ -263,7 +265,8 @@ export const refuseIneligible = Effect.fn('payroll.refuseIneligible')(function* 
 			return row !== undefined &&
 				item !== undefined &&
 				typeof item.eligibility === 'string' &&
-				item.eligibility.trim() !== ''
+				item.eligibility.trim() !== '' &&
+				[...contextReads(item.eligibility).keys()].every((path) => SAVE_ROOTS.has(path.split('.')[0] ?? ''))
 				? [{ row, item, law, day: on(index) }]
 				: [];
 		})

@@ -6191,10 +6191,47 @@
 						"payslip": {
 							"where": {
 								"payroll_run_id": {
-									"eq": "ctx.entry.id"
-								}
+									"is": {
+										"entity_id": {
+											"eq": {
+												"var": "ctx.entry.entity_id"
+											}
+										}
+									}
+								},
+								"or": [
+									{
+										"payroll_run_id": {
+											"eq": {
+												"var": "ctx.entry.id"
+											}
+										}
+									},
+									{
+										"payroll_run_id": {
+											"is": {
+												"pay_date": {
+													"gte": {
+														"var": "ctx.entry.salary_coverage.to.slice(0, 4) + '-01-01'"
+													},
+													"lte": {
+														"var": "ctx.entry.salary_coverage.to.slice(0, 4) + '-12-31'"
+													}
+												}
+											}
+										}
+									}
+								]
 							},
-							"fields": ["employee_id", "employment_id", "entity_id", "ordinary_wages", "breakdown"]
+							"fields": [
+								"payroll_run_id",
+								"employee_id",
+								"employment_id",
+								"entity_id",
+								"period",
+								"ordinary_wages",
+								"breakdown"
+							]
 						},
 						"employment": {
 							"where": {
@@ -6203,30 +6240,12 @@
 								}
 							},
 							"fields": ["id", "employee_id", "effective_range", "terms", "statutory_parameters"]
-						},
-						"employee_balance": {
-							"where": {
-								"employee_id": {
-									"is": {
-										"employment": {
-											"some": {
-												"entity_id": {
-													"eq": {
-														"var": "ctx.entry.entity_id"
-													}
-												}
-											}
-										}
-									}
-								}
-							},
-							"fields": ["employee_id", "account"]
 						}
 					},
 					"condition": "return ctx.entry.state === 'CLOSED';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// CPF Act First Sch. & CPF Board Step 2: settle AW ceiling per employer at Dec or exit by summing each month's capped OW.\nconst run = ctx.entry;\nconst to = run.salary_coverage.to;\nconst yr = to.slice(0, 4);\nconst month = Number(to.slice(5, 7));\nconst contracts = get(ctx, 'reads.employment', []);\nconst balances = get(ctx, 'reads.employee_balance', []);\nconst scope = 'SG.' + run.entity_id;\nconst reviews = get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tif (!get(slip, 'breakdown.statutory', []).some((scheme) => scheme.code === 'CPF')) return [];\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tconst exiting = leaving !== '' && leaving >= run.salary_coverage.from && leaving <= to;\n if (!exiting && (run.kind !== 'ON_CYCLE' || !to.endsWith('-12-31'))) return [];\n\tconst account = get(balances.find((row) => row.employee_id === slip.employee_id), 'account', {});\n\tconst yearly = (code) => {\n\t\tconst periods = get(account, 'pay.' + code, {});\n\t\tconst kEmp = scope + '.Y.' + yr + '-01-01';\n\t\tconst kJur = 'SG.Y.' + yr + '-01-01';\n\t\tconst k = Object.hasOwn(periods, kEmp) ? kEmp : kJur;\n\t\treturn Object.hasOwn(periods, k) ? Number(periods[k].total) : 0;\n\t};\n\tconst ordinary = yearly('ORDINARY_WAGES');\n\tconst additional = yearly('ADDITIONAL_WAGES') - ordinary;\n\tif (additional <= ctx.lookup.annual_ceiling - 12 * ctx.lookup.ordinary_ceiling) return [];\n\tconst owPeriods = get(account, 'pay.ORDINARY_WAGES', {});\n\tconst mPrefix = scope + '.M.' + yr + '-';\n\tconst mPrefixLegacy = 'SG.M.' + yr + '-';\n\tconst mKeys = Object.keys(owPeriods).filter((k) => k.startsWith(mPrefix) || k.startsWith(mPrefixLegacy));\n\tconst started = String(get(contract, 'effective_range.from', ''));\n\tconst opening = started.slice(0, 4) === yr ? Number(started.slice(5, 7)) : 1;\n\tconst months = month - opening + 1;\n\tconst cappedOw = mKeys.length > 0\n\t\t? mKeys.reduce((acc, k) => acc + Math.min(Number(get(owPeriods[k], 'total', 0)), ctx.lookup.ordinary_ceiling), 0)\n\t\t: Math.min(ordinary, ctx.lookup.ordinary_ceiling * months);\n\tif (month === 12 && ordinary === Number(slip.ordinary_wages) * months) return [];\n\tconst ceiling = Math.max(0, ctx.lookup.annual_ceiling - cappedOw);\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: yr + ': ' + ctx.lookup.title + ' (ceiling $' + ceiling.toFixed(2) + ', AW paid $' + additional.toFixed(2) + ')',\n\t\tdue_on: add_days(month_end(to), ctx.lookup.offset_days),\n\t\toccurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id + ':' + slip.employment_id\n\t}];\n});\nif (reviews.length === 0 || !to.endsWith('-12-31') || run.kind !== 'ON_CYCLE') return reviews;\nreturn [{\n entity_id: run.entity_id,\n title: yr + ' · Run ' + run.run_number + ': ' + ctx.lookup.title + ' (' + reviews.length + ' to review)',\n due_on: add_days(to, ctx.lookup.offset_days),\n occurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id\n}];"
+					"effects": "// CPF Act First Sch. & CPF Board Step 2: settle AW ceiling per employer at Dec or exit by summing each month's capped OW.\nconst run = ctx.entry;\nconst to = run.salary_coverage.to;\nconst yr = to.slice(0, 4);\nconst month = Number(to.slice(5, 7));\nconst contracts = get(ctx, 'reads.employment', []);\n// the year's pay: this run's payslips and the others the company paid in the year, by person\nconst slips = get(ctx, 'reads.payslip', []);\nconst paid = group_by(slips, 'employee_id');\nconst reviews = slips.filter((slip) => slip.payroll_run_id === run.id).flatMap((slip) => {\n\tif (!get(slip, 'breakdown.statutory', []).some((scheme) => scheme.code === 'CPF')) return [];\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tconst exiting = leaving !== '' && leaving >= run.salary_coverage.from && leaving <= to;\n if (!exiting && (run.kind !== 'ON_CYCLE' || !to.endsWith('-12-31'))) return [];\n\tconst theirs = get(paid, slip.employee_id, []);\n\tconst totals = group_sum(\n\t\ttheirs.flatMap((one) => get(one, 'breakdown.checkpoints', [])),\n\t\t'code',\n\t\t'value'\n\t);\n\tconst yearly = (code) => get(totals, code, 0);\n\tconst ordinary = yearly('ORDINARY_WAGES');\n\tconst additional = yearly('ADDITIONAL_WAGES') - ordinary;\n\tif (additional <= ctx.lookup.annual_ceiling - 12 * ctx.lookup.ordinary_ceiling) return [];\n\t// ordinary wages by the month each payslip is for\n\tconst monthly = group_sum(\n\t\ttheirs.map((one) => ({\n\t\t\tmonth: String(get(one, 'period', '')).slice(0, 7),\n\t\t\tordinary: get(get(one, 'breakdown.checkpoints', []).find((point) => point.code === 'ORDINARY_WAGES'), 'value', 0)\n\t\t})),\n\t\t'month',\n\t\t'ordinary'\n\t);\n\tconst started = String(get(contract, 'effective_range.from', ''));\n\tconst opening = started.slice(0, 4) === yr ? Number(started.slice(5, 7)) : 1;\n\tconst months = month - opening + 1;\n\tconst cappedOw = sum(Object.values(monthly).map((total) => Math.min(total, ctx.lookup.ordinary_ceiling)));\n\tif (month === 12 && ordinary === Number(slip.ordinary_wages) * months) return [];\n\tconst ceiling = Math.max(0, ctx.lookup.annual_ceiling - cappedOw);\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: yr + ': ' + ctx.lookup.title + ' (ceiling $' + ceiling.toFixed(2) + ', AW paid $' + additional.toFixed(2) + ')',\n\t\tdue_on: add_days(month_end(to), ctx.lookup.offset_days),\n\t\toccurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id + ':' + slip.employment_id\n\t}];\n});\nif (reviews.length === 0 || !to.endsWith('-12-31') || run.kind !== 'ON_CYCLE') return reviews;\nreturn [{\n entity_id: run.entity_id,\n title: yr + ' · Run ' + run.run_number + ': ' + ctx.lookup.title + ' (' + reviews.length + ' to review)',\n due_on: add_days(to, ctx.lookup.offset_days),\n occurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id\n}];"
 				},
 				"EP_SPASS_QUALIFYING_SALARY": {
 					"description": "Check full-month EP and S Pass holders in this run against MOM’s new application table by age at pay date and sector. Use basic monthly salary plus fixed monthly allowances. Verify missing birth dates and non-monthly rates. Check renewal criteria separately by pass expiry. The 2027 rates apply to renewals expiring from 1 January 2028. A review alone does not establish underpayment.",

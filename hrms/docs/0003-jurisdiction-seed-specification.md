@@ -112,8 +112,7 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Where the authority's page refuses a reader, cite a copy that opens, in this order: the authority's own API or file endpoint; another official host carrying the same text; a dated `web.archive.org` snapshot of the page (`/web/<timestamp>/<url>`, with `id_` or `if_` after the timestamp for a PDF).
 - A source that does not open is not cited: the reference names its instrument with no link, or goes. Research takes no host as a place to read unless a reference cites it directly.
 - A reference says what its source says. Where the seed's method goes beyond the source's words, the quote names the method and why.
-- Review the URL and reference wording against the hosts below when maintaining a public pack. The
-  offline mechanism tests validate invented rule changes and leave reference review to pack maintenance.
+- A test (`tests/configuration/seeded_laws.test.ts`) loads the shipped laws and refuses a reference that cites a host below. It opens no page, so pack maintenance still reviews that each cited copy opens and that a reference's wording says what its source says.
 
 These hosts refuse a plain reader. The seed cites the copy on the right instead:
 
@@ -123,6 +122,7 @@ These hosts refuse a plain reader. The seed cites the copy on the right instead:
 | `hrdcorp.gov.my`                               | MY  | bot challenge    | `supportcentre.hrdcorp.gov.my` for the levy guideline; the Minister's statement as reported for Circular 01/2026 |
 | `www.perkeso.gov.my`, `perkeso.gov.my`         | MY  | no connection    | archive; `lom.agc.gov.my` for Act A1788; `lawplayer.com` for Act 800                                             |
 | `jtksm.mohr.gov.my`, `gajiminimum.mohr.gov.my` | MY  | no connection    | archive                                                                                                          |
+| `www.hasil.gov.my`                             | MY  | block page       | archive                                                                                                          |
 | `sso.agc.gov.sg`                               | SG  | script challenge | archive, the capture of the provision cited                                                                      |
 | `peraturan.bpk.go.id` (`/Details/` pages)      | ID  | bot challenge    | archive; its `/Download/` files open                                                                             |
 | `jdih.kemenkeu.go.id`                          | ID  | times out        | archive; `jdih.kemnaker.go.id`; `pajak.go.id`                                                                    |

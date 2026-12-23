@@ -1,6 +1,6 @@
 // L15, and RFC 0013 8.1. A draft's figures count the months of every open run before it: another pay group's months
 // start at that group's first draft, and its own at its earliest one while none is closed. Making or deleting such a
-// draft is a change to what this one is worked out from, and nothing works it out again.
+// draft is a change to what this one is worked out from: it is gone through again.
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import type { Id } from '@norbital-ai/fuselage';
@@ -39,12 +39,12 @@ const moved = {
 const upToDate = (t: Kit, draft: { readonly id: Id<'payroll_run'> }, period: string) =>
 	Effect.gen(function* () {
 		const stored = yield* ownLines(t, period);
-		yield* (yield* t.as(t.admin)).run('payroll_calculation', { run: draft.id }, JobResult);
+		yield* (yield* t.as(t.admin)).run('payroll_calculation', { again: draft.id }, JobResult);
 		yield* settled(t);
 		assert.deepEqual(stored, yield* ownLines(t, period));
 	});
 
-it.live.fails(
+it.live(
 	'L15: a draft follows another pay group’s draft made or deleted for the months before it',
 	() =>
 		Effect.gen(function* () {
@@ -57,7 +57,7 @@ it.live.fails(
 		}).pipe(Effect.provide(workspace({ seed: moved, now: NOW })))
 );
 
-it.live.fails(
+it.live(
 	'8.1: a draft follows one made or deleted for an earlier month of its group, before the group has closed any',
 	() =>
 		Effect.gen(function* () {

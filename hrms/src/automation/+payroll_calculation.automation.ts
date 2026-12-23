@@ -16,13 +16,15 @@ import {
 	type CalculatedPayslip
 } from '../data/model/payroll_run/service/run_loader.js';
 
-/** Months of one person's one step works out: a page of people is as many as fit. */
+/** Person-months one step works out: a page of people is as many as fit, one person's months always together. */
 const MONTHS_A_STEP = 240;
 /** The pause before the next step: steps that start one another at once stop after eight, and after thirty a minute. */
 const PAUSE_MS = 3_000;
-/** How soon a run is looked at again that is waiting for approval, or that no pass is left to make a draft of. */
+/** How soon a run whose closing waits for approval is looked at again. */
 const CATCH_UP_MS = 5 * 60_000;
 const ATTEMPTS = 3;
+/** The most people a pass names: more are everyone. */
+const NAMED = 1_000;
 
 /** The records between a row a run reads and its person. A change to any other row it reads can reach anyone. */
 const PERSON_ON: Readonly<Record<string, readonly string[]>> = {
@@ -33,40 +35,38 @@ const PERSON_ON: Readonly<Record<string, readonly string[]>> = {
 	leave_catalog_entry_day: ['leave_entry_id', 'employment_id'],
 	claim_catalog_entry: ['employment_id'],
 	adhoc_catalog_entry: ['employment_id'],
+	loan_catalog_entry: ['employment_id'],
 	loan_catalog_entry_repayment: ['employment_id'],
 	contract_terms: ['employment_id'],
 	statutory_parameters: ['employment_id'],
 	ledger_entry: ['balance_id']
 };
 
-type Ctx = Pick<AutomationCtx, 'query' | 'act' | 'schedule' | 'now'> & {
-	readonly trigger: {
-		readonly id: string;
-		readonly cause?: string;
-		/** What a scheduled step was asked for under. */
-		readonly key?: string | null;
-	};
+type Ctx = Pick<AutomationCtx, 'query' | 'act' | 'schedule' | 'now' | 'attempt'> & {
+	readonly trigger: { readonly id: string };
 };
-type People = readonly Id<'employee_profile'>[];
+/** Whom a pass goes through: these people, or everyone the run pays. */
+type People = readonly string[] | undefined;
+type Calculation = Row<'payroll_run'>['calculation'];
+type Working = Extract<Calculation, { kind: 'working' }>;
 
 /**
- * Works out what an open run pays, and keeps it right until it is closed. Whatever pay is worked out from changes, every
- * open run is gone through again, for the people the change can reach, a page of them a step: every closed month as the
- * records now stand, and the run's own. Only what comes out differently is written, so going through it again is always
- * safe, and a draft no change touched is left as it was looked over.
+ * Works out what an open run pays, and keeps it right until it is closed. Whatever pay is worked out from changes, each
+ * open run the change reaches says on itself whom it has to go through again (`payroll_run.calculation`), and its pass
+ * goes through them a page a step: every closed month as the records now stand, and the run's own. Only what comes out
+ * differently is written, so going through it again is always safe. Where a pass stands is on the run and nowhere else:
+ * a step that dies is started again from there, and a run that cannot be worked out says why.
  */
 export default automation({
 	description: 'automations.payroll_calculation.description',
 	input: {
-		/** The run to go through: every open one when left out. */
+		/** The run whose pass this step goes on with, from where the run says it stands. */
 		run: { kind: 'ref', to: 'payroll_run', optional: true },
-		/** Who is left to go through: everyone the run pays when left out. */
-		people: { kind: 'ref', to: 'employee_profile', many: true, optional: true },
 		/**
-		 * When this pass began with everyone, or took the run out of being a draft: its last page makes it one again. A pass
-		 * with none leaves that to the one that has it.
+		 * A run to go through again, everyone it pays: asked for while its closing waits for approval, which no write
+		 * tells of, and by hand. With neither, every open run the change that started this reaches.
 		 */
-		since: { kind: 'instant', optional: true }
+		again: { kind: 'ref', to: 'payroll_run', optional: true }
 	},
 	// everything pay is worked out from
 	on: [
@@ -93,6 +93,7 @@ export default automation({
 		{ model: 'shift_definition', verbs: ['update'] },
 		{ model: 'shift_pattern' },
 		// the law, put in and out of force by its finding, and a leaver's recovery once HR has it
+		{ model: 'jurisdiction', verbs: ['update'] },
 		{ model: 'jurisdiction_change' },
 		{ model: 'statutory_finding', verbs: ['update'], changed: ['status'] },
 		{
@@ -100,79 +101,77 @@ export default automation({
 			verbs: ['update'],
 			changed: ['state'],
 			where: { occurrence_key: { like: 'recovery:%' } }
+		},
+		// the other runs: one made or deleted moves the months every draft counts, and one closed is paid from then on
+		{ model: 'payroll_run', verbs: ['create', 'delete'] },
+		{
+			model: 'payroll_run',
+			verbs: ['update'],
+			changed: ['state'],
+			where: { state: { eq: 'CLOSED' } }
+		},
+		// a run nothing has written for a quarter of an hour while its pass goes through it: the pass died where it could
+		// not say so, and goes on from where the run stands. Half an hour: that died too, and the run says it failed
+		{
+			model: 'payroll_run',
+			at: 'updated_at',
+			offset: ['15min', '30min'],
+			where: { state: { eq: 'PREPARING' }, calculation: { contains: { kind: 'working' } } }
 		}
 	],
 	batch: '10s',
 	concurrency: { max: 1 },
 	policies: ['payroll_execution'],
 	retry: { attempts: ATTEMPTS, backoff: '10s' },
-	run: function* ({ run, people, since }, ctx) {
-		if (run == null) {
-			const { trigger } = ctx;
-			const reached =
-				trigger.kind === 'system' && trigger.cause === 'write'
-					? yield* reachedBy(ctx, trigger)
-					: undefined;
-			const { payroll_run } = yield* ctx.query({
-				payroll_run: {
-					where: { state: { ne: 'CLOSED' } },
-					fields: ['id'],
-					limit: 10_000,
-					as_of: 'approved'
-				}
-			});
-			// each change is a pass of its own: one that starts another over would never let a long one end
-			yield* Effect.forEach(payroll_run.rows, ({ id }) => next(ctx, id, { people: reached }));
+	run: function* ({ run, again }, ctx) {
+		const { trigger } = ctx;
+		if (run != null) {
+			yield* step(ctx, run).pipe(
+				// closed or deleted meanwhile, or a record moved under it: the same step again
+				Effect.catchTag('ActConflict', () => go(ctx, run)),
+				// a formula the law cannot work out: the run waits for HR, and says so
+				Effect.catchTag('Refusal', ({ message }) => stuck(ctx, run, message)),
+				// whatever else ends it: the run says it failed, and the failed step holds the error
+				Effect.tapCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.void : stuck(ctx, run)))
+			);
 			return;
 		}
-		const pass = { people: people ?? undefined, since: since ?? undefined };
-		yield* step(ctx, run, pass).pipe(
-			// closed or deleted meanwhile
-			Effect.catchTag('ActConflict', () => next(ctx, run, pass)),
-			// a formula the law cannot work out: the draft waits for HR, and says so
-			Effect.catchTag('Refusal', ({ message }) => stuck(ctx, run, message)),
-			Effect.tapCause((cause) =>
-				ctx.attempt < ATTEMPTS || Cause.hasInterruptsOnly(cause)
-					? Effect.void
-					: stuck(ctx, run, 'It failed. Ask for the failed run to be looked at.')
-			)
-		);
+		if (trigger.kind === 'system' && trigger.cause === 'time') {
+			yield* Effect.forEach(
+				trigger.records,
+				(silent) => (trigger.offset === '15min' ? go(ctx, silent) : stuck(ctx, silent)),
+				{ concurrency: 'unbounded', discard: true }
+			);
+			return;
+		}
+		const write = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : undefined;
+		// asked for by hand, or once an approval is decided: everyone
+		const people = write === undefined ? undefined : yield* reachedBy(ctx, write);
+		// a run just made is gone through whole already
+		const made = write?.model === 'payroll_run' && write.verb === 'create' ? write.records : [];
+		yield* reworked(ctx, people, again ?? undefined, made);
 	}
 });
 
-/** What a pass has left: these people, or everyone. */
-type Pass = {
-	readonly people?: People | undefined;
-	readonly since?: Instant | undefined;
-};
-/**
- * The pass's next step. It goes on under the key it began with: under another, each step is a run one deeper than the
- * last, and runs chain eight deep.
- */
-const next = (ctx: Ctx, run: Id<'payroll_run'>, { people, since }: Pass) => {
-	const at = Date.parse(ctx.now) + PAUSE_MS;
-	const began = ctx.trigger.cause === 'schedule' ? ctx.trigger.key : null;
-	return ctx.schedule(
-		'payroll_calculation',
-		{
-			run,
-			...(people === undefined ? {} : { people: [...people] }),
-			...(since === undefined ? {} : { since })
-		},
-		{
-			key: began == null || began === laterKey(run) ? `payroll_run:${run}:${at}` : began,
-			at: Instant.fromEpochMillis(at)
-		}
-	);
-};
-/** Everyone again, in a while: one is enough, whatever asked for it. */
-const laterKey = (run: Id<'payroll_run'>) => `payroll_run:${run}:later`;
-const later = (ctx: Ctx, run: Id<'payroll_run'>) =>
+/** A run's pass goes on, a step at a time under the run's own key: however many ask for its next step, one waits. */
+const go = (ctx: Ctx, run: Id<'payroll_run'>) =>
 	ctx.schedule(
 		'payroll_calculation',
 		{ run },
 		{
-			key: laterKey(run),
+			key: `payroll_run:${run}`,
+			conflict: 'earliest',
+			at: Instant.fromEpochMillis(Date.parse(ctx.now) + PAUSE_MS)
+		}
+	);
+/** Everyone again, once its closing is decided: one look in a while is enough, whatever asked for it. */
+const later = (ctx: Ctx, run: Id<'payroll_run'>) =>
+	ctx.schedule(
+		'payroll_calculation',
+		{ again: run },
+		{
+			key: `payroll_run:${run}:later`,
+			conflict: 'keep',
 			at: Instant.fromEpochMillis(Date.parse(ctx.now) + CATCH_UP_MS)
 		}
 	);
@@ -192,9 +191,27 @@ const reachedBy = Effect.fnUntraced(function* (
 		readonly overflow?: boolean;
 	}
 ) {
-	// a deleted row says nothing of whose it was, and a list names at most a thousand
+	// what the platform does not tell yet: a window of several models or verbs names no record, a deleted row says
+	// nothing of whose it was, and a list names at most a thousand
 	if (overflow || verb === 'delete' || records.length > 1_000) return undefined;
 	if (model === 'employee_profile') return idsOf('employee_profile', records);
+	if (model === 'payroll_run') {
+		// a draft made moves the months every other draft counts; a run closed has paid the people in it
+		if (verb === 'create') return undefined;
+		const { payslip } = yield* query({
+			payslip: {
+				where: { payroll_run_id: { in: idsOf('payroll_run', records) } },
+				fields: ['employee_id'],
+				limit: 10_000
+			}
+		});
+		return payslip.next == null
+			? idsOf(
+					'employee_profile',
+					payslip.rows.map((slip) => slip.employee_id)
+				)
+			: undefined;
+	}
 	const path = PERSON_ON[model];
 	if (path === undefined) return undefined;
 	const request: ReadRequestBase = {
@@ -214,14 +231,96 @@ const reachedBy = Effect.fnUntraced(function* (
 	);
 });
 
-/** Works a run out for the next page of its people, and writes what comes out differently. */
-const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>, pass: Pass) {
-	const { payroll_run, adhoc_catalog_entry, obligation } = yield* ctx.query({
+/** The people two passes go through between them. */
+const both = (one: People, other: People): People =>
+	one === undefined || other === undefined ? undefined : [...new Set([...one, ...other])];
+/** A pass's people as the run holds them: everyone is left unnamed. */
+const named = (people: People) => (people === undefined || people.length > NAMED ? {} : { people });
+/**
+ * A run's calculation once a change reaches these people. A draft is gone through for them, its other payslips standing
+ * as they did `since` it became one. A pass that has not begun takes them in. One that has leaves them to the pass that
+ * waits for it, so every pass ends and at most one waits. A run that could not be worked out is gone through whole: whom
+ * its pass had left is not known.
+ */
+const reached = (held: Calculation, people: People, since: Instant): Working => {
+	if (held.kind === 'current') return { kind: 'working', ...named(people), since };
+	if (held.kind === 'stuck') return { kind: 'working' };
+	const { people: own, after, next, ...pass } = held;
+	if (after == null) return { ...pass, ...named(both(own ?? undefined, people)) };
+	return {
+		...pass,
+		...named(own ?? undefined),
+		after,
+		next: named(next == null ? people : both(next.people ?? undefined, people))
+	};
+};
+
+/**
+ * Takes a change into the open runs it reaches: each says whom it has to go through again, and its pass goes on. A run
+ * whose closing waits for approval stands still, and is looked at again until that is decided.
+ */
+const reworked = Effect.fnUntraced(function* (
+	ctx: Ctx,
+	people: People,
+	only: Id<'payroll_run'> | undefined,
+	made: readonly string[]
+) {
+	const { payroll_run, employment } = yield* ctx.query({
+		payroll_run: {
+			where:
+				only === undefined
+					? { state: { ne: 'CLOSED' } }
+					: { id: { eq: only }, state: { ne: 'CLOSED' } },
+			fields: ['entity_id', 'state', 'calculation', 'revision', 'updated_at'],
+			limit: 10_000,
+			// a run whose closing waits for approval is closed as it was asked for: agreed to, the next run pays what
+			// changed meanwhile; sent back, it catches up
+			as_of: 'approved'
+		},
+		// where the people reached work: a change is taken into the runs of their companies
+		employment: {
+			where: { employee_id: { in: idsOf('employee_profile', people ?? []) } },
+			fields: ['entity_id'],
+			limit: 10_000
+		}
+	});
+	const companies =
+		people === undefined || employment.next != null
+			? undefined
+			: new Set(employment.rows.map((stint) => stint.entity_id));
+	const runs = payroll_run.rows.filter((run) => companies?.has(run.entity_id) ?? true);
+	const marks = runs.flatMap((run) => {
+		if (run.$approval != null || made.includes(run.id)) return [];
+		const calculation = reached(run.calculation, people, run.updated_at);
+		return stableJson(calculation) === stableJson(run.calculation)
+			? []
+			: [
+					{
+						target: { id: run.id, revision: run.revision },
+						// nobody closes it on figures a change has reached
+						set: { state: 'PREPARING' as const, calculation }
+					}
+				];
+	});
+	if (marks.length > 0)
+		yield* ctx.act(
+			{ 'payroll_run.update': marks },
+			{ key: `${ctx.trigger.id}:${ctx.attempt}:reached` }
+		);
+	yield* Effect.forEach(
+		runs,
+		(run) => (run.$approval == null ? go(ctx, run.id) : later(ctx, run.id)),
+		{ concurrency: 'unbounded', discard: true }
+	);
+});
+
+/** Works a run out for the next page of the people its pass has left, and writes what comes out differently. */
+const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
+	const { payroll_run, adhoc_catalog_entry } = yield* ctx.query({
 		payroll_run: {
 			where: { id: { eq: id } },
 			limit: 1,
-			// a run whose closing waits for approval is closed as it was asked for: agreed to, the next run pays what
-			// changed meanwhile; sent back, it catches up
+			// a run whose closing waits for approval is a draft here: it stands still
 			as_of: 'approved',
 			entity_id: { fields: ['settings_code'] }
 		},
@@ -231,20 +330,21 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>, pass:
 			fields: ['employment_id'],
 			limit: 10_000,
 			employment_id: { fields: ['employee_id'] }
-		},
-		obligation: openTasks(id)
+		}
 	});
 	const run = payroll_run.rows[0];
 	if (run?.entity_id == null || run.state === 'CLOSED') return;
-	if (run.$approval != null) return yield* later(ctx, id);
-	// it was given up on: whom that pass had left is not known
-	if (pass.people !== undefined && pass.since === undefined && obligation.rows.length > 0)
-		return yield* next(ctx, id, {});
+	// an attempt after one that failed: that one said so on the run, and this one goes through everyone again
+	const held: Calculation =
+		run.calculation.kind === 'stuck' && ctx.attempt > 1 ? { kind: 'working' } : run.calculation;
+	// a draft is worked out, and a run that could not be waits for a change: neither has a pass
+	if (held.kind !== 'working') return;
 	const group = { pay_group_id: { eq: run.pay_group_id } };
 	const offCycle = run.kind === 'OFF_CYCLE';
-	const { companies, found } = yield* Effect.all(
+	const law = run.entity_id.settings_code;
+	const { companies, found, paid } = yield* Effect.all(
 		{
-			companies: loadCompanies(ctx.query, run.entity_id.settings_code),
+			companies: loadCompanies(ctx.query, law),
 			// whom the run pays: everyone its pay group's terms name, or a run of it paid; off cycle, whom HR named
 			found: ctx.query({
 				employment: {
@@ -254,6 +354,18 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>, pass:
 				},
 				payslip: {
 					where: { payroll_run_id: { is: offCycle ? { id: { eq: id } } : group } },
+					aggregate: { by: ['employee_id'], count: true },
+					limit: 10_000
+				}
+			}),
+			// the months each person was paid for under this law, whichever pay group or company paid them: a step works
+			// every one of them out again
+			paid: ctx.query({
+				payslip: {
+					where: {
+						entity_id: { is: { settings_code: { eq: law } } },
+						payroll_run_id: { is: { state: { eq: 'CLOSED' } } }
+					},
 					aggregate: { by: ['employee_id'], count: true },
 					limit: 10_000
 				}
@@ -269,35 +381,41 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>, pass:
 			: [])
 	]);
 	const row = jsonObject({ ...run, entity_id: run.entity_id.id });
-	const closedAfter = (at: string) =>
+	// what was closed since its payslips last stood can have paid anyone in it: everyone, from the first
+	const stood = held.since;
+	const behind =
+		stood != null &&
 		(companies.data.payroll_run ?? []).some(
 			(other) =>
 				other.state === 'CLOSED' &&
 				other.entity_id === row.entity_id &&
-				String(other.updated_at) > at
+				String(other.updated_at) > String(stood)
 		);
-	let since = pass.since ?? (pass.people === undefined ? ctx.now : undefined);
-	// what was closed since can have paid anyone in it
-	const draft = run.state === 'DRAFT';
-	const behind = draft && closedAfter(run.updated_at);
-	if (pass.people !== undefined && (since === undefined ? behind : closedAfter(since)))
-		return yield* next(ctx, id, {});
+	const pass: Working = behind ? { kind: 'working' } : held;
+	const since = pass.since ?? ctx.now;
 	const { months } = yield* monthsOf(companies, row);
 	const span = [...months.map(({ attendance }) => attendance.from), run.salary_coverage.from];
 	const ends = [...months.map(({ closes }) => closes), String(run.salary_coverage.to)];
-	const wanted = pass.people === undefined ? undefined : new Set(pass.people);
-	const people = [...everyone].filter((person) => wanted?.has(person) ?? true).toSorted();
-	const own = months.filter(({ group }) => group === run.pay_group_id).length;
-	const size = Math.max(1, Math.floor(MONTHS_A_STEP / Math.max(1, own)));
-	const page = people.slice(0, size);
-	const rest = people.slice(size);
-	const { data, held } = yield* Effect.all(
+	const wanted = pass.people == null ? undefined : new Set<string>(pass.people);
+	const { after } = pass;
+	const left = [...everyone]
+		.filter((person) => (wanted?.has(person) ?? true) && (after == null || person > after))
+		.toSorted();
+	// a page is the people whose months fit a step: those each was paid for, and those still open, the run's own among them
+	const open = months.filter(({ stage }) => stage !== 'CLOSED').length;
+	const closed = new Map(paid.payslip.rows.map(({ key, count }) => [key.employee_id, count]));
+	let room = MONTHS_A_STEP;
+	const page = left.filter((person, at) => {
+		room -= open + (closed.get(person) ?? 0);
+		return at === 0 || room >= 0;
+	});
+	const { data, stored } = yield* Effect.all(
 		{
 			data: loadPeople(ctx.query, page, {
 				from: span.toSorted()[0] ?? '',
 				to: ends.toSorted().at(-1) ?? ''
 			}),
-			held: ctx.query({
+			stored: ctx.query({
 				payslip: {
 					where: { payroll_run_id: { eq: id }, employee_id: { in: page } },
 					limit: 10_000
@@ -307,52 +425,50 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>, pass:
 		{ concurrency: 'unbounded' }
 	);
 	const slips = yield* workOut(companies, data, row);
-	const before = new Map(held.payslip.rows.map((slip) => [String(slip.employee_id), slip]));
+	const before = new Map(stored.payslip.rows.map((slip) => [String(slip.employee_id), slip]));
 	const create = [];
 	const update = [];
 	for (const slip of slips) {
-		const stored = before.get(slip.employee_id);
+		const kept = before.get(slip.employee_id);
 		before.delete(slip.employee_id);
-		if (stored === undefined) create.push(written(slip));
-		else if (!sameSlip(stored, slip)) update.push({ target: stored, set: written(slip) });
+		if (kept === undefined) create.push(written(slip));
+		else if (!sameSlip(kept, slip)) update.push({ target: kept, set: written(slip) });
 	}
 	const gone = [...before.values()];
-	let open = { id, revision: run.revision, state: run.state };
-	if (create.length + update.length + gone.length > 0 || behind) {
-		const { records } = yield* ctx.act(
-			{
-				'payroll_run.update': [
-					{
-						target: open,
-						// nobody closes it between here and its last page
-						set: { state: 'PREPARING', payslips: { create, update, delete: gone } }
-					}
-				]
-			},
-			{ key: `${ctx.trigger.id}:payslips` }
-		);
-		// a run that was being prepared already is not written itself: only its payslips are
-		const { revision } = records.find((record) => record.id === id) ?? open;
-		open = { id, revision, state: 'PREPARING' };
-		if (draft) since ??= ctx.now;
-	}
-	if (rest.length > 0) return yield* next(ctx, id, { people: rest, since });
-	if (open.state !== 'PREPARING') return;
-	if (since === undefined) return yield* later(ctx, id);
+	// where the run stands after this page: on with the same pass, then the pass that waited for it, then a draft
+	const last = page.at(-1);
+	const calculation: Calculation =
+		last !== undefined && page.length < left.length
+			? {
+					kind: 'working',
+					...named(pass.people ?? undefined),
+					after: last,
+					since,
+					...(pass.next == null ? {} : { next: pass.next })
+				}
+			: pass.next != null
+				? { kind: 'working', ...named(pass.next.people ?? undefined), since }
+				: { kind: 'current' };
 	yield* ctx.act(
 		{
-			'payroll_run.update': [{ target: open, set: { state: 'DRAFT' } }],
-			...(obligation.rows.length === 0
-				? {}
-				: {
-						'obligation.update': obligation.rows.map((target) => ({
-							target,
-							set: { state: 'FULFILLED' as const }
-						}))
-					})
+			'payroll_run.update': [
+				{
+					target: { id, revision: run.revision },
+					// a page's payslips and where the run then stands are one write: no run closes between its last page and
+					// its being a draft again
+					set: {
+						state: calculation.kind === 'current' ? 'DRAFT' : 'PREPARING',
+						calculation,
+						...(create.length + update.length + gone.length === 0
+							? {}
+							: { payslips: { create, update, delete: gone } })
+					}
+				}
+			]
 		},
-		{ key: `${ctx.trigger.id}:draft` }
+		{ key: `${ctx.trigger.id}:${ctx.attempt}:page` }
 	);
+	if (calculation.kind === 'working') yield* go(ctx, id);
 });
 
 const AMOUNT = new Intl.NumberFormat('en', { useGrouping: false, maximumFractionDigits: 12 });
@@ -387,41 +503,32 @@ const sameSlip = (stored: Row<'payslip'>, slip: CalculatedPayslip) =>
 	AMOUNTS.every((name) => Number(stored[name] ?? 0) === Number(AMOUNT.format(slip[name]))) &&
 	stableJson(stored.breakdown) === stableJson(jsonObject(slip.breakdown));
 
-/** The open task that says why a run cannot be worked out. */
-const openTasks = (run: Id<'payroll_run'>) =>
-	({
-		where: { occurrence_key: { like: `payroll_run:${run}:%` }, state: { eq: 'OPEN' } },
-		fields: ['title', 'revision'],
-		limit: 100
-	}) as const;
-
-/** A run that cannot be worked out is no draft: it waits, and a task says why until it can. */
-const stuck = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>, why: string) {
-	const { payroll_run, obligation } = yield* ctx.query({
+/**
+ * A run that cannot be worked out is no draft: it waits for a change, and says why on itself. `reason` is the law's own,
+ * where a formula has no answer; with none, its pass failed, and the failed step holds the error.
+ */
+const stuck = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>, reason?: string) {
+	const { payroll_run } = yield* ctx.query({
 		payroll_run: {
-			where: { id: { eq: id }, state: { ne: 'CLOSED' } },
-			fields: ['entity_id', 'run_number', 'period', 'state', 'revision'],
+			where: { id: { eq: id }, state: { eq: 'PREPARING' } },
+			fields: ['calculation', 'revision'],
 			limit: 1
-		},
-		obligation: openTasks(id)
+		}
 	});
 	const run = payroll_run.rows[0];
-	if (run === undefined) return;
-	const title = `Run ${run.run_number} (${run.period}) cannot be worked out: ${why}`;
-	const told = obligation.rows[0];
-	const writes = {
-		...(run.state === 'DRAFT'
-			? { 'payroll_run.update': [{ target: run, set: { state: 'PREPARING' as const } }] }
-			: {}),
-		...(told === undefined
-			? {
-					'obligation.create': [
-						{ entity_id: run.entity_id, title, occurrence_key: `payroll_run:${id}:${ctx.now}` }
-					]
+	const held = run?.calculation;
+	// a draft is as it should be, and a run that has said why keeps its word unless the law now says another
+	if (run === undefined || held === undefined || held.kind === 'current') return;
+	if (held.kind === 'stuck' && (reason === undefined || held.reason === reason)) return;
+	yield* ctx.act(
+		{
+			'payroll_run.update': [
+				{
+					target: { id, revision: run.revision },
+					set: { calculation: { kind: 'stuck', ...(reason === undefined ? {} : { reason }) } }
 				}
-			: told.title === title
-				? {}
-				: { 'obligation.update': [{ target: told, set: { title } }] })
-	};
-	if (Object.keys(writes).length > 0) yield* ctx.act(writes, { key: `${ctx.trigger.id}:stuck` });
+			]
+		},
+		{ key: `${ctx.trigger.id}:${ctx.attempt}:stuck:${id}` }
+	);
 });

@@ -2,7 +2,7 @@
 
 What law the public seed carries for each of its nine jurisdictions: the changes of law, the contributions and taxes, the leave types, the overtime rules, the other catalogue rows, and the rules and tasks the law registers. How these rows are used is in [the architecture](0001-hrms-calculation-architecture.md) and [the mechanisms, run through](0008-mechanisms-walkthrough.md).
 
-The tables were read from the 71 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
+The tables were read from the 82 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
 
 ## China (CN)
 
@@ -119,13 +119,16 @@ Roster warnings (`ROSTER_OVERTIME_DAILY`): daily hours 11; daily overtime hours 
 
 ### Changes of law
 
-The whole law from 2025-12-01, then 5 later changes. Rows whose values differ from the law before each:
+The whole law from 2025-12-01, then 6 later changes. Rows whose values differ from the law before each:
 
 - From 2026-01-01: statutory `PPH21_DTP`; rules `SECTOR_MINIMUM_WAGE`; shared `lookup`.
 - From 2026-02-01: statutory `JKK`.
 - From 2026-03-01: statutory `JP`.
 - From 2026-10-28: leave `JOINT_LEAVE`, `LONG_LEAVE`, `MENSTRUAL_LEAVE`; ad hoc `PESANGON`, `UANG_PISAH`, `UPMK`; rules `DAILY_MINIMUM_WAGE`, `HOURLY_MINIMUM_WAGE`, `MINIMUM_AGE`, `MINIMUM_WAGE_FLOOR`, `PKWT_MAXIMUM_TERM` and 2 more; effects `K3_SMK3_P2K3`, `LKS_BIPARTIT_FORMATION`.
+- From 2027-01-01: shared `lookup`.
 - From 2028-01-01: statutory `JP`.
+
+The 2027-01-01 change sets the 2027 minimum wage of 489 of the 509 regions.
 
 ### Conversions and subtotal chain
 
@@ -357,9 +360,11 @@ The whole law from 2025-12-01, then 7 later changes. Rows whose values differ fr
 - From 2026-03-01: ad hoc `ACCOMMODATION_RENT`.
 - From 2026-06-01: statutory `PCB`, `SKBBK`, `SOCSO`; effects `SOCSO_EIS_MONTHLY_CONTRIBUTION`; shared `lookup`.
 - From 2026-07-08: statutory `SKBBK`.
-- From 2027-01-01: statutory `HRDF`.
+- From 2027-01-01: statutory `HRDF`, `PCB`.
 - From 2028-06-01: statutory `SKBBK`.
 - From 2031-06-01: statutory `SKBBK`.
+
+From 2027-01-01 `PCB` holds the tax bands of P.U.(A) 436/2026 and a personal relief of RM12,000.
 
 ### Conversions and subtotal chain
 
@@ -376,7 +381,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `REGULAR_PAY` → `EXEMPT_ALL
 | `EPF_NON_CITIZEN` | contribution | Employees Provident Fund contribution for a non-citizen.                                         | yes      | yes      | refund     | Employees Provident Fund (Amendment) Act 2025 (Act A1760), s.10, Part F… (+9 more)  | —                                                  |
 | `SOCSO`           | contribution | Social security (PERKESO) contribution on the month's wages, from the contribution table: about… | yes      | yes      | refund     | Employees' Social Security (Amendment) Act 2026 (Act A1788), Act A1788;…            | 2026-06-01                                         |
 | `EIS`             | contribution | Employment Insurance System contribution on the month's wages up to RM6,000, from the contribut… | yes      | yes      | refund     | Employment Insurance System Act 2017 (Act 800), First Schedule paras 8-… (+7 more)  | —                                                  |
-| `PCB`             | tax          | Monthly tax deduction from the employee's pay: the year's tax is worked out from pay to date, r… | yes      | no       | stops      | Income Tax Act 1967 (Act 53), ss.6A, 7(1), 46(1)(n), 47, 48, 107(2); Sc… (+17 more) | 2026-06-01                                         |
+| `PCB`             | tax          | Monthly tax deduction from the employee's pay: the year's tax is worked out from pay to date, r… | yes      | no       | stops      | Income Tax Act 1967 (Act 53), ss.6A, 7(1), 46(1)(n), 47, 48, 107(2); Sc… (+19 more) | 2026-06-01, 2027-01-01                             |
 | `HRDF`            | contribution | Employer's HRD levy on the month's wages of Malaysian citizens (basic pay and fixed allowances;… | no       | yes      | stops      | P.U.(A) 13/2026 & HRD Corp Employers' Circular 01/2026, 1 Jan – 31 Dec… (+1 more)   | 2026-01-01, 2027-01-01                             |
 | `SKBBK`           | contribution | Contribution to the social security scheme for injuries outside work, paid by the employee only… | yes      | no       | refund     | Act A1788 & P.U.(B) 196/2026 — SKBBK Phase 3 (1.25%), Third Schedule Pa…            | new 2026-06-01, 2026-07-08, 2028-06-01, 2031-06-01 |
 
@@ -450,11 +455,20 @@ Roster warnings (`ROSTER_DAILY_TOTAL`): daily hours 12; daily overtime hours 4; 
 
 ### Changes of law
 
-The whole law from 2025-12-01, then 3 later changes. Rows whose values differ from the law before each:
+The whole law from 2025-12-01, then 10 later changes. Rows whose values differ from the law before each:
 
 - From 2026-01-06: statutory `WTAX`; leave `ANNUAL_LEAVE`; allowance `DEPENDANT_MEDICAL_ALLOWANCE`, `LAUNDRY_ALLOWANCE`, `meal`; claim `DENTAL_CLAIM`, `MEDICAL_CLAIM`; ad hoc `ACHIEVEMENT_AWARD`, `CBA_PRODUCTIVITY`, `CHRISTMAS_GIFT`, `MEDICAL_ASSISTANCE`, `OT_MEAL_ALLOWANCE` and 1 more; shared `lookup`.
 - From 2026-11-20: shared `lookup`.
 - From 2026-11-22: shared `lookup`.
+- From 2026-12-14: shared `lookup`.
+- From 2026-12-16: shared `lookup`; work regions.
+- From 2026-12-30: shared `lookup`.
+- From 2027-01-02: shared `lookup`.
+- From 2027-01-04: shared `lookup`.
+- From 2027-05-01: shared `lookup`.
+- From 2027-05-20: shared `lookup`.
+
+The seven changes from 2026-12-14 are regional wage orders: I-25 (2026-12-14), II-25 (2026-12-16), III-27 (2026-12-30), CAR-25 (2027-01-02) and XIII-21 (2027-01-04), each with its order for domestic workers, then the second steps of II-25 and XIII-21 (2027-05-01) and of I-25 (2027-05-20). From 2026-12-16 Region II is two work regions, `II` and `II-CITIES`.
 
 ### Conversions and subtotal chain
 
@@ -664,9 +678,11 @@ The whole law from 2025-12-01, then 5 later changes. Rows whose values differ fr
 
 - From 2025-12-07: leave `CHILD_CARE_LEAVE`, `MATERNITY_LEAVE`, `MATERNITY_LEAVE_SSO`, `PATERNITY_LEAVE`.
 - From 2026-01-01: statutory `SSO`.
-- From 2027-01-01: statutory `EWF`; workplace cases `EQUIVALENT_WELFARE_BENEFICIARY_REQUEST`, `EQUIVALENT_WELFARE_EMPLOYMENT_END`, `EQUIVALENT_WELFARE_FIRST_WITHHOLDING`, `EQUIVALENT_WELFARE_INSPECTION_REQUEST`, `EQUIVALENT_WELFARE_SETUP`; effects `EWF_REMITTANCE`, `EWF_WELFARE_ACCOUNT_DISCLOSURE`, `EWF_WELFARE_ACCOUNT_INSPECTION`, `EWF_WELFARE_ACCOUNT_RETURN`, `EWF_WELFARE_BENEFICIARY_WITHDRAWAL` and 1 more.
+- From 2027-01-01: statutory `EWF`, `WCF`; workplace cases `EQUIVALENT_WELFARE_BENEFICIARY_REQUEST`, `EQUIVALENT_WELFARE_EMPLOYMENT_END`, `EQUIVALENT_WELFARE_FIRST_WITHHOLDING`, `EQUIVALENT_WELFARE_INSPECTION_REQUEST`, `EQUIVALENT_WELFARE_SETUP`; effects `EWF_COVERAGE`, `EWF_REMITTANCE`, `EWF_WELFARE_ACCOUNT_DISCLOSURE`, `EWF_WELFARE_ACCOUNT_INSPECTION`, `EWF_WELFARE_ACCOUNT_RETURN` and 2 more.
 - From 2029-01-01: statutory `SSO`.
 - From 2032-01-01: statutory `EWF`, `SSO`.
+
+From 2027-01-01 `WCF` holds the 2027 rates of the Ministry of Labour's Notification No. 2 of 11 September 2026, and `EWF` charges only a company that has recorded that the Employee Welfare Fund covers it: `EWF_COVERAGE` raises the task to record it for a company of ten or more employees that has not.
 
 ### Conversions and subtotal chain
 
@@ -679,11 +695,11 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | Code             | Kind         | What it is                                                                                       | Employee | Employer | Below zero | First reference on the row                                                         | Value changed                      |
 | ---------------- | ------------ | ------------------------------------------------------------------------------------------------ | -------- | -------- | ---------- | ---------------------------------------------------------------------------------- | ---------------------------------- |
 | `SSO`            | contribution | Social security contribution: 5% each from employee and employer on monthly wage between 1,650…  | yes      | yes      | stops      | Ministerial Regulation B.E. 2568 on SSO insured wage ceiling (23,000 TH…           | 2026-01-01, 2029-01-01, 2032-01-01 |
-| `WCF`            | contribution | Workmen's Compensation Fund contribution, paid by the employer only: the rate for the company's… | no       | yes      | stops      | Workmen's Compensation Act B.E. 2537 (1994) ss.5, 44-45, WCA ss.5, 44-4…           | —                                  |
+| `WCF`            | contribution | Workmen's Compensation Fund contribution, paid by the employer only: the rate for the company's… | no       | yes      | stops      | Workmen's Compensation Act B.E. 2537 (1994) ss.5, 44-45, WCA ss.5, 44-4… (+1 more) | 2027-01-01                         |
 | `PVD`            | contribution | Provident fund contribution at the rates in the company's registered fund rules: 2% to 15% of w… | yes      | yes      | stops      | Provident Fund Act B.E. 2530 (1987) s.10 (as amended by Act No. 4 B.E.… (+1 more)  | —                                  |
 | `PND1`           | tax          | Income tax withheld from pay: the year's regular pay is projected, expenses (50%, up to 100,000… | yes      | no       | stops      | Revenue Code ss.40(1), 42 bis, 47, 48, 50(1); Revenue Department Instru… (+5 more) | —                                  |
 | `PND1_SEVERANCE` | tax          | Income tax on a lump sum paid on leaving after at least five years of service, taxed apart from… | yes      | no       | stops      | Revenue Code s.48(5) (+2 more)                                                     | —                                  |
-| `EWF`            | contribution | Employee Welfare Fund contribution: 0.50% of the month's ordinary wages each from the employee…  | yes      | yes      | stops      | Royal Decree B.E. 2569 & Ministerial Regulation B.E. 2568 on EWF contri…           | new 2027-01-01, 2032-01-01         |
+| `EWF`            | contribution | Employee Welfare Fund contribution: 0.50% of the month’s ordinary wages each from the employee…  | yes      | yes      | stops      | Labour Protection Act B.E. 2541 (1998) ss.130, 131 and 163, s.130 paras… (+3 more) | new 2027-01-01, 2032-01-01         |
 
 ### Leave
 
@@ -738,7 +754,7 @@ Roster warnings (`NORMAL_HOURS`): daily hours 12; daily overtime hours 4; monthl
 
 ### Registered effects: the tasks raised
 
-50 effects. Of these, 49 create obligations. One revises the state of a shutdown notice when the event moves or is withdrawn. A change in the deadline waives the superseded open notice and preserves its history.
+51 effects. Of these, 50 create obligations. One revises the state of a shutdown notice when the event moves or is withdrawn. A change in the deadline waives the superseded open notice and preserves its history.
 
 Each paid on-cycle run checks the current year's published company holidays. From November the check also covers next year. A shortfall against 13 distinct holidays or a missing 1 May raises one review per company and calendar year. Individual days, substitute dates, draft holidays and makeup workdays do not fill the company count.
 
@@ -746,7 +762,7 @@ Each paid on-cycle run checks the current year's published company holidays. Fro
 - **`employment`** on exit (9): `FINAL_PAY`, `FOREIGN_WORKER_EXIT_NOTIFICATION`, `PERSONAL_DATA_DISPOSAL`, `RETIREMENT_SEVERANCE`, `SECURITY_DEPOSIT_RETURN`, `SSO_EXIT_NOTIFICATION`, `TECHNOLOGY_REDUNDANCY_NOTICE`, `WITHHOLDING_CERTIFICATE_ON_EXIT` and 1 more.
 - **`entity_change`** on create, update (3): `EMPLOYER_REGISTRATION`, `PDPA_PROCESSING_RECORDS`, `WCF_CLOSING_WAGE_STATEMENT`.
 - **`leave_catalog_entry`** on create (1): `WORK_INJURY_NOTIFICATION`.
-- **`payroll_run`** on update (16): `DISABLED_EMPLOYMENT_QUOTA`, `EMPLOYMENT_CONDITIONS_REPORT`, `EWF_REMITTANCE`, `PND1_FILING`, `PND1_KOR_ANNUAL`, `PVD_REMITTANCE`, `SKILL_DEVELOPMENT_COURSE_CERTIFICATION`, `SKILL_DEVELOPMENT_FUND_PAYMENT` and 8 more.
+- **`payroll_run`** on update (17): `DISABLED_EMPLOYMENT_QUOTA`, `EMPLOYMENT_CONDITIONS_REPORT`, `EWF_COVERAGE`, `EWF_REMITTANCE`, `PND1_FILING`, `PND1_KOR_ANNUAL`, `PVD_REMITTANCE`, `SKILL_DEVELOPMENT_COURSE_CERTIFICATION` and 9 more.
 - **`work_event`** on create or update, `TEMPORARY_SHUTDOWN_NOTICE`. On update or delete, `TEMPORARY_SHUTDOWN_NOTICE_REVISION`.
 - **`workplace_case_catalog_entry`** on create (12): `EWF_WELFARE_ACCOUNT_DISCLOSURE`, `EWF_WELFARE_ACCOUNT_INSPECTION`, `EWF_WELFARE_ACCOUNT_RETURN`, `EWF_WELFARE_BENEFICIARY_WITHDRAWAL`, `EWF_WELFARE_SETUP_VERIFICATION`, `PDPA_BREACH_NOTICE`, `PDPA_CROSS_BORDER_TRANSFER`, `RELOCATION_BOARD_ORDER_RESPONSE` and 4 more.
 
@@ -764,7 +780,9 @@ The whole law from 2025-12-01, then 5 later changes. Rows whose values differ fr
 - From 2026-04-01: statutory `LABOR_PENSION_RESERVE`.
 - From 2026-07-01: effects `WORKPLACE_BULLYING_COMPLAINT_CHANNEL`, `WORKPLACE_BULLYING_PREVENTION_RULES`.
 - From 2026-10-01: leave `MARRIAGE_LEAVE`; rules `MARRIAGE_LEAVE_DAYS`; effects `FOREIGN_PROFESSIONAL_PENSION_AND_EMPLOYMENT_INSURANCE`.
-- From 2027-01-01: statutory `LABOR_PENSION`, `LI`, `OCC_INJURY`; rules `MINIMUM_WAGE_HOURLY`; shared `lookup`.
+- From 2027-01-01: statutory `EI`, `LABOR_PENSION`, `LI`, `OCC_INJURY`; leave `MATERNITY_LEAVE`, `PARENTAL_LEAVE`, `PARENTAL_LEAVE_BY_DAY`, `PATERNITY_LEAVE`, `PRENATAL_CHECKUP_LEAVE`; rules `MINIMUM_WAGE_HOURLY`; effects `PARENTAL_LEAVE_BY_DAY_TRANSITION`, `PATERNITY_LEAVE_TRANSITION`; shared `lookup`; employee statutory parameters.
+
+From 2027-01-01 paternity leave is 14 days and parental leave by the day 60. Employment insurance has no upper age and leaves out only a worker recorded as having drawn an old-age benefit (`old_age_benefit_claimed`). Two effects on a closing run raise one task each, for the paternity leave and the by-day leave of children born before 2027.
 
 ### Conversions and subtotal chain
 
@@ -778,7 +796,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `BASIC_AFTER_PARENTAL_LEAVE` 
 | ---------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------- | -------- | -------- | ---------- | ----------------------------------------------------------------------------------------------------------- | ---------------------- |
 | `LI`                         | contribution | Labour insurance premium: 12% of the insured salary grade for the days covered in the month, sh…                | yes      | yes      | stops      | 勞工保險條例 §13; 勞動部 115-11-17 勞動保2字第1150092891號令 — 116年勞保費率與分級表, 12% ordina… (+1 more) | 2027-01-01             |
 | `WAGE_ARREARS_FUND`          | contribution | Wage arrears payment fund, paid by the employer only: 0.025% of the worker's insured salary for…                | no       | yes      | stops      | 勞動基準法, §28                                                                                             | —                      |
-| `EI`                         | contribution | Employment insurance premium: 1% of the insured salary for the days covered in the month, share…                | yes      | yes      | stops      | 就業保險法, §5、§8、§40                                                                                     | —                      |
+| `EI`                         | contribution | Employment insurance premium: 1% of the insured salary for the days covered in the month, share…                | yes      | yes      | stops      | 就業保險法 §5 (amended 2026-12-02, in force 2027-01-01), §5(1) (+5 more)                                    | 2027-01-01             |
 | `NHI`                        | contribution | National health insurance premium: 5.17% of the insured amount, 30% from the worker (with up to…                | yes      | yes      | stops      | 全民健康保險法; 施行細則, §18、§27、§29、§30; 細則§52 (+1 more)                                             | —                      |
 | `NHI_SUPPLEMENT`             | contribution | Supplementary health insurance premium of 2.11% on the part of the year's bonuses above four ti…                | yes      | no       | stops      | 全民健康保險法, §31                                                                                         | —                      |
 | `NHI_PART_TIME`              | contribution | Supplementary health insurance premium of 2.11% on salary paid to a person who is not insured t…                | yes      | no       | stops      | 全民健康保險法, §31(1)(2) (+1 more)                                                                         | —                      |
@@ -794,35 +812,35 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `BASIC_AFTER_PARENTAL_LEAVE` 
 
 ### Leave
 
-| Code                        | Entitlement                                  | A day taken                  | Value changed  |
-| --------------------------- | -------------------------------------------- | ---------------------------- | -------------- |
-| `ANNUAL_LEAVE`              | 3–30 days by length of service; service year | full pay, cashable           | —              |
-| `BEREAVEMENT_LEAVE`         | no limit                                     | full pay                     | —              |
-| `BREASTFEEDING_TIME`        | no limit                                     | full pay                     | —              |
-| `CHILDCARE_REDUCED_HOURS`   | no limit                                     | paid share 0                 | —              |
-| `COMPENSATORY_TIME_OFF`     | 0 days; service year                         | full pay                     | —              |
-| `FAMILY_CARE_LEAVE`         | 7 days; calendar year                        | paid share 0                 | 2026-01-01     |
-| `HOSPITALISED_SICK_LEAVE`   | no limit                                     | paid share by the row’s rule | —              |
-| `INDIGENOUS_RITUAL_HOLIDAY` | 3 days; calendar year                        | full pay                     | —              |
-| `JOB_SEARCH_LEAVE`          | no limit                                     | full pay                     | —              |
-| `MARRIAGE_LEAVE`            | 14 days; opened by `MARRIAGE`; per event     | full pay                     | 2026-10-01     |
-| `MATERNITY_LEAVE`           | no limit                                     | paid share by the row’s rule | —              |
-| `MENSTRUAL_LEAVE`           | no limit                                     | paid share by the row’s rule | —              |
-| `MENSTRUAL_LEAVE_UNPAID`    | no limit                                     | paid share 0                 | —              |
-| `NATURAL_DISASTER_ABSENCE`  | no limit                                     | paid share 0                 | —              |
-| `NPL`                       | no limit                                     | paid share 0                 | —              |
-| `OCCUPATIONAL_INJURY_LEAVE` | no limit                                     | full pay                     | —              |
-| `OFFICIAL_LEAVE`            | no limit                                     | full pay                     | —              |
-| `PARENTAL_LEAVE`            | no limit                                     | paid share 0                 | —              |
-| `PARENTAL_LEAVE_BY_DAY`     | 30 days; opened by `CHILD_BIRTH`; per event  | paid share 0                 | new 2026-01-01 |
-| `PATERNITY_LEAVE`           | 7 days; opened by `CHILD_BIRTH`; per event   | full pay                     | —              |
-| `PERSONAL_LEAVE`            | no limit                                     | paid share 0                 | —              |
-| `PRENATAL_CHECKUP_LEAVE`    | 7 days; opened by `PREGNANCY`; per event     | full pay                     | —              |
-| `PUBLIC_HOLIDAY_IN_LIEU`    | 0 days                                       | full pay                     | —              |
-| `SICK_LEAVE`                | 30 days; calendar year                       | paid share by the row’s rule | —              |
-| `SICK_LEAVE_SUSPENSION`     | no limit                                     | paid share 0                 | —              |
-| `SICK_LEAVE_UNPAID`         | no limit                                     | paid share 0                 | —              |
-| `STATUTORY_REST_IN_LIEU`    | 0 days                                       | full pay                     | —              |
+| Code                        | Entitlement                                                              | A day taken                  | Value changed              |
+| --------------------------- | ------------------------------------------------------------------------ | ---------------------------- | -------------------------- |
+| `ANNUAL_LEAVE`              | 3–30 days by length of service; service year                             | full pay, cashable           | —                          |
+| `BEREAVEMENT_LEAVE`         | no limit                                                                 | full pay                     | —                          |
+| `BREASTFEEDING_TIME`        | no limit                                                                 | full pay                     | —                          |
+| `CHILDCARE_REDUCED_HOURS`   | no limit                                                                 | paid share 0                 | —                          |
+| `COMPENSATORY_TIME_OFF`     | 0 days; service year                                                     | full pay                     | —                          |
+| `FAMILY_CARE_LEAVE`         | 7 days; calendar year                                                    | paid share 0                 | 2026-01-01                 |
+| `HOSPITALISED_SICK_LEAVE`   | no limit                                                                 | paid share by the row’s rule | —                          |
+| `INDIGENOUS_RITUAL_HOLIDAY` | 3 days; calendar year                                                    | full pay                     | —                          |
+| `JOB_SEARCH_LEAVE`          | no limit                                                                 | full pay                     | —                          |
+| `MARRIAGE_LEAVE`            | 14 days; opened by `MARRIAGE`; per event                                 | full pay                     | 2026-10-01                 |
+| `MATERNITY_LEAVE`           | no limit                                                                 | paid share by the row’s rule | 2027-01-01                 |
+| `MENSTRUAL_LEAVE`           | no limit                                                                 | paid share by the row’s rule | —                          |
+| `MENSTRUAL_LEAVE_UNPAID`    | no limit                                                                 | paid share 0                 | —                          |
+| `NATURAL_DISASTER_ABSENCE`  | no limit                                                                 | paid share 0                 | —                          |
+| `NPL`                       | no limit                                                                 | paid share 0                 | —                          |
+| `OCCUPATIONAL_INJURY_LEAVE` | no limit                                                                 | full pay                     | —                          |
+| `OFFICIAL_LEAVE`            | no limit                                                                 | full pay                     | —                          |
+| `PARENTAL_LEAVE`            | no limit                                                                 | paid share 0                 | 2027-01-01                 |
+| `PARENTAL_LEAVE_BY_DAY`     | 60 days; opened by `CHILD_BIRTH`; per event; a birth's within 108 months | paid share 0                 | new 2026-01-01, 2027-01-01 |
+| `PATERNITY_LEAVE`           | 14 days; opened by `CHILD_BIRTH`; per event                              | full pay                     | 2027-01-01                 |
+| `PERSONAL_LEAVE`            | no limit                                                                 | paid share 0                 | —                          |
+| `PRENATAL_CHECKUP_LEAVE`    | 7 days; opened by `PREGNANCY`; per event                                 | full pay                     | 2027-01-01                 |
+| `PUBLIC_HOLIDAY_IN_LIEU`    | 0 days                                                                   | full pay                     | —                          |
+| `SICK_LEAVE`                | 30 days; calendar year                                                   | paid share by the row’s rule | —                          |
+| `SICK_LEAVE_SUSPENSION`     | no limit                                                                 | paid share 0                 | —                          |
+| `SICK_LEAVE_UNPAID`         | no limit                                                                 | paid share 0                 | —                          |
+| `STATUTORY_REST_IN_LIEU`    | 0 days                                                                   | full pay                     | —                          |
 
 ### Overtime, rest-day and holiday work
 
@@ -853,14 +871,14 @@ Roster warnings (`ROSTER_DAILY_HOURS_CAP`): daily hours 12; daily overtime hours
 
 ### Registered effects: the tasks raised
 
-57 effects; every one writes `obligation.create`.
+59 effects; every one writes `obligation.create`.
 
 - **`employment`** on create, update (11): `EMPLOYMENT_CONTRACT_TERMS`, `LABOUR_EMPLOYMENT_INSURANCE_ENROLMENT`, `LABOUR_PENSION_REGISTRATION`, `NHI_ENROLMENT`, `OCCUPATIONAL_ACCIDENT_INSURANCE_ENROLMENT`, `PERSONAL_DATA_COLLECTION_NOTICE`, `SEXUAL_HARASSMENT_COMPLAINT_CHANNEL`, `SEXUAL_HARASSMENT_PREVENTION_RULES` and 3 more.
 - **`employment`** on exit (18): `FINAL_WAGE_SETTLEMENT`, `FOREIGN_WORKER_SEPARATION_NOTICE`, `INVOLUNTARY_SEPARATION_CERTIFICATE`, `LABOUR_EMPLOYMENT_INSURANCE_WITHDRAWAL`, `LABOUR_PENSION_DEREGISTRATION`, `LAYOFF_REPORT`, `MASS_LAYOFF_PLAN`, `MASS_LAYOFF_PLAN_ENTITY` and 10 more.
 - **`entity`** on update (2): `LI_UNIT_CHANGE`, `NHI_UNIT_CHANGE`.
 - **`leave_catalog_entry`** on create, update (1): `PARENTAL_LEAVE_INSURANCE_CONTINUATION`.
 - **`obligation`** on update (4): `INSURANCE_PREMIUM_LATE_SURCHARGE`, `LABOUR_PENSION_LATE_SURCHARGE`, `NHI_LATE_SURCHARGE`, `WITHHOLDING_TAX_LATE_SURCHARGE`.
-- **`payroll_run`** on update (16): `ANNUAL_WITHHOLDING_STATEMENTS`, `DISABLED_EMPLOYMENT_QUOTA_LEVY`, `EMPLOYMENT_STABILISATION_FEE`, `INSURANCE_PREMIUM_REMITTANCE`, `INSURED_SALARY_ADJUSTMENT_AUGUST_JANUARY`, `INSURED_SALARY_ADJUSTMENT_FEBRUARY_JULY`, `LABOUR_MANAGEMENT_CONFERENCE`, `LABOUR_PENSION_REMITTANCE` and 8 more.
+- **`payroll_run`** on update (18): `ANNUAL_WITHHOLDING_STATEMENTS`, `DISABLED_EMPLOYMENT_QUOTA_LEVY`, `EMPLOYMENT_STABILISATION_FEE`, `INSURANCE_PREMIUM_REMITTANCE`, `INSURED_SALARY_ADJUSTMENT_AUGUST_JANUARY`, `INSURED_SALARY_ADJUSTMENT_FEBRUARY_JULY`, `LABOUR_MANAGEMENT_CONFERENCE`, `LABOUR_PENSION_REMITTANCE` and 10 more.
 - **`work_event`** on create, update (1): `REDUCED_HOURS_NOTICE`.
 - **`workplace_case_catalog_entry`** on create (3): `EMERGENCY_OVERTIME_NOTICE`, `FOREIGN_WORKER_ABSENCE_NOTICE`, `WORK_ACCIDENT_REPORT`.
 - **`workplace_case_catalog_entry`** on update (1): `WORK_ACCIDENT_REPORT_UPDATED`.
@@ -873,7 +891,7 @@ Roster warnings (`ROSTER_DAILY_HOURS_CAP`): daily hours 12; daily overtime hours
 
 ### Changes of law
 
-The whole law from 2025-12-01, then 6 later changes. Rows whose values differ from the law before each:
+The whole law from 2025-12-01, then 9 later changes. Rows whose values differ from the law before each:
 
 - From 2026-01-01: statutory `PIT`, `PIT_PENSION_DEDUCTION`, `PIT_TAXABLE_INCOME`, `UI`; rules `HOURLY_MINIMUM_WAGE`, `MINIMUM_WAGE_FLOOR`; effects `DPD_BREACH_NOTIFICATION`, `DPD_CONSENT_AND_NOTICE`, `DPD_DELETION_ON_REQUEST`, `DPD_IMPACT_ASSESSMENT`, `DPD_SENSITIVE_DATA_PERSONNEL` and 8 more; shared `lookup`.
 - From 2026-04-15: effects `PIT_WITHHOLDING_DECLARATION`.
@@ -881,6 +899,11 @@ The whole law from 2025-12-01, then 6 later changes. Rows whose values differ fr
 - From 2026-07-01: statutory `PIT`, `PIT_PENSION_DEDUCTION`, `PIT_TAXABLE_INCOME`, `UNION_DUES`; leave `PUBLIC_HOLIDAY`; effects `DEPENDANT_TAX_REGISTRATION`, `PIT_TAX_REGISTRATION`; shared `lookup`.
 - From 2026-12-05: effects `FOREIGN_WORKER_REPORT_393`, `WORK_AUTHORISATION_APPLICATION_393`, `WORK_AUTHORISATION_EXEMPT_NOTICE_393`, `WORK_AUTHORISATION_EXPIRY_INPUTS_393`, `WORK_AUTHORISATION_EXTENSION_393` and 4 more.
 - From 2027-01-01: rules `HOURLY_MINIMUM_WAGE`, `MINIMUM_WAGE_FLOOR`; shared `lookup`.
+- From 2027-02-01: statutory `SI`; allowance `INSURANCE_EQUIVALENT`; shared `lookup`; entity statutory parameters.
+- From 2027-03-01: leave `PUBLIC_HOLIDAY`.
+- From 2028-01-01: statutory `SI`; allowance `INSURANCE_EQUIVALENT`; shared `lookup`.
+
+Decree 424/2026/NĐ-CP sets the employer's rate for the occupational accident and disease fund at 0.3% from 2027-02-01 and 0.5% from 2028-01-01, so `SI` charges the employer 17.3%, then 17.5%. Law 52/2026/QH16 makes the public holidays 13 from 2027-03-01.
 
 ### Conversions and subtotal chain
 
@@ -892,7 +915,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `MEAL_PAY` → `WORK_EXPENSE_
 
 | Code                    | Kind         | What it is                                                                                       | Employee | Employer | Below zero | First reference on the row                                                          | Value changed          |
 | ----------------------- | ------------ | ------------------------------------------------------------------------------------------------ | -------- | -------- | ---------- | ----------------------------------------------------------------------------------- | ---------------------- |
-| `SI`                    | contribution | Social insurance: 8% from the employee and 17.5% from the employer on the monthly salary, cappe… | yes      | yes      | refund     | Law 41/2024 arts.31(1)(b), 37(2) (+14 more)                                         | —                      |
+| `SI`                    | contribution | Social insurance: 8% from the employee and 17.5% from the employer (3% sickness and maternity,…  | yes      | yes      | refund     | Law 41/2024 arts.31(1)(b), 37(2) (+13 more)                                         | 2027-02-01, 2028-01-01 |
 | `HI`                    | contribution | Health insurance: 1.5% from the employee and 3% from the employer on the monthly salary, capped… | yes      | yes      | refund     | Health Insurance Law art.12(1)(c)-(d), amended by Law 51/2024, effectiv… (+14 more) | —                      |
 | `UI`                    | contribution | Unemployment insurance: 1% from the employee and 1% from the employer on the monthly wage, capp… | yes      | yes      | refund     | Law on Employment 74/2025/QH15 (Luật Việc làm), arts.31–33, art.34(1)(b… (+11 more) | 2026-01-01             |
 | `UNION_FEE`             | contribution | Trade union fee, paid by the employer only: 2% of the salary on which social insurance is paid,… | no       | yes      | stops      | Law on Trade Unions 50/2024/QH15 (Luật Công đoàn), art.29(1)(b) (+9 more)           | 2026-05-16             |
@@ -903,28 +926,28 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `MEAL_PAY` → `WORK_EXPENSE_
 
 ### Leave
 
-| Code                            | Entitlement                                                                 | A day taken        | Value changed |
-| ------------------------------- | --------------------------------------------------------------------------- | ------------------ | ------------- |
-| `ANNUAL_LEAVE`                  | 12+ days by length of service (uncapped); own statutory test; calendar year | full pay, cashable | —             |
-| `BEREAVEMENT_LEAVE`             | 3 days; opened by `BEREAVEMENT`; per event                                  | full pay           | —             |
-| `BEREAVEMENT_LEAVE_UNPAID`      | no limit                                                                    | paid share 0       | —             |
-| `CHILD_MARRIAGE_LEAVE`          | 1 days; opened by `CHILD_MARRIAGE`; per event                               | full pay           | —             |
-| `CHILD_SICK_CARE`               | no limit                                                                    | paid share 0       | —             |
-| `CONTRACEPTION_LEAVE`           | no limit                                                                    | paid share 0       | —             |
-| `CONVALESCENCE_LEAVE`           | no limit                                                                    | paid share 0       | —             |
-| `FOREIGN_NATIONAL_LEAVE`        | 2 days; own statutory test; calendar year                                   | full pay           | —             |
-| `MARRIAGE_LEAVE`                | 3 days; opened by `MARRIAGE`; per event                                     | full pay           | —             |
-| `MATERNITY_LEAVE`               | no limit                                                                    | paid share 0       | —             |
-| `MISCARRIAGE_LEAVE`             | no limit                                                                    | paid share 0       | —             |
-| `NPL`                           | no limit                                                                    | paid share 0       | —             |
-| `OCCUPATIONAL_ACCIDENT_LEAVE`   | no limit                                                                    | full pay           | —             |
-| `PATERNITY_LEAVE`               | no limit                                                                    | paid share 0       | —             |
-| `PRENATAL_CHECKUP`              | no limit                                                                    | paid share 0       | —             |
-| `PUBLIC_HOLIDAY`                | 12 days; calendar year                                                      | full pay           | 2026-07-01    |
-| `PUBLIC_HOLIDAY_IN_LIEU`        | 0 days                                                                      | full pay           | —             |
-| `SICK_LEAVE`                    | no limit                                                                    | paid share 0       | —             |
-| `STOPPAGE_WORKER_FAULT`         | no limit                                                                    | paid share 0       | —             |
-| `SUSPENSION_PENDING_DISCIPLINE` | no limit                                                                    | paid share 0.5     | —             |
+| Code                            | Entitlement                                                                 | A day taken        | Value changed          |
+| ------------------------------- | --------------------------------------------------------------------------- | ------------------ | ---------------------- |
+| `ANNUAL_LEAVE`                  | 12+ days by length of service (uncapped); own statutory test; calendar year | full pay, cashable | —                      |
+| `BEREAVEMENT_LEAVE`             | 3 days; opened by `BEREAVEMENT`; per event                                  | full pay           | —                      |
+| `BEREAVEMENT_LEAVE_UNPAID`      | no limit                                                                    | paid share 0       | —                      |
+| `CHILD_MARRIAGE_LEAVE`          | 1 days; opened by `CHILD_MARRIAGE`; per event                               | full pay           | —                      |
+| `CHILD_SICK_CARE`               | no limit                                                                    | paid share 0       | —                      |
+| `CONTRACEPTION_LEAVE`           | no limit                                                                    | paid share 0       | —                      |
+| `CONVALESCENCE_LEAVE`           | no limit                                                                    | paid share 0       | —                      |
+| `FOREIGN_NATIONAL_LEAVE`        | 2 days; own statutory test; calendar year                                   | full pay           | —                      |
+| `MARRIAGE_LEAVE`                | 3 days; opened by `MARRIAGE`; per event                                     | full pay           | —                      |
+| `MATERNITY_LEAVE`               | no limit                                                                    | paid share 0       | —                      |
+| `MISCARRIAGE_LEAVE`             | no limit                                                                    | paid share 0       | —                      |
+| `NPL`                           | no limit                                                                    | paid share 0       | —                      |
+| `OCCUPATIONAL_ACCIDENT_LEAVE`   | no limit                                                                    | full pay           | —                      |
+| `PATERNITY_LEAVE`               | no limit                                                                    | paid share 0       | —                      |
+| `PRENATAL_CHECKUP`              | no limit                                                                    | paid share 0       | —                      |
+| `PUBLIC_HOLIDAY`                | 13 days; calendar year                                                      | full pay           | 2026-07-01, 2027-03-01 |
+| `PUBLIC_HOLIDAY_IN_LIEU`        | 0 days                                                                      | full pay           | —                      |
+| `SICK_LEAVE`                    | no limit                                                                    | paid share 0       | —                      |
+| `STOPPAGE_WORKER_FAULT`         | no limit                                                                    | paid share 0       | —                      |
+| `SUSPENSION_PENDING_DISCIPLINE` | no limit                                                                    | paid share 0.5     | —                      |
 
 ### Overtime, rest-day and holiday work
 
@@ -993,9 +1016,9 @@ These checks still need information or decisions outside the statutory calculati
 | CN           | Standard employee contract hours above eight daily or forty weekly raise a warning. Check approval for comprehensive or flexible schedules separately. An individual shift template has no employee category, so the contract warning does not cap every shift.                                                                                |
 | CN           | No row values an equity incentive or applies its separate tax method                                                                                                                                                                                                                                                                           |
 | CN           | Shanghai childcare leave uses a calendar year window rather than each child's birth-anniversary year (周年); elastic retirement (人社部发〔2024〕94号) early/delayed elections are not modelled                                                                                                                                                |
-| ID           | Day-rate divisor uses `YEAR` (÷21.67/÷26) rather than week-dependent fixed `÷21/÷25` (PP 36/2021 art.17(1)); Dana Cadangan Pesangon (UU 27/2026 art.253) awaits its implementing PP; 2027 UMP/UMK await complete provincial decrees                                                                                                            |
+| ID           | Day-rate divisor uses `YEAR` (÷21.67/÷26) rather than week-dependent fixed `÷21/÷25` (PP 36/2021 art.17(1)); Dana Cadangan Pesangon (UU 27/2026 art.253) awaits its implementing PP; 20 of the 509 regions keep their 2026 minimum wage in 2027: it did not change, or no decree was found                                                     |
 | JP           | Check the approved reasonable fare and qualifying parking fees. For transit alone a blank fare assumes the allowance equals the approved fare. Review FY2027 bills on enactment.                                                                                                                                                               |
-| MY           | No row values a benefit in kind or living accommodation for the monthly tax deduction (PCB); 15% REP/Knowledge Worker/C-Suite special tax schemes and joint-assessment working spouse are not modelled; Finance Bill 2026 (Budget 2027) awaits Royal Assent                                                                                    |
+| MY           | No row values a benefit in kind or living accommodation for the monthly tax deduction (PCB); 15% REP/Knowledge Worker/C-Suite special tax schemes and joint-assessment working spouse are not modelled; the RM12,000 relief of 2027 is seeded from LHDN's 2027 MTD specification; the Finance Act 2026 was not found gazetted on 2026-12-24    |
 | MY           | No row adjusts a results-paid worker's month with no results (Minimum Wages Order 2024 para 5(2))                                                                                                                                                                                                                                              |
 | PH           | No claim row carries a yearly limit, so a medical claim is not held to one                                                                                                                                                                                                                                                                     |
 | PH           | HR checks which cash bonuses count as equivalents when designated 13th-month pay is below the minimum.                                                                                                                                                                                                                                         |
@@ -1009,7 +1032,8 @@ These checks still need information or decisions outside the statutory calculati
 
 ## How it is verified
 
-- **Mechanisms are proved by tests.** The tests under `tests/` use invented fixtures. They prove that the engine applies what a row says: the chain, proration, statutory order, refunds, limits, carry, corrections of a closed month, approvals, exits. They do not certify that a seeded rate or threshold is the law.
+- **Mechanisms are proved by tests.** The tests under `tests/` use invented fixtures, all but the one below. They prove that the engine applies what a row says: the chain, proration, statutory order, refunds, limits, carry, corrections of a closed month, approvals, exits. They do not certify that a seeded rate or threshold is the law.
+- **The seed is checked for form.** `tests/configuration/seeded_laws.test.ts` reads the nine public laws as they ship. On every change date and the day before it, each law folds and passes the checks a save runs; the change dates ascend; each later change changes something; and no reference cites a host that refuses a plain reader. It asserts no figure.
 - **Legal values are proved by reconciliation.** Private data is run through the seed and reconciled, payslip line by payslip line, to real payrolls. That data and its record are kept outside this repository.
 - **Reconciled to real payrolls:** MY, ID, PH.
 - **Not reconciled to a real payroll:** CN, JP, SG, TH, TW, VN. Their rows are encoded from the statutes each row cites and are exercised only by the mechanism tests.

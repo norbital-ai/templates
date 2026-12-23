@@ -10,8 +10,8 @@ const amount = (value: unknown): number =>
 	typeof value === 'number' && Number.isFinite(value) ? value : 0;
 
 /**
- * Resolve one closed run's payments for a file export: payslips, each stint as it stood at the period's end, and the run's
- * currency.
+ * Resolve one run's payments for a file export: its payslips as they stand, each stint as it stood at the period's end,
+ * and the run's currency. A file holds no state: a draft's is made the same way.
  */
 export const exportRows = Effect.fn('payroll.exportRows')(function* (
 	read: Reader,
@@ -27,13 +27,6 @@ export const exportRows = Effect.fn('payroll.exportRows')(function* (
 	});
 	const run = (first.payroll_run ?? [])[0];
 	if (run === undefined) return [];
-	if (run.state !== 'CLOSED')
-		return yield* Effect.fail(
-			new Refusal({
-				message:
-					'This run is a draft and still follows every change. Close it, then make its bank file.'
-			})
-		);
 	const entity = objectValue(run.entity_id);
 	const slips = first.payslip ?? [];
 	const employmentIds = idsOf(

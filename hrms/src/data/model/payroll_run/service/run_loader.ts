@@ -6,6 +6,8 @@ import { isJsonObject } from '../../../../lib/foundation.js';
 import type { PayslipBreakdown } from './payslip_breakdown.js';
 import { lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import {
+	FAMILY,
+	PROFILE_FIELDS,
 	chainOf,
 	employmentOn,
 	isExit,
@@ -70,7 +72,11 @@ export interface Companies {
 	readonly law: (day: string) => Law | undefined;
 }
 
-/** Everything on record about these people, and every payslip closed for them, in one request. */
+/**
+ * Everything on record about these people, and every payslip closed for them, in one request. A formula reads a stint,
+ * its terms and parameters, and a leave, claim or ad hoc entry, as whole rows: those are read whole. Every other read
+ * names what a run reads of it.
+ */
 export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 	read: Reader,
 	people: readonly string[],
@@ -107,7 +113,6 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 			'period',
 			'measure',
 			'amount',
-			'unit',
 			'effective_on'
 		],
 		limit: 10000,
@@ -119,9 +124,10 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 			employment: { where: stint, limit: 10000 },
 			contract_terms: { where: theirs, limit: 10000 },
 			statutory_parameters: { where: theirs, limit: 10000 },
-			dependant: { where: stint, limit: 10000 },
+			dependant: { where: stint, fields: ['employee_id', ...FAMILY], limit: 10000 },
 			employee_profile: {
 				where: { id: { in: who } },
+				fields: [...PROFILE_FIELDS],
 				limit: 10000,
 				employment: {
 					fields: ['id', 'employee_id', 'effective_range', 'entity_id', 'service_started_on'],
@@ -138,12 +144,20 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 			},
 			claim_catalog_entry: { ...APPROVED, where: theirs, limit: 10000 },
 			adhoc_catalog_entry: { ...APPROVED, where: theirs, limit: 10000 },
-			loan_catalog_entry: { where: theirs, limit: 10000 },
-			loan_catalog_entry_repayment: { where: theirs, limit: 10000 },
+			loan_catalog_entry: {
+				where: theirs,
+				fields: ['id', 'employment_id', 'catalog_code'],
+				limit: 10000
+			},
+			loan_catalog_entry_repayment: {
+				where: theirs,
+				fields: ['id', 'employment_id', 'loan_id', 'paid_on', 'amount'],
+				limit: 10000
+			},
 			ledger_entry: ledger,
 			payslip: {
 				where: { employee_id: { in: who }, payroll_run_id: { is: { state: { eq: 'CLOSED' } } } },
-				fields: ['employee_id', 'employment_id', 'entity_id', 'payroll_run_id', 'breakdown'],
+				fields: ['employee_id', 'employment_id', 'payroll_run_id', 'breakdown'],
 				limit: 10000
 			},
 			// what someone who has left owed a run, as HR's task for it stands

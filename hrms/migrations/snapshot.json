@@ -1764,6 +1764,52 @@
 		"payroll_run": {
 			"audit": true,
 			"fields": {
+				"calculation": {
+					"default": {
+						"kind": "working"
+					},
+					"hidden": true,
+					"kind": "json",
+					"shape": {
+						"arms": {
+							"current": {},
+							"stuck": {
+								"reason": {
+									"kind": "text",
+									"optional": true
+								}
+							},
+							"working": {
+								"after": {
+									"kind": "text",
+									"optional": true
+								},
+								"next": {
+									"fields": {
+										"people": {
+											"kind": "text",
+											"many": true,
+											"optional": true
+										}
+									},
+									"kind": "object",
+									"optional": true
+								},
+								"people": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								},
+								"since": {
+									"kind": "instant",
+									"optional": true
+								}
+							}
+						},
+						"by": "kind",
+						"kind": "union"
+					}
+				},
 				"entity_id": {
 					"inverse": "payroll_runs",
 					"kind": "ref",

@@ -5198,7 +5198,7 @@
 						{
 							"title": "NPC Circular 16-03 () s.11 (when notification is required), s.17(A)",
 							"locator": "s.11 (when notification is required), s",
-							"url": "https://privacy.gov.ph:80/wp-content/uploads/2016/12/sgd-npc-circular-16-03-personal-data-breach-management.pdf",
+							"url": "https://web.archive.org/web/20240610120048id_/https://www.privacy.gov.ph/wp-content/uploads/2016/12/sgd-npc-circular-16-03-personal-data-breach-management.pdf",
 							"quote": "\"The Commission shall be notified within seventy-two (72) hours upon knowledge of or the reasonable belief ...",
 							"effective_from": "2025-12-01"
 						}
@@ -5233,7 +5233,7 @@
 						{
 							"title": "NPC Circular 16-03 () s.17(C)",
 							"locator": "s.17(C)",
-							"url": "https://privacy.gov.ph:80/wp-content/uploads/2016/12/sgd-npc-circular-16-03-personal-data-breach-management.pdf",
+							"url": "https://web.archive.org/web/20240610120048id_/https://www.privacy.gov.ph/wp-content/uploads/2016/12/sgd-npc-circular-16-03-personal-data-breach-management.pdf",
 							"quote": "recorded default).",
 							"effective_from": "2025-12-01"
 						}
@@ -5900,12 +5900,24 @@
 						"payslip": {
 							"where": {
 								"payroll_run_id": {
-									"eq": {
-										"var": "ctx.entry.id"
+									"is": {
+										"entity_id": {
+											"eq": {
+												"var": "ctx.entry.entity_id"
+											}
+										},
+										"pay_date": {
+											"gte": {
+												"var": "String(ctx.entry.pay_date).slice(0, 4) + '-01-01'"
+											},
+											"lte": {
+												"var": "String(ctx.entry.pay_date).slice(0, 4) + '-12-31'"
+											}
+										}
 									}
 								}
 							},
-							"fields": ["employee_id", "employment_id"],
+							"fields": ["payroll_run_id", "employee_id", "employment_id", "breakdown"],
 							"limit": 10000
 						},
 						"employment": {
@@ -5918,31 +5930,12 @@
 							},
 							"fields": ["id", "employee_id", "effective_range", "service_started_on", "terms"],
 							"limit": 10000
-						},
-						"employee_balance": {
-							"where": {
-								"employee_id": {
-									"is": {
-										"employment": {
-											"some": {
-												"entity_id": {
-													"eq": {
-														"var": "ctx.entry.entity_id"
-													}
-												}
-											}
-										}
-									}
-								}
-							},
-							"fields": ["employee_id", "account"],
-							"limit": 10000
 						}
 					},
 					"condition": "// Presidential Decree No. 851 s.1: trigger condition.\nreturn ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// PD 851 and DOLE Handbook ch.13. Review a possible equivalent instead of automatically counting a separate bonus.\nconst run = ctx.entry;\nconst coverage = run.salary_coverage;\nconst paidOn = String(get(run, 'pay_date', coverage.to));\nconst year = paidOn.slice(0, 4);\nconst yearEnds = coverage.to.slice(5) === '12-31';\nconst contracts = get(ctx, 'reads.employment', []);\nconst balances = get(ctx, 'reads.employee_balance', []);\nconst raised = get(ctx, 'reads.obligation', []);\nconst prefix = 'PH:THIRTEENTH_MONTH_FLOOR:' + run.entity_id + ':' + year + ':';\nconst cases = get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tif (contract == null) return [];\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tconst exits = leaving !== '' && leaving <= coverage.to;\n\tif (!yearEnds && !exits) return [];\n\tif (ctx.lookup.not_entitled.includes(get(contract, 'terms.statutory_work_category', ''))) return [];\n\tconst started = String(get(contract, 'service_started_on', get(contract, 'effective_range.from', coverage.to)));\n\tconst through = exits ? leaving : coverage.to;\n\tif (calendar_completed_months(started, add_days(through, 1)) < ctx.lookup.minimum_months) return [];\n\tconst account = get(balances.find((row) => row.employee_id === slip.employee_id), 'account', {});\n\tconst yearly = (code) => {\n\t\tconst periods = get(account, 'pay.' + code, {});\n\t\tconst key = 'PH.Y.' + year + '-01-01';\n\t\treturn Object.hasOwn(periods, key) ? Number(periods[key].total) : 0;\n\t};\n\tconst matDiff = Math.max(0, yearly('MATERNITY_DIFFERENTIAL') - yearly('TAXABLE_TERMINATION'));\n\tconst floor = round((yearly('BASIC_AFTER_UNPAID_LEAVE') + matDiff) / 12, ctx.lookup.minor_unit, 'HALF_UP');\n\tconst designated = yearly('THIRTEENTH_MONTH') - yearly('ORDINARY_WAGES');\n\tif (floor <= 0 || designated >= floor) return [];\n\tconst key = prefix + slip.employment_id;\n\tif (raised.some((task) => task.occurrence_key === key)) return [];\n\treturn [{ employee: slip.employee_id, employment: slip.employment_id, key: key, exits: exits }];\n});\nconst tasks = cases.filter((item) => item.exits).map((item) => ({\n\tentity_id: run.entity_id,\n\temployee_id: item.employee,\n\temployment_id: item.employment,\n\ttitle: ctx.lookup.title + ' at exit. Verify qualifying bonuses and settle any balance.',\n\tdue_on: paidOn,\n\toccurrence_key: item.key\n}));\nconst count = cases.filter((item) => !item.exits).length;\nconst runKey = prefix + 'RUN:' + run.id;\nif (count === 0 || raised.some((task) => task.occurrence_key === runKey)) return tasks;\nreturn [...tasks, {\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title + ' for ' + count + ' in the ' + coverage.from + ' to ' + coverage.to + ' salary listing. Verify qualifying bonuses and settle any balance.',\n\tdue_on: year + '-12-24',\n\toccurrence_key: runKey\n}];"
+					"effects": "// PD 851 and DOLE Handbook ch.13. Review a possible equivalent instead of automatically counting a separate bonus.\nconst run = ctx.entry;\nconst coverage = run.salary_coverage;\nconst paidOn = String(get(run, 'pay_date', coverage.to));\nconst year = paidOn.slice(0, 4);\nconst yearEnds = coverage.to.slice(5) === '12-31';\nconst contracts = get(ctx, 'reads.employment', []);\n// the year's pay: the payslips the company paid in the year, by person\nconst slips = get(ctx, 'reads.payslip', []);\nconst paid = group_by(slips, 'employee_id');\nconst raised = get(ctx, 'reads.obligation', []);\nconst prefix = 'PH:THIRTEENTH_MONTH_FLOOR:' + run.entity_id + ':' + year + ':';\nconst cases = slips.filter((slip) => slip.payroll_run_id === run.id).flatMap((slip) => {\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tif (contract == null) return [];\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tconst exits = leaving !== '' && leaving <= coverage.to;\n\tif (!yearEnds && !exits) return [];\n\tif (ctx.lookup.not_entitled.includes(get(contract, 'terms.statutory_work_category', ''))) return [];\n\tconst started = String(get(contract, 'service_started_on', get(contract, 'effective_range.from', coverage.to)));\n\tconst through = exits ? leaving : coverage.to;\n\tif (calendar_completed_months(started, add_days(through, 1)) < ctx.lookup.minimum_months) return [];\n\tconst totals = group_sum(\n\t\tget(paid, slip.employee_id, []).flatMap((one) => get(one, 'breakdown.checkpoints', [])),\n\t\t'code',\n\t\t'value'\n\t);\n\tconst yearly = (code) => get(totals, code, 0);\n\tconst matDiff = Math.max(0, yearly('MATERNITY_DIFFERENTIAL') - yearly('TAXABLE_TERMINATION'));\n\tconst floor = round((yearly('BASIC_AFTER_UNPAID_LEAVE') + matDiff) / 12, ctx.lookup.minor_unit, 'HALF_UP');\n\tconst designated = yearly('THIRTEENTH_MONTH') - yearly('ORDINARY_WAGES');\n\tif (floor <= 0 || designated >= floor) return [];\n\tconst key = prefix + slip.employment_id;\n\tif (raised.some((task) => task.occurrence_key === key)) return [];\n\treturn [{ employee: slip.employee_id, employment: slip.employment_id, key: key, exits: exits }];\n});\nconst tasks = cases.filter((item) => item.exits).map((item) => ({\n\tentity_id: run.entity_id,\n\temployee_id: item.employee,\n\temployment_id: item.employment,\n\ttitle: ctx.lookup.title + ' at exit. Verify qualifying bonuses and settle any balance.',\n\tdue_on: paidOn,\n\toccurrence_key: item.key\n}));\nconst count = cases.filter((item) => !item.exits).length;\nconst runKey = prefix + 'RUN:' + run.id;\nif (count === 0 || raised.some((task) => task.occurrence_key === runKey)) return tasks;\nreturn [...tasks, {\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title + ' for ' + count + ' in the ' + coverage.from + ' to ' + coverage.to + ' salary listing. Verify qualifying bonuses and settle any balance.',\n\tdue_on: year + '-12-24',\n\toccurrence_key: runKey\n}];"
 				}
 			},
 			"registered_rule": {

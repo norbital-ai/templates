@@ -553,7 +553,11 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 			for (const raw of group.entries) {
 				const entry = group.model === 'leave_catalog' ? leaveEntry(raw) : raw;
 				const catalog = byCode.get(String(entry.catalog_code));
-				if (catalog === undefined) continue;
+				// an entry is priced under the law of the month that takes it: where that law holds no such row the run stops
+				if (catalog === undefined)
+					throw new Refusal({
+						message: `${String(entry.catalog_code)}: the entry dated ${String(entry.incurred_on ?? slotsOf(entry)[0]?.date)} names a row that is not in the law in force on ${String(input.run.pay_date ?? coverage.to)}.`
+					});
 				// unpaid days come off the basic whatever the row's own subtotal (that one takes its payout): a statutory
 				// base reads the reduced amount, never a deduction after it
 				const home =
@@ -753,8 +757,13 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 
 		for (const repayment of openRepayments) {
 			const loan = loansById?.get(String(repayment.loan_id));
-			const catalog = loan === undefined ? undefined : loanCatalog.get(String(loan.catalog_code));
-			if (catalog === undefined || catalog.subtotal !== code) continue;
+			if (loan === undefined) continue;
+			const catalog = loanCatalog.get(String(loan.catalog_code));
+			if (catalog === undefined)
+				throw new Refusal({
+					message: `${String(loan.catalog_code)}: the instalment dated ${String(repayment.paid_on ?? coverage.to)} names a row that is not in the law in force on ${String(input.run.pay_date ?? coverage.to)}.`
+				});
+			if (catalog.subtotal !== code) continue;
 			const value = amount(repayment.amount ?? 0, 'repayment.amount');
 			if (value === 0) continue;
 			subtotalLines.push(

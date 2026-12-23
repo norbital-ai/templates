@@ -67,6 +67,8 @@ export default messages({
 	'app.payroll.close_effect':
 		'请先核对工资单和付款情况。结算后，这些工资单即视为已支付，不再更改。此后更正的差额由下一次薪资批次补付或扣回。',
 	'app.payroll.preparing': '正在计算工资单，完成后即可结算。',
+	'app.payroll.stuck': '无法计算工资单：{reason}',
+	'app.payroll.failed': '工资单计算失败。请联系管理员查看失败的运行记录。',
 	'person.start_terms_hint':
 		'请填写正常工时及天数、用工形式、薪资组和薪率。可在「实体 → 薪资组」设置薪资组。',
 	'models.obligation.fields.due_on': '到期日期',
@@ -1503,6 +1505,7 @@ export default messages({
 	'automations.ledger.description': '将应得假期与额度同步至台账；可随时重复安全运行。',
 	'automations.payroll_calculation.description':
 		'计算每个草稿薪资批次，并在结算前保持正确：计薪依据发生变更时，重新计算所涉及的人员。',
+	'automations.payroll_closed.description': '薪资批次结算后，重新核对其所付人员的假期；可重复运行。',
 	'automations.registered_effects.description':
 		'执行法规为请假、报销及新建档案登记的联动效果；可安全重复运行。',
 	'automations.statutory_filing.description':

@@ -52,22 +52,8 @@
 			)
 		);
 	};
-	// why it cannot be worked out, while it cannot
-	const stuck = $derived(
-		record?.state === 'PREPARING'
-			? ctx.query({
-					obligation: {
-						where: {
-							occurrence_key: { like: `payroll_run:${record.id}:%` },
-							state: { eq: 'OPEN' }
-						},
-						fields: ['title'],
-						limit: 1
-					}
-				})
-			: null
-	);
-	const problem = $derived(stuck?.current?.obligation.rows[0]?.title);
+	// where its calculation stands: being worked out, or why it cannot be. A revision from before runs said so holds none
+	const calculation = $derived(record?.calculation);
 	// the run's company pays in its law's currency
 	const company = $derived(
 		record === null
@@ -106,8 +92,18 @@
 	{:else}
 		<Stack size="fill" gap="lg">
 			{#if record.state === 'PREPARING'}
-				<Alert.Root variant={problem === undefined ? 'info' : 'warning'} size="sm" role="status">
-					<Alert.Description>{problem ?? ctx.t('app.payroll.preparing')}</Alert.Description>
+				<Alert.Root
+					variant={calculation?.kind === 'stuck' ? 'warning' : 'info'}
+					size="sm"
+					role="status"
+				>
+					<Alert.Description>
+						{calculation?.kind !== 'stuck'
+							? ctx.t('app.payroll.preparing')
+							: calculation.reason == null
+								? ctx.t('app.payroll.failed')
+								: ctx.t('app.payroll.stuck', { reason: calculation.reason })}
+					</Alert.Description>
 				</Alert.Root>
 			{/if}
 			<Form {ctx} of="payroll_run" mode="update" id={record.id} {record} size="content" />

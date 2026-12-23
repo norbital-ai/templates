@@ -257,14 +257,20 @@ interface Person {
 	readonly ledger: { readonly on: string; readonly row: Omit<Wanted, 'effective_on' | 'unit'> }[];
 }
 
-/** What the ledger holds that a month does not work out itself: leave granted and taken, limits, and HR's own rows. */
+/**
+ * What the ledger holds that a month does not work out itself: leave granted and taken, and HR's own rows. A claim row's
+ * limit is its law's, month by month: of the ledger's, only what HR added to it or took from it by hand.
+ */
 const ledgerOf = (rows: readonly JsonObject[]): Person['ledger'] =>
 	rows
 		.filter(
 			(row) =>
 				!['payroll_run:', 'retention:', 'claim_catalog_entry:'].some((own) =>
 					String(row.source).startsWith(own)
-				)
+				) &&
+				(row.account !== 'claim' ||
+					row.measure !== 'limit' ||
+					String(row.source).startsWith('manual:'))
 		)
 		.map((row) => ({
 			on: String(row.effective_on),

@@ -370,14 +370,15 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 								started: String(contract.service_started_on),
 								events: []
 							});
-							// a window no sync has opened yet still has the row's limit
+							// the limit is the row's under this month's law, with what HR added to its window or took from it by hand
+							const window = accounts.claim?.[claimed.code]?.[claimed.period];
 							const left = used
 								.filter((held) => held.code === claimed.code && held.period === claimed.period)
 								.reduce(
 									(rest, held) => rest - held.amount,
 									leftIn({
-										limit: Number(catalog.lookup.annual_limit),
-										...accounts.claim?.[claimed.code]?.[claimed.period]
+										...window,
+										limit: Number(catalog.lookup.annual_limit) + (window?.limit ?? 0)
 									})
 								);
 							const amount = Math.max(0, Math.min(claimed.amount, left));

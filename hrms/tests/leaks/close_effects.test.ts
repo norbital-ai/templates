@@ -26,7 +26,7 @@ const seed = lawWith(pack('ZX', 'Asia/Kuala_Lumpur', packTerms(3000), {}, [], []
 			// passes the law's check and fails on the data: it answers no list for a run closed off cycle
 			effects: "return ctx.entry.kind === 'OFF_CYCLE' ? 'none' : [];"
 		},
-		// the year's pay read where the two seeded year-end reviews read it: in the balance, which holds no pay
+		// the year's pay read where the two seeded year-end reviews read it: in the payslips of the year's closed runs
 		YEAR_FLOOR: {
 			...effect,
 			name: 'Review the year’s extra pay',
@@ -35,27 +35,26 @@ const seed = lawWith(pack('ZX', 'Asia/Kuala_Lumpur', packTerms(3000), {}, [], []
 			lookup: {},
 			reads: {
 				payslip: {
-					where: { payroll_run_id: { eq: { var: 'ctx.entry.id' } } },
-					fields: ['employee_id', 'employment_id'],
-					limit: 1000
-				},
-				employee_balance: {
 					where: {
-						employee_id: {
-							is: { employment: { some: { entity_id: { eq: { var: 'ctx.entry.entity_id' } } } } }
+						payroll_run_id: {
+							is: {
+								entity_id: { eq: { var: 'ctx.entry.entity_id' } },
+								pay_date: {
+									gte: { var: "String(ctx.entry.pay_date).slice(0, 4) + '-01-01'" },
+									lte: { var: "String(ctx.entry.pay_date).slice(0, 4) + '-12-31'" }
+								}
+							}
 						}
 					},
-					fields: ['employee_id', 'account'],
+					fields: ['payroll_run_id', 'employee_id', 'employment_id', 'breakdown'],
 					limit: 1000
 				}
 			},
-			effects: `const year = 'ZX.Y.' + String(ctx.entry.pay_date).slice(0, 4) + '-01-01';
-return ctx.reads.payslip.flatMap((slip) => {
-	const account = get(ctx.reads.employee_balance.find((row) => row.employee_id === slip.employee_id), 'account', {});
-	const yearly = (code) => {
-		const periods = get(account, 'pay.' + code, {});
-		return Object.hasOwn(periods, year) ? Number(periods[year].total) : 0;
-	};
+			effects: `const slips = get(ctx, 'reads.payslip', []);
+const paid = group_by(slips, 'employee_id');
+return slips.filter((slip) => slip.payroll_run_id === ctx.entry.id).flatMap((slip) => {
+	const totals = group_sum(get(paid, slip.employee_id, []).flatMap((one) => get(one, 'breakdown.checkpoints', [])), 'code', 'value');
+	const yearly = (code) => get(totals, code, 0);
 	const floor = yearly('BASIC') / 12;
 	if (floor <= 0 || yearly('ADDITIONAL_WAGES') - yearly('ORDINARY_WAGES') >= floor) return [];
 	return [{ entity_id: ctx.entry.entity_id, employee_id: slip.employee_id, employment_id: slip.employment_id,
@@ -65,7 +64,7 @@ return ctx.reads.payslip.flatMap((slip) => {
 	}
 });
 
-it.live.fails(
+it.live(
 	'F2: a close whose law effect fails still has the drafts of the people it paid worked out again',
 	() =>
 		Effect.gen(function* () {
@@ -123,7 +122,7 @@ it.live.fails(
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
 
-it.live.fails(
+it.live(
 	'L17: a year-end review is raised for anyone whose pay of the year is under the law’s floor',
 	() =>
 		Effect.gen(function* () {

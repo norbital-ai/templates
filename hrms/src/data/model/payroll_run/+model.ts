@@ -2,8 +2,6 @@ import { model, PlainDate, type Row } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { isJsonObject, jsonObject } from '../../../lib/foundation.js';
 import { idsOf, queryRows } from '../../../lib/reads.js';
-import { ledgerKey } from '../employee_profile/employee_balance/service/core.js';
-import { syncLatePosted } from '../employee_profile/employee_balance/service/service.js';
 import { lawsAt } from '../jurisdiction/service/law.js';
 import {
 	applyRegisteredEffects,
@@ -64,6 +62,36 @@ export default model('payroll_run', {
 				PREPARING: { to: ['DRAFT'] },
 				DRAFT: { to: ['PREPARING', 'CLOSED'] },
 				CLOSED: { to: [] }
+			}
+		},
+		/**
+		 * Where its calculation stands, written by `payroll_calculation` alone. `current`: its payslips are what the records
+		 * make of them, and it is a draft, or closed. `working`: a pass goes through `people` (everyone it pays, when none
+		 * are named), `after` the last of them done, on payslips that count whatever was closed up to `since`; `next` is the
+		 * pass that waits for this one to end. `stuck`: it cannot be worked out, for the law's own `reason` where a formula
+		 * has no answer; with none, its pass failed and the failed step holds the error.
+		 */
+		calculation: {
+			kind: 'json',
+			hidden: true,
+			default: { kind: 'working' },
+			shape: {
+				kind: 'union',
+				by: 'kind',
+				arms: {
+					current: {},
+					working: {
+						people: { kind: 'text', many: true, optional: true },
+						after: { kind: 'text', optional: true },
+						since: { kind: 'instant', optional: true },
+						next: {
+							kind: 'object',
+							optional: true,
+							fields: { people: { kind: 'text', many: true, optional: true } }
+						}
+					},
+					stuck: { reason: { kind: 'text', optional: true } }
+				}
 			}
 		}
 	},
@@ -286,7 +314,7 @@ export default model('payroll_run', {
 		}
 	},
 	update: {
-		fields: ['state'],
+		fields: ['state', 'calculation'],
 		payslips: { fields: payslipFields },
 		transform: function* (changes, ctx) {
 			const sets = changes.map(({ set }) => set);
@@ -306,21 +334,9 @@ export default model('payroll_run', {
 			const { payslip: payslips } = yield* queryRows(ctx.query, {
 				payslip: { where: { payroll_run_id: { in: closed } }, limit: 10000 }
 			});
-			const employees = idsOf(
-				'employee_profile',
-				payslips.map((row) => row.employee_id)
-			);
-			// the drafts that hold anyone it paid: they count it as paid from now on
-			const { payroll_run: drafts } = yield* ctx.query({
-				payroll_run: {
-					where: {
-						state: { ne: 'CLOSED' },
-						payslips: { some: { employee_id: { in: employees } } }
-					},
-					fields: ['id'],
-					limit: 10000
-				}
-			});
+			// the law's own effects, and nothing else: one that fails on the data stops only these. What every close
+			// needs beside them is started by the close itself: the drafts that hold anyone it paid are gone through again
+			// (`payroll_calculation`), and their leave is looked at again (`payroll_closed`)
 			yield* Effect.all(
 				[
 					applyRegisteredEffects(ctx, 'update', 'payroll_run', changes),
@@ -330,16 +346,6 @@ export default model('payroll_run', {
 						'create',
 						'payslip',
 						payslips.map((after) => ({ after }))
-					),
-					// leave a run posts into a year before this one can change what carried since
-					syncLatePosted(
-						ctx,
-						closed.map((id) => `payroll_run:${id}`)
-					),
-					// service bands and anniversaries move on no event of their own: a closed run looks again at whom it paid
-					ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) }),
-					Effect.forEach(drafts.rows, ({ id }) =>
-						ctx.schedule('payroll_calculation', { run: id }, { key: `payroll_run:${id}` })
 					)
 				],
 				{ concurrency: 'unbounded' }

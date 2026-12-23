@@ -5,6 +5,7 @@ import { settingsConstants } from '../../../../lib/contracts.js';
 import { decodeDeductionCap } from '../../../../lib/deduction_cap.js';
 import { LAW_ROWS, changeOf, lawRead, lawsOf, standing, type Law, type LawFamily } from './law.js';
 import { paidShareOf, statutoryOrder, subtotalChain } from '../../payroll_run/service/engine.js';
+import { closedUnder } from '../../payroll_run/service/refusals.js';
 import { checkExpression, contextReads } from './expressions.js';
 import {
 	getErrorMessage,
@@ -207,12 +208,54 @@ const firstOf = (rows: readonly Change[]): string | undefined =>
 		(a, b) => a.effective_from.localeCompare(b.effective_from) || a.id.localeCompare(b.id)
 	)[0]?.id;
 
+/** The families whose rows post wage lines at their `subtotal`: a statutory line is no wage. */
+const WAGE_FAMILIES = [
+	'allowance_catalog',
+	'overtime_catalog',
+	'leave_catalog',
+	'claim_catalog',
+	'adhoc_catalog',
+	'loan_catalog'
+] as const satisfies readonly LawFamily[];
+
+/**
+ * The first subtotal `old`'s wage lines stand under that `next` renames, removes or moves among the others. A closed
+ * payslip keeps each wage under its subtotal's code, and a scheme charged on the wages paid reads them there. Wage lines
+ * stand under the first subtotal (base pay), one with a calculation of its own, `PAID_BASIC` (unpaid days and
+ * undertime), the back-pay subtotal and those a catalogue row posts to. A subtotal only formulas read may move.
+ */
+const displaced = (old: Law, next: Law | undefined): string | undefined => {
+	const before = subtotalChain(old.rows.subtotal).map((row) => String(row.code));
+	const after =
+		next === undefined ? [] : subtotalChain(next.rows.subtotal).map((row) => String(row.code));
+	const posted = new Set<unknown>([
+		before[0],
+		'PAID_BASIC',
+		isDynObject(old.settings.conversions) ? old.settings.conversions.back_pay : undefined,
+		...old.rows.subtotal.flatMap((row) => (row.calculation == null ? [] : [row.code])),
+		...WAGE_FAMILIES.flatMap((family) => old.rows[family].map((row) => row.subtotal))
+	]);
+	// what stands before a subtotal, among the subtotals both chains hold
+	const ahead = (chain: readonly string[], other: readonly string[], code: string) =>
+		chain
+			.slice(0, chain.indexOf(code))
+			.filter((one) => other.includes(one))
+			.toSorted()
+			.join();
+	return before.find(
+		(code) =>
+			posted.has(code) &&
+			(!after.includes(code) || ahead(before, after, code) !== ahead(after, before, code))
+	);
+};
+
 /**
  * A write to the changes of these laws, checked. `rewrite` turns the stored changes (as
  * `lawRead` answers them) into the changes the write leaves. Each law is folded on the earliest day the write
- * touches and at every later change date and must hold on each (`checkLaw`); its first change stays its first; and no
- * catalogue code an entry dated in that span names is taken away. A change not in force (research's, until its finding
- * is confirmed) is not checked.
+ * touches and at every later change date and must hold on each (`checkLaw`); its first change stays its first; no
+ * catalogue code an entry dated in that span names is taken away; and once a company under the law has a closed run, no
+ * subtotal wage lines stand under is renamed, removed or moved (`displaced`). A change not in force (research's, until
+ * its finding is confirmed) is not checked.
  */
 export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	read: Reader,
@@ -237,6 +280,8 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 		readonly entities: readonly Id<'entity'>[];
 		readonly lost: ReadonlyMap<LawFamily, { readonly codes: Set<string>; readonly from: string }>;
 	}[] = [];
+	// each law that moves a subtotal wage lines stand under, with the first it moves: asked for a closed run once
+	const moved = new Map<string, string>();
 	for (const code of new Set(codes)) {
 		const of = (rows: readonly JsonObject[]) =>
 			rows.filter((row) => row.jurisdiction_code === code && standing(row)).map(changeOf);
@@ -287,6 +332,8 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 						cause instanceof Refusal ? cause : new Refusal({ message: getErrorMessage(cause) })
 				});
 			const old = was(code, day);
+			const first = old === undefined || moved.has(code) ? undefined : displaced(old, law);
+			if (first !== undefined) moved.set(code, first);
 			for (const family of LAW_ROWS) {
 				if (!ENTRY_FAMILIES.some((entry) => entry === family)) continue;
 				const kept = new Set((law?.rows[family] ?? []).map((row) => String(row.code)));
@@ -299,6 +346,19 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 		}
 		if (lost.size > 0 && entities.length > 0) asked.push({ entities, lost });
 	}
+	// what closed months were worked out on keeps its shape: their wages stay under the subtotals that hold them
+	const [subtotal] = [...moved.values()];
+	if (
+		subtotal !== undefined &&
+		(yield* closedUnder(read, {
+			entity_id: { is: { settings_code: { in: [...moved.keys()] } } }
+		}))
+	)
+		return yield* Effect.fail(
+			new Refusal({
+				message: `${subtotal}: companies under this law have closed runs. A subtotal their pay lines stand under keeps its code and its place in the chain, as those periods were worked out.`
+			})
+		);
 	if (asked.length > 0) {
 		// ponytail: every lost code of a family is asked from the family's first lost day; ask per code if a
 		// write ever takes two codes away on different days

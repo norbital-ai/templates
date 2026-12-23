@@ -77,6 +77,9 @@ export default messages({
 		'Check the payslips and the payment first. Once closed, these payslips count as paid and never change. Whatever is corrected later is paid, or taken back, by the next run.',
 	'app.payroll.preparing':
 		'The payslips are being worked out. The run can be closed once they are done.',
+	'app.payroll.stuck': 'The payslips cannot be worked out: {reason}',
+	'app.payroll.failed':
+		'The payslips could not be worked out. Ask an administrator to look at the failed run.',
 	'person.start_terms_hint':
 		'Enter normal hours and days, engagement, pay group and rate. Set up pay groups under Entities → Pay groups.',
 	'models.obligation.fields.due_on': 'Due on',
@@ -1348,6 +1351,8 @@ export default messages({
 	'automations.ledger.description': 'Sync entitlements to the ledger; safe to run at any time.',
 	'automations.payroll_calculation.description':
 		'Work out every draft run, and keep it right until it is closed: whatever pay is worked out from changes, the people it can reach are gone through again.',
+	'automations.payroll_closed.description':
+		'After a run is closed, look again at the leave of the people it paid; safe to run again.',
 	'automations.registered_effects.description':
 		'Apply the law’s registered effects of leave entries, claim entries and new profiles; safe to run again.',
 	'automations.statutory_filing.description':

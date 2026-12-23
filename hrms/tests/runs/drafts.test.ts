@@ -95,22 +95,21 @@ describe('a draft', () => {
 	);
 
 	it.live(
-		'a formula stops waits for HR with one task saying why, and is a draft once it is put right',
+		'a formula stops waits for HR and says why on itself, and is a draft once it is put right',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const draft = yield* run(t, '2026-02');
-				const tasks = storedQuery(t, { obligation: { limit: 10 } }).pipe(
-					Effect.map(({ obligation }) =>
-						obligation.rows
-							.filter((task) => task.occurrence_key.startsWith('payroll_run:'))
-							.map(({ title, state }) => [title.includes('2026-02) cannot be worked out'), state])
-					)
-				);
+				const standing = storedQuery(t, {
+					payroll_run: { where: { id: { eq: draft.id } }, fields: ['calculation'], limit: 1 }
+				}).pipe(Effect.map(({ payroll_run }) => payroll_run.rows[0]?.calculation));
 				yield* raise(t, 1234);
 				yield* settled(t);
 				assert.equal(yield* stateOf(t, draft), 'PREPARING');
-				assert.deepEqual(yield* tasks, [[true, 'OPEN']]);
+				const stuck = yield* standing;
+				assert.ok(
+					stuck?.kind === 'stuck' && typeof stuck.reason === 'string' && stuck.reason !== ''
+				);
 				assert.match(
 					(yield* refusal(
 						(yield* t.as(t.admin)).act({
@@ -125,7 +124,7 @@ describe('a draft', () => {
 				yield* settled(t);
 				assert.equal(yield* stateOf(t, draft), 'DRAFT');
 				assert.equal(yield* basic(t, '2026-02'), 4000);
-				assert.deepEqual(yield* tasks, [[true, 'FULFILLED']]);
+				assert.deepEqual(yield* standing, { kind: 'current' });
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 

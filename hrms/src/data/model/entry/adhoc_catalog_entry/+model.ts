@@ -1,7 +1,10 @@
 import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { entryDelete, entryWrite } from '../service/entries.js';
-import { applyRegisteredEffects } from '../../jurisdiction/service/registrations.js';
+import {
+	applyRegisteredEffects,
+	refuseIneligible
+} from '../../jurisdiction/service/registrations.js';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import { jsonObject } from '../../../../lib/foundation.js';
 import { capBreach } from '../service/deduction_cap.js';
@@ -95,8 +98,9 @@ export default model('adhoc_catalog_entry', {
 			'evidence_file'
 		],
 		transform: function* (changes, ctx) {
-			// the cap refuses first; the entry's own reads cross beside it
-			const [, entry] = yield* Effect.all(
+			// the cap refuses first, then the entry's own checks, then its row's eligibility; their reads cross beside each
+			// other
+			const [, entry, eligible] = yield* Effect.all(
 				[
 					Effect.gen(function* () {
 						yield* assertWithinCap(
@@ -104,11 +108,20 @@ export default model('adhoc_catalog_entry', {
 							changes.map((change) => change.after)
 						);
 					}),
-					Effect.exit(entryWrite(ctx, 'adhoc_catalog_entry', 'create', changes))
+					Effect.exit(entryWrite(ctx, 'adhoc_catalog_entry', 'create', changes)),
+					Effect.exit(
+						refuseIneligible(
+							ctx.query,
+							'adhoc_catalog_entry',
+							changes.map((change) => jsonObject(change.after))
+						).pipe(refusing(ctx))
+					)
 				],
 				{ concurrency: 'unbounded' }
 			);
-			return yield* entry;
+			const written = yield* entry;
+			yield* eligible;
+			return written;
 		},
 		effect: function* (changes, ctx) {
 			yield* applyRegisteredEffects(ctx, 'create', 'adhoc_catalog_entry', changes);
@@ -146,8 +159,9 @@ export default model('adhoc_catalog_entry', {
 				if (payroll_run.rows.length > 0)
 					return yield* ctx.refuse('errors.adhoc_entry_paid_by', { field: 'payroll_run_id' });
 			}
-			// the cap refuses first; the entry's own reads cross beside it
-			const [, entry] = yield* Effect.all(
+			// the cap refuses first, then the entry's own checks, then its row's eligibility; their reads cross beside each
+			// other. A run that names an entry leaves it as its row judged it
+			const [, entry, eligible] = yield* Effect.all(
 				[
 					Effect.gen(function* () {
 						yield* assertWithinCap(
@@ -155,11 +169,22 @@ export default model('adhoc_catalog_entry', {
 							changes.map((change) => change.after)
 						);
 					}),
-					Effect.exit(entryWrite(ctx, 'adhoc_catalog_entry', 'update', changes))
+					Effect.exit(entryWrite(ctx, 'adhoc_catalog_entry', 'update', changes)),
+					Effect.exit(
+						refuseIneligible(
+							ctx.query,
+							'adhoc_catalog_entry',
+							changes
+								.filter((change) => !change.changed('payroll_run_id'))
+								.map((change) => jsonObject(change.after))
+						).pipe(refusing(ctx))
+					)
 				],
 				{ concurrency: 'unbounded' }
 			);
-			return yield* entry;
+			const written = yield* entry;
+			yield* eligible;
+			return written;
 		},
 		effect: function* (changes, ctx) {
 			yield* applyRegisteredEffects(ctx, 'update', 'adhoc_catalog_entry', changes);

@@ -463,8 +463,18 @@ describe('what a run takes', () => {
 });
 
 describe('an entry dated after the last day', () => {
+	// keyed while the person was still employed: on file when the last day was recorded
+	const held = (id: number, incurred_on: string, quantity: number) => ({
+		id: uuid(id),
+		entity_id: ENTITY,
+		employment_id: uuid(6),
+		catalog_code: 'BONUS',
+		description: 'Bonus',
+		quantity,
+		incurred_on
+	});
 	it.live(
-		'is neither paid nor shown as paid, also by the later run that puts its person right',
+		'is refused where its row pays no one who has left; one on file is neither paid nor shown as paid, also by the later run that puts its person right',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -485,8 +495,10 @@ describe('an entry dated after the last day', () => {
 							})
 						)
 					);
-				yield* bonus('2026-01-20', '70');
-				yield* bonus('2026-02-05', '80');
+				assert.match(
+					(yield* refusal(bonus('2026-02-06', '90'))).message,
+					/BONUS.* is not allowed here: its eligibility rule says no/
+				);
 				yield* pay(t, '2026-01');
 				// inside the employment, and keyed once its month is closed
 				yield* bonus('2026-01-12', '30');
@@ -509,11 +521,14 @@ describe('an entry dated after the last day', () => {
 			}).pipe(
 				Effect.provide(
 					workspace({
-						seed: stintOver(
-							pack('ZZ', 'Asia/Kuala_Lumpur', terms(3120), {}, [], []),
-							'2025-06-01',
-							'2026-01-15'
-						),
+						seed: {
+							...stintOver(
+								pack('ZZ', 'Asia/Kuala_Lumpur', terms(3120), {}, [], []),
+								'2025-06-01',
+								'2026-01-15'
+							),
+							adhoc_catalog_entry: [held(900, '2026-01-20', 70), held(901, '2026-02-05', 80)]
+						},
 						now: '2026-02-20T02:00:00.000Z'
 					})
 				)

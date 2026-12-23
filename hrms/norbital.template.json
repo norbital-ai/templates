@@ -8,7 +8,7 @@
 	"counts": {
 		"models": 32,
 		"apps": 10,
-		"automations": 9
+		"automations": 10
 	},
 	"capabilities": [
 		"data_modeling",
@@ -19,9 +19,17 @@
 		"self_service_portal",
 		"scheduled_automations"
 	],
-	"tags": ["HR", "Finance", "Approvals"],
+	"tags": [
+		"HR",
+		"Finance",
+		"Approvals"
+	],
 	"name_zh": "人力资源管理",
 	"industry_zh": "人力资源",
 	"description_zh": "多国人力资源与薪酬管理：按日期变更的法律、只增不改的流水台账、线性小计链和法定合规义务。",
-	"tags_zh": ["人力资源", "财务", "审批"]
+	"tags_zh": [
+		"人力资源",
+		"财务",
+		"审批"
+	]
 }

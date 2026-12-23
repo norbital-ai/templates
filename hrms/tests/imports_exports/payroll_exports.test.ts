@@ -229,11 +229,8 @@ describe('a run’s payments, as the bank files and the listing rows read them',
 				const t = yield* TestWorkspace;
 				const draft = yield* run(t, '2026-02');
 				const { id } = draft;
-				// a draft follows every change: money leaves the bank for a closed run only
-				assert.match(
-					(yield* Effect.flip(exportRows(storedReader(t), id))).message,
-					/This run is a draft/
-				);
+				// a file holds no state: a draft's is its payslips as they stand
+				const drafted = yield* exportRows(storedReader(t), id);
 				yield* closed(t, draft);
 				const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
 				const [slip, ...more] = payslip.rows;
@@ -242,6 +239,8 @@ describe('a run’s payments, as the bank files and the listing rows read them',
 				const net = Number(decimalNumber(slip.net_pay));
 				assert.ok(net > 0);
 				const rows = yield* exportRows(storedReader(t), id);
+				// closing works nothing out: the file made before it is the file made after
+				assert.deepEqual(drafted, rows);
 				assert.equal(rows.length, 1);
 				const [row] = rows;
 				assert.ok(row !== undefined);
