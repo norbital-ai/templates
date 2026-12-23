@@ -184,7 +184,7 @@ In June, the joining month, `PRORATED` was 1,500.00: 15 of 30 calendar days from
 
 **Creating it refuses** when: the period is no cycle of the group, a later one is closed, or its days are already covered; the group already has a run for the period; or no law is in force on its pay date. What waits for approval does not stop it. A loan recovery past someone's pay is carried forward, never refused ("Recovery carried forward").
 
-**When it cannot be worked out**, because a record is missing or two disagree, the run stays `PREPARING` and one task says what is in the way. The run screen shows the same words. Correct the record and it goes on by itself; the task is then done.
+**When it cannot be worked out**, because a record is missing or two disagree, the run stays `PREPARING` and says on itself what is in the way (`calculation`: `stuck`, with the reason); the run screen shows those words. Correct the record and it goes on by itself. A pass that died is started again after fifteen minutes; one still not through after thirty is marked stuck.
 
 **Off-cycle.** An off-cycle run is for what cannot wait: a bonus, a severance, or a closed month to be put right now. HR names the ad hoc entries it pays, the people whose closed months it settles, or both. Only they get a payslip, and it pays no salary of its own. Only rows marked `off_cycle_eligible` may be named; a recurring item is refused, and so is an entry already paid or named by another run. Statutory schemes still apply, on the month's total, so the month owes the same as if the entry had gone on-cycle. A leaver's off-cycle run goes on the period of their last day, for their own pay group. It never takes money back from someone still employed: closing it refuses, and the next on-cycle run takes it back.
 
@@ -221,7 +221,7 @@ The salary listing is one main sheet per run, plus a shared **Line details** she
 - **Line details** names the run sheet, employee, run period, line period, source, catalogue code, description, party, subtotal, direction, quantity, unit, signed amount, currency and company. PCB and CP38 remain separate catalogue columns; tax withheld is a summary, never a second deduction. Intermediate tax-formula steps not saved on the payslip are not invented by the export.
 - All selected rows are read. A missing employment, unreadable breakdown or invalid saved total refuses the export instead of silently dropping a person or substituting zero. Financial values come from the saved payslip; identity and job columns come from linked employment records.
 
-A bank file needs a closed run. The listing and the overtime report can be read from a draft too.
+A bank file, the listing and the overtime report can each be made from a draft too: a file is what the payslips say when it is made, and making it changes nothing.
 
 ## 9. Closing the run
 

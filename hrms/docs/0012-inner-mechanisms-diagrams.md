@@ -282,8 +282,9 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
       * Writes only what differs, in one act with state PREPARING; the last page sets DRAFT
       * Another run of the company closed meanwhile -> the pass starts again with everyone
       * The closing waits for approval -> stands still, looks again in `CATCH_UP_MS` (5 min)
-      * A formula with no answer -> `stuck`: stays PREPARING, one obligation `payroll_run:<id>:<time>`
-        says why, FULFILLED by the pass that works
+      * A formula with no answer -> `calculation: stuck` with the reason: stays PREPARING, the run's own
+        page says why; the next change to what it reads starts a pass again
+      * A pass not heard of for 15 min is started again; at 30 min the run is marked stuck
           |
           v  state DRAFT: HR looks it over, changes records, deletes it, or closes it
           |
@@ -895,8 +896,8 @@ The seeded teams, their policies and apps are in [the architecture](0001-hrms-ca
     period/pay group + `Daily details` sheet (including `time_off_hours` banked).
   * Both run from the Payroll runs table (the selected runs) and from one run's own payslips.
 
-  SERVER FILE SYNCS (src/data/model/payroll_run/; a CLOSED run only: `exportRows` refuses a draft)
-  ------------------------------------------------------------------------------------------------
+  SERVER FILE SYNCS (src/data/model/payroll_run/; any run: a file is its payslips as they stand)
+  ----------------------------------------------------------------------------------------------
   * `+ocbc_fast.sync.ts`  -> Fixed-width `.txt`:
       D | bank_code(8) | acct(20) | cents(15) | name(40) | emp#(20) | ccy(3)
   * `+metro_bank.sync.ts` -> Fixed-width `.txt`:
