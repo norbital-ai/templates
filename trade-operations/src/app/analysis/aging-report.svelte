@@ -1,13 +1,14 @@
 <script lang="ts">
-	// What customers owe or suppliers are owed on a day, how long past due, and the invoices and payments behind it.
+	// What customers owe or suppliers are owed on a day, how long past due, and the invoices and payments behind it. One
+	// account's own open in a sheet beside the list, which stays where it was.
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
-		Button,
 		Combobox,
 		InputGroup,
 		InputGroupLabel,
+		Sheet,
 		Table,
 		TimeInput,
 		format,
@@ -70,11 +71,11 @@
 					: null
 	);
 	const entries = $derived(
-		answer && failure === null
-			? agedEntries(answer.rows, on, basis === 'invoiced').filter(
-					(row) => !picked || accountKey(row) === picked.key
-				)
-			: null
+		answer && failure === null ? agedEntries(answer.rows, on, basis === 'invoiced') : null
+	);
+	/** The one account opened from the list: its invoices and payments, and its own figures. */
+	const pickedEntries = $derived(
+		picked && entries ? entries.filter((row) => accountKey(row) === picked?.key) : null
 	);
 	// the limits colour the names: the list waits for them, so no name changes once it is there
 	const accounts = $derived(
@@ -92,9 +93,7 @@
 	const amount = (currency: string, value: string) =>
 		format({ kind: 'money', currency }, value, { locale: ctx.locale, currency });
 	// the whole ledger's: it is no one party's, nor of one kind of them
-	const accrued = $derived(
-		answer && direction === 'purchasing' && !picked ? accrualsOn(answer.rows) : []
-	);
+	const accrued = $derived(answer && direction === 'purchasing' ? accrualsOn(answer.rows) : []);
 	const totals = $derived(
 		accounts &&
 			accountTotals(accounts, figures).map(({ currency, figures: sums }) => ({
@@ -116,6 +115,20 @@
 					)
 				]
 			}))
+	);
+	const pickedTotals = $derived(
+		accounts && picked
+			? accountTotals(
+					accounts.filter((row) => row.key === picked?.key),
+					figures
+				).map(({ currency, figures: sums }) => ({
+					key: currency,
+					figures: sums.map(({ field, value }) => ({
+						label: figureLabel(field),
+						value: amount(currency, value)
+					}))
+				}))
+			: null
 	);
 	const about = $derived(
 		[
@@ -195,7 +208,6 @@
 				key: row.key,
 				name: [row.party_name, ...(manyLedgers ? [row.ledger_name] : []), row.currency].join(' · ')
 			};
-			view = 'entries';
 		}}
 		toolbar={{
 			description: about,
@@ -215,18 +227,18 @@
 		{/snippet}
 	</Table>
 {/snippet}
-{#snippet entriesTable()}
+{#snippet entriesTable(rows: typeof entries, of: 'all' | 'account')}
 	<AccountEntries
 		{ctx}
 		{direction}
 		{on}
-		key={`account_entries_${direction}`}
-		{entries}
+		key={`account_entries_${direction}_${of}`}
+		entries={rows}
 		{failure}
 		fields={[
 			'reference',
 			'kind_name',
-			...(picked ? [] : (['party_name'] as const)),
+			...(of === 'account' ? [] : (['party_name'] as const)),
 			'order_number',
 			'staff_name',
 			'dated_on',
@@ -247,15 +259,7 @@
 <Stack size="fill" gap="sm">
 	<ReportScope
 		label={ctx.t('reports.scope.filters')}
-		title={picked?.name ??
-			ctx.t(direction === 'sales' ? 'component.ar_aging' : 'component.ap_aging')}
-		back={picked && {
-			label: ctx.t(`reports.aging.${direction}.back`),
-			run: () => {
-				picked = null;
-				view = 'accounts';
-			}
-		}}
+		title={ctx.t(direction === 'sales' ? 'component.ar_aging' : 'component.ap_aging')}
 	>
 		<InputGroup label={ctx.t('reports.trade.view')} for="aging-view">
 			<Combobox
@@ -267,9 +271,7 @@
 					{ value: 'entries', label: ctx.t('reports.aging.entries') }
 				] as const}
 				on_change={(next) => {
-					if (next === null) return;
-					view = next;
-					picked = null;
+					if (next !== null) view = next;
 				}}
 			/>
 			<InputGroupLabel for="aging-on">{ctx.t('component.aging_as_of')}</InputGroupLabel>
@@ -294,7 +296,22 @@
 		{#if view === 'accounts'}
 			{@render accountsTable()}
 		{:else}
-			{@render entriesTable()}
+			{@render entriesTable(entries, 'all')}
 		{/if}
 	</Bound>
 </Stack>
+<Sheet
+	open={picked !== null}
+	on_open_change={(next) => {
+		if (!next) picked = null;
+	}}
+	title={picked?.name ?? ''}
+	memory={`trade-aging-${direction}`}
+>
+	<Stack size="fill" gap="sm">
+		<ReportTotals rows={failure === null ? pickedTotals : null} labels={figures.map(figureLabel)} />
+		<Bound size="fill" min_height="18rem">
+			{@render entriesTable(pickedEntries, 'account')}
+		</Bound>
+	</Stack>
+</Sheet>

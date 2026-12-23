@@ -375,7 +375,8 @@
 						"short",
 						"reserved_short",
 						"old_stock",
-						"old_money"
+						"old_money",
+						"unprepaid"
 					]
 				},
 				"stage": {
@@ -440,6 +441,12 @@
 					],
 					"kind": "int",
 					"many": true
+				},
+				"prepayment_days": {
+					"default": 3,
+					"kind": "int",
+					"max": 60,
+					"min": 0
 				},
 				"product_hidden_when": {
 					"default": "months_since_last_order >= 12 && months_since_added >= 12",

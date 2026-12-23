@@ -1,12 +1,13 @@
 <script lang="ts">
-	// How each customer stands today: what they owe, what is late, and how much of their Kingdee credit is used.
+	// How each customer stands today: what they owe, what is late, and how much of their Kingdee credit is used. One
+	// customer's open invoices open in a sheet beside the list, which stays where it was.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
-		Button,
 		Combobox,
 		InputGroup,
 		InputGroupLabel,
+		Sheet,
 		Table,
 		format,
 		label,
@@ -45,7 +46,7 @@
 	);
 	let view = $state<'customers' | 'invoices'>('customers');
 	let filter = $state<'all' | 'exceptions'>('all');
-	/** The customer whose open invoices are shown; every one shown while none is picked. */
+	/** The customer opened from the list, whose open invoices its sheet shows. */
 	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
 	const entries = $derived(
 		failure === null && owing.current
@@ -64,9 +65,10 @@
 	);
 	type Shown = NonNullable<typeof rows>[number];
 	const invoices = $derived(
-		entries &&
-			rows &&
-			openInvoices(entries, new Set(picked ? [picked.key] : rows.map(({ key }) => key)))
+		entries && rows && openInvoices(entries, new Set(rows.map(({ key }) => key)))
+	);
+	const pickedInvoices = $derived(
+		entries && picked ? openInvoices(entries, new Set([picked.key])) : null
 	);
 	const title = $derived(
 		ctx.t('reports.scope.today', {
@@ -97,18 +99,17 @@
 				: field === 'credit_limit' || field === 'credit_used' || field === 'credit_available'
 					? label(ctx, 'credit_snapshots', field)
 					: ctx.t(`reports.aging.${field}`);
-	const totals = $derived(
-		rows &&
-			accountTotals(
-				rows.filter(({ key }) => !picked || key === picked.key),
-				figures
-			).map(({ currency, figures: sums }) => ({
-				key: currency,
-				figures: sums.map(({ field, value }) => ({
-					label: said(field),
-					value: format({ kind: 'money', currency }, value, { locale: ctx.locale, currency })
-				}))
+	const totalsOf = (accounts: readonly Shown[]) =>
+		accountTotals(accounts, figures).map(({ currency, figures: sums }) => ({
+			key: currency,
+			figures: sums.map(({ field, value }) => ({
+				label: said(field),
+				value: format({ kind: 'money', currency }, value, { locale: ctx.locale, currency })
 			}))
+		}));
+	const totals = $derived(rows && totalsOf(rows));
+	const pickedTotals = $derived(
+		rows && picked ? totalsOf(rows.filter(({ key }) => key === picked?.key)) : null
 	);
 	const moneyKind: Kind = { kind: 'money', currency: 'currency', optional: true };
 	const money = (field: Parameters<typeof said>[0]) => ({
@@ -143,18 +144,34 @@
 	</Inline>
 {/snippet}
 
+{#snippet openTable(shown: typeof invoices, of: 'all' | 'customer')}
+	<AccountEntries
+		{ctx}
+		direction="sales"
+		on={day.today}
+		key={`credit_entries_${of}`}
+		entries={shown}
+		{failure}
+		fields={[
+			'reference',
+			...(of === 'customer' ? [] : (['party_name'] as const)),
+			'order_number',
+			'staff_name',
+			'due_on',
+			'days_overdue',
+			'age',
+			'left',
+			'taken_by'
+		]}
+		description={ctx.t('reports.aging.left_help')}
+		nothing={ctx.t(
+			of === 'customer' ? 'reports.credit.no_open_invoice' : 'reports.credit.empty_all'
+		)}
+	/>
+{/snippet}
+
 <Stack size="fill" gap="sm">
-	<ReportScope
-		label={ctx.t('reports.scope.filters')}
-		title={picked?.name ?? title}
-		back={picked && {
-			label: ctx.t('reports.aging.sales.back'),
-			run: () => {
-				picked = null;
-				view = 'customers';
-			}
-		}}
-	>
+	<ReportScope label={ctx.t('reports.scope.filters')} {title}>
 		<InputGroup label={ctx.t('reports.trade.view')} for="credit-view">
 			<Combobox
 				id="credit-view"
@@ -165,9 +182,7 @@
 					label: ctx.t(`reports.credit.view.${value}`)
 				}))}
 				on_change={(next) => {
-					if (next === null) return;
-					view = next;
-					picked = null;
+					if (next !== null) view = next;
 				}}
 			/>
 			<InputGroupLabel for="credit-filter">{ctx.t('reports.credit.filter')}</InputGroupLabel>
@@ -188,27 +203,7 @@
 	<ReportTotals rows={failure === null ? totals : null} labels={figures.map(said)} />
 	<Bound size="fill" min_height="18rem">
 		{#if view === 'invoices'}
-			<AccountEntries
-				{ctx}
-				direction="sales"
-				on={day.today}
-				key="credit_entries"
-				entries={invoices}
-				{failure}
-				fields={[
-					'reference',
-					...(picked ? [] : (['party_name'] as const)),
-					'order_number',
-					'staff_name',
-					'due_on',
-					'days_overdue',
-					'age',
-					'left',
-					'taken_by'
-				]}
-				description={ctx.t('reports.aging.left_help')}
-				nothing={ctx.t(picked ? 'reports.credit.no_open_invoice' : 'reports.credit.empty_all')}
-			/>
+			{@render openTable(invoices, 'all')}
 		{:else}
 			<Table
 				{ctx}
@@ -227,7 +222,6 @@
 				}}
 				on_open={(row) => {
 					picked = { key: row.key, name: `${row.party_name} · ${row.currency}` };
-					view = 'invoices';
 				}}
 				toolbar={{
 					title: false,
@@ -250,3 +244,18 @@
 		{/if}
 	</Bound>
 </Stack>
+<Sheet
+	open={picked !== null}
+	on_open_change={(next) => {
+		if (!next) picked = null;
+	}}
+	title={picked?.name ?? ''}
+	memory="trade-credit-customer"
+>
+	<Stack size="fill" gap="sm">
+		<ReportTotals rows={failure === null ? pickedTotals : null} labels={figures.map(said)} />
+		<Bound size="fill" min_height="18rem">
+			{@render openTable(pickedInvoices, 'customer')}
+		</Bound>
+	</Stack>
+</Sheet>

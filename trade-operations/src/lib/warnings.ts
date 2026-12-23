@@ -13,10 +13,13 @@ import {
 } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Schema } from 'effect';
 import { numeric } from './commercial.js';
+import { moneyFirst } from './contract-terms.js';
 import { risksOf, type Risk } from './delivery-risks.js';
 import { amount, concerned, listed, type Staff } from './order-notices.js';
+import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 import { addDays, formatQty, toBaseQty } from './quantities.js';
-import type { AgedEntry } from './reports/accounts.js';
+import { accountKey, type AgedEntry } from './reports/accounts.js';
+import { decimal } from './reports/trade-line.js';
 import type { ProductStock, Unplaced } from './stock-availability.js';
 import { displayUnit } from './unit-display.js';
 
@@ -321,6 +324,97 @@ export const oldMoney = (input: {
 			})
 		);
 
+/** A signed sales order, as the check for money due before its goods reads it. */
+export type Contract = {
+	readonly order: Id<'orders'>;
+	readonly party: Id<'parties'>;
+	readonly related_party: boolean;
+	readonly owner: Member | null;
+	readonly currency: string;
+	readonly ordered_on: PlainDate;
+	/** Its payment terms, as Kingdee names them. */
+	readonly terms: string;
+	readonly total: string;
+	/** What has still to go out: what it comes to, and the day the first of it is due. */
+	readonly open: string;
+	readonly due: PlainDate | null;
+	/** Some of it has gone out: from then on its invoices carry what is owed. */
+	readonly shipped: boolean;
+};
+/**
+ * Signed sales orders whose terms ask for money before the goods and whose customer has not paid it. A deposit is looked
+ * for some days after the order's date, the terms' own number where they name one; anything else some days before the
+ * goods are due. What a customer has paid beyond their invoices goes to their oldest order first. One is told when it
+ * falls due and again past each age limit. Related parties are not chased.
+ */
+export const unprepaid = (input: {
+	readonly today: PlainDate;
+	/** Days after an order's date its deposit is due, where its terms name none. */
+	readonly depositDays: number;
+	/** Days ahead of the goods that money due before them is looked for. */
+	readonly aheadDays: number;
+	readonly limits: readonly number[];
+	readonly contracts: readonly Contract[];
+	/** What each account has paid beyond its invoices (`accountKey`). */
+	readonly paid: ReadonlyMap<string, string>;
+	readonly staff: Staff;
+}): readonly Finding[] => {
+	const left = new Map([...input.paid].map(([key, sum]) => [key, decimal(sum)]));
+	return input.contracts
+		.toSorted((a, b) => a.ordered_on.localeCompare(b.ordered_on) || a.order.localeCompare(b.order))
+		.flatMap((contract) => {
+			const asked = moneyFirst(contract.terms);
+			// a deposit is owed until goods go out
+			if (asked === null || contract.related_party || (asked.kind !== 'all' && contract.shipped))
+				return [];
+			const total = decimal(contract.total);
+			const wanted =
+				asked.kind === 'all'
+					? decimal(contract.open)
+					: asked.kind === 'share'
+						? BigDecimal.multiply(
+								total,
+								BigDecimal.make(BigInt(Math.round(asked.percent * 100)), 4)
+							)
+						: asked.kind === 'sum'
+							? BigDecimal.min(BigDecimal.fromBigInt(BigInt(Math.round(asked.amount))), total)
+							: null;
+			const key = accountKey(contract);
+			const held = left.get(key) ?? ZERO;
+			// a part nobody put a figure on is paid by any money at all, and uses none of it up
+			const taken = wanted === null ? ZERO : BigDecimal.min(held, wanted);
+			left.set(key, BigDecimal.subtract(held, taken));
+			const missing =
+				wanted === null
+					? null
+					: fixedDecimal(BigDecimal.subtract(wanted, taken), currencyDigits(contract.currency));
+			if (missing === null ? BigDecimal.isPositive(held) : !BigDecimal.isPositive(decimal(missing)))
+				return [];
+			const by =
+				asked.by === 'signing'
+					? addDays(contract.ordered_on, asked.days ?? input.depositDays)
+					: contract.due;
+			if (by === null) return [];
+			const late = PlainDate.diffDays(input.today, by);
+			if (asked.by === 'signing' ? late <= 0 : late < -input.aheadDays) return [];
+			return [
+				{
+					subject: contract.order,
+					order: contract.order,
+					stage: passed(late, input.limits) ?? 0,
+					line: joined(
+						contract.terms,
+						missing === null ? null : `${contract.currency} ${money.format(numeric(missing))}`,
+						late > 0 ? `${by} (${late}d)` : by
+					),
+					people: [
+						...new Set([...concerned(input.staff, contract.owner), ...input.staff('finance')])
+					]
+				}
+			];
+		});
+};
+
 const sections = {
 	/** When the projection changed. */
 	changed: ['short', 'again', 'reserved_short'],
@@ -333,6 +427,7 @@ const sections = {
 		'late_purchase',
 		'reserved_short',
 		'details',
+		'unprepaid',
 		'unpaid'
 	]
 } as const;
@@ -395,6 +490,7 @@ export function alertNotices(
 							late_purchase: said('late_purchase'),
 							reserved_short: said('reserved_short'),
 							details: said('details'),
+							unprepaid: said('unprepaid'),
 							unpaid: said('unpaid')
 						}),
 			link: order

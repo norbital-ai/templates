@@ -74,7 +74,7 @@
 </script>
 
 <div
-	class="flex w-48 max-w-full items-center justify-end pointer-coarse:h-11 h-8"
+	class="flex w-48 max-w-full items-center justify-end pointer-coarse:h-9 h-8"
 	role={query?.error ? 'alert' : 'status'}
 >
 	{#if more}

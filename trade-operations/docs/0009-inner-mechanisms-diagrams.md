@@ -107,6 +107,7 @@ unless marked `owned` (cascade delete) or `opt` (optional reference). The diagra
  | - stock_fresh_minutes  |   | - eligibility_expression  |   | - kind x locale (6 slots)    |
  | - remind_days,         |   | - amount_expression       |   | - version (auto-increment)   |
  |   delivery_order_days, |   | - parameters[]            |   | - print_layout / letterhead  |
+ |   prepayment_days,     |   |                           |   |                              |
  |   old_stock_days,      |   |                           |   |                              |
  |   overdue_days,        |   |                           |   |                              |
  |   validity_months      |   |                           |   |                              |
@@ -657,6 +658,8 @@ the lots in stock.
        |                late_purchase    purchases past their date
        |                reserved_short   reserved goods missing
        |                details          rows to put right (what nobody can place -> admins)
+       |                unprepaid        audited sales orders whose terms ask for money before the goods
+       |                                 and whose customer has not paid it (-> finance too)
        |                unpaid           invoices as they pass overdue_days (-> finance too)
        |                old_stock        lots as they pass old_stock_days, a notice of its own
        |                clear order_lines.reserved where the batch date has passed

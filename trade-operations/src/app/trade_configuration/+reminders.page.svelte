@@ -65,7 +65,13 @@
 				<section>
 					<h4 class="text-overline">{ctx.t('settings.reminders.morning')}</h4>
 					<p class="text-meta">{ctx.t('settings.reminders.morning.hint')}</p>
-					{@render rows(['remind_days', 'delivery_order_days', 'overdue_days', 'old_stock_days'])}
+					{@render rows([
+						'remind_days',
+						'delivery_order_days',
+						'prepayment_days',
+						'overdue_days',
+						'old_stock_days'
+					])}
 				</section>
 				<section>
 					<h4 class="text-overline">{ctx.t('settings.reminders.figures')}</h4>

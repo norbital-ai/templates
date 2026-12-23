@@ -34,6 +34,8 @@ export default model('commercial_settings', {
 			max: 60,
 			default: DEFAULT_CHECKS.delivery_order_days
 		},
+		// a deposit is looked for this many days after its order's date, where the payment terms name no number of their own
+		prepayment_days: { kind: 'int', min: 0, max: 60, default: DEFAULT_CHECKS.prepayment_days },
 		old_stock_days: { kind: 'int', many: true, default: [...DEFAULT_CHECKS.old_stock_days] },
 		overdue_days: { kind: 'int', many: true, default: [...DEFAULT_CHECKS.overdue_days] },
 		// which products the order form folds away and which it marks as new: yes-or-no rules over what
@@ -55,6 +57,7 @@ export default model('commercial_settings', {
 			'validity_months',
 			'remind_days',
 			'delivery_order_days',
+			'prepayment_days',
 			'old_stock_days',
 			'overdue_days',
 			'product_hidden_when',

@@ -18,7 +18,7 @@
 <script lang="ts">
 	// Reads only what the form's lines name: their products' units and floors, in its currency and warehouse region.
 	import type { Snippet } from 'svelte';
-	import { Option, Schema } from 'effect';
+	import { Schema } from 'effect';
 	import { id_of, PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
@@ -45,16 +45,9 @@
 	} = $props();
 	const day = ctx.clock('day');
 	const isProduct = Schema.is(id_of('products'));
-	const decodeDrafted = Schema.decodeUnknownOption(
-		Schema.Array(Schema.Struct({ product: id_of('products') }))
-	);
 	// the products the form's unsaved lines name: a new order's, a new line's, or a stored line's changed one
-	const drafted = $derived(
-		Option.getOrElse(decodeDrafted(form.get('lines')), () => []).map((line) => line.product)
-	);
 	const pending = $derived([
 		...new Set([
-			...drafted,
 			...(form.children['lines'] ?? []).flatMap((operation) => {
 				const product =
 					operation.action === 'create'

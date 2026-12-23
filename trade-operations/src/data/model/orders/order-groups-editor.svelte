@@ -385,10 +385,12 @@
 					[group.id]: { from: { ...group, revision: operation.revision }, date }
 				};
 		}
+		// a new order always has a batch: lines that name none of those given go in the first
+		if (mode === 'create' && draftGroups.length === 0) draftGroups.push(firstBatch());
 		for (const operation of form.children['lines'] ?? []) {
 			if (operation.action === 'create') {
 				const { values } = operation;
-				const groupId = batchOf(values);
+				const groupId = batchOf(values) ?? (mode === 'create' ? draftGroups[0]?.id : undefined);
 				if (!groupId) continue;
 				draftLines.push({
 					...blankLine(groupId),
@@ -417,6 +419,27 @@
 			};
 		}
 	}
+	/**
+	 * What the batches and lines write as the form opened them. Writing that again is no edit of the person's: a write
+	 * Norbius proposes stays as proposed until someone changes a batch or a line.
+	 */
+	let asOpened = '';
+	type Operations = Parameters<FormState['queue_children']>[1];
+	const queue = (relation: 'groups' | 'lines', operations: Operations, written: string) =>
+		written === asOpened
+			? form.open_children(relation, operations)
+			: form.queue_children(relation, operations);
+	/** Starts the batches and lines on what the form holds for them: a draft it restored, or a proposed write. */
+	function reopen() {
+		if (mode === 'create') {
+			draftGroups = [];
+			draftLines = [];
+		}
+		restoreDrafts();
+		asOpened = JSON.stringify(
+			mode === 'create' ? draftWrites : { lines: lineOperations, groups: groupOperations }
+		);
+	}
 	let restored = false;
 	watch(
 		() =>
@@ -430,11 +453,12 @@
 			}
 			if (!restored) {
 				restored = true;
-				restoreDrafts();
+				reopen();
 				return;
 			}
-			if (lineInput) form.queue_children('lines', queued.lines);
-			if (groupInput) form.queue_children('groups', queued.groups);
+			const written = JSON.stringify(queued);
+			if (lineInput) queue('lines', queued.lines, written);
+			if (groupInput) queue('groups', queued.groups, written);
 		}
 	);
 	watch(
@@ -451,7 +475,11 @@
 				draftLines = [];
 			};
 			const stops = [
-				owner.on_reset(clear),
+				// the form is back on what it opened with, and so are its batches and lines
+				owner.on_reset(() => {
+					clear();
+					if (mode === 'create' || restored) reopen();
+				}),
 				owner.before_outcome((outcome) => {
 					if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') clear();
 				}),
@@ -675,12 +703,23 @@
 		});
 		return { groups: groupCreates, lines: lineCreates };
 	});
+	// a new order may open with batches and lines of its own: a draft the form restored, or a write Norbius proposes
+	if (mode === 'create') reopen();
 	watch(
 		() => (mode === 'create' ? draftWrites : null),
 		(writes) => {
 			if (!writes) return;
-			form.set('groups', writes.groups);
-			form.set('lines', writes.lines);
+			const written = JSON.stringify(writes);
+			queue(
+				'groups',
+				writes.groups.map((values) => ({ action: 'create' as const, values })),
+				written
+			);
+			queue(
+				'lines',
+				writes.lines.map((values) => ({ action: 'create' as const, values })),
+				written
+			);
 		}
 	);
 

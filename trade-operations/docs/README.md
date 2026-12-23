@@ -36,6 +36,6 @@ bunx fuselage build             # write .norbital/ and the release artifact
 
 - `seed/public/` ships the starting teams, commercial settings and document layouts. `seed/test/` holds synthetic rows for
   tests. No credential and no ledger row ships with the template.
-- Each Kingdee ledger is connected at run time in **Settings → Integrations → Connections**.
+- Each Kingdee ledger is connected at run time in **Settings → Connections → Integrations**.
 - After a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
   `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.

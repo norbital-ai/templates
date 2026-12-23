@@ -105,7 +105,7 @@
 {#if problems.length > 0}
 	<Popover.Root>
 		<Popover.Trigger
-			class="inline-flex h-8 items-center gap-1 rounded-sm px-1.5 text-sm font-medium tabular-nums text-destructive hover:bg-accent pointer-coarse:h-11"
+			class="inline-flex h-8 items-center gap-1 rounded-sm px-1.5 text-sm font-medium tabular-nums text-destructive hover:bg-accent pointer-coarse:h-9"
 			title={label}
 			aria-label={label}
 		>

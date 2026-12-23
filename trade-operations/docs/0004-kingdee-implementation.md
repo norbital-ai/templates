@@ -50,7 +50,7 @@ warehouses, stock and settlement methods it checks the required tables and marke
 sync projection with `TOP 0`. SQL Server validates the columns and SELECT permissions without returning business rows.
 Unpaired, paused and failed-test
 instances do not run source reads or deliver queued changes. Administrators see the ledger state in
-Settings → Integrations → Connections. Use Test connection on previously paired
+Settings → Connections → Integrations. Use Test connection on previously paired
 instances to run the stronger check.
 Fuselage seals credentials on the host. A ledger that only reads uses a login with `db_datareader` or explicit SELECT
 on the mapped tables; its inability to write is a load-bearing control, not a convenience. One that writes adds only

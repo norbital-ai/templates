@@ -1,8 +1,11 @@
 import { automation, msg } from '@norbital-ai/fuselage';
-import { Effect, Hash } from 'effect';
+import { BigDecimal, Effect, Hash } from 'effect';
+import { moneyFirst } from '../lib/contract-terms.js';
 import { listed, orderTitles, staffOf, titleFields } from '../lib/order-notices.js';
 import { datedBefore } from '../lib/past-orders.js';
-import { accountsRead, agedEntries } from '../lib/reports/accounts.js';
+import { currencyDigits, fixedDecimal } from '../lib/purchase-listing.js';
+import { accountsRead, agedAccounts, agedEntries } from '../lib/reports/accounts.js';
+import { decimal } from '../lib/reports/trade-line.js';
 import { stockAvailability, stockAvailabilityRead } from '../lib/stock-availability.js';
 import {
 	against,
@@ -14,6 +17,7 @@ import {
 	ordersDue,
 	remember,
 	tellAttention,
+	unprepaid,
 	type Findings
 } from '../lib/warnings.js';
 import { DEFAULT_CHECKS } from '../lib/workspace-defaults.js';
@@ -21,8 +25,9 @@ import { DEFAULT_CHECKS } from '../lib/workspace-defaults.js';
 /**
  * Alerts, and nothing they tell of is changed here. Whenever an approved order, a reservation or Kingdee's stock changes
  * it works the projection out again, and tells of the orders that can no longer be fulfilled, or can again. Every morning
- * it tells of the orders that are due soon without goods or without a delivery order, and of those that need putting
- * right. Each person hears of all their orders in one notice, in the app and by email.
+ * it tells of the orders that are due soon without goods or without a delivery order, of those that need putting right,
+ * and of the signed ones whose deposit or payment has not come in as their terms ask. Each person hears of all their
+ * orders in one notice, in the app and by email.
  */
 export default automation({
 	description: 'automations.warnings.description',
@@ -62,7 +67,13 @@ export default automation({
 		const { commercial_settings, sys_user, sys_team, check_alerts } = yield* ctx.query({
 			commercial_settings: {
 				where: { code: { eq: 'default' } },
-				fields: ['remind_days', 'delivery_order_days', 'old_stock_days', 'overdue_days'],
+				fields: [
+					'remind_days',
+					'delivery_order_days',
+					'prepayment_days',
+					'old_stock_days',
+					'overdue_days'
+				],
 				limit: 1
 			},
 			sys_user: {
@@ -136,12 +147,84 @@ export default automation({
 			}
 		});
 		const { account_entries: owed } = yield* ctx.query(accountsRead('sales', today));
+		const aged = agedEntries(owed.rows, today);
 		const unpaid = against(
 			'old_money',
-			oldMoney({
+			oldMoney({ today, limits: settings.overdue_days, entries: aged, staff }),
+			check_alerts.rows
+		);
+		// the contracts Kingdee has audited, whose terms ask for money before the goods
+		const { settlements } = yield* ctx.query({ settlements: { fields: ['name'], limit: 10_000 } });
+		const payFirst = settlements.rows.flatMap(({ id, name }) => (moneyFirst(name) ? [id] : []));
+		const { orders: signed } = yield* ctx.query({
+			orders: {
+				where: {
+					direction: { eq: 'sales' },
+					linked: { eq: true },
+					active: { eq: true },
+					unaudited: { eq: false },
+					payment_terms: { in: payFirst }
+				},
+				fields: ['ordered_on', 'currency', 'total', 'owner', 'estimated_delivery_date'],
+				party: { fields: ['related_party'] },
+				payment_terms: { fields: ['name'] },
+				lines: {
+					fields: ['quantity', 'shipped_quantity', 'open_qty', 'total'],
+					group: { fields: ['estimated_delivery_date'] }
+				},
+				limit: 10_000
+			}
+		});
+		if (signed.next) return yield* Effect.die(new Error('more rows than one read takes: orders'));
+		const unreceived = against(
+			'unprepaid',
+			unprepaid({
 				today,
+				depositDays: settings.prepayment_days,
+				aheadDays: settings.delivery_order_days,
 				limits: settings.overdue_days,
-				entries: agedEntries(owed.rows, today),
+				contracts: signed.rows.flatMap((order) => {
+					if (!order.party || !order.payment_terms) return [];
+					const open = order.lines.filter((line) => BigDecimal.isPositive(decimal(line.open_qty)));
+					return [
+						{
+							order: order.id,
+							party: order.party.id,
+							related_party: order.party.related_party,
+							owner: order.owner ?? null,
+							currency: order.currency,
+							ordered_on: order.ordered_on,
+							terms: order.payment_terms.name,
+							total: order.total ?? '0',
+							// a line's share still to go out, of what the line comes to
+							open: fixedDecimal(
+								BigDecimal.sumAll(
+									open.map((line) =>
+										BigDecimal.multiply(
+											decimal(line.total),
+											BigDecimal.divideUnsafe(decimal(line.open_qty), decimal(line.quantity))
+										)
+									)
+								),
+								currencyDigits(order.currency)
+							),
+							// a line with no batch is due on its order's date
+							due:
+								open
+									.flatMap(
+										(line) =>
+											line.group?.estimated_delivery_date ?? order.estimated_delivery_date ?? []
+									)
+									.toSorted()[0] ?? null,
+							shipped: order.lines.some((line) =>
+								BigDecimal.isPositive(decimal(line.shipped_quantity))
+							)
+						}
+					];
+				}),
+				paid: new Map(
+					agedAccounts(aged).flatMap(({ key, in_credit }) => (in_credit ? [[key, in_credit]] : []))
+				),
 				staff
 			}),
 			check_alerts.rows
@@ -162,6 +245,7 @@ export default automation({
 			...found,
 			short: [...found.short, ...changed.short.filter(({ subject }) => !known.has(subject))],
 			again: changed.again,
+			unprepaid: unreceived.news,
 			unpaid: unpaid.news
 		});
 		const old = against(
@@ -178,7 +262,7 @@ export default automation({
 				link: { path: '/app/operations/warehouse/stock?tab=stock' },
 				once: `${trigger.id}:old_stock`
 			});
-		yield* remember(ctx, [...changed.memory, unpaid, old], trigger.id);
+		yield* remember(ctx, [...changed.memory, unreceived, unpaid, old], trigger.id);
 
 		const clear = lapsed.rows.filter((row) => !row.$approval);
 		if (clear.length > 0)

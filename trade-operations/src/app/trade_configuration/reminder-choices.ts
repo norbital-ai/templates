@@ -5,6 +5,7 @@
 export const REMINDER_CHOICES = {
 	remind_days: [3, 7, 14, 21, 30, 45, 60],
 	delivery_order_days: [0, 1, 2, 3, 5, 7, 14],
+	prepayment_days: [0, 1, 3, 5, 7, 14, 30],
 	overdue_days: [
 		[0],
 		[0, 30, 60, 90],
@@ -69,7 +70,7 @@ const listFormat = (locale: string) => {
 
 /** The page's translator, as far as a choice needs it. */
 type Say = (
-	key: `settings.reminders.${'on_the_day' | 'ahead' | 'never' | 'held' | 'late' | 'late_at' | 'late_then'}`,
+	key: `settings.reminders.${'on_the_day' | 'ahead' | 'after' | 'never' | 'held' | 'late' | 'late_at' | 'late_then'}`,
 	values?: { readonly [name: string]: string }
 ) => string;
 /** How a choice reads, in the reader's language: "14 days ahead", "When it becomes late, then at 30, 60 and 90 days". */
@@ -84,8 +85,9 @@ export function choiceLabel(
 		if (field === 'stock_fresh_minutes')
 			return choice % 60 === 0 ? span(choice / 60, 'hour') : span(choice, 'minute');
 		if (field === 'validity_months') return span(choice, 'month');
-		return choice === 0
-			? t('settings.reminders.on_the_day')
+		if (choice === 0) return t('settings.reminders.on_the_day');
+		return field === 'prepayment_days'
+			? t('settings.reminders.after', { span: span(choice, 'day') })
 			: t('settings.reminders.ahead', { span: span(choice, 'day') });
 	}
 	if (choice.length === 0) return t('settings.reminders.never');

@@ -41,7 +41,7 @@ export default messages({
 	'component.kingdee_draft_detail':
 		'Kingdee last reported an unaudited draft. Check this legacy draft in Kingdee. New links are audited automatically.',
 	'component.kingdee_snapshot':
-		'Orders show the last status received from Kingdee. Check the connection in Settings → Integrations before acting on a draft.',
+		'Orders show the last status received from Kingdee. Check the connection in Settings → Connections → Integrations before acting on a draft.',
 	'component.kingdee_unknown': 'Kingdee status unconfirmed',
 	'component.order_domestic': 'Domestic order',
 	'component.order_domestic_description':
@@ -256,7 +256,8 @@ export default messages({
 	'component.sales_orders': 'Sales orders',
 	'component.purchase_orders': 'Purchase orders',
 	'component.kingdee_off': 'Kingdee sync off',
-	'component.kingdee_connection_error': 'Kingdee is disconnected. Check Settings → Integrations.',
+	'component.kingdee_connection_error':
+		'Kingdee is disconnected. Check Settings → Connections → Integrations.',
 	'component.kingdee_review_needed': 'Kingdee sync needs review',
 	'component.kingdee_badge_not_configured': 'Kingdee · Not set up',
 	'component.kingdee_badge_off': 'Kingdee · Disconnected',
@@ -1081,21 +1082,21 @@ export default messages({
 	'errors.profile_own_only': 'You can only manage your own profile.',
 	'component.kingdee_not_configured': 'Kingdee not set up',
 	'component.kingdee_not_configured_sync':
-		'Set up and verify the Kingdee connection in Settings → Integrations before linking orders.',
+		'Set up and verify the Kingdee connection in Settings → Connections → Integrations before linking orders.',
 	'component.kingdee_not_configured_hint':
-		'No Kingdee connection is configured yet. Ask an administrator to connect Kingdee in Settings → Integrations to sync master data, orders, stock, and reports.',
+		'No Kingdee connection is configured yet. Ask an administrator to connect Kingdee in Settings → Connections → Integrations to sync master data, orders, stock, and reports.',
 	'component.kingdee_not_configured_admin_hint':
-		'No Kingdee connection is configured yet. Connect and verify Kingdee in Settings → Integrations → Connections to enable live sync.',
+		'No Kingdee connection is configured yet. Connect and verify Kingdee in Settings → Connections → Integrations to enable live sync.',
 	'component.kingdee_off_sync':
-		'Kingdee sync is off. Connect and verify Kingdee in Settings → Integrations before linking.',
+		'Kingdee sync is off. Connect and verify Kingdee in Settings → Connections → Integrations before linking.',
 	'component.kingdee_off_hint':
-		'Kingdee live sync is off. Figures reflect the last synced snapshot; order sync and direct Kingdee credit updates wait until Kingdee is connected and verified in Settings → Integrations.',
+		'Kingdee live sync is off. Figures reflect the last synced snapshot; order sync and direct Kingdee credit updates wait until Kingdee is connected and verified in Settings → Connections → Integrations.',
 	'component.kingdee_attention_hint':
-		'One or more Kingdee sync feeds need attention. Check Settings → Integrations for details.',
+		'One or more Kingdee sync feeds need attention. Check Settings → Connections → Integrations for details.',
 	'component.kingdee_connection_error_sync':
-		'Kingdee connection needs attention. Resolve the connection error in Settings → Integrations before linking.',
+		'Kingdee connection needs attention. Resolve the connection error in Settings → Connections → Integrations before linking.',
 	'component.kingdee_empty_connect_hint':
-		'Connect and verify Kingdee in Settings → Integrations to sync live records.',
+		'Connect and verify Kingdee in Settings → Connections → Integrations to sync live records.',
 	'component.credit_release_kingdee_disconnected':
 		'Kingdee is not connected. Submitting an approval records the decision here; automatic Kingdee temporary bumps or limit writes will wait until Kingdee is connected.',
 	'component.credit_release_sync_queued':
@@ -1435,6 +1436,7 @@ export default messages({
 	'models.check_alerts.fields.check': 'Check',
 	'models.check_alerts.fields.check.old_stock': 'Old stock',
 	'models.check_alerts.fields.check.old_money': 'Overdue invoice',
+	'models.check_alerts.fields.check.unprepaid': 'Deposit or payment not received',
 	'models.check_alerts.fields.subject': 'About',
 	'models.check_alerts.fields.stage': 'Stage',
 	'models.stock_snapshots.fields.received_on': 'First received',
@@ -1445,7 +1447,7 @@ export default messages({
 	'models.commercial_settings.help.validity_months':
 		'Counted from the order date. It sets the “Valid until” date on every quotation and contract.',
 	'automations.warnings.description':
-		'Alerts people about the orders affected. When something changes: orders that can no longer be fulfilled, or can again. Every morning: orders due soon without goods or a delivery order, and what needs putting right.',
+		'Alerts people about the orders affected. When something changes: orders that can no longer be fulfilled, or can again. Every morning: orders due soon without goods or a delivery order, signed orders whose deposit or payment has not come in as their terms ask, and what needs putting right.',
 	'notifications.checks.old_stock_title': 'Stock getting old: {count}',
 	'notifications.checks.old_stock_body': 'Counted from the first receipt.\n{items}',
 	'component.stock_aging': 'Inventory aging',
@@ -1731,6 +1733,8 @@ export default messages({
 		'How far ahead the morning alert looks for a delivery that stock and incoming purchases cannot cover. Managers, the salesperson and logistics are told.',
 	'models.commercial_settings.help.delivery_order_days':
 		'How far ahead the morning alert looks for a sales delivery that has its goods but no delivery order in Kingdee yet. The same people are told.',
+	'models.commercial_settings.help.prepayment_days':
+		"How long after an order's date its deposit is looked for, once Kingdee has audited the order. Payment terms that name their own number of days keep it. Money due before the goods is looked for as far ahead of them as a delivery order is. Finance, the managers, the salesperson and logistics are told, once when it falls due and once at each point an unpaid invoice is.",
 	'models.commercial_settings.help.overdue_days':
 		'When an invoice past its due date is listed for finance, the managers, the salesperson and logistics. It is listed once at each point, not every day.',
 	'models.commercial_settings.help.old_stock_days':
@@ -1743,6 +1747,7 @@ export default messages({
 	'settings.reminders.figures': 'Figures and offers',
 	'settings.reminders.on_the_day': 'On the day itself',
 	'settings.reminders.ahead': '{span} ahead',
+	'settings.reminders.after': "{span} after the order's date",
 	'settings.reminders.never': 'Never',
 	'settings.reminders.held': 'After {days} days in stock',
 	'settings.reminders.late': 'Once, when it becomes late',
@@ -1773,7 +1778,6 @@ export default messages({
 	'reports.aging.sales.unapplied': 'Unallocated receipts',
 	'reports.aging.sales.moved_on': 'Delivered',
 	'reports.aging.sales.accounts': 'Customers',
-	'reports.aging.sales.back': 'Back to customers',
 	'reports.aging.sales.empty': 'No customer owed anything on this day',
 	'reports.aging.sales.about':
 		'What each customer owed at the end of the day, as Kingdee has it: invoices less credit notes and receipts.',
@@ -1782,7 +1786,6 @@ export default messages({
 	'reports.aging.purchasing.unapplied': 'Unallocated payments',
 	'reports.aging.purchasing.moved_on': 'Received',
 	'reports.aging.purchasing.accounts': 'Suppliers',
-	'reports.aging.purchasing.back': 'Back to suppliers',
 	'reports.aging.purchasing.empty': 'No supplier was owed anything on this day',
 	'reports.aging.purchasing.about':
 		'What each supplier was owed at the end of the day, as Kingdee has it: invoices less credit notes and payments.',
@@ -1878,8 +1881,9 @@ export default messages({
 	'notifications.alerts.changed_body':
 		'Stock, a purchase or another order changed.\n\nCan no longer be fulfilled: {short}\nCan be fulfilled again: {again}\nReserved goods missing: {reserved_short}',
 	'notifications.alerts.morning_body':
-		'Due soon, and there are not enough goods: {short}\nCan be fulfilled again: {again}\nDue soon, and no delivery order in Kingdee: {undelivered}\nNot delivered by their date: {late}\nPurchases not received by their date: {late_purchase}\nReserved goods missing: {reserved_short}\nDetails missing: {details}\nUnpaid invoices: {unpaid}',
+		'Due soon, and there are not enough goods: {short}\nCan be fulfilled again: {again}\nDue soon, and no delivery order in Kingdee: {undelivered}\nNot delivered by their date: {late}\nPurchases not received by their date: {late_purchase}\nReserved goods missing: {reserved_short}\nDetails missing: {details}\nDeposit or payment not received as the contract says: {unprepaid}\nUnpaid invoices: {unpaid}',
 	'models.commercial_settings.fields.delivery_order_days': 'Deliveries without a delivery order',
+	'models.commercial_settings.fields.prepayment_days': 'Deposits not received',
 	'models.order_changes.label': 'Order changes to tell',
 	'models.order_changes.singular': 'Order change to tell',
 	'models.order_changes.description': 'What was done to orders and nobody has been told yet.',

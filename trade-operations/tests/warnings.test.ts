@@ -6,7 +6,14 @@ import { project } from '../src/lib/projection.js';
 import { agedEntries } from '../src/lib/reports/accounts.js';
 import { regionKeyOf } from '../src/lib/quantities.js';
 import { stockAvailabilityRead, stockProjection } from '../src/lib/stock-availability.js';
-import { against, alertNotices, oldMoney, type Finding } from '../src/lib/warnings.js';
+import {
+	against,
+	alertNotices,
+	oldMoney,
+	unprepaid,
+	type Contract,
+	type Finding
+} from '../src/lib/warnings.js';
 import { DEFAULT_CHECKS } from '../src/lib/workspace-defaults.js';
 import { businessRows } from './business-source.js';
 import { CUSTOMER, NET30, PRODUCT, type T } from './kit.js';
@@ -300,6 +307,91 @@ test('an unpaid invoice is told once past its date and once past each limit', ()
 	// paid: nothing is said of it again, and it is forgotten
 	expect(morning('2027-01-20', '0')).toEqual([]);
 	expect(alerts).toEqual([]);
+});
+
+test('a signed order is told when the money its terms ask for before the goods has not come in', () => {
+	const fay = fixtureId('sys_user', '019b76dc-0000-7000-8000-000000000003');
+	const sam = fixtureId('sys_user', '019b76dc-0000-7000-8000-000000000001');
+	const finance = fixtureId('sys_team', '019b76dc-0000-7000-8000-0000000000f1');
+	const staff = staffOf([{ id: fay, team: finance }], [{ id: finance, policies: ['finance'] }]);
+	const order = (last: string) => fixtureId('orders', `019b76dc-0000-7000-9000-00000000000${last}`);
+	const contract = (last: string, terms: string, more: Partial<Contract> = {}): Contract => ({
+		order: order(last),
+		party: CUSTOMER,
+		related_party: false,
+		owner: sam,
+		currency: 'CNY',
+		ordered_on: PlainDate.make('2026-10-01'),
+		terms,
+		total: '100000.00',
+		open: '100000.00',
+		due: PlainDate.make('2026-10-20'),
+		shipped: false,
+		...more
+	});
+	const told = (day: string, contracts: readonly Contract[], paid = '0') =>
+		unprepaid({
+			today: PlainDate.unsafe(day),
+			depositDays: DEFAULT_CHECKS.prepayment_days,
+			aheadDays: DEFAULT_CHECKS.delivery_order_days,
+			limits: DEFAULT_CHECKS.overdue_days,
+			contracts,
+			paid: new Map(paid === '0' ? [] : [[`${CUSTOMER}:CNY`, paid]]),
+			staff
+		}).map(({ order: own, line, stage, people }) => ({ order: own, line, stage, people }));
+	const deposit = contract('1', '预付30%订金，余款发货前付清');
+	// three days from the order's date are the customer's; the fourth is late
+	expect(told('2026-10-04', [deposit])).toEqual([]);
+	expect(told('2026-10-05', [deposit])).toEqual([
+		{
+			order: order('1'),
+			line: '预付30%订金，余款发货前付清 · CNY 30,000.00 · 2026-10-04 (1d)',
+			stage: 0,
+			people: [sam, fay]
+		}
+	]);
+	// part of it has come in: what is missing is said
+	expect(told('2026-10-05', [deposit], '12000.50').map(({ line }) => line)).toEqual([
+		'预付30%订金，余款发货前付清 · CNY 17,999.50 · 2026-10-04 (1d)'
+	]);
+	expect(told('2026-10-05', [deposit], '30000')).toEqual([]);
+	// past a further limit it is told again
+	expect(told('2026-11-04', [deposit]).map(({ stage }) => stage)).toEqual([30]);
+	// once goods have gone out the invoices carry what is owed
+	expect(
+		told('2026-10-05', [contract('1', '预付30%订金，余款发货前付清', { shipped: true })])
+	).toEqual([]);
+	// the terms' own days: three after signing, and all of it
+	expect(told('2026-10-05', [contract('2', '合同签订3天内付款')]).map(({ line }) => line)).toEqual([
+		'合同签订3天内付款 · CNY 100,000.00 · 2026-10-04 (1d)'
+	]);
+	// a deposit nobody put a figure on is paid by any money at all
+	const part = contract('3', '预付部分货款，提货前付清');
+	expect(told('2026-10-05', [part]).map(({ line }) => line)).toEqual([
+		'预付部分货款，提货前付清 · 2026-10-04 (1d)'
+	]);
+	expect(told('2026-10-05', [part], '1')).toEqual([]);
+	// all before the goods: looked for as far ahead of them as a delivery order, on what has still to go out
+	const first = contract('4', '款到发货', { open: '40000.00', shipped: true });
+	expect(told('2026-10-16', [first])).toEqual([]);
+	expect(told('2026-10-17', [first]).map(({ line }) => line)).toEqual([
+		'款到发货 · CNY 40,000.00 · 2026-10-20'
+	]);
+	expect(told('2026-10-22', [first]).map(({ line }) => line)).toEqual([
+		'款到发货 · CNY 40,000.00 · 2026-10-20 (2d)'
+	]);
+	// what the customer has paid goes to their oldest order first
+	const later = contract('5', '款到发货', { ordered_on: PlainDate.make('2026-10-02') });
+	expect(
+		told('2026-10-22', [later, deposit], '50000').map(({ order: own, line }) => [own, line])
+	).toEqual([[order('5'), '款到发货 · CNY 80,000.00 · 2026-10-20 (2d)']]);
+	// terms that ask for nothing first, and related parties, are left alone
+	expect(
+		told('2026-12-01', [
+			contract('6', '月结30天'),
+			contract('7', '款到发货', { related_party: true })
+		])
+	).toEqual([]);
 });
 
 test('an alert opens the one order it is about, else the delivery plan, and invoices of no order the dashboard', () => {

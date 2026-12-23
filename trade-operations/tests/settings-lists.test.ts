@@ -44,6 +44,7 @@ it('a pick reads as a sentence in the reader’s language', () => {
 	const en = say(english);
 	expect(choiceLabel('remind_days', 14, 'en', en)).toBe('14 days ahead');
 	expect(choiceLabel('delivery_order_days', 0, 'en', en)).toBe('On the day itself');
+	expect(choiceLabel('prepayment_days', 3, 'en', en)).toBe("3 days after the order's date");
 	expect(choiceLabel('stock_fresh_minutes', 30, 'en', en)).toBe('30 minutes');
 	expect(choiceLabel('stock_fresh_minutes', 120, 'en', en)).toBe('2 hours');
 	expect(choiceLabel('validity_months', 3, 'en', en)).toBe('3 months');

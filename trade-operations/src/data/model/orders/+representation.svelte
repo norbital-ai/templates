@@ -436,7 +436,10 @@
 	const day = ctx.clock('day');
 	const isOwner = Schema.is(id_of('sys_user'));
 	const preset = create_values<InsertOf<'orders'>>();
-	let choice = $state<OrderTrade['kind'] | null>(null);
+	// an order that opens with its type (a write Norbius proposes) is past the choice
+	let choice = $state<OrderTrade['kind'] | null>(
+		view.mode === 'create' ? (view.values.trade?.kind ?? null) : null
+	);
 	let latestBatchDate = $state<PlainDate | null>(null);
 	const creationValues = $derived.by(() => {
 		if (view.mode !== 'create') return {};

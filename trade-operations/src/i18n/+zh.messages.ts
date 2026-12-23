@@ -30,7 +30,7 @@ export default messages({
 	'sync.refusal.missing_po': '{record}：未在金蝶中找到该采购订单。系统不会自动重建此订单。',
 	'sync.refusal.missing_so': '{record}：未在金蝶中找到该销售订单。系统不会自动重建此订单。',
 	'sync.refusal.settlement':
-		'{record}：请先在“设置 → 集成 → 金蝶”中检查此付款条件的账期规则，再提交订单。',
+		'{record}：请先在“设置 → 连接 → 集成 → 金蝶”中检查此付款条件的账期规则，再提交订单。',
 	'component.price_book_no_stamp': '未找到下载时间，可能会覆盖较新的底价。请先核对变更。',
 	'component.price_book_review_counts':
 		'按表内库位导入，涉及 {regions} 个区域。新增 {added} 条，修改 {updated} 条，未变化 {unchanged} 条。',
@@ -39,7 +39,7 @@ export default messages({
 	'component.kingdee_draft_detail':
 		'金蝶中该订单仍为未审核草稿。请在金蝶中核对历史草稿。新关联的订单将自动审核。',
 	'component.kingdee_snapshot':
-		'订单显示上次从金蝶读取的状态。处理草稿前，请先在设置 → 集成检查连接。',
+		'订单显示上次从金蝶读取的状态。处理草稿前，请先在设置 → 连接 → 集成检查连接。',
 	'component.kingdee_unknown': '金蝶状态待确认',
 	'component.order_domestic': '国内订单',
 	'component.order_domestic_description': '国内交付，可选择含税或未税定价。',
@@ -163,7 +163,7 @@ export default messages({
 	'component.sales_orders': '销售订单',
 	'component.purchase_orders': '采购订单',
 	'component.kingdee_off': '金蝶同步已关闭',
-	'component.kingdee_connection_error': '金蝶连接异常。请查看设置 → 集成。',
+	'component.kingdee_connection_error': '金蝶连接异常。请查看设置 → 连接 → 集成。',
 	'component.kingdee_review_needed': '金蝶同步需要核对',
 	'component.kingdee_badge_not_configured': '金蝶 · 未配置',
 	'component.kingdee_badge_off': '金蝶 · 未连接',
@@ -1038,18 +1038,21 @@ export default messages({
 	'errors.kingdee_id_invalid': '请输入正整数形式的金蝶内码。',
 	'errors.profile_own_only': '您只能管理自己的档案。',
 	'component.kingdee_not_configured': '未配置金蝶连接',
-	'component.kingdee_not_configured_sync': '请先在“设置 → 集成”中配置并验证金蝶连接，再关联订单。',
+	'component.kingdee_not_configured_sync':
+		'请先在“设置 → 连接 → 集成”中配置并验证金蝶连接，再关联订单。',
 	'component.kingdee_not_configured_hint':
-		'尚未配置金蝶连接。请联系管理员在“设置 → 集成”中连接金蝶，以同步基础资料、订单、库存与报表。',
+		'尚未配置金蝶连接。请联系管理员在“设置 → 连接 → 集成”中连接金蝶，以同步基础资料、订单、库存与报表。',
 	'component.kingdee_not_configured_admin_hint':
-		'尚未配置金蝶连接。请在“设置 → 集成 → 连接”中配置并验证金蝶连接以开启实时同步。',
-	'component.kingdee_off_sync': '金蝶同步已关闭。请先在“设置 → 集成”中连接并验证金蝶后再关联。',
+		'尚未配置金蝶连接。请在“设置 → 连接 → 集成”中配置并验证金蝶连接以开启实时同步。',
+	'component.kingdee_off_sync':
+		'金蝶同步已关闭。请先在“设置 → 连接 → 集成”中连接并验证金蝶后再关联。',
 	'component.kingdee_off_hint':
-		'金蝶实时同步已关闭。当前数据反映上次同步快照；订单同步及金蝶信用额度直写将在“设置 → 集成”连接并验证后生效。',
-	'component.kingdee_attention_hint': '部分金蝶同步任务异常，请在“设置 → 集成”中查看详情。',
+		'金蝶实时同步已关闭。当前数据反映上次同步快照；订单同步及金蝶信用额度直写将在“设置 → 连接 → 集成”连接并验证后生效。',
+	'component.kingdee_attention_hint': '部分金蝶同步任务异常，请在“设置 → 连接 → 集成”中查看详情。',
 	'component.kingdee_connection_error_sync':
-		'金蝶连接异常。请先在“设置 → 集成”中排查连接问题后再关联。',
-	'component.kingdee_empty_connect_hint': '请在“设置 → 集成”中连接并验证金蝶以同步实时数据。',
+		'金蝶连接异常。请先在“设置 → 连接 → 集成”中排查连接问题后再关联。',
+	'component.kingdee_empty_connect_hint':
+		'请在“设置 → 连接 → 集成”中连接并验证金蝶以同步实时数据。',
 	'component.credit_release_kingdee_disconnected':
 		'金蝶尚未连接。提交审批将记录本地决策，自动临时提额或额度写入将等待金蝶连接后执行。',
 	'component.credit_release_sync_queued': '等待金蝶连接恢复后下发此已批准的信用变更。',
@@ -1347,6 +1350,7 @@ export default messages({
 	'models.check_alerts.fields.check': '检查项',
 	'models.check_alerts.fields.check.old_stock': '库龄过长',
 	'models.check_alerts.fields.check.old_money': '逾期发票',
+	'models.check_alerts.fields.check.unprepaid': '未收到预付款或货款',
 	'models.check_alerts.fields.subject': '对象',
 	'models.check_alerts.fields.stage': '阶段',
 	'models.stock_snapshots.fields.received_on': '首次入库日期',
@@ -1357,7 +1361,7 @@ export default messages({
 	'models.commercial_settings.help.validity_months':
 		'自订单日期起计算，决定每份报价单与合同上的“有效期至”日期。',
 	'automations.warnings.description':
-		'提醒受影响的订单。变动时：无法再按期交货或恢复可交货的订单。每天早上：即将到期但货物不足或没有出库单的订单，以及需要处理的事项。',
+		'提醒受影响的订单。变动时：无法再按期交货或恢复可交货的订单。每天早上：即将到期但货物不足或没有出库单的订单、签订后未按合同约定收到预付款或货款的订单，以及需要处理的事项。',
 	'notifications.checks.old_stock_title': '库龄偏长的批次：{count}',
 	'notifications.checks.old_stock_body': '自首次入库起计算。\n{items}',
 	'component.stock_aging': '库龄分析',
@@ -1620,6 +1624,8 @@ export default messages({
 		'晨间提醒向前查看多远：在此期限内到期、现有库存和在途采购都无法满足的交货，会通知经理、业务员和物流。',
 	'models.commercial_settings.help.delivery_order_days':
 		'晨间提醒向前查看多远：在此期限内到期、货已备齐但金蝶中尚无出库单的销售交货，会通知同样的人员。',
+	'models.commercial_settings.help.prepayment_days':
+		'订单经金蝶审核后，自订单日期起多久开始检查预付款是否到账。付款条件自带天数的，以其为准。应在发货前收到的货款，与出库单一样按提前天数检查。通知财务、经理、业务员和物流：到期时一次，之后与逾期发票相同的节点各一次。',
 	'models.commercial_settings.help.overdue_days':
 		'已过到期日的发票何时列入提醒，通知财务、经理、业务员和物流。每个节点只列一次，不会每天重复。',
 	'models.commercial_settings.help.old_stock_days':
@@ -1632,6 +1638,7 @@ export default messages({
 	'settings.reminders.figures': '数字与报价',
 	'settings.reminders.on_the_day': '当天',
 	'settings.reminders.ahead': '提前{span}',
+	'settings.reminders.after': '订单日期后{span}',
 	'settings.reminders.never': '从不',
 	'settings.reminders.held': '入库满 {days} 天后',
 	'settings.reminders.late': '逾期时提醒一次',
@@ -1662,7 +1669,6 @@ export default messages({
 	'reports.aging.sales.unapplied': '未核销收款',
 	'reports.aging.sales.moved_on': '出库日期',
 	'reports.aging.sales.accounts': '客户汇总',
-	'reports.aging.sales.back': '返回客户汇总',
 	'reports.aging.sales.empty': '该日没有客户欠款',
 	'reports.aging.sales.about': '按金蝶数据，各客户在该日结束时的欠款：发票减去红字发票与收款。',
 	'reports.aging.purchasing.owed': '应付净额',
@@ -1670,7 +1676,6 @@ export default messages({
 	'reports.aging.purchasing.unapplied': '未核销付款',
 	'reports.aging.purchasing.moved_on': '入库日期',
 	'reports.aging.purchasing.accounts': '供应商汇总',
-	'reports.aging.purchasing.back': '返回供应商汇总',
 	'reports.aging.purchasing.empty': '该日没有应付供应商的款项',
 	'reports.aging.purchasing.about':
 		'按金蝶数据，该日结束时应付各供应商的款项：发票减去红字发票与付款。',
@@ -1759,8 +1764,9 @@ export default messages({
 	'notifications.alerts.changed_body':
 		'库存、采购或其他订单有变动。\n\n无法再按期交货：{short}\n恢复可按期交货：{again}\n预留货物缺失：{reserved_short}',
 	'notifications.alerts.morning_body':
-		'即将到期但货物不足：{short}\n恢复可按期交货：{again}\n即将到期但金蝶中没有出库单：{undelivered}\n到期未交货：{late}\n到期未收货的采购：{late_purchase}\n预留货物缺失：{reserved_short}\n信息不全：{details}\n未付发票：{unpaid}',
+		'即将到期但货物不足：{short}\n恢复可按期交货：{again}\n即将到期但金蝶中没有出库单：{undelivered}\n到期未交货：{late}\n到期未收货的采购：{late_purchase}\n预留货物缺失：{reserved_short}\n信息不全：{details}\n签订后未按合同约定收到预付款或货款：{unprepaid}\n未付发票：{unpaid}',
 	'models.commercial_settings.fields.delivery_order_days': '尚无出库单的交货',
+	'models.commercial_settings.fields.prepayment_days': '未收到的预付款',
 	'models.order_changes.label': '待通知的订单变动',
 	'models.order_changes.singular': '待通知的订单变动',
 	'models.order_changes.description': '已对订单做出、但尚未通知相关人员的变动。',
