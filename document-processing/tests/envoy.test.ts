@@ -1,7 +1,7 @@
 /** A file sent to an envoy becomes a document, and is read. */
 import { expect, it } from '@effect/vitest';
 import { id_of } from '@norbital-ai/fuselage';
-import { Context, Effect, Layer, Schema, Stream } from 'effect';
+import { Context, Effect, Layer, Predicate, Schema, Stream } from 'effect';
 import { Ai, Port, type AiRequest, type DecisionResult } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
@@ -12,20 +12,21 @@ const ID = Schema.decodeUnknownSync(id_of('documents'))('019c0006-0001-7000-8000
 const PHONE = '6590000000';
 const PDF = new TextEncoder().encode('%PDF-1.4 claim');
 
+const answersCall = ({ role, content }: AiRequest['messages'][number]) =>
+	role === 'tool' && Predicate.hasProperty(content, 'id') && content.id === 'call';
+
 /** Norbius, making the writes a message spells out (`act <json>`, `$FILE` the file with it); the reader reads a claim. */
 const infer = (request: AiRequest) =>
 	Stream.unwrap(
 		Effect.gen(function* () {
 			if (request.system?.startsWith(READER)) return Stream.succeed(response(claim()));
-			const messages = request.messages.map(({ role, content }) => ({
-				role,
-				text: String(content)
-			}));
-			const at = messages.findLastIndex(({ text }) => /\bact \{/.test(text));
-			const { text } = messages[at] ?? { text: '' };
+			const asked = request.messages.map(({ content }) => String(content));
+			const at = asked.findLastIndex((text) => /\bact \{/.test(text));
+			const text = asked[at] ?? '';
 			const [, acts] = /\bact (\{.*\})$/m.exec(text) ?? [];
 			const [, file] = /^\[attachment: .*\] id (\S+)$/m.exec(text) ?? [];
-			if (acts === undefined || messages.slice(at).some(({ role }) => role === 'tool'))
+			// the file is opened by a call of its own before this one
+			if (acts === undefined || request.messages.slice(at).some(answersCall))
 				return Stream.succeed(response('done'));
 			const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
 				acts.replace('$FILE', file ?? '')

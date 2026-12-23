@@ -1,10 +1,11 @@
 import { expect, it } from '@effect/vitest';
 import { workspace, member, required, recordOf, pageOf, targetOf, nativeId } from './workspace.js';
 import { Effect, Schema } from 'effect';
+import { scriptedDecision } from './model.js';
 import { personalAccount } from './personal-fixture.js';
 it.live('reconsiders captured job messages after rule edits but preserves manual filing', () =>
 	Effect.gen(function* () {
-		const t = yield* workspace();
+		const t = yield* workspace({ ports: scriptedDecision([]).ports });
 		const admin = yield* t.as(t.admin);
 		const customer = yield* admin.act({ 'companies.create': [{ name: 'Example' }] });
 		if (customer.kind !== 'committed') throw new Error(JSON.stringify(customer));
@@ -87,7 +88,7 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 			classification: 'pending',
 			classified_by: null,
 			classified_at: null,
-			reason: 'Job capture rules changed. Automatic classification will retry.'
+			reason: 'The customer’s jobs changed. Automatic classification will retry.'
 		});
 		expect(
 			pageOf(

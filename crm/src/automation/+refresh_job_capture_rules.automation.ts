@@ -6,7 +6,7 @@ export default automation({
 		ids: { kind: 'ref', to: 'projects', many: true },
 		after_seq: { kind: 'int', optional: true }
 	},
-	// queued by the projects effect when capture rules change, then by itself page by page
+	// queued by the projects effects when a job is added or its capture rules change, then by itself page by page
 	policies: ['hq_automation'],
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
@@ -51,7 +51,7 @@ export default automation({
 						classification: 'pending' as const,
 						classified_by: null,
 						classified_at: null,
-						reason: 'Job capture rules changed. Automatic classification will retry.'
+						reason: 'The customer’s jobs changed. Automatic classification will retry.'
 					}
 				}))
 			});

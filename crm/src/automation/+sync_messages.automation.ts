@@ -1,12 +1,19 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
 import { automation, files_of, new_id, type Id, type Where } from '@norbital-ai/fuselage';
-import { conversationId, jsonField, sentMailHandle, voiceNote } from '../lib/conversations.js';
+import {
+	conversationId,
+	jsonField,
+	sentMailHandle,
+	voiceNote,
+	wordsOf
+} from '../lib/conversations.js';
 import {
 	messageImportWhere,
 	newestOf,
 	selectBatch,
-	skipRacedWrite
+	skipRacedWrite,
+	writeKey
 } from '../lib/message-import.js';
 import { readClassifier } from '../lib/classifier.js';
 
@@ -37,6 +44,8 @@ export default automation({
 	input: { batch: { kind: 'int', optional: true } },
 	policies: ['hq_automation'],
 	concurrency: { max: 1 },
+	// a connection saved or a message filed while this reads loses the race: read again, or the burst is never filed
+	retry: { attempts: 5, backoff: '1s' },
 	run: function* (input, ctx) {
 		const batch = Math.min(input.batch ?? BATCH, BATCH);
 		const connections = (yield* ctx.query({
@@ -236,7 +245,7 @@ export default automation({
 						}
 					};
 		if (messages.length === 0) {
-			if (filing !== null) yield* ctx.act(filing);
+			if (filing !== null) yield* ctx.act(filing, writeKey(ctx.trigger.id, 'filed', [through]));
 			if (more) yield* ctx.schedule('sync_messages', input, { key: 'crm-message-sync-backlog' });
 			return;
 		}
@@ -272,6 +281,7 @@ export default automation({
 		const voiceNotes: {
 			id: ReturnType<typeof new_id<'activities'>>;
 			note: NonNullable<ReturnType<typeof voiceNote>>;
+			words: string;
 		}[] = [];
 		for (const metadata of messages) {
 			const content = contentById.get(metadata.id);
@@ -288,16 +298,16 @@ export default automation({
 				);
 				continue;
 			}
-			// a voice note with no text is filed as its transcript, the audio kept as the activity's recording
+			// a voice note is filed as its transcript, the audio kept as the activity's recording
 			const inputs = conversation?.inputs;
 			const own = isArray(inputs)
 				? inputs.filter((file) => jsonField(file, 'message') === m.id)
 				: [];
-			const note = (m.text ?? '') === '' ? voiceNote(own) : null;
+			const note = voiceNote(own);
 			// images and documents the message carried, read with its text when its job's scope is extracted
 			const attachments = files_of(own).filter((file) => file.id !== note?.id);
 			const id = new_id('activities');
-			if (note !== null) voiceNotes.push({ id, note });
+			if (note !== null) voiceNotes.push({ id, note, words: wordsOf(m.text) });
 			creates.push({
 				id,
 				kind: 'message' as const,
@@ -330,10 +340,13 @@ export default automation({
 			// the import selection may change after this run read it: that batch is skipped, not the run
 			const outcome = yield* skipRacedWrite(
 				// the watermark moves with the messages it passes, or not at all
-				ctx.act({
-					...(creates.length > 0 ? { 'activities.create': creates } : {}),
-					...(filing ?? {})
-				})
+				ctx.act(
+					{
+						...(creates.length > 0 ? { 'activities.create': creates } : {}),
+						...(filing ?? {})
+					},
+					writeKey(ctx.trigger.id, 'captured', [through, ...messageIds])
+				)
 			);
 			raced = outcome === null;
 			if (outcome !== null) {
@@ -344,7 +357,7 @@ export default automation({
 						outcome.records.filter((r) => r.model === 'activities').map((r) => [r.id, r.revision])
 					);
 					const voiceUpdates = [];
-					for (const { id, note } of voiceNotes) {
+					for (const { id, note, words } of voiceNotes) {
 						const revision = revisionById.get(id);
 						if (revision === undefined) continue;
 						const heard = yield* ctx.convert.ingest(file_ref(note), { diarize: false }).pipe(
@@ -352,7 +365,9 @@ export default automation({
 								(got) => (got.kind === 'document' ? got.transcript : undefined)?.segments ?? []
 							),
 							Effect.map((segments) => ({
-								detail: segments.map((segment) => segment.text.trim()).join(' '),
+								detail: [words, segments.map((segment) => segment.text.trim()).join(' ')]
+									.filter((part) => part !== '')
+									.join('\n'),
 								transcription: 'done' as const
 							})),
 							Effect.catchTags({
@@ -376,7 +391,10 @@ export default automation({
 						});
 					}
 					if (voiceUpdates.length > 0) {
-						yield* ctx.act({ 'activities.update': voiceUpdates });
+						yield* ctx.act(
+							{ 'activities.update': voiceUpdates },
+							writeKey(ctx.trigger.id, 'heard', voiceUpdates)
+						);
 					}
 				}
 			}

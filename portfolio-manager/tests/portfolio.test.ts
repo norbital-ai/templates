@@ -704,7 +704,11 @@ it.layer(
 					t.member(['portfolio_read'], { phone: '+65 9000 0001', external: true })
 				);
 				yield* settled(yield* client.act({ 'report_subscription.create': [{}] }));
-				yield* settled(yield* admin.act({ 'sys_envoy.create': [{ name: 'Reports desk' }] }));
+				yield* settled(
+					yield* admin.act({
+						'sys_envoy.create': [{ name: 'Reports desk', policies: ['portfolio_read'] }]
+					})
+				);
 				const [envoy] = yield* t.db.rows(Schema.Struct({ id: id_of('sys_envoy') }), {
 					text: `SELECT id FROM sys_envoy`,
 					params: []
@@ -799,7 +803,12 @@ it.layer(
 				);
 				yield* settled(yield* client.act({ 'report_subscription.create': [{}] }));
 				yield* settled(
-					yield* admin.act({ 'sys_envoy.create': [{ name: 'Desk A' }, { name: 'Desk B' }] })
+					yield* admin.act({
+						'sys_envoy.create': [
+							{ name: 'Desk A', policies: ['portfolio_read'] },
+							{ name: 'Desk B', policies: ['portfolio_read'] }
+						]
+					})
 				);
 				const envoys = yield* t.db.rows(
 					Schema.Struct({ id: id_of('sys_envoy'), name: Schema.String }),

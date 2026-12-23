@@ -144,6 +144,12 @@ export default model('projects', {
 				ctx
 			);
 			return rows.map((input) => ({ ...input, ...marked(input, undefined, ctx.actor) }));
+		},
+		// a new job may be what its customer's captured messages were about
+		effect: function* (changes, ctx) {
+			yield* ctx.schedule('refresh_job_capture_rules', {
+				ids: changes.map(({ after }) => after.id)
+			});
 		}
 	},
 	update: {

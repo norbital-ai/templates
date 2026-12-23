@@ -25,9 +25,9 @@ A connection that says **Not available on this host** needs a provider set up by
 
 ## Check the messages
 
-Filed messages appear on the company's and job's **Activities**. To see what could not be filed, open **CRM → Tasks → Messages** and set the **Classification** filter to **Awaiting classification**. Those are tried again every five minutes. Select one or several and choose **File to job** to file them yourself. To move a filed conversation, open it on the timeline and choose **Reassign job**.
+Filed messages appear on the company's and job's **Activities**. To see what could not be filed, open **CRM → Tasks → Messages**. The tab counts the messages waiting for you, and **Reason** says why. Select one or several and choose **File to job** to file them yourself. To move a filed conversation, open it on the timeline and choose **Reassign job**.
 
-If many messages from one client wait, the sender is usually missing from the client's contacts, or two open jobs look alike. Add the contact, or write capture rules on the jobs. Both send the affected messages through again.
+If many messages from one client wait, the sender is usually missing from the client's contacts, or two open jobs look alike. Add the contact, add the job, or write capture rules on the jobs. Each sends the affected messages through again.
 
 ## Record a meeting
 

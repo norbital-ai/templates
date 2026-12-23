@@ -1783,7 +1783,7 @@ export default messages({
 	'models.account_entries.label': 'Account entries',
 	'models.account_entries.singular': 'Account entry',
 	'models.account_entries.description':
-		'Every invoice, credit note, receipt and payment on the accounts of customers and suppliers in Kingdee, and what is left of it.',
+		'Every invoice, credit note, receipt and payment on the accounts of customers and suppliers in Kingdee, and what is left of it. A receipt or payment with something left is not set against an invoice yet: it lowers what is owed.',
 	'models.account_entries.fields.source': 'Ledger',
 	'models.account_entries.fields.direction': 'Side',
 	'models.account_entries.fields.direction.sales': 'Customer',

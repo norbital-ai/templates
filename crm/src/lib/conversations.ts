@@ -90,6 +90,10 @@ export const jsonField = (value: unknown, key: string): unknown =>
 export const voiceNote = (files: unknown) =>
 	files_of(files).find((file) => file.mime.startsWith('audio/')) ?? null;
 
+/** What a message says itself: nothing when its text only names the file it carries (`[Audio]`). */
+export const wordsOf = (text: string | null) =>
+	/^\[(Audio|Document|Image|Video)\b[^\]]*\]$/.test(text ?? '') ? '' : (text ?? '');
+
 /** The first recipient of a stored sent mailbox item. */
 export function sentMailHandle(mail: unknown): string {
 	const recipients = jsonField(mail, 'to');

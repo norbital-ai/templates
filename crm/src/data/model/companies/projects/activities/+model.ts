@@ -385,9 +385,7 @@ export default model('activities', {
 			if (
 				rows.some(
 					(row) =>
-						row.kind === 'message' &&
-						row.source_message == null &&
-						(row.classification === 'pending' || row.classification === 'review')
+						row.kind === 'message' && row.source_message == null && row.classification === 'pending'
 				)
 			)
 				yield* ctx.schedule('classify_messages', {}, { key: 'crm-message-classification-backlog' });
@@ -424,7 +422,7 @@ export default model('activities', {
 				changes.some(
 					({ before, after }) =>
 						after.kind === 'message' &&
-						(after.classification === 'pending' || after.classification === 'review') &&
+						after.classification === 'pending' &&
 						after.classified_at == null &&
 						(before.classification !== after.classification || before.classified_at != null)
 				)

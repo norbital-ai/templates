@@ -31,7 +31,7 @@ it.live(
 							request.questions['project']?.type === 'choice'
 								? request.questions['project'].criteria
 								: {}
-						).filter((id) => id !== 'none');
+						).filter((id) => id !== 'none' && id !== 'unclear');
 						const msgText = JSON.stringify(request.state);
 						const actionable = msgText.includes('update stage to qualified');
 						return yield* Schema.decodeUnknownEffect(DecisionResult)({
@@ -43,8 +43,8 @@ it.live(
 									question.type === 'score'
 										? {
 												type: 'score' as const,
-												score: id === 'certainty' ? 2 : 0,
-												level: id === 'certainty' ? 2 : 0,
+												score: 0,
+												level: 0,
 												confidence: 0.95,
 												probabilities: {},
 												legend: {}

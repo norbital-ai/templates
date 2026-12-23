@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Hash } from 'effect';
 import {
 	message_import_allows,
 	message_import_where,
@@ -40,6 +40,11 @@ export const skipRacedWrite = <A, E, R>(write: Effect.Effect<A, E | ActConflict 
 				: Effect.fail(error)
 		)
 	);
+
+/** One write's key over the rows it is made from: a run read again repeats no write it made, and still writes other rows. */
+export const writeKey = (run: string, write: string, rows: readonly unknown[]) => ({
+	key: `${run}:${write}:${Hash.string(JSON.stringify(rows))}`
+});
 
 type Lane = {
 	readonly id: string;

@@ -18,7 +18,7 @@ const CHANNELS = [
  * Re-queues for classification only the captured messages a change can route differently:
  * - a connection's classifier changed (`sys_integration` update): its non-manual ignored and review messages;
  * - contacts were added, or their handles or company changed (`contacts` effects pass them): the messages System 1
- *   ignored that come from one of their handles or were filed under one of them. A verdict a PIC cannot change (the
+ *   ignored or left for review that come from one of their handles or were filed under one of them. A verdict a PIC cannot change (the
  *   classifier is off, before the import start) is never re-queued.
  */
 export default automation({
@@ -92,13 +92,13 @@ export default automation({
 				limit: contacts.length
 			}
 		})).contacts.rows;
-		// candidates: System 1's ignored messages no contact holds, or one of these holds; a handle decides which of them
+		// candidates: System 1's ignored and unclear messages no contact holds, or one of these holds; a handle decides which of them
 		const total = yield* ctx.query(
 			{
 				activities: {
 					where: {
 						kind: { eq: 'message' },
-						classification: { eq: 'ignored' },
+						classification: { in: ['ignored', 'review'] },
 						classified_by: { eq: 'model' },
 						source_message: { is_null: false },
 						or: [{ contact_id: { is_null: true } }, { contact_id: { in: contacts } }]

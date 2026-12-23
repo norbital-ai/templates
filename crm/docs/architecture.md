@@ -83,18 +83,18 @@ A company is a client exactly while it has a signed copy of a template marked `c
 flowchart LR
   m[Captured message] --> s[sync_messages creates an activity<br/>and transcribes a voice note]
   s --> c[classify_messages asks System 1]
-  c -->|certain| f[Filed to a company and job]
-  c -->|certainly unrelated| i[Ignored]
-  c -->|unsure, but the job is evident| f
-  c -->|unsure| p[Still pending: tried again<br/>every 5 minutes]
+  c -->|a job, or the client in general| f[Filed to a company and job]
+  c -->|unrelated| i[Ignored]
+  c -->|unclear, but the job is evident| f
+  c -->|unclear, or a stranger| p[Waits for review]
   p -->|a person files it| f
   f --> d[Scope and profile refreshed<br/>10 minutes later]
 ```
 
 - **What is read.** Each connection's import start and **Auto-process messages** switch decide which messages are filed. Its **Guidance** tells the classifier what to keep.
-- **How it is routed.** The sender is matched to a contact by email, phone, or Telegram, Slack or Discord handle. System 1 sees up to 30 earlier messages of the conversation, and a job's capture rules win over the connection's guidance. A file needs 0.85 confidence and clear direct evidence. Otherwise a job the message names, or the client's only open job, decides.
-- **What follows.** When a filed message asks for a change to a record, one system agent makes the updates for the whole batch.
-- **Replays.** A new or changed contact, classifier or capture rule routes the affected messages again. A message a person filed (`activities_file`) is never moved.
+- **How it is routed.** The sender is matched to a contact by email, phone, or Telegram, Slack or Discord handle. System 1 sees up to 30 earlier messages of the conversation, and a job's capture rules win over the connection's guidance. It also sees a group's name. A job or client it finds likely (0.6) is filed; what it is sure is unrelated (0.85) is ignored. Otherwise a job the message names, or the client's only open job, decides, and the rest waits for a person. While System 1 is unavailable, a message stays pending and is tried again every 5 minutes.
+- **What follows.** When a filed message asks for a change to a record, one system agent makes the updates for the whole batch: contacts, deal stages, follow-ups and new project ideas. A job's scope, dates, fees and decisions come only from `update_requirements`, with their sources.
+- **Replays.** A new or changed contact, a new job, a changed classifier or capture rule routes the affected messages again. A message a person filed (`activities_file`) is never moved.
 - **Order.** New messages are filed as they arrive. Older history is filed in batches of 25 that always leave room for fresh messages.
 
 ## Meetings

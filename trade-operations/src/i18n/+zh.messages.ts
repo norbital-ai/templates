@@ -1667,7 +1667,7 @@ export default messages({
 	'models.account_entries.label': '往来明细',
 	'models.account_entries.singular': '往来明细',
 	'models.account_entries.description':
-		'金蝶中客户与供应商往来账上的每张发票、红字发票、收款与付款，以及各自的剩余金额。',
+		'金蝶中客户与供应商往来账上的每张发票、红字发票、收款与付款，以及各自的剩余金额。收款或付款有剩余，表示尚未核销发票，应从欠款中扣减。',
 	'models.account_entries.fields.source': '账套',
 	'models.account_entries.fields.direction': '往来方',
 	'models.account_entries.fields.direction.sales': '客户',
