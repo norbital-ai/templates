@@ -115,8 +115,9 @@ export type ListedProduct = {
 	readonly facts: ProductFacts;
 };
 /**
- * The products with what a rule reads of each. A product came on the day of its first order, or on the day it first
- * appeared here when that was earlier: Kingdee keeps no date of its own for an item.
+ * The products by name, with what a rule reads of each. A product came on the day of its first order, or on the day it
+ * first appeared here when that was earlier. So one nobody ever ordered counts as new for a month after a workspace is
+ * first loaded: Kingdee keeps the day an item was added (`t_BaseProperty`), which the products feed does not read yet.
  */
 export function listedProducts(
 	answer: ProductActivity,
@@ -134,24 +135,28 @@ export function listedProducts(
 		seen.set(key.product, found);
 	}
 	const since = (day: PlainDate | null | undefined) => (day ? monthsBetween(day, today) : NEVER);
-	return answer.products.rows.map((product) => {
-		const found = seen.get(product.id);
-		const sale = since(found?.sold);
-		const purchase = since(found?.purchased);
-		const here = monthsBetween(product.created_at, today);
-		return {
-			id: product.id,
-			name: product.name,
-			code: product.source_number ?? product.external_code,
-			spec: product.spec,
-			facts: {
-				months_since_last_sale: sale,
-				months_since_last_purchase: purchase,
-				months_since_last_order: Math.min(sale, purchase),
-				months_since_added: found?.first ? Math.max(monthsBetween(found.first, today), here) : here
-			}
-		};
-	});
+	return answer.products.rows
+		.toSorted((a, b) => a.name.localeCompare(b.name))
+		.map((product) => {
+			const found = seen.get(product.id);
+			const sale = since(found?.sold);
+			const purchase = since(found?.purchased);
+			const here = monthsBetween(product.created_at, today);
+			return {
+				id: product.id,
+				name: product.name,
+				code: product.source_number ?? product.external_code,
+				spec: product.spec,
+				facts: {
+					months_since_last_sale: sale,
+					months_since_last_purchase: purchase,
+					months_since_last_order: Math.min(sale, purchase),
+					months_since_added: found?.first
+						? Math.max(monthsBetween(found.first, today), here)
+						: here
+				}
+			};
+		});
 }
 
 export type ProductRules = { readonly hidden_when: string; readonly new_when: string };

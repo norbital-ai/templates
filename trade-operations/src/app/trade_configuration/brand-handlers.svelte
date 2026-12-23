@@ -59,7 +59,7 @@
 		disabled={!editable || save.pending}
 		options={people}
 		value={row.handler}
-		display={row.handler_name}
+		{...row.handler_name === '' ? {} : { display: row.handler_name }}
 		placeholder={ctx.t('settings.brands.no_handler')}
 		aria-label={`${row.brand} · ${ctx.t('models.brand_logistics.fields.logistics_handler')}`}
 		on_change={(next) => give(row, next)}
