@@ -32,7 +32,7 @@ import {
 	SourceUnavailable,
 	type DatabaseContext
 } from './polling.js';
-import { requireWriteAccount } from './sql.js';
+import { openStockMonth, requireWriteAccount } from './sql.js';
 
 const outcomes = [
 	'audited',
@@ -126,8 +126,7 @@ IF @checker>0 ${say('already_audited')}
 IF @contents<>@seen ${say('changed')}
 IF @sign<>1 ${say('return')}
 IF NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=@user) ${say('no_user')}
-SELECT @opens=CONVERT(datetime,MAX(CASE WHEN FKey='CurrentYear' THEN CONVERT(varchar(4),FValue) END)+RIGHT('0'+MAX(CASE WHEN FKey='CurrentPeriod' THEN CONVERT(varchar(2),FValue) END),2)+'01',112)
-FROM dbo.t_SystemProfile WHERE FCategory='IC' AND FKey IN ('CurrentYear','CurrentPeriod');
+SELECT @opens=${openStockMonth};
 IF @opens IS NULL OR @on<@opens ${say('closed_period')}
 DECLARE @need TABLE (item int,stock int,place int,batch nvarchar(255),prop int,mto nvarchar(100),quantity decimal(28,10),second decimal(28,10));
 INSERT INTO @need SELECT FItemID,FDCStockID,ISNULL(FDCSPID,0),ISNULL(FBatchNo,''),ISNULL(FAuxPropID,0),ISNULL(FMTONo,''),SUM(FQty),SUM(ISNULL(FSecQty,0))

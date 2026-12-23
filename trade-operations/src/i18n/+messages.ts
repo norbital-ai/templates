@@ -140,7 +140,8 @@ export default messages({
 	'app.warehouse.description': 'Products, lots and stock.',
 	'stock.availability.no_region': 'No warehouse region',
 	'stock.availability.unconfirmed': 'Stock · not read from Kingdee yet',
-	'stock.availability.incomplete': 'The stock report exceeds its local read limit.',
+	'stock.availability.incomplete':
+		'There are more rows than one read takes. No figure is shown, because part of them would be wrong.',
 	'component.pricing_history_loading': 'Loading pricing history…',
 	'component.pricing_history_empty': 'No price history yet',
 	'component.price_book_help':
@@ -1573,6 +1574,9 @@ export default messages({
 		'An order with no delivery date is not counted on any day until it has one. Give it a date to see what it does to the others.',
 	'cover.impact.passed':
 		'What was due before today is not projected: Kingdee already holds what became of it. Give it a new date to count it.',
+	'cover.impact.live_purchase':
+		'Compares the daily stock projection everybody sees now with the one this purchase would leave once it is in Kingdee, and lists the deliveries it covers and those it leaves short.\n\nUpdates live as you edit, and as orders, reservations, or Kingdee stock change.',
+	'cover.impact.covers': 'Deliveries it covers: {count}',
 	'cover.impact.nobody': 'No new shortage for other deliveries',
 	'cover.impact.makes_short': 'New shortages for other deliveries: {count}',
 	'cover.dialog.amount': 'Quantity (at most {most} {unit})',

@@ -924,7 +924,7 @@
 			? ctx.t(`component.new_order_${direction}`)
 			: null;
 	});
-	/** A sales order's effect on the others, for whoever reads stock: as it is committed, or as its form would leave it. */
+	/** An order's effect on the others, for whoever reads stock: as it is committed, or as its form would leave it. */
 	let written = $state.raw<OrderNow['written']>(null);
 	/** What the sales order being written comes to, in tonnes. */
 	let sells = $state.raw<BigDecimal.BigDecimal | null>(null);
@@ -957,12 +957,19 @@
 	/** Its effect on the others is shown while it is not committed: being written, being changed, or awaiting approval. */
 	const weighed = $derived.by(() => {
 		if (!ctx.catalog?.stock_snapshots) return false;
-		if (view.mode === 'create') return (view.values.direction ?? preset.direction) !== 'purchasing';
-		if (view.record.direction !== 'sales' || !view.record.active) return false;
+		if (view.mode === 'create') return true;
+		if (!view.record.active) return false;
 		if (editingOrder) return openLines.length > 0 || (written?.lines.length ?? 0) > 0;
 		return (Boolean(view.record.$approval) || linesPending) && openLines.length > 0;
 	});
-	const impact = orderImpact(ctx, () => (weighed ? { order: id, written } : null));
+	const direction = $derived(
+		view.mode === 'create' ? (view.values.direction ?? preset.direction) : view.record.direction
+	);
+	const impact = orderImpact(ctx, () =>
+		weighed
+			? { order: id, direction: direction === 'purchasing' ? 'purchasing' : 'sales', written }
+			: null
+	);
 	/** Always the last tab, and red while a delivery in it is short. */
 	const impactTabs = $derived<RecordTab[]>(
 		weighed
@@ -1871,7 +1878,7 @@
 						{/snippet}
 					</OrderLineBook>
 				{/snippet}
-				{#if view.mode === 'create' && isSalesOrder && ctx.catalog?.stock_snapshots}
+				{#if view.mode === 'create' && ctx.catalog?.stock_snapshots}
 					<Tabs
 						tabs={[
 							{

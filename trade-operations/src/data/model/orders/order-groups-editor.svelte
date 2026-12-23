@@ -568,13 +568,14 @@
 	);
 
 	const written = $derived.by((): OrderNow['written'] => {
-		if (!isSales || (mode !== 'create' && !editing) || reading) return null;
+		if ((mode !== 'create' && !editing) || reading) return null;
 		const onBatch = (groupId: Value) =>
 			batches.find(({ id }) => id === groupId)?.date ??
 			PlainDateCodec.parse(String(form.get('estimated_delivery_date') ?? '')) ??
 			null;
 		return {
 			warehouse: form.id<'warehouses'>('warehouse'),
+			ordered_on: PlainDateCodec.parse(String(form.get('ordered_on') ?? '')) ?? null,
 			lines: [
 				...savedLines.flatMap((line) => {
 					const now = shownLine(line);
@@ -603,7 +604,7 @@
 		(next) => on_written(next)
 	);
 	const sells = $derived(
-		written === null
+		!isSales || written === null
 			? null
 			: tonnesOf([
 					...savedLines.flatMap((line) =>

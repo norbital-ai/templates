@@ -1,4 +1,4 @@
-// What one sales order does to the others, live and in words: `orderImpactOf` over what is approved and the order as it
+// What one order does to the others, live and in words: `orderImpactOf` over what is approved and the order as it
 // stands now, whichever of the two changes. It is only ever read: nothing of it is stored.
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import {
@@ -16,7 +16,7 @@ import { openLinesRead } from './stock-availability.js';
 
 export type ImpactRow = {
 	readonly $id: string;
-	readonly part: 'own' | 'short' | 'less';
+	readonly part: 'own' | 'short' | 'covered' | 'less';
 	readonly name: string;
 	readonly product: string;
 	readonly owner: string | null;
@@ -32,7 +32,7 @@ export type ImpactRow = {
 	readonly tone: ReturnType<typeof answerTone>;
 };
 
-/** `now` is `null` where there is nothing to work out (a purchase, or a reader of no stock): then nothing is read. */
+/** `now` is `null` where there is nothing to work out (a reader of no stock, an order nobody is changing): then nothing is read. */
 export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
@@ -102,12 +102,14 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	/** The outcome in one line, said in the heading: this order's own answer, then the others'. */
 	const outcome = $derived.by(() => {
 		const count = rows?.filter(({ part }) => part === 'short').length ?? 0;
+		const covered = rows?.filter(({ part }) => part === 'covered').length ?? 0;
 		return [
 			...(found?.uncounted.has('passed') ? [ctx.t('cover.impact.own_passed')] : []),
 			...(found?.uncounted.has('no_date') ? [ctx.t('cover.impact.own_undated')] : []),
 			...(rows?.some(({ part, short }) => part === 'own' && short)
 				? [ctx.t('cover.impact.own_short')]
 				: []),
+			...(covered > 0 ? [ctx.t('cover.impact.covers', { count: covered })] : []),
 			count > 0 ? ctx.t('cover.impact.makes_short', { count }) : ctx.t('cover.impact.nobody')
 		].join(' · ');
 	});
@@ -126,9 +128,15 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 		get outcome() {
 			return outcome;
 		},
+		/** What the comparison is, in a sentence or two: a purchase is told what it does once it is in Kingdee. */
+		get basis() {
+			return ctx.t(
+				order?.direction === 'purchasing' ? 'cover.impact.live_purchase' : 'cover.impact.live'
+			);
+		},
 		/** How many deliveries are short, this order's own and those it makes so: the tab's counter. */
 		get short() {
-			return rows?.filter((row) => row.short).length ?? 0;
+			return rows?.filter((row) => row.short && row.part !== 'covered').length ?? 0;
 		},
 		get failure() {
 			return (read?.error ?? own?.error)?.message ?? null;

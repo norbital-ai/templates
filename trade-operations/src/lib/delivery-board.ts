@@ -199,21 +199,30 @@ export const rowDays = (
 	const { knownThrough, unit } = books;
 	const history = [...books.history].sort((a, b) => a.on_date.localeCompare(b.on_date));
 	const steps = books.projection.steps;
-	// each region's latest closing by the day reached (the first of a day, as `closingOn` takes it), their sum, and how
-	// many of them cannot be read in the stock's unit
+	// each region's latest closing in the month of the day reached (the first of a day, as `closingOn` takes it), their
+	// sum, and how many of them cannot be read in the stock's unit. A new month starts from nothing: its opening rows say
+	// what is held
 	const latest = new Map<
 		string,
 		{ readonly on: PlainDate; readonly closing: BigDecimal.BigDecimal | null }
 	>();
+	let month = '';
 	let total = ZERO;
 	let unreadable = 0;
 	let next = 0;
 	let step = -1;
 	const balance = (day: PlainDate): BigDecimal.BigDecimal | null => {
 		if (day < today) {
+			if (day.slice(0, 7) !== month) {
+				month = day.slice(0, 7);
+				latest.clear();
+				total = ZERO;
+				unreadable = 0;
+			}
 			for (; next < history.length; next++) {
 				const row = history[next];
 				if (row === undefined || row.on_date > day) break;
+				if (row.on_date.slice(0, 7) !== month) continue;
 				const was = latest.get(row.region_key);
 				if (was !== undefined && row.on_date <= was.on) continue;
 				if (was?.closing === null) unreadable--;

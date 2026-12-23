@@ -114,6 +114,12 @@ const requireAccount = (parameter: string) => `IF NOT EXISTS (
 export const requireWriteAccount = requireAccount('@write_account');
 export const requireReadAccount = requireAccount('@read_account');
 
+/**
+ * The day the stock month Kingdee has open began (`IC` `CurrentYear` and `CurrentPeriod`, a month each): it takes no
+ * document dated before it. `NULL` where it names none.
+ */
+export const openStockMonth = `(SELECT CONVERT(datetime,MAX(CASE WHEN FKey='CurrentYear' THEN CONVERT(varchar(4),FValue) END)+RIGHT('0'+MAX(CASE WHEN FKey='CurrentPeriod' THEN CONVERT(varchar(2),FValue) END),2)+'01',112) FROM dbo.t_SystemProfile WHERE FCategory='IC' AND FKey IN ('CurrentYear','CurrentPeriod'))`;
+
 /** The account identity and polling ceiling alone, between the hourly checks of the marker schema. */
 export const sourceCeiling = (ctx: DatabaseContext) =>
 	execute(

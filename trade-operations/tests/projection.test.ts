@@ -39,6 +39,7 @@ const line = (
 	openQty,
 	reserved: '0',
 	unit: 'kg',
+	orderedOn: null,
 	createdAt: '2027-01-04T00:00:00Z',
 	regionKey: SHANGHAI,
 	unaudited: false,
@@ -309,6 +310,83 @@ test('a quantity that cannot be read, or stock never read, leaves the whole prod
 test('the same inputs give the same answers, in whatever order they are read', () => {
 	const lines = [N, P, { ...L, reserved: '60' }, Q, PO114];
 	expect(told(projected([...lines].reverse()))).toEqual(told(projected(lines)));
+});
+
+test('on one day the order written first comes first: by the date on it, then by when it was stored, then by its number', () => {
+	// 100 in stock, two deliveries of 80 on one day, both brought in by one read of Kingdee
+	const due = (orderNumber: string, over: Partial<OrderLine>) =>
+		line(orderNumber, '80', '2027-01-08', { lineId: `id-${over.lineId ?? orderNumber}`, ...over });
+	const first = (lines: readonly OpenLine[]) =>
+		told(projected(lines)).map(([name, , answer]) => `${name} ${answer}`);
+	// the order dated first, whatever its number or its line's id
+	const dated = [
+		due('SO-9', { orderedOn: PlainDate.unsafe('2027-01-02'), lineId: 'z' }),
+		due('SO-2', { orderedOn: PlainDate.unsafe('2027-01-03'), lineId: 'a' })
+	];
+	expect(first(dated)).toEqual(['SO-9 ok stock', 'SO-2 short 60 until never']);
+	expect(first(dated.toReversed())).toEqual(first(dated));
+	// dated the same day: the one stored here first
+	const stored = [
+		due('SO-9', {
+			orderedOn: PlainDate.unsafe('2027-01-02'),
+			createdAt: '2027-01-04T08:00:00.000Z'
+		}),
+		due('SO-2', {
+			orderedOn: PlainDate.unsafe('2027-01-02'),
+			createdAt: '2027-01-04T09:00:00.000Z'
+		})
+	];
+	expect(first(stored)).toEqual(['SO-9 ok stock', 'SO-2 short 60 until never']);
+	// stored in the same moment, as one read of Kingdee stores them: the lower number, read as a number, not the line's id
+	const together = [
+		due('SO-10', { orderedOn: PlainDate.unsafe('2027-01-02'), lineId: 'a' }),
+		due('SO-9', { orderedOn: PlainDate.unsafe('2027-01-02'), lineId: 'z' })
+	];
+	expect(first(together)).toEqual(['SO-9 ok stock', 'SO-10 short 60 until never']);
+	// an order only Kingdee holds has no date here, and comes after those that have one
+	const kingdee = [
+		due('XS-1', { orderedOn: null }),
+		due('SO-9', { orderedOn: PlainDate.unsafe('2027-01-05') })
+	];
+	expect(first(kingdee)).toEqual(['SO-9 ok stock', 'XS-1 short 60 until never']);
+});
+
+test('a past day is read from its own month: a region with no row in it held nothing', () => {
+	const closing = (region_key: string, on_date: string, closing_on_hand: string) => ({
+		region_key,
+		on_date: PlainDate.unsafe(on_date),
+		closing_on_hand,
+		unit: 'kg'
+	});
+	// Shanghai held 130 through December and January; Tianjin's 20 left on 28 December, so January opens without it
+	const history = [
+		closing(SHANGHAI, '2026-12-01', '130'),
+		closing(TIANJIN, '2026-12-01', '20'),
+		closing(TIANJIN, '2026-12-28', '0'),
+		closing(SHANGHAI, '2027-01-01', '130'),
+		closing(SHANGHAI, '2027-01-04', '90')
+	];
+	const held = (day: string, rows = history) => {
+		const found = closingOn(rows, PlainDate.unsafe(day), {
+			unit: 'kg',
+			known_through: PlainDate.unsafe('2027-01-05')
+		});
+		return found && formatQty(found);
+	};
+	expect(
+		['2026-12-27', '2026-12-28', '2026-12-31', '2027-01-01', '2027-01-03', '2027-01-05'].map(
+			(day) => held(day)
+		)
+	).toEqual(['150', '130', '130', '130', '130', '90']);
+	// January's rows alone say the same of January: nothing older is needed
+	const january = history.filter(({ on_date }) => on_date >= '2027-01-01');
+	expect(['2027-01-01', '2027-01-03', '2027-01-05'].map((day) => held(day, january))).toEqual([
+		'130',
+		'130',
+		'90'
+	]);
+	// and a row of an earlier month never stands in for a month that has none: Tianjin's December says nothing of January
+	expect(held('2027-01-02', [closing(TIANJIN, '2026-12-01', '20')])).toBe('0');
 });
 
 /** The same numbers every run: a fixed sequence, so a failure can be looked at again. */

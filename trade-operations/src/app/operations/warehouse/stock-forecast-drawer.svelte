@@ -36,6 +36,7 @@
 	} from '../../../lib/cover.js';
 	import { dayFigures, type Showing } from '../../../lib/delivery-board.js';
 	import {
+		BOOK_DAYS,
 		firstShort,
 		project,
 		supplyPoints,
@@ -48,7 +49,11 @@
 	import { knownThrough } from '../../../lib/past-orders.js';
 	import { addDays, toBaseQty } from '../../../lib/quantities.js';
 	import { qtyToDisplay } from '../../../lib/unit-display.js';
-	import type { ProductStock, StockFigures } from '../../../lib/stock-availability.js';
+	import {
+		pastDaysRead,
+		type ProductStock,
+		type StockFigures
+	} from '../../../lib/stock-availability.js';
 	import CoverAnswer from '../../../lib/ui/cover-answer.svelte';
 	import ReservationDialog, {
 		type ReservationIntent
@@ -91,21 +96,22 @@
 
 	const unit = $derived(product.parts.unit);
 
+	// every past day a sheet can open on, and the day before the first of them: the product's months, and no further back
 	const historyRead = $derived(
 		ctx.catalog?.stock_balance_history
-			? ctx.query({
-					stock_balance_history: {
-						where: {
-							source: { eq: product.source_id },
-							product: { eq: product.$id },
-							on_date: { lt: today }
-						},
-						fields: ['region_key', 'on_date', 'closing_on_hand', 'unit'],
-						order_by: { on_date: 'desc' },
-						// fuselage-check:allow page-read-limit -- a past day's stock is its last recorded change, however long before, so the chart reads the product's whole record
-						limit: 1000
-					}
-				})
+			? ctx.query(
+					pastDaysRead(addDays(today, -BOOK_DAYS - 1), today, {
+						source: product.source_id,
+						product: product.$id
+					})
+				)
+			: null
+	);
+	const history = $derived(historyRead?.current?.stock_balance_history.rows ?? []);
+	/** A past that was read in part says too little to show: then no past day is known. */
+	const known = $derived(
+		historyRead?.current && !historyRead.current.stock_balance_history.next
+			? knownThrough(product.parts.days_read_at, ctx.tz)
 			: null
 	);
 	const projection = $derived(
@@ -135,8 +141,8 @@
 			unit,
 			ahead: aheadDays,
 			back: HISTORY_DAYS,
-			history: historyRead?.current?.stock_balance_history.rows ?? [],
-			known_through: knownThrough(product.parts.days_read_at, ctx.tz)
+			history,
+			known_through: known
 		}).map(({ date, past, needed, available }) => ({
 			date,
 			past: point(past),
@@ -426,9 +432,9 @@
 	);
 	const books = $derived({
 		projection,
-		history: historyRead?.current?.stock_balance_history.rows ?? [],
+		history,
 		unit,
-		knownThrough: knownThrough(product.parts.days_read_at, ctx.tz)
+		knownThrough: known
 	});
 	/** A picked day from today on. */
 	const nextDay = $derived(

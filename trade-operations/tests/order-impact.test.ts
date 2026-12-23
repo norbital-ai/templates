@@ -188,8 +188,10 @@ test.live('what a form shows is what the saved order shows, however the book mov
 		) =>
 			({
 				order,
+				direction: 'sales',
 				written: {
 					warehouse,
+					ordered_on: null,
 					lines: written.map(({ product, quantity, date }) => ({
 						id: null,
 						product,
@@ -232,9 +234,9 @@ test.live('what a form shows is what the saved order shows, however the book mov
 				placed.push(id);
 				latest = yield* book(as);
 				// its own deliveries stand as the form said; once saved it is what everybody sees, and moves nobody any more
-				expect(told(orderImpactOf(latest, { order: id, written: null }, at(t)))).toEqual(
-					before.filter(({ part }) => part === 'own')
-				);
+				expect(
+					told(orderImpactOf(latest, { order: id, direction: 'sales', written: null }, at(t)))
+				).toEqual(before.filter(({ part }) => part === 'own'));
 				// and what the form said of the others is what the save did to them
 				expect(others(before)).toEqual(longWay(seen, world(latest, at(t)), id));
 			} else {
@@ -260,8 +262,10 @@ test.live('what a form shows is what the saved order shows, however the book mov
 						latest,
 						{
 							order: target,
+							direction: 'sales',
 							written: {
 								warehouse,
+								ordered_on: null,
 								lines: held.map((line) => ({
 									id: line.id,
 									product: line.product,
@@ -308,9 +312,9 @@ test.live('what a form shows is what the saved order shows, however the book mov
 				if (outcome._tag === 'Failure') continue;
 				met.edit += 1;
 				latest = yield* book(as);
-				expect(told(orderImpactOf(latest, { order: target, written: null }, at(t)))).toEqual(
-					before.filter(({ part }) => part === 'own')
-				);
+				expect(
+					told(orderImpactOf(latest, { order: target, direction: 'sales', written: null }, at(t)))
+				).toEqual(before.filter(({ part }) => part === 'own'));
 				expect(others(before)).toEqual(longWay(seen, world(latest, at(t)), target));
 			}
 			if (kind !== 'edit') met[kind] += 1;
@@ -336,16 +340,20 @@ test.live(
 			const later = yield* place(manager, '70', addDays(TODAY, 9));
 			const form: OrderNow = {
 				order: null,
+				direction: 'sales',
 				written: {
 					warehouse: WEST,
+					ordered_on: null,
 					lines: [{ id: null, product: PRODUCT, open: '60', date: addDays(TODAY, 3) }]
 				}
 			};
 			// someone else is writing one at the same time, for a later day: it is OK until the first one is there
 			const meanwhile: OrderNow = {
 				order: null,
+				direction: 'sales',
 				written: {
 					warehouse: WEST,
+					ordered_on: null,
 					lines: [{ id: null, product: PRODUCT, open: '20', date: addDays(TODAY, 12) }]
 				}
 			};
@@ -365,7 +373,11 @@ test.live(
 			if (waiting.kind !== 'pending_approval') throw new Error(JSON.stringify(waiting));
 			const made = waiting.records.find(({ model }) => model === 'orders');
 			if (!made) throw new Error('Expected the order');
-			const now = { order: fixtureId('orders', made.id), written: null } satisfies OrderNow;
+			const now = {
+				order: fixtureId('orders', made.id),
+				direction: 'sales',
+				written: null
+			} satisfies OrderNow;
 			const stored = Effect.map(
 				manager.query({
 					order_lines: {
@@ -438,11 +450,13 @@ test.live(
 			if (!line) throw new Error('Expected its line');
 			const asked = (open: string | null): OrderNow => ({
 				order: first,
+				direction: 'sales',
 				written:
 					open === null
 						? null
 						: {
 								warehouse: WEST,
+								ordered_on: null,
 								lines: [{ id: line.id, product: line.product, open, date: TODAY }]
 							}
 			});
@@ -483,17 +497,21 @@ test.live('a form says what its save does when the save lets go of what a line r
 		if (!line) throw new Error('Expected its line');
 		const answers = ({ affected }: { readonly affected: readonly Affected[] }) =>
 			affected.map(({ part, delivery }) => [part, delivery.answer.kind]);
-		expect(answers(orderImpactOf(yield* book(as), { order: kept, written: null }, at(t)))).toEqual([
-			['own', 'reserved']
-		]);
+		expect(
+			answers(
+				orderImpactOf(yield* book(as), { order: kept, direction: 'sales', written: null }, at(t))
+			)
+		).toEqual([['own', 'reserved']]);
 		// moving the order to another region lets go of the 60: it then stands behind the earlier 50, short by 10
 		const form = told(
 			orderImpactOf(
 				yield* book(as),
 				{
 					order: kept,
+					direction: 'sales',
 					written: {
 						warehouse: EAST,
+						ordered_on: null,
 						lines: [{ id: line.id, product: line.product, open: '60', date: addDays(TODAY, 10) }]
 					}
 				},
@@ -504,9 +522,11 @@ test.live('a form says what its save does when the save lets go of what a line r
 		yield* as.act({
 			'orders.update': [{ target: yield* t.at('orders', kept), set: { warehouse: EAST } }]
 		});
-		expect(told(orderImpactOf(yield* book(as), { order: kept, written: null }, at(t)))).toEqual(
-			form
-		);
+		expect(
+			told(
+				orderImpactOf(yield* book(as), { order: kept, direction: 'sales', written: null }, at(t))
+			)
+		).toEqual(form);
 	})
 );
 
@@ -518,7 +538,12 @@ test.live('a line with no date yet is counted on no day: it makes nobody short, 
 		yield* place(as, '70', addDays(TODAY, 9));
 		const written = (date: PlainDate | null): OrderNow => ({
 			order: null,
-			written: { warehouse: WEST, lines: [{ id: null, product: PRODUCT, open: '60', date }] }
+			direction: 'sales',
+			written: {
+				warehouse: WEST,
+				ordered_on: null,
+				lines: [{ id: null, product: PRODUCT, open: '60', date }]
+			}
 		});
 		const undated = orderImpactOf(yield* book(as), written(null), at(t));
 		expect(undated.affected).toEqual([]);
@@ -545,8 +570,10 @@ test.live(
 				yield* book(as),
 				{
 					order: null,
+					direction: 'sales',
 					written: {
 						warehouse: WEST,
+						ordered_on: null,
 						lines: [
 							{ id: null, product: PRODUCT, open: '60', date },
 							{ id: null, product: bare, open: '5', date }
@@ -567,5 +594,78 @@ test.live(
 				['short', 'stocked', 'short'],
 				['less', 'stocked', 'ok']
 			]);
+		})
+);
+
+test.live(
+	'a purchase is told what it does once it is in Kingdee: whom it covers, and whom a later date leaves short',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const as = yield* seller(t);
+			yield* stock(t, '100');
+			yield* place(as, '70', addDays(TODAY, 4));
+			yield* place(as, '60', addDays(TODAY, 9));
+			const buying = (date: PlainDate | null, open = '50'): OrderNow => ({
+				order: null,
+				direction: 'purchasing',
+				written: {
+					warehouse: WEST,
+					ordered_on: TODAY,
+					lines: [{ id: null, product: PRODUCT, open, date }]
+				}
+			});
+			const seen = (now: OrderNow) =>
+				Effect.map(book(as), (committed) => {
+					const { affected, uncounted } = orderImpactOf(committed, now, at(t));
+					return {
+						rows: affected.map(({ part, delivery, was }) => [
+							part,
+							delivery.answer.kind,
+							was?.answer.kind
+						]),
+						uncounted: [...uncounted]
+					};
+				});
+			// the delivery of 60 is short by 30. A new purchase due before it covers it: it is not in Kingdee yet, and is
+			// told as if it were
+			expect(yield* seen(buying(addDays(TODAY, 6)))).toEqual({
+				rows: [['covered', 'ok', 'short']],
+				uncounted: []
+			});
+			// one that brings 10 leaves it short by less
+			expect((yield* seen(buying(addDays(TODAY, 6), '10'))).rows).toEqual([
+				['covered', 'short', 'short']
+			]);
+			// one that comes after it covers nothing, and one with no date counts on no day and says why
+			expect((yield* seen(buying(addDays(TODAY, 12)))).rows).toEqual([]);
+			expect(yield* seen(buying(null))).toEqual({ rows: [], uncounted: ['no_date'] });
+
+			// in Kingdee and due before the delivery, everybody sees the delivery covered, and the purchase as it stands has
+			// nothing to tell
+			const purchase = yield* place(as, '50', addDays(TODAY, 6), { direction: 'purchasing' });
+			yield* as.act({
+				'orders.update': [{ target: yield* t.at('orders', purchase), set: { linked: true } }]
+			});
+			expect(
+				(yield* seen({ order: purchase, direction: 'purchasing', written: null })).rows
+			).toEqual([]);
+			// its form moves it past the delivery: the delivery will be short again, and the form says so before the save
+			const { order_lines } = yield* as.query({
+				order_lines: { where: { order: { eq: purchase } }, fields: ['product'], limit: 1 }
+			});
+			const [line] = order_lines.rows;
+			if (!line) throw new Error('Expected its line');
+			expect(
+				(yield* seen({
+					order: purchase,
+					direction: 'purchasing',
+					written: {
+						warehouse: WEST,
+						ordered_on: TODAY,
+						lines: [{ id: line.id, product: line.product, open: '50', date: addDays(TODAY, 12) }]
+					}
+				})).rows
+			).toEqual([['short', 'short', 'ok']]);
 		})
 );

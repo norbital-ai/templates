@@ -105,7 +105,8 @@ sheet can add the draft purchases, to see what they would change.
 **How it is worked out,** one product at a time (`project` in `src/lib/projection.ts`):
 
 1. Take the stock, less what is reserved.
-2. Put the deliveries that still want goods in one list: by date, then by when they were placed.
+2. Put the deliveries that still want goods in one list: by date, then in the order their orders were written (the date
+   on the order, then when it was first stored here, then its number).
 3. Go down the list with two running totals: the goods there by that day (step 1, plus every PO due by then), and the
    goods wanted so far.
 4. **Left** is the first total less the second. A delivery is **OK** when left is zero or more. Below zero it is
@@ -145,18 +146,27 @@ below zero, on a passed day too: Kingdee checks a DO against its stock now, not 
   January left on the 3rd. Kingdee lets a document be audited days or weeks after its date, and its own month-end books
   go by that date. Counted by the day of the audit instead, many past figures would be wrong.
 - **So a past day can still change.** When a DO dated 3 January is audited on 5 January, the stock of the 3rd and the
-  4th goes down by it, and no day before the 3rd does. Every 5 minutes the workspace works the last 92 days out anew:
-  Kingdee's stock now, less every audited document dated after the day. Whatever was added, dated back, undone or
-  deleted since is in that sum by itself. Only the days that come out different are written. It is proven
+  4th goes down by it, and no day before the 3rd does. Every 5 minutes the workspace works every day that can still
+  change out anew: Kingdee's stock now, less every audited document dated after the day. Whatever was added, dated back,
+  undone or deleted since is in that sum by itself. Only the days that come out different are written. It is proven
   ([part 4](0008-proof.lean)).
-- **How far back it can change.** Kingdee takes no document dated in a month it has closed. While each month is closed
-  within 60 days of its start, 92 days cover every day that can still change. A product with no stock and no stock
-  document in those days held nothing on them: 0.
+- **How far back it can change.** Kingdee takes no document dated in a month it has closed, and it says which month it
+  has open. Each read asks for that, and works out every day from the first of that month on, and never fewer than the
+  last 92 days. So a day is final because Kingdee has closed its month, not because some number of days has passed
+  here: a month left open for half a year is worked out for half a year, and a month that is opened again is worked out
+  again. A product with no stock and no stock document in those days held nothing on them: 0.
+- **Years of days cost nothing.** A product's region that holds goods has a row on the day each month opens, and after
+  it a row only on a day that ended other than the day before. So any day is read from its own month alone: the last row
+  of the month up to that day, and nothing held where the month has none. A page that shows September reads September's
+  rows, and the read from Kingdee takes the rows of the months it works out. Neither grows with the years that are
+  kept. It is proven too, and a test lives one product through twenty years of documents and checks every day of them.
 - **A document can be dated ahead, too.** A DO dated 8 January and audited on 6 January lowers Kingdee's stock at once.
   Its goods stay in the 6th and the 7th and leave on the 8th, as Kingdee's books will say of those days once they have
   passed. What can still ship or be reserved goes by Kingdee's stock now, which has already let them go.
 - **The day counts, not the time.** What arrives on a day can go out that day. Several orders on one day share that
-  day's goods, in the order they were written, and that order only decides which of them is told SHORT. An order that
+  day's goods, in the order they were written: by the date on the order, then by when it was first stored here, then by
+  its number, which tells apart the orders one read of Kingdee brings in together. That order only decides which of
+  them is told SHORT. An order that
   must come first reserves.
 - **What passes its date leaves the line.** A delivery that was not shipped wants nothing more, and a PO that did not
   come brings nothing more, until someone gives it a new date. Its salesperson or buyer is told every morning. It is not
@@ -256,6 +266,9 @@ tab is gone: the Delivery plan and the product's sheet say how it stands. It is 
 is the number of deliveries in it that are short, the order's own included, and while there is one the tab is red, so the
 effect is seen without opening it. The same view stands in every Reserve and Give dialog, and on the approval of a
 reservation.
+
+A purchase order has the tab too. A purchase counts once it is in Kingdee, so its tab says what it does from then on:
+the deliveries it covers, and, when it is moved later or brings less than it did, the deliveries it leaves short.
 
 There are two worlds, and one calculation for both. **Everyone's** is what is approved. **The request's** is the same with
 the one order as it was asked for, and only whoever opens that order sees it:
@@ -555,16 +568,16 @@ The projection and an Ask have no states: one is worked out from the inputs each
 
 **The rules, and who keeps each.**
 
-| #   | Rule                                                                                                                                                | When it is done here                                                                                                     | When it is done in Kingdee                                                                                                                            |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | In every region, what is reserved is never more than Kingdee's stock there                                                                          | **ENFORCED,** by the stock as last read. A Reserve beyond Available is refused, and Give stays inside a region           | **WARNING.** A DO, a move or a write-off that takes reserved goods is seen within 5 minutes, and nothing more is reserved there until it is put right |
-| 2   | A reservation is never taken from its salesperson                                                                                                   | **ENFORCED.** Nobody else has a way to release or give it                                                                | **WARNING.** Whoever closes, voids or reassigns the order in Kingdee ends it. Its salesperson is told at once                                         |
-| 3   | A reservation never uses goods that a delivery due today needs in its region                                                                        | **ENFORCED.** Available leaves them out                                                                                  | Cannot be done there: reservations are made only here                                                                                                 |
-| 4   | No change makes another order short without someone seeing it                                                                                       | **ENFORCED.** The Impact tab lists them before the approval                                                              | **WARNING.** Their salespeople are told after, and that it came from Kingdee                                                                          |
-| 5   | A delivery is in exactly one state, and the same inputs give the same answers                                                                       | **ENFORCED** by how it is built                                                                                          | —                                                                                                                                                     |
-| 6   | A row that cannot be placed is never dropped in silence                                                                                             | **ENFORCED.** It is counted the cautious way or listed, with its flag                                                    | —                                                                                                                                                     |
-| 7   | An answer holds while the inputs hold: if POs come by their dates and nothing else changes, every RESERVED or OK delivery has its goods on its date | Nobody enforces this. It follows when the three assumptions below hold                                                   |                                                                                                                                                       |
-| 8   | Every day, passed, today or ahead, says what the documents and the open orders make of it, as they stood at the last read                           | **ENFORCED** from 92 days back to the last day anything is dated. Worked out anew at every read, every 5 minutes. Proven | It rests on the two facts about Kingdee below                                                                                                         |
+| #   | Rule                                                                                                                                                | When it is done here                                                                                                                                                              | When it is done in Kingdee                                                                                                                            |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | In every region, what is reserved is never more than Kingdee's stock there                                                                          | **ENFORCED,** by the stock as last read. A Reserve beyond Available is refused, and Give stays inside a region                                                                    | **WARNING.** A DO, a move or a write-off that takes reserved goods is seen within 5 minutes, and nothing more is reserved there until it is put right |
+| 2   | A reservation is never taken from its salesperson                                                                                                   | **ENFORCED.** Nobody else has a way to release or give it                                                                                                                         | **WARNING.** Whoever closes, voids or reassigns the order in Kingdee ends it. Its salesperson is told at once                                         |
+| 3   | A reservation never uses goods that a delivery due today needs in its region                                                                        | **ENFORCED.** Available leaves them out                                                                                                                                           | Cannot be done there: reservations are made only here                                                                                                 |
+| 4   | No change makes another order short without someone seeing it                                                                                       | **ENFORCED.** The Impact tab lists them before the approval                                                                                                                       | **WARNING.** Their salespeople are told after, and that it came from Kingdee                                                                          |
+| 5   | A delivery is in exactly one state, and the same inputs give the same answers                                                                       | **ENFORCED** by how it is built                                                                                                                                                   | —                                                                                                                                                     |
+| 6   | A row that cannot be placed is never dropped in silence                                                                                             | **ENFORCED.** It is counted the cautious way or listed, with its flag                                                                                                             | —                                                                                                                                                     |
+| 7   | An answer holds while the inputs hold: if POs come by their dates and nothing else changes, every RESERVED or OK delivery has its goods on its date | Nobody enforces this. It follows when the three assumptions below hold                                                                                                            |                                                                                                                                                       |
+| 8   | Every day, passed, today or ahead, says what the documents and the open orders make of it, as they stood at the last read                           | **ENFORCED** for every day there is. Each read, every 5 minutes, works out anew every day of the month Kingdee has open, and never fewer than 92; an earlier day is final. Proven | It rests on the two facts about Kingdee below                                                                                                         |
 
 **What is assumed about people.** None of the three can be enforced from here.
 
@@ -585,7 +598,8 @@ the delivery has reserved, and Stock less Reserved.
 - An audited DO or receipt marks its order as changed, so what is still to ship or to come is read again. On a test
   account set the order was marked right after nearly every one, and after the rest the document itself had been touched
   again since.
-- No document is dated in a month that Kingdee has closed.
+- No document is dated in a month that Kingdee has closed, and Kingdee says which month it has open (`t_SystemProfile`:
+  `IC`, `CurrentYear` and `CurrentPeriod`). Each read asks, so nothing here assumes how soon a month is closed.
 
 Anything that writes into Kingdee's database directly breaks the first fact, and the workspace cannot see that it did.
 
@@ -605,7 +619,9 @@ Anything that writes into Kingdee's database directly breaks the first fact, and
   (`tests/stock-every-day.test.ts`): after each input every day is held to the proven rule. The proof's own definitions,
   run by Lean on 600 random histories, gave the workspace's figure on each of 27,000 days. A test account set's year was
   played again as it happened, each document reaching the code on the day it was audited: the past it showed was what the
-  books said on that day, at every point.
+  books said on that day, at every point. One product is lived through twenty years of documents, with months closed
+  late and opened again (`tests/stock-days.test.ts`): every day of them reads right from the rows of its own month, and
+  no read took more than the months Kingdee had open.
 - Rules 1 and 3 have a machine-checked proof for any number of deliveries, region by region, and so has the heart of 4
   and 7: a new delivery or a reservation moves what is left on exactly the rows section 4 names
   ([`0008-proof.lean`](0008-proof.lean)).
@@ -616,6 +632,10 @@ Anything that writes into Kingdee's database directly breaks the first fact, and
 
 - That an OK order keeps its goods. A change approved later can make it SHORT. The approver sees it first, and a
   reservation rules it out.
+- A figure from part of the rows. A read takes at most 10,000 rows of a kind. One that would need more, of the stock or
+  of the open lines, shows no figure and says why, on every page, and stops the `warnings` job. And if Kingdee leaves a
+  stock month open so long that its days no longer fit in one read (about half a year at today's volume), the feed
+  stops and says so on the connection, instead of calling days final that are not.
 - That a PO comes on its date.
 - That the figures are Kingdee's of this second. Every 5 minutes one question asks Kingdee what moved, and only that is
   read, one part after another: just after an audit they can differ for a few minutes.
@@ -768,9 +788,9 @@ day changed the balance.
 - **The days fill the width whole**, all of one width, and a sideways scroll stops on a day. The axis opens on today,
   with up to three days before it in sight, never so many that today and the day after it are not (on a phone, today
   first), and 14 of them a scroll away. Further back or ahead is
-  picked as a range of up to 92 days, or stepped with the arrows; **Today** comes back. It goes back no further than the
-  92 days Kingdee's books are kept for.
-- **0 and a dash.** A day Kingdee's books are kept for, with no stock record for the product up to it, held nothing: 0.
+  picked as a range of up to 92 days, or stepped with the arrows; **Today** comes back. It goes back 92 days and no
+  further.
+- **0 and a dash.** One of those days, with no stock record for the product in its month up to it, held nothing: 0.
   A dash means nothing is known of that day: the books were not read through it yet.
 - It lists the products that something is planned for, what runs short first. The others have only their stock, which
   is in the Warehouse.
@@ -864,13 +884,14 @@ order to order, this PO for that SO. The one tie here is the reservation, and re
 
 **What is kept.** Two small things, and nothing else:
 
-| What                                  | Where                                                                                        | What it holds                                                                                                                                           |
-| ------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reserved`                            | On each sales order line (`order_lines`)                                                     | How much is reserved for the delivery, in the region of its order's warehouse. Reserve, Release and Give change it, and so does an audited DO           |
-| The stock of each day that has passed | `stock_balance_history`, one row for each product, region and day on which the stock changed | What Kingdee's books say was in stock at the end of that day. A document dated back puts its rows right. A day without a row ended as the one before it |
+| What                                  | Where                                                                                                                                    | What it holds                                                                                                                                                                                          |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reserved`                            | On each sales order line (`order_lines`)                                                                                                 | How much is reserved for the delivery, in the region of its order's warehouse. Reserve, Release and Give change it, and so does an audited DO                                                          |
+| The stock of each day that has passed | `stock_balance_history`, one row for each product and region on the day a month opens with goods held, and on each day the stock changed | What Kingdee's books say was in stock at the end of that day. A document dated back puts its rows right. A day without a row ended as the one before it in its month; a month without one held nothing |
 
 The second is the past half of the line of section 2 (`src/integration/kingdee/stock-days.ts`). It is read every 5
-minutes, in one question to Kingdee: the stock, and what the documents dated from 92 days back on moved, added up there.
+minutes, in one question to Kingdee: which stock month it has open, the stock, and what the documents dated from the
+first of that month on moved (or from 92 days back, if that is earlier), added up there.
 Kingdee's database compares the answer with the last one and sends it only when it differs, when a day has ended, or
 when a product or a warehouse has come or moved here. The two belong to one moment: if anything was being written in
 Kingdee meanwhile, it is asked again. A page shows a day once a read made after its end has completed. The other half,
@@ -896,7 +917,7 @@ stock.
 4. It tells of the orders whose answer flipped, one notice a person, and remembers what it told.
 
 The Impact tab does step 3 twice in memory for the order's own products, with the order as it is approved and as it
-stands now, and shows the rows that differ for the worse. It writes nothing. Where saving lets go of what a line
+stands now, and shows the rows that differ for the worse (for a purchase, also those it covers). It writes nothing. Where saving lets go of what a line
 reserves (the order moves to another region, or a delivery whose date has passed is given a new one), the tab counts
 the line without its reservation, as the saved order will.
 

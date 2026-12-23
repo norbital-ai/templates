@@ -590,8 +590,9 @@ export default model('order_lines', {
 			group: { fields: ['sequence', 'estimated_delivery_date'] }
 		},
 		// what anyone planning stock is told of a line whose order they may not read, and only in sums: how much of a
-		// product moves, which way, on which day, from which warehouse, and how it stands. No number, party, owner, price
-		// or term of its order. Its batch is named only so that a line with none can be told apart
+		// product moves, which way, on which day, from which warehouse, how it stands, and the date on its order, which
+		// decides who comes first on one day. No number, party, owner, price or term of its order. Its batch is named
+		// only so that a line with none can be told apart
 		flow: {
 			fields: [
 				'group',
@@ -612,6 +613,7 @@ export default model('order_lines', {
 					'active',
 					'archived',
 					'voided',
+					'ordered_on',
 					'estimated_delivery_date'
 				]
 			},

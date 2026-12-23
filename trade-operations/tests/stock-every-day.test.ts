@@ -162,6 +162,7 @@ const life = (whole: (least: number, most: number) => number) => {
 				openQty: String(row.open),
 				reserved: String(row.reserved),
 				unit: 'kg',
+				orderedOn: null,
 				createdAt: '2026-10-01T00:00:00Z',
 				regionKey: row.region,
 				unaudited: false,

@@ -69,11 +69,6 @@
 	const inventory = $derived(stockVisited ? stockReadFor(ctx) : null);
 	const book = $derived(inventory?.current ?? null);
 	const failure = $derived(inventory?.error);
-	const incomplete = $derived(
-		Boolean(
-			book && (Object.values(book.answer).some((page) => page.next) || book.others.next !== null)
-		)
-	);
 	// the minute only says whether a product's stock is still fresh to reserve from, in its sheet
 	const projected = $derived(
 		book ? stockProjection(book.answer, { today: day.today, others: book.others.rows }) : null
@@ -257,7 +252,7 @@
 			opened = { product: row.$id, on: 'overview' };
 		}}
 		toolbar={{
-			title: incomplete ? ctx.t('stock.availability.incomplete') : false,
+			title: false,
 			new: false,
 			trailing: regionPicker,
 			actions: exportAction(ctx.t('component.export_xlsx'), 'stock', day.today, stockColumns, rows)

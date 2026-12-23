@@ -256,8 +256,10 @@ What they read from Kingdee:
   previous snapshot.
 - **The stock of each past day** (`stock_balance_history`, `stock-days.ts`), on the same account. Kingdee's books go by
   the date written on a document (`FDate`), not by the day it was audited (`FCheckDate`), and a document audited today
-  may be dated weeks back, or days ahead. So whenever a stock document or the stock moved, and on a new day, the read works every day of the last 92, and those around a
-  document dated ahead, out anew: the stock now, less every audited document dated after the day. Only the days that come out different are written, and an unchanged
+  may be dated weeks back, or days ahead. So whenever a stock document or the stock moved, and on a new day, the read works every day of the stock month Kingdee has
+  open (`t_SystemProfile`: `IC`, `CurrentYear` and `CurrentPeriod`), never fewer than the last 92, and those around a document dated ahead, out anew: the stock now, less
+  every audited document dated after the day. A day before that is final, because Kingdee takes no document dated in a closed month. A region holding goods has a row on
+  the day each month opens, so a day is read from its own month alone. Only the days that come out different are written, and an unchanged
   answer is not even sent (its fingerprint is compared in Kingdee's database). Stock and documents are read as one
   moment: if a row version moved meanwhile, the read is made again. A document type whose direction has not been
   verified stops it. A page shows a day once a read made after its end has completed (`knownThrough`).

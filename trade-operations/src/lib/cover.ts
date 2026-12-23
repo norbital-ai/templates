@@ -18,7 +18,8 @@ import { displayUnit, qtyToDisplay } from './unit-display.js';
 /**
  * The stock read a page may make: each role reads stock through its own output, and every open line in sums
  * (`othersRead`), so the lines of orders it may not read count without being named, and the days recorded ahead. All
- * together, once all are read.
+ * together, once all are read, and only whole: a read cut at its limit holds part of the stock or of the open lines, so
+ * no figure comes of it and every page that asks is told why.
  */
 export const stockReadFor = (ctx: PageContext) => {
 	const read =
@@ -27,15 +28,26 @@ export const stockReadFor = (ctx: PageContext) => {
 			: ctx.query(stockAvailabilityRead);
 	const sums = ctx.query(othersRead);
 	const ahead = ctx.query(daysAheadRead(ctx.clock('day').today));
+	const all = () => {
+		const answer = read.current;
+		const others = sums.current?.order_lines;
+		const days = ahead.current;
+		if (!answer || !others || !days) return undefined;
+		const book = { ...answer, ...days };
+		return { answer: book, others, cut: [...Object.values(book), others].some(({ next }) => next) };
+	};
 	return {
 		get current() {
-			const answer = read.current;
-			const others = sums.current?.order_lines;
-			const days = ahead.current;
-			return answer && others && days ? { answer: { ...answer, ...days }, others } : undefined;
+			const found = all();
+			return found && !found.cut ? { answer: found.answer, others: found.others } : undefined;
 		},
-		get error() {
-			return read.error ?? sums.error ?? ahead.error;
+		get error(): { readonly message: string } | undefined {
+			return (
+				read.error ??
+				sums.error ??
+				ahead.error ??
+				(all()?.cut ? { message: ctx.t('stock.availability.incomplete') } : undefined)
+			);
 		}
 	};
 };

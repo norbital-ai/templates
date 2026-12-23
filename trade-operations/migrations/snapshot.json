@@ -3155,6 +3155,13 @@
 					"optional": true
 				}
 			},
+			"indexes": [
+				{
+					"on": [
+						"on_date"
+					]
+				}
+			],
 			"record_label": "record.region_key + ' · ' + string(record.on_date)",
 			"unique": [
 				{

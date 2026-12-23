@@ -4,8 +4,16 @@
 // weeks ago, or days ahead, and the stock moves at once either way. So a day that has passed can still change, and the
 // stock now is not yet today's where a document is dated ahead. Each read works every day out anew: what is in stock now,
 // less every audited document dated after that day. Whatever was added, dated back, dated ahead, undone or deleted since
-// the last read is in that sum, and only the days that come out different are written. `docs/0008-proof.lean`, parts 4 and
-// 5, prove that a day then says what Kingdee's books say of it.
+// the last read is in that sum, and only the days that come out different are written.
+//
+// Which days: every day of the stock month Kingdee still has open, and never fewer than the last `BOOK_DAYS`. Kingdee
+// takes no document dated in a month it has closed, so a day before that is final, and it is Kingdee that says so, not a
+// number of days here. A month that is opened again is worked out again.
+//
+// How they are kept: a pool holding goods has a row on the day each month opens, and after it only on the days that end
+// other than the day before. So any day is read from its own month alone, and neither a page nor this read ever needs
+// more than the months it is about, however many years of days there are. `docs/0008-proof.lean`, parts 4 and 5, prove
+// that a day then says what Kingdee's books say of it.
 import {
 	PlainDate,
 	sha256_hex,
@@ -15,57 +23,68 @@ import {
 	type SyncCtx
 } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Option, Schema } from 'effect';
+import { firstOfMonth } from '../../lib/period.js';
 import { BOOK_DAYS } from '../../lib/projection.js';
 import { addDays, fixedQty3, regionKeyOf } from '../../lib/quantities.js';
 import { momentStatement, readChangedSnapshot, snapshotFingerprint } from './changed-snapshot.js';
 import { kingdeeStockAvailabilityAccount } from './configuration.js';
 import { checked } from './order-source.js';
 import { SourceRowInvalid, SourceUnavailable, type DatabaseContext } from './polling.js';
+import { openStockMonth } from './sql.js';
 
 const PAGE_ROWS = 999;
 const ZERO = BigDecimal.fromBigInt(0n);
 
-// What is in stock now (no `moved_on`), and what each audited document moved on the day it is dated: receipts (1, 10)
-// in, deliveries (21) and other issues (29) out, and a transfer (41) from one warehouse to another. A red document's
-// quantity is negative. A document of any other type that moves a quantity is named, never guessed at.
+// The day Kingdee's open stock month began (`opens`), and under `entries` what is in stock now (no `moved_on`) and what
+// each audited document moved on the day it is dated, from that day or from `BOOK_DAYS` back, whichever is earlier:
+// receipts (1, 10) in, deliveries (21) and other issues (29) out, and a transfer (41) from one warehouse to another. A red
+// document's quantity is negative. A document of any other type that moves a quantity is named, never guessed at.
 const stockDays = momentStatement(`/* kingdee-stock-days */
- SELECT TOP (10001) CONVERT(varchar(20),x.item) AS product_code,CONVERT(varchar(20),x.warehouse) AS warehouse_code,
-  u.FName AS unit,x.moved_on,MAX(x.other) AS other_type,
-  CONVERT(varchar(100),CONVERT(decimal(38,3),SUM(x.quantity))) AS quantity
- FROM (
-  SELECT i.FItemID AS item,i.FStockID AS warehouse,CONVERT(varchar(10),NULL) AS moved_on,i.FQty AS quantity,CONVERT(int,NULL) AS other
-  FROM dbo.ICInventory i WHERE i.FQty<>0
-  UNION ALL
-  SELECT e.FItemID,s.warehouse,CONVERT(varchar(10),h.FDate,23),s.direction*e.FQty,
-   CASE WHEN h.FTranType IN (1,10,21,29,41) THEN NULL ELSE h.FTranType END
-  FROM dbo.ICStockBill h JOIN dbo.ICStockBillEntry e ON e.FInterID=h.FInterID
-  CROSS APPLY (
-   SELECT e.FDCStockID AS warehouse,CASE WHEN h.FTranType IN (21,29) THEN -1 ELSE 1 END AS direction
-   UNION ALL SELECT e.FSCStockID,-1 WHERE h.FTranType=41
-  ) s
-  WHERE h.FCancellation=0 AND h.FCheckerID>0 AND e.FQty<>0
-   AND h.FDate>=DATEADD(day,-${BOOK_DAYS},CONVERT(date,GETDATE()))
- ) x
- LEFT JOIN dbo.t_ICItem d ON d.FItemID=x.item AND d.FDeleted=0
- LEFT JOIN dbo.t_Item u ON u.FItemID=d.FUnitID AND u.FItemClassID=7
- WHERE @probe=0
- GROUP BY x.item,x.warehouse,u.FName,x.moved_on
- ORDER BY x.item,x.warehouse,x.moved_on
- FOR JSON PATH`);
+ SELECT CONVERT(varchar(10),k.opens,23) AS opens,(
+  SELECT TOP (10001) CONVERT(varchar(20),x.item) AS product_code,CONVERT(varchar(20),x.warehouse) AS warehouse_code,
+   u.FName AS unit,x.moved_on,MAX(x.other) AS other_type,
+   CONVERT(varchar(100),CONVERT(decimal(38,3),SUM(x.quantity))) AS quantity
+  FROM (
+   SELECT i.FItemID AS item,i.FStockID AS warehouse,CONVERT(varchar(10),NULL) AS moved_on,i.FQty AS quantity,CONVERT(int,NULL) AS other
+   FROM dbo.ICInventory i WHERE i.FQty<>0
+   UNION ALL
+   SELECT e.FItemID,s.warehouse,CONVERT(varchar(10),h.FDate,23),s.direction*e.FQty,
+    CASE WHEN h.FTranType IN (1,10,21,29,41) THEN NULL ELSE h.FTranType END
+   FROM dbo.ICStockBill h JOIN dbo.ICStockBillEntry e ON e.FInterID=h.FInterID
+   CROSS APPLY (
+    SELECT e.FDCStockID AS warehouse,CASE WHEN h.FTranType IN (21,29) THEN -1 ELSE 1 END AS direction
+    UNION ALL SELECT e.FSCStockID,-1 WHERE h.FTranType=41
+   ) s
+   WHERE h.FCancellation=0 AND h.FCheckerID>0 AND e.FQty<>0
+    AND h.FDate>=CASE WHEN k.opens<k.back THEN k.opens ELSE k.back END
+  ) x
+  LEFT JOIN dbo.t_ICItem d ON d.FItemID=x.item AND d.FDeleted=0
+  LEFT JOIN dbo.t_Item u ON u.FItemID=d.FUnitID AND u.FItemClassID=7
+  WHERE @probe=0
+  GROUP BY x.item,x.warehouse,u.FName,x.moved_on
+  ORDER BY x.item,x.warehouse,x.moved_on
+  FOR JSON PATH) AS entries
+ FROM (SELECT ${openStockMonth} AS opens,DATEADD(day,-${BOOK_DAYS},CONVERT(datetime,CONVERT(date,GETDATE()))) AS back) k
+ FOR JSON PATH,WITHOUT_ARRAY_WRAPPER`);
 
 const day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
 const code = Schema.String.check(Schema.isPattern(/^[1-9]\d*$/));
 const payloadSchema = Schema.fromJsonString(
-	Schema.Array(
-		Schema.Struct({
-			product_code: code,
-			warehouse_code: code,
-			unit: Schema.optionalKey(Schema.String),
-			moved_on: Schema.optionalKey(day),
-			other_type: Schema.optionalKey(Schema.Number),
-			quantity: Schema.String.check(Schema.isPattern(/^-?\d+\.\d{3}$/))
-		})
-	)
+	Schema.Struct({
+		opens: Schema.optionalKey(day),
+		entries: Schema.optionalKey(
+			Schema.Array(
+				Schema.Struct({
+					product_code: code,
+					warehouse_code: code,
+					unit: Schema.optionalKey(Schema.String),
+					moved_on: Schema.optionalKey(day),
+					other_type: Schema.optionalKey(Schema.Number),
+					quantity: Schema.String.check(Schema.isPattern(/^-?\d+\.\d{3}$/))
+				})
+			)
+		)
+	})
 );
 /**
  * What the last read found, and by which products and regions. It only spares a transfer: without it, on a later day, or
@@ -88,12 +107,14 @@ type Pool = {
 	readonly now: BigDecimal.BigDecimal;
 	/** What each audited document moved, on the day it is dated; one dated ahead too. */
 	readonly moves: readonly { readonly on: PlainDate; readonly quantity: BigDecimal.BigDecimal }[];
-	/** What its days say already, by day; the latest before the first day asked too. */
+	/** What its days say already, by day, from the day the month of the first day asked opens. */
 	readonly written: ReadonlyMap<string, string>;
 };
+const NOTHING = fixedQty3(ZERO);
 /**
- * The days of a pool that do not say yet what is in stock at their end, from `first` on. A passed day without a row says
- * what the one before it says, so one that ended the same gets none. From today on only the days around a document dated
+ * The days of a pool that do not say yet what is in stock at their end, from `first` on. The day a month opens says
+ * nothing held unless it has a row, so it gets one whenever something is. Any other passed day without a row says what
+ * the one before it says, so one that ended the same gets none. From today on only the days around a document dated
  * ahead have one: its own, and the one before it, which says what is there until then (`datedAhead`).
  */
 export function restatedDays(
@@ -118,18 +139,21 @@ export function restatedDays(
 		}
 		return { on_date, closing_on_hand: fixedQty3(left) };
 	});
-	let before = [...written]
-		.filter(([on]) => on < first)
-		.sort()
-		.at(-1)?.[1];
+	let before =
+		[...written]
+			.filter(([on]) => on < first && on.slice(0, 7) === first.slice(0, 7))
+			.sort()
+			.at(-1)?.[1] ?? NOTHING;
 	return closings.reverse().filter(({ on_date, closing_on_hand }) => {
-		const says = written.get(on_date) ?? (on_date < today ? before : undefined);
+		const says =
+			written.get(on_date) ??
+			(on_date >= today ? undefined : on_date.endsWith('-01') ? NOTHING : before);
 		before = closing_on_hand;
 		return says !== closing_on_hand;
 	});
 }
 
-/** Brings every day of the last months, and those ahead, to what Kingdee's documents now say of it, pool by pool. */
+/** Brings every day Kingdee can still change, and those ahead, to what its documents now say of it, pool by pool. */
 export const readStockDays = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
 	cursor: Json | null,
@@ -179,7 +203,11 @@ export const readStockDays = Effect.fnUntraced(function* (
 	);
 	const payload = current.entries;
 	if (payload === null) return { rows: [], cursor, more: false };
-	const entries = yield* checked(() => Schema.decodeUnknownSync(payloadSchema)(payload));
+	const { opens, entries = [] } = yield* checked(() =>
+		Schema.decodeUnknownSync(payloadSchema)(payload)
+	);
+	if (opens === undefined)
+		return yield* invalid('t_SystemProfile', 'Kingdee does not say which stock month it has open');
 	if (entries.length > 10_000)
 		return yield* invalid('ICStockBillEntry', 'Closing stock exceeds its row bound');
 	const other = entries.find((entry) => entry.other_type !== undefined)?.other_type;
@@ -189,26 +217,21 @@ export const readStockDays = Effect.fnUntraced(function* (
 			`Stock moved on a document of type ${other}, whose direction has not been verified`
 		);
 
-	const first = addDays(ctx.today, -BOOK_DAYS);
+	const back = addDays(ctx.today, -BOOK_DAYS);
+	const first = opens < back ? PlainDate.unsafe(opens) : back;
 	const { productByCode, regionByCode } = known ?? (yield* readMasters);
-	const { stock_balance_history: latest } = yield* ctx.query({
-		stock_balance_history: {
-			where: { source: { eq: instance }, on_date: { lt: first } },
-			aggregate: { by: ['product', 'region_key'], max: ['on_date'] },
-			limit: 10_000
-		}
-	});
-	const latestDays = new Set(latest.rows.flatMap(({ max }) => max?.on_date ?? []));
 	const { stock_balance_history: stored } = yield* ctx.query({
 		stock_balance_history: {
-			where: {
-				source: { eq: instance },
-				or: [{ on_date: { gte: first } }, { on_date: { in: [...latestDays] } }]
-			},
+			where: { source: { eq: instance }, on_date: { gte: firstOfMonth(first) } },
 			fields: ['product', 'region_key', 'on_date', 'closing_on_hand', 'unit'],
 			limit: 10_000
 		}
 	});
+	if (stored.next)
+		return yield* invalid(
+			'stock_balance_history',
+			`The days kept since ${first} exceed their row bound`
+		);
 	type Kept = {
 		readonly product: Id<'products'>;
 		readonly region_key: string;

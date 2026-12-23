@@ -98,6 +98,7 @@ export const checkReserve = Effect.fnUntraced(function* (
 				openQty: row.open,
 				reserved: row.reserved,
 				unit: row.unit,
+				orderedOn: null,
 				createdAt: '',
 				regionKey: regionOf(row.warehouse),
 				unaudited: false,

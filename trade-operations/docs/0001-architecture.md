@@ -340,7 +340,8 @@ is about no order, goes to managers, Procurement and Logistics, in the app only.
   then edited in it is told as created. What a read brings in from Kingdee is told the same way, unless it is old.
 - **Alerts** always carry the same title, how many orders are affected, whatever the reason; the reasons and the orders
   are inside.
-- **Approvals** keep Fuselage's own notices: whoever may decide is asked, and who asked hears the decision.
+- **Approvals** keep Fuselage's own notices: whoever may decide is asked, and who asked hears the decision, in the app
+  and by email.
 
 The delete of `order_changes` is what tells, so taking a change off the list and telling of it are one step: a run that
 is refused because an order changed meanwhile has told nobody, and tries again. `order_lines` also lowers a reservation as

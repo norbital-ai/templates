@@ -46,7 +46,7 @@
 	} from '../../../lib/past-orders.js';
 	import { BOOK_DAYS } from '../../../lib/projection.js';
 	import { addDays } from '../../../lib/quantities.js';
-	import type { ProjectedStock } from '../../../lib/stock-availability.js';
+	import { pastDaysRead, type ProjectedStock } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
@@ -89,23 +89,7 @@
 	const productRem = narrow ? 8.5 : 15;
 	const DAY_REM = narrow ? 6 : 7;
 
-	// ── the past: what was in stock at the end of each day, recorded on the days it changed ──
-	const historyRead = $derived(
-		ctx.catalog?.stock_balance_history
-			? ctx.query({
-					stock_balance_history: {
-						where: { on_date: { lt: day.today } },
-						fields: ['product', 'region_key', 'on_date', 'closing_on_hand', 'unit'],
-						order_by: { on_date: 'desc' },
-						// fuselage-check:allow page-read-limit -- a past day's stock is its last recorded change, however long before, so the board reads every product's whole record
-						limit: 10_000
-					}
-				})
-			: null
-	);
-	const history = $derived(historyRead?.current?.stock_balance_history.rows ?? []);
-	const historyOf = $derived(Map.groupBy(history, (row): string => row.product));
-	/** The first day Kingdee's books are kept for. */
+	/** The first day Kingdee's books are shown for. */
 	const earliest = $derived(addDays(day.today, -BOOK_DAYS));
 
 	// ── the days shown, on either side of today, or from the day the viewer turned to; how many stays with the viewer ──
@@ -116,6 +100,24 @@
 	const from = $derived(within(turned ?? addDays(day.today, -PAST_DAYS)));
 	const count = $derived(Math.min(Math.max(Math.trunc(length.current), 1), LONGEST));
 	const dates = $derived(Array.from({ length: count }, (_, offset) => addDays(from, offset)));
+
+	// ── the past: what was in stock at the end of each day that can be shown, and of the day before the first of them,
+	// which its change needs. Read once, from the months those days are in and no further back, so turning the days
+	// never shows a day before its rows are there ──
+	const historyRead = $derived(
+		ctx.catalog?.stock_balance_history
+			? ctx.query(pastDaysRead(addDays(earliest, -1), day.today))
+			: null
+	);
+	const history = $derived(historyRead?.current?.stock_balance_history.rows ?? []);
+	const historyOf = $derived(Map.groupBy(history, (row): string => row.product));
+	/** Why the past days cannot be shown: a read that failed, or one that was cut short and so says too little. */
+	const pastFailure = $derived(
+		historyRead?.error?.message ??
+			(historyRead?.current?.stock_balance_history.next
+				? ctx.t('stock.availability.incomplete')
+				: null)
+	);
 	const halves = $derived([
 		{ name: 'past', dates: dates.filter((date) => date < day.today) },
 		{ name: 'ahead', dates: dates.filter((date) => date >= day.today) }
@@ -180,7 +182,8 @@
 		projection: product.projection,
 		history: historyOf.get(product.$id) ?? [],
 		unit: product.parts.unit,
-		knownThrough: knownThrough(product.parts.days_read_at, ctx.tz)
+		// until the past is read nothing is known of it: a day with no row would read as nothing held
+		knownThrough: historyRead?.current ? knownThrough(product.parts.days_read_at, ctx.tz) : null
 	});
 	/** What runs short comes first, the soonest first; then whatever moves nearest to today, before it or after. */
 	const urgency = (short_from: string | null, days: ReadonlyMap<PlainDate, unknown>) =>
@@ -259,10 +262,13 @@
 	]);
 	let atRisk = $state(linked);
 	const atRiskRows = $derived(all.filter(({ id }) => owed.has(id)).length);
+	// part of the past is no figure to show: then nothing is listed, and the reason is
 	const rows = $derived(
-		all
-			.filter(({ id }) => !atRisk || owed.has(id))
-			.sort((a, b) => a.urgency.localeCompare(b.urgency) || a.product.localeCompare(b.product))
+		pastFailure === null
+			? all
+					.filter(({ id }) => !atRisk || owed.has(id))
+					.sort((a, b) => a.urgency.localeCompare(b.urgency) || a.product.localeCompare(b.product))
+			: []
 	);
 	type Row = (typeof rows)[number];
 	// each row's shown days worked out once, in one sweep; a cell reads its own day
@@ -697,7 +703,7 @@
 		<Stack size="fill" min_height="18rem">
 			<ListState
 				{ctx}
-				{failure}
+				failure={failure ?? pastFailure}
 				loading={products === null}
 				title={ctx.t(
 					rows.length > 0

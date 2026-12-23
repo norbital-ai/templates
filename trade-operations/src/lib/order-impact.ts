@@ -1,5 +1,7 @@
-// What one sales order does to the others: the projection worked out as everybody sees it now and as it becomes with
-// the order as it stands, and the deliveries that differ.
+// What one order does to the others: the projection worked out as everybody sees it now and as it becomes with the
+// order as it stands, and the deliveries that differ. A sales order takes goods, so it is told its own deliveries and
+// those it leaves short. A purchase brings goods, and only once it is in Kingdee: it is told what it does from then on,
+// the deliveries it covers and, when it comes later or brings less than it did, those it leaves short.
 //
 // It is one function of two things, and keeps nothing: what is approved (the public world, this order's approved lines
 // among it), and the order as it stands now (the private world). The order as it stands now is the stored one, waiting
@@ -36,31 +38,45 @@ export type WrittenLine = {
 export type OrderNow = {
 	/** `null`: not saved yet. */
 	readonly order: Id<'orders'> | null;
+	readonly direction: 'sales' | 'purchasing';
 	/** What its form would leave; `null` when nothing is being written, and the committed order stands. */
 	readonly written: {
 		readonly warehouse: Id<'warehouses'> | null;
+		/** The date on the order, which decides who comes first on one day. */
+		readonly ordered_on: PlainDate | null;
 		readonly lines: readonly WrittenLine[];
 	} | null;
 };
-/** One delivery with something to tell: the order's own, one it makes short (or shorter), one it leaves less for. */
+/**
+ * One delivery with something to tell: the order's own, one it makes short (or shorter), one a purchase covers (or
+ * leaves less short), one it leaves less for.
+ */
 export type Affected = {
-	readonly part: 'own' | 'short' | 'less';
+	readonly part: 'own' | 'short' | 'covered' | 'less';
 	readonly product: ProductStock;
 	readonly delivery: Delivery;
 	/** The delivery as everybody sees it now, before this order changes; `null` for the order's own. */
 	readonly was: Delivery | null;
 };
 
-/** What is told first: the order's own shortages, the rest of it, whom it leaves short, then whom it leaves less. */
+/** What is told first: the order's own shortages, the rest of it, whom it leaves short, whom it covers, then whom it leaves less. */
 const turn = ({ part, delivery }: Affected) =>
-	part === 'own' ? (delivery.answer.kind === 'short' ? 0 : 1) : part === 'short' ? 2 : 3;
+	part === 'own'
+		? delivery.answer.kind === 'short'
+			? 0
+			: 1
+		: part === 'short'
+			? 2
+			: part === 'covered'
+				? 3
+				: 4;
 
 /** A line that is not saved yet is the last of its day, as it will be when it is: every saved one came before it. */
 const NOT_YET = '9999-12-31T23:59:59Z';
 
 export function orderImpactOf(
 	committed: StockAvailabilityAnswer,
-	{ order, written }: OrderNow,
+	{ order, direction, written }: OrderNow,
 	{
 		today,
 		now,
@@ -128,7 +144,7 @@ export function orderImpactOf(
 								line: line.id,
 								orderId: order,
 								orderNumber: '',
-								direction: 'sales',
+								direction,
 								linked: false,
 								ownerId: null,
 								ownerName: null,
@@ -140,6 +156,8 @@ export function orderImpactOf(
 								held: false,
 								...saved,
 								...(letsGo ? { reserved: '0' } : {}),
+								// a form that names no order date leaves a saved line the one it has
+								orderedOn: written.ordered_on ?? saved?.orderedOn ?? null,
 								date: line.date,
 								openQty: line.open,
 								regionKey: region
@@ -148,7 +166,10 @@ export function orderImpactOf(
 					});
 		const basis = { today, stock: parts.stock, unit: parts.unit };
 		const asSeen = project({ ...basis, lines: [...others, ...approved] });
-		const withIt = project({ ...basis, lines: [...others, ...own] });
+		// a purchase counts once it is in Kingdee: it is told what it does from then on
+		const counted =
+			direction === 'purchasing' ? own.map((line) => ({ ...line, linked: true })) : own;
+		const withIt = project({ ...basis, lines: [...others, ...counted] });
 		const mine = new Set(own.map(({ lineId }) => lineId));
 		for (const { line, why } of withIt.uncounted) if (mine.has(line.lineId)) uncounted.add(why);
 		// the order's own deliveries are told as they stand; its impact is on the others
@@ -160,6 +181,15 @@ export function orderImpactOf(
 			...moved
 				.filter(({ worse }) => worse)
 				.map(({ was, becomes }) => ({ part: 'short' as const, product, delivery: becomes, was })),
+			// what a purchase is for: a delivery that was short and is covered now, or short by less
+			...(direction === 'purchasing' ? moved : [])
+				.filter(
+					({ was, becomes }) =>
+						was.answer.kind === 'short' &&
+						(becomes.answer.kind !== 'short' ||
+							BigDecimal.isLessThan(becomes.answer.by, was.answer.by))
+				)
+				.map(({ was, becomes }) => ({ part: 'covered' as const, product, delivery: becomes, was })),
 			// a delivery left with less and still covered; one that was short by all it wants already, and still is, has
 			// nothing to tell, and neither has one the change leaves more for
 			...moved

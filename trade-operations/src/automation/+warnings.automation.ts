@@ -1,5 +1,5 @@
 import { automation, msg } from '@norbital-ai/fuselage';
-import { Hash } from 'effect';
+import { Effect, Hash } from 'effect';
 import { listed, orderTitles, staffOf, titleFields } from '../lib/order-notices.js';
 import { datedBefore } from '../lib/past-orders.js';
 import { accountsRead, agedEntries } from '../lib/reports/accounts.js';
@@ -54,6 +54,10 @@ export default automation({
 		const morning = trigger.kind === 'system' && trigger.cause === 'cron';
 		const now = Date.parse(ctx.now);
 		const book = yield* ctx.query(stockAvailabilityRead);
+		// part of the stock or of the open lines would tell some people wrongly, and leave others untold
+		const cut = Object.entries(book).flatMap(([model, { next }]) => (next ? [model] : []));
+		if (cut.length > 0)
+			return yield* Effect.die(new Error(`more rows than one read takes: ${cut.join(', ')}`));
 		const stock = stockAvailability(book, { today, now });
 		const { commercial_settings, sys_user, sys_team, check_alerts } = yield* ctx.query({
 			commercial_settings: {

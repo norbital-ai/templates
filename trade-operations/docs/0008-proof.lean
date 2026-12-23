@@ -4,8 +4,9 @@ stock, and a change pushes down only the deliveries it names.
 
 Part 1 is one product in one region, where reservations live. Part 2 is the product over all regions, where the
 projection lives. Part 3 is the impact of one order, live while it is written. Part 4 is the days that have passed: what
-the app says of them is what Kingdee's books say, also after a document is dated back. Part 5 is every day, passed, today
-and ahead, after any input dated any day. Check it with:  lean 0008-proof.lean
+the app says of them is what Kingdee's books say, also after a document is dated back; a day of a month Kingdee has closed
+is final; and a day is read right from the rows of its own month alone, however many years of rows there are. Part 5 is
+every day, passed, today and ahead, after any input dated any day. Check it with:  lean 0008-proof.lean
 It prints the axioms the main statements rest on. Any error means a statement is not proven.
 -/
 
@@ -365,33 +366,77 @@ theorem older_documents_are_not_needed (now : Int) (docs : List Doc) (first d : 
     · have later : ¬ d < x.date := by omega
       simp [h, closing, ih, later]
 
-/-- What a page reads for day `n`: the day's row, or else what the day before it says. -/
-def reads (row : Nat → Option Int) : Nat → Option Int
-  | 0 => row 0
-  | n + 1 => match row (n + 1) with
-    | some v => some v
-    | none => reads row n
+/-- A CLOSED MONTH STAYS AS IT IS. Kingdee takes no document dated before the month it has open, so whatever comes, or is
+undone, is dated from `opens` on, and no day before it changes. Such a day is final: it is Kingdee that says so, at every
+read, and not a number of days. -/
+theorem a_closed_day_is_final (start : Int) (docs : List Doc) (x : Doc) (opens d : Nat) (dated : opens ≤ x.date)
+    (closed : d < opens) : books start (x :: docs) d = books start docs d := by
+  simp only [books]
+  split <;> omega
 
-/-- The rows after a read. Where a day has a row it is put right. Where it has none, it gets one only if it ended other
-than the day before it. Days that say the right thing already are not written. -/
-def corrected (row : Nat → Option Int) (f : Nat → Int) : Nat → Option Int
-  | 0 => some (f 0)
+/-- What a page reads for day `n`, from the rows of its own month alone: the last row from the day the month opens up to
+`n`, and nothing held where there is none. Day 0 opens the first month. -/
+def readsMonth (opens : Nat → Bool) (row : Nat → Option Int) : Nat → Int
+  | 0 => (row 0).getD 0
   | n + 1 => match row (n + 1) with
+    | some v => v
+    | none => if opens (n + 1) then 0 else readsMonth opens row n
+
+/-- The rows after a read that works out the days from `first` on (`restatedDays`). The days before it are left as they
+are. A day that has a row is put right. One that has none gets a row only where it would read wrongly without: the day a
+month opens reads nothing held, any other reads what the day before it holds. -/
+def restated (opens : Nat → Bool) (first : Nat) (row : Nat → Option Int) (f : Nat → Int) : Nat → Option Int
+  | 0 => if 0 < first then row 0 else match row 0 with
+    | some _ => some (f 0)
+    | none => if f 0 = 0 then none else some (f 0)
+  | n + 1 => if n + 1 < first then row (n + 1) else match row (n + 1) with
     | some _ => some (f (n + 1))
-    | none => if f (n + 1) = f n then none else some (f (n + 1))
+    | none => if f (n + 1) = (if opens (n + 1) then 0 else f n) then none else some (f (n + 1))
 
-/-- EVERY DAY READS RIGHT after a read, whatever the rows said before it. -/
-theorem every_day_reads_right (row : Nat → Option Int) (f : Nat → Int) (n : Nat) :
-    reads (corrected row f) n = some (f n) := by
+/-- EVERY DAY READS RIGHT FROM ITS OWN MONTH after a read, whatever the rows of the days it worked out said before, as
+long as the days before those, which are final, read right already. So neither a read nor a page ever needs a row older
+than the month it is about, however many years of rows there are. -/
+theorem every_day_reads_right_from_its_month (opens : Nat → Bool) (first : Nat) (row : Nat → Option Int)
+    (f : Nat → Int) (final : ∀ m, m < first → readsMonth opens row m = f m) (n : Nat) :
+    readsMonth opens (restated opens first row f) n = f n := by
   induction n with
-  | zero => rfl
+  | zero =>
+    by_cases h : 0 < first
+    · have was := final 0 h
+      simp only [readsMonth] at was
+      simp [readsMonth, restated, h, was]
+    · cases r : row 0 with
+      | some v => simp [readsMonth, restated, h, r]
+      | none =>
+        by_cases z : f 0 = 0
+        · simp [readsMonth, restated, h, r, z]
+        · simp [readsMonth, restated, h, r, z]
   | succ n ih =>
-    cases h : row (n + 1) with
-    | some v => simp [reads, corrected, h]
-    | none =>
-      by_cases same : f (n + 1) = f n
-      · simp [reads, corrected, h, same, ih]
-      · simp [reads, corrected, h, same]
+    by_cases h : n + 1 < first
+    · have was := final (n + 1) h
+      have before := final n (by omega)
+      cases r : row (n + 1) with
+      | some v =>
+        simp only [readsMonth, r] at was
+        simp [readsMonth, restated, h, r, was]
+      | none =>
+        by_cases o : opens (n + 1) = true
+        · simp only [readsMonth, r, o, ite_true] at was
+          simp [readsMonth, restated, h, r, o, was]
+        · simp only [readsMonth, r, o] at was
+          simp [readsMonth, restated, h, r, o, ih]
+          simp at was
+          omega
+    · cases r : row (n + 1) with
+      | some v => simp [readsMonth, restated, h, r]
+      | none =>
+        by_cases o : opens (n + 1) = true
+        · by_cases z : f (n + 1) = 0
+          · simp [readsMonth, restated, h, r, o, z]
+          · simp [readsMonth, restated, h, r, o, z]
+        · by_cases same : f (n + 1) = f n
+          · simp [readsMonth, restated, h, r, o, same, ih]
+          · simp [readsMonth, restated, h, r, o, same]
 
 /-! ## Part 5. Every day, after any input
 
@@ -714,7 +759,8 @@ theorem a_past_day_can_be_below_zero :
 #print axioms dated_back_changes_the_days_from_its_date
 #print axioms a_past_day_can_change
 #print axioms older_documents_are_not_needed
-#print axioms every_day_reads_right
+#print axioms a_closed_day_is_final
+#print axioms every_day_reads_right_from_its_month
 #print axioms every_day_is_right
 #print axioms only_what_stands_matters
 #print axioms a_document_moves_the_days_from_its_date

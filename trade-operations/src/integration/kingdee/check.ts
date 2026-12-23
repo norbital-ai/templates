@@ -169,7 +169,7 @@ export const reads = {
 		't_rp_CheckEntry'
 	],
 	'source_stock_commitments.kingdee': [...orders, ...goods],
-	'stock_balance_history.days': [...moves, ...goods, 'ICInventory'],
+	'stock_balance_history.days': [...moves, ...goods, 'ICInventory', 't_SystemProfile'],
 	'stock_snapshots.kingdee': [...moves, ...goods, 'ICInventory'],
 	'trade_lines.kingdee': [...orders, ...moves, ...invoices, 't_Currency', 't_Item'],
 	'transactions.kingdee': [

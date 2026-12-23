@@ -1,5 +1,6 @@
 <script lang="ts">
-	// One sales order against the others, as `orderImpact` works it out: its own deliveries, and those it makes short.
+	// One order against the others, as `orderImpact` works it out: its own deliveries, those it makes short, and those a
+	// purchase covers.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Table, type Col } from '@norbital-ai/ui';
 	import type { ImpactRow, OrderImpact } from '../../../lib/order-impact.svelte.js';
@@ -59,7 +60,7 @@
 	of={rows ?? []}
 	key="order_impact"
 	{columns}
-	toolbar={{ title: impact.outcome, description: ctx.t('cover.impact.live'), new: false }}
+	toolbar={{ title: impact.outcome, description: impact.basis, new: false }}
 >
 	{#snippet empty()}
 		<ListState

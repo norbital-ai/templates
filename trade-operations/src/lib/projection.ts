@@ -21,6 +21,9 @@ type Moving = {
 	/** What is reserved for it, in its own unit. A purchase reserves nothing. */
 	readonly reserved: string;
 	readonly unit: string;
+	/** The date written on its order; `null` for an order only Kingdee holds. */
+	readonly orderedOn: PlainDate | null;
+	/** When it was first stored here, as `toISOString` writes it. */
 	readonly createdAt: string;
 	/** The region it ships from; `null` where its order names no warehouse. */
 	readonly regionKey: string | null;
@@ -150,11 +153,25 @@ export type ProjectionInput = {
 };
 
 type Placed = Pick<Delivery, 'day' | 'line'>;
-const byDay = Order.mapInput(Order.String, ({ day }: Placed) => day);
-const byPlaced = Order.mapInput(Order.String, ({ line }: Placed) => line.createdAt);
+const numbers = new Intl.Collator('en', { numeric: true });
+/**
+ * Who comes first on one day: the order written first, by the date on it, then by when it was first stored here, then by
+ * its number, which tells apart the orders one read of Kingdee brought in together. An order with no date here, which
+ * only Kingdee holds, comes after those that have one.
+ */
 const inLine = Order.combineAll([
-	byDay,
-	byPlaced,
+	Order.mapInput(Order.String, ({ day }: Placed) => day),
+	Order.mapInput(Order.String, ({ line }: Placed) => line.orderedOn ?? '9999-12-31'),
+	Order.mapInput(Order.String, ({ line }: Placed) => line.createdAt),
+	Order.make<Placed>((a, b) =>
+		Order.Number(
+			numbers.compare(
+				a.line.kind === 'order' ? a.line.orderNumber : '',
+				b.line.kind === 'order' ? b.line.orderNumber : ''
+			),
+			0
+		)
+	),
 	Order.mapInput(Order.String, ({ line }: Placed) => line.lineId)
 ]);
 
@@ -166,9 +183,9 @@ const inLine = Order.combineAll([
  * purchase whose date has passed is not counted, nor is what it had reserved; it is listed until it has a new date. One
  * that names no date is not counted on any day either, today included: it is listed until it has one.
  *
- * Reserved goods come out first. The deliveries that still want goods are walked once, by day, then by when they were
- * placed, with two running totals that only grow: the goods there by that day (stock that is not reserved and every
- * purchase due by then) and the goods wanted so far.
+ * Reserved goods come out first. The deliveries that still want goods are walked once, by day, then in the order their
+ * orders were written (`inLine`), with two running totals that only grow: the goods there by that day (stock that is not
+ * reserved and every purchase due by then) and the goods wanted so far.
  */
 export function project(input: ProjectionInput): Projection {
 	const { today, unit } = input;
@@ -224,7 +241,7 @@ export function project(input: ProjectionInput): Projection {
 			]
 		});
 	}
-	coming.sort(Order.combine(byDay, byPlaced));
+	coming.sort(inLine);
 	wanting.sort(inLine);
 
 	// what is reserved and what is due today, region by region
@@ -367,15 +384,16 @@ export type SupplyPoint = {
 	readonly available: number | null;
 };
 /**
- * How many days before today Kingdee's books are kept right, day by day (`stock-days.ts`). Kingdee closes a month within
- * two, and takes no document dated in a closed one.
+ * How many days before today Kingdee's books are worked out anew at every read, at the least (`stock-days.ts`): every
+ * day of the month Kingdee still has open is, however long ago it began. A page goes back no further than these.
  */
 export const BOOK_DAYS = 92;
 /**
- * What was in stock at the end of a day that has passed, all regions given together: Kingdee's books, not a projection. A
- * balance is recorded only when it changes, so it carries forward, up to the last day that has been read; `null` after
- * that. Every region holding or moving goods gets a record on the first day kept, so on a kept day a product with no
- * record held nothing.
+ * What was in stock at the end of a day that has passed, all regions given together: Kingdee's books, not a projection.
+ * A day is read from its own month alone: a region holding goods has a record on the day its month opens, and after it
+ * a balance is recorded only when it changes, so the last record of the month up to the day stands, and a region with
+ * none held nothing. So `history` needs the day's month and nothing older, however long the books have been kept. It
+ * is known up to the last day that has been read; `null` after that.
  */
 export const closingOn = (
 	history: readonly HistoryBalanceRow[],
@@ -386,10 +404,12 @@ export const closingOn = (
 	}: { readonly unit: string | null; readonly known_through: PlainDate | null }
 ) => {
 	if (known_through === null || day > known_through) return null;
+	const month = day.slice(0, 7);
 	const last = new Map<string, HistoryBalanceRow>();
 	for (const row of history) {
+		if (row.on_date > day || row.on_date.slice(0, 7) !== month) continue;
 		const at = last.get(row.region_key);
-		if (row.on_date <= day && (!at || row.on_date > at.on_date)) last.set(row.region_key, row);
+		if (!at || row.on_date > at.on_date) last.set(row.region_key, row);
 	}
 	if (last.size === 0) return day > addDays(known_through, -BOOK_DAYS) ? ZERO : null;
 	let total = ZERO;

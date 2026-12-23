@@ -20,6 +20,7 @@ const line = (orderNumber: string, openQty: string, date: string | null, over = 
 	openQty,
 	reserved: '0',
 	unit: 'kg',
+	orderedOn: null,
 	createdAt: '2027-01-04T00:00:00Z',
 	regionKey: 'group:SH',
 	unaudited: false,

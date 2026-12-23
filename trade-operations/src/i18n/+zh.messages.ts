@@ -55,7 +55,8 @@ export default messages({
 	'app.warehouse.description': '产品、批次与库存。',
 	'stock.availability.no_region': '未指定仓库区域',
 	'stock.availability.unconfirmed': '库存 · 尚未从金蝶读取',
-	'stock.availability.incomplete': '库存报表超过本地读取上限。',
+	'stock.availability.incomplete':
+		'数据行数超过单次读取上限。只读到一部分的数字会出错，因此这里不显示任何数字。',
 	'component.pricing_history_loading': '正在加载价格历史…',
 	'component.pricing_history_empty': '暂无价格历史',
 	'component.price_book_empty': '本月没有价格。请选择其他月份。',
@@ -1480,6 +1481,9 @@ export default messages({
 	'cover.impact.undated':
 		'没有交货日期的订单在补上日期之前不计入任何一天。补上日期后即可查看它对其他订单的影响。',
 	'cover.impact.passed': '今天之前到期的不再推算：结果已记录在金蝶中。改为新日期后即可计入。',
+	'cover.impact.live_purchase':
+		'将大家现在看到的每日库存预测，与本采购订单进入金蝶后的预测相比较，列出它补足的交货和因它而缺货的交货。\n\n随您的编辑以及订单、预留或金蝶库存的变化实时更新。',
+	'cover.impact.covers': '它补足的交货：{count}',
 	'cover.impact.nobody': '其他交货没有新的缺货',
 	'cover.impact.makes_short': '其他交货的新缺货：{count}',
 	'cover.dialog.amount': '数量（最多 {most} {unit}）',

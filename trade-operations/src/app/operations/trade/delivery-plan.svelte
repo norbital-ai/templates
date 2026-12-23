@@ -48,7 +48,13 @@
 				})
 			: null
 	);
-	const failure = $derived(read.error?.message ?? null);
+	// the lines of the past days read in part would leave orders out: then nothing is shown, and the reason is
+	const failure = $derived(
+		(read.error ?? pastRead?.error ?? pastSums?.error)?.message ??
+			(pastRead?.current?.order_lines.next || pastSums?.current?.order_lines.next
+				? ctx.t('stock.availability.incomplete')
+				: null)
+	);
 
 	const member = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const readsAll = $derived(
@@ -79,7 +85,7 @@
 
 <DeliveryBoard
 	{ctx}
-	products={supply?.products ?? null}
+	products={failure === null ? (supply?.products ?? null) : null}
 	{past}
 	{pastOthers}
 	{risks}

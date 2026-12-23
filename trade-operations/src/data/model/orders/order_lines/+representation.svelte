@@ -61,7 +61,9 @@
 	const weighed = $derived(
 		reservable && view.mode !== 'create' && view.record.$approval ? (header?.id ?? null) : null
 	);
-	const impact = orderImpact(ctx, () => (weighed ? { order: weighed, written: null } : null));
+	const impact = orderImpact(ctx, () =>
+		weighed ? { order: weighed, direction: 'sales', written: null } : null
+	);
 	const lineLock = $derived(header ? orderFormLock(header) : null);
 	const pricingLocked = $derived(header != null && !orderAllows(header, 'edit'));
 	const productLocked = $derived(!lineProductEditable(view.mode));

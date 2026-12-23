@@ -1,6 +1,7 @@
 import type { Id, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal, Duration } from 'effect';
 import { confirmedAt, feeds } from '../integration/kingdee/connection-status.js';
+import { firstOfMonth } from './period.js';
 import {
 	datedAhead,
 	firstShort,
@@ -36,6 +37,7 @@ export const openLinesRead = {
 			'unaudited',
 			'owner',
 			'owner_name',
+			'ordered_on',
 			'estimated_delivery_date'
 		]
 	},
@@ -94,6 +96,25 @@ export const daysAheadRead = (today: PlainDate) =>
 			limit: 10_000
 		}
 	}) as const;
+/**
+ * The days recorded from the day `from`'s month opens up to `until`: all that any day between them is read from
+ * (`closingOn`), of every product or of one. It costs those months, however many years of days are kept.
+ */
+export const pastDaysRead = (
+	from: PlainDate,
+	until: PlainDate,
+	of?: { readonly source: Id<'sys_integration'>; readonly product: Id<'products'> }
+) =>
+	({
+		stock_balance_history: {
+			where: {
+				...(of ? { source: { eq: of.source }, product: { eq: of.product } } : {}),
+				on_date: { gte: firstOfMonth(from), lt: until }
+			},
+			fields: ['product', 'region_key', 'on_date', 'closing_on_hand', 'unit'],
+			limit: 10_000
+		}
+	}) as const;
 export type StockAvailabilityAnswer = ReadAnswer<typeof logisticsStockAvailabilityRead> &
 	Partial<ReadAnswer<ReturnType<typeof daysAheadRead>>>;
 type Product = StockAvailabilityAnswer['products']['rows'][number];
@@ -102,9 +123,9 @@ export type StoredLine = StockAvailabilityAnswer['order_lines']['rows'][number];
 
 /**
  * Every open line in sums alone (`flow`), as approved: how much of a product goes which way, on which day, from which warehouse,
- * placed when. It is all the stock pages are told of the lines whose orders the reader may not read, and it holds the
- * reader's own too, which `stockParts` takes back out: so whoever reads it counts everything once and names only what
- * they may.
+ * of an order dated when and placed when. It is all the stock pages are told of the lines whose orders the reader may
+ * not read, and it holds the reader's own too, which `stockParts` takes back out: so whoever reads it counts everything
+ * once and names only what they may.
  */
 export const othersRead = {
 	order_lines: {
@@ -120,6 +141,7 @@ export const othersRead = {
 				'order.warehouse',
 				'order.linked',
 				'order.unaudited',
+				'order.ordered_on',
 				'order.estimated_delivery_date',
 				'group.estimated_delivery_date'
 			],
@@ -219,6 +241,8 @@ export function stockParts(
 	const lines = request
 		? [...answer.order_lines.rows.filter((line) => !request.about(line)), ...request.leaves]
 		: answer.order_lines.rows;
+	// a row and a sum may write one moment differently: both are told in one way, so that they sort and match alike
+	const placedAt = (instant: string) => new Date(instant).toISOString();
 	for (const line of lines) {
 		const { order, group } = line;
 		const product = productsById.get(line.product);
@@ -239,7 +263,8 @@ export function stockParts(
 			openQty: line.open_qty,
 			reserved: order.direction === 'sales' ? line.reserved : '0',
 			unit: line.unit,
-			createdAt: line.created_at,
+			orderedOn: order.ordered_on,
+			createdAt: placedAt(line.created_at),
 			regionKey: regionFor(order.warehouse),
 			unaudited: order.unaudited,
 			held: Boolean(line.$approval)
@@ -249,7 +274,6 @@ export function stockParts(
 	// reads may stand a moment apart, so a bucket the full read already emptied is gone
 	const bucket = (...key: readonly (string | boolean | null | undefined)[]) =>
 		JSON.stringify(key.map((value) => value ?? null));
-	const placedAt = (instant: string) => new Date(instant).toISOString();
 	const rest = new Map(
 		others.map((row) => {
 			const { key, sum, count } = row;
@@ -262,6 +286,7 @@ export function stockParts(
 					key['order.warehouse'],
 					key['order.linked'],
 					key['order.unaudited'],
+					key['order.ordered_on'],
 					key['order.estimated_delivery_date'],
 					key['group.estimated_delivery_date']
 				),
@@ -284,6 +309,7 @@ export function stockParts(
 			order?.warehouse,
 			order?.linked,
 			order?.unaudited,
+			order?.ordered_on,
 			order?.estimated_delivery_date,
 			group?.estimated_delivery_date
 		);
@@ -316,7 +342,8 @@ export function stockParts(
 			openQty: formatQty(open),
 			reserved: direction === 'sales' ? formatQty(reserved) : '0',
 			unit: row.key.unit,
-			createdAt: row.key.created_at,
+			orderedOn: row.key['order.ordered_on'] ?? null,
+			createdAt: placedAt(row.key.created_at),
 			regionKey: regionFor(row.key['order.warehouse']),
 			unaudited: row.key['order.unaudited'] === true,
 			held: false
@@ -349,7 +376,8 @@ export function stockParts(
 					openQty: open.quantity,
 					reserved: '0',
 					unit: entry.unit ?? product.unit ?? '',
-					createdAt: observed_at,
+					orderedOn: null,
+					createdAt: placedAt(observed_at),
 					regionKey: regionFor(entry.warehouse),
 					unaudited: false,
 					held: false

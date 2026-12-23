@@ -4,10 +4,12 @@ import { expect, it as test } from '@effect/vitest';
 import { BigDecimal, Effect } from 'effect';
 import { restatedDays } from '../src/integration/kingdee/stock-days.js';
 import { knownThrough } from '../src/lib/past-orders.js';
+import { firstOfMonth } from '../src/lib/period.js';
 import { closingOn, leftBy } from '../src/lib/projection.js';
 import { addDays, formatQty } from '../src/lib/quantities.js';
 import {
 	daysAheadRead,
+	pastDaysRead,
 	stockAvailabilityRead,
 	stockProjection
 } from '../src/lib/stock-availability.js';
@@ -15,84 +17,165 @@ import { businessRows } from './business-source.js';
 import { workspace } from './kit.js';
 import { fixtureId } from './test-runtime.js';
 
-const START = PlainDate.make('2026-10-01');
-/** A stock document as Kingdee lives it: audited on one day, dated any other, and perhaps undone or deleted later. */
-type Document = {
-	readonly audited: number;
-	readonly dated: number;
-	readonly quantity: number;
-	readonly undone: number | null;
+const BEGAN = PlainDate.make('2026-01-20');
+const dates = new Map<number, PlainDate>();
+/** The day `index` days after the books began; before it, a negative one. */
+const dateOf = (index: number) => {
+	const found = dates.get(index) ?? addDays(BEGAN, index);
+	dates.set(index, found);
+	return found;
 };
-/** What Kingdee's books say on `today` of the end of a day: its audited documents, by the date written on them. */
-const books = (start: number, documents: readonly Document[], today: number, day: number) =>
-	documents.reduce(
-		(sum, { audited, dated, quantity, undone }) =>
-			audited <= today && (undone === null || undone > today) && dated <= day
-				? sum + quantity
-				: sum,
-		start
-	);
+const indexOf = (day: PlainDate) => PlainDate.diffDays(day, BEGAN);
 
-test('every past day says what the books say of it, whatever was dated back, dated ahead or undone since', () => {
-	let state = 20261220;
+/**
+ * One pool in Kingdee over `days` days, read as the workspace reads it. Documents come dated back or ahead and some are
+ * undone. Kingdee closes a month some time after it ended, at times very late, and at times opens one again; it never
+ * takes a document, or the undoing of one, dated in a month that is closed. Each read takes only the rows from the
+ * opening of the first month it works out, as the feed does, and each day is checked from the rows of its own month, as
+ * a page reads it.
+ */
+function life(
+	seed: number,
+	days: number,
+	{ readEvery, checkEvery }: { readEvery: number; checkEvery: number }
+) {
+	let state = seed;
 	const whole = (least: number, most: number) => {
 		state = (state * 48271) % 2147483647;
 		return least + (state % (most - least + 1));
 	};
-	const tally = { right: 0, changed: 0 };
-	for (let round = 0; round < 400; round += 1) {
-		const start = whole(0, 200);
-		const written = new Map<string, string>();
-		const documents: Document[] = [];
-		for (let today = 1; today <= 14; today += 1) {
-			for (let n = whole(0, 2); n > 0; n -= 1)
-				documents.push({
-					audited: today,
-					dated: Math.max(0, today + whole(-6, 2)),
-					quantity: whole(-60, 60),
-					undone: whole(0, 5) === 0 ? today + whole(0, 4) : null
-				});
-			// the link is down on some days, and on others it is read more than once
-			for (let reads = whole(0, 2); reads > 0; reads -= 1) {
-				const there = documents.filter(({ undone }) => undone === null || undone > today);
-				const rows = restatedDays(
-					{
-						now: BigDecimal.fromNumberUnsafe(books(start, documents, today, Infinity)),
-						moves: there.map(({ dated, quantity }) => ({
-							on: addDays(START, dated),
-							quantity: BigDecimal.fromNumberUnsafe(quantity)
-						})),
-						written
-					},
-					START,
-					addDays(START, today)
-				);
-				for (const row of rows) {
-					expect(written.get(row.on_date)).not.toBe(row.closing_on_hand);
-					if (written.has(row.on_date)) tally.changed += 1;
-					written.set(row.on_date, row.closing_on_hand);
-				}
-				// as a page reads it
-				const history = [...written].map(([on, closing_on_hand]) => ({
-					region_key: 'one',
-					on_date: PlainDate.unsafe(on),
-					closing_on_hand,
-					unit: 'kg'
-				}));
-				const known = { unit: 'kg', known_through: addDays(START, today - 1) };
-				for (let day = 0; day < today; day += 1) {
-					const said = closingOn(history, addDays(START, day), known);
-					expect(said && Number(BigDecimal.format(said)), `round ${round}, day ${day}`).toBe(
-						books(start, documents, today, day)
+	const start = whole(0, 300);
+	/** What the standing documents dated on each day moved, and each of them. */
+	const moved = new Map<number, number[]>();
+	let now = start;
+	/** The table: its rows by month, then by day. */
+	const table = new Map<string, Map<string, string>>();
+	let opens = firstOfMonth(BEGAN);
+	/** How long after a month ended Kingdee closes it: in time, or one time in four very late. */
+	const closesAfter = () => (whole(0, 3) === 0 ? whole(60, 170) : whole(1, 45));
+	let lag = closesAfter();
+	const tally = { reads: 0, checked: 0, rows: 0, taken: 0, reopened: 0, late: 0 };
+	const wrong: string[] = [];
+	const said = (day: PlainDate) => {
+		const rows = [...(table.get(day.slice(0, 7)) ?? [])].map(([on, closing_on_hand]) => ({
+			region_key: 'one',
+			on_date: PlainDate.unsafe(on),
+			closing_on_hand,
+			unit: 'kg'
+		}));
+		const found = closingOn(rows, day, { unit: 'kg', known_through: day });
+		return found && Number(BigDecimal.format(found));
+	};
+	/** What Kingdee's books say of the end of each day up to `last`. */
+	const books = (last: number) => {
+		const least = Math.min(0, ...moved.keys());
+		let sum = start;
+		const by = new Map<number, number>();
+		for (let day = least; day <= last; day += 1) {
+			for (const quantity of moved.get(day) ?? []) sum += quantity;
+			by.set(day, sum);
+		}
+		return (day: number) => by.get(day) ?? start;
+	};
+	for (let today = 1; today <= days; today += 1) {
+		const day = dateOf(today);
+		// the month after the open one began `lag` days ago: Kingdee closes it; now and then it opens one again
+		const next = firstOfMonth(opens, 1);
+		if (indexOf(next) + lag <= today) {
+			opens = next;
+			lag = closesAfter();
+		} else if (whole(0, 120) === 0 && opens > firstOfMonth(BEGAN)) {
+			opens = firstOfMonth(opens, -1);
+			tally.reopened += 1;
+		}
+		const open = Math.max(indexOf(opens), today - 45);
+		for (let n = whole(0, 2); n > 0; n -= 1) {
+			const dated = whole(open, today + 3);
+			const quantity = whole(-60, 60);
+			moved.set(dated, [...(moved.get(dated) ?? []), quantity]);
+			now += quantity;
+		}
+		// a document of the open months is undone and deleted
+		if (whole(0, 5) === 0) {
+			const dated = whole(open, today);
+			const quantity = moved.get(dated)?.pop();
+			if (quantity !== undefined) now -= quantity;
+		}
+		// the link is down on some days, and on others it is read more than once; the last day is read
+		const reads =
+			today === days ? 1 : readEvery === 1 ? whole(0, 2) : whole(1, readEvery) === 1 ? 1 : 0;
+		for (let read = 0; read < reads; read += 1) {
+			const back = dateOf(today - 92);
+			const first = opens < back ? opens : back;
+			if (first < back) tally.late += 1;
+			const from = firstOfMonth(first).slice(0, 7);
+			const written = new Map(
+				[...table].flatMap(([month, rows]) => (month >= from ? [...rows] : []))
+			);
+			tally.taken = Math.max(tally.taken, written.size);
+			const moves: { on: PlainDate; quantity: BigDecimal.BigDecimal }[] = [];
+			for (let dated = indexOf(first); dated <= today + 3; dated += 1)
+				for (const quantity of moved.get(dated) ?? [])
+					moves.push({ on: dateOf(dated), quantity: BigDecimal.fromNumberUnsafe(quantity) });
+			for (const row of restatedDays(
+				{ now: BigDecimal.fromNumberUnsafe(now), moves, written },
+				first,
+				day
+			)) {
+				const month = table.get(row.on_date.slice(0, 7)) ?? new Map<string, string>();
+				// only what differs is written
+				if (month.get(row.on_date) === row.closing_on_hand) wrong.push(`${row.on_date} again`);
+				table.set(row.on_date.slice(0, 7), month.set(row.on_date, row.closing_on_hand));
+				tally.rows += 1;
+			}
+			tally.reads += 1;
+			if (tally.reads % checkEvery !== 0) continue;
+			const truth = books(today);
+			for (let past = indexOf(first); past < today; past += 1) {
+				if (said(dateOf(past)) !== truth(past))
+					wrong.push(
+						`read on ${day}: ${dateOf(past)} says ${said(dateOf(past))}, not ${truth(past)}`
 					);
-					tally.right += 1;
-				}
-				expect(closingOn(history, addDays(START, today), known)).toBeNull();
+				tally.checked += 1;
 			}
 		}
 	}
-	expect(tally.right).toBeGreaterThan(30_000);
-	expect(tally.changed).toBeGreaterThan(2_000);
+	// every day there ever was, the closed ones too
+	const truth = books(days);
+	for (let past = indexOf(firstOfMonth(BEGAN)); past < days; past += 1) {
+		if (said(dateOf(past)) !== truth(past))
+			wrong.push(`at the end: ${dateOf(past)} says ${said(dateOf(past))}, not ${truth(past)}`);
+		tally.checked += 1;
+	}
+	expect(wrong.slice(0, 5), `seed ${seed}`).toEqual([]);
+	return { ...tally, kept: [...table.values()].reduce((sum, rows) => sum + rows.size, 0) };
+}
+
+test('every past day says what the books say of it, whatever was dated back, dated ahead, undone or opened again since', () => {
+	const tally = { reads: 0, checked: 0, reopened: 0, late: 0 };
+	for (let seed = 1; seed <= 6; seed += 1) {
+		const lived = life(20261224 + seed, 240, { readEvery: 1, checkEvery: 1 });
+		tally.reads += lived.reads;
+		tally.checked += lived.checked;
+		tally.reopened += lived.reopened;
+		tally.late += lived.late;
+	}
+	expect(tally.reads).toBeGreaterThan(1_200);
+	expect(tally.checked).toBeGreaterThan(120_000);
+	// months were opened again, and months were left open past the days a read always works out
+	expect(tally.reopened).toBeGreaterThan(4);
+	expect(tally.late).toBeGreaterThan(150);
+});
+
+test('after twenty years every day still says what the books say, and a read takes the open months alone', () => {
+	const lived = life(7, 20 * 365, { readEvery: 4, checkEvery: 25 });
+	expect(lived.reads).toBeGreaterThan(1_500);
+	expect(lived.checked).toBeGreaterThan(2 * 20 * 365);
+	expect(lived.reopened).toBeGreaterThan(40);
+	expect(lived.late).toBeGreaterThan(400);
+	// the table grew with the years; what a read takes did not
+	expect(lived.kept).toBeGreaterThan(4_000);
+	expect(lived.taken).toBeLessThan(200);
 });
 
 test('a read knows the day before the one it began on', () => {
@@ -113,13 +196,16 @@ test.live(
 	() =>
 		Effect.gen(function* () {
 			let entries: readonly Entry[] = [];
+			/** The day Kingdee's open stock month began. */
+			let opens: string | null = '2026-10-01';
 			const asked: { readonly prior: Json; readonly sent: boolean }[] = [];
 			const t = yield* workspace({
 				now: '2026-10-09T16:05:00Z',
 				source: (op) => {
 					if (op.op !== 'call') throw new Error('Expected a procedure call');
-					const payload = JSON.stringify(
-						entries.map(({ product, warehouse, quantity, on, other }) => ({
+					const payload = JSON.stringify({
+						...(opens ? { opens } : {}),
+						entries: entries.map(({ product, warehouse, quantity, on, other }) => ({
 							product_code: product,
 							warehouse_code: warehouse,
 							unit: 'kg',
@@ -127,7 +213,7 @@ test.live(
 							...(on ? { moved_on: on } : {}),
 							...(other ? { other_type: other } : {})
 						}))
-					);
+					});
 					const fingerprint = createHash('sha256').update(payload).digest('hex').toUpperCase();
 					const prior = op.arguments['prior'] ?? null;
 					asked.push({ prior, sent: prior !== fingerprint });
@@ -204,7 +290,8 @@ test.live(
 			const east = Effect.map(history, (rows) => rows.filter((row) => row.startsWith('EAST')));
 
 			// five past midnight on the 10th: 60 in the east, after 40 came in on the 5th, 30 left on the 8th and 10 moved north
-			// on the 9th
+			// on the 9th. The first day worked out has a row, and so has the day each month opens, wherever goods are held:
+			// the north held none until the 9th, and has neither
 			const moved = [
 				at('71', 40, '2026-10-05'),
 				at('72', -30, '2026-10-08'),
@@ -213,9 +300,11 @@ test.live(
 			];
 			entries = [at('71', 50), at('72', 10), at('73', 10), ...moved];
 			yield* closing;
-			const north = ['NORTH 2026-07-10 0', 'NORTH 2026-10-09 10'];
+			const north = ['NORTH 2026-10-09 10'];
+			const opened = (held: number) =>
+				['07-10', '08-01', '09-01', '10-01'].map((on) => `EAST 2026-${on} ${held}`);
 			expect(yield* history).toEqual([
-				'EAST 2026-07-10 60',
+				...opened(60),
 				'EAST 2026-10-05 100',
 				'EAST 2026-10-08 70',
 				'EAST 2026-10-09 60',
@@ -232,7 +321,7 @@ test.live(
 			entries = [at('71', 45), at('72', 10), at('73', 10), ...moved, back];
 			yield* closing;
 			const corrected = [
-				'EAST 2026-07-10 60',
+				...opened(60),
 				'EAST 2026-10-05 100',
 				'EAST 2026-10-06 95',
 				'EAST 2026-10-08 65',
@@ -294,7 +383,7 @@ test.live(
 			entries = [at('71', 50), at('72', 3), at('73', 10), ...moved, ahead];
 			yield* closing;
 			expect(yield* east).toEqual([
-				'EAST 2026-07-10 60',
+				...opened(60),
 				'EAST 2026-10-05 100',
 				'EAST 2026-10-06 100',
 				'EAST 2026-10-08 70',
@@ -316,7 +405,8 @@ test.live(
 				});
 				return stock_balance_history.rows
 					.filter((row) => products.rows.some(({ id }) => id === row.product))
-					.map((row) => `${row.on_date} ${Number(row.closing_on_hand)}`);
+					.map((row) => `${row.on_date} ${Number(row.closing_on_hand)}`)
+					.sort();
 			});
 			expect(yield* of502).toEqual([]);
 			yield* businessRows(t, 'products', [
@@ -330,7 +420,61 @@ test.live(
 			]);
 			yield* closing;
 			expect(asked.at(-1)).toEqual({ prior: '', sent: true });
-			expect(yield* of502).toEqual(['2026-07-13 20']);
+			expect(yield* of502).toEqual([
+				'2026-07-13 20',
+				'2026-08-01 20',
+				'2026-09-01 20',
+				'2026-10-01 20'
+			]);
+
+			// Kingdee still has June open, and a delivery of 4 dated 20 June is audited now: further back than the days a
+			// read always works out. Every day from the 1st of June on is worked out, and from the 20th each ends 4 lower
+			opens = '2026-06-01';
+			entries = [at('71', 46), ...both.slice(1), at('71', -4, '2026-06-20')];
+			yield* closing;
+			const { products } = yield* admin.query({
+				products: { where: { external_code: { eq: '501' } }, fields: ['external_code'] }
+			});
+			const resinH = products.rows[0]?.id;
+			if (!resinH) throw new Error('Expected the product');
+			const { stock_balance_history: kept } = yield* admin.query({
+				stock_balance_history: {
+					where: { product: { eq: resinH }, region_key: { eq: 'group:EAST' } },
+					fields: ['on_date', 'closing_on_hand'],
+					order_by: [{ on_date: 'asc' }]
+				}
+			});
+			expect(kept.rows.map((row) => `EAST ${row.on_date} ${Number(row.closing_on_hand)}`)).toEqual([
+				'EAST 2026-06-01 60',
+				'EAST 2026-06-20 56',
+				'EAST 2026-07-01 56',
+				...opened(56),
+				'EAST 2026-10-05 96',
+				'EAST 2026-10-06 96',
+				'EAST 2026-10-08 66',
+				'EAST 2026-10-09 56',
+				'EAST 2026-10-11 56',
+				'EAST 2026-10-12 49'
+			]);
+			// a page that shows September reads September's rows and no older one, and is told the same
+			const september = yield* admin.query(
+				pastDaysRead(PlainDate.make('2026-09-15'), PlainDate.make('2026-10-01'))
+			);
+			const read = september.stock_balance_history.rows;
+			expect(read.map((row) => row.on_date).sort()).toEqual(['2026-09-01', '2026-09-01']);
+			const held = closingOn(
+				read.filter((row) => row.product === resinH),
+				PlainDate.make('2026-09-20'),
+				{ unit: 'kg', known_through: PlainDate.make('2026-10-12') }
+			);
+			expect(held && formatQty(held)).toBe('56');
+
+			// Kingdee names no open month: nothing can be called final, so nothing is written
+			const named = yield* history;
+			opens = null;
+			expect((yield* Effect.exit(closing))._tag).toBe('Failure');
+			expect(yield* history).toEqual(named);
+			opens = '2026-06-01';
 
 			// nothing is said out of a document type whose direction nobody has verified
 			const before = yield* history;
