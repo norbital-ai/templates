@@ -12,10 +12,10 @@
 		type Col,
 		type Kind
 	} from '@norbital-ai/ui';
-	import { lateness, type AgedEntry } from '../../../lib/reports/accounts.js';
-	import AgingName from '../../../lib/ui/aging-name.svelte';
-	import ListState from '../../../lib/ui/list-state.svelte';
-	import { exportAction } from '../../../lib/xlsx.js';
+	import { lateness, type AgedEntry } from '../../lib/reports/accounts.js';
+	import AgingName from '../../lib/ui/aging-name.svelte';
+	import ListState from '../../lib/ui/list-state.svelte';
+	import { exportAction } from '../../lib/xlsx.js';
 
 	type Shown = AgedEntry & {
 		readonly kind_name: string;

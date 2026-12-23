@@ -28,17 +28,17 @@ at the read mirrors and the two-way order sync (SO and PO).
 
 ## 2. Application surfaces
 
-| App                    | Page(s)                                                              | Owns                                                                                                                                                                                                                                                                                                                                                     |
-| ---------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operations → Dashboard | Dashboard                                                            | What needs attention: drafts to sync, order approvals, every linked order that failed to sync or awaits its Kingdee audit, overdue receivables and blocked/bypassed credit releases; non-scrolling overview with internally scrolling drill-down table and a header **Kingdee profile** sheet for reviewing ERP bindings and editing contact information |
-| Operations → Orders    | Sales orders; Purchase orders; Delivery plan                         | Draft, single-order and multi-select bulk **Link to Kingdee**, unified local + Kingdee **Status** column (`OrderStatusBadge` with inline sync-failure badges), change, approve, print, archive and read one agreement, with its batches, Impact tab, transactions, payments and filed documents; the Delivery plan's board, filtered to what is at risk  |
-| Operations → Partners  | Partners; Credit release                                             | Parties, contacts, each customer's credit releases and snapshots, orders, agreement fulfilment, and dual-approved credit releases for blocked deliveries                                                                                                                                                                                                 |
-| Operations → Warehouse | Products; Stock; Warehouses                                          | Product master, the projection and what can be reserved, warehouse regions                                                                                                                                                                                                                                                                               |
-| Operations → Analysis  | Reports                                                              | Sales, purchases, AR and AP aging, credit report, inventory aging, and commission board — each report's scope reads label, pick, label, pick on its title's line, flush right (`ReportScope`), with explicit currency-/unit-safe matrix aggregations                                                                                                     |
-| Trade configuration    | Documents, Pricing, Commission, Brand logistics, Profiles, Reminders | Each document case's layout per language; single unnested monthly price book board with floor rule and `.xlsx` matrix import/export; code-first CEL commission rules catalog; who handles each brand; centralized workspace member Kingdee profile bindings; reminder limits and when stock counts as out of date                                        |
+| App                    | Page(s)                                                                              | Owns                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operations → Dashboard | Dashboard                                                                            | What needs attention: drafts to sync, order approvals, every linked order that failed to sync or awaits its Kingdee audit, overdue receivables and blocked/bypassed credit releases; non-scrolling overview with internally scrolling drill-down table and a header **Kingdee profile** sheet for reviewing ERP bindings and editing contact information |
+| Operations → Orders    | Sales orders; Purchase orders; Delivery plan                                         | Draft, single-order and multi-select bulk **Link to Kingdee**, unified local + Kingdee **Status** column (`OrderStatusBadge` with inline sync-failure badges), change, approve, print, archive and read one agreement, with its batches, Impact tab, transactions, payments and filed documents; the Delivery plan's board, filtered to what is at risk  |
+| Operations → Partners  | Partners; Credit release                                                             | Parties, contacts, each customer's credit releases and snapshots, orders, agreement fulfilment, and dual-approved credit releases for blocked deliveries                                                                                                                                                                                                 |
+| Operations → Warehouse | Products; Stock; Warehouses                                                          | Product master, the projection and what can be reserved, warehouse regions                                                                                                                                                                                                                                                                               |
+| Analysis               | Reports                                                                              | Commercial Managers and administrators only: sales, purchases, AR and AP aging, credit report, inventory aging, and commission board — each report's scope reads label, pick, label, pick on its title's line, flush right (`ReportScope`), with explicit currency-/unit-safe matrix aggregations                                                        |
+| Trade configuration    | Documents, Pricing, Selling limits, Commission, Brand logistics, Profiles, Reminders | Each document case's layout per language; single unnested monthly price book board with floor rule and `.xlsx` matrix import/export; the most each team may sell in a day; code-first CEL commission rules catalog; who handles each brand; centralized workspace member Kingdee profile bindings; reminder limits and when stock counts as out of date  |
 
 The navigation is one shell; apps are capability-scoped. `operations` is the commercial application family;
-`trade_configuration` is separate and grants no commercial records.
+`analysis` is the managers' own app, and `trade_configuration` is separate and grants no commercial records.
 
 ## 3. Core domain
 
@@ -154,11 +154,25 @@ product · group_code · currency · effective_on
   row of each of its products on or before its date, however long ago.
 - The floor is a commercial warning/gate; cost-based margin warnings are separate.
 
+### Selling limits
+
+`selling_limits` holds the most a team may sell in a day, in tonnes: one row a team, and a team without one sells freely.
+A day's sales are the full agreed quantity of every sales order the team's members own with that `ordered_on`, approved or
+waiting for approval, whatever has shipped; archived and void orders, goods not sold by weight and teams below it count
+nothing.
+
+The server refuses a save that leaves a team's day over its limit and higher than it found it
+(`src/lib/selling-limit.ts`): a line added or raised, an order moved to another day or salesperson, or one taken back from
+the archive. So a lowered limit still lets a price change or a smaller quantity through. Managers and administrators are
+held to it too. What Kingdee brings in counts and is never refused, and an approval is not checked again. The order form
+says it before the save: `team_day` tells it the team's total for the day, since a salesperson may not read a colleague's
+orders.
+
 ### Commission
 
 `commission_rules` are versioned CEL code expressions, presented in a catalog-style table (`+commission.page.svelte`) with syntax-highlighted CEL columns and a two-section drawer with open-by-default CEL code editors (`eligibility_expression`, `amount_expression`, `parameters`). An order is paid by the latest active rule of its currency dated on or before its signing date (`ordered_on`), and each line's floor is the `pricing_floors` price of that date. A new rate is a new rule with its own date. Correcting a rule in place corrects every order it dates.
 
-**Analysis → Commission** shows the month as it stands (calculated live, so a corrected floor or a reassigned order changes
+**Analysis → Commission**, and the Dashboard for Finance, shows the month as it stands (calculated live, so a corrected floor or a reassigned order changes
 it), the runs that pay it, and the exceptions a manager agreed to. A salesperson sees what they were paid on the Dashboard.
 
 `commission_runs` pay it, one open at a time:
@@ -207,7 +221,8 @@ it), the runs that pay it, and the exceptions a manager agreed to. A salesperson
 
 ### Reports
 
-**Operations → Analysis** reads what the syncs keep; nothing in it is stored a second time.
+**Analysis** is an app of its own that only Commercial Managers (`manager`) and administrators open. It reads what the syncs
+keep; nothing in it is stored a second time. The records behind it stay readable to whoever holds `all_orders`.
 
 - **Sales** and **Purchases** count a period by the order, the delivery (or receipt) or the invoice, by party, model,
   person or day, a currency at a time. Orders come from the orders here; goods and invoices from `trade_lines`. Cost and
@@ -253,17 +268,17 @@ returns, filed on the order (`order_files`), is the evidence of what was signed.
 The starting teams are seed rows (`seed/public/sys_team.json`) an administrator edits; each holds its own policy, and all but Configurators
 hold `all_orders` beside it:
 
-| Team                | Policy          | Scope                                                                                                  |
-| ------------------- | --------------- | ------------------------------------------------------------------------------------------------------ |
-| Sales               | `sales`         | Own sales orders, lines, activities and files; own commission                                          |
-| Procurement         | `procurement`   | Supplier commitments and their changes                                                                 |
-| Commercial Managers | `manager`       | Their team's sales orders and every purchase order, approvals, order audit/void/close in Kingdee       |
-| Finance             | `finance`       | Payments, invoices, credit and aging notes, receivables and reports, order audit/void/close in Kingdee |
-| Logistics           | `logistics`     | Operational quantities; commercial fields masked via an output                                         |
-| Configurators       | `configuration` | Business defaults, floors, rules, layouts, brand logistics and member profiles                         |
+| Team                | Policy          | Scope                                                                                                       |
+| ------------------- | --------------- | ----------------------------------------------------------------------------------------------------------- |
+| Sales               | `sales`         | Own sales orders, lines, activities and files; own commission                                               |
+| Procurement         | `procurement`   | Supplier commitments and their changes                                                                      |
+| Commercial Managers | `manager`       | Their team's sales orders and every purchase order, approvals, Analysis, order audit/void/close in Kingdee  |
+| Finance             | `finance`       | Payments, invoices, credit and aging notes, receivables, commission runs, order audit/void/close in Kingdee |
+| Logistics           | `logistics`     | Operational quantities; commercial fields masked via an output                                              |
+| Configurators       | `configuration` | Business defaults, floors, rules, selling limits, layouts, brand logistics and member profiles              |
 
-The table is what each policy gives on its own. `all_orders` opens every order, price, cost, invoice, payment, credit figure
-and report to a team, read-only, whoever owns the record; without it a team is back to its own policy's scope. Commission
+The table is what each policy gives on its own. `all_orders` opens every order, price, cost, invoice, payment and
+credit figure to a team, read-only, whoever owns the record; without it a team is back to its own policy's scope. Commission
 is pay and stays personal: a salesperson reads their own, a manager their team's, Finance everyone's. Every approval is a
 Commercial Manager's, and never the requester's own.
 
@@ -282,6 +297,7 @@ linked order and the floor rule are enforced by the model and policies, not by a
 | `commission_run`       | Finance; a change to what commission is counted from; then itself a month at a time | `reports`, `commission` | Works out what a commission run pays, and keeps a draft right until it is closed                                                                                                                                                                                                                                                                                                                               |
 | `kingdee_order_status` | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the outcome                                                                                                                                                                                                                                                                                     |
 | `ask_for_goods`        | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Asks the salesperson who reserved goods to give some to another order                                                                                                                                                                                                                                                                                                                                          |
+| `team_day`             | `mode: 'call'` (page RPC)                                                           | `reports`               | Tells the order form how much the salesperson's team has sold on a day, as a total, for its selling limit                                                                                                                                                                                                                                                                                                      |
 | `kingdee_choices`      | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Lists the users, employees, currencies and terms a connection's settings are picked from                                                                                                                                                                                                                                                                                                                       |
 
 `credit_releases` declares `create.effect` and `update.effect` to emit deduped native `ctx.notify` alerts when

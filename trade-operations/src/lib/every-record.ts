@@ -26,6 +26,7 @@ export const everyRecord = {
 	credit_snapshots: { read: true },
 	credit_releases: read,
 	commercial_settings: { read: true },
+	selling_limits: { read: true },
 	pricing_floors: read,
 	commission_rules: { read: true },
 	orders: read,

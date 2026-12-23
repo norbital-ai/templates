@@ -43,7 +43,7 @@ export default policy({
 			'operations/trade',
 			'operations/warehouse'
 		],
-		automations: ['ask_for_goods']
+		automations: ['ask_for_goods', 'team_day']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -88,6 +88,7 @@ export default policy({
 			}
 		},
 		commercial_settings: { read: true },
+		selling_limits: { read: true },
 		pricing_floors: { read: { history: true } },
 		commission_rules: { read: true },
 		// their own commission, once its run is closed

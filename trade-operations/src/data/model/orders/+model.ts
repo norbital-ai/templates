@@ -19,6 +19,7 @@ import {
 } from '../../../lib/logistics.js';
 import { reservedGone } from '../../../lib/reservation.js';
 import { regionKeyOf } from '../../../lib/quantities.js';
+import { overSellingLimit, sellingLimitsRead, type Selling } from '../../../lib/selling-limit.js';
 import {
 	orderMapping,
 	orderSetup,
@@ -566,12 +567,13 @@ export default model('orders', {
 				)
 			)
 				return yield* ctx.refuse('errors.evidence_sealed');
-			// a remark or archive change reads no party or warehouse; an archived order lets go of what its lines reserve
+			// a remark or archive change reads no party or warehouse; an archived order lets go of what its lines reserve,
+			// and one taken back sells again
 			const priced = changes.filter(({ set }) => !metadataOnly(set));
 			const ids = [
 				...new Set([
 					...priced.map((c) => c.before.id),
-					...changes.filter(({ set }) => set.archived === true).map((c) => c.before.id)
+					...changes.filter(({ set }) => set.archived !== undefined).map((c) => c.before.id)
 				])
 			];
 			const movedOwnerIds = [
@@ -622,6 +624,7 @@ export default model('orders', {
 					order_lines: lines,
 					order_groups: orderGroups,
 					commercial_settings: settings,
+					selling_limits: limits,
 					warehouses,
 					contacts,
 					sys_integration: ledgers,
@@ -663,6 +666,7 @@ export default model('orders', {
 							fields: ['floor_rule'],
 							limit: 1
 						},
+						selling_limits: sellingLimitsRead,
 						warehouses: {
 							where: { id: { in: warehouseIds } },
 							fields: warehouseFields,
@@ -988,6 +992,38 @@ export default model('orders', {
 					write_target
 				});
 			}
+			// an order moved to another day or salesperson, or taken back from the archive, sells there what this save leaves
+			// of its lines; a line that is added or raised is held to the limit by its own transform
+			const selling = changes.flatMap(({ before, set, after }, row): Selling[] => {
+				if (after.direction !== 'sales' || after.archived) return [];
+				if (
+					!before.archived &&
+					before.owner === after.owner &&
+					before.ordered_on === after.ordered_on
+				)
+					return [];
+				const gone = new Set((set.lines?.delete ?? []).map((line) => line.id));
+				const written = new Map(
+					(set.lines?.update ?? []).map((line) => [line.target.id, line.set.quantity])
+				);
+				return (byOrder.get(before.id) ?? [])
+					.filter((line) => !gone.has(line.id))
+					.map(({ id, unit, quantity }) => ({
+						row,
+						line: id,
+						owner: after.owner,
+						on: after.ordered_on,
+						quantity: written.get(id) ?? quantity,
+						unit,
+						was: before.archived
+							? null
+							: { owner: before.owner, on: before.ordered_on, quantity, unit }
+					}));
+			});
+			const over =
+				ctx.actor.kind === 'system' ? null : yield* overSellingLimit(ctx, limits.rows, selling);
+			if (over)
+				return yield* ctx.refuse('errors.selling_limit', { row: over.row, values: over.values });
 			const holding = letGo.filter((line) => Number(line.reserved) > 0);
 			return holding.length > 0 ? { sets: transformed, with: released(holding) } : transformed;
 		},

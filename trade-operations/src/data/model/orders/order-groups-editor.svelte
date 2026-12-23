@@ -52,6 +52,7 @@
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
 	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
 	import { addDays } from '../../../lib/quantities.js';
+	import { tonnesOf } from '../../../lib/selling-limit.js';
 	import { displayUnit, plainDecimal, qtyToDisplay } from '../../../lib/unit-display.js';
 	import LineLink from '../../../lib/ui/line-link.svelte';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
@@ -71,6 +72,7 @@
 		stock,
 		line_count,
 		on_written,
+		on_sells,
 		on_latest_date
 	}: {
 		ctx: PageContext;
@@ -90,6 +92,8 @@
 		line_count: number;
 		/** The sales order as this form would leave it; `null` while nothing is being written. */
 		on_written: (written: OrderNow['written']) => void;
+		/** What that order sells in all, in tonnes, shipped or not; `null` while nothing is being written. */
+		on_sells: (tonnes: BigDecimal.BigDecimal | null) => void;
 		on_latest_date: (date: PlainDate | null) => void;
 	} = $props();
 
@@ -570,6 +574,22 @@
 	watch(
 		() => written,
 		(next) => on_written(next)
+	);
+	const sells = $derived(
+		written === null
+			? null
+			: tonnesOf([
+					...savedLines.flatMap((line) =>
+						isRemoved(line)
+							? []
+							: [{ quantity: text(shownLine(line)['quantity']), unit: line.unit }]
+					),
+					...draftLines.map((line) => ({ quantity: line.quantity, unit: draftUnit(line) }))
+				])
+	);
+	watch(
+		() => sells,
+		(next) => on_sells(next)
 	);
 
 	/** What a line being typed writes: blanks are left out. */

@@ -384,7 +384,7 @@ const notices: Readonly<
 	details: { opens: () => plan('details'), says: counted('details') },
 	old_stock: { opens: () => stockTab, says: counted('old_stock') },
 	old_money: {
-		opens: () => '/app/operations/analysis/reports?tab=aging',
+		opens: () => '/app/operations/dashboard',
 		says: counted('old_money')
 	}
 };
@@ -401,13 +401,16 @@ const warningKinds = [
 ] as const satisfies readonly Warning[];
 
 /**
- * Where a person's notice opens: the order when it is about one, the first order of a list of their own (late
- * deliveries likewise), and otherwise the page that lists them all.
+ * Where a person's notice opens: the order when it is about one, the first order of a list of their own (of late
+ * deliveries and unpaid invoices whoever owns them), and otherwise the page that lists them all.
  */
 export const noticeLink = (kind: Warning, user: Member, found: readonly Finding[]) => {
 	const [first] = found;
 	return first?.order &&
-		(found.length === 1 || kind === 'late' || found.every(({ owner }) => owner === user))
+		(found.length === 1 ||
+			kind === 'late' ||
+			kind === 'old_money' ||
+			found.every(({ owner }) => owner === user))
 		? { model: 'orders' as const, id: first.order }
 		: { path: notices[kind].opens(first?.subject ?? '') };
 };

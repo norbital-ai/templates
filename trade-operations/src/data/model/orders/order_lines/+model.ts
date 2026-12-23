@@ -3,6 +3,11 @@ import { lineDeletes } from '../../../../lib/order-review.js';
 import { kingdeeEnded } from '../../../../lib/order-state.js';
 import { checkReserve, reservedGone, type Reserving } from '../../../../lib/reservation.js';
 import { computeOpenQty, fixedQty3 } from '../../../../lib/quantities.js';
+import {
+	overSellingLimit,
+	sellingLimitsRead,
+	type Selling
+} from '../../../../lib/selling-limit.js';
 import { type Id, model, msg, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
@@ -75,7 +80,8 @@ const priced = Effect.fnUntraced(function* (
 	const {
 		orders: { rows: orders },
 		products,
-		commercial_settings: settings
+		commercial_settings: settings,
+		selling_limits
 	} = yield* ctx.query({
 		orders: {
 			where: { id: { in: ids } },
@@ -106,7 +112,8 @@ const priced = Effect.fnUntraced(function* (
 			where: { code: { eq: 'default' } },
 			fields: ['floor_rule'],
 			limit: 1
-		}
+		},
+		selling_limits: sellingLimitsRead
 	});
 	const needGroups = groupIds.length > 0 || lines.some((l) => l.batch_sequence != null);
 	const groups = needGroups
@@ -308,7 +315,7 @@ const priced = Effect.fnUntraced(function* (
 			floor_on: floor?.effective_on ?? null
 		});
 	}
-	return { rows: out, orderById, groupById, groupByOrderSeq };
+	return { rows: out, orderById, groupById, groupByOrderSeq, limits: selling_limits.rows };
 });
 
 const ZERO = BigDecimal.fromBigInt(0n);
@@ -620,7 +627,8 @@ export default model('order_lines', {
 				rows: computed,
 				orderById,
 				groupById,
-				groupByOrderSeq
+				groupByOrderSeq,
+				limits
 			} = yield* priced(
 				ctx,
 				changes.map(({ after: row }) => ({
@@ -637,6 +645,7 @@ export default model('order_lines', {
 
 			const out = [];
 			const reserving: Reserving[] = [];
+			const selling: Selling[] = [];
 
 			for (const [i, { set, after }] of changes.entries()) {
 				const derivedRow = computed[i];
@@ -654,7 +663,16 @@ export default model('order_lines', {
 					const refusal = reserveRefusal(ctx, order, null, leaves, kept);
 					if (refusal) return yield* ctx.refuse(refusal, { row: i, field: 'reserved' });
 				}
-				if (order.direction === 'sales')
+				if (order.direction === 'sales') {
+					selling.push({
+						row: i,
+						line: after.id,
+						owner: order.owner,
+						on: order.ordered_on,
+						quantity: derivedRow.quantity,
+						unit: derivedRow.unit,
+						was: null
+					});
 					reserving.push({
 						row: i,
 						line: null,
@@ -667,6 +685,7 @@ export default model('order_lines', {
 						reserved: fixedQty3(kept),
 						raised: BigDecimal.isPositive(kept)
 					});
+				}
 				out.push({
 					...set,
 					...(resolvedGroup && !after.group ? { group: resolvedGroup.id } : {}),
@@ -678,8 +697,18 @@ export default model('order_lines', {
 				});
 			}
 
-			// what Kingdee brings in stands; a person reserves only what is Available in the order's region
-			if (ctx.actor.kind !== 'system') yield* checkReserve(ctx, reserving);
+			// what Kingdee brings in stands; a person reserves only what is Available in the order's region, and sells only
+			// what the salesperson's team may still sell on the order's day
+			if (ctx.actor.kind !== 'system') {
+				yield* checkReserve(ctx, reserving);
+				const over = yield* overSellingLimit(ctx, limits, selling);
+				if (over)
+					return yield* ctx.refuse('errors.selling_limit', {
+						row: over.row,
+						field: 'quantity',
+						values: over.values
+					});
+			}
 			return out;
 		}
 	},
@@ -727,7 +756,8 @@ export default model('order_lines', {
 				rows: computed,
 				orderById,
 				groupById,
-				groupByOrderSeq
+				groupByOrderSeq,
+				limits
 			} = yield* priced(
 				ctx,
 				changes.map(({ before, set }) => ({
@@ -745,6 +775,7 @@ export default model('order_lines', {
 
 			const out = [];
 			const reserving: Reserving[] = [];
+			const selling: Selling[] = [];
 
 			for (const [i, { before, set, after }] of changes.entries()) {
 				const derivedRow = computed[i];
@@ -762,7 +793,15 @@ export default model('order_lines', {
 					const refusal = reserveRefusal(ctx, order, before, leaves, kept);
 					if (refusal) return yield* ctx.refuse(refusal, { row: i, field: 'reserved' });
 				}
-				if (order.direction === 'sales')
+				if (order.direction === 'sales') {
+					const sale = { owner: order.owner, on: order.ordered_on, unit: derivedRow.unit };
+					selling.push({
+						...sale,
+						row: i,
+						line: before.id,
+						quantity: derivedRow.quantity,
+						was: { ...sale, quantity: before.quantity }
+					});
 					reserving.push({
 						row: i,
 						line: before.id,
@@ -775,6 +814,7 @@ export default model('order_lines', {
 						reserved: fixedQty3(kept),
 						raised: BigDecimal.isGreaterThan(kept, BigDecimal.fromStringUnsafe(before.reserved))
 					});
+				}
 				out.push({
 					...set,
 					...(added ? { group: added.id } : {}),
@@ -788,7 +828,16 @@ export default model('order_lines', {
 				});
 			}
 
-			if (ctx.actor.kind !== 'system') yield* checkReserve(ctx, reserving);
+			if (ctx.actor.kind !== 'system') {
+				yield* checkReserve(ctx, reserving);
+				const over = yield* overSellingLimit(ctx, limits, selling);
+				if (over)
+					return yield* ctx.refuse('errors.selling_limit', {
+						row: over.row,
+						field: 'quantity',
+						values: over.values
+					});
+			}
 			return out;
 		},
 		// What Kingdee did to a line is followed here, once its read has written it.

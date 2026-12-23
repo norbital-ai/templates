@@ -22,7 +22,7 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 
 ## 1. System topology and runtime architecture
 
-The workspace mounts two isolated capability surfaces (`operations` with 5 apps, and
+The workspace mounts three capability surfaces (`operations` with 4 apps, `analysis` for managers, and
 `trade_configuration`), its automations (`src/automation/`), workbook syncs
 (XLSX/CSV), and Kingdee KIS SQL Server syncs over TDS (`sqlserver`). No triggers, staging tables, or
 CDC jobs are installed in Kingdee.
@@ -42,7 +42,9 @@ CDC jobs are installed in Kingdee.
 |  |  [partners]   Partners (+ Credit releases) | Credit|  |   Monthly price book & rules   |  |
 |  |  [warehouse]  Products, Stock (+ product sheet),   |  |  [commission] CEL rules        |  |
 |  |               Warehouses                           |  |  [profiles]   Kingdee user IDs |  |
-|  |  [analysis]   7 report tabs (XLSX exportable)      |  |  [logistics], [reminders]      |  |
+|  +----------------------------------------------------+  |  [selling_limits], [logistics],|  |
+|  | App: analysis  (managers & admins ONLY)            |  |  [reminders]                   |  |
+|  |               7 report tabs (XLSX exportable)      |  |                                |  |
 |  |               Sales | Purchases | Receivables |    |  |                                |  |
 |  |               Payables | Credit | Inventory |      |  |                                |  |
 |  |               Commission                           |  |                                |  |

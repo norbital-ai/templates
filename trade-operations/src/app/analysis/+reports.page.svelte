@@ -4,13 +4,13 @@
 	import { EmptyState, Tabs } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
-	import { periodSteps } from '../../../lib/period.js';
-	import { tradeBases } from '../../../lib/reports/trade.js';
+	import KingdeeStatusBadge from '../../lib/ui/kingdee-status-badge.svelte';
+	import { periodSteps } from '../../lib/period.js';
+	import { tradeBases } from '../../lib/reports/trade.js';
 	import TradeReport from './trade-report.svelte';
 	import { basesFor, buysOnly, type TradePeriod } from './trade-period.js';
 	import AgingReport from './aging-report.svelte';
-	import CommissionBoard from '../../../lib/ui/commission-board.svelte';
+	import CommissionBoard from '../../lib/ui/commission-board.svelte';
 	import CreditReport from './credit-report.svelte';
 	import StockAging from './stock-aging.svelte';
 	let { ctx }: { ctx: PageContext } = $props();

@@ -19,10 +19,10 @@
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { Bound, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
-	import { stockReadFor } from '../../../lib/cover.js';
-	import { periodRange, stepRange } from '../../../lib/period.js';
-	import { addDays } from '../../../lib/quantities.js';
-	import { listingColumns, readListing } from '../../../lib/reports/listing.js';
+	import { stockReadFor } from '../../lib/cover.js';
+	import { periodRange, stepRange } from '../../lib/period.js';
+	import { addDays } from '../../lib/quantities.js';
+	import { listingColumns, readListing } from '../../lib/reports/listing.js';
 	import {
 		TradeView,
 		byMonth,
@@ -38,15 +38,15 @@
 		type TradeBy,
 		type TradeDirection,
 		type TradeScope
-	} from '../../../lib/reports/trade.js';
-	import { stockProjection } from '../../../lib/stock-availability.js';
-	import ListState from '../../../lib/ui/list-state.svelte';
-	import PeriodPicker from '../../../lib/ui/period-picker.svelte';
-	import Quantity from '../../../lib/ui/quantity.svelte';
-	import ReportScope from '../../../lib/ui/report-scope.svelte';
-	import ReportTotals from '../../../lib/ui/report-totals.svelte';
-	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
-	import { downloadXlsx } from '../../../lib/xlsx.js';
+	} from '../../lib/reports/trade.js';
+	import { stockProjection } from '../../lib/stock-availability.js';
+	import ListState from '../../lib/ui/list-state.svelte';
+	import PeriodPicker from '../../lib/ui/period-picker.svelte';
+	import Quantity from '../../lib/ui/quantity.svelte';
+	import ReportScope from '../../lib/ui/report-scope.svelte';
+	import ReportTotals from '../../lib/ui/report-totals.svelte';
+	import { displayUnit, qtyToDisplay } from '../../lib/unit-display.js';
+	import { downloadXlsx } from '../../lib/xlsx.js';
 	import { basesFor, type TradePeriod } from './trade-period.js';
 
 	let {

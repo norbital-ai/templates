@@ -202,8 +202,6 @@ export default messages({
 	'component.period_previous': 'Earlier',
 	'component.period_next': 'Later',
 	'component.period_today': 'Today',
-	'component.order_goods': 'Model and quantity',
-	'component.order_more_lines': '{count} more',
 	'component.order_totals': 'Totals',
 	'component.order_totals_failed': 'The totals could not be read.',
 	'component.order_total_quantity': 'Total quantity',
@@ -289,7 +287,7 @@ export default messages({
 	'reports.product.recent_prices': 'Charts show recent price observations.',
 	'reports.export_all': 'Export all report rows (ignores table search and filters)',
 	'component.operations_group': 'Operations',
-	'component.operations_description': 'Dashboard, orders, partners, warehouse and analysis.',
+	'component.operations_description': 'Dashboard, orders, partners and warehouse.',
 	'component.partners': 'Partners',
 	'component.warehouse': 'Warehouse',
 	'component.analysis': 'Analysis',
@@ -1011,7 +1009,6 @@ export default messages({
 		'Only a currently blocked delivery can be submitted for credit release.',
 	'errors.credit_release_approval_only':
 		'Credit releases can only move to approved through formal approval.',
-	'component.review_credit': 'Review credit warnings',
 	'component.order_credit_hold': 'Customer is on Kingdee credit hold.',
 	'component.order_credit_over_limit':
 		'Customer is over credit limit by {amount} (limit {limit}, used {used}).',
@@ -1242,6 +1239,23 @@ export default messages({
 	'models.brand_logistics.fields.logistics_handler': 'Logistics handler',
 	'models.brand_logistics.fields.notes': 'Notes',
 	'models.credit_releases.fields.ageing_note': 'AR ageing check note',
+	'section.selling_limits': 'Selling limits',
+	'settings.selling_limits.description':
+		'The most each team may sell in a day. A sales order that would go over it is refused.',
+	'component.selling_limits_hint':
+		'Counted by order date over every sales order of the team, waiting for approval or not. Orders from Kingdee count and are never refused. A team with no limit here sells freely.',
+	'models.selling_limits.label': 'Selling limits',
+	'models.selling_limits.singular': 'Selling limit',
+	'models.selling_limits.description': 'The most a team may sell in a day, in tonnes.',
+	'models.selling_limits.fields.team': 'Team',
+	'models.selling_limits.fields.daily_quantity': 'Most in a day (MT)',
+	'errors.selling_limit':
+		'Daily limit: {team} has {left} of {limit} MT left on {day}, this is {asked} MT.',
+	'errors.selling_limit_team': 'This team already has a limit. Change that one instead.',
+	'automations.team_day.description':
+		'Tells the order form how much a team has sold on a day, for its selling limit.',
+	'component.order_problems': 'Problems: {count}',
+	'component.order_limit_unread': 'Daily limit not checked yet. It is checked when you save.',
 	'section.brand_logistics': 'Brand logistics',
 	'settings.brand_logistics.description':
 		'Assign each brand to its responsible logistics handler. Orders auto-select the first matched handler and notify all matched logistics staff.',

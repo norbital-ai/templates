@@ -15,6 +15,7 @@ check_alerts/
 commercial_settings/
   commission_rules/
   document_templates/
+  selling_limits/
 commission_closings/
 commission_runs/
   commission_overrides/
@@ -51,9 +52,9 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 ## Surfaces
 
-- Apps: `operations/analysis`, `operations/dashboard`, `operations/partners`, `operations/trade`, `operations/warehouse`, `trade_configuration`
+- Apps: `analysis` (managers only), `operations/dashboard`, `operations/partners`, `operations/trade`, `operations/warehouse`, `trade_configuration`
 - Kiosks: none
-- Automations: `warnings` (the one background job: it tells, and clears reservations whose date passed), and the page calls `ask_for_goods`, `kingdee_choices`, `kingdee_order_status`
+- Automations: `warnings` (the one background job: it tells, and clears reservations whose date passed), and the page calls `ask_for_goods`, `kingdee_choices`, `kingdee_order_status`, `team_day`
 - Policies: `all_orders`, `commission`, `configuration`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `reports`, `sales`, `warnings`
 - Custom fields: none
 - Integrations: `kingdee`

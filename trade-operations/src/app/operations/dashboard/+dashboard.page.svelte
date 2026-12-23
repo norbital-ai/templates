@@ -147,10 +147,9 @@
 			}))
 	);
 
-	// whoever reads the whole receivables ledger opens its report; anyone else's own figure opens nothing
-	const seesLedger = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-			ctx.policies.some((policy) => ['all_orders', 'manager', 'finance'].includes(policy))
+	// Analysis is the managers' app: for them the figure opens its report, for anyone else nothing
+	const analyses = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('manager')
 	);
 	// what customers the viewer may see owe past its due date, on the receivables report's own figures
 	const owing = $derived(ages ? ctx.query(accountsRead('sales', day.today)) : null);
@@ -205,7 +204,7 @@
 		}
 	});
 	const analysis = (tab: 'aging') =>
-		`${ctx.href('operations/analysis', 'reports')}?${new URLSearchParams({ tab, as_of: day.today })}`;
+		`${ctx.href('analysis', 'reports')}?${new URLSearchParams({ tab, as_of: day.today })}`;
 	// the tiles fill whole rows on a wide screen, however many the viewer's policies show
 	const tiles = $derived(Object.values(shown).filter(Boolean).length);
 	const across: Record<number, string> = {
@@ -406,7 +405,7 @@
 					<Tile
 						title={ctx.t('dashboard.overdue')}
 						icon="lucide:clock-alert"
-						{...seesLedger ? { href: analysis('aging') } : {}}
+						{...analyses ? { href: analysis('aging') } : {}}
 						{...moneyed(
 							overdue?.map(({ currency, accounts, figures }) => ({
 								currency,

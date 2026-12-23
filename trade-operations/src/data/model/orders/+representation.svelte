@@ -3,7 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Effect, Schema } from 'effect';
-	import { id_of, type Id, type PlainDate } from '@norbital-ai/fuselage';
+	import { id_of, PlainDate, type Id } from '@norbital-ai/fuselage';
 	import { fork } from '@norbital-ai/ui/effect';
 	import {
 		defaultDeliveryAddress,
@@ -16,7 +16,6 @@
 		type OrderTrade
 	} from '../../../lib/order-trade.js';
 	import {
-		Popover,
 		confirm_action,
 		Field,
 		FieldControl,
@@ -32,7 +31,6 @@
 		Picker,
 		Combobox,
 		Badge,
-		EmptyState,
 		Tooltip,
 		Icon,
 		NestedTable,
@@ -89,8 +87,10 @@
 	import OrderLineBook, { isCurrency, type LineBook } from './order-line-book.svelte';
 	import OrderGroupsEditor, { type LineFigure } from './order-groups-editor.svelte';
 	import OrderImpact from './order-impact.svelte';
+	import OrderProblems from './order-problems.svelte';
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
 	import { orderImpact } from '../../../lib/order-impact.svelte.js';
+	import type { SellingNow } from '../../../lib/selling-limit.svelte.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
@@ -926,6 +926,19 @@
 	});
 	/** A sales order's effect on the others, for whoever reads stock: as it is committed, or as its form would leave it. */
 	let written = $state.raw<OrderNow['written']>(null);
+	/** What the sales order being written comes to, in tonnes. */
+	let sells = $state.raw<BigDecimal.BigDecimal | null>(null);
+	const sellingNow = (form: FormState): SellingNow | null => {
+		const owner = form.id<'sys_user'>('owner');
+		return sells === null || owner === null
+			? null
+			: {
+					order: id,
+					owner,
+					on: PlainDate.parse(String(form.get('ordered_on') ?? '')) ?? day.today,
+					asked: sells
+				};
+	};
 	const effectiveLock = $derived(
 		orderLock ?? (managerViewingOtherSo ? 'component.manager_other_so_readonly' : null)
 	);
@@ -1118,12 +1131,15 @@
 		{/if}
 	</FieldControl>
 {/snippet}
-{#snippet confirmationNotices(form: FormState, book: LineBook)}
-	{@const failure = readError ?? book.error}
+{#snippet problems(form: FormState, book: LineBook)}
 	{@const orderCurrency =
 		typeof form.get('currency') === 'string' ? String(form.get('currency')) : null}
-	{@const creditWarn =
-		form.get('direction') === 'sales'
+	<OrderProblems
+		{ctx}
+		{impact}
+		selling={sellingNow(form)}
+		failure={(readError ?? book.error)?.message ?? null}
+		credit={form.get('direction') === 'sales'
 			? orderCreditAssessment(
 					partyCreditRows.find((row) => row.currency === orderCurrency) ??
 						partyCreditRows[0] ??
@@ -1134,84 +1150,8 @@
 						: null
 				)
 			: null}
-	{#if failure || creditWarn || orderReleases.length > 0}
-		{@const label =
-			failure?.message ??
-			(creditWarn?.held ? ctx.t('component.order_credit_hold') : ctx.t('component.review_credit'))}
-		<div class="flex min-w-0 items-center" role="status">
-			<Popover.Root>
-				<Popover.Trigger
-					class="inline-flex h-8 min-w-0 max-w-full items-center gap-2 pointer-coarse:h-11 rounded-sm text-sm text-destructive hover:bg-accent"
-					title={label}
-				>
-					<Icon name="lucide:triangle-alert" class="size-4 shrink-0" />
-					<span class="truncate">{label}</span><Icon
-						name="lucide:chevron-down"
-						class="size-4 shrink-0"
-					/>
-				</Popover.Trigger>
-				<Popover.Content align="start" max_width={520} class="wrap-anywhere">
-					<Stack gap="sm">
-						{#if failure}<EmptyState variant="inset" tone="danger" title={failure.message} />{/if}
-						{#if creditWarn}
-							{@const fmtCredit = (value: string | null) =>
-								value === null
-									? '—'
-									: format({ kind: 'money' }, value, {
-											locale: ctx.locale,
-											currency: creditWarn.currency
-										})}
-							<Stack gap="xs">
-								{#if creditWarn.held}
-									<p class="text-sm font-medium text-destructive">
-										{ctx.t('component.order_credit_hold')}
-									</p>
-								{/if}
-								{#if creditWarn.currentOver !== null}
-									<p class="text-sm text-destructive">
-										{ctx.t('component.order_credit_over_limit', {
-											amount: fmtCredit(creditWarn.currentOver),
-											limit: fmtCredit(creditWarn.creditLimit),
-											used: fmtCredit(creditWarn.creditUsed)
-										})}
-									</p>
-								{:else if creditWarn.projectedOver !== null}
-									<p class="text-sm text-destructive">
-										{ctx.t('component.order_credit_projected_breach', {
-											amount: fmtCredit(creditWarn.projectedOver),
-											limit: fmtCredit(creditWarn.creditLimit),
-											used: fmtCredit(creditWarn.projectedUsed)
-										})}
-									</p>
-								{/if}
-							</Stack>
-						{/if}
-						{#if orderReleases.length > 0}
-							<Stack gap="xs">
-								{#each orderReleases as rel (rel.id)}
-									{@const relStatus = releaseStatus(rel)}
-									<Inline align="center" justify="between" gap="sm">
-										<p class="text-sm text-destructive">
-											{ctx.t('component.order_credit_releases_alert', {
-												bill: rel.bill_number,
-												status: ctx.t(`models.credit_releases.fields.status.${relStatus}`)
-											})}
-										</p>
-										<Button
-											variant="outline"
-											onclick={() => open_record('credit_releases', rel.id)}
-										>
-											{ctx.t('component.order_credit_open_release')}
-										</Button>
-									</Inline>
-								{/each}
-							</Stack>
-						{/if}
-					</Stack>
-				</Popover.Content>
-			</Popover.Root>
-		</div>
-	{/if}
+		releases={orderReleases}
+	/>
 {/snippet}
 {#snippet syncFooter()}
 	{#if view.mode !== 'create' && view.record.kingdee?.owner_verified === false && view.record.kingdee.status !== 'void'}
@@ -1399,6 +1339,7 @@
 		stock={!draft}
 		line_count={view.mode === 'create' ? 0 : (view.record.line_count ?? 0)}
 		on_written={(next) => (written = next)}
+		on_sells={(next) => (sells = next)}
 		on_latest_date={(date) => {
 			latestBatchDate = date;
 		}}
@@ -1901,20 +1842,23 @@
 					>
 						{#snippet children(book)}
 							{#snippet linesActions()}
-								{@render confirmationNotices(form, book)}
-								{#if fulfillmentSummary}
-									<Badge
-										variant={fulfillmentSummary.complete
-											? 'success'
-											: fulfillmentSummary.anyDelivered
-												? 'info'
-												: 'outline'}
-									>
-										{ctx.t('component.order_fulfilled_summary', {
-											progress: fulfillmentSummary.progress
-										})}
-									</Badge>
-								{/if}
+								<!-- no taller than the heading it stands on, so nothing below moves when it comes or goes -->
+								<div class="flex h-5 items-center gap-2">
+									{@render problems(form, book)}
+									{#if fulfillmentSummary}
+										<Badge
+											variant={fulfillmentSummary.complete
+												? 'success'
+												: fulfillmentSummary.anyDelivered
+													? 'info'
+													: 'outline'}
+										>
+											{ctx.t('component.order_fulfilled_summary', {
+												progress: fulfillmentSummary.progress
+											})}
+										</Badge>
+									{/if}
+								</div>
 							{/snippet}
 							<Section
 								name="lines"

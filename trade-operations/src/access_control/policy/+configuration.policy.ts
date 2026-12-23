@@ -28,6 +28,7 @@ export default policy({
 				fields: ['floor_rule']
 			}
 		},
+		selling_limits: { crud: true, read: { history: true } },
 		pricing_floors: { read: { history: true }, create: {}, update: {} },
 		commission_rules: { read: { history: true }, create: {}, update: {} }
 	}

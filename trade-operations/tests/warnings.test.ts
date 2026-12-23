@@ -348,7 +348,7 @@ test('an unpaid invoice is told once past its date and once past each limit', ()
 	expect(alerts).toEqual([]);
 });
 
-test('a list of unpaid invoices opens the report for finance and their first order for whoever owns them', () => {
+test('a list of unpaid invoices opens its first order, for whoever owns them and for finance alike', () => {
 	const member = (last: string) =>
 		fixtureId('sys_user', `019b76dc-0000-7000-8000-00000000000${last}`);
 	const [seller, other, finance] = [member('1'), member('2'), member('3')];
@@ -361,14 +361,16 @@ test('a list of unpaid invoices opens the report for finance and their first ord
 		owner
 	});
 	const theirs = [unpaid('1', seller), unpaid('2', seller)];
-	const report = { path: '/app/operations/analysis/reports?tab=aging' };
-	// Analysis is a manager's: a salesperson is taken to an order, which they can open
-	expect(noticeLink('old_money', seller, theirs)).toEqual({
-		model: 'orders',
-		id: theirs[0]?.order
+	const first = { model: 'orders', id: theirs[0]?.order };
+	// Analysis is the managers' app: everyone told is taken to an order, which they can open
+	expect(noticeLink('old_money', seller, theirs)).toEqual(first);
+	expect(noticeLink('old_money', finance, theirs)).toEqual(first);
+	expect(noticeLink('old_money', seller, [...theirs, unpaid('3', other)])).toEqual(first);
+	// an invoice of no order of ours has nothing to open but the dashboard, which counts it
+	const { order: _none, ...bare } = unpaid('4', seller);
+	expect(noticeLink('old_money', finance, [bare])).toEqual({
+		path: '/app/operations/dashboard'
 	});
-	expect(noticeLink('old_money', finance, theirs)).toEqual(report);
-	expect(noticeLink('old_money', seller, [...theirs, unpaid('3', other)])).toEqual(report);
 });
 
 // From ten in the morning of 10 October, one test after the other, each listening from its start: what one leaves has

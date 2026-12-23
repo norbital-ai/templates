@@ -2545,6 +2545,30 @@
 				}
 			]
 		},
+		"selling_limits": {
+			"audit": true,
+			"fields": {
+				"daily_quantity": {
+					"kind": "decimal",
+					"min": 0,
+					"scale": 3
+				},
+				"team": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_team"
+				}
+			},
+			"record_label": "record.team.name",
+			"unique": [
+				{
+					"fields": [
+						"team"
+					],
+					"name": "one_a_team"
+				}
+			]
+		},
 		"settlements": {
 			"audit": true,
 			"fields": {

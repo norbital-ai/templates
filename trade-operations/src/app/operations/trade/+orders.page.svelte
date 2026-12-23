@@ -8,7 +8,6 @@
 		Combobox,
 		Dialog,
 		EmptyState,
-		format,
 		InputGroup,
 		label,
 		open_record,
@@ -39,7 +38,6 @@
 	import { linkDrafts } from './link-orders.js';
 	import { Period, periodRange } from '../../../lib/period.js';
 	import { orderTotals, orderTotalsRead } from '../../../lib/order-totals.js';
-	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
 	import DeliveryPlan from './delivery-plan.svelte';
 	import { orderScopes, ordersIn, type OrderScope } from '../../../lib/order-scope.js';
 	import PeriodPicker from '../../../lib/ui/period-picker.svelte';
@@ -291,33 +289,6 @@
 		<span class="tabular-nums">{String(row['open_line_count'])} / {String(row['line_count'])}</span>
 	{/if}
 {/snippet}
-{#snippet goodsCell({ row }: { row: Row })}
-	{@const lines = inlineLinesOf(row)}
-	{#if lines.length === 0}
-		<span class="text-muted-foreground">—</span>
-	{:else}
-		<!-- each line's model beside its quantity; a long order shows its first lines, and its row opens the rest -->
-		<div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 py-1">
-			{#each lines.slice(0, 3) as line (line.id)}
-				{@const shown = qtyToDisplay(line.quantity, line.unit)}
-				<span class="truncate" title={line.product_name || undefined}>
-					{line.product_spec || line.product_name || '—'}
-				</span>
-				<span class="text-right whitespace-nowrap tabular-nums">
-					{shown === null
-						? '—'
-						: format({ kind: 'decimal', scale: 3 }, shown, { locale: ctx.locale })}
-					{displayUnit(line.unit, ctx.locale)}
-				</span>
-			{/each}
-			{#if lines.length > 3}
-				<span class="text-muted-foreground col-span-2">
-					{ctx.t('component.order_more_lines', { count: lines.length - 3 })}
-				</span>
-			{/if}
-		</div>
-	{/if}
-{/snippet}
 {#snippet scopeBar()}
 	<ReportScope label={ctx.t('reports.scope.filters')}>
 		<InputGroup label={ctx.t('component.scope_show')} for="orders-scope">
@@ -366,7 +337,6 @@
 		columns={[
 			'number',
 			'party',
-			{ field: 'lines', label: ctx.t('component.order_goods'), cell: goodsCell },
 			{
 				field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'linked',
 				label: ctx.t('component.order_status'),

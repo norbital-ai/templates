@@ -31,8 +31,8 @@ export default policy({
 	description:
 		'Commercial manager: the sales orders of their team and of every team under it, and all purchasing.',
 	capabilities: {
-		apps: ['operations'],
-		automations: ['kingdee_order_status', 'ask_for_goods']
+		apps: ['operations', 'analysis'],
+		automations: ['kingdee_order_status', 'ask_for_goods', 'team_day']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -72,6 +72,7 @@ export default policy({
 			}
 		},
 		commercial_settings: { read: true },
+		selling_limits: { read: true },
 		pricing_floors: { read: { history: true } },
 		commission_rules: { read: true },
 		orders: {

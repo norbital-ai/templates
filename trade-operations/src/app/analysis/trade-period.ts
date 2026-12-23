@@ -1,6 +1,6 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import type { Period } from '../../../lib/period.js';
-import { tradeBases, type TradeBasis, type TradeDirection } from '../../../lib/reports/trade.js';
+import type { Period } from '../../lib/period.js';
+import { tradeBases, type TradeBasis, type TradeDirection } from '../../lib/reports/trade.js';
 
 /** Which date counts, and the days counted: every one, or the step holding a day (`null` is today). */
 export type TradePeriod = Period & { readonly basis: TradeBasis };

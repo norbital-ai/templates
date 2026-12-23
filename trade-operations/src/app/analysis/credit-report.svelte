@@ -22,12 +22,12 @@
 		agedEntries,
 		openInvoices,
 		overdueBuckets
-	} from '../../../lib/reports/accounts.js';
-	import { creditPositions, creditRead } from '../../../lib/reports/credit.js';
-	import ListState from '../../../lib/ui/list-state.svelte';
-	import ReportScope from '../../../lib/ui/report-scope.svelte';
-	import ReportTotals from '../../../lib/ui/report-totals.svelte';
-	import { exportAction } from '../../../lib/xlsx.js';
+	} from '../../lib/reports/accounts.js';
+	import { creditPositions, creditRead } from '../../lib/reports/credit.js';
+	import ListState from '../../lib/ui/list-state.svelte';
+	import ReportScope from '../../lib/ui/report-scope.svelte';
+	import ReportTotals from '../../lib/ui/report-totals.svelte';
+	import { exportAction } from '../../lib/xlsx.js';
 	import AccountEntries from './account-entries.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();

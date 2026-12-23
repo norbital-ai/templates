@@ -1,6 +1,6 @@
 <script lang="ts">
-	import ReportScope from '../../../lib/ui/report-scope.svelte';
-	import ReportTotals from '../../../lib/ui/report-totals.svelte';
+	import ReportScope from '../../lib/ui/report-scope.svelte';
+	import ReportTotals from '../../lib/ui/report-totals.svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -25,10 +25,10 @@
 		stockHolder,
 		type StockAgingRow,
 		type StockHeldRow
-	} from '../../../lib/stock-aging.js';
-	import { exportAction } from '../../../lib/xlsx.js';
-	import ListState from '../../../lib/ui/list-state.svelte';
-	import Quantity from '../../../lib/ui/quantity.svelte';
+	} from '../../lib/stock-aging.js';
+	import { exportAction } from '../../lib/xlsx.js';
+	import ListState from '../../lib/ui/list-state.svelte';
+	import Quantity from '../../lib/ui/quantity.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
