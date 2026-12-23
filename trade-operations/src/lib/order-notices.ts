@@ -179,7 +179,8 @@ export const listed = (
 	let written = 0;
 	for (const { line, under = [] } of found) {
 		if (written > 0 && items.length + 1 + under.length > LIST_LINES) break;
-		items.push(line, ...under.map((text) => `    ${text}`));
+		// an email drops leading spaces
+		items.push(line, ...under.map((text) => `– ${text}`));
 		written += 1;
 	}
 	if (written < found.length) items.push(`… +${found.length - written}`);

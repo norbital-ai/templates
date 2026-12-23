@@ -87,7 +87,7 @@ test.live(
 				expect(under(said.body(who), SHORT)).toEqual([
 					'1',
 					title(far, 'ben'),
-					'    2026-10-20 · Resin A · −20 MT'
+					'– 2026-10-20 · Resin A · −20 MT'
 				]);
 			expect(under(said.body(toBen), AGAIN)).toEqual(['0']);
 
@@ -104,17 +104,17 @@ test.live(
 			expect(under(first.body(all), DUE)).toEqual([
 				'1',
 				title(far, 'ben'),
-				'    2026-10-20 · Resin A · −20 MT'
+				'– 2026-10-20 · Resin A · −20 MT'
 			]);
 			expect(under(first.body(all), NO_DO)).toEqual([
 				'1',
 				title(near, 'anna'),
-				'    2026-10-12 · Resin A · 30 MT'
+				'– 2026-10-12 · Resin A · 30 MT'
 			]);
 			expect(under(first.body(all), LATE)).toEqual([
 				'1',
 				title(past, 'anna'),
-				'    2026-10-05 · Resin A · 5 MT'
+				'– 2026-10-05 · Resin A · 5 MT'
 			]);
 			expect(under(first.body(all), 'Unpaid invoices')).toEqual([
 				'1',
@@ -180,7 +180,7 @@ test.live(
 			expect(under(again.body(again.who[0] ?? ''), AGAIN)).toEqual([
 				'1',
 				title(far, 'ben'),
-				'    2026-10-16 · Resin A · 40 MT'
+				'– 2026-10-16 · Resin A · 40 MT'
 			]);
 			expect(under(again.body(again.who[0] ?? ''), SHORT)).toEqual(['0']);
 			yield* stock(t, '81', '2026-07-01');
@@ -371,7 +371,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 				expect(under(body, GONE)).toEqual([
 					'1',
 					expect.stringMatching(/^\[SO \| — \| anna \| /),
-					expect.stringMatching(/^ {4}Resin A · .*30 MT \(30 MT > 10 MT\)$/)
+					expect.stringMatching(/^– Resin A · .*30 MT \(30 MT > 10 MT\)$/)
 				]);
 				expect(body).not.toMatch(/SGD|\b4\b/);
 
@@ -546,7 +546,7 @@ test.live(
 			// so is Anna's own later one: 20 of today and Ben's 40 leave nothing of the 50 for it
 			expect(shortages(onCreateApprove.who)).toEqual(affected('anna 1', 'ben 1', 'leo 2', 'mia 2'));
 			expect(under(onCreateApprove.body(affected('ben 1')[0] ?? ''), SHORT)?.[2]).toBe(
-				'    2026-10-17 · Resin A · −9.999 MT'
+				'– 2026-10-17 · Resin A · −9.999 MT'
 			);
 
 			// Anna now requests reserving 10 MT on her later (+14d) order -> pending approval
@@ -585,7 +585,7 @@ test.live(
 			const onReserveApprove = yield* heard;
 			expect(shortages(onReserveApprove.who)).toEqual(affected('anna 1', 'leo 1', 'mia 1'));
 			expect(under(onReserveApprove.body(affected('mia 1')[0] ?? ''), AGAIN)?.[2]).toBe(
-				'    2026-10-24 · Resin A · 10 MT'
+				'– 2026-10-24 · Resin A · 10 MT'
 			);
 		})
 );
@@ -645,7 +645,7 @@ test.live(
 			const notified = yield* heard;
 			expect(notified.who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
 			expect(under(notified.body(notified.who[0] ?? ''), SHORT)?.[2]).toBe(
-				'    2026-10-15 · Resin A · −5 MT'
+				'– 2026-10-15 · Resin A · −5 MT'
 			);
 		})
 );
@@ -721,7 +721,7 @@ layer(office('2026-10-09T02:00:00Z'), { excludeTestServices: true })(
 						[
 							'1',
 							`[PO | — | pat | Meridian Materials | ${number(late)}]`,
-							'    2026-10-06 · Resin A · 60 MT'
+							'– 2026-10-06 · Resin A · 60 MT'
 						]
 					);
 					const missing = under(first.body(wrong[0] ?? ''), 'Details missing')?.join('\n');
