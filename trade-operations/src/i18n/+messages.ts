@@ -333,7 +333,7 @@ export default messages({
 	'models.commercial_settings.singular': 'Commercial settings',
 	'models.commercial_settings.fields.code': 'Code',
 	'models.commercial_settings.fields.stock_fresh_minutes':
-		'Say that stock is out of date after (minutes)',
+		'Kingdee stock counts as out of date after',
 	'models.commission_runs.label': 'Commission runs',
 	'models.commission_runs.singular': 'Commission run',
 	'models.commission_runs.description':
@@ -680,8 +680,37 @@ export default messages({
 	'settings.documents.description': 'The layout of each document orders print, in each language.',
 	'settings.documents.help':
 		"One print layout per document type and language:\n• Sales orders print a Quotation before Kingdee sync, and a Sales Contract after\n• Purchase orders print a Purchase Contract in the order's language\n\nPublishing a revision updates every order using that layout.",
-	'settings.pricing.description': 'Daily minimum prices by product and warehouse region.',
-	'section.pricing': 'Pricing',
+	'settings.pricing.description':
+		'Price floors by warehouse region, who in logistics handles each brand, and which products the order form hides or marks as new.',
+	'settings.products.rules': 'Hidden and new',
+	'models.commercial_settings.fields.product_hidden_when': 'Hide a product when',
+	'models.commercial_settings.help.product_hidden_when':
+		'It stays out of the order form’s product list until the person asks for the hidden ones. It can still be ordered.',
+	'models.commercial_settings.fields.product_new_when': 'Mark a product as new when',
+	'models.commercial_settings.help.product_new_when':
+		'It carries a “New” mark in the order form’s product list. A new product is never hidden.',
+	'settings.product_rules.never': 'Never',
+	'settings.product_rules.unordered': 'Nobody ordered it for {span}',
+	'settings.product_rules.came': 'For {span} after it is added',
+	'settings.product_rules.own': 'Own rule',
+	'settings.product_rules.preview':
+		'Today the order form lists {shown} of {total} products, marks {fresh} as new and hides {hidden}.',
+	'settings.product_rules.fault': 'A rule cannot be read: {fault}',
+	'products.new': 'New',
+	'products.hidden': 'Hidden',
+	'products.unfold': 'Show {count} hidden products',
+	'products.fold': 'Hide them again',
+	'products.search': 'Search by name, code or model',
+	'errors.product_rule_invalid':
+		'This rule cannot be read. It must use the months a rule knows of a product, and answer yes or no.',
+	'settings.products.floors': 'Price floors',
+	'settings.products.brands': 'Logistics by brand',
+	'settings.brands.description':
+		'Pick who in logistics looks after each brand. A new order is given the handler of its products’ brands, and every handler of those brands is told about it.',
+	'settings.brands.other_names': 'Also called',
+	'settings.brands.no_handler': 'Nobody yet',
+	'settings.brands.empty': 'No product carries a brand yet.',
+	'section.pricing': 'Products',
 	'settings.commission.description': 'Commission rules for sales orders.',
 	'section.commission': 'Commission',
 	'section.documents': 'Documents',
@@ -1239,9 +1268,6 @@ export default messages({
 		'Tells the order form how much a team has sold on a day, for its selling limit.',
 	'component.order_problems': 'Problems: {count}',
 	'component.order_limit_unread': 'Daily limit not checked yet. It is checked when you save.',
-	'section.brand_logistics': 'Brand logistics',
-	'settings.brand_logistics.description':
-		'Assign each brand to its responsible logistics handler. Orders auto-select the first matched handler and notify all matched logistics staff.',
 	'errors.brand_required': 'Enter a brand name.',
 	'errors.manager_own_so_only':
 		'Sales managers can approve other salespeople’s sales orders, but cannot edit or push them to Kingdee.',
@@ -1411,12 +1437,10 @@ export default messages({
 	'models.check_alerts.fields.subject': 'About',
 	'models.check_alerts.fields.stage': 'Stage',
 	'models.stock_snapshots.fields.received_on': 'First received',
-	'models.commercial_settings.fields.remind_days':
-		'Alert about a delivery without enough goods this many days before',
-	'models.commercial_settings.fields.old_stock_days': 'Count stock as old after (days)',
-	'models.commercial_settings.fields.overdue_days': 'Group late invoices at (days late)',
-	'models.commercial_settings.fields.validity_months':
-		'Quotations and contracts stay valid for (months)',
+	'models.commercial_settings.fields.remind_days': 'Deliveries without enough goods',
+	'models.commercial_settings.fields.old_stock_days': 'Stock that is not moving',
+	'models.commercial_settings.fields.overdue_days': 'Unpaid invoices',
+	'models.commercial_settings.fields.validity_months': 'Quotations and contracts stay valid for',
 	'models.commercial_settings.help.validity_months':
 		'Counted from the order date. It sets the “Valid until” date on every quotation and contract.',
 	'automations.warnings.description':
@@ -1539,9 +1563,9 @@ export default messages({
 	'cover.impact.tab': 'Impact',
 	'cover.impact.empty': 'Add a product and a quantity to see what this order does to the others.',
 	'cover.impact.live':
-		'Compares daily stock projections with and without this order, listing deliveries whose outcome changes.\n\nUpdates live as you edit, and as orders, reservations, or Kingdee stock change.',
+		'Compares the daily stock projection everybody sees now with the one this order would leave once it is saved, and lists the deliveries whose outcome changes for the worse.\n\nUpdates live as you edit, and as orders, reservations, or Kingdee stock change.',
 	'cover.impact.own': 'This order',
-	'cover.impact.was': 'Status without this order',
+	'cover.impact.was': 'Status as everybody sees it now',
 	'cover.impact.own_short': 'Shortage for this order',
 	'cover.impact.own_passed': 'Its date has passed, so it is not counted',
 	'cover.impact.own_undated': 'It has no date, so it is not counted',
@@ -1696,7 +1720,28 @@ export default messages({
 		'Kingdee did not answer with its users and payment terms. Test the connection and try again.',
 	'section.reminders': 'Reminders',
 	'settings.reminders.description':
-		'When this workspace warns people, from which day something counts as old or late, and how long an offer stands.',
+		'What the morning alert looks for, when stock figures count as out of date and how long an offer stands. Every setting is a list to pick from.',
+	'models.commercial_settings.help.remind_days':
+		'How far ahead the morning alert looks for a delivery that stock and incoming purchases cannot cover. Managers, the salesperson and logistics are told.',
+	'models.commercial_settings.help.delivery_order_days':
+		'How far ahead the morning alert looks for a sales delivery that has its goods but no delivery order in Kingdee yet. The same people are told.',
+	'models.commercial_settings.help.overdue_days':
+		'When an invoice past its due date is listed for finance, the managers, the salesperson and logistics. It is listed once at each point, not every day.',
+	'models.commercial_settings.help.old_stock_days':
+		'When a lot still in the warehouse is listed for managers, procurement and logistics, counted from the day it was first received. Once at each point.',
+	'models.commercial_settings.help.stock_fresh_minutes':
+		'Stock is read from Kingdee again and again. When the last reading is older than this, stock pages and reservations say that the figures may be out of date.',
+	'settings.reminders.morning': 'Morning alert',
+	'settings.reminders.morning.hint':
+		'Every morning at 08:00 each person gets one notice, in the app and by email, with what concerns them.',
+	'settings.reminders.figures': 'Figures and offers',
+	'settings.reminders.on_the_day': 'On the day itself',
+	'settings.reminders.ahead': '{span} ahead',
+	'settings.reminders.never': 'Never',
+	'settings.reminders.held': 'After {days} days in stock',
+	'settings.reminders.late': 'Once, when it becomes late',
+	'settings.reminders.late_at': 'After {days} days late',
+	'settings.reminders.late_then': 'When late, then after {days} days',
 	'reports.aging.unaged_help': 'Other / unaged is owed with no open invoice behind it.',
 	'reports.aging.basis': 'Receipts and credits',
 	'reports.aging.basis.left': 'Taken off',
@@ -1828,8 +1873,7 @@ export default messages({
 		'Stock, a purchase or another order changed.\n\nCan no longer be fulfilled: {short}\nCan be fulfilled again: {again}\nReserved goods missing: {reserved_short}',
 	'notifications.alerts.morning_body':
 		'Due soon, and there are not enough goods: {short}\nCan be fulfilled again: {again}\nDue soon, and no delivery order in Kingdee: {undelivered}\nNot delivered by their date: {late}\nPurchases not received by their date: {late_purchase}\nReserved goods missing: {reserved_short}\nDetails missing: {details}\nUnpaid invoices: {unpaid}',
-	'models.commercial_settings.fields.delivery_order_days':
-		'Alert about a missing delivery order this many days before',
+	'models.commercial_settings.fields.delivery_order_days': 'Deliveries without a delivery order',
 	'models.order_changes.label': 'Order changes to tell',
 	'models.order_changes.singular': 'Order change to tell',
 	'models.order_changes.description': 'What was done to orders and nobody has been told yet.',

@@ -52,7 +52,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 	);
 
 	test.effect(
-		'an order that waits for approval is told only once it stands, and not to who asked',
+		'an order that waits for approval is told only once it stands, and not to who asked or who approved',
 		() =>
 			Effect.gen(function* () {
 				const { t, people } = yield* Office;
@@ -94,9 +94,9 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				yield* settle(t);
 				// and who asked hears what was decided
 				expect((yield* review).said.map(({ member }) => member)).toEqual([anna.id]);
+				// mia approved it and anna asked for it: both took part, and neither is told
 				expect((yield* heard).who).toEqual([
-					expect.stringMatching(/^leo: Created \[SO \| — \| anna \| /),
-					expect.stringMatching(/^mia: Created \[SO \| — \| anna \| /)
+					expect.stringMatching(/^leo: Created \[SO \| — \| anna \| /)
 				]);
 
 				// so is a change of it: 20 MT to 25 MT
@@ -124,11 +124,19 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				yield* (yield* t.as(mia)).approvals.decide(change.request_id, { decision: 'approve' });
 				yield* settle(t);
 				const news = yield* heard;
-				expect(news.who).toEqual([
-					expect.stringMatching(/^leo: Edited \[SO /),
-					expect.stringMatching(/^mia: Edited \[SO /)
-				]);
+				expect(news.who).toEqual([expect.stringMatching(/^leo: Edited \[SO /)]);
 				expect(news.body(news.who[0] ?? '')).toBe('What changed:\nResin A 20 MT → 25 MT');
+
+				// and so is its end: the delete is done in the approver's name, and who asked for it hears nothing either
+				const gone = yield* (yield* t.as(anna)).act({
+					'orders.delete': [{ target: yield* t.at('orders', id) }]
+				});
+				if (gone.kind !== 'pending_approval') throw new Error(JSON.stringify(gone));
+				yield* settle(t);
+				expect((yield* heard).who).toEqual([]);
+				yield* (yield* t.as(mia)).approvals.decide(gone.request_id, { decision: 'approve' });
+				yield* settle(t);
+				expect((yield* heard).who).toEqual([expect.stringMatching(/^leo: Deleted \[SO /)]);
 			})
 	);
 

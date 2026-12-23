@@ -7,6 +7,7 @@ import {
 	lineFacts,
 	moved,
 	note,
+	noteDecision,
 	type OrderNote
 } from '../../../../lib/order-notices.js';
 import { kingdeeEnded } from '../../../../lib/order-state.js';
@@ -768,7 +769,14 @@ export default model('order_lines', {
 			return out;
 		},
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write') return;
+			if (ctx.event.kind !== 'write')
+				return yield* noteDecision(
+					ctx,
+					'edited',
+					ctx.event.records.map(({ row }) =>
+						typeof row?.['order'] === 'string' ? row['order'] : null
+					)
+				);
 			const ids = [...new Set(changes.map(({ after }) => after.order))];
 			const { orders } = yield* ctx.query({
 				orders: {
@@ -928,7 +936,14 @@ export default model('order_lines', {
 		},
 		// What Kingdee did to a line is followed here, once its read has written it.
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write') return;
+			if (ctx.event.kind !== 'write')
+				return yield* noteDecision(
+					ctx,
+					'edited',
+					ctx.event.records.map(({ row }) =>
+						typeof row?.['order'] === 'string' ? row['order'] : null
+					)
+				);
 			yield* noteEdits(ctx, changes);
 			if (ctx.actor.kind !== 'system') return;
 			// goods that left on an audited DO come out of the line's reservation first, as Kingdee lowers its own lock;
@@ -985,7 +1000,14 @@ export default model('order_lines', {
 			);
 		},
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write') return;
+			if (ctx.event.kind !== 'write')
+				return yield* noteDecision(
+					ctx,
+					'edited',
+					ctx.event.records.map(({ row }) =>
+						typeof row?.['order'] === 'string' ? row['order'] : null
+					)
+				);
 			yield* note(
 				ctx,
 				byOf(ctx.actor),

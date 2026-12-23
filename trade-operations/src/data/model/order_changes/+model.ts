@@ -24,7 +24,11 @@ export default model('order_changes', {
 		facts: { kind: 'text', many: true, default: [] },
 		former_owner: { kind: 'ref', to: 'sys_user', optional: true },
 		// what an order that is gone, or a delivery without one here, was called
-		named: { kind: 'text', optional: true }
+		named: { kind: 'text', optional: true },
+		// the order as text where it is gone, so that everyone who took part in its end is known together
+		subject: { kind: 'text', optional: true },
+		// noted only to say that `by` took part in what an approval let stand: it tells nobody anything
+		silent: { kind: 'bool', default: false }
 	},
 	outputs: { default: { fields: 'all' } },
 	create: { fields: 'all' },

@@ -1,41 +1,56 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
-	import { Field, Form, Input, type FieldEditor } from '@norbital-ai/ui';
+	import { Combobox, Field, Form, type FieldEditor } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import ListState from '../../lib/ui/list-state.svelte';
+	import SettingRow from '../../lib/ui/setting-row.svelte';
+	import {
+		choiceKey,
+		choiceLabel,
+		choiceOf,
+		isReminderField,
+		reminderChoice,
+		reminderChoices,
+		type ReminderField
+	} from './reminder-choices.js';
 
 	const settings = ctx.query({
 		commercial_settings: { where: { code: { eq: 'default' } }, limit: 1 }
 	});
 	const rules = $derived(settings.current?.commercial_settings.rows[0]);
-	/** The numbers as typed, held while they are: `30, ` is not yet a number. */
-	let typed = $state<Record<string, string>>({});
-	const listed = (text: string) =>
-		[
-			...new Set(
-				text
-					.split(/[,，\s]+/)
-					.filter((part) => /^\d{1,4}$/.test(part))
-					.map(Number)
-			)
-		].toSorted((a, b) => a - b);
 </script>
 
-{#snippet numbers(field: FieldEditor)}
-	<Input
-		id={field.id}
-		inputmode="numeric"
-		disabled={field.disabled}
-		value={typed[field.id] ?? (Array.isArray(field.value) ? field.value.join(', ') : '')}
-		oninput={(event) => {
-			typed = { ...typed, [field.id]: event.currentTarget.value };
-			field.on_change(listed(event.currentTarget.value));
-		}}
-		onblur={() => {
-			typed = {};
-		}}
-	/>
+<!-- every setting is a list to pick from: nothing here is typed -->
+{#snippet choice(field: FieldEditor)}
+	{#if isReminderField(field.name)}
+		{@const name = field.name}
+		{@const current = reminderChoice(name, field.value)}
+		<Combobox
+			id={field.id}
+			searchable={false}
+			disabled={field.disabled}
+			invalid={field.error !== undefined}
+			options={reminderChoices(name, current).map((option) => ({
+				value: choiceKey(option),
+				label: choiceLabel(name, option, ctx.locale, ctx.t)
+			}))}
+			value={current === null ? null : choiceKey(current)}
+			on_change={(next) => {
+				if (next !== null) field.on_change(choiceOf(name, next));
+			}}
+		/>
+	{/if}
+{/snippet}
+{#snippet rows(names: readonly ReminderField[])}
+	<div class="divide-y divide-border/60">
+		{#each names as name (name)}
+			{@const title = ctx.t(`models.commercial_settings.fields.${name}`)}
+			<SettingRow {title} hint={ctx.t(`models.commercial_settings.help.${name}`)} wide>
+				<Field {ctx} {name} label={title} dense editor={choice} />
+			</SettingRow>
+		{/each}
+	</div>
 {/snippet}
 
 <AppShell
@@ -46,13 +61,16 @@
 >
 	{#if rules}
 		<Form {ctx} of="commercial_settings" mode="update" id={rules.id} record={rules}>
-			<Stack gap="lg" class="max-w-xl pt-2">
-				<Field {ctx} name="remind_days" />
-				<Field {ctx} name="delivery_order_days" />
-				<Field {ctx} name="stock_fresh_minutes" />
-				<Field {ctx} name="overdue_days" editor={numbers} />
-				<Field {ctx} name="old_stock_days" editor={numbers} />
-				<Field {ctx} name="validity_months" />
+			<Stack gap="lg" class="@container pt-2">
+				<section>
+					<h4 class="text-overline">{ctx.t('settings.reminders.morning')}</h4>
+					<p class="text-meta">{ctx.t('settings.reminders.morning.hint')}</p>
+					{@render rows(['remind_days', 'delivery_order_days', 'overdue_days', 'old_stock_days'])}
+				</section>
+				<section>
+					<h4 class="text-overline">{ctx.t('settings.reminders.figures')}</h4>
+					{@render rows(['stock_fresh_minutes', 'validity_months'])}
+				</section>
 			</Stack>
 		</Form>
 	{:else}

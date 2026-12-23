@@ -1,11 +1,12 @@
-// The impact of an order is one calculation over what is committed and the order as it stands now. These tests run it
-// against the workspace itself: whatever is committed around it, in whatever order, what a form shows before its save is
-// what the saved order shows after it, and working it out once after many changes is the same as after each.
+// The impact of an order is one calculation over what is committed and the order as it stands now: what everybody sees
+// against what they will see once it is saved. These tests run it against the workspace itself: whatever is committed
+// around it, in whatever order, what a form says before its save is what the save does, and working it out once after
+// many changes is the same as after each.
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
-import { Effect } from 'effect';
+import { BigDecimal, Effect } from 'effect';
 import { orderImpactOf, type Affected, type OrderNow } from '../src/lib/order-impact.js';
-import { impact, project } from '../src/lib/projection.js';
+import { project, type Delivery } from '../src/lib/projection.js';
 import { addDays, formatQty } from '../src/lib/quantities.js';
 import {
 	openLinesRead,
@@ -15,7 +16,17 @@ import {
 } from '../src/lib/stock-availability.js';
 import { businessRows } from './business-source.js';
 import { PRODUCT, committed, workspace, type T } from './kit.js';
-import { TODAY, WEST, east, orderOf, place, seller, stock, type Actor } from './stock-kit.js';
+import {
+	TODAY,
+	TOMORROW,
+	WEST,
+	east,
+	orderOf,
+	place,
+	seller,
+	stock,
+	type Actor
+} from './stock-kit.js';
 import { fixtureId } from './test-runtime.js';
 
 const book = (as: Actor) => as.query(stockAvailabilityRead);
@@ -31,22 +42,69 @@ const told = ({ affected }: { readonly affected: readonly Affected[] }) =>
 		answer: delivery.answer,
 		was: was?.left ? formatQty(was.left) : null
 	}));
-/** The same worked out the long way, from the whole book: every product, with the order's lines and without them. */
-const longWay = (
-	committed: StockAvailabilityAnswer,
-	order: Id<'orders'>,
-	when: ReturnType<typeof at>
+/** Every delivery as everybody sees it, worked out the long way: the whole book, every product. */
+type Seen = {
+	readonly product: string;
+	readonly order: string | null;
+	readonly delivery: Delivery;
+};
+const world = (committed: StockAvailabilityAnswer, when: ReturnType<typeof at>) =>
+	new Map(
+		stockAvailability(committed, when).products.flatMap((product) =>
+			project({ today: when.today, ...product.parts }).deliveries.map(
+				(delivery): readonly [string, Seen] => [
+					delivery.line.lineId,
+					{
+						product: product.$id,
+						order: delivery.line.kind === 'order' ? delivery.line.orderId : null,
+						delivery
+					}
+				]
+			)
+		)
+	);
+/** What a page shows of the others an order moves, in an order of its own. */
+const others = <Row extends { readonly part: string; readonly delivery: unknown }>(
+	rows: readonly Row[]
 ) =>
-	stockAvailability(committed, when).products.flatMap((product) => {
-		const basis = { today: when.today, ...product.parts };
-		const others = product.parts.lines.filter(
-			(line) => line.kind !== 'order' || line.orderId !== order
-		);
-		if (others.length === product.parts.lines.length) return [];
-		return impact(project({ ...basis, lines: others }), project(basis))
-			.filter(({ worse }) => worse)
-			.map(({ becomes }) => becomes.line.lineId);
-	});
+	rows
+		.filter(({ part }) => part !== 'own')
+		.toSorted((a, b) => String(a.delivery).localeCompare(String(b.delivery)));
+/**
+ * What a save did to the others, the long way: the world everybody saw before it against the one they see after it.
+ * A delivery is told when it becomes short or short by more, or is left with less and still covered.
+ */
+const longWay = (
+	was: ReturnType<typeof world>,
+	becomes: ReturnType<typeof world>,
+	order: Id<'orders'>
+) =>
+	others(
+		[...becomes].flatMap(([id, after]) => {
+			const prior = was.get(id);
+			const left = after.delivery.left;
+			const had = prior?.delivery.left;
+			if (!prior || after.order === order || left == null || had == null) return [];
+			const now = after.delivery.answer;
+			const then = prior.delivery.answer;
+			const worse =
+				now.kind === 'short' &&
+				(then.kind !== 'short' || BigDecimal.isGreaterThan(now.by, then.by));
+			const less = now.kind !== 'short' && BigDecimal.isLessThan(left, had);
+			return worse || less
+				? [
+						{
+							part: worse ? ('short' as const) : ('less' as const),
+							product: after.product,
+							delivery: id,
+							left: formatQty(left),
+							answer: now,
+							was: formatQty(had)
+						}
+					]
+				: [];
+		})
+	);
 
 /** A second product, so that what happens to one can be told from what happens to the other. */
 const second = (t: T) =>
@@ -165,6 +223,7 @@ test.live('what a form shows is what the saved order shows, however the book mov
 			} else if (target === null) {
 				const warehouse = store();
 				const written = lines();
+				const seen = world(latest, at(t));
 				const before = told(orderImpactOf(latest, now(null, warehouse, written), at(t)));
 				const id = committed(
 					'orders',
@@ -172,13 +231,12 @@ test.live('what a form shows is what the saved order shows, however the book mov
 				);
 				placed.push(id);
 				latest = yield* book(as);
-				const saved = orderImpactOf(latest, { order: id, written: null }, at(t));
-				expect(told(saved)).toEqual(before);
-				expect(
-					saved.affected
-						.filter(({ part }) => part === 'short')
-						.map(({ delivery }) => delivery.line.lineId)
-				).toEqual(longWay(latest, id, at(t)));
+				// its own deliveries stand as the form said; once saved it is what everybody sees, and moves nobody any more
+				expect(told(orderImpactOf(latest, { order: id, written: null }, at(t)))).toEqual(
+					before.filter(({ part }) => part === 'own')
+				);
+				// and what the form said of the others is what the save did to them
+				expect(others(before)).toEqual(longWay(seen, world(latest, at(t)), id));
 			} else {
 				const answer = yield* as.query({
 					order_lines: {
@@ -196,6 +254,7 @@ test.live('what a form shows is what the saved order shows, however the book mov
 				const date = day();
 				const warehouse = store();
 				const batch = changed.group;
+				const seen = world(latest, at(t));
 				const before = told(
 					orderImpactOf(
 						latest,
@@ -249,8 +308,10 @@ test.live('what a form shows is what the saved order shows, however the book mov
 				if (outcome._tag === 'Failure') continue;
 				met.edit += 1;
 				latest = yield* book(as);
-				const saved = orderImpactOf(latest, { order: target, written: null }, at(t));
-				expect(told(saved)).toEqual(before);
+				expect(told(orderImpactOf(latest, { order: target, written: null }, at(t)))).toEqual(
+					before.filter(({ part }) => part === 'own')
+				);
+				expect(others(before)).toEqual(longWay(seen, world(latest, at(t)), target));
 			}
 			if (kind !== 'edit') met[kind] += 1;
 			eachTime = told(orderImpactOf(latest, open, at(t)));
@@ -323,9 +384,10 @@ test.live(
 				['own', 'ok']
 			]);
 			yield* manager.approvals.decide(waiting.request_id, { decision: 'approve' });
+			// approved, it is what everybody sees: its own deliveries stand, and it moves nobody any more
 			expect(
 				told(orderImpactOf(yield* book(manager), now, { ...at(t), stored: yield* stored }))
-			).toEqual(before);
+			).toEqual(before.filter(({ part }) => part === 'own'));
 			expect(answers(orderImpactOf(yield* book(manager), meanwhile, at(t)))).toEqual([
 				['own', 'short']
 			]);
@@ -347,8 +409,105 @@ test.live(
 				({ part }) => part === 'own'
 			);
 			expect(own.map(({ delivery }) => formatQty(delivery.open))).toEqual(['90']);
-			expect(later).toBeTruthy();
+			// and its readers are told whom the 30 more would leave shorter than everybody sees them now
+			expect(
+				orderImpactOf(everyone, now, { ...at(t), stored: yield* stored })
+					.affected.filter(({ part }) => part === 'short')
+					.map(({ delivery, was }) => [
+						delivery.line.kind === 'order' ? delivery.line.orderId : null,
+						delivery.answer.kind === 'short' && formatQty(delivery.answer.by),
+						was?.answer.kind === 'short' && formatQty(was.answer.by)
+					])
+			).toEqual([[later, '60', '30']]);
 		})
+);
+
+test.live(
+	'an approved order nobody changes moves nobody, and a change is told against what everybody sees',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			const as = yield* seller(t);
+			yield* stock(t, '100');
+			const first = yield* place(as, '95', TODAY);
+			const second = yield* place(as, '10', TOMORROW);
+			const { order_lines } = yield* as.query({
+				order_lines: { where: { order: { eq: first } }, fields: ['product'], limit: 1 }
+			});
+			const [line] = order_lines.rows;
+			if (!line) throw new Error('Expected its line');
+			const asked = (open: string | null): OrderNow => ({
+				order: first,
+				written:
+					open === null
+						? null
+						: {
+								warehouse: WEST,
+								lines: [{ id: line.id, product: line.product, open, date: TODAY }]
+							}
+			});
+			const moved = (now: OrderNow) =>
+				Effect.map(book(as), (committed) =>
+					orderImpactOf(committed, now, at(t))
+						.affected.filter(({ part }) => part !== 'own')
+						.map(({ part, delivery, was }) => [
+							part,
+							delivery.line.kind === 'order' ? delivery.line.orderId : null,
+							delivery.answer.kind === 'short' && formatQty(delivery.answer.by),
+							was?.answer.kind === 'short' && formatQty(was.answer.by)
+						])
+				);
+			// the second is short by 5 for everybody already: the first, opened and left as it is, has nothing to tell
+			expect(yield* moved(asked(null))).toEqual([]);
+			expect(yield* moved(asked('95'))).toEqual([]);
+			// taking less leaves the second better off: nobody is told
+			expect(yield* moved(asked('92'))).toEqual([]);
+			// taking more leaves it short by more
+			expect(yield* moved(asked('98'))).toEqual([['short', second, '8', '5']]);
+		})
+);
+
+test.live('a form says what its save does when the save lets go of what a line reserves', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace();
+		const as = yield* seller(t);
+		const EAST = yield* east(t);
+		yield* stock(t, '100');
+		// 60 are kept for a delivery in ten days, so the 50 wanted the day after tomorrow are short by 10
+		const kept = yield* place(as, '60', addDays(TODAY, 10), { reserved: '60' });
+		yield* place(as, '50', addDays(TODAY, 2));
+		const { order_lines } = yield* as.query({
+			order_lines: { where: { order: { eq: kept } }, fields: ['product'], limit: 1 }
+		});
+		const [line] = order_lines.rows;
+		if (!line) throw new Error('Expected its line');
+		const answers = ({ affected }: { readonly affected: readonly Affected[] }) =>
+			affected.map(({ part, delivery }) => [part, delivery.answer.kind]);
+		expect(answers(orderImpactOf(yield* book(as), { order: kept, written: null }, at(t)))).toEqual([
+			['own', 'reserved']
+		]);
+		// moving the order to another region lets go of the 60: it then stands behind the earlier 50, short by 10
+		const form = told(
+			orderImpactOf(
+				yield* book(as),
+				{
+					order: kept,
+					written: {
+						warehouse: EAST,
+						lines: [{ id: line.id, product: line.product, open: '60', date: addDays(TODAY, 10) }]
+					}
+				},
+				at(t)
+			)
+		);
+		expect(form.map(({ part, answer }) => [part, answer.kind])).toEqual([['own', 'short']]);
+		yield* as.act({
+			'orders.update': [{ target: yield* t.at('orders', kept), set: { warehouse: EAST } }]
+		});
+		expect(told(orderImpactOf(yield* book(as), { order: kept, written: null }, at(t)))).toEqual(
+			form
+		);
+	})
 );
 
 test.live('a line with no date yet is counted on no day: it makes nobody short, and says why', () =>

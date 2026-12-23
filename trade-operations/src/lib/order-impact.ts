@@ -1,10 +1,12 @@
-// What one sales order does to the others: the projection worked out with the order and without it, and the deliveries
-// that differ.
+// What one sales order does to the others: the projection worked out as everybody sees it now and as it becomes with
+// the order as it stands, and the deliveries that differ.
 //
-// It is one function of two things, and keeps nothing: what is approved, and the order as it stands now. The order as it
-// stands now is the stored one, waiting for approval or not, or what its form would leave of it. So however many changes came since it was last
-// worked out, working it out once gives the same as working it out after each; and what a form shows before its save is
-// what the saved order shows after it. `docs/0008-proof.lean`, part 3, proves both.
+// It is one function of two things, and keeps nothing: what is approved (the public world, this order's approved lines
+// among it), and the order as it stands now (the private world). The order as it stands now is the stored one, waiting
+// for approval or not, or what its form would leave of it. A new order has nothing approved, so its impact is all it
+// takes; an approved order nobody is changing has none. However many changes came since it was last worked out, working
+// it out once gives the same as working it out after each; and what a form shows before its save is what the saved
+// order shows after it. `docs/0008-proof.lean`, part 3, proves the arithmetic of both.
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
 import {
@@ -45,7 +47,7 @@ export type Affected = {
 	readonly part: 'own' | 'short' | 'less';
 	readonly product: ProductStock;
 	readonly delivery: Delivery;
-	/** The delivery as it is without this order; `null` for the order's own. */
+	/** The delivery as everybody sees it now, before this order changes; `null` for the order's own. */
 	readonly was: Delivery | null;
 };
 
@@ -85,24 +87,40 @@ export function orderImpactOf(
 	]);
 	const uncounted = new Set<Uncounted['why']>();
 	if (only.size === 0) return { affected: [], uncounted };
+	const scope = { today, now, only, others };
 	const { products, regionOf } = stockAvailability(committed, {
-		today,
-		now,
-		only,
-		others,
+		...scope,
 		request: stored && { about, leaves: stored }
 	});
+	const isOwn = (line: OpenLine): line is OrderLine =>
+		order !== null && line.kind === 'order' && line.orderId === order;
+	// the order as everybody sees it now is its approved lines; where a request waits, the stored ones are not those
+	const approvedOf = stored
+		? new Map(
+				stockAvailability(committed, scope).products.map(({ $id, parts }) => [
+					$id,
+					parts.lines.filter(isOwn)
+				])
+			)
+		: null;
 	const affected = products.flatMap((product): Affected[] => {
 		const { parts } = product;
-		const isOwn = (line: OpenLine): line is OrderLine =>
-			order !== null && line.kind === 'order' && line.orderId === order;
 		const others = parts.lines.filter((line) => !isOwn(line));
+		const standing = parts.lines.filter(isOwn);
+		const approved = approvedOf ? (approvedOf.get(product.$id) ?? []) : standing;
 		const own =
 			written === null
-				? parts.lines.filter(isOwn)
+				? standing
 				: written.lines.flatMap((line, index): OpenLine[] => {
 						if (line.product !== product.$id) return [];
-						const saved = parts.lines.filter(isOwn).find(({ lineId }) => lineId === line.id);
+						const saved = standing.find(({ lineId }) => lineId === line.id);
+						const region = regionOf(written.warehouse);
+						// the save lets go of what a line reserves when its order moves to another region, and when a
+						// delivery whose date has passed is given a new one (`orders` and `order_groups` do both)
+						const letsGo =
+							saved !== undefined &&
+							(saved.regionKey !== region ||
+								(saved.date !== null && saved.date < today && saved.date !== line.date));
 						return [
 							{
 								kind: 'order',
@@ -121,18 +139,20 @@ export function orderImpactOf(
 								unaudited: false,
 								held: false,
 								...saved,
+								...(letsGo ? { reserved: '0' } : {}),
 								date: line.date,
 								openQty: line.open,
-								regionKey: regionOf(written.warehouse)
+								regionKey: region
 							}
 						];
 					});
 		const basis = { today, stock: parts.stock, unit: parts.unit };
-		const without = project({ ...basis, lines: others });
+		const asSeen = project({ ...basis, lines: [...others, ...approved] });
 		const withIt = project({ ...basis, lines: [...others, ...own] });
 		const mine = new Set(own.map(({ lineId }) => lineId));
 		for (const { line, why } of withIt.uncounted) if (mine.has(line.lineId)) uncounted.add(why);
-		const moved = impact(without, withIt);
+		// the order's own deliveries are told as they stand; its impact is on the others
+		const moved = impact(asSeen, withIt).filter(({ becomes }) => !mine.has(becomes.line.lineId));
 		return [
 			...withIt.deliveries
 				.filter(({ line }) => mine.has(line.lineId))
@@ -140,9 +160,17 @@ export function orderImpactOf(
 			...moved
 				.filter(({ worse }) => worse)
 				.map(({ was, becomes }) => ({ part: 'short' as const, product, delivery: becomes, was })),
-			// a delivery that was short by all it wants already, and still is, has nothing to tell
+			// a delivery left with less and still covered; one that was short by all it wants already, and still is, has
+			// nothing to tell, and neither has one the change leaves more for
 			...moved
-				.filter(({ worse, becomes }) => !worse && becomes.answer.kind !== 'short')
+				.filter(
+					({ worse, was, becomes }) =>
+						!worse &&
+						becomes.answer.kind !== 'short' &&
+						was.left !== null &&
+						becomes.left !== null &&
+						BigDecimal.isLessThan(becomes.left, was.left)
+				)
 				.map(({ was, becomes }) => ({ part: 'less' as const, product, delivery: becomes, was }))
 		];
 	});

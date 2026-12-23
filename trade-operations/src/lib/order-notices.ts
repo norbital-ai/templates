@@ -4,6 +4,7 @@
 // what was noted off the list, which tells each person everything others did, in one notice for each kind of action. One save writes an order, its
 // batches and its lines apart, and Kingdee's reads bring them in one after another: they are told as one.
 import {
+	id_of,
 	msg,
 	type Actor,
 	type AutomationCtx,
@@ -11,7 +12,7 @@ import {
 	type Id,
 	type Row
 } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { orderLogisticsTargets } from './logistics.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
@@ -46,6 +47,10 @@ export type OrderNote = {
 	/** Whose order it was until then. */
 	readonly former_owner?: Member;
 	readonly named?: string;
+	/** The order as text, where it is gone: what ties together everyone who took part in its end. */
+	readonly subject?: string;
+	/** Noted only to say that its `by` took part: it tells nobody anything. */
+	readonly silent?: true;
 };
 /** The person who made a change; `null` for Kingdee and for a job. */
 export const byOf = (actor: Actor): Member | null =>
@@ -65,6 +70,33 @@ export const note = Effect.fnUntraced(function* (
 			facts: [...facts]
 		}))
 	});
+});
+
+const isMember = Schema.is(id_of('sys_user'));
+/**
+ * An approval that lets a change stand has two people behind it: whoever asked and whoever decided. The save itself is
+ * noted in the name of one of them only (the asker's for a new order or an edit, the decider's for a delete), so both
+ * are noted here as having taken part in the orders it was of, and neither hears of it.
+ */
+export const noteDecision = Effect.fnUntraced(function* (
+	ctx: Pick<EffectCtx, 'schedule' | 'event' | 'actor'>,
+	action: OrderAction,
+	orders: readonly (string | null | undefined)[]
+) {
+	const { event } = ctx;
+	if (event.kind !== 'approval' || event.move !== 'approve' || !event.done) return;
+	const subjects = [...new Set(orders.flatMap((order) => order ?? []))];
+	const people = new Set(
+		[byOf(ctx.actor), event.requester].flatMap((person) =>
+			person !== null && isMember(person) ? [person] : []
+		)
+	);
+	for (const by of people)
+		yield* note(
+			ctx,
+			by,
+			subjects.map((subject) => ({ action, order: null, subject, silent: true }))
+		);
 });
 
 /** A quantity as a notice writes it. Every recipient reads the same list, so its units are the trade's own. */
@@ -190,7 +222,16 @@ export const listed = (
 /** What was noted and waits to be told. */
 type Change = Pick<
 	Row<'order_changes'>,
-	'id' | 'action' | 'by' | 'order' | 'release' | 'facts' | 'former_owner' | 'named'
+	| 'id'
+	| 'action'
+	| 'by'
+	| 'order'
+	| 'release'
+	| 'facts'
+	| 'former_owner'
+	| 'named'
+	| 'subject'
+	| 'silent'
 >;
 /** An order as it stands when its changes are told. */
 type Standing = {
@@ -202,13 +243,22 @@ type Standing = {
 };
 /**
  * Who hears what: for each person and each kind of action, the orders others did it to. What one person did to one order
- * in one go is one thing, the most telling of it, with every fact of the rest.
+ * in one go is one thing, the most telling of it, with every fact of the rest. Whoever took part in what happened to an
+ * order (did it, asked for it or approved it) hears nothing of that order.
  */
 export function orderNews(
-	changes: readonly Change[],
+	noted: readonly Change[],
 	orders: ReadonlyMap<Id<'orders'>, Standing>,
 	staff: Staff
 ) {
+	const subjectOf = ({ subject, order }: Change) => subject ?? order;
+	const tookPart = new Map<string, Set<Member>>();
+	for (const change of noted) {
+		const subject = subjectOf(change);
+		if (!subject || !change.by) continue;
+		tookPart.set(subject, (tookPart.get(subject) ?? new Set<Member>()).add(change.by));
+	}
+	const changes = noted.filter(({ silent }) => !silent);
 	const things = [
 		...Map.groupBy(changes, (change) =>
 			onCredit(change.action) || change.action === 'over_shipped' || !change.order
@@ -227,7 +277,11 @@ export function orderNews(
 		return [
 			{
 				action: first.action,
-				by: first.by,
+				// whoever did it, and with an approval behind it whoever else took part
+				apart: new Set([
+					...(first.by ? [first.by] : []),
+					...(tookPart.get(subjectOf(first) ?? '') ?? [])
+				]),
 				title,
 				link: first.release
 					? { model: 'credit_releases' as const, id: first.release }
@@ -250,7 +304,7 @@ export function orderNews(
 		const heard = new Map<Member, typeof done>();
 		for (const thing of done)
 			for (const user of thing.people)
-				if (user !== thing.by) heard.set(user, [...(heard.get(user) ?? []), thing]);
+				if (!thing.apart.has(user)) heard.set(user, [...(heard.get(user) ?? []), thing]);
 		return [...heard].map(([user, own]) => {
 			const [only] = own;
 			const one = own.length === 1 && only ? only : null;

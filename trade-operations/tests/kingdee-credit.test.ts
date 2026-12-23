@@ -525,6 +525,10 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 						formula: expect.stringContaining('<item name="invoices_paid" sign="-1"/>')
 					});
 					expect(write?.arguments.stmt).toContain(table);
+					// under either policy the limit Kingdee holds deliveries to is raised, never lowered
+					expect(write?.arguments.stmt).toContain(
+						'UPDATE dbo.ICCreditObject SET FAmount=@raise WHERE FItemID=@customer AND ISNULL(FCreditClass,0)=0 AND FAmount<@raise;'
+					);
 					// Kingdee counts what it let through: the DO goes from its unaudited to its audited totals
 					expect(write?.arguments.stmt).toMatch(
 						/UPDATE t SET FMainAmtPara1=t\.FMainAmtPara1-d\.total,FMainAmtPara2=t\.FMainAmtPara2\+d\.total/

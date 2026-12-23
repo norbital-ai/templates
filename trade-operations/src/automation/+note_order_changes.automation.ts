@@ -15,10 +15,14 @@ export default automation({
 				release: { kind: 'ref', to: 'credit_releases', optional: true },
 				facts: { kind: 'text', many: true },
 				former_owner: { kind: 'ref', to: 'sys_user', optional: true },
-				named: { kind: 'text', optional: true }
+				named: { kind: 'text', optional: true },
+				subject: { kind: 'text', optional: true },
+				silent: { kind: 'bool', optional: true }
 			}
 		}
 	},
+	// a notice that is not noted is never told: a failed write is tried again
+	retry: { attempts: 3 },
 	policies: ['reports', 'order_notices'],
 	run: function* ({ by, notes }, ctx) {
 		const named = [...new Set(notes.flatMap(({ order }) => order ?? []))];
@@ -29,18 +33,23 @@ export default automation({
 		const there = new Set(orders.rows.map(({ id }) => id));
 		const kept = notes.filter(({ order }) => !order || there.has(order));
 		if (kept.length > 0)
-			yield* ctx.act({
-				'order_changes.create': kept.map(
-					({ action, order, release, facts, former_owner, named }) => ({
-						action,
-						by: by ?? null,
-						order: order ?? null,
-						release: release ?? null,
-						facts: [...facts],
-						former_owner: former_owner ?? null,
-						named: named ?? null
-					})
-				)
-			});
+			yield* ctx.act(
+				{
+					'order_changes.create': kept.map(
+						({ action, order, release, facts, former_owner, named, subject, silent }) => ({
+							action,
+							by: by ?? null,
+							order: order ?? null,
+							release: release ?? null,
+							facts: [...facts],
+							former_owner: former_owner ?? null,
+							named: named ?? null,
+							subject: subject ?? null,
+							silent: silent ?? false
+						})
+					)
+				},
+				{ key: `${ctx.trigger.id}:note` }
+			);
 	}
 });

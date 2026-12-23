@@ -25,7 +25,7 @@ export default policy({
 		commercial_settings: {
 			read: { history: true },
 			update: {
-				fields: ['floor_rule']
+				fields: ['floor_rule', 'product_hidden_when', 'product_new_when']
 			}
 		},
 		selling_limits: { crud: true, read: { history: true } },

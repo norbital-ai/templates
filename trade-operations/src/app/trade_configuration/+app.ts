@@ -8,7 +8,7 @@ export default app({
 		templates: { title: 'section.documents', icon: 'lucide:file-text' },
 		pricing_floors: {
 			title: 'section.pricing',
-			icon: 'lucide:chart-no-axes-combined',
+			icon: 'lucide:package',
 			landmarks: {
 				scope: {
 					scope: true,
@@ -31,7 +31,6 @@ export default app({
 		},
 		selling_limits: { title: 'section.selling_limits', icon: 'lucide:gauge' },
 		commission: { title: 'section.commission', icon: 'lucide:percent' },
-		logistics: { title: 'section.brand_logistics', icon: 'lucide:truck' },
 		profiles: { title: 'section.profiles', icon: 'lucide:id-card' },
 		reminders: { title: 'section.reminders', icon: 'lucide:bell-ring' }
 	}

@@ -283,15 +283,17 @@ would show, as long as nobody else saves in between; and when somebody does, the
 
   New shortages for other deliveries: 1
 
-  order       product  status                       status without this order        date    balance
+  order       product  status                       status as everybody sees it now  date    balance
   --------------------------------------------------------------------------------------------------
   This order  RESIN    Enough stock                 —                                7 Jan        10
   L           RESIN    Shortage 50 MT until 25 Jan  Enough stock · 10 MT left        20 Jan      -50
   Q           RESIN    Enough with PO 114           Enough with PO 114 · 80 MT left  2 Feb        20
 ```
 
-The tab is the projection worked out twice, with this order and without it, and the rows that differ. Nothing is
-estimated. A line of the order with no date, or whose date has passed, is counted on no day, so it touches nobody: the
+The tab is the projection worked out twice: as everybody sees it now, with this order as it is approved, and as it
+becomes with the order as it stands in the form or in its request; and the rows that differ for the worse. A new order
+has nothing approved yet, so its impact is everything it takes. An approved order that nobody is changing has none: it
+is already part of what everybody sees. Taking less than before lists nobody. Nothing is estimated. A line of the order with no date, or whose date has passed, is counted on no day, so it touches nobody: the
 tab says so, and counts it once it has a date. This order's own deliveries stand first, what is short before what is not. Then come the deliveries it makes
 short, and last those it only leaves with less. What is not listed is not touched: everything before 7 January, and
 everything reserved.
@@ -340,7 +342,7 @@ or goods that today's deliveries need. POs never count. Only a sales order reser
 - **Reserve** is a change to the order (`order_lines.reserved`). A salesperson's goes to a manager with the Impact tab,
   as every change does. It is checked against Available when it is saved (`checkReserve` in `src/lib/reservation.ts`).
   That goes by Kingdee's stock as it was last read: 5 minutes ago at most when all runs well, and refused when that is
-  older than **Say that stock is out of date after** (Trade configuration → Reminders, 30 minutes to start with).
+  older than **Kingdee stock counts as out of date after** (Trade configuration → Reminders, 30 minutes to start with).
   When two reach for the last goods at once, one gets them. A reservation that waits for approval keeps nobody else from
   the goods: whichever is approved first has them. At the approval it must still fit Kingdee's stock and — when the approval
   raises what is reserved in that region — Available (`reservedGone`): if stock has left or new deliveries due today
@@ -893,8 +895,10 @@ stock.
    day on which something moves; any day asked for is looked up there.
 4. It tells of the orders whose answer flipped, one notice a person, and remembers what it told.
 
-The Impact tab does step 3 twice in memory for the order's own products, with the order and without it, and shows the
-rows that differ. It writes nothing.
+The Impact tab does step 3 twice in memory for the order's own products, with the order as it is approved and as it
+stands now, and shows the rows that differ for the worse. It writes nothing. Where saving lets go of what a line
+reserves (the order moves to another region, or a delivery whose date has passed is given a new one), the tab counts
+the line without its reservation, as the saved order will.
 
 **Why this, and nothing cleverer.** The work is small. A product has a handful of open rows, and a few dozen at most.
 Working one product out twice takes a few millionths of a second. A book of a few hundred open rows over about a hundred

@@ -264,7 +264,7 @@ What they read from Kingdee:
 
 An order line's warehouse comes from its Trade Operations order (KIS order lines name none). The figures are blank
 before the first stock read and where units disagree. **Stock as of** is highlighted once the last read is older than
-**Say that stock is out of date after** (Trade configuration → Reminders, default 30 minutes); from then nothing more is
+**Kingdee stock counts as out of date after** (Trade configuration → Reminders, default 30 minutes); from then nothing more is
 reserved until the next read. The feeds publish on their own schedules and can differ for a few minutes while Kingdee
 posts a shipment and the next reads catch up.
 

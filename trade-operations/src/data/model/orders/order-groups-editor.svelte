@@ -28,7 +28,7 @@
 	import type { Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { id_of, new_id, PlainDate as PlainDateCodec } from '@norbital-ai/fuselage';
-	import { BigDecimal, Effect, Schema } from 'effect';
+	import { BigDecimal, Effect, Result, Schema } from 'effect';
 	import {
 		Alert,
 		Badge,
@@ -50,11 +50,20 @@
 	import { disclosure_slide, watch } from '@norbital-ai/ui/behaviors';
 	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
+	import {
+		listedProducts,
+		productListRead,
+		productMarks,
+		productRulesOf,
+		type ListedProduct,
+		type ProductMark
+	} from '../../../lib/product-rules.js';
 	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
 	import { addDays } from '../../../lib/quantities.js';
 	import { tonnesOf } from '../../../lib/selling-limit.js';
 	import { displayUnit, plainDecimal, qtyToDisplay } from '../../../lib/unit-display.js';
 	import LineLink from '../../../lib/ui/line-link.svelte';
+	import ProductPicker from '../products/product-picker.svelte';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
 	import { batchMovedTo } from './order-delivery.js';
@@ -465,6 +474,24 @@
 			};
 		}
 	);
+
+	// The products a new line may name, and how the workspace's rules list each: read once for all the lines, and only
+	// while a line is being added.
+	const productList = $derived(draftLines.length > 0 ? ctx.query(productListRead) : null);
+	type Catalogue = {
+		readonly products: readonly ListedProduct[];
+		readonly marks: ReadonlyMap<Id<'products'>, ProductMark>;
+		readonly status: 'idle' | 'loading' | 'failed';
+	};
+	const catalogue = $derived.by((): Catalogue => {
+		const answer = productList?.current;
+		if (!answer)
+			return { products: [], marks: new Map(), status: productList?.error ? 'failed' : 'loading' };
+		const products = listedProducts(answer, day.today);
+		const marks = productMarks(products, productRulesOf(answer));
+		// a rule that cannot be read folds nothing away and marks nothing: every product stays in the list
+		return { products, marks: Result.isSuccess(marks) ? marks.success : new Map(), status: 'idle' };
+	});
 
 	// Resolve product units and tax rates for unsaved draft lines in Create mode.
 	const draftProductIds = $derived([
@@ -1105,11 +1132,12 @@
 	{:else}
 		{@const line = row.line}
 		<div class="px-0.5 py-1.5">
-			<Picker
+			<ProductPicker
 				{ctx}
-				of="products"
+				products={catalogue.products}
+				marks={catalogue.marks}
+				status={catalogue.status}
 				value={line.product}
-				where={{ active: { eq: true } }}
 				disabled={form.pending}
 				on_change={(next) => {
 					line.product = next;

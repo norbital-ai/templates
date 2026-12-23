@@ -441,6 +441,14 @@
 					"kind": "int",
 					"many": true
 				},
+				"product_hidden_when": {
+					"default": "months_since_last_order >= 12 && months_since_added >= 12",
+					"kind": "text"
+				},
+				"product_new_when": {
+					"default": "months_since_added < 1",
+					"kind": "text"
+				},
 				"remind_days": {
 					"default": 14,
 					"kind": "int",
@@ -1548,6 +1556,14 @@
 					"on_delete": "cascade",
 					"optional": true,
 					"to": "credit_releases"
+				},
+				"silent": {
+					"default": false,
+					"kind": "bool"
+				},
+				"subject": {
+					"kind": "text",
+					"optional": true
 				}
 			},
 			"record_label": "record.action"

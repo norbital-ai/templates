@@ -238,7 +238,7 @@ export default messages({
 	'models.commercial_settings.label': '商务配置',
 	'models.commercial_settings.singular': '商务配置',
 	'models.commercial_settings.fields.code': '代码',
-	'models.commercial_settings.fields.stock_fresh_minutes': '库存超过多久视为过时（分钟）',
+	'models.commercial_settings.fields.stock_fresh_minutes': '金蝶库存超过多久视为过时',
 	'models.commission_runs.label': '提成结算',
 	'models.commission_runs.singular': '提成结算',
 	'models.commission_runs.description':
@@ -578,8 +578,37 @@ export default messages({
 	'settings.documents.description': '订单打印的每种单据在各语言下的版式。',
 	'settings.documents.help':
 		'每种单据在每种语言下对应一个版式：\n• 销售订单同步金蝶前打印报价单，同步后打印销售合同\n• 采购订单按订单语言打印采购合同\n\n发布修订后，所有订单自动使用新版式。',
-	'settings.pricing.description': '按商品和仓库区域维护每日最低底价。',
-	'section.pricing': '底价管理',
+	'settings.pricing.description':
+		'按仓库区域维护底价、各品牌由哪位物流负责，以及下单时哪些商品被收起或标为新品。',
+	'settings.products.rules': '收起与新品',
+	'models.commercial_settings.fields.product_hidden_when': '何时收起商品',
+	'models.commercial_settings.help.product_hidden_when':
+		'商品不会出现在下单的商品列表中，直到使用者要求显示已收起的商品；它仍然可以下单。',
+	'models.commercial_settings.fields.product_new_when': '何时标为新品',
+	'models.commercial_settings.help.product_new_when':
+		'商品在下单的商品列表中带有“新品”标记。新品不会被收起。',
+	'settings.product_rules.never': '从不',
+	'settings.product_rules.unordered': '{span}无人下单',
+	'settings.product_rules.came': '新增后{span}内',
+	'settings.product_rules.own': '自定义规则',
+	'settings.product_rules.preview':
+		'今天下单列表显示 {total} 个商品中的 {shown} 个，其中 {fresh} 个标为新品，收起 {hidden} 个。',
+	'settings.product_rules.fault': '规则无法识别：{fault}',
+	'products.new': '新品',
+	'products.hidden': '已收起',
+	'products.unfold': '显示已收起的 {count} 个商品',
+	'products.fold': '重新收起',
+	'products.search': '按名称、代码或型号搜索',
+	'errors.product_rule_invalid':
+		'此规则无法识别。规则只能使用系统掌握的商品月数，且结果必须为是或否。',
+	'settings.products.floors': '底价',
+	'settings.products.brands': '品牌物流',
+	'settings.brands.description':
+		'为每个品牌选择负责的物流人员。新订单会按其商品的品牌自动带出负责人，这些品牌的负责人都会收到通知。',
+	'settings.brands.other_names': '其他名称',
+	'settings.brands.no_handler': '尚未指定',
+	'settings.brands.empty': '尚无带品牌的商品。',
+	'section.pricing': '商品',
 	'settings.commission.description': '销售订单的提成规则。',
 	'section.commission': '提成',
 	'section.documents': '文档',
@@ -1162,9 +1191,6 @@ export default messages({
 	'automations.team_day.description': '告知订单表单某团队某天已卖的数量，用于核对销售限额。',
 	'component.order_problems': '问题：{count}',
 	'component.order_limit_unread': '尚未核对每日限额，保存时会核对。',
-	'section.brand_logistics': '品牌物流分配',
-	'settings.brand_logistics.description':
-		'按品牌配置负责的物流人员。创建订单选择产品时会自动默认首位匹配的物流负责人，并向涉及品牌的物流人员推送通知。',
 	'errors.brand_required': '请填写品牌名称。',
 	'errors.manager_own_so_only': '销售经理仅可审批他人的销售订单，不能直接修改或推送到金蝶。',
 	'component.manager_other_so_readonly':
@@ -1323,10 +1349,10 @@ export default messages({
 	'models.check_alerts.fields.subject': '对象',
 	'models.check_alerts.fields.stage': '阶段',
 	'models.stock_snapshots.fields.received_on': '首次入库日期',
-	'models.commercial_settings.fields.remind_days': '提前几天提醒货物不足',
-	'models.commercial_settings.fields.old_stock_days': '超过多少天算陈旧库存',
-	'models.commercial_settings.fields.overdue_days': '逾期发票分组（逾期天数）',
-	'models.commercial_settings.fields.validity_months': '报价单与合同有效期（月）',
+	'models.commercial_settings.fields.remind_days': '货物不足的交货',
+	'models.commercial_settings.fields.old_stock_days': '长期未动的库存',
+	'models.commercial_settings.fields.overdue_days': '未付发票',
+	'models.commercial_settings.fields.validity_months': '报价单与合同的有效期',
 	'models.commercial_settings.help.validity_months':
 		'自订单日期起计算，决定每份报价单与合同上的“有效期至”日期。',
 	'automations.warnings.description':
@@ -1445,9 +1471,9 @@ export default messages({
 	'cover.impact.tab': '影响',
 	'cover.impact.empty': '添加产品和数量后，可查看此订单对其他订单的影响。',
 	'cover.impact.live':
-		'对比含与不含本订单的每日库存推算，仅列出结果发生变化的交货。\n\n随编辑过程以及其他订单、预留和金蝶库存变动实时更新。',
+		'将大家现在看到的每日库存预测，与本订单保存后的预测相比较，列出结果变差的交货。\n\n随您的编辑以及订单、预留或金蝶库存的变化实时更新。',
 	'cover.impact.own': '本订单',
-	'cover.impact.was': '无本订单时的状态',
+	'cover.impact.was': '当前大家看到的状态',
 	'cover.impact.own_short': '本订单缺货',
 	'cover.impact.own_passed': '日期已过，不计入',
 	'cover.impact.own_undated': '没有日期，不计入',
@@ -1583,7 +1609,28 @@ export default messages({
 	'errors.kingdee_choices_unread': '金蝶没有返回用户和付款条件。请测试连接后重试。',
 	'section.reminders': '提醒',
 	'settings.reminders.description':
-		'此工作区何时提醒相关人员、从哪一天起算作陈旧或逾期，以及报价与合同的有效期。',
+		'晨间提醒检查什么、库存数字何时视为过时，以及报价的有效期。每项设置都从列表中选择。',
+	'models.commercial_settings.help.remind_days':
+		'晨间提醒向前查看多远：在此期限内到期、现有库存和在途采购都无法满足的交货，会通知经理、业务员和物流。',
+	'models.commercial_settings.help.delivery_order_days':
+		'晨间提醒向前查看多远：在此期限内到期、货已备齐但金蝶中尚无出库单的销售交货，会通知同样的人员。',
+	'models.commercial_settings.help.overdue_days':
+		'已过到期日的发票何时列入提醒，通知财务、经理、业务员和物流。每个节点只列一次，不会每天重复。',
+	'models.commercial_settings.help.old_stock_days':
+		'仍在仓库的批次何时列入提醒，通知经理、采购和物流。自首次入库之日起算，每个节点只列一次。',
+	'models.commercial_settings.help.stock_fresh_minutes':
+		'系统会反复从金蝶读取库存。最近一次读取早于此时间时，库存页面和预留会提示数字可能已过时。',
+	'settings.reminders.morning': '晨间提醒',
+	'settings.reminders.morning.hint':
+		'每天早上 08:00，每人会在应用内和邮箱各收到一条通知，列出与其相关的事项。',
+	'settings.reminders.figures': '数字与报价',
+	'settings.reminders.on_the_day': '当天',
+	'settings.reminders.ahead': '提前{span}',
+	'settings.reminders.never': '从不',
+	'settings.reminders.held': '入库满 {days} 天后',
+	'settings.reminders.late': '逾期时提醒一次',
+	'settings.reminders.late_at': '逾期满 {days} 天后',
+	'settings.reminders.late_then': '逾期时提醒，之后满 {days} 天再提醒',
 	'reports.aging.unaged_help': '“其他（无法归入账龄）”为找不到对应未结发票的欠款。',
 	'reports.aging.basis': '收付款与红字',
 	'reports.aging.basis.left': '已扣除',
@@ -1707,7 +1754,7 @@ export default messages({
 		'库存、采购或其他订单有变动。\n\n无法再按期交货：{short}\n恢复可按期交货：{again}\n预留货物缺失：{reserved_short}',
 	'notifications.alerts.morning_body':
 		'即将到期但货物不足：{short}\n恢复可按期交货：{again}\n即将到期但金蝶中没有出库单：{undelivered}\n到期未交货：{late}\n到期未收货的采购：{late_purchase}\n预留货物缺失：{reserved_short}\n信息不全：{details}\n未付发票：{unpaid}',
-	'models.commercial_settings.fields.delivery_order_days': '提前几天提醒尚无出库单',
+	'models.commercial_settings.fields.delivery_order_days': '尚无出库单的交货',
 	'models.order_changes.label': '待通知的订单变动',
 	'models.order_changes.singular': '待通知的订单变动',
 	'models.order_changes.description': '已对订单做出、但尚未通知相关人员的变动。',

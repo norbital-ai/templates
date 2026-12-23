@@ -7,6 +7,7 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 	import { Stack } from '@norbital-ai/ui/layout';
 	import { Predicate, Result, Schema } from 'effect';
 	import type { Snippet } from 'svelte';
+	import SettingRow from '../../lib/ui/setting-row.svelte';
 	import { CurrencyBindings, SettlementRules, kingdeeCreditPolicies } from './configuration.js';
 
 	let { ctx, connection, value, on_change, disabled }: IntegrationSettingsProps = $props();
@@ -128,13 +129,7 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 </script>
 
 {#snippet row(title: string, hint: string, control: Snippet)}
-	<div class="grid items-start gap-x-6 gap-y-2 py-2.5 @xl:grid-cols-[minmax(0,1fr)_17rem]">
-		<div class="min-w-0">
-			<p class="text-sm">{title}</p>
-			<p class="text-meta">{hint}</p>
-		</div>
-		<div class="flex min-w-0 flex-col gap-2">{@render control()}</div>
-	</div>
+	<SettingRow {title} {hint}>{@render control()}</SettingRow>
 {/snippet}
 {#snippet excluded(field: 'receivablesExcludedContacts' | 'payablesExcludedContacts')}
 	<Input

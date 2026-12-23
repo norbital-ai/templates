@@ -165,7 +165,9 @@ END;
 -- nothing is refused from here on
 IF @raise IS NOT NULL BEGIN
  ${policy === kingdeeOrgCreditPolicy ? 'UPDATE dbo.t_Organization SET FCreditLimit=CONVERT(varchar(100),@raise) WHERE FItemID=@customer;' : ''}
- UPDATE dbo.ICCreditObject SET FAmount=@raise WHERE FItemID=@customer AND ISNULL(FCreditClass,0)=0;
+ -- the limit on Kingdee's credit screen is the one Kingdee holds a delivery to: it only ever goes up, also where the
+ -- customer card is what was judged and the screen already allows more
+ UPDATE dbo.ICCreditObject SET FAmount=@raise WHERE FItemID=@customer AND ISNULL(FCreditClass,0)=0 AND FAmount<@raise;
 END;
 IF @at_save=0 UPDATE i SET FQty=i.FQty-n.quantity,FSecQty=ISNULL(i.FSecQty,0)-n.second FROM dbo.ICInventory i JOIN @need n ON ${lot('i', 'n')};
 DECLARE @lines TABLE (so int,entry int,quantity decimal(28,10),aux decimal(28,10));

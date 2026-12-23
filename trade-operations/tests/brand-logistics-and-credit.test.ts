@@ -153,7 +153,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 				);
 				expect(created.logistics_handler).toBe(logisticsAId);
 
-				// one notice of the new order to all of logistics and the manager, and none to who made it
+				// one notice of the new order to all of logistics, and none to who made it or to the manager who approved it
 				t.clock.advance('31s');
 				yield* t.run_due();
 				const told = (key: string) =>
@@ -164,8 +164,8 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 						}),
 						(rows) => rows.map(({ member }) => member).sort()
 					);
-				const everyone = [logisticsA.id, logisticsB.id, manager.id].sort();
-				expect(yield* told('notifications.orders.created_one')).toEqual(everyone);
+				const logistics = [logisticsA.id, logisticsB.id].sort();
+				expect(yield* told('notifications.orders.created_one')).toEqual(logistics);
 
 				// Link SO to Kingdee -> writes logisticsA's kingdee_biller_id ('777') as FBillerID (制单), not owner's ('900')
 				committed(
@@ -185,10 +185,12 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 					FBillerID: '777'
 				});
 
-				// and of its going to Kingdee
+				// and of its going to Kingdee, which the manager had no part in: they hear of it too
 				t.clock.advance('31s');
 				yield* t.run_due();
-				expect(yield* told('notifications.orders.sent_one')).toEqual(everyone);
+				expect(yield* told('notifications.orders.sent_one')).toEqual(
+					[...logistics, manager.id].sort()
+				);
 			})
 	);
 

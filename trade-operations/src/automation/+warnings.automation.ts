@@ -35,7 +35,14 @@ export default automation({
 			model: 'order_lines',
 			changed: ['product', 'quantity', 'shipped_quantity', 'line_closed', 'group', 'reserved']
 		},
-		{ model: 'orders', verbs: ['update'], changed: ['warehouse', 'linked', 'archived', 'kingdee'] }
+		{
+			model: 'orders',
+			verbs: ['update'],
+			// a line with no batch is due on its order's date
+			changed: ['warehouse', 'linked', 'archived', 'kingdee', 'estimated_delivery_date']
+		},
+		// the orders only Kingdee holds take from the same stock
+		{ model: 'source_stock_commitments', changed: ['entries'] }
 	],
 	// one save or one Kingdee page writes many rows: they are looked at together
 	batch: '10s',
