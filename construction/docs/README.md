@@ -25,4 +25,4 @@ After a schema change, commit the new SQL under `migrations/` with `snapshot.jso
 ## Set it up
 
 - A new workspace starts with four teams and four published report templates (two reports, each in English and Chinese), and no rates, rules, partners or projects. Import the rate card on **Item matrix** first: estimates and priced lines need it. Add the rules your models must pass on **BIM Compliance**.
-- To sync with Autodesk Construction Cloud, set `AUTODESK_CLIENT_ID` and `AUTODESK_CLIENT_SECRET` in **Settings → Secrets**, then connect `autodesk_acc` in **Settings → Integrations → Connections** and fill in each project's Autodesk project ID.
+- To sync with Autodesk Construction Cloud, set `AUTODESK_CLIENT_ID` and `AUTODESK_CLIENT_SECRET` in **Settings → Secrets**, then connect `autodesk_acc` in **Settings → Connections → Integrations** and fill in each project's Autodesk project ID.

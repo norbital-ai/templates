@@ -31,7 +31,7 @@ A new workspace starts with its two teams and nothing to book. An operator:
 2. Adds providers in **Configuration → Providers**: skills, working days and hours, base location, and the user account that
    opens **My Day**.
 3. Reviews **Configuration → Scheduling rules**.
-4. Connects accounts in **Settings → Integrations → Connections**:
+4. Connects accounts in **Settings → Connections**:
 
 | Connection    | Without it                                                            |
 | ------------- | --------------------------------------------------------------------- |

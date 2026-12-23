@@ -62,7 +62,7 @@ On **Sites**, select one or more rows and choose **Site handover**, or use the s
 
 ## 7. Connect the WhatsApp assistant
 
-1. Open **Settings → Integrations → Envoys** and choose **New envoy**.
+1. Open **Settings → Connections → Envoys** and choose **New envoy**.
 2. Choose WhatsApp, set **Audience** to private and **Policies** to `field_ops_whatsapp`, and paste the instructions below.
 3. Pair it: scan the QR code from **Linked devices** on the phone, or enter the pairing code.
 4. Under **Channels & scope**, choose which direct messages and groups it listens to.

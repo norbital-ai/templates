@@ -5,7 +5,7 @@
 	let { label, run, children }: { label: string; run: string | null; children: Snippet } = $props();
 </script>
 
-<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+<span class="inline-flex size-8 shrink-0 pointer-coarse:size-9" aria-live="polite">
 	{#if run}
 		<Popover.Root>
 			<Popover.Trigger

@@ -218,7 +218,7 @@ export default messages({
 	'component.subscribers.description':
 		'Each morning, once the report is filed, the envoy sends it with its PDF to every subscriber on WhatsApp, Telegram, Slack or Discord. Readers can also subscribe themselves from Reports.',
 	'component.subscribers.no_envoy':
-		'No envoy is deployed: subscribers get the report in their inbox only. Deploy one on a chat account under Settings → Integrations → Envoys.',
+		'No envoy is deployed: subscribers get the report in their inbox only. Deploy one on a chat account under Settings → Connections → Envoys.',
 	'component.subscribers.sent_through': 'Sent through {accounts}.',
 	'component.subscribers.delivery_channel': 'Delivery channel',
 	'component.subscribers.channel_auto': 'Auto (when 1 channel is connected)',
@@ -226,9 +226,9 @@ export default messages({
 	'component.subscribers.not_connected': 'Not connected',
 	'component.subscribers.auto_single': 'Automatically sending through {channel}.',
 	'component.subscribers.selected_unpaired':
-		'{channel} is not connected yet — pair it in Settings → Integrations → Envoys. Reports go to inboxes only until connected.',
+		'{channel} is not connected yet — pair it in Settings → Connections → Envoys. Reports go to inboxes only until connected.',
 	'component.subscribers.unpaired_envoy':
-		'Your envoy channel is not connected yet — pair it in Settings → Integrations → Envoys. Subscribers get the report in their inbox only until paired.',
+		'Your envoy channel is not connected yet — pair it in Settings → Connections → Envoys. Subscribers get the report in their inbox only until paired.',
 	'component.subscribers.multiple_envoys':
 		'{count} connected envoy channels found — choose one so subscribers receive the daily report outside the app.',
 	'component.warnings.title': 'Report warnings ({count})',

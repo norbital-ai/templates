@@ -633,7 +633,7 @@ export default messages({
 		'{label} 已自 {due_on} 起逾期。\n\n已逾期 {days} 天或以上，已抄送发起人。\n\n处理完成后请在“任务”中标记为已完成。',
 	'notify.meeting_document.no_connection': 'Google 文档未更新：{subject}',
 	'notify.meeting_document.no_connection_help':
-		'会议纪要已就绪，但 Norbius 没有可自行使用的 Google 文档连接，所以关联的文档没有改动。\n\n管理员可在“设置 → 集成 → 连接 → MCP 服务器”中添加：使用工作区账号，允许 hq_automation 策略使用，并将其读取和更新工具设为“允许”。然后在该会议中点击“刷新纪要”。此提示只发送一次。',
+		'会议纪要已就绪，但 Norbius 没有可自行使用的 Google 文档连接，所以关联的文档没有改动。\n\n管理员可在“设置 → 连接 → MCP 服务器”中添加：使用工作区账号，允许 hq_automation 策略使用，并将其读取和更新工具设为“允许”。然后在该会议中点击“刷新纪要”。此提示只发送一次。',
 
 	// 模型、自动化、集成与连接说明
 	'models.apollo_contacts.description': '从 Apollo 同步的已保存联系人，作为 Apollo 线索来源。',

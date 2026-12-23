@@ -78,7 +78,7 @@
 {#snippet read()}
 	<Scroll name={title} size="fill">
 		<Stack gap="md">
-			<Inline gap="sm" align="center" class="h-8 pointer-coarse:h-11" role="status">
+			<Inline gap="sm" align="center" class="h-8 pointer-coarse:h-9" role="status">
 				{#if reading === 'uploaded'}
 					<Spinner class="size-3.5 shrink-0" />
 					<span class="truncate text-sm">{t('app.reading.started')}</span>

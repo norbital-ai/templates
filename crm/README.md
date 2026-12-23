@@ -53,7 +53,7 @@ Link a Google Doc to a company or a job and open it in the **Document** tab. It 
 - **Sales** manages leads, clients, contacts, jobs, meetings, tasks, products, sequences and outreach cohorts, links Google Docs, and makes a lead a client. They cannot reopen a lost company or turn a client back into a lead.
 - **Administrators** connect shared workspace channels, Apollo and Norbius's Google Docs tools, reopen lost companies and correct a company made a client by mistake.
 
-Each person connects their own WhatsApp, email and Google Calendar under **My connections**. Their calendar entries stay visible only to them. Personal accounts only bring messages in: replies go out from the shared accounts an administrator connects under **Settings → Integrations → Connections**.
+Each person connects their own WhatsApp, email and Google Calendar under **My connections**. Their calendar entries stay visible only to them. Personal accounts only bring messages in: replies go out from the shared accounts an administrator connects under **Settings → Connections**.
 
 ## Good to know
 

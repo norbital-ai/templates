@@ -46,7 +46,7 @@ Drivers send a photo or a message by WhatsApp or email: a signed delivery order,
 
 ## Good to know
 
-- **You bring the GPS.** Connect a Traccar server or another gateway under **Settings → Integrations → Connections**, or import positions from a sheet. The trackers and their data plans are yours.
+- **You bring the GPS.** Connect a Traccar server or another gateway under **Settings → Connections → Integrations**, or import positions from a sheet. The trackers and their data plans are yours.
 - **Google Routes is optional.** Without it, travel times are estimated from distance. With it, routes and arrival times follow traffic.
 - **Positions are kept as a trail.** Each vehicle keeps its latest position, and each route a simplified track. Raw pings are not stored.
 - **It is not a driver app or an accounts system.** Drivers use WhatsApp, email and their own navigation. Invoicing, payroll and fuel-card billing stay elsewhere.

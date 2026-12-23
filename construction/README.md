@@ -47,7 +47,7 @@ Plan the work as a breakdown of tasks and view it as a timeline, table or board.
 - **Commercial & QS** runs contracts, variations, orders, invoices, claims, costs, rates and estimates. They cannot change the programme or the models.
 - **Client & Consultant** can view projects but change nothing.
 
-Each person in the first three teams connects their own WhatsApp and email under **My connections**. An administrator connects the company's shared accounts under **Settings → Integrations → Connections**.
+Each person in the first three teams connects their own WhatsApp and email under **My connections**. An administrator connects the company's shared accounts under **Settings → Connections → Channels**.
 
 ## Good to know
 

@@ -27,6 +27,6 @@ After a schema change, commit the new SQL under `migrations/` with `snapshot.jso
 A new workspace starts with its three teams and nothing else.
 
 1. Add vehicles, each with its **Transponder ID**, and drivers under **Configuration**.
-2. Connect `gps_transponder` in **Settings → Integrations → Connections**: the gateway's address, the path positions are read from (Traccar's `/api/positions` by default), its API key, and the secret that signs its webhooks. Or import positions on **Vehicles**.
+2. Connect `gps_transponder` in **Settings → Connections → Integrations**: the gateway's address, the path positions are read from (Traccar's `/api/positions` by default), its API key, and the secret that signs its webhooks. Or import positions on **Vehicles**.
 3. Add a **depot** geofence: a vehicle with no position yet starts its route there.
 4. Optionally connect Google Routes, WhatsApp and email.

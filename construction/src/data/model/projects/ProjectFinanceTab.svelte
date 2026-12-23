@@ -525,7 +525,7 @@
 {/snippet}
 
 {#snippet varianceAlert()}<span
-		class="inline-flex size-8 shrink-0 pointer-coarse:size-11"
+		class="inline-flex size-8 shrink-0 pointer-coarse:size-9"
 		aria-live="polite"
 	>
 		{#if varianceCount > 0}

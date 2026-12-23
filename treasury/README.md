@@ -66,7 +66,7 @@ The workspace reads bank advices, purchase orders and hedge documents, checks th
 - **Reading documents:** Bank advices, purchase orders, financing attachments, hedge documents and banker proposals are read when uploaded. For orders and requests, reading fills only empty fields. Bank account numbers are never kept.
 - **Bank advices:** An advice that matches one open line is submitted with its charges for Treasury's approval. Any other waits for a person.
 - **Morning notice:** At 08:00 Treasury is told how many records need attention.
-- **Official exchange rates:** With a Monetary Authority of Singapore API key, rates arrive every eight hours and fill any weekday missing from the last 16 days. Connect it in **Settings → Integrations → Connections**.
+- **Official exchange rates:** With a Monetary Authority of Singapore API key, rates arrive every eight hours and fill any weekday missing from the last 16 days. Connect it in **Settings → Connections → Integrations**.
 - **Import and export:** Purchase orders move in and out as CSV or XLSX; month-ends export in both.
 
 ## Scope & Boundaries

@@ -119,7 +119,7 @@
 			<p class="min-w-0 text-tiny text-muted-foreground">
 				{t('component.suspicion_logs_description')}
 			</p>
-			<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+			<span class="inline-flex size-8 shrink-0 pointer-coarse:size-9" aria-live="polite">
 				{#if reviewRun !== null}
 					<Popover.Root>
 						<Popover.Trigger

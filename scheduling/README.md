@@ -71,7 +71,7 @@ Stands alone or sits inside your website.
 - **Arrivals:** A late estimate, or a position older than 15 minutes, alerts operations.
 - **Notices:** Customers hear about confirmations, changes and cancellations on WhatsApp and email, with delivery recorded.
 
-Connect accounts in **Settings → Integrations → Connections**: **WhatsApp**, **Email** and, optionally, **Google Routes** for real driving times. Without Google Routes, distances are estimated.
+Connect accounts in **Settings → Connections**: **WhatsApp**, **Email** and, optionally, **Google Routes** for real driving times. Without Google Routes, distances are estimated.
 
 ## Scope & Boundaries
 

@@ -30,7 +30,7 @@ A new workspace starts with its four teams and no banks. An operator:
 
 1. Puts each user in a team: Treasury, Finance, Purchasing or View.
 2. Adds banks, facilities, sub-limits and fee rules, and business partners in **Configuration**.
-3. Connects the official exchange rates in **Settings → Integrations → Connections** with a Monetary Authority of Singapore
+3. Connects the official exchange rates in **Settings → Connections → Integrations** with a Monetary Authority of Singapore
    API key, or types rates in under **Configuration → Exchange rates**.
 
 ## Seeds and migrations

@@ -1714,7 +1714,7 @@
 								{/if}
 							</Button>
 						{/if}
-						<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+						<span class="inline-flex size-8 shrink-0 pointer-coarse:size-9" aria-live="polite">
 							{#if isRunning || runError || bimTasksQuery.error || takeoffError}
 								{@const status = isRunning
 									? (bimStreamNotice ?? t('bim_workflow.step1_running_title'))

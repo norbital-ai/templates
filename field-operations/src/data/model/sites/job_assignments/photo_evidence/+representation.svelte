@@ -170,7 +170,7 @@
 															gap="xs"
 															align="center"
 															role="status"
-															class="h-8 pointer-coarse:h-11"
+															class="h-8 pointer-coarse:h-9"
 														>
 															<Badge variant={inspectionVariant(inspection)}>
 																{enum_text(inspection, {

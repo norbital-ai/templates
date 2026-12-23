@@ -202,7 +202,7 @@ export default messages({
 	'component.subscribers.description':
 		'每天早上，报告提交后，渠道助手会通过每位订阅者自己的 WhatsApp、Telegram、Slack 或 Discord，将报告连同 PDF 发送给他们。读者也可在报告页面自行订阅。',
 	'component.subscribers.no_envoy':
-		'未部署渠道助手：订阅者只能在收件箱中收到报告。请在设置 → 集成 → 渠道助手中，在聊天账号上部署一个。',
+		'未部署渠道助手：订阅者只能在收件箱中收到报告。请在设置 → 连接 → 渠道助手中，在聊天账号上部署一个。',
 	'component.subscribers.sent_through': '通过 {accounts} 发送。',
 	'component.subscribers.delivery_channel': '发送渠道',
 	'component.subscribers.channel_auto': '自动（仅 1 个已连接渠道时）',
@@ -210,9 +210,9 @@ export default messages({
 	'component.subscribers.not_connected': '未连接',
 	'component.subscribers.auto_single': '自动通过 {channel} 发送。',
 	'component.subscribers.selected_unpaired':
-		'{channel} 尚未连接，请在设置 → 集成 → 渠道助手中完成配对。连接前报告仅发送至收件箱。',
+		'{channel} 尚未连接，请在设置 → 连接 → 渠道助手中完成配对。连接前报告仅发送至收件箱。',
 	'component.subscribers.unpaired_envoy':
-		'您的渠道助手尚未连接，请在设置 → 集成 → 渠道助手中完成配对。配对前订阅者仅在收件箱中收到报告。',
+		'您的渠道助手尚未连接，请在设置 → 连接 → 渠道助手中完成配对。配对前订阅者仅在收件箱中收到报告。',
 	'component.subscribers.multiple_envoys':
 		'检测到 {count} 个已连接的渠道助手，请选择一个，以便订阅者在应用外收到每日报告。',
 	'component.warnings.title': '报告告警（{count}）',

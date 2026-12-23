@@ -170,7 +170,7 @@
 			</Button>
 		{/if}
 		{#if mayManage}
-			<span class="inline-flex size-8 shrink-0 pointer-coarse:size-11" aria-live="polite">
+			<span class="inline-flex size-8 shrink-0 pointer-coarse:size-9" aria-live="polite">
 				{#if run !== null}
 					<Popover.Root bind:open={showRun}>
 						<Popover.Trigger

@@ -611,7 +611,7 @@ export default messages({
 		'{label} is overdue since {due_on}.\n\nIt is {days} or more days overdue, so whoever raised it is copied.\n\nMark it done in Follow-ups when it is handled.',
 	'notify.meeting_document.no_connection': 'Google Doc not updated: {subject}',
 	'notify.meeting_document.no_connection_help':
-		'The meeting’s notes are ready, but Norbius has no Google Docs connection it can use by itself, so the linked document was not changed.\n\nAn administrator can add one under Settings → Integrations → Connections → MCP servers: on the workspace’s account, with the hq_automation policy allowed to use it, and its read and update tools set to Allow. Then choose Refresh minutes on the meeting. You are told this once.',
+		'The meeting’s notes are ready, but Norbius has no Google Docs connection it can use by itself, so the linked document was not changed.\n\nAn administrator can add one under Settings → Connections → MCP servers: on the workspace’s account, with the hq_automation policy allowed to use it, and its read and update tools set to Allow. Then choose Refresh minutes on the meeting. You are told this once.',
 
 	// Model, automation, integration, and connection descriptions
 	'models.apollo_contacts.description':
