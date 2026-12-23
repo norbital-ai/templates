@@ -74,7 +74,9 @@
 						? 'cover.impact.passed'
 						: impact.saved
 							? 'cover.empty'
-							: 'cover.impact.empty'
+							: impact.buys
+								? 'cover.impact.covers_none'
+								: 'cover.impact.empty'
 			)}
 		/>
 	{/snippet}

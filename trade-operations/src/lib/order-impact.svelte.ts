@@ -121,6 +121,10 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 		get saved() {
 			return order !== null && order.order !== null && order.written === null;
 		},
+		/** A purchase whose form names goods: with nothing to list, no delivery is waiting for them. */
+		get buys() {
+			return order?.direction === 'purchasing' && (order.written?.lines.length ?? 0) > 0;
+		},
 		/** Why deliveries of its own are not counted: dated before today, or with no date. */
 		get uncounted(): ReadonlySet<Uncounted['why']> {
 			return found?.uncounted ?? new Set();

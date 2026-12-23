@@ -1484,6 +1484,8 @@ export default messages({
 	'cover.impact.live_purchase':
 		'将大家现在看到的每日库存预测，与本采购订单进入金蝶后的预测相比较，列出它补足的交货和因它而缺货的交货。\n\n随您的编辑以及订单、预留或金蝶库存的变化实时更新。',
 	'cover.impact.covers': '它补足的交货：{count}',
+	'cover.impact.covers_none':
+		'没有交货在等这批货：这张采购订单不补足任何交货，也不会让任何交货缺货。',
 	'cover.impact.nobody': '其他交货没有新的缺货',
 	'cover.impact.makes_short': '其他交货的新缺货：{count}',
 	'cover.dialog.amount': '数量（最多 {most} {unit}）',

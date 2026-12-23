@@ -1577,6 +1577,8 @@ export default messages({
 	'cover.impact.live_purchase':
 		'Compares the daily stock projection everybody sees now with the one this purchase would leave once it is in Kingdee, and lists the deliveries it covers and those it leaves short.\n\nUpdates live as you edit, and as orders, reservations, or Kingdee stock change.',
 	'cover.impact.covers': 'Deliveries it covers: {count}',
+	'cover.impact.covers_none':
+		'No delivery is waiting for these goods: this purchase covers none and leaves none short.',
 	'cover.impact.nobody': 'No new shortage for other deliveries',
 	'cover.impact.makes_short': 'New shortages for other deliveries: {count}',
 	'cover.dialog.amount': 'Quantity (at most {most} {unit})',
