@@ -3,10 +3,10 @@
 	"key": "norbital-hq",
 	"name": "CRM",
 	"industry": "Professional Services",
-	"description": "Company CRM: one company table from lead to client (CSV and Apollo import with domain and email dedupe, cited web research, System 1-picked outreach, follow-ups DM'd to the salesperson on their cadence); one Activities timeline of PIC messages from WhatsApp, email, Telegram, Slack and Discord filtered by System 1, with images and voice notes read into each job's requirements and decisions; a configurable template catalogue of documents, outreach emails and research prompts rendered to PDF; meeting recording with transcription and minutes; two-way Google Calendar.",
+	"description": "Company CRM: one company table from lead to client (CSV and Apollo import with domain and email dedupe, cited web research, System 1-picked outreach, follow-ups DM'd to the salesperson on their cadence); one Activities timeline of PIC messages from WhatsApp, email, Telegram, Slack and Discord filtered by System 1, with images and voice notes read into each job's requirements and decisions; the Google Doc of a company or job linked and edited in place; meeting recording with transcription and minutes, which Norbius adds to that document; two-way Google Calendar.",
 	"visibility": "public",
 	"counts": {
-		"models": 23,
+		"models": 20,
 		"apps": 2,
 		"automations": 18
 	},
@@ -22,6 +22,6 @@
 	"tags": ["CRM", "Leads", "Activities", "Documents", "Personal connections"],
 	"name_zh": "客户关系管理",
 	"industry_zh": "专业服务",
-	"description_zh": "企业客户关系管理：以统一的公司表贯通从线索到客户的全流程（支持 CSV 与 Apollo 导入并按域名和邮箱去重、带出处的网络调研、系统 1 筛选的外联与按销售节奏私信推送的跟进提醒）；将来自 WhatsApp、邮件、Telegram、Slack 与 Discord 的联系人消息经系统 1 过滤后汇入同一活动时间线，并将图片和语音自动提炼为项目需求与决议；内置可配置的协议文档、外联邮件与调研提示词模板目录并支持生成 PDF；支持会议录音转写与纪要整理，以及与 Google 日历双向同步。",
+	"description_zh": "企业客户关系管理：以统一的公司表贯通从线索到客户的全流程（支持 CSV 与 Apollo 导入并按域名和邮箱去重、带出处的网络调研、系统 1 筛选的外联与按销售节奏私信推送的跟进提醒）；将来自 WhatsApp、邮件、Telegram、Slack 与 Discord 的联系人消息经系统 1 过滤后汇入同一活动时间线，并将图片和语音自动提炼为项目需求与决议；公司与项目可关联 Google 文档并在工作区内直接编辑；支持会议录音转写与纪要整理，并由 Norbius 写入该文档；以及与 Google 日历双向同步。",
 	"tags_zh": ["客户关系管理", "销售线索", "活动", "文档", "个人连接"]
 }

@@ -2,7 +2,7 @@
 	/**
 	 * A company — a lead in the pipeline or a converted client: its general view (customer details, contacts,
 	 * uploaded files, cited Markdown research & formatted use cases, profile, and notes), plus its Jobs,
-	 * Activities, Documents (rendered & signed agreements), Potential projects, and Tasks tabs.
+	 * Activities, Document (its Google Doc), Potential projects, and Tasks tabs.
 	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -21,7 +21,7 @@
 	} from '@norbital-ai/ui';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import ActivityTimeline from '../../../lib/ActivityTimeline.svelte';
-	import DocumentTab from '../../../lib/DocumentTab.svelte';
+	import GoogleDoc from '../../../lib/GoogleDoc.svelte';
 	import ResearchView from '../../../lib/ResearchView.svelte';
 
 	let { view, ctx }: { view: RecordView<'companies'>; ctx: PageContext } = $props();
@@ -38,7 +38,8 @@
 		'website',
 		'domain',
 		'region',
-		'follow_up_days'
+		'follow_up_days',
+		'google_doc'
 	] as const;
 	const fields = [
 		...customerFields,
@@ -199,8 +200,8 @@
 	{#if record}{#key record.id}<ActivityTimeline {ctx} company={record.id} />{/key}{/if}
 {/snippet}
 
-{#snippet documents()}
-	{#if record}{#key record.id}<DocumentTab {ctx} company={record.id} />{/key}{/if}
+{#snippet document()}
+	{#if record}<GoogleDoc {ctx} link={record.google_doc} name={record.name} />{/if}
 {/snippet}
 
 {#snippet potentialProjects()}
@@ -286,10 +287,11 @@
 				body: activities
 			},
 			{
-				name: 'documents',
-				title: t('customer.documents'),
-				icon: 'lucide:file-signature',
-				body: documents
+				name: 'google_doc',
+				title: t('google_doc.title'),
+				icon: 'lucide:file-pen-line',
+				body: document,
+				keep_alive: true
 			},
 			{
 				name: 'potential_projects',

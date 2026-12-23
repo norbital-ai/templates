@@ -2,7 +2,7 @@ import { model } from '@norbital-ai/fuselage';
 import { projectCustomerRows } from '../../../../../lib/customer.js';
 import { deriveFrom } from '../../../../../lib/derive.js';
 
-/** Files filed against a project: a brief or supporting material. Signed NDAs, MSAs and SOWs are `signed_documents`. */
+/** Files filed against a project: a brief or supporting material. The job's own document is its `google_doc`. */
 export default model('project_documents', {
 	description: 'models.project_documents.description',
 	icon: 'lucide:file-text',

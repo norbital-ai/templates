@@ -5,8 +5,9 @@ import { salesStarter } from '../lib/customer.js';
 
 /**
  * Meeting notes from the transcript(s) of all recordings on a meeting (with each speaker under the name
- * a person gave it): a summary and decisions go on the meeting, and each action item becomes a follow-up.
- * Triggered automatically after recording transcription completes, or re-run manually after naming speakers.
+ * a person gave it): a summary, decisions and requirements go on the meeting, and each action item becomes a follow-up.
+ * Triggered automatically after recording transcription completes, or re-run manually after naming speakers. The minutes
+ * then go into the job's or company's Google Doc (`write_meeting_document`).
  */
 export default automation({
 	description: 'automations.meeting_notes.description',
@@ -61,12 +62,13 @@ export default automation({
 			mode: 'single',
 			system:
 				'You take minutes for the team from a meeting transcript. Report only what was said. Never invent owners, dates or commitments.',
-			prompt: `Meeting "${row.subject}" on ${row.occurred_at}. From the transcript below write: a short summary (Markdown, a few bullets), the decisions made, and the action items (each a short imperative title, the person named as responsible if one was, and in how many days it is due if a deadline was said).\n\n${combinedTranscript}`,
+			prompt: `Meeting "${row.subject}" on ${row.occurred_at}. From the transcript below write: a short summary (Markdown, a few bullets), the decisions made, the requirements the client stated, and the action items (each a short imperative title, the person named as responsible if one was, and in how many days it is due if a deadline was said).\n\n${combinedTranscript}`,
 			output: {
 				kind: 'object',
 				fields: {
 					summary: { kind: 'text' },
 					decisions: { kind: 'text', many: true },
+					requirements: { kind: 'text', many: true },
 					actions: {
 						kind: 'object',
 						many: true,
@@ -84,6 +86,9 @@ export default automation({
 			notes.summary,
 			...(notes.decisions.length > 0
 				? ['## Decisions', notes.decisions.map((d) => `- ${d}`).join('\n')]
+				: []),
+			...(notes.requirements.length > 0
+				? ['## Requirements', notes.requirements.map((r) => `- ${r}`).join('\n')]
 				: []),
 			...(notes.actions.length > 0
 				? [
@@ -123,5 +128,10 @@ export default automation({
 						}))
 					})
 		});
+		yield* ctx.schedule(
+			'write_meeting_document',
+			{ activity: meeting },
+			{ key: `meeting-document:${meeting}` }
+		);
 	}
 });

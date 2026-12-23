@@ -3,7 +3,6 @@
  * customer's profile. Every list item records whether a person wrote it (`manual`) or the extraction did (`generated`), and the
  * activity or document IDs it cites. A person's edit marks the item manual; extraction replaces only generated items.
  */
-import type { ValueOf } from '@norbital-ai/fuselage';
 
 const text = { kind: 'text' } as const;
 const lines = { kind: 'text', many: true } as const;
@@ -79,10 +78,6 @@ export const PROFILE_ANSWER = {
 		preferences: answered(ITEM_FIELDS.preferences)
 	}
 } as const;
-
-export type SowContent = { readonly overview?: string | null } & {
-	readonly [S in keyof typeof SOW_FIELDS]?: ValueOf<(typeof SOW_FIELDS)[S]>;
-};
 
 type Item = {
 	readonly origin?: 'generated' | 'manual' | null;

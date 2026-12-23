@@ -3,18 +3,16 @@ import { policy } from '@norbital-ai/fuselage';
 /**
  * What the workspace's own background work holds, by nobody's team: importing, enriching and researching leads (with the
  * host's web search) and proposing their potential projects, launching and syncing outreach cohorts through Apollo,
- * sending documents and outreach, reminding follow-up owners, filing new conversations under their
- * contacts, and transcribing meetings.
+ * sending messages, reminding follow-up owners, filing new conversations under their contacts, transcribing meetings,
+ * and writing each meeting into its Google Doc.
  */
 export default policy({
 	description:
-		'Background work: import and research leads, launch and sync outreach cohorts, send documents, remind follow-up owners, file new client conversations, and transcribe meetings.',
+		'Background work: import and research leads, launch and sync outreach cohorts, send messages, remind follow-up owners, file new client conversations, transcribe meetings, and write them into their Google Docs.',
 	grants: {
 		companies: { read: true, create: {}, update: {} },
 		project_documents: { read: { history: true } },
 		contacts: { outputs: { crm: {} }, create: {}, update: {} },
-		template_documents: { read: true },
-		agreement_settings: { read: true },
 		offering_settings: { read: true },
 		products: { read: true },
 		projects: { read: true, update: {} },

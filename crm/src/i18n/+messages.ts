@@ -66,7 +66,6 @@ export default messages({
 		'Researched on the web with sources when the lead arrives; the PIC’s angle is on their contact. Re-research to refresh it.',
 	'lead.research_again': 'Re-research',
 	'leads.import': 'Import leads',
-	'customer.documents': 'Documents',
 	'models.companies.fields.progress.in_progress': 'In progress',
 	'models.companies.fields.progress.maintenance': 'Maintenance',
 	'models.projects.fields.capture_rules': 'Communication capture rules',
@@ -86,16 +85,11 @@ export default messages({
 	'timeline.message_failed': 'Message could not be loaded. Open Details to retry.',
 	'timeline.load_failed': 'Older activities could not be loaded. Try again.',
 	'messages.title': 'Messages',
-	'models.template_documents.fields.drafting_instructions': 'Drafting instructions',
-	'models.template_documents.fields.version': 'Version',
-	'automations.template_documents_new_version.label': 'Publish new version',
 	'app.configuration.title': 'Configuration',
 	'app.configuration.description':
-		'Products, document and outreach templates, and your company’s signatory.',
+		'What you sell, how leads are researched, and the sequences cohorts are sent.',
 	'app.configuration.guide_products': 'What you sell, for research to match leads against',
 	'app.configuration.guide_new_product': 'Add a product or service',
-	'app.configuration.guide_templates':
-		'Agreement, email and research templates; open one to preview it',
 	'app.configuration.guide_sequences': 'The emails and calls a cohort is sent',
 	'app.configuration.guide_new_sequence': 'Add a sequence',
 	'models.activities.fields.source_user': 'Synced by',
@@ -129,32 +123,17 @@ export default messages({
 	'models.activities.fields.kind.message': 'Message',
 	'activities.source_details': 'Source details',
 	'app.crm.title': 'CRM',
-	'app.crm.description': 'Leads until they convert, then clients, their jobs and signed documents.',
+	'app.crm.description': 'Leads until they convert, then clients, their jobs and documents.',
 	'app.crm.guide_calendar': 'Your Google Calendar and task dates; choose one to open it',
 	'app.crm.guide_companies':
-		'Every lead and client; open one for its jobs, activities and documents',
+		'Every lead and client; open one for its jobs, activities and document',
 	'app.crm.guide_new_company': 'Add a lead or client',
-	'app.crm.guide_company_actions': 'Research, import or enrol leads, and prepare an agreement',
+	'app.crm.guide_company_actions': 'Research, import or enrol leads',
 	'app.crm.guide_tasks': 'What is due, and to whom',
 	'app.crm.guide_new_task': 'Add a task',
-	'models.template_documents.label': 'Templates',
-	'models.template_documents.singular': 'Template',
-	'models.template_documents.fields.title': 'Title',
-	'models.template_documents.fields.key': 'Template key',
-	'models.template_documents.fields.kind': 'Kind',
-	'models.template_documents.fields.kind.document': 'Document to sign',
-	'models.template_documents.fields.kind.email': 'Outreach email',
-	'models.template_documents.fields.kind.research': 'Research prompt',
-	'models.template_documents.fields.scope': 'Filled from',
-	'models.template_documents.fields.scope.company': 'Company',
-	'models.template_documents.fields.scope.project': 'Job',
-	'models.template_documents.fields.required': 'Required placeholders',
-	'models.template_documents.fields.subject': 'Email subject',
-	'models.template_documents.fields.body': 'Template Markdown',
 	'models.activities.fields.company': 'Customer',
 	'models.issues.fields.company': 'Customer',
 	'models.project_documents.fields.company': 'Customer',
-	'crm.section.templates': 'Templates',
 	'crm.section.contacts': 'Contacts',
 	'crm.section.activities': 'Activities',
 	'crm.section.documents': 'Files',
@@ -176,6 +155,7 @@ export default messages({
 	'meetings.action_items': 'Action items',
 	'automations.send_message.label': 'Message',
 	'automations.meeting_notes.label': 'Meeting notes',
+	'automations.write_meeting_document.label': 'Meeting document',
 	'automations.transcribe_meeting.label': 'Transcription',
 	'automations.remind_follow_ups.label': 'Follow-up reminders',
 	'automations.import_leads.label': 'Import leads',
@@ -301,6 +281,7 @@ export default messages({
 	'voice.remove': 'Remove voice profile',
 	'models.projects.fields.lead_contact_id': 'PIC',
 	'models.projects.fields.signatory': 'SOW signer',
+	'models.projects.fields.google_doc': 'Google Doc',
 	'models.projects.fields.overview': 'Project overview',
 	'models.projects.fields.definitions': 'Definitions',
 	'models.projects.fields.implementation_scope': 'Requirements (implementation scope)',
@@ -314,11 +295,17 @@ export default messages({
 	'jobs.outputs_empty': 'File activities or documents to this job to extract its scope of work.',
 	'jobs.generate': 'Re-extract from activities',
 	'jobs.generate_help':
-		'Extracted from the job’s messages, emails, meeting transcripts, notes and files, with sources. Edit the record to correct it: edited items are kept when it re-extracts. The SOW tab renders these values.',
+		'Extracted from the job’s messages, emails, meeting transcripts, notes and files, with sources. Edit the record to correct it: edited items are kept when it re-extracts.',
 	'jobs.sow_content': 'Scope of work',
 	'jobs.origin.manual': 'Edited',
 	'jobs.origin.generated': 'Extracted',
 	'jobs.sources': 'Sources',
+	'google_doc.title': 'Document',
+	'google_doc.open': 'Open in Google Docs',
+	'google_doc.frame': 'Google Doc of {name}',
+	'google_doc.none': 'No document linked',
+	'google_doc.none_hint':
+		'Edit the record and paste the document’s link into the Google Doc field.',
 	'models.companies.fields.industry': 'Business nature',
 	'models.companies.fields.description': 'What they do',
 	'models.companies.fields.preferences': 'Preferences',
@@ -328,39 +315,6 @@ export default messages({
 	'customer.profile': 'Profile',
 	'customer.profile_hint':
 		'Extracted from the customer’s activities and documents. Your edits are kept when it re-extracts.',
-	'models.agreement_settings.label': 'Agreement signatory',
-	'models.agreement_settings.singular': 'Agreement signatory',
-	'models.agreement_settings.fields.provider_company': 'Company legal name',
-	'models.agreement_settings.fields.provider_uen': 'Company UEN',
-	'models.agreement_settings.fields.provider_address': 'Company registered address',
-	'models.agreement_settings.fields.provider_signatory_name': 'Company signatory',
-	'models.agreement_settings.fields.provider_signatory_title': 'Title',
-	'models.agreement_settings.fields.provider_signature': 'Signature image',
-	'configuration.signatory': 'Company signatory',
-	'models.signed_documents.label': 'Signed documents',
-	'models.signed_documents.singular': 'Signed document',
-	'models.signed_documents.fields.title': 'Document',
-	'models.signed_documents.fields.company': 'Customer',
-	'models.signed_documents.fields.project': 'Job',
-	'models.signed_documents.fields.signed_on': 'Signed on',
-	'models.signed_documents.fields.signed_by': 'Signed by',
-	'models.signed_documents.fields.signed_copy': 'Signed copy',
-	'models.signed_documents.fields.terms': 'Signed terms',
-	'models.signed_documents.fields.template_version': 'Template version',
-	'documents.upload': 'Upload signed copy',
-	'documents.upload_title': 'Upload signed {name}',
-	'documents.send': 'Send to {name}',
-	'documents.none': 'No document templates yet. Add one under Configuration → Templates.',
-	'documents.missing': 'Missing before it can be sent: {names}',
-	'documents.no_signer': 'Mark a PIC with an email address as the signatory to send it.',
-	'documents.preview_loading': 'Rendering preview…',
-	'documents.preview_failed': 'The preview could not be rendered. Reopen the record to retry.',
-	'documents.signed_on': 'Signed on',
-	'documents.signed_by': 'by {name}',
-	'documents.view_copy': 'View signed copy',
-	'documents.view_terms': 'View signed terms',
-	'documents.view_current': 'View current details',
-	'documents.drifted': 'Details changed since signing — upload a new signed copy if re-signed.',
 	'meetings.record': 'Record meeting',
 	'meetings.recorded_subject': 'Meeting {at}',
 	'meetings.auto_transcribe':
@@ -389,14 +343,10 @@ export default messages({
 	'jobs.column.decision': 'Decision',
 	'jobs.column.decided_on': 'Decided on',
 	'calendar.time_zones': 'Time zones',
-	'errors.document_not_job': 'This document is signed for the company, not a job.',
-	'errors.document_needs_job': 'This document is signed for a job.',
-	'errors.template_not_document': 'Choose a document template to sign.',
-	'errors.template_missing': 'This template no longer exists.',
-	'errors.template_required_unused': 'A required placeholder must appear in the subject or body.',
-	'errors.template_values_missing': 'Fill these before sending: {names}',
 	'errors.company_exists': 'This company is already on file.',
 	'errors.company_on_file': 'This company is already on file as {name}.',
+	'errors.google_doc_link':
+		'Paste the link of a Google Docs document. It starts with https://docs.google.com/document/d/.',
 	'errors.leads_unreadable': 'The file could not be read as a spreadsheet or CSV.',
 	'errors.calendar_changed':
 		'Google Calendar changed this meeting before your edit reached it, so HQ keeps Google’s version. Make your change again to apply it.',
@@ -419,13 +369,11 @@ export default messages({
 	'errors.invalid_import_start': 'The connection has an invalid import start.',
 	'errors.job_customer_fixed':
 		'A job stays with its customer to preserve its SOW and activity history.',
-	'errors.job_not_customer': 'The job must belong to the customer.',
 	'errors.mailbox_missing': 'Connect the workspace mailbox to write to contacts.',
 	'errors.meeting_missing': 'The meeting no longer exists.',
 	'errors.meeting_no_transcript': 'The meeting has no transcript yet.',
 	'errors.meeting_unavailable': 'The meeting is unavailable.',
 	'errors.message_empty': 'Write the message first.',
-	'errors.one_signed_copy': 'Upload one signed copy at a time.',
 	'errors.one_speaker': 'Choose one speaker.',
 	'errors.personal_no_reply':
 		'Personal connections synchronize messages; they do not send replies.',
@@ -436,11 +384,9 @@ export default messages({
 	'errors.signatory_needs_customer': 'Only a contact of a customer can sign for it.',
 	'errors.signatory_taken':
 		'This customer already has a signatory. Clear it on that contact first.',
-	'errors.signer_not_customer': 'The signer must be a contact of the customer.',
 	'errors.signer_not_job_customer': 'The signer must be a contact of the job’s customer.',
 	'errors.source_outside_import':
 		'This source message is outside the connection’s import selection.',
-	'errors.template_needs_text': 'A template needs text.',
 	'errors.voice_assign_first': 'Assign this speaker to the contact before saving their voice.',
 	'errors.voice_confirm': 'This voice needs a person to confirm the speaker.',
 	'errors.voice_consent': 'Confirm the contact’s consent before saving their voiceprint.',
@@ -459,6 +405,7 @@ export default messages({
 	'models.outreach_settings.singular': 'Outreach settings',
 	'models.outreach_settings.fields.projects_prompt': 'Potential-project prompt',
 	'models.outreach_settings.fields.prompt_version': 'Prompt version',
+	'models.outreach_settings.fields.email_guidance': 'First email guidance',
 	'models.outreach_settings.fields.sender_name': 'Sender name',
 	'models.outreach_settings.fields.apollo_projects_variable':
 		'Apollo placeholder for potential projects',
@@ -549,8 +496,7 @@ export default messages({
 		'There are more records than this dashboard can display. Open Tasks or the source calendar to see them all.',
 	'dashboard.error': 'Your work could not be loaded',
 	'companies.title': 'Leads & clients',
-	'companies.description':
-		'One company record throughout the relationship. A signed work commitment makes it a client.',
+	'companies.description': 'One company record throughout the relationship, from lead to client.',
 	'tasks.title': 'Tasks',
 	'tasks.description': 'Follow-ups, meeting action items, and messages waiting to be filed.',
 	'tasks.context': 'Related records',
@@ -575,15 +521,10 @@ export default messages({
 	'models.tasks.fields.status.open': 'Open',
 	'models.tasks.fields.status.done': 'Done',
 	'models.tasks.fields.status.cancelled': 'Cancelled',
-	'models.template_documents.fields.commitment': 'Creates a work commitment when signed',
-	'templates.preview': 'Document preview',
-	'templates.revise': 'Revise document',
 	'errors.cohort_company': 'Choose a contact belonging to this company.',
 	'errors.task_context': 'The task company, job and contact must belong to the same company.',
-	'errors.client_needs_commitment':
-		'Client status follows a signed work commitment; an NDA alone does not create one.',
-	'templates.description': 'Agreement templates, document versions and drafting instructions.',
 	'models.companies.fields.documents': 'Files',
+	'models.companies.fields.google_doc': 'Google Doc',
 	'models.activities.fields.kind.recording': 'Recording',
 	'activities.choose_type': 'Choose what kind of activity to create.',
 	'activities.change_type': 'Change activity type',
@@ -606,10 +547,6 @@ export default messages({
 	'meetings.discard': 'Discard',
 	'meetings.delete_recording': 'Delete recording',
 	'meetings.delete_recording_confirm': 'Delete this recording and its transcript?',
-	'documents.export_named': 'Export {title}',
-	'documents.view_pdf': 'View PDF',
-	'documents.view_paper': 'View formatted preview',
-	'crm.select_one_company': 'Select one company to export a document.',
 	'crm.sheet_failed': 'This panel could not be loaded. Close it and try again.',
 	'dashboard.none': 'None',
 	'common.copy': 'Copy',
@@ -658,11 +595,8 @@ export default messages({
 	'lead.research_action': 'Research company',
 	'lead.research_sweep': 'Research unresearched',
 	'component.open_source': 'Open source',
-	'component.signatures': 'Signatures',
-	'component.company_signature': 'Company signatory signature',
 
 	// Notifications
-	'notify.document_sent': '{title} sent to {email}',
 	'notify.follow_up.subject.before': 'Due tomorrow: {title}',
 	'notify.follow_up.subject.due': 'Due today: {title}',
 	'notify.follow_up.subject.overdue': 'Overdue: {title}',
@@ -675,12 +609,11 @@ export default messages({
 		'{label} is overdue since {due_on}.\n\nMark it done in Follow-ups when it is handled.',
 	'notify.follow_up.body.escalated':
 		'{label} is overdue since {due_on}.\n\nIt is {days} or more days overdue, so whoever raised it is copied.\n\nMark it done in Follow-ups when it is handled.',
+	'notify.meeting_document.no_connection': 'Google Doc not updated: {subject}',
+	'notify.meeting_document.no_connection_help':
+		'The meeting’s notes are ready, but Norbius has no Google Docs connection it can use by itself, so the linked document was not changed.\n\nAn administrator can add one under Settings → Integrations → Connections → MCP servers: on the workspace’s account, with the hq_automation policy allowed to use it, and its read and update tools set to Allow. Then choose Refresh minutes on the meeting. You are told this once.',
 
 	// Model, automation, integration, and connection descriptions
-	'models.agreement_settings.description':
-		'Your company’s legal details and who signs its documents.',
-	'models.template_documents.description':
-		'Template catalogue: documents to sign, outreach emails and research prompts, filled from company and job values.',
 	'models.apollo_contacts.description':
 		'Apollo saved contacts, synced from Apollo: the source of Apollo leads.',
 	'models.calendar_entries.description':
@@ -701,15 +634,13 @@ export default messages({
 		'A separated speaker in a meeting transcript and the attendee it is.',
 	'models.issues.description': 'An issue raised against a project.',
 	'models.project_documents.description': 'A brief or supporting file linked to a project.',
-	'models.signed_documents.description':
-		'A signed document: the signed copy and the frozen values it was signed on.',
 	'models.message_filing.description':
 		'How far captured messages have been filed; the backlog scan resumes past it.',
 	'models.notes.description': 'A free-form note written in this workspace.',
 	'models.offering_settings.description':
 		'Your company’s offering summary and lead-research qualification focus.',
 	'models.outreach_settings.description':
-		'Cold-outreach settings: the potential-project prompt, the sender and the Apollo field.',
+		'Cold-outreach settings: the potential-project prompt, how the first email is written, the sender and the Apollo field.',
 	'models.products.description':
 		'Products and categories your workspace sells, with qualification and fit criteria.',
 	'models.sequences.description':
@@ -724,7 +655,7 @@ export default messages({
 	'automations.launch_cohort.description':
 		'Launches a cohort: pushes its sequence to Apollo, sets each lead’s potential projects and enrols them.',
 	'automations.meeting_notes.description':
-		'Writes a meeting’s notes, decisions and action items from its transcripts.',
+		'Writes a meeting’s notes, decisions, requirements and action items from its transcripts, then has them written into its Google Doc.',
 	'automations.meeting_speakers_save_voice.description':
 		'Saves a tagged speaker to a consenting contact’s voice profile once per meeting.',
 	'automations.refresh_job_capture_rules.description':
@@ -738,19 +669,19 @@ export default messages({
 	'automations.research_lead.description':
 		'Researches leads and customers (or sweeps unresearched companies in batches), evaluates product fit, and extracts customer profiles.',
 	'automations.send_message.description':
-		'Sends a reply in a client thread, a new email to a contact, or a catalogue document (as PDF) or outreach email.',
+		'Sends a reply in a client thread, or a new email to a contact.',
 	'automations.sync_calendar_activities.description':
 		'Registers client calendar appointments once and updates their schedule without replacing CRM notes or manual filing; an HQ meeting’s edit still on its way to Google is never undone by an older event.',
 	'automations.sync_cohort.description':
 		'Syncs a cohort’s Apollo progress: step reached, replies, bounces and unsubscribes.',
 	'automations.sync_messages.description':
 		'Mirrors members’ WhatsApp and mailbox accounts and the workspace’s WhatsApp, email, Telegram, Slack and Discord accounts into the shared CRM intake table; a voice note is filed as its transcript, images and documents as its attachments.',
-	'automations.template_documents_new_version.description':
-		'Publish a new template version. Existing versions and the copies signed on them remain unchanged.',
 	'automations.transcribe_meeting.description':
 		'Transcribes a meeting recording with speakers separated.',
 	'automations.update_requirements.description':
 		'Extracts a job’s requirements, scope of work, dates and decisions from filed activities and documents.',
+	'automations.write_meeting_document.description':
+		'Has Norbius add a meeting to the Google Doc of its job or company. Without a Google Docs connection it can use, a person is told once; when it cannot write, it leaves a follow-up.',
 	'integrations.apollo.description':
 		'Apollo.io account: saved contacts become leads, leads are enriched, cohorts are sent its sequences.',
 	'integrations.google_calendar.description':

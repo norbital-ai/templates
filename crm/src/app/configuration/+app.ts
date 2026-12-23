@@ -17,17 +17,6 @@ export default app({
 				}
 			}
 		},
-		templates: {
-			title: 'crm.section.templates',
-			icon: 'lucide:files',
-			landmarks: {
-				templates: {
-					label: 'app.configuration.guide_templates',
-					model: 'template_documents',
-					access: 'read'
-				}
-			}
-		},
 		sequences: {
 			title: 'sequences.title',
 			icon: 'lucide:list-ordered',

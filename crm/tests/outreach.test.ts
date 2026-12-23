@@ -11,6 +11,7 @@ import { JobResult, type Caller } from '@norbital-ai/fuselage-cli/test';
 import {
 	apolloSteps,
 	bullets,
+	EMAIL_GUIDANCE,
 	leadValues,
 	planCohortEnrolment,
 	renderSteps
@@ -24,9 +25,17 @@ import {
 	recordOf,
 	runRows,
 	targetOf,
+	webSearch,
 	workspace
 } from './workspace.js';
 
+/** A research answer with nothing but a source. */
+const FINDINGS = {
+	findings: 'Runs a port terminal [1].',
+	use_cases: [],
+	angle: '',
+	sources: [{ url: 'https://harbour.test', title: 'Harbour' }]
+};
 const PROMPT = 'Propose apps for this logistics lead (test prompt v1).';
 const STEPS = [
 	{ day_offset: 3, channel: 'call', body: 'Call {{first_name}} about {{company}}.' },
@@ -215,11 +224,12 @@ it.live('research proposes potential projects through the runtime prompt', () =>
 		const model = answeringModel((prompt) =>
 			prompt.includes('test prompt')
 				? {
+						...FINDINGS,
 						projects: [`Idea one v${version}`, `Idea two v${version}`, `Idea three v${version}`]
 					}
 				: null
 		);
-		const t = yield* workspace({ ports: model.ports });
+		const t = yield* workspace({ ports: model.ports, host: webSearch });
 		const admin = yield* t.as(t.admin);
 		const settings = yield* admin.act({
 			'outreach_settings.create': [{ projects_prompt: PROMPT }]
@@ -269,7 +279,7 @@ it.live('research proposes potential projects through the runtime prompt', () =>
 			]
 		});
 		version = 2;
-		yield* admin.run('research_lead', { company }, JobResult);
+		yield* admin.run('research_lead', { company, force: true }, JobResult);
 		yield* t.run_due();
 		expect(
 			(yield* projects()).map((p) => [p['summary'], p['status'], p['prompt_version']])
@@ -280,6 +290,44 @@ it.live('research proposes potential projects through the runtime prompt', () =>
 			['Idea three v2', 'proposed', 2]
 		]);
 	}).pipe(Effect.scoped)
+);
+
+it.live(
+	'a new lead’s first email follows the workspace’s guidance, or the default before any is saved',
+	() =>
+		Effect.gen(function* () {
+			const model = answeringModel(() => ({
+				...FINDINGS,
+				outreach: { subject: 'An idea for the terminal', body: 'Hi Ana, …' }
+			}));
+			const t = yield* workspace({ ports: model.ports, host: webSearch });
+			const admin = yield* t.as(t.admin);
+			yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
+			yield* t.run_due();
+			expect(model.prompts.at(-1)).toContain(EMAIL_GUIDANCE);
+
+			yield* admin.act({
+				'outreach_settings.create': [
+					{ projects_prompt: PROMPT, email_guidance: 'Three sentences, offer a site visit.' }
+				]
+			});
+			yield* admin.act({ 'companies.create': [{ name: 'Quay' }] });
+			yield* t.run_due();
+			expect(model.prompts.at(-1)).toContain('Three sentences, offer a site visit.');
+			expect(model.prompts.at(-1)).not.toContain(EMAIL_GUIDANCE);
+
+			expect(
+				pageOf(
+					yield* admin.query({
+						tasks: { fields: ['subject', 'detail'], company: { fields: ['name'] } }
+					}),
+					'tasks'
+				).rows.map((task) => [task['subject'], task['detail']])
+			).toEqual([
+				['Send outreach: An idea for the terminal', 'Hi Ana, …'],
+				['Send outreach: An idea for the terminal', 'Hi Ana, …']
+			]);
+		}).pipe(Effect.scoped)
 );
 
 it.live('launching pushes the steps, sets each lead’s projects on Apollo and enrols them', () =>

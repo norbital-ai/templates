@@ -23,4 +23,4 @@ Installing needs access to the `@norbital-ai` packages: see [Working with a temp
 
 After a schema change, commit the new SQL under `migrations/` with `snapshot.json`, `migrations.lock.json` and `physical.json`. `.norbital/` is generated and never committed.
 
-A new workspace starts with the **Sales** team and no other rows: no leads, templates, products or sequences. Private demo rows are loaded by an operator through [`seed/+seeder.ts`](../seed/+seeder.ts). The [operator guide](operator-guide.md#set-up-once) says what to add first.
+A new workspace starts with the **Sales** team and no other rows: no leads, products or sequences. Private demo rows are loaded by an operator through [`seed/+seeder.ts`](../seed/+seeder.ts). The [operator guide](operator-guide.md#set-up-once) says what to add first.

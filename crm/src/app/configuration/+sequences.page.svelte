@@ -44,7 +44,7 @@
 				{ctx}
 				of="outreach_settings"
 				{...outreach === null ? { mode: 'create' as const } : { id: outreach.id }}
-				fields={['projects_prompt', 'sender_name', 'apollo_projects_variable']}
+				fields={['projects_prompt', 'email_guidance', 'sender_name', 'apollo_projects_variable']}
 				on_done={() => (settingsOpen = false)}
 			/>{/key}{/if}
 </Sheet>

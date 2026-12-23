@@ -24,8 +24,6 @@ export default policy({
 		},
 		contacts: { outputs: { default: {}, crm: {} }, create: {}, update: {} },
 		projects: { read: true, create: {}, update: {} },
-		// a signed copy is uploaded, never edited; only an administrator deletes a mistaken one
-		signed_documents: { read: true, create: {} },
 		activities: {
 			read: true,
 			create: {},
@@ -57,16 +55,16 @@ export default policy({
 		meeting_recordings: { crud: true },
 		meeting_speakers: { read: true, create: {}, update: {} },
 		notes: { read: true },
-		template_documents: { read: true, update: { fields: ['drafting_instructions'] } },
-		agreement_settings: { read: true },
 		offering_settings: { read: true, create: {}, update: {} },
 		products: { crud: true },
-		// cold outreach: the prompt and sender, each company's potential projects, sequences and cohorts; a cohort is
+		// cold outreach: the prompt, email guidance and sender, each company's potential projects, sequences and cohorts; a cohort is
 		// launched by `launch_cohort` and finished by a person, and a person records only a member's booked meeting
 		outreach_settings: {
 			read: true,
 			create: {},
-			update: { fields: ['projects_prompt', 'sender_name', 'apollo_projects_variable'] }
+			update: {
+				fields: ['projects_prompt', 'email_guidance', 'sender_name', 'apollo_projects_variable']
+			}
 		},
 		potential_projects: { crud: true },
 		sequences: { crud: true },

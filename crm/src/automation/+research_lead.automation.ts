@@ -7,21 +7,8 @@ import {
 	type Id
 } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
-import {
-	addressee,
-	documentValues,
-	LATEST_VERSIONS,
-	latestWhere,
-	render,
-	valuesRead
-} from '../lib/documents.js';
 import { mergeGenerated, PROFILE_ANSWER } from '../lib/extracted.js';
-import {
-	apolloAccount,
-	PROJECTS_ANSWER,
-	PROJECTS_RULES,
-	type ProjectsEvidence
-} from '../lib/outreach.js';
+import { apolloAccount, EMAIL_GUIDANCE } from '../lib/outreach.js';
 
 const ATTEMPTS = 3;
 const BACKOFF = Duration.minutes(1);
@@ -89,82 +76,73 @@ const processCompany = Effect.fnUntraced(function* (
 	attempt: number,
 	ctx: AutomationCtx
 ) {
-	yield* ctx.progress({ text: 'Reading company and research prompts' });
-	// the company's values and everything else the pass reads, in two reads issued together
-	const [data, outreach] = yield* Effect.all(
-		[
-			ctx.query(valuesRead(companyId, null)),
-			ctx.query({
-				template_documents: {
-					where: { kind: { in: ['research', 'email'] } },
-					aggregate: LATEST_VERSIONS
-				},
-				activities: { where: { company: { eq: companyId } }, aggregate: { count: true } },
-				companies: {
-					where: { id: { eq: companyId } },
-					fields: [
-						'domain',
-						'description',
-						'researched_at',
-						'preferences',
-						'documents',
-						'manual_fields',
-						'profiled_at'
-					],
-					limit: 1
-				},
-				contacts: {
-					output: 'crm',
-					where: { company_id: { eq: companyId } },
-					fields: ['phone']
-				},
-				potential_projects: {
-					where: { company: { eq: companyId } },
-					fields: ['summary', 'rank', 'status', 'revision']
-				},
-				outreach_settings: { fields: ['projects_prompt', 'prompt_version'], limit: 1 },
-				offering_settings: {
-					fields: ['seller_name', 'offering_summary', 'research_focus'],
-					limit: 1
-				},
-				products: {
-					where: { active: { eq: true } },
-					fields: ['name', 'category', 'summary', 'fit_criteria'],
-					order_by: { category: 'asc' },
-					limit: 100
-				}
-			})
-		],
-		{ concurrency: 'unbounded' }
-	);
+	yield* ctx.progress({ text: 'Reading the company' });
+	const data = yield* ctx.query({
+		activities: { where: { company: { eq: companyId } }, aggregate: { count: true } },
+		companies: {
+			where: { id: { eq: companyId } },
+			fields: [
+				'name',
+				'domain',
+				'website',
+				'address',
+				'industry',
+				'description',
+				'stage',
+				'owner',
+				'researched_at'
+			],
+			limit: 1
+		},
+		contacts: {
+			output: 'crm',
+			where: { company_id: { eq: companyId } },
+			fields: [
+				'full_name',
+				'job_title',
+				'email',
+				'phone',
+				'company_signatory',
+				'is_primary',
+				'revision'
+			]
+		},
+		potential_projects: {
+			where: { company: { eq: companyId } },
+			fields: ['summary', 'rank', 'status', 'revision']
+		},
+		outreach_settings: {
+			fields: ['projects_prompt', 'prompt_version', 'email_guidance', 'sender_name'],
+			limit: 1
+		},
+		offering_settings: {
+			fields: ['seller_name', 'offering_summary', 'research_focus'],
+			limit: 1
+		},
+		products: {
+			where: { active: { eq: true } },
+			fields: ['name', 'category', 'summary', 'fit_criteria'],
+			order_by: { category: 'asc' },
+			limit: 100
+		}
+	});
 	const stored = data.companies.rows[0];
-	const extra = outreach.companies.rows[0];
-	if (stored === undefined || extra === undefined) return;
-	const latestVersions = latestWhere(outreach.template_documents.rows);
-	const templates =
-		latestVersions === null
-			? []
-			: (yield* ctx.query({
-					template_documents: {
-						where: latestVersions,
-						fields: ['title', 'key', 'kind', 'version', 'subject', 'body', 'drafting_instructions']
-					}
-				})).template_documents.rows;
-	const known = addressee(data, null);
-	const legal = data.agreement_settings.rows[0];
-	const seller = outreach.offering_settings.rows[0];
-	const sellerName = seller?.seller_name ?? legal?.provider_company ?? null;
-	const productList = outreach.products.rows;
+	if (stored === undefined) return;
+	const known =
+		data.contacts.rows.find((contact) => contact.company_signatory) ??
+		data.contacts.rows.find((contact) => contact.is_primary === true);
+	const seller = data.offering_settings.rows[0];
+	const productList = data.products.rows;
 
 	// ── 1. Web research, enrichment, product fit, potential projects & outreach ──
-	if (extra.researched_at == null || force) {
+	if (stored.researched_at == null || force) {
 		yield* ctx.progress({ text: 'Gathering company and contact evidence' });
 		const apollo = yield* apolloAccount(ctx);
-		const domain = extra.domain ?? null;
+		const domain = stored.domain ?? null;
 		const organization =
 			apollo === null ||
 			domain === null ||
-			(stored.industry != null && extra.description != null && stored.website != null)
+			(stored.industry != null && stored.description != null && stored.website != null)
 				? null
 				: yield* ctx
 						.request(apollo.instance, {
@@ -184,11 +162,10 @@ const processCompany = Effect.fnUntraced(function* (
 								Unavailable: () => Effect.succeed(null)
 							})
 						);
-		const knownPhone = outreach.contacts.rows.find((row) => row.id === known?.id)?.phone ?? null;
 		const person =
 			apollo === null ||
 			known === undefined ||
-			(known.email != null && known.job_title != null && knownPhone != null)
+			(known.email != null && known.job_title != null && known.phone != null)
 				? null
 				: yield* ctx
 						.request(apollo.instance, {
@@ -212,12 +189,12 @@ const processCompany = Effect.fnUntraced(function* (
 							})
 						);
 		const industry = missing(stored.industry, organization?.industry);
-		const description = missing(extra.description, organization?.short_description);
+		const description = missing(stored.description, organization?.short_description);
 		const website = missing(stored.website, organization?.website_url);
 		const address = missing(stored.address, organization?.raw_address);
 		const job_title = missing(known?.job_title, person?.title);
 		const email = missing(known?.email, person?.email);
-		const phone = missing(knownPhone, person?.contact?.sanitized_phone);
+		const phone = missing(known?.phone, person?.contact?.sanitized_phone);
 		const companyFill = {
 			...(industry === undefined ? {} : { industry }),
 			...(description === undefined ? {} : { description }),
@@ -252,7 +229,6 @@ const processCompany = Effect.fnUntraced(function* (
 						})
 					);
 
-		const values = documentValues(data, ctx.today, pic);
 		const productPrompt =
 			productList.length === 0 && !seller?.offering_summary && !seller?.research_focus
 				? ''
@@ -266,16 +242,15 @@ const processCompany = Effect.fnUntraced(function* (
 					]
 						.filter(Boolean)
 						.join('\n\n');
-		const settings = outreach.outreach_settings.rows[0];
-		const decided = outreach.potential_projects.rows.filter((row) => row.status !== 'proposed');
+		const settings = data.outreach_settings.rows[0];
+		const decided = data.potential_projects.rows.filter((row) => row.status !== 'proposed');
 		const keptProjects = decided.filter((row) => row.status === 'kept').map((row) => row.summary);
-		const samples = templates.filter((template) => template.kind === 'email');
-		const wantOutreach =
-			company.stage === 'lead' && (outreach.activities.count ?? 0) === 0 && samples.length > 0;
+		const wantOutreach = company.stage === 'lead' && (data.activities.count ?? 0) === 0;
 		const evidence = cap(
 			JSON.stringify({
 				seller: {
-					company: sellerName,
+					company: seller?.seller_name ?? null,
+					sender: settings?.sender_name ?? null,
 					offering_summary: seller?.offering_summary ?? null,
 					research_focus: seller?.research_focus ?? null,
 					products: productList.map((p) => ({
@@ -292,85 +267,45 @@ const processCompany = Effect.fnUntraced(function* (
 			}),
 			PROMPT_MAX
 		);
-		const configuredResearch = templates.filter((template) => template.kind === 'research');
-		const hasOfferingConfig =
-			productList.length > 0 ||
-			(seller?.offering_summary != null && seller.offering_summary.trim() !== '') ||
-			(seller?.research_focus != null && seller.research_focus.trim() !== '');
-		const researchPrompts =
-			configuredResearch.length > 0
-				? configuredResearch
-				: hasOfferingConfig || force
-					? [
-							{
-								title: 'Company research',
-								body: 'Research {{company}} ({{website}}) and {{contact_name}}, {{contact_title}}: summarize what the company does, scale and operations, evaluate product fit against the seller offering and product catalogue, and propose concrete use cases.',
-								drafting_instructions: null
-							}
-						]
-					: [];
+		const contact =
+			pic === undefined
+				? ''
+				: ` and ${pic.full_name}${pic.job_title == null ? '' : `, ${pic.job_title}`}`;
 
-		const singlePrompt = researchPrompts.length === 1 ? researchPrompts[0] : undefined;
-
-		// Single consolidated infer call covering all research prompts, PIC seniority, potential projects, and initial outreach draft.
-		const researched =
-			researchPrompts.length === 0
-				? Result.succeed(null)
-				: yield* Effect.gen(function* () {
-						yield* ctx.progress({ text: `Researching ${company.name}` });
-						const researchSections =
-							singlePrompt !== undefined
-								? render(singlePrompt.body, values)
-								: researchPrompts
-										.map(
-											(template) =>
-												`### ${template.title}\n${render(template.body, values)}${template.drafting_instructions ? `\n${template.drafting_instructions}` : ''}`
-										)
-										.join('\n\n');
-						const extraInstructions = [
-							pic?.job_title != null
-								? 'Also set `pic_seniority` to `owner` (owner/founder/director/partner/C-level/GM), `manager` (head/lead/manager), or `staff` (individual contributor) based on the PIC job title.'
-								: '',
-							settings !== undefined
-								? `Also populate \`projects\` with 3–5 concise one-sentence engagements following this brief (do not repeat any kept item: ${JSON.stringify(keptProjects)}):\n${settings.projects_prompt}`
-								: '',
-							wantOutreach
-								? `Also populate \`outreach\` (\`subject\` and \`body\`) by picking and adapting the best-fitting email template below for this lead and PIC:\n${samples
-										.map(
-											(sample) =>
-												`#### Template: ${sample.title}\nSubject: ${sample.subject ?? ''}\n${sample.drafting_instructions ? `Guidance: ${sample.drafting_instructions}\n` : ''}${render(sample.body, values)}`
-										)
-										.join('\n\n')}`
-								: ''
-						]
-							.filter(Boolean)
-							.join('\n\n');
-						return yield* ctx.ai.sys_2.infer({
-							mode: 'multi',
-							system: [
-								RULES,
-								INCENTIVES,
-								productPrompt,
-								...(singlePrompt?.drafting_instructions ? [singlePrompt.drafting_instructions] : [])
-							]
-								.filter(Boolean)
-								.join('\n\n'),
-							prompt: [researchSections, extraInstructions, `## Evidence\n${evidence}`]
-								.filter(Boolean)
-								.join('\n\n'),
-							output: RESEARCH_ANSWER,
-							rules: [{ expression: 'size(sources) > 0', message: 'cite at least one source URL' }],
-							tools: ['web_search'],
-							steps: 4,
-							label: singlePrompt !== undefined ? singlePrompt.title : 'Company research'
-						});
-					}).pipe(
-						Effect.map(Result.succeed),
-						Effect.catchTags({
-							FacilityFailure: (error) => Effect.succeed(Result.fail(error.message)),
-							Unavailable: (error) => Effect.succeed(Result.fail(error.reason))
-						})
-					);
+		// One call covers the research, PIC seniority, potential projects and the first email.
+		yield* ctx.progress({ text: `Researching ${company.name}` });
+		const researched = yield* ctx.ai.sys_2
+			.infer({
+				mode: 'multi',
+				system: [RULES, INCENTIVES, productPrompt].filter(Boolean).join('\n\n'),
+				prompt: [
+					`Research ${company.name}${site === null ? '' : ` (${site})`}${contact}: summarize what the company does, scale and operations, evaluate product fit against the seller offering and product catalogue, and propose concrete use cases.`,
+					pic?.job_title != null
+						? 'Also set `pic_seniority` to `owner` (owner/founder/director/partner/C-level/GM), `manager` (head/lead/manager), or `staff` (individual contributor) based on the PIC job title.'
+						: '',
+					settings !== undefined
+						? `Also populate \`projects\` with 3–5 concise one-sentence engagements following this brief (do not repeat any kept item: ${JSON.stringify(keptProjects)}):\n${settings.projects_prompt}`
+						: '',
+					wantOutreach
+						? `Also populate \`outreach\` (\`subject\` and \`body\`) with the first email to this lead and PIC, written from your findings as plain text without citations, following this guidance:\n${settings?.email_guidance ?? EMAIL_GUIDANCE}`
+						: '',
+					`## Evidence\n${evidence}`
+				]
+					.filter(Boolean)
+					.join('\n\n'),
+				output: RESEARCH_ANSWER,
+				rules: [{ expression: 'size(sources) > 0', message: 'cite at least one source URL' }],
+				tools: ['web_search'],
+				steps: 4,
+				label: 'Company research'
+			})
+			.pipe(
+				Effect.map(Result.succeed),
+				Effect.catchTags({
+					FacilityFailure: (error) => Effect.succeed(Result.fail(error.message)),
+					Unavailable: (error) => Effect.succeed(Result.fail(error.reason))
+				})
+			);
 
 		yield* ctx.progress({ text: 'Saving cited research and proposed use cases' });
 		const revision = (yield* ctx.query({
@@ -408,97 +343,34 @@ const processCompany = Effect.fnUntraced(function* (
 						}
 						return `[${index}]`;
 					});
-				const heading = singlePrompt !== undefined ? `## ${singlePrompt.title}\n\n` : '';
-				const body =
-					answer === null ? '' : `${heading}${renumber(answer.findings.trim(), answer.sources)}`;
-				const use_cases =
-					answer === null
-						? []
-						: [
-								...new Set(answer.use_cases.map((use) => renumber(use.trim(), answer.sources)))
-							].filter((use) => use !== '');
+				const body = `## Company research\n\n${renumber(answer.findings.trim(), answer.sources)}`;
+				const use_cases = [
+					...new Set(answer.use_cases.map((use) => renumber(use.trim(), answer.sources)))
+				].filter((use) => use !== '');
 				const refs = allSources
 					.map((source, i) => `[${i + 1}] [${source.title}](${source.url})`)
 					.join('\n');
 				const research = [body, refs ? `## References\n\n${refs}` : '']
 					.filter(Boolean)
 					.join('\n\n');
-				const angle = answer?.angle.trim() ?? '';
-				const seniority = answer?.pic_seniority ?? null;
-				const projectSummaries =
+				const angle = answer.angle.trim();
+				const projects =
 					settings === undefined
 						? []
-						: (() => {
-								const inlineProjects = answer?.projects
-									?.map((s) => s.trim())
-									.filter((s) => s !== '');
-								return inlineProjects !== undefined && inlineProjects.length > 0
-									? inlineProjects
-									: undefined;
-							})();
-				let projectsError: string | null = null;
-				const resolvedProjects =
-					settings === undefined
-						? []
-						: projectSummaries !== undefined
-							? projectSummaries
-							: answer === null
-								? yield* ctx.ai.sys_2
-										.infer({
-											mode: 'single',
-											system: [
-												RULES,
-												'Each item is one short sentence naming a concrete engagement, product fit or initiative for this company based on the configured offering and products. Do not repeat a kept item.'
-											].join('\n\n'),
-											prompt: `${settings.projects_prompt}\n\n## Evidence\n${JSON.stringify({
-												company: {
-													name: company.name,
-													website: site,
-													industry: company.industry ?? null,
-													description: description ?? extra.description ?? null
-												},
-												research: cap(research, PROMPT_MAX),
-												kept: keptProjects
-											} satisfies ProjectsEvidence)}`,
-											output: PROJECTS_ANSWER,
-											rules: PROJECTS_RULES,
-											label: 'Potential projects'
-										})
-										.pipe(
-											Effect.map((res) =>
-												res.projects.map((s) => s.trim()).filter((s) => s !== '')
-											),
-											Effect.catchTags({
-												FacilityFailure: (error) => {
-													projectsError = `Potential projects failed: ${error.message}`;
-													return Effect.logWarning(projectsError).pipe(Effect.as([]));
-												},
-												Unavailable: (error) => {
-													projectsError = `Potential projects unavailable: ${error.reason}`;
-													return Effect.logWarning(projectsError).pipe(Effect.as([]));
-												}
-											})
-										)
-								: [];
+						: (answer.projects ?? []).map((one) => one.trim()).filter((one) => one !== '');
 				const afterRank = Math.max(0, ...decided.map((row) => row.rank));
-				const outreachSubject = wantOutreach ? (answer?.outreach?.subject.trim() ?? '') : '';
-				const outreachBody = wantOutreach ? (answer?.outreach?.body.trim() ?? '') : '';
+				const outreachSubject = wantOutreach ? (answer.outreach?.subject.trim() ?? '') : '';
+				const outreachBody = wantOutreach ? (answer.outreach?.body.trim() ?? '') : '';
 				yield* ctx.act({
 					'companies.update': [
 						{
 							target,
 							set: {
 								...companyFill,
-								...(answer !== null
-									? {
-											research: research || null,
-											use_cases: use_cases.length > 0 ? use_cases : null,
-											researched_at: ctx.now,
-											research_error: null
-										}
-									: projectsError !== null
-										? { research_error: projectsError }
-										: {})
+								research,
+								use_cases: use_cases.length > 0 ? use_cases : null,
+								researched_at: ctx.now,
+								research_error: null
 							}
 						}
 					],
@@ -508,15 +380,19 @@ const processCompany = Effect.fnUntraced(function* (
 							: [
 									{
 										target: { id: pic.id, revision: pic.revision },
-										set: { ...picFill, seniority, angle: angle || null }
+										set: {
+											...picFill,
+											seniority: answer.pic_seniority ?? null,
+											angle: angle || null
+										}
 									}
 								],
-					...(settings !== undefined && resolvedProjects.length > 0
+					...(settings !== undefined && projects.length > 0
 						? {
-								'potential_projects.delete': outreach.potential_projects.rows
+								'potential_projects.delete': data.potential_projects.rows
 									.filter((row) => row.status === 'proposed')
 									.map((row) => ({ target: { id: row.id, revision: row.revision } })),
-								'potential_projects.create': resolvedProjects.map((summary, index) => ({
+								'potential_projects.create': projects.map((summary, index) => ({
 									company: company.id,
 									summary,
 									rank: afterRank + index + 1,
@@ -532,7 +408,7 @@ const processCompany = Effect.fnUntraced(function* (
 										kind: 'follow_up',
 										due_on: ctx.today,
 										company: company.id,
-										...(company.owner == null ? {} : { owner: company.owner.id }),
+										...(company.owner == null ? {} : { owner: company.owner }),
 										...(pic === undefined ? {} : { contact_id: pic.id }),
 										detail: outreachBody
 									}

@@ -2,8 +2,8 @@
 	/**
 	 * A job. Its Record is the scope of work and decisions extracted from its activities (images and voice notes
 	 * included) and documents: each item says whether it was extracted or edited and which activities it came from;
-	 * editing makes it manual, which re-extraction keeps. The Documents tab renders the job's catalogue documents (the SOW)
-	 * from those values; Activities is where meetings are recorded.
+	 * editing makes it manual, which re-extraction keeps. The Document tab is the job's Google Doc; Activities is where
+	 * meetings are recorded.
 	 */
 	import RunProgress from '../../../../lib/RunProgress.svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -26,7 +26,7 @@
 	} from '@norbital-ai/ui';
 	import { Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
-	import DocumentTab from '../../../../lib/DocumentTab.svelte';
+	import GoogleDoc from '../../../../lib/GoogleDoc.svelte';
 	let { view, ctx }: { view: RecordView<'projects'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	let creating = $state<'document' | 'issue' | null>(null);
@@ -41,7 +41,14 @@
 		'decisions'
 	] as const;
 	/** The job's own facts; its customer is picked on create only (the update refuses moving a job). */
-	const jobFields = ['name', 'lead_contact_id', 'signatory', 'status', 'target_on'] as const;
+	const jobFields = [
+		'name',
+		'lead_contact_id',
+		'signatory',
+		'status',
+		'target_on',
+		'google_doc'
+	] as const;
 	const createFields = ['company_id', ...jobFields] as const;
 	const fields = [...jobFields, 'capture_rules', ...sowFields] as const;
 	const jobSection: RecordSection = {
@@ -313,12 +320,8 @@
 				project={record.id}
 			/>{/key}{/if}
 {/snippet}
-{#snippet job_documents()}
-	{#if record?.company_id}{#key record.id}<DocumentTab
-				{ctx}
-				company={record.company_id}
-				project={record.id}
-			/>{/key}{/if}
+{#snippet document()}
+	{#if record}<GoogleDoc {ctx} link={record.google_doc} name={record.name} />{/if}
 {/snippet}
 {#snippet documents()}
 	{#if record}<Table
@@ -367,10 +370,11 @@
 				body: activities
 			},
 			{
-				name: 'job_documents',
-				title: t('customer.documents'),
-				icon: 'lucide:file-signature',
-				body: job_documents
+				name: 'google_doc',
+				title: t('google_doc.title'),
+				icon: 'lucide:file-pen-line',
+				body: document,
+				keep_alive: true
 			},
 			{
 				name: 'documents',

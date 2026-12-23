@@ -1,0 +1,60 @@
+import { expect, it } from '@effect/vitest';
+import { workspace, recordOf, wireAct, targetOf } from './workspace.js';
+import { Effect } from 'effect';
+
+it.live('a signatory must be a contact of the customer or job it signs for, one per customer', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace();
+		const admin = yield* t.as(t.admin);
+		const customers = yield* admin.act({
+			'companies.create': [{ name: 'Mine' }, { name: 'Other' }]
+		});
+		if (customers.kind !== 'committed') throw new Error(JSON.stringify(customers));
+		const mine = recordOf(customers.records, 'companies', 0).id;
+		const other = recordOf(customers.records, 'companies', 1).id;
+		const outsider = yield* admin.act({
+			'contacts.create': [
+				{
+					full_name: 'Outsider',
+					company_id: other
+				}
+			]
+		});
+		if (outsider.kind !== 'committed') throw new Error(JSON.stringify(outsider));
+		const contact = recordOf(outsider.records, 'contacts').id;
+		expect(
+			yield* Effect.flip(
+				wireAct(t, t.admin, 'contacts.create', [{ full_name: 'Nobody', company_signatory: true }])
+			)
+		).toMatchObject({ _tag: 'ActRefused' });
+		expect(
+			(yield* admin.act({
+				'contacts.update': [
+					{ target: yield* targetOf(t, 'contacts', contact), set: { company_signatory: true } }
+				]
+			})).kind
+		).toBe('committed');
+		expect(
+			yield* Effect.flip(
+				wireAct(t, t.admin, 'contacts.create', [
+					{
+						full_name: 'Second',
+						company_id: other,
+						company_signatory: true
+					}
+				])
+			)
+		).toMatchObject({ _tag: 'ActRefused' });
+		expect(
+			yield* Effect.flip(
+				wireAct(t, t.admin, 'projects.create', [
+					{
+						name: 'Job',
+						company_id: mine,
+						signatory: contact
+					}
+				])
+			)
+		).toMatchObject({ _tag: 'ActRefused' });
+	}).pipe(Effect.scoped)
+);

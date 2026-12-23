@@ -5,7 +5,7 @@ import { Convert, Port } from '@norbital-ai/fuselage/engine';
 import { JobResult } from '@norbital-ai/fuselage-cli/test';
 import { linkCitations, parseResearch, parseUseCase } from '../src/lib/research.js';
 import { answeringModel, scriptedModel } from './model.js';
-import { pageOf, recordOf, runRows, targetOf, workspace } from './workspace.js';
+import { pageOf, recordOf, runRows, targetOf, webSearch, workspace } from './workspace.js';
 
 it('parses cited company research into clean markdown, references, and linked citations', () => {
 	const raw = [
@@ -50,6 +50,7 @@ it.live(
 				{
 					summary: '- Covered FX volume and onboarding timeline.',
 					decisions: ['Proceed with FX account review'],
+					requirements: ['Settle suppliers in USD and EUR'],
 					actions: []
 				}
 			]);
@@ -139,83 +140,70 @@ it.live(
 				'activities'
 			).rows[0];
 			expect(String(actRow?.['notes'] ?? '')).toContain('Proceed with FX account review');
+			expect(String(actRow?.['notes'] ?? '')).toContain(
+				'## Requirements\n\n- Settle suppliers in USD and EUR'
+			);
 		}).pipe(Effect.scoped)
 );
 
-it.live(
-	'research_lead runs with zero document templates and evaluates runtime products + offering_settings',
-	() =>
-		Effect.gen(function* () {
-			const model = scriptedModel([
+it.live('research_lead evaluates the runtime products and offering_settings', () =>
+	Effect.gen(function* () {
+		const model = scriptedModel([
+			{
+				findings: 'Pacific Wholesale moves bulk goods across borders [1].',
+				use_cases: ['FX & Cross-Border Payments: Large USD/CNY supplier settlements [1].'],
+				angle: 'Focus on FX spread savings.',
+				sources: [{ url: 'https://pacific.example.com', title: 'Pacific Wholesale' }]
+			}
+		]);
+		const t = yield* workspace({
+			now: '2026-10-01T02:00:00Z',
+			ports: model.ports,
+			host: webSearch
+		});
+		const admin = yield* t.as(t.admin);
+		yield* admin.act({
+			'offering_settings.create': [
 				{
-					findings: 'Pacific Wholesale moves bulk goods across borders [1].',
-					use_cases: ['FX & Cross-Border Payments: Large USD/CNY supplier settlements [1].'],
-					angle: 'Focus on FX spread savings.',
-					sources: [{ url: 'https://pacific.example.com', title: 'Pacific Wholesale' }]
+					seller_name: 'Example Payments',
+					offering_summary: 'Global business accounts, FX and cross-border payments.',
+					research_focus: 'Check cross-border trade volume and foreign currency exposure.'
 				}
-			]);
-			const t = yield* workspace({
-				now: '2026-10-01T02:00:00Z',
-				ports: model.ports,
-				host: {
-					agent: {
-						host_tools: [
-							{
-								name: 'web_search',
-								caller: 'script',
-								description: 'Stub search tool for test workspace.',
-								input: { type: 'object' },
-								read_only: true,
-								behavior: {},
-								call: async () => []
-							}
-						]
-					}
+			],
+			'products.create': [
+				{
+					name: 'FX & Cross-Border Payments',
+					category: 'Treasury & FX',
+					summary: 'Multi-currency conversions and international wires.',
+					fit_criteria:
+						'Ideal for wholesale trading companies moving large quantities of goods across borders.'
 				}
-			});
-			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'offering_settings.create': [
-					{
-						seller_name: 'Airwallex AE',
-						offering_summary: 'Global business accounts, FX and cross-border payments.',
-						research_focus: 'Check cross-border trade volume and foreign currency exposure.'
-					}
-				],
-				'products.create': [
-					{
-						name: 'FX & Cross-Border Payments',
-						category: 'Treasury & FX',
-						summary: 'Multi-currency conversions and international wires.',
-						fit_criteria:
-							'Ideal for wholesale trading companies moving large quantities of goods across borders.'
-					}
-				]
-			});
-			const comp = yield* admin.act({ 'companies.create': [{ name: 'Pacific Wholesale' }] });
-			if (comp.kind !== 'committed') throw new Error(JSON.stringify(comp));
-			const companyId = recordOf(comp.records, 'companies', 0).id;
+			]
+		});
+		const comp = yield* admin.act({ 'companies.create': [{ name: 'Pacific Wholesale' }] });
+		if (comp.kind !== 'committed') throw new Error(JSON.stringify(comp));
+		const companyId = recordOf(comp.records, 'companies', 0).id;
 
-			yield* t.run_due();
+		yield* t.run_due();
 
-			const updated = pageOf(
-				yield* admin.query({
-					companies: {
-						where: { id: { eq: companyId } },
-						fields: ['research', 'research_error', 'use_cases']
-					}
-				}),
-				'companies'
-			).rows[0];
-			expect(updated?.['research_error']).toBeNull();
-			expect(model.prompts[0]).toContain('Airwallex AE');
-			expect(model.prompts[0]).toContain('FX & Cross-Border Payments');
-			expect(model.prompts[0]).toContain('wholesale trading companies');
-			expect(String(updated?.['research'] ?? '')).toContain('Pacific Wholesale moves bulk goods');
-			expect(updated?.['use_cases']).toEqual([
-				'FX & Cross-Border Payments: Large USD/CNY supplier settlements [1].'
-			]);
-		}).pipe(Effect.scoped)
+		const updated = pageOf(
+			yield* admin.query({
+				companies: {
+					where: { id: { eq: companyId } },
+					fields: ['research', 'research_error', 'use_cases']
+				}
+			}),
+			'companies'
+		).rows[0];
+		expect(updated?.['research_error']).toBeNull();
+		expect(model.prompts[0]).toContain('Example Payments');
+		expect(model.prompts[0]).toContain('FX & Cross-Border Payments');
+		expect(model.prompts[0]).toContain('wholesale trading companies');
+		expect(String(updated?.['research'] ?? '')).toContain('Pacific Wholesale moves bulk goods');
+		expect(updated?.['use_cases']).toEqual([
+			'FX & Cross-Border Payments: Large USD/CNY supplier settlements [1].'
+		]);
+	}).pipe(Effect.scoped)
 );
 
 it.live(
@@ -248,27 +236,13 @@ it.live(
 			const t = yield* workspace({
 				now: '2026-10-01T02:00:00Z',
 				ports: model.ports,
-				host: {
-					agent: {
-						host_tools: [
-							{
-								name: 'web_search',
-								caller: 'script',
-								description: 'Stub search tool for test workspace.',
-								input: { type: 'object' },
-								read_only: true,
-								behavior: {},
-								call: async () => []
-							}
-						]
-					}
-				}
+				host: webSearch
 			});
 			const admin = yield* t.as(t.admin);
 			yield* admin.act({
 				'offering_settings.create': [
 					{
-						seller_name: 'Airwallex AE',
+						seller_name: 'Example Payments',
 						offering_summary: 'Global accounts and FX.',
 						research_focus: 'Cross-border trade flows.'
 					}
@@ -330,7 +304,7 @@ it.live(
 );
 
 it.live(
-	'runs exactly one infer call per lead across multiple research prompts, projects and outreach, and never re-researches unless manually triggered for that specific company',
+	'runs exactly one infer call per lead across research, projects and outreach, and never re-researches unless manually triggered for that specific company',
 	() =>
 		Effect.gen(function* () {
 			let runCount = 0;
@@ -355,45 +329,10 @@ it.live(
 			const t = yield* workspace({
 				now: '2026-10-01T02:00:00Z',
 				ports: model.ports,
-				host: {
-					agent: {
-						host_tools: [
-							{
-								name: 'web_search',
-								caller: 'script',
-								description: 'Stub search tool for test workspace.',
-								input: { type: 'object' },
-								read_only: true,
-								behavior: {},
-								call: async () => []
-							}
-						]
-					}
-				}
+				host: webSearch
 			});
 			const admin = yield* t.as(t.admin);
 			yield* admin.act({
-				'template_documents.create': [
-					{
-						key: 'research_company',
-						kind: 'research',
-						title: 'Company research',
-						body: 'Research {{company}} operations.'
-					},
-					{
-						key: 'research_pic',
-						kind: 'research',
-						title: 'PIC research',
-						body: 'Research {{contact_name}} ({{contact_title}}).'
-					},
-					{
-						key: 'outreach_owner',
-						kind: 'email',
-						title: 'Outreach owner',
-						subject: 'Ideas for {{company}}',
-						body: 'Hi {{contact_name}}, ...'
-					}
-				],
 				'outreach_settings.create': [{ projects_prompt: 'Propose 2–3 FX/payment projects.' }]
 			});
 			const created = yield* admin.act({
@@ -415,7 +354,7 @@ it.live(
 			const companyId = recordOf(created.records, 'companies', 0).id;
 			yield* t.run_due();
 
-			// Exactly ONE infer call handled both research prompts, PIC seniority, potential projects and outreach draft.
+			// Exactly ONE infer call handled the research, PIC seniority, potential projects and outreach draft.
 			expect(model.prompts).toHaveLength(1);
 			const [companyRow] = pageOf(
 				yield* admin.query({
@@ -456,4 +395,38 @@ it.live(
 			yield* t.run_due();
 			expect(model.prompts).toHaveLength(2);
 		}).pipe(Effect.scoped)
+);
+
+it.live('researches a new lead on a workspace with no products or offering settings', () =>
+	Effect.gen(function* () {
+		const model = answeringModel(() => ({
+			findings: 'Repairs harbour cranes [1].',
+			use_cases: ['Maintenance log: One record per crane [1].'],
+			angle: 'Less downtime.',
+			sources: [{ url: 'https://cranes.example.com', title: 'Crane Works' }]
+		}));
+		const t = yield* workspace({ ports: model.ports, host: webSearch });
+		const admin = yield* t.as(t.admin);
+		const created = yield* admin.act({
+			'companies.create': [{ name: 'Crane Works', website: 'https://cranes.example.com' }]
+		});
+		if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
+		yield* t.run_due();
+		expect(model.prompts).toHaveLength(1);
+		expect(model.prompts[0]).toContain('Research Crane Works (https://cranes.example.com)');
+		const row = pageOf(
+			yield* admin.query({
+				companies: { fields: ['research', 'research_error', 'researched_at', 'use_cases'] }
+			}),
+			'companies'
+		).rows[0];
+		expect(row).toMatchObject({
+			research_error: null,
+			use_cases: ['Maintenance log: One record per crane [1].']
+		});
+		expect(row?.['researched_at']).not.toBeNull();
+		expect(String(row?.['research'])).toBe(
+			'## Company research\n\nRepairs harbour cranes [1].\n\n## References\n\n[1] [Crane Works](https://cranes.example.com)'
+		);
+	}).pipe(Effect.scoped)
 );

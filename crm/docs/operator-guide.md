@@ -4,16 +4,17 @@ How to set up the CRM and run the jobs that need more than one click. [How the C
 
 ## Set up, once
 
-Do these in order. Only the first two are needed to start.
+Do these in order. Only the first is needed to start.
 
-| Step                              | Where                                                                           | Who           | What it turns on                                                                                                                                             |
-| --------------------------------- | ------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1. Add clients and their contacts | **CRM → Leads & clients**                                                       | Sales         | Messages and meetings are matched by a contact's email, phone, or Telegram, Slack or Discord handle                                                          |
-| 2. Add your templates             | **Configuration → Templates**, and **Company signatory** there                  | Administrator | Agreements, outreach emails and research prompts. For an agreement that commits the client, such as a SOW, turn on **Creates a work commitment when signed** |
-| 3. Describe what you sell         | **Configuration → Products**, and **Seller & research focus** there             | Sales         | Research on new leads, judged against your products                                                                                                          |
-| 4. Connect shared accounts        | **Settings → Integrations → Connections**                                       | Administrator | Filing from the shared inbox and chats, sending agreements and replies, and reminders by message                                                             |
-| 5. Connect your own accounts      | **My connections**                                                              | Each person   | Filing from your WhatsApp and email, and your Google Calendar                                                                                                |
-| 6. Set up outreach                | **Configuration → Sequences**, and **Outreach** there; Apollo under Connections | Sales         | Potential projects and Apollo cohorts. Apollo needs a master API key and the sending mailbox's `email_account_id`                                            |
+| Step                              | Where                                                                           | Who           | What it turns on                                                                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1. Add clients and their contacts | **CRM → Leads & clients**                                                       | Sales         | Messages and meetings are matched by a contact's email, phone, or Telegram, Slack or Discord handle                                              |
+| 2. Link your Google Docs          | **Google Doc** on the company or the job                                        | Sales         | The document in the record's **Document** tab, and a section in it after each recorded meeting                                                   |
+| 3. Describe what you sell         | **Configuration → Products**, and **Seller & research focus** there             | Sales         | Research on new leads judged against your products                                                                                               |
+| 4. Connect shared accounts        | **Settings → Integrations → Connections**                                       | Administrator | Filing from the shared inbox and chats, sending replies, and reminders by message                                                                |
+| 5. Connect your own accounts      | **My connections**                                                              | Each person   | Filing from your WhatsApp and email, and your Google Calendar                                                                                    |
+| 6. Set up outreach                | **Configuration → Sequences**, and **Outreach** there; Apollo under Connections | Sales         | What a first email should say, potential projects and Apollo cohorts. Apollo needs a master API key and the sending mailbox's `email_account_id` |
+| 7. Connect Google Docs tools      | **Settings → Integrations → Connections**, where your host offers them          | Administrator | Norbius writing in your Google Docs. Without them you still edit the document yourself, and the minutes stay on the meeting                      |
 
 For each mailbox or chat, set:
 
@@ -47,23 +48,26 @@ If many messages from one client wait, the sender is usually missing from the cl
 5. Open the cohort and choose **Launch**, which sends through Apollo. **Sync from Apollo** brings back replies, bounces and unsubscribes. Mark the cohort **Done** to release its leads.
 6. Move a promising lead to **Qualified**. It then always has a follow-up, spaced by its follow-up interval.
 
-## Send and sign an agreement
+## Work in a client's Google Doc
 
-1. Open **Documents** on the company (company agreements such as an NDA) or on the job (a SOW).
-2. Fill what the preview lists as missing, on the company, the contact, the job or **Company signatory**. Mark the contact who signs.
-3. **View PDF** to check it, then **Send**. It goes from the shared mailbox, and you get a copy.
-4. When it comes back signed, choose **Upload signed copy**. A commitment agreement makes the company a client.
+1. Copy the document's link from Google Docs. It starts with `https://docs.google.com/document/d/`. Each company and each job holds one document.
+2. Edit the company or the job, paste the link into **Google Doc** and save.
+3. Open **Document** to read and edit it in place. **Open in Google Docs** opens it in its own tab. You see what the Google account signed in to this browser may see.
+4. After a recorded meeting, look for its dated section. A meeting on a job goes into the job's document, or into the company's when the job has none. **Refresh minutes** brings the section up to date.
 
-**Details changed since signing** means a value or the template changed after the copy was signed. Upload a new signed copy if you sign again.
+When a lead signs or says yes, move the company's **Stage** to **Client**. Only an administrator can move it back.
 
 ## When something does not work
 
-| What you see                      | What to do                                                                                                  |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| A connected account files nothing | Check **Auto-process messages** and **Import start** on the connection, and its **Activity** tab for errors |
-| A WhatsApp code expired           | Choose **Get a new code**, then scan it from **Linked devices** on the phone                                |
-| A calendar event is not on a job  | Save a guest's email on a contact of the client. With several active jobs, choose the job on the activity   |
-| A calendar edit was undone        | Google's copy had changed first. Make the edit again on the new version                                     |
-| A transcription failed            | Choose **Retry transcription**. If it says transcription is not available, your host has none set up        |
-| **Send** is refused               | A required value is missing, the signer has no email address, or no shared mailbox is connected             |
-| A new lead has no research        | Add a product, a seller focus or a research template, then choose **Research unresearched**                 |
+| What you see                                             | What to do                                                                                                                                 |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| A connected account files nothing                        | Check **Auto-process messages** and **Import start** on the connection, and its **Activity** tab for errors                                |
+| A WhatsApp code expired                                  | Choose **Get a new code**, then scan it from **Linked devices** on the phone                                                               |
+| A calendar event is not on a job                         | Save a guest's email on a contact of the client. With several active jobs, choose the job on the activity                                  |
+| A calendar edit was undone                               | Google's copy had changed first. Make the edit again on the new version                                                                    |
+| A transcription failed                                   | Choose **Retry transcription**. If it says transcription is not available, your host has none set up                                       |
+| **Send** is refused                                      | The contact has no email address, or no shared mailbox is connected                                                                        |
+| The **Document** tab asks you to sign in, or stays blank | Choose **Open in Google Docs** and sign in there. If the browser blocks third-party cookies, allow them for `docs.google.com`              |
+| **Google Doc not updated**                               | Norbius has no Google Docs connection it can use by itself. Ask an administrator to add one (step 7), or copy the minutes from the meeting |
+| A follow-up **Add … to the Google Doc by hand**          | Norbius could not read or change the document. The follow-up says why: usually the connected Google account may not edit it                |
+| A new lead has no research                               | Choose **Research unresearched**. If it fails again, the company shows why                                                                 |

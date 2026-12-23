@@ -1,6 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import type { Actor, CreateInput, StoredTree, UpdateInput } from '@norbital-ai/fuselage';
 import { manualFields, markManual, PREFERENCES_FIELD } from '../../../lib/extracted.js';
+import { wrongLink } from '../../../lib/google-doc.js';
 import { companyKey, domainOf } from '../../../lib/leads.js';
 
 /** Filled only after creation by `update_requirements` and `research_lead`. */
@@ -50,15 +51,14 @@ const keyed = (
 
 /**
  * A company HQ sells to or delivers for. It enters as a `lead` (by hand, a CSV upload or Apollo; one row per `domain`),
- * is `qualified`, and becomes a `client` once converted — only clients appear as customers — or is `lost`. `owner` is
- * the assigned salesperson in charge; its contacts are the company's PICs. A company is one row however it arrives:
+ * is `qualified`, and becomes a `client` when a person says so — only clients appear as customers — or is `lost`.
+ * `owner` is the assigned salesperson in charge; its contacts are the company's PICs. A company is one row however it arrives:
  * `company_key` (its normalised legal name, computed natively) is unique, and so are `domain` and `uen`. A company
  * created without research is researched once (`research_lead`: cited `research`, proposed `use_cases`, each PIC's
  * `seniority` and `angle`); a qualified lead without an open follow-up gets one every `follow_up_days`
- * (`remind_follow_ups`). A client's NDA and MSA (and its jobs' SOWs) render from the template catalogue; their signed
- * copies are `signed_documents`. Its profile (`industry`, `description`, `preferences`) is extracted by
- * `update_requirements` from its activities and documents; `manual_fields` and each preference's `origin` mark what a
- * person wrote, which extraction never replaces.
+ * (`remind_follow_ups`). `google_doc` links the document the team keeps for it in Google Docs. Its profile (`industry`,
+ * `description`, `preferences`) is extracted by `research_lead` from its activities and documents; `manual_fields` and
+ * each preference's `origin` mark what a person wrote, which extraction never replaces.
  */
 export default model('companies', {
 	description: 'models.companies.description',
@@ -103,6 +103,7 @@ export default model('companies', {
 		research_error: { kind: 'text', optional: true },
 		region: { kind: 'text', optional: true },
 		nda_required: { kind: 'bool', optional: true },
+		google_doc: { kind: 'text', format: 'url', optional: true },
 		documents: { kind: 'file', accept: ['*/*'], max: '20MiB', many: true, optional: true },
 		notes: { kind: 'text', format: 'markdown', optional: true },
 		// `companyKey` (`lib/leads.ts`) in SQL: computed by the database on every path, seed rows included
@@ -137,8 +138,9 @@ export default model('companies', {
 		// a company enters as a lead unless its writer says otherwise
 		filled: { fields: ['stage'] },
 		transform: function* (changes, ctx) {
-			if (changes.some(({ after }) => after.stage === 'client'))
-				return yield* ctx.refuse('errors.client_needs_commitment', { field: 'stage' });
+			const wrong = wrongLink(changes);
+			if (wrong >= 0)
+				return yield* ctx.refuse('errors.google_doc_link', { field: 'google_doc', row: wrong });
 			const rows = changes.map(({ set }) => ({
 				...set,
 				stage: set.stage ?? 'lead',
@@ -183,28 +185,9 @@ export default model('companies', {
 	update: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
-			const moving = changes.filter((c) => c.changed('stage'));
-			if (moving.length > 0) {
-				const templates = (yield* ctx.query({
-					template_documents: { where: { commitment: { eq: true } }, fields: ['id'] }
-				})).template_documents.rows;
-				const signed = (yield* ctx.query({
-					signed_documents: {
-						as_of: 'act',
-						where: {
-							company: { in: moving.map((c) => c.after.id) },
-							template_version: { in: templates.map((t) => t.id) }
-						},
-						fields: ['company']
-					}
-				})).signed_documents.rows;
-				if (
-					moving.some(
-						(c) => (c.after.stage === 'client') !== signed.some((d) => d.company === c.after.id)
-					)
-				)
-					return yield* ctx.refuse('errors.client_needs_commitment', { field: 'stage' });
-			}
+			const row = wrongLink(changes);
+			if (row >= 0)
+				return yield* ctx.refuse('errors.google_doc_link', { field: 'google_doc', row });
 			return changes.map(({ before, set }) => ({
 				...set,
 				...keyed(set),

@@ -1,35 +1,24 @@
-import { documentForPdf } from '../lib/document-layout.js';
-import { automation, is_instance, msg } from '@norbital-ai/fuselage';
+import { automation, is_instance } from '@norbital-ai/fuselage';
 import { conversationId, workspaceMail } from '../lib/conversations.js';
-import { documentRead, preview } from '../lib/documents.js';
 
 /**
  * A message to a client: a reply in a thread (by mail in its mail thread, by WhatsApp in its chat), or a new mail to a
- * contact, which opens a thread filed under them. With a catalogue `template`, the mail is that template filled for the
- * contact's company (and `project`): an outreach email is the mail itself; a document is rendered to PDF and attached,
- * refused while a value it requires is missing, and its PDF also reaches the member who sent it.
+ * contact, which opens a thread filed under them.
  */
 export default automation({
 	description: 'automations.send_message.description',
 	input: {
 		activity: { kind: 'ref', to: 'activities', optional: true },
 		contact: { kind: 'ref', to: 'contacts', optional: true },
-		template: { kind: 'text', optional: true },
-		project: { kind: 'ref', to: 'projects', optional: true },
 		subject: { kind: 'text', optional: true },
 		text: { kind: 'text', optional: true }
 	},
 	policies: ['hq_automation'],
 	run: function* (input, ctx) {
 		const text = input.text?.trim() ?? '';
-		if (text === '' && input.template == null) return yield* ctx.refuse('errors.message_empty');
+		if (text === '') return yield* ctx.refuse('errors.message_empty');
 		if (input.activity != null) {
-			if (
-				input.contact != null ||
-				input.template != null ||
-				input.project != null ||
-				input.subject != null
-			)
+			if (input.contact != null || input.subject != null)
 				return yield* ctx.refuse('errors.invalid_message_mode');
 			const thread =
 				(yield* ctx.query({
@@ -92,59 +81,14 @@ export default automation({
 				contacts: {
 					output: 'crm',
 					where: { id: { eq: input.contact } },
-					fields: ['email', 'company_id'],
+					fields: ['email'],
 					limit: 1
 				}
 			})).contacts.rows[0] ?? null;
 		if (!contact?.email) return yield* ctx.refuse('errors.contact_no_email');
 		const mailbox = yield* workspaceMail(ctx);
 		if (mailbox === null) return yield* ctx.refuse('errors.mailbox_missing');
-		if (input.template == null || contact.company_id == null) {
-			const subject = input.subject?.trim() || 'Workspace update';
-			yield* ctx.send(mailbox, { to: [contact.email], subject, text });
-			return;
-		}
-		const data = yield* ctx.query(
-			documentRead(input.template, contact.company_id, input.project ?? null)
-		);
-		const filled = preview(data, ctx.today, contact.id);
-		const template = filled.template;
-		if (template === undefined) return yield* ctx.refuse('errors.template_missing');
-		if (template.scope === 'project' && input.project == null)
-			return yield* ctx.refuse('errors.document_needs_job', { field: 'project' });
-		if (filled.missing.length > 0)
-			return yield* ctx.refuse('errors.template_values_missing', {
-				values: { names: filled.missing.join(', ') }
-			});
-		const subject = input.subject?.trim() || filled.subject || template.title;
-		if (template.kind !== 'document') {
-			yield* ctx.send(mailbox, { to: [contact.email], subject, text: text || filled.body });
-			return;
-		}
-		const name = `${template.title} — ${filled.values['company'] ?? ''}.pdf`;
-		const signature = data.agreement_settings.rows[0]?.provider_signature;
-		const pdf = yield* ctx.convert.document(
-			{
-				markdown: documentForPdf(
-					filled.body,
-					signature ? { mime: signature.mime, bytes: yield* ctx.files.get(signature) } : undefined
-				)
-			},
-			{ to: 'pdf', name, for: 'send_message' }
-		);
-		yield* ctx.send(mailbox, {
-			to: [contact.email],
-			subject,
-			text: text || `Please find the ${template.title} attached for review and signature.`,
-			attachments: [pdf]
-		});
-		const trigger = ctx.trigger;
-		if (trigger.kind === 'person' && trigger.actor.kind === 'member')
-			yield* ctx.notify({
-				to: [{ user: trigger.actor.id }],
-				title: msg('notify.document_sent', { title: template.title, email: contact.email }),
-				attachments: [pdf],
-				once: `document:${ctx.trigger.id}`
-			});
+		const subject = input.subject?.trim() || 'Workspace update';
+		yield* ctx.send(mailbox, { to: [contact.email], subject, text });
 	}
 });

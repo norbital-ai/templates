@@ -1,9 +1,8 @@
 import { model } from '@norbital-ai/fuselage';
 
 /**
- * Runtime workspace offering & research configuration (one row). Decoupled from `agreement_settings` so
- * teams that do not use legal document templates (e.g. an Airwallex AE) can configure who they are,
- * what they sell, and how `research_lead` qualifies leads against their `products`.
+ * Runtime workspace offering & research configuration (one row): who the team is, what it sells, and how
+ * `research_lead` qualifies leads against its `products`.
  */
 export default model('offering_settings', {
 	description: 'models.offering_settings.description',

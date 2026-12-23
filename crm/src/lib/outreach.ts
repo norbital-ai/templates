@@ -1,11 +1,24 @@
 /**
- * Cold outreach: a sequence's steps, the per-lead values its `{{variables}}` render with, the potential-project prompt's
- * typed answer, and the Apollo request and answer shapes `launch_cohort` and `sync_cohort` use
+ * Cold outreach: how a lead's first email is written, a sequence's steps, the per-lead values its `{{variables}}` render
+ * with, and the Apollo request and answer shapes `launch_cohort` and `sync_cohort` use
  * (https://docs.apollo.io/reference). Browser-safe: the sequence preview renders with the same helpers.
  */
 import { Effect, Option, Schema } from 'effect';
 import { instance_id, type AutomationCtx, type Id, type Row } from '@norbital-ai/fuselage';
-import { render, type Values } from './documents.js';
+
+/** How `research_lead` writes a lead's first email until the workspace's outreach settings say otherwise. */
+export const EMAIL_GUIDANCE = [
+	'- Write 80 to 150 words in plain, friendly language, to the contact by first name.',
+	'- Open with one specific thing the research found about the company.',
+	'- Offer the one or two products or services that fit it best, and say what each would do for the contact.',
+	'- Ask for one small next step, such as a short call.',
+	'- Sign off with the sender’s name and the seller’s company.'
+].join('\n');
+
+/** The values a step's `{{variable}}`s are filled with: an empty value shows as `[variable]`. */
+type Values = Readonly<Record<string, string>>;
+const render = (template: string, values: Values): string =>
+	template.replace(/\{\{([a-z_]+)\}\}/g, (_, name: string) => values[name]?.trim() || `[${name}]`);
 
 /** A sequence's steps: days after enrolment, the channel, and the text with its variables. */
 export const STEPS_FIELD = {
@@ -80,27 +93,6 @@ export const renderSteps = (steps: readonly Step[], values: Values) =>
 					body: render(step.body, values)
 				}
 	);
-
-/** What the potential-project prompt answers: 3–5 one-sentence app ideas. */
-export const PROJECTS_ANSWER = {
-	kind: 'object',
-	fields: { projects: { kind: 'text', many: true } }
-} as const;
-/** What the prompt is given about a company: typed, so the prompt reads the same evidence every time. */
-export type ProjectsEvidence = {
-	readonly company: {
-		readonly name: string;
-		readonly website: string | null;
-		readonly industry: string | null;
-		readonly description: string | null;
-	};
-	readonly research: string;
-	readonly kept: readonly string[];
-};
-export const PROJECTS_RULES = [
-	{ expression: 'size(projects) >= 3', message: 'propose at least 3 projects' },
-	{ expression: 'size(projects) <= 5', message: 'propose at most 5 projects' }
-] as const;
 
 // ── Apollo ──
 

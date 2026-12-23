@@ -68,6 +68,7 @@ let transcribe: (
 const model = answeringModel((prompt) => ({
 	summary: '- Pilot scope agreed.',
 	decisions: ['Sign the SOW next week'],
+	requirements: [],
 	actions: prompt.includes('Aaron Lim: Yes. I will send')
 		? [{ title: 'Send the timetable', owner: 'Aaron Lim', due_in_days: 3 }]
 		: []

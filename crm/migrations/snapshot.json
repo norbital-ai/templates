@@ -357,56 +357,6 @@
 				}
 			]
 		},
-		"agreement_settings": {
-			"audit": true,
-			"fields": {
-				"provider_address": {
-					"kind": "text",
-					"optional": true
-				},
-				"provider_company": {
-					"kind": "text",
-					"optional": true
-				},
-				"provider_signatory_name": {
-					"kind": "text"
-				},
-				"provider_signatory_title": {
-					"kind": "text",
-					"optional": true
-				},
-				"provider_signature": {
-					"accept": [
-						"image/png",
-						"image/jpeg"
-					],
-					"kind": "file",
-					"max": "512KiB",
-					"optional": true
-				},
-				"provider_uen": {
-					"kind": "text",
-					"optional": true
-				},
-				"scope": {
-					"default": "workspace",
-					"hidden": true,
-					"kind": "enum",
-					"values": [
-						"workspace"
-					]
-				}
-			},
-			"record_label": "record.provider_company != null ? record.provider_company : record.provider_signatory_name",
-			"unique": [
-				{
-					"fields": [
-						"scope"
-					],
-					"name": "one_agreement_settings"
-				}
-			]
-		},
 		"apollo_contacts": {
 			"audit": true,
 			"fields": {
@@ -1083,6 +1033,11 @@
 					"kind": "int",
 					"max": 90,
 					"min": 1
+				},
+				"google_doc": {
+					"format": "url",
+					"kind": "text",
+					"optional": true
 				},
 				"industry": {
 					"kind": "text",
@@ -1766,6 +1721,11 @@
 					"default": "{{potential_projects}}",
 					"kind": "text"
 				},
+				"email_guidance": {
+					"default": "- Write 80 to 150 words in plain, friendly language, to the contact by first name.\n- Open with one specific thing the research found about the company.\n- Offer the one or two products or services that fit it best, and say what each would do for the contact.\n- Ask for one small next step, such as a short call.\n- Sign off with the sender’s name and the seller’s company.",
+					"format": "markdown",
+					"kind": "text"
+				},
 				"projects_prompt": {
 					"format": "markdown",
 					"kind": "text"
@@ -2080,6 +2040,11 @@
 					"kind": "text",
 					"optional": true
 				},
+				"google_doc": {
+					"format": "url",
+					"kind": "text",
+					"optional": true
+				},
 				"implementation_scope": {
 					"kind": "json",
 					"optional": true,
@@ -2291,61 +2256,6 @@
 				}
 			},
 			"record_label": "record.name"
-		},
-		"signed_documents": {
-			"audit": true,
-			"fields": {
-				"company": {
-					"inverse": "signed_documents",
-					"kind": "ref",
-					"to": "companies"
-				},
-				"project": {
-					"inverse": "signed_documents",
-					"kind": "ref",
-					"optional": true,
-					"to": "projects"
-				},
-				"signed_by": {
-					"inverse": "signed_documents",
-					"kind": "ref",
-					"on_delete": "set_null",
-					"optional": true,
-					"to": "contacts"
-				},
-				"signed_copy": {
-					"accept": [
-						"application/pdf",
-						"image/*"
-					],
-					"kind": "file",
-					"max": "20MiB"
-				},
-				"signed_on": {
-					"default": {
-						"var": "today"
-					},
-					"kind": "date"
-				},
-				"template_version": {
-					"kind": "ref",
-					"to": "template_documents"
-				},
-				"terms": {
-					"hidden": true,
-					"kind": "json",
-					"shape": {
-						"kind": "record",
-						"of": {
-							"kind": "text"
-						}
-					}
-				},
-				"title": {
-					"kind": "text"
-				}
-			},
-			"record_label": "record.title + ' · ' + string(record.signed_on)"
 		},
 		"sys_api_key": {
 			"fields": {
@@ -4376,77 +4286,6 @@
 					"detail"
 				]
 			}
-		},
-		"template_documents": {
-			"audit": true,
-			"fields": {
-				"body": {
-					"format": "markdown",
-					"kind": "text"
-				},
-				"commitment": {
-					"default": false,
-					"kind": "bool"
-				},
-				"drafting_instructions": {
-					"format": "markdown",
-					"kind": "text",
-					"optional": true
-				},
-				"key": {
-					"kind": "text"
-				},
-				"kind": {
-					"default": "document",
-					"kind": "enum",
-					"values": [
-						"document",
-						"email",
-						"research"
-					]
-				},
-				"required": {
-					"kind": "text",
-					"many": true,
-					"optional": true
-				},
-				"scope": {
-					"default": "company",
-					"kind": "enum",
-					"values": [
-						"company",
-						"project"
-					]
-				},
-				"subject": {
-					"kind": "text",
-					"optional": true
-				},
-				"title": {
-					"kind": "text"
-				},
-				"version": {
-					"default": 1,
-					"kind": "int",
-					"min": 1
-				}
-			},
-			"record_label": "record.title + ' v' + string(record.version)",
-			"search": {
-				"text": [
-					"title",
-					"key"
-				]
-			},
-			"unique": [
-				{
-					"fields": [
-						"key",
-						"version"
-					],
-					"name": "one_version_per_key"
-				}
-			]
 		}
 	},
 	"tz": "Asia/Singapore"

@@ -18,9 +18,7 @@ import {
 	type ValueOf
 } from '@norbital-ai/fuselage';
 import type { Json } from '@norbital-ai/fuselage/engine';
-import { SOW_FIELDS } from '../src/lib/extracted.js';
 import { ActRefused } from '@norbital-ai/fuselage/errors';
-import { documentRead, preview, render, termsKey } from '../src/lib/documents.js';
 import sys_team from '../seed/test/sys_team.json' with { type: 'json' };
 
 const root = `${process.cwd()}/`;
@@ -38,6 +36,23 @@ export const sharedWorkspace = <P extends TestPorts = never>(options: WorkspaceO
 
 export const workspace = <P extends TestPorts = never>(options: WorkspaceOptions<P> = {}) =>
 	workspaceServices(options).pipe(Effect.map((services) => Context.get(services, TestWorkspace)));
+
+/** The host's web search, which research runs with, finding nothing. */
+export const webSearch = {
+	agent: {
+		host_tools: [
+			{
+				name: 'web_search',
+				caller: 'script' as const,
+				description: 'Stub search tool for test workspace.',
+				input: { type: 'object' },
+				read_only: true,
+				behavior: {},
+				call: async () => []
+			}
+		]
+	}
+};
 
 class FixtureResponseFailed extends Schema.TaggedError<FixtureResponseFailed>()(
 	'FixtureResponseFailed',
@@ -227,104 +242,3 @@ export const idOf = <C extends string>(model: C) =>
 		(value: unknown): value is Id<C> =>
 			typeof value === 'string' && Schema.is(input_schema({ kind: 'ref', to: model }))(value)
 	);
-const rowsOf = <F extends Schema.Struct.Fields>(fields: F) =>
-	Schema.Struct({ rows: Schema.Array(Schema.Struct(fields)) });
-const text = Schema.String,
-	maybe = Schema.NullOr(Schema.String);
-/** `documentRead`'s answer, decoded by the fields it reads (the kit answers by the running manifest, untyped). */
-const DocumentAnswer = Schema.Struct({
-	template_documents: rowsOf({
-		id: idOf('template_documents'),
-		title: text,
-		key: text,
-		kind: Schema.Literals(['document', 'email', 'research']),
-		scope: Schema.Literals(['company', 'project']),
-		version: Schema.Number,
-		required: Schema.NullOr(Schema.Array(text)),
-		subject: maybe,
-		body: text,
-		drafting_instructions: maybe
-	}),
-	companies: rowsOf({
-		name: text,
-		uen: maybe,
-		address: maybe,
-		website: maybe,
-		industry: maybe,
-		research: maybe,
-		use_cases: Schema.NullOr(Schema.Array(text)),
-		stage: text,
-		revision: Schema.Number,
-		owner: Schema.NullOr(Schema.Struct({ id: idOf('sys_user'), name: maybe }))
-	}),
-	contacts: rowsOf({
-		id: idOf('contacts'),
-		revision: Schema.Number,
-		full_name: text,
-		job_title: maybe,
-		email: maybe,
-		company_signatory: Schema.Boolean,
-		is_primary: Schema.NullOr(Schema.Boolean),
-		seniority: maybe,
-		angle: maybe
-	}),
-	projects: rowsOf({
-		name: text,
-		company_id: Schema.NullOr(idOf('companies')),
-		signatory: Schema.NullOr(idOf('contacts')),
-		overview: maybe,
-		definitions: ofKind(SOW_FIELDS.definitions),
-		implementation_scope: ofKind(SOW_FIELDS.implementation_scope),
-		data_migration: ofKind(SOW_FIELDS.data_migration),
-		milestones: ofKind(SOW_FIELDS.milestones),
-		uat_tests: ofKind(SOW_FIELDS.uat_tests),
-		fees: ofKind(SOW_FIELDS.fees)
-	}),
-	agreement_settings: rowsOf({
-		provider_company: maybe,
-		provider_uen: maybe,
-		provider_address: maybe,
-		provider_signatory_name: text,
-		provider_signatory_title: maybe
-	})
-});
-const SignedAnswer = Schema.Struct({
-	signed_documents: rowsOf({
-		terms: Schema.Record(Schema.String, Schema.String),
-		template_version: Schema.Struct({ id: idOf('template_documents'), body: text })
-	})
-});
-
-/** A catalogue template's preview as its page renders it: the caller's read, then the same helper. */
-export const previewAs = Effect.fnUntraced(function* (
-	caller: Caller,
-	input: {
-		readonly key: string;
-		readonly company: Id<'companies'>;
-		readonly project?: Id<'projects'>;
-		readonly as_of: string;
-	}
-) {
-	const data = yield* Schema.decodeUnknownEffect(DocumentAnswer)(
-		yield* caller.query(documentRead(input.key, input.company, input.project ?? null))
-	);
-	return preview(data, input.as_of);
-});
-/** A signed copy rendered from its frozen terms and the version it was signed on, as its page renders it. */
-export const signedAs = Effect.fnUntraced(function* (caller: Caller, id: Id<'signed_documents'>) {
-	const { signed_documents } = yield* Schema.decodeUnknownEffect(SignedAnswer)(
-		yield* caller.query({
-			signed_documents: {
-				where: { id: { eq: id } },
-				fields: ['terms'],
-				limit: 1,
-				template_version: { fields: ['body'] }
-			}
-		})
-	);
-	const signed = required(signed_documents.rows[0]);
-	return {
-		body: render(signed.template_version.body, signed.terms),
-		key: termsKey(signed.template_version.id, signed.terms)
-	};
-});

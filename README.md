@@ -4,19 +4,19 @@ Ready-made workspaces for [Norbital](https://norbital.ai). Each directory is a c
 
 ## Templates
 
-| Template                                          | Handle                         | Industry                | What it is for                                                                                             |
-| ------------------------------------------------- | ------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
-| [**Blank**](./blank/)                             | `norbital-blank`               | General                 | An empty workspace with one read-only example record                                                       |
-| [**Construction Operations**](./construction/)    | `norbital-construction`        | Construction            | Projects priced from an IFC model, programmes, contracts and cashflow, filled in from WhatsApp and email   |
-| [**CRM**](./crm/)                                 | `norbital-hq`                  | Professional Services   | Leads to clients: web research, outreach, message and meeting capture, scope of work and signed agreements |
-| [**Document Processing**](./document-processing/) | `norbital-document-processing` | General                 | Any document read into checked data, each value shown on its page, reviewed and exported                   |
-| [**Field Operations**](./field-operations/)       | `norbital-field-operations`    | Construction            | Daily dispatch of contractors to sites, reports by WhatsApp, and checks on every photo                     |
-| [**Fleet Management**](./fleet-management/)       | `norbital-fleet-management`    | Logistics & Fleet       | Delivery routes planned and followed live, proof of delivery, geofences and vehicle records                |
-| [**HRMS**](./hrms/)                               | `norbital-hr`                  | Human Resources         | HR, attendance, leave, claims, loans and payroll for several countries, with the law kept as dated data    |
-| [**Portfolio Manager**](./portfolio-manager/)     | `norbital-portfolio-manager`   | Finance                 | A family office's holdings, with researched daily reports                                                  |
-| [**Service Scheduling**](./scheduling/)           | `norbital-scheduling`          | Field & Local Services  | Bookings from a customer portal, matched to providers by skill and travel                                  |
-| [**Trade Operations**](./trade-operations/)       | `norbital-trade-operations`    | Trading & Manufacturing | Sales and purchase orders with price floors, approvals and contracts, synced with Kingdee KIS              |
-| [**Treasury**](./treasury/)                       | `norbital-treasury`            | Finance                 | Bank facilities and drawdowns, bank advices read by AI, month-ends and FX hedging                          |
+| Template                                          | Handle                         | Industry                | What it is for                                                                                              |
+| ------------------------------------------------- | ------------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [**Blank**](./blank/)                             | `norbital-blank`               | General                 | An empty workspace with one read-only example record                                                        |
+| [**Construction Operations**](./construction/)    | `norbital-construction`        | Construction            | Projects priced from an IFC model, programmes, contracts and cashflow, filled in from WhatsApp and email    |
+| [**CRM**](./crm/)                                 | `norbital-hq`                  | Professional Services   | Leads to clients: web research, outreach, message and meeting capture, scope of work and linked Google Docs |
+| [**Document Processing**](./document-processing/) | `norbital-document-processing` | General                 | Any document read into checked data, each value shown on its page, reviewed and exported                    |
+| [**Field Operations**](./field-operations/)       | `norbital-field-operations`    | Construction            | Daily dispatch of contractors to sites, reports by WhatsApp, and checks on every photo                      |
+| [**Fleet Management**](./fleet-management/)       | `norbital-fleet-management`    | Logistics & Fleet       | Delivery routes planned and followed live, proof of delivery, geofences and vehicle records                 |
+| [**HRMS**](./hrms/)                               | `norbital-hr`                  | Human Resources         | HR, attendance, leave, claims, loans and payroll for several countries, with the law kept as dated data     |
+| [**Portfolio Manager**](./portfolio-manager/)     | `norbital-portfolio-manager`   | Finance                 | A family office's holdings, with researched daily reports                                                   |
+| [**Service Scheduling**](./scheduling/)           | `norbital-scheduling`          | Field & Local Services  | Bookings from a customer portal, matched to providers by skill and travel                                   |
+| [**Trade Operations**](./trade-operations/)       | `norbital-trade-operations`    | Trading & Manufacturing | Sales and purchase orders with price floors, approvals and contracts, synced with Kingdee KIS               |
+| [**Treasury**](./treasury/)                       | `norbital-treasury`            | Finance                 | Bank facilities and drawdowns, bank advices read by AI, month-ends and FX hedging                           |
 
 Each template's own README says what it does and who may do what, and its `docs/` how it works. The directory names the public page (`norbital.ai/templates/<directory>`). The handle is the `key` in `norbital.template.json` and may differ.
 
