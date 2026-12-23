@@ -525,6 +525,13 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 						formula: expect.stringContaining('<item name="invoices_paid" sign="-1"/>')
 					});
 					expect(write?.arguments.stmt).toContain(table);
+					// Kingdee counts what it let through: the DO goes from its unaudited to its audited totals
+					expect(write?.arguments.stmt).toMatch(
+						/UPDATE t SET FMainAmtPara1=t\.FMainAmtPara1-d\.total,FMainAmtPara2=t\.FMainAmtPara2\+d\.total/
+					);
+					expect(write?.arguments.stmt).toMatch(
+						/UPDATE l SET FEntryQtyPara1=l\.FEntryQtyPara1-n\.quantity,FEntryQtyPara2=l\.FEntryQtyPara2\+n\.quantity/
+					);
 				}
 				expect(writes).toHaveLength(2);
 				expect(String(writes[1]?.arguments.stmt)).not.toContain('UPDATE dbo.t_Organization');

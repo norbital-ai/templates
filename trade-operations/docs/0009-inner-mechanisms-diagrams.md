@@ -537,7 +537,7 @@ never says that it refused an audit, so each unaudited DO is judged here as King
 ```text
   CREDIT EXPOSURE FORMULA (computeCreditExposure, src/integration/kingdee/credit-source.ts)
   =========================================================================================
-  kis-sales-out-v1: reads ICCreditOption (FGroupID=2, FCreditControl=2, FRangeCustom in {1,2,3})
+  kis-sales-out-v1: reads ICCreditOption (FGroupID=2, FCreditControl 2 or 3, FRangeCustom in {1,2,3})
                     + decodes FMainAmtCustom bitmask against 8 ICCreditField catalogue items
                     + loads per-customer limits & overdue days from ICCreditObject
   kis-org-credit-v1: reads t_Organization.FIsCreditMgr / FCreditLimit + fixed 7-term exposure

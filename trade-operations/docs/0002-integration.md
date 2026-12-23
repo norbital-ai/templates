@@ -326,10 +326,10 @@ pins the account set. Set both on one ledger per account set, with `baseCurrency
 The read login needs SELECT on the credit, customer, currency, invoice, receivable, receipt and delivery tables. A
 ledger moved to another account set needs a new pin and mapped masters: its old cursor is refused.
 
-| `creditPolicy`      | Limit                                                                                                            | What blocks a delivery                                                                                          |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `kis-sales-out-v1`  | `ICCreditObject` (`FAmount`, `FCreditDays`)                                                                      | The one blocking option of `ICCreditOption` group 2 (`FCreditControl=2`): amount, term or both (`FRangeCustom`) |
-| `kis-org-credit-v1` | The customer card: `t_Organization.FCreditLimit` where `FIsCreditMgr` is on, with `ICCreditObject`'s credit days | Both, over the fixed `ORG_CREDIT_PLAN`                                                                          |
+| `creditPolicy`      | Limit                                                                                                            | What blocks a delivery                                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `kis-sales-out-v1`  | `ICCreditObject` (`FAmount`, `FCreditDays`)                                                                      | The one blocking option of `ICCreditOption` group 2 (`FCreditControl` 2 or 3): amount, term or both (`FRangeCustom`) |
+| `kis-org-credit-v1` | The customer card: `t_Organization.FCreditLimit` where `FIsCreditMgr` is on, with `ICCreditObject`'s credit days | Both, over the fixed `ORG_CREDIT_PLAN`                                                                               |
 
 ### Credit position
 
@@ -353,6 +353,8 @@ without a limit.
 Kingdee never says that it refused an audit, so each unaudited DO is judged here as Kingdee would judge it
 (`src/integration/kingdee/credit-release-source.ts`, `releaseMove` in `src/lib/credit-release.ts`). `credit_releases`
 holds one row for each unaudited blue delivery Kingdee would block, linked to an order or not, until it is audited.
+Kingdee must check deliveries at audit for one to wait (信用管理 → 工具 → 公式 → 销售出库 → 控制时点 → 审核单据,
+`ICCreditOption.FCreditType=1`): checked at save, a delivery over the limit is never stored.
 
 - **One snapshot.** The read takes the settings, the unaudited deliveries (at most 500), their customers' exposure and
   oldest open receivable (at most 2,000 customers), and the deliveries it watches, hashed in SQL. With no unaudited
@@ -385,9 +387,10 @@ open at a time.
   the customer approved before and not audited yet.
 
 `directWriteCreditLimit` lets an approved release reach Kingdee, with `writeAccount` set. The connection test checks
-every right a release needs (`UPDATE` on `ICStockBill`, `ICInventory`, `SEOrderEntry`, `SEOrder` and `ICCreditObject`,
-`SELECT` on `ICCreditObject`, `INSERT` on `t_Log`, and `UPDATE` on `t_Organization` on the card policy) and names the
-grants to give. Off, someone sets the limit in Kingdee, or releases the delivery there with the credit manager's password.
+every right a release needs (`UPDATE` on `ICStockBill`, `ICInventory`, `SEOrderEntry`, `SEOrder`, `ICCreditObject`,
+`ICCreditInstant` and `ICCreditInstantEntry`, `SELECT` on `ICCreditObject`, `INSERT` on `t_Log`, and `UPDATE` on
+`t_Organization` on the card policy) and names the grants to give. Off, someone sets the limit in Kingdee, or releases
+the delivery there with the credit manager's password.
 
 An approved release is one Kingdee transaction (`src/integration/kingdee/credit-limit-write.ts`), under a lock on the
 customer, so two releases of a customer go one after the other:
@@ -403,7 +406,9 @@ customer, so two releases of a customer go one after the other:
    `ICCreditObject` row in step. `raiseAgreed` in `src/lib/credit-release.ts` is the same rule for the read and the page.
 4. The DO is audited as Kingdee's own program does it: marked audited by the connection's `approverId` (or the biller),
    each lot's stock goes down, what its order line has shipped goes up, the order closes once nothing of it is left to
-   ship, and the audit is logged in `t_Log`.
+   ship, and the audit is logged in `t_Log`. Its amount and quantities move from unaudited to audited in the running
+   totals of its customer, salesperson and department (`ICCreditInstant`, `ICCreditInstantEntry`): Kingdee checks credit
+   against those, and does not count what is unaudited.
 
 A refusal is a code from the SQL, said on the release in words (`errors.credit_write.*`). One refused release does not
 stop the others. No edit of a partner touches Kingdee.

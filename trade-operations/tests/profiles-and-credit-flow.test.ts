@@ -617,7 +617,8 @@ it.effect(
 					testCreditLimitWrite(answering('denied'), account, policy)
 				);
 				if (denied._tag !== 'SourceUnavailable') throw new Error(denied._tag);
-				expect(denied.reason).toContain('GRANT UPDATE ON dbo.ICStockBill TO <write_login>;');
+				for (const table of ['ICStockBill', 'ICCreditInstant', 'ICCreditInstantEntry'])
+					expect(denied.reason).toContain(`GRANT UPDATE ON dbo.${table} TO <write_login>;`);
 				expect(denied.reason.includes('ON dbo.t_Organization')).toBe(card);
 				yield* testCreditLimitWrite(answering('granted'), account, policy);
 			}

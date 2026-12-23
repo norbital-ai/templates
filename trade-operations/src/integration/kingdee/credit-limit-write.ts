@@ -1,7 +1,8 @@
 // Lets one delivery order through that Kingdee holds for credit: its customer's limit is raised where that was agreed,
 // and the DO is audited, in one transaction. The audit is as Kingdee's own program does it, read off 39,000 audited DOs:
 // the DO is marked, the stock of each lot goes down, what its order line has shipped goes up, the order closes once
-// nothing of it is left to ship, and the audit is logged. Asked again for a DO already audited, it changes nothing.
+// nothing of it is left to ship, Kingdee's running credit totals count it as audited, and the audit is logged. Asked
+// again for a DO already audited, it changes nothing.
 import { Effect, Schema } from 'effect';
 import { msg } from '@norbital-ai/fuselage';
 import { FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
@@ -79,6 +80,8 @@ const grants = (policy: KingdeeCreditPolicy) =>
 		['ICInventory', 'UPDATE'],
 		['SEOrderEntry', 'UPDATE'],
 		['SEOrder', 'UPDATE'],
+		['ICCreditInstant', 'UPDATE'],
+		['ICCreditInstantEntry', 'UPDATE'],
 		['t_Log', 'INSERT']
 	] as const;
 const missingGrant = (policy: KingdeeCreditPolicy) =>
@@ -90,6 +93,10 @@ const say = (outcome: (typeof outcomes)[number]) =>
 	`BEGIN SELECT '${outcome}' AS outcome; RETURN; END;`;
 const lot = (stock: string, need: string) =>
 	`${stock}.FItemID=${need}.item AND ${stock}.FStockID=${need}.stock AND ${stock}.FStockPlaceID=${need}.place AND ${stock}.FBatchNo=${need}.batch AND ${stock}.FAuxPropID=${need}.prop AND ISNULL(${stock}.FMTONo,'')=${need}.mto`;
+
+/** The running credit totals `t` that count the delivery order `b`. */
+const creditTotals =
+	'dbo.ICCreditInstant t ON t.FItemID IN (b.FSupplyID,b.FEmpID,b.FDeptID) AND t.FGroupID=2 AND t.FStatus=0';
 
 const typedLimit = {
 	[kingdeeOrgCreditPolicy]: `SELECT @typed=${orgCreditLimit} FROM dbo.t_Organization o WHERE o.FItemID=@customer AND ${orgCreditManaged};`,
@@ -170,6 +177,13 @@ UPDATE o SET FStatus=CASE WHEN left_open.n=0 THEN 3 ELSE 2 END,FClosed=CASE WHEN
 CROSS APPLY (SELECT COUNT(*) AS n FROM dbo.SEOrderEntry l WHERE l.FInterID=o.FInterID AND ISNULL(l.FMrpClosed,0)=0) left_open
 WHERE o.FInterID IN (SELECT so FROM @lines) AND o.FCancellation=0;
 UPDATE dbo.ICStockBill SET FStatus=1,FCheckerID=@user,FCheckDate=CONVERT(datetime,CONVERT(date,GETDATE())) WHERE FInterID=@id;
+-- Kingdee checks credit against running totals of the customer, the salesperson and the department (group 2 is deliveries,
+-- status 0 no returns): saving the DO put it under 1, unaudited and not counted, and its audit moves it to 2, audited
+UPDATE t SET FMainAmtPara1=t.FMainAmtPara1-d.total,FMainAmtPara2=t.FMainAmtPara2+d.total FROM dbo.ICStockBill b
+CROSS APPLY (SELECT ${deliveryTotal} AS total) d JOIN ${creditTotals} WHERE b.FInterID=@id;
+UPDATE l SET FEntryQtyPara1=l.FEntryQtyPara1-n.quantity,FEntryQtyPara2=l.FEntryQtyPara2+n.quantity FROM dbo.ICStockBill b
+JOIN ${creditTotals} JOIN dbo.ICCreditInstantEntry l ON l.FInterID=t.FInterID
+JOIN (SELECT item,SUM(quantity) AS quantity FROM @need GROUP BY item) n ON n.item=l.FItemID WHERE b.FInterID=@id;
 INSERT INTO dbo.t_Log (FDate,FUserID,FFunctionID,FStatement,FDescription,FMachineName,FIPAddress) VALUES (GETDATE(),@user,'K030501',3,N'编号为'+@number+N'的单据审核成功！','Trade Operations','');
 SELECT 'audited' AS outcome;`;
 
