@@ -17,7 +17,6 @@ import {
 	KIOSK_MODEL_BASE,
 	KIOSK_REQUIRED_MODELS
 } from './config.js';
-import type { FrameSize } from './silhouette.js';
 
 export type FaceCandidate = Readonly<{
 	readonly box?: readonly [number, number, number, number] | undefined;
@@ -160,36 +159,10 @@ export const unpaddedFaceBox = (
 	return [x + (width - faceWidth) / 2, y + (height - faceHeight) / 2, faceWidth, faceHeight];
 };
 
-export const drawVideoFrame = (
-	video: HTMLVideoElement,
-	canvas: HTMLCanvasElement,
-	frame?: FrameSize
-): boolean => {
+export const drawVideoFrame = (video: HTMLVideoElement, canvas: HTMLCanvasElement): boolean => {
 	if (video.readyState < 2 || video.videoWidth === 0) return false;
 	const ctx = canvas.getContext('2d', { willReadFrequently: true });
 	if (ctx === null) return false;
-	if (frame !== undefined) {
-		const cover = Math.max(frame.width / video.videoWidth, frame.height / video.videoHeight);
-		const width = frame.width / cover;
-		const height = frame.height / cover;
-		const shrink = Math.min(KIOSK_ANALYSE_WIDTH / width, KIOSK_ANALYSE_HEIGHT / height, 1);
-		const targetWidth = Math.round(width * shrink);
-		const targetHeight = Math.round(height * shrink);
-		if (canvas.width !== targetWidth) canvas.width = targetWidth;
-		if (canvas.height !== targetHeight) canvas.height = targetHeight;
-		ctx.drawImage(
-			video,
-			(video.videoWidth - width) / 2,
-			(video.videoHeight - height) / 2,
-			width,
-			height,
-			0,
-			0,
-			canvas.width,
-			canvas.height
-		);
-		return true;
-	}
 	const shrink = Math.min(
 		KIOSK_ANALYSE_WIDTH / video.videoWidth,
 		KIOSK_ANALYSE_HEIGHT / video.videoHeight,

@@ -6,7 +6,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { Accounts } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { pay } from '../amendment_kit.ts';
+import { pay } from '../pay_kit.ts';
 import {
 	ENTITY,
 	accountsIn,

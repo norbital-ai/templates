@@ -1,11 +1,13 @@
-import { model } from '@norbital-ai/fuselage';
-import { guardSeal } from '../service/entries.js';
+import { model, type WriteCtx } from '@norbital-ai/fuselage';
 import { isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import type { Reader } from '../../../../lib/reads.js';
 import { lawOn } from '../../jurisdiction/service/law.js';
 import { Effect } from 'effect';
-import { tap, validateRegistered } from '../../jurisdiction/service/registrations.js';
-import { refusing } from '../../payroll_run/service/amendments.js';
+import {
+	applyRegisteredEffects,
+	validateRegistered
+} from '../../jurisdiction/service/registrations.js';
+import { refusing } from '../../payroll_run/service/refusals.js';
 
 /**
  * A case carries the inputs its catalogue row marks as required: one rule for every jurisdiction. The row is the one
@@ -30,7 +32,25 @@ const missingInputs = Effect.fnUntraced(function* (read: Reader, entries: readon
 	return undefined;
 });
 
-/** A case's fields a writer sets; a run also sets its own on an update. */
+/** Nothing is missing, and every rule the law registers for a case holds. */
+const complete = Effect.fnUntraced(function* (
+	ctx: WriteCtx<'workplace_case_catalog_entry'>,
+	verb: 'create' | 'update',
+	rows: readonly JsonObject[]
+) {
+	const missing = yield* missingInputs(ctx.query, rows);
+	if (missing !== undefined)
+		return yield* ctx.refuse('errors.workplace_case_missing_inputs', {
+			row: missing.row,
+			field: 'inputs',
+			values: { inputs: missing.inputs }
+		});
+	yield* validateRegistered(ctx.query, 'workplace_case_catalog_entry', verb, rows).pipe(
+		refusing(ctx)
+	);
+});
+
+/** A case's fields a writer sets. */
 const columns = [
 	'catalog_code',
 	'entity_id',
@@ -77,13 +97,6 @@ export default model('workplace_case_catalog_entry', {
 		location: { kind: 'text', optional: true },
 		reference: { kind: 'text', optional: true },
 		description: { kind: 'text', optional: true },
-		payroll_run_id: {
-			kind: 'ref',
-			to: 'payroll_run',
-			inverse: 'case',
-			optional: true,
-			on_delete: 'set_null'
-		},
 		kind: { kind: 'text' },
 		opened_on: { kind: 'date' },
 		scheduled_on: { kind: 'date', optional: true },
@@ -96,64 +109,38 @@ export default model('workplace_case_catalog_entry', {
 			optional: true
 		}
 	},
-	constraints: { captured: { locked: { payroll_run_id: { is_null: false } } } },
 	// found by the employment's search text: its number or the person's name
 	indexes: { search: { text: ['employment_id'] } },
 	outputs: {
 		default: {
 			fields: 'all',
-			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
-			payroll_run_id: { fields: 'all' }
+			employment_id: { fields: 'all', employee_id: { fields: ['name'] } }
 		}
 	},
 	create: {
 		fields: columns,
 		transform: function* (changes, ctx) {
 			const rows = changes.map((c) => jsonObject(c.after));
-			const missing = yield* missingInputs(ctx.query, rows);
-			if (missing !== undefined)
-				return yield* ctx.refuse('errors.workplace_case_missing_inputs', {
-					row: missing.row,
-					field: 'inputs',
-					values: { inputs: missing.inputs }
-				});
-			yield* validateRegistered(ctx.query, 'workplace_case_catalog_entry', 'create', rows).pipe(
-				refusing(ctx)
-			);
+			yield* complete(ctx, 'create', rows);
 			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'create',
-				'workplace_case_catalog_entry',
-				changes.map(({ after }) => ({ after }))
-			);
+			yield* applyRegisteredEffects(ctx, 'create', 'workplace_case_catalog_entry', changes);
 		}
 	},
 	update: {
+		fields: columns,
 		transform: function* (changes, ctx) {
-			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
-			const proposed = changes.map((change) => jsonObject(change.after));
-			const missing = yield* missingInputs(ctx.query, proposed);
-			if (missing !== undefined)
-				return yield* ctx.refuse('errors.workplace_case_missing_inputs', {
-					row: missing.row,
-					field: 'inputs',
-					values: { inputs: missing.inputs }
-				});
-			yield* validateRegistered(ctx.query, 'workplace_case_catalog_entry', 'update', proposed).pipe(
-				refusing(ctx)
+			yield* complete(
+				ctx,
+				'update',
+				changes.map((change) => jsonObject(change.after))
 			);
 			return changes.map((change) => change.set);
 		},
 		effect: function* (changes, ctx) {
-			// sealing into a run is not an edit of the entry
-			const edited = changes.filter((change) => !change.changed('payroll_run_id'));
-			if (edited.length === 0) return;
-			yield* tap(ctx, 'update', 'workplace_case_catalog_entry', edited);
-		},
-		fields: ['payroll_run_id', ...columns]
+			yield* applyRegisteredEffects(ctx, 'update', 'workplace_case_catalog_entry', changes);
+		}
 	}
 	// no delete exposure, as before: the old `effect.deleted` could not run, and a delete effect would expose delete
 });

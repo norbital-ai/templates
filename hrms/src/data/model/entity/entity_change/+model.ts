@@ -1,11 +1,13 @@
-import { model, type CarriedWrites, type EffectCtx } from '@norbital-ai/fuselage';
+import { model, type EffectCtx } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
-import { amendmentsOf, refusing } from '../../payroll_run/service/amendments.js';
-import { COMPANY_DEPTH, COMPANY_FIELDS, companyChange, employerOn } from '../service/company.js';
-import { reachOf } from '../../../../lib/dated.js';
+import { refusing } from '../../payroll_run/service/refusals.js';
+import { COMPANY_FIELDS, companyChange, employerOn } from '../service/company.js';
 import { jsonObject, stableJson, type JsonObject } from '../../../../lib/foundation.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
-import { tap, validateRegistered } from '../../jurisdiction/service/registrations.js';
+import {
+	applyRegisteredEffects,
+	validateRegistered
+} from '../../jurisdiction/service/registrations.js';
 
 type Verb = 'create' | 'update' | 'delete';
 
@@ -56,10 +58,9 @@ const entryOn = (entity: JsonObject, changes: readonly JsonObject[], day: string
 };
 
 /**
- * A write to these companies' changes, checked where a seal checked. `rewrite` turns the stored changes into the changes
- * the write leaves. Each company is folded on the earliest day the write touches and at every later change date, and
- * its law's registered rules must hold on each. Answers the amendment rows of the paid periods the write reaches, for
- * the write to carry.
+ * A write to these companies' changes, checked. `rewrite` turns the stored changes into the changes the write leaves.
+ * Each company is folded on the earliest day the write touches and at every later change date, and its law's registered
+ * rules must hold on each.
  */
 const companyWrite = Effect.fnUntraced(function* (
 	read: Reader,
@@ -71,9 +72,6 @@ const companyWrite = Effect.fnUntraced(function* (
 	const stored = got.entity_change ?? [];
 	const next = rewrite(stored);
 	const entries: JsonObject[] = [];
-	// every company's reach, then one read of whom they paid for it
-	const spans: { readonly entity: string; readonly from: string; readonly to: string | null }[] =
-		[];
 	for (const entity of got.entity ?? []) {
 		const after = of(entity, next);
 		const prior = new Map(
@@ -102,23 +100,8 @@ const companyWrite = Effect.fnUntraced(function* (
 			...[...post.values()].map((row) => row.effective_from).filter((day) => day > from)
 		]);
 		for (const day of [...days].toSorted()) entries.push(entryOn(entity, after, day));
-		spans.push(
-			...written.flatMap((id) => {
-				const span = reachOf(
-					[...post.values()].filter((row) => row.id !== id),
-					prior.get(id),
-					post.get(id),
-					COMPANY_DEPTH
-				);
-				return span === undefined ? [] : [{ entity: String(entity.id), ...span }];
-			})
-		);
 	}
-	const amended: CarriedWrites = yield* amendmentsOf(read, spans);
 	yield* validateRegistered(read, 'entity_change', verb, entries);
-	const carried = amended.pay_amendment?.create ?? [];
-	const writes: CarriedWrites = carried.length === 0 ? {} : { pay_amendment: { create: carried } };
-	return writes;
 });
 
 /**
@@ -149,18 +132,11 @@ const afterWrite = Effect.fnUntraced(function* (
 			? undefined
 			: entryOn(entity, of(entity, held), String(row.effective_from));
 	};
-	yield* tap(
+	yield* applyRegisteredEffects(
 		ctx,
 		verb,
 		'entity_change',
-		changes.map(({ before, after }) => {
-			const stood = entry(was, before);
-			const stands = entry(now, after);
-			return {
-				...(stood === undefined ? {} : { before: stood }),
-				...(stands === undefined ? {} : { after: stands })
-			};
-		})
+		changes.map(({ before, after }) => ({ before: entry(was, before), after: entry(now, after) }))
 	);
 	if (verb !== 'create' && rows.some((row) => String(row.effective_from) <= ctx.today)) {
 		yield* ctx.schedule('ledger', {}, { key: 'ledger' });
@@ -223,25 +199,22 @@ export default model('entity_change', {
 		clears: { kind: 'text', many: true, optional: true }
 	},
 	constraints: { one_change: { unique: ['entity_id', 'effective_from'] } },
-	outputs: { default: { fields: 'all' } },
-	// every write is checked on the company it leaves, on its date and at every later change, and carries the amendment
-	// rows of the paid periods it reaches
+	outputs: { default: { fields: 'all', entity_id: { fields: ['settings_code'] } } },
+	// every write is checked on the company it leaves, on its date and at every later change
 	create: {
 		fields: ['entity_id', 'effective_from', ...COMPANY_FIELDS, 'clears'],
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ after }) => after);
-			return {
-				sets: changes.map(({ set }) => set),
-				on_approved: yield* companyWrite(
-					ctx.query,
-					'create',
-					rows.map((row) => row.entity_id),
-					(stored) => [
-						...stored,
-						...rows.map((row, index) => jsonObject({ ...row, id: `new/${index}` }))
-					]
-				).pipe(refusing(ctx))
-			};
+			yield* companyWrite(
+				ctx.query,
+				'create',
+				rows.map((row) => row.entity_id),
+				(stored) => [
+					...stored,
+					...rows.map((row, index) => jsonObject({ ...row, id: `new/${index}` }))
+				]
+			).pipe(refusing(ctx));
+			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
 			yield* afterWrite(
@@ -255,19 +228,17 @@ export default model('entity_change', {
 		fields: ['effective_from', ...COMPANY_FIELDS, 'clears'],
 		transform: function* (changes, ctx) {
 			const written = new Map(changes.map(({ before, after }) => [String(before.id), after]));
-			return {
-				sets: changes.map(({ set }) => set),
-				on_approved: yield* companyWrite(
-					ctx.query,
-					'update',
-					changes.map(({ before }) => before.entity_id),
-					(stored) =>
-						stored.map((row) => {
-							const after = written.get(String(row.id));
-							return after === undefined ? row : jsonObject({ ...after, id: row.id ?? null });
-						})
-				).pipe(refusing(ctx))
-			};
+			yield* companyWrite(
+				ctx.query,
+				'update',
+				changes.map(({ before }) => before.entity_id),
+				(stored) =>
+					stored.map((row) => {
+						const after = written.get(String(row.id));
+						return after === undefined ? row : jsonObject({ ...after, id: row.id ?? null });
+					})
+			).pipe(refusing(ctx));
+			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
 			yield* afterWrite(
@@ -283,14 +254,12 @@ export default model('entity_change', {
 	delete: {
 		transform: function* (changes, ctx) {
 			const gone = new Set(changes.map(({ before }) => String(before.id)));
-			return {
-				on_approved: yield* companyWrite(
-					ctx.query,
-					'delete',
-					changes.map(({ before }) => before.entity_id),
-					(stored) => stored.filter((row) => !gone.has(String(row.id)))
-				).pipe(refusing(ctx))
-			};
+			yield* companyWrite(
+				ctx.query,
+				'delete',
+				changes.map(({ before }) => before.entity_id),
+				(stored) => stored.filter((row) => !gone.has(String(row.id)))
+			).pipe(refusing(ctx));
 		},
 		effect: function* (changes, ctx) {
 			yield* afterWrite(

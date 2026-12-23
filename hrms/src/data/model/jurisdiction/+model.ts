@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { paidUnder } from '../payroll_run/service/amendments.js';
+import { closedUnder } from '../payroll_run/service/refusals.js';
 
 export default model('jurisdiction', {
 	description: 'models.jurisdiction.description',
@@ -23,7 +23,7 @@ export default model('jurisdiction', {
 	update: {
 		fields: ['name', 'currency', 'timezone', 'tax_year_start_month'],
 		transform: function* (changes, ctx) {
-			// what paid periods were worked out in keeps its shape: their currency, their days and their tax year
+			// what closed months were worked out in keeps its shape: their currency, their days and their tax year
 			const moved = changes.filter(
 				({ before, after }) =>
 					after.currency !== before.currency ||
@@ -32,7 +32,7 @@ export default model('jurisdiction', {
 			);
 			if (
 				moved.length > 0 &&
-				(yield* paidUnder(ctx.query, {
+				(yield* closedUnder(ctx.query, {
 					entity_id: { is: { settings_code: { in: moved.map(({ before }) => before.code) } } }
 				}))
 			)

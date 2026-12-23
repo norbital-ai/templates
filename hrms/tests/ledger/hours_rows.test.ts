@@ -1,5 +1,5 @@
 // Overtime the worker takes as time off is not also paid as overtime, and the time off is owed by the hour. A roster
-// day's planned overtime is marked as time off; the run prices none of it and its payslip posts the hours to the leave
+// day's planned overtime is marked as time off; the run prices none of it and, closed, posts the hours to the leave
 // row that takes overtime as time off, an hour-unit row taken and adjusted in hours. EMERGENCY_LEAVE is varied to be
 // that row.
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { Effect, Schema } from 'effect';
 import { isJsonObject } from '../../src/lib/foundation.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { run } from '../amendment_kit.ts';
+import { closed, pay, run } from '../pay_kit.ts';
 import {
 	ENTITY,
 	WORK,
@@ -66,10 +66,10 @@ const live = (marked: boolean) =>
 	workspace({ seed: seedOf(marked), now: '2026-07-01T02:00:00.000Z' });
 const overtimePaid = Effect.fnUntraced(function* () {
 	const t = yield* TestWorkspace;
-	yield* run(t, '2026-06');
+	const draft = yield* run(t, '2026-06');
 	const payslip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
 	const { lines } = Schema.decodeUnknownSync(PayslipBreakdown)(payslip?.breakdown);
-	return lines.find((line) => line.code === 'OVERTIME')?.amount ?? 0;
+	return { draft, amount: lines.find((line) => line.code === 'OVERTIME')?.amount ?? 0 };
 });
 const owed = (t: Kit, measure: string) =>
 	accountsIn(t).pipe(Effect.map((accounts) => measureOf(accounts, 'leave', CODE, measure)));
@@ -112,10 +112,12 @@ const adjust = (t: Kit, unit: 'DAY' | 'HOUR', amount: number) =>
 describe('overtime taken as time off', () => {
 	it.live('pays no overtime for the marked day and owes its hours', () =>
 		Effect.gen(function* () {
-			const paid = yield* overtimePaid().pipe(Effect.provide(live(false)));
+			const { amount: paid } = yield* overtimePaid().pipe(Effect.provide(live(false)));
 			const marked = yield* Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const amount = yield* overtimePaid();
+				const { draft, amount } = yield* overtimePaid();
+				assert.equal(yield* owed(t, 'entitled'), 0, 'a draft posts nothing');
+				yield* closed(t, draft);
 				assert.equal(yield* owed(t, 'entitled'), 2);
 				const posted = (yield* ledgerRows(t)).filter(
 					(row) => String(row.source).startsWith('payroll_run:') && row.code === CODE
@@ -135,7 +137,7 @@ describe('overtime taken as time off', () => {
 	it.live('a half day off takes half the normal day in hours; HR adjusts the row in hours', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* run(t, '2026-06');
+			yield* pay(t, '2026-06');
 			// 2 hours owed, a half day is 4
 			assert.match(
 				String(yield* Effect.flip(halfDay(t))),

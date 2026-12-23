@@ -17,20 +17,19 @@
 		Show,
 		enum_text,
 		label,
+		use_act,
 		type FormProps,
 		type Value
 	} from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { Effect } from 'effect';
 	import type { DatedEntry } from '../../../lib/ui/dated/dated_facts.svelte';
+	import { asked } from '../../../lib/ui/asked.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
 	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';
 	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
 	import type { PersonRead, StintRow } from '../../../lib/ui/person/person_read.svelte.js';
 	import { mayWrite } from '../../../lib/ui/scopes/may_write.js';
-	import { saved } from '../../../lib/ui/person/save.js';
 	import StintEnd from '../../../lib/ui/person/stint_end.svelte';
 	import StintEventsEditor from '../../../lib/ui/person/stint_events_editor.svelte';
 	import StintStart from '../../../lib/ui/person/stint_start.svelte';
@@ -117,39 +116,30 @@
 			})
 		]);
 
-	type MoveState =
-		| null
-		| { readonly _tag: 'editing'; readonly stint: StintRow; readonly firstDay: PlainDate | null }
-		| { readonly _tag: 'saving'; readonly stint: StintRow; readonly firstDay: PlainDate };
-	let moveState = $state<MoveState>(null);
+	let moved = $state<{ readonly stint: StintRow; readonly firstDay: PlainDate | null } | null>(
+		null
+	);
+	const moving = use_act(ctx);
 	/** The first day moves in one write: the stint carries its first terms and statutory parameters along. */
 	function move() {
-		if (moveState === null || moveState._tag !== 'editing' || moveState.firstDay === null) return;
-		const { stint, firstDay: day } = moveState;
-		const range = { from: day, to: stint.effective_range.to ?? null };
-		moveState = { _tag: 'saving', stint, firstDay: day };
-		fork(
-			saved(
-				ctx,
-				paid.question(
-					[stint.effective_range.from, day].map((day) => ({ day, entity: stint.entity_id }))
-				),
-				() =>
-					ctx.act({
-						'employment.update': [
-							{
-								target: { id: stint.id, revision: stint.revision },
-								set: { effective_range: range }
-							}
-						]
-					})
-			).pipe(
-				Effect.tap((done) => Effect.sync(() => done && (moveState = null))),
-				Effect.ensuring(
-					Effect.sync(() => {
-						if (moveState?._tag === 'saving') moveState = { _tag: 'editing', stint, firstDay: day };
-					})
-				)
+		if (moved === null || moved.firstDay === null) return;
+		const { stint, firstDay } = moved;
+		const { from, to = null } = stint.effective_range;
+		asked(paid.question([from, firstDay].map((day) => ({ day, entity: stint.entity_id }))), () =>
+			moving.run(
+				ctx.act({
+					'employment.update': [
+						{
+							target: { id: stint.id, revision: stint.revision },
+							set: { effective_range: { from: firstDay, to } }
+						}
+					]
+				}),
+				{
+					then: (outcome) => {
+						if (outcome.kind === 'committed') moved = null;
+					}
+				}
 			)
 		);
 	}
@@ -244,9 +234,7 @@
 				<Cluster gap="xs" justify="end">
 					{#if mayMove}<Button
 							variant="outline"
-							onclick={() => {
-								moveState = { _tag: 'editing', stint, firstDay: stint.effective_range.from };
-							}}
+							onclick={() => (moved = { stint, firstDay: stint.effective_range.from })}
 						>
 							{t('person.move_first_day')}
 						</Button>{/if}
@@ -341,13 +329,13 @@
 {#if ending !== null}
 	<StintEnd {ctx} stint={ending} onclose={() => (ending = null)} />
 {/if}
-<Sheet
-	open={moveState !== null}
-	on_open_change={(next) => !next && moveState?._tag !== 'saving' && (moveState = null)}
-	title={t('person.move_first_day')}
->
-	{#if moveState !== null}
-		{@const active = moveState}
+{#if moved !== null}
+	{@const { stint, firstDay } = moved}
+	<Sheet
+		open
+		on_open_change={(next) => !next && !moving.pending && (moved = null)}
+		title={t('person.move_first_day')}
+	>
 		<Stack gap="md">
 			<p class="text-sm text-muted-foreground">{t('person.move_first_day_help')}</p>
 			<FieldControl id="stint-first-day" label={t('person.first_day')}>
@@ -356,29 +344,20 @@
 					id="stint-first-day"
 					name="first_day"
 					kind={{ kind: 'date' }}
-					value={active.firstDay}
-					disabled={active._tag === 'saving'}
-					on_change={(next) => {
-						if (moveState?._tag === 'editing')
-							moveState = {
-								...moveState,
-								firstDay: next == null ? null : PlainDate.unsafe(String(next))
-							};
-					}}
+					value={firstDay}
+					disabled={moving.pending}
+					on_change={(next) =>
+						(moved = { stint, firstDay: next == null ? null : PlainDate.unsafe(String(next)) })}
 				/>
 			</FieldControl>
 			<Cluster gap="sm" justify="end">
-				<Button
-					variant="outline"
-					disabled={active._tag === 'saving'}
-					onclick={() => (moveState = null)}
-				>
+				<Button variant="outline" disabled={moving.pending} onclick={() => (moved = null)}>
 					{t('component.cancel')}
 				</Button>
-				<Button disabled={active._tag === 'saving' || active.firstDay === null} onclick={move}>
+				<Button disabled={moving.pending || firstDay === null} onclick={move}>
 					{t('person.save')}
 				</Button>
 			</Cluster>
 		</Stack>
-	{/if}
-</Sheet>
+	</Sheet>
+{/if}

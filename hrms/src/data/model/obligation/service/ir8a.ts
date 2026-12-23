@@ -30,8 +30,8 @@ export const localAddress = (
 };
 
 /** A day as a spreadsheet counts one. */
-const serialOf = (day: string): number =>
-	Date.parse(`${day.slice(0, 10)}T00:00:00Z`) / 86_400_000 + 25_569;
+const serialOf = (day: string | null | undefined): number | null =>
+	day ? Date.parse(`${day.slice(0, 10)}T00:00:00Z`) / 86_400_000 + 25_569 : null;
 
 type Cell = string | number;
 
@@ -46,29 +46,24 @@ export const ir8aRow = (
 	const id = text(person.profile.identity_number).toUpperCase();
 	const address = localAddress(text(person.profile.address));
 	const gender = person.profile.gender;
+	const bonus = extra['Bonus date or Contractual'];
 	const cells: Readonly<Record<string, Cell | null>> = {
 		A: record,
 		B: idTypeOf(id),
 		C: id,
 		D: person.name.slice(0, 80),
 		E: gender === 'MALE' ? 'Male' : gender === 'FEMALE' ? 'Female' : null,
-		F:
-			text(person.profile.date_of_birth) === ''
-				? null
-				: serialOf(text(person.profile.date_of_birth)),
+		F: serialOf(text(person.profile.date_of_birth)),
 		G: text(at(person.employment, 'terms', 'job_title')).slice(0, 30),
 		H: address === null ? null : 'Local Address',
 		I: address?.details ?? null,
 		J: address?.postal ?? null,
-		L: person.joined === null ? null : serialOf(person.joined),
-		M: person.left === null ? null : serialOf(person.left),
+		L: serialOf(person.joined),
+		M: serialOf(person.left),
 		O: income('salary'),
 		P: income('bonus'),
-		Q:
-			extra['Bonus date or Contractual'] && extra['Bonus date or Contractual'] !== 'Contractual'
-				? serialOf(extra['Bonus date or Contractual'])
-				: null,
-		S: extra['Fee approval date'] ? serialOf(extra['Fee approval date']) : null,
+		Q: bonus === 'Contractual' ? null : serialOf(bonus),
+		S: serialOf(extra['Fee approval date']),
 		R: income('director_fees'),
 		U: income('allowances'),
 		V: income('commission'),
@@ -90,7 +85,7 @@ export const ir8aRow = (
 	);
 };
 
-const escaped = (value: string) =>
+export const escaped = (value: string) =>
 	value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 /**

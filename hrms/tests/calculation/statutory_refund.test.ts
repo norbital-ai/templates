@@ -1,9 +1,8 @@
 // What a statutory row returns decides what happens. Below zero, a row whose statute has the employer repay pays an `ADD`
-// line on that run and its balance falls by the refund; any other stops at zero and the next run nets it.
+// line on that run and the year's total falls by the refund; any other stops at zero and the next run nets it.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { diff } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
-import { payslipWanted } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
+import { payslipTotals } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
 import {
 	calculatePayroll,
 	type PayrollInput
@@ -55,36 +54,31 @@ const owing = (amount: number, lookup: object = {}): PayrollInput => ({
 	},
 	entries: {}
 });
-const movements = (input: PayrollInput) => {
-	const wanted = payslipWanted(jsonObject(breakdownOf(calculatePayroll(input))), '2026-12-25', {
+/** What the payslip adds to the year's statutory totals. */
+const added = (input: PayrollInput) =>
+	payslipTotals(jsonObject(breakdownOf(calculatePayroll(input))), '2026-12-25', {
 		scope: 'XX',
-		started: '2025-01-01',
-		events: [],
 		taxYearStart: 1,
 		byMonth: []
-	});
-	return diff(
-		'payroll_run:run',
-		wanted.filter((row) => row.account === 'statutory'),
-		[]
-	).map(({ code, operation, measure, amount }) => [code, operation, measure, amount]);
-};
+	})
+		.filter((row) => row.account === 'statutory')
+		.map(({ code, measure, amount }) => [code, measure, amount]);
 const taxLine = (input: PayrollInput) =>
 	calculatePayroll(input).lines.find((line) => line.code === 'WITHHOLDING');
 
 describe('a statutory row', () => {
-	it('above zero is a deduction, and its balance rises', () => {
+	it('above zero is a deduction, and the year’s total rises', () => {
 		const input = owing(300);
 		assert.equal(taxLine(input)?.direction, 'DEDUCT');
 		assert.equal(calculatePayroll(input).net_pay, 4700);
-		assert.deepEqual(movements(input), [['WITHHOLDING.employee', 'ADD', 'paid', 300]]);
+		assert.deepEqual(added(input), [['WITHHOLDING.employee', 'paid', 300]]);
 	});
-	it('at zero has no line, and its balance stands', () => {
+	it('at zero has no line, and the year’s total stands', () => {
 		const input = owing(0, { below_zero: 'REFUND' });
 		assert.equal(taxLine(input), undefined);
-		assert.deepEqual(movements(input), []);
+		assert.deepEqual(added(input), []);
 	});
-	it('below zero with REFUND pays an ADD line, and its balance falls by the refund', () => {
+	it('below zero with REFUND pays an ADD line, and the year’s total falls by the refund', () => {
 		const input = owing(-300, { below_zero: 'REFUND' });
 		const result = calculatePayroll(input);
 		assert.equal(result.statutory[0]?.employee, -300);
@@ -93,7 +87,7 @@ describe('a statutory row', () => {
 		assert.equal(line?.direction, 'ADD');
 		assert.equal(line?.amount, 300);
 		assert.equal(result.net_pay, 5300);
-		assert.deepEqual(movements(input), [['WITHHOLDING.employee', 'DEDUCT', 'paid', 300]]);
+		assert.deepEqual(added(input), [['WITHHOLDING.employee', 'paid', -300]]);
 	});
 	it('below zero with no route stops at zero and carries: nothing is lost or repaid', () => {
 		const input = owing(-300);
@@ -102,12 +96,10 @@ describe('a statutory row', () => {
 		assert.equal(result.statutory[0]?.employee_ytd, 1000);
 		assert.equal(taxLine(input), undefined);
 		assert.equal(result.net_pay, 5000);
-		assert.deepEqual(movements(input), []);
+		assert.deepEqual(added(input), []);
 	});
-	it('never shows a negative line or a negative ledger amount', () => {
-		for (const input of [owing(-300, { below_zero: 'REFUND' }), owing(-300)]) {
+	it('never shows a negative line', () => {
+		for (const input of [owing(-300, { below_zero: 'REFUND' }), owing(-300)])
 			assert.ok(calculatePayroll(input).lines.every((line) => line.amount >= 0));
-			assert.ok(movements(input).every(([, , , amount]) => Number(amount) >= 0));
-		}
 	});
 });

@@ -1,11 +1,12 @@
 // The owner's budget (docs 0001, "Simplicity"): about 80 people stay under 2 s of guest CPU, on the fewest round trips.
-// Eighty people under the same test rules, rostered for two months, February paid; each everyday operation is measured by
-// the round trips each of its invocations makes to the host and the guest CPU all of them use.
+// Eighty people under the same test rules, rostered for two months, February closed; each everyday operation, with the
+// step that works the open draft out after it, is measured by the round trips each of its invocations makes to the host
+// and the guest CPU all of them use. The most a step holds is one page of people, 240 person-months.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
-import { DateTime, Effect } from 'effect';
+import { Effect } from 'effect';
 import {
 	ENTITY,
 	WORK,
@@ -17,7 +18,7 @@ import {
 	wholeDays,
 	workspace
 } from '../kit.ts';
-import { pay, run } from '../amendment_kit.ts';
+import { closed, pay, run, settled, stateOf } from '../pay_kit.ts';
 import { idOf } from '../../src/lib/reads.ts';
 
 const PEOPLE = 80;
@@ -157,7 +158,8 @@ describe('eighty people under the same test rules', () => {
 				yield* pay(t, '2026-02');
 				// March's first day runs its crons (statutory research among them) before anything is measured
 				t.clock.set('2026-03-01T02:00:00.000Z');
-				yield* t.run_due();
+				yield* settled(t);
+				const march = yield* measured('run create', run(t, '2026-03'));
 				yield* measured(
 					'leave create',
 					Effect.gen(function* () {
@@ -172,7 +174,7 @@ describe('eighty people under the same test rules', () => {
 								})
 							]
 						});
-						yield* t.run_due();
+						yield* settled(t);
 					})
 				);
 				yield* measured(
@@ -189,7 +191,7 @@ describe('eighty people under the same test rules', () => {
 								}
 							]
 						});
-						yield* t.run_due();
+						yield* settled(t);
 					})
 				);
 				yield* measured(
@@ -207,7 +209,7 @@ describe('eighty people under the same test rules', () => {
 								}
 							]
 						});
-						yield* t.run_due();
+						yield* settled(t);
 					})
 				);
 				yield* measured(
@@ -236,29 +238,17 @@ describe('eighty people under the same test rules', () => {
 								}
 							]
 						});
-						yield* t.run_due();
+						yield* settled(t);
 					})
 				);
-				const march = yield* measured('run create', run(t, '2026-03'));
-				yield* measured(
-					'run paid',
-					Effect.gen(function* () {
-						const { payroll_run } = yield* storedQuery(t, {
-							payroll_run: { where: { id: { eq: march.id } }, limit: 1 }
-						});
-						const [current] = payroll_run.rows;
-						assert.ok(current !== undefined);
-						yield* admin.act({
-							'payroll_run.update': [{ target: current, set: { state: 'PAID' } }]
-						});
-						yield* t.run_due();
-					})
-				);
-				// April's first day runs its crons before measuring retroactive amendment across all 80 people (Feb + Mar = 160 amended + 80 current)
+				yield* measured('run close', closed(t, march));
+				// April's first day runs its crons before a full page is measured: 80 people over February, March and April
 				t.clock.set('2026-04-01T02:00:00.000Z');
-				yield* t.run_due();
+				yield* settled(t);
+				const april = yield* measured('run create, a full page', run(t, '2026-04'));
+				assert.equal(yield* stateOf(t, april), 'DRAFT');
 				yield* measured(
-					'holiday amend create',
+					'holiday create, a full page worked out again',
 					Effect.gen(function* () {
 						yield* admin.act({
 							'holiday.create': [
@@ -272,18 +262,13 @@ describe('eighty people under the same test rules', () => {
 								}
 							]
 						});
-						yield* t.run_due();
+						yield* settled(t);
 					})
 				);
-				const { pay_amendment: opened } = yield* storedQuery(t, {
-					pay_amendment: { where: { payroll_run_id: { is_null: true } }, limit: 100 }
+				const { payslip } = yield* storedQuery(t, {
+					payslip: { where: { payroll_run_id: { eq: april.id } }, fields: ['id'], limit: 100 }
 				});
-				assert.equal(opened.rows.length, PEOPLE);
-				yield* measured('amended run create', run(t, '2026-04'));
-				const { pay_amendment: remaining } = yield* storedQuery(t, {
-					pay_amendment: { where: { payroll_run_id: { is_null: true } }, limit: 100 }
-				});
-				assert.equal(remaining.rows.length, 0);
+				assert.equal(payslip.rows.length, PEOPLE);
 			}).pipe(
 				Effect.provide(
 					workspace({

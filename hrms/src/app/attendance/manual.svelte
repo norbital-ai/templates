@@ -8,8 +8,8 @@
 	import { attach } from '@norbital-ai/ui/effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { toast, DescriptionHint, Button, Icon, Input } from '@norbital-ai/ui';
-	import { create_radio_group, watch } from '@norbital-ai/ui/behaviors';
+	import { toast, DescriptionHint, Button, Combobox, Icon } from '@norbital-ai/ui';
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		punchTime,
@@ -40,11 +40,11 @@
 		| { readonly status: 'done'; readonly tone: 'success' | 'warning'; readonly message: string }
 		| { readonly status: 'error'; readonly message: string };
 	let term = $state('');
-	let chosenId = $state<Id<'employee_profile'> | null>(null);
+	let chosen = $state<{ readonly id: Id<'employee_profile'>; readonly name: string } | null>(null);
 	let submission = $state<Submission>({ status: 'idle' });
 	$effect(() => {
 		void companyId;
-		chosenId = null;
+		chosen = null;
 		submission = { status: 'idle' };
 	});
 	const peopleQuery = $derived.by(() =>
@@ -53,19 +53,12 @@
 			: ctx.query(stationPeopleSearchRead(companyId, term.trim()))
 	);
 	const people = $derived(peopleQuery?.current?.employee_profile.rows ?? []);
-	const chosen = $derived(people.find((person) => person.id === chosenId) ?? null);
-	const peopleGroup = create_radio_group({
-		items: () => people.map((person) => person.id),
-		value: () => chosenId ?? undefined,
-		orientation: 'vertical',
-		on_change: (id) => {
-			const match = people.find((person) => person.id === id);
-			if (match === undefined) return;
-			chosenId = match.id;
-			submission = { status: 'idle' };
-		},
-		label: ctx.t('kiosk.search_employee')
-	});
+	const choose = (id: string | null) => {
+		const match = people.find((person) => person.id === id);
+		if (match === undefined) return;
+		chosen = { id: match.id, name: match.name };
+		submission = { status: 'idle' };
+	};
 
 	const employmentsQuery = $derived.by(() =>
 		chosen === null || companyId == null
@@ -200,57 +193,35 @@
 							{ctx.t('kiosk.search_employee')}
 						</label><DescriptionHint text={ctx.t('kiosk.manual_description')} />
 					</div>
-					<Input
+					<Combobox
 						id="kiosk-person-search"
-						type="search"
 						disabled={companyId == null}
 						placeholder={ctx.t('kiosk.search_employee_placeholder')}
-						bind:value={term}
-					/>
+						search_placeholder={ctx.t('kiosk.search_employee_placeholder')}
+						options={people.map((person) => ({
+							value: person.id,
+							label: person.name,
+							description: person.employment.map((job) => job.employee_number).join(' · '),
+							icon: 'lucide:user-round'
+						}))}
+						value={chosen?.id ?? null}
+						{...chosen === null ? {} : { display: chosen.name }}
+						status={peopleQuery?.error ? 'failed' : peopleQuery?.loading ? 'loading' : 'idle'}
+						on_search={(query) => (term = query)}
+						on_change={choose}
+					>
+						{#snippet empty()}
+							<p class="px-2 py-1.5 text-sm text-muted-foreground">
+								{term.trim().length < 2
+									? ctx.t('kiosk.search_employee_placeholder')
+									: ctx.t('kiosk.no_people_match')}
+							</p>
+						{/snippet}
+					</Combobox>
 				</Stack>
 				{#if companyId == null}<p class="text-sm text-muted-foreground">
 						{ctx.t('kiosk.choose_entity_before_punch')}
 					</p>{/if}
-				{#if term.trim().length >= 2 && !peopleQuery?.loading && people.length === 0}
-					<p class="text-sm text-muted-foreground">{ctx.t('kiosk.no_people_match')}</p>
-				{/if}
-				{#if people.length > 0}
-					<Stack
-						as="ul"
-						gap="none"
-						divided
-						class="overflow-clip rounded-lg border"
-						{...peopleGroup.root_attrs()}
-					>
-						{#each people as person (person.id)}
-							<li>
-								<button
-									{...peopleGroup.item_attrs(person.id)}
-									{@attach peopleGroup.item(person.id)}
-									class="w-full px-4 py-3 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring {chosenId ===
-									person.id
-										? 'bg-muted'
-										: ''}"
-								>
-									<Inline as="span" gap="sm">
-										<Frame as="span" ratio="square" class="size-9 rounded-full bg-background">
-											<Icon name="lucide:user-round" class="size-4" />
-										</Frame>
-										<span class="min-w-0 flex-1">
-											<span class="block truncate text-sm font-medium">{person.name}</span>
-											{#each person.employment as job (job.id)}
-												<span class="block truncate text-meta">{job.employee_number}</span>
-											{/each}
-										</span>
-										{#if chosenId === person.id}
-											<Icon name="lucide:check" class="size-4 text-success" />
-										{/if}
-									</Inline>
-								</button>
-							</li>
-						{/each}
-					</Stack>
-				{/if}
 			</Stack>
 
 			{#if employmentsQuery?.error?.message}

@@ -1,45 +1,42 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		create_values,
 		Field,
 		Form,
 		RecordShell,
 		use_record_controller,
+		type InsertOf,
 		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
+	import {
+		accountsOf,
+		latestLeft
+	} from '../../../data/model/employee_profile/employee_balance/service/core.js';
+	import { isJsonObject, type JsonObject } from '../../foundation.js';
+	import { idOf } from '../../reads.js';
 	import CatalogField from '../settings/catalog_field.svelte';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
-	import ScopedEmploymentField from './scoped_employment_field.svelte';
+	import ScopedPersonField from './scoped_person_field.svelte';
 	import { pageDeductionCap } from '../deduction_cap.svelte.js';
 
 	let {
 		ctx,
-		target,
+		view,
 		gridFields,
 		bodyFields
 	}: {
 		ctx: PageContext;
-		target:
-			| { readonly of: 'adhoc_catalog_entry'; readonly view: RecordView<'adhoc_catalog_entry'> }
-			| { readonly of: 'claim_catalog_entry'; readonly view: RecordView<'claim_catalog_entry'> };
+		view: RecordView<'adhoc_catalog_entry'> | RecordView<'claim_catalog_entry'>;
 		gridFields: readonly string[];
 		bodyFields: readonly string[];
 	} = $props();
 	const paid = paidPeriods(ctx);
-	const record = $derived(target.view.mode === 'create' ? null : target.view.record);
-	const fixedEntity = $derived(
-		record?.entity_id ??
-			(target.view.mode === 'create' && typeof target.view.values.entity_id === 'string'
-				? target.view.values.entity_id
-				: null)
-	);
-	const fixedEmployment = $derived(
-		target.view.mode === 'create' && typeof target.view.values.employment_id === 'string'
-			? target.view.values.employment_id
-			: null
-	);
+	const given = create_values<InsertOf<'adhoc_catalog_entry' | 'claim_catalog_entry'>>();
+	const record = $derived(view.mode === 'create' ? null : view.record);
+	const fixedEntity = $derived(record?.entity_id ?? given.entity_id ?? null);
 	// an ad hoc deduction is held to the cap the server holds it to (`capBreach`), told before the Save
 	const controller = use_record_controller();
 	const liveForm = $derived(controller?.current ?? null);
@@ -59,7 +56,7 @@
 			quantity = values['quantity'],
 			employment = values['employment_id'] ?? stint;
 		if (
-			target.of !== 'adhoc_catalog_entry' ||
+			view.model !== 'adhoc_catalog_entry' ||
 			typeof code !== 'string' ||
 			typeof on !== 'string' ||
 			typeof employment !== 'string' ||
@@ -75,69 +72,66 @@
 			? []
 			: [{ field: 'quantity', message: ctx.t('errors.deduction_cap_exceeded', breach) }];
 	};
+
+	// a new claim is offered against what the person's balance holds for it: their stint, then their one balance
+	const claiming = $derived(view.model === 'claim_catalog_entry' && record === null);
+	const claimant = $derived(
+		!claiming || typeof stint !== 'string'
+			? null
+			: ctx.query({
+					employment: {
+						where: { id: { eq: idOf('employment', stint) } },
+						fields: ['employee_id'],
+						limit: 1
+					}
+				})
+	);
+	const who = $derived(claimant?.current?.employment.rows[0]?.employee_id);
+	const balance = $derived(
+		who == null
+			? null
+			: ctx.query({
+					employee_balance: { where: { employee_id: { eq: who } }, fields: ['account'], limit: 1 }
+				})
+	);
+	const accounts = $derived(accountsOf(balance?.current?.employee_balance.rows[0]?.account ?? {}));
+	/** What the person has left of a capped claim row; `null` where the law sets no cap. */
+	const leftOf = (row: JsonObject) =>
+		claiming && isJsonObject(row.lookup) && row.lookup.annual_limit != null
+			? latestLeft(accounts, 'claim', String(row.code))
+			: null;
 </script>
 
-{#snippet fields(catalog: 'adhoc_catalog' | 'claim_catalog')}
-	<Stack gap="md">
-		<Grid minimum="compact">
-			{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
-			{#if record === null}<ScopedEmploymentField
-					{ctx}
-					entityId={fixedEntity}
-					disabled={fixedEmployment !== null}
-				/>{/if}
-			<CatalogField {ctx} of={catalog} dated="incurred_on" />
-			{#each gridFields as name (name)}<Field {ctx} {name} />{/each}
-		</Grid>
-		{#each bodyFields as name (name)}<Field {ctx} {name} />{/each}
-	</Stack>
-{/snippet}
-
-{#if target.of === 'adhoc_catalog_entry'}
-	{@const rec = target.view.mode === 'create' ? null : target.view.record}
-	<RecordShell
+<RecordShell
+	{ctx}
+	of={view.model}
+	mode={view.mode}
+	{...record === null ? { values: given } : { id: record.id }}
+>
+	<Form
 		{ctx}
-		of="adhoc_catalog_entry"
-		mode={target.view.mode}
-		{...rec === null
-			? { values: target.view.mode === 'create' ? target.view.values : {} }
-			: { id: rec.id }}
+		of={view.model}
+		mode={view.mode}
+		size="content"
+		{...record === null ? { values: given } : { id: record.id, record }}
+		validate={validateDeduction}
+		confirm={paid.confirm(['incurred_on'], 'entity_id')}
 	>
-		<Form
-			{ctx}
-			of="adhoc_catalog_entry"
-			mode={target.view.mode}
-			size="content"
-			{...rec === null
-				? { values: target.view.mode === 'create' ? target.view.values : {} }
-				: { id: rec.id, record: rec }}
-			validate={validateDeduction}
-			confirm={paid.confirm(() => rec?.payroll_run_id != null, ['incurred_on'], 'entity_id')}
-		>
-			{#snippet children()}{@render fields('adhoc_catalog')}{/snippet}
-		</Form>
-	</RecordShell>
-{:else}
-	{@const rec = target.view.mode === 'create' ? null : target.view.record}
-	<RecordShell
-		{ctx}
-		of="claim_catalog_entry"
-		mode={target.view.mode}
-		{...rec === null
-			? { values: target.view.mode === 'create' ? target.view.values : {} }
-			: { id: rec.id }}
-	>
-		<Form
-			{ctx}
-			of="claim_catalog_entry"
-			mode={target.view.mode}
-			size="content"
-			{...rec === null
-				? { values: target.view.mode === 'create' ? target.view.values : {} }
-				: { id: rec.id, record: rec }}
-			confirm={paid.confirm(() => rec?.payroll_run_id != null, ['incurred_on'], 'entity_id')}
-		>
-			{#snippet children()}{@render fields('claim_catalog')}{/snippet}
-		</Form>
-	</RecordShell>
-{/if}
+		{#snippet children()}
+			<Stack gap="md">
+				<Grid minimum="compact">
+					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
+					{#if record === null}<ScopedPersonField {ctx} entityId={fixedEntity} />{/if}
+					<CatalogField
+						{ctx}
+						of={view.model === 'claim_catalog_entry' ? 'claim_catalog' : 'adhoc_catalog'}
+						dated="incurred_on"
+						{leftOf}
+					/>
+					{#each gridFields as name (name)}<Field {ctx} {name} />{/each}
+				</Grid>
+				{#each bodyFields as name (name)}<Field {ctx} {name} />{/each}
+			</Stack>
+		{/snippet}
+	</Form>
+</RecordShell>

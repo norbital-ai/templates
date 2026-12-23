@@ -3,8 +3,8 @@ import { BigDecimal, DateTime } from 'effect';
 /**
  * A loan repayment schedule is a small state machine:
  * `NO_TERMS` (no positive principal or period) → `READY` (terms valid, nothing generated) →
- * `GENERATED` (open installments) → `SEALED` (a payroll run captured the loan or an installment).
- * Sealed installments are never rewritten; regeneration only fills the unpaid months around them.
+ * `GENERATED` (open installments) → `SEALED` (a closed run took an installment).
+ * An installment taken is never rewritten; regeneration only fills the months around it.
  */
 export type LoanScheduleRepayment = {
 	readonly id?: string;

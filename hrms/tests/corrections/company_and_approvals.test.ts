@@ -1,25 +1,32 @@
-// What reaches a paid period besides a person's own entries: a holiday or a shift the company corrects, and a change
+// What reaches a closed month besides a person's own entries: a holiday or a shift the company corrects, and a change
 // that waits for approval. Each goes through the models' own acts.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { Instant, PlainDate } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type PlainTime } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { Effect, Predicate } from 'effect';
-import { shiftUsers } from '../../src/data/model/payroll_run/service/amendments.ts';
-import { idOf, type Reader } from '../../src/lib/reads.ts';
-import { amendments, carriedFor, dropped, pay, rostered, run } from '../amendment_kit.ts';
+import { Effect, Schema } from 'effect';
+import { idOf } from '../../src/lib/reads.ts';
+import {
+	carriedFor,
+	closed,
+	overtimeKeyed,
+	ownLines,
+	pay,
+	rostered,
+	run,
+	settled
+} from '../pay_kit.ts';
 import {
 	ENTITY,
 	REST,
 	WORK,
 	current,
+	lawWith,
 	leaveCreate,
-	pack,
 	uuid,
 	wholeDays,
 	workspace,
 	storedQuery,
-	storedReader,
 	withSecond,
 	withLead
 } from '../kit.ts';
@@ -30,19 +37,25 @@ const base = () => rostered(MONTHS);
 type Seed = ReturnType<typeof base>;
 const FIRST = idOf('employment', uuid(6));
 const SECOND = uuid(906);
+/** The two people. */
+const WORKER = uuid(4);
+const COLLEAGUE = uuid(904);
 const DAY = '2026-02-10';
 
 /** A second person in the same company, on the same roster. */
 const twoPeople = (): Seed => withSecond(base(), true);
 const OTHER = uuid(950);
 const OTHER_GROUP = uuid(951);
-/** The second person works for a sister company with its own payroll. */
+const OTHER_SHIFT = uuid(953);
+/** The second person works for a sister company with its own payroll and shift. */
 const twoCompanies = (months: readonly string[]): Seed => {
 	const from = withSecond(rostered(months), true);
 	const [company] = from.entity ?? [];
 	const [change] = from.entity_change ?? [];
 	const [group] = from.pay_group ?? [];
-	assert.ok(company !== undefined && change !== undefined && group !== undefined);
+	const shift = from.shift_definition?.find((row) => row.id === WORK);
+	assert.ok(company !== undefined && change !== undefined);
+	assert.ok(group !== undefined && shift !== undefined);
 	return {
 		...from,
 		entity: [...(from.entity ?? []), { ...company, id: OTHER, code: 'E2', name: 'Sister' }],
@@ -53,6 +66,13 @@ const twoCompanies = (months: readonly string[]): Seed => {
 		),
 		contract_terms: (from.contract_terms ?? []).map((row) =>
 			row.employment_id === SECOND ? { ...row, pay_group_id: OTHER_GROUP } : row
+		),
+		shift_definition: [
+			...(from.shift_definition ?? []),
+			{ ...shift, id: OTHER_SHIFT, entity_id: OTHER }
+		],
+		roster_entry: (from.roster_entry ?? []).map((row) =>
+			row.employment_id === SECOND ? { ...row, shift_definition_id: OTHER_SHIFT } : row
 		)
 	};
 };
@@ -64,152 +84,60 @@ const holiday = (entity: string, date: string) => ({
 	given_to: 'EVERYONE' as const,
 	published_at: Instant.make('2026-03-19T00:00:00.000Z')
 });
-/** The open amendment rows as `person period`. */
-const opened = (t: Kit) =>
-	amendments(t).pipe(
-		Effect.map((rows) => rows.map((row) => `${String(row.employee_id)} ${row.period}`).toSorted())
+/** What March's draft carries for an earlier month on one of a person's lines. */
+const carried = (t: Kit, employee: string, period: string, code: string) =>
+	carriedFor(t, '2026-03', period, employee).pipe(
+		Effect.map((lines) => lines[`${code}/EMPLOYEE`] ?? 0)
 	);
-const overtimeKeyed = (t: Kit, date: string) =>
-	Effect.gen(function* () {
-		const { roster_entry } = yield* storedQuery(t, {
-			roster_entry: {
-				where: { work_date: { eq: PlainDate.unsafe(date) }, employment_id: { eq: FIRST } },
-				limit: 1
-			}
-		});
-		const [day] = roster_entry.rows;
-		assert.ok(day !== undefined);
-		yield* t.as(t.admin).pipe(
-			Effect.andThen((caller) =>
-				caller.act({
-					'roster_entry.update': [
-						{
-							target: day,
-							set: {
-								actual_worked_intervals: [
-									{
-										start: Instant.unsafe(`${date}T00:00:00.000Z`),
-										end: Instant.unsafe(`${date}T10:00:00.000Z`)
-									}
-								],
-								planned_overtime_intervals: [
-									{
-										start: Instant.unsafe(`${date}T08:00:00.000Z`),
-										end: Instant.unsafe(`${date}T10:00:00.000Z`)
-									}
-								]
-							}
-						}
-					]
-				})
-			)
-		);
-		yield* t.run_due();
-	});
 
+const clock = Schema.decodeUnknownSync(
+	Schema.declare<PlainTime>((time): time is PlainTime => typeof time === 'string')
+);
 describe('what the company corrects', () => {
-	it.live('a holiday published in a paid month amends everyone the company paid for it', () =>
+	it.live('a holiday published in a closed month is paid to everyone who worked it', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* pay(t, '2026-02');
-			yield* t.as(t.admin).pipe(
-				Effect.andThen((caller) =>
-					caller.act({
-						'holiday.create': [
-							{
-								entity_id: ENTITY,
-								date: PlainDate.make(DAY),
-								name: 'Declared late',
-								kind: 'PUBLIC_HOLIDAY',
-								given_to: 'EVERYONE',
-								published_at: Instant.make('2026-03-19T00:00:00.000Z')
-							}
-						]
-					})
-				)
-			);
-			yield* t.run_due();
-			const open = yield* amendments(t);
-			assert.deepEqual(
-				open.map((row) => row.period),
-				['2026-02', '2026-02']
-			);
-			assert.deepEqual(
-				open.map((row) => String(row.employee_id)).toSorted(),
-				[uuid(4), uuid(904)].toSorted()
-			);
+			const admin = yield* t.as(t.admin);
+			yield* admin.act({ 'holiday.create': [holiday(ENTITY, DAY)] });
+			const march = yield* run(t, '2026-03');
+			for (const employee of [WORKER, COLLEAGUE])
+				assert.equal(yield* carried(t, employee, '2026-02', 'HOLIDAY_WORK'), 29);
+			// renaming it moves nobody's pay: with March closed, April carries nothing
+			yield* closed(t, march);
+			const { holiday: declared } = yield* storedQuery(t, { holiday: { limit: 1 } });
+			const [target] = declared.rows;
+			assert.ok(target !== undefined);
+			yield* admin.act({ 'holiday.update': [{ target, set: { name: 'Renamed' } }] });
+			yield* run(t, '2026-04');
+			for (const employee of [WORKER, COLLEAGUE])
+				for (const period of MONTHS)
+					assert.deepEqual(yield* carriedFor(t, '2026-04', period, employee), {});
+		}).pipe(Effect.provide(workspace({ seed: twoPeople(), now: NOW })))
+	);
+
+	it.live('a draft holiday in a closed month pays nobody until it is published', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* pay(t, '2026-02');
+			const admin = yield* t.as(t.admin);
+			const { published_at, ...drafted } = holiday(ENTITY, DAY);
+			yield* admin.act({ 'holiday.create': [drafted] });
 			yield* run(t, '2026-03');
-			for (const employee of [uuid(4), uuid(904)])
-				assert.ok(
-					Object.keys(yield* carriedFor(t, '2026-03', '2026-02', employee)).length > 0,
-					'each person is carried the holiday they worked'
-				);
-			// renaming it moves nobody's pay: with the run paid and its rows taken, none opens
-			const march = yield* storedQuery(t, {
-				payroll_run: { where: { period: { eq: '2026-03' } }, limit: 1 }
-			});
-			const { holiday } = yield* storedQuery(t, {
-				holiday: { where: { name: { eq: 'Declared late' } }, limit: 1 }
-			});
-			const [ran] = march.payroll_run.rows;
-			const [declared] = holiday.rows;
-			assert.ok(ran !== undefined && declared !== undefined);
-			const admin = yield* t.as(t.admin);
-			yield* admin.act({ 'payroll_run.update': [{ target: ran, set: { state: 'PAID' } }] });
-			yield* t.run_due();
-			yield* admin.act({
-				'holiday.update': [{ target: declared, set: { name: 'Declared late, renamed' } }]
-			});
-			yield* t.run_due();
-			assert.deepEqual(
-				(yield* amendments(t)).filter((row) => row.payroll_run_id === null),
-				[]
-			);
+			for (const employee of [WORKER, COLLEAGUE])
+				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02', employee), {});
+			const { holiday: stored } = yield* storedQuery(t, { holiday: { limit: 1 } });
+			const [target] = stored.rows;
+			assert.ok(target !== undefined);
+			yield* admin.act({ 'holiday.update': [{ target, set: { published_at } }] });
+			// the open draft follows
+			yield* settled(t);
+			for (const employee of [WORKER, COLLEAGUE])
+				assert.equal(yield* carried(t, employee, '2026-02', 'HOLIDAY_WORK'), 29);
 		}).pipe(Effect.provide(workspace({ seed: twoPeople(), now: NOW })))
 	);
 
-	it.live('a draft holiday in a paid month amends nobody until it is published', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			yield* pay(t, '2026-02');
-			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'holiday.create': [
-					{
-						entity_id: ENTITY,
-						date: PlainDate.make(DAY),
-						name: 'Drafted',
-						kind: 'PUBLIC_HOLIDAY',
-						given_to: 'EVERYONE'
-					}
-				]
-			});
-			yield* t.run_due();
-			assert.deepEqual(yield* amendments(t), []);
-			const { holiday } = yield* storedQuery(t, {
-				holiday: { where: { name: { eq: 'Drafted' } }, limit: 1 }
-			});
-			const [draft] = holiday.rows;
-			assert.ok(draft !== undefined);
-			yield* admin.act({
-				'holiday.update': [
-					{
-						target: draft,
-						set: {
-							published_at: Instant.make('2026-03-19T00:00:00.000Z')
-						}
-					}
-				]
-			});
-			yield* t.run_due();
-			assert.deepEqual(
-				(yield* amendments(t)).map((row) => String(row.employee_id)).toSorted(),
-				[uuid(4), uuid(904)].toSorted()
-			);
-		}).pipe(Effect.provide(workspace({ seed: twoPeople(), now: NOW })))
-	);
-
-	it.live('holidays of two companies saved together amend each company for its own day', () =>
+	it.live('holidays of two companies saved together reach each company for its own day', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			for (const period of ['2026-01', '2026-02']) {
@@ -219,14 +147,18 @@ describe('what the company corrects', () => {
 			yield* (yield* t.as(t.admin)).act({
 				'holiday.create': [holiday(ENTITY, '2026-01-13'), holiday(OTHER, DAY)]
 			});
-			yield* t.run_due();
-			assert.deepEqual(yield* opened(t), [`${uuid(4)} 2026-01`, `${uuid(904)} 2026-02`].toSorted());
+			yield* run(t, '2026-03');
+			yield* run(t, '2026-03', OTHER_GROUP, OTHER);
+			assert.equal(yield* carried(t, WORKER, '2026-01', 'HOLIDAY_WORK'), 29);
+			assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02', WORKER), {});
+			assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-01', COLLEAGUE), {});
+			assert.equal(yield* carried(t, COLLEAGUE, '2026-02', 'HOLIDAY_WORK'), 29);
 		}).pipe(
 			Effect.provide(workspace({ seed: twoCompanies(['2026-01', '2026-02', '2026-03']), now: NOW }))
 		)
 	);
 
-	it.live('a holiday moved to another company amends that company too', () =>
+	it.live('a holiday moved to another company is taken back in one and paid in the other', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
@@ -238,12 +170,14 @@ describe('what the company corrects', () => {
 			yield* admin.act({
 				'holiday.update': [{ target: declared, set: { entity_id: idOf('entity', OTHER) } }]
 			});
-			yield* t.run_due();
-			assert.deepEqual(yield* opened(t), [`${uuid(4)} 2026-02`, `${uuid(904)} 2026-02`].toSorted());
+			yield* run(t, '2026-03');
+			yield* run(t, '2026-03', OTHER_GROUP, OTHER);
+			assert.equal(yield* carried(t, WORKER, '2026-02', 'HOLIDAY_WORK'), -29);
+			assert.equal(yield* carried(t, COLLEAGUE, '2026-02', 'HOLIDAY_WORK'), 29);
 		}).pipe(Effect.provide(workspace({ seed: twoCompanies(MONTHS), now: NOW })))
 	);
 
-	it.live('work events for the company and for one person, saved together, amend both', () =>
+	it.live('work events for the company and for one person, saved together, reach both', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* pay(t, '2026-01');
@@ -260,84 +194,73 @@ describe('what the company corrects', () => {
 					}
 				]
 			});
-			yield* t.run_due();
-			assert.deepEqual(
-				yield* opened(t),
-				[`${uuid(4)} 2026-01`, `${uuid(4)} 2026-02`, `${uuid(904)} 2026-02`].toSorted()
-			);
+			yield* run(t, '2026-03');
+			assert.equal(yield* carried(t, WORKER, '2026-01', 'SHUTDOWN_PAY'), 300);
+			assert.equal(yield* carried(t, WORKER, '2026-02', 'SHUTDOWN_PAY'), 300);
+			assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-01', COLLEAGUE), {});
+			assert.equal(yield* carried(t, COLLEAGUE, '2026-02', 'SHUTDOWN_PAY'), 300);
 		}).pipe(
 			Effect.provide(
 				workspace({
-					seed: withSecond(rostered(['2026-01', '2026-02', '2026-03']), true),
+					// an allowance of 300 in a month a shutdown fell in
+					seed: lawWith(withSecond(rostered(['2026-01', '2026-02', '2026-03']), true), {
+						allowance_catalog: {
+							SHUTDOWN_PAY: {
+								description: 'An allowance for a month with a shutdown.',
+								lookup: {},
+								subtotal: 'REGULAR_PAY',
+								direction: 'ADD',
+								eligibility: `const { from, to } = ctx.run.salary_coverage;
+return ctx.work_events.some((event) =>
+	event.code === 'EMPLOYER_SHUTDOWN' && event.from <= to && event.to >= from
+);`,
+								conversion: 'return 300;'
+							}
+						}
+					}),
 					now: NOW
 				})
 			)
 		)
 	);
 
-	it.live('a shift paid days used is edited, and the paid period is worked out again', () =>
-		Effect.gen(function* () {
+	it.live('a shift closed days used is edited, and the closed month is worked out again', () => {
+		const seed = base();
+		const docked = {
+			...seed,
+			employee_profile: (seed.employee_profile ?? []).map((row) => ({
+				...row,
+				dock_undertime: true
+			}))
+		};
+		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* pay(t, '2026-02');
-			const [shift] = (yield* storedQuery(t, {
-				shift_definition: { where: { id: { eq: idOf('shift_definition', WORK) } }, limit: 1 }
-			})).shift_definition.rows;
-			assert.ok(shift !== undefined);
-			const admin = yield* t.as(t.admin);
-			yield* admin.act({
+			// an hour longer than the eight clocked
+			yield* (yield* t.as(t.admin)).act({
 				'shift_definition.update': [
 					{
-						target: shift,
+						target: yield* current(t, 'shift_definition', idOf('shift_definition', WORK)),
 						set: {
-							variant: { day_type: 'WORK', ends_next_day: false, breaks: [], untimed_hours: 9 }
+							variant: {
+								day_type: 'WORK',
+								start_time: clock('08:00'),
+								end_time: clock('17:00'),
+								ends_next_day: false,
+								breaks: []
+							}
 						}
 					}
 				]
 			});
-			const { pay_amendment } = yield* storedQuery(t, {
-				pay_amendment: { where: { payroll_run_id: { is_null: true } }, limit: 100 }
-			});
-			assert.ok(pay_amendment.rows.some((row) => row.period === '2026-02'));
-		}).pipe(Effect.provide(workspace({ seed: base(), now: NOW })))
-	);
-
-	it.live('a busy shift’s paid days are read to the last page: an edit reaches every one', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			yield* pay(t, '2026-02');
-			const stored = storedReader(t);
-			let pages = 0;
-			// the write's own read of them, at five roster days a page
-			const paged: Reader = (request) => {
-				if (
-					Predicate.hasProperty(request, 'roster_entry') &&
-					Predicate.isObject(request.roster_entry)
-				) {
-					Reflect.set(request.roster_entry, 'limit', 5);
-					pages += 1;
-				}
-				return stored(request);
-			};
-			const touched = yield* shiftUsers(paged, [
-				{ id: idOf('shift_definition', WORK), entity_id: ENTITY }
-			]);
-			const { roster_entry } = yield* storedQuery(t, {
-				roster_entry: {
-					where: {
-						payroll_run_id: { is_null: false },
-						shift_definition_id: { eq: idOf('shift_definition', WORK) }
-					},
-					limit: 100
-				}
-			});
-			const days = roster_entry.rows.map((row) => String(row.work_date)).toSorted();
-			assert.ok(days.length > 10 && pages > 2, `${days.length} days on ${pages} pages`);
-			assert.deepEqual(touched.map((row) => row.from).toSorted(), days);
-		}).pipe(Effect.provide(workspace({ seed: twoPeople(), now: NOW })))
-	);
+			yield* run(t, '2026-03');
+			// a ninth of a day's 100 on each of February's 24 days
+			assert.equal(yield* carried(t, WORKER, '2026-02', 'UNDERTIME'), -266.66);
+		}).pipe(Effect.provide(workspace({ seed: docked, now: NOW })));
+	});
 
 	it.live(
-		'a shift pattern someone follows is edited after pay, and their paid period is worked out again',
+		'a shift pattern someone follows is edited after pay, and their closed month is worked out again',
 		() => {
 			const PATTERN = idOf('shift_pattern', uuid(909));
 			const work = idOf('shift_definition', WORK);
@@ -369,21 +292,25 @@ describe('what the company corrects', () => {
 				contract_terms: (seed.contract_terms ?? []).map((row) => ({
 					...row,
 					shift_pattern_id: PATTERN
-				}))
+				})),
+				// the roster holds no Saturday
+				roster_entry: (seed.roster_entry ?? []).filter(
+					(row) => new Date(`${String(row.work_date)}T00:00:00Z`).getUTCDay() !== 6
+				)
 			};
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-02');
-				assert.deepEqual(yield* amendments(t), []);
+				yield* run(t, '2026-03');
+				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
 				yield* (yield* t.as(t.admin)).act({
 					'shift_pattern.update': [
 						{ target: yield* current(t, 'shift_pattern', PATTERN), set: { pattern: days(work) } }
 					]
 				});
-				assert.deepEqual(
-					(yield* amendments(t)).map((row) => row.period),
-					['2026-02']
-				);
+				yield* settled(t);
+				// February's four Saturdays are now days missed, at 2,800 over 28 days
+				assert.equal(yield* carried(t, WORKER, '2026-02', 'PRORATED'), -400);
 			}).pipe(Effect.provide(workspace({ seed: followed, now: NOW })));
 		}
 	);
@@ -392,52 +319,49 @@ describe('what the company corrects', () => {
 describe('a change that waits for approval', () => {
 	// the employee team's manager
 	const seed = (): Seed => withLead(base());
+	const worker = (t: Kit) =>
+		t.as(t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] }));
 	const claimed = (t: Kit, quantity: number) =>
-		t
-			.as(t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] }))
-			.pipe(
-				Effect.andThen((caller) =>
-					caller.act({
-						'claim_catalog_entry.create': [
-							{
-								entity_id: ENTITY,
-								employment_id: FIRST,
-								catalog_code: 'MEDICAL_CLAIM',
-								quantity: String(quantity),
-								incurred_on: PlainDate.make(DAY)
-							}
-						]
-					})
-				)
-			)
-			.pipe(
-				Effect.map((asked) => {
-					assert.ok(asked.kind === 'pending_approval');
-					return asked.request_id;
+		worker(t).pipe(
+			Effect.andThen((caller) =>
+				caller.act({
+					'claim_catalog_entry.create': [
+						{
+							entity_id: ENTITY,
+							employment_id: FIRST,
+							catalog_code: 'MEDICAL_CLAIM',
+							quantity: String(quantity),
+							incurred_on: PlainDate.make(DAY)
+						}
+					]
 				})
-			);
+			),
+			Effect.map((asked) => {
+				assert.ok(asked.kind === 'pending_approval');
+				return asked.request_id;
+			})
+		);
+	const unpaidLeave = (t: Kit, date: string) =>
+		worker(t).pipe(
+			Effect.andThen((caller) =>
+				caller.act({
+					'leave_catalog_entry.create': [
+						leaveCreate({
+							entity_id: ENTITY,
+							employment_id: FIRST,
+							catalog_code: 'NPL',
+							days: wholeDays(date)
+						})
+					]
+				})
+			),
+			Effect.map((asked) => {
+				assert.ok(asked.kind === 'pending_approval');
+				return asked.request_id;
+			})
+		);
 
-	it.live('its amendment row is written by the approving decision, not by the request', () => {
-		const from = seed();
-		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
-			yield* pay(t, '2026-02');
-			const request = yield* claimed(t, 50);
-			assert.deepEqual(yield* amendments(t), [], 'a request amends nothing');
-			yield* lead.approvals.decide(request, { decision: 'approve' });
-			yield* t.run_due();
-			const open = yield* amendments(t);
-			assert.equal(open.length, 1);
-			assert.equal(open[0]?.period, '2026-02');
-			yield* run(t, '2026-03');
-			assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {
-				'MEDICAL_CLAIM/EMPLOYEE': 50
-			});
-		}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
-	});
-
-	it.live('a rejected request leaves no row', () => {
+	it.live('a rejected request is carried by no run', () => {
 		const from = seed();
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -445,26 +369,13 @@ describe('a change that waits for approval', () => {
 			yield* pay(t, '2026-02');
 			const request = yield* claimed(t, 50);
 			yield* lead.approvals.decide(request, { decision: 'reject', reason: 'No receipt' });
-			yield* t.run_due();
-			assert.deepEqual(yield* amendments(t), []);
-		}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
-	});
-
-	it.live('a request dated under an unpaid run is refused at once', () => {
-		const from = seed();
-		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			yield* pay(t, '2026-02');
 			yield* run(t, '2026-03');
-			assert.match(
-				String(yield* Effect.flip(claimed(t, 50))),
-				/holds this person and is not paid yet/
-			);
+			assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
 		}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
 	});
 
 	it.live(
-		'a request dated in a paid period is in no run until it is approved, then is carried',
+		'a request dated in a closed month is in no run until it is approved, then the draft carries it',
 		() => {
 			const from = seed();
 			return Effect.gen(function* () {
@@ -472,12 +383,10 @@ describe('a change that waits for approval', () => {
 				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
 				yield* pay(t, '2026-02');
 				const request = yield* claimed(t, 50);
-				const early = yield* run(t, '2026-03');
-				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
-				yield* dropped(t, early);
-				yield* lead.approvals.decide(request, { decision: 'approve' });
-				yield* t.run_due();
 				yield* run(t, '2026-03');
+				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
+				yield* lead.approvals.decide(request, { decision: 'approve' });
+				yield* settled(t);
 				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {
 					'MEDICAL_CLAIM/EMPLOYEE': 50
 				});
@@ -486,123 +395,61 @@ describe('a change that waits for approval', () => {
 	);
 
 	it.live(
-		'a period worked out again pays what is approved: a record still under approval is not in it',
+		'a month worked out again pays what is approved: a record still under approval is not in it',
 		() => {
 			const from = seed();
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
 				yield* pay(t, '2026-02');
-				// February is amended by HR's own correction, and an employee's claim in it still waits
+				// HR corrects February itself, and an employee's claim in it still waits
 				yield* overtimeKeyed(t, DAY);
 				const request = yield* claimed(t, 50);
-				const early = yield* run(t, '2026-03');
-				const carried = yield* carriedFor(t, '2026-03', '2026-02');
-				assert.ok((carried['OVERTIME/EMPLOYEE'] ?? 0) > 0);
-				assert.equal(carried['MEDICAL_CLAIM/EMPLOYEE'], undefined);
-				yield* dropped(t, early);
-				yield* lead.approvals.decide(request, { decision: 'reject', reason: 'No receipt' });
-				yield* t.run_due();
 				yield* run(t, '2026-03');
-				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), carried);
+				const before = yield* carriedFor(t, '2026-03', '2026-02');
+				assert.ok((before['OVERTIME/EMPLOYEE'] ?? 0) > 0);
+				assert.equal(before['MEDICAL_CLAIM/EMPLOYEE'], undefined);
+				yield* lead.approvals.decide(request, { decision: 'reject', reason: 'No receipt' });
+				yield* settled(t);
+				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), before);
 			}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
 		}
 	);
 
-	// a run holds what it priced and everything before it; a day after its window is not its business
-	it.live(
-		'a decision for a day after an unpaid run goes through, and one inside it never arises',
-		() => {
+	it.live('a decision for a day after the month of a draft leaves the draft as it was', () => {
+		const from = seed();
+		return Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
+			yield* pay(t, '2026-02');
+			const request = yield* unpaidLeave(t, '2026-04-10');
+			yield* run(t, '2026-03');
+			const before = yield* ownLines(t, '2026-03');
+			yield* lead.approvals.decide(request, { decision: 'approve' });
+			yield* settled(t);
+			assert.deepEqual(yield* ownLines(t, '2026-03'), before);
+			assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
+		}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
+	});
+
+	// the last decision on a day of a closed month can come at any time: the run open then, or the next one, carries it
+	for (const way of ['while March is a draft', 'once March is closed'] as const)
+		it.live(`a decision that reaches a closed month is carried: made ${way}`, () => {
 			const from = seed();
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
 				yield* pay(t, '2026-02');
-				// a day of no-pay leave asked for next month: March's run does not pay it, so the run can be made
-				const asked = yield* t
-					.as(t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] }))
-					.pipe(
-						Effect.andThen((caller) =>
-							caller.act({
-								'leave_catalog_entry.create': [
-									leaveCreate({
-										entity_id: ENTITY,
-										employment_id: FIRST,
-										catalog_code: 'NPL',
-										days: wholeDays('2026-04-10')
-									})
-								]
-							})
-						)
-					);
-				assert.ok(asked.kind === 'pending_approval');
-				yield* run(t, '2026-03');
-				yield* lead.approvals.decide(asked.request_id, { decision: 'approve' });
-				yield* t.run_due();
-				const { leave_catalog_entry } = yield* storedQuery(t, {
-					leave_catalog_entry: { limit: 10 }
-				});
-				assert.equal(leave_catalog_entry.rows.length, 1);
-				assert.deepEqual(yield* amendments(t), [], 'April is not paid: nothing to amend');
-				// a request dated inside the unpaid run is refused when it is made, so no decision for it can come
-				assert.match(
-					String(yield* Effect.flip(claimed(t, 50))),
-					/holds this person and is not paid yet/
-				);
+				const request = yield* unpaidLeave(t, DAY);
+				const march = yield* run(t, '2026-03');
+				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
+				if (way === 'once March is closed') yield* closed(t, march);
+				yield* lead.approvals.decide(request, { decision: 'approve' });
+				yield* settled(t);
+				const on = way === 'once March is closed' ? '2026-04' : '2026-03';
+				if (on === '2026-04') yield* run(t, on);
+				// a day of February, at 2,800 over 28 days
+				assert.equal((yield* carriedFor(t, on, '2026-02'))['NPL/EMPLOYEE'], -100);
 			}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
-		}
-	);
-
-	// a leave day is read by the run of its own window only: a request dated in a paid month does not stop the next run,
-	// so its last decision can come while that run is unpaid and holds the person
-	for (const way of ['paid', 'deleted'] as const)
-		it.live(
-			`a decision that reaches a paid period is refused under an unpaid run; the run ${way}, it passes and leaves its row`,
-			() => {
-				const from = seed();
-				return Effect.gen(function* () {
-					const t = yield* TestWorkspace;
-					const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
-					yield* pay(t, '2026-02');
-					const asked = yield* t
-						.as(t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] }))
-						.pipe(
-							Effect.andThen((caller) =>
-								caller.act({
-									'leave_catalog_entry.create': [
-										leaveCreate({
-											entity_id: ENTITY,
-											employment_id: FIRST,
-											catalog_code: 'NPL',
-											days: wholeDays(DAY)
-										})
-									]
-								})
-							)
-						);
-					assert.ok(asked.kind === 'pending_approval');
-					const march = yield* run(t, '2026-03');
-					const decision = lead.approvals.decide(asked.request_id, { decision: 'approve' });
-					assert.match(
-						String(yield* Effect.flip(decision)),
-						/holds this person and is not paid yet/
-					);
-					assert.deepEqual(yield* amendments(t), [], 'a refused decision leaves no row');
-					if (way === 'deleted') yield* dropped(t, march);
-					else {
-						yield* (yield* t.as(t.admin)).act({
-							'payroll_run.update': [{ target: march, set: { state: 'PAID' } }]
-						});
-						yield* t.run_due();
-					}
-					// the request still waits: the same decision now passes, and writes the row beside its posting
-					yield* decision;
-					yield* t.run_due();
-					assert.deepEqual(
-						(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-						[['2026-02', null]]
-					);
-				}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
-			}
-		);
+		});
 });

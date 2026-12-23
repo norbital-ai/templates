@@ -2,10 +2,9 @@
 	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Table } from '@norbital-ai/ui';
+	import { open_record, Table } from '@norbital-ai/ui';
 	import { CODE_KIND } from '../../../lib/ui/format/code_kind.js';
-	import SealedBadge from '../../../lib/ui/payroll/sealed_badge.svelte';
-	import ClaimRequest from '../../../lib/ui/person/claim_request.svelte';
+	import PaidBadge from '../../../lib/ui/payroll/paid_badge.svelte';
 	import type { CompanyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	import type { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 	import type { pageLaws } from '../../../lib/ui/law.svelte.js';
@@ -31,7 +30,8 @@
 		laws: ReturnType<typeof pageLaws>;
 		companyId: Id<'entity'>;
 	} = $props();
-	let creating = $state(false);
+
+	const clock = ctx.clock('day');
 
 	const importClaims = entryImport(ctx, scope, laws, {
 		action: 'claim_catalog_entry.create',
@@ -52,10 +52,8 @@
 			const parsed = parseClaimSheet(grids, {
 				...party,
 				existing: (held?.claim_catalog_entry.rows ?? []).map((row) => ({
-					employment_id: row.employment_id,
-					catalog_code: row.catalog_code,
+					...row,
 					quantity: numberOf(row.quantity) ?? 0,
-					incurred_on: row.incurred_on,
 					description: null
 				}))
 			});
@@ -78,10 +76,7 @@
 
 {#snippet who({ value }: { value: unknown })}{stints.of(value)}{/snippet}
 
-{#snippet sealCell({ value }: { value: unknown })}<SealedBadge
-		sealed={value != null}
-		{ctx}
-	/>{/snippet}
+{#snippet paidCell({ value }: { value: unknown })}<PaidBadge paid={value != null} {ctx} />{/snippet}
 
 <Table
 	landmark="list"
@@ -91,7 +86,12 @@
 	where={{ entity_id: { eq: companyId } }}
 	order_by={{ incurred_on: 'desc' }}
 	toolbar={{
-		new: canManageHr(ctx) ? () => (creating = true) : false,
+		new: canManageHr(ctx)
+			? () =>
+					open_record('claim_catalog_entry', 'new', {
+						values: { entity_id: companyId, incurred_on: clock.today }
+					})
+			: false,
 		title: ctx.t('app.claims.title'),
 		description: ctx.t('app.claims.description'),
 		actions: !canManageHr(ctx) ? [] : [importClaims(ctx.t('import.claims'))]
@@ -101,14 +101,6 @@
 		{ field: 'catalog_code', kind: CODE_KIND },
 		'quantity',
 		'incurred_on',
-		{ field: 'payroll_run_id', cell: sealCell }
+		{ field: 'payroll_run_id', cell: paidCell }
 	]}
 />
-{#if creating}
-	<ClaimRequest
-		{ctx}
-		{companyId}
-		onsaved={() => (creating = false)}
-		onclose={() => (creating = false)}
-	/>
-{/if}

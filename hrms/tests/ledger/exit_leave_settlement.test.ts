@@ -1,7 +1,7 @@
 // An exit settles its leave on the payslip that covers the last day. Nothing is keyed and nothing waits for anyone:
 // what is left of a row with a payout is paid out unless HR declined it on the stint, and leave taken beyond what
 // the last day earned is taken back at the same rate. HR changes its mind where the fact stands (the decision, the
-// last day, the exit itself), and a period already paid is carried right by the next run. The test rule set is only
+// last day, the exit itself), and a month already closed is put right by the next run. The test rule set is only
 // the fixture; the figures are the pack's own.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -10,15 +10,16 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import {
-	amendments,
 	carriedFor,
-	carriedOffCycle,
 	cents,
+	closed,
+	corrected,
+	dropped,
 	pay,
 	run,
 	signed,
 	slip
-} from '../amendment_kit.ts';
+} from '../pay_kit.ts';
 import {
 	PAY_GROUP,
 	accountsIn,
@@ -145,7 +146,7 @@ describe('the leave an exit settles', () => {
 				assert.deepEqual(yield* settled(t, '2026-10'), { paid: 0, days: [] });
 				assert.equal(yield* left(t), days);
 				// the same exit as a dismissal for misconduct, with HR's switch back on
-				yield* (yield* t.as(t.admin)).act({ 'payroll_run.delete': [{ target: first }] });
+				yield* dropped(t, first);
 				yield* ended(t, { encash_leave: true, exit_ground: 'MISCONDUCT_DISMISSAL' });
 				yield* run(t, '2026-10');
 				assert.deepEqual(yield* settled(t, '2026-10'), { paid: 0, days: [] });
@@ -189,39 +190,29 @@ describe('the leave an exit settles', () => {
 	);
 
 	it.live(
-		'the decision changed after the last payslip is paid: an off-cycle run carries what is owed',
+		'the decision changed after the last payslip is closed: an off-cycle run carries what is owed',
 		() =>
 			at(
 				Effect.gen(function* () {
 					const t = yield* TestWorkspace;
+					/** An off-cycle run of November that puts October right, closed. */
+					const offCycle = corrected(t, '2026-11', {
+						employee: uuid(4),
+						employment: EMPLOYMENT
+					}).pipe(Effect.flatMap((draft) => closed(t, draft)));
 					yield* syncAll(t);
 					const days = yield* left(t);
 					yield* ended(t, { to: '2026-10-31', encash_leave: false });
 					yield* pay(t, '2026-10');
-					assert.deepEqual(yield* amendments(t), []);
 					yield* ended(t, { encash_leave: true });
-					assert.deepEqual(
-						(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-						[['2026-10', null]]
-					);
-					yield* carriedOffCycle(t, '2026-11');
-					yield* t.run_due();
+					yield* offCycle;
 					const owed = (yield* carriedFor(t, '2026-11', '2026-10'))[`${LEAVE}/EMPLOYEE`];
 					assert.ok((owed ?? 0) > 0);
 					assert.equal(yield* left(t), 0, `the ${String(days)} days are used now`);
 					// and back again: what was paid would have to come back from someone no run pays. The run takes nothing:
 					// the payslip ends at zero and one task names what they owe
-					const [offCycle] = (yield* storedQuery(t, {
-						payroll_run: { where: { kind: { eq: 'OFF_CYCLE' } }, limit: 1 }
-					})).payroll_run.rows;
-					assert.ok(offCycle !== undefined);
-					yield* (yield* t.as(t.admin)).act({
-						'payroll_run.update': [{ target: offCycle, set: { state: 'PAID' } }]
-					});
-					yield* t.run_due();
 					yield* ended(t, { encash_leave: false });
-					yield* carriedOffCycle(t, '2026-11');
-					yield* t.run_due();
+					yield* offCycle;
 					const { obligation } = yield* storedQuery(t, { obligation: { limit: 500 } });
 					assert.equal(
 						obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')).length,
@@ -233,7 +224,7 @@ describe('the leave an exit settles', () => {
 	);
 
 	it.live(
-		'the exit cancelled after its last payslip is paid: the next run takes the pay-out back and the days return',
+		'the exit cancelled after its last payslip is closed: the next run takes the pay-out back and the days return',
 		() =>
 			at(
 				Effect.gen(function* () {
@@ -245,13 +236,13 @@ describe('the leave an exit settles', () => {
 					const last = yield* settled(t, '2026-10');
 					assert.equal(yield* left(t), 0);
 					yield* ended(t, { to: null });
-					yield* run(t, '2026-11');
+					yield* pay(t, '2026-11');
 					assert.equal(
 						(yield* carriedFor(t, '2026-11', '2026-10'))[`${LEAVE}/EMPLOYEE`],
 						-last.paid
 					);
 					assert.equal(yield* left(t), days);
-					// the paid payslip stands as it was
+					// the closed payslip stands as it was
 					assert.deepEqual(yield* settled(t, '2026-10'), last);
 				}),
 				'2026-11-20T02:00:00.000Z'
@@ -259,7 +250,7 @@ describe('the leave an exit settles', () => {
 	);
 
 	it.live(
-		'the last day moved a month on after its payslip is paid: the next run takes the pay-out back and settles the new last day on the days returned',
+		'the last day moved a month on after its payslip is closed: the next run takes the pay-out back and settles the new last day on the days returned',
 		() =>
 			at(
 				Effect.gen(function* () {
@@ -273,13 +264,15 @@ describe('the leave an exit settles', () => {
 					yield* ended(t, { to: '2026-11-30' });
 					// what the later last day earned beyond October's; the days October paid out are still marked used
 					const earnedSince = yield* left(t);
-					yield* run(t, '2026-11');
+					yield* pay(t, '2026-11');
 					assert.equal(
 						(yield* carriedFor(t, '2026-11', '2026-10'))[`${LEAVE}/EMPLOYEE`],
 						-first.paid
 					);
+					// the new last day's days, and October's returned
 					assert.deepEqual((yield* settled(t, '2026-11')).days, [
-						[LEAVE, earnedSince + Number(paidOut)]
+						[LEAVE, earnedSince + Number(paidOut)],
+						[LEAVE, -Number(paidOut)]
 					]);
 					assert.equal(yield* left(t), 0);
 				}),
@@ -288,7 +281,7 @@ describe('the leave an exit settles', () => {
 	);
 
 	it.live(
-		'the exit cancelled by a stint from the next day, after the last payslip is paid: the same as cancelling it',
+		'the exit cancelled by a stint from the next day, after the last payslip is closed: the same as cancelling it',
 		() =>
 			at(
 				Effect.gen(function* () {
@@ -299,7 +292,7 @@ describe('the leave an exit settles', () => {
 					yield* pay(t, '2026-10');
 					const last = yield* settled(t, '2026-10');
 					assert.ok(last.paid > 0);
-					// a stint from the next day continues the employment: the paid month-end is no exit any more
+					// a stint from the next day continues the employment: the closed month's end is no exit any more
 					const [stint] = (yield* storedQuery(t, { employment: { limit: 1 } })).employment.rows;
 					assert.ok(stint !== undefined);
 					yield* (yield* t.as(t.admin)).act({
@@ -328,12 +321,7 @@ describe('the leave an exit settles', () => {
 							}
 						]
 					});
-					yield* t.run_due();
-					assert.deepEqual(
-						(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-						[['2026-10', null]]
-					);
-					yield* run(t, '2026-11');
+					yield* pay(t, '2026-11');
 					assert.equal(
 						(yield* carriedFor(t, '2026-11', '2026-10'))[`${LEAVE}/EMPLOYEE`],
 						-last.paid

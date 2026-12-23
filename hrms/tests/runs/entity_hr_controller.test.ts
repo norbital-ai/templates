@@ -23,6 +23,7 @@ import {
 	wholeDays,
 	workspace
 } from '../kit.ts';
+import { closed, settled } from '../pay_kit.ts';
 
 const ENTITY_B = idOf('entity', uuid(201));
 const PAY_GROUP_B = idOf('pay_group', uuid(202));
@@ -177,12 +178,15 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 						{ entity_id: ENTITY_B, period: '2026-03' }
 					]
 				});
-				yield* t.run_due();
+				yield* settled(t);
 				const allRuns = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
-				for (const run of allRuns) {
-					yield* hrManager.act({ 'payroll_run.update': [{ target: run, set: { state: 'PAID' } }] });
-					yield* t.run_due();
-				}
+				yield* hrManager.act({
+					'payroll_run.update': allRuns.map((target) => ({
+						target,
+						set: { state: 'CLOSED' as const }
+					}))
+				});
+				yield* settled(t);
 
 				const alice = yield* t.as(t.member(['entity_hr_controller'], { id: ALICE_ID }));
 				const bob = yield* t.as(t.member(['entity_hr_controller'], { id: BOB_ID }));
@@ -288,15 +292,15 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				);
 				assert.equal(errEscalate._tag, 'ActRefused');
 
-				// 5. Alice CAN operate on Entity A: create April run directly, and PAID routes to approval
+				// 5. Alice CAN operate on Entity A: create April run directly, and closing it routes to approval
 				yield* alice.act({ 'payroll_run.create': [{ entity_id: ENTITY, period: '2026-04' }] });
-				yield* t.run_due();
+				yield* settled(t);
 				const aprRun = (yield* query(t, alice, {
 					payroll_run: { where: { period: { eq: '2026-04' } }, limit: 5 }
 				})).payroll_run.rows[0];
 				assert.ok(aprRun !== undefined);
 				const payOutcome = yield* alice.act({
-					'payroll_run.update': [{ target: aprRun, set: { state: 'PAID' } }]
+					'payroll_run.update': [{ target: aprRun, set: { state: 'CLOSED' } }]
 				});
 				assert.equal(payOutcome.kind, 'pending_approval');
 			}).pipe(Effect.provide(workspace({ seed: twoEntitySeed(), now: '2026-04-20T02:00:00.000Z' })))
@@ -462,7 +466,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				const self = yield* t.as(t.member(['employee'], { id: uuid(3) }));
 				yield* syncAll(t);
 				yield* manager.act({ 'payroll_run.create': [{ entity_id: ENTITY, period: '2026-03' }] });
-				yield* t.run_due();
+				yield* settled(t);
 				const [target] = (yield* storedQuery(t, {
 					employee_profile: { where: { id: { eq: PERSON_A } }, limit: 1 }
 				})).employee_profile.rows;
@@ -640,7 +644,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 						{ entity_id: ENTITY_CONF, period: '2026-03' }
 					]
 				});
-				yield* t.run_due();
+				yield* settled(t);
 
 				// 1. HR Manager & L1 see BOTH entities & confidential executive salary/payslip
 				for (const privileged of [hrManager, l1Mgr]) {
@@ -894,103 +898,102 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 			)
 	);
 
-	it.live('caps regular wages, adds a bonus and creates one remittance when the run is paid', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			yield* syncAll(t);
-			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'adhoc_catalog_entry.create': [
-					{
-						entity_id: ENTITY,
-						employment_id: EMP_A,
-						catalog_code: 'BONUS',
-						quantity: '1000',
-						incurred_on: PlainDate.make('2026-11-15'),
-						description: 'Statutory AW bonus'
-					}
-				]
-			});
-			yield* admin.act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11' }]
-			});
-			yield* t.run_due();
-			const slip = (yield* storedQuery(t, {
-				payslip: { limit: 5 }
-			})).payslip.rows[0];
-			assert.ok(slip !== undefined);
-			// Regular wages are 7500 plus a 900 allowance. The cap is 8200. Add the full bonus.
-			const assessed = 8200 + 1000;
-			assert.equal(Number(slip.gross_earnings), 9400);
-			assert.equal(Number(slip.employee_statutory), assessed * 0.08);
-			assert.equal(Number(slip.net_pay), 9400 - assessed * 0.08);
-			assert.equal(Number(slip.employer_cost), assessed * 0.06);
-			const beforePaid = (yield* storedQuery(t, {
-				obligation: { limit: 20 }
-			})).obligation.rows.find((row) => row.occurrence_key.startsWith('ZZ:REMIT:'));
-			assert.equal(beforePaid, undefined);
-			const runRow = (yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0];
-			assert.ok(runRow !== undefined);
-			yield* admin.act({
-				'payroll_run.update': [{ target: runRow, set: { state: 'PAID' } }]
-			});
-			yield* t.run_due();
-			const tasks = (yield* storedQuery(t, { obligation: { limit: 20 } })).obligation.rows.filter(
-				(row) => row.occurrence_key.startsWith('ZZ:REMIT:')
-			);
-			assert.deepEqual(
-				tasks.map((row) => row.title),
-				['Remit 1288']
-			);
-		}).pipe(
-			Effect.provide(
-				workspace({
-					seed: lawWith(
-						pack(
-							'ZZ',
-							'Asia/Singapore',
-							{ ...packTerms(7500), allowances: { SUA: { amount: 900 } } },
-							{},
-							[],
-							[]
-						),
+	it.live(
+		'caps regular wages, adds a bonus and creates one remittance when the run is closed',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* syncAll(t);
+				const admin = yield* t.as(t.admin);
+				yield* admin.act({
+					'adhoc_catalog_entry.create': [
 						{
-							statutory_contribution_catalog: {
-								TAX: null,
-								FUND: {
-									employee_amount:
-										'return (ctx.subtotals.ADDITIONAL_WAGES - Math.max(ctx.subtotals.ORDINARY_WAGES - 8200, 0)) * 0.08;',
-									employer_amount:
-										'return (ctx.subtotals.ADDITIONAL_WAGES - Math.max(ctx.subtotals.ORDINARY_WAGES - 8200, 0)) * 0.06;'
-								}
-							},
-							registered_effect: {
-								REMIT: {
-									name: 'Remit',
-									description: 'One consolidated payment per run.',
-									lookup: {},
-									source_collection: 'payroll_run',
-									events: ['update'],
-									target_collection: 'obligation',
-									target_action: 'create',
-									condition: "return ctx.entry.state === 'PAID';",
-									reads: {
-										payslip: {
-											where: { payroll_run_id: { eq: { var: 'ctx.entry.id' } } },
-											fields: ['employee_statutory', 'employer_cost'],
-											limit: 100
-										}
-									},
-									effects: `const total = sum(ctx.reads.payslip.map(s => Number(s.employee_statutory) + Number(s.employer_cost)));
+							entity_id: ENTITY,
+							employment_id: EMP_A,
+							catalog_code: 'BONUS',
+							quantity: '1000',
+							incurred_on: PlainDate.make('2026-11-15'),
+							description: 'Statutory AW bonus'
+						}
+					]
+				});
+				yield* admin.act({
+					'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11' }]
+				});
+				yield* settled(t);
+				const slip = (yield* storedQuery(t, {
+					payslip: { limit: 5 }
+				})).payslip.rows[0];
+				assert.ok(slip !== undefined);
+				// Regular wages are 7500 plus a 900 allowance. The cap is 8200. Add the full bonus.
+				const assessed = 8200 + 1000;
+				assert.equal(Number(slip.gross_earnings), 9400);
+				assert.equal(Number(slip.employee_statutory), assessed * 0.08);
+				assert.equal(Number(slip.net_pay), 9400 - assessed * 0.08);
+				assert.equal(Number(slip.employer_cost), assessed * 0.06);
+				const beforeClosed = (yield* storedQuery(t, {
+					obligation: { limit: 20 }
+				})).obligation.rows.find((row) => row.occurrence_key.startsWith('ZZ:REMIT:'));
+				assert.equal(beforeClosed, undefined);
+				const runRow = (yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0];
+				assert.ok(runRow !== undefined);
+				yield* closed(t, runRow);
+				const tasks = (yield* storedQuery(t, { obligation: { limit: 20 } })).obligation.rows.filter(
+					(row) => row.occurrence_key.startsWith('ZZ:REMIT:')
+				);
+				assert.deepEqual(
+					tasks.map((row) => row.title),
+					['Remit 1288']
+				);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: lawWith(
+							pack(
+								'ZZ',
+								'Asia/Singapore',
+								{ ...packTerms(7500), allowances: { SUA: { amount: 900 } } },
+								{},
+								[],
+								[]
+							),
+							{
+								statutory_contribution_catalog: {
+									TAX: null,
+									FUND: {
+										employee_amount:
+											'return (ctx.subtotals.ADDITIONAL_WAGES - Math.max(ctx.subtotals.ORDINARY_WAGES - 8200, 0)) * 0.08;',
+										employer_amount:
+											'return (ctx.subtotals.ADDITIONAL_WAGES - Math.max(ctx.subtotals.ORDINARY_WAGES - 8200, 0)) * 0.06;'
+									}
+								},
+								registered_effect: {
+									REMIT: {
+										name: 'Remit',
+										description: 'One consolidated payment per run.',
+										lookup: {},
+										source_collection: 'payroll_run',
+										events: ['update'],
+										target_collection: 'obligation',
+										target_action: 'create',
+										condition: "return ctx.entry.state === 'CLOSED';",
+										reads: {
+											payslip: {
+												where: { payroll_run_id: { eq: { var: 'ctx.entry.id' } } },
+												fields: ['employee_statutory', 'employer_cost'],
+												limit: 100
+											}
+										},
+										effects: `const total = sum(ctx.reads.payslip.map(s => Number(s.employee_statutory) + Number(s.employer_cost)));
 						return [{entity_id:ctx.entry.entity_id, title:'Remit '+String(total), due_on:ctx.entry.pay_date,occurrence_key:'ZZ:REMIT:'+ctx.entry.id}];`
+									}
 								}
 							}
-						}
-					),
-					now: '2026-11-25T02:00:00.000Z'
-				})
+						),
+						now: '2026-11-25T02:00:00.000Z'
+					})
+				)
 			)
-		)
 	);
 
 	it.live(
@@ -1033,7 +1036,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				yield* admin.act({
 					'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11' }]
 				});
-				yield* t.run_due();
+				yield* settled(t);
 				const slips = (yield* storedQuery(t, {
 					payslip: { limit: 10 }
 				})).payslip.rows;

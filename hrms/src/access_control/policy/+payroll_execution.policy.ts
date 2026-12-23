@@ -17,11 +17,7 @@ export default policy({
 			update: { moves: 'all' },
 			delete: {}
 		},
-		pay_amendment: {
-			outputs: { default: {} },
-			delete: {}
-		},
-		payslip: { outputs: { default: {} }, create: {} },
+		payslip: { outputs: { default: {} } },
 		employee_balance: { outputs: { default: {} }, create: {}, update: {} },
 		ledger_entry: { outputs: { default: {} }, create: {} }
 	}

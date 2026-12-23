@@ -4,14 +4,13 @@
 // flat 100 a day, so no law's rate is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { PlainDate, type Id } from '@norbital-ai/fuselage';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
-import { verify } from '../integrity_oracle.ts';
 import { jsonObject } from '../../src/lib/foundation.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { pay, run } from '../amendment_kit.ts';
+import { pay, run, settled } from '../pay_kit.ts';
 import {
 	ENTITY,
 	accountsIn,
@@ -29,23 +28,6 @@ import {
 	decimalNumber,
 	packTerms
 } from '../kit.ts';
-
-/** The half-day slots a leave entry holds. */
-const slotsOf = (t: Kit, entry: Id<'leave_catalog_entry'>) =>
-	storedQuery(t, {
-		leave_catalog_entry_day: {
-			where: { leave_entry_id: { eq: entry } },
-			fields: ['incurred_on', 'part'],
-			limit: 100
-		}
-	}).pipe(
-		Effect.map(({ leave_catalog_entry_day }) =>
-			leave_catalog_entry_day.rows.map((row) => ({
-				date: String(row.incurred_on),
-				part: row.part
-			}))
-		)
-	);
 
 const NOW = '2026-08-20T02:00:00.000Z';
 const IN_LIEU = 'PUBLIC_HOLIDAY_IN_LIEU';
@@ -112,11 +94,6 @@ const enter = (
 		yield* t.run_due();
 	});
 const cashOut = (t: Kit, ...dates: readonly string[]) => enter(t, IN_LIEU, dates);
-/** The open amendment rows' periods. */
-const amended = (t: Kit) =>
-	storedQuery(t, {
-		pay_amendment: { where: { payroll_run_id: { is_null: true } }, limit: 100 }
-	}).pipe(Effect.map(({ pay_amendment }) => pay_amendment.rows.map((row) => row.period)));
 /** What every line of `paid` comes to, a deduction negative. */
 const net = (lines: readonly (readonly unknown[])[]) =>
 	lines.reduce(
@@ -185,19 +162,16 @@ describe('a cash-out of days HR granted', () => {
 	);
 
 	it.live(
-		'is unpaid until a run takes it: its dates are placeholders, so a paid period is not amended, and it is paid once',
+		'entered once the month its dates fall in is closed, is paid by the next run, and once',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 				yield* grant(t, 1);
 				yield* pay(t, '2026-08');
-				// its dates only place the days in a balance window: the next run pays it as its own
 				yield* cashOut(t, '2026-08-05');
-				assert.deepEqual(yield* amended(t), []);
 				assert.deepEqual(yield* paid(t), []);
 				yield* pay(t, '2026-09');
-				assert.deepEqual(yield* amended(t), []);
 				assert.equal(net(yield* paid(t)), PAYOUT);
 				yield* run(t, '2026-10');
 				assert.equal(net(yield* paid(t)), PAYOUT);
@@ -251,51 +225,45 @@ describe('a cash-out whose days fall past the run window', () => {
 			payment_schedule: { ...jsonObject(row.payment_schedule), pay_cutoff_day: 10 }
 		}))
 	};
-	it.live('is priced whole by the next run, which seals every slot and draws what it pays', () =>
+	it.live('is priced whole by the next run, which draws what it pays, and never again', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
 			yield* grant(t, 2);
 			yield* enter(t, IN_LIEU, ['2026-08-28', '2026-09-14']);
-			yield* run(t, '2026-09');
+			yield* pay(t, '2026-09');
 			assert.deepEqual(yield* paid(t), [['2026-09', 'ADD', 2 * PAYOUT, 2]]);
 			const [entry] = yield* entries(t);
 			assert.ok(entry !== undefined);
 			assert.equal(yield* drawnBy(t, entry.id), 2);
-			const { leave_catalog_entry_day } = yield* storedQuery(t, {
-				leave_catalog_entry_day: {
-					where: { leave_entry_id: { eq: entry.id } },
-					fields: ['payroll_run_id'],
-					limit: 100
-				}
-			});
-			assert.equal(leave_catalog_entry_day.rows.length, 4);
-			assert.ok(leave_catalog_entry_day.rows.every((row) => row.payroll_run_id != null));
+			// October's attendance holds the second day, paid already
+			yield* run(t, '2026-10');
+			assert.deepEqual(yield* paid(t), [['2026-09', 'ADD', 2 * PAYOUT, 2]]);
 		}).pipe(Effect.provide(workspace({ seed: late, now: '2026-09-24T02:00:00.000Z' })))
 	);
 });
 
 describe('a cash-out deleted', () => {
-	it.live('before any run has paid it, the days come back and nothing is paid', () =>
+	it.live('while its run is a draft, the days come back and the draft pays nothing', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
 			yield* grant(t, 2);
 			yield* cashOut(t, '2026-08-05', '2026-08-06');
+			yield* run(t, '2026-08');
+			assert.deepEqual(yield* paid(t), [['2026-08', 'ADD', 2 * PAYOUT, 2]]);
 			const [open] = yield* entries(t);
 			assert.ok(open !== undefined);
 			yield* (yield* t.as(t.admin)).act({ 'leave_catalog_entry.delete': [{ target: open }] });
-			yield* t.run_due();
+			yield* settled(t);
 			assert.deepEqual(yield* held(t), { entitled: 2, used: 0 });
 			assert.equal(yield* drawnBy(t, open.id), 0);
-			assert.deepEqual(yield* amended(t), []);
-			yield* run(t, '2026-08');
 			assert.deepEqual(yield* paid(t), []);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
 	it.live(
-		'after payment, the days come back at once, its period is amended and the next run takes the payout back',
+		'once a closed run paid it, the days come back at once and the next run takes the payout back',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -308,13 +276,11 @@ describe('a cash-out deleted', () => {
 				assert.ok(original.payroll_run_id != null);
 				yield* (yield* t.as(t.admin)).act({ 'leave_catalog_entry.delete': [{ target: original }] });
 				yield* t.run_due();
-				// the movement is undone at once; the money follows in the next run, and the paid payslip stands
+				// the movement is undone at once; the money follows in the next run, and the closed payslip stands
 				assert.deepEqual(yield* held(t), { entitled: 2, used: 0 });
 				assert.equal(yield* drawnBy(t, original.id), 0);
-				assert.deepEqual(yield* amended(t), ['2026-08']);
 				assert.deepEqual(yield* paid(t), [['2026-08', 'ADD', 2 * PAYOUT, 2]]);
 				yield* run(t, '2026-09');
-				assert.deepEqual(yield* amended(t), []);
 				assert.equal(net(yield* paid(t)), 0);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);

@@ -9,7 +9,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { carriedFor, ownLines, pay, run } from '../amendment_kit.ts';
+import { carriedFor, ownLines, pay, run } from '../pay_kit.ts';
 import { ENTITY, leaveCreate, pack, storedQuery, uuid, workspace, packTerms } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));

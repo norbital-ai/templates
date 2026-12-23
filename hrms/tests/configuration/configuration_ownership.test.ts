@@ -1,10 +1,8 @@
 // One owner per value: settings hold shared tables, a single row's values live on that row, and no path is a string.
 import assert from 'node:assert/strict';
-import { Schema } from 'effect';
 import { describe, it } from 'vitest';
 import { LAW_ROWS } from '../../src/data/model/jurisdiction/service/law.ts';
 import { settingsConstants } from '../../src/lib/contracts.ts';
-import { paramsFor } from '../../src/data/model/jurisdiction/service/params/index.ts';
 import { isObject } from '../kit.ts';
 import { RULE_CASES } from './rule_cases.ts';
 
@@ -64,36 +62,6 @@ describe('configuration ownership', () => {
 					`${law.code}/${law.on}: settings lookup.${key} is a scalar or code list, not a table`
 				);
 		}
-	});
-
-	it('declares every catalog row lookup key as a typed param', () => {
-		const families = [
-			'allowance_catalog',
-			'overtime_catalog',
-			'statutory_contribution_catalog',
-			'leave_catalog',
-			'claim_catalog',
-			'adhoc_catalog',
-			'loan_catalog'
-		] as const;
-		for (const law of LAWS)
-			for (const family of families) {
-				for (const row of law.rows[family]) {
-					const lookup = isObject(row.lookup) ? row.lookup : {};
-					// FUND and TAX exist only in the test law. They deliberately have no published schema.
-					const schema =
-						family === 'statutory_contribution_catalog' &&
-						(row.code === 'FUND' || row.code === 'TAX')
-							? Schema.Struct({ rate: Schema.Number })
-							: paramsFor(family, String(row.code ?? ''));
-					assert.ok(
-						schema !== undefined,
-						`${law.code}/${law.on}/${family}/${String(row.code)}: no param schema`
-					);
-					// a key the row's schema does not declare is not a typed param
-					Schema.decodeUnknownSync(schema, { onExcessProperty: 'error' })(lookup);
-				}
-			}
 	});
 
 	it('spreads the shared constants into the settings lookup', () => {

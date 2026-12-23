@@ -2,9 +2,9 @@
 	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { RecordShell, Sheet, Table } from '@norbital-ai/ui';
+	import { open_record, Table } from '@norbital-ai/ui';
 	import { CODE_KIND } from '../../../lib/ui/format/code_kind.js';
-	import SealedBadge from '../../../lib/ui/payroll/sealed_badge.svelte';
+	import PaidBadge from '../../../lib/ui/payroll/paid_badge.svelte';
 	import type { CompanyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	import type { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 	import type { pageLaws } from '../../../lib/ui/law.svelte.js';
@@ -30,7 +30,6 @@
 		laws: ReturnType<typeof pageLaws>;
 		companyId: Id<'entity'>;
 	} = $props();
-	let creating = $state(false);
 
 	const importAdhoc = entryImport(ctx, scope, laws, {
 		action: 'adhoc_catalog_entry.create',
@@ -51,11 +50,8 @@
 			const parsed = parseAdhocSheet(grids, {
 				...party,
 				existing: (held?.adhoc_catalog_entry.rows ?? []).map((row) => ({
-					employment_id: row.employment_id,
-					catalog_code: row.catalog_code,
-					quantity: numberOf(row.quantity) ?? 0,
-					incurred_on: PlainDate.unsafe(row.incurred_on),
-					description: row.description
+					...row,
+					quantity: numberOf(row.quantity) ?? 0
 				}))
 			});
 			return {
@@ -64,9 +60,7 @@
 					parsed.rows.map((row) => ({ employment_id: row.employment_id, days: [row.incurred_on] }))
 				),
 				rows: parsed.rows.map((row) => ({
-					entity_id: row.entity_id,
-					employment_id: row.employment_id,
-					catalog_code: row.catalog_code,
+					...row,
 					description: row.description ?? '',
 					quantity: plain(row.quantity),
 					unit: 'MONEY' as const,
@@ -79,10 +73,7 @@
 
 {#snippet who({ value }: { value: unknown })}{stints.of(value)}{/snippet}
 
-{#snippet sealCell({ value }: { value: unknown })}<SealedBadge
-		sealed={value != null}
-		{ctx}
-	/>{/snippet}
+{#snippet paidCell({ value }: { value: unknown })}<PaidBadge paid={value != null} {ctx} />{/snippet}
 
 <Table
 	landmark="list"
@@ -92,7 +83,9 @@
 	where={{ entity_id: { eq: companyId } }}
 	order_by={{ incurred_on: 'desc' }}
 	toolbar={{
-		new: canManageHr(ctx) ? () => (creating = true) : false,
+		new: canManageHr(ctx)
+			? () => open_record('adhoc_catalog_entry', 'new', { values: { entity_id: companyId } })
+			: false,
 		title: ctx.t('app.adhoc.title'),
 		description: ctx.t('app.adhoc.description'),
 		actions: !canManageHr(ctx) ? [] : [importAdhoc(ctx.t('import.adhoc'))]
@@ -103,21 +96,6 @@
 		'description',
 		'quantity',
 		'incurred_on',
-		{ field: 'payroll_run_id', cell: sealCell }
+		{ field: 'payroll_run_id', cell: paidCell }
 	]}
 />
-{#if creating}
-	<Sheet
-		open
-		on_open_change={(open) => !open && (creating = false)}
-		title={ctx.t('app.adhoc.title')}
-	>
-		<RecordShell
-			{ctx}
-			of="adhoc_catalog_entry"
-			mode="create"
-			values={{ entity_id: companyId }}
-			on_done={() => (creating = false)}
-		/>
-	</Sheet>
-{/if}

@@ -14,6 +14,7 @@ import {
 
 import { at, text, type TaxPerson } from './tax_people.js';
 import { digits } from './lhdn.js';
+import { MONTHS } from './tax_return.js';
 
 export type Source = (file: string) => Promise<Uint8Array>;
 type Line = [x: number, y: number, width: number, value: string | number, right?: boolean];
@@ -272,21 +273,7 @@ export const employeePdf = async (r: Review, x: Extras, p: TaxPerson, source: So
 		[55, 254, 277, p.joined ?? year + '-01-01'],
 		[411, 254, 266, p.left ?? year + '-12-31', true]
 	];
-	const months = [
-		'Jan',
-		'Feb',
-		'Mar',
-		'Apr',
-		'May',
-		'Jun',
-		'Jul',
-		'Aug',
-		'Sep',
-		'Oct',
-		'Nov',
-		'Dec'
-	];
-	for (const [i, month] of months.entries()) {
+	for (const [i, month] of MONTHS.entries()) {
 		const monthly = {
 			...p,
 			items: p.items.map((item) => ({ ...item, months: [item.months[i] ?? 0] }))

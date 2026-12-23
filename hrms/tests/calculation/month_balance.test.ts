@@ -1,14 +1,14 @@
-// Figures a formula needs by month live in the balance, keyed by pay month, and leave by dated entries.
+// The figures a formula reads back add up from payslips, by the year and, where the law's row says so, by pay month.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { viewOf } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
-import { payslipWanted } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
+import { payslipTotals } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
 
-describe('a month balance', () => {
+describe('what payslips add up to', () => {
 	const slip = { checkpoints: [{ code: 'BASE', value: 1000 }], statutory: [] };
-	const subject = { scope: 'XX', started: '2025-01-01', events: [], taxYearStart: 1 };
+	const window = { scope: 'XX', taxYearStart: 1 };
 	it('holds what the jurisdiction names under the pay month, beside the year', () => {
-		const wanted = payslipWanted(slip, '2026-03-25', { ...subject, byMonth: ['BASE'] });
+		const wanted = payslipTotals(slip, '2026-03-25', { ...window, byMonth: ['BASE'] });
 		assert.deepEqual(
 			wanted.map((row) => [row.account, row.code, row.period, row.amount]),
 			[
@@ -18,7 +18,7 @@ describe('a month balance', () => {
 		);
 	});
 	it('holds only the year for what it does not name', () => {
-		const wanted = payslipWanted(slip, '2026-03-25', { ...subject, byMonth: [] });
+		const wanted = payslipTotals(slip, '2026-03-25', { ...window, byMonth: [] });
 		assert.deepEqual(
 			wanted.map((row) => row.period),
 			['XX.Y.2026-01-01']

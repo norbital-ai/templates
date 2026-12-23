@@ -1,7 +1,13 @@
 import { DateTime, Duration } from 'effect';
 import { inForce, type Change } from '../../../../lib/dated.js';
 import type { LeaveDays } from '../../roster_entry/service/attendance.js';
-import { isDynObject, jsonObject, type Json, type JsonObject } from '../../../../lib/foundation.js';
+import {
+	addDays,
+	isDynObject,
+	jsonObject,
+	type Json,
+	type JsonObject
+} from '../../../../lib/foundation.js';
 
 /** What was agreed with a person changes by date: a `contract_terms` row holds any of these. */
 export const TERM_FIELDS = [
@@ -75,7 +81,7 @@ const AMONG_TERMS = [
 ] as const;
 const PARTICULARS = ['date_of_birth', 'identity_number', 'gender', 'birth_city'] as const;
 const UNDER_PAYROLL = ['marital_status', 'nationality', 'passport_number'] as const;
-const FAMILY = [
+export const FAMILY = [
 	'relation',
 	'born_on',
 	'expected_on',
@@ -198,9 +204,6 @@ const rangeOf = (stint: Stint) => {
 	return { from: range.from, to: typeof range.to === 'string' ? range.to : null };
 };
 
-const dayBefore = (day: string) =>
-	DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days: -1 }));
-
 /**
  * The stretches of a stint between its changes: from its first day and from each later row of either family, each to
  * the day before the next, the last to the stint's last day. Within one, the stint stands on one set of terms and
@@ -221,7 +224,7 @@ export const segmentsOf = (
 	].toSorted();
 	return starts.map((start, index) => {
 		const next = starts[index + 1];
-		return { from: start, to: next === undefined ? to : dayBefore(next) };
+		return { from: start, to: next === undefined ? to : addDays(next, -1) };
 	});
 };
 

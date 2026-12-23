@@ -1,9 +1,8 @@
 import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { amendmentsFor } from '../../payroll_run/service/amendments.js';
-import { entryCreate, entryDelete, entryUpdate } from '../service/entries.js';
-import { tap } from '../../jurisdiction/service/registrations.js';
-import { refusing } from '../../payroll_run/service/amendments.js';
+import { entryDelete, entryWrite } from '../service/entries.js';
+import { applyRegisteredEffects } from '../../jurisdiction/service/registrations.js';
+import { refusing } from '../../payroll_run/service/refusals.js';
 import { jsonObject } from '../../../../lib/foundation.js';
 import { capBreach } from '../service/deduction_cap.js';
 import { adhocDeducts } from '../../../../lib/deduction_cap.js';
@@ -52,6 +51,7 @@ export default model('adhoc_catalog_entry', {
 		entity_id: { kind: 'ref', to: 'entity' },
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'adhoc_catalog_entry' },
 		catalog_code: { kind: 'text' },
+		// the off-cycle run HR named to pay it, or the closed run that paid it
 		payroll_run_id: {
 			kind: 'ref',
 			to: 'payroll_run',
@@ -104,23 +104,14 @@ export default model('adhoc_catalog_entry', {
 							changes.map((change) => change.after)
 						);
 					}),
-					Effect.exit(
-						entryCreate(ctx, 'adhoc_catalog_entry', changes, (touched) =>
-							amendmentsFor(ctx.query, touched)
-						)
-					)
+					Effect.exit(entryWrite(ctx, 'adhoc_catalog_entry', 'create', changes))
 				],
 				{ concurrency: 'unbounded' }
 			);
 			return yield* entry;
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'create',
-				'adhoc_catalog_entry',
-				changes.map(({ after }) => ({ after }))
-			);
+			yield* applyRegisteredEffects(ctx, 'create', 'adhoc_catalog_entry', changes);
 		}
 	},
 	update: {
@@ -134,6 +125,27 @@ export default model('adhoc_catalog_entry', {
 			'evidence_file'
 		],
 		transform: function* (changes, ctx) {
+			// an off-cycle run names its entries; what a closed run paid stays shown on it
+			const moved = changes.filter((change) => change.changed('payroll_run_id'));
+			if (moved.length > 0) {
+				const { payroll_run } = yield* ctx.query({
+					payroll_run: {
+						where: {
+							id: {
+								in: moved.flatMap(({ before, after }) => [
+									...(before.payroll_run_id == null ? [] : [before.payroll_run_id]),
+									...(after.payroll_run_id == null ? [] : [after.payroll_run_id])
+								])
+							},
+							state: { eq: 'CLOSED' }
+						},
+						fields: ['id'],
+						limit: 1
+					}
+				});
+				if (payroll_run.rows.length > 0)
+					return yield* ctx.refuse('errors.adhoc_entry_paid_by', { field: 'payroll_run_id' });
+			}
 			// the cap refuses first; the entry's own reads cross beside it
 			const [, entry] = yield* Effect.all(
 				[
@@ -143,25 +155,19 @@ export default model('adhoc_catalog_entry', {
 							changes.map((change) => change.after)
 						);
 					}),
-					Effect.exit(
-						entryUpdate(ctx, 'adhoc_catalog_entry', changes, (touched) =>
-							amendmentsFor(ctx.query, touched)
-						)
-					)
+					Effect.exit(entryWrite(ctx, 'adhoc_catalog_entry', 'update', changes))
 				],
 				{ concurrency: 'unbounded' }
 			);
 			return yield* entry;
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(ctx, 'update', 'adhoc_catalog_entry', changes);
+			yield* applyRegisteredEffects(ctx, 'update', 'adhoc_catalog_entry', changes);
 		}
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			return yield* entryDelete(ctx, 'adhoc_catalog_entry', changes, (touched) =>
-				amendmentsFor(ctx.query, touched)
-			);
+			return yield* entryDelete(ctx, 'adhoc_catalog_entry', changes);
 		}
 	}
 });

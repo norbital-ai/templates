@@ -19,7 +19,6 @@
 		WorkbookImportError,
 		type WorkbookGrids
 	} from '../../../lib/ui/workbook/workbook_import.js';
-	import { importDataRequest } from '../../../lib/ui/workbook/data_request_import.js';
 	let { ctx }: { ctx: PageContext } = $props();
 
 	const unread = (model: string) =>
@@ -78,12 +77,6 @@
 			actions: !canManageHr(ctx)
 				? []
 				: [
-						{
-							run: () => importDataRequest(ctx),
-							icon: 'lucide:file-up',
-							name: ctx.t('data_request.import'),
-							description: ctx.t('data_request.import_description')
-						},
 						{
 							run: () =>
 								runWorkbookImport(ctx, {

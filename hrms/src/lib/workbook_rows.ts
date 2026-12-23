@@ -38,7 +38,7 @@ export const normalToken = normal;
 
 /**
  * The sheet a family reads: the one named `sheet`, else the first whose header has every required column, else the
- * first readable one (whose missing column is the error). So a whole data-request workbook uploads to any family.
+ * first readable one (whose missing column is the error). So one workbook of every family's sheets uploads to any of them.
  */
 export function sheetTable(
 	grids: WorkbookSheetGrids,

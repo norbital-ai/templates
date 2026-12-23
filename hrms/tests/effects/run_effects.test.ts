@@ -1,11 +1,12 @@
-// A run effect fires after the run's payslips are written, so it reads what they withheld: a run that withholds a scheme
+// A run effect fires as its run closes, and reads what the payslips withheld: a run that withholds a scheme
 // raises its remittance task, one that withholds nothing raises none. The fixture law's monthly contribution effect is
 // varied to read the run's payslips; no figure of that law is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
-import { ENTITY, lawWith, pack, storedQuery, workspace, packTerms } from '../kit.ts';
+import { lawWith, pack, storedQuery, workspace, packTerms } from '../kit.ts';
+import { closed, run } from '../pay_kit.ts';
 
 const NOW = '2026-11-06T02:00:00.000Z';
 const EFFECT = 'FUND_MONTHLY_CONTRIBUTION';
@@ -14,7 +15,7 @@ const base = lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(5000), {}, [], []
 	registered_effect: {
 		[EFFECT]: {
 			name: EFFECT,
-			description: 'One remittance per paid run with fund deductions.',
+			description: 'One remittance per closed run with fund deductions.',
 			source_collection: 'payroll_run',
 			events: ['update'],
 			target_collection: 'obligation',
@@ -37,7 +38,7 @@ const base = lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(5000), {}, [], []
 					limit: 10000
 				}
 			},
-			condition: `return ctx.entry.state === 'PAID' && ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some((row) => row.code === 'FUND' && (row.employee > 0 || row.employer > 0)));`
+			condition: `return ctx.entry.state === 'CLOSED' && ctx.reads.payslip.some((slip) => get(slip.breakdown, 'statutory', []).some((row) => row.code === 'FUND' && (row.employee > 0 || row.employer > 0)));`
 		}
 	}
 });
@@ -48,20 +49,15 @@ const seedOf = (engagement: string) => ({
 const remittances = (engagement: string) =>
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
-		const admin = yield* t.as(t.admin);
-		yield* admin.act({
-			'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11', kind: 'ON_CYCLE' }]
-		});
-		const created = yield* t.run_due();
-		assert.deepEqual(created.failed, []);
-		const runRow = (yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0];
-		assert.ok(runRow !== undefined);
-		yield* admin.act({ 'payroll_run.update': [{ target: runRow, set: { state: 'PAID' } }] });
-		const due = yield* t.run_due();
-		assert.deepEqual(due.failed, []);
-		assert.deepEqual((yield* t.run_due()).failed, []);
-		const { obligation } = yield* storedQuery(t, { obligation: { limit: 1000 } });
-		return obligation.rows.filter((row) => row.occurrence_key.includes(`:${EFFECT}:`));
+		const raised = storedQuery(t, { obligation: { limit: 1000 } }).pipe(
+			Effect.map(({ obligation }) =>
+				obligation.rows.filter((row) => row.occurrence_key.includes(`:${EFFECT}:`))
+			)
+		);
+		const draft = yield* run(t, '2026-11');
+		assert.deepEqual(yield* raised, [], 'a draft raises nothing');
+		yield* closed(t, draft);
+		return yield* raised;
 	}).pipe(Effect.provide(workspace({ seed: seedOf(engagement), now: NOW })));
 
 describe('a run effect', () => {

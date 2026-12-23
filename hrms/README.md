@@ -24,7 +24,7 @@ Staff clock in at a shared facial recognition kiosk with liveness checks, and pu
 
 ### Automatic back-dated corrections
 
-Once a payroll run is marked paid, its payslips stay locked forever. If a raise is back-dated or a wrong leave day is found after payday, HR corrects the original record. The next payroll run works the earlier period out again and puts the difference on the new payslip, line by line. Before saving, HR sees which paid periods the correction reaches.
+Until a payroll run is closed it is a draft: it follows every change by itself and holds nobody up. Once it is closed, its payslips stay locked forever. If a raise is back-dated or a wrong leave day is found after payday, HR corrects the original record. The next payroll run works the earlier month out again and puts the difference on the new payslip, line by line. When the day is in a closed month, HR is told so before saving.
 
 ### Payroll runs, exports and compliance
 
@@ -34,13 +34,13 @@ Run on-cycle or off-cycle payroll for any legal entity and pay schedule, review 
 
 | App                       | What it is for                                                                                                                                              |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Dashboard**             | What waits for you: approvals, unpaid payroll runs, open tasks and proposed changes of law.                                                                 |
+| **Dashboard**             | What waits for you: approvals, payroll runs to close, open tasks and proposed changes of law.                                                               |
 | **Entities**              | Companies, bank details, pay groups, shifts, shift patterns, company pay methods and publishable holiday calendars.                                         |
 | **People**                | Staff directory, headcount and turnover trends, contracts, documents, each person's leave, claims, ad hoc payments and loans, workplace cases and balances. |
 | **Events**                | Payroll entries (leave, claims, ad hoc payments and loans) and workplace cases, both with Excel import, and company-wide work events.                       |
 | **Payroll Runs**          | On-cycle and off-cycle payroll runs, itemised payslips, earlier-period differences, Excel reports from the list or an open run, and bank files.             |
 | **Obligations**           | Statutory filing reminders, work-permit renewals, exit duties and compliance evidence in one register.                                                      |
-| **Settings**              | Jurisdiction rules, statutory tables, calculation overview and change log with on-demand regulatory research.                                               |
+| **Settings**              | Jurisdiction rules, statutory tables, catalogues and change log with on-demand regulatory research.                                                         |
 | **Work**                  | Monthly roster per company with Excel import; team leaders plan their own, held for the production manager.                                                 |
 | **Employee Self-Service** | Review personal details, update documents, enrol a face, confirm the details each year and download tax statements.                                         |
 | **Attendance Kiosk**      | Shared workplace facial recognition time clock with liveness checks, voice feedback and manual name lookup.                                                 |

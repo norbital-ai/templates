@@ -44,7 +44,19 @@ export const cyclesIn = (schedule: JsonObject, month: string): readonly PayCycle
 	}));
 };
 
-/** An on-cycle run is made once its cycle has begun: a cycle wholly ahead has no day to pay yet. */
+/** Every cycle of a schedule from one to another, both included, by their keys. */
+export const cyclesThrough = (schedule: JsonObject, from: string, to: string) => {
+	const cycles: PayCycle[] = [];
+	for (let month = from.slice(0, 7); month <= to.slice(0, 7); month = nextMonth(month))
+		cycles.push(...cyclesIn(schedule, month).filter(({ key }) => key >= from && key <= to));
+	return cycles;
+};
+export const nextMonth = (month: string) => {
+	const [year = 0, at = 1] = month.split('-').map(Number);
+	return at === 12 ? `${year + 1}-01` : `${month.slice(0, 5)}${String(at + 1).padStart(2, '0')}`;
+};
+
+/** An on-cycle run is closed once its cycle has begun: a cycle wholly ahead has no day to pay yet. */
 export const cycleStarted = (cycle: { readonly from: string }, today: string): boolean =>
 	cycle.from <= today;
 

@@ -195,6 +195,8 @@ it), the runs that pay it, and the exceptions a manager agreed to. A salesperson
   invoice, the order's date, currency and warehouse, the rules, the floors and the agreed exceptions. What comes out follows
   from those alone, so nothing is stored on the order and nothing has to be pressed. `tests/commission-any-change.test.ts`
   changes every input at random, across closed runs, and holds what each person was paid to an independent definition.
+  The method itself is proven for any rule, rate or history: one
+  [proof](https://github.com/norbital-ai/templates/blob/main/hrms/docs/0007-proof.lean), shared with payroll.
 - **The salesperson is the one on the invoice** (`transactions.employee`, matched to `user_profiles.kingdee_employee_id`).
   Whoever takes over a customer or an order earns on invoices issued in their name. Earlier invoices stay with whoever sold them.
   A deactivated login gives way to the active one with the same employee, and still counts when it is the only one.

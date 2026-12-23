@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { idOf } from '../../../lib/reads.js';
-import { RECOVERY, linesOf } from '../payroll_run/service/history_slice.js';
-import { tap } from '../jurisdiction/service/registrations.js';
+import { RECOVERY, linesOf } from '../payroll_run/service/payslip_breakdown.js';
+import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
 
 export default model('obligation', {
 	description: 'models.obligation.description',
@@ -173,8 +173,7 @@ export default model('obligation', {
 						change.before.occurrence_key.startsWith('recovery:')
 				);
 			if (fulfilling.length === 0) return sets;
-			// A grouped collection closes only if every marked final slip passes the
-			// same paid-run and carried-amendment checks as an individual recovery.
+			// a grouped collection closes only if every final payslip it names passes the checks of a single one
 			const grouped = fulfilling.filter(({ change }) =>
 				change.before.occurrence_key.startsWith('recovery:RUN:')
 			);
@@ -244,61 +243,40 @@ export default model('obligation', {
 			}
 			const employeeIds = [...new Set(cases.map((c) => c.employeeId))];
 			if (employeeIds.length === 0) return sets;
-			const { payroll_run, pay_amendment } = yield* ctx.query({
-				payroll_run: {
-					where: { payslips: { some: { employee_id: { in: employeeIds } } } },
-					fields: ['id', 'kind', 'period', 'state'],
-					payslips: {
-						where: { employee_id: { in: employeeIds } },
-						fields: ['employee_id', 'employment_id']
-					},
-					limit: 10000
-				},
-				pay_amendment: {
+			const { payslip } = yield* ctx.query({
+				payslip: {
 					where: {
 						employee_id: { in: employeeIds },
-						payroll_run_id: { is_null: false }
+						payroll_run_id: { is: { state: { eq: 'CLOSED' } } }
 					},
-					fields: ['employee_id', 'period', 'payroll_run_id'],
-					limit: 10000
+					fields: ['employee_id', 'employment_id', 'breakdown'],
+					payroll_run_id: { fields: ['kind', 'period'] },
+					limit: 10000,
+					// a run whose closing waits for approval has paid nothing yet
+					as_of: 'approved'
 				}
 			});
-			const isFinalPaid = (run: { readonly state: string; readonly $approval?: unknown }) =>
-				run.state === 'PAID' && run.$approval == null;
-			if (payroll_run.next || pay_amendment.next)
-				return yield* ctx.refuse('errors.obligation_company', { row: 0 });
+			if (payslip.next) return yield* ctx.refuse('errors.obligation_company', { row: 0 });
 			for (const { employeeId, key, index } of cases) {
-				const [, employmentId, period, sourceRunId] = key.split(':');
-				const empRuns = payroll_run.rows.filter((run) =>
-					run.payslips.some((slip) => slip.employee_id === employeeId)
-				);
-				// no unpaid (or pending-approval) run may hold this person while marking outside-payroll recovery settled
-				const unpaid = empRuns.find((run) => !isFinalPaid(run));
-				if (unpaid !== undefined)
-					return yield* ctx.refuse('errors.obligation_recovery_unpaid_run', {
-						row: index,
-						field: 'state',
-						values: { period: unpaid.period }
-					});
-				// the originating run that raised this recovery task must still exist and be finalised PAID
-				const origin = empRuns.find((run) =>
+				const [, employmentId, period = '', sourceRunId] = key.split(':');
+				const slips = payslip.rows.filter((slip) => slip.employee_id === employeeId);
+				// the closed run that raised this task
+				const raised = slips.some(({ payroll_run_id: run, employment_id }) =>
 					sourceRunId !== undefined
-						? run.id === sourceRunId
-						: run.kind === 'ON_CYCLE' &&
-							run.period === period &&
-							run.payslips.some((slip) => slip.employment_id === employmentId)
+						? run?.id === sourceRunId
+						: run?.kind === 'ON_CYCLE' && run.period === period && employment_id === employmentId
 				);
-				if (origin === undefined)
+				if (!raised)
 					return yield* ctx.refuse('errors.obligation_recovery_run_missing', {
 						row: index,
 						field: 'state',
-						values: { period: period ?? '' }
+						values: { period }
 					});
-				// once a later run has carried this period, recovery settles through payroll rather than outside it
+				// a later run took it back from the person's pay: it is not recovered outside payroll as well
 				if (
-					sourceRunId === undefined &&
-					period !== undefined &&
-					pay_amendment.rows.some((row) => row.employee_id === employeeId && row.period === period)
+					slips.some((slip) =>
+						linesOf(slip.breakdown).some((line) => line.code === RECOVERY && line.period === period)
+					)
 				)
 					return yield* ctx.refuse('errors.obligation_recovery_already_carried', {
 						row: index,
@@ -311,7 +289,7 @@ export default model('obligation', {
 		effect: function* (changes, ctx) {
 			const edited = changes.filter((change) => change.changed('state', 'fulfilled_on'));
 			if (edited.length === 0) return;
-			yield* tap(ctx, 'update', 'obligation', edited);
+			yield* applyRegisteredEffects(ctx, 'update', 'obligation', edited);
 		}
 	},
 	delete: {

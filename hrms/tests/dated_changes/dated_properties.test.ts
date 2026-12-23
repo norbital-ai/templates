@@ -1,11 +1,10 @@
 // Dated rows, for any chain of changes: what is in force on a day does not hang on the order rows are read in; a
-// change and the patch an edit makes of it give back the edited row; a correction makes the day hold what was asked;
-// and a write to one change moves nothing outside the days it says it reaches, so the periods it amends are all the
-// periods it changes. The breadth the engine's correction suites (`tests/corrections/`) leave to generated chains.
+// change and the patch an edit makes of it give back the edited row; and a correction makes the day hold what was asked.
+// The breadth the engine's correction suites (`tests/corrections/`) leave to generated chains.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Arbitrary, Schema } from 'effect';
-import { corrected, inForce, patchOf, reachOf, type Change } from '../../src/lib/dated.ts';
+import { corrected, inForce, patchOf, type Change } from '../../src/lib/dated.ts';
 import { addDays, isJsonObject, type Json, type JsonObject } from '../../src/lib/foundation.ts';
 
 const RUNS = { arbitrary: { runs: 500 } };
@@ -112,46 +111,6 @@ describe('what is in force on a day, for any chain of dated changes', () => {
 			const out = corrected(rows, was.set_by, fix, DEPTH);
 			const now = rows.map((row) => ({ ...row, patch: out.get(row.id) ?? row.patch }));
 			assert.deepEqual(shown(inForce(now, on, DEPTH).state), over(was.state, fix));
-		},
-		RUNS
-	);
-});
-
-describe('a write to one dated change, for any chain', () => {
-	const write = Arbitrary.all({
-		others: chain('blocks'),
-		kind: Arbitrary.schema(Schema.Literals(['create', 'edit', 'delete'])),
-		before: Arbitrary.all({ on: first, patch: patch('blocks') }),
-		after: Arbitrary.all({ on: first, patch: patch('blocks') })
-	});
-	it('that takes a block away whole reaches past a later change that sets one key of it', () => {
-		const others: readonly Change[] = [
-			{ id: 'c0', effective_from: '2026-01-01', patch: { lookup: { x: 1, y: 2 } } },
-			{ id: 'c1', effective_from: '2026-05-01', patch: { lookup: { x: 3 } } }
-		];
-		const gone: Change = { id: 'w', effective_from: '2026-03-01', patch: { lookup: null } };
-		// the later change sets `lookup.x` again, and `lookup.y` stays gone after it
-		assert.deepEqual(inForce([...others, gone], '2026-05-01', DEPTH).state, {
-			lookup: { x: 3 }
-		});
-		assert.deepEqual(reachOf(others, undefined, gone, DEPTH), { from: '2026-03-01', to: null });
-	});
-	it.prop(
-		'changes nothing in force outside the days it reaches',
-		{ write },
-		({ write: { others, kind, before, after } }) => {
-			const was =
-				kind === 'create' ? undefined : { id: 'w', effective_from: before.on, patch: before.patch };
-			const now =
-				kind === 'delete' ? undefined : { id: 'w', effective_from: after.on, patch: after.patch };
-			const reach = reachOf(others, was, now, DEPTH);
-			const fold = (row: Change | undefined, day: string) =>
-				shown(inForce(row === undefined ? others : [...others, row], day, DEPTH).state);
-			for (const day of DAYS) {
-				if (reach !== undefined && reach.from <= day && (reach.to === null || day <= reach.to))
-					continue;
-				assert.deepEqual(fold(now, day), fold(was, day), `${day} outside ${JSON.stringify(reach)}`);
-			}
 		},
 		RUNS
 	);

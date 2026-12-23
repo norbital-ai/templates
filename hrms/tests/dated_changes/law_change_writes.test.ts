@@ -1,5 +1,5 @@
 // A change of law is written, edited, moved and deleted where it stands, and every such write is checked on the law
-// it leaves: on its own date and at every later change date. A row's params keep their family's shape, an expression
+// it leaves: on its own date and at every later change date. A lookup value a formula reads is there, an expression
 // reads only its family's roots, the subtotal chain stays linear, statutory dependencies stay acyclic, the first
 // change stays the first, and no catalogue row an entry dated in that span names is taken away.
 // Synthetic: the fixture's own law is only what the patches are written against; no figure of that law is under test.
@@ -11,7 +11,7 @@ import { Effect } from 'effect';
 import { lawOn } from '../../src/data/model/jurisdiction/service/law.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { isJsonObject } from '../../src/lib/foundation.ts';
-import { claimed } from '../amendment_kit.ts';
+import { claimed } from '../pay_kit.ts';
 import { ENTITY, lawAt, pack, storedQuery, storedReader, workspace, packTerms } from '../kit.ts';
 
 const CODE = 'ZZ';
@@ -100,24 +100,28 @@ const limitOn = (t: Kit, on: string) =>
 
 describe('a write to a change of law', () => {
 	it.live(
-		'is refused while a row’s params are outside its family’s shape, naming the row, or reading a root its family lacks; corrected it is taken, and it is edited, moved and deleted where it stands',
+		'is refused while a row’s formula reads a value nothing holds, naming the row, the field and the path, or a root its family lacks; corrected it is taken, and it is edited, moved and deleted where it stands',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const before = yield* written(t);
 				const HELD = yield* limitOn(t, '2026-09-01');
 				assert.equal(typeof HELD, 'number');
-				// a param its family declares as a number, as text
+				// a price that reads a share neither the row nor the law holds
+				const unheld = 'return ctx.entry.quantity * ctx.lookup.share;';
+				const missing = new RegExp(
+					`${CLAIM}\\.conversion: reads ctx\\.lookup\\.share, which is missing`
+				);
 				assert.match(
-					yield* refused(create(t, '2026-09-01', claim({ lookup: { annual_limit: 'many' } }))),
-					new RegExp(`${CLAIM}: params do not match the family shape`)
+					yield* refused(create(t, '2026-09-01', claim({ conversion: unheld }))),
+					missing
 				);
 				// a claim row prices from the entry and the wage, never from overtime
 				assert.match(
 					yield* refused(
 						create(t, '2026-09-01', claim({ conversion: 'return ctx.overtime.total;' }))
 					),
-					/ctx\.overtime is unavailable at CALCULATION/
+					/ctx\.overtime is not available here/
 				);
 				assert.deepEqual(yield* written(t), before);
 				// the way out: the patch corrected. The law holds it from its date, and not a day before
@@ -130,9 +134,11 @@ describe('a write to a change of law', () => {
 				// an edit is checked as the first write was, and a refused one leaves the change as it stood
 				assert.match(
 					yield* refused(
-						update(t, '2026-09-01', { law: claim({ lookup: { annual_limit: 'many' } }) })
+						update(t, '2026-09-01', {
+							law: claim({ conversion: unheld, lookup: { annual_limit: 4000 } })
+						})
 					),
-					new RegExp(`${CLAIM}: params do not match the family shape`)
+					missing
 				);
 				assert.equal(yield* limitOn(t, '2026-09-01'), 3000);
 				// moved: the days it no longer covers go back to the law before it

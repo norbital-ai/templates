@@ -6,7 +6,7 @@ import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { run, slip } from '../amendment_kit.ts';
+import { run, slip } from '../pay_kit.ts';
 import {
 	ENTITY,
 	REST,

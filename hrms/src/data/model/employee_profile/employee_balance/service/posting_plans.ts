@@ -29,7 +29,7 @@ import {
 	type LeavePerson,
 	type LeaveRow
 } from './entitlement.js';
-import { unitOf, type Plan } from './ledger_store.js';
+import type { Plan } from './ledger_store.js';
 
 export type Subject = {
 	readonly scope: string;
@@ -74,47 +74,24 @@ export const leaveWanted = (
 };
 
 /** Claim balance code that owns this row's annual limit (`lookup.limit_code` lets direct and reimbursed rows share one pool). */
-export const claimLimitCode = (row: Pick<LeaveRow, 'code' | 'lookup'>): string =>
+const claimLimitCode = (row: Pick<LeaveRow, 'code' | 'lookup'>): string =>
 	typeof row.lookup.limit_code === 'string' && row.lookup.limit_code.trim() !== ''
 		? row.lookup.limit_code
 		: row.code;
 
-/**
- * What a claim should have posted: its amount against the year it was incurred. A row with a limit pays what remains of
- * it, so `left` is what the window has without this claim, and the excess stays on the entry for HR to see.
- */
-export const claimWanted = (
-	entry: JsonObject,
-	row: LeaveRow,
-	subject: Subject,
-	left?: (period: string) => number
-): readonly Wanted[] => {
+/** What a claim should have posted: its whole amount, in the window it was incurred in. Payroll pays it up to the limit. */
+export const claimWanted = (entry: JsonObject, row: LeaveRow, subject: Subject): Wanted => {
 	const date = String(entry.incurred_on);
-	const period = periodKey(subject.scope, windowOf(row.lookup), date, subject.started);
-	const quantity = Number(entry.quantity ?? 0);
-	const payable =
-		row.lookup.annual_limit == null || left === undefined
-			? quantity
-			: Math.max(0, Math.min(quantity, left(period)));
-	return [
-		{
-			account: 'claim',
-			code: claimLimitCode(row),
-			period,
-			measure: 'used',
-			amount: payable,
-			unit: 'MONEY',
-			effective_on: date
-		}
-	];
+	return {
+		account: 'claim',
+		code: claimLimitCode(row),
+		period: periodKey(subject.scope, windowOf(row.lookup), date, subject.started),
+		measure: 'used',
+		amount: Number(entry.quantity ?? 0),
+		unit: 'MONEY',
+		effective_on: date
+	};
 };
-
-/** What a claim row has left in a window. A window no sync has opened yet still has the row's limit. */
-export const claimLeft = (accounts: Accounts, row: LeaveRow, period: string) =>
-	leftIn({
-		limit: Number(row.lookup.annual_limit ?? 0),
-		...accounts.claim?.[claimLimitCode(row)]?.[period]
-	});
 
 /** An adhoc row posts only what it declares. */
 export const adhocWanted = (
@@ -142,47 +119,53 @@ export const adhocWanted = (
 	}));
 };
 
-/** What one payslip carried for one earlier pay period: where the difference posts, beside its tagged lines. */
-export interface Carried {
-	readonly run_id: string;
-	readonly period: string;
-	readonly postings: readonly Wanted[];
-}
-/** What a payslip carried for earlier periods, as its breakdown records it. */
-export const carriedFor = (breakdown: unknown): readonly Carried[] => {
-	const carried = isJsonObject(breakdown) ? breakdown.carried : undefined;
-	return (Array.isArray(carried) ? carried : []).filter(isJsonObject).map((entry) => ({
-		run_id: String(entry.run_id),
-		period: String(entry.period),
-		postings: (Array.isArray(entry.postings) ? entry.postings : [])
-			.filter(isJsonObject)
-			.map((row) => ({
-				account: String(row.account),
-				code: String(row.code),
-				period: periodOf(row.period),
-				measure: measureOf(row.measure),
-				amount: Number(row.amount ?? 0),
-				unit: unitOf(row.unit),
-				effective_on: String(row.effective_on)
-			}))
-	}));
-};
+const rowsOf = (breakdown: JsonObject, key: string) =>
+	(Array.isArray(breakdown[key]) ? breakdown[key] : []).filter(isJsonObject);
 
-/** What a paid-out payslip adds: its checkpoints and statutory rows, for the year and where the row's balance window says the month. */
-export const payslipWanted = (
+/** What a payslip posts to leave: overtime taken as time off, and the leave an exit settled. */
+export const payslipLeave = (breakdown: JsonObject): readonly Wanted[] => [
+	// overtime taken as time off is owed by the hour, in the window of the day it was worked
+	...rowsOf(breakdown, 'time_off').map((row): Wanted => ({
+		account: 'leave',
+		code: String(row.code),
+		period: periodOf(row.period),
+		measure: 'entitled',
+		amount: Number(row.hours),
+		unit: 'HOUR',
+		effective_on: String(row.on)
+	})),
+	// leave an exit settled on its last payslip leaves the balance as days used: paid out, or taken back
+	...rowsOf(breakdown, 'cash_out').map((row): Wanted => ({
+		account: 'leave',
+		code: String(row.code),
+		period: periodOf(row.period),
+		measure: 'used',
+		amount: Number(row.amount),
+		unit: row.unit === 'HOUR' ? 'HOUR' : 'DAY',
+		effective_on: String(row.on)
+	}))
+];
+
+/** What a payslip adds to a person's totals: its checkpoints and statutory rows, for the year and where the row's balance window says the month. */
+export const payslipTotals = (
 	breakdown: JsonObject,
 	payDate: string,
-	subject: Subject & { readonly taxYearStart: number; readonly byMonth: readonly unknown[] }
+	window: {
+		readonly scope: string;
+		readonly taxYearStart: number;
+		readonly byMonth: readonly unknown[];
+	}
 ): readonly Wanted[] => {
 	const year = periodKey(
-		subject.scope,
-		{ kind: 'YEAR', start_month: subject.taxYearStart },
+		window.scope,
+		{ kind: 'YEAR', start_month: window.taxYearStart },
 		payDate,
-		subject.started
+		// calendar windows, which no service start moves
+		payDate
 	);
-	const month = periodKey(subject.scope, { kind: 'MONTH' }, payDate, subject.started);
+	const month = periodKey(window.scope, { kind: 'MONTH' }, payDate, payDate);
 	const held = (account: string, code: string, measure: Measure, amount: number): Wanted[] =>
-		[year, ...(subject.byMonth.includes(code) ? [month] : [])].map((period) => ({
+		[year, ...(window.byMonth.includes(code) ? [month] : [])].map((period) => ({
 			account,
 			code,
 			period,
@@ -191,33 +174,11 @@ export const payslipWanted = (
 			unit: 'MONEY',
 			effective_on: payDate
 		}));
-	const rows = (key: string) =>
-		(Array.isArray(breakdown[key]) ? breakdown[key] : []).filter(isJsonObject);
 	return [
-		// overtime taken as time off is owed by the hour, in the window of the day it was worked
-		...rows('time_off').map((row): Wanted => ({
-			account: 'leave',
-			code: String(row.code),
-			period: periodOf(row.period),
-			measure: 'entitled',
-			amount: Number(row.hours),
-			unit: 'HOUR',
-			effective_on: String(row.on)
-		})),
-		// leave an exit settled on its last payslip leaves the balance as days used: paid out, or taken back
-		...rows('cash_out').map((row): Wanted => ({
-			account: 'leave',
-			code: String(row.code),
-			period: periodOf(row.period),
-			measure: 'used',
-			amount: Number(row.amount),
-			unit: row.unit === 'HOUR' ? 'HOUR' : 'DAY',
-			effective_on: String(row.on)
-		})),
-		...rows('checkpoints').flatMap((row) =>
+		...rowsOf(breakdown, 'checkpoints').flatMap((row) =>
 			Number(row.value) > 0 ? held('pay', String(row.code), 'total', Number(row.value)) : []
 		),
-		...rows('statutory').flatMap((row) => [
+		...rowsOf(breakdown, 'statutory').flatMap((row) => [
 			...(Number(row.employee) !== 0
 				? held('statutory', `${String(row.code)}.employee`, 'paid', Number(row.employee))
 				: []),

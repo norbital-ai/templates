@@ -8,6 +8,7 @@
 		type FieldEditor,
 		type FieldView
 	} from '@norbital-ai/ui';
+	import type { JsonObject } from '../../foundation.js';
 	import { idOf } from '../../reads.js';
 	import { pageLaws } from '../law.svelte.js';
 
@@ -15,7 +16,8 @@
 	let {
 		ctx,
 		of,
-		dated
+		dated,
+		leftOf = () => null
 	}: {
 		ctx: PageContext;
 		of:
@@ -27,7 +29,10 @@
 			| 'workplace_case_catalog';
 		/** The form field holding the entry's date; without one the law is today's. */
 		dated?: string;
+		/** What is left of a row, shown beside it (`null`: no cap); a row with nothing left is not offered. */
+		leftOf?: (row: JsonObject) => number | null;
 	} = $props();
+	const amount = (value: number) => new Intl.NumberFormat(ctx.locale).format(value);
 	const clock = ctx.clock('day');
 	const form = use_form();
 	const entity = $derived(form?.get('entity_id'));
@@ -62,11 +67,18 @@
 	});
 	const options = $derived(
 		(laws.on(code, day)?.rows[of] ?? [])
-			.map((row) => ({
-				value: String(row.code),
-				label: enum_text(String(row.code)),
-				...(typeof row.description === 'string' ? { description: row.description } : {})
-			}))
+			.flatMap((row) => {
+				const left = leftOf(row);
+				if (left !== null && left <= 0) return [];
+				return [
+					{
+						value: String(row.code),
+						label: enum_text(String(row.code)),
+						...(typeof row.description === 'string' ? { description: row.description } : {}),
+						...(left === null ? {} : { suffix: ctx.t('claim.left', { amount: amount(left) }) })
+					}
+				];
+			})
 			.toSorted((one, other) => one.label.localeCompare(other.label))
 	);
 </script>

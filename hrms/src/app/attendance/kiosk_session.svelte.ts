@@ -1,15 +1,8 @@
-import type Human from '@vladmandic/human';
 import { attach } from '@norbital-ai/ui/effect';
-import { Clock, Effect, FiberSet, Result, Schedule, type Fiber, type Scope } from 'effect';
+import { Clock, Effect, FiberSet, Schedule, type Fiber, type Scope } from 'effect';
 import { KIOSK_LOOP_MS } from './config.js';
-import { closeCamera, openCamera, warmFaceEngine } from './face.js';
-import { loadAntiSpoof, releaseAntiSpoof } from './anti_spoof.js';
-import { loadArcFace, releaseArcFace } from './arcface.js';
-
-type AntiSpoof = Effect.Success<ReturnType<typeof loadAntiSpoof>>;
-type AntiSpoofFailure = Effect.Error<ReturnType<typeof loadAntiSpoof>>;
-type ArcFace = Effect.Success<ReturnType<typeof loadArcFace>>;
-type ArcFaceFailure = Effect.Error<ReturnType<typeof loadArcFace>>;
+import { loadFaceEngines, type FaceEngines } from './engines.js';
+import { closeCamera, openCamera } from './face.js';
 
 /**
  * Kiosk runtime lifecycle:
@@ -22,12 +15,8 @@ type ArcFaceFailure = Effect.Error<ReturnType<typeof loadArcFace>>;
 export function createKioskSession(options: {
 	readonly boot: () => void;
 	readonly progress: (ratio: number) => void;
-	readonly enginesReady: (
-		human: Human,
-		arcFace: Result.Result<ArcFace, ArcFaceFailure>,
-		spoof: Result.Result<AntiSpoof, AntiSpoofFailure>
-	) => void;
-	readonly enginesFailed: (failure: unknown) => void;
+	readonly enginesReady: (engines: FaceEngines) => void;
+	readonly enginesFailed: (failure: Effect.Error<ReturnType<typeof loadFaceEngines>>) => void;
 	readonly cameraReady: (stream: MediaStream) => void;
 	readonly cameraFailed: (failure: unknown) => void;
 	readonly cameraStopped: () => void;
@@ -163,30 +152,11 @@ export function createKioskSession(options: {
 				);
 				yield* Effect.scoped(
 					Effect.gen(function* () {
-						const { human, arcFace, spoof } = yield* Effect.all(
-							{
-								human: Effect.acquireRelease(
-									warmFaceEngine(),
-									(human) => Effect.sync(() => human.reset()),
-									{ interruptible: true }
-								),
-								arcFace: Effect.result(
-									Effect.acquireRelease(
-										loadArcFace((ratio) => {
-											if (isCurrent(token)) options.progress(ratio);
-										}),
-										releaseArcFace,
-										{ interruptible: true }
-									)
-								),
-								spoof: Effect.result(
-									Effect.acquireRelease(loadAntiSpoof(), releaseAntiSpoof, { interruptible: true })
-								)
-							},
-							{ concurrency: 'unbounded' }
-						);
+						const engines = yield* loadFaceEngines((ratio) => {
+							if (isCurrent(token)) options.progress(ratio);
+						});
 						if (!isCurrent(token)) return;
-						options.enginesReady(human, arcFace, spoof);
+						options.enginesReady(engines);
 						yield* Effect.never;
 					})
 				).pipe(

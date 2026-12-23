@@ -1,41 +1,40 @@
 # Corrections and integrity
 
-How a mistake in a paid period is corrected, what must always be true of the ledger, and how the workspace checks it. Structure is in [the architecture](0001-hrms-calculation-architecture.md); the ordinary flow is in [the mechanisms, run through](0008-mechanisms-walkthrough.md).
+How a mistake in a closed month is corrected, what must always be true, and how that is proven and attacked. Structure is in [the architecture](0001-hrms-calculation-architecture.md); the ordinary flow is in [the mechanisms, run through](0008-mechanisms-walkthrough.md).
 
 ## 1. The rule for HR
 
-The rule is [section 0's](0001-hrms-calculation-architecture.md#corrections): three simple rules govern the entire payroll lifecycle.
+The rule is [section 0's](0001-hrms-calculation-architecture.md#corrections):
 
-1. **Correct in place on the real date.** Edit, move, or delete the original record where it was recorded; never key a second offsetting entry. Paid payslips never change — the next run works the period out again and carries the exact line-by-line difference.
-2. **One active draft at a time per pay group.** Mark every `UNPAID` run (`ON_CYCLE` or `OFF_CYCLE`) `PAID` — or delete it — before starting the next `ON_CYCLE` run or `OFF_CYCLE` amendment carrier, and mark runs `PAID` in chronological order.
-3. **Pure off-cycle runs.** An `OFF_CYCLE` run is either a standalone payout (`adhoc`/`claim`) or an amendment carrier (`amendments`), never both in the same run.
+1. **Correct in place, on the real date.** Edit, move or delete the record where it was recorded; never key a second entry that offsets the first. A closed payslip never changes: the next run works its month out again and carries the exact difference, line by line.
+2. **Draft freely, close oldest first.** A draft is a calculation. It follows every change, holds nobody and can be deleted at any time.
+3. **Who cannot wait is paid off-cycle.** An off-cycle run names ad hoc entries, people whose closed months are to be put right, or both. The month's own run counts what it paid.
 
-**Example: missed overtime.** Two hours of overtime on 10 March were not keyed, and March is paid. HR opens the roster day, adds the hours and saves. The March payslip does not change. The April payslip shows, under "Adjustments for earlier periods", the overtime for March and what it moves in contributions and tax, each tagged March. HR works out nothing and keys no amount.
+**Example: missed overtime.** Two hours of overtime on 10 March were not keyed, and March is closed. HR opens the roster day, adds the hours and saves. The March payslip does not change. The April payslip shows, under "Adjustments for earlier periods", the overtime for March and what it moves in contributions and tax, each tagged March. HR works out nothing and keys no amount.
 
-**Example: a backdated raise.** In September the company signs a raise from 1 June. HR adds a terms row from 1 June with the new rate and its signed date. September's payslip shows the new salary plus line-by-line back-pay deltas for June to August on each item's own catalogue (`BASIC`, `OVERTIME`, `NPL`, etc., tagged with `back_pay_period`), with September's contributions and tax worked out on them by each item's subtotal and the law's rule for back pay (so overtime arrears stay outside EPF and HRDF while basic arrears enter them). June to August do not change.
-
-A record of a period nobody has been paid for is simply edited or deleted. Nothing below applies to it.
+**Example: a backdated raise.** In September the company signs a raise from 1 June. HR adds a terms row from 1 June with the new rate and its signed date. September's payslip shows the new salary plus line-by-line back pay for June to August on each item's own catalogue row (`BASIC`, `OVERTIME`, `NPL`, tagged with `back_pay_period`), with September's contributions and tax worked out on them by each item's subtotal and the law's rule for back pay (so overtime arrears stay outside EPF and HRDF while basic arrears enter them). June to August do not change.
 
 ## 2. How it works
 
-One mechanism: **what a period should pay now, less what has been paid for it.**
+One mechanism: **what a month should pay now, less what has been paid for it.** It is `workOut` in `src/data/model/payroll_run/service/months.ts`.
 
-1. **HR corrects the record.** The save writes one **amendment row** (`pay_amendment`): this person, this pay group, this pay period. The record and the row commit together or not at all. A change held for approval writes its row when it is approved (section 6).
-2. **The next on-cycle run that pays the person reads their open rows.** They say exactly where to start. Nothing is guessed from dates or seals.
-3. **From a person's earliest amended period it works out every paid period through the last paid one of that tax year,** oldest first. Each is worked out on the records as they stand now, with the coverage and pay date its own run stored, the law in force on that pay date, its own pay group's schedule, and the balance that period saw.
-4. **For each it takes the remainder:** what the period should pay now, less its payslip's own lines and anything a later payslip already carried for it. Every line: earnings, deductions, contributions, tax.
-5. **The remainders go on this payslip as lines tagged with their period** (`period` on the line), and are posted to that period's ledger keys. The payslip's breakdown lists where each carried difference posts (`carried`). The run takes the rows it carried, so no other run can.
-   A statutory scheme says which month answers for carried pay (`assessed` on its row). `EARNED`, the default: the scheme is worked out again for the earlier period and its difference is carried. `PAID`: the earlier period's charge stands, and the carried pay counts as this month's wages for that scheme (Malaysia's SOCSO, EIS and SKBBK, which are charged on wages paid in the month).
-6. **A later tax year is not worked out again.** The year so far is keyed by its tax year, so a later year reads nothing of it.
-7. **Net pay never goes below zero.** If taking money back would push it below, one line, "Recovery carried forward" (`RECOVERY_CARRIED`), brings it to exactly zero, and the run writes an amendment row for its own period so the next run takes the rest.
+1. **Every run works out every closed month of everyone it pays again,** oldest first, in whichever tax year it falls, on the records as they stand now. Nothing marks a month as changed, so no change can be missed.
+2. **One function works out a month** (`calculateRun` in `run_calculation.ts`), whether it is closed, still open, or the run's own. Each month uses the law in force on its pay date, its own pay group's schedule, and the balances the months before it leave.
+3. **What was paid for a month** is that month's lines on every closed payslip, whichever run paid them.
+4. **The difference goes on this payslip as lines tagged with their month** (`period` on the line): earnings, deductions, contributions, tax.
+5. **An open month before the run's own** counts towards the year so far and pays nothing here. Its own run will.
+6. **A scheme says which month answers for carried pay** (`assessed` on its row). `EARNED`, the default: the scheme is worked out again on the earlier month's wages. `PAID` (Malaysia's SOCSO, EIS and SKBBK, charged on wages paid in the month): the wages the earlier month was charged on stand, and the carried pay counts as wages of the month that pays it. The charge on those wages is still corrected.
 
-The remainder is a state, not a history. Any number of edits, deletes and changes back to the old value come out the same: one difference, or none.
+The difference is a state, not a history. Any number of edits, deletes and changes back to the old value come out the same: one difference, or none.
+
+**A draft follows.** Every write of something pay is worked out from starts `src/automation/+payroll_calculation.automation.ts`, which goes through each open run again for the people the write can reach. It writes only the payslips that come out differently. The run is `PREPARING` while a pass writes and `DRAFT` on its last page. A formula with no answer leaves the run `PREPARING` and one task says why; once it is put right, the run is a draft again and the task is done.
+
+**Closing makes it real.** `service/closing.ts` calculates nothing, so a run closes at what HR saw. In the same write it posts the leave its payslips gave or settled, marks the entries it paid (`payroll_run_id`) and raises a task for what a leaver still owes. Every other draft that holds one of these people is worked out again.
 
 Where it shows:
 
-- **The leave, claim, ad hoc, loan repayment, roster day and holiday forms, and a change to a person's terms, parameters, dependants or stint,** ask before a save that reaches a paid period: "This period is already paid", with what happens to the pay. The question is the form's (`src/lib/ui/payroll/paid_period.svelte.ts`). The server writes the row for every record, whatever a form asked.
+- **The leave, claim, ad hoc, loan repayment, roster day and holiday forms, and a change to a person's terms, parameters, dependants or stint,** ask before a save that reaches a closed month: "This month is closed", with what happens to the pay (`src/lib/ui/payroll/paid_period.svelte.ts`). The question only informs: the next run carries the difference whatever a form asked.
 - **The payslip** groups the tagged lines under "Adjustments for earlier periods", by period.
-- **An off-cycle run** may name waiting periods to carry ("Earlier periods to carry"). It works them out the same way and takes their rows. Someone it pays nothing else gets a payslip of the carried lines alone. This is how someone no on-cycle run pays any more is paid what they are owed. Someone who moved to a sister company is paid the same way: the old company's off-cycle run names their waiting periods, and its payslip holds only the carried lines (the new company's runs carry only its own periods). A row is taken only by a run that worked its period out. Where the carried periods would take money back from someone who has left, the run takes nothing: their payslip ends at zero with the "Recovery carried forward" line, and one task (`recovery:…`) names the amount for HR to recover outside payroll. No row waits for them. When the money is back, HR fulfils the task: a later run that works the period out again (a rehire, an exit withdrawn) does not take it a second time.
 
 ## 3. How a period reads the employment
 
@@ -43,259 +42,229 @@ Three rules.
 
 1. **Facts are those in force on the date.** Dependants, the person's particulars, events, statutory parameters, pay group. A dated row (roster day, leave, claim, ad hoc entry) is priced under the terms in force on its date.
 2. **Agreed terms are the terms rows signed by the period's pay date.** Rate, hours, days, agreed allowances: each `contract_terms` row, by its `signed_on`. A row with no signed date counts as signed in time. So a raise signed later changes nothing in the periods before it.
-3. **What a later-signed row adds for earlier periods is back pay of the period it was signed in.** The run works it out line by line (each earlier period's own earning lines with the row, less its lines without), emits each delta on its own original catalogue (`back_pay_period`) rather than collapsing onto a synthetic ad hoc row, feeds each line into the subtotal chain (at its own subtotal when `conversions.back_pay` is `true`, or at the named subtotal such as `ADDITIONAL_WAGES`), and exposes cumulative back pay by checkpoint as `ctx.back_pay` so that period's schemes price it by statute (e.g. Malaysia EPF/HRDF exclude overtime arrears while PCB taxes all arrears as additional remuneration). It is never keyed and never stored. A law that leaves `conversions.back_pay` out has no such case: a row there applies from its date.
+3. **What a later-signed row adds for earlier periods is back pay of the period it was signed in.** The run works it out line by line (each earlier period on the terms signed by this pay date, less the same period on those signed by the last), puts each line on its own catalogue row (`back_pay_period`), and feeds it into the subtotal chain: at its own subtotal when `conversions.back_pay` is `true`, or at the subtotal it names, such as `ADDITIONAL_WAGES`. Schemes read back pay by checkpoint as `ctx.back_pay`, so they charge it as their statute says (Malaysia's EPF and HRDF leave out overtime arrears while PCB taxes all arrears as additional remuneration). It is never keyed. A law that leaves `conversions.back_pay` out has no such case: a row there applies from its date.
 
 What follows:
 
-- A raise signed this month is paid by the ordinary run. No amendment row exists.
-- A raise signed in a period already paid (keyed late, or later edited, moved or deleted) amends that period like any other correction. Its back pay is worked out again from the rows as they stand, and the difference, contributions included, is carried.
-- A raise that was signed in time and only keyed late was due all along: its paid periods are worked out again, each under its own ceiling.
+- A raise signed this month is paid by this month's run.
+- A raise signed in a closed month (keyed late, or later edited, moved or deleted) is corrected like anything else. That month's back pay is worked out again from the rows as they stand, and the difference, contributions included, is carried.
+- A raise that was signed in time and only keyed late was due all along: its closed months are worked out again, each under its own ceiling.
 - A baby registered late is a fact: the months since the birth are worked out again as they were due, whatever raise was signed later.
 - A hire signed after its first months has no terms signed in time, so those months pay nothing of their own and all of it is back pay of the signing month. HR who mean it was due all along enter the true earlier signed date, or leave it empty.
-- **Previous period must be marked `PAID` before back-pay or amendments carry.** `amendedRun` (`amended.ts`) builds `orderedPeriods` and `lastPayDate` strictly from `ON_CYCLE` runs in state `PAID`. While an earlier month's run is still `UNPAID`, it is a mutable draft (HR can still delete and re-run it directly), so a following month will **not** compute `signedLately` back-pay or carry amendments against an `UNPAID` prior run. Mark each month `PAID` before creating the next month's run.
-- A term payroll does not read (job title, department, worksite, notice period) reaches no paid period.
+- A term payroll does not read (job title, department, worksite, notice period) changes no payslip.
 
-## 4. What writes an amendment row
+## 4. Which month a thing belongs to
 
-| What HR does, dated in a period the person has a payslip for                                                       | Rows written                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Adds, changes or deletes a roster day, leave day, claim, ad hoc entry or loan repayment                            | That person, that period                                                                                                                                                                            |
-| Moves one of those to another date                                                                                 | The period it left and the period it joined                                                                                                                                                         |
-| Adds, edits, moves or deletes a terms row, a parameters row or a dependant                                         | Every paid period it reaches: from its date to the next row that sets the same field. A period before a terms row's signed date works out to no difference; the signing period carries the back pay |
-| Corrects a job title, department, worksite or notice period                                                        | None: payroll does not read them                                                                                                                                                                    |
-| Creates a stint, moves its first or last day, or changes its exit answers, credited service or events              | The paid periods those days reach                                                                                                                                                                   |
-| Publishes or corrects a holiday or a work event, or writes, edits, moves or deletes a company change, in paid time | Every person and paid period it reaches                                                                                                                                                             |
-| Writes, corrects, moves or deletes a change of law, or confirms or rejects its finding, in paid time               | Every person and paid period the change reaches: from its date to the next change that sets the same value                                                                                          |
-| Corrects a person's date of birth or gender, or how their service counts (`cumulative_service`)                    | Every period that person was paid for                                                                                                                                                               |
-| The entitlement sync or a manual adjustment moves leave an exit's paid last payslip settled                        | That person, the period of their last day                                                                                                                                                           |
-| The run defers a recovery                                                                                          | That person, the run's own period                                                                                                                                                                   |
-| Anything in a period not yet paid; a raise from next month                                                         | None                                                                                                                                                                                                |
+It depends on the thing's own date, never on when it was keyed or which run paid it.
 
-- One open row serves a person and period, however many corrections.
-- An entry a paid payslip priced may be changed or deleted: the write carries its row. A deleted roster day is not a day off; the shift pattern takes over.
-- Unpaid and partial-pay leave touches the full salary period (`from..coverage.to`) on overlapping mid-month cutoffs so keying, editing, converting, or deleting a post-cutoff unpaid leave of a paid period amends that period, and the next run carries the difference: a no-pay day counts in the month it was taken, however late it is keyed. When a later edit replays a carrier run that previously carried an earlier amended period (for example, May carried April after post-`PAID` `22–30 Apr` completed a full unpaid April), the engine transitively replays April first so `claimedLeaveDays` keeps shared-seal ownership exact without double-deducting `22–30 Apr` or dropping deferred prior-month slots.
+| Thing                                                                       | Month                                                                                                                           |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Roster day, leave day, claim, ad hoc entry, loan instalment                 | The one whose attendance period holds its date. A leaver's last month also takes what falls between its cutoff and the last day |
+| No-pay day                                                                  | The salary month it was taken in, also past a mid-month cutoff and however late it is keyed                                     |
+| No-pay days a wholly unpaid month cannot take                               | The next month with pay                                                                                                         |
+| Claim, ad hoc entry or cash-out dated before any month that pays the person | The first month that does                                                                                                       |
+| Claims on a row with a yearly limit                                         | Their own months. They are paid in the order of their dates (one day: by id) until the limit is used up                         |
+| Back pay of a later-signed row                                              | The month whose pay date first covers the signature                                                                             |
+| Leave an exit settles                                                       | The month that holds the last day                                                                                               |
+| Entries an off-cycle run names                                              | The month the run is for                                                                                                        |
 
-```text
-  OVERLAPPING MID-MONTH CUTOFF (example: attendance 21st..20th, salary 1st..end)
-  ==============================================================================
-  March (21 Feb..20 Mar)        April (21 Mar..20 Apr)        May (21 Apr..20 May)
-  |---------20 Mar|             |21 Mar---20 Apr|             |21 Apr---20 May|
-                  |<-- post-cutoff Apr: 21..30 Apr -->|       |<-- post-cutoff May -->|
+- **An overlapping cutoff,** for example attendance 21st to 20th. No-pay leave on 22 to 25 April belongs to April. On record before April closes, April deducts it. Keyed after, May's payslip carries it once, tagged April. Either way May prices none of it as its own.
+- An entry whose date moves leaves one month and joins another: both are worked out again. Its type (its catalogue row) may change where it stands.
+- A deleted roster day is not a day off; the shift pattern takes over.
+- A stint or terms keyed over a closed month that ran without the person make that month due: a hire or rehire keyed late, a first day moved earlier, an exit withdrawn after later runs. The next run carries all of it.
+- A stint keyed by mistake is deleted if it has no payslip and no entry; one that was paid has its terms rows deleted, and the next run of the group that paid it takes back what it was paid ([dated changes, decision 2](0011-dated-changes.md#5-decisions)).
+- A person who changes pay group is still corrected: an old month is worked out on the group that ran it, and the run that pays them now carries the difference.
 
-  1) Pre-approved 21..30 Apr (before Apr runs):
-       Apr run deducts & seals 21..30 Apr (payroll_run_id = Apr) --> May skips them.
-       Early return / delete on 28..30 Apr --> amends Apr --> May refunds 28..30 Apr.
+## 5. What must always hold
 
-  2) Late 22..25 Apr (keyed AFTER Apr is PAID):
-       22..25 Apr amends Apr --> May carries them ONCE as Apr's (NPL, CPF/EPF, SDL) & seals them to May.
-       May's own pay prices none of them; a later Apr or May edit replays Apr first, which still owns them.
+The method is proven by machine ([`0007-proof.lean`](0007-proof.lean)) for any law, rate or ceiling and any history of edits, drafts, deletions and closes. The proof takes the right-hand column for granted, so the code must keep it true.
 
-  3) Full-month completion (1..21 Apr pre-approved; 22..30 Apr approved AFTER Apr is PAID):
-       22..30 Apr amends Apr -> Apr turns 100% unpaid -> May carries Apr delta & seals 22..30 Apr
-       with payroll_run_id = May (shared seal).
-       Later May-only edit (e.g. May bonus/raise):
-         expandCarried(May) pulls Apr in FIRST -> Apr replays & adds 22..30 Apr to claimedLeaveDays
-         -> May skips claimed 22..30 Apr (0 double-deduction) and keeps deferred 23..31 Mar!
-```
+| Always true                                                                                                 | What makes it true                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| After a run closes, every closed month of everyone it paid has been paid what the records say, line by line | The list of months is the list of closed runs, with nothing filtered out (`monthsOf`)                                                     |
+| A history with mistakes ends the same as one never wrong                                                    | A month depends on the records alone: never on today's date, on which run paid something, or on when it was keyed                         |
+| A month comes to the same as "this month" and as "an old month"                                             | One function works it out. There is no second version for corrections                                                                     |
+| A draft pays nothing, and next month's can be made before this month is closed                              | It posts nothing, and only closed payslips count as paid                                                                                  |
+| What was paid does not change                                                                               | A closed run is locked by the database (`closed_run`)                                                                                     |
+| No difference is paid twice                                                                                 | One close at a time for the same people: a draft worked out before another run closed for one of them cannot close until it has caught up |
+| No payslip is below zero, and nothing left to take back is lost                                             | One line carries it, and it counts as paid until a later run takes it back (section 8)                                                    |
+| No wage is charged in two months                                                                            | What a run handed over is a fact of its month; only the charge on it is corrected                                                         |
 
-- A record whose date moves loses its run seal (`payroll_run_id`), so the period it joins prices it. For nested `leave_catalog_entry_day.update`, moving a sealed slot's date rewrites into `delete + create` so the moved slot lands unsealed (`payroll_run_id: null`) and is re-validated against the working calendar.
-- A `contract_terms` write (create, edit, move, or delete) also touches its `signed_on` date(s) (`signedTouches`), so editing or deleting a raise whose back-pay was paid in the next tax year amends that signing period and claws the back-pay back cleanly.
-- A late claim or ad hoc entry dated in a period the person was paid for is that period's: it is carried and tagged. One dated in a period that paid the person nothing is priced by the next run as an ordinary line.
-- A stint or its terms keyed over a period the person's pay group has already paid without them leaves a row for that period too, though no payslip stands for it: a hire or a rehire keyed late, a first day moved earlier, an exit withdrawn after later runs. The next run works the period out and carries all of it.
-- A stint keyed by mistake is deleted if it was never paid; one that was paid has its terms rows deleted ([dated changes, decision 2](0011-dated-changes.md#5-decisions)).
-- An edit to a company's own fields writes no rows. Nor does a change to a law row's `references`, `description` or `name`, or to a statutory parameter declaration.
-- **A change of pay schedule writes no rows.** A pay group that has a paid run keeps its schedule. A company that starts paying monthly makes a monthly group and moves people to it by terms rows from the first of a month. Old periods keep their group and are worked out on its schedule; the run that pays the person now carries the difference.
+From these it follows:
 
-## 5. The constraints
-
-1. **A paid payslip is never rewritten.**
-2. **No write reaches a paid period's inputs without its row in the same write.** One helper does it (`src/data/model/payroll_run/service/amendments.ts`). `RUN_INPUTS` there lists every model a run reads with its rule: its write carries rows, it refuses a change paid periods were worked out on, or it prices nothing. A test fails when a run reads a model with no rule.
-3. **Nothing of a person moves while an unpaid run holds them.** An unpaid `ON_CYCLE` run holds what it priced and everything dated on or before its window; an unpaid `OFF_CYCLE` run holds its employee against all non-soft edits regardless of entry date (and refuses carrying a `pay_amendment` from a period after its own). A `PAID` `OFF_CYCLE` run is permanently locked: entries it sealed cannot be edited, moved, or deleted (record a separate adjustment instead).
-4. **A row is carried by one run.** A run takes a row only while no run holds it; deleting an unpaid run frees its rows.
-5. **Net pay never goes below zero.**
-6. **The same run processes all eligible corrections.** Each batch targets 240 earlier employee-periods. The earliest amendment goes first, and each person’s linked periods stay together.
-7. **A pay group with a paid run keeps its schedule.** Its name and pay day may change; what moves pay may not. A shift pattern paid periods follow and a shift paid days use may be edited: the edit amends the paid periods of the people who used them.
-8. **A run stays one write:** it reads, prices everyone, and writes the run, its payslips, seals, postings and the rows it took together. It links each row at the revision it read, so a row changed in between is a conflict. Batch `payroll_run.create` rejects cross-run link or employee overlaps within the same batch.
-9. **Mutable seals are guarded on all 9 sealable models (`guardSeal`).** `payroll_run_id` stays mutable so `on_delete: 'set_null'` releases drafts cleanly and date-moves clear stale seals, while a single-pass app-layer guard (`guardSeal` in `entries.ts`) refuses any direct call attempting to clear `payroll_run_id`, stamp an already-committed run, or mix `payroll_run_id` with business edits. All amending models surface guard and holding failures as clean `code: 'refused'` (`refusing(ctx)`).
-10. **Runs are paid in order.** `payroll_run.create` refuses starting an `ON_CYCLE` run or an `OFF_CYCLE` amendment carrier while ANY run (`ON_CYCLE` or `OFF_CYCLE`) of that pay group is still `UNPAID`; `payroll_run.update` (`UNPAID -> PAID`) refuses paying a run while any earlier-period run (`ON_CYCLE` or `OFF_CYCLE`) — or same-period `ON_CYCLE` run when paying an `OFF_CYCLE` run — of that pay group is still `UNPAID`.
-11. **An off-cycle run is one kind, and shares its month's ceilings.** An `OFF_CYCLE` run is strictly either a standalone payout (`adhoc`/`claim`) or an amendment carrier (`amendments`), never both (`errors.payroll_run_mix_off_cycle`). Amendment replay (`later` and `accountsAt`) orders runs by both `pay_date` and `run_number` (and `loadSpan` always includes off-cycle carrier payslips even when their `pay_date` precedes the earliest amended period) so an early off-cycle carry is never double-paid. When replaying a paid month's last `ON_CYCLE` run, `accountsAt` retains any standalone `OFF_CYCLE` payout paid in that same `paidMonth` so monthly statutory ceilings (e.g., SG CPF OW cap) and employer rate tiers (e.g., MY EPF 13%→12% at RM5,000) remain exact across `ON_CYCLE` + `OFF_CYCLE` + later amendments. `signedLately` checks prior pay dates across all pay groups so a mid-year pay-group transfer never drops back-pay.
+- Contributions land in the period earned, under that period's ceiling.
+- A cumulative tax, a yearly ceiling and a figure a later period worked out from the year so far all end exact, also when the correction comes after the year has closed.
+- A set-up wrong over several months is collected month by month, with no lump and no double.
+- A late-registered child corrects the tax of the months since, and the leave opens on the real birth date.
+- A draft deleted and made again is the same payslip.
 
 ## 6. Approvals
 
-Three things are held for approval: a person's own claim or leave request, HR's included (their direct manager via `sys_team.parent`); a team leader's roster change; and a payroll run being marked paid ([who decides](0001-hrms-calculation-architecture.md#9-roles-and-approvals)). HR's other writes are direct. On approval of a routed update (`leave_catalog_entry.update` or `claim_catalog_entry.update`), the transform runs with `ctx.approving === true` and recovers pre-request paid periods (`approval_request` + `as_of` for claims; parent seal + `ledger_entry` + `payslip` lines for leaves) so moving a paid entry through approval always creates the prior period's `pay_amendment` while rejection restores the original record and its `payroll_run_id` seal.
+Three things are held for approval: a person's own claim or leave request, HR's included (their direct manager via `sys_team.parent`); a team leader's roster change; and an HR controller's closing of a run, which an HR manager decides ([who decides](0001-hrms-calculation-architecture.md#9-roles-and-approvals)). HR's other writes are direct.
 
-| Case                                                          | What happens                                                                                                                   |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| A held change reaches a paid period                           | Its row is written by the approving decision, beside its ledger posting, on the records as they then stand. Not at the request |
-| The request is rejected                                       | No row was ever written. Nothing to undo                                                                                       |
-| The period is paid between the request and the decision       | The decision sees it paid and writes the row                                                                                   |
-| The request is dated under an unpaid run                      | Refused at once: the run holds the person                                                                                      |
-| A run covers a record under approval                          | The run pays the record as approved: as it stood before the request, or not at all if the request created it                   |
-| The decision comes while an unpaid run holds the person       | The decision is refused and the request stays pending. Decide it after the run is paid or deleted                              |
-| A period worked out again holds a record still under approval | The same: it is worked out on the record as approved                                                                           |
-| An employee dates a request in a paid period                  | The manager's approval confirms the paid-period warning; HR sees the difference in the next run before marking it paid         |
+A run reads roster days, leave, claims and ad hoc entries `as_of: 'approved'`.
 
-One open row serves a person and period however many edits, which is why the row is written at approval: a rejected request then has nothing to take back.
+| Case                                           | What happens                                                                                               |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| A record is under approval                     | Every month pays it as approved: as it stood before the request, or not at all if the request created it   |
+| The request is approved                        | It reaches its month like any change: an open draft follows, and a closed month is carried by the next run |
+| The request is rejected                        | Nothing was posted or paid. Nothing to undo                                                                |
+| An off-cycle run names an entry under approval | Refused: HR named it, so it has to be approved first                                                       |
+| Two requests ask for the same leave days       | The second is refused: a waiting request holds its days                                                    |
+| A run's closing waits for approval             | The run stands still. Until it is decided, no other run closes for the same people                         |
+| The closing is approved                        | It closes at what was asked for. What changed meanwhile is the next run's                                  |
+| The closing is rejected                        | The run is a draft again and catches up                                                                    |
 
-A run reads its roster days, leave, claims and ad hoc entries `as_of: 'approved'`. A record under approval is changed only by its request, so the run prices it and cannot seal it: it leaves the period's amendment row open, and the next run works the period out again, finds the same or the decided figure, and seals it. Two such entries wait for their decision instead, since pricing them unsealed could pay them twice: one paid late, and a leave cash-out. An off-cycle run refuses an entry under approval: HR named it.
+## 7. What it refuses
 
-## 7. What it guarantees
+| Attempt                                                                    | The screen says                                                                                                                                                                                  |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Close a month before an earlier one                                        | "{prior} is not closed yet. Close it before {period}."                                                                                                                                           |
+| Close a month that has not begun                                           | "{period} begins on {from}: it can be closed once it has begun."                                                                                                                                 |
+| Draft a month behind a closed one                                          | "{later} is closed, so {period} can no longer have a run. Its changes are paid by the next run."                                                                                                 |
+| Close beside a run waiting for approval                                    | "A run for the same people ({period}) is waiting for approval. Close this one once that is decided."                                                                                             |
+| Close a draft another run has overtaken, or two at once for one person     | "Another run for the same people closed since this one was worked out. It is being worked out again: check it and close it then."                                                                |
+| Close a run a registered rule fails, such as the deduction cap             | The rule's own message                                                                                                                                                                           |
+| Close an off-cycle run that would leave someone still employed below zero  | "This run would take money back from someone it pays too little. Leave it to their next on-cycle run, or recover it from them directly."                                                         |
+| Name an entry off-cycle that is paid, named by another run or not approved | "Choose what this run pays: entries that are approved and not paid yet, or people whose closed months are to be put right."                                                                      |
+| Name a recurring item off-cycle                                            | "“{item}” is paid on the on-cycle run only. Take it off this run."                                                                                                                               |
+| Change what moves pay on a pay group with a closed run                     | "This group has closed runs. Make a new group for the new schedule, and move people to it from the first of a month."                                                                            |
+| Date a terms or parameters row inside a month, or outside its stint        | "A change to terms or statutory parameters is dated the first of a month, or the stint’s first day, and lies inside the stint. A stint’s first terms start on its first day: move them with it." |
+| Change a day of a closed month as a team leader                            | "Payroll for this day is closed. Ask HR to correct it."                                                                                                                                          |
 
-- A paid payslip is never changed.
-- After the run, what has been paid for an amended period equals what it should pay now, line by line.
-- Any number of edits, deletes and changes back come out as one difference or none.
-- A delete and a date move take back and give exactly what was paid.
-- Contributions land in the period earned, under that period's ceiling.
-- A cumulative tax, a yearly ceiling and a figure a later period worked out once from the year so far all end exact, also when the correction comes after the year has closed.
-- A set-up wrong over several months is collected month by month, with no lump and no double.
-- A raise keyed late pays each month's difference on every line, each month under the law of its own pay date.
-- A raise signed later is back pay of the signing month, preserved line by line on each item's own catalogue and subtotal; editing, moving or deleting it afterwards returns the contributions too.
-- A change of pay schedule leaves old periods exact.
-- A late-registered child corrects the tax of the months since, and the leave opens on the real birth date.
-- Balances end where a never-wrong history would have left them.
-- Net pay is never below zero; a deferred recovery is taken back exactly once.
-- A deleted run leaves its rows open, and making it again gives the same payslip.
+A run that is still `PREPARING` cannot be closed, and a closed run or its payslips can be neither edited nor deleted.
+
+Four more refusals keep what closed months stand on: a law's currency, time zone or tax year once a company under it has a closed run; deleting a shift pattern of a company with a closed run; deleting a shift definition a roster day uses; and changing a stint's person or company, which is another stint (a transfer). Nothing else is refused because a month is closed: a shift's hours, a pattern's days, a loan with its instalments, a holiday, a company change or a change of law are corrected where they stand.
+
+## 8. Taking pay back
+
+- **Net pay never goes below zero.** What cannot be taken back is one line, "Recovery carried forward" (`RECOVERY_CARRIED`), that brings the payslip to exactly zero. The next run takes the rest, tagged with that month.
+- **The deduction cap** ([section 0](0001-hrms-calculation-architecture.md#jurisdiction-settings-and-lookup)) counts what a correction takes back. Past it the run cannot be closed: HR spreads the deduction by hand, and the draft follows.
+- **Someone who has left and still owes.** Their last payslip ends at zero, and closing raises one task (`recovery:<employment>:<period>`, with the run's id when it was off-cycle) naming the amount to recover outside payroll. Several leavers on one run share one task (`recovery:RUN:<run>`) that lists each. While they are gone no run takes it; once HR fulfils or waives the task it is settled. If they are paid again first (a rehire, an exit withdrawn), the next run takes it back, and the task can no longer be fulfilled.
+- **Someone who has left and is owed.** The next on-cycle run of the pay group that paid them last gives them a payslip of the corrections alone. An off-cycle run that names them does it sooner. The old company does the same for someone who moved to a sister company.
 
 What stays with HR:
 
-- **Someone who has left and still owes.** Their last payslip ends at zero, and the run raises one task (`recovery:<employment>:<period>`) naming the amount to recover outside payroll. An off-cycle run refuses to carry what would take money back from someone it pays too little. What they are owed is paid by an off-cycle run that carries their waiting periods.
 - **Closed years.** The run computes amounts. Late interest to a fund, amended yearly filings and any legal limit on recovering an old overpayment stay with HR.
 - **A refund or charge decided outside the system.** HR keys it on the law's generic `STATUTORY_REFUND` or `STATUTORY_ADJUSTMENT` row.
 
-## 8. What it refuses
+## 9. Each act, forward and back
 
-| Attempt                                                                                   | The screen says                                                                                                                                                                                  |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Start a new on-cycle run or off-cycle carrier while any run of the group is unpaid        | "{prior} is still unpaid. Mark it paid or delete it before running {period}."                                                                                                                    |
-| Mark a run paid while an earlier run (or same-period on-cycle run) of the group is unpaid | "{prior} is still unpaid. Mark it paid before paying {period}."                                                                                                                                  |
-| Mix payout entries (`adhoc`/`claim`) and carried `amendments` in one off-cycle run        | "An off-cycle run pays either entries or amended periods, not both. Create two separate off-cycle runs."                                                                                         |
-| Edit, move or delete an entry already paid by a paid off-cycle run                        | "Run 14 is a paid off-cycle run and is locked. Record a separate adjustment entry instead of changing an entry it paid."                                                                         |
-| Directly set or clear `payroll_run_id` outside a payroll run                              | "Only a payroll run may set or release payroll_run_id."                                                                                                                                          |
-| Correct anything of a person an unpaid run holds                                          | "Run 14 holds this person and is not paid yet. Pay that run or delete it first, then make this change."                                                                                          |
-| Change what moves pay on a pay group with a paid run                                      | "This group has paid runs. Make a new group for the new schedule, and move people to it from the first of a month."                                                                              |
-| Delete a paid run                                                                         | Refused: a paid run is locked. Correct the record where it was recorded                                                                                                                          |
-| Date a terms or parameters row inside a month, or outside its stint                       | "A change to terms or statutory parameters is dated the first of a month, or the stint's first day, and lies inside the stint. A stint's first terms start on its first day: move them with it." |
-| An off-cycle run naming an entry or period another run already took                       | "An entry or amended period it names is already attached to another payroll run."                                                                                                                |
-| An off-cycle run that would take someone below zero                                       | "This run would take someone below zero. Leave the deduction for the next on-cycle run."                                                                                                         |
-| An off-cycle run whose carried periods take back more than it pays someone still employed | "What this run carries would take money back from someone it pays too little. Leave it for their next on-cycle run, or recover it from them directly."                                           |
-| A correction reaching more than 10,000 person-periods                                     | "This reaches too many paid periods for one save. Correct it by pay group or by year."                                                                                                           |
-| Key an amendment row by hand                                                              | "A correction leaves this row itself. Correct the record where it was recorded."                                                                                                                 |
-| Change a paid payslip                                                                     | No such action exists                                                                                                                                                                            |
-
-Four more refusals stand until the owner rules on them (the screen names each): a law's currency, time zone or tax year once it has paid periods; deleting a shift definition a paid roster day used, or a shift pattern of a company with a paid run; and a stint's person or company, which is another stint (a transfer). Nothing else is refused. An entry's type (its catalogue row) may be changed where it stands: a leave's days move to the other balance and the period is worked out again. A loan a run has deducted may be deleted: it goes with its instalments, and each period that took one is worked out again without it. A shift's hours and a shift pattern's days may be edited after periods were paid on them: they carry no date, so the edit amends the paid periods of the people who used them: the roster days on that shift, and everyone whose terms name the pattern (deleting one that paid periods used is still refused). A record a run priced may be changed or deleted, a no-pay day may be dated in a paid period, and a terms or parameters row may be written, edited, moved or deleted over paid periods. Each leaves its amendment row.
-
-## 9. The `pay_amendment` row
-
-One paid pay period of one person to work out again. Its fields are in [the model specification](0002-model-specification.md#8-payroll-and-output).
-
-- Unique on (`employee_id`, `pay_group_id`, `period`) while `payroll_run_id` is empty. `pay_group_id` with `period` names the one paid run to work out again.
-- Nobody keys a row. Only the write that corrects a paid period, or a run deferring a recovery, leaves one.
-- A run takes its rows through its `amendments` link layer, in its own write, only while they are still empty. Deleting an unpaid run sets them back to empty. A row a paid run holds is done, and is kept.
-- The run's ledger plan posts the carried differences under its own source, `payroll_run:<id>`.
-
-The balance a period saw is rebuilt, not stored: pay and contribution totals from the payslips before it and what this run has already carried for earlier periods; leave and claims from today's balance less what was recorded after the period closed.
+| Act                                           | Forward                                                                                         | Back                                                                           |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Draft a run                                   | Works itself out and follows every change                                                       | Delete it. Only its payslips go; an entry an off-cycle run named is free again |
+| Close a run                                   | Pays, posts its leave, marks its entries                                                        | Never. Correct the records; the next run carries the difference                |
+| Key, edit, move or delete an entry            | Its month is worked out again; the ledger posts the difference, or the inverse for a delete     | The same, the other way                                                        |
+| Write a terms, parameters, company or law row | Every month it reaches is worked out again                                                      | Edit, move or delete the row                                                   |
+| Record an exit                                | The last payslip settles the leave; the law's duties become tasks; loans settle on the last day | Clear or move the last day (section 11)                                        |
+| Approve a request                             | The decision's own write posts it                                                               | HR corrects or deletes the entry                                               |
+| Fulfil a leaver's recovery task               | No run takes the amount again                                                                   | None: a fulfilled task is locked                                               |
+| Adjust a balance by hand                      | One immutable row on the ledger                                                                 | A second row the other way                                                     |
 
 ## 10. The ledger moves only with its record
 
 Every ledger row is written with the record that caused it, and only once that record stands. If the ledger cannot move, the write does not pass.
 
 - **One writer.** Only `src/data/model/employee_profile/employee_balance/service/` writes `ledger_entry` and `employee_balance`. An administrator's direct write is refused too.
-- **A record carries its postings.** A leave, claim or ad hoc entry, a payroll run and HR's manual adjustment each carry their ledger rows in their own write. The rows commit in the same statement as the record. A correction's amendment row rides the same way.
+- **It holds leave, claims and what an ad hoc row's own accounts declare.** Pay is not in it: a run reads earlier months from the records and the closed payslips.
+- **A record carries its postings.** A leave, claim or ad hoc entry and HR's manual adjustment each carry their ledger rows in their own write. A run posts when it closes, and only leave: overtime taken as time off, and the days an exit settled.
 - **An edit posts the difference; a delete posts the inverse.** The ledger keeps every row.
-- **Held for approval, nothing posts.** While a request waits, nothing is on the ledger. On the final approving decision the request's state change, the postings and any amendment row commit as one statement. A refusal, a conflict or a failure leaves the request waiting and the ledger untouched.
-- **A waiting request still holds its days.** The balance does not show it, but the check before a second leave entry counts it, so the same days cannot be asked for twice.
-- **No balance row, no entry.** An entry or a payslip for a person whose balance row is not open is refused, in the approving decision too.
-- **A run is not a decision.** A run refuses when an entry it would pay still waits for its decision, whoever runs it, including the reviewer whose step it is.
-- **Sync.** Entitlements owed by rule are settled by the `ledger` automation: its reads take three round trips for named people and five for everyone, then one write per 50 balances. It writes the difference between what is owed and what is posted, so a retry writes nothing twice.
-- **A late posting syncs its people.** A leave posting or a manual row in a window that has closed (one that began a year ago or more, whatever day of the year it opens on) syncs its people again, so what carried into the next window follows. A carry is settled from the window before it only: a posting two windows back does not settle the window between again.
-- **A work event syncs everyone**, when it is written and again on its day if dated ahead: an entitlement rule may read it.
-- **The law's effects on an entry** run under the system identity, whoever keyed the entry, and only once it stands. A request still waiting raises nothing; its posting on approval raises them.
-- **No locks.** No write holds a lock across statements, and nothing here uses a transaction that spans statements. Every write above is one short statement.
-
-HR's manual balance row is immutable. A mistake in one is a second row the other way.
+- **Held for approval, nothing posts.** On the final approving decision the request's state change and its postings commit as one statement. A refusal, a conflict or a failure leaves the request waiting and the ledger untouched.
+- **A waiting request still holds its days.** The balance does not show it, but the check before a second leave entry counts it.
+- **No balance row, no entry.** An entry for a person whose balance row is not open is refused, in the approving decision too, and so is closing a run that settles their leave.
+- **Sync.** Entitlements owed by rule are settled by the `ledger` automation, one write per 50 balances. It writes the difference between what is owed and what is posted, so a retry writes nothing twice.
+- **A late posting syncs its people.** A leave posting or a manual row in a window that began a year ago or more syncs its people again, so what carried into the next window follows. A carry is settled from the window before it only: a posting two windows back does not settle the window between again.
+- **A work event syncs everyone** on its day, and again when one that has begun is changed or deleted: an entitlement rule may read it.
+- **The law's effects on an entry** run under the system identity, whoever keyed the entry, and only once it stands. A request still waiting raises nothing; its approval raises them.
+- **No locks.** No write holds a lock across statements, and nothing here uses a transaction that spans statements.
 
 ## 11. When an exit is cancelled or its date moves
 
 An exit's tasks name its stint and last day in their `occurrence_key`: `…:<employment id>:exit:<last day>`. A moved last day is another fact, so its key changes.
 
-The leave is not a dependant: the last payslip settles it ([section 0](0001-hrms-calculation-architecture.md#exits)). Changing `encash_leave`, moving the last day or cancelling the exit after that run is paid amends the period, and the next run's posting moves the days back. Under an unpaid run nothing moves; delete the run first. A sync or a manual adjustment that moves that leave after the run is paid amends the period the same way (`exitsReached` in `employee_balance/service/ledger_store.ts`).
+The leave is not a dependant: the last payslip settles it ([section 0](0001-hrms-calculation-architecture.md#exits)). Under a draft, changing `encash_leave`, moving the last day or cancelling the exit changes the draft. After that run is closed the next run carries the difference, and closing it moves the days back. A sync or a manual adjustment that moves that leave is followed the same way.
 
-The rest follows in the same write. The stint's effect, for every exit raised, moved or cancelled, runs the routine in `src/data/model/employee_profile/service/dependants.ts`: a cancelled exit's loan back on its instalments, then the exit's tasks. It is safe to repeat; it schedules `ledger` for the people's entitlements.
+The rest follows in the same write. The stint's effect, for every exit raised, moved or cancelled, runs the routine in `src/data/model/employee_profile/service/dependants.ts`: a cancelled exit's loan back on its instalments, then the exit's tasks. It is safe to repeat.
 
 What the routine does to each dependant of an exit that no longer stands:
 
-| Dependant                     | In no run                                          | Under an unpaid run  | In a paid run                                          |
-| ----------------------------- | -------------------------------------------------- | -------------------- | ------------------------------------------------------ |
-| Exit tasks (the law's duties) | Open ones are waived                               | Open ones are waived | Open ones are waived; a fulfilled one keeps its record |
-| Loan final settlement         | Back to monthly instalments over the loan's period | Untouched            | Stands                                                 |
+| Dependant                     | No closed run paid it                              | A closed run paid it                                   |
+| ----------------------------- | -------------------------------------------------- | ------------------------------------------------------ |
+| Exit tasks (the law's duties) | Open ones are waived                               | Open ones are waived; a fulfilled one keeps its record |
+| Loan final settlement         | Back to monthly instalments over the loan's period | Stands                                                 |
 
 Then, for an exit that stands (the new last day of a moved exit, or an exit raised again), the tasks the routine waived are opened again. None is raised twice.
 
 No law carries a waiving effect. Exit tasks are waived by this routine, the same way for every jurisdiction.
 
-## 12. Invariants
+## 12. Invariants of the ledger and its tasks
 
-A hard invariant must always hold. A watch can be reached by a legitimate act and is only reported.
+A hard invariant (H) must always hold. A watch (W) can be reached by a legitimate act and is only reported.
 
-| #   | Invariant                                                                                      | Enforced by                                                                     |
-| --- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| H1  | A balance figure equals the signed sum of its ledger rows per account, code, period, measure   | The one writer; proved by the tests' oracle                                     |
-| H2  | Every ledger row names its source, period, measure and amount                                  | A database check on `ledger_entry`                                              |
-| H3  | A ledger source that still holds something exists                                              | Deletes carry inverse postings; proved by the tests' oracle                     |
-| H4  | Only posting, sync and HR's manual row write the ledger and the balance                        | The model write rules and the one writer                                        |
-| H5  | One open amendment row per person, pay group and period; a row is carried by one run           | Database uniqueness on `pay_amendment`; the run's link layer                    |
-| H6  | An entry sealed by a run has that run's payslip for its person                                 | The run's own write; checked for unpaid runs and runs paid in the last 2 months |
-| H7  | Stints of one person never overlap; states move one way; one on-cycle run per group and period | Database constraints and state rules; the run's coverage check                  |
-| H9  | No open exit task on a stint that is not an exit, or for a last day that moved                 | The routine in section 11; proved by the tests' oracle                          |
-| W1  | An entitlement, or what is left of it, below zero                                              | Watched by the tests' oracle                                                    |
+| #   | Invariant                                                                                             | Enforced by                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| H1  | A balance figure equals the signed sum of its ledger rows per account, code, period, measure          | The one writer; proved by the tests' oracle                                    |
+| H2  | Every ledger row names its source, period, measure and amount                                         | A database check on `ledger_entry`                                             |
+| H3  | A ledger source that still holds something exists, and a run is one only once it is closed            | Deletes carry inverse postings; proved by the tests' oracle                    |
+| H4  | Only posting, sync and HR's manual row write the ledger and the balance                               | The model write rules and the one writer                                       |
+| H6  | An entry shown as paid by a closed run has that run's payslip for its person                          | The closing's own write; checked for runs with a pay date in the last 2 months |
+| H7  | Stints of one person never overlap; one on-cycle run per group and period; a closed run never changes | Database constraints and state rules                                           |
+| H9  | No open exit task on a stint that is not an exit, or for a last day that moved                        | The routine in section 11; proved by the tests' oracle                         |
+| W1  | A leave entitlement, or what is left of it, below zero                                                | Watched by the tests' oracle                                                   |
 
-A manual deduction may take a window below zero: days taken stay taken, and HR's row is HR's decision. The tests' oracle watches it as W1.
+A manual deduction may take a window below zero: days taken stay taken, and HR's row is HR's decision. Claims past their yearly limit are not a finding: payroll pays them up to it.
 
 ## 13. No integrity check in the product
 
-The invariants hold by design: one writer, database constraints, and every correction carried in the write that makes it. The product runs no check over the workspace and raises no integrity task (owner, 2026-11-15).
+The invariants hold by design: one writer, database constraints, and runs that look at every closed month each time. The product runs no check over the workspace and raises no integrity task (owner, 2026-11-15).
 
 `tests/integrity_oracle.ts` is the tests' own oracle for H1, H3, H6, H9 and W1: it reads a test workspace whole and returns findings. Nothing in `src` imports it.
 
-## 14. How it is tested
+## 14. How it is attacked and tested
 
-Every case goes through the models' own acts. A law pack is only the fixture, and a figure is compared with a history in which the record was never wrong.
+Every figure is compared with a history in which the record was never wrong. A law pack is only the fixture.
 
-| File                                                                        | Proves                                                                                                                                                                                                                                                               |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/corrections/paid_period.test.ts`                                     | One open row and tagged lines on the next run; a delete and a date move take back and pay exactly; many edits and back carry nothing; an unpaid run holds its people; a deleted run frees its rows; net pay stops at zero; recalculation stops at the tax year's end |
-| `tests/corrections/reach.test.ts`                                           | A raise keyed late with no signed date is due from its date, on every line                                                                                                                                                                                           |
-| `tests/corrections/back_pay.test.ts`                                        | A later-signed raise is back pay of the signing period; one signed in time and keyed late amends its paid periods; editing or deleting a carried raise returns the back pay and its contributions                                                                    |
-| `tests/corrections/parity.test.ts`                                          | A fact is read as it stands on the date                                                                                                                                                                                                                              |
-| `tests/corrections/company_and_approvals.test.ts`                           | A company-wide correction amends everyone it reaches; a shift paid days used is edited and the paid period is worked out again; a held change writes its row at approval; a rejection leaves nothing; a request under an unpaid run is refused                       |
-| `tests/corrections/amendment_gate.test.ts`                                  | Every model a run reads has a rule for a paid period and carries it in its own write                                                                                                                                                                                 |
-| `tests/dated_changes/dated_row_under_a_run.test.ts`                         | A term payroll does not read writes no amendment row                                                                                                                                                                                                                 |
-| `tests/runs/pay_group_corrections.test.ts`, `tests/runs/pay_groups.test.ts` | An old period is worked out on the group that paid it; a paid group keeps its schedule                                                                                                                                                                               |
-| `tests/calculation/post_cutoff_unpaid_leave.test.ts`                        | Unpaid leave after a mid-month cutoff: approved before the run, keyed after it is paid, an early return, a whole month unpaid, half days, exits, and a later edit of the run that carried it. Seeded random histories end at the never-wrong figure                  |
-| `tests/calculation/abs_leave_cutoff_fuzz.test.ts`                           | An absence after the cutoff, a late clock-in, and a day turned from absence to medical or no-pay leave and back, priced at its own month and salary                                                                                                                  |
-| `tests/calculation/backpay_assessable_chaos_fuzz.test.ts`                   | A raise signed later together with post-cutoff absence, a deleted and repeated draft run, net pay held at zero and then recovered, and an exit dated back over approved leave                                                                                        |
-| `tests/runs/gaps_and_lifecycle_invariants.test.ts`                          | A request goes to the direct manager; an employee may edit leave of a paid period; contract renewal tasks; runs are paid in order; a late newcomer gets back pay                                                                                                     |
-| `tests/runs/red_team_state_and_correction_fuzz.test.ts`                     | An early off-cycle correction is paid once; entries of a paid off-cycle run are locked; nobody sets `payroll_run_id` directly; back pay survives a change of pay group; runs created together never share an entry or a person; a paid leave day can move date       |
-| `tests/runs/unified_chaos_property_fuzz.test.ts`                            | Seeded random months of on-cycle and off-cycle runs, drafts deleted and repeated, entries and late raises, compared with a clean history; an unpaid off-cycle run holds its people; deleting a raise returns its back pay across a tax year                          |
-| `tests/runs/round3_adversarial_intersections_fuzz.test.ts`                  | A dated entry moved back and forth over a cutoff; a loan instalment changed or deleted after its run; a paid leave or claim moved through approval and rejected; a far-off unpaid run holds its people                                                               |
-| `tests/calculation/working_day_cross_cutoff.test.ts`                        | Prorate a cross-cutoff absence using working days in its own month.                                                                                                                                                                                                  |
-| `tests/calculation/dated_pass_contributions.test.ts`                        | A dated authorization selects the applicable contribution using fictional rates.                                                                                                                                                                                     |
+**Random lives** (`tests/lives/`). A life is a few people in two companies and three pay groups to whom anything may happen, in any order: hires, exits, rehires, late signatures, edits and deletes of every kind of record, drafts made and deleted, runs closed. After every close, all closed months must equal a company that never had anything wrong, to the cent. `HR_SEED` replays one life and `HR_LIVES` runs more; a failure prints its seed and the few acts that still make it fail.
 
-The ledger and the exit routine:
+| File                                 | Proves                                                                                                                     |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `tests/lives/payroll_lives.test.ts`  | New random lives on each run, on the calculation itself                                                                    |
+| `tests/lives/database_lives.test.ts` | The same lives on the real workspace: real writes, drafts kept by the automation, real closes                              |
+| `tests/lives/faults.test.ts`         | Payroll broken on purpose, one fault at a time: the lives must notice each one. A fault they miss could be in the real one |
 
-- `tests/ledger/integrity.test.ts`: a workspace worked through its real acts has no finding; each invariant, broken on purpose, yields exactly its finding; the oracle raises each finding once.
-- `tests/ledger/integrity_random.test.ts`: seeded random sequences of real acts, with the acts that try to break the ledger. `HR_SEED` replays one sequence and `HR_STEPS` lengthens it.
-- `tests/ledger/entitlement_fuzz.test.ts`: seeded random facts for one person under each test-owned rule shape, through the pure path the sync takes: every leave row answers, with a figure that can be taken; a repeat moves nothing; the open window holds what its rule says; an event's days do not move with the sync day. `HR_SEED` replays, `HR_PEOPLE` raises the number of people.
-- `tests/ledger/entitlement_every_day_newcomer.test.ts`, `tests/ledger/entitlement_every_day_long_server.test.ts` (`every_day_kit.ts`): one person under a law, 400 days one by one through the real sync, with facts HR records along the way. Each day, and after each fact, a sync started by hand must write nothing: the balance already held it. `HR_DAYS` changes the length of the walk.
-- `tests/corrections/mistakes.test.ts`, `tests/ledger/cash_out.test.ts`, `tests/dated_changes/dated_row_writes.test.ts`, `tests/dated_changes/dated_row_under_a_run.test.ts`, `tests/dated_changes/changes_dated_ahead.test.ts`, `tests/dated_changes/exits.test.ts`, `tests/dated_changes/company_change_in_force.test.ts`, `tests/dated_changes/law_change_writes.test.ts`, `tests/dated_changes/law_change_by_mistake.test.ts`, `tests/loans/loan_lifecycle.test.ts`, `tests/runs/approvals.test.ts`, `tests/ledger/usage_limits.test.ts`: each act and its way back.
+**The acts, one by one,** through the models' own writes:
+
+| File                                                                                                                    | Proves                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/runs/drafts.test.ts`                                                                                             | A draft changed before it is worked out; one a formula stops; one whose closing waits; no entry paid twice                        |
+| `tests/runs/run_deletes_and_order.test.ts`                                                                              | Drafts go in any order; closed runs are locked; months close oldest first; what an off-cycle run may name                         |
+| `tests/runs/approvals.test.ts`                                                                                          | Who decides; what a waiting, rejected or approved request does to the balance and the runs; closing by approval                   |
+| `tests/runs/off_cycle_admission.test.ts`, `tests/runs/deduction_ceiling_validation.test.ts`                             | Off-cycle runs of deductions, transfers and leavers; the deduction cap at entry and at closing                                    |
+| `tests/runs/pay_groups.test.ts`, `tests/runs/pay_group_corrections.test.ts`                                             | One group a run; a draft holds nobody; an old month is worked out on the group that ran it                                        |
+| `tests/corrections/paid_period.test.ts`                                                                                 | Tagged lines on the next run; a delete and a date move; edits back to the start; net pay at zero; a correction after its tax year |
+| `tests/corrections/back_pay.test.ts`                                                                                    | A later-signed raise, one keyed late, and either edited, moved or deleted afterwards                                              |
+| `tests/corrections/company_and_approvals.test.ts`                                                                       | A holiday, work event, shift or pattern changed in closed time; a change decided later                                            |
+| `tests/corrections/mistakes.test.ts`, `tests/corrections/mistaken_stint.test.ts`                                        | Each thing HR can key wrongly, before a run, under a draft and after closing                                                      |
+| `tests/corrections/remainder_properties.test.ts`, `tests/corrections/statutory_corrections.test.ts`                     | Random paid and due lines meet; contributions follow a corrected salary or bonus across a ceiling                                 |
+| `tests/calculation/post_cutoff_unpaid_leave.test.ts`, `tests/calculation/full_month_unpaid_leave.test.ts`               | Each no-pay day is taken once, in its own month, over cutoffs, wholly unpaid months and random edits                              |
+| `tests/calculation/month_runs_parity.test.ts`                                                                           | A month owes the same whether paid by one run or several                                                                          |
+| `tests/calculation/dated_pass_contributions.test.ts`                                                                    | A scheme that depends on a dated work pass, moved before and after its month closes                                               |
+| `tests/dated_changes/exits.test.ts`, `tests/ledger/exit_leave_settlement.test.ts`, `tests/loans/loan_lifecycle.test.ts` | An exit, its leave and its loans, forward and back                                                                                |
+
+**The ledger:**
+
+- `tests/ledger/integrity.test.ts`: a workspace worked through its real acts has no finding; each invariant, broken on purpose, yields exactly its finding.
+- `tests/ledger/postings_once.test.ts`: a posting that runs again adds nothing.
+- `tests/ledger/usage_limits.test.ts`: limited claims are paid in the order of their dates, whichever was keyed or deleted first.
+- `tests/ledger/entitlement_fuzz.test.ts`: random facts for one person under each rule shape: every leave row answers, a repeat moves nothing, and the open window holds what its rule says. `HR_SEED` replays, `HR_PEOPLE` raises the number of people.
+- `tests/ledger/entitlement_every_day_newcomer.test.ts`, `tests/ledger/entitlement_every_day_long_server.test.ts`: one person day by day through the real sync; on every day a sync started by hand must write nothing.
 
 ## 15. States with no automatic way back
 
 Each has its manual way out.
 
-| State                                                    | Manual way out                                           |
-| -------------------------------------------------------- | -------------------------------------------------------- |
-| Someone who has left still owes after their last payslip | One task names the amount; it is settled outside payroll |
-| A paid loan final settlement, and the exit was cancelled | It stands. Nothing is rescheduled                        |
-| A fulfilled task whose cause was cancelled               | It keeps its record                                      |
-| More corrections than fit in one batch                   | The same run prices the next batch before saving         |
+| State                                                                   | Manual way out                                           |
+| ----------------------------------------------------------------------- | -------------------------------------------------------- |
+| Someone who has left still owes after their last payslip                | One task names the amount; it is settled outside payroll |
+| A closed run paid a loan's final settlement, and the exit was cancelled | It stands. Nothing is rescheduled                        |
+| A fulfilled task whose cause was cancelled                              | It keeps its record                                      |

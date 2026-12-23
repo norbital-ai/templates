@@ -4181,7 +4181,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HEALTH\",\"HEALTH_BONUS\",\"PENSION\",\"PENSION_BONUS\",\"CHILD_CONTRIBUTION\",\"CHILD_SUPPORT\",\"CHILD_SUPPORT_BONUS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nreturn total > 0;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HEALTH\",\"HEALTH_BONUS\",\"PENSION\",\"PENSION_BONUS\",\"CHILD_CONTRIBUTION\",\"CHILD_SUPPORT\",\"CHILD_SUPPORT_BONUS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nreturn total > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 健康保険法 art.164(1) and 厚生年金保険法 art.83(1): obligation/deadline emission.\nconst due = add_working_days(add_days(month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_months)), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'SOCIAL_INSURANCE_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ' · All pay groups · Pay social insurance premiums (健康保険・厚生年金)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -4243,7 +4243,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 所得税法 art.183(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"INCOME_TAX\",\"YEAR_END_ADJUSTMENT\",\"RETIREMENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(total > 0)) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.withholding_semiannual_special', false) !== true;",
+					"condition": "// 所得税法 art.183(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"INCOME_TAX\",\"YEAR_END_ADJUSTMENT\",\"RETIREMENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(total > 0)) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.withholding_semiannual_special', false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得税法 art.183(1): obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.pay_date), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WITHHOLDING_TAX_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ' · All pay groups · Pay withholding income tax (源泉所得税) via e-Tax / bank',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -4305,7 +4305,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 地方税法 art.321の5(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(total > 0)) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.resident_tax_semiannual_special', false) !== true;",
+					"condition": "// 地方税法 art.321の5(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(total > 0)) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.resident_tax_semiannual_special', false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 地方税法 art.321の5(1): obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.pay_date), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'RESIDENT_TAX_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ' · All pay groups · Pay resident tax special collection (住民税特別徴収) to municipalities',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -4359,7 +4359,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 所得税法 art.216: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.withholding_semiannual_special', false) === true && ['06', '12'].includes(ctx.entry.period.substring(5, 7));",
+					"condition": "// 所得税法 art.216: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.withholding_semiannual_special', false) === true && ['06', '12'].includes(ctx.entry.period.substring(5, 7));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得税法 art.216: obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.entry.period.substring(5, 7) === '06' ? ctx.lookup.days_after_june : ctx.lookup.days_after_december), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WITHHOLDING_TAX_SEMIANNUAL', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay semi-annual withholding income tax (源泉所得税 納期の特例)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -4414,7 +4414,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 地方税法 art.321の5の2(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.resident_tax_semiannual_special', false) === true && ['05', '11'].includes(ctx.entry.period.substring(5, 7));",
+					"condition": "// 地方税法 art.321の5の2(1): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.resident_tax_semiannual_special', false) === true && ['05', '11'].includes(ctx.entry.period.substring(5, 7));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 地方税法 art.321の5の2(1): obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'RESIDENT_TAX_SEMIANNUAL', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Pay semi-annual resident tax special collection (住民税 納期の特例)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -4476,7 +4476,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX_RETIREMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn total > 0;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"RESIDENT_TAX_RETIREMENT\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn total > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 地方税法 arts.50の5, 328の5(2): Raises the resident-tax payment obligation on retirement income for the run.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.pay_date), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'RESIDENT_TAX_RETIREMENT_PAYMENT', ctx.entry.entity_id, ctx.entry.period]);\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ' · All pay groups · Pay resident tax on retirement income (退職所得住民税)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -4530,7 +4530,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 労働保険の保険料の徴収等に関する法律 arts.15 and 19 with 施行規則 art.38: Raises the annual labour-insurance declaration and premium payment obligation for the June run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '06';",
+					"condition": "// 労働保険の保険料の徴収等に関する法律 arts.15 and 19 with 施行規則 art.38: Raises the annual labour-insurance declaration and premium payment obligation for the June run.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.period.substring(5, 7) === '06';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働保険の保険料の徴収等に関する法律 arts.15 and 19 with 施行規則 art.38: Raises the annual labour-insurance declaration and premium payment obligation for the June run.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'LABOUR_INSURANCE_ANNUAL_DECLARATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': File annual Labour Insurance return & payment (労働保険 年度更新)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -4584,7 +4584,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 健康保険法 art.41 with 健康保険法施行規則 art.25 and 厚生年金保険法 art.21 with 施行規則 art.18: Raises the annual standard-remuneration report obligation for the July run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '07';",
+					"condition": "// 健康保険法 art.41 with 健康保険法施行規則 art.25 and 厚生年金保険法 art.21 with 施行規則 art.18: Raises the annual standard-remuneration report obligation for the July run.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.period.substring(5, 7) === '07';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 健康保険法 art.41 with 健康保険法施行規則 art.25 and 厚生年金保険法 art.21 with 施行規則 art.18: Raises the annual standard-remuneration report obligation for the July run.\nconst due = add_working_days(add_days(add_days(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'SANTEI_KISO_REPORT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Submit annual Standard Remuneration Report (算定基礎届)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -4606,7 +4606,7 @@
 					"description": "Reconcile annual income tax withheld against actual annual tax liability for eligible employees on the December payroll.",
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"condition": "// 所得税法 arts.190–193 (the 扶養控除等申告書, 保険料控除申告書 and 基礎控除申告書 filed by then: Raises the year-end tax adjustment obligation for the December run.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
+					"condition": "// 所得税法 arts.190–193 (the 扶養控除等申告書, 保険料控除申告書 and 基礎控除申告書 filed by then: Raises the year-end tax adjustment obligation for the December run.\nreturn ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得税法 arts.190–193 (the 扶養控除等申告書, 保険料控除申告書 and 基礎控除申告書 filed by then: Raises the year-end tax adjustment obligation for the December run.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Complete Year-End Tax Adjustment (年末調整)',\n due_on: end,\n occurrence_key: 'JP:YEAR_END_ADJUSTMENT:' + ctx.entry.entity_id + ':' + year\n}];",
@@ -4626,7 +4626,7 @@
 					"description": "Issue annual employment income withholding slips (給与所得の源泉徴収票) to all employees by 31 January.",
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"condition": "// 所得税法 art.226(1) with 所得税法施行規則 art.93: trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
+					"condition": "// 所得税法 art.226(1) with 所得税法施行規則 art.93: trigger condition.\nreturn ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得税法 art.226(1) with 所得税法施行規則 art.93: obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Deliver annual withholding tax slips (源泉徴収票) to employees',\n due_on: add_working_days(add_days(end, ctx.lookup.date_offset_days), 1, ctx.reads.holiday, [0, 6]),\n occurrence_key: 'JP:WITHHOLDING_SLIPS_TO_EMPLOYEES:' + ctx.entry.entity_id + ':' + year\n}];",
@@ -4702,7 +4702,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 所得税法 arts.225 and 226(1) with 所得税法施行規則 art.93: trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
+					"condition": "// 所得税法 arts.225 and 226(1) with 所得税法施行規則 art.93: trigger condition.\nreturn ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得税法 arts.225 and 226(1) with 所得税法施行規則 art.93: obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File Statutory Returns Summary (法定調書合計表) with Tax Office',\n due_on: add_working_days(add_days(end, ctx.lookup.date_offset_days), 1, ctx.reads.holiday, [0, 6]),\n occurrence_key: 'JP:STATUTORY_RETURNS_SUMMARY:' + ctx.entry.entity_id + ':' + year\n}];",
@@ -4743,7 +4743,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 地方税法 art.317の6(1): Raises the obligation to file salary payment reports with the municipalities by 31 January.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
+					"condition": "// 地方税法 art.317の6(1): Raises the obligation to file salary payment reports with the municipalities by 31 January.\nreturn ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 地方税法 art.317の6(1): Raises the obligation to file salary payment reports with the municipalities by 31 January.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File Salary Payment Reports (給与支払報告書) with municipalities',\n due_on: add_working_days(add_days(end, ctx.lookup.date_offset_days), 1, ctx.reads.holiday, [0, 6]),\n occurrence_key: 'JP:SALARY_PAYMENT_REPORT:' + ctx.entry.entity_id + ':' + year\n}];",
@@ -5151,7 +5151,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 障害者の雇用の促進等に関する法律 art.43(7) with 施行規則 art.8: Raises the annual disability-employment report for a bound employer in the June run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '06' && Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold;",
+					"condition": "// 障害者の雇用の促進等に関する法律 art.43(7) with 施行規則 art.8: Raises the annual disability-employment report for a bound employer in the June run.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.period.substring(5, 7) === '06' && Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 障害者の雇用の促進等に関する法律 art.43(7) with 施行規則 art.8: Raises the annual disability-employment report for a bound employer in the June run.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'DISABILITY_EMPLOYMENT_REPORT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': File annual Disability Employment Status Report (障害者雇用状況報告)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -5206,7 +5206,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 高年齢者等の雇用の安定等に関する法律 art.52(1): Raises the annual older-worker employment report in the June run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '06';",
+					"condition": "// 高年齢者等の雇用の安定等に関する法律 art.52(1): Raises the annual older-worker employment report in the June run.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.period.substring(5, 7) === '06';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 高年齢者等の雇用の安定等に関する法律 art.52(1): Raises the annual older-worker employment report in the June run.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'ELDERLY_EMPLOYMENT_REPORT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': File annual Older Workers Employment Report (高年齢者雇用状況等報告)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -5260,7 +5260,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 障害者の雇用の促進等に関する法律 arts.53, 56(1) with 施行規則 art.18: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '05' && Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold;",
+					"condition": "// 障害者の雇用の促進等に関する法律 arts.53, 56(1) with 施行規則 art.18: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.period.substring(5, 7) === '05' && Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 障害者の雇用の促進等に関する法律 arts.53, 56(1) with 施行規則 art.18: obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'DISABILITY_LEVY_DECLARATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': File Disability Employment Levy Declaration (障害者雇用納付金申告)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -5847,7 +5847,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 女性の職業生活における活躍の推進に関する法律 art.20 (as amended, from 1 April 2026: Raises the annual women's-advancement information publication for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === (ctx.lookup.business_year_end_month % 12) + 1;",
+					"condition": "// 女性の職業生活における活躍の推進に関する法律 art.20 (as amended, from 1 April 2026: Raises the annual women's-advancement information publication for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === (ctx.lookup.business_year_end_month % 12) + 1;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 女性の職業生活における活躍の推進に関する法律 art.20 (as amended, from 1 April 2026: Raises the annual women's-advancement information publication for a large employer.\nconst due = add_working_days(add_days(month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_months)), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WOMEN_ADVANCEMENT_PUBLICATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Publish annual Women\\'s Advancement metrics (女性の活躍に関する情報公表)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -5949,7 +5949,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 労働基準法 art.36(1) with 施行規則 art.16–17: Raises the 36-agreement renewal and filing obligation in the run before the agreement expires.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst until = get(ctx.subject.employer, 'statutory_parameters.overtime_agreement_to', '');\nif (until === '') return false;\nconst next = add_months(ctx.entry.salary_coverage.from, 1);\nif (!(until >= month_start(next))) return false;\nreturn until <= month_end(next);",
+					"condition": "// 労働基準法 art.36(1) with 施行規則 art.16–17: Raises the 36-agreement renewal and filing obligation in the run before the agreement expires.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst until = get(ctx.subject.employer, 'statutory_parameters.overtime_agreement_to', '');\nif (until === '') return false;\nconst next = add_months(ctx.entry.salary_coverage.from, 1);\nif (!(until >= month_start(next))) return false;\nreturn until <= month_end(next);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働基準法 art.36(1) with 施行規則 art.16–17: Raises the 36-agreement renewal and filing obligation in the run before the agreement expires.\nconst due = add_working_days(add_days(get(ctx.subject.employer, 'statutory_parameters.overtime_agreement_to', ctx.entry.salary_coverage.to), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'OVERTIME_AGREEMENT_RENEWAL', ctx.entry.entity_id, get(ctx.subject.employer, 'statutory_parameters.overtime_agreement_to', '')]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Renew and file Article 36 Overtime Agreement (36協定の締結・届出)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -6001,7 +6001,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 労働保険の保険料の徴収等に関する法律 art.18 with 施行規則 arts.27–28: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.labour_insurance_instalments', false) === true && ctx.entry.period.substring(5, 7) === '10';",
+					"condition": "// 労働保険の保険料の徴収等に関する法律 art.18 with 施行規則 arts.27–28: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.labour_insurance_instalments', false) === true && ctx.entry.period.substring(5, 7) === '10';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働保険の保険料の徴収等に関する法律 art.18 with 施行規則 arts.27–28: obligation/deadline emission.\nconst due = (get(ctx.subject.employer, 'statutory_parameters.labour_insurance_association', false) === true ? add_working_days(add_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]) : add_working_days(add_days(month_end(ctx.entry.salary_coverage.from), -1), 1, ctx.reads.holiday, [0, 6]));\nconst key = occurrence_key(['JP', 'LABOUR_INSURANCE_INSTALMENT_2', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Pay Labour Insurance Instalment 2 (労働保険料 延納 第2期)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -6055,7 +6055,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 労働保険の保険料の徴収等に関する法律 art.18 with 施行規則 arts.27–28: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.labour_insurance_instalments', false) === true && ctx.entry.period.substring(5, 7) === '01';",
+					"condition": "// 労働保険の保険料の徴収等に関する法律 art.18 with 施行規則 arts.27–28: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.labour_insurance_instalments', false) === true && ctx.entry.period.substring(5, 7) === '01';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働保険の保険料の徴収等に関する法律 art.18 with 施行規則 arts.27–28: obligation/deadline emission.\nconst due = (get(ctx.subject.employer, 'statutory_parameters.labour_insurance_association', false) === true ? add_working_days(add_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]) : add_working_days(add_days(month_end(ctx.entry.salary_coverage.from), -1), 1, ctx.reads.holiday, [0, 6]));\nconst key = occurrence_key(['JP', 'LABOUR_INSURANCE_INSTALMENT_3', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Pay Labour Insurance Instalment 3 (労働保険料 延納 第3期)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -6582,7 +6582,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 所得税法 art.228の4 and 地方税法 art.317の6(5): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn ctx.entry.period.substring(5, 7) === '01' && Number(get(ctx.subject.employer, 'statutory_parameters.statutory_return_count_two_years_prior', 0)) >= ctx.lookup.return_count_threshold;",
+					"condition": "// 所得税法 art.228の4 and 地方税法 art.317の6(5): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.period.substring(5, 7) === '01' && Number(get(ctx.subject.employer, 'statutory_parameters.statutory_return_count_two_years_prior', 0)) >= ctx.lookup.return_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得税法 art.228の4 and 地方税法 art.317の6(5): obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(month_start(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'STATUTORY_RETURNS_E_FILING', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': File statutory tax returns electronically via e-Tax / eLTAX',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -6686,7 +6686,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 労働基準法 arts.89–90: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold && get(ctx.subject.employer, 'statutory_parameters.work_rules_filed_on', '') === '';",
+					"condition": "// 労働基準法 arts.89–90: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold && get(ctx.subject.employer, 'statutory_parameters.work_rules_filed_on', '') === '';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働基準法 arts.89–90: obligation/deadline emission.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WORK_RULES_FILING', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': File Work Rules (就業規則) with Labour Standards Inspection Office',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7064,7 +7064,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 育児・介護休業法 art.22の2 with 施行規則 arts.71の3–71の4: Raises the annual publication of men's childcare-leave uptake for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === (ctx.lookup.business_year_end_month % 12) + 1;",
+					"condition": "// 育児・介護休業法 art.22の2 with 施行規則 arts.71の3–71の4: Raises the annual publication of men's childcare-leave uptake for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === (ctx.lookup.business_year_end_month % 12) + 1;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 育児・介護休業法 art.22の2 with 施行規則 arts.71の3–71の4: Raises the annual publication of men's childcare-leave uptake for a large employer.\nconst due = add_working_days(add_days(month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_months)), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'MALE_CHILDCARE_LEAVE_PUBLICATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Publish annual Men\\'s Childcare Leave uptake rate (男性育休取得状況の公表)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7120,7 +7120,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 次世代育成支援対策推進法 arts.12, 12の2 (as amended 2024): Raises the next-generation action-plan filing reminder for an employer over the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst profile = ctx.subject.employer;\nif (!(Number(get(profile, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold)) return false;\nconst until = get(profile, 'statutory_parameters.next_generation_plan_until', '');\nreturn until === '' || until < ctx.entry.salary_coverage.from;",
+					"condition": "// 次世代育成支援対策推進法 arts.12, 12の2 (as amended 2024): Raises the next-generation action-plan filing reminder for an employer over the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst profile = ctx.subject.employer;\nif (!(Number(get(profile, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold)) return false;\nconst until = get(profile, 'statutory_parameters.next_generation_plan_until', '');\nreturn until === '' || until < ctx.entry.salary_coverage.from;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 次世代育成支援対策推進法 arts.12, 12の2 (as amended 2024): Raises the next-generation action-plan filing reminder for an employer over the threshold.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'NEXT_GENERATION_ACTION_PLAN', ctx.entry.entity_id, get(ctx.subject.employer, 'statutory_parameters.next_generation_plan_until', '')]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Renew and file Next-Generation Action Plan (次世代法 一般事業主行動計画)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7174,7 +7174,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 女性の職業生活における活躍の推進に関する法律 art.8: Raises the women's-advancement action-plan filing reminder for an employer over the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst profile = ctx.subject.employer;\nif (!(Number(get(profile, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold)) return false;\nconst until = get(profile, 'statutory_parameters.women_action_plan_until', '');\nreturn until === '' || until < ctx.entry.salary_coverage.from;",
+					"condition": "// 女性の職業生活における活躍の推進に関する法律 art.8: Raises the women's-advancement action-plan filing reminder for an employer over the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst profile = ctx.subject.employer;\nif (!(Number(get(profile, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold)) return false;\nconst until = get(profile, 'statutory_parameters.women_action_plan_until', '');\nreturn until === '' || until < ctx.entry.salary_coverage.from;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 女性の職業生活における活躍の推進に関する法律 art.8: Raises the women's-advancement action-plan filing reminder for an employer over the threshold.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WOMEN_ACTION_PLAN', ctx.entry.entity_id, get(ctx.subject.employer, 'statutory_parameters.women_action_plan_until', '')]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Renew and file Women\\'s Advancement Action Plan (女性活躍推進法 行動計画)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7228,7 +7228,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 労働施策の総合的な推進並びに労働者の雇用の安定及び職業生活の充実等に関する法律 art.27の2 with 施行規則 art.9の2: Raises the annual mid-career hiring-ratio publication for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === (ctx.lookup.business_year_end_month % 12) + 1;",
+					"condition": "// 労働施策の総合的な推進並びに労働者の雇用の安定及び職業生活の充実等に関する法律 art.27の2 with 施行規則 art.9の2: Raises the annual mid-career hiring-ratio publication for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === (ctx.lookup.business_year_end_month % 12) + 1;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働施策の総合的な推進並びに労働者の雇用の安定及び職業生活の充実等に関する法律 art.27の2 with 施行規則 art.9の2: Raises the annual mid-career hiring-ratio publication for a large employer.\nconst due = add_working_days(add_days(month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_months)), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'MID_CAREER_HIRING_PUBLICATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Publish annual Mid-Career Hiring Ratio (中途採用比率の公表)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7495,7 +7495,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 労働安全衛生規則 art.52: Raises the annual health-check result report for an employer at or above the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === Number(get(ctx.subject.employer, 'statutory_parameters.health_check_month', 0));",
+					"condition": "// 労働安全衛生規則 art.52: Raises the annual health-check result report for an employer at or above the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === Number(get(ctx.subject.employer, 'statutory_parameters.health_check_month', 0));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働安全衛生規則 art.52: Raises the annual health-check result report for an employer at or above the threshold.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'HEALTH_CHECK_REPORT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Submit Periodic Health Check Result Report (定期健康診断結果報告書)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7549,7 +7549,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 労働安全衛生法 art.66の10 with 労働安全衛生規則 arts.52の9, 52の21: Raises the annual stress-check and report obligation for an employer at or above the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === Number(get(ctx.subject.employer, 'statutory_parameters.health_check_month', 0));",
+					"condition": "// 労働安全衛生法 art.66の10 with 労働安全衛生規則 arts.52の9, 52の21: Raises the annual stress-check and report obligation for an employer at or above the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === Number(get(ctx.subject.employer, 'statutory_parameters.health_check_month', 0));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働安全衛生法 art.66の10 with 労働安全衛生規則 arts.52の9, 52の21: Raises the annual stress-check and report obligation for an employer at or above the threshold.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'STRESS_CHECK', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Conduct annual Stress Check and file report if ≥50 workers (ストレスチェック)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7584,7 +7584,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 所得税法 art.194(1) s.195: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (ctx.reads.obligation.length > 0) return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// 所得税法 art.194(1) s.195: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nif (ctx.reads.obligation.length > 0) return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得税法 art.194(1) s.195: obligation/deadline emission.\nconst due = ctx.entry.salary_coverage.to;\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Collect next year’s Dependant Declarations (扶養控除等申告書) from employees',\n\tdue_on: due,\n\toccurrence_key: occurrence_key(['JP', 'DEPENDANT_DECLARATION_COLLECTION', ctx.entry.entity_id, ctx.entry.period])\n}];",
@@ -8026,7 +8026,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 所得税法 arts.190, 195の2 (基礎控除申告書, 配偶者控除等申告書, 所得金額調整控除申告書: Raises the obligation to collect the year-end tax declarations with the December run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nif (ctx.reads.obligation.length > 0) return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
+					"condition": "// 所得税法 arts.190, 195の2 (基礎控除申告書, 配偶者控除等申告書, 所得金額調整控除申告書: Raises the obligation to collect the year-end tax declarations with the December run.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nif (ctx.reads.obligation.length > 0) return false;\nreturn ctx.entry.period.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得税法 arts.190, 195の2 (基礎控除申告書, 配偶者控除等申告書, 所得金額調整控除申告書: Raises the obligation to collect the year-end tax declarations with the December run.\nconst due = ctx.entry.pay_date;\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Collect Year-End Tax Adjustment declarations (年末調整申告書) from employees',\n\tdue_on: due,\n\toccurrence_key: occurrence_key(['JP', 'YEAR_END_DECLARATIONS_COLLECTION', ctx.entry.entity_id, ctx.entry.period])\n}];",
@@ -9130,7 +9130,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst terms = ctx.subject.employment.terms;\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nif (hours < ctx.lookup.minimum_weekly_hours) return false;\nif (hours >= ctx.lookup.standard_coverage_weekly_hours) return false;\nconst covered = ['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(get(terms, 'statutory_work_category', 'NONE'));\nconst student = get(ctx.subject.employment.statutory_parameters, 'daytime_student', false) === true;\nconst wage = ctx.lookup.minimum_monthly_wage == null || Number(get(ctx.entry, 'basic_earnings', 0)) >= ctx.lookup.minimum_monthly_wage;\n// The pension office's notice or an approved voluntary application makes the employer a covered one, not its raw headcount.\nconst filed = ctx.reads.workplace_case_catalog_entry.some((c) => ctx.lookup.employer_case_kinds.includes(c.kind) && get(c, 'closed_on', null) == null);\nconst establishment = ctx.lookup.employer_headcount_threshold == null || filed;\nreturn covered !== (!student && wage && establishment);",
+					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst terms = ctx.subject.employment.terms;\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nif (hours < ctx.lookup.minimum_weekly_hours) return false;\nif (hours >= ctx.lookup.standard_coverage_weekly_hours) return false;\nconst covered = ['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(get(terms, 'statutory_work_category', 'NONE'));\nconst student = get(ctx.subject.employment.statutory_parameters, 'daytime_student', false) === true;\nconst wage = ctx.lookup.minimum_monthly_wage == null || Number(get(ctx.entry, 'basic_earnings', 0)) >= ctx.lookup.minimum_monthly_wage;\n// The pension office's notice or an approved voluntary application makes the employer a covered one, not its raw headcount.\nconst filed = ctx.reads.workplace_case_catalog_entry.some((c) => ctx.lookup.employer_case_kinds.includes(c.kind) && get(c, 'closed_on', null) == null);\nconst establishment = get(ctx.lookup, 'employer_headcount_threshold', null) == null || filed;\nreturn covered !== (!student && wage && establishment);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 健康保険法art.3(1)(ix), 厚生年金保険法art.12(v): Raises the short-time worker social-insurance coverage warning from the run's payslip.\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: ctx.lookup.message,\n\toccurrence_key: occurrence_key(['JP', 'SHORT_TIME_COVERAGE', ctx.entry.id])\n}];",
@@ -15121,7 +15121,7 @@
 					]
 				},
 				"SHORT_TIME_COVERAGE": {
-					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst terms = ctx.subject.employment.terms;\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nif (hours < ctx.lookup.minimum_weekly_hours) return false;\nif (hours >= ctx.lookup.standard_coverage_weekly_hours) return false;\nconst covered = ['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(get(terms, 'statutory_work_category', 'NONE'));\nconst student = get(ctx.subject.employment.statutory_parameters, 'daytime_student', false) === true;\n// 令和7年法律第74号: from 1 October 2026 the 88,000 test binds only a worker under a minimum-wage reduction permit (特定減額特例対象者).\nconst reduced = Number(get(ctx.subject.employment.statutory_parameters, 'minimum_wage_reduction_rate', 0)) > 0;\nconst wage = !reduced || Number(get(ctx.entry, 'basic_earnings', 0)) >= ctx.lookup.minimum_monthly_wage;\n// The pension office's notice or an approved voluntary application makes the employer a covered one, not its raw headcount.\nconst filed = ctx.reads.workplace_case_catalog_entry.some((c) => ctx.lookup.employer_case_kinds.includes(c.kind) && get(c, 'closed_on', null) == null);\nconst establishment = ctx.lookup.employer_headcount_threshold == null || filed;\nreturn covered !== (!student && wage && establishment);",
+					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst terms = ctx.subject.employment.terms;\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nif (hours < ctx.lookup.minimum_weekly_hours) return false;\nif (hours >= ctx.lookup.standard_coverage_weekly_hours) return false;\nconst covered = ['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(get(terms, 'statutory_work_category', 'NONE'));\nconst student = get(ctx.subject.employment.statutory_parameters, 'daytime_student', false) === true;\n// 令和7年法律第74号: from 1 October 2026 the 88,000 test binds only a worker under a minimum-wage reduction permit (特定減額特例対象者).\nconst reduced = Number(get(ctx.subject.employment.statutory_parameters, 'minimum_wage_reduction_rate', 0)) > 0;\nconst wage = !reduced || Number(get(ctx.entry, 'basic_earnings', 0)) >= ctx.lookup.minimum_monthly_wage;\n// The pension office's notice or an approved voluntary application makes the employer a covered one, not its raw headcount.\nconst filed = ctx.reads.workplace_case_catalog_entry.some((c) => ctx.lookup.employer_case_kinds.includes(c.kind) && get(c, 'closed_on', null) == null);\nconst establishment = get(ctx.lookup, 'employer_headcount_threshold', null) == null || filed;\nreturn covered !== (!student && wage && establishment);",
 					"references": [
 						{
 							"title": "健康保険法art.3(1)(ix), 厚生年金保険法art.12(v)",

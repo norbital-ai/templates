@@ -1,0 +1,35 @@
+name: Proofs
+
+# The proofs beside the docs (`<template>/docs/*.lean`) check with Lean alone, at the version `lean-toolchain` pins. A
+# proof reads no source, so only a change to one, or to the version, runs this.
+on:
+  pull_request:
+    paths: &proofs
+      - '**/*.lean'
+      - lean-toolchain
+      - .github/workflows/proofs.yml
+  push:
+    branches:
+      - main
+    paths: *proofs
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  proofs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Lean
+        run: |
+          curl -sSfL https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz | tar xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      # an unproven step (`sorry`) is a warning, so a warning fails
+      - name: Check every proof
+        run: git ls-files -z '*.lean' | xargs -0 -n1 lean -DwarningAsError=true

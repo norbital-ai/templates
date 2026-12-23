@@ -1,26 +1,12 @@
 import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { RUN_STINT } from '../../../lib/run_output.js';
-import { guardSeal } from '../entry/service/entries.js';
 import { jsonObject } from '../../../lib/foundation.js';
-import { tap, validateRegistered } from '../jurisdiction/service/registrations.js';
+import {
+	applyRegisteredEffects,
+	validateRegistered
+} from '../jurisdiction/service/registrations.js';
 import { rosterFindings } from './service/roster_warnings.js';
-import { amendmentsFor, refusing } from '../payroll_run/service/amendments.js';
-
-/** The day a roster entry prices, and the run that priced it: a paid period holding it is worked out again. */
-const touched = (
-	rows: readonly {
-		readonly employment_id: string;
-		readonly work_date: string;
-		readonly payroll_run_id?: string | null | undefined;
-	}[]
-) =>
-	rows.map((row) => ({
-		employment: row.employment_id,
-		from: row.work_date,
-		run: row.payroll_run_id ?? null,
-		attendance: true
-	}));
+import { refusing } from '../payroll_run/service/refusals.js';
 
 /** A day's findings: the registered rules it sits outside, then the caps it crosses. */
 const found = (
@@ -38,14 +24,6 @@ export default model('roster_entry', {
 		"(has(record.employment_id.employee_number) ? record.employment_id.employee_number + ' · ' : '') + string(record.work_date)",
 	fields: {
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'roster_entry' },
-		payroll_run_id: {
-			kind: 'ref',
-			to: 'payroll_run',
-			// the run that priced the day links it through this layer
-			inverse: 'roster_entry',
-			optional: true,
-			on_delete: 'set_null'
-		},
 		work_date: { kind: 'date' },
 		shift_definition_id: {
 			kind: 'ref',
@@ -103,13 +81,10 @@ export default model('roster_entry', {
 	},
 	constraints: { one_day: { unique: ['employment_id', 'work_date'], import_key: true } },
 	outputs: {
-		// the payroll run's named read: this model through the stint a run finds it by
-		run: { fields: 'all', employment_id: RUN_STINT },
 		default: {
 			fields: 'all',
 			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
-			shift_definition_id: { fields: 'all' },
-			payroll_run_id: { fields: 'all' }
+			shift_definition_id: { fields: 'all' }
 		},
 		kiosk: {
 			fields: [
@@ -150,7 +125,7 @@ export default model('roster_entry', {
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
 			// independent reads: they cross together
-			const [warned, findings, on_approved] = yield* Effect.all(
+			const [warned, findings] = yield* Effect.all(
 				[
 					validateRegistered(
 						ctx.query,
@@ -161,28 +136,18 @@ export default model('roster_entry', {
 					rosterFindings(
 						ctx.query,
 						rows.map((row) => jsonObject(row))
-					).pipe(refusing(ctx)),
-					amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx))
+					).pipe(refusing(ctx))
 				],
 				{ concurrency: 'unbounded' }
 			);
-			return {
-				sets: rows.map((row, index) => ({ ...row, findings: found(warned, findings, index) })),
-				on_approved
-			};
+			return rows.map((row, index) => ({ ...row, findings: found(warned, findings, index) }));
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'create',
-				'roster_entry',
-				changes.map(({ after }) => ({ after }))
-			);
+			yield* applyRegisteredEffects(ctx, 'create', 'roster_entry', changes);
 		}
 	},
 	update: {
 		fields: [
-			'payroll_run_id',
 			'work_date',
 			'shift_definition_id',
 			'planned_overtime_intervals',
@@ -191,9 +156,8 @@ export default model('roster_entry', {
 			'consent'
 		],
 		transform: function* (changes, ctx) {
-			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			// independent reads: they cross together
-			const [warned, findings, on_approved] = yield* Effect.all(
+			const [warned, findings] = yield* Effect.all(
 				[
 					validateRegistered(
 						ctx.query,
@@ -204,56 +168,30 @@ export default model('roster_entry', {
 					rosterFindings(
 						ctx.query,
 						changes.map((change) => jsonObject(change.after))
-					).pipe(refusing(ctx)),
-					// a day that moves touches the period it left and the period it joined
-					amendmentsFor(ctx.query, [
-						...touched(changes.map((change) => change.before)),
-						...touched(changes.map((change) => change.after))
-					]).pipe(refusing(ctx))
+					).pipe(refusing(ctx))
 				],
 				{ concurrency: 'unbounded' }
 			);
-			return {
-				sets: changes.map((change, index) => ({
-					...change.set,
-					// a day that moves leaves the run that priced it: the period it joins prices it, and seals it
-					...(change.before.payroll_run_id != null && change.changed('work_date')
-						? { payroll_run_id: null }
-						: {}),
-					findings: found(warned, findings, index)
-				})),
-				on_approved
-			};
+			return changes.map((change, index) => ({
+				...change.set,
+				findings: found(warned, findings, index)
+			}));
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(ctx, 'update', 'roster_entry', changes);
+			yield* applyRegisteredEffects(ctx, 'update', 'roster_entry', changes);
 		}
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			const rows = changes.map(({ before }) => before);
-			// a deleted day is not a day off: the shift pattern takes over, and a paid period is worked out again
-			const [, on_approved] = yield* Effect.all(
-				[
-					validateRegistered(
-						ctx.query,
-						'roster_entry',
-						'delete',
-						rows.map((row) => jsonObject(row))
-					).pipe(refusing(ctx)),
-					amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx))
-				],
-				{ concurrency: 'unbounded' }
-			);
-			return { on_approved };
+			yield* validateRegistered(
+				ctx.query,
+				'roster_entry',
+				'delete',
+				changes.map(({ before }) => jsonObject(before))
+			).pipe(refusing(ctx));
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'delete',
-				'roster_entry',
-				changes.map(({ before }) => ({ before }))
-			);
+			yield* applyRegisteredEffects(ctx, 'delete', 'roster_entry', changes);
 		}
 	}
 });

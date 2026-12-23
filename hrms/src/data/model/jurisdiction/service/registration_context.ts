@@ -2,7 +2,7 @@ import { DateTime, Effect } from 'effect';
 import { evaluate } from './expressions.js';
 import { Refusal, isJsonObject, type Json } from '../../../../lib/foundation.js';
 import { JsonObject } from '../../../../lib/contracts.js';
-import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
+import { idsOf, queryRows, refId, type Reader } from '../../../../lib/reads.js';
 import { ruleRead } from './rule_reads.js';
 import { LAW_ROWS, lawsWith, type Law, type LawFamily } from './law.js';
 import { employerOn } from '../../entity/service/company.js';
@@ -18,12 +18,14 @@ import {
 } from '../../employee_profile/service/person.js';
 
 export type Operation = 'create' | 'update' | 'delete' | 'exit';
+/** The law family an entry's `catalog_code` names. */
 export const CATALOG_OF: Readonly<Record<string, LawFamily>> = {
 	leave_catalog_entry: 'leave_catalog',
 	claim_catalog_entry: 'claim_catalog',
 	adhoc_catalog_entry: 'adhoc_catalog',
 	loan_catalog_entry: 'loan_catalog',
-	workplace_case_catalog_entry: 'workplace_case_catalog'
+	workplace_case_catalog_entry: 'workplace_case_catalog',
+	work_event: 'work_event_catalog'
 };
 
 export const truth = (value: unknown): boolean => value === true;
@@ -51,13 +53,6 @@ export const rangeObject = (value: unknown): JsonObject | undefined => {
 				: null
 	};
 };
-
-export const refId = (value: unknown): string | undefined =>
-	typeof value === 'string'
-		? value
-		: isJsonObject(value) && typeof value.id === 'string'
-			? value.id
-			: undefined;
 
 /** A ranged record's first day, from a written row or its stored half-open range. */
 export const startOf = (row: JsonObject): unknown => rangeObject(row.effective_range)?.from;
@@ -109,22 +104,15 @@ export const expression = (source: string, data: Record<string, unknown>): unkno
 				: null;
 		const count = Number(second);
 		if (date === null) return null;
-		switch (name) {
-			case 'month_start':
-				return DateTime.formatIsoDate(DateTime.startOf(date, 'month'));
-			case 'month_end':
-				return DateTime.formatIsoDate(DateTime.endOf(date, 'month'));
-			case 'add_days':
-				return Number.isFinite(count)
-					? DateTime.formatIsoDate(DateTime.add(date, { days: count }))
-					: null;
-			case 'add_months':
-				return Number.isFinite(count)
-					? DateTime.formatIsoDate(DateTime.add(date, { months: count }))
-					: null;
-		}
+		if (name === 'month_start') return DateTime.formatIsoDate(DateTime.startOf(date, 'month'));
+		if (name === 'month_end') return DateTime.formatIsoDate(DateTime.endOf(date, 'month'));
+		return Number.isFinite(count)
+			? DateTime.formatIsoDate(
+					DateTime.add(date, name === 'add_days' ? { days: count } : { months: count })
+				)
+			: null;
 	}
-	return evaluate(`return ${text};`, 'CALCULATION', data, 'reads');
+	return evaluate(`return ${text};`, data, 'reads');
 };
 
 export const resolveRead = (value: unknown, data: Record<string, unknown>): unknown => {
@@ -144,9 +132,23 @@ export const resolveRead = (value: unknown, data: Record<string, unknown>): unkn
 	return value;
 };
 
-/** What a subject reads of its company. */
-const SUBJECT_ENTITY = ['id', 'settings_code', 'time_zone'] as const;
-const SUBJECT_PAY_GROUP = ['entity_id', 'name', 'payment_schedule'] as const;
+/** What a subject reads of its company: its plain fields, its dated changes and its pay groups. */
+const companyLayers = (companies: readonly string[]) => {
+	const ids = { in: idsOf('entity', companies) };
+	return {
+		entity: {
+			where: { id: ids },
+			fields: ['id', 'settings_code', 'time_zone'] as const,
+			limit: 50
+		},
+		entity_change: { where: { entity_id: ids }, limit: 10000 },
+		pay_group: {
+			where: { entity_id: ids },
+			fields: ['entity_id', 'name', 'payment_schedule'] as const,
+			limit: 1000
+		}
+	};
+};
 /** A company as read: its plain fields, its dated changes and its pay groups. A subject folds them on its own day. */
 type Company = {
 	readonly entity: JsonObject;
@@ -154,6 +156,8 @@ type Company = {
 	readonly groups: readonly JsonObject[];
 };
 type Layer = { readonly [key: string]: Json };
+/** What a read answered: each root's rows. */
+type Answer = Record<string, readonly JsonObject[]>;
 const whereOf = (layer: Layer): Layer => (isJsonObject(layer.where) ? layer.where : {});
 /** A stint as read: what says how it stands on a day, and when its person's service and unbroken employment began. */
 type Held = { readonly parts: Parts; readonly starts: Starts };
@@ -163,6 +167,8 @@ export type SubjectCache = {
 	employees: Map<string, JsonObject>;
 };
 const SUBJECT_EMPLOYEE = ['id', 'name', 'email', 'phone', 'user_id'] as const;
+/** What a stint's person is read for: how the stint stands, and who they are. */
+const STINT_PERSON = [...new Set([...PROFILE_FIELDS, ...SUBJECT_EMPLOYEE])];
 const idsIn = (values: readonly (string | undefined)[]): readonly string[] => [
 	...new Set(values.flatMap((value) => (value === undefined ? [] : [value])))
 ];
@@ -176,14 +182,15 @@ type StintKeys = {
 	readonly entity_id: readonly string[];
 };
 const NO_STINTS: StintKeys = { id: [], employee_id: [], entity_id: [] };
+const namedStints = (keys: StintKeys) => ({
+	or: [
+		{ id: { in: idsOf('employment', keys.id) } },
+		{ employee_id: { in: idsOf('employee_profile', keys.employee_id) } },
+		{ entity_id: { in: idsOf('entity', keys.entity_id) } }
+	]
+});
 const stintLayers = (keys: StintKeys) => {
-	const named = {
-		or: [
-			{ id: { in: idsOf('employment', keys.id) } },
-			{ employee_id: { in: idsOf('employee_profile', keys.employee_id) } },
-			{ entity_id: { in: idsOf('entity', keys.entity_id) } }
-		]
-	};
+	const named = namedStints(keys);
 	return {
 		employment: {
 			where: { employee_id: { is: { employment: { some: named } } } },
@@ -197,7 +204,7 @@ const stintLayers = (keys: StintKeys) => {
 	};
 };
 /** The stints an answer to `stintLayers` holds, by id. */
-const stintsIn = (found: Record<string, readonly JsonObject[]>): ReadonlyMap<string, Held> => {
+const stintsIn = (found: Answer): ReadonlyMap<string, Held> => {
 	const { chain, lineage } = chainOf(found.employment ?? []);
 	const stints = chain.map((row): JsonObject => ({
 		...row,
@@ -219,10 +226,9 @@ const stintOn = ({ parts, starts }: Held, day: string): JsonObject => ({
 	...starts
 });
 /**
- * The subjects of a batch, as one request's layers: its stints with all that says how each stands on a day, the changes
- * and pay groups of the employers its rows and `companies` name (`entities`, whose own rows the caller reads) and the
- * people of the stints and of the rows. `primeFrom` fills the cache from the answer, and `subjectsOf` then answers every
- * row from it.
+ * The subjects of a batch, as one request's layers: its stints with all that says how each stands on a day, the
+ * employers its rows and `companies` name (`entities`) and the people of the stints and of the rows. `primeFrom` fills
+ * the cache from the answer, and `subjectsOf` then answers every row from it.
  */
 const subjectLayers = (
 	rows: readonly JsonObject[],
@@ -243,12 +249,7 @@ const subjectLayers = (
 	);
 	const layers = {
 		...stintLayers({ ...NO_STINTS, id: stints }),
-		entity_change: { where: { entity_id: { in: idsOf('entity', entities) } }, limit: 10000 },
-		pay_group: {
-			where: { entity_id: { in: idsOf('entity', entities) } },
-			fields: [...SUBJECT_PAY_GROUP],
-			limit: 1000
-		},
+		...companyLayers(entities),
 		// the people the rows and the stints already held name, and those of the stints this read names
 		employee_profile: {
 			where: {
@@ -257,7 +258,7 @@ const subjectLayers = (
 					{ employment: { some: { id: { in: idsOf('employment', stints) } } } }
 				]
 			},
-			fields: [...new Set([...PROFILE_FIELDS, ...SUBJECT_EMPLOYEE])],
+			fields: STINT_PERSON,
 			limit: 10000
 		}
 	};
@@ -272,7 +273,7 @@ const withSchedule = (employer: JsonObject, groups: readonly JsonObject[]): Json
 };
 /** The companies an answer holds, out of those asked for whole: each with its changes and pay groups. */
 const companiesIn = (
-	found: Record<string, readonly JsonObject[]>,
+	found: Answer,
 	entities: readonly string[]
 ): readonly (readonly [string, Company])[] => {
 	const changes = Map.groupBy(found.entity_change ?? [], (row) => String(refId(row.entity_id)));
@@ -284,11 +285,7 @@ const companiesIn = (
 			: [];
 	});
 };
-const primeFrom = (
-	found: Record<string, readonly JsonObject[]>,
-	entities: readonly string[],
-	cache: SubjectCache
-) => {
+const primeFrom = (found: Answer, entities: readonly string[], cache: SubjectCache) => {
 	for (const [id, stint] of stintsIn(found)) cache.stints.set(id, stint);
 	for (const [id, company] of companiesIn(found, entities)) cache.employers.set(id, company);
 	for (const row of found.employee_profile ?? [])
@@ -334,17 +331,7 @@ export const subjectsOf = Effect.fnUntraced(function* (
 	if (employers.length > 0 || employees.length > 0)
 		primeFrom(
 			yield* queryRows(read, {
-				entity: {
-					where: { id: { in: idsOf('entity', employers) } },
-					fields: [...SUBJECT_ENTITY],
-					limit: 50
-				},
-				entity_change: { where: { entity_id: { in: idsOf('entity', employers) } }, limit: 10000 },
-				pay_group: {
-					where: { entity_id: { in: idsOf('entity', employers) } },
-					fields: [...SUBJECT_PAY_GROUP],
-					limit: 1000
-				},
+				...companyLayers(employers),
 				employee_profile: {
 					where: { id: { in: idsOf('employee_profile', employees) } },
 					fields: [...SUBJECT_EMPLOYEE],
@@ -372,6 +359,20 @@ export const subjectsOf = Effect.fnUntraced(function* (
 	});
 });
 
+/** Rows cut to what a declared layer asks for: its `fields`, `kept` beside them, and its `limit`. */
+const cutTo = (
+	rows: readonly JsonObject[],
+	layer: Layer,
+	kept: readonly string[] = ['id']
+): readonly JsonObject[] => {
+	const fields = Array.isArray(layer.fields) ? [...kept, ...layer.fields] : undefined;
+	const held = typeof layer.limit === 'number' ? rows.slice(0, layer.limit) : rows;
+	return fields === undefined
+		? held
+		: held.map((row) =>
+				Object.fromEntries(Object.entries(row).filter(([field]) => fields.includes(field)))
+			);
+};
 /** How a declared read names stints: one of these, by `eq`. */
 const STINT_KEYS = ['id', 'employee_id', 'entity_id'] as const;
 /** The one field and value a declared read of `employment` filters on; no field reads every stint. */
@@ -410,16 +411,14 @@ export const batchRead = Effect.fnUntraced(function* (
 	cache: Map<string, readonly JsonObject[]>,
 	on: (rule: number, row: number) => string
 ) {
-	const answers = requests.map((rows) =>
-		rows.map((): Record<string, readonly JsonObject[]> => ({}))
-	);
+	const answers = requests.map((rows) => rows.map((): Answer => ({})));
 	const stints: {
-		readonly own: Record<string, readonly JsonObject[]>;
+		readonly own: Answer;
 		readonly layer: Layer;
 		readonly day: string;
 	}[] = [];
 	const wanted: {
-		readonly own: Record<string, readonly JsonObject[]>;
+		readonly own: Answer;
 		readonly name: string;
 		readonly layer: Layer;
 		readonly key: string;
@@ -441,8 +440,9 @@ export const batchRead = Effect.fnUntraced(function* (
 		).values()
 	];
 	const filters = yield* Effect.forEach(stints, ({ layer }) => stintFilter(layer));
-	const keys = (key: (typeof STINT_KEYS)[number]) =>
+	const by = (key: (typeof STINT_KEYS)[number]) =>
 		idsIn(filters.map((filter) => (filter.key === key ? filter.value : undefined)));
+	const keys = { id: by('id'), employee_id: by('employee_id'), entity_id: by('entity_id') };
 	const [found, held] = yield* Effect.all(
 		[
 			fresh.length === 0
@@ -454,24 +454,10 @@ export const batchRead = Effect.fnUntraced(function* (
 			stints.length === 0
 				? Effect.succeed(stintsIn({}))
 				: queryRows(read, {
-						...stintLayers({
-							id: keys('id'),
-							employee_id: keys('employee_id'),
-							entity_id: keys('entity_id')
-						}),
+						...stintLayers(keys),
 						employee_profile: {
-							where: {
-								employment: {
-									some: {
-										or: [
-											{ id: { in: idsOf('employment', keys('id')) } },
-											{ employee_id: { in: idsOf('employee_profile', keys('employee_id')) } },
-											{ entity_id: { in: idsOf('entity', keys('entity_id')) } }
-										]
-									}
-								}
-							},
-							fields: [...new Set([...PROFILE_FIELDS, ...SUBJECT_EMPLOYEE])],
+							where: { employment: { some: namedStints(keys) } },
+							fields: STINT_PERSON,
 							limit: 10000
 						}
 					}).pipe(Effect.map(stintsIn))
@@ -479,31 +465,15 @@ export const batchRead = Effect.fnUntraced(function* (
 		{ concurrency: 'unbounded' }
 	);
 	for (const [index, need] of fresh.entries()) cache.set(need.key, found[index] ?? []);
-	for (const { own, name, layer, key } of wanted) {
-		const fields = Array.isArray(layer.fields) ? layer.fields : undefined;
-		const rows = (cache.get(key) ?? []).map((row) =>
-			fields === undefined
-				? row
-				: Object.fromEntries(
-						Object.entries(row).filter(([field]) => field === 'id' || fields.includes(field))
-					)
-		);
-		own[name] = typeof layer.limit === 'number' ? rows.slice(0, layer.limit) : rows;
-	}
+	for (const { own, name, layer, key } of wanted) own[name] = cutTo(cache.get(key) ?? [], layer);
 	for (const [nth, { own, layer, day }] of stints.entries()) {
 		const filter = filters[nth];
-		const fields = Array.isArray(layer.fields) ? layer.fields : undefined;
-		const rows = [...held.values()]
-			.filter((stint) => filter !== undefined && stint.parts.stint[filter.key] === filter.value)
-			.map((stint) => {
-				const row = stintOn(stint, day);
-				return fields === undefined
-					? row
-					: Object.fromEntries(
-							Object.entries(row).filter(([key]) => key === 'id' || fields.includes(key))
-						);
-			});
-		own.employment = typeof layer.limit === 'number' ? rows.slice(0, layer.limit) : rows;
+		own.employment = cutTo(
+			[...held.values()]
+				.filter((stint) => filter !== undefined && stint.parts.stint[filter.key] === filter.value)
+				.map((stint) => stintOn(stint, day)),
+			layer
+		);
 	}
 	return answers;
 });
@@ -515,12 +485,9 @@ export const batchRead = Effect.fnUntraced(function* (
 export const readLaw = (
 	law: Law,
 	request: JsonObject
-): Effect.Effect<
-	{ readonly stored: Record<string, Json>; readonly held: Record<string, readonly JsonObject[]> },
-	Refusal
-> => {
+): Effect.Effect<{ readonly stored: Record<string, Json>; readonly held: Answer }, Refusal> => {
 	const stored: Record<string, Json> = {};
-	const held: Record<string, readonly JsonObject[]> = {};
+	const held: Answer = {};
 	for (const [name, declared] of Object.entries(request)) {
 		const family = LAW_ROWS.find((rows) => rows === name);
 		if (family === undefined) {
@@ -533,15 +500,10 @@ export const readLaw = (
 		const codes = Array.isArray(test.in) ? test.in : 'eq' in test ? [test.eq ?? null] : undefined;
 		if (Object.keys(other).length > 0 || (code !== undefined && codes === undefined))
 			return Effect.fail(new Refusal({ message: `${name}: a law family is read by code.` }));
-		const fields = Array.isArray(layer.fields) ? layer.fields : undefined;
-		const rows = law.rows[family]
-			.filter((row) => codes === undefined || codes.includes(row.code ?? null))
-			.map((row) =>
-				fields === undefined
-					? row
-					: Object.fromEntries(Object.entries(row).filter(([key]) => fields.includes(key)))
-			);
-		held[name] = typeof layer.limit === 'number' ? rows.slice(0, layer.limit) : rows;
+		const rows = law.rows[family].filter(
+			(row) => codes === undefined || codes.includes(row.code ?? null)
+		);
+		held[name] = cutTo(rows, layer, []);
 	}
 	return Effect.succeed({ stored, held });
 };
@@ -702,16 +664,7 @@ export const lawsFor = Effect.fnUntraced(function* (
 			const code = codes.get(id);
 			return typeof code === 'string' ? [code] : [];
 		}),
-		(law) =>
-			queryRows(read, {
-				entity: {
-					where: { id: { in: idsOf('entity', subject.entities) } },
-					fields: [...SUBJECT_ENTITY],
-					limit: 50
-				},
-				...law,
-				...subject.layers
-			})
+		(law) => queryRows(read, { ...law, ...subject.layers })
 	);
 	primeFrom(got, subject.entities, cache);
 	for (const [index, own] of places.entries())

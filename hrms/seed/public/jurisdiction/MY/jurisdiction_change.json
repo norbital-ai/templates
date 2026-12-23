@@ -1801,7 +1801,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"EPF\",\"EPF_PR\",\"EPF_NON_CITIZEN\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"EPF\",\"EPF_PR\",\"EPF_NON_CITIZEN\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employees Provident Fund Act 1991 (Act 452) ss.43, 45, 47, 49: obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"EPF\",\"EPF_PR\",\"EPF_NON_CITIZEN\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst r = ctx.entry;\nconst key = 'MY:EPF_MONTHLY_CONTRIBUTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (r.salary_coverage.to.slice(0, 7)) + ': Submit and pay EPF contributions' + ' (RM ' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via KWSP i-Akaun',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -1853,7 +1853,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SOCSO\",\"EIS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SOCSO\",\"EIS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employees’ Social Security Act 1969 (Act 4) ss.6, 14A (AGC updated ss.6, 14A (AGC updated text as at 1 October 2024, latest amendment Act A1724): obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SOCSO\",\"EIS\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst r = ctx.entry;\nconst key = 'MY:SOCSO_EIS_MONTHLY_CONTRIBUTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (r.salary_coverage.to.slice(0, 7)) + ': Submit and pay SOCSO & EIS' + ' (RM ' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via PERKESO ASSIST',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -1905,7 +1905,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HRDF\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HRDF\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Pembangunan Sumber Manusia Berhad Act 2001 ss.13(1), 14: obligation/deadline emission.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"HRDF\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst r = ctx.entry;\nconst key = 'MY:HRD_LEVY_MONTHLY:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (r.salary_coverage.to.slice(0, 7)) + ': Pay HRD Corp levy' + ' (RM ' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via e-TRiS',\n\tdue_on: add_days(r.salary_coverage.to, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -1964,7 +1964,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PCB\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PCB\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax (Deduction from Remuneration) Rules 1994 r.10: remit PCB by 15th of month following pay_date.\nconst _remitTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"PCB\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nif (!(_remitTotal > 0)) return [];\nconst r = ctx.entry;\nconst key = 'MY:PCB_REMITTANCE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (r.salary_coverage.to.slice(0, 7)) + ': Submit and pay PCB withholding tax' + ' (RM ' + round(_remitTotal, 0.01, 'HALF_UP').toFixed(2) + ')' + ' via LHDN e-PCB / MyTax',\n\tdue_on: add_days(month_end(get(r, 'pay_date', r.salary_coverage.to)), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -1990,7 +1990,7 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"condition": "// Income Tax Act 1967 (Act 53) s.83(1A): trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
+					"condition": "// Income Tax Act 1967 (Act 53) s.83(1A): trigger condition.\nreturn ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1967 (Act 53) s.83(1A): obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': Issue annual Form EA statements to all employees',\n due_on: month_end(add_months(end, 2)),\n occurrence_key: 'MY:EA_FORM:' + ctx.entry.entity_id + ':' + year\n}];",
@@ -2088,7 +2088,7 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"condition": "// Income Tax Act 1967 (Act 53) s.83(1): trigger condition.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
+					"condition": "// Income Tax Act 1967 (Act 53) s.83(1): trigger condition.\nreturn ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1967 (Act 53) s.83(1): obligation/deadline emission.\nconst end = ctx.entry.salary_coverage.to;\nconst year = end.slice(0, 4);\nreturn [{\n entity_id: ctx.entry.entity_id,\n title: year + ': File annual Form E and CP8D with LHDN via MyTax',\n due_on: month_end(add_months(end, ctx.lookup.offset_months)),\n occurrence_key: 'MY:FORM_E_CP8D:' + ctx.entry.entity_id + ':' + year\n}];"
@@ -2119,7 +2119,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Employment Act 1955 s.60D(1A): Raises a task in December to publish the next year's public holidays.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '12';",
+					"condition": "// Employment Act 1955 s.60D(1A): Raises a task in December to publish the next year's public holidays.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst r = ctx.entry;\nreturn r.salary_coverage.from.substring(5, 7) === '12';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment Act 1955 s.60D(1A): Raises a task in December to publish the next year's public holidays.\nconst r = ctx.entry;\nconst key = 'MY:PUBLIC_HOLIDAY_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: (String(Number(r.salary_coverage.from.slice(0, 4)) + 1)) + ': Publish list of paid public holidays for next year',\n\tdue_on: r.salary_coverage.to,\n\toccurrence_key: key\n}];"
@@ -4253,7 +4253,7 @@
 									}
 								}
 							},
-							"fields": ["id", "leave_entry_id", "incurred_on", "part", "payroll_run_id"],
+							"fields": ["id", "leave_entry_id", "incurred_on", "part"],
 							"limit": 10000
 						}
 					},
@@ -4292,7 +4292,7 @@
 					"order": 902
 				},
 				"DEDUCTION_CEILING": {
-					"description": "Block marking a payroll run PAID when any active employee's non-statutory monthly deductions exceed the 50% statutory cap (EA 1955 s.24(8)–(9)), so HR can delete the unpaid run, adjust deduction or loan inputs for the month, and re-run.",
+					"description": "Block closing a payroll run when any active employee's non-statutory monthly deductions exceed the 50% statutory cap (EA 1955 s.24(8)–(9)), so HR corrects the deductions or loan inputs of the month first: the draft follows.",
 					"name": "Monthly deduction ceiling (EA s.24(8))",
 					"references": [
 						{
@@ -4338,8 +4338,8 @@
 							"limit": 10000
 						}
 					},
-					"condition": "return ctx.entry.state === 'PAID';",
-					"validate": "// EA 1955 s.24(8)-(9): what a payslip deducts outside deduction_cap.exempt_codes takes no more than deduction_cap.share of gross wages (its raised share in a month repaying an approved housing loan), on ongoing runs.\nconst cap = ctx.lookup.deduction_cap;\nif (cap == null) return true;\nconst slips = get(ctx, 'reads.payslip', []);\nconst stints = get(ctx, 'reads.employment', []);\nconst coverageTo = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst raised = get(cap, 'raised', null);\nconst breaches = slips\n\t.map((slip) => {\n\t\tconst gross = Number(get(slip, 'gross_earnings', 0));\n\t\tif (!(gross > 0)) return null;\n\t\tconst lines = get(slip, 'breakdown.lines', []);\n\t\tconst eligible = lines.filter(\n\t\t\t(l) =>\n\t\t\t\tl.party === 'EMPLOYEE' &&\n\t\t\t\tl.direction === 'DEDUCT' &&\n\t\t\t\tl.subtotal !== 'PAID_BASIC' &&\n\t\t\t\t!cap.exempt_codes.includes(l.code)\n\t\t);\n\t\tconst capped = sum(eligible.map((l) => Number(l.amount)));\n\t\tconst share = raised != null && eligible.some((l) => raised.codes.includes(l.code)) ? raised.share : cap.share;\n\t\tconst limit = round(share * gross, 0.01, 'HALF_UP');\n\t\tif (!(capped > limit + 0.005)) return null;\n\t\t// only a payslip over the cap needs its stint: a final-pay slip is exempt\n\t\tconst stint = stints.find((s) => s.id === slip.employment_id);\n\t\tconst exitTo = get(stint, 'effective_range.to', null);\n\t\tif (cap.final_pay !== 'capped' && exitTo != null && coverageTo !== '' && String(exitTo) <= coverageTo) return null;\n\t\tconst label = get(stint, 'employee_number', slip.employment_id);\n\t\tconst pct = String(round(share * 100, 1, 'HALF_UP'));\n\t\treturn String(label) + ' (deductions ' + String(round(capped, 0.01, 'HALF_UP')) + ' > ' + pct + '% cap ' + String(limit) + ')';\n\t})\n\t.filter((item) => item != null);\nif (breaches.length === 0) return true;\nreturn 'EA 1955 s.24(8) monthly deduction cap exceeded for ' + breaches.join(', ') + '. Delete this unpaid run, adjust the loan repayment or deduction entries for this period, and re-run payroll.';"
+					"condition": "return ctx.entry.state === 'CLOSED';",
+					"validate": "// EA 1955 s.24(8)-(9): what a payslip deducts outside deduction_cap.exempt_codes takes no more than deduction_cap.share of gross wages (its raised share in a month repaying an approved housing loan), on ongoing runs.\nconst cap = ctx.lookup.deduction_cap;\nif (cap == null) return true;\nconst slips = get(ctx, 'reads.payslip', []);\nconst stints = get(ctx, 'reads.employment', []);\nconst coverageTo = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst raised = get(cap, 'raised', null);\nconst breaches = slips\n\t.map((slip) => {\n\t\tconst gross = Number(get(slip, 'gross_earnings', 0));\n\t\tif (!(gross > 0)) return null;\n\t\tconst lines = get(slip, 'breakdown.lines', []);\n\t\tconst eligible = lines.filter(\n\t\t\t(l) =>\n\t\t\t\tl.party === 'EMPLOYEE' &&\n\t\t\t\tl.direction === 'DEDUCT' &&\n\t\t\t\tl.subtotal !== 'PAID_BASIC' &&\n\t\t\t\t!cap.exempt_codes.includes(l.code)\n\t\t);\n\t\tconst capped = sum(eligible.map((l) => Number(l.amount)));\n\t\tconst share = raised != null && eligible.some((l) => raised.codes.includes(l.code)) ? raised.share : cap.share;\n\t\tconst limit = round(share * gross, 0.01, 'HALF_UP');\n\t\tif (!(capped > limit + 0.005)) return null;\n\t\t// only a payslip over the cap needs its stint: a final-pay slip is exempt\n\t\tconst stint = stints.find((s) => s.id === slip.employment_id);\n\t\tconst exitTo = get(stint, 'effective_range.to', null);\n\t\tif (cap.final_pay !== 'capped' && exitTo != null && coverageTo !== '' && String(exitTo) <= coverageTo) return null;\n\t\tconst label = get(stint, 'employee_number', slip.employment_id);\n\t\tconst pct = String(round(share * 100, 1, 'HALF_UP'));\n\t\treturn String(label) + ' (deductions ' + String(round(capped, 0.01, 'HALF_UP')) + ' > ' + pct + '% cap ' + String(limit) + ')';\n\t})\n\t.filter((item) => item != null);\nif (breaches.length === 0) return true;\nreturn 'EA 1955 s.24(8) monthly deduction cap exceeded for ' + breaches.join(', ') + '. Adjust the loan repayment or deduction entries for this period, then close the run.';"
 				}
 			},
 			"conversions": {
@@ -5525,7 +5525,7 @@
 							"effective_from": "2026-06-01"
 						}
 					],
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SOCSO\",\"EIS\",\"SKBBK\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;"
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst _statTotal = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"SOCSO\",\"EIS\",\"SKBBK\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nif (!(_statTotal > 0)) return false;\nreturn true;"
 				}
 			},
 			"lookup": {

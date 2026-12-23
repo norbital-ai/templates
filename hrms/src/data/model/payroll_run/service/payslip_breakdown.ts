@@ -1,6 +1,10 @@
 import { Schema } from 'effect';
 import type { PayrollResult } from './engine.js';
-import { RECOVERY } from './history_slice.js';
+import { isJsonObject, type JsonObject } from '../../../../lib/foundation.js';
+import { objectValue } from '../../../../lib/reads.js';
+
+/** The line that keeps a payslip from ending below zero: what could not be taken back, left for the next one. */
+export const RECOVERY = 'RECOVERY_CARRIED';
 
 type BreakdownLineShape = {
 	readonly code: string;
@@ -48,7 +52,7 @@ export const PayslipBreakdown = Schema.Struct({
 			source: Schema.String,
 			quantity: Schema.optional(Schema.Number),
 			unit: Schema.optional(Schema.String),
-			/** The earlier pay period this line belongs to: a difference this payslip carries for it. */
+			/** The pay period this line belongs to, where it is not the payslip's own. */
 			period: Schema.optional(Schema.String),
 			/** The earlier pay period this back-pay line was earned in, assessed in this run's signing period. */
 			back_pay_period: Schema.optional(Schema.String)
@@ -61,26 +65,6 @@ export const PayslipBreakdown = Schema.Struct({
 			employee: Schema.Number,
 			employer: Schema.Number
 		})
-	),
-	/** What the payslip carries for earlier pay periods, beside its tagged lines: where each difference posts. */
-	carried: Schema.optional(
-		Schema.Array(
-			Schema.Struct({
-				run_id: Schema.String,
-				period: Schema.String,
-				postings: Schema.Array(
-					Schema.Struct({
-						account: Schema.String,
-						code: Schema.String,
-						period: Schema.String,
-						measure: Schema.String,
-						amount: Schema.Number,
-						unit: Schema.optional(Schema.String),
-						effective_on: Schema.String
-					})
-				)
-			})
-		)
 	),
 	/** Overtime taken as time off, which the payslip posts as hours owed; a payslip with none carries none. */
 	time_off: Schema.optional(
@@ -111,6 +95,13 @@ export const PayslipBreakdown = Schema.Struct({
 });
 
 export type PayslipBreakdown = typeof PayslipBreakdown.Type;
+
+/** A payslip's lines; a period that paid the person nothing has none. */
+export const linesOf = (breakdown: unknown): readonly JsonObject[] => {
+	if (breakdown === undefined) return [];
+	const lines = objectValue(breakdown).lines;
+	return Array.isArray(lines) ? lines.filter(isJsonObject) : [];
+};
 
 export const emptyPayslipBreakdown: PayslipBreakdown = {
 	checkpoints: [],

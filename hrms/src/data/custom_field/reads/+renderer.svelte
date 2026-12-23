@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * A registered rule's or effect's reads: one layer per model, each edited with the toolbar's own filter editor over
-	 * that model, a row limit and the fields it keeps. A layer's filter uses the target collection's variables.
+	 * that model, a row limit and the fields it keeps. Shown, the same layers read as text. A layer's filter uses the target collection's variables.
 	 */
 	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import {
@@ -20,7 +20,6 @@
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Schema } from 'effect';
 	import { JsonObject } from '../../../lib/contracts.js';
-	import ReadsView from './reads_view.svelte';
 
 	type Layer = {
 		readonly where?: JsonObject;
@@ -98,19 +97,24 @@
 		commit([...entries, [model, { where: {}, limit: 100 }]]);
 	};
 	const unused = $derived(models.filter((model) => !entries.some(([name]) => name === model)));
+	const showing = $derived(view.mode === 'show');
 	const disabled = $derived(view.mode === 'edit' ? view.disabled : true);
 	const id = (name: string, part: string) => `reads-${name}-${part}`;
 </script>
 
-{#if view.mode === 'show'}
-	<ReadsView {ctx} value={view.value} />
+{#if showing && entries.length === 0}
+	<p class="text-sm text-muted-foreground">{t('component.no_reads')}</p>
 {:else}
 	<Stack gap="sm">
 		{#each entries as [model, value], index (model)}
 			<Surface tone="subtle" padding="sm" radius="control">
 				<Stack gap="sm">
 					<Grid tracks="minmax(0, 1fr) minmax(6rem, 8rem) auto" gap="sm" align="end">
-						<FieldControl id={id(String(index), 'model')} label={t('component.model')}>
+						<FieldControl
+							readonly={showing}
+							id={id(String(index), 'model')}
+							label={t('component.model')}
+						>
 							<Combobox
 								id={id(String(index), 'model')}
 								{disabled}
@@ -120,25 +124,29 @@
 								on_change={(next) => next !== null && rename(model, next)}
 							/>
 						</FieldControl>
-						<FieldControl id={id(String(index), 'limit')} label={t('component.row_limit')}>
+						<FieldControl
+							readonly={showing}
+							id={id(String(index), 'limit')}
+							label={t('component.row_limit')}
+						>
 							<Input
 								id={id(String(index), 'limit')}
 								type="number"
 								min="1"
 								{disabled}
-								value={value.limit ?? 100}
+								value={value.limit ?? (showing ? '' : 100)}
 								oninput={(event) => set(model, 'limit', Number(event.currentTarget.value))}
 							/>
 						</FieldControl>
-						<Button
-							variant="ghost"
-							size="icon"
-							{disabled}
-							aria-label={t('component.remove_item', { item: model })}
-							onclick={() => remove(model)}
-						>
-							<Icon name="lucide:x" class="size-3.5" />
-						</Button>
+						{#if !showing}<Button
+								variant="ghost"
+								size="icon"
+								{disabled}
+								aria-label={t('component.remove_item', { item: model })}
+								onclick={() => remove(model)}
+							>
+								<Icon name="lucide:x" class="size-3.5" />
+							</Button>{/if}
 					</Grid>
 					<FilterEditor
 						{ctx}
@@ -148,7 +156,11 @@
 						{variables}
 						on_change={(next) => edit(model, next)}
 					/>
-					<FieldControl id={id(String(index), 'fields')} label={t('component.fields_comma')}>
+					<FieldControl
+						readonly={showing}
+						id={id(String(index), 'fields')}
+						label={t('component.fields_comma')}
+					>
 						<Input
 							id={id(String(index), 'fields')}
 							{disabled}

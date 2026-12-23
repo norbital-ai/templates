@@ -8,15 +8,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import {
-	amendments,
-	carriedFor,
-	carriedOffCycle,
-	cents,
-	pay,
-	signed,
-	slip
-} from '../amendment_kit.ts';
+import { carriedFor, cents, closed, corrected, pay, run, signed, slip } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
@@ -30,6 +22,7 @@ import {
 	packTerms,
 	storedQuery,
 	syncAll,
+	uuid,
 	wholeDays,
 	workspace
 } from '../kit.ts';
@@ -106,8 +99,8 @@ const takeLeave = (t: Kit, dates: readonly string[]) =>
 		yield* t.run_due();
 	});
 
-/** HR keys the exit: what it queues is the caller's to run. */
-const keyExit = (t: Kit, hiredOn: string, exitDate: string) =>
+/** HR keys the exit, and the sync prorates the year to it. */
+const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
 	Effect.gen(function* () {
 		const target = yield* current(t, 'employment', STINT);
 		yield* (yield* t.as(t.admin)).act({
@@ -124,9 +117,29 @@ const keyExit = (t: Kit, hiredOn: string, exitDate: string) =>
 				}
 			]
 		});
+		yield* t.run_due();
 	});
-const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
-	keyExit(t, hiredOn, exitDate).pipe(Effect.andThen(t.run_due()));
+/** What puts a leaver's closed months right, closed: the next regular run, or an off-cycle run that names them. */
+const PUT_RIGHT = {
+	'the next regular run': (t: Kit) => pay(t, '2026-05'),
+	'an off-cycle run': (t: Kit) =>
+		corrected(t, '2026-05', { employee: uuid(4), employment: EMPLOYMENT }).pipe(
+			Effect.flatMap((draft) => closed(t, draft))
+		)
+};
+/** What each payslip of a period pays. */
+const paidIn = (t: Kit, period: string) =>
+	storedQuery(t, { payslip: { where: { period: { eq: period } }, limit: 10 } }).pipe(
+		Effect.map(({ payslip }) => payslip.rows.map((row) => Number(row.net_pay)))
+	);
+/** The tasks that name what a leaver still owes. */
+const recoveries = (t: Kit) =>
+	storedQuery(t, { obligation: { limit: 500 } }).pipe(
+		Effect.map(
+			({ obligation }) =>
+				obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')).length
+		)
+	);
 
 describe('upfront full-year annual leave and early-exit recovery', () => {
 	it.live(
@@ -319,9 +332,9 @@ describe('an exit keyed after its last day', () => {
 		})
 	);
 
-	it.live(
-		'after its last month is paid: the next run carries the take-back, and what no run can take is one task',
-		() =>
+	it.live.each(Object.entries(PUT_RIGHT))(
+		'after its last month is closed: %s carries the take-back, and what it cannot take is one task',
+		([, putRight]) =>
 			Effect.gen(function* () {
 				const inTime = yield* exitKeyedAt('2026-04-20T02:00:00.000Z');
 				yield* Effect.gen(function* () {
@@ -334,94 +347,34 @@ describe('an exit keyed after its last day', () => {
 					yield* t.run_due();
 					yield* resignOn(t, '2026-01-01', LAST_DAY);
 					assert.deepEqual(
-						(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-						[['2026-04', null]]
-					);
-					assert.deepEqual(
 						[yield* entitled(t), yield* remaining(t)],
 						[inTime.entitled, inTime.remaining]
 					);
-					// no on-cycle run pays them any more: an off-cycle run carries April as it should have settled
-					yield* carriedOffCycle(t, '2026-05');
-					yield* t.run_due();
+					yield* putRight(t);
 					assert.equal(
 						(yield* carriedFor(t, '2026-05', '2026-04'))[`${LEAVE}/EMPLOYEE`],
 						inTime.leave
 					);
 					assert.equal(yield* remaining(t), 0);
-					const { obligation } = yield* storedQuery(t, { obligation: { limit: 500 } });
-					assert.equal(
-						obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')).length,
-						1
-					);
+					assert.equal(yield* recoveries(t), 1);
 					yield* ledgerWhole(t);
 				}).pipe(Effect.provide(newcomer()));
 			})
 	);
 });
 
-/** The open amendment rows: a person's paid periods waiting for a run to work out again. */
-const waiting = (t: Kit) =>
-	amendments(t).pipe(
-		Effect.map((rows) => rows.filter((row) => row.payroll_run_id === null).map((row) => row.period))
-	);
-/** The off-cycle run of a period, marked paid. */
-const paidOffCycle = (t: Kit, period: string) =>
-	Effect.gen(function* () {
-		yield* carriedOffCycle(t, period);
-		const { payroll_run } = yield* storedQuery(t, {
-			payroll_run: { where: { kind: { eq: 'OFF_CYCLE' } }, limit: 10 }
-		});
-		const target = payroll_run.rows.find((row) => row.state === 'UNPAID');
-		assert.ok(target !== undefined);
-		yield* (yield* t.as(t.admin)).act({
-			'payroll_run.update': [{ target, set: { state: 'PAID' } }]
-		});
-	});
-
-// The leave a paid exit settled is the balance's newest window on the last day. A sync or HR's hand that moves it after
-// that payslip is paid leaves the period an amendment row, as any write that reaches a paid period does.
-describe('leave an exit settled that moves after its payslip is paid', () => {
-	it.live(
-		'prorated by the sync only after a run carried the exit: the period waits again, and what no run can take is one task',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* syncAll(t);
-				yield* takeLeave(t, FEBRUARY);
-				yield* pay(t, '2026-04');
-				t.clock.set('2026-05-06T02:00:00.000Z');
-				yield* t.run_due();
-				// HR keys the exit and has an off-cycle run carry April at once, before the sync has prorated the year: it
-				// settles the year's unprorated 8 days, and pays out the 2 left
-				yield* keyExit(t, '2026-01-01', LAST_DAY);
-				yield* paidOffCycle(t, '2026-05');
-				assert.deepEqual(yield* waiting(t), []);
-				yield* t.run_due();
-				assert.deepEqual([yield* entitled(t), yield* remaining(t)], [3, -5]);
-				assert.deepEqual(yield* waiting(t), ['2026-04']);
-				// no on-cycle run pays them any more: the next off-cycle run takes the 5 days back, and one task names the rest
-				yield* paidOffCycle(t, '2026-06');
-				yield* t.run_due();
-				assert.equal(yield* remaining(t), 0);
-				assert.deepEqual(yield* waiting(t), []);
-				const { obligation } = yield* storedQuery(t, { obligation: { limit: 500 } });
-				assert.equal(
-					obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')).length,
-					1
-				);
-				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(newcomer()))
-	);
-
-	it.live('adjusted by HR by hand: the period waits, and the next run pays the day', () =>
+// HR's hand may still move the balance an exit settled, after its payslip is closed: the next run settles the
+// difference, whichever run comes first, and once.
+describe('leave an exit settled, adjusted by hand after its payslip is closed', () => {
+	/** The newcomer's exit settled on April's payslip, then one entitled day given or taken by HR. */
+	const adjusted = (t: Kit, operation: 'ADD' | 'DEDUCT') =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
 			yield* syncAll(t);
 			yield* takeLeave(t, FEBRUARY);
 			yield* resignOn(t, '2026-01-01', LAST_DAY);
 			yield* pay(t, '2026-04');
 			assert.equal(yield* remaining(t), 0);
+			t.clock.set('2026-05-06T02:00:00.000Z');
 			const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 1 } });
 			const [balance] = employee_balance.rows;
 			assert.ok(balance !== undefined);
@@ -429,24 +382,71 @@ describe('leave an exit settled that moves after its payslip is paid', () => {
 				'ledger_entry.create': [
 					{
 						balance_id: balance.id,
-						operation: 'ADD',
+						operation,
 						account: 'leave',
 						code: LEAVE,
 						measure: 'entitled',
 						amount: '1',
 						unit: 'DAY',
 						effective_on: PlainDate.make('2026-04-20'),
-						note: 'a day worked on a rest day'
+						note: 'a day HR counted again'
 					}
 				]
 			});
-			yield* t.run_due();
-			assert.deepEqual(yield* waiting(t), ['2026-04']);
-			yield* paidOffCycle(t, '2026-05');
-			yield* t.run_due();
+			assert.equal(yield* remaining(t), operation === 'ADD' ? 1 : -1);
+		});
+
+	it.live.each(Object.entries(PUT_RIGHT))(
+		'a day taken away: %s takes it back, and one task names what it cannot',
+		([, putRight]) =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* adjusted(t, 'DEDUCT');
+				yield* putRight(t);
+				const { net, breakdown } = yield* slip(t, '2026-05');
+				assert.equal(net, 0);
+				assert.deepEqual(
+					(breakdown.cash_out ?? []).map((row) => [row.code, row.amount]),
+					[[LEAVE, -1]]
+				);
+				assert.equal(yield* remaining(t), 0);
+				assert.equal(yield* recoveries(t), 1);
+				// the task has it now: no run takes it again
+				yield* run(t, '2026-06');
+				assert.deepEqual(yield* paidIn(t, '2026-06'), []);
+				yield* ledgerWhole(t);
+			}).pipe(Effect.provide(newcomer()))
+	);
+
+	it.live.each(Object.entries(PUT_RIGHT))('a day given: %s pays it', ([, putRight]) =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* adjusted(t, 'ADD');
+			yield* putRight(t);
+			const [owed = 0, ...more] = yield* paidIn(t, '2026-05');
+			assert.ok(owed > 0);
+			assert.deepEqual(more, []);
 			assert.equal(yield* remaining(t), 0);
-			assert.ok(Number((yield* slip(t, '2026-05')).net) > 0);
+			yield* run(t, '2026-06');
+			assert.deepEqual(yield* paidIn(t, '2026-06'), []);
 			yield* ledgerWhole(t);
 		}).pipe(Effect.provide(newcomer()))
+	);
+
+	it.live(
+		'a day given, in two drafts at once: the run closed first pays it, the other lets it go',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* adjusted(t, 'ADD');
+				const regular = yield* run(t, '2026-05');
+				const [owed = 0] = yield* paidIn(t, '2026-05');
+				assert.ok(owed > 0);
+				yield* PUT_RIGHT['an off-cycle run'](t);
+				assert.deepEqual(yield* paidIn(t, '2026-05'), [owed]);
+				yield* closed(t, regular);
+				assert.deepEqual(yield* paidIn(t, '2026-05'), [owed]);
+				yield* ledgerWhole(t);
+			}).pipe(Effect.provide(newcomer()))
 	);
 });

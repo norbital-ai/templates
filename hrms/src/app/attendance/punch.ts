@@ -251,75 +251,13 @@ const stationOf = (
 	roster: readonly RosterAnswerRow[]
 ): Station => ({
 	timeZone,
-	employments: stints.employment.rows.map((row) => ({
-		id: row.id,
-		employee_id: row.employee_id,
-		employee_number: row.employee_number,
-		effective_range: {
-			from: String(row.effective_range.from),
-			to: row.effective_range.to == null ? null : String(row.effective_range.to)
-		}
-	})),
-	terms: attendance.contract_terms.rows.map((row) => ({
-		employment_id: row.employment_id,
-		effective_from: String(row.effective_from),
-		shift_pattern_id: row.shift_pattern_id ?? null,
-		clears: row.clears ?? null
-	})),
-	patterns: new Map(
-		catalogue.shift_pattern.rows.map((p) => [
-			p.id,
-			{
-				id: p.id,
-				code: p.code,
-				name: p.name ?? null,
-				effective_range: p.effective_range ?? null,
-				pattern: { days: p.pattern.days ?? null, cycle: p.pattern.cycle ?? null }
-			}
-		])
-	),
-	shifts: new Map(
-		catalogue.shift_definition.rows.map((s) => [
-			s.id,
-			{
-				id: s.id,
-				code: s.code,
-				name: s.name ?? null,
-				variant: {
-					day_type: s.variant.day_type,
-					start_time: s.variant.start_time ?? null,
-					end_time: s.variant.end_time ?? null,
-					ends_next_day: s.variant.ends_next_day
-				}
-			}
-		])
-	),
-	roster: roster.map((row) => ({
-		id: row.id,
-		revision: row.revision,
-		employment_id: row.employment_id,
-		work_date: String(row.work_date),
-		shift_definition_id: row.shift_definition_id ?? null,
-		planned_overtime_intervals: row.planned_overtime_intervals ?? null,
-		actual_worked_intervals: row.actual_worked_intervals ?? null
-	})),
-	holidays: attendance.holiday.rows.map((h) => ({
-		date: String(h.date),
-		name: h.name,
-		kind: h.kind,
-		published_at: h.published_at == null ? null : String(h.published_at),
-		replaces: h.replaces == null ? null : String(h.replaces),
-		given_to: h.given_to ?? null,
-		employee_id: h.employee_id ?? null
-	})),
-	leaves: attendance.leave_catalog_entry.rows.map((l) => ({
-		employment_id: l.employment_id,
-		encashment: l.encashment,
-		leave_catalog_entry_day: (l.leave_catalog_entry_day ?? []).map((d) => ({
-			incurred_on: String(d.incurred_on),
-			part: d.part
-		}))
-	}))
+	employments: stints.employment.rows,
+	terms: attendance.contract_terms.rows,
+	patterns: new Map(catalogue.shift_pattern.rows.map((row) => [row.id, row])),
+	shifts: new Map(catalogue.shift_definition.rows.map((row) => [row.id, row])),
+	roster,
+	holidays: attendance.holiday.rows,
+	leaves: attendance.leave_catalog_entry.rows
 });
 
 /** The station as a punch for `employee` plans it now: the loaded catalogue and their day, read at that moment. */

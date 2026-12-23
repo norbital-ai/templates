@@ -9,36 +9,25 @@
 	 */
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { Clock, Effect, Result, Schedule, Schema } from 'effect';
-	import { Instant, type Id } from '@norbital-ai/fuselage';
+	import { Clock, Effect, Schedule, Schema } from 'effect';
+	import { Instant, type Id, type MessageKey } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Icon } from '@norbital-ai/ui';
 	import { Cluster, Frame, Stack } from '@norbital-ai/ui/layout';
-	import type Human from '@vladmandic/human';
-	import { assessFaceQuality } from '../../../app/attendance/align.js';
-	import {
-		loadAntiSpoof,
-		releaseAntiSpoof,
-		scoreAntiSpoof
-	} from '../../../app/attendance/anti_spoof.js';
-	import {
-		extractArcFaceEmbedding,
-		loadArcFace,
-		releaseArcFace
-	} from '../../../app/attendance/arcface.js';
 	import { KIOSK_LOOP_MS } from '../../../app/attendance/config.js';
 	import {
-		alignFaceFromCanvas,
+		BLOCKER_TEXT,
+		detectFaces,
+		loadFaceEngines,
+		readFace,
+		type FaceEngines
+	} from '../../../app/attendance/engines.js';
+	import {
 		closeCamera,
-		createAnalyseCanvas,
 		drawVideoFrame,
-		FaceUnavailable,
 		largestFace,
-		missingFaceModels,
 		openCamera,
-		showStream,
-		unpaddedFaceBox,
-		warmFaceEngine
+		showStream
 	} from '../../../app/attendance/face.js';
 	import ModelStatus from '../../../app/attendance/model_status.svelte';
 	import { kioskVoiceLanguage, type KioskPhraseKey } from '../../../app/attendance/phrases.js';
@@ -76,13 +65,6 @@
 		onclose: () => void;
 	} = $props();
 
-	type Engines = {
-		readonly human: Human;
-		readonly arcFace: Effect.Success<ReturnType<typeof loadArcFace>>;
-		readonly antiSpoof: Effect.Success<ReturnType<typeof loadAntiSpoof>>;
-		readonly analyse: HTMLCanvasElement;
-		readonly crop: HTMLCanvasElement;
-	};
 	type Capturing = Extract<Enrollment, { _tag: 'positioning' | 'scanning' }>;
 
 	class EnrollmentFailed extends Schema.TaggedError<EnrollmentFailed>()('EnrollmentFailed', {
@@ -118,7 +100,7 @@
 	};
 
 	// what the frame loop works with: never rendered, so never reactive
-	let engines: Engines | null = null;
+	let engines: FaceEngines | null = null;
 	let video: HTMLVideoElement | null = null;
 	let lastFrameTime = -1;
 	let photo: HTMLCanvasElement | null = null;
@@ -171,51 +153,22 @@
 		};
 	});
 
-	const hintText = (value: CaptureHint): string => {
-		switch (value) {
-			case 'no_face':
-				return ctx.t('face.blocker_no_face');
-			case 'multiple_faces':
-				return ctx.t('face.blocker_multiple_faces');
-			case 'low_confidence':
-			case 'off_center':
-				return ctx.t('face.blocker_center');
-			case 'too_far':
-				return ctx.t('face.blocker_too_far');
-			case 'too_close':
-				return ctx.t('face.blocker_too_close');
-			case 'tilted_head':
-				return ctx.t('face.blocker_level_head');
-			case 'blurry':
-				return ctx.t('face.blocker_blurry');
-			case 'too_dark':
-				return ctx.t('face.blocker_too_dark');
-			case 'too_bright':
-				return ctx.t('face.blocker_too_bright');
-			case 'uneven_lighting':
-				return ctx.t('face.blocker_uneven_lighting');
-			case 'eyes_occluded':
-				return ctx.t('face.blocker_eyes_occluded');
-			case 'flat_surface':
-			case 'live_face_required':
-				return ctx.t('face.blocker_live_face');
-			case 'too_fast':
-				return ctx.t('face.blocker_too_fast');
-			case 'person_changed':
-				return ctx.t('face.blocker_person_changed');
-			case 'look_straight':
-				return ctx.t('face.guide_straight');
-			case 'turn_more':
-				return ctx.t('face.guide_turn_more');
-			case 'turn_less':
-				return ctx.t('face.blocker_tilt_less');
-			case 'follow_marker':
-				return ctx.t('face.guide_follow');
-		}
+	const HINT_TEXT: Readonly<Record<CaptureHint, MessageKey>> = {
+		...BLOCKER_TEXT,
+		no_face: 'face.blocker_no_face',
+		too_far: 'face.blocker_too_far',
+		flat_surface: 'face.blocker_live_face',
+		live_face_required: 'face.blocker_live_face',
+		too_fast: 'face.blocker_too_fast',
+		person_changed: 'face.blocker_person_changed',
+		look_straight: 'face.guide_straight',
+		turn_more: 'face.guide_turn_more',
+		turn_less: 'face.blocker_tilt_less',
+		follow_marker: 'face.guide_follow'
 	};
 	const guidance = $derived(
 		hint !== null
-			? hintText(hint)
+			? ctx.t(HINT_TEXT[hint])
 			: enrollment._tag === 'scanning'
 				? ctx.t('face.guide_follow')
 				: ctx.t('face.guide_position')
@@ -320,93 +273,34 @@
 		)
 			return;
 		lastFrameTime = source.currentTime;
-		const { human, arcFace, antiSpoof, analyse, crop } = loaded;
-		const result = yield* Effect.tryPromise({
-			try: () => human.detect(analyse),
-			catch: (cause) => new FaceUnavailable({ message: getErrorMessage(cause) })
-		});
+		const faces = yield* detectFaces(loaded);
 		const nowMs = yield* Clock.currentTimeMillis;
-		const detected = result.face ?? [];
-		const face = largestFace(detected);
+		const face = largestFace(faces);
 		if (face?.box === undefined || face.mesh === undefined)
 			return apply(current, { ok: false, reason: 'no_face' }, nowMs);
-		const aligned = alignFaceFromCanvas(analyse, face.mesh);
-		const angle = face.rotation?.angle;
-		if (aligned === null || angle === undefined)
+		if (face.rotation?.angle === undefined)
 			return apply(current, { ok: false, reason: 'low_confidence' }, nowMs);
-		const box = unpaddedFaceBox(face.box);
-		const quality = assessFaceQuality({
-			faceCount: detected.length,
-			score: face.score,
-			box,
-			imageWidth: analyse.width,
-			imageHeight: analyse.height,
-			fivePoints: aligned.fivePoints,
-			mesh: face.mesh,
-			rollDeg: (angle.roll * 180) / Math.PI,
-			rawRgba112: aligned.rawRgba112,
-			angled: current._tag === 'scanning'
-		});
-		if (!quality.ok) return apply(current, { ok: false, reason: quality.reason }, nowMs);
-		const liveScore = yield* scoreAntiSpoof(antiSpoof, analyse, box, crop);
-		const embedding = yield* extractArcFaceEmbedding(arcFace, aligned.rawRgba112);
+		const read = yield* readFace(loaded, face, faces.length, current._tag === 'scanning');
+		if (!read.ok) return apply(current, { ok: false, reason: read.reason }, nowMs);
 		apply(
 			current,
 			{
 				ok: true,
-				yawRad: angle.yaw,
-				pitchRad: angle.pitch,
-				qualityScore: quality.qualityScore,
-				liveScore,
-				embedding
+				yawRad: read.yaw,
+				pitchRad: read.pitch,
+				qualityScore: read.qualityScore,
+				liveScore: read.liveScore,
+				embedding: read.embedding
 			},
 			nowMs,
-			{ source, analysed: analyse, box }
+			{ source, analysed: loaded.analyse, box: read.box }
 		);
 	});
 
 	/** The models, loaded once for the sheet; their download's bytes are the progress shown. */
 	const loadEngines = attach<HTMLElement>(() =>
 		Effect.gen(function* () {
-			const loaded = yield* Effect.all(
-				{
-					human: Effect.acquireRelease(warmFaceEngine(), (human) =>
-						Effect.sync(() => human.reset())
-					),
-					arcFace: Effect.result(
-						Effect.acquireRelease(
-							loadArcFace((ratio) => dispatch({ _tag: 'model_progress', ratio })),
-							releaseArcFace
-						)
-					),
-					antiSpoof: Effect.result(Effect.acquireRelease(loadAntiSpoof(), releaseAntiSpoof))
-				},
-				{ concurrency: 'unbounded' }
-			);
-			const missing = missingFaceModels(loaded.human);
-			if (Result.isFailure(loaded.arcFace)) missing.push('ArcFace-R50');
-			if (Result.isFailure(loaded.antiSpoof)) missing.push('MiniFASNet');
-			if (
-				Result.isFailure(loaded.arcFace) ||
-				Result.isFailure(loaded.antiSpoof) ||
-				missing.length > 0
-			)
-				return dispatch({
-					_tag: 'failed',
-					reason: {
-						kind: 'engine',
-						message: ctx.t('face.engine_unavailable', { models: missing.join(', ') })
-					}
-				});
-			const crop = document.createElement('canvas');
-			crop.width = crop.height = 80;
-			engines = {
-				human: loaded.human,
-				arcFace: loaded.arcFace.success,
-				antiSpoof: loaded.antiSpoof.success,
-				analyse: createAnalyseCanvas(),
-				crop
-			};
+			engines = yield* loadFaceEngines((ratio) => dispatch({ _tag: 'model_progress', ratio }));
 			yield* Effect.addFinalizer(() =>
 				Effect.sync(() => {
 					engines = null;
@@ -420,7 +314,13 @@
 				Effect.sync(() =>
 					dispatch({
 						_tag: 'failed',
-						reason: { kind: 'engine', message: getErrorMessage(failure) }
+						reason: {
+							kind: 'engine',
+							message:
+								failure._tag === 'FaceModelsMissing'
+									? ctx.t('face.engine_unavailable', { models: failure.models.join(', ') })
+									: getErrorMessage(failure)
+						}
 					})
 				)
 			)
@@ -553,7 +453,9 @@
 				</Stack>
 
 				<Cluster justify="end" class="w-full border-t pt-4">
-					<Button variant="ghost" class="h-11" onclick={onclose}>{ctx.t('face.cancel')}</Button>
+					<Button variant="ghost" class="h-11" onclick={onclose}>
+						{ctx.t('component.cancel')}
+					</Button>
 				</Cluster>
 			{:else if enrollment._tag === 'saving' || enrollment._tag === 'done'}
 				{@const done = enrollment._tag === 'done'}
@@ -629,7 +531,9 @@
 							{ctx.t('face.recapture')}
 						</Button>
 					{/if}
-					<Button variant="ghost" class="h-11" onclick={onclose}>{ctx.t('face.cancel')}</Button>
+					<Button variant="ghost" class="h-11" onclick={onclose}>
+						{ctx.t('component.cancel')}
+					</Button>
 				</Cluster>
 			{/if}
 		</Stack>

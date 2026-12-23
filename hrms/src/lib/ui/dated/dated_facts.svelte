@@ -246,51 +246,41 @@
 	};
 	const timelineEntries = $derived<readonly FactTimelineEntry[]>(
 		timeline.map((entry) => {
-			if (entry.change) {
-				return {
-					key: entry.key,
-					icon: 'lucide:calendar',
-					...(entry.on === current ? { tone: 'brand' as const } : {}),
-					...(entry.on > clock.today ? { status: 'future' as const } : {}),
-					current: entry.on === current,
-					title: day(entry.on),
-					line: entry.line,
-					...(entry.on === current
-						? { mark: { text: t('dated.current'), variant: 'outline' as const } }
-						: {}),
-					interaction: {
-						kind: 'expand' as const,
-						expanded: opened === entry.on,
-						ontoggle: () => {
-							picked =
-								opened === entry.on ? { kind: 'closed' } : { kind: 'selected', key: entry.on };
-						}
-					},
-					source: entry
-				};
-			}
-			if (entry.expands && entryBody !== undefined) {
-				return {
-					key: entry.key,
-					icon: 'lucide:bookmark',
-					title: day(entry.on),
-					line: entry.line,
-					interaction: {
-						kind: 'expand' as const,
-						expanded: opened === entry.key,
-						ontoggle: () => {
-							picked =
-								opened === entry.key ? { kind: 'closed' } : { kind: 'selected', key: entry.key };
-						}
-					},
-					source: entry
-				};
-			}
+			/** What `picked` names once the row is open; a plain dated entry does not open. */
+			const key = entry.change
+				? entry.on
+				: entry.expands && entryBody !== undefined
+					? entry.key
+					: undefined;
+			const now = entry.change && entry.on === current;
 			return {
 				key: entry.key,
-				icon: 'lucide:circle-dot',
+				icon: entry.change
+					? 'lucide:calendar'
+					: key === undefined
+						? 'lucide:circle-dot'
+						: 'lucide:bookmark',
+				...(entry.change && entry.on > clock.today ? { status: 'future' as const } : {}),
+				current: now,
 				title: day(entry.on),
 				line: entry.line,
+				...(now
+					? {
+							tone: 'brand' as const,
+							mark: { text: t('dated.current'), variant: 'outline' as const }
+						}
+					: {}),
+				...(key === undefined
+					? {}
+					: {
+							interaction: {
+								kind: 'expand' as const,
+								expanded: opened === key,
+								ontoggle: () => {
+									picked = opened === key ? { kind: 'closed' } : { kind: 'selected', key };
+								}
+							}
+						}),
 				source: entry
 			};
 		})

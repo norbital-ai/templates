@@ -10,14 +10,12 @@
 		RecordShell,
 		Section,
 		Sheet,
-		confirm_action,
 		set_ui_text,
 		ui_text_for,
 		use_act,
 		format
 	} from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
-	import { Effect } from 'effect';
+	import { asked } from '../../lib/ui/asked.js';
 	import FaceEnrollFlow from '../../lib/ui/person/face_enroll_flow.svelte';
 	import ProfileAvatar from '../../data/model/employee_profile/profile_avatar.svelte';
 	import { profilePhoto } from '../../data/model/employee_profile/profile_photo.js';
@@ -65,23 +63,22 @@
 		if (!me) return;
 		const target = { id: me.id, revision: me.revision };
 		const requestedYear = year;
-		fork(
-			confirm_action({
+		asked(
+			{
 				title: ctx.t('app.hr_employee.confirm_details_title', { year }),
 				body: [lastConfirmation, ctx.t('app.hr_employee.confirm_details_description')]
 					.filter(Boolean)
 					.join(' '),
 				confirm_label: ctx.t('app.hr_employee.confirm_details')
-			}).pipe(
-				Effect.map((agreed) => {
-					if (agreed && requestedYear === year)
-						confirming.run(
-							ctx.act({
-								'employee_profile.update': [{ target, set: { particulars_confirmed_on: today } }]
-							})
-						);
-				})
-			)
+			},
+			() => {
+				if (requestedYear === year)
+					confirming.run(
+						ctx.act({
+							'employee_profile.update': [{ target, set: { particulars_confirmed_on: today } }]
+						})
+					);
+			}
 		);
 	}
 	let enrolling = $state(false);

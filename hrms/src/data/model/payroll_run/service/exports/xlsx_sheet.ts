@@ -1,10 +1,17 @@
 import { download_blob } from '@norbital-ai/ui';
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
-import { DateTime, Effect } from 'effect';
+import { DateTime, Option } from 'effect';
 
 export type XlsxWorkbook = InstanceType<typeof ExcelJSBrowser.Workbook>;
 type XlsxWorksheet = ReturnType<XlsxWorkbook['addWorksheet']>;
+type XlsxCell = ReturnType<XlsxWorksheet['getCell']>;
 type ThinSide = { readonly style: 'thin'; readonly color: { readonly argb: string } };
+const LANDSCAPE = {
+	orientation: 'landscape',
+	fitToPage: true,
+	fitToWidth: 1,
+	fitToHeight: 0
+} as const;
 
 /** `2026-10` → `OCT 2026`, `2026-10-1` → `OCT 2026 1ST HALF`. */
 export const monthOf = (period: string): string => {
@@ -38,31 +45,147 @@ export const uniqueSheetName = (
 	return name;
 };
 
-export const solidFill = (argb: string) => ({
+const solidFill = (argb: string) => ({
 	type: 'pattern' as const,
 	pattern: 'solid' as const,
 	fgColor: { argb }
 });
 
-export const boxBorder = (side: ThinSide) => ({
+const boxBorder = (side: ThinSide) => ({
 	top: side,
 	left: side,
 	bottom: side,
 	right: side
 });
 
-export const styleTotalsRow = (
-	ws: XlsxWorksheet,
-	rowNumber: number,
-	width: number,
-	thin: ThinSide
-): void => {
-	const row = ws.getRow(rowNumber);
-	for (let column = 1; column <= width; column++) {
-		const cell = row.getCell(column);
-		cell.font = { bold: true };
-		cell.border = { top: thin, bottom: { style: 'double', color: { argb: 'FF000000' } } };
+/** A header cell, in its column's fill. */
+export const styleHeader = (cell: XlsxCell, fill: string, border: ThinSide): void => {
+	cell.font = { bold: true, size: 10 };
+	cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+	cell.fill = solidFill(fill);
+	cell.border = boxBorder(border);
+};
+
+/** The fill of the columns that say who a row is. */
+export const IDENTITY_FILL = 'FFCCFFFF';
+/** One figure of a person: a column of a people sheet. */
+export type Figure<Person> = {
+	readonly header: string;
+	readonly fill: string;
+	readonly width: number;
+	/** A closing or summary figure: bold. */
+	readonly total: boolean;
+	readonly value: (person: Person) => number;
+	/** The figures this one adds up on the sheet: the first and the last, by their place. */
+	readonly sums?: readonly [first: number, last: number];
+};
+/**
+ * A sheet of people under its two title lines: who each one is, then their figures, a row each, and the totals below. The
+ * caller lays out the header row (`head`) and whatever stands above it.
+ */
+export const addPeopleSheet = <Person>(
+	workbook: XlsxWorkbook,
+	name: string,
+	people: readonly Person[],
+	layout: {
+		readonly titles: readonly [string, string];
+		readonly head: number;
+		readonly frozen: number;
+		readonly zoom: number;
+		readonly identity: readonly {
+			readonly header: string;
+			readonly width: number;
+			readonly date?: boolean;
+			readonly value: (person: Person) => string;
+		}[];
+		readonly figures: readonly Figure<Person>[];
+		readonly format: string;
+		readonly border: ThinSide;
+		readonly total: string;
+		readonly round: (value: number) => number;
 	}
+): XlsxWorksheet => {
+	const { head, identity, figures, format, border } = layout;
+	const ws = workbook.addWorksheet(name, {
+		views: [{ state: 'frozen', xSplit: layout.frozen, ySplit: head, zoomScale: layout.zoom }],
+		pageSetup: LANDSCAPE
+	});
+	const width = identity.length + figures.length;
+	ws.columns = [...identity, ...figures].map((column) => ({ width: column.width }));
+	const [company, title] = layout.titles;
+	ws.getCell(1, 1).value = company.toUpperCase();
+	ws.getCell(1, 1).font = { bold: true, size: 14 };
+	ws.getCell(2, 1).value = title;
+	ws.getCell(2, 1).font = { bold: true, underline: true, size: 12 };
+
+	for (const [index, person] of people.entries()) {
+		const row = ws.getRow(head + 1 + index);
+		for (const [at, column] of identity.entries()) {
+			const value = column.value(person);
+			const cell = row.getCell(at + 1);
+			cell.value =
+				column.date === true && value !== ''
+					? DateTime.make(value).pipe(
+							Option.map(DateTime.toDateUtc),
+							Option.getOrElse(() => value)
+						)
+					: value;
+			if (column.date === true) cell.numFmt = 'd mmm yyyy';
+		}
+		for (const [at, figure] of figures.entries()) {
+			const cell = row.getCell(identity.length + at + 1);
+			const result = figure.value(person);
+			const [from, to] = (figure.sums ?? []).map(
+				(place) => row.getCell(identity.length + place + 1).address
+			);
+			cell.value = from === undefined ? result : { formula: `SUM(${from}:${to})`, result };
+			cell.numFmt = format;
+			// the column's colour runs down its figures, so a band of them reads as one block
+			cell.fill = solidFill(figure.fill);
+			if (figure.total) cell.font = { bold: true };
+		}
+		for (let column = 1; column <= width; column++) row.getCell(column).border = boxBorder(border);
+	}
+
+	const last = head + people.length;
+	const totals = ws.getRow(last + 1);
+	totals.getCell(layout.frozen).value = layout.total;
+	for (const [at, figure] of figures.entries()) {
+		const cell = totals.getCell(identity.length + at + 1);
+		const { letter } = ws.getColumn(identity.length + at + 1);
+		cell.value = {
+			formula: people.length === 0 ? '0' : `SUM(${letter}${head + 1}:${letter}${last})`,
+			result: layout.round(people.reduce((total, person) => total + figure.value(person), 0))
+		};
+		cell.numFmt = format;
+	}
+	for (let column = 1; column <= width; column++) {
+		const cell = totals.getCell(column);
+		cell.font = { bold: true };
+		cell.border = { top: border, bottom: { style: 'double', color: { argb: 'FF000000' } } };
+	}
+	return ws;
+};
+
+/** A sheet of one row a detail, under one header row; a column may state the number format of its figures. */
+export const addDetailSheet = (
+	workbook: XlsxWorkbook,
+	name: string,
+	layout: { readonly frozen: number; readonly headerHeight: number },
+	columns: readonly (readonly [header: string, width: number, format?: string])[],
+	rows: readonly (readonly (string | number | null)[])[]
+): void => {
+	const ws = workbook.addWorksheet(name, {
+		views: [{ state: 'frozen', xSplit: layout.frozen, ySplit: 1 }],
+		pageSetup: LANDSCAPE
+	});
+	ws.columns = columns.map(([header, width]) => ({ header, width }));
+	for (const values of rows) {
+		const row = ws.addRow([...values]);
+		for (const [at, [, , format]] of columns.entries())
+			if (format !== undefined) row.getCell(at + 1).numFmt = format;
+	}
+	styleDetailSheet(ws, columns.length, layout.headerHeight, IDENTITY_FILL);
 };
 
 export const styleDetailSheet = (
@@ -87,21 +210,3 @@ export const downloadWorkbook = async (workbook: XlsxWorkbook, filename: string)
 		mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 	});
 };
-
-/** Drains every cursor page of one query result into a single array. */
-export const collectPages = <Row, Cursor, E>(
-	first: { readonly rows: readonly Row[]; readonly next: Cursor | null },
-	fetchNext: (
-		after: Cursor
-	) => Effect.Effect<{ readonly rows: readonly Row[]; readonly next: Cursor | null }, E>
-): Effect.Effect<Row[], E> =>
-	Effect.gen(function* () {
-		const rows = [...first.rows];
-		let next = first.next;
-		while (next !== null) {
-			const page = yield* fetchNext(next);
-			rows.push(...page.rows);
-			next = page.next;
-		}
-		return rows;
-	});

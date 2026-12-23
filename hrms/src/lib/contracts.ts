@@ -1,4 +1,5 @@
 import { type BigDecimal, Schema } from 'effect';
+import { isJsonObject } from './foundation.js';
 
 /** Shared runtime contracts: plain JSON, money units, parties and expression context roots. */
 export const JsonObject = Schema.Record(Schema.String, Schema.Json);
@@ -46,8 +47,8 @@ export const ROUNDING_MODES = {
 	TRUNCATE: 'to-zero'
 } as const satisfies Record<Rounding['mode'], BigDecimal.RoundingMode>;
 
-export type Phase = 'CALCULATION' | 'EXPORT';
-const CALCULATION_ROOTS = [
+/** Parse-time and run-time expression access is limited to these actual PIT inputs. */
+export const CALCULATION_ROOTS: readonly string[] = [
 	'subject',
 	'entry',
 	'lookup',
@@ -80,28 +81,7 @@ const CALCULATION_ROOTS = [
 	// an effect compares the row before and after the write; the dispatch context already carries both
 	'before',
 	'after'
-] as const;
-/** Parse-time and run-time expression access is limited to these actual PIT inputs. */
-export const PHASE_ROOTS: Readonly<Record<Phase, readonly string[]>> = {
-	CALCULATION: CALCULATION_ROOTS,
-	EXPORT: [
-		'company',
-		'employee',
-		'contract',
-		'slips',
-		'entries',
-		'totals',
-		'rows',
-		'items',
-		'item',
-		'index',
-		'count',
-		'key',
-		'generated_at',
-		'currency',
-		'lookup'
-	]
-};
+];
 
 /**
  * The constants one settings row gives an expression: its shared rate tables plus the typed conversions under the names
@@ -117,15 +97,15 @@ export const settingsConstants = (settings: JsonObject): Lookup => {
 };
 const settingsView = (settings: JsonObject): Lookup => {
 	const lookup = lookupOf(settings);
-	const constants = isPlainObject(lookup.constants) ? lookup.constants : {};
-	const conversions = isPlainObject(settings.conversions) ? settings.conversions : {};
-	const day = isPlainObject(conversions.day) ? conversions.day : null;
-	const hour = isPlainObject(conversions.hour) ? conversions.hour : null;
+	const constants = isJsonObject(lookup.constants) ? lookup.constants : {};
+	const conversions = isJsonObject(settings.conversions) ? settings.conversions : {};
+	const day = isJsonObject(conversions.day) ? conversions.day : null;
+	const hour = isJsonObject(conversions.hour) ? conversions.hour : null;
 	const rounding =
 		conversions.rounding == null
 			? ({ mode: 'HALF_UP', scale: 2, day_rate: 'RATE' } as const)
 			: Schema.decodeUnknownSync(RoundingConfig)(conversions.rounding);
-	const ledger = isPlainObject(settings.ledger) ? settings.ledger : {};
+	const ledger = isJsonObject(settings.ledger) ? settings.ledger : {};
 	return {
 		...lookup,
 		...constants,
@@ -137,8 +117,6 @@ const settingsView = (settings: JsonObject): Lookup => {
 		day_rate_rounding: rounding.day_rate === 'AMOUNT' ? 'AMOUNT' : 'RATE',
 		ytd_scope: ledger.ytd_scope === 'EMPLOYER' ? 'EMPLOYER' : 'JURISDICTION',
 		// the jurisdiction's monthly deduction cap (`DeductionCap`, deduction_cap.ts), as the rules that enforce it read it
-		deduction_cap: isPlainObject(settings.deduction_cap) ? settings.deduction_cap : null
+		deduction_cap: isJsonObject(settings.deduction_cap) ? settings.deduction_cap : null
 	};
 };
-const isPlainObject = (value: unknown): value is Lookup =>
-	value !== null && typeof value === 'object' && !Array.isArray(value);

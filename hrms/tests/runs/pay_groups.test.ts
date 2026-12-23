@@ -12,7 +12,6 @@ import {
 	ENTITY,
 	PAY_GROUP,
 	lawWith,
-	ledgerRows,
 	pack,
 	uuid,
 	workspace,
@@ -24,6 +23,7 @@ import {
 	withSister,
 	endStint
 } from '../kit.ts';
+import { closed, settled } from '../pay_kit.ts';
 
 const NOW = '2026-03-20T02:00:00.000Z';
 const A = idOf('pay_group', PAY_GROUP);
@@ -84,7 +84,13 @@ const run = (t: Kit, group: Id<'pay_group'> | null, period: string) =>
 				})
 			)
 		)
-		.pipe(Effect.andThen(t.run_due()));
+		.pipe(Effect.andThen(settled(t)));
+/** A group's run of a period, closed. */
+const pay = (t: Kit, group: Id<'pay_group'>, period: string) =>
+	Effect.gen(function* () {
+		yield* run(t, group, period);
+		yield* closed(t, yield* runOf(t, group, period));
+	});
 const runs = (t: Kit) =>
 	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
 		Effect.map((got) =>
@@ -93,20 +99,25 @@ const runs = (t: Kit) =>
 			)
 		)
 	);
+const runOf = (t: Kit, group: Id<'pay_group'>, period: string) =>
+	runs(t).pipe(
+		Effect.map((rows) => {
+			const ran = rows.find((row) => row.pay_group_id === group && row.period === period);
+			assert.ok(ran !== undefined, `${period} did not run`);
+			return ran;
+		})
+	);
 const slips = (t: Kit) =>
 	storedQuery(t, { payslip: { limit: 100 } }).pipe(Effect.map((got) => got.payslip.rows));
-/** The stints a group's run of a period paid. */
+/** The stints a group's run of a period pays. */
 const paidBy = (t: Kit, group: Id<'pay_group'>, period: string) =>
 	Effect.gen(function* () {
-		const ran = (yield* runs(t)).find((row) => row.pay_group_id === group && row.period === period);
-		assert.ok(ran !== undefined, `${period} did not run`);
+		const ran = yield* runOf(t, group, period);
 		return (yield* slips(t))
 			.filter((slip) => slip.payroll_run_id === ran.id)
 			.map((slip) => slip.employment_id)
 			.sort();
 	});
-// each of these workspaces has run once, unpaid, when a change is refused under it: the refusal names that run
-const HELD = /Run 1 holds this person and is not paid yet/;
 const failures = (t: Kit) =>
 	storedQuery(t, { obligation: { limit: 500 } }).pipe(
 		Effect.map(({ obligation }) =>
@@ -179,28 +190,25 @@ describe('a run pays one pay group', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* run(t, A, '2026-02');
-			const posted = (yield* ledgerRows(t)).length;
-			assert.ok(posted > 0);
 			assert.match(String(yield* Effect.flip(run(t, A, '2026-02'))), /already has this/);
 			assert.equal((yield* runs(t)).length, 1);
 			assert.equal((yield* slips(t)).length, 1);
-			assert.equal((yield* ledgerRows(t)).length, posted);
 			// the refusal wedged nothing: the other payroll of the month still runs
 			yield* run(t, B, '2026-02');
 			assert.deepEqual(yield* paidBy(t, B, '2026-02'), [SECOND]);
 		}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
 	);
 
-	it.live('“a later cycle has run” is each group’s own order', () =>
+	it.live('“a later cycle is closed” is each group’s own order', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* run(t, A, '2026-02');
+			yield* pay(t, A, '2026-02');
 			// B never ran February, so its January is not behind anything
 			yield* run(t, B, '2026-01');
 			assert.deepEqual(yield* paidBy(t, B, '2026-01'), [SECOND]);
 			assert.match(
 				String(yield* Effect.flip(run(t, A, '2026-01'))),
-				/2026-02 has already run, so 2026-01 cannot run after it/
+				/2026-02 is closed, so 2026-01 can no longer have a run/
 			);
 			assert.equal((yield* runs(t)).length, 2);
 		}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
@@ -233,7 +241,7 @@ it.live(
 							limit: 10000
 						}
 					},
-					condition: `if (ctx.entry.state !== 'PAID' || ctx.reads.obligation.length > 0) return false;
+					condition: `if (ctx.entry.state !== 'CLOSED' || ctx.reads.obligation.length > 0) return false;
 						return ctx.reads.payslip.some(slip => get(slip.breakdown, 'statutory', [])
 							.some(row => row.code === 'FUND' && row.employee > 0));`,
 					effects: `return [{
@@ -247,7 +255,6 @@ it.live(
 		});
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const admin = yield* t.as(t.admin);
 			const filings = () =>
 				storedQuery(t, { obligation: { limit: 20 } }).pipe(
 					Effect.map(({ obligation }) =>
@@ -259,13 +266,8 @@ it.live(
 				let first: (typeof before)[number] | undefined;
 				for (const group of [A, B]) {
 					yield* run(t, group, period);
-					const target = (yield* runs(t)).find(
-						(r) => r.pay_group_id === group && r.period === period
-					);
-					assert.ok(target);
 					if (group === A) assert.deepEqual(yield* filings(), before);
-					yield* admin.act({ 'payroll_run.update': [{ target, set: { state: 'PAID' } }] });
-					assert.deepEqual((yield* t.run_due()).failed, []);
+					yield* closed(t, yield* runOf(t, group, period));
 					const rows = yield* filings();
 					assert.equal(rows.length, before.length + 1);
 					const current = rows.find((r) => r.title === 'File contributions for ' + period);
@@ -295,13 +297,6 @@ describe('two schedules in one company', () => {
 			);
 			yield* run(t, A, '2026-02');
 			yield* run(t, B, '2026-02-1');
-			const b1 = (yield* runs(t)).find(
-				(row) => row.pay_group_id === B && row.period === '2026-02-1'
-			);
-			assert.ok(b1 !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': [{ target: b1, set: { state: 'PAID' } }]
-			});
 			yield* run(t, B, '2026-02-2');
 			const ran = yield* runs(t);
 			assert.deepEqual(
@@ -331,9 +326,9 @@ describe('two schedules in one company', () => {
 		}).pipe(Effect.provide(workspace({ seed: twoGroups(SEMI_MONTHLY), now: NOW })))
 	);
 
-	// Break-it: HR changes a payroll's frequency after it has paid a month. The new schedule's cycle keys are new, so
-	// neither the one-run-a-period rule nor “a later cycle has run” (`payroll_run` create, `entry.period > row.period`)
-	// sees that the month's days are already paid.
+	// Break-it: HR changes a payroll's frequency under a month's draft. The new schedule's cycle keys are new, so neither
+	// the one-run-a-period rule nor “a later cycle is closed” (`payroll_run` create, `entry.period > row.period`) sees that
+	// the month's days have a run.
 	it.live('a group rescheduled after it ran cannot pay the same days again', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -372,16 +367,10 @@ describe('two schedules in one company', () => {
 		}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
 	);
 
-	it.live('a group with a paid run keeps its schedule; its name and pay day still change', () =>
+	it.live('a group with a closed run keeps its schedule; its name and pay day still change', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* run(t, A, '2026-02');
-			const [ran] = yield* runs(t);
-			assert.ok(ran !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': [{ target: ran, set: { state: 'PAID' } }]
-			});
-			yield* t.run_due();
+			yield* pay(t, A, '2026-02');
 			const refused = yield* Effect.flip(
 				Effect.all([t.as(t.admin), current(t, 'pay_group', A)]).pipe(
 					Effect.flatMap(([caller, target]) =>
@@ -497,38 +486,36 @@ describe('a person’s terms and their pay group', () => {
 		}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
 	);
 
-	it.live('an unpaid run holds its own people: A’s run holds A’s people, not B’s', () =>
+	it.live('a draft holds nobody: a stint ended under A’s run moves A’s payslip, not B’s', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* run(t, A, '2026-02');
-			assert.match(String(yield* Effect.flip(end(t, FIRST, '2026-02-13'))), HELD);
-			// B has not run February: its person's stint may still end inside it
-			yield* end(t, SECOND, '2026-02-13');
 			yield* run(t, B, '2026-02');
-			assert.deepEqual(yield* paidBy(t, B, '2026-02'), [SECOND]);
+			const netOf = (stint: Id<'employment'>) =>
+				slips(t).pipe(
+					Effect.map((rows) => rows.find((slip) => slip.employment_id === stint)?.net_pay)
+				);
+			const [first, second] = [Number(yield* netOf(FIRST)), Number(yield* netOf(SECOND))];
+			yield* end(t, FIRST, '2026-02-13');
+			yield* settled(t);
+			assert.deepEqual(yield* paidBy(t, A, '2026-02'), [FIRST]);
+			assert.ok(Number(yield* netOf(FIRST)) < first);
+			assert.equal(Number(yield* netOf(SECOND)), second);
 		}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
 	);
 
 	// Break-it: is the person paid twice, or never?
-	it.live('moved to B after A ran the month: refused inside it, and paid once a month after', () =>
+	it.live('moved to B under A’s draft: the draft lets them go, and B pays them once a month', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* run(t, A, '2026-02');
-			// the month A's unpaid run priced cannot move to B under it
-			assert.match(String(yield* Effect.flip(moveTo(t, '2026-02-01', B))), HELD);
-			assert.deepEqual(yield* termsFrom(t, '2026-02-01'), []);
-			yield* run(t, B, '2026-02');
-			assert.deepEqual(yield* paidBy(t, B, '2026-02'), [SECOND]);
-			const bFeb = (yield* runs(t)).find(
-				(row) => row.pay_group_id === B && row.period === '2026-02'
-			);
-			assert.ok(bFeb !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': [{ target: bFeb, set: { state: 'PAID' } }]
-			});
-			// the way out: the move starts the first month neither payroll has paid them
-			yield* moveTo(t, '2026-03-01', B);
-			yield* t.run_due();
+			assert.deepEqual(yield* paidBy(t, A, '2026-02'), [FIRST]);
+			yield* moveTo(t, '2026-02-01', B);
+			yield* settled(t);
+			assert.deepEqual(yield* paidBy(t, A, '2026-02'), []);
+			yield* pay(t, B, '2026-02');
+			assert.deepEqual(yield* paidBy(t, B, '2026-02'), [FIRST, SECOND].sort());
+			yield* closed(t, yield* runOf(t, A, '2026-02'));
 			yield* run(t, B, '2026-03');
 			assert.deepEqual(yield* paidBy(t, B, '2026-03'), [FIRST, SECOND].sort());
 			const periodOf = new Map((yield* runs(t)).map((row) => [row.id, row.period]));
@@ -560,7 +547,7 @@ describe('an off-cycle run and the pay groups', () => {
 					})
 				)
 			)
-			.pipe(Effect.andThen(t.run_due()));
+			.pipe(Effect.andThen(settled(t)));
 	const bonuses = (t: Kit) =>
 		slips(t).pipe(
 			Effect.map((rows) =>

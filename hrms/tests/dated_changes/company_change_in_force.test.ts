@@ -1,7 +1,7 @@
 // A company's dated values are its changes folded on a day. A rule reads the company as it stands on the row's own
-// day, and a run prices on the company as it stands on its salary period's last day. A change written after its month
-// is paid amends that month, and the next run carries the difference. The rules are VN's because only VN's read a
-// company value that varies by date; the run is on the test pack, and every expected figure is one the system produced.
+// day, and a run prices on the company as it stands on its salary period's last day. A draft follows a change, and once
+// its month is closed the next run carries the difference. The rules are VN's because only VN's read a company value that
+// varies by date; the run is on the test pack, and every expected figure is one the system produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -11,8 +11,8 @@ import { employerOn } from '../../src/data/model/entity/service/company.ts';
 import { evaluate } from '../../src/data/model/jurisdiction/service/expressions.ts';
 import { type JsonObject } from '../../src/lib/foundation.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { amendments, carriedFor, dropped, ownLines, pay, run, working } from '../amendment_kit.ts';
-import { ENTITY, WORK, pack, refusal, storedQuery, uuid, workspace } from '../kit.ts';
+import { carriedFor, ownLines, pay, run, settled, working } from '../pay_kit.ts';
+import { ENTITY, WORK, pack, storedQuery, uuid, workspace } from '../kit.ts';
 
 const wage = {
 	lookup: { I: 5300000, IV: 3500000 },
@@ -53,14 +53,8 @@ describe('the company a rule reads', () => {
 			subject: { employer: employerOn(COMPANY, changes, from) }
 		});
 		// B is first: reading the latest change would take B's region floor, which the amount does not reach
-		assert.equal(
-			evaluate(rule.validate, 'CALCULATION', context('2026-12-20', 4_000_000, [b, a]), 'x'),
-			true
-		);
-		assert.equal(
-			evaluate(rule.validate, 'CALCULATION', context('2027-02-01', 5_000_000, [a, b]), 'x'),
-			false
-		);
+		assert.equal(evaluate(rule.validate, context('2026-12-20', 4_000_000, [b, a]), 'x'), true);
+		assert.equal(evaluate(rule.validate, context('2027-02-01', 5_000_000, [a, b]), 'x'), false);
 	});
 	it('is the company as it stands on the roster day', () => {
 		const rule = restRule;
@@ -83,22 +77,16 @@ describe('the company a rule reads', () => {
 			subject: { employer: employerOn(COMPANY, changes, '2026-02-28') }
 		});
 		// B is first: reading the latest change would apply the monthly averaging (1 rest < 4) and fail
-		assert.equal(evaluate(rule.validate, 'CALCULATION', context([b, a]), 'x'), true);
+		assert.equal(evaluate(rule.validate, context([b, a]), 'x'), true);
 		// averaging in force on the day fails it
 		assert.equal(
-			evaluate(
-				rule.validate,
-				'CALCULATION',
-				context([{ ...b, effective_from: '2026-01-01' }]),
-				'x'
-			),
+			evaluate(rule.validate, context([{ ...b, effective_from: '2026-01-01' }]), 'x'),
 			false
 		);
 		// all seven worked in the window is a violation under the company as it stands
 		assert.equal(
 			evaluate(
 				rule.validate,
-				'CALCULATION',
 				context(
 					[b, a],
 					days.map((day) => worked(day.work_date))
@@ -212,33 +200,22 @@ describe('a company change in force', () => {
 					// June's overtime was worked on the 9th, before the change: the run prices it on the company of the 30th
 					const june = yield* overtime(t, '2026-06');
 					assert.ok(may > 0 && june > may, `${june} with the method, ${may} before it`);
-					assert.deepEqual(yield* amendments(t), []);
 				})
 			)
 	);
 
 	it.live(
-		'under an unpaid run it does not move: the run is deleted, the change corrected, and the run made again prices on the corrected company',
+		'under a draft it is corrected where it stands, and the draft prices on the corrected company',
 		() =>
 			scenario('2026-06-01', (t) =>
 				Effect.gen(function* () {
 					yield* pay(t, '2026-05');
-					const made = yield* run(t, '2026-06');
-					const method = yield* overtime(t, '2026-06');
-					const held = yield* refusal(deleted(t));
-					assert.equal(held.key, 'errors.payroll_refused');
-					assert.match(
-						String(held.values?.message),
-						/Run \d+ holds this person and is not paid yet/
-					);
-					assert.equal((yield* filed(t)).effective_from, '2026-06-01');
-					assert.equal(yield* overtime(t, '2026-06'), method);
-					yield* dropped(t, made);
-					yield* deleted(t);
 					yield* run(t, '2026-06');
+					const method = yield* overtime(t, '2026-06');
+					yield* deleted(t);
+					yield* settled(t);
 					assert.equal(yield* overtime(t, '2026-06'), yield* overtime(t, '2026-05'));
 					assert.ok((yield* overtime(t, '2026-06')) < method, 'the method paid more');
-					assert.deepEqual(yield* amendments(t), []);
 				})
 			)
 	);
@@ -248,20 +225,14 @@ describe('a company change in force', () => {
 		['deleted', deleted]
 	] as const)
 		it.live(
-			`${fix} after its month was paid: everyone paid under it is amended, and the next run carries the difference`,
+			`${fix} after its month was closed: the next run carries the difference, for the months it reached alone`,
 			() =>
 				scenario('2026-06-01', (t) =>
 					Effect.gen(function* () {
 						yield* pay(t, '2026-05');
 						yield* pay(t, '2026-06');
 						const paid = yield* ownLines(t, '2026-06');
-						assert.deepEqual(yield* amendments(t), []);
-						// the change reached the paid period: its people are amended by the write itself, and May is not reached
 						yield* corrected(t);
-						assert.deepEqual(
-							(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-							[['2026-06', null]]
-						);
 						yield* run(t, '2026-07');
 						// July pays the same overtime on the corrected company: what June should have paid, less what it did
 						const own = yield* overtime(t, '2026-07');
@@ -271,13 +242,14 @@ describe('a company change in force', () => {
 							(yield* carriedFor(t, '2026-07', '2026-06'))[LINE],
 							Number((own - wrong).toFixed(2))
 						);
-						assert.deepEqual(yield* ownLines(t, '2026-06'), paid, 'the paid payslip stands');
+						assert.deepEqual(yield* carriedFor(t, '2026-07', '2026-05'), {});
+						assert.deepEqual(yield* ownLines(t, '2026-06'), paid, 'the closed payslip stands');
 					})
 				)
 		);
 
 	it.live(
-		'dated a month early and moved after that month was paid: the month is amended, and the change holds from its real date',
+		'dated a month early and moved after that month was closed: the next run puts the month right, and the change holds from its real date',
 		() =>
 			scenario('2026-06-01', (t) =>
 				Effect.gen(function* () {
@@ -285,10 +257,6 @@ describe('a company change in force', () => {
 					yield* pay(t, '2026-06');
 					const wrong = yield* overtime(t, '2026-06');
 					yield* moved(t, '2026-07-01');
-					assert.deepEqual(
-						(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-						[['2026-06', null]]
-					);
 					yield* run(t, '2026-07');
 					// July is the change's own month now: the same overtime, paid what June was
 					assert.equal(yield* overtime(t, '2026-07'), wrong);

@@ -1,11 +1,12 @@
 // A posting can run again: the ledger sync runs once more from the start. Whatever it posted stands, once. Every balance is its ledger: a movement and its balance commit as one write.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Exit } from 'effect';
 import type { Accounts } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { run } from '../amendment_kit.ts';
+import { dropped, pay, run, slip } from '../pay_kit.ts';
 import {
 	ENTITY,
 	accountsIn,
@@ -22,6 +23,7 @@ import {
 	flat,
 	projection,
 	storedQuery,
+	current,
 	decimalNumber,
 	packTerms,
 	withParameters
@@ -94,8 +96,6 @@ const firstEntry = (t: Kit) =>
 			return row;
 		})
 	);
-/** A run that prices the entry's slots: while it is unpaid, it holds the entry. */
-const price = (t: Kit) => run(t, '2026-09');
 /** Lets each queued effect and posting finish its work, kills the host as it ends, runs it again once its lease has
  * lapsed, then the ledger sync once more from the start. */
 const again = (t: Kit) =>
@@ -133,22 +133,17 @@ describe('a posting that runs again', () => {
 			);
 		}).pipe(Effect.provide(workspace({ seed: HOLDS, now: NOW })))
 	);
-	it.live('an entry an unpaid run priced is held under that run, and its posting stands', () =>
+	it.live('an entry a draft priced is HR’s to delete, and its posting is undone once', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* take(t, 'ANNUAL_LEAVE', '2026-09-08', '2026-09-09');
-			yield* again(t);
-			yield* price(t);
-			const admin = yield* t.as(t.admin);
-			const failed = yield* Effect.flip(
-				admin.act({ 'leave_catalog_entry.delete': [{ target: yield* firstEntry(t) }] })
-			);
-			assert.match(String(failed), /Run \d+ holds this person and is not paid yet/);
+			yield* run(t, '2026-09');
 			assert.equal(yield* used(t), 2);
-			assert.deepEqual(
-				(yield* leaveRows(t, 'ANNUAL_LEAVE')).filter((row) => row.includes(' used ')),
-				['ADD used 2']
-			);
+			yield* (yield* t.as(t.admin)).act({
+				'leave_catalog_entry.delete': [{ target: yield* firstEntry(t) }]
+			});
+			yield* again(t);
+			assert.equal(yield* used(t), 0);
 		}).pipe(Effect.provide(workspace({ seed: HOLDS, now: NOW })))
 	);
 	it.live('a recorded fact opens its days once', () =>
@@ -177,22 +172,39 @@ describe('a posting that runs again', () => {
 				assert.equal(yield* used(t), 0);
 			}).pipe(Effect.provide(workspace({ seed: HOLDS, now: NOW })))
 	);
-	it.live('a payslip posts once, and a run deleted after it posts its inverse once', () =>
+	it.live('the leave a payslip settles at an exit is posted once, as its run closes', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
+			yield* syncAll(t);
 			yield* admin.act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-09', kind: 'ON_CYCLE' }]
+				'employment.update': [
+					{
+						target: yield* current(t, 'employment', EMPLOYMENT),
+						set: {
+							effective_range: {
+								from: PlainDate.make('2025-01-01'),
+								to: PlainDate.make('2026-09-30')
+							},
+							reason: 'Resignation'
+						}
+					}
+				]
+			});
+			const draft = yield* run(t, '2026-09');
+			const settled = (yield* slip(t, '2026-09')).breakdown.cash_out?.[0]?.amount ?? 0;
+			assert.ok(settled > 0);
+			const usedRows = leaveRows(t, 'ANNUAL_LEAVE').pipe(
+				Effect.map((rows) => rows.filter((row) => row.includes(' used ')))
+			);
+			assert.deepEqual(yield* usedRows, [], 'a draft posts nothing');
+			yield* admin.act({
+				'payroll_run.update': [
+					{ target: yield* current(t, 'payroll_run', draft.id), set: { state: 'CLOSED' } }
+				]
 			});
 			yield* again(t);
-			const year = (yield* accountsIn(t)).pay?.['BASIC']?.['ZL.Y.2026-01-01']?.['total'];
-			assert.equal(year, terms.rate.amount);
-			const { payroll_run: runs } = yield* storedQuery(t, { payroll_run: { limit: 1 } });
-			const run = runs.rows[0];
-			assert.ok(run !== undefined);
-			yield* admin.act({ 'payroll_run.delete': [{ target: run }] });
-			yield* again(t);
-			assert.deepEqual((yield* accountsIn(t)).pay?.['BASIC']?.['ZL.Y.2026-01-01'], { total: 0 });
+			assert.deepEqual(yield* usedRows, [`ADD used ${settled}`]);
 		}).pipe(Effect.provide(workspace({ seed: EMPTY, now: NOW })))
 	);
 });
@@ -221,25 +233,8 @@ describe('a balance is its ledger', () => {
 			yield* t.run_due();
 			yield* recordEvents(t, [{ kind: 'CHILD_BIRTH', on: '2026-09-02' }]);
 			yield* t.run_due();
-			const pay = (period: string) =>
-				admin
-					.act({ 'payroll_run.create': [{ entity_id: ENTITY, period, kind: 'ON_CYCLE' }] })
-					.pipe(Effect.andThen(t.run_due()));
-			const onlyRun = storedQuery(t, { payroll_run: { limit: 1 } }).pipe(
-				Effect.map(({ payroll_run }) => {
-					const row = payroll_run.rows[0];
-					assert.ok(row !== undefined);
-					return row;
-				})
-			);
-			yield* pay('2026-09');
-			yield* admin.act({ 'payroll_run.delete': [{ target: yield* onlyRun }] });
-			yield* t.run_due();
-			yield* pay('2026-09');
-			yield* admin.act({
-				'payroll_run.update': [{ target: yield* onlyRun, set: { state: 'PAID' } }]
-			});
-			yield* t.run_due();
+			yield* dropped(t, yield* run(t, '2026-09'));
+			yield* pay(t, '2026-09');
 			assert.ok((yield* ledgerRows(t)).length > 0);
 			assert.deepEqual(flat(yield* accountsIn(t)), yield* projection(t));
 		}).pipe(Effect.provide(workspace({ seed: EMPTY, now: NOW })))

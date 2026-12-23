@@ -1,24 +1,18 @@
-// What a run prices and seals when its pay group's schedule attends in arrears or splits the month, as an HR controller
-// runs it: every entry is priced once, by the run whose window holds it, sealed by that run, and never by a run without its
-// person's payslip. The schedule is the pay group's; the law pack is only the fixture.
+// What a run prices when its pay group's schedule attends in arrears or splits the month, as an HR controller runs it:
+// every entry is priced once, by the run whose window holds it, names that run once it is closed, and is never priced by a
+// run without its person's payslip. The schedule is the pay group's; the law pack is only the fixture.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { PlainDate } from '@norbital-ai/fuselage';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Duration, Effect, Schema } from 'effect';
-import {
-	attendanceOf,
-	cycleOf,
-	payDateOf
-} from '../../src/data/model/payroll_run/service/pay_cycle.ts';
+import { attendanceOf, cycleOf } from '../../src/data/model/payroll_run/service/pay_cycle.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { loadRun } from '../../src/data/model/payroll_run/service/run_calculation.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
 	OFF,
-	PAY_GROUP,
 	WORK,
 	leaveCreate,
 	pack,
@@ -26,10 +20,11 @@ import {
 	wholeDays,
 	workspace,
 	storedQuery,
-	storedReader,
 	decimalNumber,
-	packTerms
+	packTerms,
+	nearestCent
 } from '../kit.ts';
+import { carriedFor, closed, ownLines, settled } from '../pay_kit.ts';
 
 const STINT = idOf('employment', EMPLOYMENT);
 type Seed = ReturnType<typeof pack>;
@@ -73,15 +68,14 @@ const run = (t: Kit, period: string) =>
 				caller.act({ 'payroll_run.create': [{ entity_id: ENTITY, period, kind: 'ON_CYCLE' }] })
 			)
 		)
-		.pipe(Effect.andThen(t.run_due()));
-const payPeriod = (t: Kit, period: string) =>
+		.pipe(Effect.andThen(settled(t)));
+const close = (t: Kit, period: string) =>
 	Effect.gen(function* () {
-		const target = yield* runOf(t, period);
-		assert.ok(target !== undefined, period);
-		const admin = yield* t.as(t.admin);
-		yield* admin.act({ 'payroll_run.update': [{ target, set: { state: 'PAID' } }] });
-		yield* t.run_due();
+		const draft = yield* runOf(t, period);
+		assert.ok(draft !== undefined, `${period} did not run`);
+		yield* closed(t, draft);
 	});
+const pay = (t: Kit, period: string) => run(t, period).pipe(Effect.andThen(close(t, period)));
 const runIds = (t: Kit) =>
 	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
 		Effect.map(
@@ -123,33 +117,30 @@ const unpaidLeave = (t: Kit, ...dates: readonly string[]) =>
 			})
 		)
 	);
-const sealedBy = (t: Kit) =>
+/** The run each entry names as the one that paid it. */
+const paidBy = (t: Kit) =>
 	storedQuery(t, {
-		leave_catalog_entry_day: { limit: 100 },
-		adhoc_catalog_entry: { limit: 100 },
-		roster_entry: { limit: 100 }
+		leave_catalog_entry: { limit: 100 },
+		adhoc_catalog_entry: { limit: 100 }
 	}).pipe(
 		Effect.map((got) => ({
-			slots: got.leave_catalog_entry_day.rows.map((row) => row.payroll_run_id),
-			adhoc: got.adhoc_catalog_entry.rows.map((row) => row.payroll_run_id),
-			roster: got.roster_entry.rows.map((row) => row.payroll_run_id)
+			leave: got.leave_catalog_entry.rows.map((row) => row.payroll_run_id),
+			adhoc: got.adhoc_catalog_entry.rows.map((row) => row.payroll_run_id)
 		}))
 	);
 
 describe('leave in an arrears window', () => {
-	it.live('is deducted by the run whose attendance holds it, and sealed by that run', () => {
+	it.live('is deducted by the run whose attendance holds it, and names that run', () => {
 		const seed = seedOf(30_000, { from: '2025-01-01', to: null });
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* unpaidLeave(t, '2026-01-07');
 			// the first half pays 1–15 January but attends 16–31 December: the 7th is not its own
-			yield* run(t, '2026-01-1');
-			assert.deepEqual((yield* sealedBy(t)).slots, [null, null]);
+			yield* pay(t, '2026-01-1');
+			assert.deepEqual((yield* paidBy(t)).leave, [null]);
 			assert.equal(lineOf(yield* slipOf(t, '2026-01-1'), 'NPL'), 0);
-			yield* payPeriod(t, '2026-01-1');
-			yield* run(t, '2026-01-2');
-			const ids = yield* runIds(t);
-			assert.deepEqual((yield* sealedBy(t)).slots, [ids.get('2026-01-2'), ids.get('2026-01-2')]);
+			yield* pay(t, '2026-01-2');
+			assert.deepEqual((yield* paidBy(t)).leave, [(yield* runIds(t)).get('2026-01-2')]);
 			assert.ok(lineOf(yield* slipOf(t, '2026-01-2'), 'NPL') > 0);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-02-20T02:00:00.000Z' })));
 	});
@@ -157,7 +148,7 @@ describe('leave in an arrears window', () => {
 
 describe('a leaver', () => {
 	it.live(
-		'is paid everything up to the last day by the run covering it, and no later run seals it',
+		'is paid everything up to the last day by the run covering it, and nothing by a later run',
 		() => {
 			const seed = seedOf(30_000, { from: '2025-01-01', to: '2026-02-11' }, [
 				{ date: '2026-02-09', shift: WORK, hours: 10, overtime: 2 }
@@ -181,17 +172,14 @@ describe('a leaver', () => {
 						})
 					)
 				);
-				for (const period of ['2026-01-1', '2026-01-2', '2026-02-1', '2026-02-2']) {
-					yield* run(t, period);
-					if (period !== '2026-02-2') yield* payPeriod(t, period);
-				}
+				for (const period of ['2026-01-1', '2026-01-2', '2026-02-1', '2026-02-2'])
+					yield* pay(t, period);
 				const last = yield* slipOf(t, '2026-02-1');
 				assert.equal(lineOf(last, 'BONUS'), 1000);
 				assert.ok(lineOf(last, 'OVERTIME') > 0);
 				assert.equal(yield* slipOf(t, '2026-02-2'), undefined);
-				const paidBy = (yield* runIds(t)).get('2026-02-1');
-				const sealed = yield* sealedBy(t);
-				assert.deepEqual(sealed, { slots: [paidBy, paidBy], adhoc: [paidBy], roster: [paidBy] });
+				const final = (yield* runIds(t)).get('2026-02-1');
+				assert.deepEqual(yield* paidBy(t), { leave: [final], adhoc: [final] });
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-03-20T02:00:00.000Z' })));
 		}
 	);
@@ -202,8 +190,7 @@ describe('a change of terms', () => {
 		const seed = seedOf(60_000, { from: '2025-01-01', to: null }, [], ['2026-02-01']);
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* run(t, '2026-01-1');
-			yield* payPeriod(t, '2026-01-1');
+			yield* pay(t, '2026-01-1');
 			yield* run(t, '2026-01-2');
 			const wtax = (slip: PayslipBreakdown | undefined) =>
 				slip?.statutory.find((row) => row.code === 'TAX')?.employee ?? 0;
@@ -213,7 +200,7 @@ describe('a change of terms', () => {
 	});
 });
 
-describe('a run after thirteen months of history', () => {
+describe('a run after closed halves nothing changed', () => {
 	const NOW = '2026-02-20T02:00:00.000Z';
 	const PERIOD = '2026-02-1';
 	const cycle = (key: string) => {
@@ -221,8 +208,8 @@ describe('a run after thirteen months of history', () => {
 		assert.ok(found !== undefined);
 		return found;
 	};
-	// its window: the half before it attended, up to the end of the half it pays
-	const WINDOW = { from: attendanceOf(ARREARS, cycle(PERIOD)).from, to: cycle(PERIOD).to };
+	/** The day the attendance a half pays starts. */
+	const attendedFrom = (key: string) => attendanceOf(ARREARS, cycle(key)).from;
 	const rosterOf = (from: string, to: string) =>
 		Array.from(
 			{
@@ -237,57 +224,6 @@ describe('a run after thirteen months of history', () => {
 					? { date, shift: OFF, hours: 0 }
 					: { date, shift: WORK, hours: 8 }
 			);
-	const open = { from: '2025-01-01', to: null };
-	/** Every half from February 2025 to January 2026 has run and sealed the roster days it attended. */
-	const history = (): Seed => {
-		const seed = seedOf(30_000, open, rosterOf('2025-01-16', WINDOW.to));
-		const runs = Array.from({ length: 12 }, (_, month) =>
-			DateTime.formatIsoDate(
-				DateTime.add(DateTime.makeUnsafe('2025-02-01'), { months: month })
-			).slice(0, 7)
-		)
-			.flatMap((month) => [`${month}-1`, `${month}-2`])
-			.map((key, index) => ({
-				row: {
-					id: uuid(600 + index),
-					run_number: index + 1,
-					entity_id: ENTITY,
-					pay_group_id: PAY_GROUP,
-					period: key,
-					kind: 'ON_CYCLE',
-					salary_coverage: { from: cycle(key).from, to: cycle(key).to },
-					pay_date: String(payDateOf(ARREARS, key)),
-					state: 'PAID'
-				},
-				attends: attendanceOf(ARREARS, cycle(key))
-			}));
-		const sealer = (date: string) =>
-			runs.find(({ attends }) => attends.from <= date && date <= attends.to)?.row.id ?? null;
-		return {
-			...seed,
-			payroll_run: runs.map(({ row }) => row),
-			roster_entry: (seed.roster_entry ?? []).map((row) => ({
-				...row,
-				payroll_run_id: sealer(String(row.work_date))
-			})),
-			leave_catalog_entry: [
-				{
-					id: uuid(900),
-					entity_id: ENTITY,
-					employment_id: uuid(6),
-					catalog_code: 'NPL',
-					payroll_run_id: sealer('2025-06-10')
-				}
-			],
-			leave_catalog_entry_day: (['AM', 'PM'] as const).map((part, index) => ({
-				id: uuid(901 + index),
-				leave_entry_id: uuid(900),
-				incurred_on: '2025-06-10',
-				part,
-				payroll_run_id: sealer('2025-06-10')
-			}))
-		};
-	};
 	/** What the period's payslip pays, without the ids each workspace mints. */
 	const figures = (t: Kit) =>
 		storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
@@ -311,73 +247,43 @@ describe('a run after thirteen months of history', () => {
 				};
 			})
 		);
-	const paid = (seed: Seed) =>
+	/** The half's figures once these before it are closed, on a roster from the first of them. */
+	const paidAfter = (...before: readonly string[]) =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* unpaidLeave(t, '2026-01-20');
+			for (const period of before) yield* pay(t, period);
 			yield* run(t, PERIOD);
 			return yield* figures(t);
-		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: seedOf(
+						30_000,
+						{ from: '2025-01-01', to: null },
+						rosterOf(attendedFrom(before[0] ?? PERIOD), cycle(PERIOD).to)
+					),
+					now: NOW
+				})
+			)
+		);
 
-	it.live('reads only its window, and pays what a run with no history pays', () => {
-		const seed = history();
-		return Effect.gen(function* () {
-			const read = yield* Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* unpaidLeave(t, '2026-01-20');
-				const salary = cycle(PERIOD);
-				return yield* loadRun(
-					storedReader(t),
-					{
-						entity_id: ENTITY,
-						pay_group_id: PAY_GROUP,
-						salary_coverage: { from: salary.from, to: salary.to }
-					},
-					{ attendance: attendanceOf(ARREARS, salary) },
-					'MY'
-				);
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
-			const dates = (read.roster_entry ?? []).map((row) => String(row.work_date));
-			assert.equal(dates.length, rosterOf(WINDOW.from, WINDOW.to).length);
-			assert.ok(dates.every((date) => WINDOW.from <= date && date <= WINDOW.to));
-			// the sealed June leave is history: only the window's own entry is read
+	it.live('pays what a run with no history pays', () =>
+		Effect.gen(function* () {
 			assert.deepEqual(
-				(read.leave_catalog_entry ?? []).map((row) => row.id === uuid(900)),
-				[false]
+				yield* paidAfter('2025-12-1', '2025-12-2', '2026-01-1', '2026-01-2'),
+				yield* paidAfter()
 			);
-			assert.deepEqual(
-				yield* paid(seed),
-				yield* paid(seedOf(30_000, open, rosterOf(WINDOW.from, WINDOW.to)))
-			);
-		});
-	});
+		})
+	);
 });
 
 describe('attendance a run has priced', () => {
 	const NOW = '2026-02-20T02:00:00.000Z';
 	const LOAN = uuid(950);
-	const HELD = /Run 1 holds this person and is not paid yet/;
 	const seed = seedOf(30_000, { from: '2025-01-01', to: null });
-	const pay = (t: Kit, period: string) =>
-		Effect.gen(function* () {
-			const ran = yield* runOf(t, period);
-			assert.ok(ran !== undefined, `${period} did not run`);
-			yield* t
-				.as(t.admin)
-				.pipe(
-					Effect.andThen((caller) =>
-						caller.act({ 'payroll_run.update': [{ target: ran, set: { state: 'PAID' } }] })
-					)
-				);
-			yield* t.run_due();
-		});
-	const amendments = (t: Kit) =>
-		storedQuery(t, { pay_amendment: { limit: 100 } }).pipe(
-			Effect.map(({ pay_amendment }) =>
-				pay_amendment.rows.map((row) => [row.period, row.payroll_run_id])
-			)
-		);
-	const roster = (t: Kit, date: string) =>
+	/** A day planned as work: clocked from eight to four, or never, an absence. */
+	const roster = (t: Kit, date: string, clocked = false) =>
 		t.as(t.admin).pipe(
 			Effect.andThen((caller) =>
 				caller.act({
@@ -385,30 +291,49 @@ describe('attendance a run has priced', () => {
 						{
 							employment_id: STINT,
 							work_date: PlainDate.unsafe(date),
-							shift_definition_id: idOf('shift_definition', WORK)
+							shift_definition_id: idOf('shift_definition', WORK),
+							...(clocked
+								? {
+										actual_worked_intervals: [
+											{
+												start: Instant.unsafe(`${date}T00:00:00.000Z`),
+												end: Instant.unsafe(`${date}T08:00:00.000Z`)
+											}
+										]
+									}
+								: {})
 						}
 					]
 				})
-			)
+			),
+			Effect.andThen(settled(t))
 		);
 	it.live(
-		'a roster day is refused while the run is unpaid, and amends the period once it is paid',
+		'a roster day under a draft is in it; one of a closed half is carried by the next run',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				// the first half of February attends 16–31 January
 				yield* run(t, '2026-02-1');
-				assert.match(String(yield* Effect.flip(roster(t, '2026-01-20'))), HELD);
-				// days after what the run priced stay open
-				yield* roster(t, '2026-02-17');
-				assert.deepEqual(yield* amendments(t), []);
-				yield* pay(t, '2026-02-1');
+				assert.equal(lineOf(yield* slipOf(t, '2026-02-1'), 'PRORATED'), 0);
 				yield* roster(t, '2026-01-20');
-				assert.deepEqual(yield* amendments(t), [['2026-02-1', null]]);
+				const draft = yield* slipOf(t, '2026-02-1');
+				const missed = lineOf(draft, 'PRORATED');
+				assert.ok(missed > 0);
+				// a day after what the run prices leaves it as it is
+				yield* roster(t, '2026-02-17');
+				assert.deepEqual(yield* slipOf(t, '2026-02-1'), draft);
+				yield* close(t, '2026-02-1');
+				// one of the eleven days missed was worked after all
+				yield* roster(t, '2026-01-21', true);
+				assert.deepEqual(yield* slipOf(t, '2026-02-1'), draft);
+				yield* run(t, '2026-02-2');
+				const carried = yield* carriedFor(t, '2026-02-2', '2026-02-1');
+				assert.equal(carried['PRORATED/EMPLOYEE'], nearestCent(missed / 11));
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 	it.live(
-		'an instalment is refused while the run is unpaid; once it is paid the next run carries it',
+		'an instalment under a draft is in it; one of a closed half is carried by the next run',
 		() => {
 			const withLoan: Seed = {
 				...seed,
@@ -423,7 +348,7 @@ describe('attendance a run has priced', () => {
 					}
 				]
 			};
-			const instalment = (t: Kit, date: string) =>
+			const instalment = (t: Kit, date: string, amount: string) =>
 				t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
 						caller.act({
@@ -432,20 +357,21 @@ describe('attendance a run has priced', () => {
 									entity_id: ENTITY,
 									employment_id: STINT,
 									loan_id: idOf('loan_catalog_entry', LOAN),
-									amount: '100',
+									amount,
 									paid_on: PlainDate.unsafe(date)
 								}
 							]
 						})
-					)
+					),
+					Effect.andThen(settled(t))
 				);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* run(t, '2026-02-1');
-				assert.match(String(yield* Effect.flip(instalment(t, '2026-01-20'))), HELD);
-				yield* pay(t, '2026-02-1');
-				yield* instalment(t, '2026-01-20');
-				assert.deepEqual(yield* amendments(t), [['2026-02-1', null]]);
+				yield* instalment(t, '2026-01-20', '40');
+				assert.equal(lineOf(yield* slipOf(t, '2026-02-1'), 'LOAN_RECOVERY_FESTIVE_ADVANCE'), 40);
+				yield* close(t, '2026-02-1');
+				yield* instalment(t, '2026-01-21', '100');
 				// the second half deducts it for the half that held its date
 				yield* run(t, '2026-02-2');
 				assert.deepEqual(
@@ -454,9 +380,6 @@ describe('attendance a run has priced', () => {
 						.map((line) => [line.period, line.direction, line.amount]),
 					[['2026-02-1', 'DEDUCT', 100]]
 				);
-				assert.deepEqual(yield* amendments(t), [
-					['2026-02-1', (yield* runIds(t)).get('2026-02-2')]
-				]);
 			}).pipe(Effect.provide(workspace({ seed: withLoan, now: NOW })));
 		}
 	);
@@ -469,17 +392,7 @@ describe('a claim entered after its run', () => {
 			const seed = seedOf(30_000, { from: '2025-01-01', to: null }, [], ['2026-02-01']);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* run(t, '2026-01-2');
-				const january = yield* runOf(t, '2026-01-2');
-				assert.ok(january !== undefined);
-				yield* t
-					.as(t.admin)
-					.pipe(
-						Effect.andThen((caller) =>
-							caller.act({ 'payroll_run.update': [{ target: january, set: { state: 'PAID' } }] })
-						)
-					);
-				yield* t.run_due();
+				yield* pay(t, '2026-01-2');
 				yield* t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
 						caller.act({
@@ -495,21 +408,20 @@ describe('a claim entered after its run', () => {
 						})
 					)
 				);
-				// the second half of February attends 1–15 February, under the terms agreed from February
-				yield* run(t, '2026-02-2');
+				// the first half of February is paid under the terms agreed from February
+				yield* pay(t, '2026-02-1');
 				assert.deepEqual(
-					(yield* slipOf(t, '2026-02-2'))?.lines
+					(yield* slipOf(t, '2026-02-1'))?.lines
 						.filter((line) => line.code === 'MEDICAL_CLAIM')
 						.map((line) => [line.period, line.amount]),
 					[['2026-01-2', 500]]
 				);
-				const paidBy = (yield* runIds(t)).get('2026-02-2');
 				const { claim_catalog_entry } = yield* storedQuery(t, {
 					claim_catalog_entry: { limit: 10 }
 				});
 				assert.deepEqual(
 					claim_catalog_entry.rows.map((row) => row.payroll_run_id),
-					[paidBy]
+					[(yield* runIds(t)).get('2026-02-1')]
 				);
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-03-20T02:00:00.000Z' })));
 		}
@@ -517,8 +429,8 @@ describe('a claim entered after its run', () => {
 });
 
 describe('a ten-day schedule with a cutoff', () => {
-	// with a cutoff, a part's run attends the part before it: a no-pay day keyed in that window after the part is paid
-	// leaves that part to be worked out again, even when the day's calendar part is another
+	// with a cutoff, a part's run attends the part before it: a no-pay day keyed in that window after the part is closed is
+	// that part's to take back, even when the day's calendar part is another
 	const tenDay = (cutoff: number): Seed => {
 		const seed = seedOf(30_000, { from: '2025-01-01', to: null });
 		return {
@@ -541,34 +453,27 @@ describe('a ten-day schedule with a cutoff', () => {
 		[25, '2026-01-27']
 	] as const)
 		it.live(
-			`cutoff ${cutoff}: a no-pay day in the attendance the first part paid leaves that part to be worked out again`,
+			`cutoff ${cutoff}: a no-pay day in the attendance the first part paid is carried for that part`,
 			() => {
 				const seed = tenDay(cutoff);
 				return Effect.gen(function* () {
 					const t = yield* TestWorkspace;
-					yield* run(t, '2026-02-1');
-					const first = yield* runOf(t, '2026-02-1');
-					assert.ok(first !== undefined);
-					yield* t
-						.as(t.admin)
-						.pipe(
-							Effect.andThen((caller) =>
-								caller.act({ 'payroll_run.update': [{ target: first, set: { state: 'PAID' } }] })
-							)
-						);
-					yield* t.run_due();
+					yield* pay(t, '2026-02-1');
 					yield* unpaidLeave(t, day);
-					const { pay_amendment } = yield* storedQuery(t, { pay_amendment: { limit: 10 } });
+					yield* run(t, '2026-02-2');
+					const taken = (yield* slipOf(t, '2026-02-2'))?.lines.filter(
+						(line) => line.code === 'NPL'
+					);
 					assert.deepEqual(
-						pay_amendment.rows.map((row) => [row.period, row.payroll_run_id ?? null]),
-						[['2026-02-1', null]]
+						taken?.map((line) => [line.period, line.direction]),
+						[['2026-02-1', 'DEDUCT']]
 					);
 				}).pipe(Effect.provide(workspace({ seed, now: '2026-02-15T02:00:00.000Z' })));
 			}
 		);
 });
 
-describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
+describe('monthly cutoff boundaries and a cancelled exit', () => {
 	const CUTOFF = {
 		frequency: 'MONTHLY',
 		business_day: 'PREVIOUS',
@@ -596,26 +501,17 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 			}))
 		};
 	};
-	const pay = (t: Kit, period: string) =>
-		Effect.gen(function* () {
-			yield* run(t, period);
-			const ran = yield* runOf(t, period);
-			assert.ok(ran !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': [{ target: ran, set: { state: 'PAID' } }]
-			});
-			yield* t.run_due();
-		});
 
 	it.live(
-		'post-cutoff entry belongs to next cycle (never held by unpaid prior run or falsely amending paid prior run), and cross-tax-year late claim lands in January',
+		'an entry past the cutoff belongs to the next cycle, whether the one before is a draft or closed, and a late claim across the tax year lands in January',
 		() => {
 			const seed = monthly({ from: '2025-11-01', to: null });
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				// Dec unpaid: 2025-12-25 is in Jan's attendance (2025-12-21..2026-01-20), never held by Dec
+				// 2025-12-26 is in January's attendance (2025-12-21..2026-01-20): December's draft stands
 				yield* run(t, '2025-12');
+				const draft = yield* slipOf(t, '2025-12');
 				yield* admin.act({
 					'roster_entry.create': [
 						{
@@ -625,11 +521,10 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 						}
 					]
 				});
-				const dec = yield* runOf(t, '2025-12');
-				assert.ok(dec !== undefined);
-				yield* admin.act({ 'payroll_run.update': [{ target: dec, set: { state: 'PAID' } }] });
-				yield* t.run_due();
-				// Post-cutoff claim after Dec paid amends nothing in Dec
+				yield* settled(t);
+				assert.deepEqual(yield* slipOf(t, '2025-12'), draft);
+				yield* close(t, '2025-12');
+				// a claim past the cutoff, once December is closed, is January's own
 				yield* admin.act({
 					'claim_catalog_entry.create': [
 						{
@@ -641,13 +536,11 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 						}
 					]
 				});
-				assert.deepEqual(
-					(yield* storedQuery(t, { pay_amendment: { limit: 10 } })).pay_amendment.rows,
-					[]
-				);
-
-				// Pay Jan, then add a late claim dated 2025-12-25: must amend 2026-01 (not 2025-12) and carry into 2026-02
 				yield* pay(t, '2026-01');
+				assert.deepEqual(yield* carriedFor(t, '2026-01', '2025-12'), {});
+				assert.equal((yield* ownLines(t, '2026-01'))['MEDICAL_CLAIM/EMPLOYEE'], 100);
+
+				// one keyed once January is closed too is carried for January, not December
 				yield* admin.act({
 					'claim_catalog_entry.create': [
 						{
@@ -659,25 +552,19 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 						}
 					]
 				});
-				const open = (yield* storedQuery(t, { pay_amendment: { limit: 10 } })).pay_amendment.rows;
-				assert.deepEqual(
-					open.map((row) => row.period),
-					['2026-01']
-				);
 				yield* run(t, '2026-02');
-				const feb = yield* slipOf(t, '2026-02');
 				assert.deepEqual(
-					feb?.lines
-						.filter((line) => line.code === 'MEDICAL_CLAIM' && line.period === '2026-01')
-						.map((line) => line.amount),
-					[150]
+					(yield* slipOf(t, '2026-02'))?.lines
+						.filter((line) => line.code === 'MEDICAL_CLAIM')
+						.map((line) => [line.period, line.amount]),
+					[['2026-01', 150]]
 				);
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-02-28T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'cancelling a paid leaver exit releases exit-tail loan repayments so the next run reverses Jan and deducts+re-seals them in Feb',
+		'an exit cancelled once it is paid: the next run gives back the instalment January took past its cutoff, and takes it in February',
 		() => {
 			const LOAN = uuid(980);
 			const REPAY = uuid(981);
@@ -721,7 +608,6 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 						}
 					]
 				});
-				yield* t.run_due();
 				yield* run(t, '2026-02');
 				const feb = yield* slipOf(t, '2026-02');
 				assert.deepEqual(
@@ -733,10 +619,6 @@ describe('monthly cutoff boundaries and cancelled-exit tail release', () => {
 						['2026-01', 'ADD', 200]
 					]
 				);
-				const febId = (yield* runIds(t)).get('2026-02');
-				const [repay] = (yield* storedQuery(t, { loan_catalog_entry_repayment: { limit: 5 } }))
-					.loan_catalog_entry_repayment.rows;
-				assert.equal(repay?.payroll_run_id, febId);
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-02-28T02:00:00.000Z' })));
 		}
 	);

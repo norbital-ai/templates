@@ -21,7 +21,7 @@
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';
 	import { isJsonObject, jsonObject } from '../../lib/foundation.js';
-	import { idOf } from '../../lib/reads.js';
+	import { idOf, restOf } from '../../lib/reads.js';
 	import { employmentOn, segmentsOf } from '../../data/model/employee_profile/service/person.js';
 	import { exportMonthOvertimeReport } from '../../data/model/payroll_run/service/exports/overtime_report_download.js';
 	import { downloadRosterWorkbook, runRosterImport } from './roster_import.js';
@@ -38,24 +38,10 @@
 		type Person
 	} from '../../lib/ui/roster/month_board.js';
 
-	type BoardEntry = {
-		readonly id: string;
-		readonly employment_id: string;
-		readonly payroll_run_id: string | null;
-		readonly work_date: string;
-		readonly shift_definition_id: string | null;
-		readonly planned_overtime_intervals: unknown;
-		readonly overtime_as_time_off: boolean;
-		readonly actual_worked_intervals: unknown;
-		readonly findings: unknown;
-
-		/** The open approval request holding the day, as the read attaches it. */
-		readonly $approval: unknown;
-	};
+	type BoardEntry = NonNullable<typeof monthData.current>['roster_entry']['rows'][number];
 	type BoardPerson = Person & {
 		readonly number: string;
 		readonly name: string;
-		readonly locked: boolean;
 		readonly entries: readonly BoardEntry[];
 	};
 
@@ -113,34 +99,6 @@
 		scheduleMode ? ctx.policies.includes('team_leader') : canManageHr(ctx)
 	);
 
-	// Query only locked dates under the schedule grant. Never request a run reference from this viewer.
-	const priced = $derived(
-		scheduleMode
-			? ctx.query({
-					employment: {
-						output: 'schedule',
-						where: {
-							entity_id: { eq: companyId },
-							effective_range: { overlaps: { from: fromDate, to: toDate } }
-						},
-						fields: ['id'],
-						limit: 10000,
-						roster_entry: {
-							where: { work_date: { gte: fromDate, lte: toDate } },
-							fields: ['work_date'],
-							limit: 1
-						}
-					}
-				})
-			: null
-	);
-	const pricedIds = $derived(
-		new Set(
-			(priced?.current?.employment.rows ?? [])
-				.filter((r) => r.roster_entry.length > 0)
-				.map((r) => r.id)
-		)
-	);
 	// Keyed by company only so month changes hit the live cache and never refetch shift definitions.
 	const companyData = $derived(
 		ctx.query({
@@ -165,6 +123,16 @@
 			}
 		})
 	);
+	/** The month's roster days: the output a viewer reads decides whether a day names its findings. */
+	const rosterEntries = $derived({
+		...(scheduleMode ? { output: 'schedule' as const } : {}),
+		where: {
+			employment_id: { is: { entity_id: { eq: companyId } } },
+			work_date: { gte: fromDate, lte: toDate }
+		},
+		fields: [...ROSTER_FIELDS, ...(scheduleMode ? [] : (['findings'] as const))],
+		limit: 10000
+	} as const);
 	// Keyed by company + month; fires in parallel with companyData (no waterfall) and bounds stints and leave to the visible month.
 	const monthData = $derived(
 		ctx.query({
@@ -180,18 +148,7 @@
 				employee_id: { fields: ['name'] },
 				terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'], limit: 10000 }
 			},
-			roster_entry: {
-				...(scheduleMode ? { output: 'schedule' as const } : {}),
-				where: {
-					employment_id: { is: { entity_id: { eq: companyId } } },
-					work_date: { gte: fromDate, lte: toDate }
-				},
-				fields: [
-					...ROSTER_FIELDS,
-					...(scheduleMode ? [] : (['findings', 'payroll_run_id'] as const))
-				],
-				limit: 10000
-			},
+			roster_entry: rosterEntries,
 			holiday: {
 				...(scheduleMode ? { output: 'kiosk' as const } : {}),
 				where: {
@@ -222,60 +179,18 @@
 
 	// Automatically page past 10,000 roster entries (>~320 employees × 31 days) so large companies never truncate silently.
 	const extraRosterEntries = observe_once(() => {
-		const firstNext = monthData.current?.roster_entry.next;
-		if (firstNext == null) return null;
-		const scopeCompany = companyId;
-		const scopeFrom = fromDate;
-		const scopeTo = toDate;
-		const scopeSchedule = scheduleMode;
-		const readRosterPage = (after: typeof firstNext) =>
-			ctx.query({
-				roster_entry: {
-					...(scopeSchedule ? { output: 'schedule' as const } : {}),
-					where: {
-						employment_id: { is: { entity_id: { eq: scopeCompany } } },
-						work_date: { gte: scopeFrom, lte: scopeTo }
-					},
-					fields: [
-						...ROSTER_FIELDS,
-						...(scopeSchedule ? [] : (['findings', 'payroll_run_id'] as const))
-					],
-					limit: 10000,
-					after
-				}
-			});
-		type RosterPage = NonNullable<typeof monthData.current>['roster_entry'];
-		return Effect.gen(function* () {
-			const extra: BoardEntry[] = [];
-			let cursor: typeof firstNext | null = firstNext;
-			while (cursor !== null) {
-				// a later page carries no count: only the rows and where the next page starts are read from it
-				const answer: { readonly roster_entry: Pick<RosterPage, 'rows' | 'next'> } =
-					yield* readRosterPage(cursor);
-				for (const entry of answer.roster_entry.rows) {
-					extra.push({
-						id: entry.id,
-						employment_id: String(entry.employment_id),
-						payroll_run_id: 'payroll_run_id' in entry ? entry.payroll_run_id : null,
-						work_date: String(entry.work_date),
-						shift_definition_id: entry.shift_definition_id,
-						planned_overtime_intervals: entry.planned_overtime_intervals,
-						overtime_as_time_off: entry.overtime_as_time_off,
-						actual_worked_intervals: entry.actual_worked_intervals,
-						findings: 'findings' in entry ? entry.findings : [],
-
-						$approval: entry.$approval
-					});
-				}
-				cursor = answer.roster_entry.next;
-			}
-			return extra;
-		});
+		const first = monthData.current?.roster_entry;
+		if (first?.next == null) return null;
+		const request = rosterEntries;
+		return restOf(first, (after) =>
+			ctx
+				.query({ roster_entry: { ...request, after } })
+				.pipe(Effect.map((answer) => answer.roster_entry))
+		);
 	});
 
 	const truncated = $derived(
-		priced?.current?.employment.next != null ||
-			monthData.current?.employment.next != null ||
+		monthData.current?.employment.next != null ||
 			companyData.current?.shift_definition.next != null ||
 			companyData.current?.shift_pattern.next != null ||
 			monthData.current?.holiday.next != null ||
@@ -285,31 +200,12 @@
 	const stintById = $derived(
 		new Map((monthData.current?.employment.rows ?? []).map((row) => [String(row.id), row]))
 	);
-	const entriesByEmployment = $derived.by(() => {
-		const grouped = new Map<string, BoardEntry[]>();
-		const push = (entry: BoardEntry) => {
-			const list = grouped.get(entry.employment_id) ?? [];
-			list.push(entry);
-			grouped.set(entry.employment_id, list);
-		};
-		for (const entry of monthData.current?.roster_entry.rows ?? []) {
-			push({
-				id: entry.id,
-				employment_id: String(entry.employment_id),
-				payroll_run_id: 'payroll_run_id' in entry ? entry.payroll_run_id : null,
-				work_date: String(entry.work_date),
-				shift_definition_id: entry.shift_definition_id,
-				planned_overtime_intervals: entry.planned_overtime_intervals,
-				overtime_as_time_off: entry.overtime_as_time_off,
-				actual_worked_intervals: entry.actual_worked_intervals,
-				findings: 'findings' in entry ? entry.findings : [],
-
-				$approval: entry.$approval
-			});
-		}
-		for (const entry of extraRosterEntries.current ?? []) push(entry);
-		return grouped;
-	});
+	const entriesByEmployment = $derived(
+		Map.groupBy(
+			[...(monthData.current?.roster_entry.rows ?? []), ...(extraRosterEntries.current ?? [])],
+			(entry) => String(entry.employment_id)
+		)
+	);
 	const people = $derived.by(() => {
 		const byPerson = new Map<
 			string,
@@ -358,9 +254,6 @@
 						contracts: spells,
 						number: latest.employee_number,
 						name: latest.employee_id?.name ?? '',
-						locked: scheduleMode
-							? ordered.some((stint) => pricedIds.has(stint.id))
-							: entries.some((entry) => entry.payroll_run_id != null),
 						entries
 					}
 				];
@@ -372,8 +265,7 @@
 	});
 	const byId = $derived(new Map(people.map((person) => [person.id, person])));
 	const entries = $derived(people.flatMap((person) => person.entries));
-	const entryById = $derived(new Map(entries.map((entry) => [entry.id, entry])));
-	const locked = $derived(new Set(people.filter((person) => person.locked).map((p) => p.id)));
+	const entryById = $derived(new Map(entries.map((entry) => [String(entry.id), entry])));
 	const timeZone = $derived(
 		company.time_zone ?? companyData.current?.jurisdiction.rows[0]?.timezone ?? null
 	);
@@ -403,28 +295,25 @@
 					];
 		})
 	);
+	const month = $derived({
+		dates,
+		people,
+		entries,
+		shifts: companyData.current?.shift_definition.rows ?? [],
+		patterns: companyData.current?.shift_pattern.rows ?? [],
+		holidays: monthData.current?.holiday.rows ?? [],
+		leave: leaveRows,
+		today
+	});
 	// Lazy memoized cell builder: only computes `Day` objects for the visible virtual slice.
-	const boardIndex = $derived(
-		createBoardIndex({
-			dates,
-			entries,
-			shifts: companyData.current?.shift_definition.rows ?? [],
-			patterns: companyData.current?.shift_pattern.rows ?? [],
-			holidays: monthData.current?.holiday.rows ?? [],
-			leave: leaveRows,
-			locked,
-			today
-		})
-	);
+	const boardIndex = $derived(createBoardIndex(month));
 	const loading = $derived(
 		companyData.current === undefined ||
-			(scheduleMode && priced?.current === undefined) ||
 			monthData.current === undefined ||
 			extraRosterEntries.loading
 	);
 	const error = $derived(
-		priced?.error?.message ??
-			companyData.error?.message ??
+		companyData.error?.message ??
 			monthData.error?.message ??
 			extraRosterEntries.error?.message ??
 			(companyData.current !== undefined && timeZone === null
@@ -460,7 +349,6 @@
 	const guideDay = $derived.by(() => {
 		if (loading || !ctx.ui.landmarks) return null;
 		for (const person of grid.rows.slice(activeRows)) {
-			if (person.locked) continue;
 			for (const date of visibleDates) {
 				const day = boardIndex.day(person, date);
 				if (day?.employed && day.entryId == null) return { person: person.id, date };
@@ -513,7 +401,7 @@
 			open_record('roster_entry', day.entryId);
 			return;
 		}
-		if (!canUpload || person.locked) return;
+		if (!canUpload) return;
 		if (day.employmentId == null) return;
 		creating = { employmentId: idOf('employment', day.employmentId), date: day.date };
 	}
@@ -529,17 +417,7 @@
 	function downloadRoster() {
 		const zone = timeZone;
 		if (zone === null) return;
-		const days = buildDays({
-			dates,
-			people,
-			entries,
-			shifts: companyData.current?.shift_definition.rows ?? [],
-			patterns: companyData.current?.shift_pattern.rows ?? [],
-			holidays: monthData.current?.holiday.rows ?? [],
-			leave: leaveRows,
-			locked,
-			today
-		});
+		const days = buildDays(month);
 		const rows = people.flatMap((person) =>
 			dates.flatMap((date) => {
 				const day = days.get(dayKey(person.id, date));
@@ -629,7 +507,7 @@
 							{
 								run: downloadOvertimeReport,
 								icon: 'lucide:clock',
-								name: ctx.t('roster.export_overtime'),
+								name: ctx.t('app.payroll.export_overtime'),
 								disabled: () => (loading ? ctx.t('component.loading') : null)
 							}
 						]
@@ -757,10 +635,8 @@
 											guideDay?.person === person.id && guideDay.date === date ? 'day' : undefined
 										)}
 										aria-label={briefDayLabel(day, `${person.name} · ${date}`)}
-										aria-haspopup={day.employed && !(day.entryId == null && person.locked)
-											? 'dialog'
-											: undefined}
-										disabled={!day.employed || (day.entryId == null && person.locked)}
+										aria-haspopup={day.employed ? 'dialog' : undefined}
+										disabled={!day.employed}
 										onpointerenter={(e) => hydrateTip(e.currentTarget, day, person, date)}
 										onfocus={(e) => hydrateTip(e.currentTarget, day, person, date)}
 										onclick={() => openDay(day, person)}

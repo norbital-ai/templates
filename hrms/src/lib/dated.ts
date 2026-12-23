@@ -1,4 +1,3 @@
-import { DateTime } from 'effect';
 import { isJsonObject, stableJson, type Json, type JsonObject } from './foundation.js';
 
 /**
@@ -158,57 +157,6 @@ export const inForce = (
 	return { state, set_by };
 };
 
-const dayBefore = (day: string) =>
-	DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days: -1 }));
-
-/**
- * The days a write to one change reaches: from its date (the earlier of old and new when it moves) to the day before
- * the next change that sets one of the same paths, or without end when none does. `before` is absent for a new row and
- * `after` for a deleted one. Only paths `read` answers for count, so a corrected field payroll never reads reaches
- * nothing. `others` are the chain's other changes.
- */
-export const reachOf = (
-	others: readonly Change[],
-	before: Change | undefined,
-	after: Change | undefined,
-	depth: Depth = 1,
-	read: (path: string) => boolean = () => true
-): { readonly from: string; readonly to: string | null } | undefined => {
-	const was = new Map(before === undefined ? [] : leaves(before.patch, depth));
-	const now = new Map(after === undefined ? [] : leaves(after.patch, depth));
-	const moved = before?.effective_from !== after?.effective_from;
-	const paths = [...new Set([...was.keys(), ...now.keys()])].filter(
-		(path) =>
-			read(path) &&
-			(moved ||
-				!was.has(path) ||
-				!now.has(path) ||
-				stableJson(was.get(path)) !== stableJson(now.get(path)))
-	);
-	if (paths.length === 0) return undefined;
-	const dates = [before?.effective_from, after?.effective_from].filter(
-		(date): date is string => date !== undefined
-	);
-	const from = dates.toSorted()[0];
-	const last = dates.toSorted().at(-1);
-	if (from === undefined || last === undefined) return undefined;
-	// a path under a key another change takes away or replaces is set by that change too; a change that sets a key under
-	// the path leaves its other keys as the write left them
-	const sets = (row: Change, path: string) =>
-		leaves(row.patch, depth).some(([other]) => other === path || path.startsWith(`${other}${SEP}`));
-	const ends = paths.map(
-		(path) =>
-			ordered(others).find((row) => row.effective_from > last && sets(row, path))?.effective_from ??
-			null
-	);
-	const open = ends.some((end) => end === null);
-	const end = ends
-		.filter((value): value is string => value !== null)
-		.toSorted()
-		.at(-1);
-	return { from, to: open || end === undefined ? null : dayBefore(end) };
-};
-
 const put = (state: JsonObject, keys: readonly string[], value: Json | undefined): JsonObject => {
 	const [key, ...rest] = keys;
 	if (key === undefined) return state;
@@ -253,4 +201,16 @@ export const corrected = (
 				if (other === path || other.startsWith(`${path}${SEP}`)) write(row.id, other, undefined);
 	}
 	return out;
+};
+
+/** Whether a range holds any day of `from` to `to`. */
+export const covers = (range: unknown, from: string, to: string): boolean => {
+	if (!isJsonObject(range)) return false;
+	const start = range.from,
+		end = range.to;
+	return (
+		typeof start === 'string' &&
+		start <= to &&
+		(end === null || end === undefined || (typeof end === 'string' && end >= from))
+	);
 };

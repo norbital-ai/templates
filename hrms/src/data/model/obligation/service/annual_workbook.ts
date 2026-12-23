@@ -18,6 +18,7 @@ import {
 } from './annual.js';
 import { type TaxPerson, at, text } from './tax_people.js';
 import { cents } from './tax_return.js';
+import { escaped } from './ir8a.js';
 import { digits } from './lhdn.js';
 import { reportOf } from './tax_report.js';
 
@@ -412,8 +413,6 @@ export function schedules(r: Review, x: Extras) {
 	);
 	return w;
 }
-const xml = (s: string) =>
-	s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 // Element order and nil handling follow DJP's A1Bulk sample. Article21IncomeTax must be 0 in the converter.
 export function bpa1(r: Review, x: Extras) {
 	const tinCompany = employerId(r, x);
@@ -461,7 +460,7 @@ export function bpa1(r: Review, x: Extras) {
 							: '<' +
 								key +
 								'>' +
-								xml(String(typeof value === 'number' ? Math.round(value) : value)) +
+								escaped(String(typeof value === 'number' ? Math.round(value) : value)) +
 								'</' +
 								key +
 								'>'
@@ -472,7 +471,7 @@ export function bpa1(r: Review, x: Extras) {
 		});
 	return (
 		'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<A1Bulk xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><TIN>' +
-		xml(tinCompany) +
+		escaped(tinCompany) +
 		'</TIN><ListOfA1>' +
 		rows.join('\n') +
 		'</ListOfA1></A1Bulk>'

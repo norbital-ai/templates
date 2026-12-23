@@ -7,7 +7,6 @@ import { idOf } from '../../src/lib/reads.js';
 import { ENTITY, pack, packTerms, query, refusal, storedQuery, uuid, workspace } from '../kit.js';
 import {
 	ARCFACE_DST_112,
-	applySimilarityTransform,
 	assessFaceQuality,
 	estimateSimilarityTransform,
 	normalizePhotometric112,
@@ -132,8 +131,9 @@ describe('canonical 5-point alignment, photometric normalization, and quality ga
 			const s = src[i];
 			const target = ARCFACE_DST_112[i];
 			if (s === undefined || target === undefined) continue;
-			const mapped = applySimilarityTransform(t, s);
-			expect(Math.hypot(mapped[0] - target[0], mapped[1] - target[1])).toBeLessThan(1e-4);
+			const x = t.a * s[0] - t.b * s[1] + t.tx;
+			const y = t.b * s[0] + t.a * s[1] + t.ty;
+			expect(Math.hypot(x - target[0], y - target[1])).toBeLessThan(1e-4);
 		}
 
 		// Warping a 640x480 buffer produces a valid 112x112 RGBA output

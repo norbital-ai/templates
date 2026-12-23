@@ -22,7 +22,6 @@ import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/paysl
 import { idOf } from '../../src/lib/reads.ts';
 import { termsChange } from '../../src/data/model/employee_profile/service/person.ts';
 import {
-	ENTITY,
 	pack,
 	storedQuery,
 	storedReader,
@@ -32,6 +31,7 @@ import {
 	current,
 	TERMS
 } from '../kit.ts';
+import { closed, pay, run, settled } from '../pay_kit.ts';
 
 const terms = { ...packTerms(8000), job_title: 'Engineer', department: 'Operations' };
 const seed = pack('MY', 'Asia/Kuala_Lumpur', terms, {}, [], []);
@@ -40,9 +40,7 @@ describe('the salary listing', () => {
 	it.live('lays a run out as the listing, every figure its payslip’s', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-			});
+			const draft = yield* run(t, '2026-02');
 			const { payroll_run, payslip, jurisdiction } = yield* storedQuery(t, {
 				payroll_run: {
 					fields: ['period', 'kind', 'entity_id', 'salary_coverage'],
@@ -190,17 +188,10 @@ describe('the salary listing', () => {
 				formula: `SUM(${ws.getColumn(at('NET PAY')).letter}5:${ws.getColumn(at('NET PAY')).letter}5)`,
 				result: decimalNumber(slip.net_pay)
 			});
-			const run = payroll_run.rows[0];
-			assert.ok(run);
-			const read = () => listingRead(storedReader(t), [run.id]);
+			const read = () => listingRead(storedReader(t), [draft.id]);
 			const before = workbookOf(sheetsOf(yield* read())).getWorksheet('FEB 2026');
 			assert.ok(before);
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': [
-					{ target: yield* current(t, 'payroll_run', run.id), set: { state: 'PAID' } }
-				]
-			});
-			yield* t.run_due();
+			yield* closed(t, draft);
 			yield* (yield* t.as(t.admin)).act({
 				'contract_terms.update': [
 					{
@@ -209,13 +200,13 @@ describe('the salary listing', () => {
 					}
 				]
 			});
-			yield* t.run_due();
+			yield* settled(t);
 			const after = workbookOf(sheetsOf(yield* read())).getWorksheet('FEB 2026');
 			assert.ok(after);
 			assert.deepEqual(
 				after.getRow(5).values,
 				before.getRow(5).values,
-				'correcting paid-period terms does not reprice the exported paid payslip'
+				'correcting the terms of a closed month does not reprice its exported payslip'
 			);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-03-05T02:00:00.000Z' })))
 	);
@@ -236,20 +227,21 @@ describe('a run’s payments, as the bank files and the listing rows read them',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* (yield* t.as(t.admin)).act({
-					'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-				});
-				const { payroll_run, payslip } = yield* storedQuery(t, {
-					payroll_run: { limit: 10 },
-					payslip: { limit: 10 }
-				});
-				const [run] = payroll_run.rows;
+				const draft = yield* run(t, '2026-02');
+				const { id } = draft;
+				// a draft follows every change: money leaves the bank for a closed run only
+				assert.match(
+					(yield* Effect.flip(exportRows(storedReader(t), id))).message,
+					/This run is a draft/
+				);
+				yield* closed(t, draft);
+				const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
 				const [slip, ...more] = payslip.rows;
-				assert.ok(run !== undefined && slip !== undefined);
+				assert.ok(slip !== undefined);
 				assert.deepEqual(more, []);
 				const net = Number(decimalNumber(slip.net_pay));
 				assert.ok(net > 0);
-				const rows = yield* exportRows(storedReader(t), run.id);
+				const rows = yield* exportRows(storedReader(t), id);
 				assert.equal(rows.length, 1);
 				const [row] = rows;
 				assert.ok(row !== undefined);
@@ -281,13 +273,8 @@ describe('a run’s payments, as the bank files and the listing rows read them',
 	// the run pays the person; how the money reaches them decides whether the bank file holds them
 	const runRows = Effect.gen(function* () {
 		const t = yield* TestWorkspace;
-		yield* (yield* t.as(t.admin)).act({
-			'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-		});
-		const { payroll_run } = yield* storedQuery(t, { payroll_run: { limit: 1 } });
-		const [run] = payroll_run.rows;
-		assert.ok(run !== undefined);
-		return exportRows(storedReader(t), run.id);
+		const { id } = yield* pay(t, '2026-02');
+		return exportRows(storedReader(t), id);
 	});
 	it.live('a person paid in cash is no line of the bank file', () =>
 		Effect.gen(function* () {

@@ -8,7 +8,7 @@ import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { payBasis } from '../../src/data/model/payroll_run/service/engine.ts';
-import { ownLines, run } from '../amendment_kit.ts';
+import { ownLines, run } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	WORK,

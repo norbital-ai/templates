@@ -1,51 +1,13 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { guardSeal } from '../service/entries.js';
-import { amendmentsFor, refusing } from '../../payroll_run/service/amendments.js';
+import { refusing } from '../../payroll_run/service/refusals.js';
 import {
 	refuseIneligible,
-	tap,
+	applyRegisteredEffects,
 	validateRegistered
 } from '../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../lib/foundation.js';
 import { capBreach } from '../service/deduction_cap.js';
-import type { Id, WriteCtx } from '@norbital-ai/fuselage';
-
-/** The periods these dated instalments fall in: each is worked out again where a run has paid it. */
-const touchedBy = (
-	instalments: readonly {
-		readonly employment_id: string;
-		readonly paid_on?: string | null | undefined;
-		readonly payroll_run_id?: string | null | undefined;
-	}[]
-) =>
-	instalments.flatMap((row) =>
-		row.paid_on == null
-			? []
-			: [
-					{
-						employment: row.employment_id,
-						from: row.paid_on,
-						run: row.payroll_run_id ?? null,
-						attendance: true
-					}
-				]
-	);
-/** The amendment rows of the paid periods these loans' dated instalments fall in. */
-const instalmentAmendments = Effect.fnUntraced(function* (
-	read: WriteCtx<'loan_catalog_entry'>['query'],
-	loans: readonly Id<'loan_catalog_entry'>[]
-) {
-	if (loans.length === 0) return yield* amendmentsFor(read, []);
-	const { loan_catalog_entry_repayment: instalments } = yield* read({
-		loan_catalog_entry_repayment: {
-			where: { loan_id: { in: loans } },
-			fields: ['employment_id', 'paid_on', 'payroll_run_id'],
-			limit: 10000
-		}
-	});
-	return yield* amendmentsFor(read, touchedBy(instalments.rows));
-});
 
 export default model('loan_catalog_entry', {
 	description: 'models.loan_catalog_entry.description',
@@ -54,7 +16,6 @@ export default model('loan_catalog_entry', {
 		entity_id: { kind: 'ref', to: 'entity' },
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'loan_catalog_entry' },
 		catalog_code: { kind: 'text' },
-		payroll_run_id: { kind: 'ref', to: 'payroll_run', optional: true, on_delete: 'set_null' },
 		quantity: { kind: 'decimal', scale: 12, min: 0 },
 		recovered: {
 			kind: 'sum',
@@ -72,15 +33,9 @@ export default model('loan_catalog_entry', {
 	// found by the employment's search text: its number or the person's name
 	indexes: { search: { text: ['employment_id'] } },
 	outputs: {
-		// the payroll run's named read: this model through the stint a run finds it by
-		run: {
-			fields: 'all',
-			repayments: { fields: ['id', 'entity_id', 'payroll_run_id', 'paid_on'] }
-		},
 		default: {
 			fields: 'all',
-			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
-			payroll_run_id: { fields: 'all' }
+			employment_id: { fields: 'all', employee_id: { fields: ['name'] } }
 		}
 	},
 	create: {
@@ -110,17 +65,11 @@ export default model('loan_catalog_entry', {
 			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'create',
-				'loan_catalog_entry',
-				changes.map(({ after }) => ({ after }))
-			);
+			yield* applyRegisteredEffects(ctx, 'create', 'loan_catalog_entry', changes);
 		}
 	},
 	update: {
 		fields: [
-			'payroll_run_id',
 			'catalog_code',
 			'quantity',
 			'repayment_period',
@@ -129,13 +78,11 @@ export default model('loan_catalog_entry', {
 			'employment_id'
 		],
 		transform: function* (changes, ctx) {
-			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const proposed = changes.map((change) => jsonObject(change.after));
-			// the loan's catalogue row says where each instalment lands on a payslip and which cap it meets: another row
-			// amends every period that took one
+			// the loan's catalogue row says which cap each instalment meets
 			const moved = changes.filter((c) => c.changed('catalog_code'));
-			// a loan moved to another stint or company (a transfer) takes the instalments no run has taken, in this same
-			// write: a repayment stands where its loan does; one a run took keeps the stint and company that paid it
+			// a loan moved to another stint or company (a transfer) takes the instalments no closed run has taken, in this
+			// same write: a repayment stands where its loan does; one taken keeps the stint and company that took it
 			const relocated = changes.filter((c) => c.changed('employment_id') || c.changed('entity_id'));
 			// either way each instalment, as the act leaves it, takes its month no further than the cap: under its loan's
 			// code, where it will stand
@@ -177,8 +124,7 @@ export default model('loan_catalog_entry', {
 													'entity_id',
 													'employment_id',
 													'amount',
-													'paid_on',
-													'payroll_run_id'
+													'paid_on'
 												],
 												as_of: 'act',
 												limit: 10000
@@ -209,35 +155,23 @@ export default model('loan_catalog_entry', {
 			}));
 			const loanOf = (row: (typeof instalments)[number] | undefined) =>
 				rechecked.find((c) => c.before.id === row?.loan_id);
-			// the cap refuses first; the amended periods read beside it
-			const [breach, carried] = yield* Effect.all(
-				[
-					capBreach(
-						ctx.query,
-						'loan_catalog_entry_repayment',
-						instalments.map((row) => jsonObject(row)),
-						(index) => {
-							const row = instalments[index];
-							const loan = loanOf(row)?.after;
-							return row === undefined || row.paid_on == null || loan === undefined
-								? undefined
-								: {
-										employment_id: row.employment_id,
-										on: row.paid_on,
-										code: loan.catalog_code,
-										amount: row.amount
-									};
-						}
-					).pipe(refusing(ctx)),
-					Effect.exit(
-						amendmentsFor(
-							ctx.query,
-							touchedBy(held.filter((row) => moved.some((c) => c.before.id === row.loan_id)))
-						).pipe(refusing(ctx))
-					)
-				],
-				{ concurrency: 'unbounded' }
-			);
+			const breach = yield* capBreach(
+				ctx.query,
+				'loan_catalog_entry_repayment',
+				instalments.map((row) => jsonObject(row)),
+				(index) => {
+					const row = instalments[index];
+					const loan = loanOf(row)?.after;
+					return row === undefined || row.paid_on == null || loan === undefined
+						? undefined
+						: {
+								employment_id: row.employment_id,
+								on: row.paid_on,
+								code: loan.catalog_code,
+								amount: row.amount
+							};
+				}
+			).pipe(refusing(ctx));
 			if (breach !== undefined) {
 				const loan = loanOf(instalments[breach.index]);
 				return yield* ctx.refuse('errors.deduction_cap_exceeded', {
@@ -245,40 +179,23 @@ export default model('loan_catalog_entry', {
 					values: breach.values
 				});
 			}
-			return {
-				sets: changes.map((c) => c.set),
-				...(follow.length === 0
-					? {}
-					: { with: { loan_catalog_entry_repayment: { update: follow } } }),
-				on_approved: yield* carried
-			};
+			const sets = changes.map((c) => c.set);
+			return follow.length === 0
+				? sets
+				: { sets, with: { loan_catalog_entry_repayment: { update: follow } } };
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(ctx, 'update', 'loan_catalog_entry', changes);
+			yield* applyRegisteredEffects(ctx, 'update', 'loan_catalog_entry', changes);
 		}
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			// a loan goes with its instalments: each period that took one is worked out again without it. A registered
-			// rule refuses first
-			const [, carried] = yield* Effect.all(
-				[
-					validateRegistered(
-						ctx.query,
-						'loan_catalog_entry',
-						'delete',
-						changes.map((change) => jsonObject(change.before))
-					).pipe(refusing(ctx)),
-					Effect.exit(
-						instalmentAmendments(
-							ctx.query,
-							changes.map((change) => change.before.id)
-						).pipe(refusing(ctx))
-					)
-				],
-				{ concurrency: 'unbounded' }
-			);
-			return { on_approved: yield* carried };
+			yield* validateRegistered(
+				ctx.query,
+				'loan_catalog_entry',
+				'delete',
+				changes.map((change) => jsonObject(change.before))
+			).pipe(refusing(ctx));
 		}
 	}
 });

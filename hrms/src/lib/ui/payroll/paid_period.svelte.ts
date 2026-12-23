@@ -14,12 +14,7 @@ const keyOf = (value: unknown): string =>
 	value !== null && typeof value === 'object' && 'id' in value ? String(value.id) : String(value);
 
 /** Check both sides of a moved date. Never infer an unpaid period from a missing or incomplete page. */
-export function paidCoverage(
-	changes: readonly Change[],
-	runs: readonly Run[],
-	complete: boolean,
-	priced: boolean
-) {
+export function paidCoverage(changes: readonly Change[], runs: readonly Run[], complete: boolean) {
 	const periods = new Set<string>();
 	const dates = new Set<string>();
 	for (const change of changes) {
@@ -35,7 +30,6 @@ export function paidCoverage(
 	}
 	if (!complete && dates.size > 0) return { kind: 'incomplete', dates: [...dates].sort() } as const;
 	if (periods.size > 0) return { kind: 'paid', periods: [...periods].sort() } as const;
-	if (priced) return { kind: 'linked', dates: [...dates].sort() } as const;
 	return { kind: 'unpaid' } as const;
 }
 
@@ -44,19 +38,18 @@ export const paidPeriods = (ctx: Pick<PageContext, 'query' | 't'>) => {
 	const runs = observe_once(() =>
 		ctx.query({
 			payroll_run: {
-				where: { state: { eq: 'PAID' }, kind: { eq: 'ON_CYCLE' } },
+				where: { state: { eq: 'CLOSED' }, kind: { eq: 'ON_CYCLE' } },
 				fields: ['salary_coverage', 'entity_id'],
 				limit: 1000
 			}
 		})
 	);
-	const question = (changes: readonly Change[], priced = false) => {
+	const question = (changes: readonly Change[]) => {
 		const page = runs.current?.payroll_run;
 		const result = paidCoverage(
 			changes,
 			page?.rows ?? [],
-			page !== undefined && !page.next && !runs.error,
-			priced
+			page !== undefined && !page.next && !runs.error
 		);
 		if (result.kind === 'unpaid') return null;
 		const unverified = result.kind === 'incomplete';
@@ -70,7 +63,7 @@ export const paidPeriods = (ctx: Pick<PageContext, 'query' | 't'>) => {
 		};
 	};
 	const confirm =
-		(priced: () => boolean, dates: readonly string[], company?: string): FormConfirm =>
+		(dates: readonly string[], company?: string): FormConfirm =>
 		({ values, before }) =>
 			question(
 				dates.flatMap((name) => [
@@ -79,8 +72,7 @@ export const paidPeriods = (ctx: Pick<PageContext, 'query' | 't'>) => {
 						entity: company === undefined ? undefined : (values[company] ?? before[company])
 					},
 					{ day: before[name], entity: company === undefined ? undefined : before[company] }
-				]),
-				priced()
+				])
 			);
 	return { question, confirm };
 };

@@ -9,7 +9,7 @@ import { DateTime, Duration, Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { carriedFor, pay, run } from '../amendment_kit.ts';
+import { carriedFor, cents, dropped, pay, run, settled } from '../pay_kit.ts';
 import {
 	ENTITY,
 	OFF,
@@ -201,11 +201,6 @@ const clockIn = (date: string, [from, to]: Span) => [
 		end: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(at(date, to))))
 	}
 ];
-const runsHeld = (t: Kit) =>
-	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(Effect.map((got) => got.payroll_run.rows));
-// each of these workspaces has run once, unpaid, when a roster day is refused under it
-const HELD = /Run 1 holds this person and is not paid yet/;
-
 // a Tuesday and a Sunday of the month
 const DAY = '2026-02-10';
 const SUNDAY = '2026-02-08';
@@ -266,85 +261,54 @@ describe('an absence, read from the roster by a real run', () => {
 		}
 	);
 
-	it.live(
-		'a clock entered under an unpaid run is refused; deleting the run lets it in, and the rerun pays the day once',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* run(t, '2026-02');
-				const before = yield* slipOf(t);
-				assert.ok(checkpoint(before, 'PRORATED') < checkpoint(before, 'BASIC'));
-				const sealed = yield* rosterOn(t, DAY);
-				assert.ok(sealed.payroll_run_id != null);
-				// the day as stored at each try: deleting the run unlinks it, a new revision
-				const late = () =>
-					Effect.all([t.as(t.admin), rosterOn(t, DAY)]).pipe(
-						Effect.flatMap(([caller, target]) =>
-							caller.act({
-								'roster_entry.update': [
-									{ target, set: { actual_worked_intervals: clockIn(DAY, SHIFT) } }
-								]
-							})
-						)
-					);
-				assert.match(String(yield* Effect.flip(late())), HELD);
-				// the way out while the run is unpaid: delete it, which frees the days it sealed
-				const [first] = yield* runsHeld(t);
-				assert.ok(first !== undefined);
-				yield* (yield* t.as(t.admin)).act({ 'payroll_run.delete': [{ target: first }] });
-				yield* t.run_due();
-				assert.equal((yield* rosterOn(t, DAY)).payroll_run_id ?? null, null);
-				yield* late();
-				yield* run(t, '2026-02');
-				const after = yield* slipOf(t);
-				assert.equal(checkpoint(after, 'PRORATED'), checkpoint(after, 'BASIC'));
-				assert.equal((yield* runsHeld(t)).length, 1);
-				assert.equal((yield* storedQuery(t, { payslip: { limit: 100 } })).payslip.rows.length, 1);
-			}).pipe(Effect.provide(workspace({ seed: seedOf(unclocked), now: NOW })))
+	it.live('a clock entered under a draft is in it: the day is paid, on the same payslip', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* run(t, '2026-02');
+			const before = yield* slipOf(t);
+			assert.ok(checkpoint(before, 'PRORATED') < checkpoint(before, 'BASIC'));
+			yield* (yield* t.as(t.admin)).act({
+				'roster_entry.update': [
+					{
+						target: yield* rosterOn(t, DAY),
+						set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
+					}
+				]
+			});
+			yield* t.run_due();
+			yield* settled(t);
+			const after = yield* slipOf(t);
+			assert.equal(checkpoint(after, 'PRORATED'), checkpoint(after, 'BASIC'));
+			assert.equal((yield* storedQuery(t, { payslip: { limit: 100 } })).payslip.rows.length, 1);
+		}).pipe(Effect.provide(workspace({ seed: seedOf(unclocked), now: NOW })))
 	);
 
 	it.live(
-		'once the run is paid the clock is entered on the day itself: the payslip stands and the next run takes the month up',
+		'once the run is closed the clock is entered on the day itself: the payslip stands and the next run pays the day',
 		() =>
 			Effect.gen(function* () {
+				const worked = yield* paid(seedOf(month()));
 				const t = yield* TestWorkspace;
-				yield* run(t, '2026-02');
+				const ran = yield* pay(t, '2026-02');
 				const february = yield* slipOf(t);
-				const [first] = yield* runsHeld(t);
-				assert.ok(first !== undefined);
-				yield* (yield* t.as(t.admin)).act({
-					'payroll_run.update': [{ target: first, set: { state: 'PAID' } }]
-				});
-				yield* t.run_due();
-				const sealed = yield* rosterOn(t, DAY);
 				yield* (yield* t.as(t.admin)).act({
 					'roster_entry.update': [
-						{ target: sealed, set: { actual_worked_intervals: clockIn(DAY, SHIFT) } }
+						{
+							target: yield* rosterOn(t, DAY),
+							set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
+						}
 					]
 				});
-				const amendments = storedQuery(t, { pay_amendment: { limit: 100 } }).pipe(
-					Effect.map(({ pay_amendment }) =>
-						pay_amendment.rows.map((row) => [row.period, row.payroll_run_id])
-					)
-				);
-				// the correction left one open row for the person's February
-				assert.deepEqual(yield* amendments, [['2026-02', null]]);
-				// the run as stored now: paying it made a new revision
-				const paidRun = (yield* runsHeld(t)).find((row) => row.id === first.id);
-				assert.ok(paidRun !== undefined);
-				const dropped = t
-					.as(t.admin)
-					.pipe(
-						Effect.flatMap((caller) => caller.act({ 'payroll_run.delete': [{ target: paidRun }] }))
-					);
+				yield* settled(t);
 				assert.match(
-					String(yield* Effect.flip(dropped)),
+					String(yield* Effect.flip(dropped(t, ran))),
 					/This record is locked and cannot be changed/
 				);
 				yield* run(t, '2026-03');
-				const march = (yield* runsHeld(t)).find((row) => row.period === '2026-03');
-				assert.ok(march !== undefined);
-				assert.deepEqual(yield* amendments, [['2026-02', march.id]]);
+				const carried = Object.entries(yield* carriedFor(t, '2026-03', '2026-02'))
+					.filter(([key]) => key.endsWith('/EMPLOYEE'))
+					.reduce((total, [, amount]) => total + amount, 0);
+				assert.equal(cents(carried), cents(net(worked) - net(february)));
 				assert.deepEqual(yield* slipOf(t), february);
 			}).pipe(
 				Effect.provide(workspace({ seed: seedOf(unclocked), now: '2026-03-28T02:00:00.000Z' }))
@@ -707,7 +671,9 @@ describe('a kiosk punch', () => {
 						}
 					]
 				})
-			)
+			),
+			// the law's effects run as the writer, and a kiosk may not read the company they are asked of
+			Effect.tap(() => t.run_due())
 		);
 	it.live('with nothing but its clock commits, and the run reads it as the day attended', () =>
 		Effect.gen(function* () {
@@ -717,8 +683,6 @@ describe('a kiosk punch', () => {
 				const written = yield* punch(t, clockIn(DAY, SHIFT));
 				assert.equal(written.kind, 'committed');
 				yield* run(t, '2026-02');
-				const [ran] = yield* runsHeld(t);
-				assert.equal((yield* rosterOn(t, DAY)).payroll_run_id, ran?.id);
 				return yield* slipOf(t);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 			assert.ok(checkpoint(absent, 'PRORATED') < checkpoint(absent, 'BASIC'));
@@ -728,38 +692,28 @@ describe('a kiosk punch', () => {
 		})
 	);
 
-	it.live(
-		'left open neither pays the day nor stops the run; closed once the unpaid run is deleted, it pays',
-		() =>
-			Effect.gen(function* () {
-				const absent = yield* paid(seed);
-				const t = yield* TestWorkspace;
-				yield* punch(t, [
-					{ start: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(at(DAY, '08:00')))) }
-				]);
-				yield* run(t, '2026-02');
-				assert.deepEqual(yield* slipOf(t), absent);
-				// the run took the open punch with the day: it is closed only by taking the unpaid run back
-				const close = () =>
-					Effect.all([t.as(t.member(['kiosk'])), rosterOn(t, DAY)]).pipe(
-						Effect.flatMap(([caller, target]) =>
-							caller.act({
-								'roster_entry.update': [
-									{ target, set: { actual_worked_intervals: clockIn(DAY, SHIFT) } }
-								]
-							})
-						)
-					);
-				assert.match(String(yield* Effect.flip(close())), HELD);
-				const [first] = yield* runsHeld(t);
-				assert.ok(first !== undefined);
-				yield* (yield* t.as(t.admin)).act({ 'payroll_run.delete': [{ target: first }] });
-				yield* t.run_due();
-				yield* close();
-				yield* run(t, '2026-02');
-				const closed = yield* slipOf(t);
-				assert.equal(checkpoint(closed, 'PRORATED'), checkpoint(closed, 'BASIC'));
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	it.live('left open neither pays the day nor stops the run; clocked out, the draft pays it', () =>
+		Effect.gen(function* () {
+			const absent = yield* paid(seed);
+			const t = yield* TestWorkspace;
+			yield* punch(t, [
+				{ start: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(at(DAY, '08:00')))) }
+			]);
+			yield* run(t, '2026-02');
+			assert.deepEqual(yield* slipOf(t), absent);
+			yield* (yield* t.as(t.member(['kiosk']))).act({
+				'roster_entry.update': [
+					{
+						target: yield* rosterOn(t, DAY),
+						set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
+					}
+				]
+			});
+			yield* t.run_due();
+			yield* settled(t);
+			const attended = yield* slipOf(t);
+			assert.equal(checkpoint(attended, 'PRORATED'), checkpoint(attended, 'BASIC'));
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });
 
@@ -1052,7 +1006,7 @@ describe('a holiday and the days around it', () => {
 });
 
 describe('a run reads once', () => {
-	// every database read of the whole `payroll_run.create`, policy and callbacks included, counted by the test kit
+	// every database read from the create, policy and callbacks included, to the draft worked out, counted by the test kit
 	const reads = (people: number) =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -1062,6 +1016,7 @@ describe('a run reads once', () => {
 			yield* admin.act({
 				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
 			});
+			yield* settled(t);
 			const counted = t.count.reads;
 			const { payslip } = yield* storedQuery(t, { payslip: { limit: 100 } });
 			assert.equal(payslip.rows.length, people);

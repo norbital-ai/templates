@@ -1,9 +1,9 @@
 // What a write to a person's stints and dated rows is checked for, and what it does under a run: two stints of one
 // person never overlap; a terms or parameters row is dated the first of a month or the stint's first day and leaves an
-// employment that holds what one needs; a first day moves with its rows; a stint without a payslip is deleted; an unpaid
-// run holds its people, a paid one is amended; and a move to another jurisdiction settles the old leave and opens the
-// new scope. Test rule sets are only the fixture: every expected figure is one the test wrote or the system itself
-// produced.
+// employment that holds what one needs; a first day moves with its rows; a stint without a payslip is deleted; a draft
+// follows its people, and the next run puts a closed month right; and a move to another jurisdiction settles the old
+// leave and opens the new scope. Test rule sets are only the fixture: every expected figure is one the test wrote or the
+// system itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
@@ -12,11 +12,10 @@ import { Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { amendments } from '../amendment_kit.ts';
+import { carriedFor, closed, dropped, pay, run, settled } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
-	PARAMETERS,
 	PAY_GROUP,
 	REST,
 	TERMS,
@@ -41,7 +40,6 @@ const AGREED = agreedTerms(RATE, 'MANUAL_LABOUR');
 const FIRST = idOf('employment', EMPLOYMENT);
 const NEXT = idOf('employment', uuid(907));
 const FIRST_TERMS = idOf('contract_terms', TERMS);
-const FIRST_PARAMETERS = idOf('statutory_parameters', PARAMETERS);
 const OTHER = idOf('entity', uuid(900));
 const OTHER_GROUP = idOf('pay_group', uuid(908));
 const PATTERN = idOf('shift_pattern', uuid(909));
@@ -66,15 +64,6 @@ const withCompany = (seed: Seed, code: string, zone: string): Seed => ({
 	pay_group: [...(seed.pay_group ?? []), { ...groupOf(seed), id: OTHER_GROUP, entity_id: OTHER }]
 });
 
-const run = (t: Kit, period: string, entity: Id<'entity'> = ENTITY) =>
-	t
-		.as(t.admin)
-		.pipe(
-			Effect.flatMap((caller) =>
-				caller.act({ 'payroll_run.create': [{ entity_id: entity, period, kind: 'ON_CYCLE' }] })
-			)
-		)
-		.pipe(Effect.andThen(t.run_due()));
 const runs = (t: Kit) =>
 	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
 		Effect.map((got) => [...got.payroll_run.rows].sort((a, b) => a.period.localeCompare(b.period)))
@@ -87,16 +76,6 @@ const runOf = (t: Kit, period: string, entity: Id<'entity'> = ENTITY) =>
 			return ran;
 		})
 	);
-const pay = (t: Kit, id: Id<'payroll_run'>) =>
-	Effect.all([t.as(t.admin), current(t, 'payroll_run', id)]).pipe(
-		Effect.flatMap(([caller, target]) =>
-			caller.act({ 'payroll_run.update': [{ target, set: { state: 'PAID' } }] })
-		)
-	);
-const drop = (t: Kit, id: Id<'payroll_run'>) =>
-	Effect.all([t.as(t.admin), current(t, 'payroll_run', id)])
-		.pipe(Effect.flatMap(([caller, target]) => caller.act({ 'payroll_run.delete': [{ target }] })))
-		.pipe(Effect.andThen(t.run_due()));
 /** The payslips of a period's run. */
 const slipsOf = (t: Kit, period: string, entity: Id<'entity'> = ENTITY) =>
 	Effect.gen(function* () {
@@ -106,11 +85,11 @@ const slipsOf = (t: Kit, period: string, entity: Id<'entity'> = ENTITY) =>
 	});
 const breakdown = (slip: { readonly breakdown: unknown } | undefined) =>
 	Schema.decodeUnknownSync(PayslipBreakdown)(slip?.breakdown);
+/** What a payslip came to at a checkpoint. */
+const reached = (slip: { readonly breakdown: unknown } | undefined, code: string) =>
+	breakdown(slip).checkpoints.find((point) => point.code === code)?.value;
 /** The contract salary a payslip opened with. */
-const basicOf = (slip: { readonly breakdown: unknown } | undefined) =>
-	breakdown(slip).checkpoints.find((point) => point.code === 'BASIC')?.value;
-// the first run of a workspace: a write refused under it while it is unpaid is told so by its number
-const HELD = /Run 1 holds this person and is not paid yet/;
+const basicOf = (slip: { readonly breakdown: unknown } | undefined) => reached(slip, 'BASIC');
 const failures = (t: Kit) =>
 	storedQuery(t, { obligation: { limit: 500 } }).pipe(
 		Effect.map(({ obligation }) =>
@@ -422,47 +401,35 @@ describe('a dated row is checked when it is written', () => {
 });
 
 describe('a person under a run', () => {
-	it.live(
-		'cannot change under an unpaid run, by the run’s number; deleting the run frees them',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* run(t, '2026-02');
-				const ran = yield* runOf(t, '2026-02');
-				const held = yield* openOf(t);
-				assert.match(String(yield* Effect.flip(raise(t, '2026-02-01'))), HELD);
-				assert.match(String(yield* Effect.flip(end(t, held, '2026-01-31'))), HELD);
-				assert.match(String(yield* Effect.flip(end(t, held, '2026-02-13'))), HELD);
-				assert.deepEqual(yield* amendments(t), []);
-				assert.equal(basicOf((yield* slipsOf(t, '2026-02'))[0]), RATE);
-				yield* drop(t, ran.id);
-				yield* raise(t, '2026-02-01');
-				yield* run(t, '2026-02');
-				const [slip, ...others] = yield* slipsOf(t, '2026-02');
-				assert.deepEqual(others, []);
-				assert.equal(slip?.employment_id, FIRST);
-				assert.equal(basicOf(slip), RAISED);
-			}).pipe(Effect.provide(workspace({ seed: base(), now: NOW })))
+	it.live('changes under a draft, and the draft follows: their raise, then their last day', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* run(t, '2026-02');
+			assert.equal(basicOf((yield* slipsOf(t, '2026-02'))[0]), RATE);
+			yield* raise(t, '2026-02-01');
+			yield* settled(t);
+			const [raised] = yield* slipsOf(t, '2026-02');
+			assert.equal(basicOf(raised), RAISED);
+			assert.equal(reached(raised, 'PRORATED'), RAISED);
+			yield* end(t, yield* openOf(t), '2026-02-13');
+			yield* settled(t);
+			const [slip, ...others] = yield* slipsOf(t, '2026-02');
+			assert.deepEqual(others, []);
+			assert.equal(slip?.employment_id, FIRST);
+			// the days after the last are unpaid
+			assert.ok((reached(slip, 'PRORATED') ?? RAISED) < RAISED);
+		}).pipe(Effect.provide(workspace({ seed: base(), now: NOW })))
 	);
 
 	it.live(
-		'once the run is paid the change is written over it: the payslip stands and the next run takes the period up',
+		'once the run is closed the change is written over it: the payslip stands and the next run carries the difference',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* run(t, '2026-02');
-				const ran = yield* runOf(t, '2026-02');
-				yield* pay(t, ran.id);
-				yield* t.run_due();
+				const ran = yield* pay(t, '2026-02');
 				yield* raise(t, '2026-02-01');
-				// the change left one open row for the person's February
-				const open = yield* amendments(t);
-				assert.deepEqual(
-					open.map((row) => [row.employee_id, row.period, row.payroll_run_id]),
-					[[PROFILE, '2026-02', null]]
-				);
 				assert.match(
-					String(yield* Effect.flip(drop(t, ran.id))),
+					String(yield* Effect.flip(dropped(t, ran))),
 					/This record is locked and cannot be changed/
 				);
 				yield* run(t, '2026-03');
@@ -471,40 +438,40 @@ describe('a person under a run', () => {
 				assert.deepEqual(
 					[february?.employment_id, basicOf(february)],
 					[FIRST, RATE],
-					'the paid payslip is not rewritten'
+					'the closed payslip is not rewritten'
 				);
 				assert.deepEqual([march?.employment_id, basicOf(march)], [FIRST, RAISED]);
-				assert.deepEqual(
-					(yield* amendments(t)).map((row) => row.payroll_run_id),
-					[(yield* runOf(t, '2026-03')).id]
-				);
+				assert.equal((yield* carriedFor(t, '2026-03', '2026-02'))['BASIC/EMPLOYEE'], RAISED - RATE);
 			}).pipe(Effect.provide(workspace({ seed: base(), now: NOW })))
 	);
 });
 
-// Break-it: a raise keyed ahead of its day, and its month asked for before that month begins.
-describe('a raise dated ahead and a run asked for too early', () => {
+// Break-it: a raise keyed ahead of its day, and its month drafted before that month begins.
+describe('a raise dated ahead and a run made before its month', () => {
 	const EARLY = '2026-01-20T02:00:00.000Z';
 	const reach = (t: Kit, instant: string) =>
 		Effect.sync(() => t.clock.set(instant)).pipe(Effect.andThen(t.run_due()));
 
-	it.live(
-		'the month is not run before it begins; on its first day it is priced by the row’s date',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* raise(t, '2026-02-01');
-				const early = yield* Effect.flip(run(t, '2026-02'));
-				assert.match(String(early), /2026-02 begins on 2026-02-01/);
-				// its day comes and makes nothing: no row, no task; the run then prices the raised rate
-				yield* reach(t, '2026-02-01T01:00:00.000Z');
-				assert.equal((yield* termsRows(t)).length, 2);
-				assert.deepEqual(yield* failures(t), []);
-				yield* run(t, '2026-02');
-				const [slip, ...others] = yield* slipsOf(t, '2026-02');
-				assert.deepEqual(others, []);
-				assert.deepEqual([slip?.employment_id, basicOf(slip)], [FIRST, RAISED]);
-			}).pipe(Effect.provide(workspace({ seed: base(), now: EARLY })))
+	it.live('the draft is priced by the row’s date, and closes no sooner than the month begins', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* raise(t, '2026-02-01');
+			yield* (yield* t.as(t.admin)).act({
+				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
+			});
+			yield* settled(t);
+			const early = yield* runOf(t, '2026-02');
+			const [slip, ...others] = yield* slipsOf(t, '2026-02');
+			assert.deepEqual(others, []);
+			assert.deepEqual([slip?.employment_id, basicOf(slip)], [FIRST, RAISED]);
+			assert.equal((yield* refusal(closed(t, early))).key, 'errors.payroll_run_cycle_not_started');
+			// its day comes and makes nothing: no row, no task; the run then closes
+			yield* reach(t, '2026-02-01T01:00:00.000Z');
+			assert.equal((yield* termsRows(t)).length, 2);
+			assert.deepEqual(yield* failures(t), []);
+			yield* closed(t, early);
+			assert.equal((yield* runOf(t, '2026-02')).state, 'CLOSED');
+		}).pipe(Effect.provide(workspace({ seed: base(), now: EARLY })))
 	);
 
 	it.live('moved to the next month before the run, it starts there', () =>
@@ -519,13 +486,12 @@ describe('a raise dated ahead and a run asked for too early', () => {
 				]
 			});
 			yield* reach(t, '2026-02-01T01:00:00.000Z');
-			yield* run(t, '2026-02');
-			yield* pay(t, (yield* runOf(t, '2026-02')).id);
+			yield* pay(t, '2026-02');
 			yield* reach(t, '2026-03-01T01:00:00.000Z');
 			yield* run(t, '2026-03');
 			assert.equal(basicOf((yield* slipsOf(t, '2026-02'))[0]), RATE);
 			assert.equal(basicOf((yield* slipsOf(t, '2026-03'))[0]), RAISED);
-			assert.deepEqual(yield* amendments(t), []);
+			assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
 			assert.deepEqual(yield* failures(t), []);
 		}).pipe(Effect.provide(workspace({ seed: base(), now: EARLY })))
 	);
@@ -556,7 +522,7 @@ describe('a mistake in a stint', () => {
 
 	// Break-it: delete the stint another one follows.
 	it.live(
-		'a stint without a payslip is deleted, and the one after it stands, pays, and is no exit; a paid one stays',
+		'a stint without a payslip is deleted, and the one after it stands, pays, and is no exit; one with a payslip stays',
 		() => {
 			const seed = base();
 			const from = '2026-02-01';
@@ -694,8 +660,6 @@ describe('a transfer across jurisdictions, in one flow', () => {
 					.reduce((total, [, measures]) => total + (measures[measure] ?? 0), 0)
 			)
 		);
-	const netYears = (t: Kit) =>
-		accountsIn(t).pipe(Effect.map((accounts) => accounts.pay?.['NET'] ?? {}));
 
 	it.live(
 		'the old leave is cashed out in the old law’s last run and the new scope opens empty',
@@ -721,7 +685,7 @@ describe('a transfer across jurisdictions, in one flow', () => {
 				assert.ok(days > 0);
 
 				// The first company's last run pays those days and uses them up; the second company's first run pays none of them
-				yield* run(t, '2026-10');
+				const october = yield* run(t, '2026-10');
 				const last = yield* slipsOf(t, '2026-10');
 				assert.deepEqual(
 					last.map((slip) => slip.employment_id),
@@ -740,13 +704,11 @@ describe('a transfer across jurisdictions, in one flow', () => {
 					]),
 					[['ANNUAL_LEAVE', 'MY', days]]
 				);
-				// the payslip posts the days as used once the run is paid
-				yield* pay(t, (yield* runOf(t, '2026-10')).id);
-				yield* t.run_due();
+				// the payslip posts the days as used once the run is closed
+				yield* closed(t, october);
 				const used = yield* annual(t, 'MY', 'used');
 				assert.equal(yield* annual(t, 'MY', 'entitled'), used);
-				const before = yield* netYears(t);
-				yield* run(t, '2026-11', OTHER);
+				yield* run(t, '2026-11', undefined, OTHER);
 				const first = yield* slipsOf(t, '2026-11', OTHER);
 				assert.deepEqual(
 					first.map((slip) => slip.employment_id),
@@ -754,15 +716,7 @@ describe('a transfer across jurisdictions, in one flow', () => {
 				);
 				assert.deepEqual(annualLines(first), []);
 
-				// the keys carry the scope: the first company's year stops where it was, the second company's starts with this run alone
-				const after = yield* netYears(t);
-				const scopes = (years: typeof after, scope: string) =>
-					Object.entries(years).filter(([period]) => period.startsWith(`${scope}.`));
-				assert.deepEqual(scopes(after, 'MY'), scopes(before, 'MY'));
-				assert.deepEqual(scopes(before, 'SG'), []);
-				assert.ok(scopes(after, 'SG').some(([, measures]) => (measures['total'] ?? 0) > 0));
-
-				// and the leave: the second company's own entitlement, with nothing used: the first company's days stay under the first company's keys
+				// the second company's own entitlement, with nothing used: the first company's days stay under the first company's keys
 				yield* syncAll(t);
 				assert.ok((yield* annual(t, 'SG', 'entitled')) > 0);
 				assert.equal(yield* annual(t, 'SG', 'used'), 0);

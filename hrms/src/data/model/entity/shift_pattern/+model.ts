@@ -1,13 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
-import { tap } from '../../jurisdiction/service/registrations.js';
-import {
-	amendmentsFor,
-	followers,
-	paidUnder,
-	refusing
-} from '../../payroll_run/service/amendments.js';
-import { stableJson } from '../../../../lib/foundation.js';
+import { applyRegisteredEffects } from '../../jurisdiction/service/registrations.js';
+import { closedUnder } from '../../payroll_run/service/refusals.js';
 
 const onePatternShape = (pattern: unknown) => {
 	if (typeof pattern !== 'object' || pattern === null) return false;
@@ -59,7 +52,7 @@ export default model('shift_pattern', {
 	},
 	constraints: { entity_code: { unique: ['entity_id', 'code'] } },
 	outputs: {
-		default: { fields: 'all' },
+		default: { fields: 'all', entity_id: { fields: ['settings_code'] } },
 		kiosk: { fields: ['entity_id', 'code', 'name', 'effective_range', 'pattern'] }
 	},
 	create: {
@@ -71,12 +64,7 @@ export default model('shift_pattern', {
 			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'create',
-				'shift_pattern',
-				changes.map(({ after }) => ({ after }))
-			);
+			yield* applyRegisteredEffects(ctx, 'create', 'shift_pattern', changes);
 		}
 	},
 	update: {
@@ -85,45 +73,24 @@ export default model('shift_pattern', {
 			const row = changes.findIndex(({ after }) => !onePatternShape(after.pattern));
 			if (row >= 0)
 				return yield* ctx.refuse('errors.shift_pattern_one_shape', { row, field: 'pattern' });
-			// its name prices nothing; its days are what the paid periods of who follows it were worked out on, and those are worked out again
-			const moved = changes.filter(
-				({ before, after }) =>
-					stableJson(after.pattern) !== stableJson(before.pattern) ||
-					stableJson(after.effective_range ?? null) !== stableJson(before.effective_range ?? null)
-			);
-			return {
-				sets: changes.map(({ set }) => set),
-				// everyone whose terms name it, from the day they began to follow it
-				on_approved: yield* followers(
-					ctx.query,
-					moved.map(({ before }) => before.id)
-				).pipe(
-					Effect.flatMap((following) => amendmentsFor(ctx.query, following)),
-					refusing(ctx)
-				)
-			};
+			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(ctx, 'update', 'shift_pattern', changes);
+			yield* applyRegisteredEffects(ctx, 'update', 'shift_pattern', changes);
 		}
 	},
 	delete: {
-		// a pattern paid periods followed is not deleted
+		// a pattern closed months followed is not deleted
 		transform: function* (changes, ctx) {
 			if (
-				yield* paidUnder(ctx.query, {
+				yield* closedUnder(ctx.query, {
 					entity_id: { in: changes.map(({ before }) => before.entity_id) }
 				})
 			)
 				return yield* ctx.refuse('errors.shift_pattern_paid');
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'delete',
-				'shift_pattern',
-				changes.map(({ before }) => ({ before }))
-			);
+			yield* applyRegisteredEffects(ctx, 'delete', 'shift_pattern', changes);
 		}
 	}
 });

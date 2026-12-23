@@ -1,6 +1,5 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
-	'annual.held': '已提交审批。',
 	'annual.closed': '年度任务已完成。',
 	'annual.my': '我的税务证明',
 	'annual.empty': '人力资源部发放后可在此查看。',
@@ -61,15 +60,15 @@ export default messages({
 	'errors.tax_scope': '请检查年度、版本、员工和公司权限，刷新后重试。',
 	'errors.tax_receipt': '请上传回执，填写编号和实际提交日期。',
 
-	'errors.payslip_paid_run': '已付款的薪资批次不能再添加工资单。',
-	'app.payroll.confirm_request': '提交 {period} 的第 {number} 次薪资批次，申请审批已支付状态？',
-	'app.payroll.request_paid': '申请审批标记为已支付',
-	'app.payroll.paid_effect':
-		'请先核对工资单和付款情况。标记为已支付后，工资单将保持不变，后续更正的差额将计入之后的薪资批次。',
-	'app.payroll.confirm_paid': '确认将 {period} 的第 {number} 次薪资批次标记为已支付？',
+	'app.payroll.confirm_request': '提交 {period} 的第 {number} 次薪资批次，申请审批结算？',
+	'app.payroll.close': '结算批次',
+	'app.payroll.request_close': '申请审批结算',
+	'app.payroll.confirm_close': '结算 {period} 的第 {number} 次薪资批次？',
+	'app.payroll.close_effect':
+		'请先核对工资单和付款情况。结算后，这些工资单即视为已支付，不再更改。此后更正的差额由下一次薪资批次补付或扣回。',
+	'app.payroll.preparing': '正在计算工资单，完成后即可结算。',
 	'person.start_terms_hint':
 		'请填写正常工时及天数、用工形式、薪资组和薪率。可在「实体 → 薪资组」设置薪资组。',
-	'v2.subtotals': '小计',
 	'models.obligation.fields.due_on': '到期日期',
 	'models.payroll_run.syncs.export.context.authority_payment_on': '拟向主管机关付款日期',
 	'models.payroll_run.syncs.export.context.authority_advice_code': '主管机关通知代码',
@@ -82,7 +81,7 @@ export default messages({
 	'models.work_event.fields.catalog_code': '事件类型',
 	'roster.not_scheduled': '无需工作',
 	'roster.attendance_missing': '未记录出勤',
-	'app.payroll.configured_description': '计算所选薪酬周期的工资，审核工资单并记录付款。',
+	'app.payroll.configured_description': '计算薪资周期的工资，审核工资单，并在付款后结算批次。',
 	'app.claims.title': '报销',
 	'app.events.empty_scope':
 		'暂无可用的法人实体。请在「人事管理 → 实体」中添加，或联系管理员申请权限。',
@@ -101,11 +100,9 @@ export default messages({
 	'app.payroll.period': '周期',
 	'app.payroll.first_half': '上半月',
 	'app.payroll.second_half': '下半月',
-	'app.payroll.runs_description': '查看每次薪资批次的工资单，核对合计，导出文件并标记已支付。',
+	'app.payroll.runs_description': '查看每次薪资批次的工资单，核对合计，导出文件并结算。',
 	'app.payroll.runs_title': '薪资批次',
-	'app.payroll.adhoc_items': '本次发薪项目',
-	'app.payroll.no_adhoc_items': '没有生效的临时发放或报销项目。',
-	'app.payroll.mark_paid': '标记为已支付',
+	'app.payroll.adhoc_items': '发放项目',
 	'app.payroll.export_listing': '导出工资清单',
 	'app.payroll.export_listing_description': '一个工作簿，每个所选核算一张工作表',
 	'app.payroll.export_overtime': '导出加班报表',
@@ -125,7 +122,7 @@ export default messages({
 	'app.payroll.less': '减：{label}',
 	'app.payroll.adjustments_for_earlier_periods': '以往期间调整',
 	'app.payroll.adjustments_total': '调整净额',
-	'app.payroll.adjustments_help': '已发薪期间的记录已更正。原工资单不变，差额由本工资单结转。',
+	'app.payroll.adjustments_help': '已结算月份的记录已更正。原工资单不变，差额由本工资单结转。',
 	'app.payroll.line.proration': '薪资折算扣除',
 	'app.payroll.line.proration_hint': '从月基本薪资中扣除入职前、离职后未工作天数或缺勤天数。',
 	'app.payroll.line.npl': '无薪假',
@@ -143,7 +140,6 @@ export default messages({
 	'app.payroll.unit.day_other': '{count} 天',
 	'app.payroll.unit.hour_one': '{count} 小时',
 	'app.payroll.unit.hour_other': '{count} 小时',
-	'app.payroll.amended_carry': '结转以往期间',
 	'app.payroll.no_open_cycle': '该薪资组暂无可创建的薪资周期。下个周期开始后即可选择。',
 	'app.payroll.create_run': '创建薪资批次',
 	'app.people.chart_description': '按平均在册人数计算的月度离职与入职。',
@@ -206,7 +202,6 @@ export default messages({
 	'person.delete_stint_title': '删除此任职记录？',
 	'person.delete_stint_body':
 		'其合同条款和法定参数将一并删除。已有工资单或记录的任职记录无法删除。',
-	'person.add_dependant': '添加家属',
 	'models.entity_change.label': '公司变更',
 	'models.entity_change.singular': '公司变更',
 	'models.entity_change.fields.statutory_parameters': '法定参数',
@@ -257,10 +252,6 @@ export default messages({
 	'contract.loan_preview': '借款余额：{amount}；目标目录可用时转移，否则从最后一期薪资中结清。',
 	'contract.loan_carry_preview': '借款余额：{amount}；随员工保留。',
 	'contract.settle_loan': '从最后一期薪资中结清而不转移',
-	'data_request.import': '导入资料收集表',
-	'data_request.import_description':
-		'上传某国家的资料收集工作簿：一次导入其实体、员工档案和雇佣合同工作表。已记录的行将被跳过。',
-	'data_request.records': '雇佣记录',
 	'contract.loan_recovery': '从最后一期薪资回收借款',
 	'contract.loan_outstanding': '未偿还 {amount}：从最后一期薪资中全额扣回。',
 	'contract.recovery_notice':
@@ -302,7 +293,6 @@ export default messages({
 	'kiosk.station_unavailable': '该法人实体未设置时区，请联系人事完成设置。',
 	'kiosk.too_many_faces': '该公司已登记的人脸超过一台考勤终端可载入的数量，请联系人事。',
 	'person.photo': '照片',
-	'face.cancel': '取消',
 	'face.close': '关闭',
 	'face.engine_unavailable': '{models} 未能加载。请检查网络连接后重试。',
 	'face.empty_title': '尚未录入人脸',
@@ -357,12 +347,9 @@ export default messages({
 	'kiosk.no_face': '未检测到人脸',
 	'kiosk.no_people_match': '没有匹配此搜索的员工。',
 	'kiosk.organization_fallback': '您的组织',
-	'kiosk.preparing': '正在准备考勤终端',
 	'kiosk.read_failed': '无法读取人脸',
-	'kiosk.reading_face': '正在核对身份…',
 	'kiosk.ready': '准备就绪',
 	'kiosk.record_punch': '记录打卡',
-	'kiosk.recorded_detail': '{name}，时间 {time}。现在可以离开。',
 	'kiosk.recorded_in': '上班打卡成功',
 	'kiosk.recorded_out': '下班打卡成功',
 	'kiosk.recording_detail': '保存记录期间请继续看向摄像头。',
@@ -386,7 +373,6 @@ export default messages({
 	'kiosk.setup_description':
 		'选择此设备所属的法人实体。配置将保存在页面网址中，刷新或书签打开后持久生效。',
 	'kiosk.search_entity_placeholder': '搜索法人实体…',
-	'kiosk.loading_entities': '正在加载法人实体…',
 	'kiosk.no_entities_found': '此考勤终端没有可用的法人实体。',
 	'kiosk.station_options': '设备选项',
 	'kiosk.option_voice': '语音提示',
@@ -420,10 +406,8 @@ export default messages({
 	'app.hr_employee.calendar_zone_missing': '请 HR 先配置实体或生效设置的时区，以显示日历。',
 
 	'claim.left': '剩余 {amount}',
-	'claim.request_title': '申请报销',
 	'ui.table.searchIn': '搜索记录',
 	'v2.search_records_hint': '搜索记录名称和编号',
-	'leave.submit': '提交',
 	'leave.dates': '日期',
 	'leave.dates_half': '{dates}（半天）',
 	'leave.dates_one': '{dates}（1 天）',
@@ -440,9 +424,7 @@ export default messages({
 	'roster.layer_clocked_open': '{first} 已打卡上班，尚未下班',
 	'roster.layer_clocked_window': '打卡 {first} 至 {last} · {hours} 小时',
 	'roster.leave': '休假中',
-	'roster.lock_rung_consumed': '已被薪资计入',
 	'roster.download_workbook': '下载工作簿',
-	'roster.export_overtime': '导出加班报表',
 	'app.payroll.separate_runs': '这些人不在同一期间受雇，请分开发放。',
 	'settings_form.calendar': '货币与日历',
 	'settings_form.employee_schema': '员工法定参数',
@@ -493,7 +475,7 @@ export default messages({
 	'law_changes.delete': '删除变更',
 	'law_changes.delete_title': '删除此法律变更？',
 	'law_changes.delete_body':
-		'法律将视同从未作出此变更，其涉及的已发薪期间将在下次薪资批次中重新计算。',
+		'法律将视同从未作出此变更，其涉及的已结算月份将在下次薪资批次中重新计算。',
 	'law_changes.whole': '初始基线',
 	'law_changes.baseline_status': '基线',
 	'law_changes.applied': '已应用',
@@ -510,9 +492,6 @@ export default messages({
 	'law_save.from_date': '新增变更，自生效日起',
 	'law_save.date': '生效日期',
 	'law_row.new': '新增',
-	'overview.contract_salary': '该节点取合同工资。',
-	'overview.no_lines': '没有目录项计入此节点。',
-	'law_row.edit': '编辑 {code}',
 	'law_row.remove_from': '自该日起移除',
 	'law_row.remove_always': '移除：从未适用',
 	'law_row.as_of_today':
@@ -559,7 +538,7 @@ export default messages({
 	'guide.new_case': '新增职场事件',
 	'guide.work_events': '影响工作的事件',
 	'guide.new_work_event': '记录工作事件',
-	'guide.runs': '打开薪资批次，核对工资单并标记为已支付',
+	'guide.runs': '打开薪资批次，核对工资单并结算',
 	'guide.new_run': '创建薪资批次',
 	'guide.run_files': '导出工资清单、加班报表或银行文件',
 	'guide.tasks': '打开任务，查看办理方法并完成',
@@ -574,8 +553,8 @@ export default messages({
 	'guide.work_day': '在可用的员工日期格中记录考勤',
 	'guide.work_workbook': '下载考勤工作簿',
 	'guide.work_import': '导入考勤表格',
-	'app.adhoc.description': '一次性付款和扣款，以及结算每一项的薪资记录。',
-	'app.claims.description': '员工报销的费用，以及结算每一项的薪资记录。',
+	'app.adhoc.description': '一次性付款和扣款，以及支付每一项的薪资批次。',
+	'app.claims.description': '员工报销的费用，以及支付每一项的薪资批次。',
 	'app.kiosk.title': '考勤终端',
 	'app.kiosk.description': '车间用人脸识别打卡终端。',
 	'app.hr_employee.title': '员工自助',
@@ -604,7 +583,7 @@ export default messages({
 		'工龄计入在本雇主处的每一段任职，包括重新入职。关闭时只计当前连续的一段任职，即法定连续工龄。',
 	'models.employee_profile.fields.dock_undertime': '扣除不足工时（分钟）',
 	'models.employee_profile.help.dock_undertime':
-		'按比例分钟费率（向下取整至最小货币单位）从应发基本薪资中扣除排班内的未工作分钟（迟到或早退）。更改此开关后，下次薪资批次将自动重算已付周期。',
+		'按比例分钟费率（向下取整至最小货币单位）从应发基本薪资中扣除排班内的未工作分钟（迟到或早退）。更改此开关后，下次薪资批次将自动重算已结算月份。',
 	'models.employment.label': '雇佣',
 	'models.employment.singular': '雇佣',
 	'models.employment.fields.employee_number': '员工编号',
@@ -620,8 +599,6 @@ export default messages({
 	'models.payroll_run.fields.kind.ON_CYCLE': '周期内',
 	'models.payroll_run.fields.kind.OFF_CYCLE': '周期外',
 	'models.payroll_run.fields.pay_date': '发薪日',
-	'models.pay_amendment.label': '已更正的发薪期间',
-	'models.pay_amendment.singular': '已更正的发薪期间',
 	'models.payslip.label': '工资单',
 	'models.payslip.singular': '工资单',
 	'models.roster_entry.label': '排班日',
@@ -672,11 +649,10 @@ export default messages({
 	'loan.generate_title': '重新生成还款计划？',
 	'loan.generate_body': '未计入薪资的还款将替换为按月平均分摊的计划，已计入薪资的还款保持不变。',
 	'loan.must_equal_principal': '还款合计必须等于本金。',
-	'loan.sealed_exceeds': '已计入薪资的还款超过本金。',
+	'loan.sealed_exceeds': '已支付的还款超过本金。',
 	'loan.no_months': '还款期间内没有可安排的月份。',
 	'loan.invalid_dates': '每期还款日期必须在还款期间内。',
 	'loan.repayment_amount': '金额',
-	'loan.repayment_locked': '已计入薪资',
 	'loan.column_date': '月份',
 	'loan.add_repayment': '添加还款',
 	'loan.add_repayment_hint': '为计划中尚未安排的月份添加一笔还款。',
@@ -699,6 +675,7 @@ export default messages({
 	'references.details': '参考详情',
 	'references.open_official_text': '打开官方文本',
 	'app.payroll.adhoc_people': '人员',
+	'app.payroll.off_cycle_pays': '本次批次补付所选人员已结算月份的欠付金额，以及下方所选项目。',
 	'calendar.published': '发布日期',
 	'calendar.publish': '发布',
 	'calendar.publish_description': '发布所选日期：排班、请假和薪资从此计入。已发布的日期保持不变。',
@@ -715,7 +692,6 @@ export default messages({
 	'v2.settings_help': '管理法定生效版本、工资基准、福利、法定计划及原始事件规则。',
 	'v2.payslips': '工资单',
 	'v2.create_run': '创建薪资批次',
-	'v2.create_duty': '新建任务',
 	'v2.leave_requests': '休假记录',
 	'v2.leave_help': '按日期记录请假。条目保存后即计入其期间，删除后退回天数。',
 	'v2.loans_help': '按原借款记录放款和分配后的还款。重新入职仍保留该员工的未偿本金。',
@@ -766,7 +742,7 @@ export default messages({
 	'balance.unit.DAY': '天',
 	'balance.unit.HOUR': '小时',
 	'balance.unit.MONEY': '金额',
-	'balance.paid': '本期已付',
+	'balance.paid': '本税务年度已付',
 	'balance.paid_help': '工资单已缴纳的法定供款和薪资累计。这些是已付金额，不是剩余余额。',
 	'balance.paid_amount': '已付',
 	'balance.ledger_help': '影响此余额的每一行流水，最新在前。新建即为 HR 手动调整。',
@@ -832,8 +808,9 @@ export default messages({
 	'models.law.help.paid_share':
 		'此假期一天支付正常工作日的份额：留空为全薪，0 为无薪，0.5 为半薪。',
 	'models.law.help.payout': '折现一天支付的金额。填写后该行即可折现。',
-	'models.payroll_run.fields.state.UNPAID': '未支付',
-	'models.payroll_run.fields.state.PAID': '已支付',
+	'models.payroll_run.fields.state.PREPARING': '计算中',
+	'models.payroll_run.fields.state.DRAFT': '草稿',
+	'models.payroll_run.fields.state.CLOSED': '已结算',
 	'law_family.subtotal': '小计',
 	'law_family.allowance_catalog': '津贴',
 	'law_family.overtime_catalog': '加班与工作',
@@ -846,6 +823,8 @@ export default messages({
 	'law_family.workplace_case_catalog': '职场事件',
 	'law_family.registered_rule': '登记规则',
 	'law_family.registered_effect': '登记联动效果',
+	'law_family_about.subtotal':
+		'每张工资单自上而下遵循的唯一计算链。每个小计等于上一个小计加上计入其中的各行，并可读取此前所有数值。',
 	'law_family_about.allowance_catalog':
 		'经常性的合同津贴。每行说明谁符合资格、金额如何计算（按比例的金额读取期间内已付份额），以及是否计入普通工资基数。',
 	'law_family_about.overtime_catalog':
@@ -902,27 +881,10 @@ export default messages({
 	'law_row.hint.registered_effect.reads':
 		'此联动效果运行前加载的行，每项数据源均使用与列表相同的筛选器。',
 	'law_row.hint.registered_effect.effect': '条件以及该联动效果写入的行。',
-	'checkpoint.BASIC': '该期间的合同薪资。周期外薪资从 0 开始。',
-	'checkpoint.PRORATED': '基本薪资减去入职前或离职后的天数，再减去缺勤。',
 	'checkpoint.PAID_BASIC':
 		'按比例的基本薪资减去无薪假。津贴、加班、报销、一次性项目和借款在此之后过账。',
-	'checkpoint.ORDINARY_WAGES':
-		'已付基本薪资加普通薪资行：固定和经常性津贴、普通加班和普通一次性项目。按普通工资计算的计划读取此值。',
-	'checkpoint.ADDITIONAL_WAGES':
-		'普通工资加奖金、补发薪资和其他额外工资行。按年初至今计算的税务计划读取此累计值。',
 	'checkpoint.GROSS': '额外工资加总薪资调整。读取总薪资的税务计划在最终结算前使用此值。',
-	'checkpoint.FINAL_PAY':
-		'最终和非工资结算：遣散费、通知金、退休一次性款项、工伤赔偿。不属于普通或额外工资。',
-	'checkpoint.RETIREMENT': '退休津贴，不计入总薪资。单独的退休税务计划读取此节点。',
-	'checkpoint.NET': '支付给雇员的金额：以上各项减去雇员缴费、税款、扣款和借款还款。',
-	'checkpoint.other': '上一个节点加上在此过账的每一行。',
-	'app.settings.overview': '计算总览',
 	'app.settings.catalog': '目录',
-	'overview.how': '{code} 如何计算',
-	'overview.view': '查看资格和薪资金额',
-	'overview.eligibility': '资格',
-	'overview.always_eligible': '始终符合资格',
-	'overview.amount': '薪资金额',
 	'models.pay_group.fields.payment_schedule': '发薪安排',
 	'models.pay_group.fields.payment_schedule.frequency': '频率',
 	'models.pay_group.fields.payment_schedule.frequency.MONTHLY': '每月',
@@ -980,19 +942,14 @@ export default messages({
 	'dated.take_away': '移除',
 	'dated.hint':
 		'所选日期起生效的内容。在某日期下更改的值自该日起生效；清空的值则自该日起移除该生效项。',
-	'overview.about':
-		'一条自上而下的线性链。每个节点都可读取此前所有数值。每个目录行显示其是增加 (+) 还是扣减 (−)、计算什么，以及何时适用。',
 	'errors.jurisdiction_paid_keeps':
-		'此法律下的公司已有已支付的薪资批次。其货币、时区与税务年度仍按那些期间的核算方式保留。',
+		'此法律下的公司已有已结算的薪资批次。其货币、时区与税务年度仍按那些期间的核算方式保留。',
 	'errors.workplace_case_missing_inputs': '此案件需要 {inputs}。',
 	'models.workplace_case_catalog_entry.help.severity':
 		'伤害或损失的分类。骚扰或数据不当处理等非伤害案件使用 N/A。',
 	'models.workplace_case_catalog_entry.fields.evidence_file': '文件',
 	'errors.leave_entry_needs_day': '休假记录至少需要一天。',
 	'errors.statutory_source_person_activates': '法规检索提出的法源须由人工启用。',
-	'errors.pay_amendment_carried_only':
-		'此更正记录在修改原记录时自动生成，不可手动新增；请直接前往原记录处更正。',
-	'models.pay_amendment.help.period': '已支付周期，名称与对应薪资批次一致。',
 	'errors.employee_balance_ledger_only':
 		'只有流水账能变动余额，管理员也不例外。请录入记录，或在雇佣档案中做手动调整。',
 	'errors.contract_terms_clears': '只能取消已约定的条款。',
@@ -1005,7 +962,7 @@ export default messages({
 	'models.statutory_parameters.help.clears':
 		'上述字段中自此日期起停止适用的字段名称。留空表示不变。',
 	'models.employee_profile.help.date_of_birth':
-		'永不改变的个人资料：更正后会重新核算该员工的每个已支付期间。',
+		'永不改变的个人资料：更正后会重新核算该员工的每个已结算月份。',
 	'errors.statutory_finding_starts_proposed': '法定研究发现以“提议”状态开始。',
 	'errors.statutory_finding_person_verifies': '法定研究发现须由人工核实。',
 	'errors.statutory_finding_structural': '结构性研究发现需要扩展模板；数据无法承载。',
@@ -1013,13 +970,12 @@ export default messages({
 	'errors.statutory_finding_quote': '确认研究发现需要其引文来源。',
 	'errors.statutory_finding_changes_drafted': '确认研究发现前须先拟好其变更。',
 	'errors.shift_pattern_one_shape': '排班模式只能设为按星期排班或按周期轮班，不能同时设置。',
-	'errors.shift_pattern_paid': '已支付期间遵循此模式，因此无法删除。请改为编辑。',
-	'errors.shift_definition_paid': '已支付的工作日使用此班次，因此无法删除。请改为编辑。',
+	'errors.shift_pattern_paid': '已结算的薪资批次使用此模式，因此无法删除。请改为编辑。',
 	'models.shift_pattern.help.pattern.week_start': '法定周开始的星期。日期由合同期间决定。',
 	'models.shift_pattern.help.pattern.cycle':
 		'超过一周的重复轮班周期。其第一天即模式生效起始日；按星期排班请改用按星期配置（days）。',
 	'errors.pay_group_paid_schedule':
-		'此薪资组已有已支付的薪资批次。请为新发薪安排新建薪资组，并自某月首日起将人员转入。',
+		'此薪资组已有已结算的薪资批次。请为新发薪安排新建薪资组，并自某月首日起将人员转入。',
 	'errors.pay_group_no_pay_day':
 		'{group} 的每个星期几都是非工作日，发薪日无法调整到工作日。请至少保留一个工作日，或改为当天发薪。',
 	'models.pay_group.help.name': '人事部门对此薪资组的称呼，例如“月薪员工”或“半月薪”。',
@@ -1067,36 +1023,33 @@ export default messages({
 	'errors.payroll_run_choose_group': '请选择本次薪资批次支付的薪资组。',
 	'errors.payroll_run_group_other_company': '该薪资组属于另一家公司。',
 	'errors.payroll_run_not_a_cycle': '{period} 不是 {group} 的发薪周期。',
-	'errors.payroll_run_cycle_not_started': '{period} 自 {from} 开始：周期开始后才能生成薪资批次。',
+	'errors.payroll_run_cycle_not_started': '{period} 自 {from} 开始：周期开始后才能结算。',
 	'errors.employment_no_law': '此公司尚无生效法律：请先确认其司法管辖区的法律。',
-	'errors.payroll_run_later_ran': '{later} 已执行，因此 {period} 不能在其之后执行。',
-	'errors.payroll_run_prior_unpaid':
-		'{prior} 尚未标记为已支付。请先将其标记为已支付或删除，再运行 {period}。',
-	'errors.payroll_run_pay_prior_first':
-		'{prior} 尚未标记为已支付。请先将其标记为已支付，再支付 {period}。',
+	'errors.payroll_run_later_ran':
+		'{later} 已结算，因此 {period} 不能再生成薪资批次；其变更由下一次薪资批次支付。',
+	'errors.payroll_run_pay_prior_first': '{prior} 尚未结算。请先结算该期间，再结算 {period}。',
+	'errors.payroll_run_waiting':
+		'涉及相同人员的薪资批次（{period}）正在等待审批。请在其审批完成后再结算本次批次。',
+	'errors.payroll_run_worked_out_again':
+		'本次批次计算后，涉及相同人员的另一批次已结算。系统正在重新计算：请核对后再结算。',
 	'errors.payroll_run_cycle_paid':
-		'{group} 的 {period} 已支付 {from} 至 {to}。请执行其后的第一个周期。',
+		'{group} 的 {period} 薪资批次已涵盖 {from} 至 {to}。请从其后的第一个周期开始。',
 	'errors.payroll_run_no_law': '{date} 没有生效的 {code} 法律。',
-	'errors.payroll_run_choose_pays': '请选择本次薪资批次支付的内容。',
-	'errors.payroll_run_mix_off_cycle':
-		'周期外薪资批次只能单独支付条目或结转更正期间，不能同时包含两者。请分别创建两个周期外批次。',
+	'errors.payroll_run_choose_pays':
+		'请选择本次薪资批次支付的内容：已批准且尚未支付的记录，或需要更正已结算月份的人员。',
+	'errors.adhoc_entry_paid_by': '已结算的批次会显示其支付的内容，不能手动更改。',
+	'errors.payroll_run_on_cycle_only':
+		'“{item}”只能在周期内薪资批次中支付。请将其从本次批次中移除。',
 	'errors.payroll_run_not_in_group':
 		'本次薪资批次中有员工在该期间不由该薪资组支付：该员工属于其他薪资组，或未受雇。请按其所属薪资组、以其最后一天的期间运行。',
 	'errors.payroll_run_carry_takes_back':
-		'本次薪资批次结转的差额超过当期应付金额，导致产生净扣回。请留待员工下一个周期内薪资批次处理，或在线下直接追回。',
-	'errors.payroll_run_below_zero':
-		'本次薪资批次会使部分员工的实发金额低于零。请将该扣款留待下一个周期内薪资批次处理。',
+		'本次薪资批次应付金额不足以抵扣需向员工追回的款项。请留待其下一个周期内薪资批次处理，或直接向员工追回。',
 	'errors.payroll_run_moved_company':
 		'本次薪资批次中有人本月在两家公司之间调动。请在周期内薪资批次中支付。',
-	'errors.payroll_run_already_attached': '其所指的记录或已更正期间已附加到另一个薪资批次。',
-	'errors.payroll_run_counted_later': '较晚的薪资批次已计入本次批次。请先删除该批次。',
 	'errors.payroll_run_validation_failed': '{detail}',
-	'errors.pay_amendment_cannot_delete': '已存在或已结转薪资批次的更正期间不可删除。',
-	'errors.obligation_recovery_unpaid_run':
-		'请先支付或删除该员工尚未支付的薪资批次（{period}），再将此追回任务标记为已完成。',
-	'errors.obligation_recovery_run_missing': '生成此追回任务的已支付薪资批次（{period}）已不存在。',
+	'errors.obligation_recovery_run_missing': '没有已结算的 {period} 薪资批次生成此追回任务。',
 	'errors.obligation_recovery_already_carried':
-		'{period} 期间已被后续薪资批次结转，因此不能在薪资外将此追回任务标记为已完成。',
+		'后续薪资批次已追回 {period} 的余款，因此不能再在薪资外追回。',
 	'models.contract_terms.help.engagement':
 		'合同约定的用工角色。“非雇员收款人”为无雇佣关系的受款人（如佣金代理），不计入在册人数和离职统计。',
 	'models.employment.help.effective_range':
@@ -1161,41 +1114,36 @@ export default messages({
 	'errors.no_approver': '没有团队可以审批此申请。请管理员检查团队设置。',
 	'errors.no_manager':
 		'您所在公司没有经理可以审批此申请：上级团队中没有该公司的成员。请管理员在设置中指定上级团队，或请人事代为录入。',
-	'errors.roster_day_priced': '薪资批次已为这一天计薪，请联系人事更正。',
+	'errors.roster_day_priced': '这一天的薪资已结算，请联系人事更正。',
 	'errors.kiosk_face_enrollment_undo': '考勤终端负责录入或刷新人脸；绝不撤销批准。',
 	'models.payroll_run.syncs.ocbc_fast.schema.fields.line': '记录',
 	'models.payroll_run.syncs.metro_bank.schema.fields.line': '记录',
 	'errors.payroll_refused': '{message}',
 	'errors.deduction_cap_exceeded':
 		'这会使 {month} 的扣款达到 {total}，超过法定上限（当月约定工资的 {percent}%，即 {limit}）。请分摊到更多月份或降低金额。',
-	'component.code': '代码',
 	'component.model': '模型',
 	'component.row_limit': '行数上限',
 	'component.fields_comma': '字段（逗号分隔）',
 	'component.add_model_read': '添加要读取的模型',
 	'component.reads_variable_ctx': '变量须以 ctx. 开头以引用上下文事实。',
 	'component.no_reads': '没有读取项。',
-	'component.rows': '{count} 行',
-	'component.fields': '字段',
-	'component.id': '编号',
-	'component.sealed': '已封存',
-	'component.open': '未封存',
+	'component.open': '未支付',
+	'component.paid': '已支付',
 	'component.add_allowance': '添加津贴',
 	'component.add_event': '添加事件',
 	'component.remove_event': '移除事件',
 	'component.select_leave_type': '选择休假类型',
 	'component.leave_type': '休假类型',
 	'component.half_day_hint': '点击半天时段可选中或取消。实心按钮表示已选，变灰的日期不可选。',
-	'component.half_day_paid': '该半天已由薪资批次支付。移除后由下一次薪资批次补差。',
 	'component.days_left': '{count} 天剩余',
 	'component.days_selected': '已选 {count} 天，共可选 {available} 天',
 	'component.days_counted': '{count} 天',
 	'paid_period.check': '保存前请核对发薪日期',
 	'paid_period.unknown':
-		'部分已发薪期间无法核实。请先核对薪资记录。若更改涉及已发薪期间，差额将结转至下一次薪资批次。',
+		'部分已结算月份无法核实。请先核对薪资记录。若更改涉及已结算月份，差额将结转至下一次薪资批次。',
 	'paid_period.proceed': '仍然保存',
-	'paid_period.title': '该期间已发薪',
-	'paid_period.note': '已支付的工资单不会更改。下一次薪资批次会重新计算该期间并结转差额。',
+	'paid_period.title': '该月份已结算',
+	'paid_period.note': '已结算的工资单不会更改。下一次薪资批次会重新计算该月份并结转差额。',
 	'paid_period.confirm': '保存更正',
 	'component.employment': '雇佣关系',
 	'models.employee_profile.fields.date_of_birth': '出生日期',
@@ -1389,7 +1337,6 @@ export default messages({
 	'models.payroll_run.fields.kind': '类型',
 	'models.payroll_run.fields.salary_coverage': '薪资覆盖期间',
 	'models.payroll_run.fields.state': '状态',
-	'models.pay_amendment.fields.period': '周期',
 	'models.payslip.fields.basic_earnings': '基本收入',
 	'models.payslip.fields.gross_earnings': '总收入',
 	'models.payslip.fields.net_pay': '实发工资',
@@ -1470,11 +1417,7 @@ export default messages({
 	'obligation.guidance.sync_failure':
 		'系统在同步该记录的假期额度或台账规则时失败。请检查员工合同条款、法定参数或“设置”中的法规规则，更正后重新保存以触发同步。',
 	'kiosk.organization_initials_fallback': 'HR',
-	'overview.direction_net': '净发',
-	'overview.direction_base': '基数',
-	'overview.direction_additions': '+ 加项',
 	'component.remove_item': '移除 {item}',
-	'component.all_fields': '全部',
 	'component.slot_am': '上午',
 	'component.slot_pm': '下午',
 	'component.slot_aria': '{date} {part}',
@@ -1516,11 +1459,11 @@ export default messages({
 	'models.entity_hr_controller.description':
 		'将人事管理员用户分配至指定法人实体。持有实体人事管理员（entity_hr_controller）策略的用户仅可查看并操作其名下实体；同一实体可分配多位人事管理员。',
 	'models.holiday.description':
-		'某一法人实体在某一天的法定公共假期。逐日发布；更正已发薪期间的假期会自动修正该期间所有相关员工的薪资。支持表格导入或手工录入。',
+		'某一法人实体在某一天的法定公共假期。逐日发布；更正已结算月份的假期后，下一次薪资批次会为所有相关员工重新计算。支持表格导入或手工录入。',
 	'models.pay_group.description':
 		'公司的一个发薪组：按同一周期一起发薪的员工集合。若同时存在月薪与半月薪员工则设为两组；每份合同指定其发薪组，每次薪资批次针对一个发薪组。',
 	'models.shift_pattern.description':
-		'雇主范围的排班模式源数据，入库前经过校验。已被已发薪期间使用的模式保留原排班日；变更需自生效日起新建模式。',
+		'雇主范围的排班模式源数据，入库前经过校验。被已结算月份使用的模式保留原排班日；变更需自生效日起新建模式。',
 	'models.shift_definition.description':
 		'雇主范围的班次定义源数据，入库前经过校验。已被已发薪排班使用的班次保留原工时；变更需新建班次。',
 	'models.adhoc_catalog_entry.description': '针对某段雇佣关系的一笔临时发放或扣款记录。',
@@ -1528,23 +1471,21 @@ export default messages({
 	'models.leave_catalog_entry.description':
 		'针对某段雇佣关系的一次请假申请（按日期划分的半天时段）。',
 	'models.leave_catalog_entry_day.description':
-		'一条请假半天时段记录。薪资批次计价后会关联对应薪资批次（payroll_run_id）；更正直接在原时段进行，若所属期间已发薪则由下一次薪资批次结转差额。',
+		'一条请假半天时段记录。更正直接在原时段进行；若所属月份已结算，由下一次薪资批次支付差额。',
 	'models.loan_catalog_entry.description': '一笔员工借款及其还款周期。',
 	'models.loan_catalog_entry_repayment.description': '针对某笔员工借款的一期还款记录。',
 	'models.workplace_case_catalog_entry.description':
-		'雇主范围的已声明职场事件源数据，入库前经过校验，纳入薪资批次后受保护。',
+		'雇主范围的已声明职场事件源数据，入库前经过校验。',
 	'models.jurisdiction.description':
 		'公司适用的一套司法管辖区法规：代码、币种、时区与税务年度。某日生效的法规由其按日变更按时间顺序叠加得出。',
 	'models.jurisdiction_change.description':
 		'法规的一次按日变更。首条记录包含完整法规，后续记录仅载明自生效日起的变化，清空的项（null）予以移除；变更可编辑、改期或删除。',
 	'models.obligation.description': '由事件触发的自由格式待办任务或提醒。',
-	'models.payroll_run.description': '针对一家公司及所涵盖期间的一次薪资批次。',
-	'models.pay_amendment.description':
-		'需要重新计算的某员工已发薪期间记录。更正已发薪期间的记录会在同一写入中留下此行，下一次薪资批次将结转差额并核销该行。',
-	'models.payslip.description':
-		'每位员工的薪资汇总记录，写入后只读。财务明细根据小计链、目录记录与台账重新计算。',
+	'models.payroll_run.description':
+		'向一个薪资组支付一次工资。草稿仅为计算结果：随每次变更更新，可以删除。结算后即为已支付，不再更改；此后的变更由下一次薪资批次补付或扣回。',
+	'models.payslip.description': '一次薪资批次向一名员工支付的内容：合计及其明细行。',
 	'models.roster_entry.description':
-		'单日排班记录：计划加班、加班是否转调休及实际打卡时段。按当日生效的合同版本计价，并记录计价所属薪资批次。',
+		'单日排班记录：计划加班、加班是否转调休及实际打卡时段。按当日生效的合同版本计价。',
 	'models.statutory_finding.description':
 		'法规研究为某司法管辖区发现的一份法律文件：与当前配置的对应关系、来源与复核记录。其法规变更以按日补丁保存，仅在确认该发现后生效。',
 	'models.statutory_source.description':
@@ -1560,8 +1501,8 @@ export default messages({
 	'automations.late_notice.description':
 		'员工迟到打卡时通知已配置策略组；当日班次超过迟到阈值仍无考勤记录时提醒员工并标记通知人事。',
 	'automations.ledger.description': '将应得假期与额度同步至台账；可随时重复安全运行。',
-	'automations.payroll_run_cleanup.description':
-		'清理已删除草稿薪资批次遗留的孤立递延修正项和未结追回待办。',
+	'automations.payroll_calculation.description':
+		'计算每个草稿薪资批次，并在结算前保持正确：计薪依据发生变更时，重新计算所涉及的人员。',
 	'automations.registered_effects.description':
 		'执行法规为请假、报销及新建档案登记的联动效果；可安全重复运行。',
 	'automations.statutory_filing.description':

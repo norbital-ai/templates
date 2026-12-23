@@ -1,7 +1,7 @@
 // Mistakes and their correction: each case does the mistaken thing through the real acts, reads every other record it
-// moved (duties, held requests, the ledger and balance, payslips, amendment rows), then corrects the record where it was
-// recorded and reads the state again. Where the way back is a manual step, the test takes it. The test rule set is only
-// the fixture: every expected figure is one the test keyed or the system itself produced.
+// moved (duties, held requests, the ledger and balance, payslips), then corrects the record where it was recorded and
+// reads the state again. Where the way back is a manual step, the test takes it. The test rule set is only the fixture:
+// every expected figure is one the test keyed or the system itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
@@ -11,7 +11,7 @@ import { verify } from '../integrity_oracle.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { run } from '../amendment_kit.ts';
+import { closed, dropped, pay, run, settled } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
@@ -101,26 +101,6 @@ const runOf = (t: Kit, period: string, kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCL
 			return ran;
 		})
 	);
-const pay = (t: Kit, period: string, kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCLE') =>
-	Effect.gen(function* () {
-		const ran = yield* runOf(t, period, kind);
-		yield* t
-			.as(t.admin)
-			.pipe(
-				Effect.andThen((caller) =>
-					caller.act({ 'payroll_run.update': [{ target: ran, set: { state: 'PAID' } }] })
-				)
-			);
-		yield* t.run_due();
-	});
-const drop = (t: Kit, period: string) =>
-	Effect.gen(function* () {
-		const ran = yield* runOf(t, period);
-		yield* t
-			.as(t.admin)
-			.pipe(Effect.andThen((caller) => caller.act({ 'payroll_run.delete': [{ target: ran }] })));
-		yield* t.run_due();
-	});
 /** One person's payslip of a period's run. */
 const slipOf = (
 	t: Kit,
@@ -152,13 +132,6 @@ const carriedOf = (slip: { readonly breakdown: unknown }, period: string, code: 
 	carriedFor(slip, period)
 		.filter((line) => line.code === code)
 		.reduce((total, line) => total + (line.direction === 'DEDUCT' ? -1 : 1) * line.amount, 0);
-/** Every amendment row: its paid period, and the run that took it (none while it is open). */
-const amendments = (t: Kit) =>
-	storedQuery(t, { pay_amendment: { limit: 100 } }).pipe(
-		Effect.map(({ pay_amendment }) =>
-			pay_amendment.rows.map((row) => [row.period, row.payroll_run_id ?? null])
-		)
-	);
 /** The contract salary a payslip opened with. */
 const basicOf = (slip: { readonly breakdown: unknown }) =>
 	breakdown(slip).checkpoints.find((point) => point.code === 'BASIC')?.value;
@@ -338,9 +311,8 @@ const leave = (
 	});
 
 // 1. transfer-semantics.md §3.4: an exit is read from a person's stints, so undoing one is a write to the stint. One
-// routine then settles what the exit left (docs/0007 §4): its tasks are waived. The leave is
-// settled by the last payslip itself, so nothing is keyed to withdraw; a paid one is amended, and the next run takes the
-// money back.
+// routine then settles what the exit left (docs/0007 §4): its tasks are waived. The leave is settled by the last payslip
+// itself, so nothing is keyed to withdraw; once it is closed, the next run takes the money back.
 describe('a stint ended by mistake', () => {
 	const LAST = '2026-09-15';
 	const ended = (t: Kit, first: Effect.Success<ReturnType<typeof stintOf>>) =>
@@ -421,11 +393,10 @@ describe('a stint ended by mistake', () => {
 				assert.deepEqual(yield* held(t, 'ANNUAL_LEAVE'), before);
 
 				// the month of the mistaken last day pays whole, with no cash-out, and the next month pays too
-				yield* run(t, '2026-09');
+				yield* pay(t, '2026-09');
 				const september = yield* slipOf(t, '2026-09');
 				assert.ok((decimalNumber(september.gross_earnings) ?? 0) >= RATE);
 				assert.equal(signed(september, 'ANNUAL_LEAVE'), 0);
-				yield* pay(t, '2026-09');
 				yield* run(t, '2026-10');
 				assert.equal((yield* slipOf(t, '2026-10')).employment_id, FIRST);
 				assert.deepEqual(yield* held(t, 'ANNUAL_LEAVE'), before);
@@ -433,10 +404,39 @@ describe('a stint ended by mistake', () => {
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
-	// The unpaid final run is deleted first, then the exit moves. Paid, the run is the record: the exit
-	// is still corrected where it was recorded, and the next run carries what the month now owes.
+	it.live('under a draft: reopened, the draft pays the month whole and cashes nothing out', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* syncAll(t);
+			const before = yield* held(t, 'ANNUAL_LEAVE');
+			const first = yield* stintOf(t);
+			yield* ended(t, first);
+			yield* run(t, '2026-09');
+			assert.ok(signed(yield* slipOf(t, '2026-09'), 'ANNUAL_LEAVE') > 0);
+			yield* (yield* t.as(t.admin)).act({
+				'employment.update': [
+					{
+						target: yield* current(t, 'employment', FIRST),
+						set: {
+							effective_range: { from: first.effective_range.from, to: null },
+							final_pay_due_on: null,
+							reason: 'Ended in error'
+						}
+					}
+				]
+			});
+			yield* settled(t);
+			const september = yield* slipOf(t, '2026-09');
+			assert.ok((decimalNumber(september.gross_earnings) ?? 0) >= RATE);
+			assert.equal(signed(september, 'ANNUAL_LEAVE'), 0);
+			assert.deepEqual(yield* held(t, 'ANNUAL_LEAVE'), before);
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
+	// Closed, the run is the record: the exit is still corrected where it was recorded, and the next run carries what the
+	// month now owes.
 	it.live(
-		'after the final run is paid: the exit is reopened on the stint itself; the paid payslip stands and the next run takes the pay-out back, carries the month and returns the days',
+		'after the final run is closed: the exit is reopened on the stint itself; the closed payslip stands and the next run takes the pay-out back, carries the month and returns the days',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -444,20 +444,17 @@ describe('a stint ended by mistake', () => {
 				const before = yield* held(t, 'ANNUAL_LEAVE');
 				const first = yield* stintOf(t);
 				yield* ended(t, first);
-				yield* run(t, '2026-09');
+				const ran = yield* pay(t, '2026-09');
 				const final = yield* slipOf(t, '2026-09');
 				// the last payslip pays out what is left, and its posting uses it up
 				const cashed = signed(final, 'ANNUAL_LEAVE');
 				assert.ok(cashed > 0);
-				yield* pay(t, '2026-09');
-				assert.deepEqual(yield* amendments(t), []);
-				const settled = yield* held(t, 'ANNUAL_LEAVE');
-				assert.equal(settled.entitled - settled.used, 0);
+				const left = yield* held(t, 'ANNUAL_LEAVE');
+				assert.equal(left.entitled - left.used, 0);
 
-				// the paid run itself is never deleted
-				assert.match((yield* refusal(drop(t, '2026-09'))).message, /This record is locked/);
-				// the correction: the last day and the final pay date come off the stint, and the write leaves the
-				// month to be worked out again
+				// the closed run itself is never deleted
+				assert.match((yield* refusal(dropped(t, ran))).message, /This record is locked/);
+				// the correction: the last day and the final pay date come off the stint
 				yield* (yield* t.as(t.admin)).act({
 					'employment.update': [
 						{
@@ -472,48 +469,46 @@ describe('a stint ended by mistake', () => {
 				});
 				yield* t.run_due();
 				assert.equal((yield* stintOf(t)).effective_range.to, null);
-				assert.deepEqual(yield* amendments(t), [['2026-09', null]]);
 				assert.deepEqual(
 					(yield* exitDuties(t)).filter((row) => row.state === 'OPEN'),
 					[]
 				);
 				assert.deepEqual(yield* cashOuts(t), []);
-				// the paid payslip was not rewritten
+				// the closed payslip was not rewritten
 				const kept = yield* slipOf(t, '2026-09');
 				assert.equal(Number(kept.net_pay), Number(final.net_pay));
 				assert.equal(signed(kept, 'ANNUAL_LEAVE'), cashed);
 
-				// the next run pays the person on the same stint, carries September and takes the row
-				yield* run(t, '2026-10');
+				// the next run pays the person on the same stint and carries September
+				const next = yield* run(t, '2026-10');
 				const october = yield* slipOf(t, '2026-10');
 				assert.equal(october.employment_id, FIRST);
 				assert.ok(carriedFor(october, '2026-09').length > 0);
 				assert.equal(carriedOf(october, '2026-09', 'ANNUAL_LEAVE'), -cashed);
-				assert.deepEqual(yield* amendments(t), [['2026-09', (yield* runOf(t, '2026-10')).id]]);
-				// the days the pay-out used return with it
+				// the days the pay-out used return once it is closed
+				yield* closed(t, next);
 				assert.deepEqual(yield* held(t, 'ANNUAL_LEAVE'), before);
 				yield* ledgerWhole(t);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });
 
-// 2. A paid run is the record: its payslips never change. What it sealed is corrected where it was recorded, and the
-// next run carries the difference, tagged with the paid period, once.
-describe('a paid run that needs an adjustment', () => {
+// 2. A closed run is the record: its payslips never change. What it paid is corrected where it was recorded, and the
+// next run carries the difference, tagged with the closed period, once.
+describe('a closed run that needs an adjustment', () => {
 	it.live(
-		'is the record: no delete, no second run, no way back to unpaid; an entry it sealed is corrected on the entry, and the next run carries the difference, once',
+		'is the record: no delete, no second run, no way back to a draft; an entry it paid is corrected on the entry, and the next run carries the difference, once',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const bonus = yield* adhoc(t, 'BONUS', 500, '2026-08-10');
 				const medical = yield* claim(t, 80, '2026-08-11');
-				yield* run(t, '2026-08');
-				yield* pay(t, '2026-08');
+				const august = yield* pay(t, '2026-08');
 				const paid = yield* slipOf(t, '2026-08');
 				assert.equal(signed(paid, 'BONUS'), 500);
 				assert.equal(signed(paid, 'MEDICAL_CLAIM'), 80);
 
-				assert.match((yield* refusal(drop(t, '2026-08'))).message, /This record is locked/);
+				assert.match((yield* refusal(dropped(t, august))).message, /This record is locked/);
 				assert.match((yield* refusal(run(t, '2026-08'))).message, /already has this payroll_run/);
 				const ran = yield* runOf(t, '2026-08');
 				assert.equal(
@@ -522,17 +517,16 @@ describe('a paid run that needs an adjustment', () => {
 							.as(t.admin)
 							.pipe(
 								Effect.andThen((caller) =>
-									caller.act({ 'payroll_run.update': [{ target: ran, set: { state: 'UNPAID' } }] })
+									caller.act({ 'payroll_run.update': [{ target: ran, set: { state: 'DRAFT' } }] })
 								)
 							)
 					),
 					true
 				);
-				assert.equal((yield* runOf(t, '2026-08')).state, 'PAID');
+				assert.equal((yield* runOf(t, '2026-08')).state, 'CLOSED');
 
 				// the correction: each entry is keyed as it should have been, on the entry itself
 				const admin = yield* t.as(t.admin);
-				assert.deepEqual(yield* amendments(t), []);
 				yield* admin.act({
 					'adhoc_catalog_entry.update': [
 						{ target: yield* current(t, 'adhoc_catalog_entry', bonus), set: { quantity: '300' } }
@@ -544,18 +538,15 @@ describe('a paid run that needs an adjustment', () => {
 					]
 				});
 				yield* t.run_due();
-				// one open row for the person's August, however many corrections; the balance follows the edit
-				assert.deepEqual(yield* amendments(t), [['2026-08', null]]);
+				// the balance follows the edit
 				assert.equal((yield* held(t, 'MEDICAL_CLAIM', PERSON, 'claim')).used, 60);
 				assert.equal(Number((yield* slipOf(t, '2026-08')).net_pay), Number(paid.net_pay));
 
-				yield* run(t, '2026-09');
+				yield* pay(t, '2026-09');
 				const september = yield* slipOf(t, '2026-09');
 				assert.equal(carriedOf(september, '2026-08', 'BONUS'), 300 - 500);
 				assert.equal(carriedOf(september, '2026-08', 'MEDICAL_CLAIM'), 60 - 80);
-				assert.deepEqual(yield* amendments(t), [['2026-08', (yield* runOf(t, '2026-09')).id]]);
-				// once, and the paid payslip is not rewritten
-				yield* pay(t, '2026-09');
+				// once, and the closed payslip is not rewritten
 				yield* run(t, '2026-10');
 				const october = yield* slipOf(t, '2026-10');
 				assert.equal(signed(october, 'BONUS'), 0);
@@ -569,7 +560,6 @@ describe('a paid run that needs an adjustment', () => {
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* run(t, '2026-08');
 				yield* pay(t, '2026-08');
 				const paid = yield* slipOf(t, '2026-08');
 				const arrears = yield* adhoc(t, 'BONUS', 200, '2026-08-31');
@@ -588,9 +578,9 @@ describe('a paid run that needs an adjustment', () => {
 						})
 					)
 				);
-				yield* t.run_due();
+				yield* settled(t);
 				assert.equal(signed(yield* slipOf(t, '2026-08', PERSON, 'OFF_CYCLE'), 'BONUS'), 200);
-				yield* pay(t, '2026-08', 'OFF_CYCLE');
+				yield* closed(t, yield* runOf(t, '2026-08', 'OFF_CYCLE'));
 				yield* run(t, '2026-09');
 				assert.equal(signed(yield* slipOf(t, '2026-09'), 'BONUS'), 0);
 				assert.equal(Number((yield* slipOf(t, '2026-08')).net_pay), Number(paid.net_pay));
@@ -600,8 +590,8 @@ describe('a paid run that needs an adjustment', () => {
 
 // 3. A change of terms is a dated row, corrected where it stands: a wrong amount is edited, a wrong month moved, a row
 // keyed for the wrong person deleted, and a salary wrong since the hire edited on the first row. No correction reads as
-// an exit. A row a paid run priced is corrected all the same: the write amends the months it governs, and the next run
-// carries the difference.
+// an exit. A row a closed run priced is corrected all the same: the next run carries the difference for the months it
+// governs.
 describe('a raise keyed wrongly', () => {
 	const WRONG = 5300;
 	const RIGHT = 3500;
@@ -636,7 +626,6 @@ describe('a raise keyed wrongly', () => {
 				yield* rated(t, wrong, RIGHT);
 				assert.deepEqual(yield* exitDuties(t), []);
 				assert.deepEqual(yield* cashOuts(t), []);
-				assert.deepEqual(yield* amendments(t), []);
 				assert.deepEqual(yield* held(t, 'ANNUAL_LEAVE'), before);
 				yield* run(t, '2026-09');
 				const slip = yield* slipOf(t, '2026-09');
@@ -647,27 +636,24 @@ describe('a raise keyed wrongly', () => {
 	);
 
 	it.live(
-		'the wrong amount, after a paid run took it: the row is edited, the paid payslip stands, and the next run carries the difference, once',
+		'the wrong amount, after a closed run took it: the row is edited, the closed payslip stands, and the next run carries the difference, once',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const LOW = 2500;
 				const wrong = yield* raise(t, '2026-09-01', LOW);
-				yield* run(t, '2026-09');
 				yield* pay(t, '2026-09');
-				assert.deepEqual(yield* amendments(t), []);
 
 				yield* rated(t, wrong, RIGHT);
 				assert.deepEqual(yield* exitDuties(t), []);
-				assert.deepEqual(yield* amendments(t), [['2026-09', null]]);
 				const september = yield* slipOf(t, '2026-09');
 				assert.deepEqual(
 					[september.employment_id, basicOf(september)],
 					[FIRST, LOW],
-					'the paid payslip is not rewritten'
+					'the closed payslip is not rewritten'
 				);
 
-				yield* run(t, '2026-10');
+				yield* pay(t, '2026-10');
 				const october = yield* slipOf(t, '2026-10');
 				assert.deepEqual([october.employment_id, basicOf(october)], [FIRST, RIGHT]);
 				// September on the right term pays more than it did: the rest is on October's payslip, tagged with its month
@@ -677,47 +663,41 @@ describe('a raise keyed wrongly', () => {
 					)
 				);
 				assert.equal(carriedOf(october, '2026-09', 'BASIC'), RIGHT - LOW);
-				assert.deepEqual(yield* amendments(t), [['2026-09', (yield* runOf(t, '2026-10')).id]]);
-				yield* pay(t, '2026-10');
 				yield* run(t, '2026-11');
 				assert.deepEqual(carriedFor(yield* slipOf(t, '2026-11'), '2026-09'), []);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
 	it.live(
-		'dated a month early, after that month is paid: the row is moved, and the next run takes the month’s raise back',
+		'dated a month early, after that month is closed: the row is moved, and the next run takes the month’s raise back',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const early = yield* raise(t, '2026-09-01', RIGHT);
-				yield* run(t, '2026-09');
 				yield* pay(t, '2026-09');
 				assert.equal(basicOf(yield* slipOf(t, '2026-09')), RIGHT);
 
 				yield* moved(t, early, '2026-10-01');
 				assert.deepEqual(yield* exitDuties(t), []);
-				assert.deepEqual(yield* amendments(t), [['2026-09', null]]);
 				assert.equal(
 					basicOf(yield* slipOf(t, '2026-09')),
 					RIGHT,
-					'the paid payslip is not rewritten'
+					'the closed payslip is not rewritten'
 				);
 
 				yield* run(t, '2026-10');
 				const october = yield* slipOf(t, '2026-10');
 				assert.equal(basicOf(october), RIGHT, 'October is the raise’s own month');
 				assert.equal(carriedOf(october, '2026-09', 'BASIC'), RATE - RIGHT);
-				assert.deepEqual(yield* amendments(t), [['2026-09', (yield* runOf(t, '2026-10')).id]]);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
 	it.live(
-		'keyed for the wrong person, after a paid run took it: the row is deleted and keyed on the right one, and the next run takes it back from one and pays the other',
+		'keyed for the wrong person, after a closed run took it: the row is deleted and keyed on the right one, and the next run takes it back from one and pays the other',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const wrong = yield* raise(t, '2026-09-01', RIGHT, FIRST);
-				yield* run(t, '2026-09');
 				yield* pay(t, '2026-09');
 				assert.equal(basicOf(yield* slipOf(t, '2026-09')), RIGHT);
 				assert.equal(basicOf(yield* slipOf(t, '2026-09', OTHER_PERSON)), RATE);
@@ -725,11 +705,6 @@ describe('a raise keyed wrongly', () => {
 				yield* removed(t, wrong);
 				yield* raise(t, '2026-09-01', RIGHT, SECOND);
 				assert.deepEqual(yield* exitDuties(t), []);
-				// one open row each for the month both were paid
-				assert.deepEqual(yield* amendments(t), [
-					['2026-09', null],
-					['2026-09', null]
-				]);
 
 				yield* run(t, '2026-10');
 				const mine = yield* slipOf(t, '2026-10');
@@ -742,26 +717,19 @@ describe('a raise keyed wrongly', () => {
 	);
 
 	it.live(
-		'a salary wrong since the hire: the first row is edited, and every paid month follows on the next run',
+		'a salary wrong since the hire: the first row is edited, and the next run carries every closed month',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* run(t, '2026-08');
 				yield* pay(t, '2026-08');
-				yield* run(t, '2026-09');
 				yield* pay(t, '2026-09');
-				assert.deepEqual(yield* amendments(t), []);
 
 				yield* rated(t, HIRED, RIGHT);
 				assert.deepEqual(yield* exitDuties(t), []);
-				assert.deepEqual((yield* amendments(t)).toSorted(), [
-					['2026-08', null],
-					['2026-09', null]
-				]);
 				assert.equal(
 					basicOf(yield* slipOf(t, '2026-08')),
 					RATE,
-					'the paid payslips are not rewritten'
+					'the closed payslips are not rewritten'
 				);
 
 				yield* run(t, '2026-10');
@@ -769,18 +737,13 @@ describe('a raise keyed wrongly', () => {
 				assert.equal(basicOf(october), RIGHT);
 				assert.equal(carriedOf(october, '2026-08', 'BASIC'), RIGHT - RATE);
 				assert.equal(carriedOf(october, '2026-09', 'BASIC'), RIGHT - RATE);
-				const took = (yield* runOf(t, '2026-10')).id;
-				assert.deepEqual((yield* amendments(t)).toSorted(), [
-					['2026-08', took],
-					['2026-09', took]
-				]);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });
 
 // 4. A dependant is read by sync (the leave it opens) and by the run (the reliefs it gives). A wrong one is deleted where
-// it was keyed: sync posts the difference once, a paid payslip keeps what it withheld, and the paid months it reached
-// are worked out again by the next run.
+// it was keyed: sync posts the difference once, a closed payslip keeps what it withheld, and the closed months it
+// reached are put right by the next run.
 describe('a dependant keyed wrongly', () => {
 	const father = (): Seed => {
 		const base = example(
@@ -830,33 +793,26 @@ describe('a dependant keyed wrongly', () => {
 		);
 
 	it.live(
-		'a child that does not exist: deleting it takes back the leave it opened, once, and the paid payslip keeps the tax it withheld',
+		'a child that does not exist: deleting it takes back the leave it opened, once, and the closed payslip keeps the tax it withheld',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 				assert.equal((yield* held(t, PATERNITY)).entitled, 0);
-				// paid: the child's write amends from its birth date, which an unpaid run would hold
-				yield* run(t, '2026-08');
 				yield* pay(t, '2026-08');
 				const august = Number((yield* slipOf(t, '2026-08')).tax_withheld);
 				const wrong = yield* child(t, '2026-08-10');
 				yield* syncAll(t);
 				const given = (yield* held(t, PATERNITY)).entitled;
 				assert.ok(given > 0);
-				yield* run(t, '2026-09');
 				yield* pay(t, '2026-09');
 				const september = Number((yield* slipOf(t, '2026-09')).tax_withheld);
 				// a dependant never raises the tax withheld
 				assert.ok(september <= august);
 
-				// the correction: the child is deleted where it was keyed, and both months it reached are open again
+				// the correction: the child is deleted where it was keyed
 				yield* noChild(t, wrong);
 				yield* syncAll(t);
-				assert.deepEqual((yield* amendments(t)).filter(([, taken]) => taken === null).toSorted(), [
-					['2026-08', null],
-					['2026-09', null]
-				]);
 				assert.equal((yield* held(t, PATERNITY)).entitled, 0);
 				const moved = yield* grants(t);
 				assert.equal(moved.length, 2);
@@ -891,13 +847,11 @@ describe('a dependant keyed wrongly', () => {
 				const DAYS = ['2026-09-08', '2026-09-09'];
 				const taken = yield* leave(t, PATERNITY, DAYS);
 				assert.ok((yield* held(t, PATERNITY)).used > 0);
-				yield* run(t, '2026-09');
 				yield* pay(t, '2026-09');
 
 				// the child cannot go while days taken stand on it
 				assert.match((yield* refusal(noChild(t, wrong))).message, /days taken stand on a fact/);
-				// the way out: the entry a paid run priced is deleted, which gives the days back and leaves the month to
-				// be worked out again; then the child is deleted
+				// the way out: the entry a closed run priced is deleted, which gives the days back; then the child is deleted
 				yield* (yield* t.as(t.admin)).act({
 					'leave_catalog_entry.delete': [
 						{ target: yield* current(t, 'leave_catalog_entry', taken) }
@@ -905,7 +859,6 @@ describe('a dependant keyed wrongly', () => {
 				});
 				yield* t.run_due();
 				assert.equal((yield* held(t, PATERNITY)).used, 0);
-				assert.deepEqual(yield* amendments(t), [['2026-09', null]]);
 				yield* noChild(t, wrong);
 				yield* t.run_due();
 				yield* syncAll(t);
@@ -920,8 +873,8 @@ describe('a dependant keyed wrongly', () => {
 	);
 });
 
-// 5. An entry is HR's to change or delete, and the balance follows each write; one a paid run sealed leaves an
-// amendment row besides (paid_period.test.ts). A manual balance row is never changed.
+// 5. An entry is HR's to change or delete, and the balance follows each write; what changes in a closed month is carried
+// by the next run (paid_period.test.ts). A manual balance row is never changed.
 describe('an entry keyed wrongly', () => {
 	it.live(
 		'before a run: a wrong amount and a wrong type are edited, a wrong date and a wrong person are deleted and keyed again, and the run pays what stands',

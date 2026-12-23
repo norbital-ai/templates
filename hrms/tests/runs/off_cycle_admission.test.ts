@@ -7,7 +7,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { pay } from '../amendment_kit.ts';
+import { closed, pay, settled } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
@@ -18,7 +18,8 @@ import {
 	workspace,
 	packTerms,
 	lawWith,
-	stintOver
+	stintOver,
+	syncAll
 } from '../kit.ts';
 
 const STINT = idOf('employment', EMPLOYMENT);
@@ -61,14 +62,14 @@ const enter = (t: Kit, item: string, quantity: number, on: string) =>
 			]
 		})
 	);
-/** The open entry goes out in its own run. */
+/** The open entry goes out in its own run, a draft worked out; answers its id. */
 const offCycle = (t: Kit, period: string) =>
 	Effect.gen(function* () {
 		const open = (yield* storedQuery(t, {
 			adhoc_catalog_entry: { where: { payroll_run_id: { is_null: true } }, limit: 1 }
 		})).adhoc_catalog_entry.rows[0];
 		assert.ok(open !== undefined);
-		yield* (yield* t.as(t.admin)).act({
+		const { records } = yield* (yield* t.as(t.admin)).act({
 			'payroll_run.create': [
 				{
 					entity_id: ENTITY,
@@ -78,19 +79,25 @@ const offCycle = (t: Kit, period: string) =>
 				}
 			]
 		});
-		yield* t.run_due();
+		yield* settled(t);
+		const [made] = records;
+		assert.ok(made !== undefined);
+		return { id: idOf('payroll_run', made.id) };
 	});
 
 describe('an off-cycle run', () => {
-	it.live('of a deduction alone is refused: nothing negative posts to a balance', () => {
-		const seed = seedOf();
-		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			yield* enter(t, 'NOTICE_INDEMNITY', 400, '2026-06-15');
-			const refused = yield* refusal(offCycle(t, '2026-06'));
-			assert.equal(refused.key, 'errors.payroll_run_below_zero');
-		}).pipe(Effect.provide(workspace({ seed, now: JUNE })));
-	});
+	it.live(
+		'of a deduction alone cannot be closed: it takes nothing back from someone still paid',
+		() => {
+			const seed = seedOf();
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* enter(t, 'NOTICE_INDEMNITY', 400, '2026-06-15');
+				const refused = yield* refusal(closed(t, yield* offCycle(t, '2026-06')));
+				assert.equal(refused.key, 'errors.payroll_run_carry_takes_back');
+			}).pipe(Effect.provide(workspace({ seed, now: JUNE })));
+		}
+	);
 
 	it.live('in a transfer month is refused: on-cycle, each company stands alone', () => {
 		const base = seedOf();
@@ -138,24 +145,26 @@ describe('an off-cycle run', () => {
 describe('a leaver with no further on-cycle run', () => {
 	const seed = seedOf('2026-05-31');
 	it.live(
-		'is paid an adjustment off-cycle on their last period, and its statutory rows count it',
+		'is paid an adjustment off-cycle on their last period, and the fund is charged on it',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
+				// the leave they leave with is on the ledger before May pays it
+				yield* syncAll(t);
 				yield* pay(t, '2026-05');
 				yield* enter(t, 'BONUS', 1000, '2026-05-25');
-				yield* offCycle(t, '2026-05');
-				const { payslip, payroll_run } = yield* storedQuery(t, {
-					payslip: { limit: 10 },
-					payroll_run: { where: { kind: { eq: 'OFF_CYCLE' } }, limit: 1 }
+				const { id } = yield* offCycle(t, '2026-05');
+				const { payslip } = yield* storedQuery(t, {
+					payslip: { where: { payroll_run_id: { eq: id } }, limit: 10 }
 				});
-				const [run] = payroll_run.rows;
-				assert.ok(run !== undefined);
-				const adjustment = Schema.decodeUnknownSync(PayslipBreakdown)(
-					payslip.rows.find((row) => row.payroll_run_id === run.id)?.breakdown
-				);
-				assert.equal(adjustment.lines.find((line) => line.code === 'BONUS')?.amount, 1000);
-				assert.ok((adjustment.statutory.find((row) => row.code === 'FUND')?.employee ?? 0) > 0);
+				const { lines } = Schema.decodeUnknownSync(PayslipBreakdown)(payslip.rows[0]?.breakdown);
+				const line = (code: string) =>
+					lines
+						.filter((one) => one.code === code && one.party === 'EMPLOYEE')
+						.map((one) => [one.period, one.direction, one.amount]);
+				// May is closed: the bonus and 5% of it are May's, paid now
+				assert.deepEqual(line('BONUS'), [['2026-05', 'ADD', 1000]]);
+				assert.deepEqual(line('FUND'), [['2026-05', 'DEDUCT', 50]]);
 			}).pipe(Effect.provide(workspace({ seed, now: JUNE })))
 	);
 	it.live('cannot be paid on a later period, so the entry is never lost', () =>

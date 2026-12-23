@@ -1,9 +1,7 @@
-// Adversarial torture & fuzz tests for zero-flag post-cutoff unpaid-leave sealing (owner, 2026-12-03):
-// fresh-run sealing, delete/re-run UNPAID drafts, late NPL carried once as its own month's (owner, 2026-12-10),
-// partial early-return deletions, delete/re-run UNPAID carrying run,
-// NPL <-> AL catalog conversions, same-day AM/PM splits, retroactive salary raises & terminations,
-// cross-tax-year & multi-month simultaneous edits, full-unpaid transitions, pending approvals,
-// and seeded PRNG stateful conservation fuzzing.
+// No-pay leave past the attendance cutoff counts once, in the month it was taken (owner, 2026-12-10): drafts deleted and
+// made again, late days, early returns, no-pay and annual leave swapped, half days, raises and exits keyed late, edits
+// across tax years and several closed months, wholly unpaid months and requests approved late. Seeded fuzzing holds the
+// total.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -11,7 +9,18 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { carriedFor, dates, ownLines, pay, run, slip } from '../amendment_kit.ts';
+import {
+	carriedFor,
+	closed,
+	corrected,
+	dates,
+	dropped,
+	ownLines,
+	pay,
+	run,
+	settled,
+	slip
+} from '../pay_kit.ts';
 import { verify } from '../integrity_oracle.ts';
 import {
 	ENTITY,
@@ -138,19 +147,6 @@ const myDayCost = (salary: number, month: string): number => {
 	return Number((salary / daysInMonth).toFixed(2));
 };
 
-const deleteRun = (t: Kit, period: string) =>
-	Effect.gen(function* () {
-		const runs = (yield* storedQuery(t, {
-			payroll_run: { where: { period: { eq: period } }, limit: 5 }
-		})).payroll_run.rows;
-		assert.equal(runs.length, 1);
-		const target = must(runs[0], `run ${period}`);
-		yield* (yield* t.as(t.admin)).act({
-			'payroll_run.delete': [{ target: { id: target.id, revision: target.revision } }]
-		});
-		yield* t.run_due();
-	});
-
 const assertCleanOracle = (t: Kit, today: string) =>
 	Effect.gen(function* () {
 		const found = yield* verify(storedReader(t), today);
@@ -161,9 +157,9 @@ const assertCleanOracle = (t: Kit, today: string) =>
 const checkpoint = (breakdown: PayslipBreakdown, code: string) =>
 	breakdown.checkpoints.find((row) => row.code === code)?.value ?? Number.NaN;
 
-describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz suite)', () => {
+describe('no-pay leave past the attendance cutoff', () => {
 	it.live(
-		'pre-approved 21–30 Apr NPL seals in April, survives delete/rerun of UNPAID drafts, and never double-deducts in May',
+		'21–30 Apr NPL on record is April’s, through a draft deleted and made again, and May never takes it again',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -172,32 +168,27 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
-				yield* run(t, '2026-04');
+				const april = yield* run(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
 
-				yield* deleteRun(t, '2026-04');
+				yield* dropped(t, april);
 				yield* fileLeave(t, 'NPL', ['2026-04-27', '2026-04-28', '2026-04-29', '2026-04-30']);
-				const aprRun = yield* pay(t, '2026-04');
+				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -800);
 
-				yield* run(t, '2026-05');
+				const may = yield* run(t, '2026-05');
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				yield* deleteRun(t, '2026-05');
+				yield* dropped(t, may);
 				yield* pay(t, '2026-05');
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
 				assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-04'), {});
-
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.equal(slots.length, 16);
-				assert.ok(slots.every((r) => r.payroll_run_id === aprRun.id));
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'late 24 Apr NPL keyed after April is PAID is carried once as April’s, even across delete/rerun of UNPAID May',
+		'late 24 Apr NPL keyed after April is closed is carried once as April’s, through a May draft deleted and made again',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -211,25 +202,21 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				yield* fileLeave(t, 'NPL', ['2026-04-24']);
 				yield* fileLeave(t, 'NPL', ['2026-04-10']);
 
-				yield* run(t, '2026-05');
+				const may = yield* run(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -200);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
 
-				yield* deleteRun(t, '2026-05');
-				const mayRun = yield* pay(t, '2026-05');
+				yield* dropped(t, may);
+				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -200);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(slots.every((r) => r.payroll_run_id === mayRun.id));
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'early return deletes 27–30 Apr after April PAID, survives deleting UNPAID May + deleting another day + full entry delete in June',
+		'an early return gives back 27–30 Apr after April is closed, then another day under a new May draft, then the whole entry in June',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -266,10 +253,10 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				});
 				yield* t.run_due();
 
-				yield* run(t, '2026-05');
+				const may = yield* run(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], 400);
 
-				yield* deleteRun(t, '2026-05');
+				yield* dropped(t, may);
 				const q2 = yield* storedQuery(t, {
 					leave_catalog_entry: { limit: 5 },
 					leave_catalog_entry_day: { limit: 50 }
@@ -302,7 +289,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'adding a new 27 Apr slot to an already-sealed 21–24 Apr NPL entry after April PAID carries 27 Apr in May as April’s',
+		'27 Apr added to the 21–24 Apr NPL entry after April is closed is carried in May as April’s',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -312,7 +299,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
-				const aprRun = yield* pay(t, '2026-04');
+				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
 
 				const q = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
@@ -333,29 +320,16 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				});
 				yield* t.run_due();
 
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -100);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(
-					slots
-						.filter((r) => r.incurred_on <= '2026-04-24')
-						.every((r) => r.payroll_run_id === aprRun.id)
-				);
-				assert.ok(
-					slots
-						.filter((r) => r.incurred_on === '2026-04-27')
-						.every((r) => r.payroll_run_id === mayRun.id)
-				);
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'converting a sealed post-cutoff 21–24 Apr NPL entry to paid ANNUAL_LEAVE after April PAID refunds April NPL and re-seals slots to May cleanly',
+		'21–24 Apr NPL turned into paid ANNUAL_LEAVE after April is closed is given back in May as April’s',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -380,19 +354,16 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				});
 				yield* t.run_due();
 
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], 400);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(slots.every((r) => r.payroll_run_id === mayRun.id));
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'multi-month single-entry long leave (09–30 Apr + full May + 02–19 Jun) seals cleanly across all 3 months with delete/rerun',
+		'one long leave (09–30 Apr + full May + 02–19 Jun) counts in each of its three months, and shows the run that paid its last day',
 		() => {
 			const MAY_HOLIDAYS = ['2026-05-01', '2026-05-27'];
 			const seed = withCutoff(
@@ -413,39 +384,28 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				const t = yield* TestWorkspace;
 				yield* fileLeave(t, 'NPL', [...aprDays, ...mayDays, ...junDays]);
 
-				const aprRun = yield* pay(t, '2026-04');
+				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -(aprDays.length * 100));
 
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				const maySlip = yield* slip(t, '2026-05');
 				assert.equal(
 					checkpoint(maySlip.breakdown, 'PAID_BASIC'),
 					Number((2 * Number((SALARY / 31).toFixed(2))).toFixed(2))
 				);
 
-				yield* run(t, '2026-06');
-				yield* deleteRun(t, '2026-06');
-				const junRun = yield* pay(t, '2026-06');
+				yield* dropped(t, yield* run(t, '2026-06'));
+				const june = yield* pay(t, '2026-06');
 				assert.equal((yield* ownLines(t, '2026-06'))['NPL/EMPLOYEE'], -(junDays.length * 100));
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-04'), {});
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
 
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 200 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(
-					slots
-						.filter((r) => r.incurred_on.startsWith('2026-04'))
-						.every((r) => r.payroll_run_id === aprRun.id)
-				);
-				assert.ok(
-					slots
-						.filter((r) => r.incurred_on.startsWith('2026-05'))
-						.every((r) => r.payroll_run_id === mayRun.id)
-				);
-				assert.ok(
-					slots
-						.filter((r) => r.incurred_on.startsWith('2026-06'))
-						.every((r) => r.payroll_run_id === junRun.id)
+				const { leave_catalog_entry } = yield* storedQuery(t, {
+					leave_catalog_entry: { limit: 5 }
+				});
+				assert.deepEqual(
+					leave_catalog_entry.rows.map((row) => row.payroll_run_id),
+					[june.id]
 				);
 				yield* assertCleanOracle(t, '2026-06-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
@@ -453,7 +413,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'refuses editing or deleting post-cutoff NPL while April is still UNPAID draft, and handles delete+recreate after PAID with exact net zero in May',
+		'an April draft follows NPL deleted and keyed again, and the same done after April is closed comes to nothing in May',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -464,46 +424,39 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 
-				yield* run(t, '2026-04');
-				const before = must(
+				const april = yield* run(t, '2026-04');
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
+				const underDraft = must(
 					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
 						.rows[0],
-					'before'
+					'underDraft'
 				);
-				const refused = yield* admin
-					.act({ 'leave_catalog_entry.delete': [{ target: before }] })
-					.pipe(Effect.flip);
-				assert.ok(String(refused).includes('not paid yet'));
+				yield* admin.act({ 'leave_catalog_entry.delete': [{ target: underDraft }] });
+				yield* settled(t);
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], undefined);
+				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
+				yield* closed(t, april);
+				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
 
-				const draftRun = must(
-					(yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0],
-					'draftRun'
-				);
-				yield* admin.act({ 'payroll_run.update': [{ target: draftRun, set: { state: 'PAID' } }] });
-				yield* t.run_due();
-
-				const afterPaid = must(
+				const afterClosing = must(
 					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
 						.rows[0],
-					'afterPaid'
+					'afterClosing'
 				);
-				yield* admin.act({ 'leave_catalog_entry.delete': [{ target: afterPaid }] });
+				yield* admin.act({ 'leave_catalog_entry.delete': [{ target: afterClosing }] });
 				yield* t.run_due();
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], undefined);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(slots.every((r) => r.payroll_run_id === mayRun.id));
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'converting pre-approved post-cutoff paid ANNUAL_LEAVE to NPL after April PAID is carried in May as April’s',
+		'21–24 Apr paid ANNUAL_LEAVE turned into NPL after April is closed is carried in May as April’s',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -522,9 +475,6 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 
 				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], undefined);
-				const slotsAfterApr = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(slotsAfterApr.every((r) => r.payroll_run_id === null));
 
 				const q = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
 				yield* admin.act({
@@ -534,19 +484,16 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				});
 				yield* t.run_due();
 
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -400);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				const slotsAfterMay = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(slotsAfterMay.every((r) => r.payroll_run_id === mayRun.id));
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'retroactive salary raise (signed after Apr PAID) re-prices sealed 21–24 Apr NPL and a late 28 Apr NPL, both April’s',
+		'a raise signed after April is closed pays 21–24 Apr NPL and a late 28 Apr NPL at the new rate, both April’s',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -556,7 +503,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
-				const aprRun = yield* pay(t, '2026-04');
+				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
 
 				yield* fileLeave(t, 'NPL', ['2026-04-28']);
@@ -577,33 +524,20 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				});
 				yield* t.run_due();
 
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				const bp = yield* backPayFor(t, '2026-05', '2026-04');
 				assert.equal(bp['BASIC/EMPLOYEE'], 1500);
 				// five days at the raise’s 50 a day, and the late day at the old 100
 				assert.equal(bp['NPL/EMPLOYEE'], -250);
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -100);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(
-					slots
-						.filter((r) => r.incurred_on <= '2026-04-24')
-						.every((r) => r.payroll_run_id === aprRun.id)
-				);
-				assert.ok(
-					slots
-						.filter((r) => r.incurred_on === '2026-04-28')
-						.every((r) => r.payroll_run_id === mayRun.id)
-				);
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'retroactive termination on 2026-04-25 after April PAID sealed 21–30 Apr NPL does not double-dock post-exit days',
+		'an exit on 25 Apr keyed after April is closed gives back the NPL days after it, and never takes them twice',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -645,32 +579,10 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				});
 				yield* t.run_due();
 
-				const group = must(
-					(yield* storedQuery(t, { pay_group: { limit: 5 } })).pay_group.rows[0],
-					'group'
+				yield* closed(
+					t,
+					yield* corrected(t, '2026-05', { employee: uuid(4), employment: EMPLOYMENT })
 				);
-				const amends = (yield* storedQuery(t, { pay_amendment: { limit: 10 } })).pay_amendment.rows;
-				assert.ok(amends.length > 0);
-				yield* admin.act({
-					'payroll_run.create': [
-						{
-							entity_id: ENTITY,
-							pay_group_id: group.id,
-							period: '2026-05',
-							kind: 'OFF_CYCLE',
-							amendments: amends
-						}
-					]
-				});
-				yield* t.run_due();
-				const offRun = must(
-					(yield* storedQuery(t, {
-						payroll_run: { where: { period: { eq: '2026-05' } }, limit: 5 }
-					})).payroll_run.rows[0],
-					'offRun'
-				);
-				yield* admin.act({ 'payroll_run.update': [{ target: offRun, set: { state: 'PAID' } }] });
-				yield* t.run_due();
 
 				const aprCarried = yield* carriedFor(t, '2026-05', '2026-04');
 				assert.equal(aprCarried['PRORATED/EMPLOYEE'], -500);
@@ -681,7 +593,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'same-day half-day split: 24 Apr AM sealed in Apr, 24 Apr PM added after Apr PAID, then 24 Apr AM deleted after May PAID (both halves are April’s)',
+		'the two halves of 24 Apr are April’s: the morning on record, the afternoon added after April is closed, the morning deleted after May is',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -691,7 +603,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
 				yield* fileSlots(t, 'NPL', [{ date: '2026-04-24', part: 'AM' }]);
-				const aprRun = yield* pay(t, '2026-04');
+				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -50);
 
 				const entry1 = must(
@@ -713,7 +625,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				});
 				yield* t.run_due();
 
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -50);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
 
@@ -728,7 +640,6 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 					})).leave_catalog_entry_day.rows.find((r) => r.part === 'AM'),
 					'amSlot'
 				);
-				assert.equal(amSlot.payroll_run_id, aprRun.id);
 				yield* admin.act({
 					'leave_catalog_entry.update': [
 						{ target: entry2, set: { leave_catalog_entry_day: { delete: [amSlot] } } }
@@ -739,19 +650,13 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				yield* pay(t, '2026-06');
 				assert.equal((yield* carriedFor(t, '2026-06', '2026-04'))['NPL/EMPLOYEE'], 50);
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
-				const remSlots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 20 } }))
-					.leave_catalog_entry_day.rows;
-				assert.equal(remSlots.length, 1);
-				const remaining = must(remSlots[0], 'remaining');
-				assert.equal(remaining.part, 'PM');
-				assert.equal(remaining.payroll_run_id, mayRun.id);
 				yield* assertCleanOracle(t, '2026-06-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'cross-tax-year: 21–31 Dec 2025 sealed in Dec 2025 PAID, then 29–31 Dec deleted + late 24 Dec keyed in Jan 2026 stays December’s, through a later January correction',
+		'across a tax year: 29–31 Dec 2025 deleted and 24 Dec keyed after December is closed stay December’s, through a later January correction',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(3100, 'MANUAL_LABOUR'), {}, [], []),
@@ -767,7 +672,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 					'2025-12-30',
 					'2025-12-31'
 				]);
-				const decRun = yield* pay(t, '2025-12');
+				yield* pay(t, '2025-12');
 				assert.equal((yield* ownLines(t, '2025-12'))['NPL/EMPLOYEE'], -500);
 
 				const entry = must(
@@ -786,22 +691,9 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				yield* t.run_due();
 				yield* fileLeave(t, 'NPL', ['2025-12-24']);
 
-				const janRun = yield* pay(t, '2026-01');
+				yield* pay(t, '2026-01');
 				assert.equal((yield* carriedFor(t, '2026-01', '2025-12'))['NPL/EMPLOYEE'], 200);
 				assert.equal((yield* ownLines(t, '2026-01'))['NPL/EMPLOYEE'], undefined);
-
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(
-					slots
-						.filter((r) => r.incurred_on <= '2025-12-23')
-						.every((r) => r.payroll_run_id === decRun.id)
-				);
-				assert.ok(
-					slots
-						.filter((r) => r.incurred_on === '2025-12-24')
-						.every((r) => r.payroll_run_id === janRun.id)
-				);
 				yield* assertCleanOracle(t, '2026-01-25');
 
 				// a January correction works January out again without taking December's carried day a second time
@@ -815,7 +707,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'two-month delayed NPL -> ANNUAL_LEAVE conversion (Apr PAID -> May PAID -> convert 21–24 Apr in June) refunds Apr & re-seals cleanly',
+		'21–24 Apr NPL turned into ANNUAL_LEAVE two closed months later is given back in June as April’s',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -839,21 +731,17 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				});
 				yield* t.run_due();
 
-				yield* run(t, '2026-06');
-				yield* deleteRun(t, '2026-06');
-				const junRun = yield* pay(t, '2026-06');
+				yield* dropped(t, yield* run(t, '2026-06'));
+				yield* pay(t, '2026-06');
 				assert.equal((yield* carriedFor(t, '2026-06', '2026-04'))['NPL/EMPLOYEE'], 400);
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(slots.every((r) => r.payroll_run_id === junRun.id));
 				yield* assertCleanOracle(t, '2026-06-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'multi-month single-entry split across Apr/May/Jun, then simultaneous deletions in ALL 3 paid months after Jun PAID + delete/rerun Jul',
+		'a day deleted from each of three closed months at once, and one more under a new July draft, are each given back as their own month’s',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -894,8 +782,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				});
 				yield* t.run_due();
 
-				yield* run(t, '2026-07');
-				yield* deleteRun(t, '2026-07');
+				yield* dropped(t, yield* run(t, '2026-07'));
 				const entry2 = must(
 					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
 						.rows[0],
@@ -924,7 +811,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'partial -> full-unpaid transition after Apr PAID (pre-approved 21–30 Apr + late 01–20 Apr) zeros Apr basic cleanly with zero unsealed leaks',
+		'April left wholly unpaid by 01–20 Apr NPL keyed after it is closed: May takes the rest of April’s basic',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -945,16 +832,13 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 					-(SALARY - aprPost.length * 100)
 				);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 100 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(slots.every((r) => r.payroll_run_id != null));
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'pending approval ($approval != null) post-cutoff NPL neither blocks nor deducts in April, and May carries it as April’s once approved after April PAID',
+		'NPL waiting for approval neither holds April nor takes from it, and approved after April is closed it is carried in May as April’s',
 		() => {
 			const base = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -987,19 +871,16 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				yield* lead.approvals.decide(asked.request_id, { decision: 'approve' });
 				yield* t.run_due();
 
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -400);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 50 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(slots.every((r) => r.payroll_run_id === mayRun.id));
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'full-unpaid -> partial transition after May PAID (late Apr carried by full-unpaid May, then May edited partial) refunds May alone in June',
+		'days worked after all in a closed, wholly unpaid May that carried late April days: June gives back May’s alone',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -1017,7 +898,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -SALARY);
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -400);
 
-				// both entries are sealed by May's run, so May's is named by the days it holds
+				// May's entry is the one that holds its days
 				const toDel = (yield* storedQuery(t, {
 					leave_catalog_entry_day: {
 						where: {
@@ -1053,7 +934,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'pre-approved 1–21 Apr sealed in Apr, then 22–24 Apr approved after Apr PAID is carried once in May as April’s',
+		'22–24 Apr NPL keyed after April is closed with 1–21 Apr is carried once in May as April’s',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -1063,33 +944,20 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* fileLeave(t, 'NPL', upto21);
-				const aprRun = yield* pay(t, '2026-04');
+				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -(upto21.length * 100));
 
 				yield* fileLeave(t, 'NPL', ['2026-04-22', '2026-04-23', '2026-04-24']);
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -300);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 100 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(
-					slots
-						.filter((s) => s.incurred_on <= '2026-04-21')
-						.every((s) => s.payroll_run_id === aprRun.id)
-				);
-				assert.ok(
-					slots
-						.filter((s) => s.incurred_on >= '2026-04-22')
-						.every((s) => s.payroll_run_id === mayRun.id)
-				);
 				yield* assertCleanOracle(t, '2026-05-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'pre-approved 1–21 Apr sealed in Apr, then 22–30 Apr completes full month after Apr PAID -> May carries Apr full-unpaid & defers Mar -> May-only replay in Jun never double-deducts 22–30 Apr or drops deferred Mar',
+		'22–30 Apr NPL that completes a wholly unpaid April after it is closed, beside late March days: a later May correction in June neither takes April’s again nor drops March’s',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -1099,15 +967,15 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 			const restApr = weekdays('2026-04').filter((d) => d >= '2026-04-22');
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				// March PAID, then late 23 & 31 Mar NPL: April carries it as March's
+				// March closed, then late 23 & 31 Mar NPL: April carries it as March's
 				yield* pay(t, '2026-03');
 				yield* fileLeave(t, 'NPL', ['2026-03-23', '2026-03-31']);
 
-				// April PAID with 1–21 Apr (not yet full-unpaid) + 23 & 31 Mar
+				// April closed with 1–21 Apr (not yet wholly unpaid) + 23 & 31 Mar
 				yield* fileLeave(t, 'NPL', upto21);
 				yield* pay(t, '2026-04');
 
-				// After Apr PAID: 22–30 Apr completes full-month April -> May carries full-unpaid Apr & defers 23 & 31 Mar to May own
+				// 22–30 Apr leaves the closed April wholly unpaid: May carries the rest of it, and March's days stay March's
 				yield* fileLeave(t, 'NPL', restApr);
 				yield* fileLeave(t, 'NPL', ['2026-05-14']);
 				yield* pay(t, '2026-05');
@@ -1115,7 +983,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				const mayDay = myDayCost(SALARY, '2026-05');
 				assert.equal(yield* totalNplPaid(t), Number((-SALARY - marCost - mayDay).toFixed(2)));
 
-				// After May PAID: late 19 May AM triggers May-only replay (April not directly amended!)
+				// the morning of 19 May keyed after May is closed: June corrects May alone
 				yield* fileSlots(t, 'NPL', [{ date: '2026-05-19', part: 'AM' }]);
 				yield* pay(t, '2026-06');
 				const mayHalf = Math.round(0.5 * mayDay * 100) / 100;
@@ -1131,7 +999,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'three-month split (1–21 Apr in Apr, 22–24 in May, 27–30 in Jun completing full month), then Jul early return (delete 27 Apr) + backdated 1 Apr raise conserves exact NPL',
+		'April’s NPL keyed over three runs until it is wholly unpaid, then 27 Apr deleted and a raise from 1 Apr signed in July: April ends at its 21 days at the new rate',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -1185,7 +1053,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 				yield* t.run_due();
 
 				yield* pay(t, '2026-07');
-				// 21 remaining Apr weekdays @ RM3,600/30 = RM120/day -> exact -RM2,520 across Apr..Jul
+				// 21 April weekdays left at 3,600 / 30 = 120 a day: 2,520 taken over the four runs
 				assert.equal(yield* totalNplPaid(t), -2520);
 				yield* assertCleanOracle(t, '2026-07-25');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-07-25T02:00:00.000Z' })));
@@ -1193,7 +1061,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'backdated 1 Apr raise after May carried full-unpaid Apr (22–30 Apr sealed to May) never double-prices 22–30 Apr in May back-pay',
+		'a raise from 1 Apr signed after May carried a wholly unpaid April takes April’s NPL at the new rate once',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -1235,7 +1103,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'RECOVERY_CARRIED: retroactive full-month Apr NPL against full-unpaid May floors May net at 0 and recovers cleanly in Jun',
+		'a closed April left wholly unpaid beside a wholly unpaid May: May’s net stops at 0 and June takes back the rest',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -1288,7 +1156,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'triple-bounce NPL -> ANNUAL_LEAVE -> NPL on post-cutoff 21–24 Apr across Apr/May/Jun preserves exact -400 total',
+		'21–24 Apr NPL turned into ANNUAL_LEAVE and back over three closed months comes to the same 400 in all',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -1331,7 +1199,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	);
 
 	it.live(
-		'single entry 15 Apr–15 May (Apr seals 15–30 Apr): deleting 27–30 Apr AND adding 21–25 May before May PAID refunds Apr & seals May cleanly',
+		'one entry 15 Apr–15 May, its 27–30 Apr deleted and 21–25 May added after April is closed: May gives back April’s days and takes its own',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -1399,7 +1267,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	const chaosSeeds = process.env.HR_SEED !== undefined ? [Number(process.env.HR_SEED)] : [401];
 	for (const seedNum of chaosSeeds) {
 		it.live(
-			`carrier-replay chaos fuzz (${seedNum}): 5-month 1–21/22–30 full-month completions + bonuses + deletes + draft reruns conserve exact NPL`,
+			`random late days, wholly unpaid months, bonuses, deletes and drafts made again over five months (${seedNum}) take each NPL day once`,
 			() => {
 				const MONTHS = ['2026-03', '2026-04', '2026-05', '2026-06', '2026-07'] as const;
 				const seed = withCutoff(
@@ -1472,8 +1340,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 							}
 						}
 						if (rng() < 0.5) {
-							yield* run(t, month);
-							yield* deleteRun(t, month);
+							yield* dropped(t, yield* run(t, month));
 							if (rng() < 0.5) {
 								const ds = takeFreeDays(postW, 2);
 								if (ds.length > 0) yield* fileLeave(t, 'NPL', ds);
@@ -1572,10 +1439,6 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 						yield* assertCleanOracle(t, `${month}-25`);
 					}
 
-					const runs = (yield* storedQuery(t, { payroll_run: { limit: 20 } })).payroll_run.rows;
-					const paidRunIds = new Set(
-						runs.filter((r) => r.state === 'PAID').map((r) => String(r.id))
-					);
 					const allEntries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 200 } }))
 						.leave_catalog_entry.rows;
 					const codeByEntry = new Map(
@@ -1587,7 +1450,6 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 					const nplByDate = new Map<string, Set<string>>();
 					for (const slot of allSlots) {
 						if (codeByEntry.get(String(slot.leave_entry_id)) !== 'NPL') continue;
-						assert.ok(slot.payroll_run_id != null && paidRunIds.has(String(slot.payroll_run_id)));
 						const set = nplByDate.get(String(slot.incurred_on)) ?? new Set<string>();
 						set.add(String(slot.part));
 						nplByDate.set(String(slot.incurred_on), set);
@@ -1623,7 +1485,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 	const fuzzSeeds = process.env.HR_SEED !== undefined ? [Number(process.env.HR_SEED)] : [101];
 	for (const seedNum of fuzzSeeds) {
 		it.live(
-			`seeded PRNG fuzz (${seedNum}): 4-month chaotic post-cutoff edits/deletes/conversions/reruns preserve exact NPL conservation & 0 oracle findings`,
+			`random edits, deletes, conversions and drafts made again over four months (${seedNum}) take each NPL day once`,
 			() => {
 				const MONTHS = ['2026-03', '2026-04', '2026-05', '2026-06'] as const;
 				const seed = withCutoff(
@@ -1688,8 +1550,7 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 							}
 						}
 						if (rng() < 0.65) {
-							yield* run(t, month);
-							yield* deleteRun(t, month);
+							yield* dropped(t, yield* run(t, month));
 							if (rng() < 0.5) {
 								const ds = takeFreeDays(postW, 1);
 								if (ds.length > 0) yield* fileLeave(t, 'NPL', ds);
@@ -1774,10 +1635,6 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 
 					yield* assertCleanOracle(t, '2026-06-25');
 
-					const runs = (yield* storedQuery(t, { payroll_run: { limit: 20 } })).payroll_run.rows;
-					const paidRunIds = new Set(
-						runs.filter((r) => r.state === 'PAID').map((r) => String(r.id))
-					);
 					const allEntries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 200 } }))
 						.leave_catalog_entry.rows;
 					const codeByEntry = new Map(
@@ -1789,10 +1646,6 @@ describe('zero-flag post-cutoff unpaid-leave sealing (adversarial torture & fuzz
 					const nplHalfDaysByMonth = new Map<string, number>();
 					for (const slot of allSlots) {
 						if (codeByEntry.get(String(slot.leave_entry_id)) !== 'NPL') continue;
-						assert.ok(
-							slot.payroll_run_id != null && paidRunIds.has(String(slot.payroll_run_id)),
-							`Seed ${seedNum}: unsealed or orphan NPL slot ${slot.incurred_on} (${slot.part})`
-						);
 						const m = String(slot.incurred_on).slice(0, 7);
 						nplHalfDaysByMonth.set(m, (nplHalfDaysByMonth.get(m) ?? 0) + 1);
 					}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { createKioskSession } from './kiosk_session.svelte.js';
-	import { Clock, Data, Effect, Match, Result } from 'effect';
+	import { Clock, Data, Effect } from 'effect';
 	import { create_switch, watch } from '@norbital-ai/ui/behaviors';
 	/**
 	 * The attendance kiosk:
@@ -14,9 +14,8 @@
 	 *    settle on the first clear, live match; only then is that person's day read (roster entry or shift pattern,
 	 *    overnight clock-out, holidays and full-day leave), and the punch planned from it is written once.
 	 */
-	import type Human from '@vladmandic/human';
-	import type { Id } from '@norbital-ai/fuselage';
-	import { Button, Checkbox, Icon, Input, Spinner, Surface, initials } from '@norbital-ai/ui';
+	import type { Id, MessageKey } from '@norbital-ai/fuselage';
+	import { Button, Checkbox, Combobox, Icon, Spinner, Surface, initials } from '@norbital-ai/ui';
 	import { NorbiusStrip } from '@norbital-ai/ui/brand';
 	import norbitalLogo from '@norbital-ai/ui/assets/logo.svg';
 	import {
@@ -44,17 +43,9 @@
 		type CommittedPunch,
 		type PunchResult
 	} from './punch.js';
-	import { assessFaceQuality, type QualityFailureReason } from './align.js';
-	import { extractArcFaceEmbedding, type loadArcFace } from './arcface.js';
-	import {
-		alignFaceFromCanvas,
-		createAnalyseCanvas,
-		drawVideoFrame,
-		FaceUnavailable,
-		missingFaceModels,
-		showStream,
-		unpaddedFaceBox
-	} from './face.js';
+	import type { QualityFailureReason } from './align.js';
+	import { BLOCKER_TEXT, detectFaces, readFace, type FaceEngines } from './engines.js';
+	import { drawVideoFrame, showStream } from './face.js';
 	import { prepareGallery } from './embed.js';
 	import {
 		buildKioskUrl,
@@ -65,7 +56,6 @@
 	} from './settings.js';
 	import { browserNarratorPlatform, createKioskNarrator } from './voice.js';
 	import { kioskVoiceLanguage, type KioskPhraseKey } from './phrases.js';
-	import { type loadAntiSpoof, scoreAntiSpoof } from './anti_spoof.js';
 	import { kioskHoldProgress, observeKioskHold, settleKioskHold, type KioskHold } from './hold.js';
 	import { getErrorMessage } from '../../lib/foundation.js';
 
@@ -89,13 +79,8 @@
 		employeeNumber: string;
 	}>;
 
-	type StatusTone = 'neutral' | 'success' | 'warning' | 'error';
-	type KioskStatus = Readonly<{
-		tone: StatusTone;
-		icon: string;
-		title: string;
-		detail: string;
-	}>;
+	type Notice = Readonly<{ icon: string; title: string; detail: string }>;
+	type StatusTone = 'neutral' | 'warning' | 'error';
 
 	type CapturePhase = Data.TaggedEnum<{
 		opening_camera: {};
@@ -103,8 +88,7 @@
 		working: { readonly candidate: Candidate };
 		done: { readonly candidate: Candidate; readonly punch: CommittedPunch };
 		blocked: { readonly candidate: Candidate; readonly punch: BlockedPunch };
-		unknown: { readonly ambiguous: boolean };
-		rejected: { readonly candidate: Candidate | null; readonly notice: KioskStatus };
+		rejected: { readonly notice: Notice };
 		camera_error: { readonly message: string };
 	}>;
 	const CapturePhase = Data.taggedEnum<CapturePhase>();
@@ -119,7 +103,6 @@
 
 	let lockedEntityId = $state<string | null>(urlParams.entityId);
 	let setupEntityId = $state<string | null>(urlParams.entityId ?? storedSettings.entityId);
-	let setupSearch = $state('');
 	let voiceEnabled = $state(urlParams.voiceEnabled ?? storedSettings.voiceEnabled);
 	let manualEnabled = $state(urlParams.manualEnabled ?? storedSettings.manualEnabled);
 	let screen = $state<Screen>(urlParams.entityId !== null ? 'landing' : 'setup');
@@ -135,11 +118,7 @@
 	const handles: {
 		videoNode: HTMLVideoElement | null;
 		stream: MediaStream | null;
-		human: Human | null;
-		arcFace: Effect.Success<ReturnType<typeof loadArcFace>> | null;
-		antiSpoof: Effect.Success<ReturnType<typeof loadAntiSpoof>> | null;
-		analyseCanvas: HTMLCanvasElement | null;
-		cropCanvas: HTMLCanvasElement | null;
+		engines: FaceEngines | null;
 		inFlight: boolean;
 		lastFrameTime: number;
 		scanSession: object;
@@ -147,11 +126,7 @@
 	} = {
 		videoNode: null,
 		stream: null,
-		human: null,
-		arcFace: null,
-		antiSpoof: null,
-		analyseCanvas: null,
-		cropCanvas: null,
+		engines: null,
 		inFlight: false,
 		lastFrameTime: -1,
 		scanSession: {},
@@ -170,7 +145,6 @@
 
 	const STATUS_TONE_CLASSES: Readonly<Record<StatusTone, string>> = {
 		neutral: 'border-border bg-card text-foreground',
-		success: 'border-success/30 bg-success/10 text-success',
 		warning: 'border-tone-warning-border bg-tone-warning-bg text-tone-warning-text',
 		error: 'border-destructive/30 bg-destructive/10 text-destructive'
 	};
@@ -181,14 +155,7 @@
 		})
 	);
 	const entityRows = $derived(companies?.current?.entity.rows ?? []);
-	const filteredEntities = $derived.by(() => {
-		const term = setupSearch.trim().toLowerCase();
-		if (term === '') return entityRows;
-		return entityRows.filter((row) => row.name.toLowerCase().includes(term));
-	});
-	const companyById = $derived(
-		new Map<string, string>(entityRows.map((company) => [company.id, company.name]))
-	);
+	const setupReady = $derived(entityRows.some((row) => row.id === setupEntityId));
 	const lockedEntityRow = $derived(
 		lockedEntityId === null ? null : (entityRows.find((e) => e.id === lockedEntityId) ?? null)
 	);
@@ -280,37 +247,13 @@
 		capturePhase._tag === 'scanning' ? kioskHoldProgress(capturePhase.hold) : 0
 	);
 
-	const hintText = (hint: CaptureHint): string => {
-		switch (hint) {
-			case 'no_face':
-				return ctx.t('kiosk.no_face');
-			case 'multiple_faces':
-				return ctx.t('face.blocker_multiple_faces');
-			case 'too_far':
-				return ctx.t('kiosk.move_closer');
-			case 'too_close':
-				return ctx.t('face.blocker_too_close');
-			case 'off_center':
-			case 'low_confidence':
-				return ctx.t('face.blocker_center');
-			case 'tilted_head':
-				return ctx.t('face.blocker_level_head');
-			case 'blurry':
-				return ctx.t('face.blocker_blurry');
-			case 'too_dark':
-				return ctx.t('face.blocker_too_dark');
-			case 'too_bright':
-				return ctx.t('face.blocker_too_bright');
-			case 'uneven_lighting':
-				return ctx.t('face.blocker_uneven_lighting');
-			case 'eyes_occluded':
-				return ctx.t('face.blocker_eyes_occluded');
-			case 'flat_surface':
-			case 'live_face_required':
-				return ctx.t('kiosk.live_face_required');
-			case 'move_slightly':
-				return ctx.t('kiosk.move_slightly');
-		}
+	const HINT_TEXT: Readonly<Record<CaptureHint, MessageKey>> = {
+		...BLOCKER_TEXT,
+		no_face: 'kiosk.no_face',
+		too_far: 'kiosk.move_closer',
+		flat_surface: 'kiosk.live_face_required',
+		live_face_required: 'kiosk.live_face_required',
+		move_slightly: 'kiosk.move_slightly'
 	};
 
 	const notScheduledDetail = (punch: Extract<BlockedPunch, { reason: 'notScheduled' }>): string => {
@@ -330,7 +273,7 @@
 		}
 	};
 
-	const blockedStatus = (punch: BlockedPunch): KioskStatus => {
+	const blockedStatus = (punch: BlockedPunch): Notice & { readonly tone: StatusTone } => {
 		if (punch.reason === 'notScheduled')
 			return {
 				tone: 'warning',
@@ -362,64 +305,36 @@
 		};
 	};
 
-	const captureStatus = $derived.by((): KioskStatus =>
-		Match.value(capturePhase).pipe(
-			Match.tagsExhaustive({
-				opening_camera: (): KioskStatus => ({
-					tone: 'neutral',
-					icon: 'lucide:loader-circle',
-					title: ctx.t('kiosk.opening_camera'),
-					detail: ctx.t('kiosk.waiting_for_face_hint')
-				}),
-				scanning: ({ hint, hold }): KioskStatus =>
-					hint !== null
-						? {
-								tone: 'warning',
-								icon: hint === 'live_face_required' ? 'lucide:shield-alert' : 'lucide:scan-face',
-								title: hintText(hint),
-								detail: ctx.t('kiosk.waiting_for_face_hint')
-							}
-						: {
-								tone: 'neutral',
-								icon: 'lucide:scan-face',
-								title:
-									hold !== null && hold.samples.length > 0
-										? ctx.t('kiosk.reading_face')
-										: ctx.t('kiosk.ready'),
-								detail: ctx.t('kiosk.hold_steady_capture')
-							},
-				working: ({ candidate }): KioskStatus => ({
-					tone: 'neutral',
-					icon: 'lucide:loader-circle',
-					title: ctx.t('kiosk.identity_confirmed', { name: candidate.employeeName }),
-					detail: ctx.t('kiosk.recording_detail')
-				}),
-				done: ({ candidate, punch }): KioskStatus => ({
-					tone: 'success',
-					icon: 'lucide:circle-check',
-					title: punch.status === 'out' ? ctx.t('kiosk.recorded_out') : ctx.t('kiosk.recorded_in'),
-					detail: ctx.t('kiosk.recorded_detail', {
-						name: candidate.employeeName,
-						time: punchTime(ctx.locale, punch.time)
-					})
-				}),
-				blocked: ({ punch }) => blockedStatus(punch),
-				unknown: ({ ambiguous }): KioskStatus => ({
-					tone: 'warning',
-					icon: 'lucide:user-round-question',
-					title: ctx.t('kiosk.unknown_person'),
-					detail: ambiguous ? ctx.t('kiosk.ambiguous_hint') : ctx.t('kiosk.unknown_hint')
-				}),
-				rejected: ({ notice }) => notice,
-				camera_error: ({ message }): KioskStatus => ({
-					tone: 'error',
-					icon: 'lucide:camera-off',
-					title: ctx.t('kiosk.camera_unavailable'),
-					detail: message || ctx.t('kiosk.camera_help')
-				})
-			})
-		)
-	);
+	/** The pill under the lens while the camera opens, a face is read and the punch is written; no icon is a spinner. */
+	const lensStatus = (
+		phase: Extract<CapturePhase, { _tag: 'opening_camera' | 'scanning' | 'working' }>
+	): Omit<Notice, 'icon'> & { readonly icon: string | null; readonly tone: StatusTone } => {
+		if (phase._tag === 'opening_camera')
+			return {
+				tone: 'neutral',
+				icon: null,
+				title: ctx.t('kiosk.opening_camera'),
+				detail: ctx.t('kiosk.waiting_for_face_hint')
+			};
+		if (phase._tag === 'working')
+			return {
+				tone: 'neutral',
+				icon: null,
+				title: ctx.t('kiosk.identity_confirmed', { name: phase.candidate.employeeName }),
+				detail: ctx.t('kiosk.recording_detail')
+			};
+		const { hint } = phase;
+		const progress = kioskHoldProgress(phase.hold);
+		return {
+			tone: hint === null ? 'neutral' : 'warning',
+			icon: hint === 'live_face_required' ? 'lucide:shield-alert' : 'lucide:scan-face',
+			title:
+				progress > 0
+					? ctx.t('kiosk.verifying_progress', { percent: Math.round(progress * 100) })
+					: ctx.t(hint === null ? 'kiosk.ready' : HINT_TEXT[hint]),
+			detail: ctx.t(hint === null ? 'kiosk.hold_steady_capture' : 'kiosk.waiting_for_face_hint')
+		};
+	};
 
 	const attachVideo = (node: HTMLVideoElement) => {
 		handles.videoNode = node;
@@ -438,12 +353,10 @@
 		screen = 'landing';
 	};
 
-	const scheduleReturnToLanding = (delayMs = 2000) => {
-		session.resumeAfter(delayMs, returnToLanding);
-	};
+	const scheduleReturnToLanding = () => session.resumeAfter(2000, returnToLanding);
 
 	const launchKiosk = () => {
-		if (setupEntityId === null || !companyById.has(setupEntityId)) return;
+		if (setupEntityId === null || !setupReady) return;
 		lockedEntityId = setupEntityId;
 		const nextConfig = { entityId: setupEntityId, voiceEnabled, manualEnabled };
 		writeKioskSettings(nextConfig);
@@ -506,13 +419,9 @@
 		narrator.setEnabled(voiceEnabled);
 	};
 
-	const rejectCapture = (
-		notice: KioskStatus,
-		phrase: KioskPhraseKey | null,
-		candidate: Candidate | null = null
-	) => {
-		capturePhase = CapturePhase.rejected({ candidate, notice });
-		if (phrase !== null) narrator.say(phrase);
+	const rejectCapture = (notice: Notice, phrase: KioskPhraseKey) => {
+		capturePhase = CapturePhase.rejected({ notice });
+		narrator.say(phrase);
 		scheduleReturnToLanding();
 	};
 
@@ -521,109 +430,66 @@
 			capturePhase = CapturePhase.blocked({ candidate, punch: result });
 			if (result.reason === 'cooldown') narrator.say('too_soon');
 			else if (result.reason !== 'pendingApproval') narrator.say('refused');
-			scheduleReturnToLanding(2000);
+			scheduleReturnToLanding();
 			return;
 		}
 		capturePhase = CapturePhase.done({ candidate, punch: result });
 		narrator.say(result.status === 'out' ? 'checked_out' : 'checked_in');
-		scheduleReturnToLanding(2000);
+		scheduleReturnToLanding();
 	};
 
 	const scanAttendanceFrame = Effect.fnUntraced(function* () {
 		const known = gallery;
 		const plan = stationOf;
+		const { engines, videoNode } = handles;
 		if (
 			screen !== 'capture' ||
 			known === null ||
 			plan === null ||
 			capturePhase._tag !== 'scanning' ||
-			handles.human === null ||
-			handles.arcFace === null ||
-			handles.antiSpoof === null ||
-			handles.analyseCanvas === null ||
-			handles.cropCanvas === null ||
-			handles.videoNode === null ||
+			engines === null ||
+			videoNode === null ||
 			handles.inFlight ||
-			handles.videoNode.currentTime === handles.lastFrameTime ||
-			!drawVideoFrame(handles.videoNode, handles.analyseCanvas)
+			videoNode.currentTime === handles.lastFrameTime ||
+			!drawVideoFrame(videoNode, engines.analyse)
 		)
 			return;
 
-		handles.lastFrameTime = handles.videoNode.currentTime;
+		handles.lastFrameTime = videoNode.currentTime;
 		handles.inFlight = true;
 		const activeSession = handles.scanSession;
-		const human = handles.human;
-		const arcFace = handles.arcFace;
-		const antiSpoof = handles.antiSpoof;
-		const analyseCanvas = handles.analyseCanvas;
-		const cropCanvas = handles.cropCanvas;
 		const stale = () =>
 			handles.disposed || activeSession !== handles.scanSession || capturePhase._tag !== 'scanning';
 
 		return yield* Effect.gen(function* () {
-			const result = yield* Effect.tryPromise({
-				try: (signal) =>
-					human.detect(analyseCanvas).then((res) => {
-						if (signal.aborted) human.reset();
-						return res;
-					}),
-				catch: (cause) => new FaceUnavailable({ message: getErrorMessage(cause) })
-			});
+			const faces = yield* detectFaces(engines);
 			if (stale()) return;
-
-			const eligible = result.face.map((f) => ({ ...f, unpaddedBox: unpaddedFaceBox(f.box) }));
-
-			if (eligible.length === 0) {
-				capturePhase = CapturePhase.scanning({ hold: null, hint: 'no_face' });
+			const [face] = faces;
+			if (face === undefined || faces.length > 1) {
+				capturePhase = CapturePhase.scanning({
+					hold: null,
+					hint: face === undefined ? 'no_face' : 'multiple_faces'
+				});
 				return;
 			}
-			if (eligible.length > 1) {
-				capturePhase = CapturePhase.scanning({ hold: null, hint: 'multiple_faces' });
-				return;
-			}
-			const face = eligible[0];
-			if (face === undefined || face.mesh === undefined) return;
-
-			const aligned = alignFaceFromCanvas(analyseCanvas, face.mesh);
-			if (aligned === null) {
-				capturePhase = CapturePhase.scanning({ hold: null, hint: 'low_confidence' });
-				return;
-			}
-
-			const rollDeg = ((face.rotation?.angle.roll ?? 0) * 180) / Math.PI;
-			const quality = assessFaceQuality({
-				faceCount: eligible.length,
-				score: face.score,
-				box: face.unpaddedBox,
-				imageWidth: analyseCanvas.width,
-				imageHeight: analyseCanvas.height,
-				fivePoints: aligned.fivePoints,
-				mesh: face.mesh,
-				rollDeg,
-				rawRgba112: aligned.rawRgba112
-			});
-			if (!quality.ok) {
-				capturePhase = CapturePhase.scanning({ hold: null, hint: quality.reason });
-				return;
-			}
-
-			const liveScore = yield* scoreAntiSpoof(
-				antiSpoof,
-				analyseCanvas,
-				face.unpaddedBox,
-				cropCanvas
-			);
-			if (stale()) return;
-
-			const embedding = yield* extractArcFaceEmbedding(arcFace, aligned.rawRgba112);
+			if (face.mesh === undefined) return;
+			const read = yield* readFace(engines, face, faces.length);
 			if (stale() || capturePhase._tag !== 'scanning') return;
+			if (!read.ok) {
+				capturePhase = CapturePhase.scanning({ hold: null, hint: read.reason });
+				return;
+			}
 
 			const nowMs = yield* Clock.currentTimeMillis;
-			const yawDeg = ((face.rotation?.angle.yaw ?? 0) * 180) / Math.PI;
-			const pitchDeg = ((face.rotation?.angle.pitch ?? 0) * 180) / Math.PI;
 			const hold = observeKioskHold(
 				capturePhase.hold,
-				{ embedding, quality: quality.qualityScore, liveScore, yawDeg, pitchDeg },
+				{
+					embedding: read.embedding,
+					quality: read.qualityScore,
+					liveScore: read.liveScore,
+					yawDeg: (read.yaw * 180) / Math.PI,
+					pitchDeg: (read.pitch * 180) / Math.PI
+				},
 				nowMs
 			);
 			if (hold === null) {
@@ -642,9 +508,16 @@
 
 			const matched = verdict.result;
 			if (matched._tag !== 'match') {
-				capturePhase = CapturePhase.unknown({ ambiguous: matched._tag === 'ambiguous' });
-				narrator.say('identity_unknown');
-				scheduleReturnToLanding(2000);
+				rejectCapture(
+					{
+						icon: 'lucide:user-round-question',
+						title: ctx.t('kiosk.unknown_person'),
+						detail: ctx.t(
+							matched._tag === 'ambiguous' ? 'kiosk.ambiguous_hint' : 'kiosk.unknown_hint'
+						)
+					},
+					'identity_unknown'
+				);
 				return;
 			}
 			// identified: read their day now, and only theirs
@@ -655,7 +528,6 @@
 			if (stint === undefined) {
 				rejectCapture(
 					{
-						tone: 'warning',
 						icon: 'lucide:badge-alert',
 						title: matched.name,
 						detail: ctx.t('kiosk.no_active_contract_in_entity')
@@ -681,7 +553,6 @@
 					if (handles.disposed || activeSession !== handles.scanSession) return;
 					rejectCapture(
 						{
-							tone: 'error',
 							icon: 'lucide:triangle-alert',
 							title: ctx.t('kiosk.read_failed'),
 							detail: getErrorMessage(error)
@@ -692,7 +563,7 @@
 			),
 			Effect.ensuring(
 				Effect.sync(() => {
-					if (human === handles.human) handles.inFlight = false;
+					if (engines === handles.engines) handles.inFlight = false;
 				})
 			)
 		);
@@ -710,9 +581,7 @@
 			handles.inFlight = false;
 			handles.lastFrameTime = -1;
 			handles.stream = null;
-			handles.human = null;
-			handles.arcFace = null;
-			handles.antiSpoof = null;
+			handles.engines = null;
 			cameraFault = null;
 			engine = EngineState.warming({ progress: null });
 		},
@@ -720,22 +589,15 @@
 			if (engine._tag === 'warming')
 				engine = EngineState.warming({ progress: Math.max(engine.progress ?? 0, ratio) });
 		},
-		enginesReady: (human, arcFace, spoof) => {
-			handles.human = human;
-			handles.arcFace = Result.isSuccess(arcFace) ? arcFace.success : null;
-			handles.antiSpoof = Result.isSuccess(spoof) ? spoof.success : null;
-			handles.analyseCanvas = createAnalyseCanvas();
-			handles.cropCanvas = document.createElement('canvas');
-			handles.cropCanvas.width = handles.cropCanvas.height = 80;
-			const missing = missingFaceModels(human);
-			if (Result.isFailure(arcFace)) missing.push('ArcFace-R50');
-			if (Result.isFailure(spoof)) missing.push('MiniFASNet');
-			engine =
-				missing.length > 0 ? EngineState.unavailable({ models: missing }) : EngineState.ready();
-			if (engine._tag === 'unavailable') narrator.say('engine_unavailable');
+		enginesReady: (engines) => {
+			handles.engines = engines;
+			engine = EngineState.ready();
 		},
 		enginesFailed: (failure) => {
-			engine = EngineState.failed({ message: getErrorMessage(failure) });
+			if (failure._tag === 'FaceModelsMissing') {
+				engine = EngineState.unavailable({ models: failure.models });
+				narrator.say('engine_unavailable');
+			} else engine = EngineState.failed({ message: getErrorMessage(failure) });
 		},
 		cameraReady: (stream) => {
 			handles.stream = stream;
@@ -764,9 +626,7 @@
 			handles.disposed = true;
 			handles.scanSession = {};
 			handles.stream = null;
-			handles.human = null;
-			handles.arcFace = null;
-			handles.antiSpoof = null;
+			handles.engines = null;
 			narrator.stop();
 		}
 	});
@@ -924,70 +784,31 @@
 									</Stack>
 
 									<Stack gap="sm" data-kiosk-company>
-										<label for="kiosk-entity-search" class="text-label">
+										<label for="kiosk-company" class="text-label">
 											{ctx.t('kiosk.entity')}
 										</label>
-										{#if entityRows.length > 5}
-											<Input
-												id="kiosk-entity-search"
-												type="search"
-												placeholder={ctx.t('kiosk.search_entity_placeholder')}
-												bind:value={setupSearch}
-											/>
-										{/if}
-										{#if companies?.loading}
-											<Inline gap="sm" class="py-4 text-sm text-muted-foreground">
-												<Spinner class="size-4" label={ctx.t('kiosk.preparing')} />
-												{ctx.t('kiosk.loading_entities')}
-											</Inline>
-										{:else if companies?.error}
+										<Combobox
+											id="kiosk-company"
+											options={entityRows.map(({ id, name }) => ({
+												value: id,
+												label: name,
+												icon: 'lucide:building-2'
+											}))}
+											value={setupEntityId}
+											status={companies.loading ? 'loading' : 'idle'}
+											search_placeholder={ctx.t('kiosk.search_entity_placeholder')}
+											on_change={(id) => (setupEntityId = id)}
+										>
+											{#snippet empty()}
+												<p class="px-2 py-1.5 text-sm text-muted-foreground">
+													{ctx.t('kiosk.no_entities_found')}
+												</p>
+											{/snippet}
+										</Combobox>
+										{#if companies.error}
 											<p role="alert" class="text-sm text-destructive">
 												{companies.error.message}
 											</p>
-										{:else if filteredEntities.length === 0}
-											<p class="py-2 text-sm text-muted-foreground">
-												{ctx.t('kiosk.no_entities_found')}
-											</p>
-										{:else}
-											<Stack
-												as="ul"
-												gap="none"
-												divided
-												class="max-h-64 overflow-y-auto overscroll-contain rounded-lg border"
-												role="radiogroup"
-												aria-label={ctx.t('kiosk.entity')}
-											>
-												{#each filteredEntities as entity (entity.id)}
-													{@const selected = setupEntityId === entity.id}
-													<li>
-														<button
-															type="button"
-															role="radio"
-															aria-checked={selected}
-															onclick={() => {
-																setupEntityId = entity.id;
-															}}
-															class="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted {selected
-																? 'bg-primary/5 font-medium text-foreground'
-																: ''}"
-														>
-															<Inline as="span" gap="sm" class="min-w-0">
-																<Icon
-																	name="lucide:building-2"
-																	class="size-4 shrink-0 text-muted-foreground"
-																/>
-																<span class="truncate text-sm">{entity.name}</span>
-															</Inline>
-															{#if selected}
-																<Icon
-																	name="lucide:circle-check"
-																	class="size-4 shrink-0 text-primary"
-																/>
-															{/if}
-														</button>
-													</li>
-												{/each}
-											</Stack>
 										{/if}
 									</Stack>
 
@@ -1021,7 +842,7 @@
 									<Button
 										size="lg"
 										class="h-11 w-full"
-										disabled={setupEntityId === null || !companyById.has(setupEntityId)}
+										disabled={!setupReady}
 										onclick={launchKiosk}
 									>
 										{ctx.t('kiosk.launch_kiosk')}
@@ -1160,9 +981,7 @@
 												class="relative size-[86%] overflow-hidden rounded-full border-2 bg-foreground {capturePhase._tag ===
 												'done'
 													? 'border-success'
-													: capturePhase._tag === 'blocked' ||
-														  capturePhase._tag === 'unknown' ||
-														  capturePhase._tag === 'rejected'
+													: capturePhase._tag === 'blocked' || capturePhase._tag === 'rejected'
 														? 'border-tone-warning-border'
 														: 'border-border'}"
 											>
@@ -1253,17 +1072,8 @@
 											<Button variant="secondary" class="h-11 w-full" onclick={returnToLanding}>
 												{ctx.t('kiosk.done')}
 											</Button>
-										{:else if capturePhase._tag === 'unknown' || capturePhase._tag === 'rejected'}
-											{@const notice =
-												capturePhase._tag === 'rejected'
-													? capturePhase.notice
-													: {
-															icon: 'lucide:user-round-question',
-															title: ctx.t('kiosk.unknown_person'),
-															detail: capturePhase.ambiguous
-																? ctx.t('kiosk.ambiguous_hint')
-																: ctx.t('kiosk.unknown_hint')
-														}}
+										{:else if capturePhase._tag === 'rejected'}
+											{@const notice = capturePhase.notice}
 											<Inline
 												align="start"
 												gap="sm"
@@ -1287,6 +1097,7 @@
 												</Button>
 											</Inline>
 										{:else}
+											{@const status = lensStatus(capturePhase)}
 											<Stack
 												align="center"
 												gap="xs"
@@ -1299,23 +1110,17 @@
 													justify="center"
 													gap="xs"
 													class="rounded-full border px-4 py-1.5 text-sm font-medium {STATUS_TONE_CLASSES[
-														captureStatus.tone
+														status.tone
 													]}"
 												>
-													{#if capturePhase._tag === 'working' || capturePhase._tag === 'opening_camera'}
-														<Spinner class="size-4" label={captureStatus.title} />
+													{#if status.icon === null}
+														<Spinner class="size-4" label={status.title} />
 													{:else}
-														<Icon name={captureStatus.icon} class="size-4" />
+														<Icon name={status.icon} class="size-4" />
 													{/if}
-													<span>
-														{capturePhase._tag === 'scanning' && captureProgress > 0
-															? ctx.t('kiosk.verifying_progress', {
-																	percent: Math.round(captureProgress * 100)
-																})
-															: captureStatus.title}
-													</span>
+													<span>{status.title}</span>
 												</Inline>
-												<p class="text-xs text-muted-foreground">{captureStatus.detail}</p>
+												<p class="text-xs text-muted-foreground">{status.detail}</p>
 											</Stack>
 										{/if}
 									{/if}

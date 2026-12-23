@@ -2,7 +2,8 @@ import { InferenceSession, Tensor } from 'onnxruntime-web/wasm';
 import { Effect, Exit, Schema } from 'effect';
 import { configureOrtWasm } from './arcface.js';
 import { ANTI_SPOOF_MODEL_URL } from './config.js';
-import type { FrameSize } from './silhouette.js';
+
+type FrameSize = Readonly<{ width: number; height: number }>;
 
 /** MiniVision's inclusive, edge-shifted crop. Keep context around the face for screen/print cues. */
 const antiSpoofCrop = (

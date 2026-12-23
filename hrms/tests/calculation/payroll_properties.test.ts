@@ -1,8 +1,7 @@
 // One period priced by the engine, for any salary, allowance, bonus and pattern of unpaid days under the synthetic law:
 // no line is negative and unpaid days take no more than the basic; one more unpaid day never raises the pay; an absent
 // day and a day of no-pay leave cost the same, so turning one into the other moves no pay; no-pay leave is priced the
-// same however its days are split into entries; and a day of paid leave pays a normal day. The fast face of the
-// ABS <-> MC <-> NPL conversion chaos `abs_leave_cutoff_fuzz.test.ts` runs through a whole workspace on one seed.
+// same however its days are split into entries; and a day of paid leave pays a normal day.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Arbitrary, Schema } from 'effect';
@@ -45,8 +44,7 @@ const priced = ({ month, salary, allowance, bonus }: Period, records: Records) =
 	const leave = (code: string, dates: readonly string[], index: number): JsonObject => ({
 		id: `${code}-${index}`,
 		catalog_code: code,
-		days: wholeDays(...dates),
-		payroll_run_id: null
+		days: wholeDays(...dates)
 	});
 	const input: PayrollInput = {
 		run: {

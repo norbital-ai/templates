@@ -1,7 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { RUN_STINT } from '../../../lib/run_output.js';
-import { amendmentsFor, refusing } from '../payroll_run/service/amendments.js';
-import { tap } from '../jurisdiction/service/registrations.js';
+import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
 import { ledgerKey } from './employee_balance/service/core.js';
 
 /** The s.113 register particulars the template owns on the profile: name and address. */
@@ -20,8 +18,6 @@ export const registerChanged = <
 
 /** The plain fields an entitlement rule or the ledger reads. */
 const ENTITLEMENT_PRICED = ['cumulative_service', 'date_of_birth', 'gender'] as const;
-/** Every plain field payroll reads: changing any amends paid periods. */
-const PRICED = [...ENTITLEMENT_PRICED, 'dock_undertime'] as const;
 
 /** The profile's fields a writer sets. */
 const columns = [
@@ -157,11 +153,6 @@ export default model('employee_profile', {
 		semantic: { semantic: { fields: ['address'], model: 'default', dim: 1536 } }
 	},
 	outputs: {
-		// the payroll run's named read: this model through the stint a run finds it by
-		run: {
-			fields: 'all',
-			employment: { ...RUN_STINT, entity_id: { fields: ['settings_code'] } }
-		},
 		default: {
 			fields: 'all',
 			employment: {
@@ -220,20 +211,7 @@ export default model('employee_profile', {
 					row: otherDay,
 					field: 'particulars_confirmed_on'
 				});
-			// a particular a formula reads, and how service counts, were always so: every paid period of the person was
-			// worked out on them
-			const counted = changes.filter((change) => change.changed(...PRICED));
-			return {
-				sets: changes.map(({ set }) => set),
-				on_approved: yield* amendmentsFor(
-					ctx.query,
-					counted.map(({ before }) => ({
-						employee: before.id,
-						from: '1900-01-01',
-						to: null
-					}))
-				).pipe(refusing(ctx))
-			};
+			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
 			// how service counts moves every service window and band, and a particular may move an entitlement: the
@@ -245,7 +223,8 @@ export default model('employee_profile', {
 			// s.113 register particulars only: email, phone, user_id, face, documents and location are not
 			// register changes, so they do not raise EMPLOYEE_REGISTER_UPDATE.
 			const register = registerChanged(changes);
-			if (register.length > 0) yield* tap(ctx, 'update', 'employee_profile', register);
+			if (register.length > 0)
+				yield* applyRegisteredEffects(ctx, 'update', 'employee_profile', register);
 		}
 	}
 });

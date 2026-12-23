@@ -9,7 +9,7 @@ import { Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { run } from '../amendment_kit.ts';
+import { pay, run } from '../pay_kit.ts';
 import {
 	ENTITY,
 	lawAt,
@@ -91,7 +91,7 @@ const taken = (t: Kit) =>
 			)
 		)
 	);
-/** What a later payslip gave back for a paid period, on the row's own line. */
+/** What a later payslip gave back for a closed period, on the row's own line. */
 const refunded = (t: Kit, period: string) =>
 	breakdowns(t).pipe(
 		Effect.map((slips) =>
@@ -165,33 +165,20 @@ describe('pay that steps down, on one row', () => {
 		}).pipe(Effect.provide(workspace({ seed: ill, now: NOW })));
 	});
 	it.live(
-		'deleted after its month is paid, the next run gives that month back, at that month’s share',
+		'deleted after its month is closed, the next run gives that month back, at that month’s share',
 		() => {
 			const ill = seedOf([{ kind: 'LONG_ILLNESS', on: '2026-02-02' }]);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 				yield* take(t, ['2026-06-09']);
-				yield* t.run_due();
-				yield* run(t, '2026-06');
+				yield* pay(t, '2026-06');
 				const before = yield* taken(t);
 				assert.ok(before > 0 && before < DAY);
-				const [june] = (yield* storedQuery(t, { payroll_run: { limit: 1 } })).payroll_run.rows;
-				assert.ok(june !== undefined);
-				yield* (yield* t.as(t.admin)).act({
-					'payroll_run.update': [{ target: june, set: { state: 'PAID' } }]
-				});
-				yield* t.run_due();
 				const [first] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 1 } }))
 					.leave_catalog_entry.rows;
 				assert.ok(first !== undefined);
 				yield* (yield* t.as(t.admin)).act({ 'leave_catalog_entry.delete': [{ target: first }] });
-				yield* t.run_due();
-				const { pay_amendment } = yield* storedQuery(t, { pay_amendment: { limit: 10 } });
-				assert.deepEqual(
-					pay_amendment.rows.map((row) => [row.period, row.payroll_run_id]),
-					[['2026-06', null]]
-				);
 				yield* run(t, '2026-07');
 				near(yield* refunded(t, '2026-06'), before);
 			}).pipe(Effect.provide(workspace({ seed: ill, now: NOW })));

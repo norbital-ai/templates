@@ -1,5 +1,4 @@
 import { model } from '@norbital-ai/fuselage';
-import { RUN_STINT } from '../../../../../lib/run_output.js';
 import { TERM_FIELDS } from '../../service/person.js';
 import { idOf } from '../../../../../lib/reads.js';
 import { afterDated, datedWrite } from '../+model.js';
@@ -92,8 +91,6 @@ export default model('contract_terms', {
 	},
 	constraints: { one_change: { unique: ['employment_id', 'effective_from'] } },
 	outputs: {
-		// the payroll run's named read: this model through the stint a run finds it by
-		run: { fields: 'all', employment_id: RUN_STINT },
 		default: {
 			fields: 'all',
 			// a read reaches a stint's rows through the stint, its person and its company
@@ -107,22 +104,18 @@ export default model('contract_terms', {
 			fields: ['employment_id', 'effective_from', 'shift_pattern_id', 'clears']
 		}
 	},
-	// every write is checked on the stint it leaves, on its date and at every later change, and carries the amendment
-	// rows of the paid periods it reaches
+	// every write is checked on the stint it leaves, on its date and at every later change
 	create: {
 		fields: ['employment_id', 'effective_from', 'signed_on', ...TERM_FIELDS, 'clears'],
 		transform: function* (changes, ctx) {
 			const unknown = changes.findIndex(({ after }) => !named(after.clears));
 			if (unknown >= 0)
 				return yield* ctx.refuse('errors.contract_terms_clears', { row: unknown, field: 'clears' });
-			const { filled, carried } = yield* datedWrite(ctx, 'create', 'contract_terms', changes);
-			return {
-				sets: changes.map(({ set, after }) => {
-					const group = filled.get(after.id);
-					return group === undefined ? set : { ...set, pay_group_id: idOf('pay_group', group) };
-				}),
-				on_approved: carried
-			};
+			const filled = yield* datedWrite(ctx, 'create', 'contract_terms', changes);
+			return changes.map(({ set, after }) => {
+				const group = filled.get(after.id);
+				return group === undefined ? set : { ...set, pay_group_id: idOf('pay_group', group) };
+			});
 		},
 		effect: function* (changes, ctx) {
 			yield* afterDated(ctx, 'create', 'contract_terms', changes);
@@ -134,8 +127,8 @@ export default model('contract_terms', {
 			const unknown = changes.findIndex(({ after }) => !named(after.clears));
 			if (unknown >= 0)
 				return yield* ctx.refuse('errors.contract_terms_clears', { row: unknown, field: 'clears' });
-			const { carried } = yield* datedWrite(ctx, 'update', 'contract_terms', changes);
-			return { sets: changes.map(({ set }) => set), on_approved: carried };
+			yield* datedWrite(ctx, 'update', 'contract_terms', changes);
+			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
 			yield* afterDated(ctx, 'update', 'contract_terms', changes);
@@ -143,8 +136,7 @@ export default model('contract_terms', {
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			const { carried } = yield* datedWrite(ctx, 'delete', 'contract_terms', changes);
-			return { on_approved: carried };
+			yield* datedWrite(ctx, 'delete', 'contract_terms', changes);
 		},
 		effect: function* (changes, ctx) {
 			yield* afterDated(ctx, 'delete', 'contract_terms', changes);

@@ -6,12 +6,13 @@ import { programOf } from '../../../jurisdiction/service/programs.js';
 import { enrichWorkDays } from '../engine.js';
 import { eligible, evaluateNumber, payBasis, round, type PayrollInput } from '../rates.js';
 import {
-	boxBorder,
+	addDetailSheet,
+	addPeopleSheet,
+	IDENTITY_FILL,
 	monthOf,
-	solidFill,
-	styleDetailSheet,
-	styleTotalsRow,
+	styleHeader,
 	uniqueSheetName,
+	type Figure,
 	type XlsxWorkbook
 } from './xlsx_sheet.js';
 
@@ -79,12 +80,7 @@ const roundNum = (value: number): number => Math.round(value * 1_000_000) / 1_00
  */
 export const evaluateEmployeeOvertime = (
 	input: EmployeeOvertimeInput
-): {
-	readonly overtimeHours: number;
-	readonly bankedHours: number;
-	readonly lines: readonly OvertimeCatalogLine[];
-	readonly days: readonly OvertimeDay[];
-} => {
+): Pick<OvertimePerson, 'overtimeHours' | 'bankedHours' | 'lines' | 'days'> => {
 	const employment: JsonObject =
 		typeof input.employment.service_started_on === 'string' &&
 		isJsonObject(input.employment.effective_range)
@@ -246,7 +242,6 @@ const IDENTITY = [
 	{ header: 'POSITION', width: 24, value: (p: OvertimePerson) => p.position }
 ] as const;
 
-const IDENTITY_FILL = 'FFCCFFFF';
 const HOURS_FILL = 'FFF2F2F2';
 const CATALOG_FILL = 'FFE2F0D9';
 const TOTAL_FILL = 'FFC6E0B4';
@@ -256,190 +251,123 @@ const THIN = { style: 'thin' as const, color: { argb: 'FFBFBFBF' } };
 const HEAD = 5;
 const FROZEN = 2;
 
-type NumericColumn = {
-	readonly header: string;
-	readonly fill: string;
-	readonly bold: boolean;
-	readonly width: number;
-	readonly kind: 'hours' | 'catalog' | 'total' | 'banked';
-	readonly value: (person: OvertimePerson) => number;
-};
-
 const addSummarySheet = (workbook: XlsxWorkbook, sheet: OvertimeSheet, name: string) => {
 	const people = activePeopleOf(sheet);
-	const catalogs = sheet.catalog;
-	const hasBanked = people.some((person) => person.bankedHours > 0);
-	const numericColumns: NumericColumn[] = [
+	const { catalog } = sheet;
+	const figures: Figure<OvertimePerson>[] = [
 		{
 			header: 'OT HOURS',
 			fill: HOURS_FILL,
-			bold: false,
+			total: false,
 			width: 14,
-			kind: 'hours',
 			value: (person) => person.overtimeHours
 		},
-		...catalogs.map((code): NumericColumn => ({
+		...catalog.map((code): Figure<OvertimePerson> => ({
 			header: code.replaceAll('_', ' '),
 			fill: CATALOG_FILL,
-			bold: false,
+			total: false,
 			width: Math.max(16, Math.min(28, code.length + 4)),
-			kind: 'catalog',
 			value: (person) => amountFor(person, code)
 		})),
 		{
 			header: 'TOTAL OVERTIME PAY',
 			fill: TOTAL_FILL,
-			bold: true,
+			total: true,
 			width: 20,
-			kind: 'total',
-			value: totalPayOf
-		},
-		...(hasBanked
-			? [
-					{
-						header: 'TIME-OFF BANKED (HRS)',
-						fill: BANKED_FILL,
-						bold: false,
-						width: 22,
-						kind: 'banked' as const,
-						value: (person: OvertimePerson) => person.bankedHours
-					}
-				]
-			: [])
+			value: totalPayOf,
+			// the catalogue columns, after OT HOURS
+			...(catalog.length === 0 ? {} : { sums: [1, catalog.length] as const })
+		}
 	];
+	if (people.some((person) => person.bankedHours > 0))
+		figures.push({
+			header: 'TIME-OFF BANKED (HRS)',
+			fill: BANKED_FILL,
+			total: false,
+			width: 22,
+			value: (person) => person.bankedHours
+		});
 
-	const ws = workbook.addWorksheet(name, {
-		views: [{ state: 'frozen', xSplit: FROZEN, ySplit: HEAD, zoomScale: 90 }],
-		pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
-	});
-	const width = IDENTITY.length + numericColumns.length;
-	ws.columns = [
-		...IDENTITY.map((col) => ({ width: col.width })),
-		...numericColumns.map((col) => ({ width: col.width }))
-	];
-
-	ws.getCell(1, 1).value = sheet.company.toUpperCase();
-	ws.getCell(1, 1).font = { bold: true, size: 14 };
 	const groupSuffix = sheet.payGroup === '' ? '' : ` · ${sheet.payGroup.toUpperCase()}`;
 	const currencySuffix = sheet.currency === '' ? '' : ` (${sheet.currency})`;
-	ws.getCell(2, 1).value =
-		`OVERTIME REPORT - ${monthOf(sheet.period)}${groupSuffix}${currencySuffix}`;
-	ws.getCell(2, 1).font = { bold: true, underline: true, size: 12 };
+	const ws = addPeopleSheet(workbook, name, people, {
+		titles: [
+			sheet.company,
+			`OVERTIME REPORT - ${monthOf(sheet.period)}${groupSuffix}${currencySuffix}`
+		],
+		head: HEAD,
+		frozen: FROZEN,
+		zoom: 90,
+		identity: IDENTITY,
+		figures,
+		format: ACCOUNTING,
+		border: THIN,
+		total: 'GRAND TOTAL',
+		round: roundNum
+	});
 	ws.getCell(3, 1).value = `Attendance cutoff: ${sheet.attendance.from} to ${sheet.attendance.to}${
 		sheet.jurisdiction === '' ? '' : ` (${sheet.jurisdiction})`
 	}`;
 	ws.getCell(3, 1).font = { italic: true, size: 10, color: { argb: 'FF595959' } };
 
-	const headerRow = ws.getRow(HEAD);
-	headerRow.height = 36;
-	const headCols = [
-		...IDENTITY.map((col) => ({ header: col.header, fill: IDENTITY_FILL })),
-		...numericColumns.map((col) => ({ header: col.header, fill: col.fill }))
-	];
-	for (const [at, col] of headCols.entries()) {
-		const cell = headerRow.getCell(at + 1);
-		cell.value = col.header;
-		cell.font = { bold: true, size: 10 };
-		cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-		cell.fill = solidFill(col.fill);
-		cell.border = boxBorder(THIN);
+	const header = ws.getRow(HEAD);
+	header.height = 36;
+	const heads = [...IDENTITY.map((column) => ({ ...column, fill: IDENTITY_FILL })), ...figures];
+	for (const [at, column] of heads.entries()) {
+		const cell = header.getCell(at + 1);
+		cell.value = column.header;
+		styleHeader(cell, column.fill, THIN);
 	}
-
-	const firstCatalogCol = IDENTITY.length + 2; // column after OT HOURS
-	const lastCatalogCol = IDENTITY.length + 1 + catalogs.length;
-	const firstCatalogLetter = catalogs.length > 0 ? ws.getColumn(firstCatalogCol).letter : undefined;
-	const lastCatalogLetter = catalogs.length > 0 ? ws.getColumn(lastCatalogCol).letter : undefined;
-
-	for (const [index, person] of people.entries()) {
-		const rowNumber = HEAD + 1 + index;
-		const row = ws.getRow(rowNumber);
-		for (const [at, col] of IDENTITY.entries()) row.getCell(at + 1).value = col.value(person);
-		for (const [at, col] of numericColumns.entries()) {
-			const cell = row.getCell(IDENTITY.length + at + 1);
-			const result = col.value(person);
-			cell.value =
-				col.kind === 'total'
-					? firstCatalogLetter !== undefined && lastCatalogLetter !== undefined
-						? {
-								formula: `SUM(${firstCatalogLetter}${rowNumber}:${lastCatalogLetter}${rowNumber})`,
-								result
-							}
-						: 0
-					: result;
-			cell.numFmt = ACCOUNTING;
-			cell.fill = solidFill(col.fill);
-			if (col.bold) cell.font = { bold: true };
-		}
-		for (let column = 1; column <= width; column++) row.getCell(column).border = boxBorder(THIN);
-	}
-
-	const last = HEAD + people.length;
-	const totals = ws.getRow(last + 1);
-	totals.getCell(FROZEN).value = 'GRAND TOTAL';
-	for (const [at, col] of numericColumns.entries()) {
-		const cell = totals.getCell(IDENTITY.length + at + 1);
-		const letter = ws.getColumn(IDENTITY.length + at + 1).letter;
-		cell.value = {
-			formula: people.length === 0 ? '0' : `SUM(${letter}${HEAD + 1}:${letter}${last})`,
-			result: roundNum(people.reduce((total, person) => total + col.value(person), 0))
-		};
-		cell.numFmt = ACCOUNTING;
-	}
-	styleTotalsRow(ws, last + 1, width, THIN);
 	if (people.length > 0)
-		ws.autoFilter = { from: { row: HEAD, column: 1 }, to: { row: last, column: width } };
+		ws.autoFilter = {
+			from: { row: HEAD, column: 1 },
+			to: { row: HEAD + people.length, column: heads.length }
+		};
 };
 
 const addDetailsSheet = (
 	workbook: XlsxWorkbook,
 	sheets: readonly { readonly sheet: OvertimeSheet; readonly name: string }[]
-) => {
-	const ws = workbook.addWorksheet('Daily details', {
-		views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }],
-		pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
-	});
-	const columns = [
-		['SHEET', 24],
-		['PERIOD', 14],
-		['PAY GROUP', 22],
-		['ATTENDANCE CUTOFF', 25],
-		['EMPLOYEE CODE', 16],
-		['NAME', 30],
-		['DEPARTMENT', 22],
-		['WORK DATE', 14],
-		['DAY TYPE', 12],
-		['HOLIDAY', 24],
-		['WORKED HRS', 13],
-		['OVERTIME HRS', 14],
-		['TIME-OFF BANKED (HRS)', 22]
-	] as const;
-	ws.columns = columns.map(([header, width]) => ({ header, width }));
-	for (const { sheet, name } of sheets) {
-		const cutoff = `${sheet.attendance.from} to ${sheet.attendance.to}`;
-		for (const person of activePeopleOf(sheet))
-			for (const item of person.days) {
-				const row = ws.addRow([
+) =>
+	addDetailSheet(
+		workbook,
+		'Daily details',
+		{ frozen: 3, headerHeight: 30 },
+		[
+			['SHEET', 24],
+			['PERIOD', 14],
+			['PAY GROUP', 22],
+			['ATTENDANCE CUTOFF', 25],
+			['EMPLOYEE CODE', 16],
+			['NAME', 30],
+			['DEPARTMENT', 22],
+			['WORK DATE', 14],
+			['DAY TYPE', 12],
+			['HOLIDAY', 24],
+			['WORKED HRS', 13, '0.####'],
+			['OVERTIME HRS', 14, '0.####'],
+			['TIME-OFF BANKED (HRS)', 22, '0.####']
+		],
+		sheets.flatMap(({ sheet, name }) =>
+			activePeopleOf(sheet).flatMap((person) =>
+				person.days.map((day) => [
 					name,
 					sheet.period,
 					sheet.payGroup,
-					cutoff,
+					`${sheet.attendance.from} to ${sheet.attendance.to}`,
 					person.code,
 					person.name,
 					person.department,
-					item.date,
-					item.dayType,
-					item.holiday,
-					item.workedHours,
-					item.overtimeHours,
-					item.bankedHours
-				]);
-				row.getCell(11).numFmt = '0.####';
-				row.getCell(12).numFmt = '0.####';
-				row.getCell(13).numFmt = '0.####';
-			}
-	}
-	styleDetailSheet(ws, columns.length, 30, IDENTITY_FILL);
-};
+					day.date,
+					day.dayType,
+					day.holiday,
+					day.workedHours,
+					day.overtimeHours,
+					day.bankedHours
+				])
+			)
+		)
+	);
 
 /** Builds the styled overtime report workbook: one sheet per period/pay group plus `Daily details`. */
 export const overtimeWorkbookOf = (sheets: readonly OvertimeSheet[]) => {

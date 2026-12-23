@@ -14,7 +14,7 @@
 			? null
 			: ctx.query({
 					payroll_run: {
-						where: { entity_id: { eq: company.id }, state: { eq: 'UNPAID' } },
+						where: { entity_id: { eq: company.id }, state: { ne: 'CLOSED' } },
 						fields: ['id'],
 						limit: 1
 					},
@@ -72,7 +72,7 @@
 			{ctx}
 			of="payroll_run"
 			key="dashboard-runs"
-			where={{ entity_id: { eq: company.id }, state: { eq: 'UNPAID' } }}
+			where={{ entity_id: { eq: company.id }, state: { ne: 'CLOSED' } }}
 			order_by={{ pay_date: 'asc' }}
 			toolbar={{ new: false, delete: false, title: ctx.t('app.dashboard.runs') }}
 			columns={[

@@ -9,7 +9,7 @@ import {
 	type Json
 } from '../../../../lib/foundation.js';
 import { JsonObject, settingsConstants } from '../../../../lib/contracts.js';
-import { idsOf, restOf, type Reader } from '../../../../lib/reads.js';
+import { idsOf, refId, restOf, type Reader } from '../../../../lib/reads.js';
 import { programOf } from './programs.js';
 import { type Law } from './law.js';
 import {
@@ -20,7 +20,6 @@ import {
 	pathValue,
 	rangeObject,
 	readLaw,
-	refId,
 	registered,
 	resolveRead,
 	subjectsOf,
@@ -43,15 +42,11 @@ const evaluated = (...args: Parameters<typeof evaluate>) =>
 				: new Refusal({ message: `${args[3]}: ${getErrorMessage(cause)}` })
 	});
 
-/** The law family an entry's `catalog_code` names. */
-const CATALOG: Readonly<Record<string, keyof Law['rows']>> = {
-	adhoc_catalog_entry: 'adhoc_catalog',
-	claim_catalog_entry: 'claim_catalog',
-	leave_catalog_entry: 'leave_catalog',
-	loan_catalog_entry: 'loan_catalog',
-	workplace_case_catalog_entry: 'workplace_case_catalog',
-	work_event: 'work_event_catalog'
-};
+/** What a rule, an effect or a catalogue row looks up: its own constants, over its law's when `shared`. */
+const constantsFor = (law: Law, row: JsonObject, shared: boolean): JsonObject => ({
+	...(shared ? settingsConstants(law.settings) : {}),
+	...(isJsonObject(row.lookup) ? row.lookup : {})
+});
 /** The days of an entry payroll prices by date, and whether one after the stint's last day may stand. */
 const PRICED_DAYS: Readonly<
 	Record<
@@ -81,7 +76,7 @@ const assertPlaced = Effect.fnUntraced(function* (
 	laws: readonly UnderLaw[],
 	cache: SubjectCache
 ) {
-	const family = Object.hasOwn(CATALOG, collection) ? CATALOG[collection] : undefined;
+	const family = CATALOG_OF[collection];
 	if (family === undefined) return;
 	for (const { law, at } of laws) {
 		const codes = new Set(law.rows[family].map((row) => String(row.code)));
@@ -209,14 +204,11 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 				event: { operation, collection },
 				subject: subjects[index] ?? {},
 				reads: { ...reads[nth]?.[own], ...declared[nth]?.[own]?.held },
-				lookup: {
-					...(usesGlobalLookup(rule) ? settingsConstants(law.settings) : {}),
-					...(isJsonObject(rule.lookup) ? rule.lookup : {})
-				}
+				lookup: constantsFor(law, rule, usesGlobalLookup(rule))
 			};
 			const condition = rule.condition;
 			if (typeof condition === 'string' && condition.trim() !== '') {
-				const gate = yield* evaluated(condition, 'CALCULATION', context, `${code}.condition`);
+				const gate = yield* evaluated(condition, context, `${code}.condition`);
 				if (!truth(gate)) continue;
 			}
 			const validate = rule.validate;
@@ -226,7 +218,7 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 						message: `${code}: a registered rule needs its validation expression.`
 					})
 				);
-			const answer = yield* evaluated(validate, 'CALCULATION', context, `${code}.validate`);
+			const answer = yield* evaluated(validate, context, `${code}.validate`);
 			if (typeof answer === 'string') {
 				if (answer.trim() !== '') refused.set(index, { code, detail: answer.trim() });
 			} else if (!truth(answer)) refused.set(index, { code });
@@ -290,14 +282,10 @@ export const refuseIneligible = Effect.fn('payroll.refuseIneligible')(function* 
 		const subject = subjects[index] ?? {};
 		const answer = yield* evaluated(
 			String(item.eligibility),
-			'CALCULATION',
 			{
 				entry: row,
 				subject,
-				lookup: {
-					...settingsConstants(law.settings),
-					...(isJsonObject(item.lookup) ? item.lookup : {})
-				}
+				lookup: constantsFor(law, item, true)
 			},
 			`${code}.eligibility`,
 			roots
@@ -318,18 +306,24 @@ export const refuseIneligible = Effect.fn('payroll.refuseIneligible')(function* 
 	if (refused.length > 0) return yield* Effect.fail(new Refusal({ message: refused.join('\n') }));
 });
 
+/** A written row as it stood and as it stands: a create has no before, a delete no after. */
+interface WrittenChange {
+	readonly before?: object | null | undefined;
+	readonly after?: object | null | undefined;
+}
+
 /**
  * A registered effect runs after the commit: its expression returns the records its declared
- * target action writes. Models call it through `tap`.
+ * target action writes.
  */
 export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects')(function* (
 	// a model effect and the automation that runs held effects both give it these two
 	ctx: Pick<EffectCtx, 'query' | 'act'>,
 	operation: Operation,
 	collection: string,
-	changes: readonly { readonly before?: object; readonly after?: object }[]
+	changes: readonly WrittenChange[]
 ) {
-	const written = (change: { readonly before?: object; readonly after?: object }): JsonObject => {
+	const written = (change: WrittenChange): JsonObject => {
 		const row: JsonObject = {
 			...(isJsonObject(change.before) ? change.before : {}),
 			...(isJsonObject(change.after) ? change.after : {})
@@ -395,10 +389,7 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 				new Refusal({ message: `${code}: a registered effect needs its target_collection.` })
 			);
 		const reads = allReads[nth] ?? [];
-		const lookup = {
-			...(usesGlobalLookup(effect) ? settingsConstants(law.settings) : {}),
-			...(isJsonObject(effect.lookup) ? effect.lookup : {})
-		};
+		const lookup = constantsFor(law, effect, usesGlobalLookup(effect));
 		const condition = effect.condition;
 		const body = effect.effects;
 		if (typeof body !== 'string' || body.trim() === '')
@@ -418,10 +409,9 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 				lookup
 			};
 			if (typeof condition === 'string' && condition.trim() !== '') {
-				if (!truth(yield* evaluated(condition, 'CALCULATION', context, `${code}.condition`)))
-					continue;
+				if (!truth(yield* evaluated(condition, context, `${code}.condition`))) continue;
 			}
-			const result = yield* evaluated(body, 'CALCULATION', context, `${code}.effects`);
+			const result = yield* evaluated(body, context, `${code}.effects`);
 			const emitted = yield* Schema.decodeUnknownEffect(Schema.Array(JsonObject))(result).pipe(
 				Effect.mapError(
 					() => new Refusal({ message: `${code}.effects: must return a list of records.` })
@@ -591,6 +581,3 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 	if (Object.keys(acts).length === 0) return;
 	yield* ctx.act(acts);
 });
-
-/** Post-commit dispatch: every registered effect for this collection and operation runs here. */
-export const tap = applyRegisteredEffects;

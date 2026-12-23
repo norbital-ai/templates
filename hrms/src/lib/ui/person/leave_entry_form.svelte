@@ -9,7 +9,6 @@
 		employmentId?: Id<'employment'> | null;
 		catalogCode?: string | null;
 		person?: boolean;
-		onDone?: () => void;
 	} & (
 		| { mode?: 'create'; entry?: never; locked?: never }
 		| { mode: 'edit'; entry: Id<'leave_catalog_entry'>; locked?: boolean }
@@ -21,8 +20,7 @@
 		entry,
 		catalogCode = null,
 		person = false,
-		locked = false,
-		onDone
+		locked = false
 	}: LeaveEntryFormProps = $props();
 	const entryId = $derived(entry ?? null);
 </script>
@@ -32,9 +30,6 @@
 	of="leave_catalog_entry"
 	mode={entryId === null ? 'create' : 'view'}
 	{...entryId === null ? {} : { id: entryId }}
-	on_done={(outcome) => {
-		if (outcome.kind === 'committed' || outcome.kind === 'pending_approval') onDone?.();
-	}}
 >
 	<Form
 		{ctx}

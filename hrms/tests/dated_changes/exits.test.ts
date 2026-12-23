@@ -279,7 +279,6 @@ describe('what an exit duty reads of the person', () => {
 		)(
 			evaluate(
 				String(row?.effects),
-				'CALCULATION',
 				{ lookup: row?.lookup ?? {}, entry: payee, after: payee, reads: { obligation: [] } },
 				'PERSONAL_DATA_DISPOSAL'
 			)

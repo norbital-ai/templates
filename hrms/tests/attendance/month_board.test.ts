@@ -124,8 +124,7 @@ describe('month board', () => {
 					days: [{ date: '2026-03-02', part: 'AM' }],
 					catalog_code: 'AL'
 				}
-			],
-			locked: new Set()
+			]
 		});
 		const day = (date: string) => days.get(dayKey('person', date));
 		assert.equal(day('2026-03-02')?.employmentId, 'first');
@@ -151,8 +150,7 @@ describe('month board', () => {
 				shifts: [],
 				patterns: [],
 				holidays: [],
-				leave: [],
-				locked: new Set()
+				leave: []
 			});
 			const day = days.get(dayKey('c', '2026-03-05'));
 			assert.ok(day);
@@ -171,8 +169,7 @@ describe('month board', () => {
 			shifts: [],
 			patterns: [],
 			holidays: [],
-			leave: [],
-			locked: new Set()
+			leave: []
 		});
 		assert.equal(days.get(dayKey('c', '2026-03-02'))?.employed, false);
 		assert.equal(days.get(dayKey('c', '2026-03-02'))?.left, null);
@@ -199,14 +196,12 @@ describe('month board', () => {
 			shifts: [dayShift, nightShift],
 			patterns: [pattern],
 			holidays: [{ date: '2026-03-04', name: 'Holiday' }],
-			leave: [],
-			locked: new Set(['contract-1'])
+			leave: []
 		});
 
 		const projected = days.get(dayKey('contract-1', '2026-03-02'));
 		assert.equal(projected?.projectedShift, 'DAY');
 		assert.equal(projected?.plannedMinutes, 420);
-		assert.equal(projected?.locked, true);
 
 		const recorded = days.get(dayKey('contract-1', '2026-03-03'));
 		assert.equal(recorded?.shift, 'DAY');
@@ -242,8 +237,7 @@ describe('month board', () => {
 			shifts: [dayShift, nightShift],
 			patterns: [pattern],
 			holidays: [{ date: '2026-03-04', name: 'Holiday' }],
-			leave: [],
-			locked: new Set(['contract-1'])
+			leave: []
 		};
 		const index = createBoardIndex(input);
 		const eager = buildDays({ ...input, people: [person] });

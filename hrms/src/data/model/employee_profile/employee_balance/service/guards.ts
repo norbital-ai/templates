@@ -73,10 +73,8 @@ export const leaveShort = (
 		if (taken.has(slot)) return `Leave already covers ${slot.split('/')[1]}.`;
 		taken.add(slot);
 	}
-	const open = held.filter(
-		(row) =>
-			row.payroll_run_id == null &&
-			employeeIds.has(String(known.parts.get(String(row.employment_id))?.stint.employee_id))
+	const open = held.filter((row) =>
+		employeeIds.has(String(known.parts.get(String(row.employment_id))?.stint.employee_id))
 	);
 	const posted = new Set(known.posted.map((row) => String(row.source)));
 	const editing = new Set(replaced.map(sourceOf));

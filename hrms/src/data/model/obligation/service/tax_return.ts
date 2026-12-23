@@ -1,5 +1,5 @@
 import { Schema } from 'effect';
-import { RECOVERY } from '../../payroll_run/service/history_slice.js';
+import { RECOVERY } from '../../payroll_run/service/payslip_breakdown.js';
 import { PayslipBreakdown } from '../../payroll_run/service/payslip_breakdown.js';
 
 /** The pay items a form leaves out, named like a box so that every item is placed on purpose. */
@@ -48,6 +48,7 @@ export type YearReturn = {
 	readonly unplaced: readonly string[];
 };
 
+export const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 export const cents = (value: number): number => Math.round(value * 100) / 100;
 const sum = (values: readonly number[]): number => values.reduce((all, value) => all + value, 0);
 

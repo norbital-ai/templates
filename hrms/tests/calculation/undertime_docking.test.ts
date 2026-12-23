@@ -1,12 +1,12 @@
 // Per-employee profile undertime minute-docking switch (`employee_profile.dock_undertime`, default false):
 // proportional minute rate floored to currency minor unit at PAID_BASIC, half-day leave split across midday break,
-// and automatic paid-period amendment + refund on toggle.
+// and closed months put right by the next run when the switch is turned.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { amendments, carriedFor, dates, ownLines, pay, run, slip } from '../amendment_kit.ts';
+import { carriedFor, dates, ownLines, pay, run, slip } from '../pay_kit.ts';
 import {
 	ENTITY,
 	WORK,
@@ -166,7 +166,7 @@ describe('employee_profile.dock_undertime', () => {
 	);
 
 	it.live(
-		'toggling dock_undertime ON after a paid period automatically amends that period on the next payslip, and toggling OFF refunds it cleanly',
+		'dock_undertime turned on after a month is closed docks that month on the next payslip, and turned off gives both months back',
 		() => {
 			// WORK shift is 08:00–16:00 MYT (00:00Z–08:00Z = 480m).
 			// Jan 05: arrived 30m late (00:30Z–08:00Z) → 30m undertime → floor((3100/31)/480 * 30) = floor(6.25) = 6.25
@@ -185,19 +185,14 @@ describe('employee_profile.dock_undertime', () => {
 				yield* pay(t, '2026-01');
 				assert.equal((yield* ownLines(t, '2026-01'))['UNDERTIME/EMPLOYEE'], undefined);
 
-				// Turn ON dock_undertime → amends 2026-01 automatically
+				// Turn ON dock_undertime, then
 				yield* toggleDockUndertime(t, true);
-				assert.deepEqual(
-					(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-					[['2026-01', null]]
-				);
-
-				// Pay Feb → carries -6.25 for Jan AND docks -6.45 for Feb
+				// pay Feb → carries -6.25 for Jan AND docks -6.45 for Feb
 				yield* pay(t, '2026-02');
 				assert.equal((yield* carriedFor(t, '2026-02', '2026-01'))['UNDERTIME/EMPLOYEE'], -6.25);
 				assert.equal((yield* ownLines(t, '2026-02'))['UNDERTIME/EMPLOYEE'], -6.45);
 
-				// Turn OFF dock_undertime → amends 2026-01 and 2026-02; Mar refunds both cleanly
+				// Turn OFF dock_undertime → Mar refunds both
 				yield* toggleDockUndertime(t, false);
 				yield* pay(t, '2026-03');
 				assert.equal((yield* carriedFor(t, '2026-03', '2026-01'))['UNDERTIME/EMPLOYEE'], 6.25);

@@ -1,6 +1,6 @@
 import type { JsonObject, Lookup } from '../../../../lib/contracts.js';
 import { lookupOf, settingsConstants, UNITS } from '../../../../lib/contracts.js';
-import { contextRoots } from '../../jurisdiction/service/expressions.js';
+import { contextReads } from '../../jurisdiction/service/expressions.js';
 import { programOf } from '../../jurisdiction/service/programs.js';
 import { Refusal, isJsonObject, leaveEntry, monthEndOf } from '../../../../lib/foundation.js';
 import {
@@ -203,7 +203,7 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 				run: input.run,
 				as_of: slot.date,
 				event: eventOn(lookup, person.events, slot.date) ?? null,
-				...(contextRoots(String(row.paid_share)).has('used') ? { used: usedBefore(row, slot) } : {})
+				...(contextReads(String(row.paid_share)).has('used') ? { used: usedBefore(row, slot) } : {})
 			};
 		});
 	const unpaid = unpaidByDate(input, shareOf);
@@ -324,7 +324,7 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 		input.full_period_unpaid === true && hasPaidBasic
 			? (input.entries.leave_catalog_entry ?? [])
 					.filter((raw) => {
-						if (raw.payroll_run_id != null || raw.encashment === true) return false;
+						if (raw.encashment === true) return false;
 						const catalog = leaveRows.get(String(raw.catalog_code));
 						if (catalog === undefined) return false;
 						return slotsOf(raw).some(
@@ -452,9 +452,7 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 		input.run.kind === 'OFF_CYCLE'
 			? []
 			: (input.entries.loan_catalog_entry_repayment ?? []).filter(
-					(repayment) =>
-						repayment.payroll_run_id == null &&
-						!(repayment.paid_on != null && String(repayment.paid_on) > coverage.to)
+					(repayment) => !(repayment.paid_on != null && String(repayment.paid_on) > coverage.to)
 				);
 	const loansById =
 		openRepayments.length === 0
@@ -553,8 +551,6 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 			if (group.entries.length === 0) continue;
 			const byCode = group.byCode;
 			for (const raw of group.entries) {
-				// a posted entry already reached a finalised payslip: never pay it again
-				if (raw.payroll_run_id != null) continue;
 				const entry = group.model === 'leave_catalog' ? leaveEntry(raw) : raw;
 				const catalog = byCode.get(String(entry.catalog_code));
 				if (catalog === undefined) continue;
@@ -846,15 +842,15 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 
 	const statutory: StatutoryResult[] = [];
 	const statutoryValues: Record<string, { employee: number; employer: number }> = {};
-	// carried pay enters the chain where it was earned: its checkpoint and every one after it
-	let carriedSoFar = 0;
-	const withCarried = new Map<string, number>();
-	const withCarriedObj: Record<string, number> = {};
+	// pay handed over enters the chain where it was earned: its checkpoint and every one after it
+	let handedSoFar = 0;
+	const handedOver: Record<string, number> = {};
 	for (const r of results) {
-		carriedSoFar += input.carried?.[r.code] ?? 0;
-		const total = r.value + carriedSoFar;
-		withCarried.set(r.code, total);
-		withCarriedObj[r.code] = total;
+		handedSoFar += input.wages?.paid[r.code] ?? 0;
+		handedOver[r.code] = round(
+			input.settings,
+			(input.wages?.own === false ? 0 : r.value) + handedSoFar
+		);
 	}
 	let overtimeTotal = 0;
 	for (const row of lines)
@@ -871,10 +867,10 @@ export function calculatePayroll(given: PayrollInput): PayrollResult {
 		if (subtotal === undefined)
 			throw new Refusal({ message: `${code}: its subtotal is not in this law.` });
 		const lookup = lookupOf(scheme);
-		const paidMonth = scheme.assessed === 'PAID' && input.carried !== undefined;
+		const wages = scheme.assessed === 'PAID' ? handedOver : subtotalsObj;
 		const context = {
-			...base((paidMonth ? withCarried : values).get(text(subtotal, 'code')) ?? 0, lookup),
-			subtotals: paidMonth ? withCarriedObj : subtotalsObj,
+			...base(wages[text(subtotal, 'code')] ?? 0, lookup),
+			subtotals: wages,
 			back_pay: backPayContext,
 			statutory: statutoryValues,
 			posted,

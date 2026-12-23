@@ -128,9 +128,10 @@ export const intervalMinutes = (value: unknown, as_of?: unknown): number =>
 			)
 		)
 	);
-// a night window's edges are the same for everyone who worked that date
+// everyone on one shift shares its instants, and a night window's edges: a run works each out once
 const clocks = new Map<string, number>();
-const clockAt = (date: string, time: string, zone: string) => {
+/** `date` + clock time in an IANA zone, as epoch milliseconds. */
+export const clockAt = (date: string, time: string, zone: string) => {
 	const key = `${zone} ${date} ${time}`;
 	const held = clocks.get(key);
 	if (held !== undefined) return held;

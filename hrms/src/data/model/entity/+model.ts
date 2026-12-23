@@ -1,4 +1,4 @@
-import { tap } from '../jurisdiction/service/registrations.js';
+import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
 import { model } from '@norbital-ai/fuselage';
 import { LATE_NOTICE_POLICIES } from './service/company.js';
 
@@ -70,12 +70,7 @@ export default model('entity', {
 			return changes.map(({ set }) => (set.code == null ? set : { ...set, code: set.code.trim() }));
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'create',
-				'entity',
-				changes.map(({ after }) => ({ after }))
-			);
+			yield* applyRegisteredEffects(ctx, 'create', 'entity', changes);
 		}
 	},
 	update: {
@@ -132,7 +127,7 @@ export default model('entity', {
 		},
 		effect: function* (changes, ctx) {
 			// a company's particulars change on the day they are written: its effects read that day as the row's first
-			yield* tap(
+			yield* applyRegisteredEffects(
 				ctx,
 				'update',
 				'entity',

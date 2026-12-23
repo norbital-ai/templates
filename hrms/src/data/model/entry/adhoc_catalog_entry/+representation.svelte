@@ -8,7 +8,7 @@
 
 <CatalogEntryShell
 	{ctx}
-	target={{ of: 'adhoc_catalog_entry', view }}
+	{view}
 	gridFields={['quantity', 'unit', 'incurred_on']}
 	bodyFields={['description', 'evidence_file']}
 />

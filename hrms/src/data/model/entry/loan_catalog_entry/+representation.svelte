@@ -9,22 +9,22 @@
 		Surface,
 		Table,
 		TimeInput,
-		confirm_action,
+		create_values,
 		toast,
 		use_record_controller,
 		type FormState,
+		type InsertOf,
 		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Bound, Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
-	import { Effect } from 'effect';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { fork } from '@norbital-ai/ui/effect';
+	import { asked } from '../../../../lib/ui/asked.js';
 	import { isJsonObject, numberOf } from '../../../../lib/foundation.js';
 	import CatalogField from '../../../../lib/ui/settings/catalog_field.svelte';
-	import ScopedEmploymentField from '../../../../lib/ui/person/scoped_employment_field.svelte';
+	import ScopedPersonField from '../../../../lib/ui/person/scoped_person_field.svelte';
 	import {
 		buildLoanSchedule,
 		loanScheduleProblems,
@@ -112,18 +112,8 @@
 	});
 	const canEditSchedule = $derived(loadState.status === 'create' || loadState.status === 'ready');
 
-	const fixedEntity = $derived(
-		record?.entity_id ??
-			(view.mode === 'create' && typeof view.values.entity_id === 'string'
-				? view.values.entity_id
-				: null)
-	);
-	const fixedEmployment = $derived(
-		record?.employment_id ??
-			(view.mode === 'create' && typeof view.values.employment_id === 'string'
-				? view.values.employment_id
-				: null)
-	);
+	const given = create_values<InsertOf<'loan_catalog_entry'>>();
+	const fixedEntity = $derived(record?.entity_id ?? given.entity_id ?? null);
 
 	const termsOf = (
 		quantityVal: Value | undefined,
@@ -356,21 +346,16 @@
 	const regenerate = (form: FormState) => {
 		if (!canEditSchedule) return;
 		const schedule = scheduleFor(form);
-		if (shown.length === 0) {
-			applySchedule(schedule);
-			return;
-		}
-		fork(
-			Effect.gen(function* () {
-				const proceed = yield* confirm_action({
-					title: ctx.t('loan.generate_title'),
-					body: ctx.t('loan.generate_body'),
-					confirm_label: ctx.t('loan.regenerate'),
-					destructive: true
-				});
-				if (!proceed) return;
-				applySchedule(schedule);
-			})
+		asked(
+			shown.length === 0
+				? null
+				: {
+						title: ctx.t('loan.generate_title'),
+						body: ctx.t('loan.generate_body'),
+						confirm_label: ctx.t('loan.regenerate'),
+						destructive: true
+					},
+			() => applySchedule(schedule)
 		);
 	};
 
@@ -432,7 +417,7 @@
 	{ctx}
 	of="loan_catalog_entry"
 	mode={view.mode}
-	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
+	{...record === null ? { values: given } : { id: record.id }}
 	on_done={(outcome) => {
 		if (outcome.kind === 'committed') {
 			draftState = { mode: 'auto' };
@@ -445,7 +430,7 @@
 		mode={record === null ? 'create' : 'update'}
 		size="content"
 		{...record === null
-			? { values: view.mode === 'create' ? view.values : {}, validate: validateCreate }
+			? { values: given, validate: validateCreate }
 			: { id: record.id, record, acts: repaymentActs, validate: validateEdit }}
 		on_reset={() => {
 			draftState = { mode: 'auto' };
@@ -487,8 +472,8 @@
 			{#snippet removeControl(row: Repayment)}
 				{#if row.payroll_run_id != null}<span
 						role="img"
-						title={ctx.t('loan.repayment_locked')}
-						aria-label={ctx.t('loan.repayment_locked')}
+						title={ctx.t('entry.included_in_payroll')}
+						aria-label={ctx.t('entry.included_in_payroll')}
 					>
 						<Icon name="lucide:lock-keyhole" class="size-4 text-muted-foreground" />
 					</span>{:else if !locked}<Button
@@ -504,11 +489,7 @@
 			<Stack gap="lg">
 				<Grid minimum="compact">
 					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
-					{#if record === null}<ScopedEmploymentField
-							{ctx}
-							entityId={fixedEntity}
-							disabled={fixedEmployment !== null}
-						/>{/if}
+					{#if record === null}<ScopedPersonField {ctx} entityId={fixedEntity} />{/if}
 					<CatalogField {ctx} of="loan_catalog" />
 					{#each ['quantity', 'repayment_period', 'evidence_file'] as name (name)}<Field
 							{ctx}

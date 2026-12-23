@@ -32,7 +32,7 @@ describe('an effect expression', () => {
 		const condition = `// js
 const r = ctx.entry;
 return !get(r, 'registrations', []).some((x) => get(x, 'scheme_code', '') === 'FUND');`;
-		const open = (entry: object) => evaluate(condition, 'CALCULATION', { entry }, 'condition');
+		const open = (entry: object) => evaluate(condition, { entry }, 'condition');
 		assert.equal(open(employment(null)), true);
 		assert.equal(open(employment([{ scheme_code: 'FUND' }])), false);
 	});
@@ -44,7 +44,6 @@ describe("a registered rule's validate", () => {
 	const valid = (carry?: number) =>
 		evaluate(
 			validate,
-			'CALCULATION',
 			{
 				lookup: { annual_leave_carry_minimum: 5 },
 				entry: { terms: carry === undefined ? {} : { annual_leave_carry_limit_days: carry } }

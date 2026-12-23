@@ -1,31 +1,32 @@
-// A paid period corrected at its source: the record's own write leaves an amendment row, and the next run works the
-// period out again and carries the difference. Every case goes through the models' own acts; the law pack is only the
-// fixture, and a figure is compared with a history in which the record was never wrong.
+// A closed month corrected at its source: every run works the closed months out again on the records as they stand, and
+// carries the difference. Every case goes through the models' own acts; the law pack is only the fixture, and a figure
+// is compared with a history in which the record was never wrong.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import {
 	EMPLOYMENT,
-	amendments,
 	carriedFor,
 	cents,
 	claimed,
-	monthTotals,
+	closed,
+	dropped,
 	net,
 	overtimeKeyed,
+	ownLines,
 	pay,
 	rostered,
 	run,
+	settled,
 	signed,
 	slip,
 	claimAt
-} from '../amendment_kit.ts';
-import { ENTITY, lawAt, lawWith, workspace, storedQuery } from '../kit.ts';
+} from '../pay_kit.ts';
+import { ENTITY, lawWith, workspace, storedQuery } from '../kit.ts';
 
 const NOW = '2026-03-20T02:00:00.000Z';
-/** A claim as stored now: a write targets it at its current revision. */
 const OVERTIME_DAY = '2026-02-10';
 const seed = (overtime: boolean) =>
 	rostered(['2026-02', '2026-03'], overtime ? OVERTIME_DAY : undefined);
@@ -40,15 +41,23 @@ const neverWrong = (from: Seed, paidMonths: readonly string[], last: string, now
 		return yield* net(t, ...paidMonths, last);
 	}).pipe(Effect.provide(workspace({ seed: from, now })));
 
-describe('a paid period corrected at its source', () => {
+/** What was paid for February and for March, whichever payslip holds it, by line. */
+const paidByMonth = (t: Kit) =>
+	Effect.gen(function* () {
+		const february = new Map(Object.entries(yield* ownLines(t, '2026-02')));
+		for (const [line, amount] of Object.entries(yield* carriedFor(t, '2026-03', '2026-02')))
+			february.set(line, cents((february.get(line) ?? 0) + amount));
+		return { february: Object.fromEntries(february), march: yield* ownLines(t, '2026-03') };
+	});
+
+describe('a closed month corrected at its source', () => {
 	it.live(
-		'missed overtime keyed after its month is paid is carried by the next run, tagged with its month',
+		'missed overtime keyed after its month is closed is carried by the next run, tagged with its month',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const february = yield* pay(t, '2026-02');
+				yield* pay(t, '2026-02');
 				const before = yield* slip(t, '2026-02');
-				assert.deepEqual(yield* amendments(t), []);
 
 				const { roster_entry } = yield* storedQuery(t, {
 					roster_entry: { where: { work_date: { eq: OVERTIME_DAY } }, limit: 1 }
@@ -76,14 +85,9 @@ describe('a paid period corrected at its source', () => {
 						}
 					]
 				});
-				// the correction left one open row for the person's February, and the paid payslip stands
-				const open = yield* amendments(t);
-				assert.equal(open.length, 1);
-				assert.equal(open[0]?.period, '2026-02');
-				assert.equal(open[0]?.payroll_run_id, null);
-				assert.deepEqual(yield* slip(t, '2026-02'), before);
 
-				const march = yield* run(t, '2026-03');
+				yield* run(t, '2026-03');
+				assert.deepEqual(yield* slip(t, '2026-02'), before, 'the closed payslip stands');
 				const carried = (yield* slip(t, '2026-03')).breakdown.lines.filter(
 					(line) => line.period === '2026-02'
 				);
@@ -93,9 +97,6 @@ describe('a paid period corrected at its source', () => {
 					),
 					'overtime for February is on the March payslip'
 				);
-				const taken = yield* amendments(t);
-				assert.equal(taken[0]?.payroll_run_id, march.id);
-				assert.notEqual(february.id, march.id);
 				return {
 					march: (yield* slip(t, '2026-03')).net,
 					february: before.net,
@@ -121,38 +122,25 @@ describe('a paid period corrected at its source', () => {
 	);
 
 	it.live(
-		'what a run carries posts to the month it is tagged with: the month totals are those of a history never wrong',
-		() => {
-			// every scheme worked out for the month it is earned in: one assessed when paid is charged on the paying month
-			const earnedIn = (from: Seed): Seed =>
-				lawWith(from, {
-					statutory_contribution_catalog: Object.fromEntries(
-						lawAt('ZX', '2026-02-01').rows.statutory_contribution_catalog.map((row) => [
-							String(row.code),
-							{ assessed: 'EARNED' }
-						])
-					)
-				});
-			return Effect.gen(function* () {
+		'what a run carries belongs to the month it is tagged with: each month adds up to a history never wrong',
+		() =>
+			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-02');
 				yield* overtimeKeyed(t, OVERTIME_DAY);
 				yield* run(t, '2026-03');
-				return yield* monthTotals(t);
+				return yield* paidByMonth(t);
 			}).pipe(
-				Effect.provide(workspace({ seed: earnedIn(seed(false)), now: NOW })),
+				Effect.provide(workspace({ seed: seed(false), now: NOW })),
 				Effect.flatMap((corrected) =>
 					Effect.gen(function* () {
 						const t = yield* TestWorkspace;
 						yield* pay(t, '2026-02');
 						yield* run(t, '2026-03');
-						const intime = yield* monthTotals(t);
-						assert.ok(Object.keys(intime).some((key) => key.includes('.M.2026-02')));
-						assert.deepEqual(corrected, intime);
-					}).pipe(Effect.provide(workspace({ seed: earnedIn(seed(true)), now: NOW })))
+						assert.deepEqual(corrected, yield* paidByMonth(t));
+					}).pipe(Effect.provide(workspace({ seed: seed(true), now: NOW })))
 				)
-			);
-		}
+			)
 	);
 
 	it.live(
@@ -166,8 +154,6 @@ describe('a paid period corrected at its source', () => {
 				yield* (yield* t.as(t.admin)).act({
 					'claim_catalog_entry.delete': [{ target: yield* claimAt(t, made) }]
 				});
-				yield* t.run_due();
-				assert.equal((yield* amendments(t)).length, 1);
 				yield* run(t, '2026-03');
 				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {
 					'MEDICAL_CLAIM/EMPLOYEE': -120
@@ -185,7 +171,7 @@ describe('a paid period corrected at its source', () => {
 	);
 
 	it.live(
-		'a paid claim moved to an unpaid month: taken back for the month it left, paid by the month it joined',
+		'a paid claim moved to the month of the next run: taken back for the month it left, paid by the month it joined',
 		() => {
 			const from = seed(false);
 			return Effect.gen(function* () {
@@ -197,7 +183,6 @@ describe('a paid period corrected at its source', () => {
 						{ target: yield* claimAt(t, made), set: { incurred_on: PlainDate.make('2026-03-05') } }
 					]
 				});
-				yield* t.run_due();
 				yield* run(t, '2026-03');
 				const march = yield* slip(t, '2026-03');
 				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {
@@ -214,66 +199,52 @@ describe('a paid period corrected at its source', () => {
 		}
 	);
 
-	it.live('edited many times and back to what it was: one open row, and nothing to carry', () => {
-		const from = seed(false);
-		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const made = yield* claimed(t, 120, '2026-02-12');
-			yield* pay(t, '2026-02');
-			for (const quantity of [200, 80, 120]) {
+	it.live(
+		'edited many times and back to what it was: an open draft follows each edit, and carries nothing in the end',
+		() => {
+			const from = seed(false);
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const made = yield* claimed(t, 120, '2026-02-12');
+				yield* pay(t, '2026-02');
+				yield* run(t, '2026-03');
+				for (const quantity of [200, 80]) {
+					yield* (yield* t.as(t.admin)).act({
+						'claim_catalog_entry.update': [
+							{ target: yield* claimAt(t, made), set: { quantity: String(quantity) } }
+						]
+					});
+					yield* settled(t);
+					assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {
+						'MEDICAL_CLAIM/EMPLOYEE': quantity - 120
+					});
+				}
 				yield* (yield* t.as(t.admin)).act({
 					'claim_catalog_entry.update': [
-						{ target: yield* claimAt(t, made), set: { quantity: String(quantity) } }
+						{ target: yield* claimAt(t, made), set: { quantity: '120' } }
 					]
 				});
-				yield* t.run_due();
-				assert.equal((yield* amendments(t)).length, 1, 'however many edits, one open row');
-			}
-			const march = yield* run(t, '2026-03');
-			assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
-			assert.equal(
-				(yield* amendments(t))[0]?.payroll_run_id,
-				march.id,
-				'the run still takes the row'
-			);
-		}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
-	});
+				yield* settled(t);
+				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
+			}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
+		}
+	);
 
-	it.live('nothing of a person moves while an unpaid run holds them', () =>
+	it.live('a draft that carried is deleted, and the one made again is the same payslip', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* pay(t, '2026-02');
-			const march = yield* run(t, '2026-03');
-			assert.match(
-				String(yield* Effect.flip(overtimeKeyed(t, OVERTIME_DAY))),
-				/Run \d+ holds this person and is not paid yet\. Pay that run or delete it first, then make this change\./
-			);
-			yield* (yield* t.as(t.admin)).act({ 'payroll_run.delete': [{ target: march }] });
-			yield* t.run_due();
 			yield* overtimeKeyed(t, OVERTIME_DAY);
-			assert.equal((yield* amendments(t)).length, 1);
+			const first = yield* run(t, '2026-03');
+			const made = yield* slip(t, '2026-03');
+			yield* dropped(t, first);
+			yield* run(t, '2026-03');
+			assert.deepEqual(yield* slip(t, '2026-03'), made);
 		}).pipe(Effect.provide(workspace({ seed: seed(false), now: NOW })))
 	);
 
 	it.live(
-		'a run that carried is deleted: its rows open again, and the run made again is the same payslip',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* pay(t, '2026-02');
-				yield* overtimeKeyed(t, OVERTIME_DAY);
-				const first = yield* run(t, '2026-03');
-				const made = yield* slip(t, '2026-03');
-				yield* (yield* t.as(t.admin)).act({ 'payroll_run.delete': [{ target: first }] });
-				yield* t.run_due();
-				assert.equal((yield* amendments(t))[0]?.payroll_run_id, null);
-				yield* run(t, '2026-03');
-				assert.deepEqual(yield* slip(t, '2026-03'), made);
-			}).pipe(Effect.provide(workspace({ seed: seed(false), now: NOW })))
-	);
-
-	it.live(
-		'a recovery past the month’s deduction cap fails the run: it stays unpaid, and HR amends by hand',
+		'a recovery past the month’s deduction cap refuses the closing: it stays a draft, and HR spreads it by hand',
 		() => {
 			const from = rostered(['2026-02', '2026-03', '2026-04'], undefined, 2800, 'ZQ');
 			const now = '2026-04-20T02:00:00.000Z';
@@ -300,15 +271,11 @@ describe('a paid period corrected at its source', () => {
 				const [bonus] = adhoc_catalog_entry.rows;
 				assert.ok(bonus !== undefined);
 				yield* (yield* t.as(t.admin)).act({ 'adhoc_catalog_entry.delete': [{ target: bonus }] });
-				yield* t.run_due();
-				// made, deleted and made again: the row the first making left for March serves the second
-				const first = yield* run(t, '2026-03');
-				yield* (yield* t.as(t.admin)).act({ 'payroll_run.delete': [{ target: first }] });
-				yield* t.run_due();
-				// taking the 4000 back at once is past the month's 50% deduction cap: the run cannot be marked paid, and HR
+				const march = yield* run(t, '2026-03');
+				// taking the 4000 back at once is past the month's 50% deduction cap: the run cannot be closed, and HR
 				// spreads the correction by hand (owner, 2026-12-08)
 				assert.match(
-					String(yield* Effect.flip(pay(t, '2026-03'))),
+					String(yield* Effect.flip(closed(t, march))),
 					/monthly deduction cap exceeded/
 				);
 				const { payroll_run } = yield* storedQuery(t, {
@@ -316,14 +283,14 @@ describe('a paid period corrected at its source', () => {
 				});
 				assert.deepEqual(
 					payroll_run.rows.map((row) => row.state),
-					['UNPAID']
+					['DRAFT']
 				);
 			}).pipe(Effect.provide(workspace({ seed: from, now })));
 		}
 	);
 
 	it.live(
-		'a deduction larger than the pay, with nothing amended: net pay stops at zero, and the next run takes the rest',
+		'a deduction larger than the pay, with nothing corrected: net pay stops at zero, and the next run takes the rest',
 		() => {
 			const from = lawWith(rostered(['2026-03', '2026-04']), {
 				adhoc_catalog: {
@@ -358,11 +325,6 @@ describe('a paid period corrected at its source', () => {
 				assert.equal(march.net, 0);
 				const deferred = march.breakdown.lines.find((line) => line.code === 'RECOVERY_CARRIED');
 				assert.ok(deferred !== undefined && deferred.amount > 0);
-				assert.ok(
-					(yield* amendments(t)).some(
-						(row) => row.period === '2026-03' && row.payroll_run_id === null
-					)
-				);
 				yield* run(t, '2026-04');
 				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-03'), {
 					'RECOVERY_CARRIED/EMPLOYEE': -cents(deferred.amount)
@@ -371,7 +333,7 @@ describe('a paid period corrected at its source', () => {
 		}
 	);
 
-	it.live('a correction after its tax year closed: that year alone is worked out again', () => {
+	it.live('a correction after its tax year closed is carried; the new year stays as it was', () => {
 		const months = ['2025-12', '2026-01', '2026-02'];
 		const day = '2025-12-09';
 		return Effect.gen(function* () {

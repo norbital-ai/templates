@@ -1,6 +1,6 @@
 // The Work board's schedule mode: upload & approval RBAC isolation.
 // - A Team Leader can read narrow own-entity scheduling metadata and upload/edit/delete roster days,
-//   which are held for the Production Manager's (Supervisor's) approval; a day a payroll run priced is HR's.
+//   which are held for the Production Manager's (Supervisor's) approval; a day of a closed month is HR's.
 // - A Production Manager (Supervisor) can read narrow own-entity scheduling metadata and approve held
 //   schedules, but cannot directly mutate rosters.
 // - A regular Employee sees only self-service (own records only).
@@ -13,7 +13,7 @@ import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { amendments, dropped, pay, run, slip } from '../amendment_kit.ts';
+import { pay, run, settled, slip } from '../pay_kit.ts';
 import {
 	ENTITY,
 	PAY_GROUP,
@@ -51,7 +51,7 @@ const EMP_SISTER = idOf('employment', uuid(603));
 const SISTER_ENTITY = idOf('entity', uuid(900));
 const SISTER_PG = idOf('pay_group', uuid(908));
 
-// two planned days of the worker's: the August run prices the first, a team leader deletes the second
+// two planned days of the worker's: August closes over the first, a team leader deletes the second
 const PRICED_DAY = '2026-08-03';
 const LOOSE_DAY = '2026-08-04';
 
@@ -327,24 +327,9 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 			)
 		)
 	);
-	it.live('schedule reads withhold the run identifier, private notes and leave reason', () =>
+	it.live('schedule reads withhold private notes and leave reason', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const leader = yield* t.as(t.member(['employee', 'team_leader'], { id: USER_LEADER }));
-			const before = yield* query(t, leader, {
-				employment: {
-					output: 'schedule',
-					fields: ['id'],
-					limit: 100,
-					roster_entry: { fields: ['work_date'], limit: 1 }
-				}
-			});
-			assert.ok(before.employment.rows.some((r) => r.id === EMP_WORKER));
-			assert.ok(
-				before.employment.rows.every((r) => r.roster_entry.length === 0),
-				'unpriced entries never lock a roster'
-			);
-			yield* pay(t, '2026-08');
 			for (const [policy, id] of [
 				['team_leader', USER_LEADER],
 				['supervisor', USER_APPROVER]
@@ -352,7 +337,6 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				const caller = yield* t.as(t.member(['employee', policy], { id }));
 				const readable = [];
 				for (const [model, output, field] of [
-					['roster_entry', 'schedule', 'payroll_run_id'],
 					['roster_entry', 'schedule', 'findings'],
 					['roster_entry', 'schedule', 'consent'],
 					['leave_catalog_entry', 'kiosk', 'catalog_code'],
@@ -385,12 +369,10 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 						limit: 100
 					}
 				});
-				const locked = board.employment.rows.filter((r) => r.roster_entry.length > 0);
 				assert.deepEqual(
-					locked.map((r) => r.id),
+					board.employment.rows.filter((r) => r.roster_entry.length > 0).map((r) => r.id),
 					[EMP_WORKER]
 				);
-				assert.ok(locked.every((r) => r.roster_entry.every((day) => !('payroll_run_id' in day))));
 			}
 		}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
 	);
@@ -413,7 +395,7 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				// Run and pay a payroll month so real payslips and payroll_runs exist in the DB
+				// Run and close a payroll month so real payslips and payroll_runs exist in the DB
 				yield* pay(t, '2026-08');
 
 				const leader = yield* t.as(
@@ -729,7 +711,7 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 	);
 
 	it.live(
-		'team_leader deletes are held for Production Manager approval; a day a payroll run priced is refused as HR’s to correct',
+		'team_leader deletes are held for Production Manager approval; a day of a closed month is refused as HR’s to correct',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -762,11 +744,13 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				assert.ok(workerApproveDenied !== undefined, 'normal employee cannot approve schedules');
 				yield* approver.approvals.decide(held.request_id, { decision: 'approve' });
 				assert.equal(yield* dayOn(LOOSE_DAY), undefined, 'the approved delete removes the day');
+				// the law's effects run as the writer, and a team leader may not read the company they are asked of
+				yield* t.run_due();
 
-				// 2. Once the August run has priced a day, the team leader may neither change nor delete it
+				// 2. Once August is closed, the team leader may neither change, delete nor add a day of it
 				yield* pay(t, '2026-08');
 				const priced = yield* dayOn(PRICED_DAY);
-				assert.ok(priced !== undefined && priced.payroll_run_id != null, 'the run priced the day');
+				assert.ok(priced !== undefined);
 				const changed = yield* refusal(
 					leader.act({
 						'roster_entry.update': [
@@ -777,6 +761,18 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				assert.equal(keyOf(changed), 'errors.roster_day_priced');
 				const deleted = yield* refusal(leader.act({ 'roster_entry.delete': [{ target: priced }] }));
 				assert.equal(keyOf(deleted), 'errors.roster_day_priced');
+				const planned = (date: Parameters<typeof PlainDate.make>[0]) =>
+					leader.act({
+						'roster_entry.create': [
+							{
+								employment_id: EMP_WORKER,
+								work_date: PlainDate.make(date),
+								shift_definition_id: idOf('shift_definition', WORK)
+							}
+						]
+					});
+				assert.equal(keyOf(yield* refusal(planned(LOOSE_DAY))), 'errors.roster_day_priced');
+				assert.equal((yield* planned('2026-09-01')).kind, 'pending_approval');
 			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
 	);
 
@@ -832,7 +828,7 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 	);
 
 	it.live(
-		'a roster change waiting for approval is not in the payroll run, which prices the approved day; rejected, it leaves that day in force',
+		'a roster change waiting for approval is not in the draft, which prices the approved day; rejected, it leaves that day in force',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -847,10 +843,9 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 						roster_entry: { where: { work_date: { eq: PlainDate.make(date) } }, limit: 1 }
 					}).pipe(Effect.map(({ roster_entry }) => roster_entry.rows[0]));
 
-				// the month as approved, priced once and the run deleted, so the team leader may change it
-				const first = yield* run(t, '2026-08');
+				// a draft of the month as approved: the team leader may still change its days
+				yield* run(t, '2026-08');
 				const approved = yield* slip(t, '2026-08', PROF_WORKER);
-				yield* dropped(t, first);
 
 				// a changed day and a deleted day, each held for the Production Manager
 				const changing = yield* dayOn(PRICED_DAY);
@@ -879,19 +874,11 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 					['2026-08-03 change', '2026-08-04 delete']
 				);
 
-				// the run prices both days as approved. It cannot seal a day a request holds, so its period stays open
-				const during = yield* run(t, '2026-08');
-				assert.equal((yield* slip(t, '2026-08', PROF_WORKER)).net, approved.net);
-				assert.equal((yield* dayOn(PRICED_DAY))?.payroll_run_id, null);
-				assert.equal((yield* dayOn(LOOSE_DAY))?.payroll_run_id, null);
-				const open = (yield* amendments(t)).filter((row) => row.payroll_run_id === null);
-				assert.deepEqual(
-					open.map((row) => [row.employee_id, row.period]),
-					[[PROF_WORKER, '2026-08']]
-				);
-				yield* dropped(t, during);
+				// the draft prices both days as approved
+				yield* settled(t);
+				assert.deepEqual(yield* slip(t, '2026-08', PROF_WORKER), approved);
 
-				// rejected, both days stand as approved, and the run prices them as before
+				// rejected, both days stand as approved, and the draft prices them as before
 				yield* approver.approvals.decide(changed.request_id, {
 					decision: 'reject',
 					reason: 'Keep the day shift'
@@ -900,13 +887,10 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 					decision: 'reject',
 					reason: 'Keep the day'
 				});
-				yield* t.run_due();
+				yield* settled(t);
 				assert.equal((yield* dayOn(PRICED_DAY))?.shift_definition_id, WORK);
 				assert.ok((yield* dayOn(LOOSE_DAY)) !== undefined);
-				const second = yield* run(t, '2026-08');
-				assert.equal((yield* slip(t, '2026-08', PROF_WORKER)).net, approved.net);
-				assert.equal((yield* dayOn(PRICED_DAY))?.payroll_run_id, second.id);
-				assert.equal((yield* dayOn(LOOSE_DAY))?.payroll_run_id, second.id);
+				assert.deepEqual(yield* slip(t, '2026-08', PROF_WORKER), approved);
 			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
 	);
 
@@ -931,25 +915,14 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 							}
 						})
 						.pipe(Effect.map((made) => made.kind));
+				yield* run(t, '2026-08');
+				const before = yield* slip(t, '2026-08', PROF_WORKER);
 				// August attends 21 July to 20 August: from 21 August a day is September's
 				assert.equal(yield* held(['2026-08-21', '2026-08-25', '2026-08-31']), 'pending_approval');
-				const august = yield* run(t, '2026-08');
-				const { roster_entry } = yield* storedQuery(t, {
-					roster_entry: {
-						where: { payroll_run_id: { eq: august.id } },
-						fields: ['work_date'],
-						limit: 10
-					}
-				});
-				assert.deepEqual(roster_entry.rows.map((row) => String(row.work_date)).toSorted(), [
-					PRICED_DAY,
-					LOOSE_DAY
-				]);
-				const before = yield* slip(t, '2026-08', PROF_WORKER);
-				yield* dropped(t, august);
-
+				yield* settled(t);
+				assert.deepEqual(yield* slip(t, '2026-08', PROF_WORKER), before);
 				assert.equal(yield* held(['2026-08-10']), 'pending_approval');
-				yield* run(t, '2026-08');
+				yield* settled(t);
 				assert.deepEqual(yield* slip(t, '2026-08', PROF_WORKER), before);
 			}).pipe(
 				Effect.provide(

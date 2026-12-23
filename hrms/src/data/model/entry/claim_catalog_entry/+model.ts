@@ -1,6 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { amendmentsFor } from '../../payroll_run/service/amendments.js';
-import { entryCreate, entryDelete, entryUpdate } from '../service/entries.js';
+import { entryDelete, entryWrite } from '../service/entries.js';
 
 export default model('claim_catalog_entry', {
 	description: 'models.claim_catalog_entry.description',
@@ -10,6 +9,7 @@ export default model('claim_catalog_entry', {
 		entity_id: { kind: 'ref', to: 'entity' },
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'claim_catalog_entry' },
 		catalog_code: { kind: 'text' },
+		// the closed run that paid it, for people to see: no calculation reads it
 		payroll_run_id: {
 			kind: 'ref',
 			to: 'payroll_run',
@@ -50,24 +50,18 @@ export default model('claim_catalog_entry', {
 			'evidence_file'
 		],
 		transform: function* (changes, ctx) {
-			return yield* entryCreate(ctx, 'claim_catalog_entry', changes, (touched) =>
-				amendmentsFor(ctx.query, touched)
-			);
+			return yield* entryWrite(ctx, 'claim_catalog_entry', 'create', changes);
 		}
 	},
 	update: {
-		fields: ['payroll_run_id', 'catalog_code', 'quantity', 'incurred_on', 'evidence_file'],
+		fields: ['catalog_code', 'quantity', 'incurred_on', 'evidence_file'],
 		transform: function* (changes, ctx) {
-			return yield* entryUpdate(ctx, 'claim_catalog_entry', changes, (touched) =>
-				amendmentsFor(ctx.query, touched)
-			);
+			return yield* entryWrite(ctx, 'claim_catalog_entry', 'update', changes);
 		}
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			return yield* entryDelete(ctx, 'claim_catalog_entry', changes, (touched) =>
-				amendmentsFor(ctx.query, touched)
-			);
+			return yield* entryDelete(ctx, 'claim_catalog_entry', changes);
 		}
 	}
 });

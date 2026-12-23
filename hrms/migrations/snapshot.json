@@ -1162,13 +1162,6 @@
 						"AM",
 						"PM"
 					]
-				},
-				"payroll_run_id": {
-					"inverse": "leave_day",
-					"kind": "ref",
-					"on_delete": "set_null",
-					"optional": true,
-					"to": "payroll_run"
 				}
 			},
 			"record_label": "string(record.incurred_on)",
@@ -1290,12 +1283,6 @@
 					"kind": "file",
 					"max": "20MiB",
 					"optional": true
-				},
-				"payroll_run_id": {
-					"kind": "ref",
-					"on_delete": "set_null",
-					"optional": true,
-					"to": "payroll_run"
 				},
 				"quantity": {
 					"kind": "decimal",
@@ -1484,47 +1471,6 @@
 					],
 					"import_key": true,
 					"name": "one_occurrence"
-				}
-			]
-		},
-		"pay_amendment": {
-			"audit": true,
-			"fields": {
-				"employee_id": {
-					"inverse": "pay_amendments",
-					"kind": "ref",
-					"to": "employee_profile"
-				},
-				"pay_group_id": {
-					"kind": "ref",
-					"on_delete": "restrict",
-					"to": "pay_group"
-				},
-				"payroll_run_id": {
-					"inverse": "amendments",
-					"kind": "ref",
-					"on_delete": "set_null",
-					"optional": true,
-					"to": "payroll_run"
-				},
-				"period": {
-					"kind": "text"
-				}
-			},
-			"record_label": "(has(record.employee_id.name) ? record.employee_id.name + ' · ' : '') + record.period",
-			"unique": [
-				{
-					"fields": [
-						"employee_id",
-						"pay_group_id",
-						"period"
-					],
-					"name": "open_period",
-					"where": {
-						"payroll_run_id": {
-							"is_null": true
-						}
-					}
 				}
 			]
 		},
@@ -1851,25 +1797,31 @@
 					"of": "date"
 				},
 				"state": {
-					"initial": "UNPAID",
+					"initial": "PREPARING",
 					"kind": "state",
 					"states": {
-						"PAID": {
+						"CLOSED": {
 							"to": []
 						},
-						"UNPAID": {
+						"DRAFT": {
 							"to": [
-								"PAID"
+								"PREPARING",
+								"CLOSED"
+							]
+						},
+						"PREPARING": {
+							"to": [
+								"DRAFT"
 							]
 						}
 					}
 				}
 			},
 			"locks": {
-				"paid_run": {
+				"closed_run": {
 					"where": {
 						"state": {
-							"eq": "PAID"
+							"eq": "CLOSED"
 						}
 					}
 				}
@@ -1940,6 +1892,7 @@
 					"scale": 12
 				},
 				"net_pay": {
+					"default": 0,
 					"kind": "decimal",
 					"scale": 12
 				},
@@ -1952,7 +1905,7 @@
 				"payroll_run_id": {
 					"inverse": "payslips",
 					"kind": "ref",
-					"on_delete": "cascade",
+					"owned": true,
 					"to": "payroll_run"
 				},
 				"period": {
@@ -1966,6 +1919,7 @@
 					"scale": 12
 				},
 				"total_deductions": {
+					"default": 0,
 					"kind": "decimal",
 					"min": 0,
 					"scale": 12
@@ -2048,13 +2002,6 @@
 				"overtime_as_time_off": {
 					"default": false,
 					"kind": "bool"
-				},
-				"payroll_run_id": {
-					"inverse": "roster_entry",
-					"kind": "ref",
-					"on_delete": "set_null",
-					"optional": true,
-					"to": "payroll_run"
 				},
 				"planned_overtime_intervals": {
 					"fields": {
@@ -4652,13 +4599,6 @@
 				"opened_on": {
 					"kind": "date"
 				},
-				"payroll_run_id": {
-					"inverse": "case",
-					"kind": "ref",
-					"on_delete": "set_null",
-					"optional": true,
-					"to": "payroll_run"
-				},
 				"reference": {
 					"kind": "text",
 					"optional": true
@@ -4679,15 +4619,6 @@
 						"PROPERTY_DAMAGE",
 						"N/A"
 					]
-				}
-			},
-			"locks": {
-				"captured": {
-					"where": {
-						"payroll_run_id": {
-							"is_null": false
-						}
-					}
 				}
 			},
 			"record_label": "record.kind + ' · ' + string(record.opened_on)",

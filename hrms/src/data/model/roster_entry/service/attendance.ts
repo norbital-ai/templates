@@ -2,23 +2,10 @@ import { DateTime, Duration } from 'effect';
 import type { JsonObject } from '../../../../lib/contracts.js';
 import { isWorkingDay, offDaysFor } from '../../payroll_run/service/engine.js';
 import { addDays, isJsonObject } from '../../../../lib/foundation.js';
+import { covers } from '../../../../lib/dated.js';
 import { objectValue, valueText } from '../../../../lib/reads.js';
-import { dateWeekday, intervalSpans, shiftClockSpans } from './time_evidence.js';
-
-/** `date` + clock time in an IANA zone, as epoch milliseconds. */
-// everyone on one shift shares its instants: a run works each out once
-const instants = new Map<string, number>();
-const instant = (date: string, time: string, zone: string): number => {
-	const key = `${zone} ${date} ${time}`;
-	const held = instants.get(key);
-	if (held !== undefined) return held;
-	const found = DateTime.toEpochMillis(
-		DateTime.makeZonedUnsafe(`${date}T${time}:00`, { timeZone: zone, adjustForTimeZone: true })
-	);
-	if (instants.size >= 20_000) instants.clear();
-	instants.set(key, found);
-	return found;
-};
+import type { PayWindow } from '../../payroll_run/service/pay_cycle.js';
+import { clockAt, dateWeekday, intervalSpans, shiftClockSpans } from './time_evidence.js';
 
 /** The planned shift for one roster day, or an untimed/non-work day. */
 export function scheduled(
@@ -45,7 +32,7 @@ export function scheduled(
 		const at = minute % 1440;
 		const time =
 			String(Math.floor(at / 60)).padStart(2, '0') + ':' + String(at % 60).padStart(2, '0');
-		return instant(minute >= 1440 ? next : date, time, data.zone);
+		return clockAt(minute >= 1440 ? next : date, time, data.zone);
 	};
 	const spans = planned.map(({ start, end }) => ({ start: boundary(start), end: boundary(end) }));
 	return { spans, day_type, untimed };
@@ -244,63 +231,150 @@ const scheduledHours = ({ spans, untimed }: ReturnType<typeof scheduled>): numbe
 		untimed
 	);
 
+/** The first day a stretch of a stint stands from. */
+export const startOf = (row: JsonObject) => String(objectValue(row.effective_range).from ?? '');
+/** A stretch of a stint: what stands on one set of terms and parameters, and so what a day is priced under. */
+export const stretchOf = (row: JsonObject) => `${String(row.id)}@${startOf(row)}`;
+const stintOf = (stretch: string) => stretch.split('@')[0] ?? stretch;
+
+/** One payslip a person: the stint as it stands at the period's end, paid by the group that holds it then. */
+export const contractsPaid = (
+	employments: readonly JsonObject[],
+	{ from, to }: PayWindow,
+	group: unknown
+) =>
+	[
+		...new Map(
+			employments
+				.filter((row) => covers(row.effective_range, from, to))
+				.toSorted((left, right) => startOf(left).localeCompare(startOf(right)))
+				.map((row) => [String(row.employee_id), row])
+		).values()
+	].filter((row) => String(row.pay_group_id) === String(group));
+
+/** What an event reads as in a formula: only one the law's catalogue names. */
+export const workEventsIn = (rows: readonly JsonObject[], catalog: readonly JsonObject[] = []) =>
+	rows.flatMap((row) =>
+		catalog.some((item) => String(item.code) === String(row.catalog_code))
+			? [
+					{
+						code: String(row.catalog_code),
+						from: String(row.from),
+						to: row.to == null ? null : String(row.to),
+						location: row.location ?? null
+					}
+				]
+			: []
+	);
+
 /**
- * Builds normalized work days, roster day types (including replaced-holiday fallback), holiday index, and holiday names
- * from roster rows. Shared by payroll calculation and the overtime report so both evaluate attendance identically.
+ * What the people these contracts pay did in an attendance window: each rostered day under the stretch of employment in
+ * force on it, with its plan, its holiday and its clock. Payroll and the overtime report both read it.
  */
-export function buildWorkDays(input: {
-	readonly workRows: readonly JsonObject[];
-	readonly ownerOf: (row: JsonObject) => string;
-	readonly stintOf: (stretch: string) => string;
-	readonly employeeOf: ReadonlyMap<string, string>;
-	readonly answeringByStretch: ReadonlyMap<string, JsonObject>;
-	readonly versionOn: (employeeId: string, date: string) => JsonObject | undefined;
-	readonly termsOf: ReadonlyMap<string, JsonObject>;
-	readonly holidays: readonly JsonObject[];
-	readonly leaves: readonly JsonObject[];
-	readonly shifts: ReadonlyMap<string, JsonObject>;
-	readonly patterns: ReadonlyMap<string, JsonObject>;
-	readonly employer: JsonObject;
-	readonly zone: string;
-}) {
-	const plan: Plan = { employer: input.employer, shifts: input.shifts, patterns: input.patterns };
+export function attended(
+	data: Readonly<Record<string, readonly JsonObject[] | undefined>>,
+	contracts: readonly JsonObject[],
+	{
+		attendance: { from: start, to: end },
+		closes,
+		employer,
+		zone
+	}: {
+		readonly attendance: PayWindow;
+		/** The salary period's last day. */
+		readonly closes: string;
+		readonly employer: JsonObject;
+		readonly zone: string;
+	}
+) {
+	// a leaver's last run is the one covering their last day: it also pays what falls after its attendance, up to then
+	const until = new Map(
+		contracts.map((row) => {
+			const last = objectValue(row.effective_range).to;
+			const leaves = row.exit === true && typeof last === 'string' && last > end && last <= closes;
+			return [String(row.employee_id), leaves ? last : end];
+		})
+	);
+	const employments = data.employment ?? [];
+	const employeeOf = new Map(employments.map((row) => [String(row.id), String(row.employee_id)]));
+	/** The last day an entry's person is paid for. */
+	const untilOf = (row: JsonObject) =>
+		until.get(employeeOf.get(String(row.employment_id)) ?? '') ?? end;
+	// every stint of the person answers for its entries by their dates, a run pays on the one in force
+	const answering = employments.filter((row) => until.has(String(row.employee_id)));
+	const answeringBy = Map.groupBy(answering, (row) => String(row.employee_id));
+	const answeringByStretch = new Map(answering.map((row) => [stretchOf(row), row]));
+	const versionOn = (person: string | undefined, date: string) =>
+		answeringBy.get(String(person))?.find((row) => covers(row.effective_range, date, date));
+	// a roster day is priced under the stretch in force on its date, whatever stint it was keyed under
+	const owners = new WeakMap<JsonObject, string>();
+	const ownerOf = (row: JsonObject): string => {
+		const held = owners.get(row);
+		if (held !== undefined) return held;
+		const version = versionOn(employeeOf.get(String(row.employment_id)), String(row.work_date));
+		const owner = version === undefined ? String(row.employment_id) : stretchOf(version);
+		owners.set(row, owner);
+		return owner;
+	};
+	// one roster day a person and date: where two stints each hold one, the day keyed under the stint in force wins. A
+	// day rostered outside the person's employment (planned before an exit was known) is no absence and no pay
+	const workRows = [
+		...new Map(
+			(data.roster_entry ?? [])
+				.filter(
+					(row) =>
+						String(row.work_date) >= start &&
+						String(row.work_date) <= untilOf(row) &&
+						answeringByStretch.has(ownerOf(row))
+				)
+				.toSorted(
+					(left, right) =>
+						Number(stintOf(ownerOf(left)) === String(left.employment_id)) -
+						Number(stintOf(ownerOf(right)) === String(right.employment_id))
+				)
+				.map((row) => [
+					`${employeeOf.get(String(row.employment_id))}/${String(row.work_date)}`,
+					row
+				])
+		).values()
+	];
+	const holidays = data.holiday ?? [];
+	const shifts = new Map((data.shift_definition ?? []).map((row) => [String(row.id), row]));
+	const patterns = new Map((data.shift_pattern ?? []).map((row) => [String(row.id), row]));
+	const plan: Plan = { employer, shifts, patterns };
 	const planned = (terms: JsonObject, date: string) => plannedWork(terms, date, plan);
 	const planOf = (row: JsonObject) => {
 		const shift =
-			typeof row.shift_definition_id === 'string'
-				? input.shifts.get(row.shift_definition_id)
-				: undefined;
-		return scheduled(row, { zone: input.zone, ...(shift === undefined ? {} : { shift }) });
+			typeof row.shift_definition_id === 'string' ? shifts.get(row.shift_definition_id) : undefined;
+		return scheduled(row, { zone, ...(shift === undefined ? {} : { shift }) });
 	};
 	const rosterDayTypes = new Map<string, Record<string, string>>();
-	for (const row of input.workRows) {
-		const owner = input.ownerOf(row);
+	for (const row of workRows) {
+		const owner = ownerOf(row);
 		const days = rosterDayTypes.get(owner) ?? {};
 		days[String(row.work_date)] = planOf(row).day_type;
 		rosterDayTypes.set(owner, days);
 	}
 	// a holiday given only to those off on the date it replaces reads that date's plan, rostered or not
 	const replaced = [
-		...new Set(
-			input.holidays.flatMap((row) => (typeof row.replaces === 'string' ? [row.replaces] : []))
-		)
+		...new Set(holidays.flatMap((row) => (typeof row.replaces === 'string' ? [row.replaces] : [])))
 	];
 	for (const [owner, days] of rosterDayTypes) {
-		const own = input.answeringByStretch.get(owner);
+		const own = answeringByStretch.get(owner);
 		if (own === undefined) continue;
 		const employeeId = String(own.employee_id);
 		for (const date of replaced) {
 			if (days[date] !== undefined) continue;
-			const row = input.versionOn(employeeId, date) ?? own;
+			const row = versionOn(employeeId, date) ?? own;
 			const work = planned(objectValue(row.terms), date);
 			if (work !== undefined) days[date] = work ? 'WORK' : 'OFF';
 		}
 	}
 	const leaveDays = new Set<string>();
 	const leavePartsByDay = new Map<string, Set<string>>();
-	for (const entry of input.leaves) {
+	for (const entry of data.leave_catalog_entry ?? []) {
 		if (entry.encashment === true) continue;
-		const person = input.employeeOf.get(String(entry.employment_id));
+		const person = employeeOf.get(String(entry.employment_id));
 		for (const child of Array.isArray(entry.leave_catalog_entry_day)
 			? entry.leave_catalog_entry_day
 			: [])
@@ -312,22 +386,22 @@ export function buildWorkDays(input: {
 				leavePartsByDay.set(key, parts);
 			}
 	}
-	const holidaysByDate = indexHolidays(input.holidays);
+	const holidaysByDate = indexHolidays(holidays);
 	const workDays = new Map<string, JsonObject[]>();
 	const holidayNamesByEmployee = new Map<string, Map<string, string>>();
-	for (const row of input.workRows) {
-		const owner = input.ownerOf(row);
-		const employeeId = input.employeeOf.get(input.stintOf(owner));
+	for (const row of workRows) {
+		const owner = ownerOf(row);
+		const employeeId = employeeOf.get(stintOf(owner));
 		const days = workDays.get(owner) ?? [];
 		const date = String(row.work_date);
-		const holidays = holidaysForDay(date, {
-			holidays: input.holidays,
+		const onDay = holidaysForDay(date, {
+			holidays,
 			holidays_by_date: holidaysByDate,
 			roster_day_types: rosterDayTypes.get(owner) ?? {},
 			employee: employeeId
 		});
 		// a makeup workday never masks the holiday it makes up for: every other kind earns its premium
-		const holiday = holidays.find((item) => item.kind !== 'MAKEUP_WORKDAY') ?? holidays[0];
+		const holiday = onDay.find((item) => item.kind !== 'MAKEUP_WORKDAY') ?? onDay[0];
 		if (
 			employeeId !== undefined &&
 			holiday !== undefined &&
@@ -370,7 +444,7 @@ export function buildWorkDays(input: {
 				: 0;
 		days.push({
 			date,
-			terms: input.termsOf.get(owner) ?? null,
+			terms: objectValue(answeringByStretch.get(owner)?.terms),
 			day_type: absent ? 'ABS' : dayPlan.day_type,
 			scheduled_hours: absent ? 0 : scheduledHours(dayPlan),
 			scheduled_shift_minutes: scheduledShiftMinutes,
@@ -389,5 +463,18 @@ export function buildWorkDays(input: {
 		});
 		workDays.set(owner, days);
 	}
-	return { workDays, rosterDayTypes, holidaysByDate, holidayNamesByEmployee, planOf, planned };
+	return {
+		until,
+		untilOf,
+		employeeOf,
+		answeringBy,
+		ownerOf,
+		shifts,
+		workDays,
+		rosterDayTypes,
+		holidaysByDate,
+		holidayNamesByEmployee,
+		planOf,
+		planned
+	};
 }

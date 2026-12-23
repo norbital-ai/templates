@@ -1,8 +1,8 @@
 // A change of terms signed after a period was paid changes nothing in that period: what it adds for it is back pay of
 // the period it was signed in, carried line by line on each item's own catalogue and subtotal (`back_pay_period`) rather
 // than collapsed onto a synthetic ad hoc arrears row. One that was signed in time and only keyed late was due all along:
-// its periods are worked out again. A late-signed row corrected after its signing month is paid (edited, moved or
-// deleted) amends that month, and the back pay and its contributions follow.
+// its periods are worked out again. A late-signed row corrected after its signing month is closed (edited, moved or
+// deleted) is that month's too: the back pay and its contributions follow.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -10,7 +10,6 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import {
-	amendments,
 	backPayFor,
 	carriedBackPayFor,
 	carriedFor,
@@ -24,7 +23,7 @@ import {
 	rostered,
 	run,
 	slip
-} from '../amendment_kit.ts';
+} from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
@@ -93,16 +92,6 @@ const paidLate = (t: Kit) =>
 		assert.equal((yield* backPayFor(t, '2026-03', '2026-02'))['BASIC/EMPLOYEE'], 9000 - 7500);
 		return raise;
 	});
-/** March is open to be worked out again. */
-const marchAmended = (t: Kit) =>
-	amendments(t).pipe(
-		Effect.map((rows) =>
-			assert.ok(
-				rows.some((row) => row.period === '2026-03' && row.payroll_run_id === null),
-				'the signing month is amended'
-			)
-		)
-	);
 
 describe('a raise from a month already paid', () => {
 	it.live(
@@ -160,8 +149,6 @@ describe('a raise from a month already paid', () => {
 						}
 					]
 				});
-				yield* t.run_due();
-				yield* marchAmended(t);
 				yield* run(t, '2026-04');
 				const marchOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
 				const marchBack = yield* carriedBackPayFor(t, '2026-04', '2026-03', '2026-02');
@@ -189,8 +176,6 @@ describe('a raise from a month already paid', () => {
 						}
 					]
 				});
-				yield* t.run_due();
-				yield* marchAmended(t);
 				yield* run(t, '2026-04');
 				// March was signed by its own pay date: its salary stands, and it no longer answers for February
 				const marchOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
@@ -215,8 +200,6 @@ describe('a raise from a month already paid', () => {
 				yield* (yield* t.as(t.admin)).act({
 					'contract_terms.delete': [{ target: yield* current(t, 'contract_terms', raise) }]
 				});
-				yield* t.run_due();
-				yield* marchAmended(t);
 				yield* run(t, '2026-04');
 				const marchOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
 				const marchBack = yield* carriedBackPayFor(t, '2026-04', '2026-03', '2026-02');
@@ -262,13 +245,8 @@ describe('a raise from a month already paid', () => {
 				yield* pay(t, '2026-02');
 				yield* pay(t, '2026-03');
 				yield* raised(t, 9000, '2026-03-10');
-				// the row reaches both paid months, so both are worked out again; its terms apply only to the one it was
-				// signed for
-				assert.deepEqual((yield* amendments(t)).map((row) => row.period).toSorted(), [
-					'2026-02',
-					'2026-03'
-				]);
 				yield* run(t, '2026-04');
+				// the row reaches both closed months; its terms apply only to the one it was signed for
 				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-02'), {});
 				const marchOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
 				const marchBack = yield* carriedBackPayFor(t, '2026-04', '2026-03', '2026-02');
@@ -383,11 +361,6 @@ describe('a raise from a month already paid', () => {
 						}
 					]
 				});
-				yield* t.run_due();
-				assert.deepEqual(
-					(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-					[['2026-02', null]]
-				);
 				yield* run(t, '2026-03');
 				assert.equal((yield* ownLines(t, '2026-03'))['BASIC/EMPLOYEE'], 7500);
 				assert.equal((yield* carriedFor(t, '2026-03', '2026-02'))['BASIC/EMPLOYEE'], 7500);
@@ -434,13 +407,6 @@ describe('a raise from a month already paid', () => {
 						}
 					]
 				});
-				yield* t.run_due();
-				assert.ok(
-					(yield* amendments(t)).some(
-						(row) => row.period === '2026-03' && row.payroll_run_id === null
-					),
-					'March waits to be worked out'
-				);
 				yield* run(t, '2026-04');
 				assert.equal((yield* carriedFor(t, '2026-04', '2026-03'))['BASIC/EMPLOYEE'], 7500);
 			}).pipe(Effect.provide(workspace({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
@@ -564,7 +530,7 @@ describe('a raise from a month already paid', () => {
 				const marchOwn = yield* ownLines(t, '2026-03');
 				const marchBack = yield* backPayFor(t, '2026-03', '2026-02');
 				const marchSlip = yield* slip(t, '2026-03');
-				// Edit the raise after March is paid: April must return basic + OT arrears with matching contributions
+				// Edit the raise after March is closed: April must return basic + OT arrears with matching contributions
 				yield* (yield* t.as(t.admin)).act({
 					'contract_terms.update': [
 						{
@@ -648,7 +614,7 @@ describe('a raise from a month already paid', () => {
 	);
 
 	it.live(
-		'chronological simulation: running five months before an amendment and amending in month 5 makes month 6 carry the exact correction matching a never-wrong run',
+		'chronological simulation: the first month corrected after five are closed makes the sixth carry the exact correction, matching a never-wrong run',
 		() => {
 			// Jul–Dec 2026 keeps the law constant across all six months (post-SKBBK) so paid-month and earned-month
 			// totals compare one-to-one without a mid-year statutory launch between the earning and paying months.
@@ -670,7 +636,7 @@ describe('a raise from a month already paid', () => {
 				for (const month of ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as const)
 					yield* pay(t, month);
 				const julBefore = yield* slip(t, '2026-07');
-				// After Nov is paid, HR keys the missed 14 Jul overtime
+				// After Nov is closed, HR keys the missed 14 Jul overtime
 				yield* overtimeKeyed(t, '2026-07-14');
 				yield* pay(t, '2026-12');
 				// July payslip never changed; December carries the exact 2026-07 overtime correction
@@ -685,7 +651,7 @@ describe('a raise from a month already paid', () => {
 	);
 
 	it.live(
-		'amending a non-terms entry on a signing month widens the span to cover earlier periods reached by its back pay',
+		'an entry corrected in a signing month leaves the back pay it paid for earlier months as it was',
 		() => {
 			const base = rostered(
 				['2026-06', '2026-07', '2026-08', '2026-09', '2026-10'],
@@ -723,7 +689,7 @@ describe('a raise from a month already paid', () => {
 				yield* t.run_due();
 				yield* pay(t, '2026-09');
 				assert.ok((yield* backPayFor(t, '2026-09', '2026-07'))['OVERTIME/EMPLOYEE'] !== undefined);
-				// After September is paid, reduce September's bonus: October amends September without touching contract_terms
+				// After September is closed, reduce its bonus: October corrects September without touching contract_terms
 				const { adhoc_catalog_entry } = yield* storedQuery(t, {
 					adhoc_catalog_entry: { where: { catalog_code: { eq: 'BONUS' } }, limit: 1 }
 				});

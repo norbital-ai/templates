@@ -1,6 +1,6 @@
-import { tap } from '../../jurisdiction/service/registrations.js';
+import { applyRegisteredEffects } from '../../jurisdiction/service/registrations.js';
 import { model } from '@norbital-ai/fuselage';
-import { paidUnder } from '../../payroll_run/service/amendments.js';
+import { closedUnder } from '../../payroll_run/service/refusals.js';
 import { cyclesIn, payDateOf } from '../../payroll_run/service/pay_cycle.js';
 import { jsonObject, stableJson } from '../../../../lib/foundation.js';
 
@@ -94,7 +94,7 @@ export default model('pay_group', {
 	},
 	constraints: { entity_name: { unique: ['entity_id', 'name'] } },
 	indexes: { search: { text: ['name'] } },
-	outputs: { default: { fields: 'all' } },
+	outputs: { default: { fields: 'all', entity_id: { fields: ['settings_code'] } } },
 	create: {
 		fields: ['name', 'payment_schedule', 'entity_id'],
 		transform: function* (changes, ctx) {
@@ -109,12 +109,7 @@ export default model('pay_group', {
 			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'create',
-				'pay_group',
-				changes.map(({ after }) => ({ after }))
-			);
+			yield* applyRegisteredEffects(ctx, 'create', 'pay_group', changes);
 		}
 	},
 	// a group stays with its company: its contracts and runs are that company's
@@ -131,13 +126,13 @@ export default model('pay_group', {
 					field: 'payment_schedule',
 					values: { group: group.after.name }
 				});
-			// every schedule is a group: one that has paid keeps its schedule, so its periods can be worked out again
+			// every schedule is a group: one with a closed run keeps its schedule, so its periods can be worked out again
 			const moved = changes.filter(
 				({ before, after }) => paces(after.payment_schedule) !== paces(before.payment_schedule)
 			);
 			if (
 				moved.length > 0 &&
-				(yield* paidUnder(ctx.query, {
+				(yield* closedUnder(ctx.query, {
 					pay_group_id: { in: moved.map(({ before }) => before.id) }
 				}))
 			)
@@ -145,7 +140,7 @@ export default model('pay_group', {
 			return changes.map((change) => change.set);
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(ctx, 'update', 'pay_group', changes);
+			yield* applyRegisteredEffects(ctx, 'update', 'pay_group', changes);
 		}
 	}
 });

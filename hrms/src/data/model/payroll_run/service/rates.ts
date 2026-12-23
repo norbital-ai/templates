@@ -59,6 +59,16 @@ export interface ProjectedDay {
 	readonly work: boolean;
 }
 
+/**
+ * The wages handed over in a month, by checkpoint code, signed: all of them, or (`own`) what was handed over beside this
+ * month's own pay, such as a correction for an earlier month. A scheme assessed in the month paid charges on them; every
+ * other scheme is worked out for the month the pay was earned.
+ */
+export interface PayWages {
+	readonly own: boolean;
+	readonly paid: Readonly<Record<string, number>>;
+}
+
 export interface PayrollInput {
 	readonly run: JsonObject;
 	readonly settings: JsonObject;
@@ -78,7 +88,6 @@ export interface PayrollInput {
 	/** Dated work events applicable to this employment, entity-wide and employment-specific. */
 	readonly work_events?: readonly JsonObject[];
 	readonly work?: { readonly days: readonly JsonObject[] };
-	/** The person's contracts, whichever one pays: days outside all of them were never owed. */
 	/** The person's contract versions: their days, and the terms each was agreed on. */
 	readonly employed?: readonly {
 		readonly from: string;
@@ -87,11 +96,8 @@ export interface PayrollInput {
 	}[];
 	/** The person's pattern over the salary and attendance periods. */
 	readonly projected_days?: readonly ProjectedDay[];
-	/**
-	 * Pay this run carries for earlier periods, by checkpoint code, signed. A scheme assessed in the month paid counts it
-	 * as this month's wages; every other scheme was worked out again for the month it was earned.
-	 */
-	readonly carried?: Readonly<Record<string, number>>;
+	/** What a scheme assessed in the month paid charges on: this month's own pay where left out. */
+	readonly wages?: PayWages | undefined;
 	/**
 	 * Back-pay deltas owed in this signing period for earlier periods under later-signed terms, line by line with each
 	 * item's own catalogue code, source and subtotal.
@@ -227,7 +233,7 @@ export const evaluateNumber = (
 	roots?: readonly string[]
 ): number => {
 	if (typeof source !== 'string' || source.trim() === '') return 0;
-	return number(evaluate(source, 'CALCULATION', context, field, roots), field);
+	return number(evaluate(source, context, field, roots), field);
 };
 export const eligible = (
 	source: unknown,
@@ -236,7 +242,7 @@ export const eligible = (
 	roots?: readonly string[]
 ): boolean => {
 	if (typeof source !== 'string' || source.trim() === '') return true;
-	const result = evaluate(source, 'CALCULATION', context, field, roots);
+	const result = evaluate(source, context, field, roots);
 	if (typeof result !== 'boolean')
 		throw new Refusal({ message: `${field}: must return a boolean.` });
 	return result;
@@ -363,10 +369,7 @@ export const paidShareOf = (row: JsonObject, context: () => object): number => {
 	const constant = Number(source);
 	const share = Number.isFinite(constant)
 		? constant
-		: number(
-				evaluate(source, 'CALCULATION', context(), field, programOf('leave_catalog')?.roots),
-				field
-			);
+		: number(evaluate(source, context(), field, programOf('leave_catalog')?.roots), field);
 	if (share < 0 || share > 1)
 		throw new Refusal({
 			message: `${field}: a leave day pays from 0 to 1 of a normal day, not ${share}. Pay more as a payout or overtime.`
@@ -661,7 +664,6 @@ export const heldBalance = (input: PayrollInput): JsonObject => {
 	return isJsonObject(account) ? account : {};
 };
 
-/** One pure linear pass: inputs in, pay lines, checkpoint values, statutory YTD and ledger out. */
 /**
  * Leave the employer pays in full by its own policy (`pay_methods.paid_leave`) where the law's row leaves it unpaid: no
  * statute requires it, and it only ever pays more than the law.

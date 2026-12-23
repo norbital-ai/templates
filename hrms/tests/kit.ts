@@ -324,7 +324,7 @@ const recoveryRules = (code: 'ZQ' | 'ZR' | 'ZS'): JsonObject => {
 				name: 'Recovery limit',
 				target_collection: 'payroll_run',
 				events: ['update'],
-				condition: "return ctx.entry.state === 'PAID';",
+				condition: "return ctx.entry.state === 'CLOSED';",
 				reads: {
 					payslip: {
 						where: { payroll_run_id: { eq: { var: 'ctx.entry.id' } } },
@@ -349,7 +349,7 @@ const recoveryRules = (code: 'ZQ' | 'ZR' | 'ZS'): JsonObject => {
 							if (cap.final_pay === 'exempt' && exit && exit.slice(0, 7) === slip.period) return '';
 							return get(person, 'employee_number', '') + ' ' + total.toFixed(2) + ' > 50% cap ' + String(limit);
 						}).filter(problem => problem !== '');
-						return problems.length === 0 ? true : 'monthly deduction cap exceeded for ' + problems.join(', ') + '. Delete this unpaid run and reduce the recovery.';`
+						return problems.length === 0 ? true : 'monthly deduction cap exceeded for ' + problems.join(', ') + '. Reduce the recovery, then close the run.';`
 			}
 		}
 	};

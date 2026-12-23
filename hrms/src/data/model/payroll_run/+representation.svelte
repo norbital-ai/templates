@@ -4,6 +4,7 @@
 	import { Effect } from 'effect';
 	import { fork } from '@norbital-ai/ui/effect';
 	import {
+		Alert,
 		Button,
 		confirm_action,
 		Form,
@@ -18,38 +19,55 @@
 	import { exportSalaryListing } from './service/exports/salary_listing_download.js';
 	let { view, ctx }: { view: RecordView<'payroll_run'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	const payment = use_act(ctx);
-	/** Whether the viewer may mark the run paid, directly or through its approval. */
-	const payable = $derived(
+	const closing = use_act(ctx);
+	/** Whether the viewer may close the run, directly or through its approval. */
+	const closable = $derived(
 		view.mode !== 'create' &&
+			record?.state === 'DRAFT' &&
 			[
 				...(view.capabilities?.moves['state'] ?? []),
 				...(view.capabilities?.proposal_moves['state'] ?? [])
-			].includes('PAID')
+			].includes('CLOSED')
 	);
 	const direct = $derived(
-		view.mode !== 'create' && view.capabilities?.moves['state']?.includes('PAID') === true
+		view.mode !== 'create' && view.capabilities?.moves['state']?.includes('CLOSED') === true
 	);
-	const markLabel = $derived(ctx.t(direct ? 'app.payroll.mark_paid' : 'app.payroll.request_paid'));
-	const markPaid = () => {
-		if (record === null || !payable || payment.pending) return;
+	const closeLabel = $derived(ctx.t(direct ? 'app.payroll.close' : 'app.payroll.request_close'));
+	const close = () => {
+		if (record === null || !closable || closing.pending) return;
 		const target = { id: record.id, revision: record.revision };
 		fork(
 			confirm_action({
-				title: ctx.t(direct ? 'app.payroll.confirm_paid' : 'app.payroll.confirm_request', {
+				title: ctx.t(direct ? 'app.payroll.confirm_close' : 'app.payroll.confirm_request', {
 					number: record.run_number,
 					period: record.period
 				}),
-				body: ctx.t('app.payroll.paid_effect'),
-				confirm_label: markLabel
+				body: ctx.t('app.payroll.close_effect'),
+				confirm_label: closeLabel
 			}).pipe(
 				Effect.map((agreed) => {
-					if (!agreed || !payable || record?.id !== target.id) return;
-					payment.run(ctx.act({ 'payroll_run.update': [{ target, set: { state: 'PAID' } }] }));
+					if (!agreed || !closable || record?.id !== target.id) return;
+					closing.run(ctx.act({ 'payroll_run.update': [{ target, set: { state: 'CLOSED' } }] }));
 				})
 			)
 		);
 	};
+	// why it cannot be worked out, while it cannot
+	const stuck = $derived(
+		record?.state === 'PREPARING'
+			? ctx.query({
+					obligation: {
+						where: {
+							occurrence_key: { like: `payroll_run:${record.id}:%` },
+							state: { eq: 'OPEN' }
+						},
+						fields: ['title'],
+						limit: 1
+					}
+				})
+			: null
+	);
+	const problem = $derived(stuck?.current?.obligation.rows[0]?.title);
 	// the run's company pays in its law's currency
 	const company = $derived(
 		record === null
@@ -73,8 +91,8 @@
 	const MONEY = $derived(moneyKind(paidIn?.current?.jurisdiction.rows[0]?.currency));
 </script>
 
-{#snippet actions()}{#if payable}<Button disabled={payment.pending} onclick={markPaid}>
-			{markLabel}
+{#snippet actions()}{#if closable}<Button disabled={closing.pending} onclick={close}>
+			{closeLabel}
 		</Button>{/if}{/snippet}
 <RecordShell
 	{ctx}
@@ -87,6 +105,11 @@
 		<Form {ctx} of="payroll_run" mode="create" values={view.mode === 'create' ? view.values : {}} />
 	{:else}
 		<Stack size="fill" gap="lg">
+			{#if record.state === 'PREPARING'}
+				<Alert.Root variant={problem === undefined ? 'info' : 'warning'} size="sm" role="status">
+					<Alert.Description>{problem ?? ctx.t('app.payroll.preparing')}</Alert.Description>
+				</Alert.Root>
+			{/if}
 			<Form {ctx} of="payroll_run" mode="update" id={record.id} {record} size="content" />
 			<Table
 				{ctx}

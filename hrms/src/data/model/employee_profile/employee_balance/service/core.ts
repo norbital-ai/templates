@@ -159,6 +159,12 @@ export const leftIn = (measures: Readonly<Record<string, number>> | undefined): 
 	(measures?.limit ?? 0) -
 	(measures?.used ?? 0);
 
+/** What people see of a window. A claim row pays up to its limit: what was claimed beyond it is neither used nor owed. */
+export const seenIn = (account: string, measures: Readonly<Record<string, number>> = {}) => {
+	const [used, left] = [measures.used ?? 0, leftIn(measures)];
+	return account === 'claim' && left < 0 ? { used: used + left, left: 0 } : { used, left };
+};
+
 export type Event = {
 	readonly kind: string;
 	readonly on: string;
@@ -363,7 +369,9 @@ export const latestWindow = (
 		)
 		.toSorted((left, right) => left.slice(-10).localeCompare(right.slice(-10)))
 		.at(-1);
-	return newest === undefined ? undefined : { period: newest, left: leftIn(periods[newest]) };
+	return newest === undefined
+		? undefined
+		: { period: newest, left: seenIn(account, periods[newest]).left };
 };
 
 const MONTHS_HELD = 12;

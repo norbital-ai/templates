@@ -2,72 +2,66 @@ import { Effect } from 'effect';
 import type { Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { inForce } from '../../../../../lib/dated.js';
-import type { Reader } from '../../../../../lib/reads.js';
+import { everyRow, type AnyReader } from '../../../../../lib/reads.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
 import { termsChange } from '../../../employee_profile/service/person.js';
 import { sheetsOf, workbookOf } from './salary_listing_export.js';
-import { collectPages, downloadWorkbook } from './xlsx_sheet.js';
+import { downloadWorkbook } from './xlsx_sheet.js';
 
 /**
- * Every selected run's listing, read for the whole selection in two dependency waves, following every page: the runs with their payslips, each with its
+ * Every selected run's listing, read for the whole selection in two waves: the runs with their payslips, each with its
  * stint as it stood at the period's end, then those people's stints, which say who has left.
  */
 export const listingRead = Effect.fn('payroll.listingRead')(function* (
-	read: Reader | PageContext['query'],
+	read: AnyReader,
 	ids: readonly Id<'payroll_run'>[]
 ) {
-	const runQuery = {
-		where: { id: { in: [...ids] } },
-		fields: ['period', 'kind', 'entity_id', 'salary_coverage'],
-		limit: 1000,
-		entity_id: { fields: ['name', 'settings_code'] }
-	} as const;
-	const lawQuery = { fields: ['code', 'currency'], limit: 1000 } as const;
-	const slipQuery = {
-		where: { payroll_run_id: { in: [...ids] } },
-		fields: [
-			'payroll_run_id',
-			'employee_id',
-			'employment_id',
-			'gross_earnings',
-			'net_pay',
-			'tax_withheld',
-			'employee_statutory',
-			'employer_cost',
-			'breakdown'
-		],
-		limit: 100,
-		employment_id: {
-			fields: ['employee_number', 'employee_id', 'service_started_on'],
-			employee_id: { fields: ['name', 'identity_number'] },
-			terms: { fields: ['effective_from', 'clears', 'job_title', 'department'] }
-		}
-	} as const;
-	const first = yield* read({ payroll_run: runQuery, payslip: slipQuery, jurisdiction: lawQuery });
-	const runs = yield* collectPages(first.payroll_run, (after) =>
-		read({ payroll_run: { ...runQuery, after } }).pipe(Effect.map((p) => p.payroll_run))
-	);
-	const slips = yield* collectPages(first.payslip, (after) =>
-		read({ payslip: { ...slipQuery, after } }).pipe(Effect.map((p) => p.payslip))
-	);
-	const laws = yield* collectPages(first.jurisdiction, (after) =>
-		read({ jurisdiction: { ...lawQuery, after } }).pipe(Effect.map((p) => p.jurisdiction))
-	);
+	const {
+		payroll_run: runs,
+		payslip: slips,
+		jurisdiction: laws
+	} = yield* everyRow(read, {
+		payroll_run: {
+			where: { id: { in: [...ids] } },
+			fields: ['period', 'kind', 'entity_id', 'salary_coverage'],
+			limit: 1000,
+			entity_id: { fields: ['name', 'settings_code'] }
+		},
+		payslip: {
+			where: { payroll_run_id: { in: [...ids] } },
+			fields: [
+				'payroll_run_id',
+				'employee_id',
+				'employment_id',
+				'gross_earnings',
+				'net_pay',
+				'tax_withheld',
+				'employee_statutory',
+				'employer_cost',
+				'breakdown'
+			],
+			limit: 100,
+			employment_id: {
+				fields: ['employee_number', 'employee_id', 'service_started_on'],
+				employee_id: { fields: ['name', 'identity_number'] },
+				terms: { fields: ['effective_from', 'clears', 'job_title', 'department'] }
+			}
+		},
+		jurisdiction: { fields: ['code', 'currency'], limit: 1000 }
+	});
 	if (runs.length !== new Set(ids).size)
 		return yield* Effect.fail(
 			new Error(
 				'Some selected payroll runs could not be read; the salary listing was not exported.'
 			)
 		);
-	const stintQuery = {
-		where: { employee_id: { in: [...new Set(slips.map((slip) => slip.employee_id))] } },
-		fields: ['employee_id', 'effective_range'],
-		limit: 1000
-	} as const;
-	const stintPage = (yield* read({ employment: stintQuery })).employment;
-	const stints = yield* collectPages(stintPage, (after) =>
-		read({ employment: { ...stintQuery, after } }).pipe(Effect.map((p) => p.employment))
-	);
+	const { employment: stints } = yield* everyRow(read, {
+		employment: {
+			where: { employee_id: { in: [...new Set(slips.map((slip) => slip.employee_id))] } },
+			fields: ['employee_id', 'effective_range'],
+			limit: 1000
+		}
+	});
 	const closes = new Map(runs.map((run) => [run.id, run.salary_coverage.to ?? '']));
 	// a run is paid in the currency of its company's jurisdiction
 	const currency = new Map(laws.map((row) => [row.code, row.currency]));

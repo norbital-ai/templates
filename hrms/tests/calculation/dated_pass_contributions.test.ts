@@ -1,11 +1,13 @@
-// Date-driven eligibility, paid-period corrections and an independent replay over a fictional scheme.
+// A scheme owed only while a dated pass stands: what a pass keyed late corrects in closed months, against the same facts
+// known from the start. The scheme is fictional.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
+import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { carriedFor, monthTotals, ownLines, pay, slip } from '../amendment_kit.ts';
+import { carriedFor, cents, ownLines, pay, signed, slip } from '../pay_kit.ts';
 import { verify } from '../integrity_oracle.ts';
 import {
 	lawWith,
@@ -117,29 +119,21 @@ const passSeed = (options: {
 	};
 };
 
-/** Extract settled per-month statutory PASS_FUND ledger balances (both employee and employer). */
-const settledByMonth = (t: Kit) =>
-	monthTotals(t).pipe(
-		Effect.map((totals) =>
-			Object.fromEntries(
-				Object.entries(totals)
-					.filter(([k]) => k.startsWith('statutory/PASS_FUND.'))
-					.filter(([, v]) => Math.abs(v) > 0.001)
-					.toSorted(([a], [b]) => a.localeCompare(b))
-			)
-		)
+/** What was charged to PASS_FUND for each month, on its own payslip or carried by a later one, by party. */
+const fundByMonth = (t: Kit) =>
+	storedQuery(t, { payslip: { limit: 12 } }).pipe(
+		Effect.map(({ payslip }) => {
+			const totals = new Map<string, number>();
+			for (const row of payslip.rows)
+				for (const line of Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).lines) {
+					if (line.code !== 'PASS_FUND' && line.code !== 'PASS_FUND_EMPLOYER') continue;
+					const key = `${line.period ?? row.period}/${line.party}`;
+					const charge = line.party === 'EMPLOYER' ? signed(line) : -signed(line);
+					totals.set(key, cents((totals.get(key) ?? 0) + charge));
+				}
+			return Object.fromEntries([...totals].filter(([, value]) => value !== 0));
+		})
 	);
-
-const fundFor = (
-	totals: Readonly<Record<string, number>>,
-	month: string,
-	party: 'employee' | 'employer'
-): number => {
-	const found = Object.entries(totals).find(
-		([k]) => k.startsWith(`statutory/PASS_FUND.${party}/`) && k.includes(`.M.${month}`)
-	);
-	return found?.[1] ?? 0;
-};
 
 const readParams = (t: Kit) =>
 	storedQuery(t, {
@@ -149,9 +143,9 @@ const readParams = (t: Kit) =>
 		}
 	}).pipe(Effect.map(({ statutory_parameters }) => statutory_parameters.rows));
 
-describe('Dated work-pass eligibility and amendments', () => {
+describe('a scheme owed while a dated pass stands', () => {
 	it.live(
-		'exempts foreign joiner with pending work pass in July (FUND/TAX active) and starts 7% contribution in August when dated pass takes effect',
+		'charges nothing in July to a joiner whose pass is pending, and 7% from August, when the pass takes effect',
 		() => {
 			const seed = passSeed({
 				hireDate: '2026-07-07',
@@ -190,7 +184,7 @@ describe('Dated work-pass eligibility and amendments', () => {
 	);
 
 	it.live(
-		'backdating work pass from August to July after July is PAID automatically carries exact July 7% contribution catch-up',
+		'a pass moved back from August to July after July is closed charges July’s 7% on August’s payslip',
 		() => {
 			const seed = passSeed({
 				hireDate: '2026-07-07',
@@ -236,11 +230,12 @@ describe('Dated work-pass eligibility and amendments', () => {
 				// July basic = 25/31 * 1700 = 1370.97 -> ceil(1370.97 * 0.07) = 96 EE / 96 ER
 				const carried = yield* carriedFor(t, '2026-08', '2026-07');
 				assert.equal(carried['PASS_FUND/EMPLOYEE'], -96);
-				const totals = yield* settledByMonth(t);
-				assert.equal(fundFor(totals, '2026-07', 'employee'), 96);
-				assert.equal(fundFor(totals, '2026-07', 'employer'), 96);
-				assert.equal(fundFor(totals, '2026-08', 'employee'), 119);
-				assert.equal(fundFor(totals, '2026-08', 'employer'), 119);
+				assert.deepEqual(yield* fundByMonth(t), {
+					'2026-07/EMPLOYEE': 96,
+					'2026-07/EMPLOYER': 96,
+					'2026-08/EMPLOYEE': 119,
+					'2026-08/EMPLOYER': 119
+				});
 
 				yield* assertCleanOracle(t, '2026-08-31');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-08-25T02:00:00.000Z' })));
@@ -248,7 +243,7 @@ describe('Dated work-pass eligibility and amendments', () => {
 	);
 
 	it.live(
-		'deferring work pass from July to August after July is PAID automatically refunds July 7% contribution on August payslip',
+		'a pass moved on from July to August after July is closed gives July’s 7% back on August’s payslip',
 		() => {
 			const seed = passSeed({
 				hireDate: '2026-07-07',
@@ -282,23 +277,21 @@ describe('Dated work-pass eligibility and amendments', () => {
 				yield* pay(t, '2026-08');
 				const carried = yield* carriedFor(t, '2026-08', '2026-07');
 				assert.equal(carried['PASS_FUND/EMPLOYEE'], 96);
-				const totals = yield* settledByMonth(t);
-				assert.equal(fundFor(totals, '2026-07', 'employee'), 0);
-				assert.equal(fundFor(totals, '2026-07', 'employer'), 0);
-				assert.equal(fundFor(totals, '2026-08', 'employee'), 119);
-				assert.equal(fundFor(totals, '2026-08', 'employer'), 119);
+				assert.deepEqual(yield* fundByMonth(t), {
+					'2026-08/EMPLOYEE': 119,
+					'2026-08/EMPLOYER': 119
+				});
 
 				yield* assertCleanOracle(t, '2026-08-31');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-08-25T02:00:00.000Z' })));
 		}
 	);
 
-	// Seeded PRNG stateful conservation fuzzer: randomly flips work-pass presence, start month,
-	// and expiry dates across paid periods and verifies per-month settled EE & ER PASS_FUND
-	// ledger totals match a clean fresh oracle to the exact sen (0.00 drift) with 0 integrity errors.
+	// random changes to the pass, its first month and its expiry between closed months: every month ends charged what it is
+	// charged where the same facts were known from the start
 	for (const seed of [408, 409, 2026]) {
 		it.live(
-			`PRNG fuzz seed ${String(seed)}: random dated work-pass mutations conserve exact per-month PASS_FUND vs fresh oracle`,
+			`random changes to a dated pass (seed ${String(seed)}) leave every month charged as if known from the start`,
 			() => {
 				const rng = mulberry32(seed);
 				const salary = 1700 + Math.floor(rng() * 6) * 200;
@@ -459,7 +452,7 @@ describe('Dated work-pass eligibility and amendments', () => {
 						const settled = (yield* readParams(t)).toSorted((a, b) =>
 							a.effective_from.localeCompare(b.effective_from)
 						);
-						const actual = yield* settledByMonth(t);
+						const actual = yield* fundByMonth(t);
 						yield* assertCleanOracle(t, '2026-11-30');
 						return { actual, settled };
 					}).pipe(
@@ -492,7 +485,7 @@ describe('Dated work-pass eligibility and amendments', () => {
 					const expected = yield* Effect.gen(function* () {
 						const oracle = yield* TestWorkspace;
 						for (const period of months) yield* pay(oracle, period);
-						return yield* settledByMonth(oracle);
+						return yield* fundByMonth(oracle);
 					}).pipe(Effect.provide(workspace({ seed: oracleSeed, now: '2026-11-25T02:00:00.000Z' })));
 
 					assert.deepEqual(

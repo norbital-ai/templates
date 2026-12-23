@@ -1,33 +1,14 @@
 import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { guardSeal } from '../../service/entries.js';
-import { tap, validateRegistered } from '../../../jurisdiction/service/registrations.js';
+import {
+	applyRegisteredEffects,
+	validateRegistered
+} from '../../../jurisdiction/service/registrations.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
 import { repaymentProblem } from '../service/loan_schedule.js';
 import { capBreach } from '../../service/deduction_cap.js';
 import type { Id, WriteCtx } from '@norbital-ai/fuselage';
-import { amendmentsFor, refusing } from '../../../payroll_run/service/amendments.js';
-
-/** An instalment is deducted by the run whose attendance holds its date: a paid period holding it is worked out again. */
-const touched = (
-	rows: readonly {
-		readonly employment_id: string;
-		readonly paid_on?: string | null | undefined;
-		readonly payroll_run_id?: string | null | undefined;
-	}[]
-) =>
-	rows.flatMap(({ employment_id, paid_on, payroll_run_id }) =>
-		paid_on == null
-			? []
-			: [
-					{
-						employment: employment_id,
-						from: paid_on,
-						run: payroll_run_id ?? null,
-						attendance: true
-					}
-				]
-	);
+import { refusing } from '../../../payroll_run/service/refusals.js';
 
 type Repayment = {
 	readonly loan_id: Id<'loan_catalog_entry'>;
@@ -115,9 +96,9 @@ export default model('loan_catalog_entry_repayment', {
 			kind: 'ref',
 			to: 'loan_catalog_entry',
 			inverse: 'repayments',
-			// a loan deleted takes its instalments: its own delete carries their amendment rows
 			on_delete: 'cascade'
 		},
+		// the closed run that took it, for people to see: no calculation reads it
 		payroll_run_id: {
 			kind: 'ref',
 			to: 'payroll_run',
@@ -142,7 +123,7 @@ export default model('loan_catalog_entry_repayment', {
 		transform: function* (changes, ctx) {
 			const rows = changes.map((c) => c.after);
 			// every check reads beside the others; a registered rule refuses first, then the loan and the cap
-			const [, checked, carried] = yield* Effect.all(
+			const [, checked] = yield* Effect.all(
 				[
 					validateRegistered(
 						ctx.query,
@@ -154,38 +135,24 @@ export default model('loan_catalog_entry_repayment', {
 						Effect.gen(function* () {
 							yield* assertWithinCap(ctx, rows, yield* assertOfLoan(ctx, rows));
 						})
-					),
-					Effect.exit(amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx)))
+					)
 				],
 				{ concurrency: 'unbounded' }
 			);
 			yield* checked;
-			return { sets: changes.map((c) => c.set), on_approved: yield* carried };
+			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'create',
-				'loan_catalog_entry_repayment',
-				changes.map(({ after }) => ({ after }))
-			);
+			yield* applyRegisteredEffects(ctx, 'create', 'loan_catalog_entry_repayment', changes);
 		}
 	},
 	update: {
-		fields: [
-			'payroll_run_id',
-			'amount',
-			'paid_on',
-			'payment_reference',
-			'entity_id',
-			'employment_id'
-		],
+		fields: ['amount', 'paid_on', 'payment_reference', 'entity_id', 'employment_id'],
 		transform: function* (changes, ctx) {
-			if (yield* guardSeal(ctx, changes)) return changes.map((change) => change.set);
 			const proposed = changes.map((change) => jsonObject(change.after));
 			const after = changes.map((change) => change.after);
 			// every check reads beside the others; a registered rule refuses first, then the loan and the cap
-			const [, checked, carried] = yield* Effect.all(
+			const [, checked] = yield* Effect.all(
 				[
 					validateRegistered(ctx.query, 'loan_catalog_entry_repayment', 'update', proposed).pipe(
 						refusing(ctx)
@@ -194,47 +161,25 @@ export default model('loan_catalog_entry_repayment', {
 						Effect.gen(function* () {
 							yield* assertWithinCap(ctx, after, yield* assertOfLoan(ctx, after));
 						})
-					),
-					Effect.exit(
-						amendmentsFor(ctx.query, [
-							...touched(changes.map((c) => c.before)),
-							...touched(changes.map((c) => c.after))
-						]).pipe(refusing(ctx))
 					)
 				],
 				{ concurrency: 'unbounded' }
 			);
 			yield* checked;
-			return {
-				// a date that moves leaves the run that priced it: the period it joins prices it, and seals it
-				sets: changes.map((c) =>
-					c.before.payroll_run_id != null && c.changed('paid_on')
-						? { ...c.set, payroll_run_id: null }
-						: c.set
-				),
-				on_approved: yield* carried
-			};
+			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
-			yield* tap(ctx, 'update', 'loan_catalog_entry_repayment', changes);
+			yield* applyRegisteredEffects(ctx, 'update', 'loan_catalog_entry_repayment', changes);
 		}
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			const rows = changes.map((change) => change.before);
-			const [, carried] = yield* Effect.all(
-				[
-					validateRegistered(
-						ctx.query,
-						'loan_catalog_entry_repayment',
-						'delete',
-						rows.map((row) => jsonObject(row))
-					).pipe(refusing(ctx)),
-					Effect.exit(amendmentsFor(ctx.query, touched(rows)).pipe(refusing(ctx)))
-				],
-				{ concurrency: 'unbounded' }
-			);
-			return { on_approved: yield* carried };
+			yield* validateRegistered(
+				ctx.query,
+				'loan_catalog_entry_repayment',
+				'delete',
+				changes.map((change) => jsonObject(change.before))
+			).pipe(refusing(ctx));
 		}
 	}
 });

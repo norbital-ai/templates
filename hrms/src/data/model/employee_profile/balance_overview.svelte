@@ -1,13 +1,15 @@
 <script lang="ts">
 	/**
 	 * What a person has left today: one line per leave and claim row in the window in force, read from the balance.
-	 * Statutory and pay totals are amounts paid, not left: they sit in their own section. Earlier windows wait behind
+	 * What their closed payslips paid this tax year is not left: it sits in its own section. Earlier windows wait behind
 	 * History. Read-only: HR adjusts a balance from the ledger.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table, Tabs, enum_text } from '@norbital-ai/ui';
 	import { Result } from 'effect';
-	import { accountsOf, eventsOf, leftIn } from './employee_balance/service/core.js';
+	import { accountsOf, eventsOf, periodKey, seenIn } from './employee_balance/service/core.js';
+	import { linesOf } from '../payroll_run/service/payslip_breakdown.js';
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import { personOf } from './employee_balance/service/entry_postings.js';
 	import { withheld, type Withheld } from './employee_balance/service/service.js';
 	import { employmentOn, startsOf } from './service/person.js';
@@ -17,7 +19,7 @@
 		jsonObject,
 		type JsonObject
 	} from '../../../lib/foundation.js';
-	import { objectValue } from '../../../lib/reads.js';
+	import { idOf, objectValue } from '../../../lib/reads.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import type { PersonRead } from '../../../lib/ui/person/person_read.svelte.js';
 
@@ -31,7 +33,6 @@
 	const today = String(ctx.clock('day').today);
 
 	const COUNTED = ['leave', 'claim'] as const;
-	const PAID = ['statutory', 'pay'] as const;
 	const WINDOWS = ['Y', 'M', 'S', 'B', 'L', 'E'] as const;
 	/** `<scope>.<window letter>.<start>` in words: "Year from 2026-01-01". */
 	const windowName = (period: string) => {
@@ -79,8 +80,7 @@
 			for (const row of law.rows.claim_catalog)
 				described(`claim/${String(row.code)}`, row.description);
 			for (const row of law.rows.statutory_contribution_catalog)
-				described(`statutory/${String(row.code).split('.')[0]}`, row.description);
-			for (const row of law.rows.subtotal) described(`pay/${String(row.code)}`, row.name);
+				described(`statutory/${String(row.code)}`, row.description);
 		}
 		return { about, hours, currency };
 	});
@@ -114,8 +114,7 @@
 				window: windowName(line.period),
 				entitled: measures.entitled ?? measures.limit ?? 0,
 				carried: line.family === 'leave' ? (measures.carried ?? 0) : null,
-				used: measures.used ?? 0,
-				left: leftIn(measures),
+				...seenIn(line.family, measures),
 				unit: unitOf(line.family, line.code, line.period)
 			}))
 			.toSorted(
@@ -125,23 +124,68 @@
 					other.period.slice(-10).localeCompare(one.period.slice(-10))
 			)
 	);
-	const paid = $derived(
-		windows(PAID)
-			.filter((line) => line.current)
-			.map(({ measures, ...line }) => ({
-				...line,
-				item:
-					line.family === 'pay' ? (known.about.get(`pay/${line.code}`) ?? line.code) : line.code,
-				about: known.about.get(`statutory/${line.code.split('.')[0]}`) ?? '',
-				window: windowName(line.period),
-				paid: measures.paid ?? measures.total ?? 0
-			}))
-			.toSorted(
-				(one, other) =>
-					// statutory before pay totals
-					other.family.localeCompare(one.family) || one.item.localeCompare(other.item)
-			)
+	/** The tax year today falls in, under the law of the company they work for now. */
+	const year = $derived.by(() => {
+		const law = laws.on(scope, today);
+		return law === undefined
+			? undefined
+			: periodKey(
+					String(scope),
+					{ kind: 'YEAR', start_month: Number(law.settings.tax_year_start_month ?? 1) },
+					today,
+					today
+				);
+	});
+	const slips = $derived(
+		year === undefined
+			? null
+			: ctx.query({
+					payslip: {
+						where: {
+							employee_id: { eq: idOf('employee_profile', profile.id) },
+							entity_id: { is: { settings_code: { eq: scope } } },
+							payroll_run_id: {
+								is: {
+									state: { eq: 'CLOSED' },
+									pay_date: { gte: PlainDate.unsafe(year.slice(-10)) }
+								}
+							}
+						},
+						fields: ['gross_earnings', 'net_pay', 'breakdown'],
+						limit: 1000
+					}
+				})
 	);
+	const paid = $derived.by(() => {
+		const rows = slips?.current?.payslip.rows ?? [];
+		if (year === undefined || rows.length === 0) return [];
+		const schemes = new Map<string, number>();
+		for (const line of rows.flatMap(({ breakdown }) => linesOf(breakdown))) {
+			if (line.source !== 'statutory_contribution_catalog') continue;
+			// a refund comes off what was paid
+			const paid = (line.direction === 'DEDUCT') === (line.party === 'EMPLOYEE') ? 1 : -1;
+			const code = String(line.code);
+			schemes.set(code, (schemes.get(code) ?? 0) + paid * Number(line.amount));
+		}
+		const total = (of: 'gross_earnings' | 'net_pay') =>
+			rows.reduce((sum, row) => sum + Number(row[of] ?? 0), 0);
+		const line = (item: string, paid: number, about = '') => ({
+			id: item,
+			item,
+			about,
+			window: windowName(year),
+			paid
+		});
+		return [
+			line(t('app.payroll.gross_pay'), total('gross_earnings')),
+			...[...schemes]
+				.toSorted(([one], [other]) => one.localeCompare(other))
+				.map(([code, amount]) =>
+					line(code, amount, known.about.get(`statutory/${code.replace(/_EMPLOYER$/, '')}`))
+				),
+			line(t('app.payroll.net_pay'), total('net_pay'))
+		];
+	});
 	const reasonOf = (why: Withheld): string => {
 		switch (why._tag) {
 			case 'Fact':
@@ -250,16 +294,12 @@
 		{row.reason}
 	</span>{/snippet}
 
-{#snippet currentBalances()}
+{#snippet windowsTable(lines: typeof counted, key: string, title: string, description?: string)}
 	<Table
 		{ctx}
-		of={counted.filter((line) => line.current)}
-		key="person-balance-left"
-		toolbar={{
-			new: false,
-			title: t('balance.overview'),
-			description: t('balance.overview_help')
-		}}
+		of={lines}
+		{key}
+		toolbar={{ new: false, title, ...(description === undefined ? {} : { description }) }}
 		columns={[
 			{ field: 'item', label: t('balance.item'), cell: itemCell },
 			{ field: 'window', label: t('balance.window') },
@@ -271,22 +311,20 @@
 		]}
 	/>
 {/snippet}
+{#snippet currentBalances()}
+	{@render windowsTable(
+		counted.filter((line) => line.current),
+		'person-balance-left',
+		t('balance.overview'),
+		t('balance.overview_help')
+	)}
+{/snippet}
 {#snippet historyBalances()}
-	<Table
-		{ctx}
-		of={counted.filter((line) => !line.current)}
-		key="person-balance-history"
-		toolbar={{ new: false, title: t('balance.history') }}
-		columns={[
-			{ field: 'item', label: t('balance.item'), cell: itemCell },
-			{ field: 'window', label: t('balance.window') },
-			{ field: 'entitled', label: t('balance.entitled'), kind: number, align: 'end' },
-			{ field: 'carried', label: t('balance.carried'), kind: number, align: 'end' },
-			{ field: 'used', label: t('balance.used'), kind: number, align: 'end' },
-			{ field: 'left', label: t('balance.left'), kind: number, align: 'end' },
-			{ field: 'unit', label: t('balance.unit') }
-		]}
-	/>
+	{@render windowsTable(
+		counted.filter((line) => !line.current),
+		'person-balance-history',
+		t('balance.history')
+	)}
 {/snippet}
 {#snippet paidBalances()}
 	<Table

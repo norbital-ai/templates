@@ -2,7 +2,7 @@ import { inForce, type Change } from '../../../../lib/dated.js';
 import { Deferred, Effect, Exit } from 'effect';
 import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import { isJsonObject, type JsonObject, type Refusal } from '../../../../lib/foundation.js';
-import { idOf, queryRows, type Reader } from '../../../../lib/reads.js';
+import { idOf, queryRows, refId, type Reader } from '../../../../lib/reads.js';
 
 /** The families of a law whose members are rows, each keyed by its code. Every other family is a value per key. */
 export const LAW_ROWS = [
@@ -195,9 +195,6 @@ export const lawsAt = (read: Reader, codes: Iterable<unknown>) =>
 	lawsWith(read, codes, (law, fresh): Effect.Effect<LawRows, LawFailure> =>
 		fresh.length === 0 ? Effect.succeed(NO_LAW) : queryRows(read, law)
 	).pipe(Effect.map(({ laws }) => laws));
-
-const refId = (value: unknown): string | undefined =>
-	typeof value === 'string' ? value : isJsonObject(value) ? String(value.id) : undefined;
 
 /**
  * The law each asker answers to: its company's jurisdiction as it stands on its day. Two reads, the companies' codes and

@@ -11,34 +11,12 @@
  *    if `REST`/`OFF`/`ABS`, block as not scheduled.
  * 4. Otherwise (no roster entry and no shift pattern work day) -> block as not scheduled.
  */
-import { DateTime, Duration } from 'effect';
 import { addDays } from '../../lib/foundation.js';
-import { dateWeekday } from '../../data/model/roster_entry/service/time_evidence.js';
+import { patternShiftId, type PatternRow, type ShiftRow } from '../../lib/ui/roster/month_board.js';
 
-export type ShiftVariant = Readonly<{
-	day_type: 'WORK' | 'REST' | 'OFF' | 'ABS';
-	start_time?: string | null | undefined;
-	end_time?: string | null | undefined;
-	ends_next_day?: boolean | null | undefined;
-}>;
+export type KioskShiftDefinition = ShiftRow & { readonly name?: string | null };
 
-export type KioskShiftDefinition = Readonly<{
-	id: string;
-	code: string;
-	name?: string | null | undefined;
-	variant: ShiftVariant;
-}>;
-
-export type KioskShiftPattern = Readonly<{
-	id: string;
-	code: string;
-	name?: string | null | undefined;
-	effective_range?: Readonly<{ from: string; to?: string | null | undefined }> | null | undefined;
-	pattern: Readonly<{
-		days?: Readonly<Record<string, string | null | undefined>> | null | undefined;
-		cycle?: ReadonlyArray<Readonly<{ shift_definition_id: string }>> | null | undefined;
-	}>;
-}>;
+export type KioskShiftPattern = PatternRow & { readonly code: string };
 
 export type KioskContractTerm = Readonly<{
 	effective_from: string;
@@ -97,16 +75,6 @@ export type ScheduleResolution =
 			detail?: string | undefined;
 	  }>;
 
-const WEEKDAYS = [
-	'SUNDAY',
-	'MONDAY',
-	'TUESDAY',
-	'WEDNESDAY',
-	'THURSDAY',
-	'FRIDAY',
-	'SATURDAY'
-] as const;
-
 /** Maximum elapsed hours to treat an open interval from yesterday as an ongoing overnight shift. */
 const OVERNIGHT_OPEN_MAX_MS = 18 * 60 * 60 * 1000;
 
@@ -132,34 +100,6 @@ export const effectiveShiftPatternId = (
 		}
 	}
 	return patternId;
-};
-
-/** Evaluate a weekly or rotating `shift_pattern` on `workDate` to get its `shift_definition_id`. */
-export const patternShiftIdOnDate = (
-	pattern: KioskShiftPattern,
-	workDate: string
-): string | null => {
-	const range = pattern.effective_range;
-	if (range != null) {
-		if (workDate < range.from) return null;
-		if (range.to != null && workDate > range.to) return null;
-	}
-	if (pattern.pattern.days != null) {
-		const weekday = WEEKDAYS[dateWeekday(workDate)] ?? 'SUNDAY';
-		const id = pattern.pattern.days[weekday];
-		return typeof id === 'string' && id !== '' ? id : null;
-	}
-	const cycle = pattern.pattern.cycle;
-	if (cycle != null && cycle.length > 0 && range?.from) {
-		const span = Math.trunc(
-			Duration.toDays(
-				DateTime.distance(DateTime.makeUnsafe(range.from), DateTime.makeUnsafe(workDate))
-			)
-		);
-		const slot = cycle[((span % cycle.length) + cycle.length) % cycle.length];
-		return slot?.shift_definition_id ?? null;
-	}
-	return null;
 };
 
 const hasFullDayLeave = (leaves: readonly KioskLeaveEntryRow[], workDate: string): boolean => {
@@ -260,7 +200,7 @@ export const resolveKioskSchedule = (input: {
 	if (patternId !== null) {
 		const pattern = input.patternsById.get(patternId);
 		if (pattern !== undefined) {
-			const shiftId = patternShiftIdOnDate(pattern, input.workDate);
+			const shiftId = patternShiftId(pattern, input.workDate);
 			const shift = shiftId !== null ? input.shiftsById.get(shiftId) : undefined;
 			if (shift !== undefined) {
 				if (shift.variant.day_type !== 'WORK') {
@@ -285,7 +225,7 @@ export const resolveKioskSchedule = (input: {
 						const patternId = effectiveShiftPatternId(input.contractTerms, date);
 						const planned = patternId === null ? undefined : input.patternsById.get(patternId);
 						const shiftId =
-							rostered ?? (planned === undefined ? null : patternShiftIdOnDate(planned, date));
+							rostered ?? (planned === undefined ? null : patternShiftId(planned, date));
 						return shiftId !== null && input.shiftsById.get(shiftId)?.variant.day_type === 'WORK';
 					}
 				);

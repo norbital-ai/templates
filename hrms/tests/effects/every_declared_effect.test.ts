@@ -2,7 +2,7 @@
 // its own expression, including both regular and off-cycle runs. Task deduplication is tested in run_effects.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { PlainDate, type CreateInput } from '@norbital-ai/fuselage';
+import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -16,15 +16,8 @@ import {
 	uuid,
 	workspace
 } from '../kit.ts';
-import {
-	EXAMPLES,
-	EMPLOYMENT,
-	NOW,
-	ON,
-	attempt,
-	failures,
-	seedOf
-} from './every_declared_effect_kit.ts';
+import { closed, pay, settled } from '../pay_kit.ts';
+import { EXAMPLES, EMPLOYMENT, NOW, ON, attempt, seedOf } from './every_declared_effect_kit.ts';
 
 const HIRE = idOf('employee_profile', uuid(300));
 
@@ -201,24 +194,7 @@ describe('a month’s runs run every effect they declare', () => {
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				const failed: string[] = [];
-				const settle = t.run_due().pipe(Effect.map((due) => failed.push(...failures(due))));
-				const run = (
-					kind: 'ON_CYCLE' | 'OFF_CYCLE',
-					links: Pick<CreateInput<'payroll_run'>, 'adhoc'>
-				) =>
-					Effect.gen(function* () {
-						yield* admin.act({
-							'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11', kind, ...links }]
-						});
-						yield* settle;
-						const rows = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
-						const open = rows.find((row) => row.kind === kind);
-						assert.ok(open !== undefined);
-						yield* admin.act({ 'payroll_run.update': [{ target: open, set: { state: 'PAID' } }] });
-						yield* settle;
-					});
-				yield* run('ON_CYCLE', {});
+				yield* pay(t, '2026-11');
 				yield* admin.act({
 					'adhoc_catalog_entry.create': [
 						{
@@ -231,12 +207,23 @@ describe('a month’s runs run every effect they declare', () => {
 						}
 					]
 				});
-				yield* settle;
 				const entry = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
 					.adhoc_catalog_entry.rows[0];
 				assert.ok(entry !== undefined);
-				yield* run('OFF_CYCLE', { adhoc: [{ id: entry.id, revision: entry.revision }] });
-				assert.deepEqual(failed, []);
+				const { records } = yield* admin.act({
+					'payroll_run.create': [
+						{
+							entity_id: ENTITY,
+							period: '2026-11',
+							kind: 'OFF_CYCLE',
+							adhoc: [{ id: entry.id, revision: entry.revision }]
+						}
+					]
+				});
+				yield* settled(t);
+				const [made] = records;
+				assert.ok(made !== undefined);
+				yield* closed(t, { id: idOf('payroll_run', made.id) });
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 		});
 });

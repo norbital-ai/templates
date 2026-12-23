@@ -97,11 +97,6 @@ export const estimateSimilarityTransform = (
 	return { a, b, tx, ty, scale };
 };
 
-export const applySimilarityTransform = (t: SimilarityTransform, p: Point2D): Point2D => [
-	t.a * p[0] - t.b * p[1] + t.tx,
-	t.b * p[0] + t.a * p[1] + t.ty
-];
-
 /** Extract 5 canonical ArcFace points from Human/MediaPipe's 468-point FaceMesh. */
 export const fivePointsFromMesh = (mesh: readonly Point3D[]): FivePoints | null => {
 	if (mesh.length < 468) return null;

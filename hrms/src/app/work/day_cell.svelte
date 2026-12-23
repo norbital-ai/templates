@@ -113,10 +113,5 @@
 				<Icon name="lucide:triangle-alert" class="size-2.5 text-warning" />
 			</span>
 		{/if}
-		{#if day.locked}
-			<span class="pointer-events-none absolute top-0 end-0 p-0.5">
-				<Icon name="lucide:lock-keyhole" class="size-2.5 text-muted-foreground" />
-			</span>
-		{/if}
 	{/if}
 </div>

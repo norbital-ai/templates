@@ -1,14 +1,12 @@
-// Round 2 adversarial chaos fuzzer targeting the hardest interactions:
-// - assessable ranges (`assessed: 'PAID'` SOCSO/EIS/SKBBK vs `assessed: 'EARNED'` EPF/PCB)
-// - back-dated salary raises (`signed_on` after pay date -> `back_pay_period`) + retroactive corrections (`signed_on: null`)
-// - post-cutoff NPL + ABS + MC + retroactive exits + `RECOVERY_CARRIED` net-zero floor + draft delete/re-runs.
+// Changes that meet in one closed month: a raise signed late beside no-pay days, absences and a late medical
+// certificate; a bonus taken back past the deduction cap; and an exit recorded after its month is closed.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { dates, pay, run, slip } from '../amendment_kit.ts';
+import { carriedFor, corrected, dropped, pay, run, slip } from '../pay_kit.ts';
 import { verify } from '../integrity_oracle.ts';
 import {
 	ENTITY,
@@ -34,7 +32,6 @@ const must = <T>(value: T | undefined, label = 'value'): T => {
 	return value;
 };
 const weekend = (date: string) => [0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
-const weekdays = (month: string) => dates(month).filter((d) => !weekend(d));
 const at = (date: string, clock: string) =>
 	Instant.unsafe(new Date(`${date}T${clock}:00+08:00`).toISOString());
 const shiftSpan = (date: string) => [{ start: at(date, '08:00'), end: at(date, '16:00') }];
@@ -89,9 +86,9 @@ const assertOracleClean = (t: Kit, today: string) =>
 		assert.deepEqual(hard, [], `Hard integrity findings: ${JSON.stringify(hard)}`);
 	});
 
-describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos', () => {
+describe('back pay, the deduction cap and an exit recorded late', () => {
 	it.live(
-		'C1: back-dated 1 Mar raise signed 1 May + post-cutoff NPL + ABS + draft delete/rerun preserves exact back-pay & statutory rules',
+		'C1: a raise from 1 Mar signed 1 May pays March’s and April’s back pay in May, the same in a draft made again, and a day excused later is given back at both rates',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -134,9 +131,9 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 				});
 				yield* t.run_due();
 
-				// Run May draft, record exact net & back-pay lines, DELETE UNPAID May, and re-run!
+				// a May draft, deleted and made again, comes to the same
 				yield* createRosterWindow(t, '2026-04-21', '2026-05-20');
-				yield* run(t, '2026-05');
+				const may = yield* run(t, '2026-05');
 				const mayDraft = yield* slip(t, '2026-05');
 				const bpMar = mayDraft.breakdown.lines.filter(
 					(l) => l.back_pay_period === '2026-03' && l.party === 'EMPLOYEE'
@@ -146,21 +143,13 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 				);
 				assert.ok(bpMar.length > 0 && bpApr.length > 0, 'May must emit Mar & Apr back-pay lines');
 
-				const mayRow = must(
-					(yield* storedQuery(t, {
-						payroll_run: { where: { period: { eq: '2026-05' } }, limit: 1 }
-					})).payroll_run.rows[0],
-					'mayRow'
-				);
-				yield* admin.act({ 'payroll_run.delete': [{ target: mayRow }] });
-				yield* t.run_due();
-
+				yield* dropped(t, may);
 				yield* pay(t, '2026-05');
 				const mayPaid = yield* slip(t, '2026-05');
 				assert.equal(mayPaid.net, mayDraft.net);
 				assert.ok(mayPaid.net > 0);
 
-				// After May PAID: employee brings late MC for 10 Apr ABS! June must refund 10 Apr at the NEW raised rate (3600/30 = 120)!
+				// a medical certificate for 10 Apr after May is closed: June gives the day back at the raised 3600 / 30 = 120
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
@@ -176,7 +165,7 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 				yield* createRosterWindow(t, '2026-05-21', '2026-06-20');
 				yield* pay(t, '2026-06');
 				const jun = yield* slip(t, '2026-06');
-				// April basic refund (+100) + May back-pay delta (+20) = +120 gross across carried lines!
+				// April's basic gives back 100 and May's back pay 20: 120 in all
 				const carriedSum = jun.breakdown.lines
 					.filter(
 						(l) =>
@@ -191,7 +180,7 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 	);
 
 	it.live(
-		'C2: a huge retroactive bonus clawback past May’s deduction cap fails May’s run: it stays unpaid, and HR amends by hand',
+		'C2: a bonus taken back past May’s deduction cap keeps May’s run a draft, and HR spreads it by hand',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -214,7 +203,7 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 				yield* t.run_due();
 				yield* pay(t, '2026-04');
 
-				// After April PAID: delete the RM5,000 bonus -> clawback exceeds May's RM3,000 salary!
+				// the RM5,000 bonus deleted after April is closed: more than May's RM3,000 salary
 				const bonus = must(
 					(yield* storedQuery(t, { adhoc_catalog_entry: { limit: 5 } })).adhoc_catalog_entry
 						.rows[0],
@@ -223,7 +212,7 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 				yield* admin.act({ 'adhoc_catalog_entry.delete': [{ target: bonus }] });
 				yield* t.run_due();
 
-				// taking the RM5,000 back in May is past its 50% deduction cap: May's run cannot be marked paid, and HR
+				// taking the RM5,000 back in May is past its 50% deduction cap: May's run cannot be closed, and HR
 				// spreads the clawback by hand (owner, 2026-12-08)
 				assert.match(
 					String(yield* Effect.flip(pay(t, '2026-05'))),
@@ -234,20 +223,20 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 				});
 				assert.deepEqual(
 					payroll_run.rows.map((row) => row.state),
-					['UNPAID']
+					['DRAFT']
 				);
 			}).pipe(Effect.provide(workspace({ seed: baseSeed(), now: '2026-06-28T02:00:00.000Z' })))
 	);
 
 	it.live(
-		'C3: retroactive exit on 15 Apr after April PAID with pre-approved 21-30 Apr NPL never double-docks post-exit NPL',
+		'C3: an exit on 15 Apr recorded after April is closed with 22–24 Apr NPL takes back the days after it once, and gives the NPL back',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 				const admin = yield* t.as(t.admin);
 
-				// Pre-approved NPL on 22-24 Apr -> April deducts 3d NPL (2700)
+				// NPL on 22-24 Apr on record: April deducts three days (2700)
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
@@ -293,12 +282,11 @@ describe('back-pay, assessable range, net-zero floor, and retroactive exit chaos
 				});
 				yield* t.run_due();
 
-				// Check open amendment exists for April and off-cycle/May cleanly reconciles without double-docking
-				const openAmends = (yield* storedQuery(t, {
-					pay_amendment: { where: { payroll_run_id: { is_null: true } }, limit: 10 }
-				})).pay_amendment.rows;
-				assert.equal(openAmends.length, 1);
-				assert.equal(openAmends[0]?.period, '2026-04');
+				// April pays 15 days of 30: 1,500 of the basic comes back, and the 300 its NPL took is returned
+				yield* corrected(t, '2026-05', { employee: uuid(4), employment: EMPLOYMENT });
+				const april = yield* carriedFor(t, '2026-05', '2026-04');
+				assert.equal(april['PRORATED/EMPLOYEE'], -1500);
+				assert.equal(april['NPL/EMPLOYEE'], 300);
 				yield* assertOracleClean(t, '2026-05-31');
 			}).pipe(Effect.provide(workspace({ seed: baseSeed(), now: '2026-05-28T02:00:00.000Z' })))
 	);

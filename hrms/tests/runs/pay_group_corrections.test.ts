@@ -1,12 +1,11 @@
 // A pay group after it has paid: a period the old group paid is worked out on that group and carried by the new one,
-// and a pay day corrected after a paid run moves only the cycles still to come.
+// and a pay day corrected after a closed run moves only the cycles still to come.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { Instant, PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { amendments, carriedFor, pay, rosteredNeutral as rostered, run } from '../amendment_kit.ts';
+import { carriedFor, overtimeKeyed, pay, rosteredNeutral as rostered, run } from '../pay_kit.ts';
 import { EMPLOYMENT, PAY_GROUP, current, storedQuery, uuid, workspace } from '../kit.ts';
 
 const GROUP_B = uuid(908);
@@ -32,42 +31,6 @@ describe('a change of pay group', () => {
 			]
 		};
 	};
-	const overtimeKeyed = (t: Kit, date: string) =>
-		Effect.gen(function* () {
-			const { roster_entry } = yield* storedQuery(t, {
-				roster_entry: {
-					where: {
-						work_date: { eq: PlainDate.unsafe(date) },
-						employment_id: { eq: idOf('employment', EMPLOYMENT) }
-					},
-					limit: 1
-				}
-			});
-			const [day] = roster_entry.rows;
-			assert.ok(day !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'roster_entry.update': [
-					{
-						target: day,
-						set: {
-							actual_worked_intervals: [
-								{
-									start: Instant.unsafe(`${date}T00:00:00.000Z`),
-									end: Instant.unsafe(`${date}T10:00:00.000Z`)
-								}
-							],
-							planned_overtime_intervals: [
-								{
-									start: Instant.unsafe(`${date}T08:00:00.000Z`),
-									end: Instant.unsafe(`${date}T10:00:00.000Z`)
-								}
-							]
-						}
-					}
-				]
-			});
-			yield* t.run_due();
-		});
 
 	it.live(
 		'a period the old group paid is worked out on that group, and the new group carries it',
@@ -76,18 +39,15 @@ describe('a change of pay group', () => {
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-02', PAY_GROUP);
 				yield* overtimeKeyed(t, '2026-02-10');
-				const [open] = yield* amendments(t);
-				assert.equal(open?.pay_group_id, PAY_GROUP, 'the row names the group that paid the period');
-				const march = yield* run(t, '2026-03', GROUP_B);
+				yield* run(t, '2026-03', GROUP_B);
 				assert.ok(((yield* carriedFor(t, '2026-03', '2026-02'))['OVERTIME/EMPLOYEE'] ?? 0) > 0);
-				assert.equal((yield* amendments(t))[0]?.payroll_run_id, march.id);
 			}).pipe(Effect.provide(workspace({ seed: movedGroup(), now: '2026-03-20T02:00:00.000Z' })))
 	);
 });
 
 describe('a pay group with a wrong pay day', () => {
 	it.live(
-		'corrected after a paid run: that run keeps its pay date and coverage, and the next cycle follows the corrected schedule',
+		'corrected after a closed run: that run keeps its pay date and coverage, and the next cycle follows the corrected schedule',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -109,24 +69,22 @@ describe('a pay group with a wrong pay day', () => {
 						}
 					]
 				});
-				yield* t.run_due();
-				const window = (row: Effect.Success<ReturnType<typeof run>>) => [
-					String(row.pay_date),
-					String(row.salary_coverage.from),
-					String(row.salary_coverage.to)
-				];
+				yield* run(t, '2026-09');
 				const { payroll_run } = yield* storedQuery(t, {
-					payroll_run: { where: { period: { eq: '2026-08' } }, limit: 1 }
+					payroll_run: { order_by: { period: 'asc' }, limit: 10 }
 				});
-				const [august] = payroll_run.rows;
-				assert.ok(august !== undefined);
-				assert.deepEqual(window(august), ['2026-08-25', '2026-08-01', '2026-08-31']);
 				// no day is paid twice and none is skipped
-				assert.deepEqual(window(yield* run(t, '2026-09')), [
-					'2026-09-28',
-					'2026-09-01',
-					'2026-09-30'
-				]);
+				assert.deepEqual(
+					payroll_run.rows.map((row) => [
+						String(row.pay_date),
+						String(row.salary_coverage.from),
+						String(row.salary_coverage.to)
+					]),
+					[
+						['2026-08-25', '2026-08-01', '2026-08-31'],
+						['2026-09-28', '2026-09-01', '2026-09-30']
+					]
+				);
 			}).pipe(Effect.provide(workspace({ seed: rostered([]), now: '2026-11-20T02:00:00.000Z' })))
 	);
 });

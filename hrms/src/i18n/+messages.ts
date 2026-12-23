@@ -1,6 +1,5 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
-	'annual.held': 'Submitted for approval.',
 	'annual.closed': 'Annual task completed.',
 	'annual.my': 'My tax statements',
 	'annual.empty': 'Your statements will appear here once HR issues them.',
@@ -70,15 +69,16 @@ export default messages({
 	'errors.tax_receipt':
 		'Attach the acknowledgement, enter its reference and use the actual filing date.',
 
-	'errors.payslip_paid_run': 'A paid run cannot accept another payslip.',
-	'app.payroll.confirm_request': 'Submit run {number} for {period} for payment status approval?',
-	'app.payroll.request_paid': 'Request approval to mark as paid',
-	'app.payroll.paid_effect':
-		'Check the payslips and payment first. Once marked paid, these payslips stay fixed. Later corrections carry into a future payroll run.',
-	'app.payroll.confirm_paid': 'Mark run {number} for {period} as paid?',
+	'app.payroll.confirm_request': 'Submit run {number} for {period} for approval to close it?',
+	'app.payroll.close': 'Close run',
+	'app.payroll.request_close': 'Request approval to close',
+	'app.payroll.confirm_close': 'Close run {number} for {period}?',
+	'app.payroll.close_effect':
+		'Check the payslips and the payment first. Once closed, these payslips count as paid and never change. Whatever is corrected later is paid, or taken back, by the next run.',
+	'app.payroll.preparing':
+		'The payslips are being worked out. The run can be closed once they are done.',
 	'person.start_terms_hint':
 		'Enter normal hours and days, engagement, pay group and rate. Set up pay groups under Entities → Pay groups.',
-	'v2.subtotals': 'Subtotals',
 	'models.obligation.fields.due_on': 'Due on',
 	'models.payroll_run.syncs.export.context.authority_payment_on': 'Intended authority payment date',
 	'models.payroll_run.syncs.export.context.authority_advice_code': 'Authority advice code',
@@ -92,7 +92,7 @@ export default messages({
 	'roster.not_scheduled': 'No work scheduled',
 	'roster.attendance_missing': 'No attendance',
 	'app.payroll.configured_description':
-		'Calculate payroll for the selected period, review payslips and record payment.',
+		'Work out payroll for a pay period, review the payslips and close the run once it is paid.',
 	'app.claims.title': 'Claims',
 	'app.events.empty_scope':
 		'No legal entity is available. Open HR Controller → Entities to add one or ask an administrator for access.',
@@ -112,12 +112,12 @@ export default messages({
 	'app.payroll.first_half': 'first half',
 	'app.payroll.second_half': 'second half',
 	'app.payroll.runs_description':
-		'Review each run’s payslips, check the totals, export the files and mark it paid.',
+		'Review each run’s payslips, check the totals, export the files and close it.',
 	'app.payroll.runs_title': 'Payroll runs',
-	'app.payroll.adhoc_items': 'What the run pays',
+	'app.payroll.adhoc_items': 'Items to pay',
 	'app.payroll.adhoc_people': 'People',
-	'app.payroll.no_adhoc_items': 'No ad hoc or claim items in force.',
-	'app.payroll.mark_paid': 'Mark as paid',
+	'app.payroll.off_cycle_pays':
+		'The run pays them what their closed months still owe, and the items picked below.',
 	'app.payroll.export_listing': 'Export salary listing',
 	'app.payroll.export_listing_description': 'One workbook, a sheet for each selected run',
 	'app.payroll.export_overtime': 'Export overtime report',
@@ -139,7 +139,7 @@ export default messages({
 	'app.payroll.adjustments_for_earlier_periods': 'Adjustments for earlier periods',
 	'app.payroll.adjustments_total': 'Net adjustment',
 	'app.payroll.adjustments_help':
-		'A record of a paid period was corrected. That payslip stands; this one carries the difference.',
+		'A record of a closed month was corrected. That payslip stands; this one carries the difference.',
 	'app.payroll.line.proration': 'Salary proration',
 	'app.payroll.line.proration_hint':
 		'Unworked days before joining, after leaving, or absent days deducted from monthly basic pay.',
@@ -159,7 +159,6 @@ export default messages({
 	'app.payroll.unit.day_other': '{count} days',
 	'app.payroll.unit.hour_one': '{count} hour',
 	'app.payroll.unit.hour_other': '{count} hours',
-	'app.payroll.amended_carry': 'Earlier periods to carry',
 	'app.payroll.no_open_cycle':
 		'No new pay period is open for this group. The next one appears when it starts.',
 	'app.payroll.create_run': 'Create run',
@@ -227,10 +226,8 @@ export default messages({
 	'person.delete_stint_title': 'Delete this employment?',
 	'person.delete_stint_body':
 		'Its terms and statutory parameters go with it. An employment with a payslip or an entry cannot be deleted.',
-	'person.add_dependant': 'Add dependant',
 	'models.entity_change.label': 'Company changes',
 	'models.entity_change.singular': 'Company change',
-	'models.entity_change.fields.statutory_parameters': 'Statutory parameters',
 	'models.entity_change.fields.clears': 'Taken away from this date',
 	'models.entity_change.help.effective_from':
 		'The day these values start to apply. A date after today is not yet in force.',
@@ -302,10 +299,6 @@ export default messages({
 		'Loan balance: {amount}; transfers to the target catalogue when available, otherwise settles from final pay.',
 	'contract.loan_carry_preview': 'Loan balance: {amount}; carries with the person.',
 	'contract.settle_loan': 'Settle from final pay instead of transferring',
-	'data_request.import': 'Import data request',
-	'data_request.import_description':
-		"Upload a country's data-request workbook: its Entity, Employment Profile and Employment Contract sheets, in one go. Rows already recorded are skipped.",
-	'data_request.records': 'employment records',
 	'contract.loan_recovery': 'Loan recovery from final pay',
 	'contract.loan_outstanding': 'Outstanding {amount}: taken in full from final pay.',
 	'contract.recovery_notice':
@@ -355,7 +348,6 @@ export default messages({
 	'kiosk.too_many_faces':
 		'This company has more enrolled faces than one kiosk can load. Ask HR to help.',
 	'person.photo': 'Photo',
-	'face.cancel': 'Cancel',
 	'face.close': 'Close',
 	'face.engine_unavailable':
 		'{models} did not load. Check the internet connection, then try again.',
@@ -415,12 +407,9 @@ export default messages({
 	'kiosk.no_face': 'No face detected',
 	'kiosk.no_people_match': 'No employees match this search.',
 	'kiosk.organization_fallback': 'Your organization',
-	'kiosk.preparing': 'Preparing attendance kiosk',
 	'kiosk.read_failed': 'Face could not be read',
-	'kiosk.reading_face': 'Checking identity…',
 	'kiosk.ready': 'Ready',
 	'kiosk.record_punch': 'Record punch',
-	'kiosk.recorded_detail': '{name} at {time}. You may step away.',
 	'kiosk.recorded_in': 'Checked in',
 	'kiosk.recorded_out': 'Checked out',
 	'kiosk.recording_detail': 'Keep facing the camera while the entry is saved.',
@@ -444,7 +433,6 @@ export default messages({
 	'kiosk.setup_description':
 		'Choose the legal entity for this device. Settings are saved in the page URL so reloads and bookmarks stay locked to this entity.',
 	'kiosk.search_entity_placeholder': 'Search legal entity…',
-	'kiosk.loading_entities': 'Loading legal entities…',
 	'kiosk.no_entities_found': 'No legal entities available for this kiosk.',
 	'kiosk.station_options': 'Station options',
 	'kiosk.option_voice': 'Voice prompts',
@@ -483,10 +471,8 @@ export default messages({
 		'HR must configure an entity or governing settings time zone before this calendar can be shown.',
 
 	'claim.left': '{amount} left',
-	'claim.request_title': 'Request claim',
 	'ui.table.searchIn': 'Search records',
 	'v2.search_records_hint': 'Searches record names and references',
-	'leave.submit': 'Submit',
 	'leave.dates': 'Dates',
 	'leave.dates_half': '{dates} (half day)',
 	'leave.dates_one': '{dates} (1 day)',
@@ -503,9 +489,7 @@ export default messages({
 	'roster.layer_clocked_open': 'Clocked in {first}, not yet out',
 	'roster.layer_clocked_window': 'Clocked {first} to {last} · {hours} hr',
 	'roster.leave': 'On leave',
-	'roster.lock_rung_consumed': 'Consumed by payroll',
 	'roster.download_workbook': 'Download workbook',
-	'roster.export_overtime': 'Export overtime report',
 	'app.payroll.separate_runs':
 		'These people were not employed in the same period. Pay them in separate runs.',
 	'settings_form.calendar': 'Currency and calendar',
@@ -588,7 +572,7 @@ export default messages({
 	'guide.new_case': 'Record a workplace case',
 	'guide.work_events': 'Events that affected work',
 	'guide.new_work_event': 'Record a work event',
-	'guide.runs': 'Open a payroll run to check its payslips and mark it paid',
+	'guide.runs': 'Open a payroll run to check its payslips and close it',
 	'guide.new_run': 'Create a payroll run',
 	'guide.run_files': 'Export the salary listing, overtime report or bank file',
 	'guide.tasks': 'Open a task to see what to do and complete it',
@@ -603,10 +587,9 @@ export default messages({
 	'guide.work_day': 'Record attendance in an available employee/day cell',
 	'guide.work_workbook': 'Download attendance workbook',
 	'guide.work_import': 'Import attendance spreadsheet',
-	'app.adhoc.description':
-		'One-off payments and deductions, with the payroll capture that settled each.',
+	'app.adhoc.description': 'One-off payments and deductions, with the payroll run that paid each.',
 	'app.claims.description':
-		'Expenses people are claiming back, with the payroll capture that settled each.',
+		'Expenses people are claiming back, with the payroll run that paid each.',
 	'app.kiosk.title': 'Attendance Kiosk',
 	'app.kiosk.description': 'Face-recognition time clock for the shop floor.',
 	'app.hr_employee.title': 'Employee Self-Service',
@@ -618,14 +601,8 @@ export default messages({
 	'models.employee_profile.label': 'Employment profiles',
 	'models.employee_profile.singular': 'Employment profile',
 	'models.employee_profile.fields.number': 'Default employee number',
-	'models.employee_profile.fields.documents': 'Documents',
 	'models.employee_profile.fields.particulars_confirmed_on': 'Details confirmed on',
-	'models.employee_profile.fields.face_photo': 'Face photo',
 	'models.employee_profile.fields.face_enrollment_status': 'Face enrollment',
-	'models.employee_profile.fields.face_enrollment_status.NONE': 'None',
-	'models.employee_profile.fields.face_enrollment_status.PENDING': 'Pending',
-	'models.employee_profile.fields.face_enrollment_status.APPROVED': 'Approved',
-	'models.employee_profile.fields.face_enrollment_status.SUSPENDED': 'Suspended',
 	'models.employee_profile.fields.face_consent_at': 'Face consent given',
 	'models.employee_profile.fields.face_enrolled_at': 'Face enrolled',
 	'models.employee_profile.fields.cumulative_service': 'Count every stint',
@@ -633,14 +610,13 @@ export default messages({
 		'Service counts every stint at the employer, rehires included. Off, only the current unbroken stint counts: the statutory continuous service.',
 	'models.employee_profile.fields.dock_undertime': 'Deduct undertime minutes',
 	'models.employee_profile.help.dock_undertime':
-		'Deducts exact unworked shift minutes (late arrival or early departure) from paid basic at the proportional minute rate, floored to the minor unit. Changing this recalculates paid periods on the next run.',
+		'Deducts exact unworked shift minutes (late arrival or early departure) from paid basic at the proportional minute rate, floored to the minor unit. Changing this works out closed months again in the next run.',
 	'models.employment.label': 'Employments',
 	'models.employment.singular': 'Employment',
 	'models.employment.fields.employee_number': 'Employee number',
 	'models.employment.fields.effective_range': 'First and last day',
 	'models.holiday.label': 'Holidays',
 	'models.holiday.singular': 'Holiday',
-	'models.holiday.fields.given_to.EVERYONE': 'Everyone',
 	'models.holiday.fields.given_to.ONLY_IF_OFF_ON_REPLACED_DATE': 'Only if off on the replaced date',
 	'models.holiday.fields.published_at': 'Published',
 	'models.holiday.fields.employee_id': 'Only for',
@@ -652,7 +628,7 @@ export default messages({
 	'law_changes.delete': 'Delete change',
 	'law_changes.delete_title': 'Delete this change of law?',
 	'law_changes.delete_body':
-		'The law reads as if this change was never made, and every paid period it reached is worked out again in the next run.',
+		'The law reads as if this change was never made, and every closed month it reached is worked out again in the next run.',
 	'law_changes.whole': 'Initial baseline',
 	'law_changes.baseline_status': 'Baseline',
 	'law_changes.applied': 'Applied',
@@ -669,11 +645,6 @@ export default messages({
 	'law_save.from_date': 'A new change, from its date of effect',
 	'law_save.date': 'Date of effect',
 	'law_row.new': 'New',
-	'overview.contract_salary': 'Contract salary is the checkpoint value.',
-	'overview.no_lines': 'No catalogue posts here.',
-	'overview.about':
-		'One linear chain, top to bottom. Every checkpoint can read all earlier values. Each catalogue row shows whether it adds (+) or deducts (−), what it calculates, and when it applies.',
-	'law_row.edit': 'Edit {code}',
 	'law_row.remove_from': 'Remove from this date',
 	'law_row.remove_always': 'Remove: it never applied',
 	'law_row.as_of_today':
@@ -696,7 +667,6 @@ export default messages({
 	'models.roster_entry.fields.shift_definition_id': 'Planned shift',
 	'models.roster_entry.help.shift_definition_id':
 		'Optional override of the shift projected by the employee’s shift pattern for this day.',
-	'models.roster_entry.fields.overtime_as_time_off': 'Overtime as time off',
 	'models.roster_entry.help.overtime_as_time_off':
 		"The worker takes this day's planned overtime as time off: no overtime pay, and its hours are owed as time off.",
 	'app.dashboard.title': 'Dashboard',
@@ -715,10 +685,7 @@ export default messages({
 		'Track due duties, assessed authority payments and employer benefit payments with their actual evidence.',
 	'models.obligation.label': 'Tasks',
 	'models.obligation.singular': 'Task',
-	'models.obligation.fields.state.OPEN': 'Open',
 	'models.obligation.fields.state.FULFILLED': 'Completed',
-	'models.obligation.fields.state.WAIVED': 'Waived',
-	'models.contract_terms.fields.engagement.EMPLOYEE': 'Employee',
 	'models.contract_terms.fields.engagement.PAYEE': 'Payee (not employed)',
 	'models.workplace_case_catalog_entry.label': 'Workplace cases',
 	'models.workplace_case_catalog_entry.singular': 'Workplace case',
@@ -730,7 +697,6 @@ export default messages({
 	'models.adhoc_catalog_entry.singular': 'Ad hoc payment',
 	'models.loan_catalog_entry.label': 'Loans',
 	'models.loan_catalog_entry.singular': 'Loan',
-	'models.loan_catalog_entry.fields.repayment_period': 'Repayment period',
 	'models.loan_catalog_entry_repayment.label': 'Loan repayments',
 	'models.loan_catalog_entry_repayment.singular': 'Loan repayment',
 	'models.loan_catalog_entry_repayment.fields.loan_id': 'Loan',
@@ -742,11 +708,10 @@ export default messages({
 	'loan.generate_body':
 		'Open repayments are replaced with an even monthly schedule. Repayments already included in payroll stay as they are.',
 	'loan.must_equal_principal': 'Repayments must add up to the principal.',
-	'loan.sealed_exceeds': 'Repayments already included in payroll exceed the principal.',
+	'loan.sealed_exceeds': 'Instalments already paid exceed the principal.',
 	'loan.no_months': 'The repayment period has no month left to schedule.',
 	'loan.invalid_dates': 'Every repayment date must fall within the repayment period.',
 	'loan.repayment_amount': 'Amount',
-	'loan.repayment_locked': 'Included in payroll',
 	'loan.column_date': 'Month',
 	'loan.add_repayment': 'Add repayment',
 	'loan.add_repayment_hint': 'Add one repayment row for a month the schedule leaves open.',
@@ -758,8 +723,6 @@ export default messages({
 	'loan.principal_required': 'Enter the principal actually lent.',
 	'loan.period_required': 'Choose the first and last repayment months.',
 	'entry.included_in_payroll': 'Included in payroll',
-	'models.pay_amendment.label': 'Amended pay periods',
-	'models.pay_amendment.singular': 'Amended pay period',
 	'models.leave_catalog_entry.label': 'Leave entries',
 	'models.leave_catalog_entry.singular': 'Leave entry',
 	'models.claim_catalog_entry.label': 'Claims',
@@ -774,9 +737,6 @@ export default messages({
 	'models.obligation.fields.title': 'Task',
 	'models.obligation.fields.state': 'Status',
 	'models.obligation.fields.fulfilled_on': 'Completed on',
-	'models.workplace_case_catalog_entry.fields.kind': 'Kind',
-	'models.workplace_case_catalog_entry.fields.opened_on': 'Opened on',
-	'models.workplace_case_catalog_entry.fields.closed_on': 'Closed on',
 	'models.workplace_case_catalog_entry.fields.scheduled_on': 'Scheduled event date',
 	'models.workplace_case_catalog_entry.fields.entity_id': 'Legal entity',
 	'v2.on_cycle': 'On-cycle payroll',
@@ -785,7 +745,6 @@ export default messages({
 		'Manage effective legal versions, rates, benefits, statutory schemes and source-event rules.',
 	'v2.payslips': 'Payslips',
 	'v2.create_run': 'Create payroll',
-	'v2.create_duty': 'Create task',
 	'v2.leave_requests': 'Leave entries',
 	'v2.leave_help':
 		'Dated leave sessions. An entry draws on its window once saved, and deleting it gives the days back.',
@@ -793,7 +752,7 @@ export default messages({
 		'Record disbursements and allocated repayments against their original loan. Rehires retain the person’s outstanding principal.',
 	'v2.repayments': 'Loan repayments',
 	'v2.import_repayments': 'Import repayments',
-	'v2.no_rosters': 'No employees with a sealed contract for this entity.',
+	'v2.no_rosters': 'No employees with a contract in force for this entity.',
 	'v2.work_help':
 		'Plan and validate the whole affected month. Actual attendance remains evidenced in dated revisions.',
 	'v2.balances': 'Balances',
@@ -840,7 +799,7 @@ export default messages({
 	'balance.unit.DAY': 'days',
 	'balance.unit.HOUR': 'hours',
 	'balance.unit.MONEY': 'amount',
-	'balance.paid': 'Paid this window',
+	'balance.paid': 'Paid this tax year',
 	'balance.paid_help':
 		'Statutory contributions and pay totals the payslips paid. They are amounts paid, not balances left.',
 	'balance.paid_amount': 'Paid',
@@ -871,16 +830,13 @@ export default messages({
 	'v2.reinstate_face': 'Reinstate face access',
 	// refusal keys, field help and captions, kept out of the models
 	'errors.jurisdiction_paid_keeps':
-		'Companies under this law have paid runs. Its currency, time zone and tax year stay as those periods were worked out.',
+		'Companies under this law have closed runs. Its currency, time zone and tax year stay as those periods were worked out.',
 	'errors.workplace_case_missing_inputs': 'This case needs {inputs}.',
 	'models.workplace_case_catalog_entry.help.severity':
 		'The injury or loss classification. Non-injury cases such as harassment or data mishandling use N/A.',
 	'models.workplace_case_catalog_entry.fields.evidence_file': 'Document',
 	'errors.leave_entry_needs_day': 'A leave entry needs at least one day.',
 	'errors.statutory_source_person_activates': 'A person activates a source research proposes.',
-	'errors.pay_amendment_carried_only':
-		'A correction leaves this row itself. Correct the record where it was recorded.',
-	'models.pay_amendment.help.period': 'The paid cycle, as its run names it.',
 	'errors.employee_balance_ledger_only':
 		'Only the ledger moves a balance, an admin included. Key an entry, or a manual adjustment on the employee profile.',
 	'errors.contract_terms_clears': 'Only an agreed term can be taken away.',
@@ -904,7 +860,7 @@ export default messages({
 	'models.dependant.label': 'Dependants',
 	'models.dependant.singular': 'Dependant',
 	'models.employee_profile.help.date_of_birth':
-		'A particular that never changes: correcting it works out every paid period of the person again.',
+		'A particular that never changes: correcting it works out every closed month of the person again.',
 	'errors.statutory_finding_starts_proposed': 'A statutory finding starts as proposed.',
 	'errors.statutory_finding_person_verifies': 'A person verifies a statutory finding.',
 	'errors.statutory_finding_structural':
@@ -915,15 +871,13 @@ export default messages({
 	'errors.statutory_finding_changes_drafted': 'Confirming a finding needs its changes drafted.',
 	'errors.shift_pattern_one_shape': 'A shift pattern is either a weekday map or a cycle, not both.',
 	'errors.shift_pattern_paid':
-		'Paid periods follow this pattern, so it cannot be deleted. Edit it instead.',
-	'errors.shift_definition_paid':
-		'Paid days use this shift, so it cannot be deleted. Edit it instead.',
+		'Closed payroll runs followed this pattern, so it cannot be deleted. Edit it instead.',
 	'models.shift_pattern.help.pattern.week_start':
 		'The weekday the statutory week opens on. The contract period owns the dates.',
 	'models.shift_pattern.help.pattern.cycle':
 		'A repeating rotation longer than a week. Its first day is the pattern effective start; use days for a weekly pattern.',
 	'errors.pay_group_paid_schedule':
-		'This group has paid runs. Make a new group for the new schedule, and move people to it from the first of a month.',
+		'This group has closed runs. Make a new group for the new schedule, and move people to it from the first of a month.',
 	'errors.pay_group_no_pay_day':
 		'Every weekday of {group} is non-working, so its pay day has no working day to move to. Leave a working weekday, or pay on the day itself.',
 	'models.pay_group.help.name':
@@ -934,7 +888,6 @@ export default messages({
 		'An entered company code must contain a nonblank business identifier. Enter the code, or leave the field empty.',
 	'errors.entity_jurisdiction_linked':
 		'This company has changes or contracts linked to its jurisdiction. Create a separate company for a different jurisdiction.',
-	'models.entity.fields.source_reference': 'Source reference',
 	'models.entity.help.code':
 		'The company’s stable business code for imports and cross-references. This is separate from its immutable record ID, name, jurisdiction and dated registration numbers.',
 	'models.entity.help.representative_name':
@@ -989,45 +942,39 @@ export default messages({
 	'models.ledger_entry.help.note': "The cause of HR's manual adjustment.",
 	'errors.employee_profile_invitation_links':
 		'Only an accepted invitation links a profile to a login. Create the profile without a login; it is linked when the person accepts their invitation.',
-	'models.employee_profile.fields.source_reference': 'Source reference',
 	'errors.payroll_run_choose_group': 'Choose the pay group this run pays.',
 	'errors.payroll_run_group_other_company': 'The pay group belongs to another company.',
 	'errors.payroll_run_not_a_cycle': '{period} is not a pay cycle of {group}.',
 	'errors.payroll_run_cycle_not_started':
-		'{period} begins on {from}: a run is made once its cycle has begun.',
+		'{period} begins on {from}: it can be closed once it has begun.',
 	'errors.employment_no_law':
 		'No law is in force for this company: confirm its jurisdiction’s law first.',
-	'errors.payroll_run_later_ran': '{later} has already run, so {period} cannot run after it.',
-	'errors.payroll_run_prior_unpaid':
-		'{prior} is still unpaid. Mark it paid or delete it before running {period}.',
-	'errors.payroll_run_pay_prior_first':
-		'{prior} is still unpaid. Mark it paid before paying {period}.',
+	'errors.payroll_run_later_ran':
+		'{later} is closed, so {period} can no longer have a run. Its changes are paid by the next run.',
+	'errors.payroll_run_pay_prior_first': '{prior} is not closed yet. Close it before {period}.',
+	'errors.payroll_run_waiting':
+		'A run for the same people ({period}) is waiting for approval. Close this one once that is decided.',
+	'errors.payroll_run_worked_out_again':
+		'Another run for the same people closed since this one was worked out. It is being worked out again: check it and close it then.',
 	'errors.payroll_run_cycle_paid':
-		'{period} already paid {from} to {to} for {group}. Run the first cycle after it.',
+		'The run for {period} already covers {from} to {to} for {group}. Run the first cycle after it.',
 	'errors.payroll_run_no_law': 'No {code} law is in force on {date}.',
-	'errors.payroll_run_choose_pays': 'Choose what this run pays.',
-	'errors.payroll_run_mix_off_cycle':
-		'An off-cycle run pays either entries or amended periods, not both. Create two separate off-cycle runs.',
+	'errors.payroll_run_choose_pays':
+		'Choose what this run pays: entries that are approved and not paid yet, or people whose closed months are to be put right.',
+	'errors.adhoc_entry_paid_by': 'A closed run shows what it paid. That cannot be changed by hand.',
+	'errors.payroll_run_on_cycle_only':
+		'“{item}” is paid on the on-cycle run only. Take it off this run.',
 	'errors.payroll_run_not_in_group':
 		'Someone in this run is not paid by this pay group in its period: they are in another group, or were not employed. Run it for their own pay group, on the period of their last day.',
 	'errors.payroll_run_carry_takes_back':
-		'What this run carries would take money back from someone it pays too little. Leave it for their next on-cycle run, or recover it from them directly.',
-	'errors.payroll_run_below_zero':
-		'This run would take someone below zero. Leave the deduction for the next on-cycle run.',
+		'This run would take money back from someone it pays too little. Leave it to their next on-cycle run, or recover it from them directly.',
 	'errors.payroll_run_moved_company':
 		'Someone in this run moved between companies this month. Pay this on the on-cycle run.',
-	'errors.payroll_run_already_attached':
-		'An entry or amended period it names is already attached to another payroll run.',
-	'errors.payroll_run_counted_later': 'A later run has already counted this one. Delete it first.',
 	'errors.payroll_run_validation_failed': '{detail}',
-	'errors.pay_amendment_cannot_delete':
-		'An amended period of an existing or carried payroll run cannot be deleted.',
-	'errors.obligation_recovery_unpaid_run':
-		'Pay or delete the unpaid payroll run ({period}) for this person before marking this recovery fulfilled.',
 	'errors.obligation_recovery_run_missing':
-		'The paid payroll run ({period}) that raised this recovery task no longer exists.',
+		'No closed payroll run for {period} raised this recovery task.',
 	'errors.obligation_recovery_already_carried':
-		'Period {period} has already been carried by a later payroll run, so this recovery cannot be marked fulfilled outside payroll.',
+		'A later payroll run already took back what {period} left, so it cannot also be recovered outside payroll.',
 	'models.contract_terms.help.engagement':
 		'The contracted role. PAYEE is paid without employment (a commission agent), outside the headcount and separations.',
 	'models.employment.help.effective_range':
@@ -1103,7 +1050,7 @@ export default messages({
 	'errors.no_approver': 'No team can decide this request. Ask an administrator to check the teams.',
 	'errors.no_manager':
 		'You have no manager in your company to decide this request: no team above yours has a member there. Ask an administrator to set your team’s parent in Settings, or ask HR to key it.',
-	'errors.roster_day_priced': 'A payroll run has priced this day. Ask HR to correct it.',
+	'errors.roster_day_priced': 'Payroll for this day is closed. Ask HR to correct it.',
 	'errors.kiosk_face_enrollment_undo':
 		'A kiosk enrols or refreshes a face; it never undoes an approval.',
 	'models.payroll_run.syncs.ocbc_fast.schema.fields.line': 'Record',
@@ -1141,8 +1088,6 @@ export default messages({
 	'models.law.help.paid_share':
 		'The share of a normal day a day of this leave pays: empty is full pay, 0 is no pay, 0.5 is half pay.',
 	'models.law.help.payout': 'What a day paid out pays. Its presence makes the row cashable.',
-	'models.payroll_run.fields.state.UNPAID': 'Unpaid',
-	'models.payroll_run.fields.state.PAID': 'Paid',
 	'law_family.subtotal': 'Subtotals',
 	'law_family.allowance_catalog': 'Allowances',
 	'law_family.overtime_catalog': 'Overtime and work',
@@ -1155,6 +1100,8 @@ export default messages({
 	'law_family.workplace_case_catalog': 'Workplace cases',
 	'law_family.registered_rule': 'Registered rules',
 	'law_family.registered_effect': 'Registered behaviour',
+	'law_family_about.subtotal':
+		'The one chain every payslip follows, top to bottom. Each subtotal is the one before it plus the lines posted to it, and can read every earlier value.',
 	'law_family_about.allowance_catalog':
 		'Recurring contractual additions. Each row states who is eligible, how the amount is calculated (a prorated amount reads the share of the period paid) and whether it counts toward the ordinary rate.',
 	'law_family_about.overtime_catalog':
@@ -1225,31 +1172,11 @@ export default messages({
 	'law_row.hint.registered_effect.reads':
 		'The rows this effect loads before it runs, shown with the same filter builder as the tables.',
 	'law_row.hint.registered_effect.effect': 'The condition and the rows the effect writes.',
-	'checkpoint.BASIC': 'The contract salary for the period. An off-cycle run starts at 0.',
-	'checkpoint.PRORATED':
-		'Basic less the days before a joiner started or after a leaver left, and less absences.',
 	'checkpoint.PAID_BASIC':
 		'Prorated basic less unpaid leave. Allowances, overtime, claims, one-off items and loans post after this.',
-	'checkpoint.ORDINARY_WAGES':
-		'Paid basic plus ordinary pay lines: fixed and recurring allowances, ordinary overtime and ordinary one-off items. Schemes that count ordinary wages read this value.',
-	'checkpoint.ADDITIONAL_WAGES':
-		'Ordinary wages plus bonus, backpay and other additional-wage lines. Tax schemes that work on the year so far read this running total.',
 	'checkpoint.GROSS':
 		'Additional wages plus gross wage adjustments. Tax schemes that read gross use this value before final settlements.',
-	'checkpoint.FINAL_PAY':
-		'Final and non-wage settlements: severance, notice, retirement lump sums, injury compensation. Not part of ordinary or additional wages.',
-	'checkpoint.RETIREMENT':
-		'Retirement allowances, kept outside gross wages. Separate retirement tax schemes read this checkpoint.',
-	'checkpoint.NET':
-		'What the employee is paid: everything above less employee contributions, tax, deductions and loan repayments.',
-	'checkpoint.other': 'The previous checkpoint plus every line posted here.',
-	'app.settings.overview': 'Calculation overview',
 	'app.settings.catalog': 'Catalog',
-	'overview.how': 'How {code} is calculated',
-	'overview.view': 'View eligibility and payroll amount',
-	'overview.eligibility': 'Eligibility',
-	'overview.always_eligible': 'Always eligible',
-	'overview.amount': 'Payroll amount',
 	'models.pay_group.fields.payment_schedule': 'Schedule',
 	'models.pay_group.fields.payment_schedule.frequency': 'Frequency',
 	'models.pay_group.fields.payment_schedule.frequency.MONTHLY': 'Monthly',
@@ -1284,18 +1211,14 @@ export default messages({
 	'import.cases': 'Import workplace cases',
 	'import.holidays': 'Import holidays',
 	'import.no_holidays': 'This file has no holidays to import.',
-	'component.code': 'Code',
 	'component.model': 'Model',
 	'component.row_limit': 'Row limit',
 	'component.fields_comma': 'Fields (comma separated)',
 	'component.add_model_read': 'Add a model to read',
 	'component.reads_variable_ctx': 'A variable names a ctx.… fact.',
 	'component.no_reads': 'No reads.',
-	'component.rows': '{count} rows',
-	'component.fields': 'fields',
-	'component.id': 'id',
-	'component.sealed': 'Sealed',
 	'component.open': 'Open',
+	'component.paid': 'Paid',
 	'component.add_allowance': 'Add allowance',
 	'component.add_event': 'Add event',
 	'component.remove_event': 'Remove event',
@@ -1303,18 +1226,16 @@ export default messages({
 	'component.leave_type': 'Leave type',
 	'component.half_day_hint':
 		'Tap a half-day to select or deselect it. Filled buttons are selected; dimmed days are unavailable.',
-	'component.half_day_paid':
-		'A payroll run paid this half-day. Removing it is carried by the next run.',
 	'component.days_left': '{count} d left',
 	'component.days_selected': '{count} of {available} days selected',
 	'component.days_counted': '{count} days',
 	'paid_period.check': 'Check the pay dates before saving',
 	'paid_period.unknown':
-		'Some paid periods could not be checked. Review payroll before continuing. A change to a paid period carries the difference to the next payroll run.',
+		'Some closed months could not be checked. Review payroll before continuing. The next payroll run carries the difference a change makes to a closed month.',
 	'paid_period.proceed': 'Save anyway',
-	'paid_period.title': 'This period is already paid',
+	'paid_period.title': 'This month is closed',
 	'paid_period.note':
-		'The paid payslip does not change. The next payroll run works that period out again and carries the difference.',
+		'The closed payslip does not change. The next payroll run works the month out again and carries the difference.',
 	'paid_period.confirm': 'Save correction',
 	'component.employment': 'Employment',
 	'obligation.what_to_do': 'What to do',
@@ -1336,11 +1257,7 @@ export default messages({
 	'obligation.guidance.sync_failure':
 		'An entitlement or ledger rule could not evaluate for this record. Check the employee’s contract terms, statutory parameters, or the law rule under Settings, then save again to re-sync.',
 	'kiosk.organization_initials_fallback': 'HR',
-	'overview.direction_net': 'net',
-	'overview.direction_base': 'base',
-	'overview.direction_additions': '+ additions',
 	'component.remove_item': 'Remove {item}',
-	'component.all_fields': 'all',
 	'component.slot_am': 'AM',
 	'component.slot_pm': 'PM',
 	'component.slot_aria': '{date} {part}',
@@ -1386,11 +1303,11 @@ export default messages({
 	'models.entity_hr_controller.description':
 		'Assigns an HR controller user to a legal entity. Users holding the entity_hr_controller policy can read and operate only on the entities they are assigned to; an entity may have multiple assigned HR controllers.',
 	'models.holiday.description':
-		'One observed public holiday of one legal entity on one day. Published individually. A published day corrected in paid time amends everyone the company paid for it. Imported from a spreadsheet or entered by hand.',
+		'One observed public holiday of one legal entity on one day. Published individually. A published day corrected in a closed month is worked out again for everyone it reaches. Imported from a spreadsheet or entered by hand.',
 	'models.pay_group.description':
 		'One payroll of a company: the people paid together on one schedule. A company with staff paid monthly and staff paid twice a month has two. Every contract names its group, and a payroll run is for one group.',
 	'models.shift_pattern.description':
-		'Employer-scoped source data, validated before acceptance. A pattern paid periods followed keeps its days: a change is a new pattern from a date.',
+		'Employer-scoped source data, validated before acceptance. A pattern a closed month followed keeps its days: a change is a new pattern from a date.',
 	'models.shift_definition.description':
 		'Employer-scoped source data, validated before acceptance. A shift paid roster days used keeps its hours: a change is a new shift.',
 	'models.adhoc_catalog_entry.description': 'One ad-hoc payment or deduction for an employment.',
@@ -1398,23 +1315,22 @@ export default messages({
 	'models.leave_catalog_entry.description':
 		'One leave request: dated half-day slots for an employment.',
 	'models.leave_catalog_entry_day.description':
-		'One leave slot: a dated half-day. A payroll run stamps payroll_run_id when it prices the slot. A slot is corrected where it stands; when its period is paid, the next run carries the difference.',
+		'One leave slot: a dated half-day. It is corrected where it stands; if its month is closed, the next run pays the difference.',
 	'models.loan_catalog_entry.description': 'One employee loan advance and its repayment period.',
 	'models.loan_catalog_entry_repayment.description': 'One repayment against a loan entry.',
 	'models.workplace_case_catalog_entry.description':
-		'Employer-scoped source data for one declared case variant, validated before acceptance and protected when captured by payroll.',
+		'Employer-scoped source data for one declared case variant, validated before acceptance.',
 	'models.jurisdiction.description':
 		'One body of law a company answers to: its code, currency, time zone and tax year. What the law says on a day is its dated changes, applied oldest first.',
 	'models.jurisdiction_change.description':
 		'One dated change to a law. The first holds the whole law; each later one holds only what changed from its date, and a value set to null is taken away. A change may be edited, moved or deleted.',
 	'models.obligation.description': 'A free-form task or reminder raised by an event.',
-	'models.payroll_run.description': 'One payroll execution over a company and covered period.',
-	'models.pay_amendment.description':
-		'One paid pay period of one person to work out again. A record of a paid period that is corrected leaves this row in the same write; the next run that pays the person carries the difference and takes the row.',
+	'models.payroll_run.description':
+		'One payment of wages to a pay group. A draft is only a calculation: it follows every change and may be deleted. Closed, it is what was paid and never changes; the next run pays or takes back what changed since.',
 	'models.payslip.description':
-		'Per-employee payroll totals, read-only once written. Financial detail is recomputed from the subtotal chain, catalogue entries and ledger.',
+		'What one run pays one person: the totals, and the lines they come from.',
 	'models.roster_entry.description':
-		'One roster day: its planned overtime, whether that overtime is taken as time off, and actual worked intervals. It is priced under the contract version in force on its date; the run that priced it is on the entry.',
+		'One roster day: its planned overtime, whether that overtime is taken as time off, and actual worked intervals. It is priced under the contract version in force on its date.',
 	'models.statutory_finding.description':
 		'One legal instrument research found for a jurisdiction: how it fits the configuration, its sources and its review. Its changes of law are dated patches, in force only while the finding is confirmed: confirming or rejecting it decides them together.',
 	'models.statutory_source.description':
@@ -1430,8 +1346,8 @@ export default messages({
 	'automations.late_notice.description':
 		'Notify configured policies on late clock-in, and remind employees and flag HR when no attendance is recorded past the late threshold for today’s shift.',
 	'automations.ledger.description': 'Sync entitlements to the ledger; safe to run at any time.',
-	'automations.payroll_run_cleanup.description':
-		'Remove orphan deferred amendments and open recovery obligations left by a deleted draft payroll run.',
+	'automations.payroll_calculation.description':
+		'Work out every draft run, and keep it right until it is closed: whatever pay is worked out from changes, the people it can reach are gone through again.',
 	'automations.registered_effects.description':
 		'Apply the law’s registered effects of leave entries, claim entries and new profiles; safe to run again.',
 	'automations.statutory_filing.description':

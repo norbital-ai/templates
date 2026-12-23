@@ -1,5 +1,5 @@
 import { automation, msg, PlainDate, type Notice } from '@norbital-ai/fuselage';
-import { addDays, isJsonObject } from '../lib/foundation.js';
+import { addDays, isJsonObject, type JsonObject } from '../lib/foundation.js';
 import { inForce } from '../lib/dated.js';
 import { idOf, idsOf, objectValue, queryRows, valueText } from '../lib/reads.js';
 import { termsChange } from '../data/model/employee_profile/service/person.js';
@@ -77,22 +77,20 @@ export default automation({
 			const changes = (Array.isArray(stint.terms) ? stint.terms.filter(isJsonObject) : []).map(
 				termsChange
 			);
-			const folded = inForce(changes, today, 1).state;
-			const signedPeriod = isJsonObject(folded.signed_contract_period)
-				? folded.signed_contract_period
-				: null;
-			const endDate = typeof signedPeriod?.to === 'string' ? signedPeriod.to : null;
+			const termsOn = (day: string) => inForce(changes, day, 1).state;
+			const signedTo = (terms: JsonObject) => {
+				const { to } = objectValue(terms.signed_contract_period);
+				return typeof to === 'string' ? to : null;
+			};
+			const terms = termsOn(today);
+			const endDate = signedTo(terms);
 			if (endDate === null || endDate < today || endDate > horizon) continue;
 
 			// Skip if a later contract_terms row already renews the term or clears it to open-ended.
-			const nextFolded = inForce(changes, addDays(endDate, 1), 1).state;
-			const nextPeriod = isJsonObject(nextFolded.signed_contract_period)
-				? nextFolded.signed_contract_period
-				: null;
-			const nextEnd = typeof nextPeriod?.to === 'string' ? nextPeriod.to : null;
+			const nextEnd = signedTo(termsOn(addDays(endDate, 1)));
 			if (nextEnd === null || nextEnd > endDate) continue;
 
-			const engagement = typeof folded.engagement === 'string' ? folded.engagement : 'EMPLOYEE';
+			const engagement = typeof terms.engagement === 'string' ? terms.engagement : 'EMPLOYEE';
 			const key = `CONTRACT_RENEWAL:${stintId}:${endDate}`;
 			const title = `Contract renewal review: ${name} (${empNo}, ends ${endDate})`;
 			obligations.push({

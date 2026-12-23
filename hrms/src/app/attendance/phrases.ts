@@ -21,8 +21,6 @@ type Phrase = Readonly<Record<KioskVoiceLanguage, string>>;
 
 const KIOSK_PHRASES = {
 	// Clock
-	move_closer: { en: 'Move closer.', zh: '请靠近一点。' },
-	no_face: { en: 'Step into the frame.', zh: '请站到画面中。' },
 	checked_in: { en: 'Checked in. Have a good day.', zh: '上班打卡成功。' },
 	checked_out: { en: 'Checked out. See you.', zh: '下班打卡成功。' },
 	identity_unknown: { en: 'Not recognised. Please see HR.', zh: '无法识别，请联系人事。' },
@@ -32,7 +30,6 @@ const KIOSK_PHRASES = {
 	},
 	too_soon: { en: 'Too soon. Try again shortly.', zh: '请稍后再试。' },
 	refused: { en: 'Not recorded. Please see your supervisor.', zh: '未记录，请联系主管。' },
-	unchanged: { en: 'Nothing changed.', zh: '没有变化。' },
 	try_again: { en: 'Something went wrong. Try again.', zh: '出错了，请重试。' },
 	engine_unavailable: {
 		en: 'Face scanning unavailable. Use manual entry.',
@@ -44,7 +41,6 @@ const KIOSK_PHRASES = {
 	enroll_right: { en: 'Turn right.', zh: '向右转。' },
 	enroll_up: { en: 'Look up.', zh: '抬头。' },
 	enroll_down: { en: 'Look down.', zh: '低头。' },
-	enroll_no_face: { en: 'Step into the frame.', zh: '请站到画面中。' },
 	enroll_done: { en: 'Done. Thank you.', zh: '完成，谢谢。' }
 } as const satisfies Record<string, Phrase>;
 

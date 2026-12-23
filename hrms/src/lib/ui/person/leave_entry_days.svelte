@@ -93,7 +93,7 @@
 						fields: ['catalog_code'],
 						limit: 1,
 						leave_catalog_entry_day: {
-							fields: ['id', 'revision', 'incurred_on', 'part', 'payroll_run_id'],
+							fields: ['id', 'revision', 'incurred_on', 'part'],
 							order_by: { incurred_on: 'asc' },
 							limit: 10000
 						}
@@ -108,13 +108,6 @@
 		DateTime.startOf(
 			DateTime.makeUnsafe(pickedMonth ?? String(capturedDays[0]?.incurred_on ?? clock.today)),
 			'month'
-		)
-	);
-	const sealed = $derived(
-		new Set(
-			capturedDays
-				.filter((row) => row.payroll_run_id != null)
-				.map((row) => `${String(row.incurred_on)}:${row.part}`)
 		)
 	);
 	const sessions = $derived.by(() => {
@@ -229,7 +222,7 @@
 				where: theirs,
 				limit: 10000,
 				leave_catalog_entry_day: {
-					fields: ['leave_entry_id', 'incurred_on', 'part', 'payroll_run_id'],
+					fields: ['leave_entry_id', 'incurred_on', 'part'],
 					limit: 10000
 				}
 			}
@@ -490,8 +483,6 @@
 	const calendar = $derived(jsonObject(chosenCatalog?.lookup ?? {}).unit === 'CALENDAR_DAY');
 	const blocked = (date: string) =>
 		stintOn(date) === undefined || (!calendar && off(date) !== undefined);
-	// a half-day a payroll run paid: it may still be removed, and the next run carries the difference
-	const isSealed = (date: string, part: 'AM' | 'PM') => sealed.has(`${date}:${part}`);
 	const selected = (date: string, part: 'AM' | 'PM') =>
 		sessions.some((row) => row.date === date && row.part === part);
 	const availableDays = $derived(chosenCatalog === null ? 0 : availableFor(chosenCatalog));
@@ -506,24 +497,15 @@
 	);
 	onDestroy(
 		form.confirm_submit(() => {
-			// a half-day a run paid that goes, or any half-day dated in a paid period, is a correction: the save asks first
-			const existing = capturedDays;
-			const kept = new Set(sessions.map((session) => `${session.date}:${session.part}`));
-			const removed = existing.filter(
-				(row) => row.payroll_run_id != null && !kept.has(`${String(row.incurred_on)}:${row.part}`)
-			);
-			const added = sessions.filter(
-				(session) =>
-					!existing.some(
-						(row) => String(row.incurred_on) === session.date && row.part === session.part
-					)
-			);
+			// a half-day of a closed month that comes or goes is a correction: the save asks first
+			const slot = (date: unknown, part: string) => `${String(date)}:${part}`;
+			const before = new Set(capturedDays.map((row) => slot(row.incurred_on, row.part)));
+			const after = new Set(sessions.map((session) => slot(session.date, session.part)));
+			const moved = [...before, ...after].filter((one) => !before.has(one) || !after.has(one));
 			const question = paid.question(
-				[
-					...removed.map((row) => String(row.incurred_on)),
-					...added.map((session) => session.date)
-				].map((day) => ({ day, entity: stintOn(day)?.entity_id })),
-				removed.length > 0
+				moved
+					.map((one) => one.slice(0, 10))
+					.map((day) => ({ day, entity: stintOn(day)?.entity_id }))
 			);
 			return question ? confirm_action(question) : Effect.succeed(true);
 		})
@@ -656,9 +638,6 @@
 								)
 									? 'border-foreground bg-foreground font-medium text-background'
 									: 'border-border text-muted-foreground hover:border-foreground hover:bg-muted'}"
-								title={entry != null && isSealed(date, part)
-									? ctx.t('component.half_day_paid')
-									: undefined}
 							>
 								{partLabel(part)}
 							</button>

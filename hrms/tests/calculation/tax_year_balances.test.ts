@@ -1,18 +1,17 @@
-// What a run reads of earlier runs comes from the balance: the tax year to date under the year's key, the months a
-// formula reads under their pay month's key, twelve back and no further. The synthetic rule set is the fixture unless a
-// test says why not.
+// What a run reads of the months before it: the tax year to date, each calendar year, and by pay month the twelve before
+// it and no further. A scheme of the test law shows a figure as the formula read it. The synthetic rule set is the
+// fixture.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
-import { viewOf } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
+import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { pay, run } from '../amendment_kit.ts';
+import { cents, pay, run } from '../pay_kit.ts';
 import {
 	ENTITY,
-	accountsIn,
 	pack,
 	storedQuery,
 	uuid,
@@ -24,12 +23,29 @@ import {
 
 const EMPLOYMENT = idOf('employment', uuid(6));
 type Seed = ReturnType<typeof pack>;
-/** One person on `amount` a month from `from`, with a fictional withholding rule. */
-const example = (amount: number, from = '2025-01-01'): Seed =>
+/** A scheme that takes nothing and costs the company what a formula reads: the figure stands on the payslip. */
+const reading = (read: string) => ({
+	description: 'What a formula reads.',
+	kind: 'CONTRIBUTION',
+	depends_on: [],
+	subtotal: 'NET',
+	employer_cost_subtotal: 'NET',
+	balance_window: 'YEAR',
+	lookup: {},
+	eligibility: 'return true;',
+	employee_amount: 'return 0;',
+	employer_amount: `return ${read};`
+});
+/** What a balance holds under a code: nothing is no key at all. */
+const held = (balance: string, code: string) =>
+	`(Object.hasOwn(get(ctx, 'balances.${balance}', {}), '${code}') ? get(ctx, 'balances.${balance}', {})['${code}'] : 0)`;
+/** One person on `amount` a month from `from`, with a fictional withholding rule and these schemes beside it. */
+const example = (amount: number, from = '2025-01-01', schemes: JsonObject = {}): Seed =>
 	stintOver(
 		lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(amount), {}, [], []), {
 			statutory_contribution_catalog: {
-				TAX: { employee_amount: 'return ctx.subtotals.ADDITIONAL_WAGES * 0.036;' }
+				TAX: { employee_amount: 'return ctx.subtotals.ADDITIONAL_WAGES * 0.036;' },
+				...schemes
 			}
 		}),
 		from
@@ -60,37 +76,16 @@ const slips = (t: Kit) =>
 				.sort((a, b) => a.period.localeCompare(b.period))
 		)
 	);
-const months = (year: number) =>
-	Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
-/** What a formula reads on a pay date, as a run builds it. */
-const view = (t: Kit, scope: string, payDate: string) =>
-	accountsIn(t).pipe(
-		Effect.map((accounts) =>
-			Schema.decodeUnknownSync(
-				Schema.Struct({
-					ytd: Schema.Record(Schema.String, Schema.Number),
-					month: Schema.Record(Schema.String, Schema.Number)
-				})
-			)(viewOf(accounts, scope, 1, payDate))
+/** What the reading schemes of a period's payslip read, by code. */
+const read = (t: Kit, period: string) =>
+	slips(t).pipe(
+		Effect.map((all) =>
+			Object.fromEntries(
+				(all.find((one) => one.period === period)?.breakdown.statutory ?? [])
+					.filter((row) => !['FUND', 'TAX'].includes(row.code))
+					.map((row) => [row.code, row.employer])
+			)
 		)
-	);
-
-/** What each calendar year holds of a pay checkpoint, the checkpoint under it taken off, and of a statutory row paid. */
-const posted = (t: Kit, benefit: string, below: string, tax: string) =>
-	accountsIn(t).pipe(
-		Effect.map((accounts) => {
-			const years = (family: string, code: string, measure: string) =>
-				Object.entries(accounts[family]?.[code] ?? {}).flatMap(([period, measures]) =>
-					period.includes('.Y.') ? [[period, measures[measure] ?? 0] as const] : []
-				);
-			const under = new Map(years('pay', below, 'total'));
-			return [
-				...years('pay', benefit, 'total').map(
-					([period, total]) => `${period} ${total - (under.get(period) ?? 0)}`
-				),
-				...years('statutory', tax, 'paid').map(([period, paid]) => `${period} ${paid}`)
-			];
-		})
 	);
 const taxed = (t: Kit, period: string, code: string) =>
 	slips(t).pipe(
@@ -108,60 +103,28 @@ describe('the tax year to date', () => {
 		() => {
 			// a salary in cents, on both sides of the read window and year end: BASIC is kept by month and year
 			const salary = 3333.33;
+			const seed = example(salary, '2025-01-01', {
+				THIS_YEAR: reading(held('ytd', 'BASIC')),
+				LAST_YEAR: reading(held('years.2026', 'BASIC')),
+				DECEMBER: reading(held('month', '2026-12.BASIC')),
+				FEBRUARY: reading(held('month', '2026-02.BASIC')),
+				JANUARY: reading(held('month', '2026-01.BASIC'))
+			});
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				for (const period of ['2026-01', '2026-02', '2026-12', '2027-01', '2027-02'])
-					yield* pay(t, period);
-				const { ytd, month } = yield* view(t, 'ZZ', '2027-02-25');
-				assert.ok(Math.abs((ytd['BASIC'] ?? 0) - 2 * salary) < 0.01);
-				assert.equal(month['2027-02.BASIC'], salary);
-				// December, past the year end, and February a year back are read; January a year back is not
-				assert.equal(month['2026-12.BASIC'], salary);
-				assert.equal(month['2026-02.BASIC'], salary);
-				assert.equal(
-					Object.keys(month).some((key) => key.startsWith('2026-01.')),
-					false
-				);
-				// out of what a formula reads is not gone: the month stays held in the balance
-				const accounts = yield* accountsIn(t);
-				assert.equal(accounts.pay?.['BASIC']?.['ZZ.M.2026-01-01']?.['total'], salary);
-				assert.ok(
-					Math.abs((accounts.pay?.['BASIC']?.['ZZ.Y.2026-01-01']?.['total'] ?? 0) - 3 * salary) <
-						0.01
-				);
-			}).pipe(
-				Effect.provide(workspace({ seed: example(salary), now: '2027-03-01T02:00:00.000Z' }))
-			);
-		}
-	);
-
-	// a year of 8,000 sums to 142.80000000000004 of EIS, past the digits the ledger keeps
-	it.live(
-		'crosses the year with float dust, and the new year’s first run can still be deleted and rerun',
-		() => {
-			const seed = example(8000);
-			const january = (t: Kit) =>
-				storedQuery(t, { payroll_run: { where: { period: { eq: '2027-01' } }, limit: 1 } });
-			const basic = (t: Kit) =>
-				view(t, 'ZZ', '2027-01-25').pipe(Effect.map(({ ytd }) => ytd['BASIC']));
-			const year2026 = (t: Kit) =>
-				accountsIn(t).pipe(
-					Effect.map((accounts) => accounts.pay?.['BASIC']?.['ZZ.Y.2026-01-01']?.['total'])
-				);
-			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				for (const period of months(2026)) yield* pay(t, period);
-				yield* run(t, '2027-01');
-				assert.equal(yield* basic(t), 8000);
-				const target = (yield* january(t)).payroll_run.rows[0];
-				assert.ok(target !== undefined);
-				yield* (yield* t.as(t.admin)).act({ 'payroll_run.delete': [{ target }] });
-				yield* t.run_due();
-				assert.equal(yield* year2026(t), 12 * 8000);
-				assert.equal((yield* basic(t)) ?? 0, 0);
-				yield* run(t, '2027-01');
-				assert.equal(yield* basic(t), 8000);
-			}).pipe(Effect.provide(workspace({ seed, now: '2027-02-01T02:00:00.000Z' })));
+				yield* pay(t, '2026-01');
+				// the months still open before a draft count towards it
+				yield* run(t, '2027-02');
+				assert.deepEqual(yield* read(t, '2027-02'), {
+					// the new year holds its January alone
+					THIS_YEAR: salary,
+					LAST_YEAR: cents(12 * salary),
+					// December, past the year end, and February a year back are read by month; January a year back is not
+					DECEMBER: salary,
+					FEBRUARY: salary,
+					JANUARY: 0
+				});
+			}).pipe(Effect.provide(workspace({ seed, now: '2027-03-01T02:00:00.000Z' })));
 		}
 	);
 
@@ -190,27 +153,32 @@ describe('the tax year to date', () => {
 });
 
 describe('a benefit', () => {
-	it.live('posts what sits above the checkpoint under it, under the year’s key', () => {
+	it.live('reads back as what sits above the checkpoint under it, beside the tax it bore', () => {
 		const BONUS = 20_000;
-		const seed = example(10_000);
+		const seed = example(10_000, '2025-01-01', {
+			BENEFIT: reading(`${held('ytd', 'ADDITIONAL_WAGES')} - ${held('ytd', 'ORDINARY_WAGES')}`),
+			WITHHELD: reading(held('statutory_contribution', 'TAX.employee'))
+		});
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* enter(t, 'BONUS', BONUS, '2026-03-10');
 			yield* pay(t, '2026-03');
 			const tax = yield* taxed(t, '2026-03', 'TAX');
 			assert.ok(tax > 0);
-			assert.deepEqual(yield* posted(t, 'ADDITIONAL_WAGES', 'ORDINARY_WAGES', 'TAX.employee'), [
-				`ZZ.Y.2026-01-01 ${BONUS}`,
-				`ZZ.Y.2026-01-01 ${tax}`
-			]);
+			yield* run(t, '2026-04');
+			assert.deepEqual(yield* read(t, '2026-04'), { BENEFIT: BONUS, WITHHELD: tax });
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-04-20T02:00:00.000Z' })));
 	});
 
 	it.live(
-		'over two calendar years: the second year’s row reads what the first posted, each year under its own key',
+		'over two calendar years: the second year’s row reads what the first paid, and each year reads back its own',
 		() => {
 			const PAID = 100_000_000;
-			const TAX = 'TAX';
+			const benefitOf = (year: string) =>
+				reading(
+					`${held(`years.${year}`, 'ADDITIONAL_WAGES')} - ${held(`years.${year}`, 'ORDINARY_WAGES')}`
+				);
+			const taxOf = (year: string) => reading(held(`years.${year}`, 'TAX.employee'));
 			const seed = stintOver(
 				lawWith(pack('ZY', 'Asia/Jakarta', packTerms(10_000_000), {}, [], []), {
 					ledger: { ytd_scope: 'EMPLOYER' },
@@ -218,40 +186,42 @@ describe('a benefit', () => {
 						TAX: {
 							employee_amount: `const prior = String(Number(ctx.as_of.slice(0, 4)) - 1);
 							const amount = ctx.subtotals.ADDITIONAL_WAGES - ctx.subtotals.ORDINARY_WAGES;
-							return amount * (get(ctx.balances.years, prior + '.ADDITIONAL_WAGES', 0) > 0 ? 0.057 : 0.034);`
-						}
+							return amount * (get(ctx, 'balances.years.' + prior + '.ADDITIONAL_WAGES', 0) > 0 ? 0.057 : 0.034);`
+						},
+						FIRST_BENEFIT: benefitOf('2026'),
+						FIRST_TAX: taxOf('2026'),
+						SECOND_BENEFIT: benefitOf('2027'),
+						SECOND_TAX: taxOf('2027')
 					}
 				}),
 				'2026-01-01'
 			);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* enter(t, 'BONUS', PAID, '2026-03-10');
-				yield* pay(t, '2026-03');
-				const first = yield* taxed(t, '2026-03', TAX);
-				yield* enter(t, 'BONUS', PAID, '2027-04-10');
-				yield* pay(t, '2027-04');
-				const second = yield* taxed(t, '2027-04', TAX);
-				// the same payment twice: only the first year's posting, read from the balance, can make the second differ
+				yield* enter(t, 'BONUS', PAID, '2026-12-10');
+				yield* pay(t, '2026-12');
+				const first = yield* taxed(t, '2026-12', 'TAX');
+				yield* enter(t, 'BONUS', PAID, '2027-01-10');
+				yield* pay(t, '2027-01');
+				const second = yield* taxed(t, '2027-01', 'TAX');
+				// the same payment twice: only what the first year paid can make the second differ
 				assert.ok(first > 0);
 				assert.notEqual(second, first);
-				assert.deepEqual(
-					yield* posted(t, 'ADDITIONAL_WAGES', 'ORDINARY_WAGES', `${TAX}.employee`),
-					[
-						`ZY.${ENTITY}.Y.2026-01-01 ${PAID}`,
-						`ZY.${ENTITY}.Y.2027-01-01 ${PAID}`,
-						`ZY.${ENTITY}.Y.2026-01-01 ${first}`,
-						`ZY.${ENTITY}.Y.2027-01-01 ${second}`
-					]
-				);
-			}).pipe(Effect.provide(workspace({ seed, now: '2027-04-20T02:00:00.000Z' })));
+				yield* run(t, '2027-02');
+				assert.deepEqual(yield* read(t, '2027-02'), {
+					FIRST_BENEFIT: PAID,
+					FIRST_TAX: first,
+					SECOND_BENEFIT: PAID,
+					SECOND_TAX: second
+				});
+			}).pipe(Effect.provide(workspace({ seed, now: '2027-02-20T02:00:00.000Z' })));
 		}
 	);
 });
 
 describe('a statutory row below zero with a refund route', () => {
 	it.live(
-		'pays the refund once on the run, and the balance holds what was withheld less what came back',
+		'pays the refund once on the run, and the year reads back what was withheld less what came back',
 		() => {
 			const seed = lawWith(pack('ZY', 'Asia/Jakarta', packTerms(10_000_000), {}, [], []), {
 				ledger: { ytd_scope: 'EMPLOYER' },
@@ -260,8 +230,9 @@ describe('a statutory row below zero with a refund route', () => {
 						lookup: { below_zero: 'REFUND' },
 						employee_amount: `const extra = ctx.subtotals.ADDITIONAL_WAGES - ctx.subtotals.ORDINARY_WAGES;
 							if (ctx.as_of.slice(5, 7) !== '12') return extra * 0.07;
-							return -Number(ctx.balances.statutory_contribution['TAX.employee'] ?? 0) * 0.25;`
-					}
+							return -Number(${held('statutory_contribution', 'TAX.employee')}) * 0.25;`
+					},
+					WITHHELD: reading(held('years.2026', 'TAX.employee'))
 				}
 			});
 			return Effect.gen(function* () {
@@ -278,22 +249,14 @@ describe('a statutory row below zero with a refund route', () => {
 					assert.equal(line?.direction, 'ADD');
 					assert.equal(line?.amount, -employee);
 				}
-				const accounts = yield* accountsIn(t);
-				for (const { code } of refunds) {
-					const charged = all.reduce(
-						(sum, row) =>
-							sum + (row.breakdown.statutory.find((one) => one.code === code)?.employee ?? 0),
-						0
-					);
-					assert.ok(
-						Math.abs(
-							(accounts.statutory?.[`${code}.employee`]?.[`ZY.${ENTITY}.Y.2026-01-01`]?.['paid'] ??
-								0) - charged
-						) < 0.01
-					);
-				}
+				const charged = all.reduce(
+					(sum, row) =>
+						sum + (row.breakdown.statutory.find((one) => one.code === 'TAX')?.employee ?? 0),
+					0
+				);
 				// the refund is paid once
 				yield* run(t, '2027-01');
+				assert.equal((yield* read(t, '2027-01'))['WITHHELD'], cents(charged));
 				const january = (yield* slips(t)).find((row) => row.period === '2027-01');
 				for (const { code } of refunds)
 					assert.notEqual(

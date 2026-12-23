@@ -1,6 +1,6 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
-import type { Json, JsonObject } from '../src/lib/foundation.ts';
+import type { JsonObject } from '../src/lib/foundation.ts';
 import { queryRows, type Reader } from '../src/lib/reads.ts';
 import { exitsIn, isExitDuty } from '../src/data/model/employee_profile/service/dependants.ts';
 import {
@@ -15,9 +15,10 @@ import {
 
 /**
  * What the ledger must always be, checked from outside its service. Hard findings: a balance figure that is not the sum
- * of its ledger rows (`H1`), a ledger source that still holds something and no longer exists (`H3`), an entry sealed
- * by a run that has no payslip for its person (`H6`), an open exit task on a stint that is no exit or whose last day
- * moved (`H9`). A watch: an entitlement or what is left of it below zero (`W1`).
+ * of its ledger rows (`H1`), a ledger source that still holds something and has no record, a run being one only once it
+ * is closed (`H3`), an entry shown as paid by a closed run that has no payslip for its person (`H6`), an open exit task
+ * on a stint that is no exit or whose last day moved (`H9`). A watch: an entitlement or what is left of it below zero
+ * (`W1`).
  * It reads and reports; it repairs nothing.
  */
 export type Finding = {
@@ -29,7 +30,7 @@ export type Finding = {
 export type Workspace = Readonly<Record<string, readonly JsonObject[]>>;
 
 const ENTRIES = ['leave_catalog_entry', 'claim_catalog_entry', 'adhoc_catalog_entry'] as const;
-/** The months a paid run stays watched: an older one is locked and long settled. */
+/** The months a closed run stays watched: an older one is long settled. */
 const WATCHED_MONTHS = 2;
 const nothing = (value: number) => Math.abs(value) < 1e-8;
 const flat = (accounts: Accounts) =>
@@ -98,7 +99,9 @@ export const findings = (rows: Workspace, today: string): readonly Finding[] => 
 						measures.carried !== undefined ||
 						measures.limit !== undefined;
 					const left = leftIn(measures);
-					if ((measures.entitled ?? 0) < 0 || (figured && left < 0 && !nothing(left)))
+					// claims beyond a yearly limit are not paid: a claim row is never over-taken
+					const over = account !== 'claim' && figured && left < 0 && !nothing(left);
+					if ((measures.entitled ?? 0) < 0 || over)
 						found.push({
 							invariant: 'W1',
 							subject: `${id}/${account}/${code}/${period}`,
@@ -108,12 +111,14 @@ export const findings = (rows: Workspace, today: string): readonly Finding[] => 
 				}
 	}
 
-	const exists = new Map(
-		[...ENTRIES, 'payroll_run'].map((model) => [
-			model,
-			new Set((rows[model] ?? []).map((row) => String(row.id)))
-		])
-	);
+	const closed = (rows.payroll_run ?? []).filter((run) => run.state === 'CLOSED');
+	const idsIn = (records: readonly JsonObject[] = []) =>
+		new Set(records.map((row) => String(row.id)));
+	const exists = new Map<string, ReadonlySet<string>>([
+		...ENTRIES.map((model) => [model, idsIn(rows[model])] as const),
+		// a draft posts nothing: only a closed run stands behind a ledger row
+		['payroll_run', idsIn(closed)]
+	]);
 	for (const [source, posted] of Map.groupBy(ledger, (row) => String(row.source))) {
 		// a retention row empties an old key; no record stands behind it
 		if (source.startsWith('retention:')) continue;
@@ -133,7 +138,7 @@ export const findings = (rows: Workspace, today: string): readonly Finding[] => 
 			found.push({
 				invariant: 'H3',
 				subject: source,
-				message: `The ledger still holds what ${source} posted, and that record is gone.`
+				message: `The ledger still holds what ${source} posted, and no such record stands.`
 			});
 	}
 
@@ -141,9 +146,7 @@ export const findings = (rows: Workspace, today: string): readonly Finding[] => 
 		DateTime.add(DateTime.makeUnsafe(today), { months: -WATCHED_MONTHS })
 	);
 	const watched = new Set(
-		(rows.payroll_run ?? [])
-			.filter((run) => run.state !== 'PAID' || String(run.pay_date) >= since)
-			.map((run) => String(run.id))
+		closed.filter((run) => String(run.pay_date) >= since).map((run) => String(run.id))
 	);
 	const person = new Map(
 		(rows.employment ?? []).map((row) => [String(row.id), String(row.employee_id)])
@@ -160,7 +163,7 @@ export const findings = (rows: Workspace, today: string): readonly Finding[] => 
 					invariant: 'H6',
 					subject: `${model}:${String(entry.id)}`,
 					...(employee_id === undefined ? {} : { employee_id }),
-					message: `A run sealed ${model} ${String(entry.id)} and holds no payslip for its person.`
+					message: `${model} ${String(entry.id)} shows as paid by a run that holds no payslip for its person.`
 				});
 		}
 
@@ -184,7 +187,7 @@ export const findings = (rows: Workspace, today: string): readonly Finding[] => 
 
 /** Reads the workspace in one request, every root in pages, and answers its findings. */
 export const verify = Effect.fn('integrity.verify')(function* (read: Reader, today: string) {
-	const sealed = { fields: ['id', 'employment_id', 'payroll_run_id'], limit: 10000 } as const;
+	const entries = { fields: ['id', 'employment_id', 'payroll_run_id'], limit: 10000 } as const;
 	const rows = yield* queryRows(read, {
 		employee_balance: { fields: ['id', 'employee_id', 'account'], limit: 10000 },
 		// a test workspace is read whole: this oracle never runs in the product
@@ -203,26 +206,21 @@ export const verify = Effect.fn('integrity.verify')(function* (read: Reader, tod
 			],
 			limit: 10000
 		},
-		leave_catalog_entry: sealed,
-		claim_catalog_entry: sealed,
-		adhoc_catalog_entry: sealed,
+		leave_catalog_entry: entries,
+		claim_catalog_entry: entries,
+		adhoc_catalog_entry: entries,
 		payroll_run: { fields: ['id', 'state', 'pay_date'], limit: 10000 },
 		payslip: {
 			where: {
 				payroll_run_id: {
 					is: {
-						or: [
-							{ state: { eq: 'UNPAID' } },
-							{
-								pay_date: {
-									gte: PlainDate.unsafe(
-										DateTime.formatIsoDate(
-											DateTime.add(DateTime.makeUnsafe(today), { months: -WATCHED_MONTHS })
-										)
-									)
-								}
-							}
-						]
+						pay_date: {
+							gte: PlainDate.unsafe(
+								DateTime.formatIsoDate(
+									DateTime.add(DateTime.makeUnsafe(today), { months: -WATCHED_MONTHS })
+								)
+							)
+						}
 					}
 				}
 			},

@@ -3303,7 +3303,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// Central Provident Fund Act 1953 ss.7, 9; Skills Development Levy Act 1979; CPF Board SHG collection.\nconst run = ctx.entry;\nif (run == null || run.state !== 'PAID') return false;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return false;\nconst slips = get(ctx, 'reads.payslip', []);\nconst cpf = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => s.code === 'CPF')\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nconst sdlRaw = sum(\n\tslips.flatMap((slip) => {\n\t\tconst sdl = get(slip, 'breakdown.statutory', []).find((s) => s.code === 'SDL');\n\t\tif (sdl == null) return [];\n\t\tif (sdl.employer != null) return [Number(sdl.employer)];\n\t\tconst wage = get(slip, 'breakdown.checkpoints', []).find((row) => row.code === 'ADDITIONAL_WAGES');\n\t\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n\t})\n);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'SINDA'];\nconst shg = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn cpf > 0 || round(sdlRaw, 1, 'DOWN') > 0 || shg > 0;",
+					"condition": "// Central Provident Fund Act 1953 ss.7, 9; Skills Development Levy Act 1979; CPF Board SHG collection.\nconst run = ctx.entry;\nif (run == null || run.state !== 'CLOSED') return false;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return false;\nconst slips = get(ctx, 'reads.payslip', []);\nconst cpf = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => s.code === 'CPF')\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nconst sdlRaw = sum(\n\tslips.flatMap((slip) => {\n\t\tconst sdl = get(slip, 'breakdown.statutory', []).find((s) => s.code === 'SDL');\n\t\tif (sdl == null) return [];\n\t\tif (sdl.employer != null) return [Number(sdl.employer)];\n\t\tconst wage = get(slip, 'breakdown.checkpoints', []).find((row) => row.code === 'ADDITIONAL_WAGES');\n\t\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n\t})\n);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'SINDA'];\nconst shg = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn cpf > 0 || round(sdlRaw, 1, 'DOWN') > 0 || shg > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Central Provident Fund Act 1953 ss.7, 9; SDL Act 1979 (employer-month SDL floored to whole dollars); CPF Board SHG collection; due 14th next month.\nconst run = ctx.entry;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return [];\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nconst slips = get(ctx, 'reads.payslip', []);\nconst cpf = round(\n\tsum(\n\t\tslips.flatMap((slip) =>\n\t\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t\t.filter((s) => s.code === 'CPF')\n\t\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t\t)\n\t),\n\t0.01,\n\t'HALF_UP'\n);\nconst sdl = round(\n\tsum(\n\t\tslips.flatMap((slip) => {\n\t\t\tconst row = get(slip, 'breakdown.statutory', []).find((s) => s.code === 'SDL');\n\t\t\tif (row == null) return [];\n\t\t\tif (row.employer != null) return [Number(row.employer)];\n\t\t\tconst wage = get(slip, 'breakdown.checkpoints', []).find((c) => c.code === 'ADDITIONAL_WAGES');\n\t\t\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n\t\t})\n\t),\n\t1,\n\t'DOWN'\n);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'SINDA'];\nconst shg = round(\n\tsum(\n\t\tslips.flatMap((slip) =>\n\t\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t\t)\n\t),\n\t0.01,\n\t'HALF_UP'\n);\nconst parts = [\n\t...(cpf > 0 ? ['CPF $' + cpf.toFixed(2)] : []),\n\t...(sdl > 0 ? ['SDL $' + sdl.toFixed(0)] : []),\n\t...(shg > 0 ? ['SHG $' + shg.toFixed(2)] : [])\n];\nif (parts.length === 0) return [];\nconst period = run.salary_coverage.to.slice(0, 7);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: period + ': Submit and pay ' + parts.join(', ') + ' via CPF EZPay',\n\tdue_on: dueOn,\n\toccurrence_key: key\n}];"
@@ -3355,7 +3355,7 @@
 							"fields": ["breakdown"]
 						}
 					},
-					"condition": "// Income Tax Act 1947 s.45; IRAS, Tax obligations for non-resident: Raise the IR37 withholding task on non-resident director fees.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nif (!(withheld > 0)) return false;\nconst key = 'SG:NR_DIRECTOR_WITHHOLDING:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Income Tax Act 1947 s.45; IRAS, Tax obligations for non-resident: Raise the IR37 withholding task on non-resident director fees.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nif (!(withheld > 0)) return false;\nconst key = 'SG:NR_DIRECTOR_WITHHOLDING:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1947 s.45; IRAS, Tax obligations for non-resident: Raise the IR37 withholding task on non-resident director fees.\nconst run = ctx.entry;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 7) + ': ' + ctx.lookup.title + ' ($' + withheld.toFixed(2) + ')',\n\tdue_on: add_days(month_end(add_months(get(run, 'pay_date', null) ?? run.salary_coverage.to, ctx.lookup.month_offset)), ctx.lookup.offset_days),\n\toccurrence_key: 'SG:NR_DIRECTOR_WITHHOLDING:' + run.id\n}];"
@@ -3407,7 +3407,7 @@
 							"fields": ["breakdown"]
 						}
 					},
-					"condition": "// Income Tax Act 1947 s.45; IRAS: Raise the S45 withholding task on non-resident public entertainer income.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nif (!(withheld > 0)) return false;\nconst key = 'SG:NR_ENTERTAINER_WITHHOLDING:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Income Tax Act 1947 s.45; IRAS: Raise the S45 withholding task on non-resident public entertainer income.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nif (!(withheld > 0)) return false;\nconst key = 'SG:NR_ENTERTAINER_WITHHOLDING:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1947 s.45; IRAS: Raise the S45 withholding task on non-resident public entertainer income.\nconst run = ctx.entry;\nconst withheld = sum(\n\tget(ctx, 'reads.payslip', [])\n\t\t.flatMap((slip) => get(slip, 'breakdown.statutory', []))\n\t\t.filter((scheme) => scheme.code === ctx.lookup.scheme)\n\t\t.map((scheme) => scheme.employee)\n);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 7) + ': ' + ctx.lookup.title + ' ($' + withheld.toFixed(2) + ')',\n\tdue_on: add_days(month_end(add_months(get(run, 'pay_date', null) ?? run.salary_coverage.to, ctx.lookup.month_offset)), ctx.lookup.offset_days),\n\toccurrence_key: 'SG:NR_ENTERTAINER_WITHHOLDING:' + run.id\n}];"
@@ -3479,7 +3479,7 @@
 							}
 						}
 					},
-					"condition": "// Employment of Foreign Manpower Act 1990; MOM Paying FWL 17th of next month: Raise the foreign worker levy payment task when a Work Permit or S Pass holder is on the run.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\tif (['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''))) return false;\n\treturn ['WORK_PERMIT', 'S_PASS'].includes(get(contract, 'terms.work_authorisation_category', ''));\n});\nif (active.length === 0) return false;\nconst key = 'SG:FOREIGN_WORKER_LEVY:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Employment of Foreign Manpower Act 1990; MOM Paying FWL 17th of next month: Raise the foreign worker levy payment task when a Work Permit or S Pass holder is on the run.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\tif (['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''))) return false;\n\treturn ['WORK_PERMIT', 'S_PASS'].includes(get(contract, 'terms.work_authorisation_category', ''));\n});\nif (active.length === 0) return false;\nconst key = 'SG:FOREIGN_WORKER_LEVY:' + run.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// EFMA 1990 & MOM Paying the levy: due on the 17th of the following month (next working day if non-working).\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 7) + ': ' + ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:FOREIGN_WORKER_LEVY:' + run.id\n}];"
@@ -3547,7 +3547,7 @@
 					],
 					"source_collection": "payroll_run",
 					"events": ["update"],
-					"condition": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nreturn ctx.entry.state === 'PAID' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
+					"condition": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nreturn ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1947 s.68(2): Raise the IR8A/AIS annual return task for the December run.\nconst run = ctx.entry;\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 4) + ': ' + ctx.lookup.title,\n\tdue_on: add_months(add_days(run.salary_coverage.to, 1), ctx.lookup.offset_months),\n\toccurrence_key: 'SG:ANNUAL_EMPLOYMENT_INCOME_RETURN:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4)\n}];"
@@ -4009,7 +4009,7 @@
 									}
 								}
 							},
-							"fields": ["id", "leave_entry_id", "incurred_on", "part", "payroll_run_id"],
+							"fields": ["id", "leave_entry_id", "incurred_on", "part"],
 							"limit": 10000
 						}
 					},
@@ -4113,7 +4113,7 @@
 							}
 						}
 					},
-					"condition": "// Child Development Co-Savings Act 2001 s.12B; MSF ProFamily Leave: Raise the childcare and extended childcare leave claim at the year end.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null || run.salary_coverage.to.slice(5, 7) !== '12') return false;\nconst key = 'SG:CHILDCARE_LEAVE_CLAIM:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4);\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Child Development Co-Savings Act 2001 s.12B; MSF ProFamily Leave: Raise the childcare and extended childcare leave claim at the year end.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst run = ctx.entry;\nif (run == null || run.salary_coverage.to.slice(5, 7) !== '12') return false;\nconst key = 'SG:CHILDCARE_LEAVE_CLAIM:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4);\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Child Development Co-Savings Act 2001 s.12B; MSF ProFamily Leave: Raise the childcare and extended childcare leave claim at the year end.\nconst run = ctx.entry;\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: run.salary_coverage.to.slice(0, 4) + ': ' + ctx.lookup.title,\n\tdue_on: add_months(run.salary_coverage.to, ctx.lookup.offset_months),\n\toccurrence_key: 'SG:CHILDCARE_LEAVE_CLAIM:' + run.entity_id + ':' + run.salary_coverage.to.slice(0, 4)\n}];"
@@ -4163,7 +4163,7 @@
 									}
 								}
 							},
-							"fields": ["id", "leave_entry_id", "incurred_on", "part", "payroll_run_id"],
+							"fields": ["id", "leave_entry_id", "incurred_on", "part"],
 							"limit": 10000
 						}
 					},
@@ -4232,7 +4232,7 @@
 							}
 						}
 					},
-					"condition": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no CPF registration.\nif (ctx.entry == null || ctx.entry.state !== 'PAID') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).some((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\treturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''));\n});\nif (!active) return false;\nconst registered = get(ctx.subject.employer, 'statutory_parameters.registrations', []).some((registration) => registration.scheme_code === 'CPF');\nif (registered) return false;\nconst key = 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no CPF registration.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).some((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\treturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''));\n});\nif (!active) return false;\nconst registered = get(ctx.subject.employer, 'statutory_parameters.registrations', []).some((registration) => registration.scheme_code === 'CPF');\nif (registered) return false;\nconst key = 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no CPF registration.\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id\n}];"
@@ -4884,7 +4884,7 @@
 									}
 								}
 							},
-							"fields": ["id", "leave_entry_id", "incurred_on", "part", "payroll_run_id"],
+							"fields": ["id", "leave_entry_id", "incurred_on", "part"],
 							"limit": 10000
 						}
 					},
@@ -5181,8 +5181,13 @@
 								"employment_id": {
 									"eq": "ctx.entry.employment_id"
 								},
-								"payroll_run_id": {
-									"eq": "ctx.entry.payroll_run_id"
+								"work_date": {
+									"gte": {
+										"var": "month_start(ctx.entry.period + '-01')"
+									},
+									"lte": {
+										"var": "month_end(ctx.entry.period + '-01')"
+									}
 								}
 							},
 							"fields": ["work_date", "actual_worked_intervals", "planned_overtime_intervals"]
@@ -5476,8 +5481,13 @@
 								"employment_id": {
 									"eq": "ctx.entry.employment_id"
 								},
-								"payroll_run_id": {
-									"eq": "ctx.entry.payroll_run_id"
+								"work_date": {
+									"gte": {
+										"var": "month_start(ctx.entry.period + '-01')"
+									},
+									"lte": {
+										"var": "month_end(ctx.entry.period + '-01')"
+									}
 								}
 							},
 							"fields": ["work_date", "actual_worked_intervals", "planned_overtime_intervals"]
@@ -5530,8 +5540,13 @@
 								"employment_id": {
 									"eq": "ctx.entry.employment_id"
 								},
-								"payroll_run_id": {
-									"eq": "ctx.entry.payroll_run_id"
+								"work_date": {
+									"gte": {
+										"var": "month_start(ctx.entry.period + '-01')"
+									},
+									"lte": {
+										"var": "month_end(ctx.entry.period + '-01')"
+									}
 								}
 							},
 							"fields": ["work_date", "actual_worked_intervals", "planned_overtime_intervals"]
@@ -6208,7 +6223,7 @@
 							"fields": ["employee_id", "account"]
 						}
 					},
-					"condition": "return ctx.entry.state === 'PAID';",
+					"condition": "return ctx.entry.state === 'CLOSED';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// CPF Act First Sch. & CPF Board Step 2: settle AW ceiling per employer at Dec or exit by summing each month's capped OW.\nconst run = ctx.entry;\nconst to = run.salary_coverage.to;\nconst yr = to.slice(0, 4);\nconst month = Number(to.slice(5, 7));\nconst contracts = get(ctx, 'reads.employment', []);\nconst balances = get(ctx, 'reads.employee_balance', []);\nconst scope = 'SG.' + run.entity_id;\nconst reviews = get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tif (!get(slip, 'breakdown.statutory', []).some((scheme) => scheme.code === 'CPF')) return [];\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tconst exiting = leaving !== '' && leaving >= run.salary_coverage.from && leaving <= to;\n if (!exiting && (run.kind !== 'ON_CYCLE' || !to.endsWith('-12-31'))) return [];\n\tconst account = get(balances.find((row) => row.employee_id === slip.employee_id), 'account', {});\n\tconst yearly = (code) => {\n\t\tconst periods = get(account, 'pay.' + code, {});\n\t\tconst kEmp = scope + '.Y.' + yr + '-01-01';\n\t\tconst kJur = 'SG.Y.' + yr + '-01-01';\n\t\tconst k = Object.hasOwn(periods, kEmp) ? kEmp : kJur;\n\t\treturn Object.hasOwn(periods, k) ? Number(periods[k].total) : 0;\n\t};\n\tconst ordinary = yearly('ORDINARY_WAGES');\n\tconst additional = yearly('ADDITIONAL_WAGES') - ordinary;\n\tif (additional <= ctx.lookup.annual_ceiling - 12 * ctx.lookup.ordinary_ceiling) return [];\n\tconst owPeriods = get(account, 'pay.ORDINARY_WAGES', {});\n\tconst mPrefix = scope + '.M.' + yr + '-';\n\tconst mPrefixLegacy = 'SG.M.' + yr + '-';\n\tconst mKeys = Object.keys(owPeriods).filter((k) => k.startsWith(mPrefix) || k.startsWith(mPrefixLegacy));\n\tconst started = String(get(contract, 'effective_range.from', ''));\n\tconst opening = started.slice(0, 4) === yr ? Number(started.slice(5, 7)) : 1;\n\tconst months = month - opening + 1;\n\tconst cappedOw = mKeys.length > 0\n\t\t? mKeys.reduce((acc, k) => acc + Math.min(Number(get(owPeriods[k], 'total', 0)), ctx.lookup.ordinary_ceiling), 0)\n\t\t: Math.min(ordinary, ctx.lookup.ordinary_ceiling * months);\n\tif (month === 12 && ordinary === Number(slip.ordinary_wages) * months) return [];\n\tconst ceiling = Math.max(0, ctx.lookup.annual_ceiling - cappedOw);\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: yr + ': ' + ctx.lookup.title + ' (ceiling $' + ceiling.toFixed(2) + ', AW paid $' + additional.toFixed(2) + ')',\n\t\tdue_on: add_days(month_end(to), ctx.lookup.offset_days),\n\t\toccurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id + ':' + slip.employment_id\n\t}];\n});\nif (reviews.length === 0 || !to.endsWith('-12-31') || run.kind !== 'ON_CYCLE') return reviews;\nreturn [{\n entity_id: run.entity_id,\n title: yr + ' · Run ' + run.run_number + ': ' + ctx.lookup.title + ' (' + reviews.length + ' to review)',\n due_on: add_days(to, ctx.lookup.offset_days),\n occurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id\n}];"
@@ -6294,7 +6309,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "return ctx.entry.kind === 'ON_CYCLE' && ctx.entry.state === 'PAID' && ctx.reads.obligation.length === 0;",
+					"condition": "return ctx.entry.kind === 'ON_CYCLE' && ctx.entry.state === 'CLOSED' && ctx.reads.obligation.length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// MOM application benchmark on the pay date. Renewal rules depend on pass expiry.\nconst run = ctx.entry;\nconst end = run.salary_coverage.to;\nconst start = end.slice(0, 7) + '-01';\nconst fs = get(ctx.subject.employer, 'statutory_parameters.financial_services', false) === true;\nconst contracts = ctx.reads.employment;\nconst flagged = ctx.reads.payslip.filter((slip) => {\n const job = contracts.find((item) => item.id === slip.employment_id);\n const pass = get(job, 'terms.work_authorisation_category', '');\n if (get(job, 'terms.residency_status', '') !== 'FOREIGNER' || !['EMPLOYMENT_PASS', 'S_PASS'].includes(pass)) return false;\n const exit = get(job, 'effective_range.to', null);\n if (job.effective_range.from > start || (exit != null && exit < month_end(start))) return false;\n const born = get(job, 'payroll.date_of_birth', null);\n if (!born || get(job, 'terms.rate.unit', '') !== 'MONTHLY') return true;\n const index = clamp(age_on(born, run.pay_date), 23, 45) - 23;\n const bands = pass === 'EMPLOYMENT_PASS' ? (fs ? ctx.lookup.ep_fs : ctx.lookup.ep_general) : (fs ? ctx.lookup.spass_fs : ctx.lookup.spass_general);\n const fixed = Number(job.terms.rate.amount) + sum(ctx.lookup.fixed_allowances.map((code) => Number(get(job, 'terms.allowances.' + code + '.amount', 0))));\n return fixed < bands[index];\n});\nif (flagged.length === 0) return [];\nreturn [{\n entity_id: run.entity_id,\n title: end.slice(0, 7) + ' · Run ' + run.run_number + ' · ' + ctx.lookup.title + ' (' + flagged.length + ' to review)',\n due_on: month_end(start),\n occurrence_key: 'SG:EP_SPASS_QUALIFYING_SALARY:RUN:' + run.id\n}];"
@@ -6753,7 +6768,7 @@
 									}
 								}
 							},
-							"fields": ["id", "leave_entry_id", "incurred_on", "part", "payroll_run_id"],
+							"fields": ["id", "leave_entry_id", "incurred_on", "part"],
 							"limit": 10000
 						}
 					},
@@ -6787,7 +6802,7 @@
 					"validate": "// EA 1968 Part 8 s.68(1)-(2): prohibit employment under age 13 and industrial employment under age 15.\nconst born = get(ctx.entry, 'payroll.date_of_birth', null);\nif (born == null || get(ctx.entry, 'effective_range.from', null) == null) return true;\nconst years = age_on(String(born), String(ctx.entry.effective_range.from));\nif (years < ctx.lookup.min_age) throw 'Employment Act s.68(1) prohibits employing a child below age 13.';\nif (years < ctx.lookup.industrial_min_age && get(ctx.subject.employer, 'statutory_parameters.industrial_undertaking', false) === true)\n\tthrow 'Employment Act s.68(2) prohibits employing a child below age 15 in an industrial undertaking.';\nreturn true;"
 				},
 				"DEDUCTION_LIMIT": {
-					"description": "Block marking a payroll run PAID when any active EA-covered employee's non-exempt monthly deductions exceed the 50% statutory cap (EA 1968 s.32(1)–(2)), so HR can delete the unpaid run, adjust deduction entries for the month, and re-run.",
+					"description": "Block closing a payroll run when any active EA-covered employee's non-exempt monthly deductions exceed the 50% statutory cap (EA 1968 s.32(1)–(2)), so HR corrects the deduction entries of the month first: the draft follows.",
 					"name": "Monthly deduction limit (EA s.32(1))",
 					"references": [
 						{
@@ -6833,8 +6848,8 @@
 							"limit": 10000
 						}
 					},
-					"condition": "return ctx.entry.state === 'PAID';",
-					"validate": "// EA 1968 s.32(1)-(2): what a payslip deducts outside deduction_cap.exempt_codes takes no more than deduction_cap.share of gross salary on ongoing runs (final pay & s.27(1)(f) overpayment/loan recoveries are exempt: a carried take-back of an earning line adjusts an overpayment; a carried deduction counts).\nconst cap = ctx.lookup.deduction_cap;\nif (cap == null) return true;\nconst slips = get(ctx, 'reads.payslip', []);\nconst stints = get(ctx, 'reads.employment', []);\nconst coverageTo = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst breaches = slips\n\t.map((slip) => {\n\t\tconst gross = Number(get(slip, 'gross_earnings', 0));\n\t\tif (!(gross > 0)) return null;\n\t\tconst lines = get(slip, 'breakdown.lines', []);\n\t\tconst capped = sum(\n\t\t\tlines\n\t\t\t\t.filter(\n\t\t\t\t\t(l) =>\n\t\t\t\t\t\tl.party === 'EMPLOYEE' &&\n\t\t\t\t\t\tl.direction === 'DEDUCT' &&\n\t\t\t\t\t\tl.subtotal !== 'PAID_BASIC' &&\n\t\t\t\t\t\t(get(l, 'period', null) == null || l.subtotal === 'NET') &&\n\t\t\t\t\t\t!cap.exempt_codes.includes(l.code)\n\t\t\t\t)\n\t\t\t\t.map((l) => Number(l.amount))\n\t\t);\n\t\tconst limit = round(cap.share * gross, 0.01, 'HALF_UP');\n\t\tif (!(capped > limit + 0.005)) return null;\n\t\t// only a payslip over the cap needs its stint: a final-pay slip is exempt\n\t\tconst stint = stints.find((s) => s.id === slip.employment_id);\n\t\tconst exitTo = get(stint, 'effective_range.to', null);\n\t\tif (cap.final_pay !== 'capped' && exitTo != null && coverageTo !== '' && String(exitTo) <= coverageTo) return null;\n\t\tconst label = get(stint, 'employee_number', slip.employment_id);\n\t\tconst pct = String(round(cap.share * 100, 1, 'HALF_UP'));\n\t\treturn String(label) + ' (deductions ' + String(round(capped, 0.01, 'HALF_UP')) + ' > ' + pct + '% cap ' + String(limit) + ')';\n\t})\n\t.filter((item) => item != null);\nif (breaches.length === 0) return true;\nreturn 'EA 1968 s.32(1) monthly deduction cap exceeded for ' + breaches.join(', ') + '. Delete this unpaid run, adjust the deduction entries for this period, and re-run payroll.';"
+					"condition": "return ctx.entry.state === 'CLOSED';",
+					"validate": "// EA 1968 s.32(1)-(2): what a payslip deducts outside deduction_cap.exempt_codes takes no more than deduction_cap.share of gross salary on ongoing runs (final pay & s.27(1)(f) overpayment/loan recoveries are exempt: a carried take-back of an earning line adjusts an overpayment; a carried deduction counts).\nconst cap = ctx.lookup.deduction_cap;\nif (cap == null) return true;\nconst slips = get(ctx, 'reads.payslip', []);\nconst stints = get(ctx, 'reads.employment', []);\nconst coverageTo = String(get(ctx.entry, 'salary_coverage.to', ''));\nconst breaches = slips\n\t.map((slip) => {\n\t\tconst gross = Number(get(slip, 'gross_earnings', 0));\n\t\tif (!(gross > 0)) return null;\n\t\tconst lines = get(slip, 'breakdown.lines', []);\n\t\tconst capped = sum(\n\t\t\tlines\n\t\t\t\t.filter(\n\t\t\t\t\t(l) =>\n\t\t\t\t\t\tl.party === 'EMPLOYEE' &&\n\t\t\t\t\t\tl.direction === 'DEDUCT' &&\n\t\t\t\t\t\tl.subtotal !== 'PAID_BASIC' &&\n\t\t\t\t\t\t(get(l, 'period', null) == null || l.subtotal === 'NET') &&\n\t\t\t\t\t\t!cap.exempt_codes.includes(l.code)\n\t\t\t\t)\n\t\t\t\t.map((l) => Number(l.amount))\n\t\t);\n\t\tconst limit = round(cap.share * gross, 0.01, 'HALF_UP');\n\t\tif (!(capped > limit + 0.005)) return null;\n\t\t// only a payslip over the cap needs its stint: a final-pay slip is exempt\n\t\tconst stint = stints.find((s) => s.id === slip.employment_id);\n\t\tconst exitTo = get(stint, 'effective_range.to', null);\n\t\tif (cap.final_pay !== 'capped' && exitTo != null && coverageTo !== '' && String(exitTo) <= coverageTo) return null;\n\t\tconst label = get(stint, 'employee_number', slip.employment_id);\n\t\tconst pct = String(round(cap.share * 100, 1, 'HALF_UP'));\n\t\treturn String(label) + ' (deductions ' + String(round(capped, 0.01, 'HALF_UP')) + ' > ' + pct + '% cap ' + String(limit) + ')';\n\t})\n\t.filter((item) => item != null);\nif (breaches.length === 0) return true;\nreturn 'EA 1968 s.32(1) monthly deduction cap exceeded for ' + breaches.join(', ') + '. Adjust the deduction entries for this period, then close the run.';"
 				}
 			},
 			"conversions": {

@@ -1,6 +1,6 @@
 # Transfer semantics
 
-Reference: the rules for stints, transfers, service, loans and exits. The source tree is the final authority. [The architecture](0001-hrms-calculation-architecture.md) holds the structure, [dated changes](0011-dated-changes.md) a change inside a stint, and [corrections and integrity](0007-corrections-and-integrity.md) what a write over a paid period does and what follows a cancelled or moved exit.
+Reference: the rules for stints, transfers, service, loans and exits. The source tree is the final authority. [The architecture](0001-hrms-calculation-architecture.md) holds the structure, [dated changes](0011-dated-changes.md) a change inside a stint, and [corrections and integrity](0007-corrections-and-integrity.md) what a write over a closed month does and what follows a cancelled or moved exit.
 
 ## 1. Terms
 
@@ -54,11 +54,11 @@ A stint that ends with no stint after it under the same jurisdiction is an exit 
 
 A loan is a receivable of the old employer. It does not disappear because the person changes jurisdiction, and it never touches the ledger.
 
-- **Same jurisdiction** — carry. The loan and its open schedule move to the next stint and its company. Repayments a run took keep their original company and stint. Payroll selects the open repayments by entity and `paid_on`.
+- **Same jurisdiction** — carry. The loan and its open schedule move to the next stint and its company. Repayments a closed run took keep their original company and stint. A month takes the repayments of the stint it pays, by `paid_on`.
 - **Cross-jurisdiction** — the old open schedule is deleted first, then for each outstanding loan:
   - **TRANSFER**: when the target law has a loan row with the same code, create the target loan and monthly schedule from the outstanding principal.
   - **SETTLE**: otherwise, or when the user checks **Settle from final pay instead of transferring**, create the settlement repayment.
-- **Termination** — final pay settles each loan's whole balance on the last day (the statute leaves final pay out of the monthly deduction cap in Malaysia and Singapore). What final pay cannot cover is carried on the last payslip, and the final run names it in one task for HR to recover outside payroll (`recovery:<employment>:<period>`). If the exit is cancelled, a final settlement no run took goes back to monthly instalments over the loan's period; one a paid run took stands.
+- **Termination** — final pay settles each loan's whole balance on the last day (the statute leaves final pay out of the monthly deduction cap in Malaysia and Singapore). What final pay cannot cover is carried on the last payslip, and the final run names it in one task for HR to recover outside payroll (`recovery:<employment>:<period>`). If the exit is cancelled, a final settlement no closed run took goes back to monthly instalments over the loan's period; one a closed run took stands.
 
 Silent carry is unsafe across jurisdictions: the new jurisdiction's payroll reads its own loan catalogue, so the old loan's `catalog_code` may name no row there and the deduction silently stops.
 
@@ -78,14 +78,14 @@ Service for leave bands is a property of the person's stints, not of the latest 
 - An exit is read from the person's stints: a stint with a last day and no later stint under the same jurisdiction code (`isExit` in `src/data/model/employee_profile/service/person.ts`). No separate record holds it.
 - The stint's write raises the `exit` event when a save makes it true, moves it or cancels it. The law's exit duties are effects on that event; their entry is the employment on the last day. The write's own effect keeps the exit's other tasks and loan in step.
 - Each task names the stint and its last day (`…:<employment id>:exit:<last day>`), so a repeat is a no-op.
-- A moved or cancelled exit is followed by one routine for every jurisdiction ([corrections and integrity](0007-corrections-and-integrity.md#11-when-an-exit-is-cancelled-or-its-date-moves)).
+- A moved or cancelled exit is followed by one routine for every jurisdiction ([corrections and integrity](0007-corrections-and-integrity.md)).
 - The save that ends the stint, or moves its end, states its exit answers with it: `exit_ground`, `reason`, `encash_leave` and `final_pay_due_on`.
 
 ## 4. Payroll consequences
 
 - **Same-jurisdiction transfer** — no final pay and no leave paid out. The next company's payroll continues the same balance.
 - **Cross-jurisdiction transfer** — the old entity runs its final payroll for the exit period. Leave settlement (if any) is paid there. The new entity starts under its own law; its first run reads nothing of the old stint, law or company.
-- **No double payment** — a sealed claim, adhoc or repayment entry is never paid again, and a sealed leave entry answers only for its own days in each run's period.
+- **No double payment** — an entry belongs to one month by its own date, and a run pays each month less what closed payslips already paid for it. So no claim, ad hoc entry, instalment or leave day is paid twice, whichever run comes next.
 
 ## 5. Operator sequence
 

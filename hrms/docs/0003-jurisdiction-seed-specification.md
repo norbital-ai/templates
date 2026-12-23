@@ -82,9 +82,9 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Legal distinctions and dated exceptions are preserved. Splitting a formula across more fields does not count as simplification.
 - Minification, opaque helpers and copied orchestration are rejected.
 - A rule or effect validates nothing the model's own write boundary already checks (the agreed rate, normal time, category, work region and shift length). Seed JSON holds law, not guards.
-- The statutory parameter declarations are authored in the seed, on each law's first change. After a change to a row param, update the matching family schema under `src/data/model/jurisdiction/service/params/`: `fuselage check` does not regenerate schemas, and `tests/configuration/configuration_ownership.test.ts` fails until they match.
+- The statutory parameter declarations are authored in the seed, on each law's first change. A row's `lookup` declares no shape: the save refuses a formula that reads a value neither the row nor the shared lookup holds, so read an optional one with `get(ctx.lookup, '<key>', <default>)`.
 - An effect on `payroll_run` raises one company `obligation` for its duty. It looks the task up by `occurrence_key` (`limit: 1`) and never loops per payslip.
-- An employer filing shared by several pay groups or several months has a single key for the employer and filing period. Its title identifies the work and period. The first run cannot know the final amount. Keep single-run amounts out of these titles and reconcile the paid runs before filing. Preserve existing tasks, titles and evidence on a retry.
+- An employer filing shared by several pay groups or several months has a single key for the employer and filing period. Its title identifies the work and period. The first run cannot know the final amount. Keep single-run amounts out of these titles and reconcile the closed runs before filing. Preserve existing tasks, titles and evidence on a retry.
 - A closing run groups all its annual employer duties that set `lookup.form` into one task, keeping each deadline. For example, Malaysia groups EA and CP8D. One duty in each jurisdiction holds `year_of` (`PERIOD`: pay counts in the year it was earned for; `PAY_DATE`: in the year it was paid), `boxes` (each box's pay items, by code or, for the rest of a kind, by the payslip line's source; `left_out` for items the form leaves out), `earlier_years` (the box pay for an earlier year goes in instead) and `limits` (what some items may come to in a year, and the box for the rest). Use `review` for items requiring classification. Only explicitly mapped `employer_` boxes take employer contributions. The shape is `FormRules` in `src/data/model/obligation/service/tax_return.ts`.
 - A seed edit or audit across the law packs is one agent per jurisdiction, each with the same brief.
 
@@ -94,7 +94,7 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Static catalogues hold confirmed definitions and leave `subtotal` out when they create no pay line. Non-static catalogues own their entries, which name their row by `catalog_code`.
 - The law must hold on every change date, by the checks every write to a change runs. A patch that removes a row also changes or removes every row that names it.
 - `conversions.back_pay` enables signing-month back pay for later-signed terms, line by line on each item's own catalogue: Malaysia and Philippines set `true` (each line stays at its own subtotal so overtime arrears stay outside EPF/HRDF while basic arrears enter them), and Singapore and Indonesia name `ADDITIONAL_WAGES` (all prior-period arrears enter at `ADDITIONAL_WAGES`). Every other law leaves it out, so a terms row there applies from its date.
-- Seed no ad hoc back-pay, arrears, or manual no-pay-adjustment rows, no refund or adjustment row per scheme, and no effect for a contribution correction. A contribution or earning wrong in a paid period is corrected at its source and the next run carries the difference line by line. The generic `STATUTORY_REFUND` and `STATUTORY_ADJUSTMENT` rows hold a refund or charge decided outside the system. A row a statute's own procedure needs stays: Japan's `SOCIAL_INSURANCE_ADJUSTMENT` and `SOCIAL_INSURANCE_REFUND`.
+- Seed no ad hoc back-pay, arrears, or manual no-pay-adjustment rows, no refund or adjustment row per scheme, and no effect for a contribution correction. A contribution or earning wrong in a closed month is corrected at its source and the next run carries the difference line by line. The generic `STATUTORY_REFUND` and `STATUTORY_ADJUSTMENT` rows hold a refund or charge decided outside the system. A row a statute's own procedure needs stays: Japan's `SOCIAL_INSURANCE_ADJUSTMENT` and `SOCIAL_INSURANCE_REFUND`.
 - A tax row that counts what an ad hoc entry posts to a statutory account reads it as `ctx.posted.<SCHEME>.<employee|employer>` (Indonesia's `EMPLOYER_PAID_BENEFIT`, a benefit in kind).
 
 ### Data
@@ -141,7 +141,7 @@ These hosts refuse a plain reader. The seed cites the copy on the right instead:
 
 ## 6. Acceptance
 
-A jurisdiction is accepted when its boundary scenarios pass: overtime inclusion, allowances, balance limits, a correction of a paid period and its retry, a run holding its people, dependent contributions, exits and carry-forward, where applicable.
+A jurisdiction is accepted when its boundary scenarios pass: overtime inclusion, allowances, balance limits, a correction of a closed month and its retry, a draft following its records, dependent contributions, exits and carry-forward, where applicable.
 
 Tests prove those mechanisms with synthetic inputs; they do not certify a seeded legal value. How legal values are verified is in [statutory coverage](0009-statutory-coverage.md#how-it-is-verified).
 

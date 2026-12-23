@@ -1,5 +1,4 @@
 import { model } from '@norbital-ai/fuselage';
-import { RUN_STINT } from '../../../../lib/run_output.js';
 import { writesLedger } from './service/service.js';
 
 export default model('employee_balance', {
@@ -16,8 +15,6 @@ export default model('employee_balance', {
 	constraints: { one_balance: { unique: ['employee_id'] } },
 	// a company's balances are found through the person and their stints
 	outputs: {
-		// the payroll run's named read: this model through the stint a run finds it by
-		run: { fields: 'all', employee_id: { fields: ['id'], employment: RUN_STINT } },
 		default: {
 			fields: 'all',
 			employee_id: { fields: ['name'], employment: { fields: ['entity_id'] } }

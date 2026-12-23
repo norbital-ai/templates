@@ -1,16 +1,7 @@
-import { RUN_STINT } from '../../../../lib/run_output.js';
-import {
-	model,
-	PlainDate,
-	type CarriedWrites,
-	type EffectCtx,
-	type Id,
-	type WriteCtx
-} from '@norbital-ai/fuselage';
+import { model, PlainDate, type EffectCtx, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 import { Data, Effect } from 'effect';
-import { amendmentsFor, refusing, type Touched } from '../../payroll_run/service/amendments.js';
+import { refusing } from '../../payroll_run/service/refusals.js';
 import { plannedShiftMinutes } from '../../roster_entry/service/time_evidence.js';
-import { reachOf } from '../../../../lib/dated.js';
 import { reconcile } from '../service/dependants.js';
 import { lawsOf, lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import { assertFactsHold } from '../employee_balance/service/service.js';
@@ -36,7 +27,11 @@ import {
 	stableJson,
 	type JsonObject
 } from '../../../../lib/foundation.js';
-import { rangeObject, tap, validateRegistered } from '../../jurisdiction/service/registrations.js';
+import {
+	rangeObject,
+	applyRegisteredEffects,
+	validateRegistered
+} from '../../jurisdiction/service/registrations.js';
 import { type Reader, idOf, idsOf, queryRows } from '../../../../lib/reads.js';
 
 type Verb = 'create' | 'update' | 'delete';
@@ -66,8 +61,6 @@ const columns = [
 ] as const;
 /** What a dated row holds beside the fields of its family. */
 const DATED = ['id', 'employment_id', 'effective_from', 'clears'] as const;
-/** The agreed terms nothing prices, validates or syncs on: screens and exports only. */
-const UNREAD = new Set(['job_title', 'department', 'worksite', 'notice_period']);
 
 const DATES = 'errors.employment_change_date' as const;
 const REQUIRED = 'errors.contract_terms_required' as const;
@@ -111,7 +104,6 @@ type KeyRefusal = PlainKeyRefusal | OverlongKeyRefusal;
 const keyRefusal = (spec: KeyRefusalSpec): KeyRefusal =>
 	spec.key === OVERLONG ? new OverlongKeyRefusal(spec) : new PlainKeyRefusal(spec);
 
-const dayFrom = addDays;
 /** A stint with its range as `{ from, to }`: an effect's row holds it as stored, half-open. */
 const ranged = (row: JsonObject): JsonObject => ({
 	...row,
@@ -420,12 +412,11 @@ const rooted = (parts: Parts): boolean => {
 };
 
 /**
- * A write to the dated rows of one family, checked where a seal checked. Each stint is folded as the act leaves it, on
+ * A write to the dated rows of one family, checked. Each stint is folded as the act leaves it, on
  * the earliest day the write touches and at every later change of the stint, and on each: the terms hold what an
  * employment needs, its pay group is its company's, no scheduled shift outlasts the normal day, the law's limits and
- * registered rules hold, and no fact days were taken under is gone. Answers the amendment rows of the paid periods the
- * write reaches, for the write to carry, and the pay group of a first terms row that named none where its company has
- * one (`filled`, by row id). A string is a refusal.
+ * registered rules hold, and no fact days were taken under is gone. Answers the pay group of a first terms row that
+ * named none where its company has one, by row id.
  */
 const datedCheck = Effect.fnUntraced(function* (
 	read: Reader,
@@ -455,7 +446,6 @@ const datedCheck = Effect.fnUntraced(function* (
 	const entries: JsonObject[] = [];
 	const stood: (JsonObject | undefined)[] = [];
 	const checked: { readonly employment: JsonObject; readonly on: string }[] = [];
-	const touched: Touched[] = [];
 	for (const held of got.parts) {
 		const mine = (row: JsonObject | undefined) =>
 			row !== undefined && row.employment_id === held.stint.id ? [row] : [];
@@ -489,25 +479,15 @@ const datedCheck = Effect.fnUntraced(function* (
 			return yield* Effect.fail(keyRefusal({ key: DATES }));
 		const prior = new Map(was[key].map((row) => [String(row.id), row]));
 		const post = new Map(now[key].map((row) => [String(row.id), row]));
-		const written = [...own].flatMap((id) => {
-			const a = prior.get(id);
-			const b = post.get(id);
-			if (a === undefined && b === undefined) return [];
-			const before = a === undefined ? undefined : change(a);
-			const after = b === undefined ? undefined : change(b);
-			// a signed date decides which pay dates the row applies to: moving it reaches all the row sets
-			const signed = (a?.signed_on ?? null) !== (b?.signed_on ?? null);
-			return before !== undefined &&
-				after !== undefined &&
-				!signed &&
-				before.effective_from === after.effective_from &&
-				stableJson(before.patch) === stableJson(after.patch)
-				? []
-				: [{ id, before, after, signed }];
-		});
-		const from = written
-			.flatMap(({ before, after }) => [before?.effective_from, after?.effective_from])
-			.flatMap(present)
+		const from = [...own]
+			.flatMap((id) => {
+				const [a, b] = [prior.get(id), post.get(id)];
+				const [before, after] = [present(a).map(change), present(b).map(change)];
+				return stableJson([before, a?.signed_on ?? null]) ===
+					stableJson([after, b?.signed_on ?? null])
+					? []
+					: [...before, ...after].map((row) => row.effective_from);
+			})
 			.toSorted()[0];
 		if (from === undefined) continue;
 		const days = [
@@ -545,50 +525,6 @@ const datedCheck = Effect.fnUntraced(function* (
 			entries.push(entryOn(now, day));
 			stood.push(stoodOn(was, key, verb, day));
 		}
-		const others = (id: string) => now[key].filter((row) => String(row.id) !== id).map(change);
-		const priced = (path: string) => !terms || !UNREAD.has(path);
-		const groupsOf = now.terms.flatMap((row) =>
-			row.pay_group_id == null ? [] : [row.pay_group_id]
-		);
-		const signedTouches = !terms
-			? []
-			: written.flatMap(({ id }) => {
-					const dates = [prior.get(id)?.signed_on, post.get(id)?.signed_on].filter(
-						(d): d is string => typeof d === 'string' && d !== ''
-					);
-					return [...new Set(dates)].map((date) => ({
-						employee: String(now.stint.employee_id),
-						from: date,
-						to: date,
-						unpaid: true,
-						groups: groupsOf
-					}));
-				});
-		touched.push(
-			...signedTouches,
-			...written
-				.flatMap(({ id, before, after, signed }) =>
-					signed
-						? [
-								reachOf(others(id), before, undefined, 1, priced),
-								reachOf(others(id), undefined, after, 1, priced)
-							]
-						: [reachOf(others(id), before, after, 1, priced)]
-				)
-				.flatMap(present)
-				.filter((reach) => last === null || reach.from <= last)
-				.map((reach) => ({
-					employee: String(now.stint.employee_id),
-					from: reach.from,
-					to: reach.to === null || (last !== null && reach.to > last) ? last : reach.to,
-					...(terms
-						? {
-								unpaid: true,
-								groups: groupsOf
-							}
-						: {})
-				}))
-		);
 	}
 	// the companies' law, read once for the invocation, and the shifts their patterns schedule: terms only
 	const companies = new Set(checked.map(({ employment }) => String(employment.entity_id)));
@@ -613,12 +549,11 @@ const datedCheck = Effect.fnUntraced(function* (
 			})
 	);
 	// every check reads beside the others; a registered rule refuses first, then the law's limits, then the facts
-	const [, limited, held, carried] = yield* Effect.all(
+	const [, limited, held] = yield* Effect.all(
 		[
 			validateRegistered(read, 'employment', verb, entries, stood),
 			Effect.exit(terms ? limits : Effect.succeed(null)),
-			Effect.exit(assertFactsHold(read, checked)),
-			Effect.exit(amendmentsFor(read, touched))
+			Effect.exit(assertFactsHold(read, checked))
 		],
 		{ concurrency: 'unbounded' }
 	);
@@ -637,11 +572,10 @@ const datedCheck = Effect.fnUntraced(function* (
 		if (refusal !== null) return yield* Effect.fail(keyRefusal({ key: refusal }));
 	}
 	yield* held;
-	const amendments: CarriedWrites = yield* carried;
-	return { carried: amendments, filled };
+	return filled;
 });
 
-/** A family's verb, as its model's transform answers it: refused in the check's words, else what the write carries. */
+/** A family's verb, as its model's transform answers it: refused in the check's words, else the pay groups filled in. */
 export const datedWrite = <M extends Family>(
 	ctx: WriteCtx<M>,
 	verb: Verb,
@@ -692,7 +626,7 @@ export const afterDated = Effect.fnUntraced(function* (
 	];
 	if (employees.length > 0)
 		yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
-	yield* tap(
+	yield* applyRegisteredEffects(
 		ctx,
 		verb,
 		'employment',
@@ -729,61 +663,10 @@ export const afterDated = Effect.fnUntraced(function* (
 	}
 });
 
-/** The earliest day a change to a stint's events is dated. */
-const eventsFrom = (before: unknown, after: unknown): string | undefined => {
-	const list = (value: unknown) => (Array.isArray(value) ? value.filter(isJsonObject) : []);
-	const [was, now] = [list(before), list(after)];
-	const among = (items: readonly JsonObject[]) => new Set(items.map((item) => stableJson(item)));
-	return [
-		...was.filter((item) => !among(now).has(stableJson(item))),
-		...now.filter((item) => !among(was).has(stableJson(item)))
-	]
-		.map((item) => String(item.opened_on ?? item.on))
-		.toSorted()[0];
-};
-
-type Reach = { readonly from: string; readonly to: string | null; readonly soft?: true };
-/**
- * The days of pay a write to a stint reaches. A new stint reaches all it covers. A first day that moves reaches the
- * days between; a last day that moves, the days it adds or takes away, and an exit answer reaches the last day. A last
- * day that ends the employment is reached itself, because its payslip settles the exit; one another stint continues
- * from the next day is not. Credited service reaches the whole stint, and an event the days from its date. A stint
- * that starts the day after another ended takes the exit away from that last day: softly, as no run settled it yet.
- */
-const reached = (
-	before: JsonObject | undefined,
-	after: JsonObject,
-	continues: (day: string) => boolean
-): readonly Reach[] => {
-	const now = daysOf(after);
-	const eve = { from: dayFrom(now.from, -1), to: dayFrom(now.from, -1), soft: true } as const;
-	if (before === undefined) return [now, eve];
-	const was = daysOf(before);
-	const reach: Reach[] = [];
-	if (was.from !== now.from) {
-		const [earlier, later] = [was.from, now.from].toSorted();
-		if (earlier !== undefined && later !== undefined)
-			reach.push({ from: earlier, to: dayFrom(later, -1) }, eve);
-	}
-	if (was.to === now.to) {
-		if (was.to !== null) reach.push({ from: was.to, to: was.to });
-	} else {
-		const earlier = was.to === null || (now.to !== null && now.to < was.to) ? now.to : was.to;
-		const later = was.to === null || now.to === null ? null : was.to < now.to ? now.to : was.to;
-		if (earlier !== null)
-			reach.push({ from: continues(earlier) ? dayFrom(earlier, 1) : earlier, to: later });
-	}
-	if ((before.service_started_on ?? null) !== (after.service_started_on ?? null)) reach.push(now);
-	const event = eventsFrom(before.events, after.events);
-	if (event !== undefined) reach.push({ from: event, to: now.to });
-	return reach;
-};
-
 /**
  * An update to stints, checked on each as the write leaves it. A first day that moves takes the rows dated on it along
  * (`moved`, for the write to carry in its own commit), so the stint is checked with them on its new first day: its rows
  * stay rooted in it, the law's registered rules hold on its first day, and no fact days were taken under is gone.
- * Answers the amendment rows of the paid periods the days that move reach. A string is a refusal.
  */
 const stintWrite = Effect.fnUntraced(function* (
 	read: Reader,
@@ -796,7 +679,6 @@ const stintWrite = Effect.fnUntraced(function* (
 	);
 	const entries: JsonObject[] = [];
 	const checked: { readonly employment: JsonObject; readonly on: string }[] = [];
-	const touched: Touched[] = [];
 	const moves = (rows: readonly JsonObject[], was: string, from: string) =>
 		rows.flatMap((row) =>
 			was !== from && row.effective_from === was
@@ -837,32 +719,17 @@ const stintWrite = Effect.fnUntraced(function* (
 				.filter((segment) => agreedOn(parts, segment.from))
 				.map((segment) => ({ employment: employmentOn(parts, segment.from), on: segment.from }))
 		);
-		const starts = new Set(
-			got.chain
-				.filter((other) => other.employee_id === after.employee_id && other.id !== after.id)
-				.map((other) => daysOf(other).from)
-		);
-		touched.push(
-			...reached(before, after, (day) => starts.has(dayFrom(day, 1))).map((reach) => ({
-				employee: String(after.employee_id),
-				...reach,
-				// days the stint gains may lie in a period its group paid without the person
-				...(reach.soft === true ? {} : { unpaid: true })
-			}))
-		);
 	}
 	// every check reads beside the others; a registered rule refuses first, then the facts
-	const [, held, carried] = yield* Effect.all(
+	const [, held] = yield* Effect.all(
 		[
 			validateRegistered(read, 'employment', 'update', entries),
-			Effect.exit(assertFactsHold(read, checked)),
-			Effect.exit(amendmentsFor(read, touched))
+			Effect.exit(assertFactsHold(read, checked))
 		],
 		{ concurrency: 'unbounded' }
 	);
 	yield* held;
-	const amendments: CarriedWrites = yield* carried;
-	return { carried: amendments, moved };
+	return moved;
 });
 
 /**
@@ -936,7 +803,7 @@ const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonl
 				? undefined
 				: entryOn({ ...held, stint }, to);
 		};
-		yield* tap(
+		yield* applyRegisteredEffects(
 			ctx,
 			'exit',
 			'employment',
@@ -945,12 +812,7 @@ const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonl
 				const stands = entry(after);
 				return stood === undefined && stands === undefined
 					? []
-					: [
-							{
-								...(stood === undefined ? {} : { before: stood }),
-								...(stands === undefined ? {} : { after: stands })
-							}
-						];
+					: [{ before: stood, after: stands }];
 			})
 		);
 		const employees = [
@@ -1032,9 +894,7 @@ export default model('employment', {
 			employee_id: { fields: ['name'] },
 			terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'] },
 			roster_entry: { fields: ['work_date'] }
-		},
-		// the payroll run's named read: the stint, and the relations a run finds its stints by
-		run: RUN_STINT
+		}
 	},
 	create: {
 		// a hire arrives whole: the stint with its first terms and statutory parameters, each checked by its own model
@@ -1051,37 +911,19 @@ export default model('employment', {
 			// a person keeps their number across stints; a new person takes the one their profile was given, which the
 			// database counts: two hires at once never share one
 			const people = [...new Set(rows.map((row) => row.employee_id))];
-			// the people and companies, beside the paid periods a stint over them reaches (refused only after the checks)
-			const [existing, carried] = yield* Effect.all(
-				[
-					ctx.query({
-						employment: {
-							where: { employee_id: { in: people } },
-							fields: ['employee_id', 'employee_number'],
-							limit: 10000
-						},
-						employee_profile: { where: { id: { in: people } }, fields: ['number'], limit: 10000 },
-						entity: {
-							where: { id: { in: [...new Set(rows.map((row) => row.entity_id))] } },
-							fields: ['settings_code'],
-							limit: 10000
-						}
-					}),
-					// a stint over paid periods amends them: the next run works each out again
-					Effect.exit(
-						amendmentsFor(
-							ctx.query,
-							rows.flatMap((row) =>
-								reached(undefined, jsonObject(row), () => false).map((reach) => ({
-									employee: row.employee_id,
-									...reach
-								}))
-							)
-						).pipe(refusing(ctx))
-					)
-				],
-				{ concurrency: 'unbounded' }
-			);
+			const existing = yield* ctx.query({
+				employment: {
+					where: { employee_id: { in: people } },
+					fields: ['employee_id', 'employee_number'],
+					limit: 10000
+				},
+				employee_profile: { where: { id: { in: people } }, fields: ['number'], limit: 10000 },
+				entity: {
+					where: { id: { in: [...new Set(rows.map((row) => row.entity_id))] } },
+					fields: ['settings_code'],
+					limit: 10000
+				}
+			});
 			// which of the companies' laws stand, without their megabytes
 			const codes = [...new Set(existing.entity.rows.map((row) => row.settings_code))];
 			const known = yield* ctx.query({
@@ -1125,7 +967,7 @@ export default model('employment', {
 					});
 				sets.push(row.employee_number === number ? row : { ...row, employee_number: number });
 			}
-			return { sets, on_approved: yield* carried };
+			return sets;
 		},
 		effect: function* (changes, ctx) {
 			const rows = changes.map(({ after }) => after);
@@ -1150,7 +992,7 @@ export default model('employment', {
 				return yield* ctx.refuse('errors.employment_service_after_start', {
 					field: 'service_started_on'
 				});
-			const result = yield* stintWrite(ctx.query, written).pipe(
+			const { terms, parameters } = yield* stintWrite(ctx.query, written).pipe(
 				refusing(ctx),
 				Effect.catchTag('KeyRefusal', (err) =>
 					err.key === OVERLONG
@@ -1158,7 +1000,6 @@ export default model('employment', {
 						: ctx.refuse(err.key, { field: 'effective_range' })
 				)
 			);
-			const { terms, parameters } = result.moved;
 			return {
 				sets: changes.map(({ before, after, set }) => {
 					const hadExit = before.effective_range.to != null;
@@ -1194,8 +1035,7 @@ export default model('employment', {
 									}))
 								}
 							})
-				},
-				on_approved: result.carried
+				}
 			};
 		},
 		effect: function* (changes, ctx) {
@@ -1213,7 +1053,7 @@ export default model('employment', {
 				const parts = held === undefined ? undefined : { ...held, stint };
 				return parts !== undefined && agreedOn(parts, from) ? entryOn(parts, from) : undefined;
 			};
-			yield* tap(
+			yield* applyRegisteredEffects(
 				ctx,
 				'update',
 				'employment',

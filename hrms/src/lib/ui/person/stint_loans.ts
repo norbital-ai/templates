@@ -28,7 +28,7 @@ const ZERO = BigDecimal.make(0n, 0);
 
 /**
  * Each loan less what payroll has already repaid, in exact decimals: the stored amounts' own scale, never a float
- * remainder. The open schedule does not count until a run seals it.
+ * remainder. An open instalment does not count until a closed run takes it.
  */
 export function outstandingOf<L extends { readonly id: unknown; readonly quantity: unknown }>(
 	loanRows: readonly L[],

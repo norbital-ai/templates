@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		create_values,
 		Field,
 		Form,
 		RecordShell,
@@ -9,6 +10,7 @@
 		use_record_controller,
 		type FieldEditor,
 		type FieldView,
+		type InsertOf,
 		type JsonSchema,
 		type RecordView
 	} from '@norbital-ai/ui';
@@ -18,27 +20,17 @@
 	import { idOf } from '../../../../lib/reads.js';
 	import { pageLaws } from '../../../../lib/ui/law.svelte.js';
 	import CatalogField from '../../../../lib/ui/settings/catalog_field.svelte';
-	import ScopedEmploymentField from '../../../../lib/ui/person/scoped_employment_field.svelte';
+	import ScopedPersonField from '../../../../lib/ui/person/scoped_person_field.svelte';
 
 	let { view, ctx }: { view: RecordView<'workplace_case_catalog_entry'>; ctx: PageContext } =
 		$props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	const sealed = $derived(record?.payroll_run_id != null);
 	const clock = ctx.clock('day');
 	const controller = use_record_controller();
 	const liveForm = $derived(controller?.current ?? null);
 
-	const fixedEntity = $derived(
-		record?.entity_id ??
-			(view.mode === 'create' && typeof view.values.entity_id === 'string'
-				? view.values.entity_id
-				: null)
-	);
-	const fixedEmployment = $derived(
-		view.mode === 'create' && typeof view.values.employment_id === 'string'
-			? view.values.employment_id
-			: null
-	);
+	const given = create_values<InsertOf<'workplace_case_catalog_entry'>>();
+	const fixedEntity = $derived(record?.entity_id ?? given.entity_id ?? null);
 	const scopedEntity = $derived.by(() => {
 		const raw = liveForm?.get('entity_id');
 		return typeof raw === 'string' ? raw : fixedEntity;
@@ -120,17 +112,14 @@
 	{ctx}
 	of="workplace_case_catalog_entry"
 	mode={view.mode}
-	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
-	{...sealed ? { badge: ctx.t('entry.included_in_payroll') } : {}}
+	{...record === null ? { values: given } : { id: record.id }}
 >
 	<Form
 		{ctx}
 		of="workplace_case_catalog_entry"
 		mode={view.mode}
 		size="content"
-		{...record === null
-			? { values: view.mode === 'create' ? view.values : {} }
-			: { id: record.id, record }}
+		{...record === null ? { values: given } : { id: record.id, record }}
 	>
 		{#snippet children(form)}
 			{@const inputsVal = form.get('inputs')}
@@ -139,7 +128,7 @@
 				<Grid minimum="compact">
 					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
 					<CatalogField {ctx} of="workplace_case_catalog" dated="opened_on" />
-					<ScopedEmploymentField {ctx} entityId={fixedEntity} disabled={fixedEmployment !== null} />
+					<ScopedPersonField {ctx} entityId={fixedEntity} />
 					{#each ['severity', 'opened_on', 'occurred_on', 'scheduled_on', 'closed_on', 'location', 'reference'] as name (name)}<Field
 							{ctx}
 							{name}

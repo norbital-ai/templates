@@ -63,13 +63,15 @@ next payroll run works the period out again and carries the difference.
   its definition by code.
 - The balance and the ledger: one append-only ledger and one rebuildable projection. Never edit a
   balance directly.
-- A payroll run and its payslips: the run owns coverage and the seals on what it priced; a payslip
-  stores totals and the breakdown as calculated, and is never rewritten. There is one on-cycle run
-  per pay group and period. A run pays what is approved: an edit still waiting for approval is not
-  in it. A paid run cannot be deleted.
-- A pay amendment is one paid period of one person to work out again. A correction leaves it; nobody
-  keys one. While an unpaid run holds the person, a write that reaches them is refused: the run is
-  deleted first.
+- A payroll run and its payslips: a draft is a calculation. It holds nobody, follows every change to
+  the records, may be drafted ahead of the month before it, and is deleted freely. Closing makes it
+  real: its payslips stand, the ledger is posted, and it is never edited or deleted. Months close
+  oldest first, one on-cycle run per pay group and period. A run pays what is approved: an edit still
+  waiting for approval is not in it.
+- A correction is the record itself, put right where it was entered, in a closed month too. Every run
+  works out each closed month of its people again and pays what it should have been less what was
+  paid, also to someone who has left. What a payslip cannot take back is carried to the next; what
+  someone who left still owes becomes a task for HR. Nobody keys a correction.
 
 ## The calculation order
 
@@ -80,10 +82,10 @@ next payroll run works the period out again and carries the difference.
    it. `EMPLOYEE` amounts enter net; `EMPLOYER` amounts are employer cost and never enter net.
 3. Statutory schemes run in `depends_on` order and see only earlier schemes. Evaluation is transient;
    only the payslip and ledger rows persist.
-4. Creating a run writes it `UNPAID` with its payslips in one payload. There is no separate finalise
-   step, and payment is marked per run.
+4. Creating a run writes it `PREPARING`; the payroll automation works its payslips out and leaves it a
+   `DRAFT`, again after every change that reaches it. HR closes it.
 
-A leave, claim or ad hoc entry posts in its own write, and a payslip in its run's, each with the
+A leave, claim or ad hoc entry posts in its own write, and a payslip when its run closes, each with the
 balance; one held for approval posts when it is approved. A repeat posts nothing. Workplace cases never move a
 balance.
 

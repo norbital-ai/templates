@@ -4,10 +4,9 @@ import {
 	type XlsxWorkbook
 } from '../../payroll_run/service/exports/xlsx_sheet.js';
 import type { TaxYear } from './tax_people.js';
-import { boxTotal, cents, LEFT_OUT } from './tax_return.js';
+import { boxTotal, cents, LEFT_OUT, MONTHS } from './tax_return.js';
 
 const HEADER = 'FFE7E6E6';
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** The boxes of IR8A in the form's order, as it names them; a box not named here shows as the law's data writes it. */
 const BOX_NAMES: Readonly<Record<string, string>> = {

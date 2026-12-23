@@ -112,14 +112,16 @@ export type RepaymentDraft = {
 	readonly amount: number;
 	readonly paid_on: string;
 };
-export type CaseSeverity =
-	| 'DEATH'
-	| 'PERMANENT_TOTAL_DISABILITY'
-	| 'SERIOUS_INJURY'
-	| 'MINOR_INJURY'
-	| 'NEAR_MISS'
-	| 'PROPERTY_DAMAGE'
-	| 'N/A';
+export const CASE_SEVERITIES = [
+	'DEATH',
+	'PERMANENT_TOTAL_DISABILITY',
+	'SERIOUS_INJURY',
+	'MINOR_INJURY',
+	'NEAR_MISS',
+	'PROPERTY_DAMAGE',
+	'N/A'
+] as const;
+export type CaseSeverity = (typeof CASE_SEVERITIES)[number];
 export type CaseDraft = {
 	readonly entity_id: Id<'entity'>;
 	readonly employment_id: Id<'employment'>;
@@ -191,11 +193,6 @@ const CASE_COLUMNS = {
 	inputs: ['inputs', 'data', 'details']
 } as const;
 const CASE_OPTIONAL = ['entity', 'severity', 'scheduled_on', 'closed_on', 'inputs'];
-
-const covers = (
-	day: string,
-	range: { readonly from: string; readonly to: string | null }
-): boolean => inRange(day, range);
 
 const lawOf = (
 	laws: EntryLaws,
@@ -408,7 +405,7 @@ export function parseLeaveSheet(
 			problems
 		);
 		if (catalog == null) continue;
-		const outside = slots.filter((slot) => !covers(slot.date, employee));
+		const outside = slots.filter((slot) => !inRange(slot.date, employee));
 		if (outside.length > 0) {
 			problems.push(
 				`Row ${row.at}: ${outside.map((slot) => slot.date).join(', ')} falls outside ${number}'s employment (${employee.from} to ${employee.to ?? 'open'}).`
@@ -590,7 +587,7 @@ export function parseLoanSheet(
 		}
 		const employee = employeeOn(known.employees, known.entity.name, number, from, row.at, problems);
 		if (employee == null) continue;
-		if (!covers(to, employee))
+		if (!inRange(to, employee))
 			warnings.push(
 				`Row ${row.at}: the repayment period ends after ${number}'s employment (${employee.to ?? 'open'}).`
 			);
@@ -826,20 +823,7 @@ export function parseCaseSheet(
 		)
 			continue;
 		const severityText = cellText(row.cells.severity);
-		const severity =
-			severityText === ''
-				? undefined
-				: (
-						[
-							'DEATH',
-							'PERMANENT_TOTAL_DISABILITY',
-							'SERIOUS_INJURY',
-							'MINOR_INJURY',
-							'NEAR_MISS',
-							'PROPERTY_DAMAGE',
-							'N/A'
-						] as const
-					).find((value) => value === severityText);
+		const severity = CASE_SEVERITIES.find((value) => value === severityText);
 		if (severityText !== '' && severity === undefined) {
 			problems.push(`Row ${row.at}: "${severityText}" is not a case severity.`);
 			continue;

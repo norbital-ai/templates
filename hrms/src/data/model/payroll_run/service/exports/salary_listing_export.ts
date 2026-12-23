@@ -1,13 +1,14 @@
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
-import { DateTime, Option, Schema } from 'effect';
+import { Schema } from 'effect';
 import { PayslipBreakdown } from '../payslip_breakdown.js';
 import {
-	boxBorder,
+	addDetailSheet,
+	addPeopleSheet,
+	IDENTITY_FILL,
 	monthOf,
-	solidFill,
-	styleDetailSheet,
-	styleTotalsRow,
+	styleHeader,
 	uniqueSheetName,
+	type Figure,
 	type XlsxWorkbook
 } from './xlsx_sheet.js';
 
@@ -139,17 +140,8 @@ export const sheetsOf = ({ runs, slips, stints }: ListingRead): readonly Sheet[]
 };
 
 type Line = PayslipBreakdown['lines'][number];
-type Column = {
-	/** The band a column belongs to: a subtotal's code, or one of the listing's own totals. */
-	readonly band: string;
-	/** The group row's text above it: the subtotal's name, or empty for a total that stands alone. */
-	readonly group: string;
-	readonly header: string;
-	readonly fill: string;
-	/** A closing or summary figure: bold, wider. */
-	readonly total: boolean;
-	readonly value: (person: Person) => number;
-};
+/** `group` is the group row's text above it: the subtotal's name, or empty for a total that stands alone. */
+type Column = Figure<Person> & { readonly group: string };
 const STATUTORY = 'statutory_contribution_catalog';
 /** Light fills a band takes in turn, and the deeper one its closing subtotal takes. */
 const BANDS = [
@@ -160,11 +152,24 @@ const BANDS = [
 	['FFEDE7F6', 'FFD1C4E9'],
 	['FFE0F2F1', 'FFB2DFDB']
 ] as const;
-const IDENTITY_FILL = 'FFCCFFFF';
 const TOTAL_FILL = 'FFD9D9D9';
-const EMPLOYER_FILL = ['FFF2F2F2', 'FFD9D9D9'] as const;
+const EMPLOYER_FILL = 'FFF2F2F2';
 const signed = (line: Line) => (line.direction === 'DEDUCT' ? -line.amount : line.amount);
 const keyOf = (line: Line) => JSON.stringify([line.source, line.code, line.party]);
+const lineColumn = (group: string, header: string, fill: string, value: Column['value']) => ({
+	group,
+	header,
+	fill,
+	width: 14,
+	total: false,
+	value
+});
+/** A closing or summary figure: wider, in a deeper fill. */
+const closing = (header: string, value: Column['value'], group = '', fill = TOTAL_FILL) => ({
+	...lineColumn(group, header, fill, value),
+	width: 16,
+	total: true
+});
 
 /**
  * The sheet's columns, read off its payslips: the subtotal chain in the order the law runs it, each band with the lines
@@ -213,112 +218,50 @@ const columnsOf = (sheet: Sheet): readonly Column[] => {
 			.map((code) => ({ code, name: '' }))
 	];
 	const columns: Column[] = [];
+	const gross = closing('GROSS PAY', (person) => person.gross);
+	const withheld = (person: Person) => person.tax;
 	let taxPlaced = false,
-		grossPlaced = false,
 		painted = 0;
 	for (const band of bands) {
 		const own = employee.filter(([, line]) => line.subtotal === band.code).toSorted(order);
 		if (own.length === 0) continue;
-		if (!grossPlaced && own.some(([, line]) => line.source === STATUTORY)) {
-			columns.push({
-				band: 'gross',
-				group: '',
-				header: 'GROSS PAY',
-				fill: TOTAL_FILL,
-				total: true,
-				value: (p) => p.gross
-			});
-			grossPlaced = true;
-		}
+		if (!columns.includes(gross) && own.some(([, line]) => line.source === STATUTORY))
+			columns.push(gross);
 		const [fill = BANDS[0][0], deep = BANDS[0][1]] = BANDS[painted++ % BANDS.length] ?? [];
 		const group = band.name.toUpperCase();
 		const close = (person: Person) =>
 			person.breakdown.checkpoints.find((point) => point.code === band.code)?.value ?? 0;
-		for (const [key, line] of own)
-			columns.push({
-				band: band.code,
-				group,
-				header: header(line),
-				fill,
-				total: false,
-				value: sum(key)
-			});
+		for (const [key, line] of own) columns.push(lineColumn(group, header(line), fill, sum(key)));
 		// A catalogue already named for the subtotal keeps its own column, even when its amount changes.
 		if (
 			group !== '' &&
 			!own.some(([, line]) => header(line) === group) &&
 			!['GROSS PAY', 'NET PAY', 'TOTAL TAX WITHHELD'].includes(group)
 		)
-			columns.push({
-				band: band.code,
-				group,
-				header: `${group} (PERIOD ONLY)`,
-				fill: deep,
-				total: true,
-				value: close
-			});
+			columns.push(closing(`${group} (PERIOD ONLY)`, close, group, deep));
 		if (
 			!taxPlaced &&
 			own.some(([, line]) => line.source === STATUTORY && kind.get(line.code) === 'TAX')
 		) {
 			taxPlaced = true;
-			columns.push({
-				band: band.code,
-				group,
-				header: 'TOTAL TAX WITHHELD',
-				fill: deep,
-				total: true,
-				value: (p) => p.tax
-			});
+			columns.push(closing('TOTAL TAX WITHHELD', withheld, group, deep));
 		}
 	}
-	if (!grossPlaced)
-		columns.push({
-			band: 'gross',
-			group: '',
-			header: 'GROSS PAY',
-			fill: TOTAL_FILL,
-			total: true,
-			value: (p) => p.gross
-		});
+	if (!columns.includes(gross)) columns.push(gross);
 	// A month may withhold an instructed instalment even when the calculated tax has no line.
-	if (!taxPlaced)
-		columns.push({
-			band: 'tax',
-			group: '',
-			header: 'TOTAL TAX WITHHELD',
-			fill: TOTAL_FILL,
-			total: true,
-			value: (p) => p.tax
-		});
-	columns.push({
-		band: 'net',
-		group: '',
-		header: 'NET PAY',
-		fill: TOTAL_FILL,
-		total: true,
-		value: (p) => p.net
-	});
+	if (!taxPlaced) columns.push(closing('TOTAL TAX WITHHELD', withheld));
+	columns.push(closing('NET PAY', (person) => person.net));
 	const employer = [...lines].filter(([, line]) => line.party === 'EMPLOYER').toSorted(order);
 	// Employer refunds retain their saved direction, just as employee refunds do.
 	for (const [key, line] of employer)
-		columns.push({
-			band: 'employer',
-			group: "EMPLOYER'S PORTION",
-			header: header(line),
-			fill: EMPLOYER_FILL[0],
-			total: false,
-			value: sum(key)
-		});
+		columns.push(lineColumn("EMPLOYER'S PORTION", header(line), EMPLOYER_FILL, sum(key)));
 	// This is the existing cash-outlay summary, using saved totals rather than pricing any line again.
-	columns.push({
-		band: 'cost',
-		group: '',
-		header: 'COST TO COMPANY',
-		fill: TOTAL_FILL,
-		total: true,
-		value: (person) => person.net + person.contributions + person.tax + person.employer
-	});
+	columns.push(
+		closing(
+			'COST TO COMPANY',
+			(person) => person.net + person.contributions + person.tax + person.employer
+		)
+	);
 	return columns;
 };
 
@@ -340,21 +283,23 @@ const HEAD = 4;
 /** One run's sheet, laid out as the listing. */
 const addSheet = (workbook: XlsxWorkbook, sheet: Sheet, name: string) => {
 	const columns = columnsOf(sheet);
-	const ws = workbook.addWorksheet(name, {
-		views: [{ state: 'frozen', xSplit: FROZEN, ySplit: HEAD, zoomScale: 85 }],
-		pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
+	const ws = addPeopleSheet(workbook, name, sheet.people, {
+		titles: [
+			sheet.company,
+			`STAFF SALARY LISTING - ${monthOf(sheet.period)}${sheet.offCycle ? ' (OFF-CYCLE)' : ''}${
+				sheet.currency === '' ? '' : ` (${sheet.currency})`
+			}`
+		],
+		head: HEAD,
+		frozen: FROZEN,
+		zoom: 85,
+		identity: IDENTITY,
+		figures: columns,
+		format: ACCOUNTING,
+		border: THIN,
+		total: 'TOTAL',
+		round: (value) => value
 	});
-	const width = IDENTITY.length + columns.length;
-	ws.columns = [
-		...IDENTITY.map((column) => ({ width: column.width })),
-		...columns.map((column) => ({ width: column.total ? 16 : 14 }))
-	];
-	ws.getCell(1, 1).value = sheet.company.toUpperCase();
-	ws.getCell(1, 1).font = { bold: true, size: 14 };
-	ws.getCell(2, 1).value = `STAFF SALARY LISTING - ${monthOf(sheet.period)}${
-		sheet.offCycle ? ' (OFF-CYCLE)' : ''
-	}${sheet.currency === '' ? '' : ` (${sheet.currency})`}`;
-	ws.getCell(2, 1).font = { bold: true, underline: true, size: 12 };
 
 	// a group row above the column headers; a column with no group takes both rows
 	const head = [
@@ -381,88 +326,45 @@ const addSheet = (workbook: XlsxWorkbook, sheet: Sheet, name: string) => {
 			if (entry === undefined) continue;
 			ws.getCell(HEAD, column + 1).value = entry.header;
 			if (group === '') ws.getCell(HEAD - 1, column + 1).value = entry.header;
-			for (const row of [HEAD - 1, HEAD]) {
-				const cell = ws.getCell(row, column + 1);
-				cell.font = { bold: true, size: 10 };
-				cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-				cell.fill = solidFill(entry.fill);
-				cell.border = boxBorder(THIN);
-			}
+			for (const row of [HEAD - 1, HEAD])
+				styleHeader(ws.getCell(row, column + 1), entry.fill, THIN);
 		}
 	}
 	ws.getRow(HEAD - 1).height = 22;
 	ws.getRow(HEAD).height = 48;
-
-	for (const [index, person] of sheet.people.entries()) {
-		const row = ws.getRow(HEAD + 1 + index);
-		for (const [at, column] of IDENTITY.entries()) {
-			const value = column.value(person);
-			const cell = row.getCell(at + 1);
-			cell.value =
-				'date' in column && value !== ''
-					? DateTime.make(value).pipe(
-							Option.map(DateTime.toDateUtc),
-							Option.getOrElse(() => value)
-						)
-					: value;
-			if ('date' in column) cell.numFmt = 'd mmm yyyy';
-		}
-		for (const [at, column] of columns.entries()) {
-			const cell = row.getCell(IDENTITY.length + at + 1);
-			cell.value = column.value(person);
-			cell.numFmt = ACCOUNTING;
-			// the band's colour runs down its figures, so a subtotal's lines read as one block
-			cell.fill = solidFill(column.fill);
-			if (column.total) cell.font = { bold: true };
-		}
-		for (let column = 1; column <= width; column++) row.getCell(column).border = boxBorder(THIN);
-	}
-
-	const last = HEAD + sheet.people.length;
-	const totals = ws.getRow(last + 1);
-	totals.getCell(FROZEN).value = 'TOTAL';
-	for (const [at, column] of columns.entries()) {
-		const cell = totals.getCell(IDENTITY.length + at + 1);
-		const letter = ws.getColumn(IDENTITY.length + at + 1).letter;
-		cell.value = {
-			formula: sheet.people.length === 0 ? '0' : `SUM(${letter}${HEAD + 1}:${letter}${last})`,
-			result: sheet.people.reduce((total, person) => total + column.value(person), 0)
-		};
-		cell.numFmt = ACCOUNTING;
-	}
-	styleTotalsRow(ws, last + 1, width, THIN);
-	ws.autoFilter = { from: { row: HEAD, column: 1 }, to: { row: last, column: width } };
+	ws.autoFilter = {
+		from: { row: HEAD, column: 1 },
+		to: { row: HEAD + sheet.people.length, column: head.length }
+	};
 };
 
 /** Every saved line remains inspectable, including the period a correction belongs to. */
-const addDetails = (workbook: XlsxWorkbook, sheets: readonly { sheet: Sheet; name: string }[]) => {
-	const ws = workbook.addWorksheet('Line details', {
-		views: [{ state: 'frozen', xSplit: 4, ySplit: 1 }],
-		pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }
-	});
-	const columns = [
-		['RUN SHEET', 28],
-		['EMPLOYEE CODE', 16],
-		['NAME', 30],
-		['RUN PERIOD', 16],
-		['LINE PERIOD', 16],
-		['SOURCE', 32],
-		['CATALOGUE CODE', 24],
-		['DESCRIPTION', 36],
-		['PARTY', 16],
-		['SUBTOTAL', 24],
-		['DIRECTION', 16],
-		['QUANTITY', 14],
-		['UNIT', 14],
-		['AMOUNT', 16],
-		['CURRENCY', 12],
-		['COMPANY', 28]
-	] as const;
-	ws.columns = columns.map(([header, width]) => ({ header, width }));
-	for (const { sheet, name } of sheets)
-		for (const person of sheet.people)
-			for (const line of person.breakdown.lines) {
-				const row = ws.addRow([
+const addDetails = (workbook: XlsxWorkbook, sheets: readonly { sheet: Sheet; name: string }[]) =>
+	addDetailSheet(
+		workbook,
+		'Line details',
+		{ frozen: 4, headerHeight: 32 },
+		[
+			['RUN SHEET', 28],
+			['EMPLOYEE CODE', 16],
+			['NAME', 30],
+			['RUN PERIOD', 16],
+			['LINE PERIOD', 16],
+			['SOURCE', 32],
+			['CATALOGUE CODE', 24],
+			['DESCRIPTION', 36],
+			['PARTY', 16],
+			['SUBTOTAL', 24],
+			['DIRECTION', 16],
+			['QUANTITY', 14, '0.####'],
+			['UNIT', 14],
+			['AMOUNT', 16, ACCOUNTING],
+			['CURRENCY', 12],
+			['COMPANY', 28]
+		],
+		sheets.flatMap(({ sheet, name }) =>
+			sheet.people.flatMap((person) =>
+				person.breakdown.lines.map((line) => [
 					name,
 					person.code,
 					person.name,
@@ -479,12 +381,10 @@ const addDetails = (workbook: XlsxWorkbook, sheets: readonly { sheet: Sheet; nam
 					signed(line),
 					sheet.currency,
 					sheet.company
-				]);
-				row.getCell(12).numFmt = '0.####';
-				row.getCell(14).numFmt = ACCOUNTING;
-			}
-	styleDetailSheet(ws, columns.length, 32, IDENTITY_FILL);
-};
+				])
+			)
+		)
+	);
 
 /** The listing of these runs and their saved line details as one workbook. */
 export const workbookOf = (sheets: readonly Sheet[]) => {

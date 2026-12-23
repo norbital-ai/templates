@@ -1,6 +1,6 @@
-// A loan and its repayments are their own record: a run deducts the instalment its attendance holds and seals it, one
-// a paid run took is corrected where it was recorded, and the ledger never moves. Synthetic: one loan on a catalog row
-// of the law in force; no rate or amount of that law is under test.
+// A loan and its repayments are their own record: a run deducts the instalments its attendance holds, one a closed run
+// took is corrected where it was recorded and the next run pays the difference, and the ledger never moves. Synthetic:
+// one loan on a catalog row of the law in force; no rate or amount of that law is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
@@ -11,11 +11,13 @@ import {
 	FINAL_SETTLEMENT,
 	newLoanRepayments
 } from '../../src/data/model/entry/loan_catalog_entry/service/loan_schedule.ts';
-import { RECOVERY } from '../../src/data/model/payroll_run/service/history_slice.ts';
-import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
+import {
+	PayslipBreakdown,
+	RECOVERY
+} from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { loansRead, recoverLoans } from '../../src/lib/ui/person/stint_loans.ts';
-import { pay, run } from '../amendment_kit.ts';
+import { carriedFor, closed, pay, run, settled } from '../pay_kit.ts';
 import {
 	ENTITY,
 	accountsIn,
@@ -86,27 +88,21 @@ const repay = (t: Kit, amount: number, date: string) =>
 				}
 			]
 		})
-	).pipe(Effect.andThen(t.run_due()));
+	).pipe(Effect.andThen(settled(t)));
 const change = (t: Kit, id: Repayment, amount: number) =>
 	Effect.gen(function* () {
 		const target = yield* current(t, 'loan_catalog_entry_repayment', id);
-		return yield* (yield* t.as(t.admin)).act({
+		yield* (yield* t.as(t.admin)).act({
 			'loan_catalog_entry_repayment.update': [{ target, set: { amount: String(amount) } }]
 		});
+		yield* settled(t);
 	});
 const remove = (t: Kit, id: Repayment) =>
 	Effect.gen(function* () {
 		const target = yield* current(t, 'loan_catalog_entry_repayment', id);
-		return yield* (yield* t.as(t.admin)).act({
-			'loan_catalog_entry_repayment.delete': [{ target }]
-		});
+		yield* (yield* t.as(t.admin)).act({ 'loan_catalog_entry_repayment.delete': [{ target }] });
+		yield* settled(t);
 	});
-/** The open amendment rows' periods. */
-const amended = (t: Kit) =>
-	storedQuery(t, {
-		pay_amendment: { where: { payroll_run_id: { is_null: true } }, limit: 100 }
-	}).pipe(Effect.map(({ pay_amendment }) => pay_amendment.rows.map((row) => row.period)));
-const HELD = /Run \d+ holds this person and is not paid yet/;
 
 describe('a loan and its schedule', () => {
 	// what the loan's create form sends: the loan with the instalments its terms make, nested in its one create
@@ -236,49 +232,43 @@ const moved = (t: Kit) =>
 
 describe('a loan repayment', () => {
 	it.live(
-		'an unpaid run took is held under that run; the run paid, it is changed where it was recorded and its period is amended; an open one still moves',
+		'is taken by the draft as it stands; its run closed, it is changed where it was recorded and the next run gives back the difference; an open one still moves',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* repay(t, 100, '2026-08-10');
 				yield* repay(t, 100, '2026-09-10');
-				yield* run(t, '2026-08');
-				const first = [['2026-08', 'DEDUCT', 100]];
-				assert.deepEqual(yield* moved(t), first);
+				const draft = yield* run(t, '2026-08');
+				assert.deepEqual(yield* moved(t), [['2026-08', 'DEDUCT', 100]]);
 				const [august, september] = yield* repayments(t);
 				assert.ok(august !== undefined && september !== undefined);
-				assert.ok(august.payroll_run_id != null);
-				assert.equal(september.payroll_run_id, null);
-				assert.match(yield* refused(change(t, august.id, 50)), HELD);
-				assert.match(yield* refused(remove(t, august.id)), HELD);
-				const [only] = (yield* storedQuery(t, { payroll_run: { limit: 1 } })).payroll_run.rows;
-				assert.ok(only !== undefined);
-				yield* (yield* t.as(t.admin)).act({
-					'payroll_run.update': [{ target: only, set: { state: 'PAID' } }]
-				});
-				yield* t.run_due();
-				// paid, the instalment is corrected itself: August is to be worked out again, and its payslip stands
+				// the draft holds neither, and follows the one it takes
+				assert.equal(august.payroll_run_id, null);
+				yield* change(t, august.id, 80);
+				const first = [['2026-08', 'DEDUCT', 80]];
+				assert.deepEqual(yield* moved(t), first);
+				yield* closed(t, draft);
+				assert.deepEqual(
+					(yield* repayments(t)).map((row) => row.payroll_run_id),
+					[draft.id, null]
+				);
+				// closed, the instalment is corrected itself, and August's payslip stands
 				yield* change(t, august.id, 50);
 				assert.equal(decimalNumber((yield* repayments(t))[0]?.amount), 50);
-				assert.deepEqual(yield* amended(t), ['2026-08']);
 				assert.deepEqual(yield* moved(t), first);
-				// September's is still HR's to change, and its run takes what it now says and the row August left
+				// September's is still HR's to change: its run takes what it now says, and gives back August's 30
 				yield* change(t, september.id, 250);
-				assert.deepEqual(yield* amended(t), ['2026-08']);
 				yield* run(t, '2026-09');
-				assert.deepEqual(yield* amended(t), []);
-				assert.deepEqual((yield* moved(t)).slice(0, 1), first);
-				assert.ok(
-					(yield* moved(t)).some(
-						([period, direction, amount]) =>
-							period === '2026-09' && direction === 'DEDUCT' && amount === 250
-					)
-				);
+				assert.deepEqual(yield* moved(t), [
+					...first,
+					['2026-09', 'DEDUCT', 250],
+					['2026-09', 'ADD', 30]
+				]);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
 	it.live(
-		'a paid run took, deleted: its period is amended once, and the ledger never moves for a loan',
+		'a closed run took, deleted: the next run gives it back, and the ledger never moves for a loan',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -292,11 +282,9 @@ describe('a loan repayment', () => {
 				assert.ok(original !== undefined && original.payroll_run_id != null);
 				yield* remove(t, original.id);
 				assert.deepEqual(yield* repayments(t), []);
-				assert.deepEqual(yield* amended(t), ['2026-08']);
-				// the paid payslip stands; the next run takes the row
+				// the closed payslip stands
 				assert.deepEqual(yield* moved(t), [['2026-08', 'DEDUCT', 100]]);
 				yield* run(t, '2026-09');
-				assert.deepEqual(yield* amended(t), []);
 				assert.deepEqual(yield* moved(t), [
 					['2026-08', 'DEDUCT', 100],
 					['2026-09', 'ADD', 100]
@@ -318,56 +306,30 @@ describe('a loan repayment', () => {
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
-	it.live(
-		'dated under an unpaid run is refused; the run paid, it is dated in that period and leaves its amendment row',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* run(t, '2026-08');
-				assert.match(yield* refused(repay(t, 100, '2026-08-10')), HELD);
-				assert.deepEqual(yield* repayments(t), []);
-				// an open instalment cannot be moved back under it either
-				yield* repay(t, 100, '2026-09-10');
-				const [open] = yield* repayments(t);
-				assert.ok(open !== undefined);
-				assert.match(
-					yield* refused(
-						Effect.flatMap(t.as(t.admin), (caller) =>
-							caller.act({
-								'loan_catalog_entry_repayment.update': [
-									{ target: open, set: { paid_on: PlainDate.make('2026-08-10') } }
-								]
-							})
-						)
-					),
-					HELD
-				);
-				const [only] = (yield* storedQuery(t, { payroll_run: { limit: 1 } })).payroll_run.rows;
-				assert.ok(only !== undefined);
-				yield* (yield* t.as(t.admin)).act({
-					'payroll_run.update': [{ target: only, set: { state: 'PAID' } }]
-				});
-				yield* t.run_due();
-				assert.deepEqual(yield* amended(t), []);
-				yield* repay(t, 100, '2026-08-10');
-				assert.equal((yield* repayments(t)).length, 2);
-				assert.deepEqual(yield* amended(t), ['2026-08']);
-				// September's run takes its own instalment and the row August left
-				yield* run(t, '2026-09');
-				assert.deepEqual(yield* amended(t), []);
-				assert.ok(
-					(yield* moved(t)).some(
-						([period, direction, amount]) =>
-							period === '2026-09' && direction === 'DEDUCT' && amount === 100
-					)
-				);
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	it.live('dated in a closed month is taken by the next run, beside that month’s own', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* pay(t, '2026-08');
+			yield* repay(t, 100, '2026-09-10');
+			yield* repay(t, 100, '2026-08-10');
+			assert.deepEqual(yield* moved(t), []);
+			const september = yield* run(t, '2026-09');
+			assert.deepEqual(yield* moved(t), [
+				['2026-09', 'DEDUCT', 100],
+				['2026-09', 'DEDUCT', 100]
+			]);
+			yield* closed(t, september);
+			assert.deepEqual(
+				(yield* repayments(t)).map((row) => row.payroll_run_id),
+				[september.id, september.id]
+			);
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });
 
 describe('a loan', () => {
 	it.live(
-		'with a repayment a run has taken is corrected or deleted whole, and the paid period is worked out again',
+		'with a repayment a closed run has taken is corrected or deleted whole, and the next run gives back what it took',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -381,8 +343,7 @@ describe('a loan', () => {
 						{ target: yield* current(t, 'loan_catalog_entry', LOAN), set: { quantity: '50' } }
 					]
 				});
-				assert.deepEqual(yield* amended(t), []);
-				// the loan goes with its instalments, and the period that took one is worked out again without it
+				// the loan goes with its instalments
 				yield* admin.act({
 					'loan_catalog_entry.delete': [{ target: yield* current(t, 'loan_catalog_entry', LOAN) }]
 				});
@@ -392,11 +353,10 @@ describe('a loan', () => {
 					0
 				);
 				assert.equal((yield* repayments(t)).length, 0);
-				assert.deepEqual(yield* amended(t), ['2026-08']);
-				// the paid payslip stands; September gives back exactly what August took
+				yield* settled(t);
+				// the closed payslip stands; September gives back exactly what August took
 				assert.deepEqual(yield* moved(t), [['2026-08', 'DEDUCT', 100]]);
 				yield* run(t, '2026-09');
-				assert.deepEqual(yield* amended(t), []);
 				assert.deepEqual(yield* moved(t), [
 					['2026-08', 'DEDUCT', 100],
 					['2026-09', 'ADD', 100]
@@ -423,7 +383,7 @@ describe('a loan', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* repay(t, 999_999, '2026-08-10');
-				yield* run(t, '2026-08');
+				yield* pay(t, '2026-08');
 				assert.deepEqual(yield* moved(t), [['2026-08', 'DEDUCT', 999_999]]);
 				const [slip] = yield* slips(t);
 				assert.ok(slip !== undefined);
@@ -432,9 +392,14 @@ describe('a loan', () => {
 					(line) => line.code === RECOVERY
 				);
 				assert.equal(carried.length, 1);
-				assert.ok(carried[0]?.direction === 'ADD' && carried[0].amount > 0);
-				// someone still employed: the run leaves its own period for the next run, and no task
-				assert.deepEqual(yield* amended(t), ['2026-08']);
+				const [rest] = carried;
+				assert.ok(rest?.direction === 'ADD' && rest.amount > 0);
+				// someone still employed: the next run takes it, and no task is raised
+				yield* run(t, '2026-09');
+				assert.equal(
+					(yield* carriedFor(t, '2026-09', '2026-08'))[`${RECOVERY}/EMPLOYEE`],
+					-rest.amount
+				);
 				const { obligation } = yield* storedQuery(t, { obligation: { limit: 200 } });
 				assert.deepEqual(
 					obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')),
@@ -448,11 +413,11 @@ describe('a loan', () => {
 // outstanding, whole, on the last day, in place of the instalments no run has taken; nothing is rescheduled after it.
 // What final pay cannot cover is carried on the last payslip, and the run names it in one task for HR to recover outside
 // payroll. The page is not reachable from here, so the test sends the acts its planner returns. The exit cancelled, the
-// routine that follows it (docs/0007 §4) puts an unpaid final settlement back on monthly instalments; one a paid run took
-// stands.
+// routine that follows it (docs/0007 §4) puts a final settlement no closed run took back on monthly instalments; one
+// taken stands.
 describe('a leaver’s loan', () => {
 	const LAST = '2026-09-30';
-	/** The tasks a run raised for what someone who has left still owes: `[key, state]`. */
+	/** The tasks a closed run raised for what someone who has left still owes: `[key, state]`. */
 	const owing = (t: Kit) =>
 		storedQuery(t, { obligation: { limit: 200 } }).pipe(
 			Effect.map(({ obligation }) =>
@@ -462,7 +427,7 @@ describe('a leaver’s loan', () => {
 			)
 		);
 	/** The loan scheduled and one month paid, then the stint ended as the Terminate sheet ends it. */
-	const settled = (t: Kit) =>
+	const ended = (t: Kit) =>
 		Effect.gen(function* () {
 			const admin = yield* t.as(t.admin);
 			// the schedule as the loan form builds it, and one month of payroll behind it
@@ -490,7 +455,7 @@ describe('a leaver’s loan', () => {
 					}
 				]
 			});
-			yield* t.run_due();
+			yield* settled(t);
 		});
 	const open = (t: Kit) =>
 		repayments(t).pipe(Effect.map((rows) => rows.filter((row) => row.payroll_run_id == null)));
@@ -502,7 +467,7 @@ describe('a leaver’s loan', () => {
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* settled(t);
+				yield* ended(t);
 				// one settlement of what August left, on the last day, and nothing after it
 				const [settlement, ...after] = yield* open(t);
 				assert.deepEqual(after, []);
@@ -515,8 +480,8 @@ describe('a leaver’s loan', () => {
 					PlainDate.make('2026-11-30')
 				);
 				assert.deepEqual(yield* owing(t), []);
-				// the final run takes all of it: the payslip ends at zero and carries the rest, which one task names
-				yield* run(t, '2026-09');
+				// the final run takes all of it: the payslip ends at zero and carries the rest, which one task names at closing
+				const september = yield* run(t, '2026-09');
 				assert.deepEqual((yield* moved(t)).at(-1), ['2026-09', 'DEDUCT', 4500]);
 				const [, final] = yield* slips(t);
 				assert.ok(final !== undefined);
@@ -525,21 +490,24 @@ describe('a leaver’s loan', () => {
 					(line) => line.code === RECOVERY
 				);
 				assert.ok(carried !== undefined && carried.amount > 0 && carried.amount < 4500);
+				assert.deepEqual(yield* owing(t), []);
+				yield* closed(t, september);
 				assert.deepEqual(yield* open(t), []);
 				assert.deepEqual(yield* owing(t), [[`recovery:${EMPLOYMENT}:2026-09`, 'OPEN']]);
-				// no open amendment row: nobody's later run takes it
-				assert.deepEqual(yield* amended(t), []);
+				// nobody's later run takes it
+				yield* run(t, '2026-10');
+				assert.equal((yield* slips(t)).length, 2);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
 	it.live(
-		'whose exit is cancelled before the final run: the unpaid final settlement goes back to monthly instalments, once',
+		'whose exit is cancelled before the final run: the open final settlement goes back to monthly instalments, once',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* settled(t);
+				yield* ended(t);
 				const taken = (yield* repayments(t)).filter((row) => row.payroll_run_id != null);
-				yield* endStint(t, null, 'Ended in error').pipe(Effect.andThen(t.run_due()));
+				yield* endStint(t, null, 'Ended in error').pipe(Effect.andThen(settled(t)));
 				// no lump is left for the next run: what no run took is spread over the loan's months after August
 				const spread = yield* open(t);
 				assert.deepEqual(
@@ -550,7 +518,7 @@ describe('a leaver’s loan', () => {
 				assert.equal(cents(spread) + cents(taken), 6000 * 100);
 				assert.equal(new Set(spread.map((row) => decimalNumber(row.amount))).size, 1);
 				// what a run had taken is as it was, and settling what is due changes nothing
-				yield* t.run_due();
+				yield* settled(t);
 				assert.deepEqual(
 					(yield* open(t)).map((row) => row.id),
 					spread.map((row) => row.id)
@@ -571,18 +539,14 @@ describe('a leaver’s loan', () => {
 	);
 
 	it.live(
-		'whose exit is cancelled after a paid final run: the paid settlement stands and nothing is rescheduled',
+		'whose exit is cancelled after a closed final run: the settlement it took stands and nothing is rescheduled',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* settled(t);
-				const final = yield* run(t, '2026-09');
-				yield* (yield* t.as(t.admin)).act({
-					'payroll_run.update': [{ target: final, set: { state: 'PAID' } }]
-				});
-				yield* t.run_due();
+				yield* ended(t);
+				yield* pay(t, '2026-09');
 				const before = yield* repayments(t);
-				yield* endStint(t, null, 'Ended in error').pipe(Effect.andThen(t.run_due()));
+				yield* endStint(t, null, 'Ended in error').pipe(Effect.andThen(settled(t)));
 				assert.deepEqual(yield* repayments(t), before);
 				assert.deepEqual(yield* moved(t), [
 					['2026-08', 'DEDUCT', 1500],

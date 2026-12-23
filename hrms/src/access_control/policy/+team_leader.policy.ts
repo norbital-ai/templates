@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ownsEntityEmployments, SCHEDULE_READ_GRANTS, scheduleReview } from './grants.js';
+import { openDays, SCHEDULE_READ_GRANTS, scheduleReview } from './grants.js';
 
 const SCHEDULE_CREATE_FIELDS = [
 	'employment_id',
@@ -17,7 +17,7 @@ const SCHEDULE_UPDATE_FIELDS = [
 
 export default policy({
 	description:
-		'Upload, edit and delete shift schedules for the member’s own non-confidential company, held for supervisor / production manager approval; a day a payroll run priced is HR’s to correct. Zero access to HR Controller, other employees’ profiles, salaries, or payroll.',
+		'Upload, edit and delete shift schedules for the member’s own non-confidential company, held for supervisor / production manager approval; a day of a closed month is HR’s to correct. Zero access to HR Controller, other employees’ profiles, salaries, or payroll.',
 	capabilities: { apps: ['hr_employee', 'work'] },
 	grants: {
 		...SCHEDULE_READ_GRANTS,
@@ -26,30 +26,26 @@ export default policy({
 			create: {
 				fields: SCHEDULE_CREATE_FIELDS,
 				verdict: function* (changes, ctx) {
-					const employmentIds = changes.map(({ after }) => after.employment_id);
-					if (!(yield* ownsEntityEmployments(ctx, employmentIds)))
-						return yield* ctx.refuse('errors.entity_not_assigned');
+					const days = changes.map(({ after }) => after);
+					yield* openDays(ctx, days);
+					const employmentIds = days.map((day) => day.employment_id);
 					return yield* scheduleReview(ctx, employmentIds);
 				}
 			},
 			update: {
 				fields: SCHEDULE_UPDATE_FIELDS,
 				verdict: function* (changes, ctx) {
-					if (changes.some(({ before }) => before.payroll_run_id != null))
-						return yield* ctx.refuse('errors.roster_day_priced');
-					const employmentIds = changes.map(({ before }) => before.employment_id);
-					if (!(yield* ownsEntityEmployments(ctx, employmentIds)))
-						return yield* ctx.refuse('errors.entity_not_assigned');
+					const days = changes.map(({ before }) => before);
+					yield* openDays(ctx, days);
+					const employmentIds = days.map((day) => day.employment_id);
 					return yield* scheduleReview(ctx, employmentIds);
 				}
 			},
 			delete: {
 				verdict: function* (changes, ctx) {
-					if (changes.some(({ before }) => before.payroll_run_id != null))
-						return yield* ctx.refuse('errors.roster_day_priced');
-					const employmentIds = changes.map(({ before }) => before.employment_id);
-					if (!(yield* ownsEntityEmployments(ctx, employmentIds)))
-						return yield* ctx.refuse('errors.entity_not_assigned');
+					const days = changes.map(({ before }) => before);
+					yield* openDays(ctx, days);
+					const employmentIds = days.map((day) => day.employment_id);
 					return yield* scheduleReview(ctx, employmentIds);
 				}
 			}

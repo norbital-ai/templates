@@ -9,7 +9,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { backPayFor, ownLines, pay, run, slip } from '../amendment_kit.ts';
+import { backPayFor, ownLines, pay, run, slip } from '../pay_kit.ts';
 import {
 	ENTITY,
 	ledgerRows,

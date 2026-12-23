@@ -446,7 +446,7 @@
 									}
 								}
 							},
-							"fields": ["id", "leave_entry_id", "incurred_on", "part", "payroll_run_id"],
+							"fields": ["id", "leave_entry_id", "incurred_on", "part"],
 							"limit": 10000
 						}
 					},

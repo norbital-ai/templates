@@ -22,15 +22,7 @@ import {
 	uniqueIds,
 	type Plan
 } from './ledger_store.js';
-import {
-	adhocWanted,
-	carriedFor,
-	claimLeft,
-	claimLimitCode,
-	claimWanted,
-	leaveWanted,
-	payslipWanted
-} from './posting_plans.js';
+import { adhocWanted, claimWanted, leaveWanted, payslipLeave } from './posting_plans.js';
 
 type Family = 'leave' | 'claim';
 export const rowOfCatalog = (row: JsonObject): LeaveRow => ({
@@ -196,7 +188,7 @@ export const known = Effect.fn('ledger.known')(function* (
 						}
 					]
 				},
-				fields: ['leave_entry_id', 'incurred_on', 'part', 'payroll_run_id'],
+				fields: ['leave_entry_id', 'incurred_on', 'part'],
 				limit: 10000
 			},
 			roster_entry: {
@@ -322,15 +314,6 @@ export const entryPlans = (
 	entries: readonly JsonObject[]
 ): readonly Plan[] => {
 	if (entries.length === 0) return [];
-	const postedBy = Map.groupBy(known.posted, (row) => String(row.source));
-	const drew = (source: string) =>
-		(postedBy.get(source) ?? [])
-			.filter((item) => item.measure === 'used')
-			.reduce(
-				(total, item) => total + (item.operation === 'DEDUCT' ? -1 : 1) * Number(item.amount ?? 0),
-				0
-			);
-	const inBatch = new Map<string, number>();
 	return entries.flatMap((entry) => {
 		const own = known.parts.get(String(entry.employment_id));
 		const law = lawOf(known, entry);
@@ -379,15 +362,6 @@ export const entryPlans = (
 						]
 					})
 				: row;
-		const source = `${model}:${String(entry.id)}`;
-		const pool = family === 'claim' ? claimLimitCode(row) : row.code;
-		const left = (period: string) => {
-			// what this claim already drew stays available to it
-			const key = `${String(balance.id)}/${pool}/${period}`;
-			return (
-				claimLeft(accountsOf(balance.account), row, period) + drew(source) - (inBatch.get(key) ?? 0)
-			);
-		};
 		const wanted =
 			family === 'leave'
 				? leaveWanted(
@@ -398,16 +372,11 @@ export const entryPlans = (
 						Number(objectValue(contract.terms).normal_hours_per_day ?? 0)
 					)
 				: family === 'claim'
-					? claimWanted(entry, row, subject, left)
+					? [claimWanted(entry, row, subject)]
 					: adhocWanted(entry, row, {
 							...subject,
 							scope: totalsScope(settings, entry.entity_id)
 						});
-		if (family === 'claim')
-			for (const item of wanted) {
-				const key = `${String(balance.id)}/${pool}/${item.period}`;
-				inBatch.set(key, (inBatch.get(key) ?? 0) + item.amount - drew(source));
-			}
 		return [{ source: `${model}:${String(entry.id)}`, balance_id: String(balance.id), wanted }];
 	});
 };
@@ -447,142 +416,41 @@ export const entriesUndone = (known: Known, model: Entries, entries: readonly Js
 };
 
 /**
- * What runs post from their payslips: those a create makes (`payslips`), else the stored ones. A caller that has read
- * the laws passes them (`laws`); otherwise they are one more read.
+ * What closed payslips post: overtime taken as time off, and the leave an exit settled. What they paid is on the
+ * payslips themselves.
  */
-export const runPostings = Effect.fn('ledger.runPostings')(function* (
+export const leavePostings = Effect.fn('ledger.leavePostings')(function* (
 	read: Reader,
-	runs: readonly {
-		readonly id: string;
-		readonly pay_date: string;
-		readonly payslips?: readonly JsonObject[];
-	}[],
-	laws?: Known['laws']
+	slips: readonly {
+		readonly source: string;
+		readonly employee: string;
+		readonly breakdown: JsonObject;
+	}[]
 ) {
-	const made = runs.every((run) => run.payslips !== undefined);
-	const slips = made
-		? runs.flatMap((run) =>
-				(run.payslips ?? []).map((slip) => jsonObject({ ...slip, payroll_run_id: run.id }))
-			)
-		: ((yield* queryRows(read, {
-				payslip: {
-					where: {
-						payroll_run_id: {
-							in: idsOf(
-								'payroll_run',
-								runs.map((run) => run.id)
-							)
-						}
-					},
-					fields: ['payroll_run_id', 'employee_id', 'employment_id', 'entity_id', 'breakdown'],
-					limit: 10000
-				}
-			})).payslip ?? []);
-	const companies = idsOf('entity', uniqueIds(slips, 'entity_id'));
-	const found = yield* queryRows(read, {
-		entity: { where: { id: { in: companies } }, fields: ['id', 'settings_code'], limit: 50 },
-		employment: {
-			where: { id: { in: idsOf('employment', uniqueIds(slips, 'employment_id')) } },
-			fields: ['id'],
-			limit: 10000
-		},
+	const posting = slips
+		.map((slip) => ({ ...slip, wanted: payslipLeave(slip.breakdown) }))
+		.filter(({ wanted }) => wanted.length > 0);
+	if (posting.length === 0) return {};
+	const { employee_balance: balances } = yield* queryRows(read, {
 		employee_balance: {
-			where: { employee_id: { in: idsOf('employee_profile', uniqueIds(slips, 'employee_id')) } },
+			where: {
+				employee_id: {
+					in: idsOf(
+						'employee_profile',
+						posting.map(({ employee }) => employee)
+					)
+				}
+			},
 			fields: ['employee_id', 'account', 'revision'],
 			limit: 10000
-		},
-		// a run just made has posted nothing: it asks for no source
-		ledger_entry: {
-			where: { source: { in: made ? [] : runs.map((run) => `payroll_run:${run.id}`) } },
-			fields: FIELDS,
-			limit: 10000
 		}
 	});
-	const {
-		entity: entities,
-		employment: stints,
-		employee_balance: balances,
-		ledger_entry: posted
-	} = found;
-	const payDate = new Map(runs.map((run) => [run.id, run.pay_date]));
-	const stint = new Set(stints.map((row) => String(row.id)));
-	const balance = new Map(balances.map((row) => [String(row.employee_id), row.id]));
-	// a payslip answers to the law of its company on its run's pay date
-	const lawIn =
-		laws ??
-		(yield* lawsAt(
-			read,
-			entities.map((row) => row.settings_code)
-		));
-	const lineage = new Map(entities.map((row) => [String(row.id), row.settings_code]));
-	const lawFor = (slip: JsonObject) =>
-		lawIn(lineage.get(String(slip.entity_id)), String(payDate.get(String(slip.payroll_run_id))));
-	const codesOf = (rows: readonly JsonObject[]) => rows.map((row) => String(row.code));
-	// the ledger write boundary: a payslip may only post a code its law declares, for an existing stint under an active law
-	const validated: { readonly slip: JsonObject; readonly law: Law }[] = [];
-	for (const slip of slips) {
-		const law = lawFor(slip);
-		if (law === undefined)
-			return yield* Effect.fail(
-				new Refusal({
-					message: 'Payslip cannot post without the jurisdiction law in force on this pay date.'
-				})
-			);
-		if (!stint.has(String(slip.employment_id)))
-			return yield* Effect.fail(
-				new Refusal({
-					message: 'Payslip cannot post because its employment stint could not be found.'
-				})
-			);
-		validated.push({ slip, law });
-		const codes = new Set(
-			codesOf([...law.rows.subtotal, ...law.rows.statutory_contribution_catalog])
-		);
-		const leaveCodes = new Set(codesOf(law.rows.leave_catalog));
-		for (const key of ['checkpoints', 'statutory', 'time_off']) {
-			const rows = objectValue(slip.breakdown)[key];
-			for (const row of Array.isArray(rows) ? rows : [])
-				if (isJsonObject(row) && !(key === 'time_off' ? leaveCodes : codes).has(String(row.code)))
-					return yield* Effect.fail(
-						new Refusal({
-							message: `${String(row.code)}: not a code of the law on this pay date.`
-						})
-					);
-		}
+	const balance = new Map(balances.map((row) => [String(row.employee_id), String(row.id)]));
+	const plans = [];
+	for (const { source, employee, wanted } of posting) {
+		const balance_id = balance.get(employee);
+		if (balance_id === undefined) return yield* Effect.fail(new Refusal({ message: UNOPENED }));
+		plans.push({ source, balance_id, wanted });
 	}
-	// a payslip with no balance row would be paid with nothing on the ledger
-	if (slips.some((slip) => !balance.has(String(slip.employee_id))))
-		return yield* Effect.fail(new Refusal({ message: UNOPENED }));
-	const plans = validated.map(({ slip, law }) => {
-		const balance_id = String(balance.get(String(slip.employee_id)));
-		const run = String(slip.payroll_run_id);
-		const own = law.settings;
-		// the catalog rows own the posting window: a monthly checkpoint or scheme posts to the month as well as the year
-		const monthly = (rows: readonly JsonObject[]) =>
-			codesOf(rows.filter((row) => row.balance_window === 'MONTH'));
-		const byMonth = [
-			...monthly(law.rows.subtotal),
-			...monthly(law.rows.statutory_contribution_catalog).flatMap((code) => [
-				`${code}.employee`,
-				`${code}.employer`
-			])
-		];
-		return {
-			source: `payroll_run:${run}`,
-			balance_id,
-			wanted: [
-				...payslipWanted(objectValue(slip.breakdown), String(payDate.get(run)), {
-					scope: totalsScope(own, slip.entity_id),
-					// a payslip posts to calendar windows, which no service start moves
-					started: String(payDate.get(run)),
-					events: [],
-					taxYearStart: Number(own.tax_year_start_month ?? 1),
-					byMonth
-				}),
-				// what it carries for earlier periods posts to those periods, as its breakdown records
-				...carriedFor(slip.breakdown).flatMap((entry) => entry.postings)
-			]
-		};
-	});
-	return carry(plans, posted, balances);
+	return carry(plans, [], balances);
 });

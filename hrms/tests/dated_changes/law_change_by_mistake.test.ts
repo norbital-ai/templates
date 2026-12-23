@@ -1,7 +1,7 @@
 // A change of law keyed by mistake is corrected where it stands: edited, moved or deleted, or its research finding
-// rejected. A run prices on the law of its pay date, so the write that corrects the change amends the paid periods it
-// reached, and the next run carries the difference. The change is one contribution rate of the fixture pack, and every
-// expected figure is one the test chose or the system itself produced.
+// rejected. A run prices on the law of its pay date, so once the change is corrected the next run carries the difference
+// for every closed month it reached. The change is one contribution rate of the fixture pack, and every expected figure
+// is one the test chose or the system itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -10,7 +10,7 @@ import { Effect } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import type { Json } from '../../src/lib/foundation.ts';
 import { objectValue } from '../../src/lib/reads.ts';
-import { amendments, carriedFor, dropped, ownLines, pay, run } from '../amendment_kit.ts';
+import { carriedFor, dropped, ownLines, pay, run, settled } from '../pay_kit.ts';
 import { lawAt, pack, refusal, storedQuery, workspace, packTerms } from '../kit.ts';
 import { FAMILIES } from '../../src/data/model/statutory_finding/service/research.ts';
 
@@ -161,26 +161,17 @@ const march = (t: Kit) =>
 
 describe('a law change keyed by mistake', () => {
 	it.live(
-		'under an unpaid run it does not move: the run is deleted, the change corrected, and the run made again prices on the corrected law',
+		'under a draft it is corrected where it stands, and the draft prices on the corrected law',
 		() =>
 			scenario((t) =>
 				Effect.gen(function* () {
 					assert.notEqual(MISTAKEN, LAWFUL);
 					yield* keyed(t);
-					// what it moves: every run whose pay date it covers
-					const made = yield* run(t, '2027-02');
-					const mistaken = yield* charged(t, '2027-02');
-					const held = yield* refusal(edited(t, rated(LAWFUL)));
-					assert.equal(held.key, 'errors.payroll_refused');
-					assert.match(String(held.values?.message), /Run 1 holds this person and is not paid yet/);
-					assert.deepEqual((yield* filed(t)).law, rated(MISTAKEN));
-					// the run made under the mistake keeps its figures until it is deleted and run again
-					assert.equal(yield* charged(t, '2027-02'), mistaken);
-					yield* dropped(t, made);
-					yield* edited(t, rated(LAWFUL));
 					yield* run(t, '2027-02');
+					const mistaken = yield* charged(t, '2027-02');
+					yield* edited(t, rated(LAWFUL));
+					yield* settled(t);
 					assert.ok(mistaken < (yield* charged(t, '2027-02')), 'the mistaken rate charged more');
-					assert.deepEqual(yield* amendments(t), []);
 				})
 			)
 	);
@@ -189,36 +180,28 @@ describe('a law change keyed by mistake', () => {
 		['edited', (t: Kit) => edited(t, rated(LAWFUL))],
 		['deleted', deleted]
 	] as const)
-		it.live(
-			`${fix} after its run was paid: everyone paid under it is amended, and the next run carries the difference`,
-			() =>
-				scenario((t) =>
-					Effect.gen(function* () {
-						yield* keyed(t);
-						yield* pay(t, '2027-02');
-						const paid = yield* ownLines(t, '2027-02');
-						assert.deepEqual(yield* amendments(t), []);
-						// the change reached the paid run's pay date: its people are amended by the write itself
-						yield* corrected(t);
-						assert.deepEqual(
-							(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-							[['2027-02', null]]
-						);
-						yield* march(t);
-						// March pays the same wage on the corrected law: what February should have charged, less what it did
-						const own = yield* charged(t, '2027-03');
-						const wrong = paid[LINE] ?? 0;
-						assert.ok(wrong < own, 'the mistaken rate charged more');
-						assert.equal(
-							(yield* carriedFor(t, '2027-03', '2027-02'))[LINE],
-							Number((own - wrong).toFixed(2))
-						);
-						assert.deepEqual(yield* ownLines(t, '2027-02'), paid, 'the paid payslip stands');
-					})
-				)
+		it.live(`${fix} after its run was closed: the next run carries the difference`, () =>
+			scenario((t) =>
+				Effect.gen(function* () {
+					yield* keyed(t);
+					yield* pay(t, '2027-02');
+					const paid = yield* ownLines(t, '2027-02');
+					yield* corrected(t);
+					yield* march(t);
+					// March pays the same wage on the corrected law: what February should have charged, less what it did
+					const own = yield* charged(t, '2027-03');
+					const wrong = paid[LINE] ?? 0;
+					assert.ok(wrong < own, 'the mistaken rate charged more');
+					assert.equal(
+						(yield* carriedFor(t, '2027-03', '2027-02'))[LINE],
+						Number((own - wrong).toFixed(2))
+					);
+					assert.deepEqual(yield* ownLines(t, '2027-02'), paid, 'the closed payslip stands');
+				})
+			)
 		);
 
-	it.live('of a duty after a run was paid amends nobody: a run never prices from a duty', () =>
+	it.live('of a duty after a run was closed owes nothing: a run never prices from a duty', () =>
 		scenario((t) =>
 			Effect.gen(function* () {
 				yield* keyed(t);
@@ -228,13 +211,14 @@ describe('a law change keyed by mistake', () => {
 					...rated(MISTAKEN),
 					registered_effect: { [duty]: { lookup: { boxes: { A: ['BASIC'] } } } }
 				});
-				assert.deepEqual(yield* amendments(t), []);
+				yield* march(t);
+				assert.deepEqual(yield* carriedFor(t, '2027-03', '2027-02'), {});
 			})
 		)
 	);
 
 	it.live(
-		'dated a month early and moved after that month was paid: the month is amended, and the change holds from its real date',
+		'dated a month early and moved after that month was closed: the next run puts the month right, and the change holds from its real date',
 		() =>
 			scenario((t) =>
 				Effect.gen(function* () {
@@ -242,10 +226,6 @@ describe('a law change keyed by mistake', () => {
 					yield* pay(t, '2027-02');
 					const wrong = yield* charged(t, '2027-02');
 					yield* moved(t, '2027-03-01');
-					assert.deepEqual(
-						(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-						[['2027-02', null]]
-					);
 					yield* march(t);
 					// March is the change's own month now: the same wage, charged what February was
 					assert.equal(yield* charged(t, '2027-03'), wrong);
@@ -258,7 +238,7 @@ describe('a law change keyed by mistake', () => {
 	);
 
 	it.live(
-		'filed by research: out of force until its finding is confirmed, and rejecting the finding takes it out again and amends what it reached',
+		'filed by research: out of force until its finding is confirmed, and rejecting the finding takes it out again for the months it reached',
 		() =>
 			scenario(
 				(t) =>
@@ -277,19 +257,14 @@ describe('a law change keyed by mistake', () => {
 						const paid = yield* ownLines(t, '2027-02');
 						const wrong = paid[LINE] ?? 0;
 						assert.ok(wrong < lawful, 'the mistaken rate charged more');
-						assert.deepEqual(yield* amendments(t), []);
 						yield* decided(t, 'REJECTED');
-						assert.deepEqual(
-							(yield* amendments(t)).map((row) => [row.period, row.payroll_run_id]),
-							[['2027-02', null]]
-						);
 						yield* march(t);
 						assert.equal(yield* charged(t, '2027-03'), lawful);
 						assert.equal(
 							(yield* carriedFor(t, '2027-03', '2027-02'))[LINE],
 							Number((lawful - wrong).toFixed(2))
 						);
-						assert.deepEqual(yield* ownLines(t, '2027-02'), paid, 'the paid payslip stands');
+						assert.deepEqual(yield* ownLines(t, '2027-02'), paid, 'the closed payslip stands');
 					}),
 				found(MISTAKEN, FROM)
 			)

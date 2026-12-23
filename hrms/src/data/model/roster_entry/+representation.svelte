@@ -6,7 +6,6 @@
 		Alert,
 		Badge,
 		Button,
-		confirm_action,
 		Field,
 		FieldControl,
 		Form,
@@ -16,7 +15,6 @@
 		RecordShell,
 		Section,
 		TimeRangeInput,
-		use_act,
 		use_record_controller,
 		type FieldEditor,
 		type FieldView,
@@ -24,16 +22,18 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { fork } from '@norbital-ai/ui/effect';
-	import { DateTime, Effect } from 'effect';
+	import { DateTime } from 'effect';
 	import { isIsoDate, isJsonObject, jsonObject } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
 	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import {
+		breaksOf,
 		clockOf,
 		clockStampOf,
 		cycleShiftId,
+		findingsOf,
 		hoursLabel,
 		instantAt,
 		intervalOn,
@@ -237,16 +237,7 @@
 		return { shift, minutes: shiftMinutes(shift ?? undefined), holidays, leave };
 	});
 
-	const recordFindings = $derived.by<readonly string[]>(() => {
-		const raw = record?.findings;
-		if (!Array.isArray(raw)) return [];
-		return raw.flatMap((item) => {
-			if (!isJsonObject(item)) return [];
-			if (typeof item.message === 'string' && item.message !== '') return [item.message];
-			if (typeof item.code === 'string' && item.code !== '') return [item.code];
-			return [];
-		});
-	});
+	const recordFindings = $derived(findingsOf(record?.findings));
 
 	/** The day's shift: the one recorded on it, else the pattern's. It places planned overtime's times. */
 	const dayShift = $derived.by<ShiftRow | null>(() => {
@@ -321,19 +312,13 @@
 		if (!Array.isArray(value)) return [];
 		return value.flatMap((item): EditableInterval[] => {
 			if (!isJsonObject(item)) return [];
-			const breaks = Array.isArray(item.breaks)
-				? item.breaks.flatMap((span) =>
-						isJsonObject(span) && typeof span.start === 'string' && typeof span.end === 'string'
-							? [{ start: span.start, end: span.end }]
-							: []
-					)
-				: undefined;
+			const breaks = breaksOf(item.breaks);
 			return [
 				{
 					start: typeof item.start === 'string' ? item.start : null,
 					end: typeof item.end === 'string' ? item.end : null,
 					...(typeof item.break_minutes === 'number' ? { break_minutes: item.break_minutes } : {}),
-					...(breaks !== undefined && breaks.length > 0 ? { breaks } : {})
+					...(breaks.length > 0 ? { breaks } : {})
 				}
 			];
 		});
@@ -347,21 +332,14 @@
 			...(item.breaks !== undefined && item.breaks.length > 0 ? { breaks: item.breaks } : {})
 		}));
 
+	const minutesOf = (item: EditableInterval) =>
+		item.start === null ? null : workedMinutes([{ ...item, start: item.start }]);
+
 	const intervalLabel = (item: EditableInterval, timeZone: string): string => {
 		const start = item.start === null ? '—' : clockStampOf(item.start, timeZone);
 		const end =
 			item.end === null ? ctx.t('roster.interval_open') : clockStampOf(item.end, timeZone);
-		const mins =
-			item.start !== null
-				? workedMinutes([
-						{
-							start: item.start,
-							end: item.end,
-							break_minutes: item.break_minutes ?? null,
-							breaks: item.breaks ?? null
-						}
-					])
-				: null;
+		const mins = minutesOf(item);
 		const parts = [`${start} → ${end}`];
 		if (mins !== null) parts.push(hoursLabel(mins));
 		if (item.break_minutes != null && item.break_minutes > 0) parts.push(`${item.break_minutes}m`);
@@ -395,48 +373,27 @@
 
 	// the day's delete as the record's permissions read it: direct, or held for approval
 	const deletion = $derived(liveForm?.capabilities?.delete);
-	const removal = use_act(ctx);
-	function remove() {
-		if (record === null || removal.pending) return;
-		const target = { id: record.id, revision: record.revision };
-		const question = paid.question(
-			[{ day: record.work_date, entity: entityId }],
-			record.payroll_run_id != null
-		);
-		const body = [
-			ctx.t('roster.delete_day_body'),
-			...(deletion?.proposal === true ? [ctx.t('roster.delete_day_held')] : []),
-			...(question ? [question.body] : [])
-		].join(' ');
-		fork(
-			confirm_action({
-				title: ctx.t('roster.delete_day_title'),
-				body,
-				confirm_label: ctx.t('roster.delete_day'),
-				destructive: true
-			}).pipe(
-				Effect.tap((proceed) =>
-					Effect.sync(() => {
-						if (proceed)
-							removal.run(ctx.act({ 'roster_entry.delete': [{ target }] }), {
-								then: (outcome) => {
-									if (outcome.kind === 'committed') history.back();
-								}
-							});
-					})
-				)
-			)
-		);
-	}
 </script>
 
-{#snippet deleteAction()}{#if record !== null && (deletion?.allowed === true || deletion?.proposal === true)}<Button
-			variant="destructive"
-			disabled={removal.pending}
-			onclick={remove}
-		>
-			{ctx.t('roster.delete_day')}
-		</Button>{/if}{/snippet}
+{#snippet deleteAction()}
+	{#if record !== null && (deletion?.allowed === true || deletion?.proposal === true)}
+		{@const question = paid.question([{ day: record.work_date, entity: entityId }])}
+		<DeleteButton
+			{ctx}
+			label={ctx.t('roster.delete_day')}
+			title={ctx.t('roster.delete_day_title')}
+			body={[
+				ctx.t('roster.delete_day_body'),
+				...(deletion.proposal === true ? [ctx.t('roster.delete_day_held')] : []),
+				...(question ? [question.body] : [])
+			].join(' ')}
+			act={() =>
+				ctx.act({
+					'roster_entry.delete': [{ target: { id: record.id, revision: record.revision } }]
+				})}
+		/>
+	{/if}
+{/snippet}
 
 <!-- the crew member the day is for, to a viewer who may not open their employment -->
 {#snippet crewMember()}
@@ -488,17 +445,7 @@
 			<p class="text-sm text-muted-foreground">{ctx.t('roster.intervals_none')}</p>
 		{:else}
 			{#each items as item, index (index)}
-				{@const minutes =
-					item.start === null
-						? null
-						: workedMinutes([
-								{
-									start: item.start,
-									end: item.end,
-									break_minutes: item.break_minutes ?? null,
-									breaks: item.breaks ?? null
-								}
-							])}
+				{@const minutes = minutesOf(item)}
 				<Surface tone="subtle" padding="sm" radius="control">
 					<div class="grid gap-3 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
 						<FieldControl id={`${field.id}-${index}-range`} label={ctx.t('roster.interval_range')}>
@@ -649,7 +596,7 @@
 		{...record === null
 			? { values: view.mode === 'create' ? view.values : {} }
 			: { id: record.id, record }}
-		confirm={paid.confirm(() => record?.payroll_run_id != null, ['work_date'])}
+		confirm={paid.confirm(['work_date'])}
 	>
 		{#snippet children(form)}
 			{@const consentVal = form.get('consent')}

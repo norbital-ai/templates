@@ -7,7 +7,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { awardedMinutes } from '../../src/data/model/roster_entry/service/attendance.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
-import { run } from '../amendment_kit.ts';
+import { run } from '../pay_kit.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import {
 	ENTITY,

@@ -2,7 +2,7 @@
 	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Table, Sheet } from '@norbital-ai/ui';
+	import { open_record, Table } from '@norbital-ai/ui';
 	import {
 		LEAVE_APART,
 		LEAVE_SPAN,
@@ -10,7 +10,6 @@
 		leaveDatesOf
 	} from '../../../lib/ui/leave_dates.js';
 	import { CODE_KIND } from '../../../lib/ui/format/code_kind.js';
-	import LeaveEntryForm from '../../../lib/ui/person/leave_entry_form.svelte';
 	import type { CompanyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	import type { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 	import type { pageLaws } from '../../../lib/ui/law.svelte.js';
@@ -34,7 +33,6 @@
 		laws: ReturnType<typeof pageLaws>;
 		companyId: Id<'entity'>;
 	} = $props();
-	let creating = $state(false);
 
 	const apart = $derived(
 		ctx.query({
@@ -74,8 +72,7 @@
 			const parsed = parseLeaveSheet(grids, {
 				...party,
 				existing: (held?.leave_catalog_entry.rows ?? []).map((row) => ({
-					employment_id: row.employment_id,
-					catalog_code: row.catalog_code,
+					...row,
 					days: (row.leave_catalog_entry_day ?? []).map((child) => ({
 						date: String(child.incurred_on),
 						part: child.part
@@ -90,11 +87,9 @@
 						days: row.days.map((day) => day.date)
 					}))
 				),
-				rows: parsed.rows.map((row) => ({
-					entity_id: row.entity_id,
-					employment_id: row.employment_id,
-					catalog_code: row.catalog_code,
-					leave_catalog_entry_day: row.days.map((day) => ({
+				rows: parsed.rows.map(({ days, ...row }) => ({
+					...row,
+					leave_catalog_entry_day: days.map((day) => ({
 						incurred_on: PlainDate.unsafe(day.date),
 						part: day.part
 					}))
@@ -122,7 +117,9 @@
 	where={{ entity_id: { eq: companyId } }}
 	order_by={{ created_at: 'desc' }}
 	toolbar={{
-		new: canManageHr(ctx) ? () => (creating = true) : false,
+		new: canManageHr(ctx)
+			? () => open_record('leave_catalog_entry', 'new', { values: { entity_id: companyId } })
+			: false,
 		title: ctx.t('v2.leave_requests'),
 		description: ctx.t('v2.leave_help'),
 		actions: !canManageHr(ctx) ? [] : [importLeave(ctx.t('import.leave'))]
@@ -133,12 +130,3 @@
 		{ field: 'leave_catalog_entry_day', label: ctx.t('leave.dates'), cell: dates }
 	]}
 />
-{#if creating}
-	<Sheet
-		open
-		on_open_change={(open) => !open && (creating = false)}
-		title={ctx.t('v2.leave_requests')}
-	>
-		<LeaveEntryForm {ctx} entityId={companyId} onDone={() => (creating = false)} />
-	</Sheet>
-{/if}

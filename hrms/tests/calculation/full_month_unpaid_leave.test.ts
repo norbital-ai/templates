@@ -1,13 +1,13 @@
-// Full-period 0-eligible-day unpaid leave across proration bases (CALENDAR_DAYS, DAY_RATE, WORKING_DAYS),
-// arrears cutoffs (sealing post-cutoff slots, deferring prior-window tail slots on non-exit runs, keeping earned prior
-// overtime payable), multi-month stretches, exits, and post-paid early-return / late-entry amendments.
+// A wholly unpaid month across proration bases (CALENDAR_DAYS, DAY_RATE, WORKING_DAYS) and behind an attendance cutoff:
+// it takes its own days, leaves the days before it to the next month with pay and keeps overtime already earned; over
+// several months, at an exit, and when days are deleted or keyed after the month is closed.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { amendments, carriedFor, dates, ownLines, pay, run, slip } from '../amendment_kit.ts';
+import { carriedFor, dates, ownLines, pay, run, slip } from '../pay_kit.ts';
 import {
 	ENTITY,
 	WORK,
@@ -140,7 +140,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 	);
 
 	it.live(
-		'with a 21st cutoff: seals 21–31 May to May, preserves earned Apr 21–30 overtime, and defers Apr 21–30 unpaid slots to June without double-deduction',
+		'with a 21st cutoff: May takes 1–31 May and pays the overtime earned on 22 Apr, and June takes the Apr 23–30 days May could not',
 		() => {
 			const MAY_HOLIDAYS = ['2026-05-01', '2026-05-27'];
 			const seed = withCutoff(
@@ -160,7 +160,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				const t = yield* TestWorkspace;
 				// the system's first run is May: Apr 23–30 has no April run of its own to count in
 				yield* fileLeave(t, 'NPL', [...aprTail, ...fullMay]);
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				const maySlip = yield* slip(t, '2026-05');
 				// May basic preserves only the 2 protected public holidays (2 × RM100), and earned Apr 22 overtime stays payable
 				assert.equal(checkpoint(maySlip.breakdown, 'PAID_BASIC'), 200);
@@ -169,34 +169,13 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 					'prior-window earned OT must stay payable'
 				);
 				assert.ok(maySlip.net > 0);
-				// May sealed 1–31 May and left Apr 23–30 unsealed for June
-				const afterMay = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 200 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(
-					afterMay
-						.filter((row) => row.incurred_on >= '2026-05-01')
-						.every((row) => row.payroll_run_id === mayRun.id),
-					'May must seal 1–31 May including post-cutoff slots'
-				);
-				assert.ok(
-					afterMay
-						.filter((row) => row.incurred_on < '2026-05-01')
-						.every((row) => row.payroll_run_id === null),
-					'non-exit full-unpaid May must defer Apr tail slots'
-				);
 
-				// June picks up deferred Apr 23–30 ONLY (never double-deducting May 21–31)
-				const junRun = yield* pay(t, '2026-06');
+				// June takes Apr 23–30 alone, and never May 21–31 again
+				yield* pay(t, '2026-06');
 				const junOwn = yield* ownLines(t, '2026-06');
 				const aprDayRate = Number((SALARY / 30).toFixed(2));
 				assert.equal(junOwn['NPL/EMPLOYEE'], -Number((aprTail.length * aprDayRate).toFixed(2)));
-				const afterJun = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 200 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(
-					afterJun
-						.filter((row) => row.incurred_on < '2026-05-01')
-						.every((row) => row.payroll_run_id === junRun.id)
-				);
+				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
@@ -219,7 +198,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				yield* pay(t, '2026-03');
 				assert.equal(checkpoint((yield* slip(t, '2026-02')).breakdown, 'PAID_BASIC'), 0);
 				assert.equal(checkpoint((yield* slip(t, '2026-03')).breakdown, 'PAID_BASIC'), 0);
-				// April picks up Jan 21–31 at Jan's ÷31 rate; Feb 21–28 and Mar 21–31 were already sealed
+				// April picks up Jan 21–31 at Jan's ÷31 rate; Feb 21–28 and Mar 21–31 were their own months'
 				yield* pay(t, '2026-04');
 				const aprOwn = yield* ownLines(t, '2026-04');
 				assert.equal(aprOwn['NPL/EMPLOYEE'], -Number((janTail.length * (SALARY / 31)).toFixed(2)));
@@ -228,7 +207,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 	);
 
 	it.live(
-		'early return after a paid full-unpaid month amends May, keeps 21–22 May sealed to May, and refunds 25–29 May in June',
+		'an early return after a wholly unpaid May is closed: 21–22 May stay May’s, and June gives back 25–29 May',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -239,7 +218,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-04');
 				yield* fileLeave(t, 'NPL', fullMay);
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				assert.equal(checkpoint((yield* slip(t, '2026-05')).breakdown, 'PAID_BASIC'), 0);
 
 				// Delete 25–29 May slots (employee returned early): May is no longer full-unpaid
@@ -265,13 +244,8 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 					]
 				});
 				yield* t.run_due();
-				assert.deepEqual(
-					(yield* amendments(t)).map((row) => row.period),
-					['2026-05']
-				);
 
-				// Under zero-flag post-cutoff sealing, 21–22 May stay sealed to May; June carries May's exact refund
-				// for the removed 25–29 May + weekend proration without re-charging 21–22 May in June.
+				// June carries what May gives back, 25–29 May and the weekends, and does not take 21–22 May again
 				yield* pay(t, '2026-06');
 				const mayCarried = yield* carriedFor(t, '2026-06', '2026-05');
 				const keptDays = fullMay.filter((d) => d < '2026-05-25');
@@ -282,19 +256,12 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				);
 				const junOwn = yield* ownLines(t, '2026-06');
 				assert.equal(junOwn['NPL/EMPLOYEE'], undefined);
-				const slotsAfter = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 200 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(
-					slotsAfter
-						.filter((row) => row.incurred_on >= '2026-05-21')
-						.every((row) => row.payroll_run_id === mayRun.id)
-				);
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
 	it.live(
-		'late entry of 21–31 May NPL after May is paid turns May full-unpaid, seals 21–31 May to May, and releases Apr tail to June',
+		'21–31 May NPL keyed after May is closed leaves May wholly unpaid, and June takes the Apr 21–30 days May gives back',
 		() => {
 			const seed = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -311,14 +278,8 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				// Originally May was partial (deducted Apr 21–30 + May 1–20)
 				assert.ok(checkpoint((yield* slip(t, '2026-05')).breakdown, 'PAID_BASIC') > 0);
 
-				// Late entry of May 21–31 NPL after May is paid
+				// Late entry of May 21–31 NPL after May is closed
 				yield* fileLeave(t, 'NPL', mayTail);
-				assert.deepEqual(
-					(yield* amendments(t))
-						.filter((row) => row.payroll_run_id === null)
-						.map((row) => row.period),
-					['2026-05']
-				);
 
 				// June recalculates May to PAID_BASIC = 0 (carrying remaining May NPL) and takes released Apr 21–30 in June
 				yield* pay(t, '2026-06');
@@ -337,7 +298,7 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 	);
 
 	it.live(
-		'exit run on a full-unpaid month seals prior-window tail and post-cutoff slots cleanly so nothing stays unsealed after exit',
+		'the last payslip of someone whose last month is wholly unpaid takes every day left: April’s late ones as April’s, and May',
 		() => {
 			const base = withCutoff(
 				pack('ZH', 'Asia/Kuala_Lumpur', packTerms(SALARY, 'MANUAL_LABOUR'), {}, [], []),
@@ -356,13 +317,13 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-04');
 				yield* fileLeave(t, 'NPL', [...aprTail, ...fullMay]);
-				const mayRun = yield* pay(t, '2026-05');
+				yield* pay(t, '2026-05');
 				assert.equal(checkpoint((yield* slip(t, '2026-05')).breakdown, 'PAID_BASIC'), 0);
-				const slots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 200 } }))
-					.leave_catalog_entry_day.rows;
-				assert.ok(
-					slots.every((row) => row.payroll_run_id === mayRun.id),
-					'exit run must seal both prior-window tail and current-month unpaid slots'
+				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], -SALARY);
+				const aprDayRate = Number((SALARY / 30).toFixed(2));
+				assert.equal(
+					(yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'],
+					-Number((aprTail.length * aprDayRate).toFixed(2))
 				);
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-05T02:00:00.000Z' })));
 		}

@@ -1,5 +1,5 @@
-import { refusing } from '../payroll_run/service/amendments.js';
-import { model, type CarriedWrites } from '@norbital-ai/fuselage';
+import { refusing } from '../payroll_run/service/refusals.js';
+import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { lawWrite } from '../jurisdiction/service/configuration.js';
 import { isJsonObject } from '../../../lib/foundation.js';
@@ -87,12 +87,12 @@ export default model('statutory_finding', {
 			'notes'
 		],
 		transform: function* (changes, ctx) {
-			// a finding moved into or out of force moves its changes of law: each is checked and amends as if written
+			// a finding moved into or out of force moves its changes of law: each is checked as if written
 			const moved = changes.filter(decided);
 			const status = new Map(moved.map(({ before, after }) => [String(before.id), after.status]));
-			const carried =
+			const held =
 				moved.length === 0
-					? Effect.succeed<CarriedWrites>({})
+					? Effect.void
 					: lawWrite(
 							ctx.query,
 							moved.map(({ before }) => before.jurisdiction_code),
@@ -107,8 +107,10 @@ export default model('statutory_finding', {
 								})
 						).pipe(refusing(ctx));
 			const confirming = changes.filter(({ set }) => set.status === 'CONFIRMED');
-			if (confirming.length === 0)
-				return { sets: changes.map(({ set }) => set), on_approved: yield* carried };
+			if (confirming.length === 0) {
+				yield* held;
+				return changes.map(({ set }) => set);
+			}
 			if (ctx.actor.kind !== 'member')
 				return yield* ctx.refuse('errors.statutory_finding_person_verifies');
 			const { id: verifier } = ctx.actor;
@@ -148,7 +150,8 @@ export default model('statutory_finding', {
 					return { ...set, verified_on: ctx.today, verified_by: verifier };
 				})
 			);
-			return { sets, on_approved: yield* carried };
+			yield* held;
+			return sets;
 		},
 		effect: function* (changes, ctx) {
 			const moved = changes.filter(decided);

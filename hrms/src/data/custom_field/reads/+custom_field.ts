@@ -24,11 +24,5 @@ export default custom_field({
 				}
 			}
 		}
-	},
-	validate: (value) =>
-		Object.entries(value).some(
-			([, layer]) => layer != null && typeof layer.limit === 'number' && layer.limit < 1
-		)
-			? 'A read layer takes at least one row.'
-			: undefined
+	}
 });

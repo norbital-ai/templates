@@ -1,23 +1,22 @@
 // End-to-end verification of:
 // 1. Direct-manager leave/claim approval routing via sys_team.parent
-// 2. Employee self-service modification of past (PAID-period) leaves under requestReview + payroll amendment
+// 2. Employee self-service modification of a closed month's leave under requestReview, carried by the next run
 // 3. Shared leave exhaustion registered effect (balance hits 0 -> filing task once)
 // 4. Fixed-term / contractor contract_renewal automation (60-day notice window, idempotent obligations + notices)
-// 5. Payroll run lifecycle & ordering invariants (unpaid prior blocks next on-cycle, pay order, batch create,
-//    backfill, delete/rerun idempotence, and guaranteed newcomer back-pay once prior month is PAID).
+// 5. Payroll run lifecycle & ordering invariants (two months drafted in one act, closed oldest first, no backfill,
+//    delete/rerun idempotence, and guaranteed newcomer back-pay in the month after).
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { JobResult, TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { pay, run, slip } from '../amendment_kit.ts';
+import { closed, dropped, pay, run, settled, slip } from '../pay_kit.ts';
 import { verify } from '../integrity_oracle.ts';
 import {
 	ENTITY,
 	PAY_GROUP,
 	agreedTerms,
-	current,
 	keyOf,
 	leaveCreate,
 	pack,
@@ -136,7 +135,7 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 	};
 
 	it.live(
-		'routes leave requests strictly to the direct parent supervisor team and lets employees modify past PAID-period leaves via approval',
+		'routes leave requests strictly to the direct parent supervisor team and lets employees modify a closed month’s leave via approval',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -179,7 +178,7 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 					2800
 				);
 
-				// Employee now modifies their own PAST (PAID-period) leave: convert NPL -> MEDICAL_LEAVE!
+				// Employee now modifies their own leave of the closed month: convert NPL -> MEDICAL_LEAVE!
 				const existing = must(
 					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
 						.rows[0],
@@ -204,7 +203,7 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 				yield* leadA.approvals.decide(editReqId, { decision: 'approve' });
 				yield* t.run_due();
 
-				// Paid April stands unchanged; May carries the exact +200 NPL refund!
+				// Closed April stands unchanged; May carries the exact +200 NPL refund!
 				yield* pay(t, '2026-05');
 				const may = yield* slip(t, '2026-05', EMPLOYEE);
 				const nplRefund = may.breakdown.lines
@@ -637,75 +636,63 @@ describe('payroll run lifecycle invariant fuzzing & newcomer back-pay guarantee'
 	};
 
 	it.live(
-		'blocks running May while April is UNPAID, blocks batch [Apr, May], and guarantees newcomer back-pay once April is PAID (including delete/rerun)',
+		'drafts April and May in one act, closes April first, and pays a newcomer’s April back-pay in May (including delete/rerun)',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-
-				// Batch-creating [Apr, May] ON_CYCLE in one write is refused
-				const batchRefused = yield* Effect.flip(
-					admin.act({
-						'payroll_run.create': [
-							{ entity_id: ENTITY, period: '2026-04', kind: 'ON_CYCLE' },
-							{ entity_id: ENTITY, period: '2026-05', kind: 'ON_CYCLE' }
-						]
-					})
+				yield* admin.act({
+					'payroll_run.create': [
+						{ entity_id: ENTITY, period: '2026-04', kind: 'ON_CYCLE' },
+						{ entity_id: ENTITY, period: '2026-05', kind: 'ON_CYCLE' }
+					]
+				});
+				yield* settled(t);
+				const { payroll_run, payslip } = yield* storedQuery(t, {
+					payroll_run: { limit: 10 },
+					payslip: { limit: 10 }
+				});
+				// The newcomer signed on 28 Apr, after April's pay date: April pays nothing and May pays both.
+				assert.deepEqual(
+					payslip.rows.map(({ period }) => period),
+					['2026-05']
 				);
-				assert.equal(keyOf(batchRefused), 'errors.payroll_run_prior_unpaid');
-
-				// Run April (UNPAID): newcomer signed 28 Apr -> April pays nothing (0 slips or RM0)
-				yield* run(t, '2026-04');
-				// Trying to run May while April is UNPAID MUST be refused!
-				const mayWhileUnpaid = yield* Effect.flip(run(t, '2026-05'));
-				assert.equal(keyOf(mayWhileUnpaid), 'errors.payroll_run_prior_unpaid');
-
-				// Mark April PAID -> now May runs and MUST carry April newcomer back-pay!
-				const aprRun = must(
-					(yield* storedQuery(t, {
-						payroll_run: { where: { period: { eq: '2026-04' } }, limit: 1 }
-					})).payroll_run.rows[0],
-					'aprRun'
-				);
-				yield* admin.act({ 'payroll_run.update': [{ target: aprRun, set: { state: 'PAID' } }] });
-				yield* t.run_due();
-
-				yield* run(t, '2026-05');
-				const may1 = yield* slip(t, '2026-05');
-				const aprBackPay1 = may1.breakdown.lines
-					.filter((l) => l.back_pay_period === '2026-04' && l.party === 'EMPLOYEE')
-					.reduce((s, l) => s + (l.direction === 'ADD' ? l.amount : -l.amount), 0);
-				assert.ok(
-					aprBackPay1 > 1000,
-					`Expected April newcomer back-pay > 1000, got ${aprBackPay1}`
-				);
-
-				// Delete UNPAID May and re-run -> MUST produce exact same net & back-pay!
-				const mayRun = yield* current(
-					t,
-					'payroll_run',
-					idOf(
-						'payroll_run',
-						must(
-							(yield* storedQuery(t, {
-								payroll_run: { where: { period: { eq: '2026-05' } }, limit: 1 }
-							})).payroll_run.rows[0],
-							'mayRun'
-						).id
+				const aprilBackPay = slip(t, '2026-05').pipe(
+					Effect.map(({ breakdown }) =>
+						breakdown.lines
+							.filter((l) => l.back_pay_period === '2026-04' && l.party === 'EMPLOYEE')
+							.reduce((s, l) => s + (l.direction === 'ADD' ? l.amount : -l.amount), 0)
 					)
 				);
-				yield* admin.act({ 'payroll_run.delete': [{ target: mayRun }] });
-				yield* t.run_due();
+				const drafted = { net: (yield* slip(t, '2026-05')).net, owed: yield* aprilBackPay };
+				assert.ok(
+					drafted.owed > 1000,
+					`Expected April newcomer back-pay > 1000, got ${drafted.owed}`
+				);
 
+				// May closes only after April, and pays the same once April is closed.
+				const april = must(
+					payroll_run.rows.find(({ period }) => period === '2026-04'),
+					'the April run'
+				);
+				const may = must(
+					payroll_run.rows.find(({ period }) => period === '2026-05'),
+					'the May run'
+				);
+				assert.equal(
+					keyOf(yield* Effect.flip(closed(t, may))),
+					'errors.payroll_run_pay_prior_first'
+				);
+				yield* closed(t, april);
+				assert.equal((yield* slip(t, '2026-05')).net, drafted.net);
+
+				// Deleted and run again, May comes to the same net and back-pay.
+				yield* dropped(t, may);
 				yield* pay(t, '2026-05');
-				const may2 = yield* slip(t, '2026-05');
-				assert.equal(may2.net, may1.net);
-				const aprBackPay2 = may2.breakdown.lines
-					.filter((l) => l.back_pay_period === '2026-04' && l.party === 'EMPLOYEE')
-					.reduce((s, l) => s + (l.direction === 'ADD' ? l.amount : -l.amount), 0);
-				assert.equal(aprBackPay2, aprBackPay1);
+				assert.equal((yield* slip(t, '2026-05')).net, drafted.net);
+				assert.equal(yield* aprilBackPay, drafted.owed);
 
-				// Backfilling March behind April/May is refused
+				// Backfilling March behind April and May is refused.
 				assert.equal(keyOf(yield* Effect.flip(run(t, '2026-03'))), 'errors.payroll_run_later_ran');
 			}).pipe(
 				Effect.provide(

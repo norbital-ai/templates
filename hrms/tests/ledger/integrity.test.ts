@@ -1,6 +1,6 @@
 // The ledger checked from outside its service: a balance is the sum of its ledger rows (H1), what a ledger source still
-// holds has its record (H3), an entry a run sealed has that run's payslip (H6), an open exit task names an exit that
-// stands (H9), and nothing entitled or left is below zero (W1, a watch). Each is broken by a seed no act could have written; the tests' oracle finds exactly that.
+// holds has its record (H3), an entry shown as paid has a payslip in the run that paid it (H6), an open exit task names
+// an exit that stands (H9), and nothing entitled or left is below zero (W1, a watch). Each is broken by a seed no act could have written; the tests' oracle finds exactly that.
 // The product runs no such check: its writes keep these by design. A manual deduction stops at what is left, and the database refuses a ledger row that names no source.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -13,6 +13,7 @@ import {
 	type Accounts
 } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { pay } from '../pay_kit.ts';
 import {
 	ENTITY,
 	PAY_GROUP,
@@ -133,26 +134,11 @@ describe('a workspace worked through its real acts', () => {
 			const later = claims.rows.find((row) => String(row.incurred_on) === '2026-09-10');
 			assert.ok(later !== undefined);
 			yield* admin.act({ 'claim_catalog_entry.delete': [{ target: later }] });
-			yield* admin.act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-08', kind: 'ON_CYCLE' }]
-			});
-			yield* t.run_due();
-			const { payroll_run: runs } = yield* storedQuery(t, { payroll_run: { limit: 1 } });
-			const run = runs.rows[0];
-			assert.ok(run !== undefined);
-			// paying a run starts the whole-workspace ledger pass, which ends with the check
-			yield* admin.act({ 'payroll_run.update': [{ target: run, set: { state: 'PAID' } }] });
-			assert.deepEqual((yield* t.run_due()).failed, []);
+			yield* pay(t, '2026-08');
 			const sources = new Set(
 				(yield* ledgerRows(t)).map((row) => String(row.source).split(':')[0])
 			);
-			for (const kind of [
-				'entitlement',
-				'leave_catalog_entry',
-				'claim_catalog_entry',
-				'manual',
-				'payroll_run'
-			])
+			for (const kind of ['entitlement', 'leave_catalog_entry', 'claim_catalog_entry', 'manual'])
 				assert.ok(sources.has(kind), `nothing posted by ${kind}`);
 			assert.deepEqual(flat(yield* accountsIn(t)), yield* projection(t));
 			assert.deepEqual(yield* verify(storedReader(t), TODAY), []);
@@ -207,23 +193,45 @@ describe('a broken invariant yields exactly its finding', () => {
 			assert.deepEqual(yield* found(t), []);
 		}).pipe(Effect.provide(workspace({ seed: undone, now: NOW })));
 	});
-	it.live('H6: an entry sealed by an unpaid run that holds no payslip for its person', () => {
-		const sealed = holding(
+	const october = (state: 'DRAFT' | 'CLOSED') => ({
+		id: uuid(720),
+		run_number: 1,
+		entity_id: ENTITY,
+		pay_group_id: PAY_GROUP,
+		period: '2026-10',
+		kind: 'ON_CYCLE',
+		salary_coverage: { from: '2026-10-01', to: '2026-10-31' },
+		pay_date: '2026-10-23',
+		state
+	});
+	it.live('H3: a ledger row that names a draft, which posts nothing', () => {
+		const source = `payroll_run:${uuid(720)}`;
+		const early = holding(
+			{ leave: { ANNUAL_LEAVE: { [YEAR]: { used: 2 } } } },
+			{
+				payroll_run: [october('DRAFT')],
+				ledger_entry: [
+					ledgerRow(702, {
+						account: 'leave',
+						code: 'ANNUAL_LEAVE',
+						period: YEAR,
+						measure: 'used',
+						amount: 2,
+						source
+					})
+				]
+			}
+		);
+		return Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			assert.deepEqual(yield* found(t), [['H3', source]]);
+		}).pipe(Effect.provide(workspace({ seed: early, now: NOW })));
+	});
+	it.live('H6: an entry shown as paid by a closed run that holds no payslip for its person', () => {
+		const shown = holding(
 			{},
 			{
-				payroll_run: [
-					{
-						id: uuid(720),
-						run_number: 1,
-						entity_id: ENTITY,
-						pay_group_id: PAY_GROUP,
-						period: '2026-10',
-						kind: 'ON_CYCLE',
-						salary_coverage: { from: '2026-10-01', to: '2026-10-31' },
-						pay_date: '2026-10-23',
-						state: 'UNPAID'
-					}
-				],
+				payroll_run: [october('CLOSED')],
 				claim_catalog_entry: [
 					{
 						id: uuid(721),
@@ -240,7 +248,7 @@ describe('a broken invariant yields exactly its finding', () => {
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			assert.deepEqual(yield* found(t), [['H6', `claim_catalog_entry:${uuid(721)}`]]);
-		}).pipe(Effect.provide(workspace({ seed: sealed, now: NOW })));
+		}).pipe(Effect.provide(workspace({ seed: shown, now: NOW })));
 	});
 	// the exit dependants routine keeps this one; here it never ran, and the task has a twin whose exit stands
 	const LAST = '2026-10-31';

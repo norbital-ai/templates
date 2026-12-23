@@ -38,7 +38,7 @@
 	import ProfileFamily from './profile_family.svelte';
 	import { LEAVE_SPAN, leaveDatesOf } from '../../../lib/ui/leave_dates.js';
 	import { CODE_KIND } from '../../../lib/ui/format/code_kind.js';
-	import SealedBadge from '../../../lib/ui/payroll/sealed_badge.svelte';
+	import PaidBadge from '../../../lib/ui/payroll/paid_badge.svelte';
 	import { listedKindNames } from '../../../lib/ui/format/listed_kind_names.svelte.js';
 
 	let { view, ctx }: { view: RecordView<'employee_profile'>; ctx: PageContext } = $props();
@@ -181,10 +181,7 @@
 			person={record.id}
 			{read}
 		/>{/if}{/snippet}
-{#snippet sealCell({ value }: { value: unknown })}<SealedBadge
-		sealed={value != null}
-		{ctx}
-	/>{/snippet}
+{#snippet paidCell({ value }: { value: unknown })}<PaidBadge paid={value != null} {ctx} />{/snippet}
 {#snippet leaveDatesCell({ row }: { row: { readonly id: string } })}{leaveDates.get(row.id) ??
 		''}{/snippet}
 {#snippet leaveEntriesTab()}
@@ -214,7 +211,7 @@
 			{ field: 'catalog_code', kind: CODE_KIND },
 			'quantity',
 			'incurred_on',
-			{ field: 'payroll_run_id', cell: sealCell }
+			{ field: 'payroll_run_id', cell: paidCell }
 		]}
 	/>
 {/snippet}
@@ -231,7 +228,7 @@
 			'description',
 			'quantity',
 			'incurred_on',
-			{ field: 'payroll_run_id', cell: sealCell }
+			{ field: 'payroll_run_id', cell: paidCell }
 		]}
 	/>
 {/snippet}
@@ -242,12 +239,7 @@
 		key="person-loans"
 		where={{ employment_id: { in: stintIds } }}
 		toolbar={{ new: false, title: t('models.loan_catalog_entry.label') }}
-		columns={[
-			{ field: 'catalog_code', kind: CODE_KIND },
-			'quantity',
-			'repayment_period',
-			{ field: 'payroll_run_id', cell: sealCell }
-		]}
+		columns={[{ field: 'catalog_code', kind: CODE_KIND }, 'quantity', 'repayment_period']}
 	/>
 {/snippet}
 {#snippet entriesTab()}{#if record}{#if stintIds.length === 0}<EmptyState

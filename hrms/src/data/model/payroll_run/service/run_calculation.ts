@@ -1,39 +1,67 @@
 import { Effect } from 'effect';
 import {
-	buildWorkDays,
+	attended,
 	closedSpans,
-	holidaysForDay
+	contractsPaid,
+	holidaysForDay,
+	startOf,
+	stretchOf,
+	workEventsIn
 } from '../../roster_entry/service/attendance.js';
 import { calculatePayroll, type ProjectedDay } from './engine.js';
-import { round, sharesPay } from './rates.js';
+import { round, sharesPay, type BackPayLine, type PayWages } from './rates.js';
 import type { JsonObject } from '../../../../lib/contracts.js';
-import { idsOf, objectValue } from '../../../../lib/reads.js';
+import { objectValue } from '../../../../lib/reads.js';
 import { Refusal, daysIn, isJsonObject } from '../../../../lib/foundation.js';
 import { breakdownOf, isBaseAdjustmentLine, isNonWageAdditionLine } from './payslip_breakdown.js';
 import {
-	accountsOf,
 	latestWindow,
+	leftIn,
 	totalsScope,
-	viewOf
+	viewOf,
+	type Accounts,
+	type Wanted
 } from '../../employee_profile/employee_balance/service/core.js';
+import { claimWanted } from '../../employee_profile/employee_balance/service/service.js';
 import { employerOn } from '../../entity/service/company.js';
 import { employmentOn, partsIn, termsBy } from '../../employee_profile/service/person.js';
-import { covers, type CalculatedPayslip, type RunData, type RunFrame } from './run_loader.js';
+import type { PayWindow } from './pay_cycle.js';
+import { type CalculatedPayslip, type RunData } from './run_loader.js';
+import { covers } from '../../../../lib/dated.js';
 
-export {
-	APPROVED,
-	claimsAsPosted,
-	lawData,
-	loadRun,
-	withStints,
-	type CalculatedPayslip,
-	type RunData,
-	type RunFrame
-} from './run_loader.js';
+/** Where a person stands as a month begins: what the months before it add up to, and what they already priced. */
+export interface Standing {
+	readonly accounts: Accounts;
+	/** The claims, ad hoc entries and leave slots an earlier month priced. */
+	readonly taken: ReadonlySet<string>;
+	/** The day their first month's attendance starts: no-pay leave from it on is taken once, by the month that can. */
+	readonly since: string;
+}
+
+/** What one month is worked out on, beside the records. */
+interface RunFrame {
+	readonly attendance: PayWindow;
+	readonly standing: ReadonlyMap<string, Standing>;
+	/** An off-cycle run: the entries HR named for it. It pays nothing else of its own. */
+	readonly pays?: ReadonlySet<string>;
+	/** Back-pay lines this period owes each person from later-signed terms, with each item's own catalogue and subtotal. */
+	readonly backPay?: ReadonlyMap<string, readonly BackPayLine[]>;
+	/** The wages handed over in the month, for a scheme charged on them. */
+	readonly wages?: ReadonlyMap<string, PayWages>;
+	/** Agreed terms are read as they were signed by this day: the period's pay date when left out. */
+	readonly termsAsOf?: string;
+}
+
+/** What a month priced of a person: the entries and leave slots, and what its claims used of a yearly limit. */
+interface Took {
+	readonly entries: readonly string[];
+	readonly used: readonly Wanted[];
+}
 
 /**
- * One run's payslips from what `loadRun` read: pure calculation, one pass per person. `attaches` is what those payslips
- * priced, so the one write seals exactly that: nothing of someone the run does not pay, no slot it did not price.
+ * One month's payslips, for everyone with a standing: pure calculation, one pass per person. It reads the records and
+ * where each person stands, never who paid a row, when it was keyed or today's date, so a month comes out the same
+ * whenever it is worked out.
  */
 export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 	stored: RunData,
@@ -68,20 +96,17 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 		const signed = objectValue(row.terms).signed_on;
 		return paysBack && typeof signed === 'string' && signed > asOf;
 	};
-	const startOf = (row: JsonObject) => String(objectValue(row.effective_range).from ?? '');
-	// a stretch of a stint: what stands on one set of terms and parameters, and so what a day is priced under
-	const stretchOf = (row: JsonObject) => `${String(row.id)}@${startOf(row)}`;
-	const stintOf = (stretch: string) => stretch.split('@')[0] ?? stretch;
 	const data: RunData = {
 		...stored,
 		employment: partsIn(stored).flatMap((parts) => {
 			const row = parts.stint;
 			if (!late(row)) return [row];
-			const agreed = termsBy(parts, asOf);
-			// nothing was signed in time: the period pays nothing of its own, and the signing period owes it as back pay
-			return agreed.terms.some((terms) => String(terms.effective_from) <= startOf(row))
-				? [{ ...row, terms: employmentOn(agreed, startOf(row)).terms ?? null }]
-				: [];
+			const { terms } = employmentOn(termsBy(parts, asOf), startOf(row));
+			// what every contract states was not signed in time, whatever later change was: the period pays nothing of its
+			// own, and the signing period owes it as back pay
+			return objectValue(terms).normal_hours_per_day == null
+				? []
+				: [{ ...row, terms: terms ?? null }];
 		})
 	};
 	// the employer as this run sees it: the company as it stands on the salary period's last day, on the run's pay
@@ -91,136 +116,40 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 		...employerOn((data.entity ?? [])[0] ?? {}, data.entity_change ?? [], to),
 		...(payGroup === undefined ? {} : { payment_schedule: payGroup.payment_schedule })
 	};
-	const covering = (data.employment ?? []).filter(
-		(row) =>
-			covers(row.effective_range, from, to) &&
-			(frame.people === undefined || frame.people.has(String(row.employee_id)))
+	const contracts = contractsPaid(
+		(data.employment ?? []).filter((row) => frame.standing.has(String(row.employee_id))),
+		{ from, to },
+		run.pay_group_id
 	);
-	const sealing = {
-		leave: new Set<string>(),
-		leave_day: new Set<string>(),
-		claim: new Set<string>(),
-		adhoc: new Set<string>(),
-		repayment: new Set<string>(),
-		case: new Set<string>(),
-		roster_entry: new Set<string>()
-	};
-	const sealed = () => ({
-		leave: idsOf('leave_catalog_entry', sealing.leave),
-		leave_day: idsOf('leave_catalog_entry_day', sealing.leave_day),
-		claim: idsOf('claim_catalog_entry', sealing.claim),
-		adhoc: idsOf('adhoc_catalog_entry', sealing.adhoc),
-		repayment: idsOf('loan_catalog_entry_repayment', sealing.repayment),
-		case: idsOf('workplace_case_catalog_entry', sealing.case),
-		roster_entry: idsOf('roster_entry', sealing.roster_entry)
-	});
-	const fullUnpaid = new Set<string>();
-	const pricedLeaveDays = new Set<string>();
-	/** People priced on a row a request holds: the run cannot seal it, so this period is worked out again. */
-	const inFlight = new Set<string>();
-	if (covering.length === 0)
-		return { payslips: [], attaches: sealed(), fullUnpaid, pricedLeaveDays, inFlight };
-	// one payslip a person: the stint as it stands at the period's end, paid by the group that holds it then
-	const contracts = [
-		...new Map(
-			[...covering]
-				.toSorted((left, right) => startOf(left).localeCompare(startOf(right)))
-				.map((row) => [String(row.employee_id), row])
-		).values()
-	].filter((row) => String(row.pay_group_id) === String(run.pay_group_id));
+	const took = new Map<string, Took>();
+	if (contracts.length === 0) return { payslips: [], took };
 
 	const { pays } = frame;
-	// a leaver's last run is the one covering their last day: it also pays what falls after its attendance, up to then
-	const until = new Map(
-		contracts.map((row) => {
-			const last = objectValue(row.effective_range).to;
-			const leaves = row.exit === true && typeof last === 'string' && last > end && last <= to;
-			return [String(row.employee_id), leaves ? last : end];
-		})
-	);
-	const employeeOf = new Map(
-		(data.employment ?? []).map((row) => [String(row.id), String(row.employee_id)])
-	);
-	const untilOf = (row: JsonObject) =>
-		until.get(employeeOf.get(String(row.employment_id)) ?? '') ?? end;
-	// what was entered after an earlier run closed is paid here, a cycle late
-	const due = (row: JsonObject, date: unknown): boolean =>
-		pays?.has(String(row.id)) ??
-		(typeof date === 'string' &&
-			date <= untilOf(row) &&
-			// one a request holds cannot be sealed, so paid late it would be paid again: it waits for its decision
-			(date >= start || (row.payroll_run_id == null && row.$approval == null)) &&
-			// a paid period this run works out again prices its own late rows
-			frame.leftOut?.has(String(row.id)) !== true);
-	const employeeIdSet = new Set(contracts.map((row) => String(row.employee_id)));
-	// every stint of the person answers for its entries by their dates, a run pays on the one in force
-	const answering = (data.employment ?? []).filter((row) =>
-		employeeIdSet.has(String(row.employee_id))
-	);
-	const profiles = new Map((data.employee_profile ?? []).map((row) => [String(row.id), row]));
-	const balances = new Map(
-		(data.employee_balance ?? []).map((row) => [String(row.employee_id), row])
-	);
-
-	// a day rostered outside the person's employment (planned before an exit was known) is no absence and no pay
-	const answeringBy = Map.groupBy(answering, (contract) => String(contract.employee_id));
-	const versionOn = (person: string | undefined, date: string) =>
-		answeringBy
-			.get(String(person))
-			?.find((contract) => covers(contract.effective_range, date, date));
-	const employed = (row: JsonObject): boolean =>
-		versionOn(employeeOf.get(String(row.employment_id)), String(row.work_date)) !== undefined;
-	// a roster day is priced under the stretch in force on its date, whatever stint it was keyed under
-	const owners = new WeakMap<JsonObject, string>();
-	const ownerOf = (row: JsonObject): string => {
-		const held = owners.get(row);
-		if (held !== undefined) return held;
-		const version = versionOn(employeeOf.get(String(row.employment_id)), String(row.work_date));
-		const owner = version === undefined ? String(row.employment_id) : stretchOf(version);
-		owners.set(row, owner);
-		return owner;
-	};
-	// one roster day a person and date: where two stints each hold one, the day keyed under the stint in force wins
-	const workRows = [
-		...new Map(
-			(data.roster_entry ?? [])
-				.filter((row) => due(row, row.work_date) && employed(row))
-				.toSorted(
-					(left, right) =>
-						Number(stintOf(ownerOf(left)) === String(left.employment_id)) -
-						Number(stintOf(ownerOf(right)) === String(right.employment_id))
-				)
-				.map((row) => [
-					`${employeeOf.get(String(row.employment_id))}/${String(row.work_date)}`,
-					row
-				])
-		).values()
-	];
-	const shifts = new Map((data.shift_definition ?? []).map((row) => [String(row.id), row]));
-	const patterns = new Map((data.shift_pattern ?? []).map((row) => [String(row.id), row]));
 	const {
+		until,
+		untilOf,
+		employeeOf,
+		answeringBy,
+		ownerOf,
+		shifts,
 		workDays,
 		rosterDayTypes,
 		holidaysByDate,
 		planOf,
 		planned: plannedWork
-	} = buildWorkDays({
-		workRows,
-		ownerOf,
-		stintOf,
-		employeeOf,
-		answeringByStretch: new Map(answering.map((row) => [stretchOf(row), row])),
-		versionOn,
-		termsOf: new Map(
-			(data.employment ?? []).map((row) => [stretchOf(row), objectValue(row.terms)])
-		),
-		holidays: data.holiday ?? [],
-		leaves: data.leave_catalog_entry ?? [],
-		shifts,
-		patterns,
+	} = attended(data, contracts, {
+		attendance: { from: start, to: end },
+		closes: to,
 		employer,
 		zone: String(settings.timezone)
 	});
+	// an entry is the first month's that reaches its date: one dated before every month is paid by the first
+	const due = (row: JsonObject, employee: string): boolean =>
+		pays?.has(String(row.id)) !== false &&
+		typeof row.incurred_on === 'string' &&
+		row.incurred_on <= untilOf(row) &&
+		frame.standing.get(employee)?.taken.has(String(row.id)) !== true;
+	const profiles = new Map((data.employee_profile ?? []).map((row) => [String(row.id), row]));
 
 	const paidLeaveMethod = isJsonObject(employer.pay_methods)
 		? employer.pay_methods.paid_leave
@@ -322,49 +251,32 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 		else held.add(employment);
 	}
 
-	const workCatalog = new Map(
-		(data.work_event_catalog ?? []).map((row) => [String(row.code), row])
-	);
 	const contributionCodes = new Set(
 		(data.statutory_contribution_catalog ?? [])
 			.filter((row) => row.kind === 'CONTRIBUTION')
 			.map((row) => String(row.code))
 	);
-	const adhocRows = new Map((data.adhoc_catalog ?? []).map((row) => [String(row.code), row]));
-	const offCycleEligible =
-		pays === undefined
-			? undefined
-			: new Set(
-					(data.adhoc_catalog ?? [])
-						.filter((row) => row.off_cycle_eligible === true)
-						.map((row) => String(row.code))
-				);
-	const workRowsByEmp = Map.groupBy(
-		workRows,
-		(row) => employeeOf.get(String(row.employment_id)) ?? ''
+	const limited = new Map(
+		(data.claim_catalog ?? [])
+			.filter((row) => objectValue(row.lookup).annual_limit != null)
+			.map((row) => [String(row.code), { code: String(row.code), lookup: objectValue(row.lookup) }])
 	);
+	const adhocRows = new Map((data.adhoc_catalog ?? []).map((row) => [String(row.code), row]));
 	const coverageDays = pays !== undefined || run.kind === 'OFF_CYCLE' ? [] : daysIn(from, to);
 	const attendanceDaysDefault = daysIn(start, end);
-	const open = (row: JsonObject) => row.sealed !== true;
 	const paid: CalculatedPayslip[] = [];
 	for (const contract of contracts) {
 		const employmentId = String(contract.id),
 			employeeId = String(contract.employee_id);
-		const employee = profiles.get(employeeId),
-			balance = balances.get(employeeId);
-		if (employee === undefined) continue;
+		const employee = profiles.get(employeeId);
+		const standing = frame.standing.get(employeeId);
+		if (employee === undefined || standing === undefined) continue;
+		const { accounts, taken, since } = standing;
 		const contractsOfEmployee = answeringBy.get(employeeId) ?? [];
 		const own = new Set(contractsOfEmployee.map((row) => String(row.id)));
 		// only the person's own entries
-		const entries = (rows: readonly JsonObject[] | undefined) =>
-			ownRows(rows, own).filter((row) => pays?.has(String(row.id)) ?? true);
-		if (
-			pays !== undefined &&
-			[data.adhoc_catalog_entry, data.claim_catalog_entry].every(
-				(rows) => entries(rows).length === 0
-			)
-		)
-			continue;
+		const adhoc = ownRows(data.adhoc_catalog_entry, own).filter((row) => due(row, employeeId));
+		if (pays !== undefined && adhoc.length === 0) continue;
 		const lastAttended = until.get(employeeId) ?? end;
 		const employeeRoster = ownRows(data.roster_entry, own);
 		const roster = new Map<string, JsonObject>();
@@ -391,23 +303,9 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 		const projected = projectedDays(contractsOfEmployee, roster);
 		// an event for one person is theirs under every stint of theirs; one for no one is everyone's
 		const eventKeys = new Set([...(employmentsOf.get(employeeId) ?? []), 'null', 'undefined']);
-		const workEvents = ownRows(data.work_event, eventKeys).flatMap((row) => {
-			const catalog = workCatalog.get(String(row.catalog_code));
-			if (catalog === undefined) return [];
-			return [
-				{
-					code: String(catalog.code),
-					from: String(row.from),
-					to: row.to == null ? null : String(row.to),
-					location: row.location ?? null
-				}
-			];
-		});
+		const workEvents = workEventsIn(ownRows(data.work_event, eventKeys), data.work_event_catalog);
 		const employeeLeaves = ownRows(data.leave_catalog_entry, own);
-		const leave =
-			pays === undefined
-				? employeeLeaves
-				: employeeLeaves.filter((row) => pays.has(String(row.id)));
+		const leave = pays === undefined ? employeeLeaves : [];
 		const leaveDates = new Set<string>();
 		for (const row of employeeLeaves) {
 			if (row.encashment === true) continue;
@@ -452,30 +350,62 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 							intervals: [],
 							overtime_intervals: []
 						}));
-		const claims = entries(data.claim_catalog_entry).filter((row) => due(row, row.incurred_on));
+		// a claim on a row with a yearly limit pays what the claims dated before it left: on one day, by their ids
+		const used: Wanted[] = [];
+		const claims =
+			pays !== undefined
+				? []
+				: ownRows(data.claim_catalog_entry, own)
+						.filter((row) => due(row, employeeId))
+						.toSorted(
+							(a, b) =>
+								String(a.incurred_on).localeCompare(String(b.incurred_on)) ||
+								String(a.id).localeCompare(String(b.id))
+						)
+						.map((row) => {
+							const catalog = limited.get(String(row.catalog_code));
+							if (catalog === undefined) return row;
+							const claimed = claimWanted(row, catalog, {
+								scope: String(settings.code),
+								started: String(contract.service_started_on),
+								events: []
+							});
+							// a window no sync has opened yet still has the row's limit
+							const left = used
+								.filter((held) => held.code === claimed.code && held.period === claimed.period)
+								.reduce(
+									(rest, held) => rest - held.amount,
+									leftIn({
+										limit: Number(catalog.lookup.annual_limit),
+										...accounts.claim?.[claimed.code]?.[claimed.period]
+									})
+								);
+							const amount = Math.max(0, Math.min(claimed.amount, left));
+							used.push({ ...claimed, amount });
+							return { ...row, quantity: amount };
+						});
 		// what later-signed terms add for earlier periods is this period's back pay, line by line on each item's own catalogue
 		const backPayLines = pays === undefined ? (frame.backPay?.get(employeeId) ?? []) : [];
-		const adhoc = entries(data.adhoc_catalog_entry).filter((row) => due(row, row.incurred_on));
-		// an instalment is priced by the run whose attendance holds its date, like every other entry
-		const repayments = entries(data.loan_catalog_entry_repayment).filter(
-			(row) =>
-				typeof row.paid_on === 'string' &&
-				row.paid_on >= start &&
-				row.paid_on <= lastAttended &&
-				frame.leftOut?.has(String(row.id)) !== true
-		);
+		// an instalment is priced by the month whose attendance holds its date, like every other entry
+		const repayments =
+			pays !== undefined
+				? []
+				: ownRows(data.loan_catalog_entry_repayment, own).filter(
+						(row) =>
+							typeof row.paid_on === 'string' && row.paid_on >= start && row.paid_on <= lastAttended
+					);
 		// expressions read the employment, not the stretch: it ends only at an exit
 		const { exit, ...version } = contract;
 		const range = objectValue(contract.effective_range);
 		// An exit settles its leave on the payslip that covers the last day, from the balance as that period saw it:
 		// what is left of a row with a payout is paid out unless HR declined it or the exit is a dismissal for
 		// misconduct, and what was taken beyond what the last day earned is taken back at the same rate. Nothing is
-		// keyed: correcting the contract or the leave amends the period, and the next run carries the difference.
+		// keyed: correct the contract or the leave, and the next run carries the difference.
 		const lastDay = typeof range.to === 'string' ? range.to : '';
 		const settles =
 			pays === undefined && exit === true && lastDay >= coverage.from && lastDay <= coverage.to;
 		// Every scheduled non-holiday working day in this period's salary coverage is 100% unpaid (zero worked or paid-leave
-		// days): basic pay for the period is zero, post-cutoff unpaid leave slots seal here so the next run never double-deducts
+		// days): basic pay for the period is zero, post-cutoff unpaid leave slots are taken here so the next run never double-deducts
 		// them, and on non-exit runs prior-window unpaid slots stay open for the next working month to deduct at PAID_BASIC.
 		const zeroPaySlots = new Map<string, Set<string>>();
 		if (checkFullUnpaid) {
@@ -486,8 +416,7 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 					: []) {
 					if (
 						!isJsonObject(child) ||
-						child.payroll_run_id != null ||
-						frame.leftOut?.has(String(child.id)) === true ||
+						taken.has(String(child.id)) ||
 						typeof child.incurred_on !== 'string'
 					)
 						continue;
@@ -527,7 +456,6 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 				const parts = zeroPaySlots.get(date);
 				return (parts?.has('AM') === true && parts.has('PM') === true) || absentDates.has(date);
 			});
-		if (fullPeriodUnpaid) fullUnpaid.add(employeeId);
 		// Where statute preserves paid gazetted public holidays on employer-approved unpaid leave (e.g. MY EA s.60D(1)–(2)),
 		// count each unique holiday (deduplicating replacement pairs) unless an adjacent scheduled workday was an unauthorized
 		// absence (ABS) or the employee had no approved unpaid leave at all (pure AWOL).
@@ -574,63 +502,60 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 			}
 			return count;
 		})();
-		// the slots this run prices for this employee: open ones in its attendance window, plus approved unpaid-leave
-		// slots through salary period end `to`: a no-pay day counts in the month it was taken, keyed late or not (sealed
-		// to this run, or to the one that carries this period's replay, so no other run prices them), deferring
-		// prior-window unpaid slots on non-exit full-unpaid runs, and picking up deferred slots on working months
+		// the leave slots this month prices: those in its attendance window, plus no-pay leave through the salary period's
+		// end, since a no-pay day counts in the month it was taken. A wholly unpaid month leaves the slots before it to the
+		// next month with pay to take them from, which picks them up.
 		const slotsDue = (row: JsonObject) => {
+			const slots = (
+				Array.isArray(row.leave_catalog_entry_day) ? row.leave_catalog_entry_day : []
+			).filter(isJsonObject);
 			const unpaidCatalog = isUnpaidLeaveCatalog(String(row.catalog_code));
 			const leaveStart =
 				fullPeriodUnpaid && !settles && unpaidCatalog
 					? from
-					: !fullPeriodUnpaid &&
-						  unpaidCatalog &&
-						  frame.deferredSince !== undefined &&
-						  frame.deferredSince < start
-						? frame.deferredSince
+					: !fullPeriodUnpaid && unpaidCatalog && since < start
+						? since
 						: start;
 			const coverageEnd = settles && lastDay < to ? lastDay : to;
 			const postCutoffUnpaid =
-				pays === undefined &&
-				unpaidCatalog &&
-				coverageEnd > lastAttended &&
-				(fullPeriodUnpaid || lastAttended >= from);
+				unpaidCatalog && coverageEnd > lastAttended && (fullPeriodUnpaid || lastAttended >= from);
 			const leaveEnd = postCutoffUnpaid ? coverageEnd : lastAttended;
-			return (Array.isArray(row.leave_catalog_entry_day) ? row.leave_catalog_entry_day : [])
-				.filter(isJsonObject)
-				.filter(
-					(child) =>
-						child.payroll_run_id == null &&
-						frame.leftOut?.has(String(child.id)) !== true &&
-						// a cash-out's dates are placeholders: one a request holds waits for its decision
-						(row.encashment === true
-							? row.$approval == null
-							: typeof child.incurred_on === 'string' &&
-								child.incurred_on >= leaveStart &&
-								child.incurred_on <= leaveEnd)
-				);
+			// a cash-out's dates are placeholders: it is due as a whole, once its first one is reached
+			const cashedOn = slots.map((child) => String(child.incurred_on)).toSorted()[0] ?? to;
+			return slots.filter(
+				(child) =>
+					!taken.has(String(child.id)) &&
+					(row.encashment === true
+						? cashedOn <= lastAttended
+						: typeof child.incurred_on === 'string' &&
+							child.incurred_on >= leaveStart &&
+							child.incurred_on <= leaveEnd)
+			);
 		};
-		const dueSlotsByLeave = new Map(leave.map((row) => [row, slotsDue(row)] as const));
-		// a sealed entry still answers for its dates in later runs: only its own period's days are here
-		const leaveWithin = (rows: readonly JsonObject[]): readonly JsonObject[] =>
-			rows.flatMap((row) => {
-				const days = (dueSlotsByLeave.get(row) ?? []).map((child) => ({
-					date: String(child.incurred_on),
-					part: String(child.part)
-				}));
-				return days.length === 0 ? [] : [{ ...row, days, payroll_run_id: null }];
-			});
+		const dueSlots = leave.map((row) => ({ row, slots: slotsDue(row) }));
+		const leaveDue = dueSlots.flatMap(({ row, slots }) =>
+			slots.length === 0
+				? []
+				: [
+						{
+							...row,
+							days: slots.map((child) => ({
+								date: String(child.incurred_on),
+								part: String(child.part)
+							}))
+						}
+					]
+		);
 		const paysOut =
 			contract.encash_leave !== false && contract.exit_ground !== 'MISCONDUCT_DISMISSAL';
 		const hoursADay = Number(objectValue(contract.terms).normal_hours_per_day ?? 0);
-		const decodedAccounts = accountsOf(balance?.account);
 		const settled = !settles
 			? []
 			: (data.leave_catalog ?? []).flatMap((row) => {
 					if (typeof row.payout !== 'string' || row.payout.trim() === '') return [];
 					const code = String(row.code);
 					// the row's window under this run's law: a person who moved country holds the same code under another
-					const window = latestWindow(decodedAccounts, 'leave', code, String(settings.code));
+					const window = latestWindow(accounts, 'leave', code, String(settings.code));
 					// a row that counts in hours settles them as days of the contract's normal day
 					const hourly = objectValue(row.lookup).unit === 'HOUR' && hoursADay > 0;
 					const days = Math.round(((window?.left ?? 0) / (hourly ? hoursADay : 1)) * 2) / 2;
@@ -647,7 +572,6 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 								incurred_on: lastDay,
 								quantity: Math.abs(days),
 								unit: 'DAY',
-								payroll_run_id: null,
 								...(days < 0 ? { take_back: true } : {})
 							},
 							posts: {
@@ -679,9 +603,7 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 						effective_range: { ...range, to: exit === true ? (range.to ?? null) : null }
 					},
 					employer,
-					...(frame.carried?.has(employeeId) === true
-						? { carried: frame.carried.get(employeeId) ?? {} }
-						: {}),
+					...(frame.wages?.has(employeeId) === true ? { wages: frame.wages.get(employeeId) } : {}),
 					...(backPayLines.length === 0 ? {} : { back_pay: backPayLines }),
 					...(fullPeriodUnpaid ? { full_period_unpaid: true } : {}),
 					...(paidHolidaysInFullUnpaid > 0
@@ -689,16 +611,16 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 						: {}),
 					balance: {
 						account: viewOf(
-							decodedAccounts,
+							accounts,
 							totalsScope(settings, companyId),
 							Number(settings.tax_year_start_month ?? 1),
 							String(run.pay_date ?? objectValue(run.salary_coverage).to)
 						),
 						// the days each leave row's windows have used, for a `paid_share` that reads them
-						leave: decodedAccounts.leave ?? {}
+						leave: accounts.leave ?? {}
 					},
 					entries: {
-						leave_catalog_entry: [...leaveWithin(leave), ...settled.map((item) => item.entry)],
+						leave_catalog_entry: [...leaveDue, ...settled.map((item) => item.entry)],
 						claim_catalog_entry: claims,
 						adhoc_catalog_entry: adhoc,
 						// a loan belongs to the employee, not one contract: a repayment may outlive the contract it opened on
@@ -792,62 +714,12 @@ export const calculateRun = Effect.fn('payroll.calculateRun')(function* (
 				...(cashed.length === 0 ? {} : { cash_out: cashed })
 			}
 		});
-		// an off-cycle run prices only ad hoc entries on rows marked for it: anything else it named would be sealed
-		// and never paid
-		if (offCycleEligible !== undefined) {
-			const stray = [
-				...claims,
-				...adhoc.filter((row) => !offCycleEligible.has(String(row.catalog_code)))
-			];
-			if (stray.length > 0)
-				return yield* Effect.fail(
-					new Refusal({
-						message:
-							'An off-cycle run pays only ad hoc entries on rows marked for off-cycle. Leave the others for the on-cycle run.'
-					})
-				);
-		}
-		// HR named an off-cycle run's entries: one that waits for approval is decided first
-		if (pays !== undefined && [...claims, ...adhoc].some((row) => row.$approval != null))
-			return yield* Effect.fail(
-				new Refusal({
-					message:
-						'Under approval: an entry this run would pay still waits for its decision. Decide it, then run.'
-				})
-			);
-		// what this payslip priced is sealed by its run, and nothing else. A paid period worked out again seals only
-		// what no run had sealed (`sealed`): a row its own run priced keeps that seal. A row a request holds is changed only
-		// by its request: it is priced as approved and left unsealed, for the run that works this period out again
-		const seals = (row: JsonObject) => {
-			if (row.$approval != null) inFlight.add(employeeId);
-			return row.$approval == null;
-		};
-		for (const row of leave) {
-			const dueSlots = dueSlotsByLeave.get(row) ?? [];
-			for (const slot of dueSlots) pricedLeaveDays.add(String(slot.id));
-			const slots = dueSlots.filter(open);
-			if (slots.length === 0 || !seals(row)) continue;
-			if (row.payroll_run_id == null && open(row)) sealing.leave.add(String(row.id));
-			for (const slot of slots) sealing.leave_day.add(String(slot.id));
-		}
-		for (const row of claims.filter(open)) if (seals(row)) sealing.claim.add(String(row.id));
-		for (const row of adhoc.filter(open)) if (seals(row)) sealing.adhoc.add(String(row.id));
-		for (const row of repayments.filter(open)) sealing.repayment.add(String(row.id));
-		if (pays !== undefined) continue;
-		for (const row of ownRows(data.workplace_case_catalog_entry, own))
-			if (
-				String(row.opened_on) <= untilOf(row) &&
-				(row.closed_on == null || String(row.closed_on) >= start)
-			)
-				sealing.case.add(String(row.id));
-		for (const row of workRowsByEmp.get(employeeId) ?? [])
-			if (
-				own.has(String(row.employment_id)) &&
-				row.payroll_run_id == null &&
-				open(row) &&
-				seals(row)
-			)
-				sealing.roster_entry.add(String(row.id));
+		took.set(employeeId, {
+			entries: [...claims, ...adhoc, ...dueSlots.flatMap(({ slots }) => slots)].map((row) =>
+				String(row.id)
+			),
+			used
+		});
 	}
-	return { payslips: paid, attaches: sealed(), fullUnpaid, pricedLeaveDays, inFlight };
+	return { payslips: paid, took };
 });

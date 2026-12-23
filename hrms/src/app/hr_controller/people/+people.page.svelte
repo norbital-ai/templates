@@ -12,7 +12,6 @@
 	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	import { BigDecimal, DateTime } from 'effect';
-	import { importDataRequest } from '../../../lib/ui/workbook/data_request_import.js';
 	import ProfileAvatar from '../../../data/model/employee_profile/profile_avatar.svelte';
 	import { profilePhoto } from '../../../data/model/employee_profile/profile_photo.js';
 	let { ctx }: { ctx: PageContext } = $props();
@@ -192,17 +191,7 @@
 				key={`people-${scope.id}`}
 				toolbar={{
 					title: ctx.t('app.people.profiles_title'),
-					new: canManageHr(ctx),
-					actions: !canManageHr(ctx)
-						? []
-						: [
-								{
-									run: () => importDataRequest(ctx),
-									icon: 'lucide:file-up',
-									name: ctx.t('data_request.import'),
-									description: ctx.t('data_request.import_description')
-								}
-							]
+					new: canManageHr(ctx)
 				}}
 				where={{
 					employment: {

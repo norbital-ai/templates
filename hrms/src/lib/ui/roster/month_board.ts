@@ -98,7 +98,6 @@ export type Day = {
 	readonly attendanceDue: boolean;
 	readonly holiday: string | null;
 	readonly leave: { readonly label: string; readonly half: boolean } | null;
-	readonly locked: boolean;
 	readonly findings: readonly string[];
 };
 
@@ -110,7 +109,6 @@ export type BuildDaysInput = {
 	readonly patterns: readonly PatternRow[];
 	readonly holidays: readonly HolidayRow[];
 	readonly leave: readonly LeaveRow[];
-	readonly locked: ReadonlySet<string>;
 	readonly today: string;
 };
 
@@ -130,6 +128,14 @@ function weekdayOfDate(date: string): number {
 	return DateTime.toPartsUtc(DateTime.makeUnsafe(date)).weekDay;
 }
 
+/** An interval's breaks recorded as dated spans. */
+export const breaksOf = (value: unknown): { start: string; end: string }[] =>
+	(Array.isArray(value) ? value : []).flatMap((span) =>
+		isJsonObject(span) && typeof span.start === 'string' && typeof span.end === 'string'
+			? [{ start: span.start, end: span.end }]
+			: []
+	);
+
 /** The stored intervals, or null when none were recorded (or the value is not a list of intervals). */
 export function intervalsOf(value: unknown): Interval[] | null {
 	if (!Array.isArray(value)) return null;
@@ -137,18 +143,11 @@ export function intervalsOf(value: unknown): Interval[] | null {
 	for (const item of value) {
 		if (!isJsonObject(item) || typeof item.start !== 'string') return null;
 		const end = item.end == null ? null : String(item.end);
-		const breaks = Array.isArray(item.breaks)
-			? item.breaks.flatMap((span) =>
-					isJsonObject(span) && typeof span.start === 'string' && typeof span.end === 'string'
-						? [{ start: span.start, end: span.end }]
-						: []
-				)
-			: undefined;
 		intervals.push({
 			start: item.start,
 			end,
 			break_minutes: typeof item.break_minutes === 'number' ? item.break_minutes : null,
-			breaks: breaks ?? null
+			breaks: breaksOf(item.breaks)
 		});
 	}
 	return intervals;
@@ -226,43 +225,36 @@ const WEEKDAYS = [
 	'SATURDAY'
 ] as const;
 
-/** The weekday's shift, or null when the pattern or date is outside its period. */
-export const cycleShiftId = (
-	pattern: PatternRow | undefined,
-	date: string,
-	weekday?: number
+/** The shift a weekly or rotating pattern gives a day: null outside its period, or for a rotation with no first day. */
+export const patternShiftId = (
+	{ pattern, effective_range: range }: Omit<PatternRow, 'id'>,
+	date: string
 ): string | null => {
-	const days = pattern?.pattern?.days;
-	const from = pattern?.effective_range?.from;
-	const to = pattern?.effective_range?.to ?? null;
-	if (from == null) return null;
-	if (date < from) return null;
-	if (to != null && date > to) return null;
-	const cycle = pattern?.pattern?.cycle;
-	if (Array.isArray(cycle)) {
-		if (cycle.length === 0) return null;
-		const span = Duration.toDays(
-			DateTime.distance(DateTime.makeUnsafe(from), DateTime.makeUnsafe(date))
-		);
-		const id = cycle[((span % cycle.length) + cycle.length) % cycle.length]?.shift_definition_id;
-		return id == null || id === '' ? null : String(id);
-	}
-	if (days == null) return null;
-	const wd = weekday ?? weekdayOfDate(date);
-	const id = days[WEEKDAYS[wd] ?? 'SUNDAY'];
+	if (range != null && (date < range.from || (range.to != null && date > range.to))) return null;
+	const cycle = pattern?.cycle ?? [];
+	const id =
+		pattern?.days != null
+			? pattern.days[WEEKDAYS[weekdayOfDate(date)] ?? 'SUNDAY']
+			: range != null && cycle.length > 0
+				? cycle[
+						Duration.toDays(
+							DateTime.distance(DateTime.makeUnsafe(range.from), DateTime.makeUnsafe(date))
+						) % cycle.length
+					]?.shift_definition_id
+				: null;
 	return id == null || id === '' ? null : id;
 };
+/** The roster screens draw only a pattern with a first day. */
+export const cycleShiftId = (pattern: PatternRow | undefined, date: string): string | null =>
+	pattern?.effective_range == null ? null : patternShiftId(pattern, date);
 
 /** The stored findings; a finding without a message keeps its code. */
-const findingsOf = (value: unknown): string[] => {
-	if (!Array.isArray(value)) return [];
-	return value.flatMap((item) => {
+export const findingsOf = (value: unknown): string[] =>
+	(Array.isArray(value) ? value : []).flatMap((item) => {
 		if (!isJsonObject(item)) return [];
-		const message = typeof item.message === 'string' ? item.message : null;
-		const code = typeof item.code === 'string' ? item.code : null;
-		return message ?? code ?? [];
+		const text = [item.message, item.code].find((part) => typeof part === 'string' && part !== '');
+		return typeof text === 'string' ? [text] : [];
 	});
-};
 
 export type BoardDayIndex = {
 	/** Returns the computed `Day` for `person` and `date`, memoized per cell so only visible cells pay build cost. */
@@ -332,7 +324,7 @@ export function createBoardIndex(input: Omit<BuildDaysInput, 'people'>): BoardDa
 			const shiftId = entry?.shift_definition_id == null ? null : entry.shift_definition_id;
 			const employed = contract !== undefined;
 			// a pattern projects only inside the contract that names it
-			const projectedId = shiftId == null ? cycleShiftId(pattern, date, weekdays.get(date)) : null;
+			const projectedId = shiftId == null ? cycleShiftId(pattern, date) : null;
 			const plannedId = shiftId ?? projectedId;
 			const planned = plannedId == null ? undefined : shifts.get(plannedId);
 			const plannedMinutes =
@@ -374,7 +366,6 @@ export function createBoardIndex(input: Omit<BuildDaysInput, 'people'>): BoardDa
 								}`.trim(),
 								half: off.parts.size < 2
 							},
-				locked: input.locked.has(person.id),
 				findings: findingsOf(entry?.findings)
 			};
 			cache.set(key, built);
@@ -521,6 +512,5 @@ export function describeDay(day: Day, subject: string, timeZone: string, t: Tran
 			})
 		);
 	for (const finding of day.findings) parts.push(finding);
-	if (day.locked) parts.push(t('roster.lock_rung_consumed'));
 	return parts.join(' · ');
 }

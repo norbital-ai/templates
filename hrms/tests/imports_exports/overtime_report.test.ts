@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/test';
 import type { ReadRequest, ReadRequestBase } from '@norbital-ai/fuselage';
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
 import type { Worksheet } from 'exceljs';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf, type Reader } from '../../src/lib/reads.ts';
-import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import {
 	overtimeReportForMonth,
 	overtimeReportForRuns
@@ -29,10 +28,10 @@ import {
 	packTerms,
 	query,
 	fixtureCodes,
-	storedQuery,
 	uuid,
 	workspace
 } from '../kit.ts';
+import { run, slip } from '../pay_kit.ts';
 
 const callerReader =
 	(t: Kit, caller: Caller): Reader =>
@@ -401,7 +400,7 @@ it.live(
 			const t = yield* TestWorkspace;
 			const hrRead = callerReader(t, yield* t.as(t.member(['hr_controller'])));
 
-			// Export directly from Work Entries (before any payroll run exists)
+			// Export directly from the roster (before any payroll run exists)
 			const monthSheets = yield* overtimeReportForMonth(hrRead, idOf('entity', ENTITY), '2026-10');
 			assert.equal(monthSheets.length, 1);
 			const [oct] = monthSheets;
@@ -415,26 +414,9 @@ it.live(
 			assert.equal(worker.overtimeHours, 15);
 			assert.equal(worker.bankedHours, 2.5);
 
-			// Create the payroll run and verify exact cent-for-cent parity with the saved payslip breakdown
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [
-					{
-						entity_id: ENTITY,
-						pay_group_id: idOf('pay_group', PAY_GROUP),
-						period: '2026-10',
-						kind: 'ON_CYCLE'
-					}
-				]
-			});
-			const { payroll_run, payslip } = yield* storedQuery(t, {
-				payroll_run: { limit: 1 },
-				payslip: { fields: ['breakdown'], limit: 1 }
-			});
-			const [run] = payroll_run.rows;
-			const [slip] = payslip.rows;
-			assert.ok(run && slip);
-
-			const breakdown = Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown);
+			// Draft the payroll run and verify exact cent-for-cent parity with the saved payslip breakdown
+			const { id } = yield* run(t, '2026-10', PAY_GROUP);
+			const { breakdown } = yield* slip(t, '2026-10');
 			const payslipOvertime = Object.fromEntries(
 				breakdown.lines
 					.filter((line) => line.source === 'overtime_catalog')
@@ -442,7 +424,7 @@ it.live(
 			);
 			assert.deepEqual(byCatalog(worker.lines), payslipOvertime);
 
-			const runSheets = yield* overtimeReportForRuns(hrRead, [run.id]);
+			const runSheets = yield* overtimeReportForRuns(hrRead, [id]);
 			assert.equal(runSheets.length, 1);
 			assert.deepEqual(runSheets[0]?.attendance, { from: '2026-09-21', to: '2026-10-20' });
 			assert.deepEqual(byCatalog(runSheets[0]?.people[0]?.lines ?? []), payslipOvertime);

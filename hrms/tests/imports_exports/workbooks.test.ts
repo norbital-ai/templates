@@ -511,7 +511,7 @@ describe('entry workbook', () => {
 	});
 });
 
-describe('the one-workbook data request', () => {
+describe('one workbook with a sheet for each family', () => {
 	const entityRow = { id: entity, name: 'Acme', code: 'ACME', settings_code: 'MY' };
 	const known = {
 		entity: entityRow,

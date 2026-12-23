@@ -23,7 +23,6 @@
 	import LawSave from '../../../lib/ui/settings/law_save.svelte';
 	import { lawChain, lawWrites } from '../../../lib/ui/settings/law_save.js';
 	import LawTable from '../../../lib/ui/settings/law_table.svelte';
-	import CalculationOverview from './calculation_overview.svelte';
 	import CatalogTabs from './catalog_tabs.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -160,10 +159,6 @@
 			<LawBlock {ctx} {law} family="lookup" bind:draft={drafts.lookup} />
 		</Form>{/if}{/snippet}
 
-{#snippet overview()}{#if law}<Scroll name={ctx.t('app.settings.overview')} size="fill" inset>
-			<CalculationOverview {ctx} {law} on_open={open} />
-		</Scroll>{/if}{/snippet}
-
 {#snippet catalog()}{#if law}<CatalogTabs {ctx} {law} on_open={open} />{/if}{/snippet}
 
 {#snippet rules()}{#if law}<LawTable
@@ -258,7 +253,6 @@
 							body: lookup,
 							keep_alive: true
 						},
-						{ name: 'overview', title: ctx.t('app.settings.overview'), body: overview },
 						{ name: 'catalog', title: ctx.t('app.settings.catalog'), body: catalog },
 						{ name: 'rules', title: ctx.t('law_family.registered_rule'), body: rules },
 						{ name: 'behaviour', title: ctx.t('law_family.registered_effect'), body: behaviour },

@@ -1,13 +1,13 @@
 // Three test policies exercise monthly limits, exempt advances and final-pay coverage.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { PlainDate } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { evaluate } from '../../src/data/model/jurisdiction/service/expressions.ts';
 import { isJsonObject } from '../../src/lib/foundation.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { dropped, pay, run } from '../amendment_kit.ts';
+import { pay, run, settled } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
@@ -85,17 +85,17 @@ const cappedFinal = () => ({
 	]
 });
 
-const markPaid = (t: Kit, ran: { readonly id: ReturnType<typeof idOf<'payroll_run'>> }) =>
+const close = (t: Kit, ran: { readonly id: Id<'payroll_run'> }) =>
 	Effect.gen(function* () {
 		const target = yield* current(t, 'payroll_run', ran.id);
 		return yield* (yield* t.as(t.admin)).act({
-			'payroll_run.update': [{ target, set: { state: 'PAID' } }]
+			'payroll_run.update': [{ target, set: { state: 'CLOSED' } }]
 		});
 	});
 
 describe('monthly deduction cap validation flow', () => {
 	it.live(
-		'a repayment past 50% of the agreed wage is refused at entry; one within it still blocks PAID when unpaid leave lowers the month, until HR lowers it and re-runs',
+		'a repayment past 50% of the agreed wage is refused at entry; one within it still blocks closing when unpaid leave lowers the month, until HR lowers it',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -132,16 +132,14 @@ describe('monthly deduction cap validation flow', () => {
 				});
 				yield* t.run_due();
 
-				// Marking the run PAID meets the cap on what it pays, with clear guidance
-				const firstRun = yield* run(t, '2026-08');
-				const blocked = yield* refusal(markPaid(t, firstRun));
+				// Closing the run meets the cap on what it pays
+				const august = yield* run(t, '2026-08');
+				const blocked = yield* refusal(close(t, august));
 				assert.equal(blocked.key, 'errors.payroll_run_validation_failed');
 				assert.match(blocked.message, /monthly deduction cap exceeded/);
 				assert.match(blocked.message, /1400\.00 > 50% cap/);
-				assert.match(blocked.message, /Delete this unpaid run/);
 
-				// HR deletes the unpaid run, lowers the August repayment to RM1,000, re-runs and marks it PAID
-				yield* dropped(t, firstRun);
+				// HR lowers the August repayment to RM1,000: the draft follows it, and closes
 				const { loan_catalog_entry_repayment } = yield* storedQuery(t, {
 					loan_catalog_entry_repayment: { limit: 10 }
 				});
@@ -155,17 +153,14 @@ describe('monthly deduction cap validation flow', () => {
 						}
 					]
 				});
-				yield* t.run_due();
-
-				const secondRun = yield* run(t, '2026-08');
-				const paid = yield* markPaid(t, secondRun);
-				assert.equal(paid.kind, 'committed');
-				yield* t.run_due();
+				yield* settled(t);
+				assert.equal((yield* close(t, august)).kind, 'committed');
+				yield* settled(t);
 				yield* ledgerWhole(t);
 			}).pipe(Effect.provide(workspace({ seed: withLoan(4000), now: NOW })))
 	);
 
-	it.live('final-pay exit slip with > 50% deduction is exempt and marks PAID cleanly', () =>
+	it.live('final-pay exit slip with > 50% deduction is exempt and the run closes', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			// End employment in August so 2026-08 is the final-pay termination slip
@@ -198,15 +193,14 @@ describe('monthly deduction cap validation flow', () => {
 			yield* t.run_due();
 
 			const finalRun = yield* run(t, '2026-08');
-			const paid = yield* markPaid(t, finalRun);
-			assert.equal(paid.kind, 'committed');
-			yield* t.run_due();
+			assert.equal((yield* close(t, finalRun)).kind, 'committed');
+			yield* settled(t);
 			yield* ledgerWhole(t);
 		}).pipe(Effect.provide(workspace({ seed: withLoan(4000), now: NOW })))
 	);
 
 	it.live(
-		'a non-exempt deduction past 50% of the agreed wage is refused at entry; a SALARY_ADVANCE past it is exempt and the run marks PAID',
+		'a non-exempt deduction past 50% of the agreed wage is refused at entry; a SALARY_ADVANCE past it is exempt and the run closes',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -246,15 +240,14 @@ describe('monthly deduction cap validation flow', () => {
 				yield* t.run_due();
 
 				const ran = yield* run(t, '2026-08');
-				const paid = yield* markPaid(t, ran);
-				assert.equal(paid.kind, 'committed');
-				yield* t.run_due();
+				assert.equal((yield* close(t, ran)).kind, 'committed');
+				yield* settled(t);
 				yield* ledgerWhole(t);
 			}).pipe(Effect.provide(workspace({ seed: withExemption(3000, true), now: NOW })))
 	);
 
 	it.live(
-		'a correction of a paid period counts toward the month that carries it, and blocks PAID past the cap',
+		'a correction of a closed month counts toward the month that carries it, and blocks its closing past the cap',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -274,13 +267,13 @@ describe('monthly deduction cap validation flow', () => {
 						});
 					});
 				yield* pay(t, '2026-08');
-				// S$1,400 keyed in paid August and S$1,400 in September: each month's own inputs stay within S$1,500
+				// S$1,400 keyed in closed August and S$1,400 in September: each month's own inputs stay within S$1,500
 				assert.equal((yield* recover('1400', '2026-08-15')).kind, 'committed');
 				assert.equal((yield* recover('1400', '2026-09-15')).kind, 'committed');
 				yield* t.run_due();
 				// September carries August's difference: S$2,800 taken from S$3,000 is past the cap
 				const september = yield* run(t, '2026-09');
-				const blocked = yield* refusal(markPaid(t, september));
+				const blocked = yield* refusal(close(t, september));
 				assert.equal(blocked.key, 'errors.payroll_run_validation_failed');
 				assert.match(blocked.message, /monthly deduction cap exceeded/);
 				assert.match(blocked.message, /2800\.00 > 50% cap 1500/);
@@ -312,7 +305,7 @@ describe('monthly deduction cap validation flow', () => {
 				assert.match(entered.message, /6000000\.00.*50%.*5000000\.00/);
 
 				// the stint ends in August: ID's law caps the final pay too (deduction_cap.final_pay = capped), so the final
-				// month is held to the same 50% at entry as the run holds it at PAID (no leave paid out: the agreed wage)
+				// month is held to the same 50% at entry as at closing (no leave paid out: the agreed wage)
 				const stint = yield* stintOf(t);
 				yield* (yield* t.as(t.admin)).act({
 					'employment.update': [
@@ -336,7 +329,7 @@ describe('monthly deduction cap validation flow', () => {
 	);
 });
 
-describe('the PAID cap check at a large company', () => {
+describe('the cap check at a large company', () => {
 	// The check reads every line of every
 	// payslip, and finds a stint only for a payslip over the cap.
 	const SLIPS = 120,
@@ -396,15 +389,14 @@ describe('the PAID cap check at a large company', () => {
 				entry: {
 					id: 'run',
 					entity_id: ENTITY,
-					state: 'PAID',
+					state: 'CLOSED',
 					salary_coverage: { from: '2026-01-01', to: '2026-01-31' }
 				},
 				reads: { payslip: loans.map((loan, i) => slip(i, loan)), employment: stints }
 			});
-			assert.equal(evaluate(validate, 'CALCULATION', context(Array(SLIPS).fill(100)), rule), true);
+			assert.equal(evaluate(validate, context(Array(SLIPS).fill(100)), rule), true);
 			const verdict = evaluate(
 				validate,
-				'CALCULATION',
 				context(Array.from({ length: SLIPS }, (_, i) => (i === 7 ? 2900 : 100))),
 				rule
 			);

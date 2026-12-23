@@ -9,7 +9,6 @@ import { notify_outcome, toast } from '@norbital-ai/ui';
 import { getErrorMessage } from '../../foundation.js';
 import { WorkbookRowsError, type Cell } from '../../workbook_rows.js';
 
-const ACCEPTED_FILE_TYPES = '.xlsx,.csv';
 const FAILURE_TOAST_MS = 20_000;
 type SheetTable = readonly (readonly Cell[])[];
 type Ctx = Pick<PageContext, 't' | 'act'>;
@@ -52,19 +51,21 @@ function workbookGrids(workbook: InstanceType<typeof ExcelJSBrowser.Workbook>): 
 	);
 }
 
-/** The picker belongs to its fiber; cancel and interruption both remove the input. */
-const pickWorkbookFile = () =>
-	Effect.callback<File | null>((resume) => {
+/** The files a person chooses, none when they cancel. The chooser goes with its fiber. */
+export const chooseFiles = (accept: string, multiple = false) =>
+	Effect.callback<File[]>((resume) => {
 		const input = document.createElement('input');
 		input.type = 'file';
-		input.accept = ACCEPTED_FILE_TYPES;
+		input.accept = accept;
 		input.hidden = true;
-		const finish = (file: File | null) => {
+		input.multiple = multiple;
+		const done = () => {
+			const files = Array.from(input.files ?? []);
 			input.remove();
-			resume(Effect.succeed(file));
+			resume(Effect.succeed(files));
 		};
-		input.addEventListener('change', () => finish(input.files?.[0] ?? null), { once: true });
-		input.addEventListener('cancel', () => finish(null), { once: true });
+		input.addEventListener('change', done, { once: true });
+		input.addEventListener('cancel', done, { once: true });
 		document.body.append(input);
 		input.click();
 		return Effect.sync(() => input.remove());
@@ -117,8 +118,8 @@ export const runWorkbookImportSteps = Effect.fnUntraced(function* <P>(
 		afterImport?(payload: P): void;
 	}
 ) {
-	const file = yield* pickWorkbookFile();
-	if (file === null) return;
+	const [file] = yield* chooseFiles('.xlsx,.csv');
+	if (file === undefined) return;
 	const importing = Effect.gen(function* () {
 		const grids = yield* readWorkbookGrids(ctx, file);
 		const payload = yield* options.buildPayload(grids);

@@ -10,7 +10,7 @@ import { parse, type AnyNode, type Pattern, type Program } from 'acorn';
 import { BigDecimal, DateTime, Schema } from 'effect';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { PHASE_ROOTS, ROUNDING_MODES, type Phase } from '../../../../lib/contracts.js';
+import { CALCULATION_ROOTS, ROUNDING_MODES } from '../../../../lib/contracts.js';
 import {
 	completedMonths,
 	getErrorMessage,
@@ -34,41 +34,23 @@ const bad = (message: string): never => {
 type Decimal = BigDecimal.BigDecimal;
 const isDecimal = BigDecimal.isBigDecimal;
 const NumberLiteral = Schema.decodeUnknownSync(Schema.TemplateLiteral([Schema.Number]));
-const showFormatters = new Map<number, Intl.NumberFormat>();
-const showFormatter = (scale: number): Intl.NumberFormat => {
-	let fmt = showFormatters.get(scale);
-	if (fmt === undefined) {
-		fmt = new Intl.NumberFormat('en', {
-			useGrouping: false,
-			minimumFractionDigits: scale,
-			maximumFractionDigits: scale
-		});
-		showFormatters.set(scale, fmt);
-	}
-	return fmt;
-};
-const fixedFormatters = new Map<number, Intl.NumberFormat>();
-const fixedFormatter = (scale: number): Intl.NumberFormat => {
-	let fmt = fixedFormatters.get(scale);
+const formatters = new Map<number, Intl.NumberFormat>();
+const formatted = (value: Decimal, scale: number): string => {
+	let fmt = formatters.get(scale);
 	if (fmt === undefined) {
 		fmt = new Intl.NumberFormat('en', {
 			useGrouping: false,
 			minimumFractionDigits: scale,
 			maximumFractionDigits: scale,
-			roundingMode: 'halfExpand',
 			signDisplay: 'negative'
 		});
-		fixedFormatters.set(scale, fmt);
+		formatters.set(scale, fmt);
 	}
-	return fmt;
+	return fmt.format(NumberLiteral(BigDecimal.format(value)));
 };
 /** A value as text: a decimal keeps its own scale (`1.20`). */
 const show = (v: unknown): string =>
-	typeof v === 'string'
-		? v
-		: isDecimal(v)
-			? showFormatter(Math.max(0, v.scale)).format(NumberLiteral(BigDecimal.format(v)))
-			: String(v);
+	typeof v === 'string' ? v : isDecimal(v) ? formatted(v, Math.max(0, v.scale)) : String(v);
 const numeric = (v: unknown): number =>
 	typeof v === 'number' && Number.isFinite(v)
 		? v
@@ -108,6 +90,14 @@ const compare = (a: unknown, b: unknown): number => {
 		return a === b ? 0 : a === Infinity || b === -Infinity ? 1 : -1;
 	return bad('Expected comparable numeric bounds.');
 };
+/** `===` as a formula means it: a decimal equals the number it is worth. */
+const equal = (a: unknown, b: unknown): boolean =>
+	(isDecimal(a) || isDecimal(b)) && numericValue(a) && numericValue(b)
+		? BigDecimal.equals(exact(a), exact(b))
+		: a === b;
+/** `<` and its kin: two texts by their letters, anything else as numbers. */
+const order = (a: unknown, b: unknown): number =>
+	typeof a === 'string' && typeof b === 'string' ? (a < b ? -1 : a > b ? 1 : 0) : compare(a, b);
 const truth = (v: unknown): boolean => (isDecimal(v) ? !BigDecimal.isZero(v) : Boolean(v));
 const materialise = (v: unknown): unknown =>
 	isDecimal(v)
@@ -152,15 +142,8 @@ const property = (v: unknown, key: string): unknown => {
 	return bad(`Missing or unavailable field ${key}.`);
 };
 const pathParts = new Map<string, readonly string[]>();
-const splitPath = (key: string): readonly string[] => {
-	let parts = pathParts.get(key);
-	if (parts === undefined) {
-		parts = key.split('.');
-		if (pathParts.size >= 4096) pathParts.clear();
-		pathParts.set(key, parts);
-	}
-	return parts;
-};
+const splitPath = (key: string): readonly string[] =>
+	pathParts.get(key) ?? remember(pathParts, key, key.split('.'));
 const path = (v: unknown, key: string, fallback: unknown): unknown => {
 	if (!key.includes('.')) {
 		if (blocked.has(key)) return bad('Unsafe property path.');
@@ -196,67 +179,21 @@ const binary = (op: string, a: unknown, b: unknown): unknown => {
 		case '**':
 			return numeric(a) ** numeric(b);
 		case '===':
-			if (typeof a === 'string' && typeof b === 'string') return a === b;
-			if (
-				typeof a === 'number' &&
-				typeof b === 'number' &&
-				Number.isFinite(a) &&
-				Number.isFinite(b)
-			)
-				return a === b;
-			return numericValue(a) && numericValue(b) ? BigDecimal.equals(exact(a), exact(b)) : a === b;
+			return equal(a, b);
 		case '!==':
-			if (typeof a === 'string' && typeof b === 'string') return a !== b;
-			if (
-				typeof a === 'number' &&
-				typeof b === 'number' &&
-				Number.isFinite(a) &&
-				Number.isFinite(b)
-			)
-				return a !== b;
-			return numericValue(a) && numericValue(b) ? !BigDecimal.equals(exact(a), exact(b)) : a !== b;
+			return !equal(a, b);
 		case '==':
-			if (a == null && b == null) return true;
-			if (typeof a === 'string' && typeof b === 'string') return a === b;
-			if (
-				typeof a === 'number' &&
-				typeof b === 'number' &&
-				Number.isFinite(a) &&
-				Number.isFinite(b)
-			)
-				return a === b;
-			return numericValue(a) && numericValue(b) ? BigDecimal.equals(exact(a), exact(b)) : a === b;
+			return (a == null && b == null) || equal(a, b);
 		case '!=':
-			if (a == null && b == null) return false;
-			if (typeof a === 'string' && typeof b === 'string') return a !== b;
-			if (
-				typeof a === 'number' &&
-				typeof b === 'number' &&
-				Number.isFinite(a) &&
-				Number.isFinite(b)
-			)
-				return a !== b;
-			return numericValue(a) && numericValue(b) ? !BigDecimal.equals(exact(a), exact(b)) : a !== b;
+			return !((a == null && b == null) || equal(a, b));
 		case '<':
-			if (typeof a === 'string' && typeof b === 'string') return a < b;
-			if (typeof a === 'number' && typeof b === 'number' && !Number.isNaN(a) && !Number.isNaN(b))
-				return a < b;
-			return compare(a, b) < 0;
+			return order(a, b) < 0;
 		case '<=':
-			if (typeof a === 'string' && typeof b === 'string') return a <= b;
-			if (typeof a === 'number' && typeof b === 'number' && !Number.isNaN(a) && !Number.isNaN(b))
-				return a <= b;
-			return compare(a, b) <= 0;
+			return order(a, b) <= 0;
 		case '>':
-			if (typeof a === 'string' && typeof b === 'string') return a > b;
-			if (typeof a === 'number' && typeof b === 'number' && !Number.isNaN(a) && !Number.isNaN(b))
-				return a > b;
-			return compare(a, b) > 0;
+			return order(a, b) > 0;
 		case '>=':
-			if (typeof a === 'string' && typeof b === 'string') return a >= b;
-			if (typeof a === 'number' && typeof b === 'number' && !Number.isNaN(a) && !Number.isNaN(b))
-				return a >= b;
-			return compare(a, b) >= 0;
+			return order(a, b) >= 0;
 		default:
 			return bad(`Operator ${op} is unavailable.`);
 	}
@@ -267,42 +204,27 @@ class Environment {
 	readonly values: Record<string, unknown> = emptyRecord();
 	private mutable: Set<string> | undefined;
 	constructor(readonly parent?: Environment) {}
-	get(name: string): unknown {
+	/** The nearest scope that binds a name. */
+	scope(name: string): Environment | undefined {
 		let current: Environment | undefined = this;
-		while (current !== undefined) {
-			if (name in current.values) return current.values[name];
-			current = current.parent;
-		}
-		return bad(`Unbound reference ${name}.`);
+		while (current !== undefined && !(name in current.values)) current = current.parent;
+		return current;
 	}
-	tryGet(name: string): { readonly found: boolean; readonly value: unknown } {
-		let current: Environment | undefined = this;
-		while (current !== undefined) {
-			if (name in current.values) return { found: true, value: current.values[name] };
-			current = current.parent;
-		}
-		return { found: false, value: undefined };
+	get(name: string): unknown {
+		const held = this.scope(name);
+		return held === undefined ? bad(`Unbound reference ${name}.`) : held.values[name];
 	}
 	set(name: string, value: unknown): unknown {
-		let current: Environment | undefined = this;
-		while (current !== undefined) {
-			if (name in current.values) {
-				if (current.mutable === undefined || !current.mutable.has(name))
-					return bad(`Cannot assign constant ${name}.`);
-				current.values[name] = value;
-				return value;
-			}
-			current = current.parent;
-		}
-		return bad(`Unbound local ${name}.`);
+		const held = this.scope(name);
+		if (held === undefined) return bad(`Unbound local ${name}.`);
+		if (held.mutable?.has(name) !== true) return bad(`Cannot assign constant ${name}.`);
+		held.values[name] = value;
+		return value;
 	}
 	declare(name: string, value: unknown, constant: boolean): void {
 		if (name in this.values) bad(`Duplicate binding ${name}.`);
 		this.values[name] = value;
-		if (!constant) {
-			if (this.mutable === undefined) this.mutable = new Set();
-			this.mutable.add(name);
-		}
+		if (!constant) (this.mutable ??= new Set()).add(name);
 	}
 }
 class Returned {
@@ -366,101 +288,30 @@ class Interpreter {
 		if (blocked.has(key)) return bad(`Method ${key} is unavailable.`);
 		if (Array.isArray(value)) {
 			const cb = args[0];
+			const each = (v: unknown, i: number) => this.call(cb, [v, i, value]);
+			const holds = (v: unknown, i: number) => truth(each(v, i));
 			switch (key) {
-				case 'map': {
-					const out: unknown[] = new Array(value.length);
-					const cbArgs: unknown[] = [undefined, 0, value];
-					for (let i = 0; i < value.length; i++) {
-						cbArgs[0] = value[i];
-						cbArgs[1] = i;
-						out[i] = this.call(cb, cbArgs);
-					}
-					return out;
-				}
-				case 'filter': {
-					const out: unknown[] = [];
-					const cbArgs: unknown[] = [undefined, 0, value];
-					for (let i = 0; i < value.length; i++) {
-						const v = value[i];
-						cbArgs[0] = v;
-						cbArgs[1] = i;
-						if (truth(this.call(cb, cbArgs))) out.push(v);
-					}
-					return out;
-				}
-				case 'flatMap': {
-					const out: unknown[] = [];
-					const cbArgs: unknown[] = [undefined, 0, value];
-					for (let i = 0; i < value.length; i++) {
-						cbArgs[0] = value[i];
-						cbArgs[1] = i;
-						const res = this.call(cb, cbArgs);
-						if (Array.isArray(res)) out.push(...res);
-						else out.push(res);
-					}
-					return out;
-				}
-				case 'find': {
-					const cbArgs: unknown[] = [undefined, 0, value];
-					for (let i = 0; i < value.length; i++) {
-						const v = value[i];
-						cbArgs[0] = v;
-						cbArgs[1] = i;
-						if (truth(this.call(cb, cbArgs))) return v;
-					}
-					return undefined;
-				}
-				case 'findIndex': {
-					const cbArgs: unknown[] = [undefined, 0, value];
-					for (let i = 0; i < value.length; i++) {
-						cbArgs[0] = value[i];
-						cbArgs[1] = i;
-						if (truth(this.call(cb, cbArgs))) return i;
-					}
-					return -1;
-				}
-				case 'some': {
-					const cbArgs: unknown[] = [undefined, 0, value];
-					for (let i = 0; i < value.length; i++) {
-						cbArgs[0] = value[i];
-						cbArgs[1] = i;
-						if (truth(this.call(cb, cbArgs))) return true;
-					}
-					return false;
-				}
-				case 'every': {
-					const cbArgs: unknown[] = [undefined, 0, value];
-					for (let i = 0; i < value.length; i++) {
-						cbArgs[0] = value[i];
-						cbArgs[1] = i;
-						if (!truth(this.call(cb, cbArgs))) return false;
-					}
-					return true;
-				}
-				case 'reduce': {
+				case 'map':
+					return value.map(each);
+				case 'filter':
+					return value.filter(holds);
+				case 'flatMap':
+					return value.flatMap(each);
+				case 'find':
+					return value.find(holds);
+				case 'findIndex':
+					return value.findIndex(holds);
+				case 'some':
+					return value.some(holds);
+				case 'every':
+					return value.every(holds);
+				case 'reduce':
 					if (args.length < 2) bad('Reduce requires an explicit initial value.');
-					let acc = args[1];
-					const cbArgs: unknown[] = [acc, undefined, 0, value];
-					for (let i = 0; i < value.length; i++) {
-						cbArgs[0] = acc;
-						cbArgs[1] = value[i];
-						cbArgs[2] = i;
-						acc = this.call(cb, cbArgs);
-					}
-					return acc;
-				}
-				case 'includes': {
-					const target = args[0];
-					if (typeof target === 'string' || typeof target === 'boolean' || target == null)
-						return value.includes(target);
-					return value.some((v) => binary('===', v, target) === true);
-				}
-				case 'indexOf': {
-					const target = args[0];
-					if (typeof target === 'string' || typeof target === 'boolean' || target == null)
-						return value.indexOf(target);
-					return value.findIndex((v) => binary('===', v, target) === true);
-				}
+					return value.reduce((acc, v, i) => this.call(cb, [acc, v, i, value]), args[1]);
+				case 'includes':
+					return value.some((v) => equal(v, cb));
+				case 'indexOf':
+					return value.findIndex((v) => equal(v, cb));
 				case 'join':
 					return value.join(args[0] === undefined ? ',' : text(args[0]));
 				case 'slice':
@@ -474,15 +325,10 @@ class Interpreter {
 					return value.concat(...args);
 				case 'flat':
 					return value.flat(args[0] === undefined ? 1 : Math.min(8, numeric(args[0])));
-				case 'toSorted': {
-					if (cb === undefined) return value.toSorted((a, b) => show(a).localeCompare(show(b)));
-					const cmpArgs: unknown[] = [undefined, undefined];
-					return value.toSorted((a, b) => {
-						cmpArgs[0] = a;
-						cmpArgs[1] = b;
-						return numeric(this.call(cb, cmpArgs));
-					});
-				}
+				case 'toSorted':
+					return value.toSorted((a, b) =>
+						cb === undefined ? show(a).localeCompare(show(b)) : numeric(this.call(cb, [a, b]))
+					);
 			}
 		}
 		if (numericValue(value)) {
@@ -491,7 +337,7 @@ class Interpreter {
 				const scale = args[0] === undefined ? 0 : numeric(args[0]);
 				if (!Number.isInteger(scale) || scale < 0 || scale > 12)
 					bad('Fixed decimal formatting supports 0–12 places.');
-				return fixedFormatter(scale).format(NumberLiteral(BigDecimal.format(exact(value))));
+				return formatted(exact(value), scale);
 			}
 		}
 		if (typeof value === 'string') {
@@ -591,12 +437,11 @@ class Interpreter {
 			case 'BinaryExpression':
 				return binary(node.operator, this.eval(node.left, env), this.eval(node.right, env));
 			case 'UnaryExpression': {
-				if (node.operator === 'typeof' && node.argument.type === 'Identifier') {
-					const found = env.tryGet(node.argument.name);
-					if (!found.found) return 'undefined';
-					return isDecimal(found.value) ? 'number' : typeof found.value;
-				}
-				const v = this.eval(node.argument, env);
+				// `typeof` alone may name what nothing binds
+				const v =
+					node.operator === 'typeof' && node.argument.type === 'Identifier'
+						? env.scope(node.argument.name)?.values[node.argument.name]
+						: this.eval(node.argument, env);
 				switch (node.operator) {
 					case '!':
 						return !truth(v);
@@ -784,14 +629,13 @@ const parseSource = (source: string): Program => {
 		allowReturnOutsideFunction: true
 	});
 };
-/** Parse-time phase validation complements the actual restricted context supplied at execution. */
+/** Checks at save time what a run gives a formula only when it runs. */
 export function checkExpression(
 	source: string,
-	phase: Phase,
 	availableSubtotals?: ReadonlySet<string>,
 	allowedRoots?: readonly string[]
 ): void {
-	const roots = allowedRoots ?? PHASE_ROOTS[phase];
+	const roots = allowedRoots ?? CALCULATION_ROOTS;
 	const tree = parseProgram(source);
 	const visit = (node: unknown): void => {
 		if (Array.isArray(node)) {
@@ -833,7 +677,7 @@ export function checkExpression(
 				!roots.includes(node.property.name)
 			)
 				bad(
-					`ctx.${isDynObject(node.property) ? String(node.property.name) : '?'} is unavailable at ${phase}.`
+					`ctx.${isDynObject(node.property) ? String(node.property.name) : '?'} is not available here.`
 				);
 		}
 		if (
@@ -857,7 +701,7 @@ export function checkExpression(
 				typeof key !== 'string' ||
 				(availableSubtotals !== undefined && !availableSubtotals.has(key))
 			)
-				bad(`Forward or unknown subtotal at ${phase}.`);
+				bad('Forward or unknown subtotal.');
 		}
 		if (
 			[
@@ -880,29 +724,60 @@ export function checkExpression(
 	};
 	visit(tree);
 }
-/** The `ctx` roots a source reads. */
-const parsedRoots = new Map<string, ReadonlySet<string>>();
-export function contextRoots(source: string): ReadonlySet<string> {
-	const held = parsedRoots.get(source);
+const parsedReads = new Map<string, ReadonlyMap<string, boolean>>();
+/**
+ * The paths a source reads of `ctx`, each as far as it is plainly named (`lookup`, `lookup.bands`), and whether the value
+ * must be there: false where the source tests it for absence (`??`, `||`, `?.`, `== null`).
+ */
+export function contextReads(source: string): ReadonlyMap<string, boolean> {
+	const held = parsedReads.get(source);
 	if (held !== undefined) return held;
-	const roots = new Set<string>();
+	const reads = new Map<string, boolean>();
+	// a local reads on from the path it is bound to: `const p = ctx.lookup`, then `p.rate`
+	const locals = new Map<unknown, string | undefined>([['ctx', '']]);
+	const pathOf = (node: unknown): string | undefined => {
+		if (!isDynObject(node)) return undefined;
+		if (node.type === 'ChainExpression') return pathOf(node.expression);
+		if (node.type === 'Identifier') return locals.get(node.name);
+		if (node.type !== 'MemberExpression' || node.computed !== false) return undefined;
+		const owner = pathOf(node.object);
+		if (owner === undefined || !isDynObject(node.property)) return undefined;
+		return `${owner === '' ? '' : `${owner}.`}${String(node.property.name)}`;
+	};
 	const visit = (node: unknown): void => {
 		if (Array.isArray(node)) return node.forEach(visit);
 		if (!isDynObject(node)) return;
-		if (
-			node.type === 'MemberExpression' &&
-			isDynObject(node.object) &&
-			node.object.type === 'Identifier' &&
-			node.object.name === 'ctx' &&
-			isDynObject(node.property) &&
-			typeof node.property.name === 'string'
-		)
-			roots.add(node.property.name);
+		if (node.type === 'VariableDeclarator' && isDynObject(node.id))
+			locals.set(node.id.name, pathOf(node.init));
+		for (const param of Array.isArray(node.params) ? node.params : [])
+			if (isDynObject(param)) locals.set(param.name, undefined);
+		const tested =
+			node.type === 'LogicalExpression' && node.operator !== '&&'
+				? pathOf(node.left)
+				: node.type === 'MemberExpression' && node.optional === true
+					? pathOf(node.object)
+					: node.type === 'BinaryExpression' &&
+						  isDynObject(node.right) &&
+						  node.right.type === 'Literal' &&
+						  node.right.value === null
+						? pathOf(node.left)
+						: undefined;
+		if (tested !== undefined) reads.set(tested, false);
+		const path = node.type === 'MemberExpression' ? pathOf(node) : undefined;
+		if (path !== undefined && !reads.has(path)) reads.set(path, true);
 		for (const value of Object.values(node)) visit(value);
 	};
 	visit(parseProgram(source));
-	return remember(parsedRoots, source, roots);
+	return remember(parsedReads, source, reads);
 }
+const groupKey = (row: unknown, by: unknown): string => {
+	const key = show(path(row, text(by), undefined));
+	return blocked.has(key) ? bad('Unsafe group key.') : key;
+};
+const addMonths = (day: unknown, months: number): string => {
+	if (!Number.isInteger(months)) throw new RangeError(`${months} is not a whole number of months`);
+	return DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(date(day)), { months }));
+};
 const pure: Readonly<Record<string, FunctionValue>> = {
 	add_minutes: fn((a) => addMinutes(text(a[0]), numeric(a[1]))),
 	elapsed_minutes: fn((a) => elapsedMinutes(a[0], a[1])),
@@ -951,8 +826,7 @@ const pure: Readonly<Record<string, FunctionValue>> = {
 	group_sum: fn((a) => {
 		const result: Record<string, Decimal> = {};
 		for (const v of list(a[0])) {
-			const key = show(path(v, text(a[1]), undefined));
-			if (blocked.has(key)) bad('Unsafe group key.');
+			const key = groupKey(v, a[1]);
 			result[key] = BigDecimal.sum(
 				result[key] ?? BigDecimal.make(0n, 0),
 				exact(path(v, text(a[2]), undefined))
@@ -962,11 +836,7 @@ const pure: Readonly<Record<string, FunctionValue>> = {
 	}),
 	group_by: fn((a) => {
 		const result: Record<string, unknown[]> = {};
-		for (const v of list(a[0])) {
-			const key = show(path(v, text(a[1]), undefined));
-			if (blocked.has(key)) bad('Unsafe group key.');
-			(result[key] ??= []).push(v);
-		}
+		for (const v of list(a[0])) (result[groupKey(v, a[1])] ??= []).push(v);
 		return result;
 	}),
 	flatten: fn((a) => list(a[0]).flat()),
@@ -975,18 +845,8 @@ const pure: Readonly<Record<string, FunctionValue>> = {
 	add_days: fn((a) =>
 		DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(date(a[0])), { days: numeric(a[1]) }))
 	),
-	add_months: fn((a) => {
-		const months = numeric(a[1]);
-		if (!Number.isInteger(months))
-			throw new RangeError(`${months} is not a whole number of months`);
-		return DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(date(a[0])), { months }));
-	}),
-	add_years: fn((a) => {
-		const months = 12 * numeric(a[1]);
-		if (!Number.isInteger(months))
-			throw new RangeError(`${months} is not a whole number of months`);
-		return DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(date(a[0])), { months }));
-	}),
+	add_months: fn((a) => addMonths(a[0], numeric(a[1]))),
+	add_years: fn((a) => addMonths(a[0], 12 * numeric(a[1]))),
 	month_start: fn((a) => `${date(a[0]).slice(0, 7)}-01`),
 	month_end: fn((a) => monthEndOf(date(a[0]).slice(0, 7))),
 	age_on: fn((a) => Math.floor(completedMonths(date(a[0]), date(a[1])) / 12)),
@@ -1028,6 +888,8 @@ const roundMode = (v: unknown): 'HALF_UP' | 'HALF_EVEN' | 'UP' | 'DOWN' | 'TRUNC
 	v === 'HALF_UP' || v === 'HALF_EVEN' || v === 'UP' || v === 'DOWN' || v === 'TRUNCATE'
 		? v
 		: bad('Unknown rounding mode.');
+const whole = (mode: 'floor' | 'ceil' | 'to-zero') =>
+	fn((a) => BigDecimal.scale(BigDecimal.round(exact(a[0]), { scale: 0, mode }), 0));
 // the built-ins every rule sees, made once: a rule's own bindings live in a scope of its own above them
 let globals: Environment | undefined;
 const builtins = (): Environment => {
@@ -1039,44 +901,21 @@ const builtins = (): Environment => {
 	env.declare('NaN', NaN, true);
 	env.declare(
 		'Math',
-		Object.fromEntries(
-			['min', 'max', 'abs', 'floor', 'ceil', 'trunc', 'round', 'pow', 'sqrt'].map((name) => [
-				name,
-				fn((a) => {
-					if (a.length > 0 && ['min', 'max'].includes(name))
-						return a.reduce((best, value) =>
-							name === 'min'
-								? compare(best, value) <= 0
-									? best
-									: value
-								: compare(best, value) >= 0
-									? best
-									: value
-						);
-					if (name === 'abs') return BigDecimal.abs(exact(a[0]));
-					if (name === 'floor' || name === 'ceil' || name === 'trunc')
-						return BigDecimal.scale(
-							BigDecimal.round(exact(a[0]), {
-								scale: 0,
-								mode: name === 'trunc' ? 'to-zero' : name
-							}),
-							0
-						);
-					switch (name) {
-						case 'min':
-							return Math.min(...a.map(numeric));
-						case 'max':
-							return Math.max(...a.map(numeric));
-						case 'round':
-							return Math.round(numeric(a[0]));
-						case 'pow':
-							return Math.pow(numeric(a[0]), numeric(a[1]));
-						default:
-							return Math.sqrt(numeric(a[0]));
-					}
-				})
-			])
-		),
+		{
+			min: fn((a) =>
+				a.length === 0 ? Infinity : a.reduce((best, v) => (compare(best, v) <= 0 ? best : v))
+			),
+			max: fn((a) =>
+				a.length === 0 ? -Infinity : a.reduce((best, v) => (compare(best, v) >= 0 ? best : v))
+			),
+			abs: fn((a) => BigDecimal.abs(exact(a[0]))),
+			floor: whole('floor'),
+			ceil: whole('ceil'),
+			trunc: whole('to-zero'),
+			round: fn((a) => Math.round(numeric(a[0]))),
+			pow: fn((a) => numeric(a[0]) ** numeric(a[1])),
+			sqrt: fn((a) => Math.sqrt(numeric(a[0])))
+		},
 		true
 	);
 	env.declare(
@@ -1105,16 +944,10 @@ const builtins = (): Environment => {
 };
 // the same check repeats for every person of a run, at the same place in the chain
 const checked = new Map<string, Set<string>>();
-const rootMeta = new WeakMap<
-	readonly string[],
-	{ readonly list: readonly string[]; readonly key: string }
->();
-const rootsInfo = (roots: readonly string[]) => {
-	let held = rootMeta.get(roots);
-	if (held === undefined) {
-		held = { list: roots, key: roots.join() };
-		rootMeta.set(roots, held);
-	}
+const rootsKeys = new WeakMap<readonly string[], string>();
+const rootsKey = (roots: readonly string[]): string => {
+	const held = rootsKeys.get(roots) ?? roots.join();
+	rootsKeys.set(roots, held);
 	return held;
 };
 const subtotalsKeys = new WeakMap<
@@ -1137,39 +970,27 @@ const subtotalsInfo = (subtotals: unknown) => {
 };
 const checkOnce = (
 	source: string,
-	phase: Phase,
 	subtotals: { readonly keys: readonly string[]; readonly joined: string },
-	roots?: readonly string[],
-	rootsKey = ''
+	roots?: readonly string[]
 ): void => {
-	const scope =
-		subtotals.joined === '' ? `${phase}::${rootsKey}` : `${phase}:${subtotals.joined}:${rootsKey}`;
+	const scope = `${subtotals.joined}:${roots === undefined ? '' : rootsKey(roots)}`;
 	const seen = checked.get(source);
 	if (seen !== undefined && seen.has(scope)) return;
-	checkExpression(source, phase, new Set(subtotals.keys), roots);
+	checkExpression(source, new Set(subtotals.keys), roots);
 	if (seen !== undefined) seen.add(scope);
 	else remember(checked, source, new Set([scope]));
 };
 function evaluateExact(
 	source: string,
-	phase: Phase,
 	context: object,
 	field: string,
 	roots?: readonly string[]
 ): unknown {
 	try {
-		const allowed = rootsInfo(roots ?? PHASE_ROOTS[phase]);
-		const subtotals = Reflect.get(context, 'subtotals');
-		checkOnce(
-			source,
-			phase,
-			subtotalsInfo(subtotals),
-			roots,
-			roots === undefined ? '' : allowed.key
-		);
+		checkOnce(source, subtotalsInfo(Reflect.get(context, 'subtotals')), roots);
 		const env = new Environment(builtins());
 		const scoped: Record<string, unknown> = {};
-		for (const k of allowed.list) {
+		for (const k of roots ?? CALCULATION_ROOTS) {
 			if (Object.hasOwn(context, k)) scoped[k] = Reflect.get(context, k);
 		}
 		env.declare('ctx', scoped, true);
@@ -1182,8 +1003,7 @@ function evaluateExact(
 }
 export const evaluate = (
 	source: string,
-	phase: Phase,
 	context: object,
 	field: string,
 	roots?: readonly string[]
-): unknown => materialise(evaluateExact(source, phase, context, field, roots));
+): unknown => materialise(evaluateExact(source, context, field, roots));

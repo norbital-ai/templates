@@ -10,7 +10,7 @@ import { companyOn } from '../../src/data/model/entity/service/company.ts';
 import { employmentOn, partsIn } from '../../src/data/model/employee_profile/service/person.ts';
 import { isJsonObject, jsonObject } from '../../src/lib/foundation.ts';
 import { idOf, queryRows } from '../../src/lib/reads.ts';
-import { run, slip } from '../amendment_kit.ts';
+import { carriedFor, pay, run, slip } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
@@ -21,13 +21,11 @@ import {
 	refusal,
 	storedQuery,
 	storedReader,
-	uuid,
 	workspace,
 	packTerms,
 	withParameters
 } from '../kit.ts';
 
-const PROFILE = idOf('employee_profile', uuid(4));
 const STINT = idOf('employment', EMPLOYMENT);
 const RATE = 3000;
 const RAISED = 3200;
@@ -263,51 +261,26 @@ describe('a person on a day', () => {
 
 describe('a life event under a run', () => {
 	const NOW = '2026-07-20T02:00:00.000Z';
-	const june = (t: Kit) =>
-		Effect.flatMap(t.as(t.admin), (caller) =>
-			caller.act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-06', kind: 'ON_CYCLE' }]
-			})
-		);
 	const events = (t: Kit) =>
 		storedQuery(t, { employment: { limit: 10 } }).pipe(
 			Effect.map(({ employment }) => employment.rows.flatMap((row) => row.events ?? []))
 		);
-	it.live('is not recorded for a day an unpaid run holds', () =>
+	it.live('is recorded for a day a draft pays', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* june(t);
-			const inside = yield* Effect.flip(recordEvents(t, [birth]));
-			assert.match(String(inside), /Run 1 holds this person and is not paid yet/);
-			assert.deepEqual(yield* events(t), []);
-		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
-	);
-	it.live('is recorded for a day after an unpaid run', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			yield* june(t);
-			yield* recordEvents(t, [{ ...birth, on: '2026-07-16' }]);
+			yield* run(t, '2026-06');
+			yield* recordEvents(t, [{ ...birth, on: '2026-06-10' }]);
 			assert.equal((yield* events(t)).length, 1);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
-	it.live('is recorded under a paid run, and leaves its period to be worked out again', () =>
+	it.live('is recorded under a closed run, and the next run owes nothing for the date alone', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* june(t);
-			yield* t.run_due();
-			const [ran] = (yield* storedQuery(t, { payroll_run: { limit: 1 } })).payroll_run.rows;
-			assert.ok(ran !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': [{ target: ran, set: { state: 'PAID' } }]
-			});
-			yield* t.run_due();
+			yield* pay(t, '2026-06');
 			yield* recordEvents(t, [birth]);
 			assert.equal((yield* events(t)).length, 1);
-			const { pay_amendment } = yield* storedQuery(t, { pay_amendment: { limit: 10 } });
-			assert.deepEqual(
-				pay_amendment.rows.map((row) => [row.employee_id, row.period, row.payroll_run_id]),
-				[[PROFILE, '2026-06', null]]
-			);
+			yield* run(t, '2026-07');
+			assert.deepEqual(yield* carriedFor(t, '2026-07', '2026-06'), {});
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

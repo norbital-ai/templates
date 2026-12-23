@@ -1,19 +1,21 @@
-// A month of rosters for a whole workforce: the run seals more roster days than a database list holds in one read
-// (Fuselage caps an `in` list at 1,000 values), and it still runs, linking every day it priced.
+// A whole workforce: a run prices a month of more than a thousand roster days, and carries a correction for more people
+// than one step works out.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { accountsOf } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
-import { pay, run, amendments } from '../amendment_kit.ts';
+import { pay, run, stateOf } from '../pay_kit.ts';
 import {
 	ENTITY,
+	PAY_GROUP,
 	WORK,
 	syncAll,
 	lawWith,
 	measureOf,
 	pack,
+	stintOver,
 	storedQuery,
 	uuid,
 	workspace,
@@ -90,6 +92,23 @@ const workforce = (size: number, roster: boolean) => {
 	};
 };
 const seed = workforce(PEOPLE, true);
+/** With so many closed months behind it, a step works out one person: as many steps as people, and runs chain eight deep. */
+const HIRED = 11;
+const longClosed = Array.from({ length: 125 }, (_, at) => {
+	const first = new Date(Date.UTC(2025, 7 + at, 1)).toISOString().slice(0, 10);
+	const last = new Date(Date.UTC(2025, 8 + at, 0)).toISOString().slice(0, 10);
+	return {
+		id: uuid(900000 + at),
+		entity_id: ENTITY,
+		pay_group_id: PAY_GROUP,
+		run_number: at + 1,
+		period: first.slice(0, 7),
+		kind: 'ON_CYCLE',
+		salary_coverage: { from: first, to: last },
+		pay_date: last,
+		state: 'CLOSED'
+	};
+});
 
 describe('scheduled entitlement batches', () => {
 	it.live(
@@ -129,7 +148,7 @@ describe('scheduled entitlement batches', () => {
 	);
 });
 
-describe('a correction larger than one batch', () => {
+describe('a correction for more people than one step works out', () => {
 	it.live(
 		'carries all 241 corrections in the next run and pays each person once',
 		() =>
@@ -146,18 +165,12 @@ describe('a correction larger than one batch', () => {
 						set: { rate: { unit: 'MONTHLY' as const, amount: 3220 } }
 					}))
 				});
-				assert.deepEqual((yield* t.run_due()).failed, []);
-				assert.equal((yield* amendments(t)).length, 241);
-				const next = yield* run(t, '2026-02');
+				yield* run(t, '2026-02');
 				const { payslip } = yield* storedQuery(t, {
 					payslip: { where: { period: { eq: '2026-02' } }, limit: 500 }
 				});
 				assert.equal(payslip.rows.length, 242);
 				assert.equal(new Set(payslip.rows.map((row) => row.employee_id)).size, 242);
-				assert.equal(
-					(yield* amendments(t)).filter((row) => row.payroll_run_id === next.id).length,
-					241
-				);
 				// The fixture deducts a 5% fund and 2% tax on the remaining 95%.
 				const breakdown = Schema.decodeUnknownSync(PayslipBreakdown);
 				for (const row of payslip.rows) {
@@ -179,24 +192,46 @@ describe('a correction larger than one batch', () => {
 	);
 });
 
+describe('a draft with more pages of people than the host lets runs chain', () => {
+	it.live(
+		'is worked out to its last person',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const made = yield* run(t, '2036-01');
+				assert.equal(yield* stateOf(t, made), 'DRAFT');
+				const { payslip } = yield* storedQuery(t, { payslip: { limit: 100 } });
+				assert.equal(payslip.rows.length, HIRED);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: { ...stintOver(workforce(HIRED, false), '2036-01-01'), payroll_run: longClosed },
+						now: '2036-01-20T02:00:00.000Z'
+					})
+				)
+			),
+		120_000
+	);
+});
+
 describe('a run over a whole month of rosters', () => {
-	it.live('seals more than a thousand roster days in one run', () =>
+	it.live('prices more than a thousand roster days in one step', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: MONTH, kind: 'ON_CYCLE' }]
-			});
-			assert.deepEqual((yield* t.run_due()).failed, []);
-			const { roster_entry, payslip } = yield* storedQuery(t, {
-				roster_entry: {
-					where: { payroll_run_id: { is_null: false } },
-					fields: ['id'],
-					limit: 5000
-				},
-				payslip: { fields: ['id'], limit: 100 }
+			yield* run(t, MONTH);
+			const { payslip } = yield* storedQuery(t, {
+				payslip: { fields: ['breakdown'], limit: 100 }
 			});
 			assert.equal(payslip.rows.length, PEOPLE);
-			assert.equal(roster_entry.rows.length, PEOPLE * days.length);
+			// a roster day it did not read is an absence, docked from the month
+			const breakdown = Schema.decodeUnknownSync(PayslipBreakdown);
+			for (const row of payslip.rows)
+				assert.deepEqual(
+					breakdown(row.breakdown)
+						.lines.filter((line) => ['BASIC', 'PRORATED'].includes(line.code))
+						.map((line) => [line.code, line.amount]),
+					[['BASIC', 3120]]
+				);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-04-05T02:00:00.000Z' })))
 	);
 });

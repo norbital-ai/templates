@@ -1,18 +1,19 @@
 <script lang="ts">
 	/** One member of a person's family, dated by its own birth or expected date: edited where it stands, or deleted. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Form, RecordShell, type RecordView } from '@norbital-ai/ui';
+	import {
+		create_values,
+		Form,
+		RecordShell,
+		type InsertOf,
+		type RecordView
+	} from '@norbital-ai/ui';
 	import { paidPeriods } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 	import DeleteButton from '../../../../lib/ui/person/delete_button.svelte';
 
 	let { view, ctx }: { view: RecordView<'dependant'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	const fixedEmployee = $derived(
-		record?.employee_id ??
-			(view.mode === 'create' && typeof view.values.employee_id === 'string'
-				? view.values.employee_id
-				: null)
-	);
+	const given = create_values<InsertOf<'dependant'>>();
 	const paid = paidPeriods(ctx);
 </script>
 
@@ -30,18 +31,18 @@
 	of="dependant"
 	mode={view.mode}
 	footer_actions={actions}
-	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
+	{...record === null ? { values: given } : { id: record.id }}
 >
 	<Form
 		{ctx}
 		of="dependant"
 		mode={view.mode === 'create' ? 'create' : 'update'}
-		confirm={paid.confirm(() => false, ['born_on', 'expected_on'])}
+		confirm={paid.confirm(['born_on', 'expected_on'])}
 		{...record === null
 			? {
-					values: view.mode === 'create' ? view.values : {},
+					values: given,
 					fields: [
-						...(fixedEmployee === null ? (['employee_id'] as const) : []),
+						...(given.employee_id === undefined ? (['employee_id'] as const) : []),
 						'name',
 						'relation',
 						'born_on',

@@ -43,7 +43,7 @@ export const seedOf = (code: string, zone: string): Seed => {
 const Due = Schema.Struct({
 	failed: Schema.Array(Schema.Struct({ automation: Schema.String, error: Schema.String }))
 });
-export const failures = (due: unknown) =>
+const failures = (due: unknown) =>
 	Schema.decodeUnknownSync(Due)(due).failed.map((run) => `${run.automation}: ${run.error}`);
 
 /** A rule may refuse a bare entry. What must never fail is an effect's own expression. */

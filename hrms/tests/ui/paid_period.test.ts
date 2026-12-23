@@ -11,7 +11,7 @@ it('a moved date names both paid periods once, regardless of reference shape or 
 		[before, after, before],
 		[after, before]
 	]) {
-		expect(paidCoverage(changes, [feb, jan], true, false)).toEqual({
+		expect(paidCoverage(changes, [feb, jan], true)).toEqual({
 			kind: 'paid',
 			periods: ['2029-01-01 – 2029-01-31', '2029-02-01 – 2029-02-28']
 		});
@@ -20,11 +20,10 @@ it('a moved date names both paid periods once, regardless of reference shape or 
 
 it('a partial page, a known link and an unrelated company give distinct warnings', () => {
 	const changes = [{ day: '2029-02-12', entity: 'a' }];
-	expect(paidCoverage(changes, [feb], true, false)).toEqual({ kind: 'unpaid' });
-	expect(paidCoverage(changes, [feb], false, false)).toEqual({
+	expect(paidCoverage(changes, [feb], true)).toEqual({ kind: 'unpaid' });
+	expect(paidCoverage(changes, [feb], false)).toEqual({
 		kind: 'incomplete',
 		dates: ['2029-02-12']
 	});
-	expect(paidCoverage(changes, [], true, true)).toEqual({ kind: 'linked', dates: ['2029-02-12'] });
-	expect(paidCoverage([{ day: null }], [], false, false)).toEqual({ kind: 'unpaid' });
+	expect(paidCoverage([{ day: null }], [], false)).toEqual({ kind: 'unpaid' });
 });

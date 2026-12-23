@@ -4,8 +4,15 @@
 	 */
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, Editor, FieldControl, Sheet, type Kind } from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
+	import {
+		Button,
+		Editor,
+		FieldControl,
+		Sheet,
+		use_act,
+		type Kind,
+		type Value
+	} from '@norbital-ai/ui';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import {
@@ -13,9 +20,9 @@
 		latestLeft
 	} from '../../../data/model/employee_profile/employee_balance/service/core.js';
 	import type { Json } from '../../foundation.js';
+	import { asked } from '../asked.js';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
 	import type { StintRow } from './person_read.svelte.js';
-	import { saved } from './save.js';
 	import { loansRead, outstandingOf, recoverLoans } from './stint_loans.js';
 
 	let { ctx, stint, onclose }: { ctx: PageContext; stint: StintRow; onclose: () => void } =
@@ -42,9 +49,9 @@
 	let exitGround = $state<(typeof EXIT_GROUNDS)[number] | null>(stint.exit_ground ?? null);
 	let encashLeave = $state(stint.encash_leave !== false);
 	let note = $state(stint.reason ?? '');
-	type SubmitState = { readonly _tag: 'idle' } | { readonly _tag: 'saving' };
-	let submit = $state<SubmitState>({ _tag: 'idle' });
-	const saving = $derived(submit._tag === 'saving');
+	const ending = use_act(ctx);
+	const saving = $derived(ending.pending);
+	const dayOf = (next: Value) => (next == null ? null : PlainDate.unsafe(String(next)));
 
 	const held = ctx.query({
 		employee_balance: {
@@ -77,16 +84,14 @@
 
 	function commit() {
 		const day = lastDay;
-		if (!valid || saving || day === null) return;
-		submit = { _tag: 'saving' };
-		fork(
-			saved(
-				ctx,
-				// a last day set or moved in a paid period amends it: HR is asked first, as the contract tab asks
-				paid.question(
-					[stint.effective_range.to, day].map((day) => ({ day, entity: stint.entity_id }))
-				),
-				() =>
+		if (!valid || day === null) return;
+		// a last day set or moved in a paid period amends it: HR is asked first, as the contract tab asks
+		asked(
+			paid.question(
+				[stint.effective_range.to, day].map((day) => ({ day, entity: stint.entity_id }))
+			),
+			() =>
+				ending.run(
 					Effect.gen(function* () {
 						const acts: Record<string, Json> = {
 							...recoverLoans(yield* ctx.query(loansRead(stint.id)), stint, day),
@@ -104,14 +109,29 @@
 							]
 						};
 						return yield* ctx.act(acts);
-					})
-			).pipe(
-				Effect.tap((done) => Effect.sync(() => done && onclose())),
-				Effect.ensuring(Effect.sync(() => (submit = { _tag: 'idle' })))
-			)
+					}),
+					{
+						then: (outcome) => {
+							if (outcome.kind === 'committed') onclose();
+						}
+					}
+				)
 		);
 	}
 </script>
+
+{#snippet input(
+	name: string,
+	label: string,
+	kind: Kind,
+	value: Value,
+	on_change: (next: Value) => void,
+	about: { error?: string; help?: string; wide?: boolean } = {}
+)}
+	<FieldControl id="stint-{name}" {label} {...about}>
+		<Editor {ctx} id="stint-{name}" {name} {kind} {value} disabled={saving} {on_change} />
+	</FieldControl>
+{/snippet}
 
 <Sheet
 	open
@@ -121,21 +141,14 @@
 	<Stack gap="md">
 		<p class="text-sm text-muted-foreground">{t('contract.termination_help')}</p>
 		<Grid minimum="compact">
-			<FieldControl
-				id="stint-last-day"
-				label={t('contract.last_working_day')}
-				{...lastDayInvalid ? { error: t('contract.last_day_invalid') } : {}}
-			>
-				<Editor
-					{ctx}
-					id="stint-last-day"
-					name="last_day"
-					kind={{ kind: 'date' }}
-					value={lastDay}
-					disabled={saving}
-					on_change={(next) => (lastDay = next == null ? null : PlainDate.unsafe(String(next)))}
-				/>
-			</FieldControl>
+			{@render input(
+				'last_day',
+				t('contract.last_working_day'),
+				{ kind: 'date' },
+				lastDay,
+				(next) => (lastDay = dayOf(next)),
+				lastDayInvalid ? { error: t('contract.last_day_invalid') } : {}
+			)}
 			{#if outstandingLoans.length > 0}
 				<Column span="all">
 					<Stack gap="sm">
@@ -147,59 +160,41 @@
 					</Stack>
 				</Column>
 			{/if}
-			<FieldControl id="stint-exit-ground" label={t('contract.exit_ground')}>
-				<Editor
-					{ctx}
-					id="stint-exit-ground"
-					name="exit_ground"
-					kind={EXIT_GROUND}
-					value={exitGround}
-					disabled={saving}
-					on_change={(next) =>
-						(exitGround = EXIT_GROUNDS.find((ground) => ground === next) ?? null)}
-				/>
-			</FieldControl>
-			<FieldControl
-				id="stint-encash-leave"
-				label={t('contract.encash_leave')}
-				help={encashLeave
-					? t('contract.leave_encash_preview', { days: leaveDays })
-					: t('contract.leave_not_encashed')}
-			>
-				<Editor
-					{ctx}
-					id="stint-encash-leave"
-					name="encash_leave"
-					kind={{ kind: 'bool' }}
-					value={encashLeave}
-					disabled={saving}
-					on_change={(next) => (encashLeave = next === true)}
-				/>
-			</FieldControl>
-			<FieldControl id="stint-final-pay-due" label={t('contract.final_pay_due')}>
-				<Editor
-					{ctx}
-					id="stint-final-pay-due"
-					name="final_pay_due_on"
-					kind={{ kind: 'date' }}
-					value={finalPayDueOn}
-					disabled={saving}
-					on_change={(next) =>
-						(finalPayDueOn = next == null ? null : PlainDate.unsafe(String(next)))}
-				/>
-			</FieldControl>
+			{@render input(
+				'exit_ground',
+				t('contract.exit_ground'),
+				EXIT_GROUND,
+				exitGround,
+				(next) => (exitGround = EXIT_GROUNDS.find((ground) => ground === next) ?? null)
+			)}
+			{@render input(
+				'encash_leave',
+				t('contract.encash_leave'),
+				{ kind: 'bool' },
+				encashLeave,
+				(next) => (encashLeave = next === true),
+				{
+					help: encashLeave
+						? t('contract.leave_encash_preview', { days: leaveDays })
+						: t('contract.leave_not_encashed')
+				}
+			)}
+			{@render input(
+				'final_pay_due_on',
+				t('contract.final_pay_due'),
+				{ kind: 'date' },
+				finalPayDueOn,
+				(next) => (finalPayDueOn = dayOf(next))
+			)}
 			<Column span="all">
-				<FieldControl id="stint-reason" label={t('contract.reason')} wide>
-					<Editor
-						{ctx}
-						id="stint-reason"
-						name="reason"
-						kind={{ kind: 'text' }}
-						value={note}
-						disabled={saving}
-						on_change={(next) => (note = next == null ? '' : String(next))}
-					/>
-				</FieldControl>
+				{@render input(
+					'reason',
+					t('contract.reason'),
+					{ kind: 'text' },
+					note,
+					(next) => (note = next == null ? '' : String(next)),
+					{ wide: true }
+				)}
 			</Column>
 		</Grid>
 		<Cluster gap="sm" justify="end">

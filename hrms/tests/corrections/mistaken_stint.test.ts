@@ -1,15 +1,16 @@
 // A stint that was wholly a mistake and has been paid: its terms rows are deleted. With nothing agreed it pays nothing,
-// the paid period waits to be worked out again, and the stint stays for its payslips.
+// the next run takes back what it was paid, and the stint stays for its payslips.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
+import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { TERMS, current, refusal, storedQuery, workspace } from '../kit.ts';
-import { EMPLOYMENT, amendments, pay, rosteredNeutral as rostered, run } from '../amendment_kit.ts';
+import { EMPLOYMENT, pay, rosteredNeutral as rostered, run, slip } from '../pay_kit.ts';
 
 describe('a stint keyed by mistake, already paid', () => {
-	it.live('loses its terms: the paid month waits, no later run pays it, and the stint stays', () =>
+	it.live('loses its terms: the next run takes back what it was paid, and the stint stays', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
@@ -25,20 +26,17 @@ describe('a stint keyed by mistake, already paid', () => {
 					{ target: yield* current(t, 'contract_terms', idOf('contract_terms', TERMS)) }
 				]
 			});
-			yield* t.run_due();
-			assert.deepEqual(
-				(yield* amendments(t)).map((row) => row.period),
-				['2026-01']
-			);
 			yield* run(t, '2026-02');
 			const { payslip, employment } = yield* storedQuery(t, {
 				payslip: { limit: 10 },
 				employment: { limit: 10 }
 			});
-			assert.deepEqual(
-				payslip.rows.map((row) => row.period),
-				['2026-01']
-			);
+			const paid = Number(payslip.rows.find((row) => row.period === '2026-01')?.net_pay);
+			const february = yield* slip(t, '2026-02');
+			assert.ok(paid > 0);
+			assert.equal(february.net, 0);
+			// all of it, owed on a payslip that has nothing to take it from
+			assert.equal(february.breakdown.lines.find((line) => line.code === RECOVERY)?.amount, paid);
 			assert.equal(employment.rows.length, 1);
 		}).pipe(
 			Effect.provide(

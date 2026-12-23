@@ -8,7 +8,7 @@
 
 <CatalogEntryShell
 	{ctx}
-	target={{ of: 'claim_catalog_entry', view }}
+	{view}
 	gridFields={['quantity', 'incurred_on']}
 	bodyFields={['evidence_file']}
 />

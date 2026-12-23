@@ -2,11 +2,8 @@ import type { InputFields } from '@norbital-ai/fuselage';
 
 /** One payroll row every export format consumes, already resolved from payslips and contracts. */
 export interface PayrollExportRow {
-	readonly payroll_run_id: string;
 	readonly employee_number: string;
 	readonly employee_name: string;
-	readonly entity_name: string;
-	readonly bank_name: string;
 	readonly bank_code: string;
 	readonly bank_account_number: string;
 	readonly bank_account_name: string;

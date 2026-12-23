@@ -6,10 +6,7 @@ const schema = { line: { kind: 'text' } } as const satisfies InputFields;
 const cents = (amount: number): string =>
 	String(
 		BigDecimal.scale(
-			BigDecimal.scale(
-				BigDecimal.round(BigDecimal.fromNumberUnsafe(amount), { scale: 2, mode: 'half-ceil' }),
-				2
-			),
+			BigDecimal.round(BigDecimal.fromNumberUnsafe(amount), { scale: 2, mode: 'half-ceil' }),
 			2
 		).value
 	);

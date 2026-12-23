@@ -12,7 +12,7 @@ import {
 } from '../../src/data/model/payroll_run/service/engine.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { ownLines, run } from '../amendment_kit.ts';
+import { ownLines, run } from '../pay_kit.ts';
 import {
 	ENTITY,
 	OFF,
@@ -345,10 +345,7 @@ describe('a leaver on a shift pattern', () => {
 	it.live('is paid the working days employed, not the calendar days', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-06', kind: 'ON_CYCLE' }]
-			});
+			yield* run(t, '2026-06');
 			const [slip] = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows;
 			// BASIC is the contract salary; PRORATED is what the days employed leave of it
 			assert.equal(decimalNumber(slip?.basic_earnings), SALARY);

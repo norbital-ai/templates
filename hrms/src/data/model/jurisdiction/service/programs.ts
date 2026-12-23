@@ -1,17 +1,11 @@
-import { Schema } from 'effect';
-
 /**
- * The declared boundary of a catalog row's program: the only context roots it may read, the shape of its own params and
- * the type each expression returns. A family absent here keeps the full calculation roots until it is migrated.
+ * The declared boundary of a catalog row's program: the only context roots it may read. A family absent here keeps the
+ * full calculation roots until it is migrated.
  */
-export type Program = {
-	readonly roots: readonly string[];
-	readonly outputs: Readonly<Record<string, Schema.ConstraintDecoder<unknown>>>;
-};
+type Program = { readonly roots: readonly string[] };
 
-const number = Schema.Number;
-const boolean = Schema.Boolean;
-
+/** What a period's day, hour and month are worth. */
+const RATES = ['calendar_days', 'working_days', 'month_wage', 'day_rate', 'hour_rate'];
 const PROGRAMS: Readonly<Record<string, Program>> = {
 	overtime_catalog: {
 		roots: [
@@ -21,33 +15,14 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
 			'lookup',
 			'base_pay',
 			'subtotals',
-			'calendar_days',
-			'working_days',
-			'month_wage',
-			'day_rate',
-			'hour_rate',
+			...RATES,
 			'work',
 			'run',
 			'as_of'
-		],
-		outputs: { eligibility: boolean, conversion: number }
+		]
 	},
 	allowance_catalog: {
-		roots: [
-			'work_events',
-			'subject',
-			'lookup',
-			'subtotals',
-			'calendar_days',
-			'working_days',
-			'month_wage',
-			'day_rate',
-			'hour_rate',
-			'paid_share',
-			'run',
-			'as_of'
-		],
-		outputs: { eligibility: boolean, conversion: number }
+		roots: ['work_events', 'subject', 'lookup', 'subtotals', ...RATES, 'paid_share', 'run', 'as_of']
 	},
 	statutory_contribution_catalog: {
 		roots: [
@@ -57,11 +32,7 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
 			'base_pay',
 			'subtotals',
 			'back_pay',
-			'calendar_days',
-			'working_days',
-			'month_wage',
-			'day_rate',
-			'hour_rate',
+			...RATES,
 			'balances',
 			'statutory',
 			'posted',
@@ -72,8 +43,7 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
 			'leave',
 			'run',
 			'as_of'
-		],
-		outputs: { eligibility: boolean, employee_amount: number, employer_amount: number }
+		]
 	},
 	leave_catalog: {
 		// a `paid_share` slot also reads its date as `as_of`, the `event` that opened the row and the days `used` before it
@@ -82,18 +52,13 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
 			'entry',
 			'subject',
 			'lookup',
-			'calendar_days',
-			'working_days',
-			'month_wage',
-			'day_rate',
-			'hour_rate',
+			...RATES,
 			'work',
 			'run',
 			'as_of',
 			'event',
 			'used'
-		],
-		outputs: { eligibility: boolean, paid_share: number, payout: number }
+		]
 	},
 	claim_catalog: {
 		roots: [
@@ -105,8 +70,7 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
 			'day_rate',
 			'hour_rate',
 			'run'
-		],
-		outputs: { eligibility: boolean, conversion: number }
+		]
 	},
 	adhoc_catalog: {
 		roots: [
@@ -116,20 +80,14 @@ const PROGRAMS: Readonly<Record<string, Program>> = {
 			'lookup',
 			'base_pay',
 			'subtotals',
-			'calendar_days',
-			'working_days',
-			'month_wage',
-			'day_rate',
-			'hour_rate',
+			...RATES,
 			'balances',
 			'run',
 			'as_of'
-		],
-		outputs: { eligibility: boolean, conversion: number }
+		]
 	},
 	loan_catalog: {
-		roots: ['work_events', 'entry', 'subject', 'lookup'],
-		outputs: { eligibility: boolean, conversion: number }
+		roots: ['work_events', 'entry', 'subject', 'lookup']
 	}
 };
 

@@ -101,7 +101,6 @@ export const expressed = (
 ): number | null => {
 	const days = evaluate(
 		String(lookup.entitlement),
-		'CALCULATION',
 		{
 			lookup,
 			as_of: on,

@@ -9,9 +9,9 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 1. [System Topology & Runtime Architecture](#1-system-topology--runtime-architecture)
 2. [Data Model & Ownership ER Diagram](#2-data-model--ownership-er-diagram)
 3. [Dated Resolution & Patch Fold (`dated.ts`)](#3-dated-resolution--patch-fold-datedts)
-4. [Payroll Run Admission, Batch Loading & Atomic Sealing](#4-payroll-run-admission-batch-loading--atomic-sealing)
+4. [Payroll Run: Draft, Calculation & Closing](#4-payroll-run-draft-calculation--closing)
 5. [Linear Subtotal Chain, Rate Basis & Statutory Dependency DAG](#5-linear-subtotal-chain-rate-basis--statutory-dependency-dag)
-6. [Cross-Period Amendments, Balance Unwinding & Back-Pay Loop](#6-cross-period-amendments-balance-unwinding--back-pay-loop)
+6. [Every Closed Month Again: Corrections, Standing & Back Pay](#6-every-closed-month-again-corrections-standing--back-pay)
 7. [Append-Only Ledger, Four-Part Keys & Entitlement Sync](#7-append-only-ledger-four-part-keys--entitlement-sync)
 8. [Employment Stints, Transfers, Exit Settlement & Loan Recovery](#8-employment-stints-transfers-exit-settlement--loan-recovery)
 9. [Kiosk Biometrics, Attendance Matching & Roster Validation](#9-kiosk-biometrics-attendance-matching--roster-validation)
@@ -22,14 +22,14 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **10 apps**, **33 models**, **3 custom fields**, **9 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
+The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **9 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
 |                              CLIENT SURFACES (10 FUSELAGE APPS)                              |
 +==============================================================================================+
 |  [HR Controller Group: src/app/hr_controller/]                                               |
-|   +-- dashboard   (approvals, unpaid runs, open obligations, proposed statutory findings)    |
+|   +-- dashboard   (approvals, runs to close, open obligations, proposed statutory findings)   |
 |   +-- entities    (legal entities, dated changes, pay groups, shifts, patterns, holidays)    |
 |   +-- people      (workforce 12m turnover/hire chart, employee profiles & stints)            |
 |   +-- events      (3 pages: entries [Leave/Claims/Ad hoc/Loans], cases, work_events)         |
@@ -50,19 +50,19 @@ The workspace comprises **10 apps**, **33 models**, **3 custom fields**, **9 aut
 +==============================================+===============================================+
                                                |
          ctx.query / ctx.act / ctx.run         |    Client-side ExcelJS & File Syncs
-         (named outputs: default, run,         |     - Imports: Data Request, Holidays,
-          self_service, kiosk)                 |       Roster, Leave, Claims, Ad Hoc,
+         (named outputs: default, schedule,    |     - Imports: Holidays, Roster,
+          self_service, kiosk)                 |       Leave, Claims, Ad Hoc,
                                                |       Loans, Repayments, Cases
                                                |     - Exports: Salary Listing (.xlsx),
                                                |       Overtime Report (.xlsx)
                                                v
 +==============================================================================================+
-|                      FUSELAGE HOST ENGINE & MODEL LAYER (33 MODELS)                          |
+|                      FUSELAGE HOST ENGINE & MODEL LAYER (32 MODELS)                          |
 +==============================================================================================+
 |  Access Control (11 seeded teams, 13 policies; one-step requestReview manager review)        |
 |  Model Transforms & Effects (src/data/model/**/service/)                                     |
 |   +-- Dated Fold (lib/dated.ts)          : law.ts, company.ts, person.ts                     |
-|   +-- Payroll Engine (payroll_run/svc)   : run_loader -> amended -> run_calc -> engine       |
+|   +-- Payroll Engine (payroll_run/svc)   : run_loader -> months -> run_calculation -> engine |
 |   +-- Single Ledger Writer (balance/svc) : core, entitlement, guards, postings, sync         |
 |   +-- Rules & Effects (jurisdiction/svc) : configuration, expressions, registrations         |
 |   +-- Attendance & Loans                 : attendance, time_evidence, warnings, loan_sched   |
@@ -78,7 +78,7 @@ The workspace comprises **10 apps**, **33 models**, **3 custom fields**, **9 aut
 | 3. late_notice         (batch + schedule)    |   +-------------------------------------------+
 | 4. annual_particulars  (Jan 1 09:00 by zone) |
 | 5. contract_renewal    (-60d 09:00 timers)   |   +-------------------------------------------+
-| 6. payroll_run_cleanup (deleted draft runs)  |   |   EXTERNAL SOURCES (Research Policy Only) |
+| 6. payroll_calculation (keeps drafts right)  |   |   EXTERNAL SOURCES (Research Policy Only) |
 | 7. statutory_research  (Sat 03:00 SGT + HR)  |   |   web_search + cited pages (ctx.web.read) |
 | 8. statutory_filing    (serialized max: 1)   |   |   gov/tax/social-security authorities     |
 | 9. invitation_profile  (sys_user writes)     |   +-------------------------------------------+
@@ -155,34 +155,35 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
   |  encashment, run_id*  |    | incurred_on, run_id*|   | UNIQUE (import_key),       |
   +----------+------------+    +---------------------+   | shift_def_id (restrict),   |
              | owned cascade                             | planned_ot, actual_worked, |
-             v                 +---------------------+   | findings[], consent, run*  |
+             v                 +---------------------+   | findings[], consent        |
   +-----------------------+    | adhoc_catalog_entry |   +----------------------------+
   |leave_catalog_entry_day|    | catalog_code, desc, |
   | (entry,date,part)UNIQ |    | qty, unit, run_id*  |   +----------------------------+
-  | part: AM|PM, run_id*  |    +---------------------+   |         work_event         |
+  | part: AM|PM           |    +---------------------+   |         work_event         |
   +-----------------------+                              | entity_id, optional emp_id,|
                                +---------------------+   | catalog_code, from..to     |
   +-----------------------+    |   workplace_case_   |   +----------------------------+
   |  loan_catalog_entry   |    |    catalog_entry    |
-  | quantity, recovered   |    | kind, severity,     |   [PAYROLL & DUTIES (6 models)]
+  | quantity, recovered   |    | kind, severity,     |   [PAYROLL & DUTIES (5 models)]
   | (sum), repay_period   |    | opened_on, inputs   |   +----------------------------+
-  +----------+------------+    | LOCKED when run_id! |   |        payroll_run         |
-             | cascade         +---------------------+   | run_number (seq), kind,    |
+  +----------+------------+    +---------------------+   |        payroll_run         |
+             | cascade                                   | run_number (seq), kind,    |
              v                                           | (pay_group,period) UNIQUE  |
   +-----------------------+                              | where ON_CYCLE,            |
-  | loan_catalog_entry_   |                              | state: UNPAID -> PAID(LOCK)|
-  |      repayment        |                              +--+-----------+-------------+
-  | amount, paid_on, run* |                                 | cascade   | set_null (seals*)
-  +-----------------------+                                 v           v
-                                                 +------------+  +--------------------+
-  +-----------------------------------------+    |  payslip   |  |   pay_amendment    |
-  |               obligation                |    | (run,emp,  |  | (emp,group,period) |
-  | occurrence_key UNIQUE (import_key),     |    | ent) UNIQ  |  | UNIQUE while open  |
-  | state: OPEN <-> WAIVED, OPEN -> FULFILL |    | read-only  |  | (run_id IS NULL)   |
-  +-----------------------------------------+    +------------+  +--------------------+
+  | loan_catalog_entry_   |                              | state: PREPARING <-> DRAFT |
+  |      repayment        |                              |        -> CLOSED (LOCKED)  |
+  | amount, paid_on, run* |                              +--+-------------------------+
+  +-----------------------+                                 |
+                                                            | cascade
+  +-----------------------------------------+               v
+  |               obligation                |    +----------------------------+
+  | occurrence_key UNIQUE (import_key),     |    |          payslip           |
+  | state: OPEN <-> WAIVED, OPEN -> FULFILL |    | (run, emp, ent) UNIQUE,    |
+  +-----------------------------------------+    | read-only once run CLOSED  |
+                                                 +----------------------------+
 
-  * Every `payroll_run_id` seal reference uses `on_delete: 'set_null'` so deleting an
-    UNPAID run releases every sealed entry, slot, repayment, case, roster, and amendment.
+  * `payroll_run_id` on a leave, claim, ad hoc entry or repayment shows which closed run paid it; an ad
+    hoc entry also carries the draft off-cycle run that names it. `on_delete: 'set_null'` clears it.
   * `entity_hr_controller` (entity_id, user_id UNIQUE; cascade) assigns a company to an Entity HR Controller.
   * `tax_filing` keeps each generated version of a yearly return under its `obligation`;
     `tax_certificate` is one person's statement from it (filing_id, employee_id UNIQUE).
@@ -235,107 +236,81 @@ Jurisdiction law (`jurisdiction_change`), company methods/parameters (`entity_ch
           |       (or first change if unset). Removes nullified paths from all rows.
           |
           +---> EDIT MODE B: "Changes from <date>" -> patchOf(before, after, depth)
-          |       Creates or updates the change row dated `<date>` with minimal diff.
-          |
-          +---> AMENDMENT REACH: reachOf(others, before, after, depth, pricedFilter)
-                  Computes `[min(oldDate, newDate) .. dayBefore(nextRowSettingSamePath)]`
-                  (or `null` if open-ended). Non-priced paths (references, description,
-                  name, parameter declarations, job_title, department, worksite,
-                  notice_period) produce no reach and trigger zero pay amendments.
+                  Creates or updates the change row dated `<date>` with minimal diff.
 ```
 
 **Caching inside one invocation (`law.ts`):** `lawsWith` / `lawsAt` caches fetched laws per `ctx.query` reader in a `WeakMap<Reader, Map<code, Deferred<Laws>>>`. Concurrent callers share the in-flight `Deferred`; each stretch between two change dates folds once.
 
 ---
 
-## 4. Payroll Run Admission, Batch Loading & Atomic Sealing
+## 4. Payroll Run: Draft, Calculation & Closing
 
-Creating a `payroll_run` calculates every payslip, validates every guard, seals every consumed input row at its optimistic revision, posts ledger movements, and raises any deferred amendments or leaver recovery obligations inside one atomic write.
+Creating a `payroll_run` only admits it. The `payroll_calculation` automation works it out and keeps it right while it is open. Closing calculates nothing: it checks the order and makes what HR saw real. What a run pays is in [section 6](#6-every-closed-month-again-corrections-standing--back-pay).
 
 ```text
   HR submits payroll_run.create
-  ({ entity_id, pay_group_id?, period, kind, adhoc?, claim?, amendments? })
+  ({ entity_id, pay_group_id?, period, kind, adhoc?, payslips? })
           |
           v
-  [1] INITIAL METADATA READ (1 batch query)
-      pay_group, entity, existing payroll_runs (ON_CYCLE + OFF_CYCLE), ALL pay_amendments
-      (open + closed carrier links in one query — 0 extra DB round trips),
-      existing `recovery:%` obligations, already-attached adhoc/claim ids
+  [1] ADMISSION (payroll_run/+model.ts create.transform + pay_cycle.ts)
+      * One query: pay_group, entity, on-cycle runs (`as_of: 'approved'`), named ad hoc entries;
+        then the stints of the people named
+      * pay_group: the one named, else the company's only one; `cycleOf(schedule, period)`
+      * ON_CYCLE : no later period of the group is CLOSED (`payroll_run_later_ran`); no day of
+                   salary shared with another of its cycles (`payroll_run_cycle_paid`);
+                   pay_date = payDateOf(schedule, period)
+      * OFF_CYCLE: names ad hoc entries (approved, in no run), people (`payslips`), or both; each
+                   in this group; no entry of a person who moved company that month; only
+                   `off_cycle_eligible` rows; pay_date = ctx.today
+      * A law is in force on pay_date; registered `create` rules pass
+          |
+          v  one row, state PREPARING; effect: registered effects, schedules `payroll_calculation`
+          |
+          |      +--- any write of what pay is worked out from (`on:` lists the models;
+          |      |    batch 10s): roster, leave, claim, ad hoc, loan, ledger, stint, terms,
+          |      |    parameters, dependant, profile, company, calendar, shift, law, recovery task
+          v      v    -> one pass for each open run, for the people the write can reach (`reachedBy`)
+  [2] ONE STEP (+payroll_calculation.automation.ts `step`; max 1 at a time, 3 attempts)
+      * Whom it pays: everyone the pay group's terms name or a run of it paid; off-cycle, whom HR named
+      * A page of them: `MONTHS_A_STEP = 240` person-months; the rest is the next step, `PAUSE_MS` later
+        under the pass's own key: a step under another key is a run one deeper, and runs chain eight deep
+      * loadCompanies(read, code) : every company under the law, all runs, calendars, the law
+        loadPeople(read, page, ..): one request for all the page's months: stints, terms, parameters,
+                                    dependants, roster, leave, claims, ad hoc, loans, ledger,
+                                    closed payslips, `recovery:%` tasks
+      * workOut(companies, people, run) -> payslips; compare with the stored ones (`sameSlip`)
+      * Writes only what differs, in one act with state PREPARING; the last page sets DRAFT
+      * Another run of the company closed meanwhile -> the pass starts again with everyone
+      * The closing waits for approval -> stands still, looks again in `CATCH_UP_MS` (5 min)
+      * A formula with no answer -> `stuck`: stays PREPARING, one obligation `payroll_run:<id>:<time>`
+        says why, FULFILLED by the pass that works
+          |
+          v  state DRAFT: HR looks it over, changes records, deletes it, or closes it
+          |
+  [3] CLOSING (payroll_run.update DRAFT -> CLOSED; service/closing.ts `closing`)
+      Refuses, in this order:
+        * a registered rule on the run fails (`payroll_run_validation_failed`), e.g. the deduction cap
+        * the cycle has not begun (`payroll_run_cycle_not_started`)
+        * an earlier month of the group is not closed (`payroll_run_pay_prior_first`)
+        * another run of the same people waits for approval (`payroll_run_waiting`)
+        * a run of the same people closed since, or two close at once (`payroll_run_worked_out_again`)
+        * off-cycle, someone still employed would end below zero (`payroll_run_carry_takes_back`)
+      Carries in the same write (`on_approved`: with approval, in the approving decision):
+        * ledger_entry + employee_balance: leave only (`leavePostings`, source `payroll_run:<id>`)
+        * `payroll_run_id` on the leave, claim, ad hoc and repayment rows that were due, each at the
+          revision read
+        * obligation: what a leaver still owes (`recovery:<employment>:<period>[:<run>]`, or one
+          `recovery:RUN:<run>` with `cases` for several)
           |
           v
-  [2] SCHEDULE & CHRONOLOGICAL ADMISSION GATES (pay_cycle.ts + payroll_run/+model.ts)
-      * Resolve pay_group (explicit or company's sole group)
-      * Derive cycle window via `cycleOf(schedule, period)`
-      * ON_CYCLE guards:
-          - cycleStarted(cycle, today) must hold (`cycle.from <= today`)
-          - No run (ON_CYCLE or OFF_CYCLE) of this pay_group is still `UNPAID`
-          - No later ON_CYCLE period already exists for this pay_group
-          - No salary_coverage overlap with another ON_CYCLE run of this pay_group
-          - pay_date = payDateOf(schedule, period) (business_day adjusted)
-          - attendance = attendanceOf(schedule, cycle) (cutoff-aware window)
-      * OFF_CYCLE guards:
-          - Must name EITHER `pays` (adhoc/claim) XOR `carries` (open pay_amendment) — never both
-          - Named items must be unsealed / amendments must still be open
-          - If `carries`: no run (ON_CYCLE or OFF_CYCLE) of this pay_group is still `UNPAID`
-          - Refuses carrying any `pay_amendment` with `entry.period > row.period`
-          - Batch `payroll_run.create` rejects cross-run link or employee overlap
-          - pay_date = ctx.today; attendance = cycle
-          |
-          v
-  [3] PARALLEL BATCH LOAD + REGISTERED RULES (Effect.all unbounded)
-      +----------------------------------------+   +--------------------------------------+
-      | validateRegistered('payroll_run', ...) |   | loadRun(read, run, frame, code)      |
-      +----------------------------------------+   |  1 query (named `run` output):       |
-                                                   |   - law (via lawsWith cache)         |
-                                                   |   - entity, entity_change, pay_group |
-                                                   |   - shift_def, shift_pattern, holiday|
-                                                   |   - work_event, employment (stints)  |
-                                                   |   - contract_terms, statutory_params |
-                                                   |   - dependant, profile, balance      |
-                                                   |   - roster, leave+days, claim, adhoc |
-                                                   |   - loan+repayments, open cases      |
-                                                   |  + claimsAsPosted (if capped claims) |
-                                                   +------------------+-------------------+
-                                                                      |
-                                                                      v
-  [4] CALCULATION & CROSS-PERIOD RECALCULATION (amendedRun -> calculateRun -> calculatePayroll)
-      * Prices every record as approved (`as_of: 'approved'`): one with `$approval != null` as it stood before its
-        request, unsealed; an OFF_CYCLE run refuses a named entry with `$approval != null`
-      * Refuses OFF_CYCLE if non-`off_cycle_eligible` adhoc or claim was named, if active
-        employee's carry takes back net < 0, or if employee moved company mid-period
-      * Produces: payslips[], attaches{leave,leave_day,claim,adhoc,repayment,case,roster},
-        taken[] (carried amendment ids), deferred[] (net<0 active staff), inFlight[] (periods priced on
-        a held record: their amendment row stays open), leaving[] (exits)
-          |
-          v
-  [5] PARALLEL REVISION READ + LEDGER PLAN (Effect.all unbounded)
-      +----------------------------------------+   +--------------------------------------+
-      | Read current `revision` of every row   |   | runPostings(read, made, laws)        |
-      | in attaches{} + taken[] (chunked 1000) |   | Validates every posted code against  |
-      | (concurrent edit -> conflict error)    |   | law on pay_date; builds ledger_entry |
-      +-------------------+--------------------+   | + employee_balance revision updates  |
-                          |                        +------------------+-------------------+
-                          +---------------------+---------------------+
-                                                |
-                                                v
-  [6] SINGLE ATOMIC COMMIT (`payroll_run.create` returns `{ sets, on_approved }`)
-      sets        : payroll_run (state: UNPAID) + child payslips[] + revision-linked seals
-                    (leave, leave_day, claim, adhoc, repayment, case, roster_entry, amendments)
-      on_approved : ledger_entry.create + employee_balance.update
-                    + deferred pay_amendment.create (active staff with RECOVERY_CARRIED)
-                    + obligation.create (`recovery:<employment>:<period>[:<run>]` for leavers)
-          |
-          v
-  [7] POST-COMMIT EFFECT
-      * tap('create', 'payroll_run') + tap('create', 'payslip') -> obligation.import
-      * syncLatePosted -> re-schedules `ledger` if exit cash-out/time-off touched closed window
+  [4] POST-COMMIT EFFECT
+      * applyRegisteredEffects for the run (`update`) and its payslips (`create`)
+      * syncLatePosted; `ledger` for everyone paid (service bands and anniversaries move on no event)
+      * `payroll_calculation` for every other open run that holds anyone it paid
 ```
 
-**Marking PAID & Deleting UNPAID:**
-
-- `payroll_run.update` (`state: UNPAID -> PAID`): refuses if ANY earlier-period run (`ON_CYCLE` or `OFF_CYCLE`), a same-period `ON_CYCLE` run when paying an `OFF_CYCLE` run, or a same-period earlier `run_number` of the same `pay_group` is still `UNPAID` or awaiting payment approval (`payroll_run_pay_prior_first`), locks the run permanently (`paid_run`), fires `tap('update', 'payroll_run')`, and schedules `ledger` sync for all paid employees (updating service bands/anniversaries).
-- `payroll_run.delete` (only allowed while `UNPAID`): checks no later `run_number` has a payslip for any shared employee (`payroll_run_counted_later`). On delete: cascades `payslips`, releases every `payroll_run_id` seal via `on_delete: 'set_null'` (including reopening carried `pay_amendment` rows), carries `undone('payroll_run:<id>')` inverse ledger movements, and schedules `payroll_run_cleanup` to remove orphan deferred `pay_amendment` rows and `OPEN` leaver `recovery:` obligations.
-- **Mutable seal guard (`guardSeal` in `entries.ts`):** all 9 sealable models (`adhoc_catalog_entry`, `claim_catalog_entry`, `leave_catalog_entry`, `leave_catalog_entry_day`, `loan_catalog_entry`, `loan_catalog_entry_repayment`, `roster_entry`, `workplace_case_catalog_entry`, `pay_amendment`) pass `update.transform` through a single-pass guard that admits `payroll_run_id` ONLY when linking to a brand-new uncommitted run from `payroll_run.create` (zero extra round trips on ordinary edits; 1 `limit: 1` check on seal writes).
+- **Deleting:** an open run goes with its payslips and nothing else, because it posted nothing. A `CLOSED` run is locked (`closed_run`).
+- **A person closes, only the automation calculates.** `CLOSE_A_RUN` in `grants.ts` gives HR the one move `DRAFT -> CLOSED`; no policy a person holds writes a payslip.
 
 ---
 
@@ -346,7 +321,7 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
 ```text
   INPUTS: law (folded on pay_date), employer (folded on coverage.to), employment (folded on
           stretch), balance view (ytd, statutory_contribution, month[12m], years), work days,
-          unsealed entries, optional back_pay[], optional carried{}
+          the month's entries, optional back_pay[], optional wages { own, paid{} }
           |
           v
   [A] PRE-CHAIN BASIS (computed once per person; work days also compute per-day-month rates)
@@ -362,7 +337,7 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
       * ownMonthWeight (all non-DAY_RATE bases: CALENDAR_DAYS & WORKING_DAYS):
           each unpaid leave day uses the calendar/working-day divisor of the month it
           fell in (so cross-cutoff Oct NPL priced in Nov uses Oct's divisor, not Nov's)
-      * proration_amount = min(periodBasic, unemployedDays * dayPrice(unit) + midPeriodDelta)
+      * proration_amount = min(periodBasic, unemployedDays * dayPrice(unit) + earlierTerms)
       * abs_amount       = min(periodBasic - proration_amount, sum(ABS days * perDay(nplUnitOn(date) * ownMonthWeight)))
           |
           v
@@ -380,11 +355,11 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
       |      + allowance_catalog lines targeting S (on-cycle only; reads ctx.paid_share)  |
       |      + overtime_catalog lines targeting S  (on-cycle only; grouped by day rate)   |
       |      + leave_catalog cash-out lines targeting S (encashment / exit take_back)     |
-      |      + claim_catalog lines targeting S     (on-cycle; capped quantity from ledger)|
+      |      + claim_catalog lines targeting S     (on-cycle; already cut to its limit)   |
       |      + adhoc_catalog lines targeting S     (off-cycle only if off_cycle_eligible; |
       |                                             accumulates ctx.posted.<SCHEME>.<side>|
       |                                             when lookup.accounts targets stat.)   |
-      |      + loan_catalog_entry_repayment lines  (on-cycle only; paid_on <= coverage.to)|
+      |      + loan_catalog_entry_repayment lines  (on-cycle only; paid_on in the period) |
       |    S.value = round(prev.value + computed + sum(signed EMPLOYEE lines on S))       |
       +-----------------------------------------+-----------------------------------------+
                                                 |
@@ -400,8 +375,8 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
       Example:   [EPF / CPF / SSS] ----+----> [INCOME TAX / PCB / IIT]
                  [SOCSO / EIS    ] ----+
       For each scheme in topological order:
-        * If scheme.assessed == 'PAID' and input.carried exists:
-            ctx.subtotals adds cumulative `input.carried` into each checkpoint
+        * If scheme.assessed == 'PAID', ctx.subtotals are the wages handed over in the month:
+            each checkpoint (left out when `wages.own` is false) + cumulative `wages.paid`
         * Context exposes: subtotals, back_pay, statutory (earlier schemes only), posted,
           encashment, overtime, leave, balances, work, work_events
         * Check eligibility -> evaluate `employee_amount` & `employer_amount`
@@ -410,10 +385,10 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
         * Emit EMPLOYEE line on `scheme.subtotal` + EMPLOYER line on `employer_cost_subtotal`
           |
           v
-  [E] CHECKPOINT REBUILD & FINAL GUARDS
+  [E] CHECKPOINT REBUILD
       * Re-sum every subtotal in chain order including statutory EMPLOYEE lines (nothing
         re-evaluated). Last checkpoint value = `net_pay`.
-      * If `net_pay < 0` and any `loan_catalog_entry_repayment` line is present -> REFUSE.
+      * `net_pay` may be below zero here: `withCorrections` (months.ts) stops the payslip at zero.
       * `employer_cost` = sum of signed EMPLOYER lines.
       * `time_off` = days with `time_off_hours > 0` mapped to the law's single HOUR leave row
         marked `lookup.overtime_as_time_off: true`.
@@ -424,171 +399,89 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
 - Parsed once via Acorn (ECMA 2022, cached in `parsed` Map; max 64 KiB source) with cached `BigDecimal` numeric literals and single-pass `enrichWorkDays` per-terms-reference rate caching.
 - Bounded AST interpreter: **1,000,000 step limit** (`tick()`), immutable array methods only (mutators like `push`/`sort`/`splice` rejected at parse time), prototype keys blocked, `new`/`while`/`try`/`async`/`this` disallowed.
 - Arithmetic runs on Effect `BigDecimal` (`+`, `-`, `*`, exact `/` rounded at scale 24 `half-from-zero`, comparisons via `BigDecimal.Order`), with fast-path integer/decimal handling where exact.
-- Every catalogue family declares its exact allowed `ctx.*` root list in `PROGRAMS` (`programs.ts`), verified at `jurisdiction_change` write time by `checkLaw`.
+- Every catalogue family declares its exact allowed `ctx.*` root list in `PROGRAMS` (`programs.ts`), verified at `jurisdiction_change` write time by `checkLaw`, which also refuses a formula that reads a `ctx.lookup` value nothing holds (`contextReads`).
 
 ---
 
-## 6. Cross-Period Amendments, Balance Unwinding & Back-Pay Loop
+## 6. Every Closed Month Again: Corrections, Standing & Back Pay
 
-Paid payslips are immutable forever. Every correction happens in place on the source record, which stamps an open `pay_amendment` row in the same commit. The next run recalculates affected paid periods within their tax year and carries only the line-by-line delta.
+A closed payslip never changes. Every run works out every closed month of everyone it pays again, on the records as they stand now, and pays what each should be less what was paid for it. Why this is right, and how it is attacked, is in [corrections and integrity](0007-corrections-and-integrity.md).
 
 ```text
-  PART 1: WRITE-TIME AMENDMENT CAPTURE (amendments.ts)
-  ====================================================
-  Source write on any `RUN_INPUTS[model] == 'amends'` record
-  (roster, leave, claim, adhoc, repayment, employment, contract_terms, statutory_parameters,
-   dependant, holiday, work_event, entity_change, jurisdiction_change, shift*, profile)
+  PART 1: ONE RUN, EVERY MONTH (months.ts `workOut`: pure, on rows already read)
+  =============================================================================
+  [1] monthsOf(companies, run): the months it goes through, oldest first
+      * CLOSED : every closed on-cycle run of every pay group under the law, nothing filtered out
+      * OPEN   : a cycle nobody closed yet, after the group's first closed run (or its first draft)
+                 and before this run's own month; it counts for later months and pays nothing here
+      * OWN    : this run. Off-cycle, it stands before the month it belongs to, or after every
+                 closed month once that month is closed
+      Order: pay_date / end of salary period / pay group. Law: the one in force on each pay_date
           |
           v
-  [1] Compute touched `[from .. to]` span(s) (plus `run` seal id if moving a sealed date;
-      `contract_terms` also emits `signedTouches` for prior/post `signed_on` across tax years;
-      approval-routed `leave_catalog_entry.update` and `claim_catalog_entry.update` recover
-      pre-request paid periods when `ctx.approving === true`)
-  [2] Check payslips of touched employees/entities (padded +/- 62 days + all UNPAID OFF_CYCLE):
+  [2] FOR EACH MONTH: calculateRun(recordsOf(month, who), month.run, frame) (run_calculation.ts)
+      The same function for CLOSED, OPEN and OWN. `frame.standing` is where the months before leave
+      each person:
+        accounts : totals by month and year, and leave, posted from the months just worked out
+                   (`payslipTotals`, `payslipLeave`) + ledger rows as their date is reached (`reach`:
+                   entitlements, leave taken, limits, manual rows)
+        taken    : entries an earlier month already priced
+        since    : the first attendance day; no-pay slots from it on are taken once
+      `frame.wages` for `assessed: 'PAID'` schemes: a CLOSED month is charged on what its closed
+      runs handed over (`own: false`); the own month on its own pay + the wages it carries
           |
-          +--> Any UNPAID run holding employee (`ON_CYCLE` with `touch.from <= window.to`,
-          |    exact `touch.run == run.id`, or ANY unpaid `OFF_CYCLE`, non-soft)?
-          |      YES -> REFUSE (`code: 'refused'`, "Run N holds this person and is not paid yet.")
+          v
+  [3] DIFFERENCE, per closed period of this company
+      due  : the lines of the months just worked out
+      paid : the lines of every closed payslip for that period, whichever run paid them
+      between(due, paid) by item, party and `back_pay_period` -> lines tagged `period`
+      * On-cycle, its own period is compared too: that takes off what an off-cycle run paid of it
+      * `leftToPost`: the same difference for `time_off` and `cash_out`, posted at closing
           |
-          +--> Any entry sealed by a PAID OFF_CYCLE run (non-soft)?
-          |      YES -> REFUSE (`code: 'refused'`, "Run N is a paid off-cycle run and is locked.")
-          |
-          +--> For each PAID ON_CYCLE run overlapping touched span (no existing open row):
-                 Emit `pay_amendment.create { employee_id, pay_group_id, period }`
-                 in `on_approved` (atomic with write, or with approving decision!).
-                 Hard safety cap: REACH = 10,000 person-periods per single save.
-
-  Note: `RUN_INPUTS` marks `jurisdiction` (currency/tz/tax_year_start) and `pay_group`
-        (schedule pace) as `refuses` once any PAID run exists under them.
+          v
+  [4] OWN MONTH priced last, with the carried wages -> withCorrections(slip, lines)
+      net = own net + carried lines
+      net < 0 -> line { code: 'RECOVERY_CARRIED', amount: -net, direction: 'ADD' }, net_pay = 0
+      * The line stands in `paid` from the next run on, so that run takes the rest
+      * A `recovery:` task of the payslip settles it instead, unless a later run took it back or the
+        person is paid again while the task is still open
+      Someone no pay group pays any more, whose closed months come to a difference: a payslip of the
+      corrections alone, on the next on-cycle run of the group that last paid them. Someone who left,
+      or a stint keyed by mistake, its terms deleted. An off-cycle run that names them does it sooner
 ```
 
 ```text
-  PART 2: RUN-TIME RECALCULATION & CARRY LOOP (amended.ts + history_slice.ts)
-  ===========================================================================
-  New Run (ON_CYCLE for pay_group, OR OFF_CYCLE carrying named open pay_amendments)
-          |
-          v
-  [1] COLLECT CANDIDATES (ONLY over prior ON_CYCLE runs already in state = PAID):
-      (a) Open `pay_amendment` rows for paying people
-      (b) Unsealed late claims/adhoc dated `< own.attendance.from`
-      (c) `contract_terms` signed in `(lastPayDate .. ownPayDate]` across all pay groups
-          (`priorPayDates` handles mid-year pay-group transfers)
-          with `effective_from < own.coverage.from`
-          (requires prior run `PAID` so `lastPayDate` & prior earned periods are final;
-           an `UNPAID` prior draft is mutable and never triggers back-pay carry!)
-          |
-          v
-  [2] APPLY BUDGET & BUCKET SPAN LOAD (1 batch query via `loadSpan`, 0 extra amendment queries)
-      * Derive closed carrier map `carriedByCarrier` from metadata's `known.amendments`
-      * Sort candidates oldest `earliest` first; admit whole people up to
-        `RECALCULATED_A_BATCH = 240` earlier person-periods (all batches in this run)
-      * Merge date spans into at most `MAX_BUCKETS = 12` entry buckets & balance buckets
-      * Load historical stints, entries, paid payslips (including `offCycleCarriers` even
-        when an early off-cycle `pay_date < since`), and non-payslip ledger
-          |
-          v
-  [3] TRANSITIVE EXPANSION OF AMENDED PERIODS PER PERSON (oldest first, same tax year)
-      For each amended start period P:
-        * include every paid period Q where `Q.order >= P.order && Q.year == P.year`.
-        * `expandCarried`: if any reached period Q previously carried an earlier paid
-          period C (via closed `pay_amendment.payroll_run_id == Q.id`), transitively pull
-          C (and C's same-year successors) into `planOf` / `reach2` so C ALWAYS replays
-          before carrier Q!
-        * If `conversions.back_pay` enabled and Q precedes a later-signed terms' signing
-          period S, also include S (and S's rest-of-year periods).
-          |
-          v
-  [4] RECALCULATE EACH PERIOD P (oldest first across `turns`)
-      +-----------------------------------------------------------------------------------+
-      | a) Reconstruct historical balance `accountsAt(employee, P)`:                      |
-      |      today's balance                                                              |
-      |      - reverse paid payslips (and their carried postings) with order >= P or      |
-      |        run_number > P.run_number, EXCEPT same-month standalone OFF_CYCLE          |
-      |        payouts when P is the last ON_CYCLE of its paidMonth (cap/tier)            |
-      |      - reverse non-payslip ledger rows (leave/claim/adhoc) with effective_on > P  |
-      |      + apply carried postings already computed by THIS run for periods < P        |
-      | b) `sliceOf(span, law(P.payDate), P)` unseals entries belonging to P:             |
-      |      * Drops any leave slot already in `claimedLeaveDays` (via `leftOut`)         |
-      |      * Takes post-cutoff unpaid leave of P's month, keyed late or not: a no-pay   |
-      |        day counts in the month it was taken                                      |
-      |      * Keeps deferred prior-month slots sealed by P (`payroll_run_id == P.id &&   |
-      |        incurred_on < P.from`) so May replays never drop deferred Mar slots        |
-      | c) If `back_pay` enabled: `backPay(P)` computes `earnedOn(earlier, P.payDate)`    |
-      |    minus `earnedOn(earlier, prevPayDate)` -> `BackPayLine[]` (`back_pay_period`), |
-      |    tracking `earnedClaimedByAsOf` across earlier turns so back-pay never double-  |
-      |    prices leave slots owned by an earlier carried turn                            |
-      | d) Run `calculateRun(slice, P.run)` -> `due` breakdown & postings; every slot in  |
-      |    `result.pricedLeaveDays` is added to `claimedLeaveDays` & `leftOut` so no      |
-      |    later turn or current run can ever price the same leave slot twice; post-exit  |
-      |    days beyond `lastDay` are excluded by `coverageEnd` on leavers                 |
-      | e) Diff `due` minus `paid` (original payslip + prior runs' carried deltas for P): |
-      |      * remainderLines(due, paid, P.period) -> tagged with `period: P.period`      |
-      |      * postingsBetween(duePostings, paidPostings) -> `carried[]` records          |
-      |      * Statutory `assessed == 'EARNED'` (default): carry statutory line & posting |
-      |      * Statutory `assessed == 'PAID'` (e.g. MY SOCSO/EIS/SKBBK):                  |
-      |          drop statutory diff for P; accumulate carried pay delta into             |
-      |          `carriedPay[employee][subtotal]` so THIS run taxes/contributes it!       |
-      +-----------------------------------------------------------------------------------+
-          |
-          v
-  [5] CALCULATE CURRENT RUN ON UPDATED BALANCE + `carriedPay` + CURRENT `backPay`
-          |
-          v
-  [6] MERGE CARRIED LINES & APPLY NET-ZERO FLOOR (`RECOVERY_CARRIED`)
-      net = current.net_pay + sum(carried ADD) - sum(carried DEDUCT)
-      If net < 0:
-        * Append line: { code: 'RECOVERY_CARRIED', amount: -net, direction: 'ADD' }
-        * Clamp payslip `net_pay = 0`
-        * Active employee  -> emit new `pay_amendment` for THIS run's period (next run recovers)
-        * Exiting employee -> emit `obligation` (`recovery:<employment>:<period>[:<run>]`);
-                              once HR marks that obligation FULFILLED, `settled` suppresses
-                              re-taking `RECOVERY_CARRIED` on any future recalculation.
+  PART 2: BACK PAY OF LATER-SIGNED TERMS (months.ts `backPay`; law with `conversions.back_pay`)
+  ============================================================================================
+  In a month M, for a person with a terms row signed after the last month's pay_date and by M's:
+    for each earlier month E the row reaches:
+      earnedOn(E, terms signed by M's pay_date) - earnedOn(E, terms signed by the last pay_date)
+      -> BackPayLine[] tagged `back_pay_period: E`, handed to M's calculatePayroll
+  M may be closed: its back pay is worked out again like everything else in it.
 ```
 
 ```text
-  PART 3: ZERO-FLAG POST-CUTOFF UNPAID LEAVE & TRANSITIVE CARRIER REPLAY
-  ======================================================================
+  PART 3: NO-PAY LEAVE PAST THE ATTENDANCE CUTOFF (run_calculation.ts `slotsDue`)
+  ===============================================================================
   Schedule: overlapping mid-month cutoff (from <= lastAttended < to; e.g. cutoff day 21)
-  (Pure-arrears schedules where lastAttended < from skip post-cutoff pull unless full-unpaid)
+  (Pure-arrears schedules where lastAttended < from keep it in its own cycle unless wholly unpaid)
 
     Mar attendance       Apr attendance       Apr tail        May attendance       May tail
   |--21 Feb..20 Mar--|--21 Mar..20 Apr--|--21..30 Apr--|--21 Apr..20 May--|--21..31 May--|
                      |<======= Apr salary 1..30 =======>|<====== May salary 1..31 =======>|
 
-  CASE A: PRE-APPROVED POST-CUTOFF NPL (21..30 Apr approved before Apr runs)
-    Apr fresh run : slotsDue pulls 21..30 Apr (capped at leaver lastDay) -> seals to Apr
-    May fresh run : sees 21..30 Apr already sealed -> SKIPS (0 double-deduction)
-    Later early return (delete 28..30 Apr):
-      amends Apr -> Apr replay keeps the remaining 21..27 Apr -> May refunds 28..30
-
-  CASE B: LATE POST-CUTOFF NPL (22..25 Apr keyed AFTER Apr PAID)
-    The write     : amends Apr -> a no-pay day counts in the month it was taken
-    May fresh run : Apr replays first & claims 22..25 Apr -> May carries them ONCE as Apr's (NPL,
-                    CPF/EPF, SDL), seals them to May, and prices none of them in its own pay
-    Later Apr or May edit: Apr still replays first (`expandCarried`) -> 22..25 Apr stays Apr's
-
-  CASE C: FULL-MONTH COMPLETION + CARRIER-RUN REPLAY (1..21 Apr + post-PAID 22..30 Apr)
-    1. Apr pays partial (1..21 Apr deducted; 22..30 Apr not yet entered).
-    2. After Apr PAID: 22..30 Apr approved -> amends Apr -> Apr is now 100% unpaid!
-    3. May runs (carrier of Apr):
-         - Apr replays -> fullUnpaid absorbs 100% of Apr basic & claims 22..30 Apr
-         - Apr defers prior-window 23..31 Mar unpaid leave to May (if any)
-         - May seals 22..30 Apr & 23..31 Mar under payroll_run_id = May (shared seal)
-    4. Later edit touches ONLY May (e.g. May bonus / raise / claim):
-         WITHOUT transitive replay: May would see 22..30 Apr with its own seal and deduct TWICE!
-         WITH transitive replay (`expandCarried` + `claimedLeaveDays` + `incurred_on < from`):
-           expandCarried(May) --> pulls Apr into turns BEFORE May
-           Turn 1 (Apr)       --> replays Apr (0 diff), adds 22..30 Apr to claimedLeaveDays
-           Turn 2 (May)       --> leftOut drops claimed 22..30 Apr (0 double-deduction!)
-                                  keeps deferred 23..31 Mar (sealed by May && incurred_on < May.from)
-           Result             --> exact line-by-line delta for the May edit only!
+  * April prices its no-pay slots up to 30 Apr (a leaver's: up to the last day) and puts them in
+    `taken`; May, worked out after it, leaves them out
+  * Keyed after April is closed: April comes out lower, so May carries the difference tagged April
+  * 1..30 Apr wholly unpaid: April takes its whole basic, and leaves unpaid slots before 1 Apr to the
+    next month with pay, which finds them open (`since`)
 ```
 
 ---
 
 ## 7. Append-Only Ledger, Four-Part Keys & Entitlement Sync
 
-`src/data/model/employee_profile/employee_balance/service/` is the sole writer of `ledger_entry` and `employee_balance`. Every balance key is a 4-tuple `<account>/<code>/<period>/<measure>`, every ledger `amount >= 0`, and remaining entitlement is always derived (`entitled + carried + limit - used`) — never stored.
+`src/data/model/employee_profile/employee_balance/service/` is the sole writer of `ledger_entry` and `employee_balance`. Every balance key is a 4-tuple `<account>/<code>/<period>/<measure>`, every ledger `amount >= 0`, and remaining entitlement is always derived (`entitled + carried + limit - used`) — never stored. Pay and contributions are not in it: a run works out earlier months itself (section 6).
 
 ```text
                        THREE WAYS INTO THE LEDGER (Single Service)
@@ -600,16 +493,15 @@ Paid payslips are immutable forever. Every correction happens in place on the so
         (0.5 DAY or dayHours/2 HOUR)       answer would differ           (entitled, 0.5 DAY
       * claim_catalog_entry              * Triggered by stint/terms/     or HOUR) or claim
         -> claim/<code>/<P>/used           params/dependant/profile/     (limit, MONEY)
-        (capped at claimLeft)              work_event/law/entity_chg/  * Period & source
-      * adhoc_catalog_entry                run PAID/late closed-win      `manual:<id>` derived
+        (the whole amount claimed)         work_event/law/entity_chg/  * Period & source
+      * adhoc_catalog_entry                run CLOSED/late closed-win    `manual:<id>` derived
         -> lookup.accounts[]             * Batches: SYNC_BATCH=40        by transform; balance
-      * payroll_run (payslips)             settle() chunks of 50         updates in same write
-        -> pay/<subt>/<Y|M>/total        * Posts leave/*/entitled,     * Immutable; fix via
-        -> statutory/<c.p>/<Y|M>/paid      leave/*/carried,              opposite row
-        -> leave/<code>/<P>/entitled       claim/*/limit               * Sync NEVER overwrites
-           (time_off hours)              * Runs `retire()` on full       manual rows
-        -> leave/<code>/<P>/used           workspace pass
-           (exit cash_out)
+      * payroll_run, as it closes          settle() chunks of 50         updates in same write
+        -> leave/<code>/<P>/entitled     * Posts leave/*/entitled,     * Immutable; fix via
+           (time_off hours)                leave/*/carried,              opposite row
+        -> leave/<code>/<P>/used           claim/*/limit               * Sync NEVER overwrites
+           (exit cash_out)               * Runs `retire()` on full       manual rows
+                                           workspace pass
                      \                          |                          /
                       v                         v                         v
   +-------------------------------------------------------------------------------------+
@@ -626,8 +518,8 @@ Paid payslips are immutable forever. Every correction happens in place on the so
   |  FOUR-PART KEY STRUCTURE & WINDOW TYPES                                             |
   |   <account> / <code> / <scope>.<letter>.<YYYY-MM-DD> / <measure>                    |
   |                                                                                     |
-  |   scope  : <JURISDICTION> (or <JURISDICTION>.<entity_id> for pay/statutory when     |
-  |            `ledger.ytd_scope == 'EMPLOYER'`, e.g. CN)                               |
+  |   scope  : <JURISDICTION> (or <JURISDICTION>.<entity_id> for an ad hoc row's        |
+  |            accounts when `ledger.ytd_scope == 'EMPLOYER'`, e.g. CN)                 |
   |   letter : Y = Year (tax/calendar/fiscal) | M = Month | S = Service year (+offset)  |
   |            B = Rolling block (N months)   | E = Event (CHILD_BIRTH / stint.events)  |
   |            L = Lifetime                                                             |
@@ -639,7 +531,7 @@ Paid payslips are immutable forever. Every correction happens in place on the so
 **Closing-Window Settlement & Retention (`posting_plans.ts` + `entitlement_sync.ts`):**
 
 - When a new window opens (`!opened(current)`) and the prior window `last` was opened, sync settles `last` **once** under the law and employment terms in force on `last`'s closing day (`closing` rule), then computes carry-over into the new window (`carriedOf`: `per_months` carries full remainder; `carry.statutory_grant_carries` carries statutory grant in full plus company excess capped by `annual_leave_carry_limit_days`; standard `carry` caps at `min(left, granted, max_days, contract_cap)`).
-- Backdated leave/manual/run postings into a window starting `>= 1 year` ago trigger `syncLate` / `syncLatePosted` to re-run `ledger` for that person so carry-over stays accurate.
+- Backdated leave, manual and closing postings into a window starting `>= 1 year` ago trigger `syncLate` / `syncLatePosted` to re-run `ledger` for that person so carry-over stays accurate.
 - Whole-workspace `ledger` runs call `retire()`: removes month keys older than 12+1 months and `Y`/`S` keys older than `YEARS_HELD = 3` years from `employee_balance` via dated balancing ledger entries (preserving `E`, `L`, `B` windows and keeping every `ledger_entry` forever), then arms one keyed `ctx.schedule` (or `ctx.unschedule` when idle) at the first day any person's answer would differ (a window turning, a band or qualifying month reached, a row's own rule, a known dated change, an event's leave lapsing), found by asking each day ahead up to 367 days. How and when each figure is worked out: [0014](0014-leave-entitlements.md).
 - If `ledger` exhausts 8 retries (or hits a non-retryable refusal), `raiseFailure` opens an `obligation` (`ledger-failure:<today>:entitlement sync`) so failures never go silent.
 
@@ -673,19 +565,18 @@ An `employment` is one continuous stint of one person with one legal entity (`no
           +--> [A] TRANSFORM:
           |        * Moving first day carries first-day `contract_terms` & `statutory_params`
           |        * Checks `assertFactsHold` (no taken event-leave orphaned)
-          |        * Emits `pay_amendment` rows for all reached paid periods
           |
           +--> [B] EFFECT (`raiseExits` + `reconcile`):
           |        1. Diff exits before vs after across all stints of person
-          |        2. If exit created/moved/cancelled: fire `tap('exit', 'employment')`
-          |           with stint folded on its last day -> creates exit `obligation` tasks
+          |        2. If exit created/moved/cancelled: `applyRegisteredEffects(ctx, 'exit',
+          |           'employment', ...)` with stint folded on its last day -> creates exit `obligation` tasks
           |        3. `reconcile(ctx, people)` keeps non-pay exit state in sync:
           |           * Exit duties (`:exit:` or `exit:`):
           |               OPEN & no longer matching current exit date -> WAIVED (auto reason)
           |               WAIVED (auto reason) & exit stands again    -> REOPENED (OPEN)
           |               (HR-waived duties with custom reason are never touched)
-          |           * Cancelled exit with unsealed `Final settlement` loan repayment:
-          |               deletes unsealed final settlement -> rebuilds monthly schedule
+          |           * Cancelled exit with a `Final settlement` repayment no closed run took:
+          |               deletes it -> rebuilds the monthly schedule
           |
           +--> [C] FINAL ON-CYCLE PAYSLIP LEAVE SETTLEMENT (run_calculation.ts):
                    On the on-cycle run where `exit == true` and `lastDay in salary_coverage`:
@@ -695,20 +586,20 @@ An `employment` is one continuous stint of one person with one legal entity (`no
                          emit synthetic encashment line (`payout`) + `cash_out` (+days -> 0)
                      * days < 0 (over-taken beyond earned):
                          ALWAYS recover (`take_back: true` at `payout`) + `cash_out` (-days)
-                     * Editing `encash_leave`, moving last day, or cancelling exit amends that
-                       period -> next on-cycle or off-cycle carry run settles the difference!
+                     * The days move as the run closes. `encash_leave` edited, the last day moved or
+                       the exit cancelled after that: the next run carries the difference
 ```
 
 **Loan Schedule State Machine & Transfer/Exit Disposition (`loan_schedule.ts`):**
 
 ```text
-  NO_TERMS --(principal>0 & valid period)--> READY --(generate)--> GENERATED --(seal)--> SEALED
-  * `buildLoanSchedule`: sealed repayments stay immutable; remaining principal splits evenly
-    across unpaid months (floor to cents; extra cents allocated 1 each to the final months; a month
+  NO_TERMS --(principal>0 & valid period)--> READY --(generate)--> GENERATED --(closed run takes one)--> SEALED
+  * `buildLoanSchedule`: instalments a closed run took stay; the remaining principal splits evenly
+    across the other months (floor to cents; extra cents allocated 1 each to the final months; a month
     no cent reaches takes no instalment).
   * Transfer (`loanDisposition`):
       same jurisdiction -> CARRY | cross-jurisdiction & target has catalog code -> TRANSFER
-      (relocates unsealed repayments in same write) | otherwise -> SETTLE on final pay.
+      (relocates open repayments in same write) | otherwise -> SETTLE on final pay.
   * Exit (`recoverLoans`): each loan's whole balance is one `Final settlement` on the last day,
       in place of its open instalments. What final pay cannot cover is `RECOVERY_CARRIED` on the
       last payslip and one `recovery:<employment>:<period>` task for HR to recover outside payroll.
@@ -727,7 +618,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   [@vladmandic/human (WebGL -> WASM fallback; CDN @3.3.6)]
   blazeface (min 80px) + 468-pt facemesh -> 5-point aligned 112x112 crop
           |
-          +--> One face passing the quality gates? (else a hint: move_closer / no_face / ...)
+          +--> One face passing the quality gates? (else a hint: no_face / too_far / ...)
           v
   [MiniFASNet Anti-Spoof (onnxruntime-web WASM; jsDelivr at a pinned commit)]
   Dual edge-shifted BGR crops (scales 2.7x and 4.0x, 80x80 float32) -> real-class probability
@@ -772,9 +663,9 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 ```
 
 ```text
-  PART 2: PAYROLL ATTENDANCE MATCHING & ROSTER WARNINGS (attendance.ts `buildWorkDays`)
-  =========================================================================================
-  Shared `buildWorkDays()` (used by both `run_calculation.ts` and `overtime_report_download.ts`):
+  PART 2: PAYROLL ATTENDANCE MATCHING & ROSTER WARNINGS (attendance.ts `attended`)
+  ====================================================================================
+  Shared `attended()` (used by both `run_calculation.ts` and `overtime_report_download.ts`):
   For each roster day in attendance window (and up to leaver's last day):
     plan    = scheduled(row, zone, shift)  -> shift spans minus unpaid breaks (or untimed hours)
     clock   = closedSpans(actual_worked_intervals)
@@ -788,7 +679,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
     undertime_minutes   = max(0, expectedMinutes - overlap(clock, expected))  (net of AM/PM leave)
 
     ABSENCE RULE (Section 0):
-      1. Rostered WORK day with `clock.length == 0`, no holiday, no unsealed leave -> ABS
+      1. Rostered WORK day with `clock.length == 0`, no holiday, no leave -> ABS
       2. If employee has ANY roster row in the cycle (declaring roster as source of truth), any
          planned work day omitted from the roster (no holiday, no leave) -> synthetic ABS day.
          (Staff with no roster rows in the cycle keep their shift pattern / ordinary-week plan.)
@@ -820,10 +711,10 @@ An `employment` is one continuous stint of one person with one legal entity (`no
           |      4. Evaluates `condition` -> `validate` in `order` sequence.
           |      5. Owner directive (2026-11-15): failing rules log warning (and attach to
           |         `roster_entry.findings`) without blocking the write, except a run being
-          |         marked paid, which a failing rule refuses (owner, 2026-12-08).
+          |         closed, which a failing rule refuses (owner, 2026-12-08).
           |
           +--> [AFTER COMMIT: applyRegisteredEffects]
-                 * Direct writers with law access call `tap(ctx, verb, model, changes)`.
+                 * A model's effect calls `applyRegisteredEffects(ctx, verb, model, changes)`.
                  * Employee/invitation writes (`leave_catalog_entry`, `claim_catalog_entry`,
                    `employee_profile`) trigger `registered_effects` (`payroll_execution`),
                    skipping entries still holding `$approval != null`.
@@ -896,7 +787,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
         5. At least one drafted `jurisdiction_change` links to this finding
         6. `lawWrite()` passes full `checkLaw()` at change date & every later change date
       On commit: sets `verified_on` & `verified_by`, activates all linked `jurisdiction_change`
-      patches, emits `pay_amendment` rows for reached paid periods, and schedules `ledger` sync!
+      patches, starts `payroll_calculation` for the open runs, and schedules `ledger` sync!
 ```
 
 ---
@@ -907,15 +798,17 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 
 ```text
   payroll_run.state:                    obligation.state:
-  +--------+   mark paid   +------+     +------+  fulfill  +-----------+
-  | UNPAID | ------------> | PAID |     | OPEN | --------> | FULFILLED | [LOCKED]
-  +--------+               +------+     +--+---+           +-----------+
-   (deletable               [LOCKED]       |  ^
-    if not counted                         |  | reopen
-    by later run)                          v  |
-                                        +------+
-                                        |WAIVED| [LOCKED except waiver_reason, state]
-                                        +------+
+  +-----------+  worked out  +-------+  +------+  fulfill  +-----------+
+  | PREPARING | -----------> | DRAFT |  | OPEN | --------> | FULFILLED | [LOCKED]
+  |           | <----------- |       |  +--+---+           +-----------+
+  +-----------+  a change    +---+---+     |  ^
+   (deletable in either state)   |         |  | reopen
+                           close |         v  |
+                                 v      +------+
+                            +--------+  |WAIVED| [LOCKED except waiver_reason, state]
+                            | CLOSED |  +------+
+                            +--------+
+                             [LOCKED]
 
   statutory_finding.status:             statutory_source.status:
   +----------+  confirm   +-----------+ +----------+  activate   +--------+
@@ -929,9 +822,8 @@ An `employment` is one continuous stint of one person with one legal entity (`no
               +----------+                           +---------+ [LOCKED except status, notes]
   (CONFIRMED: locked except status, notes)           (AGENT origin: human member activates)
 
-  workplace_case_catalog_entry:         employee_profile.face_enrollment_status:
-  Locked once `payroll_run_id != null`  NONE -> PENDING (self) -> APPROVED <-> SUSPENDED
-                                        NONE -> APPROVED (HR)       ; PENDING -> NONE (reject)
+  employee_profile.face_enrollment_status:
+  NONE -> PENDING (self) -> APPROVED <-> SUSPENDED ; NONE -> APPROVED (HR) ; PENDING -> NONE (reject)
 ```
 
 ### Manager Review Approval Flow (`requestReview` in `grants.ts`)
@@ -943,11 +835,11 @@ An `employment` is one continuous stint of one person with one legal entity (`no
           v  Policy verdict verifies the stint is the requester's own -> `requestReview(ctx, ...)`
   +-------------------------------------------------------------------------------------+
   |  PROVISIONAL HOLD (`$approval != null`):                                            |
-  |   * Ledger NOT posted yet; pay_amendment NOT written yet; effects NOT fired yet     |
+  |   * Ledger NOT posted yet; effects NOT fired yet                                    |
   |   * Pending leave days still count in `leaveShort()` balance guard to block double- |
   |     booking; a payroll_run covering the entry prices it as it stood before          |
-  |   * Past PAID-period leave edits remain allowed: on approval they amend the closed  |
-  |     period and carry the delta onto the next run                                    |
+  |   * Leave of a closed month may be edited too: once approved, the next run carries  |
+  |     the difference                                                                  |
   +-----------------------------------------+-------------------------------------------+
                                             |
            +--------------------------------+--------------------------------+
@@ -967,13 +859,15 @@ An `employment` is one continuous stint of one person with one legal entity (`no
                             v                                                |
   [FINAL APPROVING DECISION -- SINGLE ATOMIC WRITE] <-------------------------+
    * Commits entry (`$approval` cleared)
-   * Executes `on_approved`: posts `ledger_entry` + `employee_balance` + `pay_amendment`
+   * Executes `on_approved`: posts `ledger_entry` + `employee_balance`
      (if ledger cannot move, approval fails!)
    * Fires `registered_effects` automation (`payroll_execution`) to raise law obligations
      (e.g. SG `SHARED_PARENTAL_LEAVE_EXHAUSTED` MSF ProFamily filing once balance hits 0)
 
   Note: HR-keyed leave/claims bypass approval and post immediately in their own write.
         Reject restores checkpoint; requester alone may withdraw.
+        An HR controller's closing of a run is held the same way for the `hr_manager` teams
+        (`payrollPaymentReview`); an HR manager closes directly.
 ```
 
 ### Who holds what
@@ -987,21 +881,22 @@ The seeded teams, their policies and apps are in [the architecture](0001-hrms-ca
 ```text
   CLIENT-SIDE EXCELJS EXPORTS (src/data/model/payroll_run/service/exports/)
   -------------------------------------------------------------------------
-  * Shared `xlsx_sheet.ts`: cursor pagination (`collectPages`), tab naming, header/totals
-    styling, and browser `.xlsx` download (`downloadWorkbook`, also used by `roster_import.ts`).
+  * Shared `xlsx_sheet.ts`: tab naming, header/totals styling, and browser `.xlsx` download
+    (`downloadWorkbook`, also used by `roster_import.ts`). Rows come page by page through
+    `everyRow` (`src/lib/reads.ts`).
   * Salary Listing (`salary_listing_export.ts` + `salary_listing_download.ts`): reads saved
     payslips only (NEVER recalculates). 1 sheet per selected run (ordered along subtotal chain,
     signed corrections merged into each catalogue column, employee vs employer separated, saved
     Gross / Tax Withheld / Net / Cost to Company totals) + `Line details` sheet preserving each
     line's own period/back_pay_period.
   * Overtime Report (`overtime_report_export.ts` + `overtime_report_download.ts`): shares
-    `buildWorkDays()` (`attendance.ts`) and `enrichWorkDays()` (`engine.ts`) with payroll,
+    `attended()` (`attendance.ts`) and `enrichWorkDays()` (`engine.ts`) with payroll,
     evaluating `overtime_catalog` expressions over an attendance cutoff window -> summary per
     period/pay group + `Daily details` sheet (including `time_off_hours` banked).
-  * Both run from the Payroll runs table (the selected runs) and from an open run's payslips.
+  * Both run from the Payroll runs table (the selected runs) and from one run's own payslips.
 
-  SERVER FILE SYNCS (src/data/model/payroll_run/)
-  -----------------------------------------------
+  SERVER FILE SYNCS (src/data/model/payroll_run/; a CLOSED run only: `exportRows` refuses a draft)
+  ------------------------------------------------------------------------------------------------
   * `+ocbc_fast.sync.ts`  -> Fixed-width `.txt`:
       D | bank_code(8) | acct(20) | cents(15) | name(40) | emp#(20) | ccy(3)
   * `+metro_bank.sync.ts` -> Fixed-width `.txt`:
@@ -1009,9 +904,6 @@ The seeded teams, their policies and apps are in [the architecture](0001-hrms-ca
 
   CLIENT-SIDE WORKBOOK IMPORTS (shared steps: src/lib/ui/workbook/)
   ------------------------------------------------------------------
-  * Data Request (`src/lib/ui/workbook/data_request_import.ts`):
-      Entities -> Pay Groups -> Entity Changes -> Profiles -> Stints / Terms / Params
-      (one atomic act map in dependency order; a re-upload skips rows already committed).
   * Holidays (`src/data/model/entity/service/holiday_workbook.ts`):
       Multi-entity sheets; skips held dates; lands unpublished.
   * Roster (`src/app/work/roster_import.ts`) & Entries

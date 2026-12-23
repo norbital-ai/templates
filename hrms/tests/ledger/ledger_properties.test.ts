@@ -1,7 +1,6 @@
 // The ledger's pure core, for any history: a source posts the difference from what it has posted, so a sync started
 // again finds nothing to write; no ledger row is negative; and a balance is the fold of its ledger rows, whatever their
-// order. The breadth of what the every-day walks and the random sequences (`every_day_kit.ts`, `integrity_random.test.ts`)
-// check through the engine on a few seeds.
+// order. The breadth of what the every-day walks (`every_day_kit.ts`) check through the engine on a few seeds.
 // A failure prints its shrunk input and a replay token: `{ arbitrary: { replay } }` reruns that case alone.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';

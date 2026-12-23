@@ -116,7 +116,7 @@ describe('the subtotal chain', () => {
 		});
 	});
 
-	it('pays only an unsealed encashment, at the subtotal its row names', () => {
+	it('pays an encashment at the subtotal its row names', () => {
 		const base = input();
 		const value: PayrollInput = {
 			...base,
@@ -138,16 +138,6 @@ describe('the subtotal chain', () => {
 						id: 'encash-entry',
 						catalog_code: 'ANNUAL_LEAVE',
 						encashment: true,
-						days: Array.from({ length: 24 }, (_, index) => ({
-							date: '2026-03-09',
-							part: index % 2 === 0 ? 'AM' : 'PM'
-						}))
-					},
-					{
-						id: 'posted-entry',
-						catalog_code: 'ANNUAL_LEAVE',
-						encashment: true,
-						payroll_run_id: 'run-earlier',
 						days: Array.from({ length: 24 }, (_, index) => ({
 							date: '2026-03-09',
 							part: index % 2 === 0 ? 'AM' : 'PM'
@@ -483,12 +473,9 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 
 	it('accepts a subtotal the law declares and refuses an unknown one', () => {
 		const source = 'return ctx.subtotals.GROSS;';
-		checkExpression(source, 'CALCULATION');
-		checkExpression(source, 'CALCULATION', new Set(['GROSS']));
-		assert.throws(
-			() => checkExpression(source, 'CALCULATION', new Set(['NET'])),
-			/unknown subtotal/
-		);
+		checkExpression(source);
+		checkExpression(source, new Set(['GROSS']));
+		assert.throws(() => checkExpression(source, new Set(['NET'])), /unknown subtotal/);
 	});
 
 	it('deducts a loan instalment only in the run that covers its date', () => {

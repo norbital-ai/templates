@@ -4,7 +4,7 @@ import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { idOf } from '../../src/lib/reads.ts';
-import { pay } from '../amendment_kit.ts';
+import { pay } from '../pay_kit.ts';
 import {
 	lawWith,
 	pack,
@@ -27,7 +27,7 @@ const duty = (form: string, due: string) => ({
 	lookup: { form },
 	reads: {},
 	condition:
-		"return ctx.entry.state === 'PAID' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
+		"return ctx.entry.state === 'CLOSED' && ctx.entry.salary_coverage.to.endsWith('-12-31');",
 	effects:
 		"return [{entity_id:ctx.entry.entity_id,title:ctx.lookup.form,due_on:'" +
 		due +

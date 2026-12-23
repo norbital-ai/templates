@@ -1,20 +1,11 @@
-import { PlainDate, type CarriedWrites, type Id } from '@norbital-ai/fuselage';
-import { Effect, Option, Schema } from 'effect';
-import { amendmentsOf } from '../../payroll_run/service/amendments.js';
-import { reachOf, type Change } from '../../../../lib/dated.js';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
+import { Effect, Option } from 'effect';
+import type { Change } from '../../../../lib/dated.js';
+import { settingsConstants } from '../../../../lib/contracts.js';
 import { decodeDeductionCap } from '../../../../lib/deduction_cap.js';
-import {
-	LAW_DEPTH,
-	LAW_ROWS,
-	changeOf,
-	lawRead,
-	lawsOf,
-	standing,
-	type Law,
-	type LawFamily
-} from './law.js';
+import { LAW_ROWS, changeOf, lawRead, lawsOf, standing, type Law, type LawFamily } from './law.js';
 import { paidShareOf, statutoryOrder, subtotalChain } from '../../payroll_run/service/engine.js';
-import { checkExpression } from './expressions.js';
+import { checkExpression, contextReads } from './expressions.js';
 import {
 	getErrorMessage,
 	isDynObject,
@@ -23,9 +14,9 @@ import {
 	stableJson,
 	type JsonObject
 } from '../../../../lib/foundation.js';
-import { paramsFor } from './params/index.js';
 import { programOf } from './programs.js';
 import { type Reader, idsOf, queryRows } from '../../../../lib/reads.js';
+import { pathValue } from './registration_context.js';
 import { unreadable } from './rule_reads.js';
 
 /** A conversion arm is a union in use: only FIXED owns its divisor; no other arm may carry it. */
@@ -64,32 +55,58 @@ const ON_CHAIN: readonly LawFamily[] = [
 	'loan_catalog'
 ];
 
+/** The fields of a row that hold an expression. */
+const FORMULAS = [
+	'calculation',
+	'eligibility',
+	'conversion',
+	'paid_share',
+	'payout',
+	'employee_amount',
+	'employer_amount',
+	'condition',
+	'validate',
+	'effects'
+] as const;
+
+/**
+ * Every value a row's formulas read of `ctx.lookup` is there: on the row's own `lookup`, or in the law's shared one. A
+ * leave row's `entitlement` reads its own alone. A value read with `get`, or tested for absence, may be missing; a run
+ * itself takes an absent value only through `get`.
+ */
+const checkReads = (family: LawFamily, row: JsonObject, shared: JsonObject): void => {
+	const own = isJsonObject(row.lookup) ? row.lookup : {};
+	const lookup = { ...shared, ...own };
+	for (const [field, source, held] of [
+		...FORMULAS.map((name) => [name, row[name], { lookup }] as const),
+		['lookup.entitlement', own.entitlement, { lookup: own }] as const
+	]) {
+		if (typeof source !== 'string') continue;
+		try {
+			for (const [path, required] of contextReads(source)) {
+				const end = path.lastIndexOf('.');
+				const owner = pathValue(held, path.slice(0, end));
+				if (required && isJsonObject(owner) && !Object.hasOwn(owner, path.slice(end + 1)))
+					throw new Refusal({ message: `reads ctx.${path}, which is missing.` });
+			}
+		} catch (error) {
+			throw new Refusal({
+				message: `${family}: ${String(row.code)}.${field}: ${getErrorMessage(error)}`
+			});
+		}
+	}
+};
+
 const checkRow = (family: LawFamily, row: JsonObject, subtotals: ReadonlySet<string>): void => {
 	const code = String(row.code ?? 'row');
 	if (row.lookup !== undefined && (row.lookup === null || typeof row.lookup !== 'object'))
 		throw new Refusal({ message: `${family}: ${code}: lookup must be an object.` });
 	const program = programOf(family);
-	for (const field of [
-		'calculation',
-		'eligibility',
-		'conversion',
-		'paid_share',
-		'payout',
-		'employee_amount',
-		'employer_amount',
-		'condition',
-		'validate',
-		'effects'
-	] as const) {
+	for (const field of FORMULAS) {
 		const source = row[field];
 		if (typeof source !== 'string' || source.trim() === '') continue;
 		try {
-			checkExpression(
-				source,
-				'CALCULATION',
-				ON_CHAIN.includes(family) ? subtotals : undefined,
-				program?.roots
-			);
+			checkExpression(source, ON_CHAIN.includes(family) ? subtotals : undefined, program?.roots);
 		} catch (error) {
 			throw new Refusal({ message: `${family}: ${code}.${field}: ${getErrorMessage(error)}` });
 		}
@@ -97,16 +114,6 @@ const checkRow = (family: LawFamily, row: JsonObject, subtotals: ReadonlySet<str
 	// a stated share is refused here, before any run: a leave day pays 0 to 1 of a normal day
 	if (family === 'leave_catalog' && Number.isFinite(Number(row.paid_share)))
 		paidShareOf(row, () => ({}));
-	const schema = paramsFor(family, code);
-	if (schema !== undefined) {
-		try {
-			Schema.decodeUnknownSync(schema)(row.lookup ?? {});
-		} catch (error) {
-			throw new Refusal({
-				message: `${family}: ${code}: params do not match the family shape: ${String(error)}`
-			});
-		}
-	}
 	// an effect writes its records with one verb to one model: one that names neither would never write them
 	if (family === 'registered_effect') {
 		if (!['create', 'update', 'delete'].includes(String(row.target_action)))
@@ -142,9 +149,9 @@ const checkRow = (family: LawFamily, row: JsonObject, subtotals: ReadonlySet<str
 
 /**
  * A law as it stands on one day holds together: expressions parse and read only their family's roots, the subtotal
- * chain is linear, statutory dependencies are acyclic, row params match their family's shape, a leave share is 0 to 1,
- * the conversion arms agree, and every row posts to a subtotal of the law. Throws the first `Refusal`. `seen` carries
- * the rows already checked, so a row a later day leaves as it was is checked once.
+ * chain is linear, statutory dependencies are acyclic, every lookup value a formula reads is there, a leave share is
+ * 0 to 1, the conversion arms agree, and every row posts to a subtotal of the law. Throws the first `Refusal`. `seen`
+ * carries the rows already checked, so a row a later day leaves as it was is checked once.
  */
 export const checkLaw = (law: Law, seen: Set<string> = new Set()): void => {
 	const arm = conversionArmError({ conversions: law.settings.conversions, code: law.code });
@@ -172,32 +179,17 @@ export const checkLaw = (law: Law, seen: Set<string> = new Set()): void => {
 		});
 	statutoryOrder(law.rows.statutory_contribution_catalog);
 	const chain = [...subtotals].join();
+	const shared = settingsConstants(law.settings);
 	for (const family of LAW_ROWS)
 		for (const row of law.rows[family]) {
 			const key = `${family}/${chain}/${JSON.stringify(row)}`;
-			if (seen.has(key)) continue;
-			checkRow(family, row, subtotals);
-			seen.add(key);
+			if (!seen.has(key)) {
+				checkRow(family, row, subtotals);
+				seen.add(key);
+			}
+			// on every day: the shared lookup may lose a value on a day that leaves the row as it was
+			checkReads(family, row, shared);
 		}
-};
-
-/**
- * What payroll never prices from: a row's citations and wording, the two statutory parameter declarations, and the
- * rules and effects registered on a write, which run when it is made and never again.
- */
-const priced = (path: string): boolean => {
-	const [family, , field] = path.split('/');
-	if (
-		family === 'employee_statutory_parameters' ||
-		family === 'entity_statutory_parameters' ||
-		family === 'registered_rule' ||
-		family === 'registered_effect'
-	)
-		return false;
-	return !(
-		LAW_ROWS.some((rows) => rows === family) &&
-		(field === 'references' || field === 'description' || field === 'name')
-	);
 };
 
 /** The families whose entries name a catalogue row by code: a row with entries dated on or after its removal stays. */
@@ -216,12 +208,11 @@ const firstOf = (rows: readonly Change[]): string | undefined =>
 	)[0]?.id;
 
 /**
- * A write to the changes of these laws, checked where a seal checked. `rewrite` turns the stored changes (as
+ * A write to the changes of these laws, checked. `rewrite` turns the stored changes (as
  * `lawRead` answers them) into the changes the write leaves. Each law is folded on the earliest day the write
  * touches and at every later change date and must hold on each (`checkLaw`); its first change stays its first; and no
- * catalogue code an entry dated in that span names is taken away. Answers the amendment rows of the paid periods the
- * write reaches, for the write to carry. A change not in force (research's, until its finding is confirmed) is neither
- * checked nor reaches anything.
+ * catalogue code an entry dated in that span names is taken away. A change not in force (research's, until its finding
+ * is confirmed) is not checked.
  */
 export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	read: Reader,
@@ -241,14 +232,11 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	const was = lawsOf(got);
 	const now = lawsOf({ ...got, jurisdiction_change: next });
 	const seen = new Set<string>();
-	// each law's companies and the codes each entry family loses there, and the spans its write reaches: asked of
-	// storage once, after every law is checked
+	// each law's companies and the codes each entry family loses there: asked of storage once, after every law is checked
 	const asked: {
 		readonly entities: readonly Id<'entity'>[];
 		readonly lost: ReadonlyMap<LawFamily, { readonly codes: Set<string>; readonly from: string }>;
 	}[] = [];
-	const spans: { readonly entity: string; readonly from: string; readonly to: string | null }[] =
-		[];
 	for (const code of new Set(codes)) {
 		const of = (rows: readonly JsonObject[]) =>
 			rows.filter((row) => row.jurisdiction_code === code && standing(row)).map(changeOf);
@@ -310,17 +298,6 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 			}
 		}
 		if (lost.size > 0 && entities.length > 0) asked.push({ entities, lost });
-		const reached = written.flatMap(
-			(id) =>
-				reachOf(
-					after.filter((row) => row.id !== id),
-					prior.get(id),
-					post.get(id),
-					LAW_DEPTH,
-					priced
-				) ?? []
-		);
-		spans.push(...entities.flatMap((entity) => reached.map((span) => ({ entity, ...span }))));
 	}
 	if (asked.length > 0) {
 		// ponytail: every lost code of a family is asked from the family's first lost day; ask per code if a
@@ -398,6 +375,4 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 				})
 			);
 	}
-	const writes: CarriedWrites = yield* amendmentsOf(read, spans);
-	return writes;
 });

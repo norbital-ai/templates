@@ -208,10 +208,7 @@
 					['code', TEXT],
 					['name', TEXT],
 					['source_collection', TEXT],
-					[
-						'events',
-						{ kind: 'enum', values: ['create', 'update', 'delete', 'seal', 'exit'], many: true }
-					],
+					['events', { kind: 'enum', values: ['create', 'update', 'delete', 'exit'], many: true }],
 					['target_collection', TEXT],
 					['target_action', { kind: 'enum', values: ['create', 'update', 'delete'] }]
 				]

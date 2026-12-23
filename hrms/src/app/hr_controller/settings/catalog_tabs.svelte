@@ -24,7 +24,8 @@
 		'adhoc_catalog',
 		'loan_catalog',
 		'workplace_case_catalog',
-		'work_event_catalog'
+		'work_event_catalog',
+		'subtotal'
 	] as const;
 	type Family = (typeof families)[number];
 	const code = (field: string) => ({ field, as: 'code' }) as const;
@@ -69,7 +70,8 @@
 		],
 		loan_catalog: ['code', 'description', code('eligibility'), 'subtotal'],
 		workplace_case_catalog: ['code', 'description', json('events'), json('lookup')],
-		work_event_catalog: ['code', 'description', json('lookup')]
+		work_event_catalog: ['code', 'description', json('lookup')],
+		subtotal: ['code', 'name', 'previous', 'balance_window', code('calculation')]
 	};
 	let selected = $state<Family>('allowance_catalog');
 </script>

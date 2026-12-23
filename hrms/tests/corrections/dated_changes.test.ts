@@ -1,7 +1,7 @@
-// The one fold a person's, a company's and a law's dated changes are read by, and how far a write to one reaches.
+// The one fold a person's, a company's and a law's dated changes are read by, and the changes a correction writes.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { corrected, inForce, patchOf, reachOf, type Change } from '../../src/lib/dated.ts';
+import { corrected, inForce, patchOf, type Change } from '../../src/lib/dated.ts';
 import { LAW_DEPTH } from '../../src/data/model/jurisdiction/service/law.ts';
 
 const row = (id: string, effective_from: string, patch: Change['patch']): Change => ({
@@ -56,68 +56,6 @@ describe('the fold', () => {
 			'subtotal/GROSS/after': 'base',
 			'lookup/EPF/table': 'patch'
 		});
-	});
-});
-
-describe('the reach of a write', () => {
-	const hire = row('hire', '2026-01-01', { rate: 3000, title: 'Clerk' });
-	const raise = row('raise', '2026-04-01', { rate: 3500 });
-	const later = row('later', '2026-09-01', { rate: 3800 });
-
-	it('runs from the change to the day before the next that sets the same value', () => {
-		assert.deepEqual(reachOf([hire, later], undefined, raise), {
-			from: '2026-04-01',
-			to: '2026-08-31'
-		});
-		assert.deepEqual(reachOf([hire, later], raise, undefined), {
-			from: '2026-04-01',
-			to: '2026-08-31'
-		});
-	});
-
-	it('has no end when no later change sets it', () => {
-		assert.deepEqual(reachOf([hire, raise], undefined, later), { from: '2026-09-01', to: null });
-	});
-
-	it('starts at the earlier date when a change moves', () => {
-		assert.deepEqual(reachOf([hire, later], raise, { ...raise, effective_from: '2026-06-01' }), {
-			from: '2026-04-01',
-			to: '2026-08-31'
-		});
-	});
-
-	it('counts only what was edited', () => {
-		assert.deepEqual(
-			reachOf([raise, later], hire, { ...hire, patch: { rate: 3000, title: 'Officer' } }),
-			{ from: '2026-01-01', to: null }
-		);
-		assert.deepEqual(
-			reachOf([raise, later], hire, { ...hire, patch: { rate: 3100, title: 'Clerk' } }),
-			{ from: '2026-01-01', to: '2026-03-31' }
-		);
-		assert.equal(reachOf([raise, later], hire, hire), undefined);
-	});
-
-	it('is nothing for a value payroll does not read', () => {
-		assert.equal(
-			reachOf(
-				[raise],
-				hire,
-				{ ...hire, patch: { rate: 3000, title: 'Officer' } },
-				1,
-				(path) => path !== 'title'
-			),
-			undefined
-		);
-	});
-
-	it('follows a law row removed whole', () => {
-		const base = row('base', '2025-12-01', { subtotal: { GROSS: { expression: 'a' } } });
-		const gone = row('gone', '2026-07-01', { subtotal: { GROSS: null } });
-		assert.deepEqual(
-			reachOf([gone], base, { ...base, patch: { subtotal: { GROSS: { expression: 'b' } } } }, 3),
-			{ from: '2025-12-01', to: '2026-06-30' }
-		);
 	});
 });
 
@@ -197,17 +135,6 @@ describe('a law row’s lookup', () => {
 		});
 		assert.deepEqual(fixed.get('base')?.leave_catalog, {
 			ANNUAL: { name: 'Annual', lookup: { days: 8, carry: 4, table: { a: 1, b: 2 }, extra: 1 } }
-		});
-	});
-	it('reaches until the next change to the same key, not to any key of the lookup', () => {
-		const later = row('later', '2026-10-01', {
-			leave_catalog: { ANNUAL: { lookup: { carry: 2 } } }
-		});
-		const [base, patch] = law;
-		assert.ok(base !== undefined);
-		assert.deepEqual(reachOf([base, later], undefined, patch, LAW_DEPTH), {
-			from: '2026-07-01',
-			to: null
 		});
 	});
 });

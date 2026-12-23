@@ -2,10 +2,8 @@ import type { Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import {
 	PARAMETER_FIELDS,
-	TERM_FIELDS,
-	type Parts
+	TERM_FIELDS
 } from '../../../data/model/employee_profile/service/person.js';
-import { jsonObject } from '../../foundation.js';
 
 /**
  * A person's stints with their dated rows, and their dependants, live: what the profile's tabs show. Call during
@@ -52,10 +50,7 @@ export function personRead(
 						fields: ['name', 'settings_code'],
 						order_by: { name: 'asc' },
 						limit: 1000
-					},
-					// what a term names by reference, for its name
-					pay_group: { fields: ['name'], limit: 1000 },
-					shift_pattern: { fields: ['name'], limit: 1000 }
+					}
 				});
 	});
 	/** Newest first. */
@@ -78,16 +73,7 @@ export function personRead(
 		get companies() {
 			return read?.current?.entity.rows ?? [];
 		},
-		company: (id: unknown) => (read?.current?.entity.rows ?? []).find((row) => row.id === id),
-		/** The names of the records a term refers to, by id. */
-		get names(): ReadonlyMap<string, string> {
-			return new Map(
-				[
-					...(read?.current?.pay_group.rows ?? []),
-					...(read?.current?.shift_pattern.rows ?? [])
-				].flatMap((row) => (row.name == null ? [] : [[row.id, row.name] as const]))
-			);
-		}
+		company: (id: unknown) => (read?.current?.entity.rows ?? []).find((row) => row.id === id)
 	};
 }
 export type PersonRead = ReturnType<typeof personRead>;

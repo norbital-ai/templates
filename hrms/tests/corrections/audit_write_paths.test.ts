@@ -64,7 +64,7 @@ describe('a write in a large workspace', () => {
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 	});
 
-	it.live('a group with more than a page of paid runs keeps its schedule', () => {
+	it.live('a group with more than a page of closed runs keeps its schedule', () => {
 		const seed = {
 			...base,
 			payroll_run: Array.from({ length: 101 }, (_, index) => {
@@ -78,7 +78,7 @@ describe('a write in a large workspace', () => {
 					kind: 'ON_CYCLE',
 					salary_coverage: { from: `${period}-01`, to: monthEndOf(period) },
 					pay_date: `${period}-25`,
-					state: 'PAID'
+					state: 'CLOSED'
 				};
 			})
 		};

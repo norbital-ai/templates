@@ -1,7 +1,14 @@
 <script lang="ts">
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, Editor, Section, confirm_action, download_blob } from '@norbital-ai/ui';
+	import {
+		Button,
+		Checkbox,
+		Editor,
+		Section,
+		confirm_action,
+		download_blob
+	} from '@norbital-ai/ui';
 	import { Cluster, Stack, Grid } from '@norbital-ai/ui/layout';
 	import { async_action } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';
@@ -9,6 +16,7 @@
 	import { getErrorMessage } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
 	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { chooseFiles } from '../../../lib/ui/workbook/workbook_import.js';
 	import {
 		type Review,
 		type Extras,
@@ -84,44 +92,11 @@
 	const people = $derived(review?.tax.people ?? []);
 	const eligible = $derived(people.filter((p) => included(law.code, p)));
 	const matching = $derived(current != null && fingerprint === current.fingerprint);
-	const currency = $derived(textCurrency(law.code));
-	function textCurrency(code: string) {
-		return (
-			{
-				SG: 'SGD',
-				MY: 'MYR',
-				TH: 'THB',
-				ID: 'IDR',
-				PH: 'PHP',
-				JP: 'JPY',
-				VN: 'VND',
-				CN: 'CNY',
-				TW: 'TWD'
-			}[code] ?? code
-		);
-	}
+	const currency = $derived(String(law.settings.currency));
 	const fmt = (v: number) =>
 		v.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 	const wait = <T,>(fn: () => Promise<T>) =>
 		Effect.tryPromise({ try: fn, catch: (c) => new Error(getErrorMessage(c)) });
-	const choose = (accept: string, multiple = false) =>
-		Effect.callback<File[]>((resume) => {
-			const el = document.createElement('input');
-			el.type = 'file';
-			el.accept = accept;
-			el.hidden = true;
-			el.multiple = multiple;
-			const done = () => {
-				const files = Array.from(el.files ?? []);
-				el.remove();
-				resume(Effect.succeed(files));
-			};
-			el.addEventListener('change', done, { once: true });
-			el.addEventListener('cancel', done, { once: true });
-			document.body.append(el);
-			el.click();
-			return Effect.sync(() => el.remove());
-		});
 	const fail = (message: string) => Effect.fail(new Error(message));
 	const action = async_action(
 		(
@@ -167,11 +142,11 @@
 					const outcome = yield* ctx.act({
 						'obligation.update': [{ target: { id: task, revision }, set: { state: 'FULFILLED' } }]
 					});
-					if (outcome.kind !== 'committed') return ctx.t('annual.held');
+					if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
 					return ctx.t('annual.closed');
 				}
 				if (what === 'import' && source) {
-					const [file] = yield* choose('.xlsx');
+					const [file] = yield* chooseFiles('.xlsx');
 					if (!file) return '';
 					if (file.size > 5 * 1024 * 1024) return yield* fail(ctx.t('annual.error'));
 					const base = source;
@@ -184,11 +159,11 @@
 					return '';
 				}
 				if (what === 'attach') {
-					receipt = (yield* choose('.pdf,.jpg,.png'))[0] ?? null;
+					receipt = (yield* chooseFiles('.pdf,.jpg,.png'))[0] ?? null;
 					return '';
 				}
 				if (what === 'pick') {
-					const files = yield* choose('.pdf', true);
+					const files = yield* chooseFiles('.pdf', true);
 					const rows: typeof selected = [];
 					for (const file of files) {
 						const code = file.name.replace(/\.pdf$/i, '');
@@ -242,7 +217,7 @@
 							}
 						]
 					});
-					if (outcome.kind !== 'committed') return ctx.t('annual.held');
+					if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
 					download_blob(packet.bytes, { name: file.name, mime: file.type });
 					approved = false;
 					selected = [];
@@ -279,7 +254,7 @@
 						{ concurrency: 3 }
 					);
 					const outcome = yield* ctx.act({ 'tax_certificate.create': rows });
-					if (outcome.kind !== 'committed') return ctx.t('annual.held');
+					if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
 					selected = [];
 					verified = false;
 					return ctx.t('annual.issued');
@@ -306,7 +281,7 @@
 							}
 						]
 					});
-					if (outcome.kind !== 'committed') return ctx.t('annual.held');
+					if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
 					receipt = null;
 					reference = '';
 					return ctx.t('annual.recorded');
@@ -434,11 +409,9 @@
 							</p>{/if}
 						{#if write && !matching}
 							<label class="flex items-start gap-2 text-sm">
-								<input
-									type="checkbox"
-									bind:checked={approved}
-									disabled={running || !!checks.length}
-								/>{ctx.t('annual.ack')}
+								<Checkbox bind:checked={approved} disabled={running || !!checks.length} />{ctx.t(
+									'annual.ack'
+								)}
 							</label>
 							<Button
 								disabled={!approved ||
@@ -466,9 +439,7 @@
 											{s.file.name} → {s.name}
 										</p>{/each}
 									<label class="flex gap-2 text-sm">
-										<input type="checkbox" disabled={running} bind:checked={verified} />{ctx.t(
-											'annual.approve'
-										)}
+										<Checkbox disabled={running} bind:checked={verified} />{ctx.t('annual.approve')}
 									</label>
 									<Button disabled={running || !verified} onclick={() => action.run('publish')}>
 										{ctx.t('annual.distribute')} · {selected.length}

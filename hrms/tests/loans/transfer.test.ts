@@ -223,7 +223,7 @@ const stored = (t: Kit) =>
 					amount: decimalNumber(row.amount),
 					paid_on: row.paid_on,
 					payment_reference: row.payment_reference,
-					sealed: row.payroll_run_id !== null
+					taken: row.payroll_run_id !== null
 				}))
 			)
 		}))
@@ -370,7 +370,7 @@ describe('a transfer across jurisdictions', () => {
 				assert.ok(schedule.length > 0);
 				assert.ok(
 					schedule.every(
-						(row) => row.loan_id === replacement.id && row.entity_id === SISTER && !row.sealed
+						(row) => row.loan_id === replacement.id && row.entity_id === SISTER && !row.taken
 					)
 				);
 				assert.equal(cents(schedule), 1200 * 100);

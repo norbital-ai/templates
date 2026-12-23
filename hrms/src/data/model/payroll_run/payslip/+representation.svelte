@@ -7,9 +7,9 @@
 		emptyPayslipBreakdown,
 		isBaseAdjustmentLine,
 		isNonWageAdditionLine,
-		PayslipBreakdown
+		PayslipBreakdown,
+		RECOVERY
 	} from '../service/payslip_breakdown.js';
-	import { RECOVERY } from '../service/history_slice.js';
 	import { pageLaws } from '../../../../lib/ui/law.svelte.js';
 	import { moneyKind } from '../../../../lib/ui/format/money_kind.js';
 
@@ -324,6 +324,34 @@
 	</h3>
 {/snippet}
 
+{#snippet lineRow(line: Line)}
+	{@render row(lineLabel(line), lineHint(line), signedFigure(signedValue(line)), {
+		note: lineNote(line),
+		muted: line.direction === 'DEDUCT'
+	})}
+{/snippet}
+
+{#snippet section(
+	title: string,
+	lines: readonly Line[],
+	totalLabel: string,
+	total: string,
+	help = ''
+)}
+	{#if lines.length > 0}
+		<Stack as="section" gap={help === '' ? 'none' : 'xs'}>
+			{@render heading(title)}
+			{#if help !== ''}<p class="text-xs text-muted-foreground">{help}</p>{/if}
+			<Stack as="ul" gap="none">
+				{#each lines as line}
+					{@render lineRow(line)}
+				{/each}
+				{@render row(totalLabel, undefined, total, { subtotal: true })}
+			</Stack>
+		</Stack>
+	{/if}
+{/snippet}
+
 <RecordShell
 	{ctx}
 	of="payslip"
@@ -348,9 +376,7 @@
 					{@render heading(ctx.t('app.payroll.earnings'))}
 					<Stack as="ul" gap="none">
 						{#each basicLines as line}
-							{@render row(lineLabel(line), lineHint(line), figure(line.amount), {
-								note: lineNote(line)
-							})}
+							{@render lineRow(line)}
 						{/each}
 						{#each baseAdjustments as line}
 							{@render row(
@@ -375,9 +401,7 @@
 							)}
 						{/if}
 						{#each additionLines as line}
-							{@render row(lineLabel(line), lineHint(line), figure(line.amount), {
-								note: lineNote(line)
-							})}
+							{@render lineRow(line)}
 						{/each}
 						{@render row(
 							ctx.t('app.payroll.gross_pay'),
@@ -389,72 +413,30 @@
 				</Stack>
 			{/if}
 
-			{#if deductionLines.length > 0}
-				<Stack as="section" gap="none">
-					{@render heading(ctx.t('app.payroll.deductions'))}
-					<Stack as="ul" gap="none">
-						{#each deductionLines as line}
-							{@render row(lineLabel(line), lineHint(line), negative(line.amount), {
-								note: lineNote(line),
-								muted: true
-							})}
-						{/each}
-						{@render row(
-							ctx.t('app.payroll.total_deductions'),
-							undefined,
-							negative(deductionsTotal),
-							{ subtotal: true }
-						)}
-					</Stack>
-				</Stack>
-			{/if}
-
-			{#if reimbursementLines.length > 0}
-				<Stack as="section" gap="none">
-					{@render heading(ctx.t('app.payroll.reimbursements'))}
-					<Stack as="ul" gap="none">
-						{#each reimbursementLines as line}
-							{@render row(lineLabel(line), lineHint(line), figure(line.amount), {
-								note: lineNote(line)
-							})}
-						{/each}
-						{@render row(
-							ctx.t('app.payroll.total_reimbursements'),
-							undefined,
-							figure(reimbursementsTotal),
-							{ subtotal: true }
-						)}
-					</Stack>
-				</Stack>
-			{/if}
-
-			{#if adjustments.length > 0}
-				<Stack as="section" gap="xs">
-					{@render heading(ctx.t('app.payroll.adjustments_for_earlier_periods'))}
-					<p class="text-xs text-muted-foreground">{ctx.t('app.payroll.adjustments_help')}</p>
-					<Stack as="ul" gap="none">
-						{#each adjustments as line}
-							{@render row(lineLabel(line), lineHint(line), signedFigure(signedValue(line)), {
-								note: lineNote(line),
-								muted: line.direction === 'DEDUCT'
-							})}
-						{/each}
-						{@render row(
-							ctx.t('app.payroll.adjustments_total'),
-							undefined,
-							signedFigure(adjustmentsTotal),
-							{ subtotal: true }
-						)}
-					</Stack>
-				</Stack>
-			{/if}
+			{@render section(
+				ctx.t('app.payroll.deductions'),
+				deductionLines,
+				ctx.t('app.payroll.total_deductions'),
+				negative(deductionsTotal)
+			)}
+			{@render section(
+				ctx.t('app.payroll.reimbursements'),
+				reimbursementLines,
+				ctx.t('app.payroll.total_reimbursements'),
+				figure(reimbursementsTotal)
+			)}
+			{@render section(
+				ctx.t('app.payroll.adjustments_for_earlier_periods'),
+				adjustments,
+				ctx.t('app.payroll.adjustments_total'),
+				signedFigure(adjustmentsTotal),
+				ctx.t('app.payroll.adjustments_help')
+			)}
 
 			{#if recovery.length > 0}
 				<Stack as="ul" gap="none">
 					{#each recovery as line}
-						{@render row(lineLabel(line), lineHint(line), figure(line.amount), {
-							note: lineNote(line)
-						})}
+						{@render lineRow(line)}
 					{/each}
 				</Stack>
 			{/if}
@@ -469,25 +451,12 @@
 				<span class="shrink-0 tabular-nums">{totalMoney(record.net_pay)}</span>
 			</Inline>
 
-			{#if employer.length > 0}
-				<Stack as="section" gap="none" class="pt-2">
-					{@render heading(ctx.t('app.payroll.employer_contributions'))}
-					<Stack as="ul" gap="none">
-						{#each employer as line}
-							{@render row(lineLabel(line), lineHint(line), signedFigure(signedValue(line)), {
-								note: lineNote(line),
-								muted: line.direction === 'DEDUCT'
-							})}
-						{/each}
-						{@render row(
-							ctx.t('app.payroll.total_employer_contributions'),
-							undefined,
-							figure(record.employer_cost),
-							{ subtotal: true }
-						)}
-					</Stack>
-				</Stack>
-			{/if}
+			{@render section(
+				ctx.t('app.payroll.employer_contributions'),
+				employer,
+				ctx.t('app.payroll.total_employer_contributions'),
+				figure(record.employer_cost)
+			)}
 		</Stack>
 	{/if}
 </RecordShell>

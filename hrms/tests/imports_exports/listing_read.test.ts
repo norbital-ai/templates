@@ -7,7 +7,8 @@ import {
 	sheetsOf,
 	workbookOf
 } from '../../src/data/model/payroll_run/service/exports/salary_listing_export.ts';
-import { ENTITY, pack, packTerms, storedQuery, storedReader, uuid, workspace } from '../kit.ts';
+import { pack, packTerms, storedReader, uuid, workspace } from '../kit.ts';
+import { run } from '../pay_kit.ts';
 
 const original = pack('ZZ', 'UTC', packTerms(2800), {}, [], []);
 const [user] = original.sys_user ?? [];
@@ -42,13 +43,8 @@ const seed = {
 it.live('exports every payslip of a large run across read pages, once each', () =>
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
-		yield* (yield* t.as(t.admin)).act({
-			'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-		});
-		const { payroll_run } = yield* storedQuery(t, { payroll_run: { limit: 1 } });
-		const [run] = payroll_run.rows;
-		assert.ok(run);
-		const read = yield* listingRead(storedReader(t), [run.id]);
+		const { id } = yield* run(t, '2026-02');
+		const read = yield* listingRead(storedReader(t), [id]);
 		assert.equal(read.slips.length, 120);
 		const sheets = sheetsOf(read);
 		const [sheet] = sheets;

@@ -1,8 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
-import { tap } from '../../../jurisdiction/service/registrations.js';
-import { amendmentsFor, refusing, shiftUsers } from '../../../payroll_run/service/amendments.js';
-import { stableJson } from '../../../../../lib/foundation.js';
+import { applyRegisteredEffects } from '../../../jurisdiction/service/registrations.js';
 
 const columns = ['entity_id', 'code', 'name', 'effective_range', 'variant'] as const;
 export default model('shift_definition', {
@@ -35,66 +32,24 @@ export default model('shift_definition', {
 	},
 	constraints: { entity_code: { unique: ['entity_id', 'code'] } },
 	outputs: {
-		default: { fields: 'all' },
+		default: { fields: 'all', entity_id: { fields: ['settings_code'] } },
 		kiosk: { fields: ['entity_id', 'code', 'name', 'effective_range', 'variant'] }
 	},
 	create: {
 		fields: columns,
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'create',
-				'shift_definition',
-				changes.map(({ after }) => ({ after }))
-			);
+			yield* applyRegisteredEffects(ctx, 'create', 'shift_definition', changes);
 		}
 	},
 	update: {
 		fields: columns,
-		transform: function* (changes, ctx) {
-			// its name prices nothing; its hours are what the paid days that used it were worked out on, and those are worked out again
-			const moved = changes.filter(
-				({ before, after }) => stableJson(after.variant) !== stableJson(before.variant)
-			);
-			if (moved.length === 0) return changes.map(({ set }) => set);
-			return {
-				sets: changes.map(({ set }) => set),
-				on_approved: yield* shiftUsers(
-					ctx.query,
-					moved.map(({ before }) => before)
-				).pipe(
-					Effect.flatMap((touched) => amendmentsFor(ctx.query, touched)),
-					refusing(ctx)
-				)
-			};
-		},
 		effect: function* (changes, ctx) {
-			yield* tap(ctx, 'update', 'shift_definition', changes);
+			yield* applyRegisteredEffects(ctx, 'update', 'shift_definition', changes);
 		}
 	},
 	delete: {
-		// a shift paid roster days used is not deleted
-		transform: function* (changes, ctx) {
-			const used = yield* ctx.query({
-				roster_entry: {
-					where: {
-						shift_definition_id: { in: changes.map(({ before }) => before.id) },
-						payroll_run_id: { is_null: false }
-					},
-					fields: ['id'],
-					limit: 1
-				}
-			});
-			if (used.roster_entry.rows.length > 0)
-				return yield* ctx.refuse('errors.shift_definition_paid');
-		},
 		effect: function* (changes, ctx) {
-			yield* tap(
-				ctx,
-				'delete',
-				'shift_definition',
-				changes.map(({ before }) => ({ before }))
-			);
+			yield* applyRegisteredEffects(ctx, 'delete', 'shift_definition', changes);
 		}
 	}
 });

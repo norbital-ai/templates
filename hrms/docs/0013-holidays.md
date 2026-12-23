@@ -1,6 +1,6 @@
 # Holidays, rest days and days in lieu
 
-HR's procedure for a company's holidays: the calendar, a holiday on a rest or off day, work on a holiday, days off in lieu, one person's own holiday, and correcting a holiday. Each step says what HR does, what the system writes and where it shows. The fixed rules are [section 0](0001-hrms-calculation-architecture.md#holidays); each country's rates are in [statutory coverage](0009-statutory-coverage.md); correcting a paid period is in [corrections and integrity](0007-corrections-and-integrity.md).
+HR's procedure for a company's holidays: the calendar, a holiday on a rest or off day, work on a holiday, days off in lieu, one person's own holiday, and correcting a holiday. Each step says what HR does, what the system writes and where it shows. The fixed rules are [section 0](0001-hrms-calculation-architecture.md#holidays); each country's rates are in [statutory coverage](0009-statutory-coverage.md); correcting a closed month is in [corrections and integrity](0007-corrections-and-integrity.md).
 
 ## Terms
 
@@ -24,7 +24,7 @@ HR's procedure for a company's holidays: the calendar, a holiday on a rest or of
 
 What to expect:
 
-- **Only a published day counts.** A draft is no holiday for rosters, leave or a run. Publish skips a day already published, and asks first when a day falls in a paid period (section 6).
+- **Only a published day counts.** A draft is no holiday for rosters, leave or a run. Publish skips a day already published, and asks first when a day falls in a closed month (section 6).
 - **A calendar is one company's.** Everyone the company employs gets every published day, except a substitute given only to those off on the replaced date (section 2) and a personal holiday (section 5).
 
 ## 2. A holiday on a rest day or off day
@@ -93,16 +93,16 @@ For a person whose shift puts the holiday on another date, such as a night guard
 
 ## 6. Correcting a holiday
 
-| HR does                                                                                        | The system writes                                                                                                                                                                                          | Where it shows                                 |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Changes a day's date, kind, Replaces, Given to, person or company, publishes it, or deletes it | The holiday. For a day in paid time, in the same write, one `pay_amendment` row for each person the company paid in the periods of the old and the new date (only the named person for a personal holiday) | Holidays                                       |
-| Creates the next on-cycle run                                                                  | It works those periods out again on the calendar as it stands and puts each difference on the payslip as a line tagged with its period                                                                     | The payslip: "Adjustments for earlier periods" |
+| HR does                                                                                        | The system writes                                                                                                                                                                                                                | Where it shows                                 |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Changes a day's date, kind, Replaces, Given to, person or company, publishes it, or deletes it | The holiday, and nothing else                                                                                                                                                                                                    | Holidays                                       |
+| Opens the next on-cycle run                                                                    | It has worked those months out again on the calendar as it stands, for everyone the company paid in them (only the named person for a personal holiday), and puts each difference on the payslip as a line tagged with its month | The payslip: "Adjustments for earlier periods" |
 
 What to expect:
 
 - **A name change moves no pay.**
-- **An unpaid run** holding the date, or a later period, refuses the change. Delete the run first.
-- **A paid period** asks first: "This period is already paid". The paid payslip never changes.
+- **A payroll draft** never stops the change: it is worked out again on the new calendar.
+- **A closed month** asks first: "This month is closed". The closed payslip never changes.
 - **Moved away from a date:** rostered staff who stayed home that day are now absent, and the day comes off their pay; holiday work paid there is taken back. What net pay cannot take is "Recovery carried forward" to the next run.
 - **Moved onto a date:** work there now pays holiday work, and a day off there is no longer an absence.
 - **Not followed by the change:** OIL grants (correct them with opposite adjustments) and leave already booked on a date that becomes a holiday (move or delete the entry).

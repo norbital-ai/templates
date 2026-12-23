@@ -1,7 +1,7 @@
 import { DateTime, Effect, Option, Schema } from 'effect';
 import { id_of, PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
 import { isJsonObject, Refusal, type Json, type JsonObject } from '../../../../lib/foundation.js';
-import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
+import { idsOf, queryRows, type IdModel, type Reader } from '../../../../lib/reads.js';
 
 /**
  * The reads a law's registered rules and effects may declare. A rule states its reads as data (`reads`, a layer per
@@ -114,29 +114,20 @@ const tested = (value: Json | undefined, test: JsonObject): boolean =>
 							: held <= wanted;
 		}
 	});
-/** Validates every operator in a declared `where` upfront so `matches` never throws. */
+/** The `where` a test holds of its own: a many-relation's `some`, or a ref's `is`. */
+const innerOf = (test: JsonObject): JsonObject | undefined =>
+	[test.some, test.is].find(isJsonObject);
+/** Why a declared `where` cannot be tested, if it cannot: asked before the read, so `matches` meets only known tests. */
 const invalidWhere = (where: JsonObject): string | undefined => {
 	for (const [key, test] of Object.entries(where)) {
-		if (key === 'or') {
-			if (!Array.isArray(test)) continue;
-			for (const one of test) {
-				if (!isJsonObject(one)) continue;
-				const bad = invalidWhere(one);
-				if (bad !== undefined) return bad;
-			}
-			continue;
-		}
-		if (!isJsonObject(test)) continue;
-		if (isJsonObject(test.some)) {
-			const bad = invalidWhere(test.some);
-			if (bad !== undefined) return bad;
-			continue;
-		}
-		if (isJsonObject(test.is)) {
-			const bad = invalidWhere(test.is);
-			if (bad !== undefined) return bad;
-			continue;
-		}
+		const inner = isJsonObject(test) ? innerOf(test) : undefined;
+		const wheres = key === 'or' ? (Array.isArray(test) ? test : []) : [inner];
+		const bad = wheres
+			.filter(isJsonObject)
+			.map(invalidWhere)
+			.find((problem) => problem);
+		if (bad !== undefined) return bad;
+		if (key === 'or' || inner !== undefined || !isJsonObject(test)) continue;
 		if (!Object.keys(test).every((op) => TESTS.has(op)))
 			return `${key}: a registered read cannot test ${Object.keys(test).join(', ')}.`;
 	}
@@ -148,19 +139,11 @@ const matches = (row: JsonObject, where: JsonObject): boolean =>
 		if (key === 'or')
 			return Array.isArray(test) && test.some((one) => isJsonObject(one) && matches(row, one));
 		if (!isJsonObject(test)) return false;
-		if (isJsonObject(test.some)) {
-			const children = row[key];
-			const some = test.some;
-			return (
-				Array.isArray(children) &&
-				children.some((child) => isJsonObject(child) && matches(child, some))
-			);
-		}
-		if (isJsonObject(test.is)) {
-			const through = row[key];
-			return isJsonObject(through) && matches(through, test.is);
-		}
-		return Object.keys(test).every((op) => TESTS.has(op)) && tested(row[key], test);
+		const inner = innerOf(test);
+		const held = row[key];
+		if (inner === undefined) return tested(held, test);
+		const related = isJsonObject(test.some) ? (Array.isArray(held) ? held : []) : [held];
+		return related.some((one) => isJsonObject(one) && matches(one, inner));
 	});
 
 /** An ISO date the database takes as one. */
@@ -292,19 +275,27 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 	}
 	const by = (model: Model, path: string) => [...(keyed.get(`${model}/${path}`) ?? [])];
 	const of = (model: Model) => needs.filter((need) => need.model === model);
+	/** The `or` arms that find a model's rows by the ids its rules named at a key. */
+	const arms = <C extends IdModel, W>(
+		model: Model,
+		path: string,
+		ids: C,
+		where: (test: { in: Id<C>[] }) => W
+	) => inChunks(idsOf(ids, by(model, path))).map((chunk) => where({ in: [...chunk] }));
+	const byStint = (model: Model) =>
+		arms(model, 'employment_id', 'employment', (employment_id) => ({ employment_id }));
+	const byStintOf = (model: Model) =>
+		arms(model, 'employment_id.is.employee_id', 'employee_profile', (employee_id) => ({
+			employment_id: { is: { employee_id } }
+		}));
+	const byPerson = (model: Model) =>
+		arms(model, 'employee_id', 'employee_profile', (employee_id) => ({ employee_id }));
+	const byCompany = (model: Model) =>
+		arms(model, 'entity_id', 'entity', (entity_id) => ({ entity_id }));
 	const found = yield* queryRows(read, {
 		contract_terms: {
 			where: {
-				or: [
-					...inChunks(idsOf('employment', by('contract_terms', 'employment_id'))).map((chunk) => ({
-						employment_id: { in: [...chunk] }
-					})),
-					...inChunks(
-						idsOf('employee_profile', by('contract_terms', 'employment_id.is.employee_id'))
-					).map((chunk) => ({
-						employment_id: { is: { employee_id: { in: [...chunk] } } }
-					}))
-				],
+				or: [...byStint('contract_terms'), ...byStintOf('contract_terms')],
 				and: range(of('contract_terms'), 'effective_from', isDay).map((effective_from) => ({
 					effective_from
 				}))
@@ -315,19 +306,14 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 		employee_balance: {
 			where: {
 				or: [
-					...inChunks(idsOf('employee_balance', by('employee_balance', 'id'))).map((chunk) => ({
-						id: { in: [...chunk] }
-					})),
-					...inChunks(idsOf('employee_profile', by('employee_balance', 'employee_id'))).map(
-						(chunk) => ({
-							employee_id: { in: [...chunk] }
-						})
-					),
-					...inChunks(
-						idsOf('entity', by('employee_balance', 'employee_id.is.employment.some.entity_id'))
-					).map((chunk) => ({
-						employee_id: { is: { employment: { some: { entity_id: { in: [...chunk] } } } } }
-					}))
+					...arms('employee_balance', 'id', 'employee_balance', (id) => ({ id })),
+					...byPerson('employee_balance'),
+					...arms(
+						'employee_balance',
+						'employee_id.is.employment.some.entity_id',
+						'entity',
+						(entity_id) => ({ employee_id: { is: { employment: { some: { entity_id } } } } })
+					)
 				]
 			},
 			limit: 10000,
@@ -353,24 +339,10 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 		leave_catalog_entry: {
 			where: {
 				or: [
-					...inChunks(idsOf('leave_catalog_entry', by('leave_catalog_entry', 'id'))).map(
-						(chunk) => ({
-							id: { in: [...chunk] }
-						})
-					),
-					...inChunks(idsOf('employment', by('leave_catalog_entry', 'employment_id'))).map(
-						(chunk) => ({
-							employment_id: { in: [...chunk] }
-						})
-					),
-					...inChunks(
-						idsOf('employee_profile', by('leave_catalog_entry', 'employment_id.is.employee_id'))
-					).map((chunk) => ({
-						employment_id: { is: { employee_id: { in: [...chunk] } } }
-					})),
-					...inChunks(idsOf('entity', by('leave_catalog_entry', 'entity_id'))).map((chunk) => ({
-						entity_id: { in: [...chunk] }
-					}))
+					...arms('leave_catalog_entry', 'id', 'leave_catalog_entry', (id) => ({ id })),
+					...byStint('leave_catalog_entry'),
+					...byStintOf('leave_catalog_entry'),
+					...byCompany('leave_catalog_entry')
 				],
 				and: [
 					...set(of('leave_catalog_entry'), 'catalog_code', isText).map((catalog_code) => ({
@@ -387,37 +359,36 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 		leave_catalog_entry_day: {
 			where: {
 				or: [
-					...inChunks(
-						idsOf('leave_catalog_entry', by('leave_catalog_entry_day', 'leave_entry_id'))
-					).map((chunk) => ({
-						leave_entry_id: { in: [...chunk] }
-					})),
-					...inChunks(
-						idsOf('employment', by('leave_catalog_entry_day', 'leave_entry_id.is.employment_id'))
-					).map((chunk) => ({
-						leave_entry_id: { is: { employment_id: { in: [...chunk] } } }
-					})),
-					...inChunks(
-						idsOf(
-							'employee_profile',
-							by('leave_catalog_entry_day', 'leave_entry_id.is.employment_id.is.employee_id')
-						)
-					).map((chunk) => ({
-						leave_entry_id: { is: { employment_id: { is: { employee_id: { in: [...chunk] } } } } }
-					}))
+					...arms(
+						'leave_catalog_entry_day',
+						'leave_entry_id',
+						'leave_catalog_entry',
+						(leave_entry_id) => ({ leave_entry_id })
+					),
+					...arms(
+						'leave_catalog_entry_day',
+						'leave_entry_id.is.employment_id',
+						'employment',
+						(employment_id) => ({ leave_entry_id: { is: { employment_id } } })
+					),
+					...arms(
+						'leave_catalog_entry_day',
+						'leave_entry_id.is.employment_id.is.employee_id',
+						'employee_profile',
+						(employee_id) => ({
+							leave_entry_id: { is: { employment_id: { is: { employee_id } } } }
+						})
+					)
 				],
 				and: [
 					...range(of('leave_catalog_entry_day'), 'incurred_on', isDay).map((incurred_on) => ({
 						incurred_on
-					})),
-					...set(of('leave_catalog_entry_day'), 'payroll_run_id', isRun).map((payroll_run_id) => ({
-						payroll_run_id
 					}))
 				]
 			},
 			limit: 10000,
 			leave_entry_id: {
-				fields: ['id', 'employment_id', 'catalog_code', 'payroll_run_id'],
+				fields: ['id', 'employment_id', 'catalog_code'],
 				employment_id: { fields: ['employee_id'] }
 			}
 		},
@@ -427,15 +398,9 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 					...inChunks(by('obligation', 'occurrence_key')).map((chunk) => ({
 						occurrence_key: { in: [...chunk] }
 					})),
-					...inChunks(idsOf('employment', by('obligation', 'employment_id'))).map((chunk) => ({
-						employment_id: { in: [...chunk] }
-					})),
-					...inChunks(idsOf('entity', by('obligation', 'entity_id'))).map((chunk) => ({
-						entity_id: { in: [...chunk] }
-					})),
-					...inChunks(idsOf('employee_profile', by('obligation', 'employee_id'))).map((chunk) => ({
-						employee_id: { in: [...chunk] }
-					}))
+					...byStint('obligation'),
+					...byCompany('obligation'),
+					...byPerson('obligation')
 				],
 				and: [
 					...range(of('obligation'), 'due_on', isDay).map((due_on) => ({ due_on })),
@@ -445,30 +410,20 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 			limit: 10000
 		},
 		payroll_run: {
-			where: {
-				or: inChunks(idsOf('payroll_run', by('payroll_run', 'id'))).map((chunk) => ({
-					id: { in: [...chunk] }
-				}))
-			},
+			where: { or: arms('payroll_run', 'id', 'payroll_run', (id) => ({ id })) },
 			limit: 1000
 		},
 		payslip: {
 			where: {
 				or: [
-					...inChunks(idsOf('payroll_run', by('payslip', 'payroll_run_id'))).map((chunk) => ({
-						payroll_run_id: { in: [...chunk] }
+					...arms('payslip', 'payroll_run_id', 'payroll_run', (payroll_run_id) => ({
+						payroll_run_id
 					})),
-					...inChunks(idsOf('employment', by('payslip', 'employment_id'))).map((chunk) => ({
-						employment_id: { in: [...chunk] }
-					})),
-					...inChunks(idsOf('employee_profile', by('payslip', 'employee_id'))).map((chunk) => ({
-						employee_id: { in: [...chunk] }
-					})),
-					...inChunks(idsOf('entity', by('payslip', 'payroll_run_id.is.entity_id'))).map(
-						(chunk) => ({
-							payroll_run_id: { is: { entity_id: { in: [...chunk] } } }
-						})
-					)
+					...byStint('payslip'),
+					...byPerson('payslip'),
+					...arms('payslip', 'payroll_run_id.is.entity_id', 'entity', (entity_id) => ({
+						payroll_run_id: { is: { entity_id } }
+					}))
 				],
 				and: range(of('payslip'), 'period', isText).map((period) => ({ period }))
 			},
@@ -477,22 +432,8 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 		},
 		roster_entry: {
 			where: {
-				or: [
-					...inChunks(idsOf('employment', by('roster_entry', 'employment_id'))).map((chunk) => ({
-						employment_id: { in: [...chunk] }
-					})),
-					...inChunks(
-						idsOf('employee_profile', by('roster_entry', 'employment_id.is.employee_id'))
-					).map((chunk) => ({
-						employment_id: { is: { employee_id: { in: [...chunk] } } }
-					}))
-				],
-				and: [
-					...range(of('roster_entry'), 'work_date', isDay).map((work_date) => ({ work_date })),
-					...set(of('roster_entry'), 'payroll_run_id', isRun).map((payroll_run_id) => ({
-						payroll_run_id
-					}))
-				]
+				or: [...byStint('roster_entry'), ...byStintOf('roster_entry')],
+				and: [...range(of('roster_entry'), 'work_date', isDay).map((work_date) => ({ work_date }))]
 			},
 			limit: 10000,
 			employment_id: { fields: ['employee_id', 'entity_id'] }
@@ -500,12 +441,8 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 		shift_definition: {
 			where: {
 				or: [
-					...inChunks(idsOf('shift_definition', by('shift_definition', 'id'))).map((chunk) => ({
-						id: { in: [...chunk] }
-					})),
-					...inChunks(idsOf('entity', by('shift_definition', 'entity_id'))).map((chunk) => ({
-						entity_id: { in: [...chunk] }
-					}))
+					...arms('shift_definition', 'id', 'shift_definition', (id) => ({ id })),
+					...byCompany('shift_definition')
 				]
 			},
 			limit: 1000
@@ -513,16 +450,8 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 		workplace_case_catalog_entry: {
 			where: {
 				or: [
-					...inChunks(idsOf('employment', by('workplace_case_catalog_entry', 'employment_id'))).map(
-						(chunk) => ({
-							employment_id: { in: [...chunk] }
-						})
-					),
-					...inChunks(idsOf('entity', by('workplace_case_catalog_entry', 'entity_id'))).map(
-						(chunk) => ({
-							entity_id: { in: [...chunk] }
-						})
-					)
+					...byStint('workplace_case_catalog_entry'),
+					...byCompany('workplace_case_catalog_entry')
 				],
 				and: [
 					...set(of('workplace_case_catalog_entry'), 'kind', isText).map((kind) => ({ kind })),
@@ -537,22 +466,12 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 	// lazily index fetched rows by direct key field so large batches filter in O(matches) instead of O(needs × rows)
 	const fieldIndex = new Map<string, Map<Json, number[]>>();
 	const indexFor = (model: Model, field: string) => {
-		const cacheKey = `${model}/${field}`;
-		let idx = fieldIndex.get(cacheKey);
-		if (idx === undefined) {
-			idx = new Map();
-			const rows: readonly JsonObject[] = found[model];
-			for (let i = 0; i < rows.length; i++) {
-				const row = rows[i];
-				if (row === undefined) continue;
-				const val = idOrValue(row[field]) ?? null;
-				const bucket = idx.get(val);
-				if (bucket === undefined) idx.set(val, [i]);
-				else bucket.push(i);
-			}
-			fieldIndex.set(cacheKey, idx);
-		}
-		return idx;
+		const key = `${model}/${field}`;
+		const rows: readonly JsonObject[] = found[model];
+		const held =
+			fieldIndex.get(key) ?? Map.groupBy(rows.keys(), (at) => idOrValue(rows[at]?.[field]) ?? null);
+		fieldIndex.set(key, held);
+		return held;
 	};
 	return needs.map(({ model, layer }): readonly JsonObject[] => {
 		if (!isModel(model)) return [];
@@ -560,36 +479,16 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 		const where = whereOf(layer);
 		const rows: readonly JsonObject[] = found[model];
 		const key = keyOf(model, layer);
-		let candidates: readonly JsonObject[] = rows;
-		if (key !== undefined && !key.path.includes('.')) {
-			const test = where[key.path];
-			if (isJsonObject(test) && (test.eq !== undefined || Array.isArray(test.in))) {
-				const uniqueValues = new Set(key.values);
-				if (uniqueValues.size === 0) return [];
-				const idx = indexFor(model, key.path);
-				if (uniqueValues.size === 1) {
-					const [only] = uniqueValues;
-					const positions = only === undefined ? undefined : idx.get(only);
-					if (positions === undefined) return [];
-					candidates = positions.flatMap((pos) => {
-						const row = rows[pos];
-						return row === undefined ? [] : [row];
-					});
-				} else {
-					const positions: number[] = [];
-					for (const val of uniqueValues) {
-						const bucket = idx.get(val);
-						if (bucket !== undefined) positions.push(...bucket);
-					}
-					if (positions.length === 0) return [];
-					positions.sort((a, b) => a - b);
-					candidates = positions.flatMap((pos) => {
-						const row = rows[pos];
-						return row === undefined ? [] : [row];
-					});
-				}
-			}
-		}
+		// a hole left unfilled (`keyOf`) names no value: every row is a candidate, and `matches` picks none
+		const test = key === undefined || key.path.includes('.') ? undefined : where[key.path];
+		const candidates: readonly JsonObject[] =
+			key !== undefined && isJsonObject(test) && (test.eq !== undefined || Array.isArray(test.in))
+				? [...new Set(key.values)]
+						.flatMap((value) => indexFor(model, key.path).get(value) ?? [])
+						.sort((a, b) => a - b)
+						.map((at) => rows[at])
+						.filter((row) => row !== undefined)
+				: rows;
 		return candidates
 			.filter((row) => matches(row, where))
 			.map((row: JsonObject) =>

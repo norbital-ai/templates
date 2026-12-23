@@ -9,7 +9,7 @@ import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { stationFacesRead, stationPeopleSearchRead } from '../../src/app/attendance/punch.ts';
-import { pay } from '../amendment_kit.ts';
+import { pay } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
@@ -38,7 +38,7 @@ const base = pack(
 	[{ date: '2026-08-03', shift: WORK, hours: 8 }],
 	[{ date: '2026-08-31', kind: 'PUBLIC_HOLIDAY' }]
 );
-// each on a fixture team, with a stint and a contract, so the paid month gives everyone a payslip
+// each on a fixture team, with a stint and a contract, so the closed month gives everyone a payslip
 const PEOPLE = [
 	['Team Leader', 'team_leader'],
 	['Production Manager', 'production_manager'],

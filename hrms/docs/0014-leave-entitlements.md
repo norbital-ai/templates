@@ -29,7 +29,7 @@ What a person is owed of each leave row, how the figure is worked out, when it i
   check passes; the leave form runs the same check before it is saved
 ```
 
-Three things write the balance and nothing else: a record's own posting (a leave entry's days; a payslip's time off in lieu and an exit's cash-out), the sync (what is owed), and HR's manual adjustment on the Ledger tab.
+Three things write the balance and nothing else: a record's own posting (a leave entry's days; when a run is closed, its payslips' time off in lieu and an exit's cash-out), the sync (what is owed), and HR's manual adjustment on the Ledger tab.
 
 ## 2. The facts a figure reads
 
@@ -205,7 +205,7 @@ A leave row's `lookup` holds its rule:
 | A leave day or manual row is dated in a window that began a year or more ago           | That person   |
 | A work event, a change of law or a company change is written, or its day begins        | Everyone      |
 | A statutory finding is confirmed or rejected                                           | Everyone      |
-| A payroll run is marked paid                                                           | Those it paid |
+| A payroll run is closed                                                                | Those it paid |
 | The first day a person's answer would differ (the look-ahead wake)                     | Their batch   |
 | 1 January                                                                              | Everyone      |
 | HR starts the `ledger` automation by hand                                              | Everyone      |
@@ -258,7 +258,6 @@ The workspace keeps Singapore time (`src/+workspace.ts`), so "today" and the wak
      |     an event of a kind the law does not list -> a task
      +-- for each source: owed - already posted -> ADD or DEDUCT rows;
      |   ledger and balance in one write, guarded by the balance's revision
-     |   leave a paid last payslip settled moves -> that period's amendment row
      +-- everyone: old periods leave the balance (the ledger keeps them)
      +-- arm the wake at the day found ahead
      |

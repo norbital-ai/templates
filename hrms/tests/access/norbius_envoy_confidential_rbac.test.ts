@@ -27,6 +27,7 @@ import {
 	uuid,
 	workspace
 } from '../kit.ts';
+import { settled } from '../pay_kit.ts';
 
 const NOW = '2026-04-20T02:00:00.000Z';
 
@@ -665,7 +666,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 
-				// 1. Run & pay March 2026 payroll on Entity A, Entity B, and Confidential Entity as HR Manager
+				// 1. Run & close March 2026 payroll on Entity A, Entity B, and Confidential Entity as HR Manager
 				const hrMgr = yield* t.as(
 					t.member(['hr_manager'], { id: USER_HR_MGR, teams: ['hr_manager'] })
 				);
@@ -676,13 +677,16 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 						{ entity_id: ENTITY_CONF, period: '2026-03' }
 					]
 				});
-				yield* t.run_due();
+				yield* settled(t);
 				const runs = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
 				assert.equal(runs.length, 3);
-				for (const r of runs) {
-					yield* hrMgr.act({ 'payroll_run.update': [{ target: r, set: { state: 'PAID' } }] });
-					yield* t.run_due();
-				}
+				yield* hrMgr.act({
+					'payroll_run.update': runs.map((target) => ({
+						target,
+						set: { state: 'CLOSED' as const }
+					}))
+				});
+				yield* settled(t);
 				const confRun = runs.find((r) => r.entity_id === ENTITY_CONF);
 				assert.ok(confRun, 'confidential payroll_run missing');
 				const betaRun = runs.find((r) => r.entity_id === ENTITY_B);

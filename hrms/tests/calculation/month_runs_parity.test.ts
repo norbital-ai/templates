@@ -8,6 +8,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { closed, pay, run, settled } from '../pay_kit.ts';
 import {
 	ENTITY,
 	leaveCreate,
@@ -34,26 +35,6 @@ const reschedule = (seed: Seed, payment_schedule: Schedule): Seed => ({
 	...seed,
 	pay_group: (seed.pay_group ?? []).map((row) => ({ ...row, payment_schedule }))
 });
-/** Every run is paid as it is made: nothing of a person moves while an unpaid run holds them. */
-const settle = (t: Kit) =>
-	Effect.gen(function* () {
-		yield* t.run_due();
-		const { payroll_run } = yield* storedQuery(t, {
-			payroll_run: { where: { state: { eq: 'UNPAID' } }, limit: 100 }
-		});
-		if (payroll_run.rows.length > 0)
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': payroll_run.rows.map((row) => ({
-					target: row,
-					set: { state: 'PAID' as const }
-				}))
-			});
-		yield* t.run_due();
-	});
-const onCycle = (t: Kit, period: string) =>
-	Effect.flatMap(t.as(t.admin), (caller) =>
-		caller.act({ 'payroll_run.create': [{ entity_id: ENTITY, period, kind: 'ON_CYCLE' }] })
-	).pipe(Effect.andThen(settle(t)));
 const bonus = (t: Kit, amount: number, on: string) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
 		caller.act({
@@ -69,6 +50,7 @@ const bonus = (t: Kit, amount: number, on: string) =>
 			]
 		})
 	);
+/** The same bonus paid by an off-cycle run of the period, closed. */
 const offCycle = (t: Kit, amount: number, period: string, on: string) =>
 	Effect.gen(function* () {
 		yield* bonus(t, amount, on);
@@ -76,7 +58,7 @@ const offCycle = (t: Kit, amount: number, period: string, on: string) =>
 			adhoc_catalog_entry: { where: { payroll_run_id: { is_null: true } }, limit: 1 }
 		})).adhoc_catalog_entry.rows[0];
 		assert.ok(open !== undefined);
-		yield* (yield* t.as(t.admin)).act({
+		const { records } = yield* (yield* t.as(t.admin)).act({
 			'payroll_run.create': [
 				{
 					entity_id: ENTITY,
@@ -86,7 +68,10 @@ const offCycle = (t: Kit, amount: number, period: string, on: string) =>
 				}
 			]
 		});
-		yield* settle(t);
+		yield* settled(t);
+		const [made] = records;
+		assert.ok(made !== undefined);
+		yield* closed(t, { id: idOf('payroll_run', made.id) });
 	});
 /** Every statutory row the month charged, both sides, across its runs: a refund counts against it. */
 const month = (t: Kit, period: string) =>
@@ -124,18 +109,16 @@ const sameMonth = (
 	const after = (pays: (t: Kit) => Effect.Effect<unknown, unknown>) =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			for (const cycle of earlier) yield* onCycle(t, cycle);
+			for (const cycle of earlier) yield* pay(t, cycle);
 			yield* pays(t);
 			return yield* month(t, period);
 		}).pipe(Effect.provide(workspace({ seed, now })));
 	return Effect.gen(function* () {
-		const inside = yield* after((t) =>
-			bonus(t, BONUS, on).pipe(Effect.andThen(onCycle(t, period)))
-		);
+		const inside = yield* after((t) => bonus(t, BONUS, on).pipe(Effect.andThen(pay(t, period))));
 		const split = yield* after((t) =>
 			order === 'before'
-				? offCycle(t, BONUS, period, on).pipe(Effect.andThen(onCycle(t, period)))
-				: onCycle(t, period).pipe(Effect.andThen(offCycle(t, BONUS, period, on)))
+				? offCycle(t, BONUS, period, on).pipe(Effect.andThen(pay(t, period)))
+				: pay(t, period).pipe(Effect.andThen(offCycle(t, BONUS, period, on)))
 		);
 		assert.ok(Object.keys(inside).length > 0);
 		assert.deepEqual(split, inside);
@@ -160,8 +143,8 @@ describe('a bonus in the month', () => {
 		const after = (bonuses: (t: Kit) => Effect.Effect<unknown, unknown>) =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* onCycle(t, '2026-04');
-				yield* onCycle(t, '2026-05');
+				yield* pay(t, '2026-04');
+				yield* pay(t, '2026-05');
 				yield* bonuses(t);
 				return yield* month(t, '2026-06');
 			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-20T02:00:00.000Z' })));
@@ -169,13 +152,13 @@ describe('a bonus in the month', () => {
 			const inside = yield* after((t) =>
 				bonus(t, BONUS / 2, '2026-06-10').pipe(
 					Effect.andThen(bonus(t, BONUS / 2, '2026-06-11')),
-					Effect.andThen(onCycle(t, '2026-06'))
+					Effect.andThen(pay(t, '2026-06'))
 				)
 			);
 			const split = yield* after((t) =>
 				offCycle(t, BONUS / 2, '2026-06', '2026-06-10').pipe(
 					Effect.andThen(offCycle(t, BONUS / 2, '2026-06', '2026-06-11')),
-					Effect.andThen(onCycle(t, '2026-06'))
+					Effect.andThen(pay(t, '2026-06'))
 				)
 			);
 			assert.deepEqual(split, inside);
@@ -198,7 +181,7 @@ describe('income tax on a bonus', () => {
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* bonus(t, BONUS, '2026-01-10');
-			yield* onCycle(t, '2026-01');
+			yield* pay(t, '2026-01');
 			assert.equal((yield* month(t, '2026-01'))['TAX.employee'], 500.01);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-01-20T02:00:00.000Z' })));
 	});
@@ -258,16 +241,16 @@ describe('twice a month', () => {
 				return Effect.gen(function* () {
 					const halves = yield* Effect.gen(function* () {
 						const t = yield* TestWorkspace;
-						yield* onCycle(t, '2026-06-1');
+						yield* pay(t, '2026-06-1');
 						if (missed.length > 0) yield* noPay(t, missed);
-						yield* onCycle(t, '2026-06-2');
+						yield* pay(t, '2026-06-2');
 						return { owed: yield* month(t, '2026-06'), wages: yield* wages(t, '2026-06') };
 					}).pipe(Effect.provide(workspace({ seed: twice, now: NOW })));
 					// one monthly run of what the two halves paid in wages
 					const once = seedOf('2026-01-01');
 					const whole = yield* Effect.gen(function* () {
 						const t = yield* TestWorkspace;
-						yield* onCycle(t, '2026-06');
+						yield* pay(t, '2026-06');
 						return yield* month(t, '2026-06');
 					}).pipe(
 						Effect.provide(
@@ -324,10 +307,10 @@ describe('a second salary in a pay month', () => {
 		});
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* onCycle(t, '2026-07');
-			yield* onCycle(t, '2026-08');
-			const pay = (yield* storedQuery(t, { payroll_run: { limit: 2 } })).payroll_run.rows;
-			assert.deepEqual(pay.map((row) => String(row.pay_date).slice(0, 7)).sort(), [
+			yield* pay(t, '2026-07');
+			yield* pay(t, '2026-08');
+			const runs = (yield* storedQuery(t, { payroll_run: { limit: 2 } })).payroll_run.rows;
+			assert.deepEqual(runs.map((row) => String(row.pay_date).slice(0, 7)).sort(), [
 				'2026-07',
 				'2026-07'
 			]);
@@ -369,11 +352,8 @@ describe('a second salary in a pay month', () => {
 	};
 	const transfer = (t: Kit) =>
 		Effect.gen(function* () {
-			yield* onCycle(t, '2026-06');
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [{ entity_id: OTHER, period: '2026-06', kind: 'ON_CYCLE' }]
-			});
-			yield* t.run_due();
+			yield* pay(t, '2026-06');
+			yield* run(t, '2026-06', undefined, OTHER);
 			return yield* runsIn(t, '2026-06');
 		});
 	const JUNE = '2026-06-20T02:00:00.000Z';

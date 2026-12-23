@@ -31,7 +31,7 @@ export default model('tax_certificate', {
 				payroll_run: {
 					where: {
 						entity_id: { in: sets.map((r) => r.entity_id) },
-						state: { eq: 'PAID' },
+						state: { eq: 'CLOSED' },
 						payslips: { some: { employee_id: { in: ids } } }
 					},
 					fields: ['entity_id', 'pay_date', 'period'],

@@ -5,11 +5,11 @@
 models at commit `b6d5f04ad78778917853b25c778acef6d5626d15`. Apache-2.0;
 see `LICENSE.minivision`. No training or quantization was applied.
 
-| Upstream weight | SHA-256 |
-| --- | --- |
-| `2.7_80x80_MiniFASNetV2.pth` | `a5eb02e1843f19b5386b953cc4c9f011c3f985d0ee2bb9819eea9a142099bec0` |
+| Upstream weight                  | SHA-256                                                            |
+| -------------------------------- | ------------------------------------------------------------------ |
+| `2.7_80x80_MiniFASNetV2.pth`     | `a5eb02e1843f19b5386b953cc4c9f011c3f985d0ee2bb9819eea9a142099bec0` |
 | `4_0_0_80x80_MiniFASNetV1SE.pth` | `84ee1d37d96894d5e82de5a57df044ef80a58be2b218b5ed7cdfd875ec2f5990` |
-| Exported `minifasnet.onnx` | `88f656fbb3b54291e02a769b97b96c62f9f03071bed0822518d23f3fe1fead45` |
+| Exported `minifasnet.onnx`       | `88f656fbb3b54291e02a769b97b96c62f9f03071bed0822518d23f3fe1fead45` |
 
 Export: PyTorch 2.14.0, ONNX 1.22.0, opset 17, evaluation mode,
 `conv6_kernel=(5,5)`, static inputs `crop27` and `crop4`, each `[1,3,80,80]`.
@@ -24,8 +24,8 @@ resized to 80x80, **BGR channel-first float32, 0–255**. Despite the upstream
 ToTensor docstring, its implementation intentionally does **not** divide by 255.
 Browser canvas bilinear resizing can differ slightly from OpenCV's interpolation.
 
-The kiosk keeps only a face inside its visible silhouette eligible, but preserves
-the surrounding camera image for these crops. Masking everything outside the face
+The kiosk reads one face at a time, near enough and near the middle of the picture, but
+preserves the surrounding camera image for these crops. Masking everything outside the face
 would erase the screen and print context the model uses. Inference runs in the
 browser; no CDN or external inference service receives camera frames.
 

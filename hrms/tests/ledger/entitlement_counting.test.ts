@@ -1,13 +1,13 @@
 // What an entitlement counts: service across every stint where the profile counts them, and an entry deleted after its
-// run is paid, which no longer counts. The synthetic rule set is only the fixture: its rows' bands are what the entry is
-// written against.
+// run is closed, which no longer counts. The synthetic rule set is only the fixture: its rows' bands are what the entry
+// is written against.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { run } from '../amendment_kit.ts';
+import { pay } from '../pay_kit.ts';
 import {
 	ENTITY,
 	lawWith,
@@ -144,20 +144,15 @@ describe('an unpaid-leave entry', () => {
 	const nine = working(dates('2026-11-23', 14)).slice(0, 9);
 	const layer = workspace({ seed, now: NOW });
 	const unpaid = (t: Kit, days: readonly string[]) => take(t, 'NPL', days);
-	it.live('deleted after its run is paid no longer counts against another entitlement', () =>
+	it.live('deleted after its run is closed no longer counts against another entitlement', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
 			yield* unpaid(t, working(dates('2026-03-01', 31)));
-			yield* run(t, '2026-03');
-			const [march] = (yield* storedQuery(t, { payroll_run: { limit: 1 } })).payroll_run.rows;
+			yield* pay(t, '2026-03');
 			const [priced] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 1 } }))
 				.leave_catalog_entry.rows;
-			assert.ok(march !== undefined && priced !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': [{ target: march, set: { state: 'PAID' } }]
-			});
-			yield* t.run_due();
+			assert.ok(priced !== undefined);
 			yield* (yield* t.as(t.admin)).act({ 'leave_catalog_entry.delete': [{ target: priced }] });
 			yield* t.run_due();
 			yield* take(t, 'ANNUAL_LEAVE', nine);
