@@ -10,7 +10,6 @@
 	import TradeReport from './trade-report.svelte';
 	import { basesFor, buysOnly, type TradePeriod } from './trade-period.js';
 	import AgingReport from './aging-report.svelte';
-	import CommissionBoard from '../../lib/ui/commission-board.svelte';
 	import CreditReport from './credit-report.svelte';
 	import StockAging from './stock-aging.svelte';
 	let { ctx }: { ctx: PageContext } = $props();
@@ -28,12 +27,7 @@
 		on: parseOptDate(linked.get('on'))
 	});
 	let as_of = $state<PlainDate>(parseOptDate(linked.get('as_of')) ?? day.today);
-	let commissionMonth = $state<PlainDate>(month('month') ?? currentMonth);
-	// each report shows to whoever reads its root: sales lines, purchase orders, AR/AP, credit, stock, commission
-	const seesCommission = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-			ctx.policies.some((policy) => ['sales', 'manager', 'finance'].includes(policy))
-	);
+	// each report shows to whoever reads its root: sales lines, purchase orders, AR/AP, credit, stock
 	const procurementOnly = $derived(buysOnly(ctx));
 	const ages = $derived(Boolean(ctx.catalog?.account_entries));
 	const shown = $derived({
@@ -42,32 +36,22 @@
 		aging: ages && !procurementOnly,
 		payables: ages,
 		credit: !procurementOnly && (ages || Boolean(ctx.catalog?.credit_snapshots)),
-		stock: Boolean(ctx.catalog?.stock_snapshots),
-		commission: seesCommission
+		stock: Boolean(ctx.catalog?.stock_snapshots)
 	});
-	const tabNames = [
-		'sales',
-		'purchases',
-		'aging',
-		'payables',
-		'credit',
-		'stock',
-		'commission'
-	] as const;
+	const tabNames = ['sales', 'purchases', 'aging', 'payables', 'credit', 'stock'] as const;
 	let chosenTab = $state<string | null>(linked.get('tab'));
 	const tab = $derived(
 		tabNames.find((name) => name === chosenTab && shown[name]) ??
 			tabNames.find((name) => shown[name]) ??
 			null
 	);
-	watch([() => tab, () => as_of, () => commissionMonth, () => period], () => {
+	watch([() => tab, () => as_of, () => period], () => {
 		if (!tab || typeof history === 'undefined' || typeof location === 'undefined') return;
 		const url = new URL(location.href),
 			q = url.searchParams;
 		for (const key of ['as_of', 'month', 'from', 'to', 'basis', 'step', 'on']) q.delete(key);
 		q.set('tab', tab);
 		if (tab === 'aging' || tab === 'payables') q.set('as_of', as_of);
-		if (tab === 'commission') q.set('month', commissionMonth);
 		if (tab === 'sales' || tab === 'purchases') {
 			q.set('basis', period.basis);
 			q.set('step', period.step);
@@ -101,17 +85,11 @@
 {#snippet payables()}{@render aging('purchasing')}{/snippet}
 {#snippet credit()}<CreditReport {ctx} />{/snippet}
 {#snippet stock()}<StockAging {ctx} />{/snippet}
-{#snippet commission()}<CommissionBoard
-		{ctx}
-		period={commissionMonth}
-		on_period={(month) => (commissionMonth = month)}
-		opens="runs"
-	/>{/snippet}
 
 <AppShell
 	description={ctx.t('app.analysis.description')}
 	icon="lucide:chart-column"
-	title={ctx.t('component.reports')}
+	title={ctx.t('component.analysis')}
 	variant="full"
 >
 	{#snippet actions()}
@@ -139,9 +117,6 @@
 						: []),
 					...(shown.stock
 						? [{ name: 'stock', title: ctx.t('component.stock_aging'), body: stock }]
-						: []),
-					...(shown.commission
-						? [{ name: 'commission', title: ctx.t('component.commission'), body: commission }]
 						: [])
 				]}
 			/>

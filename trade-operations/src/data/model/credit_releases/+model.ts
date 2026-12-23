@@ -1,21 +1,12 @@
 import { Effect } from 'effect';
-import {
-	model,
-	msg,
-	type EffectCtx,
-	type Id,
-	type Row,
-	type WriteCtx
-} from '@norbital-ai/fuselage';
+import { model, type EffectCtx, type Row, type WriteCtx } from '@norbital-ai/fuselage';
 import { raiseToFit } from '../../../lib/credit-release.js';
 import {
 	logisticsCreditRelease,
 	logisticsDocument,
 	logisticsOrder
 } from '../../../lib/logistics.js';
-
-type Recipient =
-	{ readonly policy: 'manager' | 'finance' | 'logistics' } | { readonly user: Id<'sys_user'> };
+import { byOf, moved, note, orderTitle, type OrderAction } from '../../../lib/order-notices.js';
 
 const APPROVAL_FIELDS = [
 	'approval_status',
@@ -26,18 +17,6 @@ const APPROVAL_FIELDS = [
 	'ageing_note',
 	'approved_content_hash'
 ] as const;
-
-const orderOwners = Effect.fnUntraced(function* (
-	ctx: Pick<EffectCtx<'credit_releases'>, 'query'>,
-	orderIds: readonly (Id<'orders'> | null)[]
-) {
-	const ids = [...new Set(orderIds.flatMap((id) => (id ? [id] : [])))];
-	if (!ids.length) return new Map<Id<'orders'>, Id<'sys_user'>>();
-	const { orders } = yield* ctx.query({
-		orders: { where: { id: { in: ids } }, fields: ['owner'], limit: ids.length }
-	});
-	return new Map(orders.rows.map((row) => [row.id, row.owner]));
-});
 
 /** What is known of the customers a release is asked for: their other releases approved or asked for, and their credit. */
 const customersOf = Effect.fnUntraced(function* (
@@ -65,38 +44,57 @@ const customersOf = Effect.fnUntraced(function* (
 	return { others: credit_releases.rows, credits: credit_snapshots.rows };
 });
 
-type Release = Pick<Row<'credit_releases'>, 'id' | 'bill_number' | 'released_by'>;
-/** A release Kingdee says was bypassed: managers and finance hear of it. */
-const bypassedNotice = (after: Release, once: string) => {
-	const to: Recipient[] = [{ policy: 'manager' }, { policy: 'finance' }];
-	return {
-		to,
-		title: msg('notifications.credit_release.bypassed_title', { bill: after.bill_number }),
-		description: after.released_by
-			? msg('notifications.credit_release.bypassed_body', {
-					bill: after.bill_number,
-					user: after.released_by
-				})
-			: msg('notifications.credit_release.bypassed_body_unknown', { bill: after.bill_number }),
-		link: { model: 'credit_releases' as const, id: after.id },
-		once
-	};
+type Release = Row<'credit_releases'>;
+type CreditNews = {
+	readonly action: Extract<OrderAction, `credit_${string}`>;
+	readonly release: Release;
+	readonly facts: readonly string[];
 };
-/** A delivery Kingdee blocked: managers, finance and the order's salesperson hear of it. */
-const blockedNotice = (after: Release, owner: Id<'sys_user'> | undefined, once: string) => {
-	const to: Recipient[] = [
-		{ policy: 'manager' },
-		{ policy: 'finance' },
-		...(owner ? [{ user: owner } as const] : [])
+/** Who released a delivery in Kingdee with no approval here, as far as Kingdee says. */
+const releasedBy = ({ bill_number, released_by }: Release) => [
+	released_by ? `${bill_number} · ${released_by}` : bill_number
+];
+/** Notes what became of deliveries Kingdee's credit control holds. */
+const noteReleases = Effect.fnUntraced(function* (
+	ctx: Pick<EffectCtx<'credit_releases'>, 'query' | 'schedule' | 'actor'>,
+	news: readonly CreditNews[]
+) {
+	const parties = [
+		...new Set(news.flatMap(({ release }) => (release.order ? [] : [release.party])))
 	];
-	return {
-		to,
-		title: msg('notifications.credit_release.blocked_title', { bill: after.bill_number }),
-		description: msg('notifications.credit_release.blocked_body', { bill: after.bill_number }),
-		link: { model: 'credit_releases' as const, id: after.id },
-		once
-	};
-};
+	const { parties: named } = yield* ctx.query({
+		parties: {
+			where: { id: { in: parties } },
+			fields: ['name'],
+			limit: Math.max(1, parties.length)
+		}
+	});
+	const names = new Map(named.rows.map(({ id, name }) => [id, name]));
+	yield* note(
+		ctx,
+		byOf(ctx.actor),
+		news.map(({ action, release, facts }) => ({
+			action,
+			order: release.order,
+			release: release.id,
+			facts,
+			// a delivery made without an order here goes by its own number
+			...(release.order
+				? {}
+				: {
+						named: orderTitle(
+							{
+								direction: 'sales',
+								number: release.bill_number,
+								party_name: names.get(release.party) ?? null,
+								owner_name: null
+							},
+							[]
+						)
+					})
+		}))
+	);
+});
 
 export default model('credit_releases', {
 	description: 'models.credit_releases.description',
@@ -179,24 +177,16 @@ export default model('credit_releases', {
 		fields: { exclude: APPROVAL_FIELDS },
 		effect: function* (changes, ctx) {
 			if (ctx.event.kind !== 'write') return;
-			const owners = yield* orderOwners(
+			yield* noteReleases(
 				ctx,
-				changes.map(({ after }) => after.order)
+				changes.flatMap(({ after }): readonly CreditNews[] =>
+					after.source_status === 'bypassed'
+						? [{ action: 'credit_bypassed', release: after, facts: releasedBy(after) }]
+						: after.source_status === 'blocked'
+							? [{ action: 'credit_blocked', release: after, facts: [after.bill_number] }]
+							: []
+				)
 			);
-			const notices = changes.flatMap(({ after }) =>
-				after.source_status === 'bypassed'
-					? [bypassedNotice(after, `cr:bypass:${after.id}`)]
-					: after.source_status === 'blocked'
-						? [
-								blockedNotice(
-									after,
-									after.order ? owners.get(after.order) : undefined,
-									`cr:blocked:${after.id}`
-								)
-							]
-						: []
-			);
-			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	},
 	update: {
@@ -266,72 +256,35 @@ export default model('credit_releases', {
 		},
 		effect: function* (changes, ctx) {
 			if (ctx.event.kind !== 'write') return;
-			const owners = yield* orderOwners(
+			yield* noteReleases(
 				ctx,
-				changes.map(({ after }) => after.order)
+				changes.flatMap(({ before, after }): readonly CreditNews[] => {
+					if (before.approval_status === 'none' && after.approval_status === 'approved')
+						return [
+							{
+								action: 'credit_approved',
+								release: after,
+								facts: [
+									after.raise_to === null
+										? after.bill_number
+										: `${after.bill_number} · ${moved(after.raise_from, after.raise_to)} ${after.currency}`
+								]
+							}
+						];
+					if (before.source_status !== 'bypassed' && after.source_status === 'bypassed')
+						return [{ action: 'credit_bypassed', release: after, facts: releasedBy(after) }];
+					if (
+						before.approval_status === 'approved' &&
+						before.source_status === 'blocked' &&
+						after.source_status === 'blocked' &&
+						after.approval_status === 'none'
+					)
+						return [{ action: 'credit_superseded', release: after, facts: [after.bill_number] }];
+					if (before.source_status !== 'blocked' && after.source_status === 'blocked')
+						return [{ action: 'credit_blocked', release: after, facts: [after.bill_number] }];
+					return [];
+				})
 			);
-			const notices = changes.flatMap(({ before, after }) => {
-				const owner = after.order ? owners.get(after.order) : undefined;
-				if (before.approval_status === 'none' && after.approval_status === 'approved') {
-					const to: Recipient[] = [
-						{ policy: 'finance' },
-						{ policy: 'logistics' },
-						...(owner ? [{ user: owner } as const] : [])
-					];
-					const description =
-						after.raise_to !== null
-							? msg('notifications.credit_release.approved_permanent_body', {
-									limit: after.raise_to,
-									currency: after.currency,
-									bill: after.bill_number
-								})
-							: msg('notifications.credit_release.approved_one_time_body', {
-									bill: after.bill_number
-								});
-					return [
-						{
-							to,
-							title: msg('notifications.credit_release.approved_title', {
-								bill: after.bill_number
-							}),
-							description,
-							link: { model: 'credit_releases' as const, id: after.id },
-							once: `cr:approved:${after.id}:${after.revision}`
-						}
-					];
-				}
-				if (before.source_status !== 'bypassed' && after.source_status === 'bypassed')
-					return [bypassedNotice(after, `cr:bypass:${after.id}:${after.revision}`)];
-				if (
-					before.approval_status === 'approved' &&
-					before.source_status === 'blocked' &&
-					after.source_status === 'blocked' &&
-					after.approval_status === 'none'
-				) {
-					const to: Recipient[] = [
-						{ policy: 'finance' },
-						{ policy: 'logistics' },
-						...(owner ? [{ user: owner } as const] : [])
-					];
-					return [
-						{
-							to,
-							title: msg('notifications.credit_release.superseded_title', {
-								bill: after.bill_number
-							}),
-							description: msg('notifications.credit_release.superseded_body', {
-								bill: after.bill_number
-							}),
-							link: { model: 'credit_releases' as const, id: after.id },
-							once: `cr:superseded:${after.id}:${after.revision}`
-						}
-					];
-				}
-				if (before.source_status !== 'blocked' && after.source_status === 'blocked')
-					return [blockedNotice(after, owner, `cr:blocked:${after.id}:${after.revision}`)];
-				return [];
-			});
-			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	}
 });

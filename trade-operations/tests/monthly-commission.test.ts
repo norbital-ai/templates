@@ -1,22 +1,20 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
-import { BigDecimal as D, Effect } from 'effect';
+import { BigDecimal as D, Effect, Schema } from 'effect';
 import { receiptPortions } from '../src/lib/commission-cash.js';
 import { commissionRule } from '../src/lib/commission-expressions.js';
 import {
 	beforeCommissionPlan,
-	commissionMark,
-	commissionRead,
 	commissionReceipts,
 	commissionRows,
+	commissionWatch,
 	paidInTime,
-	readCommission,
 	type CommissionInput
 } from '../src/lib/monthly-commission.js';
 import { firstOfMonth } from '../src/lib/period.js';
 import { businessRows } from './business-source.js';
 import { commissionRule as writeRule, commissionSale } from './commission-kit.js';
-import { bindKingdeeOwner, workspace } from './kit.js';
+import { bindKingdeeOwner, workspace, type T } from './kit.js';
 import { commissionTableOf } from './reads.js';
 import { sourceOrder, sourcePayment, sourceTransaction } from './synced-kit.js';
 import { fixtureId } from './test-runtime.js';
@@ -336,8 +334,16 @@ it('says why a line earned what it did', () => {
 	).toMatchObject([{ status: 'ineligible', reason: 'not_eligible', amount: '0.00' }]);
 });
 
+/** November's commission, as the page asks the server for it. */
+const monthOf = (as: Effect.Success<ReturnType<T['as']>>, of: 'mine' | 'everyone' = 'mine') =>
+	as.run(
+		'month_commission',
+		{ of, month: PlainDate.make('2026-11-17') },
+		Schema.Struct({ rows: Schema.Array(Schema.Json) })
+	);
+
 it.live(
-	'a salesperson earns on money that came within 30 days of the invoice, and sees only their own',
+	'a salesperson earns on money that came within 30 days of the invoice, and sees only their own; managers and Finance see everyone’s',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace();
@@ -345,7 +351,6 @@ it.live(
 			const { sales, own } = yield* commissionSale(t);
 			yield* bindKingdeeOwner(t, fixtureId('sys_user', sales.id));
 			const finance = yield* t.as(t.member(['finance']));
-			const seller = yield* t.as(sales);
 			const parent = yield* sourceOrder(t, own.order);
 			// two invoices of 15 October, 500 kg and SGD 1,000 each, worth 105 of commission each
 			const invoices = [];
@@ -374,25 +379,20 @@ it.live(
 				);
 			expect(yield* earned('2026-10-01')).toEqual([]);
 
-			// what a page holds of a month, and what the small read it watches says of the same rows now
-			const held = Effect.fnUntraced(function* (period: string) {
-				const request = commissionRead(firstOfMonth(PlainDate.unsafe(period)));
-				const first = yield* finance.query(request);
-				const book = yield* readCommission(
-					finance,
-					request,
-					first,
-					firstOfMonth(PlainDate.unsafe(period)),
-					{ commercial: false }
-				);
-				return { book, now: Effect.map(finance.query(book.changes), commissionMark) };
-			});
+			// what a page watches of a month: it asks again when this reads differently
+			const watch = commissionWatch(PlainDate.make('2026-10-01'), false);
+			const watched = Effect.map(
+				Effect.all([finance.query(watch.matched), finance.query(watch.counted)]),
+				(answers) => JSON.stringify(answers)
+			);
 			yield* pay(1, '600.00', '2026-10-20', '2026-10-20');
 			// the money can arrive one read before its invoice lines: the table says that it is incomplete
-			const waiting = yield* held('2026-10-01');
-			expect(waiting.book.rows).toMatchObject([{ amount: '0.00', unresolved: 1 }]);
+			expect(yield* commissionTableOf(finance, { period: '2026-10-01' })).toMatchObject([
+				{ amount: '0.00', unresolved: 1 }
+			]);
+			const waiting = yield* watched;
 			// nothing changed since: the page keeps what it holds
-			expect(yield* waiting.now).toBe(waiting.book.mark);
+			expect(yield* watched).toBe(waiting);
 			yield* businessRows(
 				t,
 				'trade_lines',
@@ -412,10 +412,9 @@ it.live(
 				}))
 			);
 			// the lines arriving are seen, and worked out again
-			expect(yield* waiting.now).not.toBe(waiting.book.mark);
+			expect(yield* watched).not.toBe(waiting);
 			expect(yield* earned('2026-10-01')).toEqual(['63.00']);
-			const settled = yield* held('2026-10-01');
-			expect(yield* settled.now).toBe(settled.book.mark);
+			const settled = yield* watched;
 
 			// the rest arrived on the 30th day and was matched later; the second invoice was paid a day too late
 			yield* pay(1, '400.00', '2026-11-14', '2026-11-20');
@@ -423,17 +422,48 @@ it.live(
 			expect(yield* earned('2026-10-01')).toEqual(['63.00']);
 			expect(yield* earned('2026-11-01')).toEqual(['42.00']);
 			// a payment of an invoice in another month is seen too: it is part of what the month's share is out of
-			expect(yield* settled.now).not.toBe(settled.book.mark);
+			expect(yield* watched).not.toBe(settled);
 			yield* pay(1, '-200.00', '2026-12-05', '2026-12-05');
 			expect(yield* earned('2026-12-01')).toEqual(['-21.00']);
 
-			const november = { period: '2026-11-01', commercial: true };
-			const mine = yield* commissionTableOf(seller, november);
-			expect(mine).toMatchObject([
-				{ currency: 'SGD', invoices: 1, amount: '42.00', unresolved: 0 }
-			]);
+			// a salesperson is told their own alone, and cannot read what everyone's is worked out with
+			const table = [
+				{
+					owner_name: expect.any(String),
+					currency: 'SGD',
+					invoices: 1,
+					amount: '42.00',
+					unresolved: 0
+				}
+			];
+			const seller = yield* t.as(sales);
+			expect((yield* monthOf(seller)).rows).toMatchObject(table);
+			const { rows: anothers } = yield* monthOf(yield* t.as(t.member(['sales', 'all_orders'])));
+			expect(anothers).toEqual([]);
+			for (const as of [
+				seller,
+				yield* t.as(t.member(['sales', 'all_orders'], { teams: ['sales'] })),
+				yield* t.as(t.member(['logistics', 'all_orders'], { teams: ['logistics'] }))
+			]) {
+				expect((yield* Effect.exit(monthOf(as, 'everyone')))._tag).toBe('Failure');
+				expect(
+					(yield* Effect.exit(as.query({ commission_rules: { fields: ['currency'], limit: 1 } })))
+						._tag
+				).toBe('Failure');
+			}
+			// managers, whatever their team, Finance and administrators see everyone's; theirs alone is none
+			for (const as of [
+				yield* t.as(t.member(['manager', 'all_orders'], { teams: ['commercial_managers'] })),
+				yield* t.as(t.member(['finance', 'all_orders'], { teams: ['finance'] })),
+				yield* t.as(t.admin)
+			]) {
+				expect((yield* monthOf(as, 'everyone')).rows).toMatchObject(table);
+				expect((yield* monthOf(as)).rows).toEqual([]);
+			}
 			// however few rows a read answers with
-			expect(yield* commissionTableOf(seller, { ...november, limit: 1 })).toEqual(mine);
-			expect(yield* commissionTableOf(yield* t.as(t.member(['sales'])), november)).toEqual([]);
+			const november = { period: '2026-11-01' };
+			expect(yield* commissionTableOf(finance, { ...november, limit: 1 })).toEqual(
+				yield* commissionTableOf(finance, november)
+			);
 		})
 );

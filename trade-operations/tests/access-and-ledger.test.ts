@@ -65,7 +65,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 			})
 	);
 	test.effect(
-		'logistics reads quantities through its output but not prices; with sales it cannot calculate foreign commission',
+		'logistics reads quantities through its output but not prices; with sales it reads no terms of a colleague’s order, and no commission rules',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* Trade;
@@ -99,11 +99,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				expect(shipped).not.toHaveProperty('payment_terms');
 				expect(shipped).not.toHaveProperty('commission');
 				yield* rejects(documentOf(actor, { order: foreign.order }));
-				const personal = yield* draft(t, 'sales', fixtureId('sys_user', mixed.id), undefined, WEST);
-				yield* confirm(t, personal.order);
-				expect(yield* commissionOf(actor, {})).toMatchObject([
-					{ order: personal.order, amount: decimalText('2.10') }
-				]);
+				yield* rejects(commissionOf(actor, {}));
 				// Logistics filters orders by archived=false (Orders & Dashboard pages) and resolves owner names
 				const activeLogisticsOrders = (yield* logistics.query({
 					orders: {

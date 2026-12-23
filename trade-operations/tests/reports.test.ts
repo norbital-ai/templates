@@ -222,8 +222,7 @@ test.live(
 				commSpy.reader,
 				commReq,
 				yield* commSpy.reader.query(commReq),
-				october.from,
-				{ commercial: false }
+				october.from
 			);
 			expect(Array.isArray(commBoard)).toBe(true);
 		})

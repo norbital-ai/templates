@@ -7,11 +7,11 @@ export default model('check_alerts', {
 	fields: {
 		check: {
 			kind: 'enum',
-			values: ['reminder', 'short', 'reserved_short', 'old_stock', 'old_money']
+			values: ['short', 'reserved_short', 'old_stock', 'old_money']
 		},
-		// a delivery, a product in a region, a row, a lot or an invoice, as its check names it
+		// a delivery, a reservation, a lot or an invoice, as its check names it
 		subject: { kind: 'text' },
-		// how far it had gone when last told: a date, a quantity or an age limit; going further is told again
+		// the age limit it had passed when last told: a further one is told again. 0 for what has none
 		stage: { kind: 'text' }
 	},
 	outputs: { default: { fields: 'all' } },

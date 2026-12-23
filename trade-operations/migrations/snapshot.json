@@ -372,7 +372,6 @@
 				"check": {
 					"kind": "enum",
 					"values": [
-						"reminder",
 						"short",
 						"reserved_short",
 						"old_stock",
@@ -408,6 +407,12 @@
 					"values": [
 						"default"
 					]
+				},
+				"delivery_order_days": {
+					"default": 3,
+					"kind": "int",
+					"max": 60,
+					"min": 0
 				},
 				"floor_rule": {
 					"default": "warn",
@@ -1492,6 +1497,60 @@
 					"name": "natural_key"
 				}
 			]
+		},
+		"order_changes": {
+			"audit": true,
+			"fields": {
+				"action": {
+					"kind": "enum",
+					"values": [
+						"created",
+						"deleted",
+						"ended",
+						"archived",
+						"restored",
+						"sent",
+						"edited",
+						"over_shipped",
+						"credit_blocked",
+						"credit_bypassed",
+						"credit_approved",
+						"credit_superseded"
+					]
+				},
+				"by": {
+					"kind": "ref",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"facts": {
+					"default": [],
+					"kind": "text",
+					"many": true
+				},
+				"former_owner": {
+					"kind": "ref",
+					"optional": true,
+					"to": "sys_user"
+				},
+				"named": {
+					"kind": "text",
+					"optional": true
+				},
+				"order": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"optional": true,
+					"to": "orders"
+				},
+				"release": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"optional": true,
+					"to": "credit_releases"
+				}
+			},
+			"record_label": "record.action"
 		},
 		"order_files": {
 			"audit": true,

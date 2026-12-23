@@ -28,7 +28,6 @@ export const everyRecord = {
 	commercial_settings: { read: true },
 	selling_limits: { read: true },
 	pricing_floors: read,
-	commission_rules: { read: true },
 	orders: read,
 	order_groups: { outputs: { default: { history: true }, schedule: { where: active } } },
 	order_lines: { outputs: { default: { history: true }, schedule: { where: active } } },

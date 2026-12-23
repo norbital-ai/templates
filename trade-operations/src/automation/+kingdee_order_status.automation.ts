@@ -5,6 +5,7 @@ import {
 	kingdeeStatusTransition,
 	transitionKingdeeOrderStatus
 } from '../integration/kingdee/submission.js';
+import { byOf, note } from '../lib/order-notices.js';
 import { orderAllows } from '../lib/order-state.js';
 
 /**
@@ -145,6 +146,10 @@ export default automation({
 				}
 			]
 		});
+		if (input.action !== 'approve')
+			yield* note(ctx, ctx.trigger.kind === 'person' ? byOf(ctx.trigger.actor) : null, [
+				{ action: 'ended', order: order.id }
+			]);
 		return nextKingdee;
 	}
 });

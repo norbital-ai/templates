@@ -1,8 +1,10 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
-	description: 'Lets a commission run be worked out: a draft, and what it pays each salesperson.',
+	description:
+		'Lets commission be worked out: a month as it stands, and a draft run with what it pays each salesperson.',
 	grants: {
+		commission_rules: { read: true },
 		commission_runs: {
 			read: true,
 			create: {},
@@ -14,6 +16,8 @@ export default policy({
 		// salespeople's names, which the month's table is made with
 		sys_user: { outputs: { directory: {} } },
 		// and whose Kingdee employee is on an invoice
-		user_profiles: { outputs: { employees: {} } }
+		user_profiles: { outputs: { employees: {} } },
+		// and who answers for commission
+		sys_team: { read: true }
 	}
 });

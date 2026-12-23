@@ -6,6 +6,7 @@ export const DEFAULT_VALIDITY_MONTHS = 3;
 /** What the daily checks look for until an administrator sets otherwise, in days. */
 export const DEFAULT_CHECKS = {
 	remind_days: 14,
+	delivery_order_days: 3,
 	old_stock_days: [90, 180],
 	overdue_days: [0, 30, 60, 90]
 } as const;

@@ -259,6 +259,9 @@ it.live('a month is prepared by Finance, closed by a manager, and only then seen
 		yield* s.manager.approvals.decide(request, { decision: 'approve' });
 		expect(yield* runsOf(s.seller)).toMatchObject([{ status: 'closed', period: '2026-10-01' }]);
 		expect(yield* lastRun(s.seller)).toMatchObject({ ...drafted, status: 'closed' });
+		// every manager sees everyone's, whatever team they are in
+		const apart = yield* s.t.as(s.t.member(['manager'], { teams: ['procurement'] }));
+		expect(yield* lastRun(apart)).toMatchObject({ ...drafted, status: 'closed' });
 		// a run that pays another salesperson nothing is not theirs to see
 		expect(yield* runsOf(yield* s.t.as(s.t.member(['sales'], { teams: ['sales'] })))).toEqual([]);
 

@@ -44,10 +44,10 @@ CDC jobs are installed in Kingdee.
 |  |               Warehouses                           |  |  [profiles]   Kingdee user IDs |  |
 |  +----------------------------------------------------+  |  [selling_limits], [logistics],|  |
 |  | App: analysis  (managers & admins ONLY)            |  |  [reminders]                   |  |
-|  |               7 report tabs (XLSX exportable)      |  |                                |  |
+|  |               6 report tabs (XLSX exportable)      |  |                                |  |
 |  |               Sales | Purchases | Receivables |    |  |                                |  |
 |  |               Payables | Credit | Inventory |      |  |                                |  |
-|  |               Commission                           |  |                                |  |
+|  | App: commission  (own; all: managers, finance)     |  |                                |  |
 |  +-------------------------+--------------------------+  +---------------+----------------+  |
 +----------------------------|---------------------------------------------|-------------------+
                              | PageFuselage.query / ctx.run / ctx.preview_pdf  |
@@ -68,8 +68,8 @@ CDC jobs are installed in Kingdee.
 |  | Background Execution Layer                                                             |  |
 |  |                                                                                        |  |
 |  |  [Automations]                    [Sheet Syncs (XLSX/CSV)]     [Kingdee SQL Syncs]     |  |
-|  |   - warnings (08:00 + writes:      orders (sheet, lines)        4 write-capable        |  |
-|  |     the one background job)        pricing_floors (price_book)   (orders, order_groups,|  |
+|  |   - warnings (08:00 + writes),     orders (sheet, lines)        4 write-capable        |  |
+|  |     order_notices (30 s)           pricing_floors (price_book)   (orders, order_groups,|  |
 |  |   - kingdee_order_status, ask_     commission_rules (sheet)      order_lines, credit_  |  |
 |  |     for_goods, kingdee_choices     parties, warehouses (out)     releases); the rest   |  |
 |  |     (RPC)                                                        read only             |  |
@@ -94,8 +94,8 @@ CDC jobs are installed in Kingdee.
 Models split cleanly into local commercial authority (orders, user profiles, configuration, approvals, statements)
 and ERP mirrors populated under `kingdee_sync` (with workspace-owned profile fields on `parties`). Foreign keys are `restrict`
 unless marked `owned` (cascade delete) or `opt` (optional reference). The diagram leaves out
-`brand_logistics`, `check_alerts`, `commission_closings`, `commission_overrides`, `credit_controls`, `order_amendments` and
-`stock_balance_history`.
+`brand_logistics`, `check_alerts`, `commission_closings`, `commission_overrides`, `credit_controls`, `order_amendments`,
+`order_changes` and `stock_balance_history`.
 
 ```text
 ================================= COMMERCIAL GOVERNANCE & SETTINGS =============================
@@ -105,9 +105,11 @@ unless marked `owned` (cascade delete) or `opt` (optional reference). The diagra
  | UK: code='default'     |   | UK: (code,currency,       |   | state: draft -> published    |
  | - floor_rule           |   |      effective_on)        |   | DB LOCK when published       |
  | - stock_fresh_minutes  |   | - eligibility_expression  |   | - kind x locale (6 slots)    |
- | - remind_days, old_    |   | - amount_expression       |   | - version (auto-increment)   |
- |   stock_days, overdue_ |   | - parameters[]            |   | - print_layout / letterhead  |
- |   days, validity_months|   |                           |   |                              |
+ | - remind_days,         |   | - amount_expression       |   | - version (auto-increment)   |
+ |   delivery_order_days, |   | - parameters[]            |   | - print_layout / letterhead  |
+ |   old_stock_days,      |   |                           |   |                              |
+ |   overdue_days,        |   |                           |   |                              |
+ |   validity_months      |   |                           |   |                              |
  +------------------------+   |                           |   |                              |
                               +---------------------------+   |   / contract_stamp           |
                                                               +------------------------------+
@@ -556,7 +558,7 @@ never says that it refused an audit, so each unaudited DO is judged here as King
   Sync judges every unaudited blue DO (ICStockBill type 21) as Kingdee would; one it would refuse:
   Computes content_hash = SHA-256(customer + sorted [item_id, qty, amount]), in SQL
   Creates row: external_code = 'do:<fid>', source_status='blocked'
-  Effect notifies: manager + finance + order.owner
+  Effect notes it: manager + finance + logistics + order.owner are told
        |
        v
   +-------------------------------------------------------------------+
@@ -568,8 +570,8 @@ never says that it refused an audit, so each unaudited DO is judged here as King
      | (sets route: one_time|permanent,  |  - DO deleted/cancelled   --> 'withdrawn'
      |  reason; several DOs of a         |  - no longer blocked      --> 'cleared'
      |  customer in one request)         |  - audited without an     --> 'bypassed'
-     | permanent: raise_from = the limit |    approval here              Effect alerts Managers,
-     |  now, raise_to = owed + the DOs   |                               & Finance
+     | permanent: raise_from = the limit |    approval here              told likewise
+     |  now, raise_to = owed + the DOs   |
      |  asked for or approved before     |  While held, the read leaves the row alone and
      | One approval, a manager's:        |  goes on with the others, until it is decided
      |  - Sales, Finance -> a manager    |
@@ -582,7 +584,7 @@ never says that it refused an audit, so each unaudited DO is judged here as King
   |  source_status = 'blocked', approval_status = 'approved'          |
   |  computed status = 'approved'                                     |
   |  Transform locks: approved_content_hash = before.content_hash     |
-  |  Effect notifies: finance + logistics + order.owner               |
+  |  Told likewise: manager + finance + logistics + order.owner       |
   |  With directWriteCreditLimit (credit_releases kingdee write):     |
   |   one transaction under the customer's lock:                      |
   |   - permanent -> limit = max(limit, owed + approved DOs not yet   |
@@ -634,12 +636,12 @@ the lots in stock.
                                       |
               +-----------------------+------------------------+
               v                       v                        v
-        Delivery plan, an       warnings job: short      Reserve: only out of
-        order's Impact tab      deliveries, missing      Available in the region
-        (project, impact)       reserved goods           (stock - reserved - due)
+        Delivery plan, an       warnings job: orders     Reserve: only out of
+        order's Impact tab      that flip, or are due    Available in the region
+        (project, impact)       and have no goods        (stock - reserved - due)
                                                          (checkReserve)
 
-  ONE BACKGROUND JOB (src/automation/+warnings.automation.ts, src/lib/warnings.ts)
+  THE ALERTS (src/automation/+warnings.automation.ts, src/lib/warnings.ts)
   ================================================================================
   on: 08:00 | stock_snapshots.on_hand | order_groups date | order_lines | orders   (batch 10 s)
        |
@@ -647,21 +649,20 @@ the lots in stock.
   stockAvailability(book as_of 'approved') --> every product's approved projection
        |
        +--> tellAttention: ledgers asking for attention -> administrators, once a day
-       +--> atOnce: short (worse)            -> its salesperson (no blame attribution)
-       |            reserved_short (once)    -> who reserved there + managers
+       +--> a change:   short, again (can be fulfilled again), reserved_short: each when it flips
        |
-       +--> 08:00 only:
-              reminder (once)     deliveries due within remind_days -> salesperson + logistics
-              late (daily)        deliveries past their date        -> salesperson
-              late_total (daily)  how many, by salesperson          -> managers
-              late_purchase       purchases past their date         -> buyer
-              details (daily)     rows to put right                 -> owner, managers, or admins
-              old_stock (worse)   lots past old_stock_days          -> managers, procurement
-              old_money (worse)   invoices past overdue_days        -> order owner, finance
-              clear order_lines.reserved where the batch date has passed
-       |
+       +--> 08:00:      short            due within remind_days, no goods
+       |                undelivered      due within delivery_order_days, no DO in Kingdee
+       |                late             deliveries past their date
+       |                late_purchase    purchases past their date
+       |                reserved_short   reserved goods missing
+       |                details          rows to put right (what nobody can place -> admins)
+       |                unpaid           invoices as they pass overdue_days (-> finance too)
+       |                old_stock        lots as they pass old_stock_days, a notice of its own
+       |                clear order_lines.reserved where the batch date has passed
        v
-  check_alerts remembers what was told 'once' or 'worse'; what no longer holds is forgotten
+  one notice a person: "Orders affected: N. Please review."  -> order.owner + managers + logistics
+  check_alerts remembers what was told of flips and limits; what no longer holds is forgotten
 
   WEIGHTED-AVERAGE LOT COST UNDER A PRICING FLOOR (averageLotCost, src/lib/lot-cost.ts)
   =====================================================================================
@@ -891,6 +892,13 @@ The policies of background work:
 | -> warnings job   |                    |   the morning checks need, and the members to tell; |
 |                   |                    |   write check_alerts; clear order_lines.reserved    |
 |                   |                    |   whose date has passed.                            |
++-------------------+--------------------+-----------------------------------------------------+
+| (System)          | (none - auto)      | order_notices: write and delete order_changes. Its  |
+| -> order_notices  |                    |   delete tells the people of each order.            |
++-------------------+--------------------+-----------------------------------------------------+
+| (System)          | (none - RPC)       | reports + commission: read every invoice, receipt   |
+| -> month_         |                    |   and rule, and answer the caller with their own    |
+|    commission     |                    |   month, or everyone's for managers and finance.    |
 +-------------------+--------------------+-----------------------------------------------------+
 ```
 

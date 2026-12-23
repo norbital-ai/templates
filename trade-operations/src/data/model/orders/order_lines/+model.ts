@@ -1,5 +1,14 @@
 import { logisticsLine } from '../../../../lib/logistics.js';
 import { lineDeletes } from '../../../../lib/order-review.js';
+import {
+	amount,
+	byOf,
+	lineFact,
+	lineFacts,
+	moved,
+	note,
+	type OrderNote
+} from '../../../../lib/order-notices.js';
 import { kingdeeEnded } from '../../../../lib/order-state.js';
 import { checkReserve, reservedGone, type Reserving } from '../../../../lib/reservation.js';
 import { computeOpenQty, fixedQty3 } from '../../../../lib/quantities.js';
@@ -8,7 +17,15 @@ import {
 	sellingLimitsRead,
 	type Selling
 } from '../../../../lib/selling-limit.js';
-import { type Id, model, msg, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
+import {
+	type EffectCtx,
+	type Id,
+	model,
+	PlainDate,
+	type Row,
+	type StoredRow,
+	type WriteCtx
+} from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
 	floorFor,
@@ -37,6 +54,45 @@ const derived = [
 	'floor_net',
 	'floor_on'
 ] as const;
+/** An order whose lines Kingdee's read brings in within this time of it came in with them. */
+const BROUGHT_IN_MS = 60 * 60 * 1000;
+/** An order Kingdee dates earlier than this many days ago is one of its older ones, read for the first time: no news. */
+const RECENT_DAYS = 7;
+/** Notes what an edit did to orders' lines: a product, a quantity, a price or a note, and the batch they go with. */
+const noteEdits = Effect.fnUntraced(function* (
+	ctx: Pick<EffectCtx<'order_lines'>, 'query' | 'schedule' | 'actor'>,
+	changes: readonly { readonly before: Row<'order_lines'>; readonly after: Row<'order_lines'> }[]
+) {
+	const batches = [
+		...new Set(
+			changes.flatMap(({ before, after }) =>
+				before.group === after.group ? [] : [before.group ?? [], after.group ?? []].flat()
+			)
+		)
+	];
+	const { order_groups } = yield* ctx.query({
+		order_groups: {
+			where: { id: { in: batches } },
+			fields: ['estimated_delivery_date'],
+			limit: Math.max(1, batches.length)
+		}
+	});
+	const dates = new Map(
+		order_groups.rows.map(({ id, estimated_delivery_date }) => [id, estimated_delivery_date])
+	);
+	yield* note(
+		ctx,
+		byOf(ctx.actor),
+		changes.flatMap(({ before, after }): readonly OrderNote[] => {
+			const [was, is] = [before, after].map(({ group }) => (group ? dates.get(group) : undefined));
+			const facts = [
+				...lineFacts(before, after),
+				...(is !== undefined && is !== was ? [`${after.product_name} ${moved(was, is)}`] : [])
+			];
+			return facts.length > 0 ? [{ action: 'edited', order: after.order, facts }] : [];
+		})
+	);
+});
 /** One line to price: its order and product, the cells the writer sent, and the stored line an update changes. */
 type Pricing = {
 	readonly order: Id<'orders'>;
@@ -710,6 +766,36 @@ export default model('order_lines', {
 					});
 			}
 			return out;
+		},
+		effect: function* (changes, ctx) {
+			if (ctx.event.kind !== 'write') return;
+			const ids = [...new Set(changes.map(({ after }) => after.order))];
+			const { orders } = yield* ctx.query({
+				orders: {
+					where: { id: { in: ids } },
+					fields: ['created_at', 'ordered_on', 'active'],
+					limit: ids.length
+				}
+			});
+			const byId = new Map(orders.rows.map((order) => [order.id, order]));
+			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
+			yield* note(
+				ctx,
+				byOf(ctx.actor),
+				changes.flatMap(({ after }): readonly OrderNote[] => {
+					const order = byId.get(after.order);
+					if (!order) return [];
+					const age = Date.parse(after.created_at) - Date.parse(order.created_at);
+					// the lines an order was created with are told with it; Kingdee's read brings an order's lines in after it
+					if (age <= (isSync ? BROUGHT_IN_MS : 0))
+						return isSync && PlainDate.diffDays(ctx.today, order.ordered_on) <= RECENT_DAYS
+							? [{ action: 'created', order: after.order }]
+							: [];
+					return order.active
+						? [{ action: 'edited', order: after.order, facts: [`+ ${lineFact(after)}`] }]
+						: [];
+				})
+			);
 		}
 	},
 	update: {
@@ -842,7 +928,9 @@ export default model('order_lines', {
 		},
 		// What Kingdee did to a line is followed here, once its read has written it.
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write' || ctx.actor.kind !== 'system') return;
+			if (ctx.event.kind !== 'write') return;
+			yield* noteEdits(ctx, changes);
+			if (ctx.actor.kind !== 'system') return;
 			// goods that left on an audited DO come out of the line's reservation first, as Kingdee lowers its own lock;
 			// a line that is closed, or wants less, keeps no more than it still has to ship
 			const lowered = changes.flatMap(({ before, after }) => {
@@ -876,34 +964,16 @@ export default model('order_lines', {
 			const beyond = (line: Pick<StoredRow<'order_lines'>, 'quantity' | 'shipped_quantity'>) =>
 				Number(line.shipped_quantity ?? 0) > Number(line.quantity);
 			const over = changes.filter(({ before, after }) => beyond(after) && !beyond(before));
-			if (over.length === 0) return;
-			const ids = [...new Set(over.map(({ after }) => after.order))];
-			const { orders } = yield* ctx.query({
-				orders: { where: { id: { in: ids } }, fields: ['number', 'owner'], limit: ids.length }
-			});
-			const byId = new Map(orders.rows.map((order) => [order.id, order]));
-			yield* ctx.notify(
-				over.flatMap(({ after }) => {
-					const order = byId.get(after.order);
-					return order
-						? [
-								{
-									to: [{ user: order.owner }, { policy: 'manager' as const }],
-									title: msg('notifications.kingdee.over_shipped_title', {
-										number: order.number
-									}),
-									description: msg('notifications.kingdee.over_shipped_body', {
-										product: after.product_name,
-										shipped: after.shipped_quantity ?? '',
-										quantity: after.quantity,
-										unit: after.unit
-									}),
-									link: { model: 'orders' as const, id: order.id },
-									once: `line:over_shipped:${after.id}:${after.shipped_quantity ?? ''}`
-								}
-							]
-						: [];
-				})
+			yield* note(
+				ctx,
+				null,
+				over.map(({ after }) => ({
+					action: 'over_shipped',
+					order: after.order,
+					facts: [
+						`${after.product_name} ${amount(after.shipped_quantity ?? '0', after.unit)} > ${amount(after.quantity, after.unit)}`
+					]
+				}))
 			);
 		}
 	},
@@ -912,6 +982,18 @@ export default model('order_lines', {
 			yield* lineDeletes(
 				changes.map(({ before }) => before),
 				ctx
+			);
+		},
+		effect: function* (changes, ctx) {
+			if (ctx.event.kind !== 'write') return;
+			yield* note(
+				ctx,
+				byOf(ctx.actor),
+				changes.map(({ before }) => ({
+					action: 'edited',
+					order: before.order,
+					facts: [`− ${lineFact(before)}`]
+				}))
 			);
 		}
 	}

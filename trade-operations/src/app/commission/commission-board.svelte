@@ -1,6 +1,6 @@
 <script lang="ts">
-	// Commission: the month as it stands, the runs that pay it, and the exceptions agreed to; a salesperson sees what
-	// they were paid. One table at a time, picked and scoped on its title's line.
+	// Commission of one's own: the month as it stands, and what was paid. Of everyone: the runs that pay it and the
+	// exceptions agreed to as well. One table at a time, picked and scoped on its title's line.
 	import { id_of, PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -21,30 +21,21 @@
 	import { Bound, Inline } from '@norbital-ai/ui/layout';
 	import { Schema } from 'effect';
 	import { tick } from 'svelte';
-	import { commissionReport } from '../commission-report.svelte.js';
-	import { PAID_WITHIN_DAYS, type CommissionRow } from '../monthly-commission.js';
-	import { firstOfMonth } from '../period.js';
-	import { payTotals } from '../commission-pay.js';
-	import { exportAction } from '../xlsx.js';
-	import ListState from './list-state.svelte';
-	import ReportScope from './report-scope.svelte';
+	import { payTotals } from '../../lib/commission-pay.js';
+	import { commissionReport, type CommissionScope } from '../../lib/commission-report.svelte.js';
+	import { PAID_WITHIN_DAYS, type CommissionRow } from '../../lib/monthly-commission.js';
+	import { firstOfMonth } from '../../lib/period.js';
+	import ListState from '../../lib/ui/list-state.svelte';
+	import ReportScope from '../../lib/ui/report-scope.svelte';
+	import { exportAction } from '../../lib/xlsx.js';
 
-	const VIEWS = ['month', 'runs', 'paid', 'exceptions'] as const;
-	type View = (typeof VIEWS)[number];
+	const VIEWS = {
+		mine: ['month', 'paid'],
+		everyone: ['runs', 'month', 'paid', 'exceptions']
+	} as const;
+	type View = (typeof VIEWS)[CommissionScope][number];
 
-	let {
-		ctx,
-		period,
-		on_period,
-		opens = 'month'
-	}: {
-		ctx: PageContext;
-		/** The month shown as it stands. */
-		period: PlainDate;
-		on_period: (month: PlainDate) => void;
-		/** The view it opens on, where the reader has it. */
-		opens?: View;
-	} = $props();
+	let { ctx, of }: { ctx: PageContext; of: CommissionScope } = $props();
 
 	type RunRow = Pick<Row<'commission_runs'>, 'status'> & {
 		readonly statements?: Parameters<typeof payTotals>[1];
@@ -52,30 +43,31 @@
 	const isRun = Schema.is(id_of('commission_runs'));
 	const day = ctx.clock('day');
 	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
-	/** Whoever answers for commission reads the exceptions to it; a salesperson only what they were paid. */
-	const oversees = $derived(Boolean(ctx.catalog?.commission_overrides));
+	const oversees = $derived(of === 'everyone');
 	const prepares = $derived(admin || ctx.policies.includes('finance'));
-	const views = $derived(
-		VIEWS.filter((name) =>
-			name === 'paid'
-				? !oversees && Boolean(ctx.catalog?.commission_statements)
-				: name === 'month' || oversees
-		)
-	);
+	const views = $derived<readonly View[]>(VIEWS[of]);
 	let chosen = $state<View | null>(null);
-	const view = $derived(views.find((name) => name === (chosen ?? opens)) ?? 'month');
+	const view = $derived(views.find((name) => name === chosen) ?? views[0] ?? 'month');
+	/** Statements of closed runs: a draft is not paid yet. */
+	const paid = $derived({
+		run: { is: { closings: { some: {} } } },
+		...(of === 'mine' && ctx.actor?.kind === 'member' ? { owner: { eq: ctx.actor.id } } : {})
+	});
 
+	let period = $state(firstOfMonth(day.today));
 	const report = commissionReport(
 		ctx,
-		() => period,
-		() => view === 'month'
+		() => (view === 'month' ? of : null),
+		() => period
 	);
 	const money: Kind = { kind: 'money', currency: 'currency' };
 	const monthly: Kind = { kind: 'date', precision: 'month' };
 	const picked = (value: string | null) => (value && PlainDate.parse(value)) || null;
 	const nameOf = (month: string) => format(monthly, month, { locale: ctx.locale });
 	const columns = $derived<readonly Col<CommissionRow>[]>([
-		{ field: 'owner_name', label: ctx.t('reports.trade.staff.sales') },
+		...(oversees
+			? [{ field: 'owner_name', label: ctx.t('reports.trade.staff.sales') } as const]
+			: []),
 		{
 			field: 'invoices',
 			card_label: ctx.t('reports.commission.invoices'),
@@ -210,7 +202,7 @@
 					of="date"
 					precision="month"
 					value={period}
-					on_change={(value: string | null) => on_period(firstOfMonth(picked(value) ?? day.today))}
+					on_change={(value: string | null) => (period = firstOfMonth(picked(value) ?? day.today))}
 				/>
 			{:else if view === 'runs' && prepares && next.state === 'first'}
 				<InputGroupLabel for="commission-first-month">
@@ -245,7 +237,7 @@
 		<Table
 			{ctx}
 			of={report.rows ?? []}
-			key="monthly_commission"
+			key={`monthly_commission_${of}`}
 			{columns}
 			toolbar={{
 				title: ctx.t('component.commission'),
@@ -321,13 +313,15 @@
 		<Table
 			{ctx}
 			of="commission_statements"
-			key="commission_paid"
+			key={`commission_paid_${of}`}
+			hidden_where={paid}
 			order_by={[{ created_at: 'desc' }]}
 			on_rows={(rows: readonly { readonly run?: unknown }[]) => {
 				paidIn = [...new Set(rows.map(({ run }) => run).filter(isRun))];
 			}}
 			columns={[
 				{ field: 'run', label: ctx.t('component.price_book_month'), cell: monthCell },
+				...(oversees ? (['owner'] as const) : []),
 				'invoices',
 				'earned',
 				'adjustments',

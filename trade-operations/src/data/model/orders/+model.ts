@@ -17,6 +17,7 @@ import {
 	logisticsParty,
 	resolveOrderLogisticsHandlers
 } from '../../../lib/logistics.js';
+import { byOf, moved, note, orderTitle, type OrderNote } from '../../../lib/order-notices.js';
 import { reservedGone } from '../../../lib/reservation.js';
 import { regionKeyOf } from '../../../lib/quantities.js';
 import { overSellingLimit, sellingLimitsRead, type Selling } from '../../../lib/selling-limit.js';
@@ -27,7 +28,7 @@ import {
 } from '../../../integration/kingdee/configuration.js';
 import {
 	model,
-	msg,
+	type EffectCtx,
 	type Id,
 	type Row,
 	type StoredRow,
@@ -112,20 +113,105 @@ const contactsRead = (parties: readonly Id<'parties'>[], named: readonly Id<'con
 		limit: Math.max(1, 2 * parties.length + named.length)
 	}) as const;
 
-/** Tells a logistics handler of a sales order theirs to ship. */
-const assignedNotice = (
-	order: Pick<Row<'orders'>, 'id' | 'number' | 'party_name'>,
-	user: Id<'sys_user'>,
-	once: string
-) => ({
-	to: [{ user }],
-	title: msg('notifications.order_logistics.assigned_title', { number: order.number }),
-	description: msg('notifications.order_logistics.assigned_body', {
-		number: order.number,
-		party: order.party_name ?? ''
-	}),
-	link: { model: 'orders' as const, id: order.id },
-	once
+/** What an edit did to an order's own fields, a line each; `null` where none of them changed. */
+const headerFacts = Effect.fnUntraced(function* (
+	ctx: Pick<EffectCtx<'orders'>, 'query' | 'actor'>,
+	changes: readonly { readonly before: Row<'orders'>; readonly after: Row<'orders'> }[]
+) {
+	const isSync = ctx.actor.kind === 'system';
+	const edits = changes.map(({ before, after }) =>
+		terms.filter(
+			(key) =>
+				JSON.stringify(before[key]) !== JSON.stringify(after[key]) &&
+				// what a read fills in for the first time is no edit
+				!(isSync && before[key] === null)
+		)
+	);
+	const named = <
+		K extends 'warehouse' | 'owner' | 'logistics_handler' | 'payment_terms' | 'contact'
+	>(
+		key: K
+	) => [
+		...new Set(
+			changes.flatMap(({ before, after }, i) =>
+				edits[i]?.includes(key) ? [before[key] ?? [], after[key] ?? []].flat() : []
+			)
+		)
+	];
+	const [warehouses, members, settled, contacts] = [
+		named('warehouse'),
+		[...named('owner'), ...named('logistics_handler')],
+		named('payment_terms'),
+		named('contact')
+	];
+	const read = yield* ctx.query({
+		warehouses: {
+			where: { id: { in: warehouses } },
+			fields: ['name'],
+			limit: Math.max(1, warehouses.length)
+		},
+		sys_user: {
+			where: { id: { in: members } },
+			fields: ['name'],
+			limit: Math.max(1, members.length)
+		},
+		settlements: {
+			where: { id: { in: settled } },
+			fields: ['name'],
+			limit: Math.max(1, settled.length)
+		},
+		contacts: {
+			where: { id: { in: contacts } },
+			fields: ['name'],
+			limit: Math.max(1, contacts.length)
+		}
+	});
+	const names = new Map<string, string | null>(
+		[
+			...read.warehouses.rows,
+			...read.sys_user.rows,
+			...read.settlements.rows,
+			...read.contacts.rows
+		].map(({ id, name }) => [id, name])
+	);
+	return changes.map(({ before, after }, i) => {
+		const keys = edits[i] ?? [];
+		if (keys.length === 0) return null;
+		return keys.flatMap((key) => {
+			switch (key) {
+				case 'party':
+					return [moved(before.party_name, after.party_name)];
+				case 'owner':
+					return [
+						moved(
+							names.get(before.owner) ?? before.owner_name,
+							names.get(after.owner) ?? after.owner_name
+						)
+					];
+				case 'warehouse':
+				case 'logistics_handler':
+				case 'payment_terms':
+				case 'contact':
+					return [
+						moved(
+							names.get(before[key] ?? '') ?? before[key],
+							names.get(after[key] ?? '') ?? after[key]
+						)
+					];
+				case 'ordered_on':
+				case 'estimated_delivery_date':
+				case 'currency':
+				case 'party_order_no':
+				case 'delivery_address':
+				case 'contract_remarks':
+					return [moved(before[key], after[key])];
+				case 'direction':
+				case 'tax_inclusive':
+				case 'trade':
+					return [];
+			}
+		});
+	});
 });
 
 /** The carried write that lets go of what these lines reserve. */
@@ -504,18 +590,13 @@ export default model('orders', {
 		},
 		effect: function* (changes, ctx) {
 			if (ctx.event.kind !== 'write') return;
+			// an order Kingdee's read brings in is told with its lines, which come after it
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
-			const sales = changes
-				.map(({ after }) => after)
-				.filter((order) => order.direction === 'sales' && !order.archived);
-			if (!sales.length) return;
-			const targets = yield* orderLogisticsTargets(ctx, sales);
-			const notices = sales.flatMap((order) =>
-				(targets.get(order.id) ?? []).map((user) =>
-					assignedNotice(order, user, `order:logistics:created:${order.id}:${user}`)
-				)
+			yield* note(
+				ctx,
+				byOf(ctx.actor),
+				changes.map(({ after }) => ({ action: 'created', order: after.id }))
 			);
-			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	},
 	update: {
@@ -1029,37 +1110,39 @@ export default model('orders', {
 		},
 		effect: function* (changes, ctx) {
 			if (ctx.event.kind !== 'write') return;
-			// what was done to a salesperson's order is told to them at once: its reservations ended with it
-			const done = changes.flatMap(({ before, after }) => [
-				...(after.direction === 'sales' &&
-				kingdeeEnded(after) &&
-				!kingdeeEnded(before) &&
-				!(ctx.actor.kind === 'member' && ctx.actor.id === before.owner)
-					? [
-							{
-								to: [{ user: before.owner }],
-								title: msg('notifications.kingdee.ended_title', { number: after.number }),
-								description: 'notifications.kingdee.ended_body' as const,
-								link: { model: 'orders' as const, id: after.id },
-								once: `order:ended:${after.id}`
-							}
-						]
-					: []),
-				...(after.owner !== before.owner && ctx.actor.kind === 'system' && 'sync' in ctx.actor.by
-					? [
-							{
-								to: [{ user: before.owner }],
-								title: msg('notifications.kingdee.reassigned_title', { number: after.number }),
-								description: msg('notifications.kingdee.reassigned_body', {
-									owner: after.owner_name ?? ''
-								}),
-								link: { model: 'orders' as const, id: after.id },
-								once: `order:reassigned:${after.id}:${after.owner}`
-							}
-						]
-					: [])
-			]);
-			if (done.length > 0) yield* ctx.notify(done);
+			const facts = yield* headerFacts(ctx, changes);
+			// `kingdee_order_status` tells of its own, since it knows who asked for it
+			const byStatus =
+				ctx.actor.kind === 'system' &&
+				'automation' in ctx.actor.by &&
+				ctx.actor.by.automation === 'kingdee_order_status';
+			yield* note(
+				ctx,
+				byOf(ctx.actor),
+				changes.flatMap(({ before, after }, i): readonly OrderNote[] => {
+					const order = after.id;
+					const edit = facts[i];
+					return [
+						...(edit
+							? [
+									{
+										action: 'edited',
+										order,
+										facts: edit,
+										...(after.owner === before.owner ? {} : { former_owner: before.owner })
+									} as const
+								]
+							: []),
+						...(!before.linked && after.linked ? [{ action: 'sent', order } as const] : []),
+						...(!byStatus && kingdeeEnded(after) && !kingdeeEnded(before)
+							? [{ action: 'ended', order } as const]
+							: []),
+						...(after.archived === before.archived
+							? []
+							: [{ action: after.archived ? 'archived' : 'restored', order } as const])
+					];
+				})
+			);
 			// an order voided or closed in Kingdee lets go of what its lines reserve; a sync writes only its own model,
 			// so this follows its write
 			const ended = changes.flatMap(({ before, after }) =>
@@ -1081,42 +1164,35 @@ export default model('orders', {
 						}))
 					});
 			}
-			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
-			const sales = changes.filter(({ after }) => after.direction === 'sales' && !after.archived);
-			const linked = sales.flatMap(({ before, after }) =>
-				!before.linked && after.linked ? [after] : []
-			);
-			const targets = linked.length > 0 ? yield* orderLogisticsTargets(ctx, linked) : null;
-			const notices = [
-				...linked.flatMap((order) =>
-					(targets?.get(order.id) ?? []).map((user) => ({
-						to: [{ user }],
-						title: msg('notifications.order_logistics.linked_title', { number: order.number }),
-						description: msg('notifications.order_logistics.linked_body', {
-							number: order.number,
-							party: order.party_name ?? ''
-						}),
-						link: { model: 'orders' as const, id: order.id },
-						once: `order:logistics:linked:${order.id}:${user}`
-					}))
-				),
-				...sales.flatMap(({ before, after: order }) =>
-					order.logistics_handler &&
-					order.logistics_handler !== before.logistics_handler &&
-					(before.linked || !order.linked)
-						? [
-								assignedNotice(
-									order,
-									order.logistics_handler,
-									`order:logistics:assigned:${order.id}:${order.revision}:${order.logistics_handler}`
-								)
-							]
-						: []
-				)
-			];
-			if (notices.length > 0) yield* ctx.notify(notices);
 		}
 	},
 	// an own draft's delete is judged by its holders' policies; its lines go with it
-	delete: {}
+	delete: {
+		effect: function* (changes, ctx) {
+			if (ctx.event.kind !== 'write') return;
+			const handlers = [
+				...new Set(changes.flatMap(({ before }) => before.logistics_handler ?? []))
+			];
+			const { sys_user } = yield* ctx.query({
+				sys_user: {
+					where: { id: { in: handlers } },
+					fields: ['name'],
+					limit: Math.max(1, handlers.length)
+				}
+			});
+			yield* note(
+				ctx,
+				byOf(ctx.actor),
+				changes.map(({ before }) => ({
+					action: 'deleted',
+					order: null,
+					former_owner: before.owner,
+					named: orderTitle(
+						before,
+						sys_user.rows.flatMap(({ id, name }) => (id === before.logistics_handler ? [name] : []))
+					)
+				}))
+			);
+		}
+	}
 });

@@ -82,16 +82,14 @@ export const stockOf = Effect.fnUntraced(function* (as: Reader, logistics = fals
 	if (logistics) return yield* as.query(logisticsStockAvailabilityRead);
 	return yield* as.query(stockAvailabilityRead);
 });
-/** A month's commission table, as the analysis page reads it. */
+/** A month's commission table, as whoever may read what it is worked out from works it out. */
 export const commissionTableOf = Effect.fnUntraced(function* (
 	as: Reader,
-	input: { period: string; commercial?: boolean; owner?: Id<'sys_user'>; limit?: number }
+	input: { period: string; owner?: Id<'sys_user'>; limit?: number }
 ) {
 	const period = firstOfMonth(PlainDate.unsafe(input.period));
-	const commercial = input.commercial ?? false;
 	const request = commissionRead(period, input.limit);
 	return (yield* readCommission(as, request, yield* as.query(request), period, {
-		commercial,
 		owner: input.owner ?? null
 	})).rows;
 });

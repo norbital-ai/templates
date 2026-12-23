@@ -25,12 +25,11 @@
 		agedAccounts,
 		agedEntries
 	} from '../../../lib/reports/accounts.js';
-	import { commissionReport } from '../../../lib/commission-report.svelte.js';
+	import { commissionReport, commissionScopes } from '../../../lib/commission-report.svelte.js';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary
 	} from '../../../integration/kingdee/connection-status.js';
-	import CommissionBoard from '../../../lib/ui/commission-board.svelte';
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
 	import { failedOrders, followUpOrders } from './kingdee-follow-up.js';
@@ -82,16 +81,13 @@
 		kingdee: Boolean(orders),
 		overdue: ages,
 		credit: Boolean(ctx.catalog?.credit_releases),
-		// commission shows to whoever reads what it is counted from; whose it is, their policies say
-		commission: Boolean(
-			ctx.catalog?.source_payments && ctx.catalog.trade_lines && ctx.catalog.commission_rules
-		)
+		// a salesperson's own; everyone's for managers and Finance
+		commission: commissionScopes(ctx).length > 0
 	});
-	let commissionMonth = $state<PlainDate | null>(null);
 	const commission = commissionReport(
 		ctx,
-		() => commissionMonth ?? PlainDate.unsafe(`${day.today.slice(0, 7)}-01`),
-		() => shown.commission
+		() => commissionScopes(ctx)[0] ?? null,
+		() => day.today
 	);
 	const commissionTotals = $derived(
 		commission.rows &&
@@ -187,7 +183,7 @@
 		creditReleases?.current ? blockedReleases + bypassedReleases : undefined
 	);
 
-	const opens = ['drafts', 'approvals', 'kingdee', 'commission'] as const;
+	const opens = ['drafts', 'approvals', 'kingdee'] as const;
 	let chosen = $state<(typeof opens)[number] | null>(null);
 	const opened = $derived(
 		opens.find((name) => name === chosen && shown[name]) ??
@@ -296,12 +292,6 @@
 			]}
 			on_open={(row) => open_record(row.model, row.record)}
 			toolbar={{ title: ctx.t('dashboard.approvals'), new: false, delete: false }}
-		/>
-	{:else if opened === 'commission'}
-		<CommissionBoard
-			{ctx}
-			period={commission.period}
-			on_period={(month) => (commissionMonth = month)}
 		/>
 	{:else if opened}
 		<Table
@@ -419,11 +409,9 @@
 				{/if}
 				{#if shown.commission}
 					<Tile
-						{...viewToggle.item_attrs('commission')}
-						{@attach viewToggle.item('commission')}
 						title={`${ctx.t('component.commission')} · ${format({ kind: 'date', precision: 'month' }, commission.period, { locale: ctx.locale })}`}
 						icon="lucide:hand-coins"
-						selected={opened === 'commission'}
+						href={ctx.href('commission', 'statements')}
 						{...moneyed(commissionTotals, commission.failed)}
 					/>
 				{/if}

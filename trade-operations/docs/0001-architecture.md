@@ -34,7 +34,8 @@ at the read mirrors and the two-way order sync (SO and PO).
 | Operations → Orders    | Sales orders; Purchase orders; Delivery plan                                         | Draft, single-order and multi-select bulk **Link to Kingdee**, unified local + Kingdee **Status** column (`OrderStatusBadge` with inline sync-failure badges), change, approve, print, archive and read one agreement, with its batches, Impact tab, transactions, payments and filed documents; the Delivery plan's board, filtered to what is at risk  |
 | Operations → Partners  | Partners; Credit release                                                             | Parties, contacts, each customer's credit releases and snapshots, orders, agreement fulfilment, and dual-approved credit releases for blocked deliveries                                                                                                                                                                                                 |
 | Operations → Warehouse | Products; Stock; Warehouses                                                          | Product master, the projection and what can be reserved, warehouse regions                                                                                                                                                                                                                                                                               |
-| Analysis               | Reports                                                                              | Commercial Managers and administrators only: sales, purchases, AR and AP aging, credit report, inventory aging, and commission board — each report's scope reads label, pick, label, pick on its title's line, flush right (`ReportScope`), with explicit currency-/unit-safe matrix aggregations                                                        |
+| Analysis               | Reports                                                                              | Commercial Managers and administrators only: sales, purchases, AR and AP aging, credit report, and inventory aging — each report's scope reads label, pick, label, pick on its title's line, flush right (`ReportScope`), with explicit currency-/unit-safe matrix aggregations                                                                          |
+| Commission             | Commission                                                                           | As payslips are: **My commission** is each salesperson's own month so far and what they were paid; **Everyone**, for Commercial Managers, Finance and administrators, adds the runs, everyone's month and statements, and the exceptions                                                                                                                 |
 | Trade configuration    | Documents, Pricing, Selling limits, Commission, Brand logistics, Profiles, Reminders | Each document case's layout per language; single unnested monthly price book board with floor rule and `.xlsx` matrix import/export; the most each team may sell in a day; code-first CEL commission rules catalog; who handles each brand; centralized workspace member Kingdee profile bindings; reminder limits and when stock counts as out of date  |
 
 The navigation is one shell; apps are capability-scoped. `operations` is the commercial application family;
@@ -172,8 +173,15 @@ orders.
 
 `commission_rules` are versioned CEL code expressions, presented in a catalog-style table (`+commission.page.svelte`) with syntax-highlighted CEL columns and a two-section drawer with open-by-default CEL code editors (`eligibility_expression`, `amount_expression`, `parameters`). An order is paid by the latest active rule of its currency dated on or before its signing date (`ordered_on`), and each line's floor is the `pricing_floors` price of that date. A new rate is a new rule with its own date. Correcting a rule in place corrects every order it dates.
 
-**Analysis → Commission**, and the Dashboard for Finance, shows the month as it stands (calculated live, so a corrected floor or a reassigned order changes
-it), the runs that pay it, and the exceptions a manager agreed to. A salesperson sees what they were paid on the Dashboard.
+The **Commission** app shows it as payslips are shown. **My commission** is a salesperson's own: the month as it stands, and
+what closed runs paid them. **Everyone** is for Commercial Managers (whatever team they are in), Finance, which prepares and
+pays the runs, and administrators: the runs, everyone's month and statements, and the exceptions a manager agreed to. The
+Dashboard shows the month's total and opens the app.
+
+Who sees what is held by the server, not by the page. A closed statement is a row its salesperson may read. The month so
+far is no row: `month_commission` works it out when a page asks, so a corrected floor or a reassigned order changes it,
+and answers a salesperson with their own alone. It refuses everyone's to anyone else, and nobody but managers, Finance,
+Configurators and administrators can read `commission_rules`.
 
 `commission_runs` pay it, one open at a time:
 
@@ -279,7 +287,7 @@ hold `all_orders` beside it:
 
 The table is what each policy gives on its own. `all_orders` opens every order, price, cost, invoice, payment and
 credit figure to a team, read-only, whoever owns the record; without it a team is back to its own policy's scope. Commission
-is pay and stays personal: a salesperson reads their own, a manager their team's, Finance everyone's. Every approval is a
+is pay and stays personal: a salesperson reads their own; managers and Finance read everyone's. Every approval is a
 Commercial Manager's, and never the requester's own.
 
 Policies filter rows and choose read outputs; they never reshape a model. The `logistics` output removes
@@ -289,24 +297,53 @@ linked order and the floor rule are enforced by the model and policies, not by a
 
 ## 7. Automations and effects
 
-`warnings` runs in the background, and it only tells; the other automations are started from a page.
+`warnings` and `order_notices` run in the background, and they only tell; `note_order_changes` is started by a save, and
+the other automations from a page.
 
-| Name                   | Trigger                                                                             | Policy                  | What it does                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ---------------------- | ----------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `warnings`             | 08:00 daily, and writes to stock, batches, lines and orders (10 s batch)            | `reports`, `warnings`   | Works out every projection again. At once: deliveries that became short, and regions where reserved goods are missing. Every morning: deliveries coming up, what was not fulfilled by its date, rows to put right, old lots and unpaid invoices past a limit; it clears reservations whose date has passed. It also tells administrators what a ledger's reads ask for. `check_alerts` remembers what was told |
-| `commission_run`       | Finance; a change to what commission is counted from; then itself a month at a time | `reports`, `commission` | Works out what a commission run pays, and keeps a draft right until it is closed                                                                                                                                                                                                                                                                                                                               |
-| `kingdee_order_status` | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the outcome                                                                                                                                                                                                                                                                                     |
-| `ask_for_goods`        | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Asks the salesperson who reserved goods to give some to another order                                                                                                                                                                                                                                                                                                                                          |
-| `team_day`             | `mode: 'call'` (page RPC)                                                           | `reports`               | Tells the order form how much the salesperson's team has sold on a day, as a total, for its selling limit                                                                                                                                                                                                                                                                                                      |
-| `kingdee_choices`      | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Lists the users, employees, currencies and terms a connection's settings are picked from                                                                                                                                                                                                                                                                                                                       |
+| Name                   | Trigger                                                                             | Policy                  | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ---------------------- | ----------------------------------------------------------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `warnings`             | 08:00 daily, and writes to stock, batches, lines and orders (10 s batch)            | `reports`, `warnings`   | The alerts. Works out every projection again. On a change: the orders that can no longer be fulfilled, or can again, and those whose reserved goods are missing. Every morning: orders due within the days set in Reminders without goods or without a delivery order, what was not fulfilled by its date, rows to put right, unpaid invoices past a limit, and old lots; it clears reservations whose date has passed. It also tells administrators what a ledger's reads ask for. `check_alerts` remembers what was told |
+| `note_order_changes`   | `ctx.schedule` from a save of an order, a batch, a line or a credit release         | `order_notices`         | Puts what the save did on the list of what has not been told (`order_changes`)                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `order_notices`        | `order_changes` created (30 s batch)                                                | `order_notices`         | Takes the changes off the list, which tells people of them                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `month_commission`     | `mode: 'call'` (page RPC)                                                           | `reports`, `commission` | Works out a month's commission as it stands: the caller's own, or everyone's for managers, Finance and administrators                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `commission_run`       | Finance; a change to what commission is counted from; then itself a month at a time | `reports`, `commission` | Works out what a commission run pays, and keeps a draft right until it is closed                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `kingdee_order_status` | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Audits, voids or closes an order in Kingdee for a Commercial Manager, Finance or an administrator, and mirrors the outcome                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `ask_for_goods`        | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Asks the salesperson who reserved goods to give some to another order                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `team_day`             | `mode: 'call'` (page RPC)                                                           | `reports`               | Tells the order form how much the salesperson's team has sold on a day, as a total, for its selling limit                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `kingdee_choices`      | `mode: 'call'` (page RPC)                                                           | `kingdee_sync`          | Lists the users, employees, currencies and terms a connection's settings are picked from                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
-`credit_releases` declares `create.effect` and `update.effect` to emit deduped native `ctx.notify` alerts when
-a blocked delivery is detected, approved for KIS release (to Finance, Logistics and the order owner), blocked again
-once its approval no longer fits the DO or its customer's credit, or bypassed (either via an unapproved `XS100016` password release under
-`kis-sales-out-v1` or an unapproved over-limit audit under `kis-org-credit-v1`). `orders` tells the logistics handler of
-a new or linked sale, and the salesperson of an order Kingdee voided, closed or gave to someone else. `order_lines`
-lowers a reservation as its goods ship and tells of a DO for more than the order says. Other models declare no
-post-commit effects; ordinary writes, approvals and syncs own their own follow-up.
+### Who is told, and how
+
+Every notice about an order goes to the same people: its salesperson, or its buyer, all managers and the whole logistics
+team, in the app and by email, and never to who made the change. Unpaid invoices go to Finance as well. Old stock, which
+is about no order, goes to managers, Procurement and Logistics, in the app only.
+
+```text
+ a save, or a read of Kingdee            the projection moved, or it is 08:00
+        |                                          |
+   models' effects: note()                     warnings
+        |                                          |
+   order_changes (the list)                one notice a person:
+        |  30 s                            "Orders affected: 3. Please review."
+   order_notices takes them off                    |
+        |                                          v
+        +--> one notice a person and action    in the app + email
+             one order:  Edited [SO | <logistics> | <salesperson> | <customer> | <number>]
+             several:    Orders edited: 3, each named the same way under it
+```
+
+- **Order changes.** `orders`, `order_groups`, `order_lines` and `credit_releases` note what a write did once it stands: a
+  change that waits for approval is told when it is approved. Created, edited, sent to Kingdee, voided or closed,
+  archived, restored, deleted, shipped more than ordered, and what became of a delivery held by credit. Everything done
+  within the half minute is one notice for each kind of action, with what changed under each order. An order created and
+  then edited in it is told as created. What a read brings in from Kingdee is told the same way, unless it is old.
+- **Alerts** always carry the same title, how many orders are affected, whatever the reason; the reasons and the orders
+  are inside.
+- **Approvals** keep Fuselage's own notices: whoever may decide is asked, and who asked hears the decision.
+
+The delete of `order_changes` is what tells, so taking a change off the list and telling of it are one step: a run that
+is refused because an order changed meanwhile has told nobody, and tries again. `order_lines` also lowers a reservation as
+its goods ship. Other models declare no post-commit effects; ordinary writes, approvals and syncs own their own follow-up.
 
 ## 8. Storage and runtime
 

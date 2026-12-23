@@ -16,8 +16,8 @@ function* managerAgrees(_: unknown, ctx: Parameters<typeof review>[0]) {
 export default policy({
 	description: 'Finance manages order-scoped billing and payment evidence.',
 	capabilities: {
-		apps: ['operations'],
-		automations: ['kingdee_order_status', 'ask_for_goods', 'commission_run']
+		apps: ['operations', 'commission'],
+		automations: ['kingdee_order_status', 'ask_for_goods', 'commission_run', 'month_commission']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },

@@ -35,15 +35,17 @@ const ownPaid = {
 
 export default policy({
 	description: 'sales commercial work scoped by order.',
-	// Analysis is a manager's: a salesperson works from the dashboard, partners, their own orders and the warehouse
+	// Analysis is a manager's: a salesperson works from the dashboard, partners, their own orders, the warehouse and
+	// their own commission
 	capabilities: {
 		apps: [
 			'operations/dashboard',
 			'operations/partners',
 			'operations/trade',
-			'operations/warehouse'
+			'operations/warehouse',
+			'commission'
 		],
-		automations: ['ask_for_goods', 'team_day']
+		automations: ['ask_for_goods', 'team_day', 'month_commission']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -90,8 +92,7 @@ export default policy({
 		commercial_settings: { read: true },
 		selling_limits: { read: true },
 		pricing_floors: { read: { history: true } },
-		commission_rules: { read: true },
-		// their own commission, once its run is closed
+		// their own commission, once its run is closed; the month so far is worked out for them (`month_commission`)
 		commission_runs: { read: { where: { statements: { some: ownPaid } } } },
 		commission_closings: { read: { where: { run: { is: { statements: { some: ownPaid } } } } } },
 		commission_statements: { read: { where: ownPaid } },

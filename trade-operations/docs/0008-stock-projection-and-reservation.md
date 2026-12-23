@@ -211,7 +211,7 @@ an undated sale can take goods that others were told they had, which is why it i
 | A product that the workspace knows | No                                                                    | Not placed: there is no list to put it in. It is listed apart, and the administrators are told                          |
 | A quantity in a unit it can read   | No                                                                    | The whole product says CANNOT TELL, and nothing more is reserved for it                                                 |
 | A quantity above zero              | No                                                                    | It wants nothing, so it is not in the list                                                                              |
-| A salesperson who is a member here | No                                                                    | Counted. Its notices go to the managers, and nobody can reserve for it                                                  |
+| A salesperson who is a member here | No                                                                    | Counted. Managers and Logistics hear of it, and nobody can reserve for it                                               |
 | The warehouse an SO ships from     | Kingdee's SO has no such field. It is kept here, where it is optional | Counted for the product. It cannot reserve, and while it is due today it is counted in every region. Flag: no warehouse |
 | The SO is audited in Kingdee       | No                                                                    | Counted, because it wants goods. Flag: not audited, so no DO can ship it yet                                            |
 | A date on a PO row                 | No                                                                    | Counted on no day, so not as supply. Kept apart under its product. Flag to its buyer: no date                           |
@@ -651,14 +651,21 @@ question on purpose: goods that the workspace knows have left must not still cou
 
 Two things tell. The `warnings` job (`src/automation/+warnings.automation.ts`, words in `src/lib/warnings.ts`) runs within
 10 seconds of a change to an order, a reservation or Kingdee's stock, and at 08:00. The models tell what Kingdee did to
-an order as soon as its read is written.
+an order within half a minute of its read (`src/lib/order-notices.ts`).
 
-**Reserved goods are missing, or at risk.**
+Whatever is seen, the same people hear of it: the order's salesperson, or its buyer, all managers and the whole logistics
+team, in the app and by email. Each run gives a person one notice of all their orders, "Orders affected: 3. Please
+review.", with the orders under each reason. Only approved orders count; what waits for approval shows in live Impact.
 
-| What is seen                          | How                                                                                                                                 | Who is told                                                                                                                            | What happens                                                                                                                                     |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **SHORT:** reserved goods are missing | In a region, what is reserved is more than Kingdee's stock there. Checked for a product whenever its stock or a reservation changes | The salespeople who reserved it there and the managers, with what each of them has reserved. At once, and every morning while it lasts | Nothing more can be reserved for the product in that region until someone releases, or the stock is put right. The workspace does not choose who |
-| A DO for more than its order says     | What has shipped on a row is more than was ordered                                                                                  | Its salesperson and the managers, once                                                                                                 | —                                                                                                                                                |
+**On a change: can it be fulfilled, yes or no.** Told once when the answer flips, either way, for every order it touches,
+today's and later ones.
+
+| What is seen                          | How                                                                                                                                 | What happens                                                                                                  |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| A delivery becomes SHORT              | Its answer was not SHORT when it was last told                                                                                      | —                                                                                                             |
+| A delivery can be fulfilled again     | It was told SHORT, or its reserved goods missing, and neither is so any more                                                        | —                                                                                                             |
+| **SHORT:** reserved goods are missing | In a region, what is reserved is more than Kingdee's stock there. Checked for a product whenever its stock or a reservation changes | Nothing more can be reserved for the product in that region until someone releases, or the stock is put right |
+| A DO for more than its order says     | What has shipped on a row is more than was ordered                                                                                  | Told with what is done to orders, below                                                                       |
 
 If Kingdee's stock is right, the first check is exact: reserved goods are missing in a region if, and only if, what is
 reserved there is more than Kingdee's stock there. So this one comparison sees every way reserved goods can be lost: a
@@ -667,29 +674,21 @@ DO or a move against assumption B, a write-off, a stock correction.
 A DO is seen once it is audited, never while it is only saved. So the check tells after the goods are off Kingdee's
 books, not before.
 
-**An answer changed.**
+**Every morning, while it lasts.** The days are set in Trade configuration → Reminders.
 
-| What is seen                            | How                                                                | Who is told                                                                                         |
-| --------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
-| A delivery becomes SHORT, or more SHORT | Its answer is worse than what was last told (over approved orders) | Its salesperson, at once, once the change is approved (pending approvals show in live Impact only)  |
-| A delivery was not fulfilled            | Its date has passed and it is not shipped                          | Its salesperson, every morning. The managers hear how many, by salesperson                          |
-| A PO did not come                       | Its date has passed and it is not received in full                 | Its buyer, every morning. Who leaned on it is now SHORT, and is told so                             |
-| A reservation has run out               | Its delivery's date has passed                                     | What is left of it is cleared that morning. The delivery is told as not fulfilled                   |
-| A delivery is coming up                 | It is due within the next days (14 to start with)                  | Its salesperson and whoever handles its logistics, once per order and date, marked when it is short |
+| What is seen                      | How                                                                                                                                     |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| A delivery is due and SHORT       | It is due within the next days (14 to start with)                                                                                       |
+| A delivery is due and has no DO   | It is due within the next days (3 to start with), its goods are there, and Kingdee has no DO for it                                     |
+| A delivery was not fulfilled      | Its date has passed and it is not shipped. What is left of its reservation is cleared that morning                                      |
+| A PO did not come                 | Its date has passed and it is not received in full. Who leaned on it is now SHORT, and is told so                                       |
+| Reserved goods are missing        | As above                                                                                                                                |
+| A row needs putting right         | Section 3: no date, no warehouse, not audited. A row that is not placed, or a product that says CANNOT TELL, goes to the administrators |
+| An invoice is unpaid past a limit | Told once as it passes each limit, and to Finance too                                                                                   |
 
-**A row needs putting right** (section 3).
-
-| What is seen                                             | Who is told                                                                                                        |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| A row carries a flag: no date, no warehouse, not audited | Its salesperson, or its buyer for a PO row. The managers when it has neither. Every morning, until it is put right |
-| A row is not placed, or a product says CANNOT TELL       | The administrators, every morning, until it is put right                                                           |
-
-**Someone acted on another person's order in Kingdee.**
-
-| What is seen                                     | Who is told                                         |
-| ------------------------------------------------ | --------------------------------------------------- |
-| An order or a row is closed or voided in Kingdee | Its salesperson, at once. Its reservation has ended |
-| An order is given another salesperson in Kingdee | The salesperson who was replaced, at once           |
+**Someone acted on another person's order in Kingdee.** Told to the same people as any change of an order here: an order
+or a row closed or voided, with its reservation ended; and an order given another salesperson, to the one who was replaced
+as well.
 
 **The workspace itself.**
 
@@ -879,7 +878,7 @@ pages (`daysAheadRead`) what Kingdee's stock has let go of early.
 No answer is kept. An answer stored on the row would be a second copy of the truth: every write to an order row is also
 sent on to Kingdee's sync and gives the row a new version, so a stored answer would re-read the Kingdee order each time
 the projection moved and could make an order form that someone has open fail to save. Every screen works the answer out
-when it is shown. What each person was last told is kept in `check_alerts`, so nobody is told the same thing twice.
+when it is shown. What was last told is kept in `check_alerts`, so nobody is told the same thing twice.
 
 The running totals are not kept either. The inputs are the rows there are already: order rows, PO rows and Kingdee's
 stock.
@@ -892,7 +891,7 @@ stock.
 3. For each product it leaves out the rows dated before today and those with no date, sorts the rest by day, and goes
    down them once with the two running totals of section 2. What is kept in memory of that walk is one step for each
    day on which something moves; any day asked for is looked up there.
-4. It tells the salespeople whose answer got worse, and remembers what it told.
+4. It tells of the orders whose answer flipped, one notice a person, and remembers what it told.
 
 The Impact tab does step 3 twice in memory for the order's own products, with the order and without it, and shows the
 rows that differ. It writes nothing.

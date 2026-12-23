@@ -48,6 +48,7 @@
 		<Form {ctx} of="commercial_settings" mode="update" id={rules.id} record={rules}>
 			<Stack gap="lg" class="max-w-xl pt-2">
 				<Field {ctx} name="remind_days" />
+				<Field {ctx} name="delivery_order_days" />
 				<Field {ctx} name="stock_fresh_minutes" />
 				<Field {ctx} name="overdue_days" editor={numbers} />
 				<Field {ctx} name="old_stock_days" editor={numbers} />

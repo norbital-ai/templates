@@ -54,7 +54,6 @@ export default policy({
 		credit_snapshots: { read: true },
 		commercial_settings: { read: true },
 		pricing_floors: { read: { history: true } },
-		commission_rules: { read: true },
 		contacts: { read: true, ...localContacts },
 		orders: {
 			// the layers under a purchasing order (its party, lines and documents) are read with it

@@ -1,5 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { logisticsOrderGroup } from '../../../../lib/logistics.js';
+import { byOf, moved, note } from '../../../../lib/order-notices.js';
 import { kingdeeEnded } from '../../../../lib/order-state.js';
 
 export default model('order_groups', {
@@ -158,6 +159,24 @@ export default model('order_groups', {
 					}
 				}
 			};
+		},
+		effect: function* (changes, ctx) {
+			if (ctx.event.kind !== 'write') return;
+			yield* note(
+				ctx,
+				byOf(ctx.actor),
+				changes.flatMap(({ before, after }) =>
+					after.estimated_delivery_date === before.estimated_delivery_date
+						? []
+						: [
+								{
+									action: 'edited',
+									order: after.order,
+									facts: [moved(before.estimated_delivery_date, after.estimated_delivery_date)]
+								}
+							]
+				)
+			);
 		}
 	},
 	delete: {

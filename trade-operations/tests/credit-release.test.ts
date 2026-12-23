@@ -24,6 +24,7 @@ import {
 } from '../src/lib/credit-release.js';
 import { releaseAsker } from '../src/lib/order-review.js';
 import { kingdeeCatalogue, kingdeeFixture, Ledger, ledger } from './kingdee-fixture.js';
+import { settle } from './office.js';
 import { firstRow, fixtureId } from './test-runtime.js';
 
 const fields = (
@@ -772,17 +773,29 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 	it.effect('sends nothing while writing to Kingdee is off, and tells who is to act', () =>
 		Effect.gen(function* () {
 			const { t } = yield* Ledger;
-			const notifications = () =>
-				t.db.value(Schema.Int, { text: 'SELECT count(*)::int FROM sys_notification', params: [] });
-			const before = yield* notifications();
+			const logistics = t.member(['logistics'], { teams: ['logistics'] });
+			/** What logistics was told of this delivery, once the half minute has passed. */
+			const told = Effect.gen(function* () {
+				yield* settle(t);
+				yield* t.run_due();
+				const rows = yield* t.db.rows(Schema.Struct({ key: Schema.String }), {
+					text: `SELECT recipient #>> '{i18n,title,key}' AS key FROM sys_notification
+						WHERE member = $1 AND body LIKE '%9991%' ORDER BY at`,
+					params: [logistics.id]
+				});
+				return rows.map(({ key }) => key.replace(/^notifications\.orders\.|_(one|many)$/g, ''));
+			});
 			const s = yield* setup({ writes: false });
+			// what the tests before this one did is told first
+			expect(yield* told).toEqual([]);
 			s.add('9991');
 			yield* s.read;
+			expect(yield* told).toEqual(['credit_blocked']);
 			yield* s.approve(['9991'], 'permanent');
 			yield* s.t.deliver();
 			expect([s.customer.limit, s.kingdee.audits]).toEqual(['1000.00', 0]);
 			expect(yield* s.stands).toEqual(['9991 approved']);
-			expect(yield* notifications()).toBeGreaterThan(before);
+			expect(yield* told).toEqual(['credit_blocked', 'credit_approved']);
 		})
 	);
 });

@@ -38,7 +38,7 @@ const brands = Layer.effect(
 
 layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) => {
 	it.effect(
-		'auto-assigns first matched brand logistics handler, notifies all matched handlers, and writes handler biller ID as Kingdee 制单 (FBillerID)',
+		'auto-assigns first matched brand logistics handler, tells the whole logistics team, and writes handler biller ID as Kingdee 制单 (FBillerID)',
 		() =>
 			Effect.gen(function* () {
 				const { t, fixture } = yield* Ledger;
@@ -153,15 +153,19 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 				);
 				expect(created.logistics_handler).toBe(logisticsAId);
 
-				// Both matched logistics handlers received assignment notifications
-				const noticeRow = Schema.Struct({ member: Schema.String, title: Schema.String });
-				const createdNotices = yield* t.db.rows(noticeRow, {
-					text: `SELECT member, title FROM sys_notification WHERE title LIKE 'Sales order % assigned'`,
-					params: []
-				});
-				expect(createdNotices.map((row) => row.member).sort()).toEqual(
-					[logisticsA.id, logisticsB.id].sort()
-				);
+				// one notice of the new order to all of logistics and the manager, and none to who made it
+				t.clock.advance('31s');
+				yield* t.run_due();
+				const told = (key: string) =>
+					Effect.map(
+						t.db.rows(Schema.Struct({ member: Schema.String }), {
+							text: `SELECT member FROM sys_notification WHERE recipient #>> '{i18n,title,key}' = $1`,
+							params: [key]
+						}),
+						(rows) => rows.map(({ member }) => member).sort()
+					);
+				const everyone = [logisticsA.id, logisticsB.id, manager.id].sort();
+				expect(yield* told('notifications.orders.created_one')).toEqual(everyone);
 
 				// Link SO to Kingdee -> writes logisticsA's kingdee_biller_id ('777') as FBillerID (制单), not owner's ('900')
 				committed(
@@ -181,14 +185,10 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 					FBillerID: '777'
 				});
 
-				// Linked notifications also pushed to both matched logistics handlers
-				const linkedNotices = yield* t.db.rows(noticeRow, {
-					text: `SELECT member, title FROM sys_notification WHERE title LIKE 'Sales order % pushed to Kingdee'`,
-					params: []
-				});
-				expect(linkedNotices.map((row) => row.member).sort()).toEqual(
-					[logisticsA.id, logisticsB.id].sort()
-				);
+				// and of its going to Kingdee
+				t.clock.advance('31s');
+				yield* t.run_due();
+				expect(yield* told('notifications.orders.sent_one')).toEqual(everyone);
 			})
 	);
 

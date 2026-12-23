@@ -20,8 +20,15 @@ export default model('commercial_settings', {
 		},
 		// a quotation or contract stands this many calendar months from the order's date
 		validity_months: { kind: 'int', min: 1, max: 24, default: DEFAULT_VALIDITY_MONTHS },
-		// what the daily checks look for: deliveries this many days ahead, lots and unpaid invoices past these ages
+		// what the morning looks for: deliveries this many days ahead without goods, and without a delivery order; lots and
+		// unpaid invoices past these ages
 		remind_days: { kind: 'int', min: 2, max: 60, default: DEFAULT_CHECKS.remind_days },
+		delivery_order_days: {
+			kind: 'int',
+			min: 0,
+			max: 60,
+			default: DEFAULT_CHECKS.delivery_order_days
+		},
 		old_stock_days: { kind: 'int', many: true, default: [...DEFAULT_CHECKS.old_stock_days] },
 		overdue_days: { kind: 'int', many: true, default: [...DEFAULT_CHECKS.overdue_days] }
 	},
@@ -38,6 +45,7 @@ export default model('commercial_settings', {
 			'stock_fresh_minutes',
 			'validity_months',
 			'remind_days',
+			'delivery_order_days',
 			'old_stock_days',
 			'overdue_days'
 		]

@@ -31,8 +31,8 @@ export default policy({
 	description:
 		'Commercial manager: the sales orders of their team and of every team under it, and all purchasing.',
 	capabilities: {
-		apps: ['operations', 'analysis'],
-		automations: ['kingdee_order_status', 'ask_for_goods', 'team_day']
+		apps: ['operations', 'analysis', 'commission'],
+		automations: ['kingdee_order_status', 'ask_for_goods', 'team_day', 'month_commission']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -43,15 +43,15 @@ export default policy({
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: team, history: true } },
 		order_amendments: { read: { where: team, history: true } },
-		// closing a run is the commercial manager's to do or to agree to
+		// a manager sees everyone's commission, whatever team they are in; closing a run is theirs to do or to agree to
 		commission_runs: {
 			read: { history: true },
 			update: { fields: ['status', 'note'], moves: { status: ['draft->closed'] } }
 		},
 		commission_closings: { read: true },
-		commission_statements: { read: { where: { owner: { is: teamMember } } } },
-		commission_lines: { read: { where: { statement: { is: { owner: { is: teamMember } } } } } },
-		commission_overrides: { read: { where: { owner: { is: teamMember } }, history: true } },
+		commission_statements: { read: true },
+		commission_lines: { read: true },
+		commission_overrides: { read: { history: true } },
 		parties: { read: { history: true } },
 		settlements: { read: true },
 		packagings: { read: true },

@@ -1,0 +1,87 @@
+import { model } from '@norbital-ai/fuselage';
+import {
+	amount,
+	orderActions,
+	orderNews,
+	orderTitles,
+	staffOf,
+	titleFields
+} from '../../../lib/order-notices.js';
+
+/**
+ * What was done to orders and nobody has been told yet. Taking it off the list tells it, in the app and by email: one
+ * notice for each kind of action, however many orders and saves it covers. Whoever did it does not hear of it.
+ */
+export default model('order_changes', {
+	description: 'models.order_changes.description',
+	record_label: 'record.action',
+	fields: {
+		action: { kind: 'enum', values: [...orderActions] },
+		// who did it, and so does not hear of it; none for Kingdee
+		by: { kind: 'ref', to: 'sys_user', optional: true },
+		order: { kind: 'ref', to: 'orders', optional: true, on_delete: 'cascade' },
+		release: { kind: 'ref', to: 'credit_releases', optional: true, on_delete: 'cascade' },
+		facts: { kind: 'text', many: true, default: [] },
+		former_owner: { kind: 'ref', to: 'sys_user', optional: true },
+		// what an order that is gone, or a delivery without one here, was called
+		named: { kind: 'text', optional: true }
+	},
+	outputs: { default: { fields: 'all' } },
+	create: { fields: 'all' },
+	delete: {
+		effect: function* (gone, ctx) {
+			const changes = gone
+				.map(({ before }) => before)
+				.toSorted((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+			const [first] = changes;
+			// an order deleted for good takes its changes with it: its own deletion is told
+			if (!first || ctx.event.kind !== 'write') return;
+			const ids = [...new Set(changes.flatMap(({ order }) => order ?? []))];
+			const { orders, sys_user, sys_team } = yield* ctx.query({
+				orders: {
+					where: { id: { in: ids } },
+					fields: [...titleFields],
+					lines: {
+						fields: ['product_name', 'quantity', 'unit'],
+						group: { fields: ['estimated_delivery_date'] }
+					},
+					limit: Math.max(1, ids.length)
+				},
+				sys_user: { where: { active: { eq: true } }, fields: ['name', 'team'], limit: 10_000 },
+				sys_team: { fields: ['policies'], limit: 1000 }
+			});
+			const titles = yield* orderTitles(ctx, orders.rows, sys_user.rows);
+			const news = orderNews(
+				changes,
+				new Map(
+					orders.rows.map(({ id, owner, lines }) => [
+						id,
+						{
+							id,
+							owner,
+							title: titles.get(id) ?? '',
+							deliveries: lines
+								.map(({ product_name, quantity, unit, group }) =>
+									[group?.estimated_delivery_date, `${product_name} ${amount(quantity, unit)}`]
+										.filter(Boolean)
+										.join(' · ')
+								)
+								.toSorted()
+						}
+					])
+				),
+				staffOf(sys_user.rows, sys_team.rows)
+			);
+			if (news.length > 0)
+				yield* ctx.notify(
+					news.map(({ action, user, ...notice }) => ({
+						to: [{ user }],
+						...notice,
+						via: ['email' as const],
+						// a change leaves the list once: a retry says nothing twice
+						once: `${first.id}:${action}:${user}`
+					}))
+				);
+		}
+	}
+});

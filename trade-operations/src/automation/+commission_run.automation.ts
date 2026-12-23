@@ -168,9 +168,7 @@ const workMonth = Effect.fnUntraced(function* (
 	const own = run.kind === 'monthly' && next === run.period;
 	const reader = { query: ctx.query };
 	const request = commissionRead(next);
-	const { receipts } = yield* readCommission(reader, request, yield* ctx.query(request), next, {
-		commercial: false
-	});
+	const { receipts } = yield* readCommission(reader, request, yield* ctx.query(request), next);
 	const { commission_overrides, commission_statements, commission_lines } = yield* ctx.query({
 		commission_overrides: {
 			where: { period: { eq: next } },

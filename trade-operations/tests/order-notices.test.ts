@@ -1,0 +1,391 @@
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
+import { expect, layer } from '@effect/vitest';
+import { Effect } from 'effect';
+import { CUSTOMER, NET30, PRODUCT, type T } from './kit.js';
+import { WEST, Office, buy, listener, numbers, office, sell, settle, stock } from './office.js';
+import { fromKingdee, inKingdee } from './synced-kit.js';
+import { fixtureId } from './test-runtime.js';
+
+const lineOf = (t: T, order: Id<'orders'>) =>
+	Effect.gen(function* () {
+		const { order_lines } = yield* (yield* t.as(t.admin)).query({
+			order_lines: { where: { order: { eq: order } }, fields: ['revision', 'group'], limit: 1 }
+		});
+		const [line] = order_lines.rows;
+		if (!line) throw new Error('Expected a line');
+		return line;
+	});
+
+layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order notices', (test) => {
+	test.effect(
+		'an order someone makes is told by email to its salesperson, the managers and all of logistics, and not to them',
+		() =>
+			Effect.gen(function* () {
+				const { t, people } = yield* Office;
+				const heard = yield* listener(t, people, 'orders');
+				const order = yield* sell(t, people.anna, '30', '2026-11-20');
+				// nothing yet: what one save does is told together
+				expect((yield* heard).who).toEqual([]);
+				yield* settle(t);
+				const news = yield* heard;
+				const title = `Created [SO | — | anna | Northline Manufacturing | ${(yield* numbers(t, [order]))(order)}]`;
+				expect(news.who).toEqual([`anna: ${title}`, `leo: ${title}`, `mia: ${title}`]);
+				expect(news.said.every(({ email, order: opens }) => email && opens === order)).toBe(true);
+				expect(news.body(`leo: ${title}`)).toBe('What it delivers:\n2026-11-20 · Resin A 30 MT');
+				// told once
+				yield* settle(t);
+				expect((yield* heard).who).toEqual([]);
+			})
+	);
+
+	test.effect('a purchase order is told the same way', () =>
+		Effect.gen(function* () {
+			const { t, people } = yield* Office;
+			const heard = yield* listener(t, people, 'orders');
+			const order = yield* buy(t, people.pat, '60', '2026-11-20');
+			yield* settle(t);
+			const news = yield* heard;
+			expect(news.who.map((who) => who.split(':')[0])).toEqual(['leo', 'mia', 'pat']);
+			expect(news.who[0]).toContain(`${(yield* numbers(t, [order]))(order)}]`);
+			expect(news.who[0]).toMatch(/^leo: Created \[PO \| — \| pat \| /);
+		})
+	);
+
+	test.effect(
+		'an order that waits for approval is told only once it stands, and not to who asked',
+		() =>
+			Effect.gen(function* () {
+				const { t, people } = yield* Office;
+				const { anna, mia } = people;
+				const heard = yield* listener(t, people, 'orders');
+				const review = yield* listener(t, people);
+				const on = PlainDate.unsafe('2026-11-20');
+				const asked = yield* (yield* t.as(anna)).act({
+					'orders.create': [
+						{
+							direction: 'sales',
+							party: CUSTOMER,
+							warehouse: WEST,
+							owner: fixtureId('sys_user', anna.id),
+							currency: 'SGD',
+							payment_terms: NET30,
+							estimated_delivery_date: on,
+							groups: [{ sequence: 1, estimated_delivery_date: on }],
+							lines: [
+								{
+									batch_sequence: 1,
+									product: PRODUCT,
+									quantity: '20000',
+									unit_price: '4',
+									tax_rate: '9'
+								}
+							]
+						}
+					]
+				});
+				if (asked.kind !== 'pending_approval') throw new Error(JSON.stringify(asked));
+				yield* settle(t);
+				expect((yield* heard).who).toEqual([]);
+				// approvals speak for themselves: whoever may decide is asked, by email too
+				expect((yield* review).said.map(({ member, email }) => [member, email])).toEqual([
+					[mia.id, true]
+				]);
+				yield* (yield* t.as(mia)).approvals.decide(asked.request_id, { decision: 'approve' });
+				yield* settle(t);
+				// and who asked hears what was decided
+				expect((yield* review).said.map(({ member }) => member)).toEqual([anna.id]);
+				expect((yield* heard).who).toEqual([
+					expect.stringMatching(/^leo: Created \[SO \| — \| anna \| /),
+					expect.stringMatching(/^mia: Created \[SO \| — \| anna \| /)
+				]);
+
+				// so is a change of it: 20 MT to 25 MT
+				const order = asked.records.find(({ model }) => model === 'orders')?.id;
+				if (!order) throw new Error('Expected the order');
+				const id = fixtureId('orders', order);
+				const line = yield* lineOf(t, id);
+				const change = yield* (yield* t.as(anna)).act({
+					'orders.update': [
+						{
+							target: yield* t.at('orders', id),
+							set: {
+								lines: {
+									update: [
+										{ target: { id: line.id, revision: line.revision }, set: { quantity: '25000' } }
+									]
+								}
+							}
+						}
+					]
+				});
+				if (change.kind !== 'pending_approval') throw new Error(JSON.stringify(change));
+				yield* settle(t);
+				expect((yield* heard).who).toEqual([]);
+				yield* (yield* t.as(mia)).approvals.decide(change.request_id, { decision: 'approve' });
+				yield* settle(t);
+				const news = yield* heard;
+				expect(news.who).toEqual([
+					expect.stringMatching(/^leo: Edited \[SO /),
+					expect.stringMatching(/^mia: Edited \[SO /)
+				]);
+				expect(news.body(news.who[0] ?? '')).toBe('What changed:\nResin A 20 MT → 25 MT');
+			})
+	);
+
+	test.effect('one save of an order, its dates and its lines is one notice of what changed', () =>
+		Effect.gen(function* () {
+			const { t, people } = yield* Office;
+			const { anna, ben, leo } = people;
+			const order = yield* sell(t, anna, '30', '2026-11-20');
+			yield* settle(t);
+			yield* t.run_due();
+			const heard = yield* listener(t, people, 'orders');
+			const line = yield* lineOf(t, order);
+			const later = PlainDate.unsafe('2026-11-25');
+			yield* (yield* t.as(t.admin)).act({
+				'orders.update': [
+					{
+						target: yield* t.at('orders', order),
+						set: {
+							estimated_delivery_date: later,
+							owner: fixtureId('sys_user', ben.id),
+							logistics_handler: fixtureId('sys_user', leo.id),
+							lines: {
+								update: [
+									{ target: { id: line.id, revision: line.revision }, set: { quantity: '40000' } }
+								],
+								create: [
+									{
+										...(line.group ? { group: line.group } : {}),
+										product: PRODUCT,
+										quantity: '5000',
+										unit_price: '4',
+										tax_rate: '9'
+									}
+								]
+							}
+						}
+					}
+				]
+			});
+			yield* settle(t);
+			const news = yield* heard;
+			// whoever it was taken from hears of it too
+			const title = `Edited [SO | leo | ben | Northline Manufacturing | ${(yield* numbers(t, [order]))(order)}]`;
+			expect(news.who).toEqual(['anna', 'ben', 'leo', 'mia'].map((who) => `${who}: ${title}`));
+			expect(news.body(`mia: ${title}`).split('\n').toSorted()).toEqual(
+				[
+					'What changed:',
+					'2026-11-20 → 2026-11-25',
+					'anna → ben',
+					'— → leo',
+					'Resin A 30 MT → 40 MT',
+					'+ Resin A 5 MT'
+				].toSorted()
+			);
+
+			// a reservation is no change of the order
+			yield* stock(t, '50');
+			const now = yield* lineOf(t, order);
+			yield* (yield* t.as(t.admin)).act({
+				'order_lines.update': [
+					{ target: { id: now.id, revision: now.revision }, set: { reserved: '1000' } }
+				]
+			});
+			yield* settle(t);
+			expect((yield* heard).who).toEqual([]);
+		})
+	);
+
+	test.effect('several orders are one notice, and each person hears of their own', () =>
+		Effect.gen(function* () {
+			const { t, people } = yield* Office;
+			const { anna, ben } = people;
+			const mine = yield* sell(t, anna, '1', '2026-11-20');
+			const others = [
+				yield* sell(t, ben, '2', '2026-11-21'),
+				yield* sell(t, ben, '3', '2026-11-22')
+			];
+			yield* settle(t);
+			yield* t.run_due();
+			const heard = yield* listener(t, people, 'orders');
+			const admin = yield* t.as(t.admin);
+			const targets = [];
+			for (const id of [mine, ...others]) targets.push(yield* t.at('orders', id));
+			yield* admin.act({
+				'orders.update': targets.map((target) => ({ target, set: { archived: true } }))
+			});
+			yield* settle(t);
+			const news = yield* heard;
+			const number = yield* numbers(t, [mine, ...others]);
+			expect(news.who).toEqual([
+				`anna: Archived [SO | — | anna | Northline Manufacturing | ${number(mine)}]`,
+				'ben: Orders archived: 2',
+				'leo: Orders archived: 3',
+				'mia: Orders archived: 3'
+			]);
+			const body = news.body('mia: Orders archived: 3');
+			for (const id of [mine, ...others]) expect(body).toContain(`| ${number(id)}]`);
+
+			// two saves half a minute apart or less are one notice as well
+			yield* admin.act({
+				'orders.update': [{ target: yield* t.at('orders', mine), set: { archived: false } }]
+			});
+			t.clock.advance('10s');
+			yield* admin.act({
+				'orders.update': [
+					{ target: yield* t.at('orders', others[0] ?? mine), set: { archived: false } }
+				]
+			});
+			yield* settle(t);
+			expect((yield* heard).who).toEqual([
+				`anna: Restored [SO | — | anna | Northline Manufacturing | ${number(mine)}]`,
+				`ben: Restored [SO | — | ben | Northline Manufacturing | ${number(others[0] ?? mine)}]`,
+				'leo: Orders restored: 2',
+				'mia: Orders restored: 2'
+			]);
+		})
+	);
+
+	test.effect('a manager who changes an order does not hear of it, and the other people do', () =>
+		Effect.gen(function* () {
+			const { t, people } = yield* Office;
+			const order = yield* sell(t, people.mia, '7', '2026-11-20');
+			yield* settle(t);
+			yield* t.run_due();
+			const heard = yield* listener(t, people, 'orders');
+			yield* (yield* t.as(people.mia)).act({
+				'orders.update': [
+					{ target: yield* t.at('orders', order), set: { party_order_no: 'PO-77' } }
+				]
+			});
+			yield* settle(t);
+			const news = yield* heard;
+			expect(news.who).toEqual([expect.stringMatching(/^leo: Edited /)]);
+			expect(news.body(news.who[0] ?? '')).toBe('What changed:\n— → PO-77');
+		})
+	);
+
+	test.effect(
+		'a draft someone deletes is told by its name, and one deleted at once only as deleted',
+		() =>
+			Effect.gen(function* () {
+				const { t, people } = yield* Office;
+				const order = yield* sell(t, people.anna, '7', '2026-11-20');
+				const number = (yield* numbers(t, [order]))(order);
+				yield* settle(t);
+				yield* t.run_due();
+				const heard = yield* listener(t, people, 'orders');
+				yield* (yield* t.as(t.admin)).act({
+					'orders.delete': [{ target: yield* t.at('orders', order) }]
+				});
+				yield* settle(t);
+				const title = `Deleted [SO | — | anna | Northline Manufacturing | ${number}]`;
+				expect((yield* heard).who).toEqual(['anna', 'leo', 'mia'].map((who) => `${who}: ${title}`));
+
+				const mistake = yield* sell(t, people.anna, '7', '2026-11-20');
+				yield* t.run_due();
+				yield* (yield* t.as(t.admin)).act({
+					'orders.delete': [{ target: yield* t.at('orders', mistake) }]
+				});
+				yield* settle(t);
+				expect((yield* heard).who.map((who) => who.split(' [')[0])).toEqual([
+					'anna: Deleted',
+					'leo: Deleted',
+					'mia: Deleted'
+				]);
+			})
+	);
+
+	test.effect('what Kingdee does to an order is told once, and reading it again says nothing', () =>
+		Effect.gen(function* () {
+			const { t, people } = yield* Office;
+			const { anna, ben } = people;
+			const [voided, closed, taken, over, cut] = [
+				yield* sell(t, anna, '10', '2026-11-20'),
+				yield* sell(t, anna, '10', '2026-11-20'),
+				yield* sell(t, anna, '10', '2026-11-20'),
+				yield* sell(t, anna, '10', '2026-11-20'),
+				yield* sell(t, anna, '10', '2026-11-20')
+			];
+			const all = [voided, closed, taken, over, cut];
+			yield* settle(t);
+			yield* t.run_due();
+			const heard = yield* listener(t, people, 'orders');
+			for (const [index, order] of all.entries())
+				yield* inKingdee(t, order, { fid: String(9001 + index) });
+			yield* settle(t);
+			const sent = yield* heard;
+			// sent there in one go
+			expect(sent.who).toEqual(
+				['anna', 'leo', 'mia'].map((who) => `${who}: Orders sent to Kingdee: 5`)
+			);
+			const number = yield* numbers(t, all);
+			const told = (action: string, order: Id<'orders'>, owner = 'anna') =>
+				`${action} [SO | — | ${owner} | Northline Manufacturing | ${number(order)}]`;
+			const everyone = (title: string) => ['anna', 'leo', 'mia'].map((who) => `${who}: ${title}`);
+
+			yield* inKingdee(t, voided, { fid: '9001', status: 'void' });
+			yield* settle(t);
+			expect((yield* heard).who).toEqual(everyone(told('Voided or closed', voided)));
+			yield* inKingdee(t, closed, { fid: '9002', closed: true });
+			yield* settle(t);
+			expect((yield* heard).who).toEqual(everyone(told('Voided or closed', closed)));
+			// the one it was taken from hears who has it now
+			yield* inKingdee(t, taken, { fid: '9003', owner: ben.id });
+			yield* settle(t);
+			const reassigned = yield* heard;
+			expect(reassigned.who).toEqual(
+				['anna', 'ben', 'leo', 'mia'].map((who) => `${who}: ${told('Edited', taken, 'ben')}`)
+			);
+			expect(reassigned.body(`anna: ${told('Edited', taken, 'ben')}`)).toBe(
+				'What changed:\nanna → ben'
+			);
+			// a DO of 12 against 10
+			yield* fromKingdee(t, over, { shipped_quantity: '12000' });
+			yield* settle(t);
+			const beyond = yield* heard;
+			expect(beyond.who).toEqual(everyone(told('More shipped than ordered', over)));
+			expect(beyond.body(`mia: ${told('More shipped than ordered', over)}`)).toContain(
+				'Resin A 12 MT > 10 MT'
+			);
+			// someone changes the quantity in Kingdee itself
+			yield* fromKingdee(t, cut, { quantity: '8000' });
+			yield* settle(t);
+			const less = yield* heard;
+			expect(less.who).toEqual(everyone(told('Edited', cut)));
+			expect(less.body(`leo: ${told('Edited', cut)}`)).toBe('What changed:\nResin A 10 MT → 8 MT');
+
+			yield* inKingdee(t, voided, { fid: '9001', status: 'void' });
+			yield* fromKingdee(t, over, { shipped_quantity: '12000' });
+			yield* fromKingdee(t, cut, { quantity: '8000' });
+			yield* settle(t);
+			expect((yield* heard).who).toEqual([]);
+		})
+	);
+
+	test.effect('a save that lands while people are being told is told next, and nothing twice', () =>
+		Effect.gen(function* () {
+			const { t, people } = yield* Office;
+			const heard = yield* listener(t, people, 'orders');
+			const first = yield* sell(t, people.anna, '11', '2026-11-20');
+			yield* t.run_due();
+			t.clock.advance('31s');
+			// the notices of the first are due now, and so is the note of the second
+			const second = yield* sell(t, people.anna, '12', '2026-11-20');
+			const number = yield* numbers(t, [first, second]);
+			const created = (order: Id<'orders'>) =>
+				`Created [SO | — | anna | Northline Manufacturing | ${number(order)}]`;
+			const said = [...(yield* heard).who];
+			yield* settle(t);
+			said.push(...(yield* heard).who);
+			yield* settle(t);
+			said.push(...(yield* heard).who);
+			expect(said.toSorted()).toEqual(
+				[first, second]
+					.flatMap((order) => ['anna', 'leo', 'mia'].map((who) => `${who}: ${created(order)}`))
+					.toSorted()
+			);
+		})
+	);
+});
