@@ -170,6 +170,17 @@ const october = Effect.fnUntraced(function* () {
 		close
 	};
 });
+/** `count` months closed one after another from `first`, as a workspace that has run for years holds them. */
+const closedMonths = Effect.fnUntraced(function* (t: T, first: string, count: number) {
+	yield* t.db.write({
+		text: `INSERT INTO commission_runs (id, number, kind, period, prepared_at)
+			SELECT gen_random_uuid(), 'CLOSED-' || month::date, 'monthly', month::date, month + interval '1 month'
+			FROM generate_series($1::timestamp, $1::timestamp + ($2::int - 1) * interval '1 month', interval '1 month') month`,
+		params: [first, count]
+	});
+	for (const status of ['draft', 'closed'])
+		yield* t.db.write({ text: 'UPDATE commission_runs SET status = $1', params: [status] });
+});
 const nothing = {
 	currency: 'SGD',
 	invoices: 0,
@@ -558,4 +569,31 @@ it.live('whatever commission is counted from, a change to it reaches the open ru
 			expect(yield* says, what).toEqual(then);
 		}
 	})
+);
+
+it.live(
+	'years of closed months are gone through to the end, a few a step, whatever changes on the way',
+	() =>
+		Effect.gen(function* () {
+			const s = yield* october();
+			yield* s.lines([1, 2]);
+			yield* s.pay(1, '1000.00', '2026-10-20');
+			// closed years ago, before the first invoice: they pay nothing, and are gone through all the same
+			yield* closedMonths(s.t, '2022-01-01', 57);
+			s.t.clock.set('2026-11-05T02:00:00Z');
+			yield* s.finance.run('commission_run', {}, Schema.Json);
+			for (let step = 0; step < 5; step++) {
+				s.t.clock.advance('20s');
+				yield* s.t.run_due();
+			}
+			// halfway, another invoice is paid
+			expect(yield* s.t.quiet('commission_run')).toBe(false);
+			yield* s.pay(2, '1000.00', '2026-10-20');
+			expect(yield* quiet(s.t)).toBe('prepared');
+			expect(yield* lastRun(s.finance)).toMatchObject({
+				period: '2026-10-01',
+				status: 'draft',
+				statements: [{ owner: s.owner, amount: '210.00' }]
+			});
+		})
 );

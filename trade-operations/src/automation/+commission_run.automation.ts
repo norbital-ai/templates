@@ -34,12 +34,16 @@ const runsRead = {
 type Run = ReadAnswer<typeof runsRead>['commission_runs']['rows'][number];
 /** How soon a draft that missed a change while its closing waited looks again. */
 const CATCH_UP_MS = 5 * 60_000;
-type Ctx = Pick<AutomationCtx, 'query' | 'act' | 'schedule'>;
+/** Closed months one step works out. */
+const MONTHS_A_STEP = 6;
+/** The pause before the next step: runs that start one another at once stop after eight, and after thirty a minute. */
+const PAUSE_MS = 3_000;
+type Ctx = Pick<AutomationCtx, 'query' | 'act' | 'schedule' | 'now'>;
 const personKey = (owner: string, currency: string) => `${owner}:${currency}`;
 
 /**
  * Works out what a commission run pays, and keeps it right until it is closed. Whatever commission is counted from
- * changes, the open run is gone through again: every closed month, one month a step, for what it has come to since it
+ * changes, the open run is gone through again: every closed month, a few months a step, for what it has come to since it
  * was paid; then the run's own month; then the statements are added up. Only what comes out differently is written, so
  * going through it again is always safe, and a run nobody's change touched is left as it was looked over.
  */
@@ -130,17 +134,37 @@ export default automation({
 });
 
 /** The next step is a run of its own, so that a long history never outgrows one. A change starts the steps over. */
-const continues = (ctx: Pick<Ctx, 'schedule'>, step: PlainDate) =>
-	ctx.schedule('commission_run', { step }, { key: 'commission_run' });
+const continues = (ctx: Pick<Ctx, 'schedule' | 'now'>, step: PlainDate) =>
+	ctx.schedule(
+		'commission_run',
+		{ step },
+		{ key: 'commission_run', at: Instant.fromEpochMillis(Date.parse(ctx.now) + PAUSE_MS) }
+	);
 
-/** Works out one month of the open run, or adds its statements up when none is left. */
+/** Works out the next months of the open run, and adds its statements up when none is left. */
 const workNext = Effect.fnUntraced(function* (
+	ctx: Ctx,
+	run: Run,
+	runs: readonly Run[],
+	from: PlainDate
+) {
+	let open = run;
+	let next = from;
+	for (let worked = 0; worked < MONTHS_A_STEP && next <= run.period; worked++) {
+		open = yield* workMonth(ctx, open, runs, next);
+		next = firstOfMonth(next, 1);
+	}
+	if (next > run.period) yield* addUp(ctx, open);
+	else yield* continues(ctx, next);
+});
+
+/** Works out one month of the open run, and answers the run as it left it. */
+const workMonth = Effect.fnUntraced(function* (
 	ctx: Ctx,
 	run: Run,
 	runs: readonly Run[],
 	next: PlainDate
 ) {
-	if (next > run.period) return yield* addUp(ctx, run);
 	const own = run.kind === 'monthly' && next === run.period;
 	const reader = { query: ctx.query };
 	const request = commissionRead(next);
@@ -222,17 +246,19 @@ const workNext = Effect.fnUntraced(function* (
 				set: { ...figures, lines: { delete: before, create: said } }
 			});
 	}
-	if (create.length + update.length > 0)
-		yield* ctx.act({
-			'commission_runs.update': [
-				{
-					target: run,
-					// nobody closes it between here and its statements being added up again
-					set: { status: 'preparing', statements: { create, update } }
-				}
-			]
-		});
-	yield* continues(ctx, firstOfMonth(next, 1));
+	if (create.length + update.length === 0) return run;
+	const { records } = yield* ctx.act({
+		'commission_runs.update': [
+			{
+				target: run,
+				// nobody closes it between here and its statements being added up again
+				set: { status: 'preparing', statements: { create, update } }
+			}
+		]
+	});
+	// a run that was being prepared already is not written itself: only its statements are
+	const { revision } = records.find(({ id }) => id === run.id) ?? run;
+	return { ...run, revision, status: 'preparing' as const };
 });
 const sameMoney = (a: string, b: string) =>
 	BigDecimal.equals(BigDecimal.fromStringUnsafe(a), BigDecimal.fromStringUnsafe(b));
