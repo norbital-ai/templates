@@ -250,9 +250,11 @@ P is such a delivery. Suppose nobody had reserved when P was written:
 N is before P and keeps its 70. P itself has 10 left, so it is OK. L and Q each lose 60: L had only 10 left, so it is
 now short by 50 until PO 114 comes. Q had 80, so it stays OK with 20.
 
-**The Impact tab** shows this to whoever writes or changes an order, and to the approver, as a second, read-only tab
-beside the order. Its counter is the number of deliveries in it that are short, the order's own included, so the effect
-is seen without opening it. The same view stands in every Reserve and Give dialog, and on the approval of a
+**The Impact tab** shows this while an order is not committed yet: to whoever writes or changes it, until they save, and
+to its writer and the approver while it waits for approval. Once it is approved there is nothing left to decide, and the
+tab is gone: the Delivery plan and the product's sheet say how it stands. It is the last tab and read-only. Its counter
+is the number of deliveries in it that are short, the order's own included, and while there is one the tab is red, so the
+effect is seen without opening it. The same view stands in every Reserve and Give dialog, and on the approval of a
 reservation.
 
 There are two worlds, and one calculation for both. **Everyone's** is what is approved. **The request's** is the same with
@@ -705,7 +707,7 @@ There is no app of its own. Three places show the projection, each for one quest
 | Where                      | The question it answers                                              | Who uses it                                              |
 | -------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
 | Orders → **Delivery plan** | What might fail, and how does each product run over the coming days? | A salesperson for their own, buyers and managers for all |
-| An order's **Impact** tab  | Will this order have its goods, and whom does it hit?                | Its salesperson, and the approver                        |
+| An order's **Impact** tab  | Before it is approved: will it have its goods, and whom does it hit? | Its salesperson, and the approver                        |
 | A product's sheet          | What is reserved, and what can be moved?                             | Everyone. The buttons are on one's own deliveries        |
 
 The Warehouse's **Stock** tab shows what there is now, not what is to come: stock, reserved, due today and Available,

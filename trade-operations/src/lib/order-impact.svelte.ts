@@ -10,7 +10,7 @@ import {
 	shownUnit,
 	stockReadFor
 } from './cover.js';
-import { orderImpactOf, type Affected, type OrderNow } from './order-impact.js';
+import { orderImpactOf, type OrderNow } from './order-impact.js';
 import type { Delivery, Uncounted } from './projection.js';
 import { openLinesRead } from './stock-availability.js';
 
@@ -65,17 +65,12 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 				})
 			: null
 	);
-	const worked = $derived.by(() => {
-		if (!found) return null;
-		const sources = new Map<string, Affected>();
-		const rows = found.affected.map((each): ImpactRow => {
-			const { part, product, delivery, was } = each;
+	const rows = $derived(
+		found?.affected.map(({ part, product, delivery, was }): ImpactRow => {
 			const { unit } = product.parts;
 			const { line } = delivery;
-			const id = `${part}:${line.lineId}`;
-			sources.set(id, each);
 			return {
-				$id: id,
+				$id: `${part}:${line.lineId}`,
 				part,
 				// the orders of others it hits are told by how many, never by whose
 				name:
@@ -102,10 +97,8 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 				short: delivery.answer.kind === 'short',
 				tone: answerTone(delivery.answer)
 			};
-		});
-		return { rows, sources };
-	});
-	const rows = $derived(worked?.rows ?? null);
+		}) ?? null
+	);
 	/** The outcome in one line, said in the heading: this order's own answer, then the others'. */
 	const outcome = $derived.by(() => {
 		const count = rows?.filter(({ part }) => part === 'short').length ?? 0;
@@ -122,6 +115,7 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 		get rows() {
 			return rows;
 		},
+		/** Read as it was sent for approval, not as a form is writing it. */
 		get saved() {
 			return order !== null && order.order !== null && order.written === null;
 		},
@@ -138,8 +132,7 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 		},
 		get failure() {
 			return (read?.error ?? own?.error)?.message ?? null;
-		},
-		sourceOf: (id: string) => worked?.sources.get(id)
+		}
 	};
 }
 export type OrderImpact = ReturnType<typeof orderImpact>;

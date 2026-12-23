@@ -54,14 +54,14 @@
 		parent ? ctx.query({ orders: { where: { id: { eq: parent } }, limit: 1 } }) : null
 	);
 	const header = $derived(order?.current?.orders.rows[0]);
-	/** The sales order whose cover is shown with a saved line. */
-	const covered = $derived(
-		view.mode !== 'create' && header?.direction === 'sales' && ctx.catalog?.stock_snapshots
-			? header.id
-			: null
+	const reservable = $derived(
+		view.mode !== 'create' && header?.direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
 	);
-	const impact = orderImpact(ctx, () => (covered ? { order: covered, written: null } : null));
-	const reviewed = $derived(view.mode !== 'create' && Boolean(view.record.$approval));
+	/** The sales order whose effect on the others stands with the line, while a change of it waits for approval. */
+	const weighed = $derived(
+		reservable && view.mode !== 'create' && view.record.$approval ? (header?.id ?? null) : null
+	);
+	const impact = orderImpact(ctx, () => (weighed ? { order: weighed, written: null } : null));
 	const lineLock = $derived(header ? orderFormLock(header) : null);
 	const pricingLocked = $derived(header != null && !orderAllows(header, 'edit'));
 	const productLocked = $derived(!lineProductEditable(view.mode));
@@ -413,23 +413,9 @@
 		{/if}
 	</Stack>
 {/snippet}
-{#snippet cover()}
-	<OrderImpact {ctx} {impact} />
-{/snippet}
 {#key added}
 	<RecordForm
 		{ctx}
-		tabs={covered && !reviewed
-			? [
-					{
-						name: 'impact',
-						icon: 'lucide:activity',
-						title: ctx.t('cover.impact.tab'),
-						...(impact.short > 0 ? { count: impact.short } : {}),
-						body: cover
-					}
-				]
-			: []}
 		on_done={(o) => {
 			if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
 			// a create its opener scopes stays open for the next one
@@ -457,17 +443,17 @@
 					view={unitPriceView}
 					readonly={pricingLocked}
 				/>
-				{#if covered}<Field {ctx} name="reserved" view={quantityView} readonly />{/if}
+				{#if reservable}<Field {ctx} name="reserved" view={quantityView} readonly />{/if}
 				<Field {ctx} name="discount_pct" readonly={pricingLocked} />
 				<Field {ctx} name="tax_rate" readonly={pricingLocked} />
 				<Field {ctx} name="packaging" />
 				{#if header?.direction === 'sales'}<Field {ctx} name="purchase_order_no" />{/if}
 			</Grid>
 		</Section>
-		{#if covered && reviewed}
+		{#if weighed}
 			<!-- while a change waits for approval, whoever decides sees at once whom the order makes short -->
 			<Section name="cover" icon="lucide:package-check" title={ctx.t('cover.impact.tab')}>
-				{@render cover()}
+				<OrderImpact {ctx} {impact} />
 			</Section>
 		{/if}
 	</RecordForm>{/key}

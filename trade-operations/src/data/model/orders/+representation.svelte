@@ -47,6 +47,7 @@
 		type FormState,
 		type InsertOf,
 		type Kind,
+		type RecordTab,
 		type RecordView,
 		type Row
 	} from '@norbital-ai/ui';
@@ -940,24 +941,29 @@
 				}) !== null
 		)
 	);
-	const hasCurrentOrUndatedOpenBatch = $derived(
-		openLines.some((line) => {
-			const date =
-				line.group?.estimated_delivery_date ??
-				(view.mode !== 'create' ? view.record.estimated_delivery_date : null);
-			return date === null || date >= day.today;
-		})
-	);
+	/** Its effect on the others is shown while it is not committed: being written, being changed, or awaiting approval. */
 	const weighed = $derived.by(() => {
 		if (!ctx.catalog?.stock_snapshots) return false;
 		if (view.mode === 'create') return (view.values.direction ?? preset.direction) !== 'purchasing';
 		if (view.record.direction !== 'sales' || !view.record.active) return false;
-		if (openLines.length === 0) return editingOrder && (written?.lines.length ?? 0) > 0;
-		return editingOrder || hasCurrentOrUndatedOpenBatch;
+		if (editingOrder) return openLines.length > 0 || (written?.lines.length ?? 0) > 0;
+		return (Boolean(view.record.$approval) || linesPending) && openLines.length > 0;
 	});
 	const impact = orderImpact(ctx, () => (weighed ? { order: id, written } : null));
-	/** The actions of the delivery picked on the Impact tab, in place of the order's own at the foot of the sheet. */
-	let coverBar = $state.raw<Snippet | null>(null);
+	/** Always the last tab, and red while a delivery in it is short. */
+	const impactTabs = $derived<RecordTab[]>(
+		weighed
+			? [
+					{
+						name: 'impact',
+						icon: 'lucide:activity',
+						title: ctx.t('cover.impact.tab'),
+						...(impact.short > 0 ? { count: impact.short, tone: 'danger' } : {}),
+						body: impactTab
+					}
+				]
+			: []
+	);
 	function runKingdeeStatus(action: 'void' | 'close') {
 		if (!id || view.mode === 'create' || archived || sourceState !== 'connected' || disabled)
 			return;
@@ -1589,7 +1595,7 @@
 			</Table>
 		</Stack>
 	{/if}{/snippet}
-{#snippet impactTab()}<OrderImpact {ctx} {impact} on_bar={(bar) => (coverBar = bar)} />{/snippet}
+{#snippet impactTab()}<OrderImpact {ctx} {impact} />{/snippet}
 {#snippet filed()}{#if id}<Table
 			{ctx}
 			of="order_files"
@@ -1675,7 +1681,7 @@
 		{...newTitle === null ? {} : { title: newTitle, eyebrow: false }}
 		{...view.mode === 'create' ? { values: creationValues } : { id: view.record.id }}
 		trailing={stateBadges}
-		footer_actions={coverBar ?? syncFooter}
+		footer_actions={syncFooter}
 		{...kingdee ? { footer: connectionBadge } : {}}
 		on_done={(o) => {
 			// a new order returns its sheet to the type choice and mints a fresh id for the next order
@@ -1726,17 +1732,6 @@
 		}}
 		tabs={id
 			? [
-					...(weighed
-						? [
-								{
-									name: 'impact',
-									icon: 'lucide:activity',
-									title: ctx.t('cover.impact.tab'),
-									...(impact.short > 0 ? { count: impact.short } : {}),
-									body: impactTab
-								}
-							]
-						: []),
 					{
 						name: 'deliveries',
 						icon: 'lucide:truck',
@@ -1766,7 +1761,8 @@
 									body: filed
 								}
 							]
-						: [])
+						: []),
+					...impactTabs
 				]
 			: []}
 	>
@@ -1941,13 +1937,7 @@
 								body: order,
 								keep_alive: true
 							},
-							{
-								name: 'impact',
-								icon: 'lucide:activity',
-								title: ctx.t('cover.impact.tab'),
-								...(impact.short > 0 ? { count: impact.short } : {}),
-								body: impactTab
-							}
+							...impactTabs
 						]}
 					/>
 				{:else}{@render order()}{/if}
