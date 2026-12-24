@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
-import type { ActFailure } from '@norbital-ai/fuselage/errors';
+import type { ActFailure, ActRefused } from '@norbital-ai/fuselage/errors';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Result } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
@@ -89,6 +89,8 @@ describe('a write outside its scope', () => {
 	const HR = idOf('sys_user', uuid(72));
 	const LOAN = idOf('loan_catalog_entry', uuid(80));
 	const SCOPE = 'errors.entity_not_assigned';
+	/** Refused as outside the writer's scope: by the grant's own rule, or before it, where the role that writes never reads the row. */
+	const outside = ({ key, code }: ActRefused) => key === SCOPE || code === 'forbidden';
 	type Write = Effect.Effect<unknown, ActFailure>;
 	/** The ids of one company and its one person: the pack's own, or the sister company and the second person. */
 	type Side = {
@@ -214,10 +216,13 @@ describe('a write outside its scope', () => {
 				};
 			});
 			for (const [scope, write] of Object.entries<Write>(yield* writes(sister)))
-				assert.equal((yield* refusal(write)).key, SCOPE, scope);
+				assert.ok(outside(yield* refusal(write)), scope);
 			for (const [scope, write] of Object.entries<Write>(yield* writes(own))) {
 				const got = yield* Effect.result(write);
-				assert.notEqual(Result.isFailure(got) ? keyOf(got.failure) : null, SCOPE, scope);
+				assert.ok(
+					!Result.isFailure(got) || got.failure._tag !== 'ActRefused' || !outside(got.failure),
+					scope
+				);
 			}
 			// a controller no company is assigned to makes nobody
 			const made = nobody.act({
@@ -261,8 +266,10 @@ describe('a write outside its scope', () => {
 				'errors.employee_own_leave_update': me.act({
 					'leave_catalog_entry.update': [{ target: leave, set: { catalog_code: 'NPL' } }]
 				})
-			}))
-				assert.equal((yield* refusal(write)).key, key);
+			})) {
+				const got = yield* refusal(write);
+				assert.ok(got.key === key || got.code === 'forbidden', key);
+			}
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

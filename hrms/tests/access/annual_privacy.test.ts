@@ -122,7 +122,8 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 		const issued = yield* refusal(
 			outsider.act({ 'tax_certificate.create': [{ ...copy, certificate: theirs.output }] })
 		);
-		assert.deepEqual([refiled.key, issued.key], Array(2).fill('errors.entity_not_assigned'));
+		// the role that files never reads another company's filing
+		assert.deepEqual([refiled.code, issued.key], ['forbidden', 'errors.entity_not_assigned']);
 		yield* hr.act({ 'tax_certificate.create': [{ ...copy, certificate: file.output }] });
 		assert.equal((yield* query(t, me, personal)).tax_certificate.rows.length, 1);
 		assert.equal((yield* query(t, them, personal)).tax_certificate.rows.length, 0);

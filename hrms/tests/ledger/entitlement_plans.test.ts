@@ -345,7 +345,7 @@ describe('service moves on', () => {
 			'2028-01-01'
 		);
 		assert.deepEqual(
-			moved(third).filter(([, , measure]) => measure === 'entitled'),
+			moved(third).filter(([, measure]) => measure === 'entitled'),
 			[['ANNUAL', 'entitled', 12]]
 		);
 		// and it settles once: the day after posts nothing more
