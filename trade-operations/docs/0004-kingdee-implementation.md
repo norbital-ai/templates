@@ -105,7 +105,7 @@ orders individually before enabling writes. Both the lookup and the final SQL tr
 the destination identity before reading commercial bindings or mutating anything. A restored
 database or changed recovery fork requires review.
 
-Writes additionally require `billerId` (overridable per user via `user_profiles.kingdee_biller_id`), the
+Writes additionally require `billerId` (the logistics person's, else the salesperson's, `user_profiles.kingdee_biller_id` goes before it), the
 salesperson's `kingdee_employee_id` and `kingdee_department_id` in `user_profiles`,
 `currencyBindings` (ISO currency to source ID and base flag) and
 `settlementRules` (source settlement number to credit days/month-end rule, which also dates an invoice due). Optional

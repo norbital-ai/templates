@@ -35,7 +35,7 @@ const normalizeProfileSets = Effect.fnUntraced(function* <T extends KingdeeIdSet
 	return sets;
 });
 
-/** Per-user workspace profile carrying Kingdee employee, department and biller. */
+/** A member's Kingdee employee, department and maker of documents, and the brands they handle. */
 export default model('user_profiles', {
 	description: 'models.user_profiles.description',
 	icon: 'lucide:id-card',
@@ -51,18 +51,24 @@ export default model('user_profiles', {
 	indexes: { search: { text: ['kingdee_employee_id'] } },
 	// a profile shows its member by name in its own read
 	outputs: {
-		default: { fields: 'all', user_id: { fields: ['name'] } },
+		default: {
+			fields: 'all',
+			user_id: { fields: ['name'] },
+			brands: { fields: ['brand'], brand: { fields: ['name'] } }
+		},
 		// who a Kingdee employee is here, and whether they still sign in: an invoice names its salesperson by it
 		employees: { fields: ['user_id', 'kingdee_employee_id'], user_id: { fields: ['active'] } }
 	},
 	create: {
 		fields: 'all',
+		brands: { fields: ['brand'] },
 		transform: function* (changes, ctx) {
 			return yield* normalizeProfileSets(changes, ctx);
 		}
 	},
 	update: {
 		fields: { exclude: ['user_id'] },
+		brands: { fields: ['brand'] },
 		transform: function* (changes, ctx) {
 			return yield* normalizeProfileSets(changes, ctx);
 		}

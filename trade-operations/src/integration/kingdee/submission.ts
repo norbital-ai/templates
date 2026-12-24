@@ -197,6 +197,7 @@ const immutablePurchaseItems = [
 	'FDate'
 ];
 /** Kingdee stamps a header, never its lines: a write of lines alone moves it too, or no read would see what came of it. */
+const unknownMaker = fail('Kingdee has no user with the document maker (制单) ID of this order.');
 const movesHeader = (order: string) =>
 	`UPDATE dbo.${order} SET FBillNo=FBillNo WHERE FBrNo=@branch AND FInterID=@remote;`;
 /**
@@ -250,6 +251,7 @@ IF @remote IS NULL AND @prev_fid IS NOT NULL
 IF @remote IS NULL AND @prev_fid IS NOT NULL ${moved}
 IF @remote IS NULL BEGIN
  IF EXISTS(SELECT 1 FROM dbo.${bill.order} actual WITH (UPDLOCK,HOLDLOCK) JOIN @header expected ON actual.FBillNo=expected.FBillNo WHERE actual.FBrNo=@branch) ${fail('Kingdee already has another order with this number.')}
+ IF NOT EXISTS(SELECT 1 FROM dbo.t_User u JOIN @header expected ON u.FUserID=expected.FBillerID) ${unknownMaker}
  IF EXISTS(SELECT 1 FROM @header expected WHERE NOT EXISTS(SELECT 1 FROM dbo.${bill.parties} WHERE FItemID=expected.${bill.party} AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Settle WHERE FItemID=expected.FSettleID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Emp WHERE FItemID=expected.FEmpID AND FDeleted=0) OR NOT EXISTS(SELECT 1 FROM dbo.t_Department WHERE FItemID=expected.FDeptID AND FDeleted=0)${directApprove ? ' OR NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=expected.FCheckerID)' : ''}) ${fail('Source order master data is unavailable')}
  IF EXISTS(SELECT 1 FROM @lines expected WHERE NOT EXISTS(SELECT 1 FROM dbo.t_Item item JOIN dbo.t_ICItem detail ON detail.FItemID=item.FItemID WHERE item.FItemID=expected.FItemID AND item.FItemClassID=4 AND item.FDetail=1 AND item.FDeleted=0 AND item.FUnUsed=0 AND detail.FDeleted=0 AND detail.FUnitID=expected.FUnitID)) ${fail('Source item or base unit changed')}
  UPDATE dbo.ICMaxNum WITH (UPDLOCK,ROWLOCK) SET FMaxNum=FMaxNum+1 WHERE FTableName='${bill.order}';
@@ -572,6 +574,8 @@ DECLARE @payload xml=CONVERT(xml,@document),@noted int;
 DECLARE @notes TABLE (entry int NOT NULL PRIMARY KEY,packaging int NOT NULL,purchase_order nvarchar(255) NOT NULL);
 INSERT INTO @notes SELECT item.value('(@entry)[1]','int'),item.value('(@packaging)[1]','int'),item.value('(@purchase_order)[1]','nvarchar(255)') FROM @payload.nodes('/notes/line') AS source(item);
 IF EXISTS(SELECT 1 FROM @notes WHERE packaging<>0 AND packaging NOT IN (SELECT FItemID FROM dbo.t_Item WHERE FItemClassID=3001 AND FDeleted=0 AND FUnUsed=0)) ${fail('Kingdee no longer uses this packaging.')}
+IF @biller IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=CAST(@biller AS int)) ${unknownMaker}
+UPDATE dbo.${order} SET FBillerID=CAST(@biller AS int) WHERE FBrNo=@branch AND FInterID=CAST(@remote AS int) AND @biller IS NOT NULL;
 UPDATE dbo.${order} SET ${notes.partyOrder.column}=@party_order WHERE FBrNo=@branch AND FInterID=CAST(@remote AS int) AND @party_order IS NOT NULL;
 UPDATE line SET ${notes.packaging}=note.packaging${notes.purchaseOrder === null ? '' : `,${notes.purchaseOrder}=note.purchase_order`} FROM dbo.${order}Entry line JOIN @notes note ON note.entry=line.FEntryID WHERE line.FBrNO=@branch AND line.FInterID=CAST(@remote AS int);
 SET @noted=@@ROWCOUNT;
@@ -587,6 +591,8 @@ export const writeOrderNotes = Effect.fnUntraced(function* (
 		readonly lines: readonly LineNote[];
 		/** The other side's number for the order, where it changed; `null` takes it off. */
 		readonly party_order_no?: string | null;
+		/** The Kingdee user of the logistics person now in charge (制单), where that changed. */
+		readonly biller?: string;
 	}
 ) {
 	const result = yield* decode(
@@ -599,7 +605,8 @@ export const writeOrderNotes = Effect.fnUntraced(function* (
 			arguments: {
 				stmt: orderNotesSql(direction),
 				params:
-					'@document nvarchar(max),@branch nvarchar(20),@remote varchar(32),@write_account nvarchar(73),@party_order nvarchar(255)',
+					'@document nvarchar(max),@branch nvarchar(20),@remote varchar(32),@write_account nvarchar(73),@party_order nvarchar(255),@biller varchar(32)',
+				biller: notes.biller ?? null,
 				party_order:
 					notes.party_order_no === undefined
 						? null

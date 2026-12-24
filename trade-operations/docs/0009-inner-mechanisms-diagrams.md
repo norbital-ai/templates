@@ -94,7 +94,7 @@ CDC jobs are installed in Kingdee.
 Models split cleanly into local commercial authority (orders, user profiles, configuration, approvals, statements)
 and ERP mirrors populated under `kingdee_sync` (with workspace-owned profile fields on `parties`). Foreign keys are `restrict`
 unless marked `owned` (cascade delete) or `opt` (optional reference). The diagram leaves out
-`brand_logistics`, `check_alerts`, `commission_closings`, `commission_overrides`, `credit_controls`, `order_amendments`,
+`brands`, `brand_assignments`, `check_alerts`, `commission_closings`, `commission_overrides`, `credit_controls`, `order_amendments`,
 `order_changes` and `stock_balance_history`.
 
 ```text

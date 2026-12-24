@@ -77,6 +77,7 @@ export function kingdeeCatalogue(name = 'Kingdee'): KingdeeRecords {
 				supplier_deleted: 0
 			}
 		],
+		'/brands': [],
 		'/products': [
 			{
 				external_code: '301',

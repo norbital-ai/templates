@@ -96,7 +96,7 @@ export const bindings = {
 			spec: column('detail', 'FModel'),
 			category: column('category', 'FName'),
 			producing_area: column('detail', 'FProducingArea'),
-			brand: column('brand', 'FName'),
+			brand: column('brand', 'FItemID'),
 			brand_en: column('detail', 'F_102'),
 			unit: column('unit', 'FName'),
 			deleted: column('products', 'FDeleted'),
@@ -123,7 +123,7 @@ export const bindings = {
 				table: { schema: 'dbo', name: 't_Item' },
 				alias: 'brand',
 				on: [{ left: ref('detail', 'FComBrandID'), right: ref('brand', 'FItemID') }],
-				where: { FItemClassID: 2038 }
+				where: { FItemClassID: 2038, FDetail: 1 }
 			},
 			// KIS item class 2037 (商品类别): uncategorised rows point at '*'
 			{
@@ -146,7 +146,7 @@ export const bindings = {
 			ref('brand', 'FModifyTime'),
 			ref('category', 'FModifyTime')
 		],
-		texts: ['external_code']
+		texts: ['external_code', 'brand']
 	},
 	warehouses: {
 		table: { schema: 'dbo', name: 't_Item' },
@@ -309,6 +309,26 @@ export const bindings = {
 		texts: ['external_code']
 	},
 	// KIS item class 3001 (包装规格): an order line names one
+	// KIS item class 2038 (商品品牌)
+	brands: {
+		table: { schema: 'dbo', name: 't_Item' },
+		alias: 'brands',
+		key: 'external_code',
+		columns: ['external_code', 'source_number', 'name', 'deleted', 'unused'],
+		fields: {
+			external_code: column('brands', 'FItemID'),
+			source_number: column('brands', 'FNumber'),
+			name: column('brands', 'FName'),
+			deleted: column('brands', 'FDeleted'),
+			unused: column('brands', 'FUnUsed')
+		},
+		filters: [
+			{ field: ref('brands', 'FItemClassID'), op: 'eq', value: 2038 },
+			{ field: ref('brands', 'FDetail'), op: 'eq', value: 1 }
+		],
+		rowversions: [ref('brands', 'FModifyTime')],
+		texts: ['external_code']
+	},
 	packagings: {
 		table: { schema: 'dbo', name: 't_Item' },
 		alias: 'packagings',
@@ -421,7 +441,8 @@ export function normalizeSourceRow(
 		active: !flag('deleted') && !flag('unused', true),
 		source_updated_at: observed
 	};
-	if (alias === 'packagings') return { ...row, ...common, name: text('name') };
+	if (alias === 'packagings' || alias === 'brands')
+		return { ...row, ...common, name: text('name') };
 	if (alias === 'parties') {
 		const side = sideOf();
 		return {

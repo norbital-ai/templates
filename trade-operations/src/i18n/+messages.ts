@@ -690,7 +690,7 @@ export default messages({
 	'settings.documents.help':
 		"One print layout per document type and language:\n• Sales orders print a Quotation before Kingdee sync, and a Sales Contract after\n• Purchase orders print a Purchase Contract in the order's language\n\nPublishing a revision updates every order using that layout.",
 	'settings.pricing.description':
-		'Price floors by warehouse region, who in logistics handles each brand, and which products the order form hides or marks as new.',
+		'Price floors by warehouse region, who handles each brand, and which products the order form hides or marks as new.',
 	'settings.products.rules': 'Hidden and new',
 	'models.commercial_settings.fields.product_hidden_when': 'Hide a product when',
 	'models.commercial_settings.help.product_hidden_when':
@@ -713,12 +713,11 @@ export default messages({
 	'errors.product_rule_invalid':
 		'This rule cannot be read. It must use the months a rule knows of a product, and answer yes or no.',
 	'settings.products.floors': 'Price floors',
-	'settings.products.brands': 'Logistics by brand',
+	'settings.products.brands': 'Brands',
 	'settings.brands.description':
-		'Pick who in logistics looks after each brand. A new order is given the handler of its products’ brands, and every handler of those brands is told about it.',
-	'settings.brands.other_names': 'Also called',
-	'settings.brands.no_handler': 'Nobody yet',
-	'settings.brands.empty': 'No product carries a brand yet.',
+		'Kingdee’s brands and who handles each. People are given their brands on their profile, under Profiles.',
+	'settings.brands.people': 'Handled by',
+	'settings.brands.nobody': 'Nobody yet',
 	'section.pricing': 'Products',
 	'settings.commission.description':
 		'How sales earn commission, and from when. Each version pays the orders dated in its own period.',
@@ -764,6 +763,20 @@ export default messages({
 	'integrations.kingdee.configuration.fields.purchaseAccount':
 		'Verified SQL account for purchase documents',
 	'reports.aging.settlement': 'Settlement method',
+	'models.brands.description': "Kingdee's brand list, and who handles each brand here.",
+	'models.brands.label': 'Brands',
+	'models.brands.singular': 'Brand',
+	'models.brands.fields.external_code': 'Kingdee ID',
+	'models.brands.fields.source_number': 'Code',
+	'models.brands.fields.name': 'Name',
+	'models.brands.fields.active': 'Active',
+	'models.brands.fields.source_updated_at': 'Updated',
+	'models.brands.fields.source': 'Ledger',
+	'models.brand_assignments.description': 'A brand a member handles, kept on their profile.',
+	'models.brand_assignments.label': 'Brands handled',
+	'models.brand_assignments.singular': 'Brand handled',
+	'models.brand_assignments.fields.profile': 'Profile',
+	'models.brand_assignments.fields.brand': 'Brand',
 	'models.packagings.description': "Kingdee's packaging list: what an order line is packed in.",
 	'models.packagings.label': 'Packaging',
 	'models.packagings.singular': 'Packaging',
@@ -1083,7 +1096,7 @@ export default messages({
 	'section.credit': 'Credit',
 	'section.credit_release': 'Release',
 	'settings.profiles.description':
-		'User profiles carrying Kingdee employee, department, biller and customer IDs.',
+		'Each member’s Kingdee employee, department and document maker, and the brands they handle.',
 	'component.kingdee_profile': 'Kingdee profile',
 	'component.kingdee_owner_review': 'Check owner',
 	'component.kingdee_owner_review_detail':
@@ -1095,8 +1108,11 @@ export default messages({
 	'models.user_profiles.fields.user_id': 'User',
 	'models.user_profiles.fields.kingdee_employee_id': 'Kingdee employee ID',
 	'models.user_profiles.fields.kingdee_department_id': 'Kingdee department ID',
-	'models.user_profiles.fields.kingdee_biller_id': 'Kingdee biller ID',
+	'models.user_profiles.fields.kingdee_biller_id': 'Kingdee document maker ID (制单)',
 	'models.user_profiles.fields.notes': 'Notes',
+	'component.profile_brands': 'Brands handled',
+	'component.profile_brands_help': 'An order offers the logistics people who handle its brands.',
+	'component.profile_brands_none': 'No brands',
 	'component.pricing_floor_check': 'Pricing floor',
 	'component.floor_delta': 'Floor delta',
 	'component.floor_status_missing': 'No floor',
@@ -1223,7 +1239,7 @@ export default messages({
 	'models.source_stock_commitments.description':
 		'Open order quantities by product and warehouse from Kingdee: what sales orders have yet to ship, purchase orders yet to receive.',
 	'models.user_profiles.description':
-		'User profile with Kingdee employee, department, biller and customer identifiers.',
+		'User profile with Kingdee employee, department and document maker, and the brands the member handles.',
 	'models.warehouses.description': 'Warehouses and regional groups synced from Kingdee.',
 	'automations.kingdee_order_status.description':
 		'Approves, voids, or closes a linked Kingdee order and mirrors its updated status.',
@@ -1269,6 +1285,8 @@ export default messages({
 		'Kingdee credit control is currently disabled or off, so delivery orders will not raise credit releases.',
 	'component.credit_customer_unmanaged_hint':
 		'This customer is not enabled for credit management in Kingdee, so delivery orders are not credit-blocked.',
+	'errors.kingdee_logistics_unbound':
+		'Ask a manager to add the logistics person’s Kingdee document maker ID (制单) in Profiles.',
 	'errors.kingdee_owner_unbound':
 		'Ask a manager to add the order owner’s Kingdee employee and department IDs in Profiles.',
 	'component.credit_release_kis_permanent_sent':
@@ -1276,13 +1294,6 @@ export default messages({
 	'component.credit_release_kis_limit':
 		'Approved. Audit {bill} in Kingdee once the customer’s new limit is there.',
 	'approvals.manager_review': 'Commercial review',
-	'models.brand_logistics.label': 'Brand logistics',
-	'models.brand_logistics.singular': 'Brand logistics mapping',
-	'models.brand_logistics.description':
-		'Maps each product brand to the responsible logistics handler for order assignment, notifications and Kingdee biller.',
-	'models.brand_logistics.fields.brand': 'Brand',
-	'models.brand_logistics.fields.logistics_handler': 'Logistics handler',
-	'models.brand_logistics.fields.notes': 'Notes',
 	'models.credit_releases.fields.ageing_note': 'AR ageing check note',
 	'section.selling_limits': 'Selling limits',
 	'settings.selling_limits.description':
@@ -1301,7 +1312,6 @@ export default messages({
 		'Tells the order form how much a team has sold on a day, for its selling limit.',
 	'component.order_problems': 'Problems: {count}',
 	'component.order_limit_unread': 'Daily limit not checked yet. It is checked when you save.',
-	'errors.brand_required': 'Enter a brand name.',
 	'errors.manager_own_so_only':
 		'Sales managers can approve other salespeople’s sales orders, but cannot edit or push them to Kingdee.',
 	'component.manager_other_so_readonly':

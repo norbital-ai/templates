@@ -1,7 +1,8 @@
 import { Effect, Layer, Schema } from 'effect';
-import { expect, layer } from '@effect/vitest';
+import { expect, it, layer } from '@effect/vitest';
 import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
-import { Instant, instance_id, PlainDate } from '@norbital-ai/fuselage';
+import { Instant, instance_id, PlainDate, type Id } from '@norbital-ai/fuselage';
+import { brandHandlers, logisticsAssignments } from '../src/lib/logistics.js';
 import { committed, PROBE_NET30, workspace } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, Ledger } from './kingdee-fixture.js';
 import { firstRow, fixtureId } from './test-runtime.js';
@@ -20,14 +21,18 @@ const brands = Layer.effect(
 		const baseProd = prodRows[0];
 		if (!baseProd || typeof baseProd !== 'object' || Array.isArray(baseProd))
 			throw new Error('Expected fixture product');
+		catalogue['/brands'] = [
+			{ external_code: '11', source_number: '01', name: 'BrandAlpha', deleted: 0, unused: 0 },
+			{ external_code: '12', source_number: '02', name: 'BrandBeta', deleted: 0, unused: 0 }
+		];
 		catalogue['/products'] = [
-			{ ...baseProd, brand: 'BrandAlpha', brand_en: 'ALPHA' },
+			{ ...baseProd, brand: '11', brand_en: 'ALPHA' },
 			{
 				...baseProd,
 				external_code: '302',
 				source_number: 'SKU-302',
 				name: 'Resin Beta',
-				brand: 'BrandBeta',
+				brand: '12',
 				brand_en: 'BETA'
 			}
 		];
@@ -36,9 +41,31 @@ const brands = Layer.effect(
 	})
 );
 
-layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) => {
-	it.effect(
-		'auto-assigns first matched brand logistics handler, tells the whole logistics team, and writes handler biller ID as Kingdee 制单 (FBillerID)',
+it('whoever handles most of the order’s brands is offered first, and leads only when nobody handles as many', () => {
+	const [alpha, beta, gamma] = ['a1', 'a2', 'a3'].map((end) =>
+		fixtureId('brands', `019b76dc-0000-7000-8000-0000000000${end}`)
+	);
+	const [ada, ben] = ['b1', 'b2'].map((end) =>
+		fixtureId('sys_user', `019b76dc-0000-7000-8000-0000000000${end}`)
+	);
+	if (!alpha || !beta || !gamma || !ada || !ben) throw new Error('fixture ids');
+	const handles = [
+		{ brand: alpha, profile: { user_id: ada } },
+		{ brand: beta, profile: { user_id: ben } },
+		{ brand: gamma, profile: { user_id: ben } }
+	];
+	expect(brandHandlers([alpha, alpha, beta, gamma], handles)).toEqual({
+		all: [ben, ada],
+		lead: ben
+	});
+	expect(brandHandlers([alpha], handles)).toEqual({ all: [ada], lead: ada });
+	expect(brandHandlers([alpha, beta], handles)).toEqual({ all: [ada, ben], lead: null });
+	expect(brandHandlers([null], handles)).toEqual({ all: [], lead: null });
+});
+
+layer(brands, { excludeTestServices: true })('brand logistics and credit', (test) => {
+	test.effect(
+		'auto-assigns the logistics person who handles most of its brands, tells the whole logistics team, and writes handler biller ID as Kingdee 制单 (FBillerID)',
 		() =>
 			Effect.gen(function* () {
 				const { t, fixture } = yield* Ledger;
@@ -47,6 +74,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 				const manager = t.member(['manager'], { teams: ['commercial_managers'] });
 				const logisticsA = t.member(['logistics'], { teams: ['logistics'] });
 				const logisticsB = t.member(['logistics'], { teams: ['logistics'] });
+				const logisticsC = t.member(['logistics'], { teams: ['logistics'] });
 				const salesAs = yield* t.as(seller);
 				const managerAs = yield* t.as(manager);
 
@@ -57,47 +85,89 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 					]
 				});
 				yield* t.pull('parties');
+				// a product whose brand is not here yet waits for the brands
 				yield* t.pull('products');
+				const synced = { external_code: { in: ['301', '302'] } };
+				expect(
+					(yield* admin.query({
+						products: { where: { external_code: { eq: '302' } }, limit: 1 }
+					})).products.rows
+				).toEqual([]);
+				yield* t.pull('brands');
+				yield* t.pull('products');
+				const { products, brands } = yield* admin.query({
+					products: {
+						where: synced,
+						fields: ['external_code'],
+						brand: { fields: ['name'] },
+						limit: 10
+					},
+					brands: { fields: ['name'], limit: 10 }
+				});
+				expect(
+					products.rows.map(({ external_code, brand }) => [external_code, brand?.name]).sort()
+				).toEqual([
+					['301', 'BrandAlpha'],
+					['302', 'BrandBeta']
+				]);
+				const brandNamed = (name: string) =>
+					firstRow(brands.rows.filter((row) => row.name === name)).id;
 				yield* t.pull('settlements');
 
 				const sellerId = fixtureId('sys_user', seller.id);
 				const logisticsAId = fixtureId('sys_user', logisticsA.id);
 				const logisticsBId = fixtureId('sys_user', logisticsB.id);
-				// Bind salesperson employee/dept AND logisticsA's Kingdee biller ID (制单)
+				const logisticsCId = fixtureId('sys_user', logisticsC.id);
+				// each member's Kingdee identity and the brands they handle, kept on their profile: anyone may handle one
 				committed(
 					'user_profiles',
-					yield* admin.act({
+					yield* managerAs.act({
 						'user_profiles.create': [
 							{
 								user_id: sellerId,
 								kingdee_employee_id: '701',
 								kingdee_department_id: '601',
-								kingdee_biller_id: '900'
+								kingdee_biller_id: '900',
+								brands: [{ brand: brandNamed('BrandAlpha') }]
 							},
-							{ user_id: logisticsAId, kingdee_biller_id: '777' }
+							{
+								user_id: logisticsAId,
+								kingdee_biller_id: '777',
+								brands: [{ brand: brandNamed('BrandAlpha') }, { brand: brandNamed('BrandBeta') }]
+							},
+							{
+								user_id: logisticsBId,
+								kingdee_biller_id: '778',
+								brands: [{ brand: brandNamed('BrandBeta') }]
+							},
+							{ user_id: logisticsCId }
 						]
 					})
 				);
-
-				// Non-logistics user is refused in brand_logistics
+				// a salesperson reads who in logistics handles what, and gives nobody a brand
+				const { brand_assignments: seen } = yield* salesAs.query({
+					brand_assignments: logisticsAssignments
+				});
+				expect(seen.rows.map(({ profile }) => profile?.user_id).sort()).toEqual(
+					[logisticsAId, logisticsAId, logisticsBId].sort()
+				);
+				const own = firstRow(
+					(yield* admin.query({
+						user_profiles: { where: { user_id: { eq: sellerId } }, fields: ['revision'] }
+					})).user_profiles.rows
+				);
 				expect(
 					yield* Effect.flip(
-						managerAs.act({
-							'brand_logistics.create': [{ brand: 'BrandAlpha', logistics_handler: sellerId }]
+						salesAs.act({
+							'user_profiles.update': [
+								{
+									target: { id: own.id, revision: own.revision },
+									set: { brands: { create: [{ brand: brandNamed('BrandBeta') }] } }
+								}
+							]
 						})
 					)
-				).toMatchObject({ _tag: 'ActRefused', key: 'errors.logistics_handler' });
-
-				// Map BrandAlpha -> logisticsA, BrandBeta -> logisticsB
-				committed(
-					'brand_logistics',
-					yield* managerAs.act({
-						'brand_logistics.create': [
-							{ brand: 'BrandAlpha', logistics_handler: logisticsAId },
-							{ brand: 'BrandBeta', logistics_handler: logisticsBId }
-						]
-					})
-				);
+				).toMatchObject({ _tag: 'ActRefused' });
 
 				const party = firstRow(
 					(yield* admin.query({ parties: { where: { external_code: { eq: '101' } } } })).parties
@@ -145,7 +215,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 				yield* managerAs.approvals.decide(createReq, { decision: 'approve' });
 				yield* t.run_due();
 
-				// Auto-selected the first matched logistics handler (logisticsA)
+				// logisticsA handles both brands and logisticsB one
 				const created = firstRow(
 					(yield* admin.query({
 						orders: { where: { contract_remarks: { eq: 'Multi-brand SO' } } }
@@ -164,7 +234,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 						}),
 						(rows) => rows.map(({ member }) => member).sort()
 					);
-				const logistics = [logisticsA.id, logisticsB.id].sort();
+				const logistics = [logisticsA.id, logisticsB.id, logisticsC.id].sort();
 				expect(yield* told('notifications.orders.created_one')).toEqual(logistics);
 
 				// Link SO to Kingdee -> writes logisticsA's kingdee_biller_id ('777') as FBillerID (制单), not owner's ('900')
@@ -191,10 +261,35 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (it) 
 				expect(yield* told('notifications.orders.sent_one')).toEqual(
 					[...logistics, manager.id].sort()
 				);
+
+				// someone else takes over the logistics: Kingdee's 制单 follows in place, its 业务员 stays, and no version is made
+				const handTo = (logistics_handler: Id<'sys_user'>) =>
+					Effect.flatMap(t.at('orders', created.id), (target) =>
+						salesAs.act({ 'orders.update': [{ target, set: { logistics_handler } }] })
+					);
+				yield* managerAs.approvals.decide(held(yield* handTo(logisticsBId)), {
+					decision: 'approve'
+				});
+				yield* t.run_due();
+				yield* t.deliver();
+				const notes = fixture.calls.flatMap((call) =>
+					call.op === 'call' && String(call.arguments.stmt).includes('kingdee-order-notes')
+						? [call.arguments]
+						: []
+				);
+				expect(notes).toHaveLength(1);
+				expect(notes[0]).toMatchObject({ biller: '778', party_order: null });
+				expect(fixture.submissions.size).toBe(1);
+				expect([...fixture.submissions.values()][0]?.header).toMatchObject({ FEmpID: '701' });
+				// and one Kingdee does not know cannot be named on an order it holds
+				expect(yield* Effect.flip(handTo(logisticsCId))).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.kingdee_logistics_unbound'
+				});
 			})
 	);
 
-	it.effect(
+	test.effect(
 		'Finance notes a customer’s ageing directly, and a credit release takes one manager’s approval and nobody else’s',
 		() =>
 			Effect.gen(function* () {

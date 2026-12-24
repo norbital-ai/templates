@@ -5,11 +5,11 @@ export default policy({
 		sys_user: { read: true },
 		sys_team: { read: true },
 		user_profiles: { read: true },
-		brand_logistics: { read: true },
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// an SO created in Kingdee is confirmed here under the commission rule in force
 		commission_rules: { read: true },
 		parties: { read: true, create: {}, update: {} },
+		brands: { read: true, create: {}, update: {} },
 		products: { read: true, create: {}, update: {} },
 		warehouses: { read: true, create: {}, update: {} },
 		settlements: { read: true, create: {}, update: {} },

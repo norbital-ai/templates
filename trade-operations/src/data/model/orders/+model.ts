@@ -6,16 +6,15 @@ import {
 } from '../../../lib/order-trade.js';
 import { kingdeeEnded } from '../../../lib/order-state.js';
 import {
-	orderLogisticsTargets,
 	logisticsTeams,
 	logisticsStaff,
-	buildBrandLogisticsMap,
+	brandHandlers,
+	logisticsAssignments,
 	logisticsDocument,
 	logisticsLine,
 	logisticsOrder,
 	logisticsOrderGroup,
-	logisticsParty,
-	resolveOrderLogisticsHandlers
+	logisticsParty
 } from '../../../lib/logistics.js';
 import {
 	byOf,
@@ -382,7 +381,10 @@ export default model('orders', {
 			lines: {
 				fields: 'all',
 				group: { fields: ['sequence', 'estimated_delivery_date'] },
-				product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] },
+				product: {
+					fields: ['source_number', 'brand', 'brand_en', 'producing_area'],
+					brand: { fields: ['name'] }
+				},
 				packaging: { fields: ['name'] }
 			},
 			transactions: { fields: 'all' },
@@ -483,7 +485,7 @@ export default model('orders', {
 			const [
 				{ parties, warehouses, contacts, settlements, sys_user: ownerUsers },
 				autoLookup,
-				explicitStaff
+				{ sys_user: handlers, sys_team: teams }
 			] = yield* Effect.all(
 				[
 					ctx.query({
@@ -516,15 +518,12 @@ export default model('orders', {
 						? ctx.query({
 								products: {
 									where: { id: { in: lineProductIds } },
-									fields: ['brand', 'brand_en'],
+									fields: ['brand'],
 									limit: lineProductIds.length
 								},
-								brand_logistics: {
-									fields: ['brand', 'logistics_handler'],
-									limit: 1000
-								}
+								brand_assignments: logisticsAssignments
 							})
-						: Effect.succeed({ products: { rows: [] }, brand_logistics: { rows: [] } }),
+						: Effect.succeed({ products: { rows: [] }, brand_assignments: { rows: [] } }),
 					staffOf(
 						ctx,
 						rows.flatMap((r) => r.logistics_handler ?? [])
@@ -534,24 +533,9 @@ export default model('orders', {
 			);
 			const settlementNameById = new Map(settlements.rows.map((s) => [s.id, s.name]));
 			const ownerNameById = new Map(ownerUsers.rows.map((u) => [u.id, u.name]));
-			const productById = new Map(autoLookup.products.rows.map((p) => [p.id, p]));
-			const brandLogisticsMap = buildBrandLogisticsMap(autoLookup.brand_logistics.rows);
-			// each order that names no handler takes the first its lines' products match
-			const autoCandidates = changes.map(({ after, set }) =>
-				!after.logistics_handler && set.lines?.length
-					? resolveOrderLogisticsHandlers(
-							set.lines.flatMap((l) => productById.get(l.product) ?? []),
-							brandLogisticsMap
-						)
-					: []
-			);
-			const autoStaff = autoCandidates.some((c) => c.length)
-				? yield* staffOf(ctx, autoCandidates.flat())
-				: noStaff;
-			const handlers = { rows: [...explicitStaff.sys_user.rows, ...autoStaff.sys_user.rows] };
-			const teams = { rows: [...explicitStaff.sys_team.rows, ...autoStaff.sys_team.rows] };
+			const brandOf = new Map(autoLookup.products.rows.map(({ id, brand }) => [id, brand]));
 			const out = [];
-			for (const [index, { after: row, set }] of changes.entries()) {
+			for (const { after: row, set } of changes) {
 				// Kingdee takes no order without its settlement method, so an order starts with one
 				if (!row.payment_terms)
 					return yield* ctx.refuse('errors.payment_terms_required', { field: 'payment_terms' });
@@ -560,9 +544,13 @@ export default model('orders', {
 					!logisticsStaff(handlers.rows, teams.rows, row.logistics_handler)
 				)
 					return yield* ctx.refuse('errors.logistics_handler', { field: 'logistics_handler' });
-				const autoLogisticsHandler =
-					autoCandidates[index]?.find((uid) => logisticsStaff(handlers.rows, teams.rows, uid)) ??
-					null;
+				// an order that names nobody takes the one person in logistics who handles most of its brands
+				const matched = row.logistics_handler
+					? null
+					: brandHandlers(
+							(set.lines ?? []).map(({ product }) => brandOf.get(product) ?? null),
+							autoLookup.brand_assignments.rows
+						).lead;
 				const warehouse = warehouses.rows.find((w) => w.id === row.warehouse);
 				const party = yield* admitParty(
 					ctx,
@@ -582,7 +570,7 @@ export default model('orders', {
 				});
 				out.push({
 					...set,
-					...(autoLogisticsHandler ? { logistics_handler: autoLogisticsHandler } : {}),
+					...(matched ? { logistics_handler: matched } : {}),
 					...(set.delivery_address === undefined && deliveryDefault !== null
 						? { delivery_address: deliveryDefault }
 						: {}),
@@ -710,7 +698,16 @@ export default model('orders', {
 				)
 			];
 			const ledgerIds = [...new Set([...confirming, ...amending].map((order) => order.ledger))];
-			const ownerIds = [...new Set([...confirming, ...amending].map((order) => order.owner))];
+			// whom Kingdee will name: the salesperson, and whoever has the logistics
+			const namedIds = [
+				...new Set([
+					...[...confirming, ...amending].map((order) => order.owner),
+					...confirming.flatMap((order) => order.logistics_handler ?? []),
+					...changes.flatMap(({ before, set }) =>
+						before.linked && before.write_target ? (set.logistics_handler ?? []) : []
+					)
+				])
+			];
 			const [
 				{
 					parties,
@@ -780,9 +777,14 @@ export default model('orders', {
 							limit: Math.max(1, ledgerIds.length)
 						},
 						user_profiles: {
-							where: { user_id: { in: ownerIds } },
-							fields: ['user_id', 'kingdee_employee_id', 'kingdee_department_id'],
-							limit: Math.max(1, ownerIds.length)
+							where: { user_id: { in: namedIds } },
+							fields: [
+								'user_id',
+								'kingdee_employee_id',
+								'kingdee_department_id',
+								'kingdee_biller_id'
+							],
+							limit: Math.max(1, namedIds.length)
 						},
 						sys_user: {
 							where: { id: { in: movedOwnerIds } },
@@ -804,7 +806,7 @@ export default model('orders', {
 			const byOrder = Map.groupBy(lines.rows, (line) => line.order);
 			const confirmingLines = confirming.flatMap((order) => byOrder.get(order.id) ?? []);
 			const byWarehouse = new Map(warehouses.rows.map((row) => [row.id, row]));
-			const byOwner = new Map(profiles.rows.map((row) => [row.user_id, row]));
+			const profileOf = new Map(profiles.rows.map((row) => [row.user_id, row]));
 			const termsById = new Map(
 				settlements.rows.filter((row) => row.active).map((row) => [row.id, row.code])
 			);
@@ -892,10 +894,19 @@ export default model('orders', {
 					return yield* ctx.refuse('errors.kingdee_ended', { field: changedHeader });
 				if (old.linked && old.write_target) {
 					if (input.owner !== undefined && input.owner !== old.owner) {
-						const profile = byOwner.get(after.owner);
+						const profile = profileOf.get(after.owner);
 						if (!(profile?.kingdee_employee_id && profile.kingdee_department_id))
 							return yield* ctx.refuse('errors.kingdee_owner_unbound', { field: 'owner' });
 					}
+					if (
+						input.logistics_handler &&
+						input.logistics_handler !== old.logistics_handler &&
+						!kingdeeEnded(old) &&
+						!profileOf.get(input.logistics_handler)?.kingdee_biller_id
+					)
+						return yield* ctx.refuse('errors.kingdee_logistics_unbound', {
+							field: 'logistics_handler'
+						});
 					if (
 						(input.currency !== undefined && input.currency !== old.currency) ||
 						(input.payment_terms !== undefined && input.payment_terms !== old.payment_terms)
@@ -1082,9 +1093,17 @@ export default model('orders', {
 					return yield* ctx.refuse(orderSetupMessage(mapping.field));
 				const write_target = mapping?.target ?? null;
 				// Kingdee names every order's salesperson and department
-				const profile = byOwner.get(old.owner);
+				const profile = profileOf.get(old.owner);
 				if (write_target && !(profile?.kingdee_employee_id && profile.kingdee_department_id))
 					return yield* ctx.refuse('errors.kingdee_owner_unbound');
+				if (
+					write_target &&
+					old.logistics_handler &&
+					!profileOf.get(old.logistics_handler)?.kingdee_biller_id
+				)
+					return yield* ctx.refuse('errors.kingdee_logistics_unbound', {
+						field: 'logistics_handler'
+					});
 				transformed.push({
 					...common,
 					source_order_key: old.source_order_key ?? crypto.randomUUID(),

@@ -42,11 +42,12 @@ layer(
 				expect(reads().at(-1)).toContain('[dbo].[ICInventory]');
 				probes.canReadStock = true;
 				yield* testConnection();
-				// the masters' contacts, the settlement methods and the packaging list are probed too
-				expect(reads()).toHaveLength(11);
-				expect(reads().at(-3)).toContain('FContact');
-				expect(reads().at(-2)).toContain('[dbo].[t_Settle]');
+				// the masters' contacts, the settlement methods, the packaging list and the brands are probed too
+				expect(reads()).toHaveLength(12);
+				expect(reads().at(-4)).toContain('FContact');
+				expect(reads().at(-3)).toContain('[dbo].[t_Settle]');
 				expect(reads().at(-1)).toContain('[packagings]');
+				expect(reads().at(-2)).toContain('[brands]');
 			})
 	);
 	test.effect(

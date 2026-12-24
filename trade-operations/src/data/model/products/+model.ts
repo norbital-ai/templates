@@ -18,7 +18,7 @@ export default model('products', {
 		},
 		category: { kind: 'text', optional: true },
 		producing_area: { kind: 'text', optional: true },
-		brand: { kind: 'text', optional: true },
+		brand: { kind: 'ref', to: 'brands', inverse: 'products', optional: true },
 		brand_en: { kind: 'text', optional: true },
 		unit: {
 			kind: 'text',
@@ -44,13 +44,18 @@ export default model('products', {
 	outputs: {
 		default: {
 			fields: 'all',
+			brand: { fields: ['name'] },
 			source: { fields: ['active', 'status'] },
 			// the price book names each priced product once, by its floors
 			pricing_floors: {
 				fields: ['product', 'group_code', 'currency', 'effective_on', 'floor_net', 'unit']
 			}
 		},
-		logistics: { fields: logisticsProduct, source: { fields: ['active', 'status'] } }
+		logistics: {
+			fields: logisticsProduct,
+			brand: { fields: ['name'] },
+			source: { fields: ['active', 'status'] }
+		}
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: { search: { text: ['name', 'external_code', 'source_number'] } },

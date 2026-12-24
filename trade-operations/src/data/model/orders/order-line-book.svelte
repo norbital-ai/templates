@@ -23,7 +23,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { buildBrandLogisticsMap, resolveOrderLogisticsHandlers } from '../../../lib/logistics.js';
+	import { brandHandlers, logisticsAssignments } from '../../../lib/logistics.js';
 	import { orderFloors } from '../../../lib/order-floors.svelte.js';
 
 	let {
@@ -39,7 +39,7 @@
 		order: Id<'orders'> | null;
 		/** The caller reads the floor book: commercial terms and the pricing floors. */
 		priced: boolean;
-		/** Ordered distinct logistics handlers matched by the brands/products present in the order. */
+		/** Who in logistics handles the brands on the order, whoever handles most of them first. */
 		on_logistics_handlers: (handlers: readonly Id<'sys_user'>[]) => void;
 		children: Snippet<[LineBook]>;
 	} = $props();
@@ -92,57 +92,43 @@
 		return ctx.query({
 			products: {
 				where: { id: { in: orderedProductIds } },
-				fields: ['unit', 'tax_rate', 'brand', 'brand_en'],
+				fields: ['unit', 'tax_rate', 'brand'],
 				limit: orderedProductIds.length
-			}
+			},
+			brand_assignments: logisticsAssignments
 		});
 	});
-	const brandLogisticsRead = $derived(
-		ctx.catalog?.brand_logistics
-			? ctx.query({
-					brand_logistics: {
-						fields: ['brand', 'logistics_handler'],
-						// fuselage-check:allow page-read-limit -- the whole brand map, a short setting: a line's product may name any brand
-						limit: 1000
-					}
-				})
-			: null
-	);
 	const units = $derived(
 		new Map((productsRead?.current?.products.rows ?? []).map((row) => [row.id, row.unit]))
 	);
-	const matchedLogisticsHandlers = $derived.by((): readonly Id<'sys_user'>[] => {
-		const rows = productsRead?.current?.products.rows;
-		if (!rows?.length) return [];
-		const byId = new Map(rows.map((row) => [row.id, row]));
-		const ordered = orderedProductIds.flatMap((pid) => {
-			const p = byId.get(pid);
-			return p ? [p] : [];
-		});
-		const brandMap = buildBrandLogisticsMap(
-			brandLogisticsRead?.current?.brand_logistics.rows ?? []
+	const matchedLogistics = $derived.by((): ReturnType<typeof brandHandlers> => {
+		const read = productsRead?.current;
+		if (!read) return { all: [], lead: null };
+		const brandOf = new Map(read.products.rows.map(({ id, brand }) => [id, brand]));
+		return brandHandlers(
+			orderedProductIds.map((id) => brandOf.get(id) ?? null),
+			read.brand_assignments.rows
 		);
-		return resolveOrderLogisticsHandlers(ordered, brandMap);
 	});
 	let lastAutoLogistics: Id<'sys_user'> | null = null;
 	watch(
 		[
-			() => matchedLogisticsHandlers,
+			() => matchedLogistics,
 			() => form.locked('logistics_handler'),
 			() => form.id<'sys_user'>('logistics_handler')
 		],
-		([handlers, locked, current]) => {
-			on_logistics_handlers(handlers);
+		([{ all, lead }, locked, current]) => {
+			on_logistics_handlers(all);
 			if (locked) return;
-			const first = handlers[0];
-			if (first) {
-				if (current === null || (current === lastAutoLogistics && !handlers.includes(current))) {
-					lastAutoLogistics = first;
-					form.set('logistics_handler', first);
-				}
-			} else if (current !== null && current === lastAutoLogistics) {
+			// with nobody to offer, the person already there stays, as a choice of the writer's own
+			if (all.length === 0) {
 				lastAutoLogistics = null;
+				return;
 			}
+			if (current === null ? lead === null : current !== lastAutoLogistics || all.includes(current))
+				return;
+			lastAutoLogistics = lead;
+			form.set('logistics_handler', lead);
 		}
 	);
 	const sales = $derived(priced && form.get('direction') === 'sales');
@@ -157,9 +143,7 @@
 	const priceBook = orderFloors(ctx, () =>
 		sales ? { warehouse, currency, on: orderedOn, products } : null
 	);
-	const failure = $derived(
-		productsRead?.error ?? brandLogisticsRead?.error ?? storedRead?.error ?? priceBook.error
-	);
+	const failure = $derived(productsRead?.error ?? storedRead?.error ?? priceBook.error);
 	const book = $derived<LineBook>({
 		group_code: priceBook.group_code,
 		floors: priceBook.book,

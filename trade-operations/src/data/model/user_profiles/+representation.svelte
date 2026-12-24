@@ -9,6 +9,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
+	import BrandsField from './brands-field.svelte';
 
 	let {
 		view,
@@ -28,17 +29,25 @@
 </script>
 
 <RecordForm {ctx} {view}>
-	<Section first name="profile">
-		<Grid gap="md" minimum="compact">
-			<Field
-				{ctx}
-				name="user_id"
-				readonly={view.mode !== 'create' || preset.user_id !== undefined}
-			/>
-			<Field {ctx} name="kingdee_employee_id" readonly={!manageBindings} />
-			<Field {ctx} name="kingdee_department_id" readonly={!manageBindings} />
-			<Field {ctx} name="kingdee_biller_id" readonly={!manageBindings} />
-			<Field {ctx} name="notes" wide />
-		</Grid>
-	</Section>
+	{#snippet children(form)}
+		<Section first name="profile">
+			<Grid gap="md" minimum="compact">
+				<Field
+					{ctx}
+					name="user_id"
+					readonly={view.mode !== 'create' || preset.user_id !== undefined}
+				/>
+				<Field {ctx} name="kingdee_employee_id" readonly={!manageBindings} />
+				<Field {ctx} name="kingdee_department_id" readonly={!manageBindings} />
+				<Field {ctx} name="kingdee_biller_id" readonly={!manageBindings} />
+				<BrandsField
+					{ctx}
+					{form}
+					profile={view.mode === 'create' ? null : view.record.id}
+					readonly={!manageBindings}
+				/>
+				<Field {ctx} name="notes" wide />
+			</Grid>
+		</Section>
+	{/snippet}
 </RecordForm>

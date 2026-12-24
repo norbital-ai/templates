@@ -125,6 +125,7 @@ export const reads = {
 		't_Settle',
 		't_rp_CheckEntry'
 	],
+	'brands.kingdee': ['t_Item'],
 	'contacts.kingdee': ['t_Item', 't_Organization', 't_Supplier'],
 	'credit_controls.kingdee': credit,
 	'credit_releases.kingdee': [...credit, 'SEOrder', 't_Settle', 't_User'],

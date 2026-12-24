@@ -44,6 +44,7 @@ export const priceBookRead = (group: string, currency: CurrencyCode, month: stri
 		products: {
 			where: { pricing_floors: { some: book } },
 			fields: ['name', 'external_code', 'source_number', 'spec', 'brand', 'category'],
+			brand: { fields: ['name'] },
 			limit: 10000
 		}
 	} as const;
@@ -64,6 +65,7 @@ export const priceBookExportMonthRead = (currency: CurrencyCode, month: string) 
 		products: {
 			where: { active: { eq: true } },
 			fields: ['name', 'external_code', 'source_number', 'spec', 'brand', 'category'],
+			brand: { fields: ['name'] },
 			limit: 10000
 		}
 	}) as const;
@@ -314,7 +316,7 @@ type ExportProduct = {
 	readonly external_code: string;
 	readonly source_number: string | null;
 	readonly spec: string | null;
-	readonly brand: string | null;
+	readonly brand: { readonly name: string } | null;
 	readonly category: string | null;
 };
 
@@ -381,7 +383,7 @@ export function buildFloorMatrixExportRows(input: {
 		.map((entry): FloorMatrixExportRow => ({
 			code: entry.product.source_number || entry.product.external_code,
 			spec: entry.product.spec,
-			brand: entry.product.brand,
+			brand: entry.product.brand?.name ?? null,
 			category: entry.product.category,
 			groupLabel: labels.get(entry.groupCode) ?? entry.groupCode,
 			latestPrice: entry.latestPrice,

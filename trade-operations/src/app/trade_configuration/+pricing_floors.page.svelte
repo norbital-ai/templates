@@ -47,7 +47,7 @@
 		type PriceRow
 	} from './price-book.js';
 	import { readAllPages, reportPages } from '../../lib/reports/reader.js';
-	import BrandHandlers from './brand-handlers.svelte';
+	import BrandList from './brand-list.svelte';
 	import ProductRules from './product-rules.svelte';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import { downloadWorkbook } from '../../lib/xlsx.js';
@@ -564,7 +564,7 @@
 	</CustomView>
 {/snippet}
 
-{#snippet brands()}<BrandHandlers {ctx} />{/snippet}
+{#snippet brands()}<BrandList {ctx} />{/snippet}
 {#snippet listing()}<ProductRules {ctx} />{/snippet}
 <!-- the region, currency and month choose a price book: they show with it only -->
 {#snippet viewScope()}{#if view === 'floors'}{@render bookScope()}{/if}{/snippet}

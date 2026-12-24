@@ -14,7 +14,8 @@ export default policy({
 			update: { moves: { status: ['draft->published'] } }
 		},
 		parties: { read: { history: true } },
-		brand_logistics: { crud: true, read: { history: true } },
+		brands: { read: true },
+		brand_assignments: { read: true },
 		products: { read: true },
 		warehouses: { read: true },
 		stock_snapshots: { read: true },

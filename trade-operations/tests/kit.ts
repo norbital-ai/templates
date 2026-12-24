@@ -35,6 +35,7 @@ export type Synced =
 	| 'order_lines'
 	| 'order_amendments'
 	| 'parties'
+	| 'brands'
 	| 'products'
 	| 'warehouses'
 	| 'settlements'

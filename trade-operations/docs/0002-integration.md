@@ -190,6 +190,7 @@ read through an order, party, product, stock or report surface. The table name i
 | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | `parties`                  | `t_Item`, `t_Organization`, `t_SubMessage` (list 26), `t_Supplier`                                                                                                                                                            | —                                                                                | Partners list/record, order party picker                                                                     |
 | `products`                 | `t_Item`, `t_ICItem`, unit, brand (class 2038) and category (class 2037) `t_Item`                                                                                                                                             | —                                                                                | Warehouse products, order line picker, price book, reports                                                   |
+| `brands`                   | `t_Item` class 2038 (商品品牌)                                                                                                                                                                                                | —                                                                                | Product brand; Trade configuration → Products → Brands and each profile's brands                             |
 | `warehouses`               | `t_Item`, `t_Stock`, parent `t_Item`                                                                                                                                                                                          | —                                                                                | Warehouse tab, order warehouse picker, price group                                                           |
 | `stock_snapshots`          | `ICInventory`, `t_ICItem`, unit `t_Item`; a lot's first receipt, arrival in its warehouse and last delivery from `ICStockBill`, `ICStockBillEntry`                                                                            | Listed when its fingerprint moved                                                | Warehouse → Stock; the projection; inventory aging                                                           |
 | `stock_balance_history`    | `ICInventory`, `ICStockBill` (`FDate`), `ICStockBillEntry`, `t_ICItem`, `t_Item`, `t_SystemProfile` (the open stock month)                                                                                                    | Opt-in `stockAvailabilityAccount`; sent when its fingerprint moved               | Orders → Delivery plan; a product's past stock                                                               |
@@ -226,7 +227,7 @@ purchases alike, with its order line, lot, quantity, net and tax, and, where `de
 account, Kingdee's cost and the margin. A credit note's goods are those of the invoice it corrects, and a hand-entered
 VAT line's those its note names. It is the one source of the sales and purchases reports and of commission.
 
-Local-only tables (never written by Kingdee): `user_profiles`, `order_files`, `activities`, `commercial_settings`,
+Local-only tables (never written by Kingdee): `user_profiles`, `brand_assignments`, `order_files`, `activities`, `commercial_settings`,
 `document_templates`, `pricing_floors`, `commission_rules`. A party's `related_party` and non-primary contacts are
 local too; the rest of it and its primary contact come from Kingdee.
 
@@ -420,7 +421,8 @@ stop the others. No edit of a partner touches Kingdee.
    requires no outgoing order mapping.
 2. For submission configure the account and branch, a positive biller ID, currency bindings with exactly
    one base, and settlement rules for active payment terms. A purchase also needs its purchase account
-   pinned to the same target. Bind the owner's employee and department. Review the specific error on each
+   pinned to the same target. Bind the owner's employee and department, and the document maker of each
+   logistics person. Review the specific error on each
    skipped draft before retrying. Credit reads and direct credit changes have separate controls.
 3. If a reply is lost, retain the original order identity. Reconcile it against the remote document and
    compare the contents before another attempt. Leave conflicting or unverifiable outcomes for review.
@@ -428,5 +430,35 @@ stop the others. No edit of a partner touches Kingdee.
 4. For reports, a balance is only as complete as the months read: while a feed asks for attention
    (`monthsWaiting`), a month it names may be missing rows. A report is current only for its selected period, ledger
    and data revision.
+
+## 11. An order, field by field
+
+What a sales order (`SEOrder`) or purchase order (`POOrder`) written here carries. "In place" is a change Kingdee's own
+staff make on an audited order; every other change to an audited order is a new Kingdee version with its change log
+(`ICOrderAlter`), and to an unaudited one is saved in place.
+
+| Here                                     | Kingdee                      | Column                                                     | Notes                                                                                                                                    |
+| ---------------------------------------- | ---------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Number                                   | 编号                         | `FBillNo`                                                  | The number given here; never changes                                                                                                     |
+| Party                                    | 购货单位 / 供应商            | `FCustID` / `FSupplyID`                                    |                                                                                                                                          |
+| Order date                               | 日期                         | `FDate`                                                    |                                                                                                                                          |
+| Currency                                 | 币别, 汇率                   | `FCurrencyID`, `FExchangeRate`                             | The rate is Kingdee's own                                                                                                                |
+| Salesperson (owner)                      | 业务员, 部门                 | `FEmpID`, `FDeptID`                                        | From their profile; both required to link                                                                                                |
+| Logistics person                         | 制单                         | `FBillerID`                                                | From their profile; a later change is written in place. An order naming nobody is made by its owner, else by the connection's `billerId` |
+| Payment terms                            | 结算方式, 结算日期           | `FSettleID`, `FSettleDate`                                 | The date is worked out by `settlementRules`                                                                                              |
+| The other side's order number            | 客户订单号 / 供应商订单编号  | `FHeadSelfS0192` / `FHeadSelfP0255`                        | In place                                                                                                                                 |
+| Approver                                 | 审核, 审核日期               | `FCheckerID`, `FCheckDate`                                 | The connection's `approverId`, else its `billerId`; a new order is written audited                                                       |
+| This order's identity                    | not shown                    | `FUUID` / `FTplOrderID`                                    | What makes a repeated write find the same order                                                                                          |
+| Line: product, unit                      | 产品代码, 单位               | `FItemID`, `FUnitID`                                       |                                                                                                                                          |
+| Line: quantity                           | 数量                         | `FAuxQty`, `FQty`                                          |                                                                                                                                          |
+| Line: price, after its discount          | 单价, 含税单价, 实际含税单价 | `FAuxPrice`, `FAuxTaxPrice`, `FAuxPriceDiscount`           | 折扣率 is left empty: the price already carries the discount                                                                             |
+| Line: tax rate, net, tax, total          | 税率, 金额, 税额, 价税合计   | `FCess`, `FAmount`, `FTaxAmt` / `FTaxAmount`, `FAllAmount` |                                                                                                                                          |
+| Line: delivery date (its batch's)        | 交货日期, 建议交货日期       | `FDate`, `FAdviceConsignDate`                              | The second on a sales order only                                                                                                         |
+| Line: packaging                          | 包装规格备注                 | `FEntrySelfS0172` / `FEntrySelfP0263`                      | In place                                                                                                                                 |
+| Line: purchase order number (sales only) | 采购订单号                   | `FEntrySelfS0173`                                          | In place                                                                                                                                 |
+
+主管, 收款条件, 交货方式 and 交货地点 are left empty: who may approve is decided here. Delivery address, contract remarks,
+contact, trade terms and discounts stay here. Brands and who handles them are read from Kingdee and kept here respectively;
+nothing of them is written back.
 
 Next: [source reference](0003-source-reference.md) · [Kingdee implementation runbook](0004-kingdee-implementation.md)

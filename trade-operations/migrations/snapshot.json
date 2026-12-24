@@ -323,46 +323,76 @@
 				}
 			]
 		},
-		"brand_logistics": {
+		"brand_assignments": {
 			"audit": true,
 			"fields": {
 				"brand": {
+					"inverse": "people",
+					"kind": "ref",
+					"to": "brands"
+				},
+				"profile": {
+					"inverse": "brands",
+					"kind": "ref",
+					"owned": true,
+					"to": "user_profiles"
+				}
+			},
+			"record_label": "record.brand.name",
+			"unique": [
+				{
+					"fields": [
+						"profile",
+						"brand"
+					],
+					"name": "once"
+				}
+			]
+		},
+		"brands": {
+			"audit": true,
+			"fields": {
+				"active": {
+					"default": true,
+					"kind": "bool"
+				},
+				"external_code": {
 					"kind": "text"
 				},
-				"logistics_handler": {
+				"name": {
+					"kind": "text"
+				},
+				"source": {
 					"kind": "ref",
-					"to": "sys_user",
+					"to": "sys_integration",
 					"where": {
-						"active": {
-							"eq": true
+						"integration": {
+							"eq": "kingdee"
 						}
 					}
 				},
-				"notes": {
-					"kind": "text",
-					"optional": true
+				"source_number": {
+					"kind": "text"
+				},
+				"source_updated_at": {
+					"kind": "instant"
 				}
 			},
-			"indexes": [
-				{
-					"on": [
-						"logistics_handler"
-					]
-				}
-			],
-			"record_label": "record.brand",
+			"record_label": "record.name",
 			"search": {
 				"text": [
-					"brand"
+					"name",
+					"source_number"
 				]
 			},
 			"unique": [
 				{
 					"fields": [
-						"brand"
+						"source",
+						"external_code"
 					],
 					"import_key": true,
-					"name": "unique_brand"
+					"name": "source_code"
 				}
 			]
 		},
@@ -2568,8 +2598,10 @@
 					"kind": "bool"
 				},
 				"brand": {
-					"kind": "text",
-					"optional": true
+					"inverse": "products",
+					"kind": "ref",
+					"optional": true,
+					"to": "brands"
 				},
 				"brand_en": {
 					"kind": "text",

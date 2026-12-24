@@ -1601,7 +1601,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 		)
 			return null;
 		const ownerProfile = profiles.get(order.owner);
-		// In Kingdee, 制单 (FBillerID) is the logistics person in charge when mapped, falling back to owner/default biller.
+		// 制单 (FBillerID) is who has the logistics: an order naming nobody is made by its owner, or the connection's maker
 		const logisticsBillerId = order.logistics_handler
 			? profiles.get(order.logistics_handler)?.kingdee_biller_id
 			: undefined;
@@ -1794,7 +1794,7 @@ export const orderWriter = Effect.fnUntraced(function* (
 				due: payload.lines[i]?.delivery_on ?? payload.delivery_on ?? payload.ordered_on
 			}))
 		});
-		/** Writes the packaging and numbers that changed here, and those of the lines `sent` added. */
+		/** Writes in place what is no contract term: packaging and numbers that changed here, and who has the logistics. */
 		const annotated = Effect.fnUntraced(function* (
 			sent: ReturnType<typeof committed> | ReturnType<typeof bound>,
 			fid: string,
@@ -1836,7 +1836,12 @@ export const orderWriter = Effect.fnUntraced(function* (
 				before !== null &&
 				changed.includes('party_order_no') &&
 				order.party_order_no !== before.party_order_no;
-			if (notes.length === 0 && !renumbered) return sent;
+			// a void or closed order keeps the 制单 it has
+			const biller =
+				changed.includes('logistics_handler') && before?.status !== 'void' && !before?.closed
+					? (logisticsBillerId ?? undefined)
+					: undefined;
+			if (notes.length === 0 && !renumbered && biller === undefined) return sent;
 			if (before && (before.status === 'void' || before.closed))
 				return yield* new OrderRefusal({
 					key: direction === 'sales' ? 'sync.refusal.closed_so' : 'sync.refusal.closed_po',
@@ -1855,7 +1860,8 @@ export const orderWriter = Effect.fnUntraced(function* (
 				});
 			yield* writeOrderNotes(ctx, direction, writeTarget, fid, {
 				lines: notes,
-				...(renumbered ? { party_order_no: order.party_order_no } : {})
+				...(renumbered ? { party_order_no: order.party_order_no } : {}),
+				...(biller === undefined ? {} : { biller })
 			}).pipe(
 				Effect.catchTag('SourceRowInvalid', sourceRefused),
 				Effect.catchTag('SourceOrderConflict', conflictToFacility)

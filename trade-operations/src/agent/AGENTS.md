@@ -10,7 +10,7 @@ This is the coding-agent map for this workspace. Norbius reads [`+agent.md`](./+
 
 ```text
 account_entries/
-brand_logistics/
+brands/
 check_alerts/
 commercial_settings/
   commission_rules/
@@ -46,6 +46,7 @@ products/
 settlements/
 trade_lines/
 user_profiles/
+  brand_assignments/
 warehouses/
 ```
 

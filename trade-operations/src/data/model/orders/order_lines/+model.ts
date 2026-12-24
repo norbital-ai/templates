@@ -530,7 +530,7 @@ export default model('order_lines', {
 	outputs: {
 		default: {
 			fields: 'all',
-			product: { fields: ['name', 'external_code'] },
+			product: { fields: ['name', 'external_code', 'brand'] },
 			order: {
 				fields: [
 					'number',

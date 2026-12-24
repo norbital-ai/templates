@@ -5,6 +5,7 @@ import { sync } from '@norbital-ai/fuselage';
 const held: readonly string[] = [
 	'party',
 	'owner',
+	'logistics_handler',
 	'ordered_on',
 	'currency',
 	'estimated_delivery_date',

@@ -247,7 +247,10 @@ export const documentRead = (orders: readonly Id<'orders'>[]) =>
 			payment_terms: { fields: ['name'] },
 			contact: { fields: ['name', 'phone', 'email'] },
 			lines: {
-				product: { fields: ['source_number', 'brand', 'brand_en', 'producing_area'] },
+				product: {
+					fields: ['source_number', 'brand', 'brand_en', 'producing_area'],
+					brand: { fields: ['name'] }
+				},
 				packaging: { fields: ['name'] }
 			},
 			groups: { fields: ['estimated_delivery_date'], order_by: { estimated_delivery_date: 'asc' } }
@@ -384,7 +387,7 @@ export const orderDocument = Effect.fnUntraced(function* (
 								[
 									product.id,
 									{
-										brand: product.brand ?? '',
+										brand: product.brand?.name ?? '',
 										brand_en: product.brand_en ?? '',
 										producing_area: product.producing_area ?? ''
 									}

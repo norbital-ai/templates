@@ -86,53 +86,40 @@ export const logisticsParty = [
 	'source_updated_at'
 ] as const;
 
-export function normalizeBrandKey(value: string | null | undefined): string | null {
-	const trimmed = value?.trim();
-	return trimmed ? trimmed.toLowerCase() : null;
-}
-
-export function buildBrandLogisticsMap(
-	rows: readonly { readonly brand: string; readonly logistics_handler: Id<'sys_user'> }[]
-): Map<string, Id<'sys_user'>> {
-	const map = new Map<string, Id<'sys_user'>>();
-	for (const row of rows) {
-		const key = normalizeBrandKey(row.brand);
-		if (key && !map.has(key)) map.set(key, row.logistics_handler);
-	}
-	return map;
-}
-
-type BrandedProduct = {
-	readonly brand?: string | null | undefined;
-	readonly brand_en?: string | null | undefined;
-};
-export function matchProductLogistics(
-	product: BrandedProduct,
-	brandMap: ReadonlyMap<string, Id<'sys_user'>>
-): Id<'sys_user'> | null {
-	for (const brand of [product.brand, product.brand_en]) {
-		const key = normalizeBrandKey(brand);
-		const hit = key && brandMap.get(key);
-		if (hit) return hit;
-	}
-	return null;
-}
-
-/** Distinct matched logistics handlers across ordered order products (first-seen order preserved). */
-export function resolveOrderLogisticsHandlers(
-	products: readonly BrandedProduct[],
-	brandMap: ReadonlyMap<string, Id<'sys_user'>>
-): Id<'sys_user'>[] {
-	const out: Id<'sys_user'>[] = [];
-	const seen = new Set<Id<'sys_user'>>();
-	for (const product of products) {
-		const handler = matchProductLogistics(product, brandMap);
-		if (handler && !seen.has(handler)) {
-			seen.add(handler);
-			out.push(handler);
+/** The brands each active member of logistics handles, by their profile. */
+export const logisticsAssignments = {
+	where: {
+		profile: {
+			is: {
+				user_id: {
+					is: { active: { eq: true }, team: { is: { policies: { has: 'logistics' } } } }
+				}
+			}
 		}
-	}
-	return out;
+	},
+	fields: ['brand'],
+	profile: { fields: ['user_id'] },
+	limit: 1000
+} as const;
+
+/** Who handles the brands given, whoever handles most of them first; `lead` is that person when no one else handles as many. */
+export function brandHandlers(
+	brands: readonly (Id<'brands'> | null)[],
+	assignments: readonly {
+		readonly brand: Id<'brands'>;
+		readonly profile: { readonly user_id: Id<'sys_user'> } | null;
+	}[]
+): { readonly all: readonly Id<'sys_user'>[]; readonly lead: Id<'sys_user'> | null } {
+	const handled = new Map<Id<'sys_user'>, number>();
+	for (const brand of new Set(brands))
+		for (const { brand: own, profile } of assignments)
+			if (own === brand && profile)
+				handled.set(profile.user_id, (handled.get(profile.user_id) ?? 0) + 1);
+	const [first, second, ...rest] = [...handled].sort(([, a], [, b]) => b - a);
+	return {
+		all: [first, second, ...rest].flatMap((entry) => (entry ? [entry[0]] : [])),
+		lead: first && first[1] > (second?.[1] ?? 0) ? first[0] : null
+	};
 }
 
 /** The teams holding `logistics`: their active members are the only people an order's logistics handler may name. */
@@ -146,7 +133,7 @@ export const logisticsStaff = (
 	id: Id<'sys_user'>
 ) => users.some((u) => u.id === id && u.active && teams.some((team) => team.id === u.team));
 
-/** Resolve distinct active logistics handlers for a batch of orders from their line products and brand mappings. */
+/** Who handles each order's logistics: the person it names, else those its lines' brands have. */
 export const orderLogisticsTargets = Effect.fnUntraced(function* (
 	ctx: Pick<EffectCtx<'orders'>, 'query'>,
 	orders: readonly {
@@ -154,61 +141,28 @@ export const orderLogisticsTargets = Effect.fnUntraced(function* (
 		readonly logistics_handler: Id<'sys_user'> | null;
 	}[]
 ) {
-	if (!orders.length) return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>();
-	const orderIds = orders.map((o) => o.id);
-	const { order_lines, brand_logistics } = yield* ctx.query({
-		order_lines: {
-			where: { order: { in: orderIds } },
-			fields: ['order', 'product'],
-			limit: 10_000
-		},
-		brand_logistics: {
-			fields: ['brand', 'logistics_handler'],
-			limit: 1000
-		}
-	});
-	const productIds = [...new Set(order_lines.rows.map((l) => l.product))];
-	const { products } = productIds.length
+	const unnamed = orders.flatMap((order) => (order.logistics_handler ? [] : [order.id]));
+	const { order_lines, brand_assignments } = unnamed.length
 		? yield* ctx.query({
-				products: {
-					where: { id: { in: productIds } },
-					fields: ['brand', 'brand_en'],
-					limit: productIds.length
-				}
+				order_lines: {
+					where: { order: { in: unnamed } },
+					fields: ['order'],
+					product: { fields: ['brand'] },
+					limit: 10_000
+				},
+				brand_assignments: logisticsAssignments
 			})
-		: { products: { rows: [] } };
-	const byProduct = new Map(products.rows.map((p) => [p.id, p]));
-	const brandMap = buildBrandLogisticsMap(brand_logistics.rows);
-	const linesByOrder = Map.groupBy(order_lines.rows, (l) => l.order);
-	const rawByOrder = new Map<Id<'orders'>, Id<'sys_user'>[]>();
-	const candidateIds = new Set<Id<'sys_user'>>();
-	for (const order of orders) {
-		const orderProducts = (linesByOrder.get(order.id) ?? []).flatMap((l) => {
-			const p = byProduct.get(l.product);
-			return p ? [p] : [];
-		});
-		const matched = resolveOrderLogisticsHandlers(orderProducts, brandMap);
-		if (order.logistics_handler && !matched.includes(order.logistics_handler))
-			matched.unshift(order.logistics_handler);
-		rawByOrder.set(order.id, matched);
-		for (const uid of matched) candidateIds.add(uid);
-	}
-	if (!candidateIds.size) return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>();
-	const { sys_user, sys_team } = yield* ctx.query({
-		sys_user: {
-			where: { id: { in: [...candidateIds] } },
-			fields: ['team', 'active'],
-			limit: candidateIds.size
-		},
-		sys_team: logisticsTeams
-	});
-	const activeHandlers = new Set(
-		[...candidateIds].filter((uid) => logisticsStaff(sys_user.rows, sys_team.rows, uid))
-	);
+		: { order_lines: { rows: [] }, brand_assignments: { rows: [] } };
+	const linesOf = Map.groupBy(order_lines.rows, (line) => line.order);
 	return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>(
-		orders.map((order) => [
-			order.id,
-			(rawByOrder.get(order.id) ?? []).filter((uid) => activeHandlers.has(uid))
+		orders.map(({ id, logistics_handler }) => [
+			id,
+			logistics_handler
+				? [logistics_handler]
+				: brandHandlers(
+						(linesOf.get(id) ?? []).map(({ product }) => product?.brand ?? null),
+						brand_assignments.rows
+					).all
 		])
 	);
 });

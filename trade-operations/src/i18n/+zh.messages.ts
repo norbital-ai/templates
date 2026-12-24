@@ -583,7 +583,7 @@ export default messages({
 	'settings.documents.help':
 		'每种单据在每种语言下对应一个版式：\n• 销售订单同步金蝶前打印报价单，同步后打印销售合同\n• 采购订单按订单语言打印采购合同\n\n发布修订后，所有订单自动使用新版式。',
 	'settings.pricing.description':
-		'按仓库区域维护底价、各品牌由哪位物流负责，以及下单时哪些商品被收起或标为新品。',
+		'按仓库区域维护底价，查看各品牌由谁负责，并设定下单时哪些商品被收起或标为新品。',
 	'settings.products.rules': '收起与新品',
 	'models.commercial_settings.fields.product_hidden_when': '何时收起商品',
 	'models.commercial_settings.help.product_hidden_when':
@@ -606,12 +606,10 @@ export default messages({
 	'errors.product_rule_invalid':
 		'此规则无法识别。规则只能使用系统掌握的商品月数，且结果必须为是或否。',
 	'settings.products.floors': '底价',
-	'settings.products.brands': '品牌物流',
-	'settings.brands.description':
-		'为每个品牌选择负责的物流人员。新订单会按其商品的品牌自动带出负责人，这些品牌的负责人都会收到通知。',
-	'settings.brands.other_names': '其他名称',
-	'settings.brands.no_handler': '尚未指定',
-	'settings.brands.empty': '尚无带品牌的商品。',
+	'settings.products.brands': '品牌',
+	'settings.brands.description': '金蝶的品牌及其负责人员。负责品牌在“成员档案”中设定。',
+	'settings.brands.people': '负责人员',
+	'settings.brands.nobody': '尚未指定',
 	'section.pricing': '商品',
 	'settings.commission.description':
 		'销售提成的计算方式及生效日期。每个版本只适用于其期间内签订的订单。',
@@ -749,6 +747,20 @@ export default messages({
 	'models.source_stock_commitments.label': '金蝶订单占用',
 	'models.source_stock_commitments.fields.observed_at': '观测时间',
 	'models.source_stock_commitments.fields.entries': '明细',
+	'models.brands.description': '金蝶商品品牌，以及各品牌在本系统的负责人员。',
+	'models.brands.label': '品牌',
+	'models.brands.singular': '品牌',
+	'models.brands.fields.external_code': '金蝶内码',
+	'models.brands.fields.source_number': '代码',
+	'models.brands.fields.name': '名称',
+	'models.brands.fields.active': '启用',
+	'models.brands.fields.source_updated_at': '更新时间',
+	'models.brands.fields.source': '账套',
+	'models.brand_assignments.description': '成员负责的品牌，记录在其成员档案中。',
+	'models.brand_assignments.label': '负责品牌',
+	'models.brand_assignments.singular': '负责品牌',
+	'models.brand_assignments.fields.profile': '成员档案',
+	'models.brand_assignments.fields.brand': '品牌',
 	'models.packagings.description': '金蝶包装规格：订单明细的包装方式。',
 	'models.packagings.label': '包装规格',
 	'models.packagings.singular': '包装规格',
@@ -1040,7 +1052,7 @@ export default messages({
 	'section.profiles': '成员档案',
 	'section.credit': '信用额度',
 	'section.credit_release': '放行',
-	'settings.profiles.description': '维护成员的金蝶业务员、部门、制单人及客户内码。',
+	'settings.profiles.description': '维护成员的金蝶业务员、部门、制单人，以及其负责的品牌。',
 	'component.kingdee_profile': '金蝶档案',
 	'component.kingdee_owner_review': '待核实负责人',
 	'component.kingdee_owner_review_detail':
@@ -1054,6 +1066,9 @@ export default messages({
 	'models.user_profiles.fields.kingdee_department_id': '金蝶部门内码',
 	'models.user_profiles.fields.kingdee_biller_id': '金蝶制单人内码',
 	'models.user_profiles.fields.notes': '备注',
+	'component.profile_brands': '负责品牌',
+	'component.profile_brands_help': '订单会按其品牌列出负责的物流人员供选择。',
+	'component.profile_brands_none': '无品牌',
 	'component.pricing_floor_check': '底价校验',
 	'component.floor_delta': '底价差额',
 	'component.floor_status_missing': '无底价',
@@ -1156,7 +1171,7 @@ export default messages({
 		'按订单月份汇总的已验证全账套采购订单明细，含入库、发票、分摊关税/进口增值税及付款。',
 	'models.source_stock_commitments.description':
 		'从金蝶同步的按商品和仓库汇总的未结订单数量，含待发货销售订单与待收货采购订单。',
-	'models.user_profiles.description': '包含金蝶业务员、部门、制单人及客户内码的成员档案。',
+	'models.user_profiles.description': '包含金蝶业务员、部门、制单人及负责品牌的成员档案。',
 	'models.warehouses.description': '从金蝶同步的仓库及仓库区域分组资料。',
 	'automations.kingdee_order_status.description':
 		'对已关联的金蝶订单执行审核、作废或关闭操作，并同步回写最新状态。',
@@ -1197,18 +1212,12 @@ export default messages({
 		'金蝶信用控制当前已关闭或未启用拦截，因此销售出库单不会触发信用特批。',
 	'component.credit_customer_unmanaged_hint':
 		'该客户在金蝶未启用信用管理，因此销售出库单不会受到信用拦截。',
+	'errors.kingdee_logistics_unbound': '请主管在成员档案中填写物流负责人的金蝶制单人内码。',
 	'errors.kingdee_owner_unbound': '请主管在成员档案中绑定订单负责人的金蝶业务员和部门内码。',
 	'component.credit_release_kis_permanent_sent':
 		'已批准。金蝶会将客户额度调高至所需金额（最高 {limit}），并审核 {bill}。',
 	'component.credit_release_kis_limit': '已批准。金蝶更新该客户额度后，即可审核 {bill}。',
 	'approvals.manager_review': '商务审批',
-	'models.brand_logistics.label': '品牌物流负责人',
-	'models.brand_logistics.singular': '品牌物流分配',
-	'models.brand_logistics.description':
-		'将产品品牌与负责的物流人员关联，用于订单自动匹配物流负责人、推送通知及金蝶制单人。',
-	'models.brand_logistics.fields.brand': '品牌',
-	'models.brand_logistics.fields.logistics_handler': '物流负责人',
-	'models.brand_logistics.fields.notes': '备注',
 	'models.credit_releases.fields.ageing_note': '应收账龄核查备注',
 	'section.selling_limits': '销售限额',
 	'settings.selling_limits.description': '每个团队每天最多可卖的数量。超出限额的销售订单将被拒绝。',
@@ -1225,7 +1234,6 @@ export default messages({
 	'automations.team_day.description': '告知订单表单某团队某天已卖的数量，用于核对销售限额。',
 	'component.order_problems': '问题：{count}',
 	'component.order_limit_unread': '尚未核对每日限额，保存时会核对。',
-	'errors.brand_required': '请填写品牌名称。',
 	'errors.manager_own_so_only': '销售经理仅可审批他人的销售订单，不能直接修改或推送到金蝶。',
 	'component.manager_other_so_readonly':
 		'只读：销售经理仅可审核批准他人负责的销售订单，不能直接修改或推送到金蝶。',

@@ -175,6 +175,7 @@
 						products: {
 							output: 'logistics',
 							fields: [...productFields, 'active'] as const,
+							brand: { fields: ['name'] },
 							// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
 							limit: 10000
 						}
@@ -182,12 +183,14 @@
 				: yield* ctx.query({
 						products: {
 							fields: [...productFields, 'tax_rate', 'active'] as const,
+							brand: { fields: ['name'] },
 							// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
 							limit: 10000
 						}
 					});
 			const mapped = answer.products.rows.map((row) => ({
 				...row,
+				brand: row.brand?.name ?? null,
 				unit: displayUnit(row.unit, ctx.locale) || row.unit
 			}));
 			const bytes = xlsxWorkbook('products', productColumns, mapped);

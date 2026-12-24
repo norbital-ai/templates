@@ -5,7 +5,8 @@ import { columns, SourceRowInvalid, type DatabaseContext } from './polling.js';
 import { sourceKeys, type SourceProjection } from './sql.js';
 
 const PAGE = 999;
-type PreservedModel = 'parties' | 'products' | 'warehouses' | 'settlements' | 'packagings';
+type PreservedModel =
+	'parties' | 'products' | 'brands' | 'warehouses' | 'settlements' | 'packagings';
 type Context = DatabaseContext & Pick<SyncCtx<'kingdee'>, 'query'>;
 /** Which of `keys` Kingdee still holds. */
 const presentKeys = Effect.fnUntraced(function* (
@@ -53,11 +54,13 @@ export const preserveSource = ({
 				? (yield* ctx.query({ parties: page })).parties
 				: model === 'products'
 					? (yield* ctx.query({ products: page })).products
-					: model === 'warehouses'
-						? (yield* ctx.query({ warehouses: page })).warehouses
-						: model === 'settlements'
-							? (yield* ctx.query({ settlements: page })).settlements
-							: (yield* ctx.query({ packagings: page })).packagings;
+					: model === 'brands'
+						? (yield* ctx.query({ brands: page })).brands
+						: model === 'warehouses'
+							? (yield* ctx.query({ warehouses: page })).warehouses
+							: model === 'settlements'
+								? (yield* ctx.query({ settlements: page })).settlements
+								: (yield* ctx.query({ packagings: page })).packagings;
 		const keys = local.rows.map((row) => row.external_code);
 		const present = yield* presentKeys(ctx, projection, keys);
 		return {
