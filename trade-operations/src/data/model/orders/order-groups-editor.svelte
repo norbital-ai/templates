@@ -1147,8 +1147,7 @@
 	{@const filled = (field: string) =>
 		typing || stored.some((line) => !same(shownLine(line)[field], null))}
 	{@const rows = rowsOf(stored, drafted)}
-	<!-- flush with the batch's own edge: the card clips the table's rail under its border, and its corners -->
-	<div class="-ms-px border-t border-border" data-order-lines>
+	<div class="border-t border-border" data-order-lines>
 		<NestedTable
 			columns={lineColumns({
 				moving: editing && canEditLine('group') && (batches.length > 1 || unplaced),
