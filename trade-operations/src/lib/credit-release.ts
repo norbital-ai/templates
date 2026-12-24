@@ -1,4 +1,4 @@
-import { Decimal } from '@norbital-ai/fuselage';
+import { Decimal, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 
 export type CreditFormulaKey =
@@ -448,7 +448,7 @@ export function isAdvanceSettlement(name: string | null | undefined): boolean {
 export const releaseStatus = <S extends string>(release: {
 	readonly source_status: S;
 	readonly approval_status: 'none' | 'approved';
-	readonly $approval?: unknown;
+	readonly $approval?: Row<'credit_releases'>['$approval'];
 }) =>
 	release.source_status !== 'blocked' || release.approval_status !== 'approved'
 		? release.source_status

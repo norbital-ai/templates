@@ -1,6 +1,12 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { type RecordSection, type RecordView, format, RecordShell } from '@norbital-ai/ui';
+	import {
+		type RecordOf,
+		type RecordSection,
+		type RecordView,
+		format,
+		RecordShell
+	} from '@norbital-ai/ui';
 
 	let { view, ctx }: { view: RecordView<'customer_notices'>; ctx: PageContext } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
@@ -36,7 +42,7 @@
 
 	const storedFields = $derived([...noticeFields, ...deliveryFields]);
 
-	const sections = $derived<RecordSection[]>([
+	const sections = $derived<RecordSection<RecordOf<'customer_notices'>>[]>([
 		{
 			name: 'notice',
 			icon: 'lucide:file-text',
@@ -52,11 +58,11 @@
 						title: t('section.delivery'),
 						fields: [...deliveryFields],
 						default_open: false,
-						summary: (r: Record<string, unknown>) =>
+						summary: (r: RecordOf<'customer_notices'>) =>
 							r.sent_at == null
 								? t('summary.not_sent')
 								: t('summary.sent', {
-										at: format({ kind: 'instant' }, String(r.sent_at), {
+										at: format({ kind: 'instant' }, r.sent_at, {
 											locale: ctx.locale,
 											zone: ctx.tz
 										})
