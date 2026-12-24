@@ -17,7 +17,7 @@
 				entities: ctx.query({
 					entity: {
 						output: 'self_service',
-						fields: ['name', 'settings_code', 'time_zone'],
+						fields: ['name', 'time_zone'],
 						order_by: { name: 'asc' },
 						limit: 50
 					}

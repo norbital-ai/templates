@@ -1,5 +1,5 @@
 import type { WriteCtx } from '@norbital-ai/fuselage';
-import { Effect, Predicate, Schema } from 'effect';
+import { Effect, Predicate, Result, Schema } from 'effect';
 import { Refusal, type JsonObject } from '../../../../lib/foundation.js';
 import type { Reader } from '../../../../lib/reads.js';
 
@@ -26,6 +26,16 @@ export const isPayrollFailure = (cause: unknown): cause is PayrollFailure =>
 	cause instanceof LawInvalid ||
 	cause instanceof InputMissing ||
 	cause instanceof FormulaFailed;
+
+/** What a formula or the law refuses is HR's to read; anything else thrown is a fault of ours, and is not caught. */
+export const orFailure = <Answer>(work: () => Answer): Result.Result<Answer, PayrollFailure> =>
+	Result.try({
+		try: work,
+		catch: (cause) => {
+			if (isPayrollFailure(cause)) return cause;
+			throw cause;
+		}
+	});
 
 /** A check's refusal, said in its own words, refuses the write: the message carries that text. */
 export const refusing =

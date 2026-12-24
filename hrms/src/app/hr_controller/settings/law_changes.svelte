@@ -9,24 +9,19 @@
 		Badge,
 		Button,
 		Timeline,
-		enum_text,
 		format,
 		open_record,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { inForce, leaves, type Change } from '../../../lib/dated.js';
-	import { LAW_DEPTH, LAW_ROWS } from '../../../data/model/jurisdiction/service/law.js';
+	import { LAW_DEPTH } from '../../../data/model/jurisdiction/service/law.js';
 	import { isJsonObject, stableJson, type Json, type JsonObject } from '../../../lib/foundation.js';
+	import { familyLabel } from '../../../lib/ui/settings/family_label.js';
 	import { changeOf, standingChanges, type LawChange } from '../../../lib/ui/settings/law_save.js';
 
 	let { ctx, chain, today }: { ctx: PageContext; chain: readonly LawChange[]; today: string } =
 		$props();
-
-	const familyLabel = (family: string): string => {
-		const rows = LAW_ROWS.find((name) => name === family);
-		return rows === undefined ? enum_text(family) : ctx.t(`law_family.${rows}`);
-	};
 
 	/** Walks a folded law state along a `/`-separated leaf path; returns `undefined` when absent. */
 	const readAt = (state: JsonObject, path: string): Json | undefined => {
@@ -80,7 +75,7 @@
 					}
 				);
 				const shown = codes.length > 6 ? [...codes.slice(0, 6), '…'] : codes;
-				return `${familyLabel(family)}: ${shown.join(', ')}`;
+				return `${familyLabel(ctx, family)}: ${shown.join(', ')}`;
 			})
 			.join(' · ');
 
@@ -118,7 +113,7 @@
 		}
 		return [...Map.groupBy(rows, (row) => row.family)].map(([family, groupRows]) => ({
 			family,
-			title: familyLabel(family),
+			title: familyLabel(ctx, family),
 			rows: groupRows
 		}));
 	};
@@ -129,7 +124,7 @@
 		Object.entries(patch)
 			.filter(([, value]) => isJsonObject(value) && Object.keys(value).length > 0)
 			.map(([family, value]) => ({
-				title: familyLabel(family),
+				title: familyLabel(ctx, family),
 				count: isJsonObject(value) ? Object.keys(value).length : 0
 			}));
 

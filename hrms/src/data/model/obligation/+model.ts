@@ -79,7 +79,7 @@ export default model('obligation', {
 			fields: 'all',
 			employee_id: { fields: ['name'] },
 			employment_id: { fields: ['employee_id'] },
-			entity_id: { fields: ['name'] }
+			entity_id: { fields: ['name', 'settings_code'] }
 		}
 	},
 	create: {

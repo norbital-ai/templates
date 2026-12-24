@@ -1,5 +1,5 @@
 // Service runs from the current unbroken employment, or from every stint at the employer, rehires included, where the
-// profile's `cumulative_service` says so. A stint continues another only where that one records a transfer to it: no
+// contract's `cumulative_service` says so. A stint continues another only where that one records a transfer to it: no
 // date decides it, so a rehire the day after an exit starts a new employment.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -70,11 +70,17 @@ describe('service runs from the current stint, or every stint', () => {
 	const rehired = stint('b', 'my-1', '2025-07-04', '2026-01-31', { kind: 'transfer', to: 'c' });
 	const promoted = stint('c', 'my-2', '2026-02-01', null);
 	const chain = [first, rehired, promoted];
+	/** The starts of a stint whose terms count every stint, or only the unbroken ones. */
+	const starts = (
+		held: Parameters<typeof startsOf>[0],
+		stints: Parameters<typeof startsOf>[1],
+		cumulative_service: boolean
+	) => startsOf({ ...held, terms: { cumulative_service } }, stints, lineage);
 	const served = (
 		held: Parameters<typeof startsOf>[0],
 		stints: Parameters<typeof startsOf>[1] = chain,
 		cumulative = true
-	) => startsOf(held, stints, lineage, cumulative).service_started_on;
+	) => starts(held, stints, cumulative).service_started_on;
 
 	it('a rehire takes back the service before the gap only where every stint counts', () => {
 		assert.equal(served(promoted), '2017-08-07');
@@ -99,31 +105,32 @@ describe('service runs from the current stint, or every stint', () => {
 	});
 
 	it('the employment start is the current unbroken stint, whatever the flag or a credit', () => {
-		assert.deepEqual(startsOf(promoted, chain, lineage, true), {
+		assert.deepEqual(starts(promoted, chain, true), {
 			service_started_on: '2017-08-07',
-			employment_started_on: '2025-07-04'
+			employment_started_on: '2025-07-04',
+			previous: { ended_on: '2025-06-29', paid_out: true }
 		});
-		assert.deepEqual(
-			startsOf({ ...promoted, service_started_on: '2015-01-01' }, chain, lineage, false),
-			{
-				service_started_on: '2015-01-01',
-				employment_started_on: '2025-07-04'
-			}
-		);
-		assert.equal(startsOf(first, chain, lineage, true).employment_started_on, '2017-08-03');
+		assert.deepEqual(starts({ ...promoted, service_started_on: '2015-01-01' }, chain, false), {
+			service_started_on: '2015-01-01',
+			employment_started_on: '2025-07-04',
+			previous: { ended_on: '2025-06-29', paid_out: true }
+		});
+		assert.equal(starts(first, chain, true).employment_started_on, '2017-08-03');
 	});
 
 	it('a stint from the day after another continues it only where that one was transferred to it', () => {
 		// the same days, the earlier stint ended in an exit: hired again the next day is a new employment
 		const left = [first, { ...rehired, ending: RESIGNED }, promoted];
-		assert.deepEqual(startsOf(promoted, left, lineage, false), {
+		assert.deepEqual(starts(promoted, left, false), {
 			service_started_on: '2026-02-01',
-			employment_started_on: '2026-02-01'
+			employment_started_on: '2026-02-01',
+			previous: { ended_on: '2026-01-31', paid_out: true }
 		});
 		// where every stint counts, the days served before it still do
-		assert.deepEqual(startsOf(promoted, left, lineage, true), {
+		assert.deepEqual(starts(promoted, left, true), {
 			service_started_on: '2017-08-07',
-			employment_started_on: '2026-02-01'
+			employment_started_on: '2026-02-01',
+			previous: { ended_on: '2026-01-31', paid_out: true }
 		});
 		// a transfer to another stint, or of another person, continues nothing here
 		for (const other of [
@@ -131,7 +138,7 @@ describe('service runs from the current stint, or every stint', () => {
 			{ ...rehired, employee_id: 'another' }
 		])
 			assert.equal(
-				startsOf(promoted, [first, other, promoted], lineage, false).employment_started_on,
+				starts(promoted, [first, other, promoted], false).employment_started_on,
 				'2026-02-01'
 			);
 	});
@@ -179,23 +186,21 @@ describe('service runs from the current stint, or every stint', () => {
 				{ ...row, id, employment_id: uuid(60), effective_from: '2017-08-03' },
 				{ ...row, effective_from: '2025-07-04' }
 			]);
-		const profiles = (base.employee_profile ?? []).map((row) => ({
-			...row,
-			cumulative_service: cumulative
-		}));
 		return workspace({
 			seed: {
 				...base,
-				employee_profile: profiles,
 				employment,
-				contract_terms: dated('contract_terms', uuid(61)),
+				contract_terms: dated('contract_terms', uuid(61)).map((row) => ({
+					...row,
+					cumulative_service: cumulative
+				})),
 				statutory_parameters: dated('statutory_parameters', uuid(62))
 			},
 			now: '2026-11-06T02:00:00.000Z'
 		});
 	};
 
-	it.live('sync anchors and bands the leave on every stint where the profile counts them', () =>
+	it.live('sync anchors and bands the leave on every stint where the contract counts them', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
@@ -208,14 +213,14 @@ describe('service runs from the current stint, or every stint', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const { employee_profile } = yield* storedQuery(t, {
-				employee_profile: { where: { id: { eq: idOf('employee_profile', uuid(4)) } }, limit: 1 }
+			const { contract_terms } = yield* storedQuery(t, {
+				contract_terms: { where: { employment_id: { eq: idOf('employment', uuid(6)) } }, limit: 1 }
 			});
-			const [profile] = employee_profile.rows;
-			assert.ok(profile !== undefined);
+			const [terms] = contract_terms.rows;
+			assert.ok(terms !== undefined);
 			const hr = yield* t.as(t.member(['hr_controller']));
 			yield* hr.act({
-				'employee_profile.update': [{ target: profile, set: { cumulative_service: false } }]
+				'contract_terms.update': [{ target: terms, set: { cumulative_service: false } }]
 			});
 			yield* t.run_due();
 			const leave = (yield* accountsIn(t)).leave?.['ANNUAL_LEAVE'];

@@ -99,10 +99,6 @@ describe('cumulative service', () => {
 			);
 			const seed = {
 				...base,
-				employee_profile: (base.employee_profile ?? []).map((row) => ({
-					...row,
-					cumulative_service: true
-				})),
 				// the stint before the rehire, with the rows of its own first day
 				employment: (base.employment ?? []).flatMap((row) => [
 					{
@@ -116,7 +112,7 @@ describe('cumulative service', () => {
 				]),
 				contract_terms: (base.contract_terms ?? []).flatMap((row) => [
 					{ ...row, id: uuid(61), employment_id: uuid(60), effective_from: '2024-01-02' },
-					row
+					{ ...row, cumulative_service: true }
 				]),
 				statutory_parameters: (base.statutory_parameters ?? []).flatMap((row) => [
 					{ ...row, id: uuid(62), employment_id: uuid(60), effective_from: '2024-01-02' },

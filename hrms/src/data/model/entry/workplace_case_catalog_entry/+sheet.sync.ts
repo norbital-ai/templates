@@ -54,14 +54,12 @@ export default sync('workplace_case_catalog_entry', 'sheet', {
 			if (Option.isNone(inputs))
 				return yield* ctx.refuse('errors.import_case_inputs', {
 					row: index,
-					field: 'inputs',
-					values: { row: record.$at }
+					field: 'inputs'
 				});
 			if (opened.closed_on != null && opened.closed_on < opened.opened_on)
 				return yield* ctx.refuse('errors.import_case_closes_early', {
 					row: index,
-					field: 'closed_on',
-					values: { row: record.$at }
+					field: 'closed_on'
 				});
 			typed.push({
 				...opened,

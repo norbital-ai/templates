@@ -12,8 +12,8 @@ import {
 	accountsOf,
 	apply,
 	diff,
-	latestWindow,
 	measureOf,
+	pathOf,
 	periodOf,
 	eventsOf,
 	periodOn,
@@ -80,7 +80,7 @@ export const unitOf = (value: unknown): Unit | undefined =>
 	value === 'COUNT'
 		? value
 		: undefined;
-const movementOf = (row: JsonObject): Omit<Movement, 'source'> => ({
+export const movementOf = (row: JsonObject): Omit<Movement, 'source'> => ({
 	account: String(row.account),
 	code: String(row.code),
 	period: periodOf(row.period),
@@ -89,6 +89,12 @@ const movementOf = (row: JsonObject): Omit<Movement, 'source'> => ({
 	amount: Number(row.amount ?? 0),
 	unit: unitOf(row.unit),
 	effective_on: String(row.effective_on)
+});
+/** The rows these sources posted: `in` takes 1,000 values. */
+export const postedBy = (sources: readonly string[]) => ({
+	or: Array.from({ length: Math.max(1, Math.ceil(sources.length / 1000)) }, (_, at) => ({
+		source: { in: sources.slice(at * 1000, (at + 1) * 1000) }
+	}))
 });
 const planKey = (balance: string, source: string) => `${balance}\u0000${source}`;
 /**
@@ -101,8 +107,8 @@ export const MANUAL = {
 		{ account: { eq: 'leave' }, source: { like: 'payroll_run:%' } }
 	]
 } as const;
-/** What each balance's manual adjustments and owed time off hold, by balance id. */
-export const manualOf = (rows: readonly JsonObject[]): ReadonlyMap<string, Accounts> =>
+/** What each balance holds of these rows, by balance id. */
+export const heldBy = (rows: readonly JsonObject[]): ReadonlyMap<string, Accounts> =>
 	new Map(
 		[...Map.groupBy(rows, (row) => String(row.balance_id))].map(([balance, held]) => [
 			balance,
@@ -147,21 +153,10 @@ const lawsFrom = (read: Reader, stints: readonly JsonObject[]) =>
 			isJsonObject(row.entity_id) ? [String(row.entity_id.settings_code)] : []
 		)
 	);
-/**
- * What `stintsRead` found: each stint with its rows, the law code of each company they name, and the people whose
- * service counts every stint.
- */
+/** What `stintsRead` found: each stint with its rows, and the law code of each company they name. */
 export const stintsOf = (found: Readonly<Record<string, readonly JsonObject[] | undefined>>) => {
 	const { chain, lineage } = chainOf(found.employment ?? []);
-	return {
-		parts: partsIn({ ...found, employment: chain }),
-		lineage,
-		cumulative: new Set(
-			(found.employee_profile ?? []).flatMap((row) =>
-				row.cumulative_service === true ? [String(row.id)] : []
-			)
-		)
-	};
+	return { parts: partsIn({ ...found, employment: chain }), lineage };
 };
 export const covers = (range: unknown, on: string) => {
 	const { from, to } = objectValue(range);
@@ -170,7 +165,8 @@ export const covers = (range: unknown, on: string) => {
 
 /**
  * The ledger rows and balance moves that take each source from what it `posted` to what it should have, as a write
- * carries them; `balances` holds each plan's balance as read. Repeating it carries nothing.
+ * carries them; `balances` holds each plan's balance as read. A window its last source leaves is none of the balance's
+ * any more. Repeating it carries nothing.
  */
 export const carry = (
 	plans: readonly Plan[],
@@ -185,23 +181,37 @@ export const carry = (
 	} satisfies CarriedWrites;
 	const held = Map.groupBy(posted, (row) => planKey(String(row.balance_id), String(row.source)));
 	const moves = new Map<string, PersistedMovement[]>();
+	const left = new Map<string, PersistedMovement[]>();
 	for (const plan of plans) {
 		const movements = diff(
 			plan.source,
 			plan.wanted,
 			(held.get(planKey(plan.balance_id, plan.source)) ?? []).map(movementOf)
 		);
-		if (movements.length > 0)
-			moves.set(plan.balance_id, [...(moves.get(plan.balance_id) ?? []), ...movements]);
+		for (const rows of plan.wanted.length === 0 ? [moves, left] : [moves])
+			if (movements.length > 0)
+				rows.set(plan.balance_id, [...(rows.get(plan.balance_id) ?? []), ...movements]);
 	}
 	for (const row of balances) {
 		const movements = moves.get(String(row.id));
 		if (movements === undefined) continue;
 		const balanceId = balanceIdOf(String(row.id));
 		carried.ledger_entry.create.push(...movements.map((move) => ledgerRow(balanceId, move)));
+		const account = apply(accountsOf(row.account), movements);
+		const emptied = (left.get(String(row.id)) ?? []).flatMap((move) => {
+			const window = account[move.account]?.[move.code]?.[move.period] ?? {};
+			return Object.values(window).every((amount) => amount === 0)
+				? Object.keys(window).map((measure) => ({
+						...move,
+						measure: measureOf(measure),
+						operation: 'REMOVE' as const,
+						amount: 0
+					}))
+				: [];
+		});
 		carried.employee_balance.update.push({
 			target: { id: balanceId, revision: Number(row.revision) },
-			set: { account: apply(accountsOf(row.account), movements) }
+			set: { account: apply(account, emptied) }
 		});
 	}
 	return carried;
@@ -230,6 +240,30 @@ const ledgerRow = (balance: Id<'employee_balance'>, row: PersistedMovement): Led
 });
 
 /**
+ * The plans a balance does not hold yet, beside the rows no plan settles (`stands`): what it holds is not read again. A
+ * period that has left the balance (`retired`) stays out of it.
+ */
+export const unsettled = (
+	plans: readonly Plan[],
+	stands: readonly Wanted[],
+	accounts: Accounts,
+	retired: (period: string) => boolean
+): readonly Plan[] => {
+	const due = new Map<string, number>();
+	for (const row of [...plans.flatMap((plan) => plan.wanted), ...stands])
+		due.set(pathOf(row), (due.get(pathOf(row)) ?? 0) + row.amount);
+	return plans.filter(
+		({ wanted }) =>
+			wanted.length === 0 ||
+			wanted.some((row) => {
+				if (retired(row.period)) return false;
+				const held = accounts[row.account]?.[row.code]?.[row.period]?.[row.measure] ?? 0;
+				return Math.abs((due.get(pathOf(row)) ?? 0) - held) > 1e-8;
+			})
+	);
+};
+
+/**
  * Sync writes the difference in batches of balances: every batch's read goes out together, then one write each.
  * Repeating it writes nothing.
  */
@@ -247,7 +281,7 @@ export const settle = Effect.fn('ledger.settle')(function* (ctx: Ctx, plans: rea
 				ledger_entry: {
 					where: {
 						balance_id: { in: idsOf('employee_balance', chunk) },
-						source: { in: [...new Set(due.map((plan) => plan.source))] }
+						...postedBy([...new Set(due.map((plan) => plan.source))])
 					},
 					fields: FIELDS,
 					limit: 10000
@@ -340,7 +374,7 @@ export const manualAdjustments = Effect.fn('ledger.manualAdjustments')(function*
 	const people = idsOf('employee_profile', uniqueIds(balances, 'employee_id'));
 	const found = yield* queryRows(read, stintsRead(people));
 	const laws = yield* lawsFrom(read, found.employment);
-	const { parts, lineage, cumulative } = stintsOf(found);
+	const { parts, lineage } = stintsOf(found);
 	const chain = parts.map((held) => held.stint);
 	const balance = new Map(balances.map((row) => [String(row.id), row]));
 	const keys: { readonly period: PeriodKey; readonly source: string }[] = [];
@@ -368,13 +402,13 @@ export const manualAdjustments = Effect.fn('ledger.manualAdjustments')(function*
 			row.unit !== (objectValue(target.lookup).unit === 'HOUR' ? 'HOUR' : 'DAY')
 		)
 			return yield* refuse(ADJUSTMENT_SHAPE);
+		const contract = employmentOn(own, date);
 		const period = periodOn(
 			objectValue(target.lookup),
 			{
 				scope: law.code,
-				started: startsOf(stint, chain, lineage, cumulative.has(String(stint.employee_id)))
-					.service_started_on,
-				events: eventsOf(employmentOn(own, date))
+				started: startsOf(contract, chain, lineage).service_started_on,
+				events: eventsOf(contract)
 			},
 			date
 		);

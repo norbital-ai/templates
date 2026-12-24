@@ -65,10 +65,21 @@ export const periodOf = (value: unknown): PeriodKey => {
 	if (isPeriodKey(value)) return value;
 	throw new Refusal({ message: `${String(value)}: malformed balance period.` });
 };
-const pathOf = ({ account, code, period, measure }: Key) =>
+export const pathOf = ({ account, code, period, measure }: Key) =>
 	[account, code, period, measure].join('/');
 const signed = ({ operation, amount }: Pick<Movement, 'operation' | 'amount'>) =>
 	operation === 'DEDUCT' ? -amount : operation === 'ADD' ? amount : 0;
+
+/** A posted row as what it holds: its amount signed. */
+export const holds = ({ operation, ...row }: Omit<Movement, 'source'>): Wanted => ({
+	account: row.account,
+	code: row.code,
+	period: row.period,
+	measure: row.measure,
+	amount: signed({ operation, amount: row.amount }),
+	unit: row.unit,
+	effective_on: row.effective_on
+});
 
 /** The movements that take what `posted` holds to what `wanted` says, for one source. */
 export const diff = (
@@ -172,7 +183,7 @@ export type Event = {
 	readonly ended_on?: string | undefined;
 };
 const record = (value: unknown): JsonObject => (isJsonObject(value) ? value : {});
-/** The dated facts on a contract: statutory events plus one child-birth event per child born in the family. */
+/** The dated facts on a contract: statutory events plus one child-birth event per birthday of a child of theirs. */
 export const eventsOf = (contract: JsonObject): readonly Event[] => {
 	const events = contract.events;
 	const statutory = (Array.isArray(events) ? events : []).flatMap((item) =>
@@ -190,14 +201,12 @@ export const eventsOf = (contract: JsonObject): readonly Event[] => {
 	// A multiple birth is one birth event: SPL and the other birth-opened leaves give the same pool as a single
 	// birth, so two children born on one day must not grant twice.
 	const births = [
-		...new Map(
-			(Array.isArray(contract.family) ? contract.family : []).flatMap((member) =>
-				isJsonObject(member) && member.relation === 'CHILD' && typeof member.born_on === 'string'
-					? [[member.born_on, { kind: 'CHILD_BIRTH', on: member.born_on }] as const]
-					: []
+		...new Set(
+			(Array.isArray(contract.births) ? contract.births : []).flatMap((child) =>
+				isJsonObject(child) && typeof child.born_on === 'string' ? [child.born_on] : []
 			)
-		).values()
-	];
+		)
+	].map((on) => ({ kind: 'CHILD_BIRTH', on }));
 	// a birth the stint records itself (it may open leave before the day) is the same birth as the child's
 	const recorded = new Set(
 		statutory.flatMap((event) => (event.kind === 'CHILD_BIRTH' ? [event.on] : []))
@@ -339,24 +348,14 @@ export const periodOn = (lookup: JsonObject, subject: Person, on: string) =>
 /** What is left in a code's newest window, where a page or an exit has no date of its own to ask about. */
 export const latestLeft = (accounts: Accounts, account: string, code: string): number =>
 	latestWindow(accounts, account, code)?.left ?? 0;
-/**
- * A code's newest window and what is left in it; under one law (`scope`) where a person has worked under several, and
- * of those open by a day (`by`).
- */
+/** A code's newest window and what is left in it. */
 export const latestWindow = (
 	accounts: Accounts,
 	account: string,
-	code: string,
-	scope?: string,
-	by?: string
+	code: string
 ): { readonly period: string; readonly left: number } | undefined => {
 	const periods = accounts[account]?.[code] ?? {};
 	const newest = Object.keys(periods)
-		.filter(
-			(key) =>
-				(scope === undefined || key.startsWith(`${scope}.`)) &&
-				(by === undefined || key.slice(-10) <= by)
-		)
 		.toSorted((left, right) => left.slice(-10).localeCompare(right.slice(-10)))
 		.at(-1);
 	return newest === undefined
@@ -365,12 +364,8 @@ export const latestWindow = (
 };
 
 const MONTHS_HELD = 12;
-/** Periods old enough to leave the balance: months a year back, and years. Windows of leave stay as long as a year does. */
-export const expired = (
-	accounts: Accounts,
-	today: string,
-	yearsHeld: number
-): readonly Movement[] => {
+/** Which periods are old enough to leave the balance by a day: months a year back, and years. Windows of leave stay as long as a year does. */
+export const retiredBy = (today: string, yearsHeld: number) => {
 	const oldestMonth = DateTime.formatIsoDate(
 		DateTime.subtract(DateTime.startOf(DateTime.makeUnsafe(today), 'month'), {
 			months: MONTHS_HELD + 1
@@ -379,19 +374,24 @@ export const expired = (
 	const oldestYear = DateTime.formatIsoDate(
 		DateTime.subtract(DateTime.startOf(DateTime.makeUnsafe(today), 'year'), { years: yearsHeld })
 	);
+	return (period: string): boolean => {
+		const kind = period.slice(-12, -11);
+		return kind === 'E' || kind === 'L' || kind === 'B'
+			? false
+			: period.slice(-10) < (kind === 'M' ? oldestMonth : oldestYear);
+	};
+};
+export const expired = (
+	accounts: Accounts,
+	today: string,
+	yearsHeld: number
+): readonly Movement[] => {
+	const retired = retiredBy(today, yearsHeld);
 	const moves: Movement[] = [];
 	for (const [account, codes] of Object.entries(accounts))
 		for (const [code, periods] of Object.entries(codes))
 			for (const [period, measures] of Object.entries(periods)) {
-				const start = period.slice(-10);
-				const kind = period.slice(-12, -11);
-				const old =
-					kind === 'M'
-						? start < oldestMonth
-						: kind === 'E' || kind === 'L' || kind === 'B'
-							? false
-							: start < oldestYear;
-				if (!old) continue;
+				if (!retired(period)) continue;
 				for (const [measure, amount] of Object.entries(measures)) {
 					const key = {
 						account,

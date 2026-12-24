@@ -162,7 +162,6 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 	const work = { days: enrichedDays };
 	// the constants view: a row reads the jurisdiction's settings fields under ctx.lookup, then its own lookup
 	const settingsView = law.constants;
-	const leaveUsed = input.balance.leave;
 	const windowsOf = (held: PayrollInput['employment']) => ({
 		scope: settings.code,
 		started: held.service_started_on,
@@ -171,22 +170,6 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 	const person = windowsOf(input.employment);
 	/** A leave day falls in the windows of the stint in force on it. */
 	const personOn = (date: string) => windowsOf(heldOn(date) ?? input.employment);
-	const order = (slot: Slot) => `${slot.date}:${slot.part === 'PM' ? 1 : 0}`;
-	/** Days of a row already used in a slot's window before it: what the balance holds less the days at or after it. */
-	const usedBefore = (row: LeaveRow, slot: Slot): number => {
-		const lookup = lookupOf(row),
-			period = periodOn(lookup, personOn(slot.date), slot.date);
-		// ponytail: a day posted after this run's window still counts as used; read those slots if a rule needs it exact
-		const after = input.entries.leave_catalog_entry
-			.filter((entry) => entry.catalog_code === row.code)
-			.flatMap((entry) => entry.days ?? [])
-			.filter(
-				(other) =>
-					order(other) >= order(slot) &&
-					periodOn(lookup, personOn(other.date), other.date) === period
-			).length;
-		return Math.max(0, (leaveUsed[row.code]?.[period]?.used ?? 0) - after / 2);
-	};
 	const shareOf: SlotShare = (row, entry, slot) =>
 		paidShareOf(row, () => {
 			const lookup = lookupOf(row);
@@ -204,7 +187,9 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 				run,
 				as_of: slot.date,
 				event: eventOn(lookup, personOn(slot.date).events, slot.date) ?? null,
-				...(contextReads(row.paid_share ?? '').has('used') ? { used: usedBefore(row, slot) } : {})
+				...(contextReads(row.paid_share ?? '').has('used')
+					? { used: input.balance.used(row.code, slot) }
+					: {})
 			};
 		});
 	const unpaid = unpaidByDate(input, leaveRows, shareOf);
@@ -684,20 +669,15 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 				entry
 			});
 
-		if (
-			code === 'PAID_BASIC' &&
-			!offCycle &&
-			input.employee.dock_undertime === true &&
-			salary !== undefined &&
-			salary.amount > 0
-		) {
+		if (code === 'PAID_BASIC' && !offCycle && salary !== undefined && salary.amount > 0) {
 			const fallbackNormalHours = rateOf(input).hoursPerDay;
 			let totalUndertimeMinutes = 0;
 			let rawUndertime = 0;
 			for (const day of input.work.days) {
 				const mins = day.undertime_minutes ?? 0;
-				if (!(mins > 0)) continue;
-				const agreed = termsOn(day.date)?.normal_hours_per_day;
+				const terms = termsOn(day.date) ?? input.employment.terms;
+				if (!(mins > 0) || terms.dock_undertime !== true) continue;
+				const agreed = terms.normal_hours_per_day;
 				const normalHours = agreed !== undefined && agreed > 0 ? agreed : fallbackNormalHours;
 				const denomMinutes = Math.max(day.scheduled_shift_minutes ?? 0, normalHours * 60);
 				if (!(denomMinutes > 0)) continue;

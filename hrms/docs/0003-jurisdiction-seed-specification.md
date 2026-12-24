@@ -25,7 +25,7 @@ One folder per jurisdiction, one JSON file per model: the file name is the model
 
 ### `jurisdiction.json`
 
-One row: `id`, `code`, `name`, `currency`, `timezone`, `tax_year_start_month`.
+One row: `id`, `code`, `name`, `currency`, `timezone`, `tax_year_start_month`, and `true_as_of` where it is not `2000-01-01`.
 
 ### `jurisdiction_change.json`
 

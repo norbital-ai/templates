@@ -117,6 +117,7 @@ const buildSeed = () => {
 				id: PROF_LEADER,
 				user_id: USER_LEADER,
 				name: 'Team Leader',
+				true_as_of: '2025-01-01',
 				date_of_birth: '1980-01-01',
 				gender: 'MALE',
 				identity_number: '800101-01-1111',
@@ -131,6 +132,7 @@ const buildSeed = () => {
 				id: PROF_APPROVER,
 				user_id: USER_APPROVER,
 				name: 'Production Manager',
+				true_as_of: '2025-01-01',
 				date_of_birth: '1985-05-05',
 				gender: 'MALE',
 				identity_number: '850505-05-5555',
@@ -145,6 +147,7 @@ const buildSeed = () => {
 				id: PROF_SISTER,
 				user_id: USER_SISTER,
 				name: 'Sister Worker',
+				true_as_of: '2025-01-01',
 				date_of_birth: '1991-02-02',
 				gender: 'FEMALE',
 				identity_number: '910202-02-2222',
@@ -566,21 +569,13 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 							employee_id: { fields: ['name'] },
 							terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'], limit: 10 }
 						},
-						entity: { output: 'self_service', fields: ['time_zone', 'settings_code'], limit: 10 }
+						entity: { output: 'self_service', fields: ['time_zone'], limit: 10 }
 					});
 					const stint = employment.rows[0];
 					assert.ok(stint?.employee_id?.name);
 					const company = entity.rows.find((row) => row.id === stint.entity_id);
 					assert.ok(company);
-					const { jurisdiction } = yield* query(t, caller, {
-						jurisdiction: {
-							output: 'kiosk',
-							where: { code: { eq: company.settings_code } },
-							fields: ['timezone'],
-							limit: 1
-						}
-					});
-					assert.equal(company.time_zone ?? jurisdiction.rows[0]?.timezone, 'Asia/Kuala_Lumpur');
+					assert.equal(company.time_zone, 'Asia/Kuala_Lumpur');
 				}
 			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
 	);
@@ -749,7 +744,6 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				assert.ok(workerApproveDenied !== undefined, 'normal employee cannot approve schedules');
 				yield* approver.approvals.decide(held.request_id, { decision: 'approve' });
 				assert.equal(yield* dayOn(LOOSE_DAY), undefined, 'the approved delete removes the day');
-				// the law's effects run as the writer, and a team leader may not read the company they are asked of
 				yield* t.run_due();
 
 				// 2. Once August is closed, the team leader may neither change, delete nor add a day of it

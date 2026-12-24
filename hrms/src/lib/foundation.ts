@@ -176,6 +176,9 @@ export const monthEndOf = (ym: string): PlainDate => {
 };
 export const addDays = (day: string, days: number): PlainDate =>
 	PlainDate.unsafe(DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days })));
+/** The day an instant falls on in a zone. */
+export const dayIn = (at: number, timeZone: string) =>
+	PlainDate.unsafe(DateTime.formatIsoDate(DateTime.makeZonedUnsafe(at, { timeZone })));
 export const completedMonths = (from: string, to: string): number => {
 	const fromY = Number(from.slice(0, 4));
 	const fromM = Number(from.slice(5, 7));

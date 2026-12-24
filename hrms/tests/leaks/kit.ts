@@ -89,7 +89,12 @@ export const hire = (life: World, person = WORKER, set: Parameters<typeof stint>
 		name: 'Worker',
 		date_of_birth: '1990-01-01',
 		gender: 'MALE',
-		cumulative_service: false
+		true_as_of: '2024-01-01'
+	});
+	put(life, 'employee_balance', {
+		id: id(),
+		employee_id: person,
+		kept_from: set.from ?? '2025-01-01'
 	});
 	return stint(life, person, set);
 };
@@ -215,8 +220,8 @@ export const entry = (
 	});
 	return own;
 };
-/** A ledger row of a person, as the entitlement sync posts one. */
-export const posted = (
+/** What HR moved of a person's leave or claim limit by hand, on a day. */
+export const byHand = (
 	life: World,
 	person: string,
 	set: {
@@ -225,13 +230,16 @@ export const posted = (
 		readonly period: string;
 		readonly measure: string;
 		readonly amount: number;
+		readonly effective_on: string;
 	}
-) =>
+) => {
+	const own = id();
 	put(life, 'ledger_entry', {
-		id: id(),
+		id: own,
 		balance_id: { employee_id: person },
-		source: `entitlement:${person}:${set.code}:${set.period}`,
-		operation: 'ADD',
-		effective_on: set.period.slice(-10),
-		...set
+		source: `manual:${own}`,
+		...set,
+		operation: set.amount < 0 ? 'DEDUCT' : 'ADD',
+		amount: Math.abs(set.amount)
 	});
+};

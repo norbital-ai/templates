@@ -19,12 +19,16 @@ export default automation({
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
 		const trigger = ctx.trigger;
-		if (trigger.kind !== 'system' || trigger.cause !== 'write' || trigger.records.length === 0)
+		if (trigger.kind !== 'system' || trigger.cause !== 'write' || trigger.changes.length === 0)
 			return undefined;
 
 		const { sys_user: written } = yield* ctx.query({
 			sys_user: {
-				where: { id: { in: [...trigger.records] }, active: { eq: true }, kind: { eq: 'staff' } },
+				where: {
+					id: { in: trigger.changes.map(({ id }) => id) },
+					active: { eq: true },
+					kind: { eq: 'staff' }
+				},
 				fields: ['name', 'email', 'phone'],
 				limit: 1000
 			}

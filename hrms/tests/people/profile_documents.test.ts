@@ -11,6 +11,7 @@ import {
 	RESIGNED,
 	ENTITY,
 	pack,
+	dueFailing,
 	syncAll,
 	uuid,
 	wholeDays,
@@ -94,7 +95,11 @@ describe("a profile's documents", () => {
 					yield* Effect.flip(
 						profile(t).pipe(
 							Effect.andThen((target) =>
-								me.act({ 'employee_profile.update': [{ target, set: { dock_undertime: true } }] })
+								me.act({
+									'employee_profile.update': [
+										{ target, set: { true_as_of: PlainDate.make('2020-01-01') } }
+									]
+								})
 							)
 						)
 					)
@@ -204,11 +209,12 @@ describe('the yearly confirmation of personal details', () => {
 				id: uuid(68),
 				user_id: uuid(67),
 				name: 'Confirmed',
+				true_as_of: '2024-01-01',
 				particulars_confirmed_on: '2026-01-01'
 			},
-			{ id: uuid(62), user_id: uuid(60), name: 'Active Two' },
-			{ id: uuid(63), user_id: uuid(61), name: 'Former' },
-			{ id: uuid(64), name: 'Unlinked' }
+			{ id: uuid(62), user_id: uuid(60), name: 'Active Two', true_as_of: '2024-01-01' },
+			{ id: uuid(63), user_id: uuid(61), name: 'Former', true_as_of: '2024-01-01' },
+			{ id: uuid(64), name: 'Unlinked', true_as_of: '2024-01-01' }
 		],
 		employment: [
 			...(seed.employment ?? []),
@@ -308,11 +314,7 @@ describe('the yearly confirmation of personal details', () => {
 			const deliveredBy = (instant: string) =>
 				Effect.gen(function* () {
 					t.clock.set(instant);
-					const { failed } = yield* t.run_due();
-					assert.deepEqual(
-						failed.filter((job) => job.automation === 'annual_particulars_notice'),
-						[]
-					);
+					yield* dueFailing(t, 'statutory_research');
 					return t.fakes.sent.flatMap((item) =>
 						item._tag === 'Mail' && item.subject.includes('Confirm your personal details')
 							? [item.to]
@@ -394,7 +396,7 @@ describe('a person asking for leave', () => {
 		],
 		employee_profile: [
 			...(seed.employee_profile ?? []),
-			{ id: uuid(51), user_id: uuid(50), name: 'Colleague' }
+			{ id: uuid(51), user_id: uuid(50), name: 'Colleague', true_as_of: '2024-01-01' }
 		],
 		employment: [
 			...(seed.employment ?? []),

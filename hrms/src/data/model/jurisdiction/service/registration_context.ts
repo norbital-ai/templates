@@ -160,7 +160,7 @@ type Layer = { readonly [key: string]: Json };
 type Answer = Record<string, readonly JsonObject[]>;
 const whereOf = (layer: Layer): Layer => (isJsonObject(layer.where) ? layer.where : {});
 /** A stint as read: what says how it stands on a day, and when its person's service and unbroken employment began. */
-type Held = { readonly parts: Parts; readonly starts: Starts };
+type Held = { readonly parts: Parts; readonly starts: (contract: JsonObject) => Starts };
 export type SubjectCache = {
 	stints: Map<string, Held>;
 	employers: Map<string, Company>;
@@ -213,18 +213,15 @@ const stintsIn = (found: Answer): ReadonlyMap<string, Held> => {
 	return new Map(
 		partsIn({ ...found, employment: stints }).map((parts) => [
 			String(parts.stint.id),
-			{
-				parts,
-				starts: startsOf(parts.stint, stints, lineage, parts.profile.cumulative_service === true)
-			}
+			{ parts, starts: (contract) => startsOf(contract, stints, lineage) }
 		])
 	);
 };
 /** A stint on a day as a rule, effect or declared read sees it: the employment in force, with its starts. */
-const stintOn = ({ parts, starts }: Held, day: string): JsonObject => ({
-	...employmentOn(parts, day),
-	...starts
-});
+const stintOn = ({ parts, starts }: Held, day: string): JsonObject => {
+	const contract = employmentOn(parts, day);
+	return { ...contract, ...starts(contract) };
+};
 /**
  * The subjects of a batch, as one request's layers: its stints with all that says how each stands on a day, the
  * employers its rows and `companies` name (`entities`) and the people of the stints and of the rows. `primeFrom` fills

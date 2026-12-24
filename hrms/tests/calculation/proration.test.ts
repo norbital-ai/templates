@@ -84,7 +84,7 @@ const salary = (
 			}
 		},
 		employer: {},
-		balance: { account: {}, leave: {} },
+		balance: { account: {}, used: () => 0 },
 		work: { days: absent.map((date) => ({ date, day_type: 'ABS' })) },
 		projected_days: march
 	};
@@ -156,7 +156,7 @@ const halfInput = (
 		employer: {
 			payment_schedule: { frequency: 'SEMI_MONTHLY', non_working_weekdays: [0] }
 		},
-		balance: { account: {}, leave: {} },
+		balance: { account: {}, used: () => 0 },
 		entries:
 			halfDays.length === 0
 				? {}
@@ -288,7 +288,7 @@ describe('a day rate’s rounding', () => {
 				}
 			},
 			employer: {},
-			balance: { account: {}, leave: {} },
+			balance: { account: {}, used: () => 0 },
 			employed: [{ from: '2026-08-18', to: '2026-11-18' }],
 			projected_days: november
 		});

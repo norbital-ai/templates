@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/fuselage';
+import { model, PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import { assertFactsHold } from '../employee_balance/service/service.js';
@@ -10,9 +10,11 @@ import {
 	FAMILY,
 	TERM_FIELDS,
 	employmentOn,
+	memberFrom,
 	partsIn,
 	segmentsOf
 } from '../service/person.js';
+import { ALWAYS } from '../../../../lib/dated.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 
 const DATED = ['id', 'employment_id', 'effective_from', 'clears'] as const;
@@ -65,19 +67,14 @@ export default model('dependant', {
 			inverse: 'dependants',
 			on_delete: 'cascade'
 		},
+		/** The days the row is true: a changed income or disability ends it and adds one from that day. */
+		effective_range: { kind: 'period', of: 'date' },
 		relation: { kind: 'enum', values: ['CHILD', 'SPOUSE', 'PARENT'] },
 		name: { kind: 'text', optional: true },
 		born_on: { kind: 'date', optional: true },
 		expected_on: { kind: 'date', optional: true },
 		has_income: { kind: 'bool', optional: true },
-		disabled: { kind: 'bool', optional: true },
-		studying: { kind: 'bool', optional: true },
-		/** HR's approved leave days for this child, keyed by leave code. */
-		allocations: {
-			kind: 'json',
-			optional: true,
-			shape: { kind: 'record', of: { kind: 'number', min: 0 } }
-		}
+		disabled: { kind: 'bool', optional: true }
 	},
 	outputs: {
 		default: {
@@ -87,11 +84,26 @@ export default model('dependant', {
 		}
 	},
 	create: {
-		fields: ['employee_id', 'name', ...FAMILY],
+		fields: ['employee_id', 'effective_range', 'name', ...FAMILY],
+		filled: { fields: ['effective_range'] },
 		transform: function* (changes, ctx) {
 			if (bornAhead(changes, ctx.today))
 				return yield* ctx.refuse('errors.dependant_born_ahead', { field: 'born_on' });
-			return changes.map(({ set }) => set);
+			const { employee_profile } = yield* ctx.query({
+				employee_profile: {
+					where: { id: { in: [...new Set(changes.map(({ set }) => set.employee_id))] } },
+					fields: ['true_as_of'],
+					limit: 10000
+				}
+			});
+			const since = new Map(employee_profile.rows.map((row) => [row.id, row.true_as_of]));
+			return changes.map(({ set }) => ({
+				...set,
+				effective_range: set.effective_range ?? {
+					from: PlainDate.unsafe(memberFrom(set, since.get(set.employee_id) ?? ALWAYS, ctx.today)),
+					to: null
+				}
+			}));
 		},
 		effect: function* (changes, ctx) {
 			const employees = [...new Set(changes.map(({ after }) => after.employee_id))];
@@ -99,7 +111,7 @@ export default model('dependant', {
 		}
 	},
 	update: {
-		fields: ['name', ...FAMILY],
+		fields: ['effective_range', 'name', ...FAMILY],
 		transform: function* (changes, ctx) {
 			if (bornAhead(changes, ctx.today))
 				return yield* ctx.refuse('errors.dependant_born_ahead', { field: 'born_on' });

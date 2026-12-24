@@ -98,7 +98,12 @@ export const PayslipBreakdown = Schema.Struct({
 	 * left it something; leave, where the last of its days is taken. Only a payslip worked out before 2026-12-24 lacks
 	 * it: a draft that holds one is worked out again before it closes.
 	 */
-	entries: Schema.optional(Schema.Array(Schema.String))
+	entries: Schema.optional(Schema.Array(Schema.String)),
+	/**
+	 * The first day it attended of a stint, by stint, where that is not the first of its run's attendance: an earlier
+	 * month left off on another day, as one of another pay group does.
+	 */
+	attended_from: Schema.optional(Schema.Record(Schema.String, Schema.String))
 });
 
 export type PayslipBreakdown = typeof PayslipBreakdown.Type;

@@ -1,6 +1,5 @@
-// What an automation reaches, as its starter or its company has it: a company with no zone of its own is alerted in
-// its law's zone, and a yearly confirmation asked for by an HR controller of one company reaches that company's people
-// alone. ZZ and MY are test-owned keys.
+// What an automation reaches, as its starter has it: a yearly confirmation asked for by an HR controller of one company
+// reaches that company's people alone. ZZ is a test-owned key.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
@@ -24,49 +23,6 @@ const told = (t: Kit, like: string) =>
 				}))
 			)
 		);
-
-describe('a missing clock-in', () => {
-	const DAY = '2026-02-10';
-	// a company that keeps no zone of its own: its law's (UTC+8) places the 08:00 shift
-	const base = pack(
-		'MY',
-		'Asia/Kuala_Lumpur',
-		packTerms(3120, 'MANUAL_LABOUR'),
-		{},
-		[{ date: DAY, shift: WORK, hours: 0 }],
-		[]
-	);
-	const seed = {
-		...base,
-		sys_user: [
-			...(base.sys_user ?? []),
-			{ id: uuid(77), name: 'HR', email: 'hr@example.test', kind: 'staff', team: 'hr_controller' }
-		],
-		entity: (base.entity ?? []).map((row) => ({
-			...row,
-			time_zone: null,
-			late_notice_minutes: 10,
-			late_notice_policies: ['hr_controller']
-		}))
-	};
-
-	it.live('is flagged in the law’s zone when the company keeps none', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(77) }));
-			yield* hr.run('late_notice', {}, JobResult);
-			assert.deepEqual((yield* t.run_due()).failed, []);
-			const flagged = (yield* told(t, '%has not clocked in%')).filter(
-				(notice) => notice.member === uuid(77)
-			);
-			assert.equal(flagged.length, 1);
-			assert.match(flagged[0]?.title ?? '', /has not clocked in \(12 minutes late\)/);
-		}).pipe(
-			// 08:12 in the law's zone: twelve minutes past the shift's start, two past the company's threshold
-			Effect.provide(workspace({ seed, now: `${DAY}T00:12:00.000Z` }))
-		)
-	);
-});
 
 describe('the yearly confirmation of details asked for by hand', () => {
 	const SISTER = uuid(900);
@@ -106,11 +62,11 @@ describe('the yearly confirmation of details asked for by hand', () => {
 				t.member(['entity_hr_controller'], { id: EHR, teams: ['entity_hr_controller'] })
 			);
 			yield* ehr.run('annual_particulars_notice', {}, JobResult);
-			assert.deepEqual((yield* t.run_due()).failed, []);
+			yield* t.run_due();
 			// the sister company's person is not the starter's to notify
 			assert.deepEqual(yield* reminded(t), [uuid(3)]);
 			yield* (yield* t.as(t.admin)).run('annual_particulars_notice', {}, JobResult);
-			assert.deepEqual((yield* t.run_due()).failed, []);
+			yield* t.run_due();
 			assert.deepEqual(yield* reminded(t), [uuid(3), uuid(903)].toSorted());
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-03-10T02:00:00.000Z' })))
 	);

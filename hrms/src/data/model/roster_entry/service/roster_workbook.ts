@@ -31,26 +31,17 @@ export const ROSTER_CONTEXT = {
 } as const satisfies InputFields;
 type RosterContext = { readonly entity_id: Id<'entity'>; readonly schedule?: boolean };
 
-/** The zone a company's times are told in: its own, else its law's. */
+/** The zone a company's times are told in. */
 export const rosterZone = Effect.fnUntraced(function* (ctx: SyncCtx, context: RosterContext) {
-	const { entity, jurisdiction } = yield* ctx.query({
+	const { entity } = yield* ctx.query({
 		entity: {
 			output: 'self_service',
 			where: { id: { eq: context.entity_id } },
-			fields: ['settings_code', 'time_zone'],
+			fields: ['time_zone'],
 			limit: 1
-		},
-		jurisdiction: {
-			...(context.schedule === true ? { output: 'kiosk' as const } : {}),
-			fields: ['code', 'timezone'],
-			limit: 10000
 		}
 	});
-	const [company] = entity.rows;
-	const zone =
-		company?.time_zone ??
-		jurisdiction.rows.find((law) => law.code === company?.settings_code)?.timezone;
-	return zone ?? (yield* ctx.refuse('errors.employment_no_law'));
+	return entity.rows[0]?.time_zone ?? (yield* ctx.refuse('kiosk.station_unavailable'));
 });
 
 type Clock = { readonly instant: Instant; readonly dated: boolean; readonly time: string };
@@ -59,33 +50,19 @@ const WALL = /^(\d{4}-\d{2}-\d{2})[T ]((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)$/
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/i;
 const two = (value: number | string) => String(value).padStart(2, '0');
 
-/** The day Excel counts from: a date or time cell arrives as its count of days since, the time of day its fraction. */
-const EXCEL_DAY_0 = Date.UTC(1899, 11, 30);
-
 /**
- * A clock cell on `day` in `zone`: `HH:MM`, a wall `YYYY-MM-DD HH:MM`, an instant with its offset, or an Excel cell,
- * which arrives as its number: under one a time of `day`, else a date and time. A typed number arrives the same, so
- * one is read as a date and time only beside `day`.
+ * A clock cell on `day` in `zone`: `HH:MM`, a wall `YYYY-MM-DD HH:MM` (what an Excel date or time cell arrives as), or
+ * an instant with its offset.
  */
 const clockAt = (text: string, day: string, zone: string): Option.Option<Clock> => {
-	const serial = Number(text);
-	const minutes = Math.round(serial * 1440);
-	const days = Math.floor(minutes / 1440) - (Date.parse(day) - EXCEL_DAY_0) / 86_400_000;
-	const cell = `${two(Math.floor((minutes % 1440) / 60))}:${two(minutes % 60)}`;
 	const [, hour, minute] = TIME.exec(text) ?? [];
 	const [, date, time] = WALL.exec(text) ?? [];
 	const wall =
-		serial >= 1
-			? Math.abs(days) <= 1
-				? { dated: true, date: addDays(day, days), time: cell }
-				: undefined
-			: serial >= 0
-				? { dated: false, date: day, time: cell }
-				: hour !== undefined
-					? { dated: false, date: day, time: `${two(hour)}:${minute}` }
-					: date !== undefined && time !== undefined && isIsoDate(date)
-						? { dated: true, date, time }
-						: undefined;
+		hour !== undefined
+			? { dated: false, date: day, time: `${two(hour)}:${minute}` }
+			: date !== undefined && time !== undefined && isIsoDate(date)
+				? { dated: true, date, time }
+				: undefined;
 	const at: Option.Option<DateTime.DateTime> =
 		wall !== undefined
 			? DateTime.makeZoned(`${wall.date}T${wall.time}`, { timeZone: zone, adjustForTimeZone: true })
@@ -131,8 +108,7 @@ export const intervalOf = Effect.fnUntraced(function* (
 	if (start == null || end == null)
 		return yield* ctx.refuse('errors.import_time_unpaired', {
 			row: row.index,
-			field: start == null ? startField : endField,
-			values: { row: row.$at }
+			field: start == null ? startField : endField
 		});
 	const first = clockAt(start, row.day, zone);
 	const day = Option.match(first, {
@@ -145,7 +121,7 @@ export const intervalOf = Effect.fnUntraced(function* (
 		return yield* ctx.refuse('errors.import_time_unreadable', {
 			row: row.index,
 			field: Option.isNone(from) ? startField : endField,
-			values: { row: row.$at, value: Option.isNone(from) ? start : end }
+			values: { value: Option.isNone(from) ? start : end }
 		});
 	const starts = Date.parse(from.value.instant);
 	const ends =
@@ -155,8 +131,7 @@ export const intervalOf = Effect.fnUntraced(function* (
 	if (Option.isNone(ends) || Date.parse(ends.value.instant) <= starts)
 		return yield* ctx.refuse('errors.import_time_order', {
 			row: row.index,
-			field: endField,
-			values: { row: row.$at }
+			field: endField
 		});
 	return { start: from.value.instant, end: ends.value.instant } satisfies RosterInterval;
 });

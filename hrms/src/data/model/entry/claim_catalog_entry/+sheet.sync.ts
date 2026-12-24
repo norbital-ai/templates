@@ -27,8 +27,7 @@ export default sync('claim_catalog_entry', 'sheet', {
 			if (Number(claim.quantity) === 0)
 				return yield* ctx.refuse('errors.import_amount_zero', {
 					row: index,
-					field: 'quantity',
-					values: { row: record.$at }
+					field: 'quantity'
 				});
 			typed.push({
 				...claim,

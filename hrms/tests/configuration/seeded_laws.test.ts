@@ -6,10 +6,15 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from '@effect/vitest';
 import { Schema } from 'effect';
+import {
+	rowsBy,
+	standsOf
+} from '../../src/data/model/employee_profile/employee_balance/service/entry_postings.ts';
+import { entitlementPlans } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
 import { checkLaw } from '../../src/data/model/jurisdiction/service/configuration.ts';
 import { LAW_ROWS, lawsOf, type Law } from '../../src/data/model/jurisdiction/service/law.ts';
 import { JsonObject } from '../../src/lib/contracts.ts';
-import { addDays, isJsonObject, stableJson } from '../../src/lib/foundation.ts';
+import { addDays, isJsonObject, stableJson, type Json } from '../../src/lib/foundation.ts';
 
 const ROOT = join(process.cwd(), 'seed/public/jurisdiction');
 const rowsOf = (path: string): readonly JsonObject[] =>
@@ -113,6 +118,64 @@ describe('the public laws', () => {
 				assert.notEqual(now, earlier, `${code} ${date} repeats the change before it`);
 				earlier = now;
 			}
+		});
+
+		it(`${code}: a birth opens one leave: for twins, for one the stint records too, and once the child's row has ended`, () => {
+			const BORN = '2026-03-20';
+			const ENDED = '2026-05-31';
+			const opened = (gender: string, children: readonly JsonObject[], events: Json = null) => {
+				const day = '2026-06-30';
+				const parts = {
+					stint: {
+						id: 'stint',
+						entity_id: 'company',
+						effective_range: { from: '2022-01-01', to: null },
+						events
+					},
+					terms: [
+						{
+							id: 'terms',
+							effective_from: '2022-01-01',
+							engagement: 'EMPLOYEE',
+							normal_hours_per_day: 8,
+							normal_hours_per_week: 40,
+							normal_days_per_week: 5
+						}
+					],
+					parameters: [
+						{
+							id: 'told',
+							effective_from: '2022-01-01',
+							parameters: { marital_status: 'MARRIED' }
+						}
+					],
+					profile: { id: 'person', gender },
+					dependants: children.map((row) => ({ relation: 'CHILD', born_on: BORN, ...row }))
+				};
+				const standOn = standsOf([parts], new Map([['company', code]]), laws, () => ({})).get(
+					'stint'
+				);
+				assert.ok(standOn !== undefined);
+				const kept = { from: day, on: rowsBy(standOn), moved: [] };
+				return (laws(code, day)?.rows.leave_catalog ?? [])
+					.flatMap((row) => entitlementPlans('leave', String(row.code), kept, [day], 'balance', {}))
+					.flatMap(({ wanted }) => wanted)
+					.filter(({ period }) => period.includes('.E.'))
+					.map((row) => `${row.code} ${row.period} ${row.measure} ${row.amount}`);
+			};
+			// born later than expected, or before: a law may read both days
+			for (const expected_on of ['2026-03-10', '2026-04-05'])
+				for (const gender of ['FEMALE', 'MALE']) {
+					const child = { expected_on, effective_range: { from: BORN, to: null } };
+					const ended = { expected_on, effective_range: { from: BORN, to: ENDED } };
+					const on = { expected_on, effective_range: { from: addDays(ENDED, 1), to: null } };
+					const stands = opened(gender, [child]);
+					assert.deepEqual(opened(gender, [ended]), stands, `${gender}: ended`);
+					assert.deepEqual(opened(gender, [ended, on]), stands, `${gender}: went on`);
+					assert.deepEqual(opened(gender, [child, child]), stands, `${gender}: twins`);
+					const told = [{ kind: 'CHILD_BIRTH', on: BORN }];
+					assert.deepEqual(opened(gender, [child], told), stands, `${gender}: recorded`);
+				}
 		});
 	}
 });

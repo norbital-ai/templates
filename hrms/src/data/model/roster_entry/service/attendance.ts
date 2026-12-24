@@ -181,7 +181,7 @@ const scheduledHours = ({ spans, untimed }: ReturnType<typeof scheduled>): numbe
 export const startOf = (row: JsonObject) => String(objectValue(row.effective_range).from ?? '');
 /** A stretch of a stint: what stands on one set of terms and parameters, and so what a day is priced under. */
 export const stretchOf = (row: JsonObject) => `${String(row.id)}@${startOf(row)}`;
-const stintOf = (stretch: string) => stretch.split('@')[0] ?? stretch;
+export const stintOf = (stretch: string) => stretch.split('@')[0] ?? stretch;
 
 /** One payslip a person: the stint as it stands at the period's end, paid by the group that holds it then. */
 export const contractsPaid = (
@@ -221,16 +221,23 @@ export function attended(
 	data: Readonly<Record<string, readonly JsonObject[] | undefined>>,
 	contracts: readonly JsonObject[],
 	{
-		attendance: { from: start, to: end },
+		from,
+		to: end,
 		closes,
 		employer,
-		zone
+		zone,
+		today
 	}: {
-		readonly attendance: PayWindow;
+		/** The first day of the window that is a stint's: the day after the last one an earlier month attended of it. */
+		readonly from: (stint: string) => string;
+		/** The window's last day. */
+		readonly to: string;
 		/** The salary period's last day. */
 		readonly closes: string;
 		readonly employer: JsonObject;
 		readonly zone: string;
+		/** The company's day it is read on: a day not over by then is read as planned. */
+		readonly today: string;
 	}
 ) {
 	// a leaver's last run is the one covering their last day: it also pays what falls after its attendance, up to then
@@ -269,7 +276,7 @@ export function attended(
 			(data.roster_entry ?? [])
 				.filter(
 					(row) =>
-						String(row.work_date) >= start &&
+						String(row.work_date) >= from(stintOf(ownerOf(row))) &&
 						String(row.work_date) <= untilOf(row) &&
 						answeringByStretch.has(ownerOf(row))
 				)
@@ -360,25 +367,30 @@ export function attended(
 		}
 		const dayPlan = planOf(row);
 		const empDateKey = `${employeeId}:${date}`;
-		// the clock proves the person came and awards the plan; it never adds time of its own
-		const { clock, absent } = dayReading({
-			plan: dayPlan.day_type,
-			intervals: row.actual_worked_intervals,
-			holiday: holiday !== undefined,
-			leave: leaveDays.has(empDateKey)
-		});
 		const plannedOt = closedSpans(row.planned_overtime_intervals);
+		const leaveParts = leavePartsByDay.get(empDateKey);
+		const [amLeave, pmLeave] = [leaveParts?.has('AM') === true, leaveParts?.has('PM') === true];
+		const expected = expectedShiftSpans(dayPlan.spans, amLeave, pmLeave);
+		// the clock proves the person came and awards the plan; it never adds time of its own. On a day not over yet they
+		// are taken to come as planned: to the shift, less their leave and with a holiday off, and to the planned overtime
+		const ahead = date >= today;
+		const comes =
+			dayPlan.day_type === 'WORK' &&
+			!(amLeave && pmLeave) &&
+			(holiday === undefined || holiday.kind === 'MAKEUP_WORKDAY');
+		const { clock, absent } = ahead
+			? { clock: [...(comes ? expected : []), ...plannedOt], absent: false }
+			: dayReading({
+					plan: dayPlan.day_type,
+					intervals: row.actual_worked_intervals,
+					holiday: holiday !== undefined,
+					leave: leaveDays.has(empDateKey)
+				});
 		const awarded = awardedMinutes(plannedOt, clock) / 60;
 		const timeOff = row.overtime_as_time_off === true ? awarded : 0;
 		const overtime = awarded - timeOff;
-		const worked = clock.length === 0 ? 0 : scheduledHours(dayPlan) + overtime;
+		const worked = clock.length > 0 || (ahead && comes) ? scheduledHours(dayPlan) + overtime : 0;
 		const paidSpans = timeOff > 0 ? [] : plannedOt;
-		const leaveParts = leavePartsByDay.get(empDateKey);
-		const expected = expectedShiftSpans(
-			dayPlan.spans,
-			leaveParts?.has('AM') === true,
-			leaveParts?.has('PM') === true
-		);
 		const scheduledShiftMinutes = spanMinutes(dayPlan.spans);
 		const expectedMinutes = spanMinutes(expected);
 		const rawUndertime =

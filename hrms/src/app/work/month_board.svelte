@@ -55,8 +55,7 @@
 		company: {
 			readonly id: Id<'entity'>;
 			readonly name: string;
-			readonly settings_code: string;
-			readonly time_zone?: string | null;
+			readonly time_zone: string;
 		};
 		/** The first and last day shown, both inclusive. */
 		from: string;
@@ -111,13 +110,6 @@
 				where: { entity_id: { eq: companyId } },
 				fields: ['pattern', 'effective_range'],
 				limit: 10000
-			},
-			// the company's zone, else its law's: the zone the board's times are placed in, never the browser's
-			jurisdiction: {
-				...(scheduleMode ? { output: 'kiosk' as const } : {}),
-				where: { code: { eq: company.settings_code } },
-				fields: ['timezone'],
-				limit: 1
 			}
 		})
 	);
@@ -264,9 +256,8 @@
 	const byId = $derived(new Map(people.map((person) => [person.id, person])));
 	const entries = $derived(people.flatMap((person) => person.entries));
 	const entryById = $derived(new Map(entries.map((entry) => [String(entry.id), entry])));
-	const timeZone = $derived(
-		company.time_zone ?? companyData.current?.jurisdiction.rows[0]?.timezone ?? null
-	);
+	// the zone the board's times are placed in, never the browser's
+	const timeZone = $derived(company.time_zone);
 	// the company's holidays head a column; a person's own shows on their row alone
 	const holidayByDate = $derived(
 		new Map(
@@ -311,12 +302,7 @@
 			extraRosterEntries.loading
 	);
 	const error = $derived(
-		companyData.error?.message ??
-			monthData.error?.message ??
-			extraRosterEntries.error?.message ??
-			(companyData.current !== undefined && timeZone === null
-				? ctx.t('app.hr_employee.calendar_zone_missing')
-				: undefined)
+		companyData.error?.message ?? monthData.error?.message ?? extraRosterEntries.error?.message
 	);
 
 	let filteredIds = $state.raw<readonly string[] | null>(null);
@@ -361,8 +347,6 @@
 	// Lazily hydrate full cell tooltip & aria-label on hover/focus so fast scrolling never formats Intl strings.
 	const fullDescriptions = new WeakMap<Day, string>();
 	function hydrateTip(button: HTMLButtonElement, day: Day, person: BoardPerson, date: string) {
-		// the board renders only once the zone is known
-		if (timeZone === null) return;
 		let text = fullDescriptions.get(day);
 		if (text === undefined) {
 			text = describeDay(day, `${person.name} · ${date}`, timeZone, ctx.t);
@@ -405,8 +389,6 @@
 	}
 
 	function downloadRoster() {
-		const zone = timeZone;
-		if (zone === null) return;
 		const days = buildDays(month);
 		const rows = people.flatMap((person) =>
 			dates.flatMap((date) => {
@@ -431,7 +413,7 @@
 			})
 		);
 		return Effect.tryPromise({
-			try: () => downloadRosterWorkbook(from.slice(0, 7), rows, zone),
+			try: () => downloadRosterWorkbook(from.slice(0, 7), rows, timeZone),
 			catch: (err) => (err instanceof Error ? err : new Error(String(err)))
 		});
 	}

@@ -133,9 +133,17 @@
 				}}
 				columns={[
 					'employee_id',
-					{ field: 'basic_earnings', kind: MONEY },
-					{ field: 'gross_earnings', kind: MONEY },
-					{ field: 'net_pay', kind: MONEY },
+					{
+						field: 'basic_earnings',
+						kind: MONEY,
+						card_label: ctx.t('payslip.card_basic')
+					},
+					{
+						field: 'gross_earnings',
+						kind: MONEY,
+						card_label: ctx.t('payslip.card_gross')
+					},
+					{ field: 'net_pay', kind: MONEY, card_label: ctx.t('payslip.card_net') },
 					{ field: 'total_deductions', kind: MONEY },
 					{ field: 'employer_cost', kind: MONEY }
 				]}

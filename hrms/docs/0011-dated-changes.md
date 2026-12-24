@@ -8,18 +8,19 @@ How a value that changes by date is stored, read and written, for a person, a co
 
 Every value payroll reads is one of three kinds.
 
-| Kind                  | What it is                                       | Examples                                                             | How HR changes it                        |
-| --------------------- | ------------------------------------------------ | -------------------------------------------------------------------- | ---------------------------------------- |
-| **Plain field**       | Never changes, so an edit is always a correction | Date of birth, identity number, a company's name                     | Edit in place                            |
-| **Self-dated record** | Carries its own real-world date                  | A child, a leave day, a roster day, a holiday                        | Edit, move or delete in place            |
-| **Dated change**      | "From this date, these fields are now this"      | A raise, a new tax residency, a new pay method, a new statutory rate | Add, edit, move or delete the change row |
+| Kind                  | What it is                                     | Examples                                                             | How HR changes it                        |
+| --------------------- | ---------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------- |
+| **Plain field**       | Never changes: true as of its record's one day | Date of birth, identity number, a company's name                     | Edit in place, a correction since then   |
+| **Self-dated record** | Carries its own real-world date or period      | A child, a leave day, a roster day, a holiday                        | Edit, move or delete in place            |
+| **Dated change**      | "From this date, these fields are now this"    | A raise, a new tax residency, a new pay method, a new statutory rate | Add, edit, move or delete the change row |
 
 | Owner   | Plain                            | Dated                                    | Self-dated                        |
 | ------- | -------------------------------- | ---------------------------------------- | --------------------------------- |
 | Person  | `employee_profile`, `employment` | `contract_terms`, `statutory_parameters` | `dependant`, the stint's `events` |
-| Company | `entity`                         | `entity_change`                          | `holiday`                         |
+| Company | `entity`, `pay_group`            | `entity_change`                          | `holiday`                         |
 | Law     | `jurisdiction`                   | `jurisdiction_change`                    |                                   |
 
+- Every fact payroll reads has a day (owner, 2026-12-24). The record of plain fields holds it once, `true_as_of`: the person's is the first day of their first stint, a company's, a pay group's and a law's is `2000-01-01` unless they say another. A correction works out every closed month from that day again.
 - No change row has a draft or void state. No record is a version of another.
 - A change row is **sparse**: it holds only the fields it changes. A raise row holds the new rate and nothing else.
 - An empty field on a person's or a company's change row means unchanged: in Fuselage an optional field left out and one set to nothing are the same `null`. A value taken away from a date is named in the row's `clears`, a list of field names. The law's patch takes a value away with `null`. The fold reads both as one patch. A field is replaced whole; a list or a record is not merged, except a law row's `lookup` (owner, 2026-11-14) and a person's and a company's statutory parameters and a company's pay methods (owner, 2026-11-15), which a change patches key by key.

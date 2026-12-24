@@ -55,7 +55,8 @@ next payroll run works the period out again and carries the difference.
   row holds only what changes and names what it takes away.
 - Statutory parameters are dated rows of what the law is told of the person in a stint: residency,
   work pass, marital status, nationality and the law's own parameters.
-- A dependant is one member of the person's family, dated by its birth or expected date.
+- A dependant is one member of the person's family, true from its first day to its last. When only an
+  income or a disability changed, end the row and add one from that day.
 - A terms or parameters row is dated the first of a month, or the stint's first day. The employment
   on a day is the stint with the rows dated on or before it; a row dated ahead is not yet in force.
 - Catalogue definitions and entries: eligibility, conversion and target subtotal sit on the

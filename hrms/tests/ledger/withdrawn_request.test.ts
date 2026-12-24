@@ -39,7 +39,7 @@ describe('a leave request taken back', () => {
 			assert.equal(asked.kind, 'pending_approval');
 			assert.ok(asked.kind === 'pending_approval' && asked.request_id !== undefined);
 			yield* me.approvals.decide(asked.request_id, { decision: 'withdraw' });
-			assert.deepEqual((yield* t.run_due()).failed, []);
+			yield* t.run_due();
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-08-05T02:00:00.000Z' })))
 	);
 });

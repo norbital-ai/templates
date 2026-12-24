@@ -287,7 +287,7 @@ export default messages({
 	'face.done_title': '人脸已录入',
 	'face.saved_pending': '已保存，人事批准后考勤终端方可使用。',
 	'face.save_failed': '录入未保存',
-	'kiosk.station_unavailable': '该法人实体未设置时区，请联系人事完成设置。',
+	'kiosk.station_unavailable': '无法在此读取该法人实体，请联系人事检查设置。',
 	'kiosk.too_many_faces': '该公司已登记的人脸超过一台考勤终端可载入的数量，请联系人事。',
 	'person.photo': '照片',
 	'face.close': '关闭',
@@ -391,8 +391,6 @@ export default messages({
 	'kiosk.ambiguous_hint': '识别结果置信度差距不足，请在更清晰的光线下重试或使用手动登记。',
 
 	'app.hr_employee.calendar_incomplete': '日历资料超过读取上限，请联系 HR 查看排班。',
-	'app.hr_employee.calendar_zone_missing': '请 HR 先配置实体或生效设置的时区，以显示日历。',
-
 	'claim.left': '剩余 {amount}',
 	'ui.table.searchIn': '搜索记录',
 	'v2.search_records_hint': '搜索记录名称和编号',
@@ -564,12 +562,9 @@ export default messages({
 	'models.employee_profile.fields.face_enrollment_status.SUSPENDED': '已暂停',
 	'models.employee_profile.fields.face_consent_at': '人脸采集同意时间',
 	'models.employee_profile.fields.face_enrolled_at': '人脸登记时间',
-	'models.employee_profile.fields.cumulative_service': '累计全部任职期间',
-	'models.employee_profile.help.cumulative_service':
-		'工龄计入在本雇主处的每一段任职，包括重新入职。关闭时只计当前连续的一段任职，即法定连续工龄。',
-	'models.employee_profile.fields.dock_undertime': '扣除不足工时（分钟）',
-	'models.employee_profile.help.dock_undertime':
-		'按比例分钟费率（向下取整至最小货币单位）从应发基本薪资中扣除排班内的未工作分钟（迟到或早退）。更改此开关后，下次薪资批次将自动重算已结算月份。',
+	'models.employee_profile.fields.true_as_of': '自何日起属实',
+	'models.employee_profile.help.true_as_of':
+		'以下信息自该日起属实。更正任何一项后，自该日起的各月将重新计算。',
 	'models.employment.label': '雇佣',
 	'models.employment.singular': '雇佣',
 	'models.employment.fields.employee_number': '员工编号',
@@ -677,6 +672,9 @@ export default messages({
 	'v2.off_cycle': '周期外工资',
 	'v2.settings_help': '管理法定生效版本、工资基准、福利、法定计划及原始事件规则。',
 	'v2.payslips': '工资单',
+	'payslip.card_basic': '基本',
+	'payslip.card_gross': '总收入',
+	'payslip.card_net': '实发',
 	'v2.create_run': '创建薪资批次',
 	'v2.leave_requests': '休假记录',
 	'v2.leave_help': '按日期记录请假。条目保存后即计入其期间，删除后退回天数。',
@@ -893,28 +891,28 @@ export default messages({
 	'pay_group.cutoff': '截止日 {day} 日',
 	'entity.tab_shifts': '班次',
 	'entity.tab_shift_patterns': '轮班模式',
-	'errors.import_employee_unknown': '第 {row} 行：本公司没有员工编号为 {number} 的员工。',
-	'errors.import_employee_not_employed': '第 {row} 行：{number} 在 {day} 不在职。',
-	'errors.import_employee_ambiguous': '第 {row} 行：编号 {number} 在 {day} 对应多段雇佣关系。',
-	'errors.import_row_repeats': '第 {row} 行与第 {earlier} 行重复。',
-	'errors.import_row_recorded': '第 {row} 行已有记录。',
-	'errors.import_amount_zero': '第 {row} 行：请输入大于零的金额。',
-	'errors.import_leave_day': '第 {row} 行：“{day}”不是日期，也不是日期后接 AM 或 PM。',
-	'errors.import_leave_long': '第 {row} 行：{from} 至 {to} 超过一年。',
+	'errors.import_employee_unknown': '本公司没有员工编号为 {number} 的员工。',
+	'errors.import_employee_not_employed': '{number} 在 {day} 不在职。',
+	'errors.import_employee_ambiguous': '编号 {number} 在 {day} 对应多段雇佣关系。',
+	'errors.import_row_repeats': '与第 {earlier} 行重复。',
+	'errors.import_row_recorded': '已有记录。',
+	'errors.import_amount_zero': '请输入大于零的金额。',
+	'errors.import_leave_day': '“{day}”不是日期，也不是日期后接 AM 或 PM。',
+	'errors.import_leave_long': '{from} 至 {to} 超过一年。',
 	'errors.import_leave_no_day':
-		'第 {row} 行没有任何休假日：请填写开始日期，或填写日期列表，例如 2026-03-05 AM; 2026-03-06。',
-	'errors.import_loan_unknown': '第 {row} 行：借款代码或编号不属于 {number} 的任何借款。',
-	'errors.import_loan_ambiguous': '第 {row} 行：{number} 有多笔此代码的借款，请填写借款编号。',
-	'errors.import_case_inputs': '第 {row} 行：输入内容请写成 JSON 对象，或直接写文字。',
-	'errors.import_case_closes_early': '第 {row} 行：结案日期早于立案日期。',
-	'errors.import_company_unknown': '第 {row} 行：没有名为 {company} 的公司。',
-	'errors.import_shift_unknown': '第 {row} 行：{code} 不是 {day} 生效的班次代码。',
-	'errors.import_consent_reference': '第 {row} 行：请填写已签署同意书的编号。',
-	'errors.import_time_unpaired': '第 {row} 行：开始时间与结束时间须同时填写。',
+		'没有任何休假日：请填写开始日期，或填写日期列表，例如 2026-03-05 AM; 2026-03-06。',
+	'errors.import_loan_unknown': '借款代码或编号不属于 {number} 的任何借款。',
+	'errors.import_loan_ambiguous': '{number} 有多笔此代码的借款，请填写借款编号。',
+	'errors.import_case_inputs': '输入内容请写成 JSON 对象，或直接写文字。',
+	'errors.import_case_closes_early': '结案日期早于立案日期。',
+	'errors.import_company_unknown': '没有名为 {company} 的公司。',
+	'errors.import_shift_unknown': '{code} 不是 {day} 生效的班次代码。',
+	'errors.import_consent_reference': '请填写已签署同意书的编号。',
+	'errors.import_time_unpaired': '开始时间与结束时间须同时填写。',
 	'errors.import_time_unreadable':
-		'第 {row} 行：“{value}”不是时间（HH:MM），也不是日期和时间（YYYY-MM-DD HH:MM）。',
-	'errors.import_time_order': '第 {row} 行：结束时间不晚于开始时间。',
-	'errors.import_clock_overlap': '第 {row} 行：上班打卡早于 {day} 的下班打卡。',
+		'“{value}”不是时间（HH:MM），也不是日期和时间（YYYY-MM-DD HH:MM）。',
+	'errors.import_time_order': '结束时间不晚于开始时间。',
+	'errors.import_clock_overlap': '上班打卡早于 {day} 的下班打卡。',
 	'models.entity_change.fields.pay_methods.overtime_hour_basis': '加班时薪',
 	'models.entity_change.fields.pay_methods.rest_day_hourly_multiplier': '休息日时薪倍数',
 	'models.entity_change.fields.pay_methods.night_differential_basis': '夜班津贴工时',
@@ -940,13 +938,16 @@ export default messages({
 	'dated.hint':
 		'所选日期起生效的内容。在某日期下更改的值自该日起生效；清空的值则自该日起移除该生效项。',
 	'errors.jurisdiction_paid_keeps':
-		'此法律下的公司已有已结算的薪资批次。其货币、时区与税务年度仍按那些期间的核算方式保留。',
+		'此法律下的公司已有已结算的薪资批次，其工资单金额以该货币计算，因此货币不可更改。',
 	'errors.workplace_case_missing_inputs': '此案件需要 {inputs}。',
 	'models.workplace_case_catalog_entry.help.severity':
 		'伤害或损失的分类。骚扰或数据不当处理等非伤害案件使用 N/A。',
 	'models.workplace_case_catalog_entry.fields.evidence_file': '文件',
 	'errors.leave_entry_needs_day': '休假记录至少需要一天。',
 	'errors.statutory_source_person_activates': '法规检索提出的法源须由人工启用。',
+	'models.employee_balance.fields.kept_from': '假期起算日',
+	'models.employee_balance.help.kept_from':
+		'包含该日的休假年度会完整计算。在此之前已结束的休假年度不自动给予天数：请将其剩余天数作为该年度内日期的余额调整录入，再由此结转。',
 	'errors.employee_balance_ledger_only':
 		'只有流水账能变动余额，管理员也不例外。请录入记录，或在雇佣档案中做手动调整。',
 	'errors.contract_terms_clears': '只能取消已约定的条款。',
@@ -970,14 +971,16 @@ export default messages({
 	'errors.statutory_finding_quote': '确认研究发现需要其引文来源。',
 	'errors.statutory_finding_changes_drafted': '确认研究发现前须先拟好其变更。',
 	'errors.shift_pattern_one_shape': '排班模式只能设为按星期排班或按周期轮班，不能同时设置。',
-	'errors.shift_pattern_paid': '已结算的薪资批次使用此模式，因此无法删除。请改为编辑。',
 	'models.shift_pattern.help.pattern.week_start': '法定周开始的星期。日期由合同期间决定。',
 	'models.shift_pattern.help.pattern.cycle':
 		'超过一周的重复轮班周期。其第一天即模式生效起始日；按星期排班请改用按星期配置（days）。',
 	'errors.pay_group_paid_schedule':
-		'此薪资组已有已结算的薪资批次。请为新发薪安排新建薪资组，并自某月首日起将人员转入。',
+		'此薪资组已有已结算的薪资批次，其期间由发薪频率决定。请为新的发薪频率新建薪资组，并自某月首日起将人员转入。',
 	'errors.pay_group_no_pay_day':
 		'{group} 的每个星期几都是非工作日，发薪日无法调整到工作日。请至少保留一个工作日，或改为当天发薪。',
+	'models.pay_group.fields.true_as_of': '自何日起属实',
+	'models.pay_group.help.true_as_of':
+		'以下信息自该日起属实。更正任何一项后，自该日起的各月将重新计算。',
 	'models.pay_group.help.name': '人事部门对此薪资组的称呼，例如“月薪员工”或“半月薪”。',
 	'models.pay_group.help.payment_schedule.pay_days':
 		'每个发薪周期内各次发薪的日期（按顺序排列）；最后一项循环适用。超过月末的日期在当月最后一天发薪。',
@@ -1003,7 +1006,11 @@ export default messages({
 	'models.entity_change.help.pay_methods.benefit_exclusion':
 		'超出自身免税限额的福利如何计税。合并计入：超额部分并入奖金与福利的年度免税额。超额部分计税：在支付当月的工资单上计税。无论哪种方式，年度最后一张工资单都会结算，因此只有扣税月份不同。仅菲律宾的规则读取此设置；在其他国家不产生任何影响。',
 	'models.entity_change.help.statutory_parameters': '该司法管辖区的实体法定参数所声明的实体数据。',
-	'models.entity.help.time_zone': '此实体计算薪资期间和排班日所用的时区。',
+	'models.entity.fields.true_as_of': '自何日起属实',
+	'models.entity.help.true_as_of':
+		'以下信息自该日起属实。更正任何一项后，自该日起的各月将重新计算。',
+	'models.entity.help.time_zone':
+		'此实体计算薪资期间和排班日所用的时区。新建实体时留空，则采用其司法管辖区的时区。',
 	'models.entity.help.late_notice_minutes':
 		'在排班班次开始后超过此分钟数才打卡或未打卡时，将提醒员工并通知下方人员，每天一次。留空则不发送。',
 	'models.entity.help.late_notice_policies': '持有以下任一访问策略的人员都会收到迟到及未打卡通知。',
@@ -1067,6 +1074,12 @@ export default messages({
 		'协议约定由雇主承担员工的所得税。是否需要还原为税前金额由该司法管辖区的公式决定。',
 	'models.contract_terms.help.employee_borne_tax_items':
 		'在雇主承担所得税的情况下：仍由员工按其自身税率缴税的约定津贴。',
+	'models.contract_terms.fields.dock_undertime': '扣除不足工时（分钟）',
+	'models.contract_terms.help.dock_undertime':
+		'按比例分钟费率（向下取整至最小货币单位）从应发基本薪资中扣除排班内的未工作分钟（迟到或早退）。更改此开关后，下次薪资批次将自动重算已结算月份。',
+	'models.contract_terms.fields.cumulative_service': '累计全部任职期间',
+	'models.contract_terms.help.cumulative_service':
+		'工龄计入在本雇主处的每一段任职，包括重新入职。关闭时只计当前连续的一段任职，即法定连续工龄。',
 	'models.contract_terms.help.work_region':
 		'司法管辖区最低工资表使用的工作地区键，当它与雇主地区不同时填写。',
 	'models.contract_terms.help.worksite': '该员工工作的机构或场所，适用于法律按场所设定门槛的情况。',
@@ -1076,7 +1089,9 @@ export default messages({
 		'约定的津贴，以目录代码为键；每个津贴的行为由目录行决定。',
 	'models.employment.help.events':
 		'此段任职中带日期的法定事件：疾病、丧亲、结婚、工伤、分娩等。子女属于家属；终止则体现为这段任职的最后一天和原因。',
-	'models.dependant.help.allocations': '人事部门为此子女批准的休假天数，以休假代码为键。',
+	'models.dependant.fields.effective_range': '自何日起属实',
+	'models.dependant.help.effective_range':
+		'以下信息自该日起属实。更正任何一项后，自该日起的各月将重新计算。终止时填写最后一天。若仅收入或残疾状况变化，请结束此记录，并自变化之日起新增一条。',
 	'models.employment.help.ending':
 		'这段任职的结束方式，与最后一天一并记录：离职及其各项信息，或调动至延续它的任职。不会根据日期或其他任职推断。',
 	'models.statutory_parameters.help.parameters':
@@ -1201,8 +1216,6 @@ export default messages({
 	'models.dependant.fields.expected_on': '预产日期',
 	'models.dependant.fields.has_income': '有收入',
 	'models.dependant.fields.disabled': '残疾',
-	'models.dependant.fields.studying': '在读',
-	'models.dependant.fields.allocations': '核定休假',
 	'models.employee_balance.singular': '员工余额',
 	'models.employee_balance.label': '员工余额',
 	'models.employee_balance.fields.account': '账户',
@@ -1365,6 +1378,9 @@ export default messages({
 	'models.workplace_case_catalog_entry.fields.reference': '参考编号',
 	'models.workplace_case_catalog_entry.fields.description': '说明',
 	'models.workplace_case_catalog_entry.fields.inputs': '输入',
+	'models.jurisdiction.fields.true_as_of': '自何日起属实',
+	'models.jurisdiction.help.true_as_of':
+		'以下信息自该日起属实。更正任何一项后，自该日起的各月将重新计算。',
 	'models.jurisdiction.fields.code': '代码',
 	'models.jurisdiction.fields.name': '名称',
 	'models.jurisdiction.fields.currency': '货币',
@@ -1489,7 +1505,7 @@ export default messages({
 	'models.employee_profile.description':
 		'个人的系统身份档案：姓名、联系方式、证件、登录账号、人脸录入及不随日期变化的个人资料（出生日期、证件号、性别、银行账户）；随日期变化的事项归属其雇佣期。',
 	'models.dependant.description':
-		'员工的一位家庭成员，按出生日期或预产期记日。各项制度读取的计数或标识（受抚养人、配偶收入、生育等）均由这些记录计算，子女出生同时触发休假事件。',
+		'员工的一位家庭成员，自首日至末日属实。各项制度读取的计数或标识（受抚养人、配偶收入、生育等）均由这些记录计算，子女出生同时触发休假事件。',
 	'models.employee_balance.description':
 		'每位员工档案对应一条余额记录。账户按目录类别（休假、报销、法定缴款等）及账户代码索引，以数据映射而非固定列存储。',
 	'models.ledger_entry.description': '员工余额的一笔不可变流水：对某一账户键增加或扣减的数值。',
@@ -1500,7 +1516,7 @@ export default messages({
 	'models.statutory_parameters.description':
 		'雇佣期内法定申报参数的一次按日变更：自生效日起按该记录所载参数执行。留空项维持不变，列入清除清单的项予以移除；生效日为月初或入职首日，可编辑、改期或删除。',
 	'models.entity.description':
-		'一家公司实体。自身字段不随日期变化，直接修改即为更正；自某日起变更的字段记录在公司变更记录中。',
+		'一家公司实体。自身字段自某一日起属实，不随日期变化，直接修改即为更正；自某日起变更的字段记录在公司变更记录中。',
 	'models.entity_change.description':
 		'公司信息的一次按日变更：自生效日起按该记录所载字段执行。留空项维持不变，列入清除清单的项予以移除；变更可编辑、改期或删除。',
 	'models.entity_hr_controller.description':
@@ -1510,9 +1526,9 @@ export default messages({
 	'models.pay_group.description':
 		'公司的一个发薪组：按同一周期一起发薪的员工集合。若同时存在月薪与半月薪员工则设为两组；每份合同指定其发薪组，每次薪资批次针对一个发薪组。',
 	'models.shift_pattern.description':
-		'雇主范围的排班模式源数据，入库前经过校验。被已结算月份使用的模式保留原排班日；变更需自生效日起新建模式。',
+		'雇主范围的排班模式源数据，入库前经过校验。修改即为更正，并会重新核算已结算月份；自某日起的变更需新建模式。',
 	'models.shift_definition.description':
-		'雇主范围的班次定义源数据，入库前经过校验。已被已发薪排班使用的班次保留原工时；变更需新建班次。',
+		'雇主范围的班次定义源数据，入库前经过校验。修改即为更正，并会重新核算已结算月份；自某日起的变更需新建班次。',
 	'models.adhoc_catalog_entry.description': '针对某段雇佣关系的一笔临时发放或扣款记录。',
 	'models.claim_catalog_entry.description': '针对某段雇佣关系的一笔报销申请记录。',
 	'models.leave_catalog_entry.description':
@@ -1539,6 +1555,7 @@ export default messages({
 		'法规研究查阅某司法管辖区（单个目录类别或全部）的官方来源。跨版本保留：研究提出新增或迁移来源，由人工启用，每次运行记录检查时间。',
 	'models.work_event.description':
 		'影响工作的按日真实事件：高温、自然灾害、疫情或其他状况。可覆盖整个公司或关联到单段雇佣关系，目录规则可读取其类型与日期。',
+	'automations.payroll_day.description': '每到公司的新一天，重新计算其未结算的薪资批次。',
 	'automations.annual_particulars_notice.description':
 		'每年 1 月 1 日当地时间上午 9 点，提醒本年度尚未确认个人资料的在职员工前往员工自助服务核对资料。',
 	'automations.contract_renewal.description':

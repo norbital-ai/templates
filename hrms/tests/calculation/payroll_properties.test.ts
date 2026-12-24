@@ -7,7 +7,7 @@ import { describe, it } from '@effect/vitest';
 import { Arbitrary, Schema } from 'effect';
 import { calculatePayroll } from '../../src/data/model/payroll_run/service/engine.ts';
 import { payslipInput, type Written } from './kit.ts';
-import { monthEndOf, type JsonObject } from '../../src/lib/foundation.ts';
+import { monthEndOf } from '../../src/lib/foundation.ts';
 import { agreedTerms, lawAt, wholeDays } from '../kit.ts';
 
 const RUNS = { arbitrary: { runs: 500 } };
@@ -74,7 +74,7 @@ const priced = ({ month, salary, allowance, bonus }: Period, records: Records) =
 			statutory_parameters: {}
 		},
 		employer: { id: 'company', payment_schedule: { frequency: 'MONTHLY' } },
-		balance: { account: {}, leave: {} },
+		balance: { account: {}, used: () => 0 },
 		entries: {
 			leave_catalog_entry: [
 				...(records.npl ?? []).map((group, index) =>

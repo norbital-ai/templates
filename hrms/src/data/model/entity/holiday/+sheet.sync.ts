@@ -24,7 +24,7 @@ export default sync('holiday', 'sheet', {
 				return yield* ctx.refuse('errors.import_company_unknown', {
 					row: index,
 					field: 'company',
-					values: { row: day.$at, company }
+					values: { company }
 				});
 			days.push({ ...day, entity_id });
 		}

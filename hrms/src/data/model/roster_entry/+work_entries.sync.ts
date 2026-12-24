@@ -62,7 +62,7 @@ export default sync('roster_entry', 'work_entries', {
 					return yield* ctx.refuse('errors.import_clock_overlap', {
 						row: day.index,
 						field: 'clock_in',
-						values: { row: day.$at, day: before.work_date }
+						values: { day: before.work_date }
 					});
 			}
 		}

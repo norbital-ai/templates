@@ -57,7 +57,7 @@ const seed = (() => {
 		],
 		employee_profile: [
 			...(base.employee_profile ?? []),
-			{ id: uuid(4100), user_id: LEADER, name: 'Crew lead' }
+			{ id: uuid(4100), user_id: LEADER, name: 'Crew lead', true_as_of: '2025-01-01' }
 		],
 		employment: [
 			...(base.employment ?? []),
@@ -181,8 +181,7 @@ it.layer(workspace({ seed, now: '2026-03-20T02:00:00.000Z' }), { excludeTestServ
 					WORKED,
 					['W1', '2026-03-05', '22:00', '06:00'],
 					['W1', '2026-03-06', '2026-03-06T22:00:00+08:00', '2026-03-07T06:00:00+08:00'],
-					// an Excel time cell is a fraction of a day
-					['W1', '2026-03-09', 8 / 24, 17 / 24]
+					['W1', '2026-03-09', '08:00', '17:00']
 				]);
 				const stored = (date: string) =>
 					day(t, date).pipe(Effect.map((entry) => entry?.actual_worked_intervals?.[0]));
@@ -285,10 +284,10 @@ it.layer(workspace({ seed, now: '2026-03-20T02:00:00.000Z' }), { excludeTestServ
 					yield* refusal([PLAN, good, ['W1', '2026-03-24', 'EVENING', null, null]]),
 					'Row 3: EVENING is not a shift code in effect on 2026-03-24.'
 				);
-				assert.equal(yield* refusal([PLAN, good, good]), 'Row 3 repeats row 2.');
+				assert.equal(yield* refusal([PLAN, good, good]), 'Row 3: Repeats row 2.');
 				assert.equal(
 					yield* refusal([PLAN, good, ['W9', '2026-03-24', 'DAY', null, null]]),
-					'Row 3: no employee of this company has the number W9.'
+					'Row 3: No employee of this company has the number W9.'
 				);
 				assert.equal(
 					yield* refusal([PLAN, good, ['W1', '2024-12-31', 'DAY', null, null]]),
@@ -296,7 +295,7 @@ it.layer(workspace({ seed, now: '2026-03-20T02:00:00.000Z' }), { excludeTestServ
 				);
 				assert.equal(
 					yield* refusal([PLAN, good, ['W1', '2026-03-24', 'DAY', '17:00', null]]),
-					'Row 3: a start time needs its end time, and an end its start.'
+					'Row 3: A start time needs its end time, and an end its start.'
 				);
 				assert.equal(
 					yield* refusal([PLAN, good, ['W1', '2026-03-24', 'DAY', '5pm', '19:00']]),
@@ -304,14 +303,14 @@ it.layer(workspace({ seed, now: '2026-03-20T02:00:00.000Z' }), { excludeTestServ
 				);
 				assert.equal(
 					yield* refusal([PLAN, good, ['W1', '2026-03-24', 'DAY', '17:00', '17:00']]),
-					'Row 3: the end time is not after the start.'
+					'Row 3: The end time is not after the start.'
 				);
 				assert.equal(
 					yield* refusal([
 						[...PLAN, 'consent_night_work', 'consent_reference'],
 						[...good, 'yes', null]
 					]),
-					'Row 2: enter the signed consent reference.'
+					'Row 2: Enter the signed consent reference.'
 				);
 				// an overnight clock that runs into the next day's
 				const overlap = yield* work(t, [
@@ -319,11 +318,11 @@ it.layer(workspace({ seed, now: '2026-03-20T02:00:00.000Z' }), { excludeTestServ
 					['W1', '2026-03-23', '22:00', '06:00'],
 					['W1', '2026-03-24', '05:00', '14:00']
 				]);
-				assert.equal(overlap.refused, 'Row 3: the clock in is before the clock out of 2026-03-23.');
+				assert.equal(overlap.refused, 'Row 3: The clock in is before the clock out of 2026-03-23.');
 				assert.equal(yield* day(t, '2026-03-23'), undefined);
 				// a cell that is not its column's kind is the host's to refuse, at its row and column
 				const undated = yield* plan(t, [PLAN, ['W1', '23 March', 'DAY', null, null]]);
-				assert.deepEqual(undated.findings, ['2 Date: expected a date (YYYY-MM-DD)']);
+				assert.deepEqual(undated.findings, ['2 work_date: expected a date (YYYY-MM-DD)']);
 			})
 		);
 

@@ -2,29 +2,36 @@ import { Result } from 'effect';
 import {
 	attended,
 	contractsPaid,
+	stintOf,
 	stretchOf,
 	workEventsIn
 } from '../../roster_entry/service/attendance.js';
-import { closedSpans, holidaysForDay } from '../../roster_entry/service/time_evidence.js';
+import {
+	closedSpans,
+	holidaysForDay,
+	patternShiftId
+} from '../../roster_entry/service/time_evidence.js';
 import { calculatePayroll } from './engine.js';
 import { sharesPay, type BackPayLine, type PayWages, type ProjectedDay } from './rates.js';
 import { lookupOf } from '../../../../lib/contracts.js';
-import { daysIn } from '../../../../lib/foundation.js';
+import { addDays, daysIn } from '../../../../lib/foundation.js';
 import { breakdownOf, type PayslipBreakdown } from './payslip_breakdown.js';
 import {
-	eventsOf,
-	latestWindow,
 	leftIn,
-	periodOn,
 	viewOf,
 	type Accounts,
 	type Wanted
 } from '../../employee_profile/employee_balance/service/core.js';
-import { claimWanted } from '../../employee_profile/employee_balance/service/service.js';
+import {
+	claimWanted,
+	heldOn,
+	usedBefore,
+	type Kept
+} from '../../employee_profile/employee_balance/service/service.js';
 import { employerOn } from '../../entity/service/company.js';
-import { employmentOn, termsBy } from '../../employee_profile/service/person.js';
+import { employmentOn, paysLeaveOut, termsBy } from '../../employee_profile/service/person.js';
 import type { PayWindow } from './pay_cycle.js';
-import { InputMissing, isPayrollFailure, type PayrollFailure } from './refusals.js';
+import { InputMissing, orFailure, type PayrollFailure } from './refusals.js';
 import {
 	daysOf,
 	readEmployer,
@@ -40,17 +47,19 @@ import { covers } from '../../../../lib/dated.js';
 /** Where a person stands as a month begins: what the months before it add up to, and what they already priced. */
 export interface Standing {
 	readonly accounts: Accounts;
+	/** Their leave: what the law gives them on a day, and what was taken or moved, with what the months before gave or settled. */
+	readonly kept: Kept;
 	/** The claims, ad hoc entries and leave slots an earlier month priced. */
 	readonly taken: ReadonlySet<string>;
 	/** The day their first month's attendance starts: no-pay leave from it on is taken once, by the month that can. */
 	readonly since: string;
+	/** The last day of each stint an earlier month attended: a later one goes on from there, whichever pay group had it. */
+	readonly attended: ReadonlyMap<string, string>;
 }
 
 /** One person's records as a month reads them: their stints in its company and pay group, and every row of theirs. */
 interface PersonRecords {
 	readonly profile: People['employee_profile'][number];
-	/** The first day they were ever employed, by any company. */
-	readonly began: string;
 	readonly stints: readonly Stretch[];
 	readonly terms: People['contract_terms'];
 	readonly parameters: People['statutory_parameters'];
@@ -60,7 +69,7 @@ interface PersonRecords {
 	readonly adhoc: People['adhoc_catalog_entry'];
 	readonly loans: People['loan_catalog_entry'];
 	readonly repayments: People['loan_catalog_entry_repayment'];
-	/** Their roster days from the month's attendance to the day it closes. */
+	/** Their roster days from the first this month can reach to the day it closes. */
 	readonly roster: People['roster_entry'];
 }
 /** What one month is worked out on: the law in force, its company as it stands, and the people's own records. */
@@ -87,8 +96,10 @@ interface RunFrame {
 	readonly backPay?: ReadonlyMap<string, readonly BackPayLine[]>;
 	/** The wages handed over in the month, for a scheme charged on them. */
 	readonly wages?: ReadonlyMap<string, PayWages>;
-	/** Agreed terms are read as they were signed by this day: the period's pay date when left out. */
-	readonly termsAsOf?: string;
+	/** The day by which a stint's agreed terms were signed to count. */
+	readonly signedBy: (stint: string) => string;
+	/** The company's day it is worked out on: a day not over by then is read as planned. */
+	readonly today: string;
 }
 
 /** What a month prices for a person, under the stint that is paid: its lines, checkpoints and schemes. */
@@ -102,11 +113,13 @@ export interface Priced {
 interface Took {
 	readonly entries: readonly string[];
 	readonly used: readonly Wanted[];
+	/** The last day it attended of each stint it answers for: none off cycle. */
+	readonly attended: ReadonlyMap<string, string>;
 }
 
 /**
  * One month's payslips, for everyone with a standing: pure calculation, one pass per person. It reads the records and
- * where each person stands, never who paid a row, when it was keyed or today's date, so a month comes out the same
+ * where each person stands, never who paid a row or when it was keyed, so a month whose days are over comes out the same
  * whenever it is worked out.
  */
 export const calculateRun = (
@@ -120,18 +133,17 @@ export const calculateRun = (
 	Result.gen(function* () {
 		const { from, to } = run.salary_coverage;
 		// a run prices only what falls in its period, the same dates `attaches` posts: nothing dated elsewhere pays or deducts
-		const { from: start, to: end } = frame.attendance;
+		const { from: opens, to: end } = frame.attendance;
 		const companyId = run.entity_id;
 		const { law } = records;
 		const { settings } = law;
-		// when the law defers later-signed terms to the signing month, terms signed after `asOf` do not apply to earlier periods
+		// when the law defers later-signed terms to the signing month, terms not signed in time do not apply to earlier periods
 		const paysBack = settings.conversions?.back_pay !== undefined;
-		// agreed terms are those signed by the pay date; every other fact is the one in force on the date
-		const asOf = frame.termsAsOf ?? run.pay_date;
 		const people: PersonRecords[] = [];
 		for (const person of records.people) {
 			const stints: Stretch[] = [];
 			for (const row of person.stints) {
+				const asOf = frame.signedBy(row.id);
 				if (!(paysBack && row.terms.signed_on !== undefined && row.terms.signed_on > asOf)) {
 					stints.push(row);
 					continue;
@@ -181,8 +193,31 @@ export const calculateRun = (
 		const paidOn: ReadonlySet<unknown> = new Set(contracts);
 		const took = new Map<string, Took>();
 		if (contracts.length === 0) return { payslips: [], took };
+		const { entity, pay_group } = records;
+		// a month reads no fact before the day it is true as of
+		const paidPeople = new Set(contracts.map((row) => row.employee_id));
+		const early = [
+			...(entity === undefined ? [] : [{ what: `entity ${entity.id}`, row: entity }]),
+			...(pay_group === undefined ? [] : [{ what: `pay_group ${pay_group.id}`, row: pay_group }]),
+			{ what: `jurisdiction ${settings.code}`, row: settings },
+			...people.flatMap(({ profile }) =>
+				paidPeople.has(profile.id) ? [{ what: `employee_profile ${profile.id}`, row: profile }] : []
+			)
+		].find(({ row }) => row.true_as_of > to);
+		if (early !== undefined)
+			return yield* Result.fail(
+				new InputMissing({
+					message: `${early.what} is true as of ${early.row.true_as_of}: ${run.period} is before it. Set an earlier day.`
+				})
+			);
 
 		const { pays } = frame;
+		const before = new Map([...frame.standing.values()].flatMap((held) => [...held.attended]));
+		/** The first day this month attends of a stint: a day is attended once, by the first month that reaches it. */
+		const startOf = (stint: string) => {
+			const last = before.get(stint);
+			return last === undefined ? opens : addDays(last, 1);
+		};
 		const {
 			until,
 			ownerOf,
@@ -201,9 +236,19 @@ export const calculateRun = (
 				shift_pattern: records.shift_pattern
 			},
 			contracts,
-			{ attendance: { from: start, to: end }, closes: to, employer, zone: settings.timezone }
+			{
+				from: startOf,
+				to: end,
+				closes: to,
+				employer,
+				zone: entity?.time_zone ?? '',
+				today: frame.today
+			}
 		);
 		const shifts = new Map(records.shift_definition.map((row) => [row.id, row]));
+		const patterns = new Map(records.shift_pattern.map((row) => [row.id, row]));
+		/** The shifts and patterns read on a day they do not hold. */
+		const unheld: string[] = [];
 
 		const companyPaidLeave = new Set(employer.pay_methods?.paid_leave ?? []);
 		const isUnpaidLeaveCatalog = (code: string): boolean => {
@@ -217,7 +262,7 @@ export const calculateRun = (
 		/** What a person's contracts project over the salary and attendance periods. */
 		// from the first of the month attendance starts in: a day missed there is counted against that whole month
 		const projectionDays = daysIn(
-			`${(start < from ? start : from).slice(0, 7)}-01`,
+			`${(opens < from ? opens : from).slice(0, 7)}-01`,
 			end > to ? end : to
 		);
 		const projectedDays = (
@@ -242,6 +287,17 @@ export const calculateRun = (
 					rostered?.shift_definition_id == null
 						? undefined
 						: shifts.get(rostered.shift_definition_id);
+				if (covers(row.effective_range, date, date)) {
+					const pattern =
+						rosteredShift === undefined
+							? patterns.get(row.terms.shift_pattern_id ?? '')
+							: undefined;
+					const given =
+						pattern === undefined ? rosteredShift : shifts.get(patternShiftId(pattern, date) ?? '');
+					for (const used of [pattern, given])
+						if (used !== undefined && !covers(used.effective_range, date, date))
+							unheld.push(`${used.code} is worked on ${date}, a day it does not hold.`);
+				}
 				if (rosteredShift !== undefined) {
 					days.push({ date, work: rosteredShift.variant.day_type === 'WORK' });
 					continue;
@@ -263,7 +319,6 @@ export const calculateRun = (
 			law.rows.claim_catalog.filter((row) => row.subtotal === undefined).map((row) => row.code)
 		);
 		const coverageDays = pays !== undefined || run.kind === 'OFF_CYCLE' ? [] : daysIn(from, to);
-		const attendanceDaysDefault = daysIn(start, end);
 		const loans = people.flatMap((person) => person.loans);
 		const paid: Priced[] = [];
 		for (const person of people) {
@@ -272,9 +327,10 @@ export const calculateRun = (
 			const standing = frame.standing.get(employeeId);
 			if (contract === undefined || standing === undefined) continue;
 			const employmentId = contract.id;
-			const { accounts, taken, since } = standing;
+			const { accounts, kept, taken, since } = standing;
 			const contractsOfEmployee = person.stints;
 			const own = new Set(contractsOfEmployee.map((row) => row.id));
+			const start = [...own].map(startOf).toSorted()[0] ?? opens;
 			// only the person's own entries
 			const mine = <Row extends { readonly employment_id: string }>(rows: readonly Row[]) =>
 				rows.filter((row) => own.has(row.employment_id));
@@ -293,13 +349,16 @@ export const calculateRun = (
 				const date = row.work_date;
 				const owner = ownerOf(row);
 				if (row.shift_definition_id != null) roster.set(`${owner}:${date}`, row);
-				if (date >= start && date <= lastAttended) rosterDates.add(`${owner}:${date}`);
+				if (date >= startOf(stintOf(owner)) && date <= lastAttended)
+					rosterDates.add(`${owner}:${date}`);
 				if (checkFullUnpaid) {
 					if (closedSpans(row.actual_worked_intervals).length > 0) clockedDates.add(date);
 					allRosterDayTypes[date] = planOf(row).day_type;
 				}
 			}
 			const projected = projectedDays(contractsOfEmployee, roster);
+			if (unheld[0] !== undefined)
+				return yield* Result.fail(new InputMissing({ message: unheld[0] }));
 			/** The stretch of theirs in force on a day. */
 			const stretchOn = (date: string) =>
 				contractsOfEmployee.find((row) => covers(row.effective_range, date, date));
@@ -311,11 +370,6 @@ export const calculateRun = (
 					roster_day_types: types,
 					employee: employeeId
 				});
-			// an event for one person is theirs under every stint of theirs; one for no one is everyone's
-			const workEvents = workEventsIn(
-				records.work_event.filter((row) => row.employment_id == null || own.has(row.employment_id)),
-				law.rows.work_event_catalog
-			);
 			const employeeLeaves = mine(person.leave);
 			const leave = pays === undefined ? employeeLeaves : [];
 			const leaveDates = new Set(
@@ -330,10 +384,11 @@ export const calculateRun = (
 			const absences =
 				rosterDates.size === 0
 					? []
-					: (lastAttended === end ? attendanceDaysDefault : daysIn(start, lastAttended))
+					: daysIn(start, lastAttended)
 							.filter((date) => {
 								const stretch = stretchOn(date);
-								if (stretch === undefined) return false;
+								if (stretch === undefined || date < startOf(stretch.id)) return false;
+								if (date >= frame.today) return false;
 								if (rosterDates.has(`${stretchOf(stretch)}:${date}`)) return false;
 								if (leaveDates.has(date)) return false;
 								if (holidaysOn(date, rosterDayTypes.get(stretchOf(stretch)) ?? {}).length > 0)
@@ -392,7 +447,10 @@ export const calculateRun = (
 				pays !== undefined
 					? []
 					: mine(person.repayments).filter(
-							(row) => row.paid_on != null && row.paid_on >= start && row.paid_on <= lastAttended
+							(row) =>
+								row.paid_on != null &&
+								row.paid_on >= startOf(row.employment_id) &&
+								row.paid_on <= lastAttended
 						);
 			// expressions read the employment, not the stretch: it ends only at an exit, on its stint's last day
 			const read = ({ exit: _exit, ...version }: Stretch) => ({
@@ -511,12 +569,13 @@ export const calculateRun = (
 			const slotsDue = (row: People['leave_catalog_entry'][number]) => {
 				const slots = row.leave_catalog_entry_day;
 				const unpaidCatalog = isUnpaidLeaveCatalog(row.catalog_code);
+				const attendsFrom = startOf(row.employment_id);
 				const leaveStart =
 					fullPeriodUnpaid && !settles && unpaidCatalog
 						? from
-						: !fullPeriodUnpaid && unpaidCatalog && since < start
+						: !fullPeriodUnpaid && unpaidCatalog && since < attendsFrom
 							? since
-							: start;
+							: attendsFrom;
 				const coverageEnd = settles && lastDay < to ? lastDay : to;
 				const postCutoffUnpaid =
 					unpaidCatalog && coverageEnd > lastAttended && (fullPeriodUnpaid || lastAttended >= from);
@@ -542,137 +601,109 @@ export const calculateRun = (
 							}
 						]
 			);
-			/** The window of a row the first day of a stint's employment falls in. */
-			const opensIn = (row: PayLaw['rows']['leave_catalog'][number], stint: Stretch) =>
-				periodOn(
-					lookupOf(row),
-					{
-						scope: settings.code,
-						started: stint.service_started_on,
-						events: eventsOf(stint)
-					},
-					stint.employment_started_on
-				);
-			// Each exit settles its leave on the payslip that covers its last day, from its own window as that period saw it:
-			// what is left of a row with a payout is paid out unless HR declined it or the exit is a dismissal for
-			// misconduct, and what was taken beyond what the last day earned is taken back at the same rate. Nothing is
-			// keyed: correct the contract or the leave, and the next run carries the difference.
-			const settled = exits.flatMap((stint) => {
-				const { ending, terms } = stint;
-				const last = stint.effective_range.to ?? '';
-				const paysOut = !(
-					ending?.kind === 'exit' &&
-					(ending.encash_leave === false || ending.ground === 'MISCONDUCT_DISMISSAL')
-				);
-				const hoursADay = terms.normal_hours_per_day ?? 0;
-				const back = contractsOfEmployee.filter(
-					({ effective_range: { from: began } }) => began > last && began <= to
-				);
-				return law.rows.leave_catalog.flatMap((row) => {
-					if (row.payout === undefined || row.payout.trim() === '') return [];
-					const { code } = row;
-					// someone employed before: the window this employment's first day falls in and those opened since, never one of
-					// the employment before it
-					const { employment_started_on: started } = stint;
-					const first = opensIn(row, stint);
-					const own = Object.fromEntries(
-						Object.entries(accounts.leave?.[code] ?? {}).filter(
-							([period]) =>
-								started === person.began || period === first || period.slice(-10) >= started
-						)
-					);
-					// under this run's law: a person who moved country holds the same code under another
-					const window = latestWindow(
-						{ leave: { [code]: own } },
-						'leave',
-						code,
-						settings.code,
-						last
-					);
-					if (window === undefined) return [];
-					// a window they went on counting in once back holds one figure for both stints: the days stay theirs
-					if (back.some((later) => opensIn(row, later) === window.period)) return [];
-					// a row that counts in hours settles them as days of the contract's normal day
-					const hourly = row.lookup?.unit === 'HOUR' && hoursADay > 0;
-					const days = Math.round((window.left / (hourly ? hoursADay : 1)) * 2) / 2;
-					if (!Number.isFinite(days) || days === 0) return [];
-					if (days > 0 && !paysOut) return [];
-					return [
-						{
-							entry: {
-								id: `cash_out:${stint.id}:${code}`,
-								entity_id: companyId,
-								employment_id: stint.id,
-								catalog_code: code,
-								encashment: true,
-								incurred_on: last,
-								quantity: Math.abs(days),
-								unit: 'DAY',
-								...(days < 0 ? { take_back: true as const } : {})
-							},
-							posts: {
-								code,
-								period: window.period,
-								amount: hourly ? days * hoursADay : days,
-								unit: hourly ? ('HOUR' as const) : ('DAY' as const),
-								on: last
+			// an event for one person is theirs under every stint of theirs; one for no one is everyone's. A month reads those
+			// of the days it prices, late leave slots among them
+			const days = [
+				...daysIn(start < from ? start : from, lastAttended > to ? lastAttended : to),
+				...leaveDue.flatMap((row) => row.days.map(({ date }) => date))
+			];
+			const workEvents = workEventsIn(
+				records.work_event.filter(
+					(row) =>
+						(row.employment_id == null || own.has(row.employment_id)) &&
+						days.some((date) => covers(row, date, date))
+				),
+				law.rows.work_event_catalog
+			);
+			// Each exit settles its leave on the payslip that covers its last day, as that day saw it: what is left of a row
+			// with a payout is paid out unless HR declined it or the exit is a dismissal for misconduct, and what was taken
+			// beyond what the last day earned is taken back at the same rate. Nothing is keyed: correct the contract or the
+			// leave, and the next run carries the difference.
+			const settled = yield* orFailure(() =>
+				exits.flatMap((stint) => {
+					const { terms } = stint;
+					const last = stint.effective_range.to ?? '';
+					const hoursADay = terms.normal_hours_per_day ?? 0;
+					return law.rows.leave_catalog.flatMap(({ code, lookup, payout }) => {
+						if (payout === undefined || payout.trim() === '') return [];
+						// its newest window that holds any: one nothing was given or taken in yet leaves the one before standing
+						let held = heldOn(kept, code, last);
+						while (held !== undefined && Object.values(held.measures).every((days) => days === 0))
+							held = held.before;
+						if (held === undefined) return [];
+						// a row that counts in hours settles them as days of the contract's normal day
+						const hourly = lookup?.unit === 'HOUR' && hoursADay > 0;
+						const days = Math.round((leftIn(held.measures) / (hourly ? hoursADay : 1)) * 2) / 2;
+						if (!Number.isFinite(days) || days === 0) return [];
+						if (days > 0 && !paysLeaveOut(stint)) return [];
+						return [
+							{
+								entry: {
+									id: `cash_out:${stint.id}:${code}`,
+									entity_id: companyId,
+									employment_id: stint.id,
+									catalog_code: code,
+									encashment: true,
+									incurred_on: last,
+									quantity: Math.abs(days),
+									unit: 'DAY',
+									...(days < 0 ? { take_back: true as const } : {})
+								},
+								posts: {
+									code,
+									period: held.period,
+									amount: hourly ? days * hoursADay : days,
+									unit: hourly ? ('HOUR' as const) : ('DAY' as const),
+									on: last
+								}
 							}
-						}
-					];
-				});
-			});
-			// what a formula or the law refuses is HR's to read; anything else thrown is a fault of ours, and is not caught
-			const result = yield* Result.try({
-				try: () =>
-					calculatePayroll({
-						run,
-						law,
-						employee: person.profile,
-						employment: read(contract),
-						employer,
-						...(frame.wages?.has(employeeId) === true
-							? { wages: frame.wages.get(employeeId) }
-							: {}),
-						back_pay: backPayLines,
-						...(fullPeriodUnpaid ? { full_period_unpaid: true } : {}),
-						...(paidHolidaysInFullUnpaid > 0
-							? { full_period_unpaid_paid_holidays: paidHolidaysInFullUnpaid }
-							: {}),
-						balance: {
-							account: viewOf(
-								accounts,
-								law.totalsScope(companyId),
-								settings.tax_year_start_month,
-								run.pay_date
-							),
-							// the days each leave row's windows have used, for a `paid_share` that reads them
-							leave: accounts.leave ?? {}
-						},
-						entries: {
-							leave_catalog_entry: [...leaveDue, ...settled.map((item) => item.entry)],
-							claim_catalog_entry: claims,
-							adhoc_catalog_entry: adhoc,
-							// a loan belongs to the employee, not one contract: a repayment may outlive the contract it opened on
-							loan_catalog_entry: loans,
-							loan_catalog_entry_repayment: repayments
-						},
-						work: {
-							days: personWorkDays
-						},
-						work_events: workEvents,
-						projected_days: projected,
-						employed: contractsOfEmployee.map((row) => ({
-							from: row.effective_range.from,
-							to: row.effective_range.to,
-							terms: row.terms,
-							employment: read(row)
-						}))
-					}),
-				catch: (cause) => {
-					if (isPayrollFailure(cause)) return cause;
-					throw cause;
-				}
-			});
+						];
+					});
+				})
+			);
+			const result = yield* orFailure(() =>
+				calculatePayroll({
+					run,
+					law,
+					employee: person.profile,
+					employment: read(contract),
+					employer,
+					...(frame.wages?.has(employeeId) === true ? { wages: frame.wages.get(employeeId) } : {}),
+					back_pay: backPayLines,
+					...(fullPeriodUnpaid ? { full_period_unpaid: true } : {}),
+					...(paidHolidaysInFullUnpaid > 0
+						? { full_period_unpaid_paid_holidays: paidHolidaysInFullUnpaid }
+						: {}),
+					balance: {
+						account: viewOf(
+							accounts,
+							law.totalsScope(companyId),
+							settings.tax_year_start_month,
+							run.pay_date
+						),
+						used: (code, slot) => usedBefore(kept, code, slot)
+					},
+					entries: {
+						leave_catalog_entry: [...leaveDue, ...settled.map((item) => item.entry)],
+						claim_catalog_entry: claims,
+						adhoc_catalog_entry: adhoc,
+						// a loan belongs to the employee, not one contract: a repayment may outlive the contract it opened on
+						loan_catalog_entry: loans,
+						loan_catalog_entry_repayment: repayments
+					},
+					work: {
+						days: personWorkDays
+					},
+					work_events: workEvents,
+					projected_days: projected,
+					employed: contractsOfEmployee.map((row) => ({
+						from: row.effective_range.from,
+						to: row.effective_range.to,
+						terms: row.terms,
+						employment: read(row)
+					}))
+				})
+			);
 			const cashed = settled
 				.filter((item) => result.lines.some((line) => line.source_id.id === item.entry.id))
 				.map((item) => item.posts);
@@ -691,6 +722,10 @@ export const calculateRun = (
 						: []
 				)
 			].map((row) => row.id);
+			const elsewhere = [...(pays === undefined ? own : [])].flatMap((id) => {
+				const from = startOf(id);
+				return from === opens ? [] : [[id, from] as const];
+			});
 			paid.push({
 				employee_id: employeeId,
 				employment_id: employmentId,
@@ -698,6 +733,7 @@ export const calculateRun = (
 					...breakdownOf(result),
 					// only what the payslip priced posts: a row whose payout did not apply leaves the balance as it is
 					...(cashed.length === 0 ? {} : { cash_out: cashed }),
+					...(elsewhere.length === 0 ? {} : { attended_from: Object.fromEntries(elsewhere) }),
 					entries
 				}
 			});
@@ -705,7 +741,8 @@ export const calculateRun = (
 				entries: [...claims, ...adhoc, ...dueSlots.flatMap(({ slots }) => slots)].map(
 					(row) => row.id
 				),
-				used
+				used,
+				attended: new Map(pays === undefined ? [...own].map((id) => [id, lastAttended]) : [])
 			});
 		}
 		return { payslips: paid, took };

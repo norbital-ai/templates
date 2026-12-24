@@ -29,7 +29,7 @@ import {
 import { JsonObject } from '../src/lib/contracts.ts';
 import { isJsonObject } from '../src/lib/foundation.ts';
 import { idOf, type Reader } from '../src/lib/reads.ts';
-import { inForce } from '../src/lib/dated.ts';
+import { ALWAYS, inForce } from '../src/lib/dated.ts';
 import { lawsOf, type Law } from '../src/data/model/jurisdiction/service/law.ts';
 import { verify } from './integrity_oracle.ts';
 
@@ -457,7 +457,11 @@ const familyLeave: JsonObject = {
 
 /** Test-only variants of the same base. An arbitrary company code never imports a real law. */
 export const ruleFixture = (code: string) => {
-	const jurisdiction = baseJurisdiction.map((row): JsonObject => ({ ...row, code }));
+	const jurisdiction = baseJurisdiction.map((row): JsonObject => ({
+		true_as_of: ALWAYS,
+		...row,
+		code
+	}));
 	const changes = baseChanges.map((row): JsonObject => ({ ...row, jurisdiction_code: code }));
 	const shaped = { jurisdiction, jurisdiction_change: changes };
 	if (code === 'ZQ' || code === 'ZR' || code === 'ZS') return lawWith(shaped, recoveryRules(code));
@@ -629,6 +633,7 @@ export const pack = (
 				name: 'Worker',
 				date_of_birth: '1990-01-01',
 				gender: 'MALE',
+				true_as_of: '2025-01-01',
 				...(birth_city === undefined ? {} : { birth_city }),
 				bank: {
 					bank_name: 'Bank',
@@ -675,10 +680,18 @@ export const pack = (
 				}
 			}
 		],
-		dependant: (Array.isArray(family) ? family : []).map((member, index) => ({
+		// each member from the person's first day, or their own birthday since
+		dependant: (Array.isArray(family) ? family : []).filter(isJsonObject).map((member, index) => ({
 			id: uuid(40 + index),
 			employee_id: uuid(4),
-			...(isJsonObject(member) ? member : {})
+			effective_range: {
+				from:
+					typeof member.born_on === 'string' && member.born_on > '2025-01-01'
+						? member.born_on
+						: '2025-01-01',
+				to: null
+			},
+			...member
 		})),
 		shift_definition: [
 			shift(WORK, 'DAY', {
@@ -820,7 +833,7 @@ export const withLead = (seed: Seed): Seed => ({
 	],
 	employee_profile: [
 		...(seed.employee_profile ?? []),
-		{ id: uuid(4000), user_id: uuid(40), name: 'Lead' }
+		{ id: uuid(4000), user_id: uuid(40), name: 'Lead', true_as_of: '2025-01-01' }
 	],
 	employment: [
 		...(seed.employment ?? []),
@@ -1017,10 +1030,20 @@ export const syncAll = (t: Kit) =>
 		Effect.andThen((admin) => admin.run('ledger', {}, JobResult)),
 		Effect.andThen(t.run_due())
 	);
+/** What is due runs, and only `name` may fail: the errors it failed with. */
+export const dueFailing = (t: Kit, name: string) =>
+	t.run_due().pipe(
+		Effect.as<readonly string[]>([]),
+		Effect.catchTag('RunsFailed', (failed) =>
+			failed.runs.every((run) => run.automation === name)
+				? Effect.succeed(failed.runs.map((run) => String(run.error)))
+				: Effect.fail(failed)
+		)
+	);
 /** No queued work failed and the ledger holds no hard finding: only the watch for a balance below zero may remain. */
 export const ledgerWhole = (t: Kit) =>
 	Effect.gen(function* () {
-		assert.deepEqual((yield* t.run_due()).failed, []);
+		yield* t.run_due();
 		assert.deepEqual(
 			(yield* verify(storedReader(t), t.clock.now().slice(0, 10)))
 				.filter((finding) => finding.invariant !== 'W1')

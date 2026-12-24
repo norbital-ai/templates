@@ -1,8 +1,8 @@
-import { Effect, Schema } from 'effect';
+import { Clock, Effect, Schema } from 'effect';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { inForce } from '../../../../../lib/dated.js';
-import { jsonObject } from '../../../../../lib/foundation.js';
+import { dayIn, jsonObject } from '../../../../../lib/foundation.js';
 import { everyRow, idsOf, objectValue, type AnyReader } from '../../../../../lib/reads.js';
 import { termsChange } from '../../../employee_profile/service/person.js';
 import { employerOn } from '../../../entity/service/company.js';
@@ -22,7 +22,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 /**
  * The selected runs' overtime, a sheet a run. The pay is what each saved payslip holds: its overtime lines, under its
- * stint as it stood at the period's end. Nothing is priced again. The hours are the days of the run's attendance as
+ * stint as it stood at the period's end. Nothing is priced again. The hours are the days the payslip attended, as
  * payroll reads a day (`attended`), on the records as they stand now.
  *
  * A run's own loaders are not called: they take a server read, read everything a calculation needs of a person (every
@@ -55,7 +55,7 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 				terms: { fields: ['effective_from', 'clears', 'job_title', 'department'] }
 			}
 		},
-		jurisdiction: { fields: ['code', 'currency', 'timezone'], limit: 1000 }
+		jurisdiction: { fields: ['code', 'currency'], limit: 1000 }
 	});
 	if (runs.length !== new Set(ids).size)
 		return yield* Effect.fail(
@@ -63,6 +63,16 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 				'Some selected payroll runs could not be read; the overtime report was not exported.'
 			)
 		);
+	const paid = yield* Effect.forEach(slips, (slip) => {
+		const breakdown = Schema.decodeUnknownOption(PayslipBreakdown)(slip.breakdown);
+		return slip.employment_id == null || breakdown._tag === 'None'
+			? Effect.fail(
+					new Error(
+						'A payslip is missing its employment or saved breakdown; the overtime report was not exported.'
+					)
+				)
+			: Effect.succeed({ slip, stint: slip.employment_id, breakdown: breakdown.value });
+	});
 	const months = runs
 		.toSorted((a, b) => String(a.period).localeCompare(String(b.period)))
 		.map((run) => {
@@ -73,7 +83,10 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 		});
 
 	const windows = months.flatMap(({ attendance, salary }) => [attendance, salary]);
-	const dates = windows.flatMap(({ from, to }) => [from, to]).toSorted();
+	const dates = [
+		...windows.flatMap(({ from, to }) => [from, to]),
+		...paid.flatMap(({ breakdown }) => Object.values(breakdown.attended_from ?? {}))
+	].toSorted();
 	const days = { gte: PlainDate.unsafe(dates[0] ?? ''), lte: PlainDate.unsafe(dates.at(-1) ?? '') };
 	const entities = runs.flatMap((run) => run.entity_id?.id ?? []);
 	const employees = slips.map((slip) => slip.employee_id);
@@ -91,7 +104,7 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 			contract_terms: { where: theirs, limit: 10000 },
 			employee_profile: {
 				where: { id: who },
-				fields: ['id', 'cumulative_service'],
+				fields: ['id'],
 				limit: 10000,
 				employment: {
 					fields: ['id', 'employee_id', 'effective_range', 'entity_id', 'service_started_on'],
@@ -118,10 +131,11 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 	);
 
 	const lawOf = new Map(laws.map((row) => [row.code, row]));
-	const byRun = Map.groupBy(slips, (slip) => slip.payroll_run_id);
+	const byRun = Map.groupBy(paid, ({ slip }) => slip.payroll_run_id);
 	const sheets: OvertimeSheet[] = [];
 	for (const { run, schedule, salary, attendance } of months) {
 		const company = String(run.entity_id?.id);
+		const entity = (records.entity ?? []).find((row) => String(row.id) === company) ?? {};
 		const group = String(run.pay_group_id?.id);
 		const law = lawOf.get(run.entity_id?.settings_code ?? '');
 		// the stints the run reads: those that name its pay group on some day
@@ -131,6 +145,10 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 			)
 		);
 		const employment = (records.employment ?? []).filter((row) => named.has(String(row.id)));
+		const own = byRun.get(run.id) ?? [];
+		const startOf = new Map(
+			own.flatMap(({ breakdown }) => Object.entries(breakdown.attended_from ?? {}))
+		);
 		const { answeringBy, workDays, holidayNamesByEmployee } = attended(
 			{
 				...records,
@@ -139,30 +157,24 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 			},
 			contractsPaid(employment, salary, group),
 			{
-				attendance,
+				from: (stint) => startOf.get(stint) ?? attendance.from,
+				to: attendance.to,
 				closes: salary.to,
 				// the company as it stands on the salary period's last day, on the run's pay group's schedule
 				employer: {
 					...employerOn(
-						(records.entity ?? []).find((row) => String(row.id) === company) ?? {},
+						entity,
 						(records.entity_change ?? []).filter((row) => String(row.entity_id) === company),
 						salary.to
 					),
 					payment_schedule: schedule
 				},
-				zone: text(law?.timezone)
+				zone: text(entity.time_zone),
+				today: dayIn(yield* Clock.currentTimeMillis, text(entity.time_zone))
 			}
 		);
 		const people: OvertimePerson[] = [];
-		for (const slip of byRun.get(run.id) ?? []) {
-			const stint = slip.employment_id;
-			const breakdown = Schema.decodeUnknownOption(PayslipBreakdown)(slip.breakdown);
-			if (stint == null || breakdown._tag === 'None')
-				return yield* Effect.fail(
-					new Error(
-						'A payslip is missing its employment or saved breakdown; the overtime report was not exported.'
-					)
-				);
+		for (const { slip, stint, breakdown } of own) {
 			const agreed = inForce(
 				stint.terms.map((row) => termsChange(jsonObject(row))),
 				salary.to
@@ -178,7 +190,7 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 					holidayNamesByEmployee.get(person) ?? new Map()
 				),
 				// the payslip says which of its lines are overtime: those the overtime catalogue posted
-				lines: breakdown.value.lines.filter((line) => line.source === 'overtime_catalog')
+				lines: breakdown.lines.filter((line) => line.source === 'overtime_catalog')
 			});
 		}
 		sheets.push({

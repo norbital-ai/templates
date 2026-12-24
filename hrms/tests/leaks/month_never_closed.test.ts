@@ -20,7 +20,7 @@ it('months closed in order leave the next draft nothing to correct', () => {
 	assert.deepEqual(carried(peek(made, A, '2026-04')), []);
 });
 
-it.fails('8.2: a month left open between two closed ones still counts in the year so far', () => {
+it('8.2: a month left open between two closed ones still counts in the year so far', () => {
 	const made = life();
 	pay(made, A, '2026-03');
 	assert.deepEqual(carried(peek(made, A, '2026-04')), []);

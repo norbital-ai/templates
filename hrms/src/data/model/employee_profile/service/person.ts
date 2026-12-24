@@ -1,5 +1,5 @@
 import { DateTime, Duration } from 'effect';
-import { inForce, type Change } from '../../../../lib/dated.js';
+import { covers, inForce, type Change } from '../../../../lib/dated.js';
 import type { LeaveDays } from '../../roster_entry/service/attendance.js';
 import {
 	addDays,
@@ -25,6 +25,8 @@ export const TERM_FIELDS = [
 	'worksite',
 	'shift_pattern_id',
 	'notice_period',
+	'dock_undertime',
+	'cumulative_service',
 	'annual_leave_carry_limit_days',
 	'wage_payment_method',
 	'allowances',
@@ -70,8 +72,7 @@ export const EXIT_GROUNDS = [
 /** What `employmentOn` and `startsOf` read of the profile. */
 export const PROFILE_FIELDS = [
 	'id',
-	'cumulative_service',
-	'dock_undertime',
+	'true_as_of',
 	'date_of_birth',
 	'identity_number',
 	'gender',
@@ -92,15 +93,8 @@ const AMONG_TERMS = [
 ] as const;
 const PARTICULARS = ['date_of_birth', 'identity_number', 'gender', 'birth_city'] as const;
 const UNDER_PAYROLL = ['marital_status', 'nationality', 'passport_number'] as const;
-export const FAMILY = [
-	'relation',
-	'born_on',
-	'expected_on',
-	'has_income',
-	'disabled',
-	'studying',
-	'allocations'
-] as const;
+/** What a family member's row says of them, true from its first day to its last. */
+export const FAMILY = ['relation', 'born_on', 'expected_on', 'has_income', 'disabled'] as const;
 
 /** The fields of a row that hold a value. */
 const held = (row: JsonObject, fields: readonly string[]): JsonObject =>
@@ -177,10 +171,14 @@ export const partsIn = (
 
 /**
  * A stint on a day, as formulas, rules and the ledger read an employment: its own fields, the terms and parameters in
- * force that day, the person's particulars and their dependants. A term or parameter no row has set is absent.
+ * force that day, the person's particulars, and their family as it stands that day. A term or parameter no row has set
+ * is absent. `births` are the children born to them by then, each with its `born_on` and `expected_on`: one stays when
+ * the child's row ends, and a row that goes on from it (the same birthday, begun after it ended) is no other child.
  */
 export const employmentOn = (parts: Parts, day: string): JsonObject => {
 	const { stint, profile } = parts;
+	const family = parts.dependants.filter((row) => rangeOf(row).from <= day);
+	const born = family.filter((row) => row.relation === 'CHILD' && typeof row.born_on === 'string');
 	const agreed = inForce(parts.terms.map(termsChange), day).state;
 	const told = inForce(parts.parameters.map(parametersChange), day).state;
 	// the signed date is the row's that last changed a term
@@ -199,7 +197,15 @@ export const employmentOn = (parts: Parts, day: string): JsonObject => {
 			...held(told, AMONG_TERMS)
 		},
 		payroll: { ...held(profile, PARTICULARS), ...held(told, UNDER_PAYROLL) },
-		family: parts.dependants.map((row) => held(row, FAMILY)),
+		family: family
+			.filter((row) => covers(row.effective_range, day, day))
+			.map((row) => held(row, FAMILY)),
+		births: born
+			.filter((row) => {
+				const { from } = rangeOf(row);
+				return !born.some((one) => one.born_on === row.born_on && (rangeOf(one).to ?? from) < from);
+			})
+			.map((row) => held(row, ['born_on', 'expected_on'])),
 		bank: profile.bank ?? null,
 		statutory_parameters: told
 	};
@@ -208,29 +214,32 @@ export const employmentOn = (parts: Parts, day: string): JsonObject => {
 /** A stint as the chain reads it: `id`, `employee_id`, `entity_id`, `effective_range`, `service_started_on`, `ending`. */
 type Stint = Readonly<Record<string, unknown>>;
 
-const rangeOf = (stint: Stint) => {
-	const range = isDynObject(stint.effective_range) ? stint.effective_range : {};
+/** The days a row with a period holds: a stint's, or a family member's. */
+const rangeOf = (row: Stint) => {
+	const range = isDynObject(row.effective_range) ? row.effective_range : {};
 	if (typeof range.from !== 'string' || range.from === '')
-		throw new RangeError('employment: effective_range.from must be an ISO date string.');
+		throw new RangeError('effective_range.from must be an ISO date string.');
 	return { from: range.from, to: typeof range.to === 'string' ? range.to : null };
 };
 
 /**
  * The stretches of a stint between its changes: from its first day and from each later row of either family, each to
  * the day before the next, the last to the stint's last day. Within one, the stint stands on one set of terms and
- * parameters.
+ * parameters. `also` are other days it changes on: a run's are its family's (`familyDays`).
  */
 export const segmentsOf = (
-	parts: Pick<Parts, 'stint' | 'terms' | 'parameters'>
+	parts: Pick<Parts, 'stint' | 'terms' | 'parameters'>,
+	also: readonly string[] = []
 ): readonly { readonly from: string; readonly to: string | null }[] => {
 	const { from, to } = rangeOf(parts.stint);
 	if (to !== null && to < from) return [];
 	const starts = [
 		...new Set([
 			from,
-			...[...parts.terms, ...parts.parameters]
-				.map((row) => String(row.effective_from))
-				.filter((day) => day > from && (to === null || day <= to))
+			...[
+				...[...parts.terms, ...parts.parameters].map((row) => String(row.effective_from)),
+				...also
+			].filter((day) => day > from && (to === null || day <= to))
 		])
 	].toSorted();
 	return starts.map((start, index) => {
@@ -238,6 +247,30 @@ export const segmentsOf = (
 		return { from: start, to: next === undefined ? to : addDays(next, -1) };
 	});
 };
+
+/**
+ * The first day of a family member's row when nobody says one: with the person's own facts, or the birthday of one born
+ * since. A child still expected holds from the day it is recorded: a rule may protect the months before the birth.
+ */
+export const memberFrom = (
+	member: {
+		readonly relation?: unknown;
+		readonly born_on?: string | null;
+		readonly expected_on?: string | null;
+	},
+	since: string,
+	today: string
+): string => {
+	if (member.born_on == null)
+		return member.relation === 'CHILD' && member.expected_on != null ? today : since;
+	return member.born_on > since ? member.born_on : since;
+};
+
+/** The days a person's family changes: each member's first day, and the day after their last. */
+export const familyDays = (dependants: readonly JsonObject[]): readonly string[] =>
+	dependants
+		.map(rangeOf)
+		.flatMap(({ from, to }) => [from, ...(to === null ? [] : [addDays(to, 1)])]);
 
 /** A stint on the terms agreed by a pay date: a row signed after it is left out. */
 export const termsBy = (parts: Parts, payDate: string): Parts => ({
@@ -253,26 +286,33 @@ export const termsBy = (parts: Parts, payDate: string): Parts => ({
  */
 export const isExit = (stint: Stint): boolean =>
 	isDynObject(stint.ending) && stint.ending.kind === 'exit';
+/** Whether an exit pays out the leave that is left: HR did not switch it off, and it is no dismissal for misconduct. */
+export const paysLeaveOut = (stint: Stint): boolean =>
+	isExit(stint) &&
+	isDynObject(stint.ending) &&
+	stint.ending.encash_leave !== false &&
+	stint.ending.ground !== 'MISCONDUCT_DISMISSAL';
 
 /** When a person's service began, and when their current unbroken employment did, as expressions read them. */
 export type Starts = {
 	readonly service_started_on: string;
 	readonly employment_started_on: string;
+	/** The employment before it, where they had one: its last day, and whether it paid out the leave that was left. */
+	readonly previous: { readonly ended_on: string; readonly paid_out: boolean } | null;
 };
 
 /**
  * When the person's service began, which anchors their service windows, and when the current unbroken employment
- * began. A stint continues another only where that one's `ending` is a transfer to it; a hire or a rehire, however
- * soon after an exit, starts a new employment. With `cumulative` (the profile's `cumulative_service`) every earlier
- * stint under the stint's law counts, rehires included: the employment's start, less the days of the ones before it;
- * without it, only the current one. The stint's `service_started_on` wins where it is earlier: service credited from
- * elsewhere.
+ * began, for a stint as it stands on a day (`employmentOn`). A stint continues another only where that one's `ending` is
+ * a transfer to it; a hire or a rehire, however soon after an exit, starts a new employment. Where its terms that day
+ * agree `cumulative_service`, every earlier stint under the stint's law counts, rehires included: the employment's
+ * start, less the days of the ones before it; without it, only the current one. The stint's `service_started_on` wins
+ * where it is earlier: service credited from elsewhere.
  */
 export const startsOf = (
 	stint: Stint,
 	stints: readonly Stint[],
-	lawCodeOf: ReadonlyMap<string, string>,
-	cumulative: boolean
+	lawCodeOf: ReadonlyMap<string, string>
 ): Starts => {
 	const theirs = stints.filter(
 		(other) => other.id !== stint.id && other.employee_id === stint.employee_id
@@ -291,55 +331,61 @@ export const startsOf = (
 		unbroken.push(prior);
 	const current = rangeOf(unbroken.at(-1) ?? stint).from;
 	const code = lawCodeOf.get(String(stint.entity_id));
-	const earlier = cumulative
-		? theirs
-				.filter(
-					(other) =>
-						!unbroken.includes(other) &&
-						code !== undefined &&
-						lawCodeOf.get(String(other.entity_id)) === code &&
-						rangeOf(other).from < rangeOf(stint).from
-				)
-				.map(rangeOf)
-				.reduce(
-					(total, served) =>
-						// only the newest employment is open
-						served.to === null
-							? total
-							: total +
-								Duration.toDays(
-									DateTime.distance(
-										DateTime.makeUnsafe(served.from),
-										DateTime.makeUnsafe(served.to)
-									)
-								) +
-								1,
-					0
-				)
-		: 0;
+	const earlier =
+		isDynObject(stint.terms) && stint.terms.cumulative_service === true
+			? theirs
+					.filter(
+						(other) =>
+							!unbroken.includes(other) &&
+							code !== undefined &&
+							lawCodeOf.get(String(other.entity_id)) === code &&
+							rangeOf(other).from < rangeOf(stint).from
+					)
+					.map(rangeOf)
+					.reduce(
+						(total, served) =>
+							// only the newest employment is open
+							served.to === null
+								? total
+								: total +
+									Duration.toDays(
+										DateTime.distance(
+											DateTime.makeUnsafe(served.from),
+											DateTime.makeUnsafe(served.to)
+										)
+									) +
+									1,
+						0
+					)
+			: 0;
 	const worked = DateTime.formatIsoDate(
 		DateTime.add(DateTime.makeUnsafe(current), { days: -earlier })
 	);
 	const credited = stint.service_started_on;
 	return {
 		service_started_on: typeof credited === 'string' && credited < worked ? credited : worked,
-		employment_started_on: current
+		employment_started_on: current,
+		previous:
+			theirs
+				.flatMap((other) => {
+					const ended_on = rangeOf(other).to;
+					return ended_on !== null && ended_on < current
+						? [{ ended_on, paid_out: paysLeaveOut(other) }]
+						: [];
+				})
+				.toSorted((a, b) => a.ended_on.localeCompare(b.ended_on))
+				.at(-1) ?? null
 	};
 };
 
 /**
- * Stints read with `entity_id` expanded to `{ id, settings_code }`, and optionally `employee_id` to
- * `{ id, cumulative_service }`: the rows back on plain ids, the law code of each entity they name, and the people whose
- * service counts every stint, as `startsOf` takes them.
+ * Stints read with `entity_id` expanded to `{ id, settings_code }`: the rows back on plain ids, and the law code of each
+ * entity they name, as `startsOf` takes them.
  */
 export const chainOf = (rows: readonly JsonObject[]) => ({
 	chain: rows.map((row) => {
-		const { entity_id: entity, employee_id: person } = row;
-		return jsonObject({
-			...row,
-			...(isDynObject(entity) ? { entity_id: entity.id } : {}),
-			...(isDynObject(person) ? { employee_id: person.id } : {})
-		});
+		const { entity_id: entity } = row;
+		return jsonObject({ ...row, ...(isDynObject(entity) ? { entity_id: entity.id } : {}) });
 	}),
 	lineage: new Map(
 		rows.flatMap((row) => {
@@ -347,12 +393,6 @@ export const chainOf = (rows: readonly JsonObject[]) => ({
 			return isDynObject(entity)
 				? [[String(entity.id), String(entity.settings_code)] as const]
 				: [];
-		})
-	),
-	cumulative: new Set(
-		rows.flatMap((row) => {
-			const person = row.employee_id;
-			return isDynObject(person) && person.cumulative_service === true ? [String(person.id)] : [];
 		})
 	)
 });

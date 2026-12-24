@@ -15,6 +15,7 @@ import {
 	TERM_FIELDS,
 	employmentOn,
 	isExit,
+	memberFrom,
 	parametersChange,
 	partsIn,
 	segmentsOf,
@@ -843,6 +844,66 @@ const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonl
 	);
 });
 
+/**
+ * A person's facts are true as of the first day of their first employment (`employee_profile.true_as_of`): a stint that
+ * starts before that day takes it back with it in its own write, and the family's rows dated on it.
+ */
+const trueAsOf = Effect.fnUntraced(function* (
+	ctx: WriteCtx<'employment'>,
+	stints: readonly {
+		readonly employee_id: Id<'employee_profile'>;
+		readonly effective_range: { readonly from: PlainDate };
+	}[]
+) {
+	if (stints.length === 0) return {};
+	const { employee_profile } = yield* ctx.query({
+		employee_profile: {
+			where: { id: { in: [...new Set(stints.map((stint) => stint.employee_id))] } },
+			fields: ['true_as_of', 'revision'],
+			limit: 10000,
+			dependants: {
+				fields: ['effective_range', 'relation', 'born_on', 'expected_on', 'revision'],
+				limit: 10000
+			}
+		}
+	});
+	const moved = employee_profile.rows.flatMap((profile) => {
+		const [first] = stints
+			.flatMap((stint) => (stint.employee_id === profile.id ? [stint.effective_range.from] : []))
+			.toSorted();
+		return first === undefined || (profile.true_as_of != null && profile.true_as_of <= first)
+			? []
+			: [{ profile, first }];
+	});
+	if (moved.length === 0) return {};
+	const dependants = moved.flatMap(({ profile, first }) =>
+		profile.dependants.flatMap(({ id, revision, effective_range, ...member }) =>
+			effective_range.from === profile.true_as_of
+				? [
+						{
+							target: { id, revision },
+							set: {
+								effective_range: {
+									...effective_range,
+									from: PlainDate.unsafe(memberFrom(member, first, effective_range.from))
+								}
+							}
+						}
+					]
+				: []
+		)
+	);
+	return {
+		employee_profile: {
+			update: moved.map(({ profile: { id, revision }, first }) => ({
+				target: { id, revision },
+				set: { true_as_of: first }
+			}))
+		},
+		...(dependants.length === 0 ? {} : { dependant: { update: dependants } })
+	};
+});
+
 export default model('employment', {
 	description: 'models.employment.description',
 	// a reference to a stint reads only its own fields: the person's name shows where the profile is read beside it
@@ -997,7 +1058,7 @@ export default model('employment', {
 					});
 				sets.push(row.employee_number === number ? row : { ...row, employee_number: number });
 			}
-			return sets;
+			return { sets, with: yield* trueAsOf(ctx, rows) };
 		},
 		effect: function* (changes, ctx) {
 			const rows = changes.map(({ after }) => after);
@@ -1089,7 +1150,13 @@ export default model('employment', {
 									}))
 								}
 							}),
-					...loans
+					...loans,
+					...(yield* trueAsOf(
+						ctx,
+						changes.flatMap(({ before, after }) =>
+							after.effective_range.from < before.effective_range.from ? [after] : []
+						)
+					))
 				}
 			};
 		},

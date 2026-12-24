@@ -4,7 +4,6 @@ import { ROUNDING_MODES } from '../../../../lib/contracts.js';
 import { evaluate } from '../../jurisdiction/service/expressions.js';
 import { programOf } from '../../jurisdiction/service/programs.js';
 import { daysIn, isJsonObject, monthEndOf } from '../../../../lib/foundation.js';
-import type { Accounts } from '../../employee_profile/employee_balance/service/core.js';
 import { partsOf } from './pay_cycle.js';
 import { FormulaFailed, InputMissing, LawInvalid } from './refusals.js';
 import type { Cycle, Employer, PayLaw, People, Stretch, Terms, WorkDay } from './run_loader.js';
@@ -97,7 +96,7 @@ export type EntryDue = Whole<
 export interface PayrollInput {
 	readonly run: Whole<Pick<Cycle, 'kind' | 'salary_coverage' | 'pay_date'>>;
 	readonly law: PayLaw;
-	readonly employee: Whole<Pick<People['employee_profile'][number], 'dock_undertime'>>;
+	readonly employee: JsonObject;
 	readonly employment: Whole<
 		Pick<Stretch, 'id' | 'effective_range' | 'service_started_on' | 'terms'>
 	>;
@@ -105,8 +104,8 @@ export interface PayrollInput {
 	readonly balance: {
 		/** The totals a formula reads, as `viewOf` lays them out. */
 		readonly account: JsonObject;
-		/** The days each leave row's windows have used, for a `paid_share` that reads them. */
-		readonly leave: Accounts[string];
+		/** What was taken of a leave row in a half-day's window before it, for a `paid_share` that reads it. */
+		readonly used: (code: string, slot: Slot) => number;
 	};
 	readonly entries: {
 		readonly leave_catalog_entry: readonly Whole<LeaveDue>[];

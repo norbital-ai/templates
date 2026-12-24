@@ -1,4 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
+import { ALWAYS } from '../../../lib/dated.js';
 import { closedUnder } from '../payroll_run/service/refusals.js';
 
 export default model('jurisdiction', {
@@ -8,28 +9,22 @@ export default model('jurisdiction', {
 	fields: {
 		code: { kind: 'text' },
 		name: { kind: 'text' },
+		/** The day this record's facts are true as of: correcting one works out every month from it again. */
+		true_as_of: { kind: 'date', default: ALWAYS },
 		currency: { kind: 'currency' },
 		timezone: { kind: 'text', format: 'zone' },
 		tax_year_start_month: { kind: 'int', min: 1, max: 12 }
 	},
 	constraints: { code: { unique: ['code'] } },
-	outputs: {
-		default: { fields: 'all' },
-		kiosk: { fields: ['code', 'name', 'timezone'] }
-	},
+	outputs: { default: { fields: 'all' } },
 	create: {
-		fields: ['code', 'name', 'currency', 'timezone', 'tax_year_start_month']
+		fields: ['code', 'name', 'true_as_of', 'currency', 'timezone', 'tax_year_start_month']
 	},
 	update: {
-		fields: ['name', 'currency', 'timezone', 'tax_year_start_month'],
+		fields: ['name', 'true_as_of', 'currency', 'timezone', 'tax_year_start_month'],
 		transform: function* (changes, ctx) {
-			// what closed months were worked out in keeps its shape: their currency, their days and their tax year
-			const moved = changes.filter(
-				({ before, after }) =>
-					after.currency !== before.currency ||
-					after.timezone !== before.timezone ||
-					after.tax_year_start_month !== before.tax_year_start_month
-			);
+			// closed payslips are amounts in the law's currency
+			const moved = changes.filter(({ before, after }) => after.currency !== before.currency);
 			if (
 				moved.length > 0 &&
 				(yield* closedUnder(ctx.query, {

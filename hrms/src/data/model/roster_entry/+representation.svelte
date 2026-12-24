@@ -108,7 +108,7 @@
 					// in the same read, so the stint's company is at hand with it
 					entity: {
 						...(schedule ? { output: 'self_service' as const } : {}),
-						fields: ['time_zone', 'settings_code'],
+						fields: ['time_zone'],
 						limit: 10000
 					}
 				})
@@ -119,34 +119,17 @@
 	const company = $derived(
 		stintQuery?.current?.entity.rows.find((row) => row.id === entityId) ?? null
 	);
-	// the company's zone, else its law's, as the kiosk and the importer place times: never the browser's
-	const lawQuery = $derived(
-		company === null || company.time_zone != null
-			? null
-			: ctx.query({
-					jurisdiction: {
-						...(schedule ? { output: 'kiosk' as const } : {}),
-						where: { code: { eq: company.settings_code } },
-						fields: ['timezone'],
-						limit: 1
-					}
-				})
-	);
+	// the company's zone, as the kiosk and the importer place times: never the browser's
 	type Zone =
 		| { readonly _tag: 'unscoped' | 'loading' | 'missing' }
 		| { readonly _tag: 'failed'; readonly message: string }
 		| { readonly _tag: 'ready'; readonly timeZone: string };
 	const zone = $derived.by((): Zone => {
 		if (employmentId === null) return { _tag: 'unscoped' };
-		const failure = stintQuery?.error ?? lawQuery?.error;
+		const failure = stintQuery?.error;
 		if (failure != null) return { _tag: 'failed', message: failure.message };
 		if (stintQuery?.current === undefined) return { _tag: 'loading' };
-		const own = company?.time_zone;
-		if (own != null) return { _tag: 'ready', timeZone: own };
-		if (lawQuery === null) return { _tag: 'missing' };
-		if (lawQuery.current === undefined) return { _tag: 'loading' };
-		const law = lawQuery.current.jurisdiction.rows[0]?.timezone;
-		return law == null ? { _tag: 'missing' } : { _tag: 'ready', timeZone: law };
+		return company === null ? { _tag: 'missing' } : { _tag: 'ready', timeZone: company.time_zone };
 	});
 	const validDate = $derived(workDate !== null ? (PlainDate.parse(workDate) ?? null) : null);
 

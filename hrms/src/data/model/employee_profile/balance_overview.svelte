@@ -7,11 +7,10 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table, Tabs, enum_text } from '@norbital-ai/ui';
 	import { Result } from 'effect';
-	import { accountsOf, eventsOf, periodKey, seenIn } from './employee_balance/service/core.js';
+	import { accountsOf, periodKey, seenIn } from './employee_balance/service/core.js';
 	import { linesOf } from '../payroll_run/service/payslip_breakdown.js';
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import { personOf } from './employee_balance/service/entry_postings.js';
-	import { withheld, type Withheld } from './employee_balance/service/service.js';
+	import { standingIn, withheld, type Withheld } from './employee_balance/service/service.js';
 	import { employmentOn, startsOf } from './service/person.js';
 	import {
 		getErrorMessage,
@@ -237,22 +236,17 @@
 		};
 		const contract = employmentOn(parts, today);
 		const starts = startsOf(
-			parts.stint,
+			contract,
 			read.stints.map(jsonObject),
-			new Map(read.companies.map((row) => [row.id, row.settings_code])),
-			profile.cumulative_service === true
+			new Map(read.companies.map((row) => [row.id, row.settings_code]))
 		);
 		const company = read.company(stint.entity_id);
-		const person = personOf(
+		const { person, subject } = standingIn(
+			law.code,
 			contract,
 			starts,
 			company === undefined ? undefined : jsonObject(company)
 		);
-		const subject = {
-			scope: law.code,
-			started: starts.service_started_on,
-			events: eventsOf(contract)
-		};
 		return law.rows.leave_catalog.flatMap((row) => {
 			const code = String(row.code);
 			const why = Result.try({

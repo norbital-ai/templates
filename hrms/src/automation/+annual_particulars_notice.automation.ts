@@ -65,20 +65,9 @@ export default automation({
 				}
 			}
 		}
-		// a stint in force from today on, in a company of the cron's zone (its own, else the workspace's) and the scope
+		// a stint in force from today on, in a company of the cron's zone and the scope
 		const zoned =
-			targetZone === undefined
-				? {}
-				: {
-						entity_id: {
-							is: {
-								or: [
-									{ time_zone: { eq: targetZone } },
-									...(targetZone === ctx.tz ? [{ time_zone: { is_null: true } }] : [])
-								]
-							}
-						}
-					};
+			targetZone === undefined ? {} : { entity_id: { is: { time_zone: { eq: targetZone } } } };
 		const stint = {
 			effective_range: { contains: ctx.today },
 			...zoned,

@@ -52,7 +52,7 @@ const owing = (amount: number, lookup: object = {}): Written => ({
 	},
 	employer: { id: 'entity' },
 	balance: {
-		leave: {},
+		used: () => 0,
 		account: { statutory_contribution: { 'WITHHOLDING.employee': 1000 } }
 	}
 });

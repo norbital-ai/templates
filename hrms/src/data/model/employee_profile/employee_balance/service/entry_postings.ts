@@ -1,13 +1,9 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
-import {
-	Refusal,
-	isJsonObject,
-	jsonObject,
-	type JsonObject
-} from '../../../../../lib/foundation.js';
+import { Refusal, isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
 import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
-import { accountsOf, eventsOf, totalsScope } from './core.js';
+import { eventsOf, totalsScope, type Wanted } from './core.js';
+import { employerOn } from '../../../entity/service/company.js';
 import { validateRegistered, type Operation } from '../../../jurisdiction/service/registrations.js';
 import { employmentOn, startsOf, type Parts, type Starts } from '../../service/person.js';
 import { lawsAt, lawsWith, type Law } from '../../../jurisdiction/service/law.js';
@@ -17,14 +13,22 @@ import {
 	LEAVE,
 	carry,
 	inverted,
+	postedBy,
 	stintsOf,
 	stintsRead,
 	uniqueIds,
 	type Plan
 } from './ledger_store.js';
-import { adhocWanted, claimWanted, leaveWanted, payslipLeave } from './posting_plans.js';
+import {
+	adhocWanted,
+	claimWanted,
+	leaveWanted,
+	payslipLeave,
+	type Family,
+	type RowDay,
+	type RowOn
+} from './posting_plans.js';
 
-type Family = 'leave' | 'claim';
 export const rowOfCatalog = (row: JsonObject): LeaveRow => ({
 	code: String(row.code),
 	lookup: objectValue(row.lookup)
@@ -73,21 +77,16 @@ export type Known = {
 	readonly parts: ReadonlyMap<string, Parts>;
 	/** The lineage (`settings_code`) of each entity the people's stints name, for their service start. */
 	readonly lineage: ReadonlyMap<string, string>;
-	/** The people whose service counts every stint (`cumulative_service`). */
-	readonly cumulative: ReadonlySet<string>;
 	/** The law of a jurisdiction code as it stands on a day. */
 	readonly laws: (code: unknown, day: string) => Law | undefined;
+	/** How each stint stands on a day. */
+	readonly stands: ReadonlyMap<string, StandOn>;
 	readonly balance: ReadonlyMap<string, JsonObject>;
 	readonly entries: readonly JsonObject[];
 	readonly posted: readonly JsonObject[];
 	readonly captures: ReadonlyMap<string, readonly JsonObject[]>;
 	/** What plans the people's days, read for leave alone: holidays, pay groups, shifts, patterns and roster rows. */
 	readonly plan: Readonly<Record<string, readonly JsonObject[]>>;
-	/** The companies of a leave batch with their dated changes: the employer a leave row's rule reads on a day. */
-	readonly companies: ReadonlyMap<
-		string,
-		{ readonly entity: JsonObject; readonly changes: readonly JsonObject[] }
-	>;
 };
 export const known = Effect.fn('ledger.known')(function* (
 	read: Reader,
@@ -128,17 +127,9 @@ export const known = Effect.fn('ledger.known')(function* (
 			: []
 	);
 	const sources = [...entries, ...open].map((row) => `${model}:${String(row.id)}`);
-	// what entries posted, by their own sources: never the person's history. `in` takes 1,000 values
-	const postedBy = (named: readonly string[]) =>
-		({
-			where: {
-				or: Array.from({ length: Math.max(1, Math.ceil(named.length / 1000)) }, (_, at) => ({
-					source: { in: named.slice(at * 1000, (at + 1) * 1000) }
-				}))
-			},
-			fields: FIELDS,
-			limit: 10000
-		}) as const;
+	// what entries posted, by their own sources: never the person's history
+	const posted = (named: readonly string[]) =>
+		({ where: postedBy(named), fields: FIELDS, limit: 10000 }) as const;
 	// the people's leave on the batch's days, from its first to its last: what a half-day may collide with
 	const sameDays = {
 		incurred_on: {
@@ -158,7 +149,7 @@ export const known = Effect.fn('ledger.known')(function* (
 				fields: ['employee_id', 'account', 'revision'],
 				limit: 10000
 			},
-			ledger_entry: postedBy(sources),
+			ledger_entry: posted(sources),
 			leave_catalog_entry: {
 				where: {
 					employment_id: { is: { employee_id: { in: planned ? people : [] } } },
@@ -244,7 +235,7 @@ export const known = Effect.fn('ledger.known')(function* (
 	const late =
 		unread.length === 0
 			? []
-			: (yield* queryRows(read, { ledger_entry: postedBy(unread) })).ledger_entry;
+			: (yield* queryRows(read, { ledger_entry: posted(unread) })).ledger_entry;
 	return knownOf(
 		{ ...own, ledger_entry: [...own.ledger_entry, ...late] },
 		stored,
@@ -262,18 +253,16 @@ const knownOf = (
 	captures: readonly JsonObject[],
 	laws: Known['laws']
 ): Known => {
-	const { parts, lineage, cumulative } = stintsOf(found);
+	const { parts, lineage } = stintsOf(found);
 	const changes = Map.groupBy(found.entity_change ?? [], (row) => String(row.entity_id));
+	const entities = new Map((found.entity ?? []).map((entity) => [String(entity.id), entity]));
 	return {
-		companies: new Map(
-			(found.entity ?? []).map((entity) => [
-				String(entity.id),
-				{ entity, changes: changes.get(String(entity.id)) ?? [] }
-			])
-		),
+		stands: standsOf(parts, lineage, laws, (id, day) => {
+			const entity = entities.get(id);
+			return entity === undefined ? undefined : employerOn(entity, changes.get(id) ?? [], day);
+		}),
 		parts: new Map(parts.map((held) => [String(held.stint.id), held])),
 		lineage,
-		cumulative,
 		laws,
 		balance: new Map((found.employee_balance ?? []).map((row) => [String(row.employee_id), row])),
 		entries,
@@ -310,13 +299,16 @@ export const entryRead = (
  * The law an entry answers to: its company's, in force on the entry's own day. That day is a claim's or an ad hoc
  * entry's `incurred_on` and a leave entry's first slot; an entry with no slot posts nothing under any law.
  */
-export const lawOf = (known: Known, entry: JsonObject): Law | undefined => {
+export const lawOf = (
+	known: Pick<Known, 'parts' | 'lineage' | 'laws' | 'captures'>,
+	entry: JsonObject
+): Law | undefined => {
 	const stint = known.parts.get(String(entry.employment_id))?.stint;
 	return stint === undefined
 		? undefined
 		: known.laws(known.lineage.get(String(stint.entity_id)), dayOf(known, entry));
 };
-const dayOf = (known: Known, entry: JsonObject): string =>
+const dayOf = (known: Pick<Known, 'captures'>, entry: JsonObject): string =>
 	typeof entry.incurred_on === 'string'
 		? entry.incurred_on
 		: ((Array.isArray(entry.days) ? entry.days : (known.captures.get(String(entry.id)) ?? []))
@@ -324,78 +316,127 @@ const dayOf = (known: Known, entry: JsonObject): string =>
 				.map((slot) => String(slot.date ?? slot.incurred_on))
 				.toSorted()[0] ?? '');
 
-/** What each entry should post, from what its batch read. A record that is gone is not here: its delete inverts it. */
+/** A person on a day as a leave or claim row reads them, and the rows of the law they answer to. */
+export interface Stand extends Omit<RowDay, 'lookup' | 'payout'> {
+	readonly rowOf: (family: Family, code: string) => Pick<RowDay, 'lookup' | 'payout'> | undefined;
+}
+/** Each day worked out once. */
+export const byDay = <Answer>(work: (day: string) => Answer) => {
+	const days = new Map<string, { readonly answer: Answer }>();
+	return (day: string): Answer => {
+		const held = days.get(day) ?? { answer: work(day) };
+		days.set(day, held);
+		return held.answer;
+	};
+};
+export const rowsBy =
+	(standOn: (day: string) => Stand | undefined): RowOn =>
+	(family, code, day) => {
+		const stand = standOn(day);
+		const row = stand?.rowOf(family, code);
+		return stand === undefined || row === undefined ? undefined : { ...stand, ...row };
+	};
+/** An employment as it stands on a day (`employmentOn`), with the starts of its service, as a row of a law reads it. */
+export const standingIn = (
+	scope: string,
+	contract: JsonObject,
+	starts: Starts,
+	...facts: [employer?: JsonObject, workEvents?: readonly JsonObject[]]
+): Omit<RowDay, 'lookup' | 'payout'> => ({
+	person: personOf(contract, starts, ...facts),
+	subject: { scope, started: starts.service_started_on, events: eventsOf(contract) },
+	employed: starts.employment_started_on,
+	previous: starts.previous
+});
+/** A stint on a day: its employment as it stands then, under its company's law of that day; none where no law holds. */
+export type StintStand = Stand & { readonly contract: JsonObject; readonly law: Law };
+export type StandOn = (day: string) => StintStand | undefined;
+/** How each of these stints stands on a day; `parts` are every stint of their people. */
+export const standsOf = (
+	parts: readonly Parts[],
+	lineage: Known['lineage'],
+	laws: Known['laws'],
+	employerIn: (entity: string, day: string) => JsonObject | undefined,
+	eventsFor: (contract: JsonObject) => readonly JsonObject[] = () => []
+): ReadonlyMap<string, StandOn> => {
+	const stints = parts.map((held) => held.stint);
+	return new Map(
+		parts.map((own) => {
+			const entity = String(own.stint.entity_id);
+			const standOn = byDay((day): StintStand | undefined => {
+				const law = laws(lineage.get(entity), day);
+				if (law === undefined) return undefined;
+				const contract = employmentOn(own, day);
+				const starts = startsOf(contract, stints, lineage);
+				return {
+					contract,
+					law,
+					rowOf: (family, code) => {
+						const row = law.rows[`${family}_catalog`].find((item) => item.code === code);
+						return row === undefined
+							? undefined
+							: {
+									lookup: rowOfCatalog(row).lookup,
+									payout: typeof row.payout === 'string' ? row.payout : ''
+								};
+					},
+					...standingIn(law.code, contract, starts, employerIn(entity, day), eventsFor(contract))
+				};
+			});
+			return [String(own.stint.id), standOn];
+		})
+	);
+};
+
+/**
+ * What each entry should post, from what its batch read: a day of leave under the law and the terms of that day. A
+ * record that is gone is not here: its delete inverts it.
+ */
 export const entryPlans = (
-	known: Known,
+	known: Pick<Known, 'parts' | 'lineage' | 'laws' | 'balance' | 'captures' | 'stands'>,
 	family: Family | 'adhoc',
 	model: string,
 	entries: readonly JsonObject[]
 ): readonly Plan[] => {
-	if (entries.length === 0) return [];
-	return entries.flatMap((entry) => {
-		const own = known.parts.get(String(entry.employment_id));
+	/** The half-days of an entry: a batch's own states them (a slot taken off it is gone); a stored one's are its children. */
+	const slotsOf = (entry: JsonObject) =>
+		new Map(
+			(Array.isArray(entry.days) ? entry.days : (known.captures.get(String(entry.id)) ?? []))
+				.filter(isJsonObject)
+				.map((slot) => {
+					const date = String(slot.date ?? slot.incurred_on);
+					return [`${date}/${String(slot.part)}`, date];
+				})
+		).values();
+	/** None where no law holds the entry's row on its day: what it posted stands. */
+	const wantedOf = (entry: JsonObject, on: RowOn): readonly Wanted[] | undefined => {
+		const code = String(entry.catalog_code);
+		if (family === 'leave') {
+			const taken = [...slotsOf(entry)].flatMap((date) => leaveWanted(on, code, date));
+			return taken.length === 0 ? undefined : taken;
+		}
+		if (family === 'claim') {
+			const row = on(family, code, String(entry.incurred_on));
+			return row && [claimWanted(entry, { code, lookup: row.lookup }, row.subject)];
+		}
 		const law = lawOf(known, entry);
-		const familyRows = law?.rows[`${family}_catalog` as const] ?? [];
-		const catalog = familyRows.find((item) => item.code === entry.catalog_code);
-		const balance = known.balance.get(String(own?.stint.employee_id));
-		if (own === undefined || law === undefined || catalog === undefined || balance === undefined)
-			return [];
-		const settings = law.settings;
-		// the employment as it stands on the entry's own day
-		const contract = employmentOn(own, dayOf(known, entry));
-		const subject = {
-			scope: law.code,
-			started: startsOf(
-				own.stint,
-				[...known.parts.values()].map((held) => held.stint),
-				known.lineage,
-				known.cumulative.has(String(own.stint.employee_id))
-			).service_started_on,
-			events: eventsOf(contract),
-			taxYearStart: Number(settings.tax_year_start_month ?? 1)
-		};
-		const row = rowOfCatalog(catalog);
-		const rowOf = (code: string) => {
-			const found = familyRows.find((item) => item.code === code);
-			return found === undefined ? undefined : rowOfCatalog(found);
-		};
-		// the child slots are the truth: a stored entry carries them in `captures`, a batch's own entry on `days`
-		const withSlots = (row: JsonObject) =>
-			family === 'leave'
-				? jsonObject({
-						...row,
-						// an entry of this batch states its slots (a slot taken off it is gone); a stored one's are its children
-						days: [
-							...new Map(
-								(Array.isArray(row.days) ? row.days : (known.captures.get(String(row.id)) ?? []))
-									.filter(isJsonObject)
-									.map((child) => {
-										const day = {
-											date: String(child.date ?? child.incurred_on),
-											part: child.part
-										};
-										return [`${day.date}/${String(day.part)}`, day] as const;
-									})
-							).values()
-						]
-					})
-				: row;
-		const wanted =
-			family === 'leave'
-				? leaveWanted(
-						withSlots(entry),
-						row,
-						rowOf,
-						subject,
-						Number(objectValue(contract.terms).normal_hours_per_day ?? 0)
-					)
-				: family === 'claim'
-					? [claimWanted(entry, row, subject)]
-					: adhocWanted(entry, row, {
-							...subject,
-							scope: totalsScope(settings, entry.entity_id)
-						});
-		return [{ source: `${model}:${String(entry.id)}`, balance_id: String(balance.id), wanted }];
+		const row = law?.rows.adhoc_catalog.find((item) => item.code === code);
+		return law === undefined || row === undefined
+			? undefined
+			: adhocWanted(entry, rowOfCatalog(row), {
+					scope: totalsScope(law.settings, entry.entity_id),
+					taxYearStart: Number(law.settings.tax_year_start_month ?? 1)
+				});
+	};
+	return entries.flatMap((entry) => {
+		const id = String(entry.employment_id);
+		const standOn = known.stands.get(id);
+		const balance = known.balance.get(String(known.parts.get(id)?.stint.employee_id));
+		if (standOn === undefined || balance === undefined) return [];
+		const wanted = wantedOf(entry, rowsBy(standOn));
+		return wanted === undefined
+			? []
+			: [{ source: `${model}:${String(entry.id)}`, balance_id: String(balance.id), wanted }];
 	});
 };
 

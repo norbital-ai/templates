@@ -159,6 +159,8 @@ flowchart TD
 | Leave cash-outs             | Whole, in the first month whose attendance reaches their first day. An exit's leave is no entry: the last payslip settles it from the balance                                           |
 | Totals so far               | The tax year's and the last twelve months', added up from the months before it as they are worked out again                                                                             |
 
+A day is attended once: a month goes on from the last day an earlier one attended of the stint, whichever pay group had it.
+
 **What is paid for earlier months.** Each closed month is worked out on the records as they stand now, less what closed payslips paid for it. The difference is on July's payslip, each line tagged with its month. Nothing says which months changed, and nothing needs to.
 
 **The subtotals, in order.** Suppose July has 31 days and the employee took one day of `NPL`.
@@ -333,5 +335,5 @@ The employee resigns; the last day is 20 November.
 
 What to expect:
 
-- **The final run is the one covering the last day.** It pays everything up to that day, and no later run pays a salary on this stint. A rehire is a new stint and leaves the exit as it was. What a later correction owes someone who has left is on the next run of the pay group that paid them last, or sooner on an off-cycle run that names them.
+- **The final run is the one covering the last day.** It pays everything up to that day, and no later run pays a salary on this stint. A rehire is a new stint and leaves the exit as it was. What a later correction owes someone who has left is on the next run of the pay group that paid them last, or of the company where that group has none open, or sooner on an off-cycle run that names them.
 - **The leave is settled by the final payslip,** as [section 0](0001-hrms-calculation-architecture.md#exits) says. What follows a changed decision, a moved last day or a cancelled exit is in [corrections and integrity](0007-corrections-and-integrity.md).

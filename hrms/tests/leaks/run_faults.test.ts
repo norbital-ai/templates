@@ -16,7 +16,8 @@ import {
 	ruleFixture,
 	storedQuery,
 	uuid,
-	workspace
+	workspace,
+	dueFailing
 } from '../kit.ts';
 import { dropped, run, settled, slip, stateOf } from '../pay_kit.ts';
 
@@ -76,10 +77,12 @@ it.live(
 			// the pass the raise starts loses its first read: a failure nothing retries
 			const first = ['payroll_run', 'adhoc_catalog_entry'] as const;
 			yield* t.fail_next_read(first, 'The database went away.');
+			const failed: string[] = [];
 			for (let step = 0; step < 6; step++) {
-				yield* t.run_due();
+				failed.push(...(yield* dueFailing(t, 'payroll_calculation')));
 				t.clock.advance('10s');
 			}
+			assert.deepEqual(failed, ['The database went away.']);
 			// the failure was that pass's: the same read goes through now
 			yield* storedQuery(t, {
 				payroll_run: { limit: 1 },
@@ -100,7 +103,7 @@ it.live(
 			yield* raise(t, 3500);
 			// the change is taken in: the run says whom it has to go through again, on the payslips it had
 			t.clock.advance('10s');
-			assert.deepEqual((yield* t.run_due()).failed, []);
+			yield* t.run_due();
 			const reached = yield* current(t, 'payroll_run', draft.id);
 			assert.equal(reached.revision, draft.revision + 1);
 			assert.equal(yield* stateOf(t, draft), 'PREPARING');
@@ -108,7 +111,7 @@ it.live(
 			assert.equal(yield* basic(t), 3000);
 			// its pass, a step: nothing else the raise set off is due yet
 			t.clock.advance('5s');
-			assert.deepEqual((yield* t.run_due()).failed, []);
+			yield* t.run_due();
 			assert.equal(yield* basic(t), 3500);
 			assert.equal(yield* stateOf(t, draft), 'DRAFT');
 			assert.equal((yield* standing(t, draft)).kind, 'current');
@@ -175,7 +178,7 @@ it.live(
 			// it holds the one place a step runs in until its lease is up, half an hour on. By then nothing was heard of
 			// either run for as long: both say so, in one write
 			t.clock.advance('30min');
-			assert.deepEqual((yield* t.run_due()).failed, []);
+			yield* t.run_due();
 			for (const draft of drafts) assert.deepEqual(yield* standing(t, draft), { kind: 'stuck' });
 			// the step that died ran again first and asked for theirs: nothing failed, and neither run is left waiting
 			yield* settled(t);

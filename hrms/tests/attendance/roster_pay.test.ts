@@ -693,18 +693,33 @@ describe('a kiosk punch', () => {
 		})
 	);
 
-	it.live('left open neither pays the day nor stops the run; clocked out, the draft pays it', () =>
-		Effect.gen(function* () {
-			const absent = yield* paid(seed);
-			const t = yield* TestWorkspace;
-			yield* punch(t, SHIFT[0]);
-			yield* run(t, '2026-02');
-			assert.deepEqual(yield* slipOf(t), absent);
-			yield* punch(t, SHIFT[1]);
-			yield* settled(t);
-			const attended = yield* slipOf(t);
-			assert.equal(checkpoint(attended, 'PRORATED'), checkpoint(attended, 'BASIC'));
-		}).pipe(Effect.provide(workspace({ seed, now: at(DAY, SHIFT[0]) })))
+	it.live(
+		'left open pays the day as planned until it is over, then not at all; clocked out, it is paid',
+		() =>
+			Effect.gen(function* () {
+				const absent = yield* paid(seed);
+				const t = yield* TestWorkspace;
+				const whole = slipOf(t).pipe(
+					Effect.map((slip) => checkpoint(slip, 'PRORATED') === checkpoint(slip, 'BASIC'))
+				);
+				yield* punch(t, SHIFT[0]);
+				yield* run(t, '2026-02');
+				assert.ok(yield* whole);
+				t.clock.set(at('2026-02-11', '00:01'));
+				yield* t.run_due();
+				yield* settled(t);
+				assert.deepEqual(yield* slipOf(t), absent);
+				yield* (yield* t.as(t.admin)).act({
+					'roster_entry.update': [
+						{
+							target: yield* rosterOn(t, DAY),
+							set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
+						}
+					]
+				});
+				yield* settled(t);
+				assert.ok(yield* whole);
+			}).pipe(Effect.provide(workspace({ seed, now: at(DAY, SHIFT[0]) })))
 	);
 });
 
@@ -871,7 +886,7 @@ describe('a work event', () => {
 				assert.equal(yield* entitled(t, SECOND.employee), 0);
 				yield* record(t, 'EMPLOYER_SHUTDOWN', '2026-02-02', '2026-02-06', SECOND.employment);
 				// the event's own write asks for the sync: nothing else has to wake it
-				assert.deepEqual((yield* t.run_due()).failed, []);
+				yield* t.run_due();
 				assert.equal(yield* entitled(t, uuid(4)), 0);
 				assert.equal(yield* entitled(t, SECOND.employee), 2);
 				yield* record(t, 'EMPLOYER_SHUTDOWN', '2026-02-09', '2026-02-13');

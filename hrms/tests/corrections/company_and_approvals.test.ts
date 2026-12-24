@@ -228,7 +228,7 @@ return ctx.work_events.some((event) =>
 		const seed = base();
 		const docked = {
 			...seed,
-			employee_profile: (seed.employee_profile ?? []).map((row) => ({
+			contract_terms: (seed.contract_terms ?? []).map((row) => ({
 				...row,
 				dock_undertime: true
 			}))
@@ -285,7 +285,7 @@ return ctx.work_events.some((event) =>
 						id: PATTERN,
 						entity_id: ENTITY,
 						code: 'WEEK',
-						// no date range: a weekly pattern needs none
+						effective_range: { from: '2025-01-01', to: null },
 						pattern: days(rest)
 					}
 				],

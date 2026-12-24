@@ -1,5 +1,6 @@
 import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
 import { model } from '@norbital-ai/fuselage';
+import { ALWAYS } from '../../../lib/dated.js';
 import { LATE_NOTICE_POLICIES } from './service/company.js';
 
 /** The company's fields a writer sets. */
@@ -11,6 +12,7 @@ const columns = [
 	'representative_name',
 	'registered_address',
 	'time_zone',
+	'true_as_of',
 	'bank',
 	'source_reference',
 	'late_notice_minutes',
@@ -26,10 +28,13 @@ export default model('entity', {
 		name: { kind: 'text' },
 		/** Strictly restricts all reads, writes, approvals, and alerts to HR Manager, Senior Management, and Admin only. */
 		confidential: { kind: 'bool', default: false },
+		/** The day this record's facts are true as of: correcting one works out every month from it again. */
+		true_as_of: { kind: 'date', default: ALWAYS },
 		settings_code: { kind: 'text' },
 		representative_name: { kind: 'text', optional: true },
 		registered_address: { kind: 'text', optional: true },
-		time_zone: { kind: 'text', format: 'zone', optional: true },
+		/** Its law's, unless the company says another. */
+		time_zone: { kind: 'text', format: 'zone' },
 		/** A clock-in this many minutes after a rostered shift's start notifies `late_notice_policies`; empty sends none. */
 		late_notice_minutes: { kind: 'int', min: 1, optional: true },
 		late_notice_policies: {
@@ -63,11 +68,28 @@ export default model('entity', {
 	},
 	create: {
 		fields: columns,
+		filled: { fields: ['time_zone'] },
 		transform: function* (changes, ctx) {
 			const blank = changes.findIndex(({ set }) => set.code != null && set.code.trim() === '');
 			if (blank >= 0)
 				return yield* ctx.refuse('errors.entity_code_blank', { row: blank, field: 'code' });
-			return changes.map(({ set }) => (set.code == null ? set : { ...set, code: set.code.trim() }));
+			const { jurisdiction } = yield* ctx.query({
+				jurisdiction: {
+					where: { code: { in: changes.map(({ set }) => set.settings_code) } },
+					fields: ['code', 'timezone'],
+					limit: 1000
+				}
+			});
+			const sets = [];
+			for (const [row, { set }] of changes.entries()) {
+				const time_zone =
+					set.time_zone ??
+					jurisdiction.rows.find(({ code }) => code === set.settings_code)?.timezone;
+				if (time_zone === undefined)
+					return yield* ctx.refuse('errors.employment_no_law', { row, field: 'settings_code' });
+				sets.push({ ...set, time_zone, ...(set.code == null ? {} : { code: set.code.trim() }) });
+			}
+			return sets;
 		},
 		effect: function* (changes, ctx) {
 			yield* applyRegisteredEffects(ctx, 'create', 'entity', changes);

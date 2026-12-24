@@ -52,8 +52,8 @@ export const payslipInput = ({
 	law: payLaw({
 		code: String(settings.code),
 		on: keyed.run.pay_date,
-		// a payslip reads neither the zone nor the tax year's start: a month does
-		settings: { timezone: 'UTC', tax_year_start_month: 1, ...settings },
+		// a payslip reads neither the law's first day nor the tax year's start: a month does
+		settings: { true_as_of: '2000-01-01', tax_year_start_month: 1, ...settings },
 		rows: {
 			subtotal: subtotals,
 			allowance_catalog: allowance,

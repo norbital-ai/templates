@@ -72,6 +72,7 @@ const seed = {
 			id: WEEK,
 			entity_id: ENTITY,
 			code: 'WEEK',
+			effective_range: { from: '2025-01-01', to: null },
 			pattern: {
 				days: {
 					MONDAY: WORK,
@@ -307,10 +308,10 @@ describe('a kiosk punch', () => {
 		...leaving,
 		employee_profile: [
 			...(leaving.employee_profile ?? []),
-			{ id: LEFT, name: 'Worker Left' },
-			{ id: LATE, name: 'Worker Late' },
-			{ id: STAYS, name: 'Worker Stays' },
-			{ id: HIDDEN, name: 'Worker Hidden' }
+			{ id: LEFT, name: 'Worker Left', true_as_of: '2025-01-01' },
+			{ id: LATE, name: 'Worker Late', true_as_of: '2025-01-01' },
+			{ id: STAYS, name: 'Worker Stays', true_as_of: '2025-01-01' },
+			{ id: HIDDEN, name: 'Worker Hidden', true_as_of: '2025-01-01' }
 		].map((row) => ({ ...row, face_enrollment_status: 'APPROVED' })),
 		employment: [
 			...(leaving.employment ?? []),

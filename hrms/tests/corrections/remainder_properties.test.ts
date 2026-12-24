@@ -6,6 +6,7 @@ import { describe, it } from '@effect/vitest';
 import { Arbitrary, Schema } from 'effect';
 import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
 import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
+import { ALWAYS } from '../../src/lib/dated.ts';
 import { jsonObject, monthEndOf, type JsonObject } from '../../src/lib/foundation.ts';
 import { EMPLOYMENT, ENTITY, PAY_GROUP, pack, packTerms, uuid } from '../kit.ts';
 import { real } from '../lives/world.ts';
@@ -70,6 +71,9 @@ const runOf = (period: string, state: 'DRAFT' | 'CLOSED'): JsonObject => ({
 	state,
 	run_number: Number(period.slice(5))
 });
+/** Rows as stored where nobody gave them a first day. */
+const always = (rows: readonly JsonObject[] = []) =>
+	rows.map((row) => ({ ...row, true_as_of: ALWAYS }));
 /** The lines the person's payslip holds in a draft, on this salary, with these months closed on these lines. */
 const drafted = (period: string, closed: ReadonlyMap<string, Lines>, salary = SALARY): Lines => {
 	const draft = runOf(period, 'DRAFT');
@@ -99,6 +103,8 @@ const drafted = (period: string, closed: ReadonlyMap<string, Lines>, salary = SA
 		law: (day: string) => laws('ZZ', day),
 		data: {
 			...SEED,
+			entity: always(SEED.entity),
+			pay_group: always(SEED.pay_group),
 			payroll_run: [...[...closed.keys()].map((month) => runOf(month, 'CLOSED')), draft]
 		}
 	};

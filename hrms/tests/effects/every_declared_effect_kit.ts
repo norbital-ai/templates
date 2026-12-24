@@ -1,6 +1,6 @@
 // Shared helpers for sweeping every declared effect across every jurisdiction pack.
 import type { Kit } from '@norbital-ai/fuselage-cli/test';
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import {
 	periodKey,
 	windowOf
@@ -39,13 +39,6 @@ export const seedOf = (code: string, zone: string): Seed => {
 		}))
 	};
 };
-/** What `runDue` says failed. */
-const Due = Schema.Struct({
-	failed: Schema.Array(Schema.Struct({ automation: Schema.String, error: Schema.String }))
-});
-const failures = (due: unknown) =>
-	Schema.decodeUnknownSync(Due)(due).failed.map((run) => `${run.automation}: ${run.error}`);
-
 /** A rule may refuse a bare entry. What must never fail is an effect's own expression. */
 export const attempt = (
 	t: Kit,
@@ -54,8 +47,15 @@ export const attempt = (
 	failed: string[]
 ) =>
 	write.pipe(
-		Effect.andThen(t.run_due()),
-		Effect.map((due) => failed.push(...failures(due).map((run) => `${String(code)}: ${run}`))),
+		Effect.andThen(
+			t.run_due().pipe(
+				Effect.catchTag('RunsFailed', ({ runs }) =>
+					Effect.sync(() => {
+						for (const run of runs) failed.push(`${String(code)}: ${run.automation}: ${run.error}`);
+					})
+				)
+			)
+		),
 		Effect.catch((error) =>
 			Effect.sync(() => {
 				if (/\.effects|\.condition|Missing or unavailable|crossings/.test(String(error)))

@@ -116,10 +116,22 @@
 			...read.stints.flatMap((stint) => {
 				const set = answers[stint.id];
 				if (set === undefined) return [];
+				const entity = stint.entity_id;
 				return [
-					...('effective_range' in set ? [stint.effective_range.to ?? null, lastDay(stint)] : []),
-					...('events' in set ? [...eventDays(stint.events), ...eventDays(set['events'])] : [])
-				].map((day) => ({ day, entity: stint.entity_id }));
+					...('effective_range' in set
+						? [stint.effective_range.to ?? null, lastDay(stint)].map((day) => ({
+								day,
+								entity,
+								onwards: true as const
+							}))
+						: []),
+					...('events' in set
+						? [...eventDays(stint.events), ...eventDays(set['events'])].map((day) => ({
+								day,
+								entity
+							}))
+						: [])
+				];
 			})
 		]);
 
@@ -132,7 +144,12 @@
 		if (moved === null || moved.firstDay === null) return;
 		const { stint, firstDay } = moved;
 		const { from, to = null } = stint.effective_range;
-		asked(paid.question([from, firstDay].map((day) => ({ day, entity: stint.entity_id }))), () =>
+		const since = [from, firstDay].map((day) => ({
+			day,
+			entity: stint.entity_id,
+			onwards: true as const
+		}));
+		asked(paid.question(since), () =>
 			moving.run(
 				ctx.act({
 					'employment.update': [

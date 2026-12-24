@@ -185,7 +185,18 @@ describe('a person on a tax form', () => {
 					...one,
 					terms: [{ id: 't', effective_from: '2020-01-01', job_title: 'Clerk', rate: 9000 }],
 					profile: { ...one.profile, bank: { bank_account_number: '1' } },
-					dependants: [{ id: 'd', relation: 'SPOUSE', has_income: false, born_on: '1991-01-01' }]
+					// the family as it stands when the year ends: one who left it before, or joins it after, is not on the form
+					dependants: [
+						{ from: '2020-01-01', to: '2024-06-30', has_income: true },
+						{ from: '2025-02-01', to: null, has_income: false },
+						{ from: '2027-01-01', to: null, has_income: true }
+					].map(({ has_income, ...effective_range }) => ({
+						id: `d-${effective_range.from}`,
+						relation: 'SPOUSE',
+						has_income,
+						born_on: '1991-01-01',
+						effective_range
+					}))
 				}
 			],
 			'2026',

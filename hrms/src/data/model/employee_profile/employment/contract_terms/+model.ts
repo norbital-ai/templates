@@ -68,6 +68,10 @@ export default model('contract_terms', {
 				unit: { kind: 'enum', values: ['DAYS', 'WEEKS', 'MONTHS'] }
 			}
 		},
+		/** Exact unworked shift minutes are taken off pay; empty takes none. */
+		dock_undertime: { kind: 'bool', optional: true },
+		/** Service counts every stint under the law, rehires included; empty counts the current unbroken one alone. */
+		cumulative_service: { kind: 'bool', optional: true },
 		annual_leave_carry_limit_days: {
 			kind: 'json',
 			shape: { kind: 'number', min: 0 },

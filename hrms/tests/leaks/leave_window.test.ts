@@ -25,7 +25,7 @@ import { ownLines, pay, run } from '../pay_kit.ts';
 // thirteen days of annual leave a calendar year, paid out at a twenty-sixth of the month's wage a day
 const seed = pack('ZC', 'Asia/Kuala_Lumpur', packTerms(2600), {}, [], []);
 
-it.live.fails(
+it.live(
 	'B4: a law change dated in the past that moves a leave row’s window reaches the closed month that settled an exit',
 	() =>
 		Effect.gen(function* () {

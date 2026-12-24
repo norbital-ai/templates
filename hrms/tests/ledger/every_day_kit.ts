@@ -28,6 +28,7 @@ import {
 	packTerms,
 	recordEvents,
 	storedQuery,
+	dueFailing,
 	syncAll,
 	uuid,
 	wholeDays,
@@ -110,17 +111,7 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 						.employee_profile.rows;
 					assert.ok(person !== undefined);
 					const events: { kind: string; on: string }[] = [];
-					/** What is due runs; the sync itself never fails (the weekly research needs a model no test gives it). */
-					const due = (day: string) =>
-						t.run_due().pipe(
-							Effect.map(({ failed }) =>
-								assert.deepEqual(
-									failed.filter((run) => run.automation === 'ledger'),
-									[],
-									`the sync failed on ${day}`
-								)
-							)
-						);
+					// the weekly research needs a model no test gives it: nothing else may fail
 					/** What a sync started this instant would write: nothing, if the balance is right. */
 					const agrees = (when: string) =>
 						Effect.gen(function* () {
@@ -273,11 +264,11 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 					for (let day = after(addDays(FIRST, -1)); day !== undefined; day = after(day)) {
 						// the first second of the day, as the workspace's own clock turns to it
 						t.clock.set(`${day}T00:00:01.000Z`);
-						yield* due(day);
+						yield* dueFailing(t, 'statutory_research');
 						yield* agrees(`as ${day} begins`);
 						if (recorded.has(day)) {
 							yield* tried(records(day));
-							yield* due(day);
+							yield* dueFailing(t, 'statutory_research');
 							yield* agrees(`after HR's record of ${day}`);
 						}
 					}

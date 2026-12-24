@@ -337,7 +337,7 @@ export default model('payroll_run', {
 		}
 	},
 	update: {
-		fields: ['state', 'calculation'],
+		fields: ['state', 'calculation', 'pay_date'],
 		payslips: { fields: payslipFields },
 		transform: function* (changes, ctx) {
 			const sets = changes.map(({ set }) => set);

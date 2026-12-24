@@ -23,7 +23,7 @@ export default automation({
 	run: function* (_, ctx) {
 		const { trigger } = ctx;
 		if (trigger.kind !== 'system' || trigger.cause !== 'write') return;
-		const closed = trigger.records;
+		const closed = trigger.changes.map(({ id }) => id);
 		const { payslip } = yield* queryRows(ctx.query, {
 			payslip: {
 				where: { payroll_run_id: { in: closed } },

@@ -30,8 +30,7 @@ export default sync('loan_catalog_entry', 'repayments', {
 			if (Number(record.amount) === 0)
 				return yield* ctx.refuse('errors.import_amount_zero', {
 					row: index,
-					field: 'amount',
-					values: { row: record.$at }
+					field: 'amount'
 				});
 			named.push({
 				record,
@@ -68,7 +67,7 @@ export default sync('loan_catalog_entry', 'repayments', {
 					{
 						row: index,
 						field: record.loan_id == null ? 'loan_code' : 'loan_id',
-						values: { row: record.$at, number: record.employee_number }
+						values: { number: record.employee_number }
 					}
 				);
 			rows.push({

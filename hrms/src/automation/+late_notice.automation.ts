@@ -2,7 +2,7 @@ import { automation, Instant, msg, PlainDate, type Notice } from '@norbital-ai/f
 import { DateTime, Effect } from 'effect';
 import { LATE_NOTICE_POLICIES } from '../data/model/entity/service/company.js';
 import { expectedShiftSpans, scheduled } from '../data/model/roster_entry/service/attendance.js';
-import { isJsonObject, type Json, type JsonObject } from '../lib/foundation.js';
+import { dayIn, isJsonObject, type Json, type JsonObject } from '../lib/foundation.js';
 import { idOf, idsOf, queryRows, valueText } from '../lib/reads.js';
 
 const notifiable = (value: Json): value is (typeof LATE_NOTICE_POLICIES)[number] =>
@@ -14,9 +14,6 @@ const stintOf = (row: JsonObject): JsonObject =>
 
 const hasClockIn = (row: JsonObject): boolean =>
 	Array.isArray(row.actual_worked_intervals) && row.actual_worked_intervals.length > 0;
-
-const localToday = (nowMs: number, zone: string): string =>
-	DateTime.formatIsoDate(DateTime.makeZonedUnsafe(nowMs, { timeZone: zone }));
 
 /**
  * Late clock-in and missing-attendance alerts for rostered work shifts (zero polling).
@@ -51,20 +48,12 @@ export default automation({
 		);
 
 		// 1. Companies with late notices enabled
-		const { entity: allEnabled, jurisdiction: allZones } = yield* queryRows(ctx.query, {
+		const { entity: allEnabled } = yield* queryRows(ctx.query, {
 			entity: {
 				where: { late_notice_minutes: { is_null: false } },
-				fields: [
-					'id',
-					'confidential',
-					'settings_code',
-					'time_zone',
-					'late_notice_minutes',
-					'late_notice_policies'
-				],
+				fields: ['id', 'confidential', 'time_zone', 'late_notice_minutes', 'late_notice_policies'],
 				limit: 10000
-			},
-			jurisdiction: { fields: ['code', 'timezone'], limit: 1000 }
+			}
 		});
 		const enabledEntities = allEnabled.filter(
 			(company) =>
@@ -83,19 +72,14 @@ export default automation({
 			'entity',
 			enabledEntities.map((company) => company.id)
 		);
-		const zones = new Map(
-			allZones.map((row) => [valueText(row, 'code'), valueText(row, 'timezone')])
-		);
-		// a company keeps its own zone, else its law's
-		const zoneOf = (company: JsonObject): string | undefined =>
-			typeof company.time_zone === 'string' && company.time_zone !== ''
-				? company.time_zone
-				: zones.get(valueText(company, 'settings_code'));
 
 		// 2. Collect today-window unclocked rosters (yesterday..tomorrow covers every timezone)
 		//    and, on roster_entry write events, the written rows for immediate late clock-in checks.
-		const isRosterEvent =
-			trigger.kind === 'system' && trigger.cause === 'write' && trigger.model === 'roster_entry';
+		const write = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : undefined;
+		const writtenDays = idsOf(
+			'roster_entry',
+			(write?.changes ?? []).flatMap(({ model, id }) => (model === 'roster_entry' ? [id] : []))
+		);
 
 		const yesterdayDate = PlainDate.unsafe(yesterday);
 		const tomorrowDate = PlainDate.unsafe(tomorrow);
@@ -115,11 +99,10 @@ export default automation({
 
 		const eventClockedIds = new Set<string>();
 		let eventDays: readonly JsonObject[] = [];
-		if (isRosterEvent && !trigger.overflow && trigger.records.length > 0) {
-			const ids = idsOf('roster_entry', trigger.records);
+		if (writtenDays.length > 0) {
 			eventDays = (yield* Effect.forEach(
-				Array.from({ length: Math.ceil(ids.length / 1000) }, (_, n) =>
-					ids.slice(n * 1000, n * 1000 + 1000)
+				Array.from({ length: Math.ceil(writtenDays.length / 1000) }, (_, n) =>
+					writtenDays.slice(n * 1000, n * 1000 + 1000)
 				),
 				(batch) =>
 					queryRows(ctx.query, {
@@ -136,7 +119,7 @@ export default automation({
 			for (const row of eventDays) {
 				if (hasClockIn(row)) eventClockedIds.add(valueText(row, 'id'));
 			}
-		} else if (isRosterEvent && trigger.overflow) {
+		} else if (write?.overflow) {
 			for (const row of windowGot.roster_entry) {
 				if (hasClockIn(row)) eventClockedIds.add(valueText(row, 'id'));
 			}
@@ -298,8 +281,8 @@ export default automation({
 						: [])
 				];
 				const shift = isJsonObject(row.shift_definition_id) ? row.shift_definition_id : undefined;
-				const zone = zoneOf(company);
-				if (minutes <= 0 || policies.length === 0 || shift === undefined || !zone) continue;
+				const zone = valueText(company, 'time_zone');
+				if (minutes <= 0 || policies.length === 0 || shift === undefined) continue;
 
 				const plan = scheduled(row, { zone, shift });
 				if (plan.day_type !== 'WORK' || plan.spans.length === 0) continue;
@@ -355,7 +338,7 @@ export default automation({
 				}
 
 				// Only notify for today in the company's timezone (never emit retroactive notices for yesterday)
-				if (workDate !== localToday(nowMs, zone)) continue;
+				if (workDate !== dayIn(nowMs, zone)) continue;
 
 				const late = Math.floor((nowMs - start) / 60_000);
 				if (typeof profile.user_id === 'string' && profile.user_id !== '') {
@@ -435,8 +418,8 @@ export default automation({
 						const shift = isJsonObject(row.shift_definition_id)
 							? row.shift_definition_id
 							: undefined;
-						const zone = zoneOf(company);
-						if (minutes <= 0 || shift === undefined || !zone) continue;
+						const zone = valueText(company, 'time_zone');
+						if (minutes <= 0 || shift === undefined) continue;
 						const plan = scheduled(row, { zone, shift });
 						if (plan.day_type !== 'WORK' || plan.spans.length === 0) continue;
 						const start = plan.spans[0]?.start;

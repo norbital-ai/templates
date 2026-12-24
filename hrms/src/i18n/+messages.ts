@@ -340,8 +340,7 @@ export default messages({
 	'face.done_title': 'Face enrolled',
 	'face.saved_pending': 'Saved. HR approves it before the kiosk uses it.',
 	'face.save_failed': 'Enrollment not saved',
-	'kiosk.station_unavailable':
-		'This legal entity has no time zone set. Ask HR to complete its setup.',
+	'kiosk.station_unavailable': 'This legal entity cannot be read here. Ask HR to check its setup.',
 	'kiosk.too_many_faces':
 		'This company has more enrolled faces than one kiosk can load. Ask HR to help.',
 	'person.photo': 'Photo',
@@ -453,9 +452,6 @@ export default messages({
 
 	'app.hr_employee.calendar_incomplete':
 		'This calendar exceeds the read limit. Ask HR to review the schedule.',
-	'app.hr_employee.calendar_zone_missing':
-		'HR must configure an entity or governing settings time zone before this calendar can be shown.',
-
 	'claim.left': '{amount} left',
 	'ui.table.searchIn': 'Search records',
 	'v2.search_records_hint': 'Searches record names and references',
@@ -587,12 +583,9 @@ export default messages({
 	'models.employee_profile.fields.face_enrollment_status': 'Face enrollment',
 	'models.employee_profile.fields.face_consent_at': 'Face consent given',
 	'models.employee_profile.fields.face_enrolled_at': 'Face enrolled',
-	'models.employee_profile.fields.cumulative_service': 'Count every stint',
-	'models.employee_profile.help.cumulative_service':
-		'Service counts every stint at the employer, rehires included. Off, only the current unbroken stint counts: the statutory continuous service.',
-	'models.employee_profile.fields.dock_undertime': 'Deduct undertime minutes',
-	'models.employee_profile.help.dock_undertime':
-		'Deducts exact unworked shift minutes (late arrival or early departure) from paid basic at the proportional minute rate, floored to the minor unit. Changing this works out closed months again in the next run.',
+	'models.employee_profile.fields.true_as_of': 'True as of',
+	'models.employee_profile.help.true_as_of':
+		'These facts hold from this day. Correcting one works out every month since again.',
 	'models.employment.label': 'Employments',
 	'models.employment.singular': 'Employment',
 	'models.employment.fields.employee_number': 'Employee number',
@@ -752,6 +745,9 @@ export default messages({
 	'v2.settings_help':
 		'Manage effective legal versions, rates, benefits, statutory schemes and source-event rules.',
 	'v2.payslips': 'Payslips',
+	'payslip.card_basic': 'Basic',
+	'payslip.card_gross': 'Gross',
+	'payslip.card_net': 'Net',
 	'v2.create_run': 'Create payroll',
 	'v2.leave_requests': 'Leave entries',
 	'v2.leave_help':
@@ -836,13 +832,16 @@ export default messages({
 	'v2.reinstate_face': 'Reinstate face access',
 	// refusal keys, field help and captions, kept out of the models
 	'errors.jurisdiction_paid_keeps':
-		'Companies under this law have closed runs. Its currency, time zone and tax year stay as those periods were worked out.',
+		'Companies under this law have closed runs, and their payslips are amounts in its currency. The currency stays.',
 	'errors.workplace_case_missing_inputs': 'This case needs {inputs}.',
 	'models.workplace_case_catalog_entry.help.severity':
 		'The injury or loss classification. Non-injury cases such as harassment or data mishandling use N/A.',
 	'models.workplace_case_catalog_entry.fields.evidence_file': 'Document',
 	'errors.leave_entry_needs_day': 'A leave entry needs at least one day.',
 	'errors.statutory_source_person_activates': 'A person activates a source research proposes.',
+	'models.employee_balance.fields.kept_from': 'Leave counted from',
+	'models.employee_balance.help.kept_from':
+		'The leave year holding this day is worked out whole. A leave year that ended before it gives nothing by itself: enter what was left of it as an adjustment dated in it, and that carries.',
 	'errors.employee_balance_ledger_only':
 		'Only the ledger moves a balance, an admin included. Key an entry, or a manual adjustment on the employee profile.',
 	'errors.contract_terms_clears': 'Only an agreed term can be taken away.',
@@ -879,16 +878,17 @@ export default messages({
 	'errors.statutory_finding_quote': 'Confirming a finding needs its quoted source.',
 	'errors.statutory_finding_changes_drafted': 'Confirming a finding needs its changes drafted.',
 	'errors.shift_pattern_one_shape': 'A shift pattern is either a weekday map or a cycle, not both.',
-	'errors.shift_pattern_paid':
-		'Closed payroll runs followed this pattern, so it cannot be deleted. Edit it instead.',
 	'models.shift_pattern.help.pattern.week_start':
 		'The weekday the statutory week opens on. The contract period owns the dates.',
 	'models.shift_pattern.help.pattern.cycle':
 		'A repeating rotation longer than a week. Its first day is the pattern effective start; use days for a weekly pattern.',
 	'errors.pay_group_paid_schedule':
-		'This group has closed runs. Make a new group for the new schedule, and move people to it from the first of a month.',
+		'This group has closed runs, and its frequency names their periods. Make a new group for the new frequency, and move people to it from the first of a month.',
 	'errors.pay_group_no_pay_day':
 		'Every weekday of {group} is non-working, so its pay day has no working day to move to. Leave a working weekday, or pay on the day itself.',
+	'models.pay_group.fields.true_as_of': 'True as of',
+	'models.pay_group.help.true_as_of':
+		'These facts hold from this day. Correcting one works out every month since again.',
 	'models.pay_group.help.name':
 		'What HR calls this payroll, such as Monthly staff or Semi-monthly.',
 	'models.pay_group.help.payment_schedule.pay_days':
@@ -927,8 +927,11 @@ export default messages({
 		'Leave codes the company pays in full by its own policy where the law leaves them unpaid, such as emergency leave. No statute requires it; it only ever pays more than the law. It changes the leave and no-pay lines of a payslip.',
 	'models.entity_change.help.statutory_parameters':
 		"The entity data the jurisdiction's entity statutory parameters declares.",
+	'models.entity.fields.true_as_of': 'True as of',
+	'models.entity.help.true_as_of':
+		'These facts hold from this day. Correcting one works out every month since again.',
 	'models.entity.help.time_zone':
-		"The zone this entity's payroll windows and rostered days are counted in.",
+		"The zone this entity's payroll windows and rostered days are counted in. Left empty on a new entity, it is its jurisdiction's.",
 	'models.entity.fields.late_notice_minutes': 'Late notice after (minutes)',
 	'models.entity.help.late_notice_minutes':
 		'A clock-in or missing attendance this many minutes or more after the start of a rostered shift reminds the employee and notifies the people below, once per day. Leave it empty to send none.',
@@ -1001,6 +1004,12 @@ export default messages({
 		'The agreement makes the employer bear the employee’s income tax. The jurisdiction formula determines any required gross-up.',
 	'models.contract_terms.help.employee_borne_tax_items':
 		'Where the employer bears the income tax: the agreed allowances whose tax the employee still pays, at their own rate.',
+	'models.contract_terms.fields.dock_undertime': 'Deduct undertime minutes',
+	'models.contract_terms.help.dock_undertime':
+		'Deducts exact unworked shift minutes (late arrival or early departure) from paid basic at the proportional minute rate, floored to the minor unit. Changing this works out closed months again in the next run.',
+	'models.contract_terms.fields.cumulative_service': 'Count every stint',
+	'models.contract_terms.help.cumulative_service':
+		'Service counts every stint at the employer, rehires included. Off, only the current unbroken stint counts: the statutory continuous service.',
 	'models.contract_terms.help.work_region':
 		'The worksite region key the jurisdiction minimum-wage tables use, where it differs from the employer region.',
 	'models.contract_terms.help.worksite':
@@ -1011,8 +1020,9 @@ export default messages({
 		'The agreed allowances, keyed by the catalog code; the catalog row carries how each behaves.',
 	'models.employment.help.events':
 		'Dated statutory events in this stint: illness, bereavement, marriage, work injury, confinement and similar. A child is a dependant; termination is the stint’s last day and reason.',
-	'models.dependant.help.allocations':
-		"HR's approved leave days for this child, keyed by leave code.",
+	'models.dependant.fields.effective_range': 'True as of',
+	'models.dependant.help.effective_range':
+		'These facts hold from this day. Correcting one works out every month since again. Give a last day when it ends. When only an income or a disability changed, end this row and add one from that day.',
 	'models.employment.help.ending':
 		'How the stint ended, recorded with its last day: an exit with its answers, or a transfer to the stint that continues it. Nothing is worked out from dates or from other stints.',
 	'models.statutory_parameters.help.parameters':
@@ -1259,32 +1269,30 @@ export default messages({
 	'pay_group.cutoff': 'cut-off day {day}',
 	'entity.tab_shifts': 'Shifts',
 	'entity.tab_shift_patterns': 'Shift patterns',
-	'errors.import_employee_unknown':
-		'Row {row}: no employee of this company has the number {number}.',
-	'errors.import_employee_not_employed': 'Row {row}: {number} is not employed on {day}.',
+	'errors.import_employee_unknown': 'No employee of this company has the number {number}.',
+	'errors.import_employee_not_employed': '{number} is not employed on {day}.',
 	'errors.import_employee_ambiguous':
-		'Row {row}: the number {number} names more than one employment on {day}.',
-	'errors.import_row_repeats': 'Row {row} repeats row {earlier}.',
-	'errors.import_row_recorded': 'Row {row} is already recorded.',
-	'errors.import_amount_zero': 'Row {row}: enter an amount above zero.',
-	'errors.import_leave_day': 'Row {row}: "{day}" is not a date, alone or followed by AM or PM.',
-	'errors.import_leave_long': 'Row {row}: {from} to {to} is longer than a year.',
+		'The number {number} names more than one employment on {day}.',
+	'errors.import_row_repeats': 'Repeats row {earlier}.',
+	'errors.import_row_recorded': 'Already recorded.',
+	'errors.import_amount_zero': 'Enter an amount above zero.',
+	'errors.import_leave_day': '"{day}" is not a date, alone or followed by AM or PM.',
+	'errors.import_leave_long': '{from} to {to} is longer than a year.',
 	'errors.import_leave_no_day':
-		'Row {row} names no day of leave: enter a from date, or a days list such as 2026-03-05 AM; 2026-03-06.',
-	'errors.import_loan_unknown': 'Row {row}: the loan code or id names none of {number}’s loans.',
+		'Names no day of leave: enter a from date, or a days list such as 2026-03-05 AM; 2026-03-06.',
+	'errors.import_loan_unknown': 'The loan code or id names none of {number}’s loans.',
 	'errors.import_loan_ambiguous':
-		'Row {row}: {number} has more than one loan of this code; enter its loan id.',
-	'errors.import_case_inputs': 'Row {row}: write the inputs as a JSON object, or as plain words.',
-	'errors.import_case_closes_early': 'Row {row}: the case closes before it opens.',
-	'errors.import_company_unknown': 'Row {row}: no company is named {company}.',
-	'errors.import_shift_unknown': 'Row {row}: {code} is not a shift code in effect on {day}.',
-	'errors.import_consent_reference': 'Row {row}: enter the signed consent reference.',
-	'errors.import_time_unpaired':
-		'Row {row}: a start time needs its end time, and an end its start.',
+		'{number} has more than one loan of this code; enter its loan id.',
+	'errors.import_case_inputs': 'Write the inputs as a JSON object, or as plain words.',
+	'errors.import_case_closes_early': 'The case closes before it opens.',
+	'errors.import_company_unknown': 'No company is named {company}.',
+	'errors.import_shift_unknown': '{code} is not a shift code in effect on {day}.',
+	'errors.import_consent_reference': 'Enter the signed consent reference.',
+	'errors.import_time_unpaired': 'A start time needs its end time, and an end its start.',
 	'errors.import_time_unreadable':
-		'Row {row}: "{value}" is not a time (HH:MM) or a date and time (YYYY-MM-DD HH:MM).',
-	'errors.import_time_order': 'Row {row}: the end time is not after the start.',
-	'errors.import_clock_overlap': 'Row {row}: the clock in is before the clock out of {day}.',
+		'"{value}" is not a time (HH:MM) or a date and time (YYYY-MM-DD HH:MM).',
+	'errors.import_time_order': 'The end time is not after the start.',
+	'errors.import_clock_overlap': 'The clock in is before the clock out of {day}.',
 	'component.model': 'Model',
 	'component.row_limit': 'Row limit',
 	'component.fields_comma': 'Fields (comma separated)',
@@ -1360,7 +1368,7 @@ export default messages({
 	'models.employee_profile.description':
 		'One system identity for a person: name, contact details, documents, login, face enrolment and the particulars that never change (date of birth, identity number, gender, bank). What changes by date belongs to their stints.',
 	'models.dependant.description':
-		'One member of a person’s family, dated by its own birth or expected date. Every count or flag a scheme reads (dependants, a spouse’s income, births) is worked out from these rows, and a child’s birth is a leave event.',
+		'One member of a person’s family, true from its first day to its last. Every count or flag a scheme reads (dependants, a spouse’s income, births) is worked out from these rows, and a child’s birth is a leave event.',
 	'models.employee_balance.description':
 		'One balance row per employee profile. Accounts are keyed by catalogue family (leave, claim, statutory contribution, …), then by account code, so the map is data rather than fixed columns.',
 	'models.ledger_entry.description':
@@ -1372,7 +1380,7 @@ export default messages({
 	'models.statutory_parameters.description':
 		'One dated change to what the law is told about a person in a stint: from its date, the parameters it holds are now these. One left empty is unchanged; one named in clears is taken away. A change is dated the first of a month, or the stint’s first day, and may be edited, moved or deleted.',
 	'models.entity.description':
-		'One company. Its own fields never change by date, so an edit is a correction; what changes from a date is an entity_change row.',
+		'One company. Its own fields are true as of one day and never change by date, so an edit is a correction; what changes from a date is an entity_change row.',
 	'models.entity_change.description':
 		'One dated change to a company: from its date, the fields it holds are now these. A field left empty is unchanged; one named in clears is taken away. A change may be edited, moved or deleted.',
 	'models.entity_hr_controller.description':
@@ -1382,9 +1390,9 @@ export default messages({
 	'models.pay_group.description':
 		'One payroll of a company: the people paid together on one schedule. A company with staff paid monthly and staff paid twice a month has two. Every contract names its group, and a payroll run is for one group.',
 	'models.shift_pattern.description':
-		'Employer-scoped source data, validated before acceptance. A pattern a closed month followed keeps its days: a change is a new pattern from a date.',
+		'Employer-scoped source data, validated before acceptance. An edit is a correction and works out closed months again; a change from a day is a new pattern.',
 	'models.shift_definition.description':
-		'Employer-scoped source data, validated before acceptance. A shift paid roster days used keeps its hours: a change is a new shift.',
+		'Employer-scoped source data, validated before acceptance. An edit is a correction and works out closed months again; a change from a day is a new shift.',
 	'models.adhoc_catalog_entry.description': 'One ad-hoc payment or deduction for an employment.',
 	'models.claim_catalog_entry.description': 'One claim against an employment.',
 	'models.leave_catalog_entry.description':
@@ -1395,6 +1403,9 @@ export default messages({
 	'models.loan_catalog_entry_repayment.description': 'One repayment against a loan entry.',
 	'models.workplace_case_catalog_entry.description':
 		'Employer-scoped source data for one declared case variant, validated before acceptance.',
+	'models.jurisdiction.fields.true_as_of': 'True as of',
+	'models.jurisdiction.help.true_as_of':
+		'These facts hold from this day. Correcting one works out every month since again.',
 	'models.jurisdiction.description':
 		'One body of law a company answers to: its code, currency, time zone and tax year. What the law says on a day is its dated changes, applied oldest first.',
 	'models.jurisdiction_change.description':
@@ -1412,6 +1423,8 @@ export default messages({
 		'One official place research reads for a jurisdiction, for one catalogue family or for all of it. It outlives versions: research proposes new and moved sources, a person activates them, and each run stamps what it checked.',
 	'models.work_event.description':
 		'One dated real-world event affecting work: a heat period, natural disaster, epidemic or other condition. It may be entity-wide or attached to one employment, and catalog rules read its type and dates.',
+	'automations.payroll_day.description':
+		'Goes through a company’s open runs again as its day turns.',
 	'automations.annual_particulars_notice.description':
 		'On 1 January at 09:00 local time, remind active employees who have not confirmed their details this year to review them in Employee Self-Service.',
 	'automations.contract_renewal.description':

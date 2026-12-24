@@ -6,6 +6,7 @@ import {
 	apply,
 	diff,
 	eventsOf,
+	holds,
 	leftIn,
 	periodOn,
 	type Accounts,
@@ -22,14 +23,16 @@ import {
 	entitlementPlans,
 	leaveWanted,
 	withheld,
-	type ClosingRule,
-	type Plan
+	type Plan,
+	type RowOn
 } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
 
 type Held = {
 	readonly accounts: Accounts;
 	readonly ledger: readonly Movement[];
 	readonly moves: readonly Movement[];
+	/** The day their leave is counted from: the first one synced. */
+	readonly from?: string;
 };
 const EMPTY: Held = { accounts: {}, ledger: [], moves: [] };
 const subjectOf = (person: LeavePerson, events: readonly Event[]) => ({
@@ -45,28 +48,48 @@ const settled = (held: Held, plans: readonly Plan[]): Held => {
 			held.ledger.filter((row) => row.source === plan.source)
 		)
 	);
-	return { accounts: apply(held.accounts, moves), ledger: [...held.ledger, ...moves], moves };
+	return {
+		...held,
+		accounts: apply(held.accounts, moves),
+		ledger: [...held.ledger, ...moves],
+		moves
+	};
 };
+/** These rows for this person, the same on every day. */
+const always =
+	(rows: readonly LeaveRow[], person: LeavePerson, events: readonly Event[] = []): RowOn =>
+	(_family, code) => {
+		const row = rows.find((one) => one.code === code);
+		return row === undefined
+			? undefined
+			: {
+					lookup: row.lookup,
+					person,
+					subject: subjectOf(person, events),
+					employed: person.started
+				};
+	};
+const TAKEN = 'leave_catalog_entry:';
 const sync = (
 	rows: readonly LeaveRow[],
 	person: LeavePerson,
 	held: Held,
-	on: string,
+	day: string,
 	events: readonly Event[] = [],
-	closing?: ClosingRule
-) =>
-	settled(
-		held,
-		entitlementPlans(
-			rows.map((row) => ({ ...row, account: 'leave' })),
-			person,
-			subjectOf(person, events),
-			'balance',
-			held.accounts,
-			on,
-			closing
-		)
-	);
+	on: RowOn = always(rows, person, events)
+): Held => {
+	const from = held.from ?? day;
+	const moved = held.ledger.filter((row) => row.source.startsWith(TAKEN)).map(holds);
+	return {
+		...settled(
+			held,
+			rows.flatMap(({ code }) =>
+				entitlementPlans('leave', code, { from, on, moved }, [day], 'balance', held.accounts)
+			)
+		),
+		from
+	};
+};
 /** Whole days taken on one day, posted as an entry posts. */
 const take = (
 	held: Held,
@@ -78,15 +101,11 @@ const take = (
 ) =>
 	settled(held, [
 		{
-			source: `leave_catalog_entry:${held.ledger.length}`,
+			source: `${TAKEN}${held.ledger.length}`,
 			balance_id: 'balance',
-			wanted: leaveWanted(
-				{ days: Array.from({ length: days * 2 }, () => ({ date: on })) },
-				row,
-				() => row,
-				subjectOf(person, events),
-				8
-			)
+			wanted: Array.from({ length: days * 2 }, () =>
+				leaveWanted(always([row], person, events), row.code, on)
+			).flat()
 		}
 	]);
 const left = (
@@ -252,10 +271,9 @@ describe('a catalog change', () => {
 			used: 13
 		});
 		// 2026 closes under its own law, the cut
-		const next = sync([row], PERSON, cut, '2027-01-01', [], () => ({
-			lookup: lower.lookup,
-			person: PERSON
-		}));
+		const next = sync([row], PERSON, cut, '2027-01-01', [], (family, code, day) =>
+			always([day < '2027-01-01' ? lower : row], PERSON)(family, code, day)
+		);
 		assert.deepEqual(next.accounts.leave?.['MEDICAL']?.['MY.Y.2027-01-01'], { entitled: 14 });
 	});
 	it('applied once, whatever runs next', () => {
@@ -376,7 +394,11 @@ describe('a new window', () => {
 			'2028-01-02'
 		);
 		assert.equal(left(next, MEDICAL, PERSON, '2028-01-02'), 22);
-		assert.deepEqual(moved(next), [['MEDICAL', 'ADD', 'entitled', 22]]);
+		// the year no sync ran in is worked out too, and carries nothing either
+		assert.deepEqual(moved(next), [
+			['MEDICAL', 'ADD', 'entitled', 22],
+			['MEDICAL', 'ADD', 'entitled', 18]
+		]);
 	});
 	it('runs once on any day of the window', () => {
 		const used = take(
@@ -456,6 +478,77 @@ describe('an event row', () => {
 		assert.equal(left(second, row, PERSON, '2026-09-08', both), 3);
 		assert.equal(left(second, row, PERSON, '2026-03-01', both), 2);
 	});
+	it('a stint that ended counts where its last leave year had not when their leave began to be counted here', () => {
+		const annual = { code: 'ANNUAL', lookup: { window: 'CALENDAR_YEAR', grant_days: 10 } };
+		const windows = (from: string) =>
+			entitlementPlans(
+				'leave',
+				annual.code,
+				{ from, on: always([annual], PERSON), moved: [] },
+				['2026-10-01', '2024-06-30'],
+				'balance',
+				{}
+			)
+				.filter(({ wanted }) => wanted.some(({ amount }) => amount > 0))
+				.map(({ wanted }) => wanted[0]?.period);
+		assert.deepEqual(windows('2026-01-15'), ['MY.Y.2026-01-01']);
+		assert.ok(windows('2024-12-31').includes('MY.Y.2024-01-01'));
+	});
+	it('a claim’s limit is what the latest employment gives, and an earlier one says nothing of a year they share', () => {
+		const claim = { code: 'MEDICAL_CLAIM', lookup: { annual_limit: 500 } };
+		const on: RowOn = (family, code, day) =>
+			always([day < '2025-07-01' ? { ...claim, lookup: { annual_limit: 1000 } } : claim], PERSON)(
+				family,
+				code,
+				day
+			);
+		const plans = entitlementPlans(
+			'claim',
+			claim.code,
+			{ from: '2025-12-31', on, moved: [] },
+			['2026-01-15', '2025-06-30'],
+			'balance',
+			{}
+		);
+		assert.deepEqual(
+			plans.flatMap(({ wanted }) => wanted.map(({ period, amount }) => [period, amount])),
+			[['MY.Y.2026-01-01', 500]]
+		);
+	});
+	it('a day HR gave before an exit is undone where the exit paid the row out, and kept where the row pays nothing out', () => {
+		const given = {
+			account: 'leave',
+			code: 'SICK_LEAVE',
+			period: 'MY.Y.2026-01-01',
+			measure: 'entitled',
+			amount: 1,
+			unit: 'DAY',
+			effective_on: '2026-01-02'
+		} as const;
+		const entitled = (payout: string) => {
+			const on: RowOn = (_family, _code, day) => ({
+				lookup: { entitlement: 'return 14;' },
+				payout,
+				person: PERSON,
+				subject: subjectOf(PERSON, []),
+				employed: day < '2026-02-02' ? '2026-01-01' : '2026-02-02',
+				previous: day < '2026-02-02' ? null : { ended_on: '2026-01-30', paid_out: true }
+			});
+			return entitlementPlans(
+				'leave',
+				given.code,
+				{ from: '2026-01-01', on, moved: [given] },
+				['2026-02-10', '2026-01-30'],
+				'balance',
+				{}
+			).flatMap(({ wanted }) =>
+				wanted.filter(({ measure }) => measure === 'entitled').map(({ amount }) => amount)
+			);
+		};
+		// HR's own row stands beside what the rule posts
+		assert.deepEqual(entitled('return 100;'), [13]);
+		assert.deepEqual(entitled(''), [14]);
+	});
 	it('a fact that changes the grant posts the difference, on the same date', () => {
 		const birth = {
 			code: 'BIRTH',
@@ -472,17 +565,23 @@ describe('an event row', () => {
 	});
 	it('a fact’s days follow the row as its law stood on the fact’s date, or as it stands where the row is newer', () => {
 		const raised = { ...row.lookup, grant_days: 5 };
+		const events = [{ kind: 'BEREAVEMENT', on: '2025-11-03' }, ...both];
+		// the law held no such row before 2026, the row as first written until June, the raised one since
+		const on: RowOn = (family, code, day) =>
+			day < '2026-01-01'
+				? undefined
+				: always([day < '2026-06-01' ? row : { ...row, lookup: raised }], PERSON, events)(
+						family,
+						code,
+						day
+					);
 		const plans = entitlementPlans(
-			[{ code: row.code, lookup: raised, account: 'leave' }],
-			PERSON,
-			subjectOf(PERSON, [{ kind: 'BEREAVEMENT', on: '2025-11-03' }, ...both]),
+			'leave',
+			row.code,
+			{ from: '2025-01-01', on, moved: [] },
+			['2026-10-01'],
 			'balance',
-			{},
-			'2026-10-01',
-			undefined,
-			{},
-			// the law held no such row before 2026, the row as first written until June, the raised one since
-			(_code, day) => (day < '2026-01-01' ? undefined : day < '2026-06-01' ? row.lookup : raised)
+			{}
 		);
 		assert.deepEqual(
 			plans.map((plan) => [plan.wanted[0]?.period, plan.wanted[0]?.amount]),
@@ -601,11 +700,10 @@ describe('why a row gives nothing', () => {
 
 describe('a birth', () => {
 	it('recorded on the stint and as a child of the same day is one birth', () => {
-		const child = { relation: 'CHILD', born_on: '2026-03-02' };
 		assert.deepEqual(
 			eventsOf({
 				events: [{ kind: 'CHILD_BIRTH', on: '2026-03-02', opened_on: '2026-02-20' }],
-				family: [child, { relation: 'CHILD', born_on: '2024-01-05' }]
+				births: [{ born_on: '2026-03-02' }, { born_on: '2024-01-05' }]
 			}),
 			[
 				{ kind: 'CHILD_BIRTH', on: '2026-03-02', opened_on: '2026-02-20' },
@@ -856,20 +954,9 @@ describe('a row’s own entitlement expression', () => {
 			started: '2024-01-01',
 			employment: { events: [{ kind: 'GRANT_WITHHELD', on: '2025-07-01' }] }
 		};
-		const plans = entitlementPlans(
-			[{ ...row, account: 'leave' }],
-			person,
-			subjectOf(person, []),
-			'balance',
-			{ leave: { ANNUAL: { 'MY.S.2024-07-01': { entitled: 7, used: 3 } } } },
-			'2025-07-01'
-		);
-		assert.deepEqual(
-			plans
-				.flatMap((plan) => plan.wanted)
-				.filter((row) => row.period === 'MY.S.2025-07-01')
-				.map((row) => [row.measure, row.amount]),
-			[['carried', 7 - 3]]
-		);
+		const opened = take(sync([row], person, EMPTY, '2025-06-01'), row, person, 3, '2025-06-02');
+		assert.deepEqual(moved(sync([row], person, opened, '2025-07-01')), [
+			['ANNUAL', 'ADD', 'carried', 7 - 3]
+		]);
 	});
 });

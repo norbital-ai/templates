@@ -1,6 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 import { applyRegisteredEffects } from '../../jurisdiction/service/registrations.js';
-import { closedUnder } from '../../payroll_run/service/refusals.js';
 
 const onePatternShape = (pattern: unknown) => {
 	if (typeof pattern !== 'object' || pattern === null) return false;
@@ -19,7 +18,7 @@ export default model('shift_pattern', {
 		entity_id: { kind: 'ref', to: 'entity', inverse: 'shift_pattern' },
 		code: { kind: 'text' },
 		name: { kind: 'text', optional: true },
-		effective_range: { kind: 'period', of: 'date', optional: true },
+		effective_range: { kind: 'period', of: 'date' },
 		pattern: {
 			kind: 'object',
 			fields: {
@@ -79,16 +78,8 @@ export default model('shift_pattern', {
 			yield* applyRegisteredEffects(ctx, 'update', 'shift_pattern', changes);
 		}
 	},
+	// a pattern a contract names is never deleted: the reference refuses it
 	delete: {
-		// a pattern closed months followed is not deleted
-		transform: function* (changes, ctx) {
-			if (
-				yield* closedUnder(ctx.query, {
-					entity_id: { in: changes.map(({ before }) => before.entity_id) }
-				})
-			)
-				return yield* ctx.refuse('errors.shift_pattern_paid');
-		},
 		effect: function* (changes, ctx) {
 			yield* applyRegisteredEffects(ctx, 'delete', 'shift_pattern', changes);
 		}

@@ -6,7 +6,6 @@ import { TERM_FIELDS } from '../../../data/model/employee_profile/service/person
 import { jsonObject } from '../../foundation.js';
 import { declaredParameters } from '../dated/parameter_facts.js';
 import { pageLaws } from '../law.svelte.js';
-import { paidPeriods } from '../payroll/paid_period.svelte.js';
 import { categoryValues } from './contract_categories.js';
 import type { PersonRead, StintRow } from './person_read.svelte.js';
 
@@ -21,7 +20,6 @@ export function datedFamily(
 	read: PersonRead
 ) {
 	const clock = ctx.clock('day');
-	const paid = paidPeriods(ctx);
 	const attributes = of === 'contract_terms' ? ['signed_on'] : [];
 	const shape =
 		of === 'contract_terms'
@@ -53,7 +51,7 @@ export function datedFamily(
 		});
 	const changes = () =>
 		written().flatMap(({ stint, writes }) =>
-			writes.dates.map((day) => ({ day, entity: stint.entity_id }))
+			writes.dates.map((day) => ({ day, entity: stint.entity_id, onwards: true as const }))
 		);
 	return {
 		of,
@@ -102,7 +100,6 @@ export function datedFamily(
 			),
 		/** A change dated in a paid period amends it: HR is asked first. */
 		changes,
-		confirm: () => paid.question(changes()),
 		reset: () => (drafts = {})
 	};
 }

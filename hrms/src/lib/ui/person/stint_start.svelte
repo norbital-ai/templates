@@ -173,7 +173,7 @@
 	const prepared = Effect.fnUntraced(function* () {
 		if (!valid || entity === null || firstDay === null) return null;
 		// a stint that starts in a paid period amends it: HR is asked first, as on an entry
-		const question = paid.question([{ day: firstDay, entity }]);
+		const question = paid.question([{ day: firstDay, entity, onwards: true }]);
 		if (question && !(yield* confirm_action(question))) return null;
 		const told = jsonObject(parameters);
 		// a transfer names the stint it starts, so the old one can say where it went: transferred to it under the same

@@ -60,56 +60,72 @@ describe('a write in a large workspace', () => {
 			const { contract_terms } = yield* storedQuery(t, { contract_terms: { limit: 10 } });
 			assert.equal(contract_terms.rows.length, 2);
 			// what follows the write (its exits and loans kept in step, the ledger) reads the same companies
-			assert.deepEqual((yield* t.run_due()).failed, []);
+			yield* t.run_due();
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 	});
 
-	it.live('a group with more than a page of closed runs keeps its schedule', () => {
-		const seed = {
-			...base,
-			payroll_run: Array.from({ length: 101 }, (_, index) => {
-				const period = monthAfter(index);
-				return {
-					id: uuid(1000 + index),
-					run_number: index + 1,
-					entity_id: ENTITY,
-					pay_group_id: PAY_GROUP,
-					period,
-					kind: 'ON_CYCLE',
-					salary_coverage: { from: `${period}-01`, to: monthEndOf(period) },
-					pay_date: `${period}-25`,
-					state: 'CLOSED'
-				};
-			})
-		};
-		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const refused = yield* refusal(
-				Effect.all([t.as(t.admin), current(t, 'pay_group', idOf('pay_group', PAY_GROUP))]).pipe(
-					Effect.flatMap(([caller, target]) =>
-						caller.act({
-							'pay_group.update': [
-								{
-									target,
-									set: {
-										payment_schedule: {
-											frequency: 'SEMI_MONTHLY',
-											business_day: 'PREVIOUS',
-											non_working_weekdays: [0, 6],
-											short_month: 'LAST_DAY',
-											pay_cutoff_day: 1,
-											pay_days: [15, 31]
+	it.live(
+		'a group with more than a page of closed runs keeps its frequency, and their law its currency alone',
+		() => {
+			const seed = {
+				...base,
+				payroll_run: Array.from({ length: 101 }, (_, index) => {
+					const period = monthAfter(index);
+					return {
+						id: uuid(1000 + index),
+						run_number: index + 1,
+						entity_id: ENTITY,
+						pay_group_id: PAY_GROUP,
+						period,
+						kind: 'ON_CYCLE',
+						salary_coverage: { from: `${period}-01`, to: monthEndOf(period) },
+						pay_date: `${period}-25`,
+						state: 'CLOSED'
+					};
+				})
+			};
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const refused = yield* refusal(
+					Effect.all([t.as(t.admin), current(t, 'pay_group', idOf('pay_group', PAY_GROUP))]).pipe(
+						Effect.flatMap(([caller, target]) =>
+							caller.act({
+								'pay_group.update': [
+									{
+										target,
+										set: {
+											payment_schedule: {
+												frequency: 'SEMI_MONTHLY',
+												business_day: 'PREVIOUS',
+												non_working_weekdays: [0, 6],
+												short_month: 'LAST_DAY',
+												pay_cutoff_day: 1,
+												pay_days: [15, 31]
+											}
 										}
 									}
-								}
-							]
-						})
+								]
+							})
+						)
 					)
-				)
-			);
-			assert.equal(keyOf(refused), 'errors.pay_group_paid_schedule');
-		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
-	});
+				);
+				assert.equal(keyOf(refused), 'errors.pay_group_paid_schedule');
+				const admin = yield* t.as(t.admin);
+				const { jurisdiction } = yield* storedQuery(t, { jurisdiction: { limit: 10 } });
+				const law = jurisdiction.rows.find((row) => row.code === 'MY');
+				assert.ok(law !== undefined);
+				const dollars = admin.act({
+					'jurisdiction.update': [{ target: law, set: { currency: 'SGD' } }]
+				});
+				assert.equal((yield* refusal(dollars)).key, 'errors.jurisdiction_paid_keeps');
+				yield* admin.act({
+					'jurisdiction.update': [
+						{ target: law, set: { timezone: 'Asia/Singapore', tax_year_start_month: 4 } }
+					]
+				});
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}
+	);
 });
 
 describe('a check’s own words', () => {

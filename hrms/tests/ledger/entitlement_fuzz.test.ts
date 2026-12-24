@@ -9,7 +9,6 @@ import { Arbitrary, Schema } from 'effect';
 import {
 	apply,
 	diff,
-	eventsOf,
 	openedBy,
 	periodKey,
 	windowOf,
@@ -17,9 +16,11 @@ import {
 	type Movement
 } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { entitlementOf } from '../../src/data/model/employee_profile/employee_balance/service/entitlement.ts';
-import { personOf } from '../../src/data/model/employee_profile/employee_balance/service/entry_postings.ts';
+import {
+	rowsBy,
+	standsOf
+} from '../../src/data/model/employee_profile/employee_balance/service/entry_postings.ts';
 import { entitlementPlans } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
-import { employmentOn, startsOf } from '../../src/data/model/employee_profile/service/person.ts';
 import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { addDays, type Json } from '../../src/lib/foundation.ts';
@@ -161,7 +162,8 @@ describe('whatever is recorded of a person, every leave row of each synthetic ru
 							normal_days_per_week: who.normal_days_per_week,
 							statutory_work_category: who.statutory_work_category,
 							work_region: who.work_region,
-							annual_leave_carry_limit_days: who.annual_leave_carry_limit_days
+							annual_leave_carry_limit_days: who.annual_leave_carry_limit_days,
+							cumulative_service: who.cumulative_service
 						}
 					],
 					parameters: [
@@ -174,28 +176,26 @@ describe('whatever is recorded of a person, every leave row of each synthetic ru
 					],
 					profile: {
 						id: 'person',
-						cumulative_service: who.cumulative_service,
 						gender: who.gender,
 						date_of_birth: who.date_of_birth
 					},
-					dependants: who.dependants.map((row) => ({ employee_id: 'person', ...row }))
+					dependants: who.dependants.map((row) => ({
+						employee_id: 'person',
+						effective_range: { from: started, to: null },
+						...row
+					}))
 				};
 				const employer = {
 					id: 'company',
 					entity_id: 'company',
 					statutory_parameters: who.employer
 				};
-				const starts = startsOf(
-					stint,
-					[stint],
-					new Map([['company', code]]),
-					parts.profile.cumulative_service
+				const standOn = standsOf([parts], new Map([['company', code]]), laws, () => employer).get(
+					'stint'
 				);
+				assert.ok(standOn !== undefined);
+				const kept = { from: first, on: rowsBy(standOn), moved: [] };
 				const context = `${code} person: ${JSON.stringify(parts)}`;
-				const ruleOn = (row: string, on: string) => {
-					const found = lawOn(on).rows.leave_catalog.find((item) => item.code === row);
-					return found === undefined ? undefined : objectValue(found.lookup);
-				};
 				let accounts: Accounts = {};
 				let ledger: readonly Movement[] = [];
 				const opened = new Map<string, number>();
@@ -204,29 +204,16 @@ describe('whatever is recorded of a person, every leave row of each synthetic ru
 					[first]
 				);
 				for (const day of days) {
-					const contract = employmentOn(parts, day);
-					const subject = {
-						scope: code,
-						started: starts.service_started_on,
-						events: eventsOf(contract)
-					};
-					const person = personOf(contract, starts, employer);
+					const stand = standOn(day);
+					assert.ok(stand !== undefined);
+					const { person, subject } = stand;
 					const rows = lawOn(day).rows.leave_catalog.map((row) => ({
-						account: 'leave',
 						code: String(row.code),
 						lookup: objectValue(row.lookup)
 					}));
 					const planned = () =>
-						entitlementPlans(
-							rows,
-							person,
-							subject,
-							'balance',
-							accounts,
-							day,
-							undefined,
-							{},
-							ruleOn
+						rows.flatMap((row) =>
+							entitlementPlans('leave', row.code, kept, [day], 'balance', accounts)
 						);
 					const settle = () => {
 						const moves = planned().flatMap((plan) =>

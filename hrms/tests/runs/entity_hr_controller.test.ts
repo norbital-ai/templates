@@ -116,6 +116,7 @@ const twoEntitySeed = () => {
 			{
 				id: PERSON_B,
 				name: 'Bravo Staff',
+				true_as_of: '2026-01-01',
 				date_of_birth: '1992-05-10',
 				gender: 'FEMALE'
 			}
@@ -544,7 +545,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 						'employment',
 						'entity',
 						'employee_profile'
-					]) {
+					] as const) {
 						const page = got[key];
 						assert.ok(page && 'rows' in page);
 						assert.equal(page.rows.length, key === 'employee_profile' ? 0 : 1, key);
@@ -854,6 +855,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 										id: EXEC_PERSON,
 										user_id: EXEC_USER_ID,
 										name: 'Confidential Executive',
+										true_as_of: '2026-01-01',
 										date_of_birth: '1980-01-15',
 										gender: 'MALE'
 									},
@@ -861,6 +863,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 										id: idOf('employee_profile', uuid(227)),
 										user_id: EXEC_MANAGER_ID,
 										name: 'Confidential Manager',
+										true_as_of: '2026-01-01',
 										date_of_birth: '1975-03-03',
 										gender: 'FEMALE'
 									}
@@ -1094,6 +1097,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 									{
 										id: PERSON_B,
 										name: 'Downward Floor Test',
+										true_as_of: '2024-01-01',
 										date_of_birth: '1990-01-01',
 										gender: 'FEMALE'
 									}

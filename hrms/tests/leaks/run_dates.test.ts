@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { ENTITY, WORK, lawWith, pack, packTerms, storedQuery, uuid, workspace } from '../kit.ts';
 import { closed, dates, ownLines, run, settled } from '../pay_kit.ts';
@@ -55,17 +55,48 @@ const doubled = {
 	]
 };
 
-it.live.fails(
+it.live(
 	'B7: a draft of a month still open docks the day that was missed, and none that has not come yet',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
+			const docked = ownLines(t, '2026-05').pipe(Effect.map((lines) => lines['PRORATED/EMPLOYEE']));
 			yield* run(t, '2026-05');
-			assert.equal((yield* ownLines(t, '2026-05'))['PRORATED/EMPLOYEE'], -96.77);
+			assert.equal(yield* docked, -96.77);
+			// two nights on nobody has written anything: the 6th was missed too, and the 7th is not over
+			t.clock.set('2026-05-07T02:00:00.000Z');
+			yield* t.run_due();
+			yield* settled(t);
+			assert.equal(yield* docked, -193.54);
 		}).pipe(Effect.provide(workspace({ seed: may, now: '2026-05-05T12:00:00.000Z' })))
 );
 
-it.live.fails(
+it.live('a day that turns while the run is being written goes through it all the same', () =>
+	Effect.gen(function* () {
+		const t = yield* TestWorkspace;
+		yield* run(t, '2026-05');
+		// the run is written again and again until the day has read it and asked for it once
+		const written = t.db
+			.write({ text: `UPDATE payroll_run SET revision = revision + 1`, params: [] })
+			.pipe(
+				Effect.andThen(
+					t.db.value(Schema.Int, {
+						text: `SELECT count(*)::int FROM sys_run WHERE automation = 'payroll_day' AND state <> 'running'`,
+						params: []
+					})
+				),
+				Effect.repeat({ until: (asked) => asked > 0 })
+			);
+		t.clock.set('2026-05-07T02:00:00.000Z');
+		yield* Effect.all([t.run_due(), written], { concurrency: 'unbounded' });
+		// the most a try waits: half as long again as its ten seconds
+		t.clock.advance('15s');
+		yield* settled(t);
+		assert.equal((yield* ownLines(t, '2026-05'))['PRORATED/EMPLOYEE'], -193.54);
+	}).pipe(Effect.provide(workspace({ seed: may, now: '2026-05-05T12:00:00.000Z' })))
+);
+
+it.live(
 	'L16: an off-cycle run made in December and closed in January is charged under January’s law',
 	() =>
 		Effect.gen(function* () {

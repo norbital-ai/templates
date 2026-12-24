@@ -203,8 +203,9 @@
 				}}
 				order_by={{ name: 'asc' }}
 				columns={[
-					{ field: 'face_photo', label: ctx.t('person.photo'), width: 64, cell: photoCell },
+					// a phone's card is headed by its first column
 					'name',
+					{ field: 'face_photo', label: ctx.t('person.photo'), width: 64, cell: photoCell },
 					'email',
 					'phone',
 					'face_enrollment_status',

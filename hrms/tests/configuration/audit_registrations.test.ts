@@ -20,7 +20,8 @@ import {
 	syncAll,
 	uuid,
 	wholeDays,
-	workspace
+	workspace,
+	dueFailing
 } from '../kit.ts';
 
 const NOW = '2026-03-10T02:00:00.000Z';
@@ -75,7 +76,7 @@ describe('a registered effect', () => {
 				]
 			});
 			assert.equal(written.kind, 'committed');
-			return (yield* t.run_due()).failed.map((run) => String(run.error));
+			return yield* dueFailing(t, 'registered_effects');
 		}).pipe(
 			Effect.provide(
 				workspace({

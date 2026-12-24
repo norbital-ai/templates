@@ -44,11 +44,18 @@ const Ended = Schema.NullOr(
 );
 type Started = Effect.Effect<JobResult, ActFailure>;
 
-/** Cells as an Excel workbook's bytes: a `Date` is a real date-time cell, as a time clock's export holds. */
+/** Cells as an Excel workbook's bytes: a `Date` is a real date cell, or a date-time one, as a time clock's export holds. */
 export const workbookOf = (rows: readonly (readonly (string | number | Date | null)[])[]) =>
 	Effect.promise(async () => {
 		const workbook = new ExcelJSBrowser.Workbook();
-		workbook.addWorksheet('Sheet1').addRows(rows.map((row) => [...row]));
+		const sheet = workbook.addWorksheet('Sheet1');
+		sheet.addRows(rows.map((row) => [...row]));
+		sheet.eachRow((row) =>
+			row.eachCell((cell) => {
+				if (cell.value instanceof Date)
+					cell.numFmt = cell.value.getTime() % 86_400_000 === 0 ? 'yyyy-mm-dd' : 'yyyy-mm-dd hh:mm';
+			})
+		);
 		return new Uint8Array(await workbook.xlsx.writeBuffer());
 	});
 
@@ -78,8 +85,9 @@ export const imported = (
 		if (upload.kind !== 'committed') throw new Error('The sheet was not stored.');
 		const run = yield* runAutomation(t, start(caller, upload.output.id));
 		const output = Schema.decodeUnknownSync(Ended)(run.output);
+		const [stopped] = output?.applied === false ? (output.findings ?? []) : [];
 		return {
-			refused: run.error?.message ?? null,
+			refused: stopped === undefined ? null : `Row ${stopped.at}: ${stopped.message}`,
 			applied: output?.applied ?? null,
 			pending: output?.pending_approval === true,
 			created: output?.created ?? 0,

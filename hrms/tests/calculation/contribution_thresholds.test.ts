@@ -60,7 +60,7 @@ const input = (options: { salary: number; pass?: string }): Written => ({
 		statutory_parameters: {}
 	},
 	employer: { id: 'entity-fixture', statutory_parameters: {} },
-	balance: { account: {}, leave: {} }
+	balance: { account: {}, used: () => 0 }
 });
 
 const priced = (written: Written) => calculatePayroll(payslipInput(written));

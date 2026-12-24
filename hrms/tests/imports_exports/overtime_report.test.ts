@@ -468,3 +468,32 @@ it.live(
 			]);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-10-28T02:00:00.000Z' })))
 );
+
+it.live('someone moved to another pay group is shown with the days their payslip attended', () => {
+	const NEXT = uuid(904);
+	const moving = {
+		...seed,
+		// its attendance is the calendar month: October's last days are left to it
+		pay_group: [...seed.pay_group, { ...group, id: NEXT, name: 'Calendar' }],
+		contract_terms: [
+			...(base.contract_terms ?? []),
+			{
+				id: uuid(905),
+				employment_id: EMPLOYMENT,
+				effective_from: '2026-11-01',
+				pay_group_id: NEXT
+			}
+		]
+	};
+	return Effect.gen(function* () {
+		const t = yield* TestWorkspace;
+		const read = callerReader(t, yield* t.as(t.member(['hr_controller'])));
+		yield* pay(t, '2026-10', PAY_GROUP);
+		const november = yield* run(t, '2026-11', NEXT);
+		const [sheet] = yield* overtimeReportForRuns(read, [november.id]);
+		assert.deepEqual(sheet?.attendance, { from: '2026-11-01', to: '2026-11-30' });
+		const [person] = sheet.people;
+		assert.deepEqual(person?.days, [day('2026-10-21', 13, 5)]);
+		assert.ok(person.overtimeHours > 0 && person.lines.length > 0, JSON.stringify(person));
+	}).pipe(Effect.provide(workspace({ seed: moving, now: '2026-10-28T02:00:00.000Z' })));
+});

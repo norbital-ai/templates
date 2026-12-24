@@ -61,8 +61,7 @@ export default sync('roster_entry', 'plan', {
 				continue;
 			const employment_id = yield* stintOn(ctx, stints, record, index, work_date);
 			const inEffect = shift_definition.rows.filter(
-				({ effective_range: range }) =>
-					!(range != null && (work_date < range.from || (range.to != null && work_date > range.to)))
+				({ effective_range: { from, to } }) => from <= work_date && (to == null || work_date <= to)
 			);
 			const named =
 				shift_code == null
@@ -76,13 +75,12 @@ export default sync('roster_entry', 'plan', {
 				return yield* ctx.refuse('errors.import_shift_unknown', {
 					row: index,
 					field: 'shift_code',
-					values: { row: $at, code: shift_code, day: work_date }
+					values: { code: shift_code, day: work_date }
 				});
 			if (consent_reference == null && consents)
 				return yield* ctx.refuse('errors.import_consent_reference', {
 					row: index,
-					field: 'consent_reference',
-					values: { row: $at }
+					field: 'consent_reference'
 				});
 			const { start_time, end_time, ends_next_day } = shift?.variant ?? {};
 			const overtime = yield* intervalOf(

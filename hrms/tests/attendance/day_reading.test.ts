@@ -93,6 +93,32 @@ const stint = {
 	effective_range: { from: '2026-03-01', to: null },
 	terms: {}
 };
+/** The person's days as a run worked out on a day reads them. */
+const daysRead = (today: string) =>
+	attended(
+		{
+			employment: [stint],
+			roster_entry: entries,
+			shift_definition: shifts,
+			holiday: holidays,
+			leave_catalog_entry: [
+				{
+					employment_id: STINT,
+					encashment: false,
+					leave_catalog_entry_day: [{ incurred_on: '2026-03-05', part: 'AM' }]
+				}
+			]
+		},
+		[stint],
+		{
+			from: () => '2026-03-01',
+			to: '2026-03-31',
+			closes: '2026-03-31',
+			employer: {},
+			zone: 'UTC',
+			today
+		}
+	).workDays.get(stretchOf(stint));
 const board = (today: string, patterns: Parameters<typeof buildDays>[0]['patterns'] = []) =>
 	buildDays({
 		dates: datesBetween('2026-03-01', '2026-03-16'),
@@ -122,28 +148,7 @@ const board = (today: string, patterns: Parameters<typeof buildDays>[0]['pattern
 
 describe('one reading of a roster day', () => {
 	it('the board marks absent exactly the days a run docks', () => {
-		const paid = attended(
-			{
-				employment: [stint],
-				roster_entry: entries,
-				shift_definition: shifts,
-				holiday: holidays,
-				leave_catalog_entry: [
-					{
-						employment_id: STINT,
-						encashment: false,
-						leave_catalog_entry_day: [{ incurred_on: '2026-03-05', part: 'AM' }]
-					}
-				]
-			},
-			[stint],
-			{
-				attendance: { from: PlainDate.make('2026-03-01'), to: PlainDate.make('2026-03-31') },
-				closes: '2026-03-31',
-				employer: {},
-				zone: 'UTC'
-			}
-		).workDays.get(stretchOf(stint));
+		const paid = daysRead('2026-03-20');
 		const docked = (paid ?? []).flatMap((day) => (day.day_type === 'ABS' ? [day.date] : []));
 		assert.deepEqual(docked, [
 			'2026-03-02',
@@ -158,6 +163,29 @@ describe('one reading of a roster day', () => {
 				days.get(dayKey(PERSON, work_date))?.absent === true ? [work_date] : []
 			),
 			docked
+		);
+	});
+
+	it('a day not over yet goes as planned: to its shift and its overtime, with leave and a holiday off', () => {
+		assert.deepEqual(
+			(daysRead('2026-03-04') ?? []).map((day) => [
+				String(day.date).slice(-2),
+				day.day_type,
+				day.worked_hours,
+				day.overtime_hours
+			]),
+			[
+				['02', 'ABS', 0, 0],
+				['03', 'ABS', 0, 0],
+				['04', 'WORK', 8, 0],
+				['05', 'WORK', 8, 0],
+				['06', 'WORK', 0, 0],
+				['09', 'WORK', 8, 0],
+				['10', 'WORK', 0, 0],
+				['11', 'REST', 0, 0],
+				['12', 'WORK', 8, 0],
+				['13', 'WORK', 9, 1]
+			]
 		);
 	});
 
@@ -225,7 +253,7 @@ describe('one reading of a roster day', () => {
 		const drawn = board('2026-03-20', [
 			{
 				id: idOf('shift_pattern', 'weekly'),
-				effective_range: null,
+				effective_range: { from: PlainDate.make('2025-01-01'), to: null },
 				pattern: { week_start: 'MONDAY', days, cycle: null }
 			}
 		]);

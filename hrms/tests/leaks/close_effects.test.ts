@@ -5,7 +5,17 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { ENTITY, current, lawWith, pack, packTerms, storedQuery, uuid, workspace } from '../kit.ts';
+import {
+	ENTITY,
+	current,
+	lawWith,
+	pack,
+	packTerms,
+	storedQuery,
+	uuid,
+	workspace,
+	dueFailing
+} from '../kit.ts';
 import { carriedFor, pay, run, settled } from '../pay_kit.ts';
 
 const NOW = '2026-02-20T02:00:00.000Z';
@@ -114,11 +124,12 @@ it.live(
 					}
 				]
 			});
-			// the law's effect fails here, so nothing is asked of what failed
+			const failed: string[] = [];
 			for (let step = 0; step < 6; step++) {
-				yield* t.run_due();
+				failed.push(...(yield* dueFailing(t, 'payroll_run.effect.update')));
 				t.clock.advance('10s');
 			}
+			assert.deepEqual(failed, ['OFF_CYCLE_RETURN.effects: must return a list of records.']);
 			assert.equal(yield* carried, undefined);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );

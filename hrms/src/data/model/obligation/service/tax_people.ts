@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { id_of, type Id } from '@norbital-ai/fuselage';
 import { JsonObject } from '../../../../lib/contracts.js';
+import { covers } from '../../../../lib/dated.js';
 import { getErrorMessage, isJsonObject, Refusal, type Json } from '../../../../lib/foundation.js';
 import { everyRow, idOf, idsOf, type AnyReader } from '../../../../lib/reads.js';
 import { employmentOn, partsIn, type Parts } from '../../employee_profile/service/person.js';
@@ -107,7 +108,9 @@ export const personIn = (
 			payroll: printed(stint.payroll, 'marital_status', 'passport_number')
 		},
 		profile: printed(last.profile, 'identity_number', 'address', 'date_of_birth', 'gender'),
-		dependants: last.dependants.map((row) => printed(row, 'name', 'relation', 'has_income')),
+		dependants: last.dependants
+			.filter((row) => covers(row.effective_range, ends, ends))
+			.map((row) => printed(row, 'name', 'relation', 'has_income')),
 		items
 	};
 };

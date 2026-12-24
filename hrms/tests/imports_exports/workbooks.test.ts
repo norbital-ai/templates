@@ -78,16 +78,16 @@ it.layer(
 				[[ENTITY, 'MEDICAL_CLAIM', '2026-03-02', '80']]
 			);
 			// what is already recorded is not planned twice, nor what the file states twice
-			assert.equal((yield* claims(t, [CLAIM, good])).refused, 'Row 2 is already recorded.');
+			assert.equal((yield* claims(t, [CLAIM, good])).refused, 'Row 2: Already recorded.');
 			const later = ['W1', 'MEDICAL_CLAIM', '2026-03-03', 80];
-			assert.equal((yield* claims(t, [CLAIM, later, later])).refused, 'Row 3 repeats row 2.');
+			assert.equal((yield* claims(t, [CLAIM, later, later])).refused, 'Row 3: Repeats row 2.');
 			assert.equal(
 				(yield* claims(t, [CLAIM, later, ['W1', 'MEDICAL_CLAIM', '2026-03-04', 0]])).refused,
-				'Row 3: enter an amount above zero.'
+				'Row 3: Enter an amount above zero.'
 			);
 			assert.equal(
 				(yield* claims(t, [CLAIM, ['W9', 'MEDICAL_CLAIM', '2026-03-03', 80]])).refused,
-				'Row 2: no employee of this company has the number W9.'
+				'Row 2: No employee of this company has the number W9.'
 			);
 			// the model's own write refuses a code its law does not hold, and the host a cell of the wrong kind
 			assert.deepEqual((yield* claims(t, [CLAIM, ['W1', 'DENTAL', '2026-03-03', 80]])).findings, [
@@ -95,7 +95,7 @@ it.layer(
 			]);
 			assert.deepEqual(
 				(yield* claims(t, [CLAIM, ['W1', 'MEDICAL_CLAIM', '3 March', 'eighty']])).findings,
-				['2 Incurred on: expected a date (YYYY-MM-DD)', '2 Amount claimed: expected a decimal']
+				['2 incurred_on: expected a date (YYYY-MM-DD)', '2 quantity: expected a decimal']
 			);
 			// one bad row refuses the file: nothing of it was written, and a sheet of no rows writes nothing
 			assert.equal((yield* claims(t, [CLAIM])).applied, true);
@@ -134,11 +134,11 @@ it.layer(
 			]);
 			assert.equal(
 				(yield* adhoc(t, [header, ['W1', 'BONUS', 'March', '2026-03-02', 75]])).refused,
-				'Row 2 is already recorded.'
+				'Row 2: Already recorded.'
 			);
 			assert.deepEqual(
 				(yield* adhoc(t, [header, ['W1', 'BONUS', null, '2026-03-05', 75]])).findings,
-				['2 Description: is required']
+				['2 description: is required']
 			);
 		})
 	);
@@ -189,7 +189,7 @@ it.layer(
 			);
 			assert.equal(
 				(yield* leave(t, [RANGE, ['W1', 'NPL', '2026-03-16', 'PM', '2026-03-16', 'AM']])).refused,
-				'Row 2 names no day of leave: enter a from date, or a days list such as 2026-03-05 AM; 2026-03-06.'
+				'Row 2: Names no day of leave: enter a from date, or a days list such as 2026-03-05 AM; 2026-03-06.'
 			);
 			assert.equal(
 				(yield* leave(t, [RANGE, ['W1', 'NPL', '2026-03-16', null, '2027-03-18', null]])).refused,
@@ -210,7 +210,7 @@ it.layer(
 				held.rows.map((row) => [row.quantity, row.repayment_period]),
 				[['1200', { from: '2026-03-01', to: '2026-08-31' }]]
 			);
-			assert.equal((yield* loans(t, [LOAN, loan])).refused, 'Row 2 is already recorded.');
+			assert.equal((yield* loans(t, [LOAN, loan])).refused, 'Row 2: Already recorded.');
 			// however the loan's code is typed
 			const paid = ['W1', 'loan recovery festive advance', 200, '2026-03-25'];
 			yield* repayments(t, [REPAYMENT, paid]);
@@ -221,10 +221,10 @@ it.layer(
 				instalments.rows.map((row) => [row.loan_id, row.entity_id, row.amount, row.paid_on]),
 				[[held.rows[0]?.id, ENTITY, '200', '2026-03-25']]
 			);
-			assert.equal((yield* repayments(t, [REPAYMENT, paid])).refused, 'Row 2 is already recorded.');
+			assert.equal((yield* repayments(t, [REPAYMENT, paid])).refused, 'Row 2: Already recorded.');
 			assert.equal(
 				(yield* repayments(t, [REPAYMENT, ['W1', 'STAFF_LOAN', 200, '2026-04-25']])).refused,
-				'Row 2: the loan code or id names none of W1’s loans.'
+				'Row 2: The loan code or id names none of W1’s loans.'
 			);
 			// a second loan of the code: only its id tells them apart
 			yield* loans(t, [
@@ -279,24 +279,24 @@ it.layer(
 					]
 				]
 			);
-			assert.equal((yield* cases(t, [CASE, accident])).refused, 'Row 2 is already recorded.');
+			assert.equal((yield* cases(t, [CASE, accident])).refused, 'Row 2: Already recorded.');
 			// plain words are kept as `details`; the catalogue row's required input is the model's to ask, at its column
 			assert.deepEqual(
 				(yield* cases(t, [CASE, ['W1', 'WORKPLACE_ACCIDENT', '2026-03-04', null, 'slipped']]))
 					.findings,
-				['2 Inputs: This case needs accident_type.']
+				['2 inputs: This case needs accident_type.']
 			);
 			assert.equal(
 				(yield* cases(t, [CASE, ['W1', 'WORKPLACE_ACCIDENT', '2026-03-04', null, '{"a":']]))
 					.refused,
-				'Row 2: write the inputs as a JSON object, or as plain words.'
+				'Row 2: Write the inputs as a JSON object, or as plain words.'
 			);
 			assert.equal(
 				(yield* cases(t, [
 					[...CASE, 'closed_on'],
 					['W1', 'WORKPLACE_ACCIDENT', '2026-03-04', null, null, '2026-03-01']
 				])).refused,
-				'Row 2: the case closes before it opens.'
+				'Row 2: The case closes before it opens.'
 			);
 		})
 	);
@@ -331,14 +331,14 @@ it.layer(
 			assert.equal(
 				(yield* holidays(t, [HOLIDAY, ['Other Co', '2026-05-05', 'Day', 'PUBLIC_HOLIDAY', null]]))
 					.refused,
-				'Row 2: no company is named Other Co.'
+				'Row 2: No company is named Other Co.'
 			);
 			const unknown = yield* holidays(t, [
 				HOLIDAY,
 				['Entity', '1 May', 'Labour Day', 'BANK_HOLIDAY', null]
 			]);
 			assert.equal(unknown.findings.length, 2);
-			assert.match(unknown.findings.join('\n'), /^2 Date: expected a date[^]*\n2 Kind: /);
+			assert.match(unknown.findings.join('\n'), /^2 [a-z_]+: expected a date[^]*\n2 kind: /);
 			assert.match(
 				yield* exported(t, (caller) =>
 					caller.sync_control('holiday', 'sheet', { mode: 'export', to: 'csv' })

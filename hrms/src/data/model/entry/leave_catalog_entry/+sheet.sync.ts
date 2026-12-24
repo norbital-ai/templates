@@ -39,7 +39,7 @@ const slotsOf = Effect.fnUntraced(function* (
 				return yield* ctx.refuse('errors.import_leave_day', {
 					row: index,
 					field: 'days',
-					values: { row: record.$at, day: listed }
+					values: { day: listed }
 				});
 			take(day, part === undefined ? PARTS : [part.toUpperCase() === 'PM' ? 'PM' : 'AM']);
 		}
@@ -48,7 +48,7 @@ const slotsOf = Effect.fnUntraced(function* (
 			return yield* ctx.refuse('errors.import_leave_long', {
 				row: index,
 				field: 'to',
-				values: { row: record.$at, from, to }
+				values: { from, to }
 			});
 		for (let day = from; day <= to; day = addDays(day, 1))
 			take(
@@ -63,8 +63,7 @@ const slotsOf = Effect.fnUntraced(function* (
 	const [first, ...rest] = slots.values();
 	if (first === undefined)
 		return yield* ctx.refuse('errors.import_leave_no_day', {
-			row: index,
-			values: { row: record.$at }
+			row: index
 		});
 	return [first, ...rest] as const;
 });

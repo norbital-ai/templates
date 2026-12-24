@@ -53,7 +53,7 @@ export const stintOn = Effect.fnUntraced(function* (
 		{
 			row: index,
 			field: 'employee_number',
-			values: { row: record.$at, number: record.employee_number, day }
+			values: { number: record.employee_number, day }
 		}
 	);
 });
@@ -109,12 +109,11 @@ export const refuseRepeats = Effect.fnUntraced(function* <R extends { readonly $
 		if (earlier !== undefined)
 			return yield* ctx.refuse('errors.import_row_repeats', {
 				row: index,
-				values: { row: row.$at, earlier }
+				values: { earlier }
 			});
 		if (recorded.has(key))
 			return yield* ctx.refuse('errors.import_row_recorded', {
-				row: index,
-				values: { row: row.$at }
+				row: index
 			});
 		seen.set(key, row.$at);
 	}

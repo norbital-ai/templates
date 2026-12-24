@@ -1,22 +1,24 @@
 import { DateTime } from 'effect';
-import { isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
+import { addDays, isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
 import { objectValue } from '../../../../../lib/reads.js';
 import {
+	holds,
 	measureOf,
 	isPeriodKey,
 	periodOf,
+	periodOn,
 	leftIn,
 	openedBy,
 	opensOn,
 	periodKey,
 	windowOf,
-	windowOn,
 	windowStart,
 	unlimited,
 	useBy,
 	type Accounts,
 	type Event,
 	type Measure,
+	type Movement,
 	type PeriodKey,
 	type Wanted
 } from './core.js';
@@ -29,6 +31,7 @@ import {
 	type LeavePerson,
 	type LeaveRow
 } from './entitlement.js';
+import type { Starts } from '../../service/person.js';
 import type { Plan } from './ledger_store.js';
 
 export type Subject = {
@@ -37,40 +40,55 @@ export type Subject = {
 	readonly events: readonly Event[];
 };
 
+/** A leave or claim row and the person it counts for, as they stand on a day. */
+export interface RowDay {
+	readonly lookup: JsonObject;
+	/** What an exit pays for a day that is left of a leave row; blank where it pays none. */
+	readonly payout?: string;
+	readonly person: LeavePerson;
+	readonly subject: Subject;
+	/** The first day of the unbroken employment that holds the day. */
+	readonly employed: string;
+	/** The employment before that one, where they had one: its last day, and whether it paid out the leave that was left. */
+	readonly previous?: Starts['previous'];
+}
+export type Family = 'leave' | 'claim';
+/** A row on a day; none on a day no employment covers, or whose law holds no such row. */
+export type RowOn = (family: Family, code: string, day: string) => RowDay | undefined;
+
 /**
- * What a leave entry should have posted: half a day at a time, in the window each day falls in. A row that counts in
- * hours (`unit: 'HOUR'`) takes half the contract's normal day (`dayHours`) for each half day.
+ * What half a day of leave takes, in the window its day falls in under the law and the terms of that day. A row that
+ * counts in hours (`unit: 'HOUR'`) takes half the contract's normal day.
  */
-export const leaveWanted = (
-	entry: JsonObject,
-	row: LeaveRow,
-	rowOf: (code: string) => LeaveRow | undefined,
-	subject: Subject,
-	dayHours: number
-): readonly Wanted[] => {
-	const accounts = Array.isArray(row.lookup.accounts) ? row.lookup.accounts : [];
-	const target = accounts.find(isJsonObject);
-	const code = typeof target?.code === 'string' ? target.code : row.code;
-	const counted = rowOf(code) ?? row;
-	const hours = counted.lookup.unit === 'HOUR';
-	const days = Array.isArray(entry.days) ? entry.days.filter(isJsonObject) : [];
-	return days.map((day) => {
-		const date = String(day.date);
-		return {
+export const leaveWanted = (on: RowOn, code: string, date: string): readonly Wanted[] => {
+	const own = on('leave', code, date);
+	if (own === undefined) return [];
+	const accounts = Array.isArray(own.lookup.accounts) ? own.lookup.accounts : [];
+	const target = accounts.find(isJsonObject)?.code;
+	const drawn = typeof target === 'string' ? target : code;
+	const { lookup, person, subject } = on('leave', drawn, date) ?? own;
+	const hours = lookup.unit === 'HOUR';
+	return [
+		{
 			account: 'leave',
-			code,
-			period: periodKey(
-				subject.scope,
-				windowOn(counted.lookup, date, subject.events),
-				date,
-				subject.started
-			),
+			code: drawn,
+			period: periodOn(lookup, subject, date),
 			measure: 'used',
-			amount: hours ? dayHours / 2 : 0.5,
+			amount: hours ? Number(person.terms?.normal_hours_per_day ?? 0) / 2 : 0.5,
 			unit: hours ? 'HOUR' : 'DAY',
 			effective_on: date
-		};
-	});
+		}
+	];
+};
+
+/** What HR moved by hand, in the window its day falls in; where no row holds that day, in the one it was written in. */
+export const manualWanted = (on: RowOn, row: Omit<Movement, 'source'>): Wanted => {
+	const { account, code, effective_on: day } = row;
+	const held = account === 'leave' || account === 'claim' ? on(account, code, day) : undefined;
+	return {
+		...holds(row),
+		...(held === undefined ? {} : { period: periodOn(held.lookup, held.subject, day) })
+	};
 };
 
 /** Claim balance code that owns this row's annual limit (`lookup.limit_code` lets direct and reimbursed rows share one pool). */
@@ -93,11 +111,11 @@ export const claimWanted = (entry: JsonObject, row: LeaveRow, subject: Subject):
 	};
 };
 
-/** An adhoc row posts only what it declares. */
+/** An adhoc row posts only what it declares, in its tax year or month. */
 export const adhocWanted = (
 	entry: JsonObject,
 	row: LeaveRow,
-	subject: Subject & { readonly taxYearStart: number }
+	totals: { readonly scope: string; readonly taxYearStart: number }
 ): readonly Wanted[] => {
 	const date = String(entry.incurred_on);
 	const accounts = Array.isArray(row.lookup.accounts) ? row.lookup.accounts : [];
@@ -105,12 +123,13 @@ export const adhocWanted = (
 		account: String(target.account),
 		code: String(target.code),
 		period: periodKey(
-			subject.scope,
+			totals.scope,
 			target.period === 'MONTH'
 				? { kind: 'MONTH' }
-				: { kind: 'YEAR', start_month: subject.taxYearStart },
+				: { kind: 'YEAR', start_month: totals.taxYearStart },
 			date,
-			subject.started
+			// calendar windows, which no service start moves
+			date
 		),
 		measure: measureOf(target.measure),
 		amount: (target.operation === 'DEDUCT' ? -1 : 1) * Number(entry.quantity ?? 0),
@@ -188,9 +207,6 @@ export const payslipTotals = (
 		])
 	];
 };
-
-/** A leave row's lookup as its law stood on a day; `undefined` where that law held no such row. */
-type RuleOn = (code: string, day: string) => JsonObject | undefined;
 
 /**
  * What a person's facts open of a row: each event's period and the days it gives, under the row as its law stood on the
@@ -292,9 +308,129 @@ export const withheld = (
 	);
 	return from > on ? { _tag: 'Service', from } : { _tag: 'Rule' };
 };
-/** A window sync has opened: it posted what the window grants or carries, beside HR's manual days in it. */
-const opened = (measures: Readonly<Record<string, number>> | undefined, manualDays: number) =>
-	measures?.carried !== undefined || (measures?.entitled ?? manualDays) !== manualDays;
+/** A person's leave as its windows read it, worked out from the law and the records: nothing here is read as posted. */
+export interface Kept {
+	/**
+	 * The day their leave is counted from here (`employee_balance.kept_from`): the rule gives nothing in a window that ended
+	 * before it, which carries what was recorded in it.
+	 */
+	readonly from: string | undefined;
+	readonly on: RowOn;
+	/** The days taken, what HR moved by hand, and what payslips gave as time off or settled, each in its window. */
+	readonly moved: readonly Wanted[];
+}
+/** What moved a row's leave in a window. */
+const movedIn = ({ moved }: Kept, code: string, period: PeriodKey) =>
+	moved.filter((row) => row.account === 'leave' && row.code === code && row.period === period);
+const sumOf = (rows: readonly Wanted[], measure: Measure) =>
+	rows.reduce((total, row) => total + (row.measure === measure ? row.amount : 0), 0);
+/** What was taken of the leave a half-day draws on, in its window and before it. */
+export const usedBefore = (
+	kept: Kept,
+	code: string,
+	{ date, part }: { readonly date: string; readonly part: string }
+): number => {
+	const [own] = leaveWanted(kept.on, code, date);
+	if (own === undefined) return 0;
+	const moved = movedIn(kept, own.code, own.period);
+	const used = (when: (day: string) => boolean) =>
+		sumOf(
+			moved.filter((row) => when(row.effective_on)),
+			'used'
+		);
+	// an afternoon comes after its own morning
+	return used((day) => day < date) + (part === 'PM' ? used((day) => day === date) - own.amount : 0);
+};
+/** What a window of a leave row holds by a day. */
+export interface Held {
+	readonly period: PeriodKey;
+	/** Its first day. */
+	readonly from: string;
+	/** What it was given: by its rule, and by the window before it. */
+	readonly given: { readonly entitled: number; readonly carried: number };
+	/** What it holds by the day, with what was taken and moved by hand. */
+	readonly measures: Readonly<Record<string, number>>;
+	/** The days HR gave by hand in the employment that holds the day, and those that stayed from the one before it. */
+	readonly by_hand: number;
+	/** The window before it, on its last day, where one employment and one law hold both. */
+	readonly before?: Held;
+}
+/**
+ * What the window of a leave row that holds a day holds by then: what the rule of that day gives, what the window before
+ * it left as its own last day saw it, and what was taken and moved by hand. Someone employed again in a leave year has
+ * the year's new grant whole: what was taken and moved by the last day of the employment before it was that one's. Of
+ * what that one's exit left unsettled, only the days HR gave by hand stay with them.
+ * `undefined` where the row has no figure for the person. `counted` says whether the rule gives anything in it: not in a
+ * window that ended before their leave is counted here, whose records alone say what it left, and which nothing carried
+ * into.
+ */
+export const heldOn = (kept: Kept, code: string, day: string, counted = true): Held | undefined => {
+	const now = kept.on('leave', code, day);
+	if (now === undefined) return undefined;
+	const { lookup, person, subject, employed, previous } = now;
+	const period = periodOn(lookup, subject, day);
+	const moved = movedIn(kept, code, period).filter((row) => row.effective_on <= day);
+	const window = (from: string, given: Held['given'], by_hand: number, before?: Held): Held => ({
+		period,
+		from,
+		given,
+		measures: {
+			entitled: given.entitled + sumOf(moved, 'entitled'),
+			carried: given.carried,
+			used: sumOf(moved, 'used')
+		},
+		by_hand,
+		...(before === undefined ? {} : { before })
+	});
+	if (Object.keys(openedBy(lookup)).length > 0) {
+		const grant = grantsOf(lookup, subject, person, (at) => kept.on('leave', code, at)?.lookup).get(
+			period
+		);
+		return grant === undefined
+			? undefined
+			: window(
+					grant.from,
+					{ entitled: grantedBy(grant, day, sumOf(moved, 'used')), carried: 0 },
+					sumOf(moved, 'entitled')
+				);
+	}
+	const granted = counted ? entitlementOf(lookup, person, day) : 0;
+	if (granted === null) return undefined;
+	const from = windowStart(windowOf(lookup), day, subject.started);
+	const eve = addDays(from, -1);
+	// a window is carried into within one employment and one law
+	const earlier =
+		!counted || eve < employed || eve >= day
+			? undefined
+			: heldOn(kept, code, eve, kept.from !== undefined && eve >= kept.from);
+	const before = earlier?.period.startsWith(`${subject.scope}.`) === true ? earlier : undefined;
+	const past = moved.filter((row) => row.effective_on <= (previous?.ended_on ?? ''));
+	const settled =
+		previous?.paid_out === true &&
+		(kept.on('leave', code, previous.ended_on)?.payout ?? '').trim() !== '';
+	const left =
+		previous == null || settled ? undefined : heldOn(kept, code, previous.ended_on, counted);
+	const stayed =
+		left?.period === period ? Math.max(0, Math.min(left.by_hand, leftIn(left.measures))) : 0;
+	return window(
+		from,
+		{
+			entitled: granted + sumOf(past, 'used') - sumOf(past, 'entitled') + stayed,
+			carried:
+				before === undefined
+					? 0
+					: carriedOf(lookup, person, leftIn(before.measures), before.measures.entitled ?? 0)
+		},
+		sumOf(moved, 'entitled') - sumOf(past, 'entitled') + stayed,
+		before
+	);
+};
+/** What an event's window was given by a day: once its last day is past, what was not taken lapses. */
+const grantedBy = (
+	{ days, until }: { readonly days: number; readonly until: string },
+	day: string,
+	used: number
+) => (day > until ? Math.min(days, used) : days);
 export const eventPeriods = (
 	periods: Accounts[string][string] | undefined,
 	scope: string
@@ -303,116 +439,92 @@ export const eventPeriods = (
 		.filter(isPeriodKey)
 		.filter((period) => period.startsWith(`${scope}.E.`));
 
-/** A row's rule and the person on the last day of a window that closed; `undefined` leaves the window as it stood. */
-export type ClosingRule = (
-	row: LeaveRow,
-	day: string
-) => { readonly lookup: JsonObject; readonly person: LeavePerson } | undefined;
-
 /**
- * One person's entitlements on a day, as plans: new law, a new fact and a new window all come to the same call. A window
- * that closed settles once more as the next opens, under `closing`: by default the rows and person given. `manual` is
- * what HR's manual adjustments hold (`manualOf`): no plan posts or undoes them, and the carry counts them. `ruleOn` gives
- * a row as its law stood on an event's date: by default the row given.
+ * What sync should have posted of one row for a person, by window: each leave year since their leave is counted here,
+ * each event's days, and a claim's limit for the year of the latest day. `days` are today and the last day of each stint
+ * that ended, the latest first: a window two of them reach stands as the later one sees it. An earlier stint counts
+ * where the leave year of its last day had not ended when their leave began to be counted here. A window the row had and
+ * has no more stands at nothing. New law, a new fact and a new window all come to the same call.
  */
 export const entitlementPlans = (
-	rows: readonly (LeaveRow & { readonly account: string })[],
-	person: LeavePerson,
-	subject: Subject,
+	family: Family,
+	code: string,
+	kept: Kept,
+	days: readonly string[],
 	balance_id: string,
-	accounts: Accounts,
-	on: string,
-	closing: ClosingRule = ({ lookup }) => ({ lookup, person }),
-	manual: Accounts = {},
-	ruleOn: RuleOn = () => undefined
-): readonly Plan[] =>
-	rows.flatMap(({ account, code, lookup }) => {
-		const plan = (period: PeriodKey, measures: Readonly<Record<string, number>>, from: string) => ({
+	accounts: Accounts
+): readonly Plan[] => {
+	const plans = new Map<string, Plan>();
+	const plan = (period: PeriodKey, measures: Readonly<Record<string, number>>, from: string) => {
+		if (plans.has(period)) return;
+		plans.set(period, {
 			source: `entitlement:${balance_id}:${code}:${period}`,
 			balance_id,
-			wanted: Object.entries(measures)
-				.filter(([, amount]) => amount !== 0)
-				.map(([measure, amount]) => ({
-					account,
-					code,
-					period,
-					measure: measureOf(measure),
-					amount,
-					unit: account === 'leave' ? ('DAY' as const) : ('MONEY' as const),
-					effective_on: from
-				}))
+			wanted: Object.entries(measures).map(([measure, amount]) => ({
+				account: family,
+				code,
+				period,
+				measure: measureOf(measure),
+				amount,
+				unit: family === 'leave' ? ('DAY' as const) : ('MONEY' as const),
+				effective_on: from
+			}))
 		});
-		if (Object.keys(openedBy(lookup)).length > 0) {
-			if (!fits(lookup, person)) return [];
-			const grants = grantsOf(lookup, subject, person, (day) => ruleOn(code, day));
-			// a fact no longer held: its period should stand at nothing
-			const dropped = eventPeriods(accounts[account]?.[code], subject.scope).filter(
-				(period) => !grants.has(period)
-			);
-			return [
-				...[...grants].map(([period, { from, days, until }]) =>
-					plan(
-						period,
-						// past its last day, what was not taken lapses: the period holds what was taken, and no more
-						{
-							entitled:
-								on > until ? Math.min(days, accounts[account]?.[code]?.[period]?.used ?? 0) : days
-						},
-						from
-					)
-				),
-				...dropped.map((period) => plan(period, {}, on))
-			];
+	};
+	const held = Object.keys(accounts[family]?.[code] ?? {}).filter(isPeriodKey);
+	const gone = new Set<PeriodKey>();
+	for (const day of days) {
+		const now = kept.on(family, code, day);
+		if (now === undefined) continue;
+		const { lookup, person, subject } = now;
+		if (day !== days[0] && windowStart(windowOf(lookup), kept.from ?? day, subject.started) > day)
+			continue;
+		if (family === 'claim') {
+			// a year before holds the limit it was given: the latest employment says it, and no earlier one
+			if (
+				day === days[0] &&
+				lookup.annual_limit != null &&
+				claimLimitCode({ code, lookup }) === code
+			)
+				plan(
+					periodKey(subject.scope, windowOf(lookup), day, subject.started),
+					{ limit: Number(lookup.annual_limit) },
+					windowStart(windowOf(lookup), day, subject.started)
+				);
+			continue;
 		}
-		if (account === 'claim')
-			return lookup.annual_limit == null || claimLimitCode({ code, lookup }) !== code
-				? []
-				: [
-						plan(
-							periodKey(subject.scope, windowOf(lookup), on, subject.started),
-							{ limit: Number(lookup.annual_limit) },
-							windowStart(windowOf(lookup), on, subject.started)
-						)
-					];
-		const granted = entitlementOf(lookup, person, on);
-		if (granted === null) return [];
-		const window = windowOf(lookup);
-		const from = windowStart(window, on, subject.started);
-		const period = periodKey(subject.scope, window, on, subject.started);
-		const before = DateTime.formatIsoDate(
-			DateTime.subtract(DateTime.makeUnsafe(from), { days: 1 })
-		);
-		const last =
-			before < subject.started
-				? undefined
-				: periodKey(subject.scope, window, before, subject.started);
-		const held =
-			last === undefined || last === period ? undefined : accounts[account]?.[code]?.[last];
-		const manualIn = (key: string) => manual[account]?.[code]?.[key]?.entitled ?? 0;
-		// the window that closed settles once, as the next opens: its rule as of its last day, its carry as it stood
-		const ended =
-			last !== undefined &&
-			opened(held, manualIn(last)) &&
-			!opened(accounts[account]?.[code]?.[period], manualIn(period))
-				? last
-				: undefined;
-		const then = ended === undefined ? undefined : closing({ code, lookup }, before);
-		const closed = then === undefined ? null : entitlementOf(then.lookup, then.person, before);
-		const settled =
-			ended === undefined || closed === null
-				? undefined
-				: {
-						period: ended,
-						measures: { entitled: closed, carried: held?.carried ?? 0 }
-					};
-		// the settled figure replaces only what sync posted: HR's manual days in the window stand beside it
-		const left =
-			settled === undefined
-				? held
-				: { ...held, entitled: settled.measures.entitled + manualIn(settled.period) };
-		const carried = carriedOf(lookup, person, leftIn(left), left?.entitled ?? 0);
-		return [
-			plan(period, { entitled: granted, carried }, from),
-			...(settled === undefined ? [] : [plan(settled.period, settled.measures, before)])
-		];
-	});
+		if (Object.keys(openedBy(lookup)).length > 0) {
+			if (!fits(lookup, person)) continue;
+			const grants = grantsOf(lookup, subject, person, (at) => kept.on(family, code, at)?.lookup);
+			for (const [period, grant] of grants) {
+				const used = sumOf(movedIn(kept, code, period), 'used');
+				plan(period, { entitled: grantedBy(grant, day, used) }, grant.from);
+			}
+			// a fact no longer held
+			for (const period of eventPeriods(accounts[family]?.[code], subject.scope)) gone.add(period);
+			continue;
+		}
+		const latest = heldOn(kept, code, day);
+		for (let window = latest; window !== undefined; window = window.before)
+			plan(window.period, window.given, window.from);
+		// a window the law, or the day their service began, has moved since
+		if (latest !== undefined)
+			for (const period of held)
+				if (
+					period.startsWith(`${subject.scope}.`) &&
+					!period.includes('.E.') &&
+					period.slice(-10) <= day
+				)
+					gone.add(period);
+	}
+	return [
+		...plans.values(),
+		...[...gone]
+			.filter((period) => !plans.has(period))
+			.map((period) => ({
+				source: `entitlement:${balance_id}:${code}:${period}`,
+				balance_id,
+				wanted: []
+			}))
+	];
+};

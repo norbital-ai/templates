@@ -69,7 +69,7 @@ Service for leave bands is a property of the person's stints, not of the latest 
 
 - Service is worked out from the person's stints, never stored as a second date (`startsOf` in `src/data/model/employee_profile/service/person.ts`).
 - A stint continues another only where that one's ending is a transfer to it. A hire or a rehire starts a new employment.
-- With `employee_profile.cumulative_service` on, every stint under the same jurisdiction code counts, rehires included (an employer's practice, giving at least the statutory continuous service); off (the default), only the current unbroken employment counts.
+- Where the terms in force agree `cumulative_service`, every stint under the same jurisdiction code counts, rehires included (an employer's practice, giving at least the statutory continuous service); without it, only the current unbroken employment counts.
 - A cross-jurisdiction transfer starts new statutory service.
 - `employment.service_started_on` is only an override for service credited from elsewhere.
 - Sync and the payroll engine hand the worked-out starts to expressions as `service_started_on` and `employment_started_on`, so leave formulas read one field.

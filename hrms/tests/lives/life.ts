@@ -2,10 +2,11 @@
 // paid for every closed month must be what a company that never had anything wrong would have paid, to the cent.
 import { isJsonObject, type JsonObject } from '../../src/lib/foundation.ts';
 import { objectValue } from '../../src/lib/reads.ts';
+import type { InputModel } from '../../src/data/model/payroll_run/service/inputs.ts';
 import { nextMonth } from '../../src/data/model/payroll_run/service/pay_cycle.ts';
 import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import type { CalculatedPayslip } from '../../src/data/model/payroll_run/service/run_loader.ts';
-import { RESIGNED, uuid } from '../kit.ts';
+import { OFF, RESIGNED, WORK, uuid } from '../kit.ts';
 import {
 	COMPANY,
 	GROUPS,
@@ -48,7 +49,9 @@ export const dice = (seed: number) => {
 		cents: (from: number, to: number) => int(from * 100, to * 100) / 100
 	};
 };
-type Dice = ReturnType<typeof dice>;
+export type Dice = ReturnType<typeof dice>;
+/** What these lives change: every input of the list but the runs, which the lives make and close. */
+export type Changed = Exclude<InputModel, 'payroll_run'>;
 
 const FIRST = '2026-01';
 const within = (row: JsonObject | undefined, name: string): JsonObject => {
@@ -155,8 +158,9 @@ export const chance = (
 			name: 'Worker',
 			date_of_birth: die.pick(['1990-01-01', '1991-03-15', '1991-02-10', '1968-05-01']) ?? null,
 			gender: 'MALE',
-			cumulative_service: false
+			true_as_of: '2024-01-01'
 		}),
+		put('employee_balance', { id: id(), employee_id: person, kept_from: '2025-01-01' }),
 		...stint(
 			person,
 			die.chance(0.7) ? '2025-01-01' : `2026-0${die.int(1, 3)}-${die.pick(['01', '12', '22'])}`,
@@ -287,7 +291,7 @@ export const chance = (
 		const day = someDay();
 		const own = stintOn(person, day);
 		// someone with no roster is taken to have worked: one day of it would leave every other day an absence
-		if (own === undefined || !shiftWorkers.has(person)) return [];
+		if (own === undefined || !rows('roster_entry').some(isTheirs(person))) return [];
 		const on = inside(own, day);
 		const held = rows('roster_entry').find(
 			(row) => row.employment_id === own.id && row.work_date === on
@@ -331,12 +335,6 @@ export const chance = (
 		];
 	};
 	const loan = (person: string): Edit[] => {
-		const held = rows('loan_catalog_entry_repayment').filter(isTheirs(person));
-		const one = die.pick(held);
-		if (one !== undefined && die.chance(0.6))
-			return die.chance(0.3)
-				? [{ model: 'loan_catalog_entry_repayment', remove: text(one.id) }]
-				: [put('loan_catalog_entry_repayment', { ...one, amount: die.cents(50, 1500) })];
 		const day = someDay();
 		const own = stintOn(person, day);
 		if (own === undefined) return [];
@@ -392,113 +390,353 @@ export const chance = (
 			})
 		];
 	};
-	const EDITS: readonly (readonly [string, (person: string) => Edit[]])[] = [
-		[
-			'raise',
-			(person) => agree(person, { rate: { amount: die.cents(1800, 7000), unit: 'MONTHLY' } })
-		],
-		[
-			'late signing',
-			(person) =>
-				agree(person, {
-					rate: { amount: die.cents(1800, 7000), unit: 'MONTHLY' },
-					signed_on: addDays(someDay(), 20)
+	/** The spouse, children and others someone keeps: one more, one who earns, is disabled or goes, or a row deleted. */
+	const family = (person: string): Edit[] => {
+		const held = die.pick(rows('dependant').filter((row) => row.employee_id === person));
+		if (held !== undefined && die.chance(0.2))
+			return [{ model: 'dependant', remove: text(held.id) }];
+		const day = someDay();
+		if (held !== undefined && die.chance(0.6)) {
+			const { from, to } = rangeOf(held);
+			return [
+				put('dependant', {
+					...held,
+					...(die.chance(0.4)
+						? { effective_range: { from, to: to === null && day >= from ? day : null } }
+						: { [die.pick(['has_income', 'disabled']) ?? '']: die.chance(0.5) })
 				})
+			];
+		}
+		return [
+			put('dependant', {
+				id: id(),
+				employee_id: person,
+				name: 'Member',
+				relation: die.pick(['SPOUSE', 'CHILD', 'PARENT']) ?? null,
+				has_income: die.chance(0.3),
+				disabled: die.chance(0.3),
+				effective_range: { from: day, to: null }
+			})
+		];
+	};
+	/** What the law is told of someone from a day: on the row dated that day, else a row of its own. */
+	const told = (person: string): Edit[] => {
+		const day = someDay();
+		const own = stintOn(person, day);
+		if (own === undefined) return [];
+		const from = inside(own, day);
+		const held = rows('statutory_parameters').find(
+			(row) => row.employment_id === own.id && row.effective_from === from
+		);
+		return [
+			put('statutory_parameters', {
+				...(held ?? { id: id(), employment_id: own.id ?? null, effective_from: from }),
+				parameters: {
+					...within(held, 'parameters'),
+					marital_status: die.pick(['SINGLE', 'MARRIED']) ?? null
+				}
+			})
+		];
+	};
+	/** The week someone with no roster works, changed for everyone on it, or someone put on it. */
+	const pattern = (person: string): Edit[] => {
+		const held = rows('shift_pattern').find((row) => row.entity_id === COMPANY);
+		const days = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'].map(
+			(day) => [day, die.chance(day.startsWith('S') ? 0.2 : 0.9) ? WORK : OFF] as const
+		);
+		const own = held === undefined ? id() : text(held.id);
+		return [
+			put('shift_pattern', {
+				...(held ?? {
+					id: own,
+					entity_id: COMPANY,
+					code: 'WEEK',
+					name: 'Week',
+					effective_range: { from: '2025-01-01', to: null }
+				}),
+				pattern: { days: Object.fromEntries(days) }
+			}),
+			...(stintsOf(person).every((stint) => stint.entity_id === COMPANY)
+				? agree(person, { shift_pattern_id: own })
+				: [])
+		];
+	};
+	/** One of these rows as it stands, with something else of it. */
+	const another = (model: string, of: JsonObject, set: (row: JsonObject) => JsonObject) => {
+		const held = rows(model).find((row) => row.id === of.id);
+		return held === undefined ? [] : [put(model, { ...held, ...set(held) })];
+	};
+	type Changes = readonly (readonly [string, (person: string) => Edit[]])[];
+	/** What may happen to each input of the list: one that nothing here changes does not compile. */
+	const CHANGES: { readonly [M in Changed]: Changes } = {
+		employee_profile: [
+			[
+				'birth date',
+				(person) =>
+					another('employee_profile', { id: person }, () => ({
+						date_of_birth:
+							die.pick(['1990-01-01', '1991-03-15', '1991-02-10', '1968-05-01']) ?? null
+					}))
+			]
 		],
-		[
-			'allowance',
-			(person) => agree(person, { allowances: { SUA: { amount: die.cents(50, 400) } } })
+		employee_balance: [
+			[
+				'leave counted from',
+				(person) => {
+					const [held] = rows('employee_balance').filter((row) => row.employee_id === person);
+					return held === undefined
+						? []
+						: [put('employee_balance', { ...held, kept_from: someDay() })];
+				}
+			]
 		],
-		[
-			'terms taken away',
-			(person) => {
-				const own = die.pick(stintsOf(person));
-				const later = own === undefined ? [] : termsOf(own).slice(1);
-				const row = die.pick(later);
-				return row === undefined ? [] : [{ model: 'contract_terms', remove: text(row.id) }];
-			}
+		dependant: [['family', family]],
+		employment: [
+			['employment', comesAndGoes],
+			['employment', comesAndGoes]
 		],
-		[
-			'group',
-			(person) =>
-				stintsOf(person).at(-1)?.entity_id === COMPANY
-					? agree(person, {
-							pay_group_id:
-								die.pick(groups.filter((group) => companyOf(group) === COMPANY)) ?? GROUPS[0]
-						})
-					: []
-		],
-		['unpaid leave', unpaid],
-		['unpaid leave', unpaid],
-		['overtime', worked],
-		['overtime', worked],
-		[
-			'claim',
-			(person) => entry('claim_catalog_entry', 'MEDICAL_CLAIM', person, () => die.cents(100, 900))
-		],
-		[
-			'claim',
-			(person) => entry('claim_catalog_entry', 'MEDICAL_CLAIM', person, () => die.cents(100, 900))
-		],
-		[
-			'bonus',
-			(person) => entry('adhoc_catalog_entry', 'BONUS', person, () => die.cents(100, 3000))
-		],
-		[
-			'bonus',
-			(person) => entry('adhoc_catalog_entry', 'BONUS', person, () => die.cents(100, 3000))
-		],
-		[
-			'deduction',
-			(person) => entry('adhoc_catalog_entry', 'RECOVER', person, () => die.cents(100, 4000))
-		],
-		['loan', loan],
-		['employment', comesAndGoes],
-		['employment', comesAndGoes],
-		[
-			'birth date',
-			(person) => {
-				const row = rows('employee_profile').find((one) => one.id === person);
-				return row === undefined
-					? []
-					: [
-							put('employee_profile', {
-								...row,
-								date_of_birth:
-									die.pick(['1990-01-01', '1991-03-15', '1991-02-10', '1968-05-01']) ?? null
-							})
-						];
-			}
-		],
-		[
-			'holiday',
-			() => {
-				const held = die.pick(rows('holiday'));
-				if (held !== undefined && die.chance(0.5))
-					return [{ model: 'holiday', remove: text(held.id) }];
-				return [
-					put('holiday', {
-						id: id(),
-						entity_id: COMPANY,
-						date: someDay(),
-						name: 'Holiday',
-						kind: 'PUBLIC_HOLIDAY',
-						given_to: 'EVERYONE',
-						published_at: '2025-12-01T00:00:00.000Z'
+		contract_terms: [
+			[
+				'raise',
+				(person) => agree(person, { rate: { amount: die.cents(1800, 7000), unit: 'MONTHLY' } })
+			],
+			[
+				'late signing',
+				(person) =>
+					agree(person, {
+						rate: { amount: die.cents(1800, 7000), unit: 'MONTHLY' },
+						signed_on: addDays(someDay(), 20)
 					})
-				];
-			}
+			],
+			[
+				'allowance',
+				(person) => agree(person, { allowances: { SUA: { amount: die.cents(50, 400) } } })
+			],
+			['docked for undertime', (person) => agree(person, { dock_undertime: die.chance(0.6) })],
+			[
+				'terms taken away',
+				(person) => {
+					const own = die.pick(stintsOf(person));
+					const later = own === undefined ? [] : termsOf(own).slice(1);
+					const row = die.pick(later);
+					return row === undefined ? [] : [{ model: 'contract_terms', remove: text(row.id) }];
+				}
+			],
+			[
+				'group',
+				(person) =>
+					stintsOf(person).at(-1)?.entity_id === COMPANY
+						? agree(person, {
+								pay_group_id:
+									die.pick(groups.filter((group) => companyOf(group) === COMPANY)) ?? GROUPS[0]
+							})
+						: []
+			]
 		],
-		['law', theLaw],
-		['company', companyPays],
-		[
-			'recovered by hand',
-			() => {
-				const task = die.pick(rows('obligation').filter((row) => row.state === 'OPEN'));
-				return task === undefined ? [] : [put('obligation', { ...task, state: 'FULFILLED' })];
-			}
+		statutory_parameters: [['what the law is told', told]],
+		roster_entry: [
+			['overtime', worked],
+			['overtime', worked]
+		],
+		leave_catalog_entry: [
+			['unpaid leave', unpaid],
+			['unpaid leave', unpaid]
+		],
+		leave_catalog_entry_day: [
+			[
+				'other days of leave',
+				(person) => {
+					const held = die.pick(rows('leave_catalog_entry').filter(isTheirs(person)));
+					const [days] = unpaid(person).flatMap((edit) => ('put' in edit ? [edit.put] : []));
+					return held === undefined ||
+						days === undefined ||
+						days.employment_id !== held.employment_id
+						? []
+						: another('leave_catalog_entry', held, () => ({
+								leave_catalog_entry_day: days.leave_catalog_entry_day ?? null
+							}));
+				}
+			]
+		],
+		claim_catalog_entry: [
+			[
+				'claim',
+				(person) => entry('claim_catalog_entry', 'MEDICAL_CLAIM', person, () => die.cents(100, 900))
+			],
+			[
+				'claim',
+				(person) => entry('claim_catalog_entry', 'MEDICAL_CLAIM', person, () => die.cents(100, 900))
+			]
+		],
+		adhoc_catalog_entry: [
+			[
+				'bonus',
+				(person) => entry('adhoc_catalog_entry', 'BONUS', person, () => die.cents(100, 3000))
+			],
+			[
+				'bonus',
+				(person) => entry('adhoc_catalog_entry', 'BONUS', person, () => die.cents(100, 3000))
+			],
+			[
+				'deduction',
+				(person) => entry('adhoc_catalog_entry', 'RECOVER', person, () => die.cents(100, 4000))
+			]
+		],
+		loan_catalog_entry: [['loan', loan]],
+		loan_catalog_entry_repayment: [
+			[
+				'instalment',
+				(person) => {
+					const one = die.pick(rows('loan_catalog_entry_repayment').filter(isTheirs(person)));
+					if (one === undefined) return [];
+					return die.chance(0.3)
+						? [{ model: 'loan_catalog_entry_repayment', remove: text(one.id) }]
+						: [put('loan_catalog_entry_repayment', { ...one, amount: die.cents(50, 1500) })];
+				}
+			]
+		],
+		ledger_entry: [
+			[
+				'claim limit by hand',
+				(person) => {
+					const effective_on = someDay();
+					return [
+						put('ledger_entry', {
+							id: id(),
+							balance_id: { employee_id: person },
+							source: `manual:${id()}`,
+							operation: die.pick(['ADD', 'DEDUCT']) ?? null,
+							account: 'claim',
+							code: 'MEDICAL_CLAIM',
+							period: `${LAW}.Y.${effective_on.slice(0, 4)}-01-01`,
+							measure: 'limit',
+							amount: die.cents(100, 900),
+							effective_on
+						})
+					];
+				}
+			]
+		],
+		entity: [
+			[
+				'zone',
+				() =>
+					another('entity', { id: COMPANY }, () => ({
+						time_zone: die.pick(['Asia/Kuala_Lumpur', 'Asia/Jakarta', 'Asia/Tokyo']) ?? null
+					}))
+			]
+		],
+		entity_change: [['company', companyPays]],
+		pay_group: [
+			[
+				'cutoff',
+				() =>
+					another('pay_group', { id: die.pick(groups) ?? null }, (row) => ({
+						payment_schedule: {
+							...within(row, 'payment_schedule'),
+							pay_cutoff_day: die.pick([1, 5, 21]) ?? 1
+						}
+					}))
+			]
+		],
+		shift_definition: [
+			[
+				'shift',
+				() =>
+					another('shift_definition', { id: WORK }, (row) => ({
+						variant: {
+							...within(row, 'variant'),
+							end_time: die.pick(['15:00', '16:00', '17:00']) ?? null
+						}
+					}))
+			]
+		],
+		shift_pattern: [['week', pattern]],
+		holiday: [
+			[
+				'holiday',
+				() => {
+					const held = die.pick(rows('holiday'));
+					if (held !== undefined && die.chance(0.5))
+						return [{ model: 'holiday', remove: text(held.id) }];
+					return [
+						put('holiday', {
+							id: id(),
+							entity_id: COMPANY,
+							date: someDay(),
+							name: 'Holiday',
+							kind: 'PUBLIC_HOLIDAY',
+							given_to: 'EVERYONE',
+							published_at: '2025-12-01T00:00:00.000Z'
+						})
+					];
+				}
+			]
+		],
+		work_event: [
+			[
+				'heat',
+				() => {
+					const held = die.pick(rows('work_event'));
+					if (held !== undefined && die.chance(0.4))
+						return [{ model: 'work_event', remove: text(held.id) }];
+					const from = someDay();
+					return [
+						put('work_event', {
+							id: id(),
+							entity_id: COMPANY,
+							catalog_code: 'HEAT',
+							description: 'A hot day',
+							from,
+							to: addDays(from, die.int(0, 2))
+						})
+					];
+				}
+			]
+		],
+		jurisdiction: [
+			[
+				'tax year',
+				() =>
+					rows('jurisdiction').map((row) =>
+						put('jurisdiction', { ...row, tax_year_start_month: die.pick([1, 3, 4]) ?? 1 })
+					)
+			]
+		],
+		jurisdiction_change: [['law', theLaw]],
+		statutory_finding: [
+			[
+				'finding',
+				() => {
+					const held = die.pick(
+						rows('jurisdiction_change').filter((row) => isJsonObject(row.finding_id))
+					);
+					return held === undefined
+						? theLaw().flatMap((edit) =>
+								'put' in edit && !rows('jurisdiction_change').some((row) => row.id === edit.put.id)
+									? [put(edit.model, { ...edit.put, finding_id: { status: 'CONFIRMED' } })]
+									: []
+							)
+						: another('jurisdiction_change', held, (row) => ({
+								finding_id: {
+									status:
+										within(row, 'finding_id').status === 'CONFIRMED' ? 'REJECTED' : 'CONFIRMED'
+								}
+							}));
+				}
+			]
+		],
+		obligation: [
+			[
+				'recovered by hand',
+				() => {
+					const task = die.pick(rows('obligation').filter((row) => row.state === 'OPEN'));
+					return task === undefined ? [] : [put('obligation', { ...task, state: 'FULFILLED' })];
+				}
+			]
 		]
-	];
+	};
+	const EDITS = Object.values(CHANGES).flat();
 
 	const draft = (): Act | undefined => {
 		const group = die.pick(groups) ?? GROUPS[0];
@@ -579,7 +817,7 @@ export const chance = (
 				(month) => stintsOf(person).flatMap((own) => rosterMonth(own, month))
 			)
 		}));
-	return { opening, roster, step };
+	return { opening, roster, step, changes: CHANGES };
 };
 
 /** What the last close, which `paid` these people, left wrong, if anything. */

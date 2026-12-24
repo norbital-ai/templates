@@ -33,19 +33,19 @@ Three things write the balance and nothing else: a record's own posting (a leave
 
 ## 2. The facts a figure reads
 
-| Fact                                     | Where HR records it                                                                    | What it moves                                                         |
-| ---------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| When service started                     | Contract: the stint's first day, "Service credited from"; Profile: "Count every stint" | Service bands, months to qualify, the first-year share, service years |
-| Full-time or part-time, hours and days   | Contract terms: engagement, normal hours and normal days a week                        | Who a row is for, a part-timer's share, a grant counted in weeks      |
-| Class of work                            | Contract terms: statutory work category                                                | Days `extra_days` adds                                                |
-| Gender, date of birth                    | Profile particulars                                                                    | Who a row is for; a row whose rule reads age                          |
-| Marital status and other statutory facts | Contract: Statutory parameters, dated                                                  | Who a row is for; facts `extra_days` or a row's own rule reads        |
-| A child                                  | Family: a dependant, relation Child, with a date of birth                              | Leave opened by a birth                                               |
-| Any other dated event                    | Contract: Events (the kinds the law lists; On, Leave from, Ended on, Allocated days)   | Leave the row's `opened_by` names                                     |
-| The employer                             | The company and its dated changes                                                      | Rows only a state-owned employer gives                                |
-| Work events                              | The Work events app                                                                    | Rows whose own rule reads them                                        |
-| The law                                  | Settings: the jurisdiction's leave rows and their dated changes                        | Every row                                                             |
-| HR's own days                            | The person's Ledger tab: a manual row                                                  | Adds to `entitled` beside what the sync posts; the sync never undoes  |
+| Fact                                     | Where HR records it                                                                           | What it moves                                                         |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| When service started                     | Contract: the stint's first day, "Service credited from"; Contract terms: "Count every stint" | Service bands, months to qualify, the first-year share, service years |
+| Full-time or part-time, hours and days   | Contract terms: engagement, normal hours and normal days a week                               | Who a row is for, a part-timer's share, a grant counted in weeks      |
+| Class of work                            | Contract terms: statutory work category                                                       | Days `extra_days` adds                                                |
+| Gender, date of birth                    | Profile particulars                                                                           | Who a row is for; a row whose rule reads age                          |
+| Marital status and other statutory facts | Contract: Statutory parameters, dated                                                         | Who a row is for; facts `extra_days` or a row's own rule reads        |
+| A child                                  | Family: a dependant, relation Child, with a date of birth                                     | Leave opened by a birth                                               |
+| Any other dated event                    | Contract: Events (the kinds the law lists; On, Leave from, Ended on, Allocated days)          | Leave the row's `opened_by` names                                     |
+| The employer                             | The company and its dated changes                                                             | Rows only a state-owned employer gives                                |
+| Work events                              | The Work events app                                                                           | Rows whose own rule reads them                                        |
+| The law                                  | Settings: the jurisdiction's leave rows and their dated changes                               | Every row                                                             |
+| HR's own days                            | The person's Ledger tab: a manual row                                                         | Adds to `entitled` beside what the sync posts; the sync never undoes  |
 
 A dated row (terms, statutory parameters, a law change, a company change) takes effect on its own date: written ahead, it changes nothing until that day begins.
 
@@ -100,18 +100,22 @@ Singapore's `ANNUAL_LEAVE` counts in service years from the hire day, needs 3 mo
 
 In the first-year share a month counts as served on the day before its anniversary, because that day is worked; a band, and a row that counts plain months of service such as sick leave, moves on the anniversary itself. The wake column is this row alone: the person's other rows (sick leave by months of service) add days of their own.
 
-### 3.3 A new window: settle, then carry
+### 3.3 A new window: what carries
 
 ```text
   service year 1, SG.S.2026-03-05              service year 2, SG.S.2027-03-05
   entitled 7   used 4   left 3        --->     entitled 8   carried 3   left 11
        |                                              |
-  settles once, as year 2 opens: its figure     carried = the row's carry rule on
-  under the law and terms of its last day,      what year 1 left and granted:
-  2027-03-04; HR's manual days stand beside it  carry { windows: 1 } -> min(3, 7) = 3
+  its figure under the law and terms of         carried = the row's carry rule on
+  its last day, 2027-03-04; HR's manual         what year 1 left and granted:
+  days stand beside it                          carry { windows: 1 } -> min(3, 7) = 3
 ```
 
-The closed window keeps its key and its rows. A leave day later dated into it (a correction) syncs that person again, and the carry moves by the difference.
+The closed window keeps its key and its rows, and stays open to correction: every sync works out each leave year again, from the day the person's leave is counted here until today, and posts what differs. A leave day later dated into a closed year, or its law corrected, moves that year, and the carry of every year since.
+
+That day is the balance's "Leave counted from" (`kept_from`, on the person's Balances tab). The first sync sets it to its own day; for a balance loaded with leave years a rule gave days in, to the last day of the earliest of them. The year holding it is worked out whole. In a year that ended before it the rule gives nothing: what was recorded in it is what it leaves, so HR enters what was left as an adjustment dated in it, or moves the day back where the earlier leave is on record here. An earlier employment's leave year counts by the same day.
+
+A payroll run asks the same question of the same function (`heldOn`), for the last day of a stint that ended: what its newest leave year that holds any held by then is what the last payslip settles, so a day HR gave last year that does not carry is still paid to someone who leaves before this year gives any. It reads the records, the law and HR's manual rows, never what a sync posted. Someone employed again within a leave year has the year's new grant whole, and what the stint before it was granted stays with that stint's exit, HR's days dated up to its last day included; where that exit did not pay out what was left, the days HR gave by hand stay with the person, as far as they are left, and the rule's own grant does not. With no stint before it, a day HR dated ahead of the first day counts for this one.
 
 | Rule on the row                      | Next window                                                       |
 | ------------------------------------ | ----------------------------------------------------------------- |
@@ -201,7 +205,7 @@ A leave row's `lookup` holds its rule:
 | -------------------------------------------------------------------------------------- | ------------- |
 | A stint or a dependant is written; a terms or parameters row in force today is written | That person   |
 | A terms or parameters row dated ahead: as its day begins                               | Everyone      |
-| The profile's "Count every stint", date of birth or gender changes                     | That person   |
+| The profile's date of birth or gender, or "Leave counted from", changes                | That person   |
 | A leave day or manual row is dated in a window that began a year or more ago           | That person   |
 | A work event, a change of law or a company change is written, or its day begins        | Everyone      |
 | A statutory finding is confirmed or rejected                                           | Everyone      |
@@ -246,13 +250,15 @@ The workspace keeps Singapore time (`src/+workspace.ts`), so "today" and the wak
   ledger { employees? }                          none named: everyone with a stint
      |
      +-- read up to 40 people at a time: their stints, dated rows and family,
-     |   balances, and HR's manual rows; each company and its law once
+     |   balances, leave days and HR's manual rows; each company and
+     |   its law once
      +-- for each person, each row, on today's date (a row that fails
-     |   stops no other row and no other person); someone whose last
-     |   stint has ended, on its last day, however late the exit was keyed:
+     |   stops no other row and no other person); and on the last day of
+     |   each stint that ended, however late the exit was keyed:
      |     what the row owes in today's window
-     |     + the window that just closed, settled once
-     |     + what carries into today's window
+     |     + each window before it, since their leave is counted here,
+     |       on its own last day
+     |     + what each carries into the next
      |     a row that cannot be worked out  -> a task naming person and row
      |                                         (once a month while it stands)
      |     an event of a kind the law does not list -> a task

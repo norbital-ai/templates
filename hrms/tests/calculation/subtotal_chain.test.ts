@@ -66,7 +66,7 @@ const input = (): Written => ({
 	},
 	employer: { id: 'entity-1' },
 	balance: {
-		leave: {},
+		used: () => 0,
 		account: {
 			statutory_contribution: { 'CPF.employee': 1000, 'CPF.employer': 850 }
 		}
@@ -347,8 +347,10 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 				{
 					balance: {
 						...input().balance,
-						// half a day earlier in the year, and this entry's two
-						leave: { LEAVE: { 'MY.Y.2026-01-01': { used: 2.5 } } }
+						// half a day earlier in the year, then this entry's own slots before the one asked of
+						used: (_code, slot) =>
+							0.5 +
+							TWO_DAYS.findIndex((one) => one.date === slot.date && one.part === slot.part) / 2
 					}
 				}
 			);

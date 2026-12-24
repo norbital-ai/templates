@@ -86,7 +86,7 @@ it.live(
 			yield* settled(t);
 			const june = yield* made('2026-06', PAY_GROUP);
 			// its first pass, at once: the other draft is made after it, and both are told of as made together
-			assert.deepEqual((yield* t.run_due()).failed, []);
+			yield* t.run_due();
 			assert.equal(yield* stateOf(t, june), 'DRAFT');
 			yield* made('2026-01', OTHER_GROUP);
 			yield* settled(t);

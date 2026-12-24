@@ -14,6 +14,7 @@ import { settled } from '../pay_kit.ts';
 import {
 	GROUPS,
 	apply,
+	asWrites,
 	people,
 	real,
 	text,
@@ -24,28 +25,6 @@ import {
 } from './world.ts';
 import { chance, dice, wrong } from './life.ts';
 
-/** What these lives write. */
-type Made =
-	| 'employment'
-	| 'contract_terms'
-	| 'employee_profile'
-	| 'roster_entry'
-	| 'leave_catalog_entry'
-	| 'claim_catalog_entry'
-	| 'adhoc_catalog_entry'
-	| 'loan_catalog_entry'
-	| 'entity_change'
-	| 'holiday';
-type Write =
-	| `${Made}.create`
-	| `loan_catalog_entry_repayment.${'update' | 'delete'}`
-	| `${Exclude<Made, 'employment' | 'employee_profile'>}.delete`
-	| `${Made | 'jurisdiction_change' | 'obligation'}.update`;
-type Writes = { [N in Write]?: ActInput<N> };
-/** Rows as a write takes them: the workspace itself checks what they hold. */
-const writes = Schema.decodeUnknownSync(
-	Schema.declare<Writes>((input): input is Writes => isJsonObject(input))
-);
 /** The layer of its new parent a child row goes in with. */
 const LAYER: Readonly<Record<string, string>> = {
 	contract_terms: 'terms',
@@ -102,7 +81,7 @@ const writesOf = (life: World, edits: readonly Edit[], revisions: ReadonlyMap<st
 		under.set(id, row);
 		write(`${model}.create`, row);
 	}
-	return writes(made);
+	return asWrites(made);
 };
 
 /** Every record and run as the database holds them. */
@@ -119,6 +98,7 @@ const stored = Effect.fnUntraced(function* (t: Kit) {
 		work_event: all,
 		holiday: all,
 		employee_profile: all,
+		employee_balance: all,
 		employment: all,
 		contract_terms: all,
 		statutory_parameters: all,
@@ -129,7 +109,12 @@ const stored = Effect.fnUntraced(function* (t: Kit) {
 		adhoc_catalog_entry: all,
 		loan_catalog_entry: all,
 		loan_catalog_entry_repayment: all,
-		ledger_entry: { ...all, balance_id: { fields: ['employee_id'] } }
+		// of the ledger a run reads what HR moved by hand
+		ledger_entry: {
+			...all,
+			where: { source: { like: 'manual:%' } },
+			balance_id: { fields: ['employee_id'] }
+		}
 	});
 	const paid = yield* storedQuery(t, { payroll_run: all, payslip: all, obligation: all });
 	// a stored read leaves out the number a run drew, which a run reads
@@ -265,9 +250,15 @@ const live = (seed: number, closes: number) => {
 			if (run !== undefined && t.clock.now() < begins) t.clock.set(begins);
 			// now and then nobody waits for the drafts to catch up
 			const waits = die.chance(0.8);
-			if (waits) yield* settled(t);
-			const refused = yield* does(act).pipe(
-				Effect.as(undefined),
+			if (waits) {
+				yield* settled(t);
+				// what caught up may have written the row the act changes
+				yield* read;
+			}
+			const refused = yield* Effect.gen(function* () {
+				yield* does(act);
+				return undefined;
+			}).pipe(
 				Effect.catch((error) =>
 					error instanceof ActRefused
 						? Effect.succeed(`${error.key ?? ''} ${error.message}`.trim())

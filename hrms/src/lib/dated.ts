@@ -10,6 +10,9 @@ export interface Change {
 	readonly patch: JsonObject;
 }
 
+/** The day a fact that never changed is true as of, where no first day is known: before any month a law here can price. */
+export const ALWAYS = '2000-01-01';
+
 /** Where a value sits in the folded state: its keys joined, as `subtotal/GROSS/expression` or `rate`. */
 const SEP = '/';
 

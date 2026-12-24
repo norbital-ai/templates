@@ -34,8 +34,7 @@ export default sync('loan_catalog_entry', 'loans', {
 			if (Number(record.quantity) === 0)
 				return yield* ctx.refuse('errors.import_amount_zero', {
 					row: index,
-					field: 'quantity',
-					values: { row: record.$at }
+					field: 'quantity'
 				});
 			typed.push({
 				$at: record.$at,

@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
-import type { JsonObject } from '../../src/lib/contracts.ts';
 import { payBasis } from '../../src/data/model/payroll_run/service/rates.ts';
 import { payslipInput } from './kit.ts';
 import { ownLines, run } from '../pay_kit.ts';
@@ -50,7 +49,7 @@ describe('the day rate', () => {
 						}
 					},
 					employer: { payment_schedule: { frequency: 'MONTHLY', non_working_weekdays: [0, 6] } },
-					balance: { account: {}, leave: {} }
+					balance: { account: {}, used: () => 0 }
 				}),
 				coverage
 			).day_rate;

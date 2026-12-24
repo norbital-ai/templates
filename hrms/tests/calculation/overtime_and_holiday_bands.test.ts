@@ -373,7 +373,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 						seed: novSeed('ZH', 'Asia/Kuala_Lumpur', [
 							{ date: '2026-11-01', shift: REST, hours: 0 }
 						]),
-						now: '2026-11-25T02:00:00.000Z'
+						now: '2026-12-01T02:00:00.000Z'
 					})
 				)
 			)

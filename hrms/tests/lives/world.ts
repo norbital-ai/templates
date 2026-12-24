@@ -2,11 +2,14 @@
 // the real calculation (`workOut`); only the database and the automation around it are left out.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import type { ActInput } from '@norbital-ai/fuselage';
 import { Result, Schema } from 'effect';
 import { JsonObject } from '../../src/lib/contracts.ts';
+import { ALWAYS } from '../../src/lib/dated.ts';
 import { isJsonObject, jsonObject } from '../../src/lib/foundation.ts';
 import { objectValue } from '../../src/lib/reads.ts';
 import { lawsOf, type Law } from '../../src/data/model/jurisdiction/service/law.ts';
+import type { InputModel } from '../../src/data/model/payroll_run/service/inputs.ts';
 import { cycleOf, payDateOf } from '../../src/data/model/payroll_run/service/pay_cycle.ts';
 import { workOut } from '../../src/data/model/payroll_run/service/months.ts';
 import {
@@ -89,7 +92,8 @@ const COMPANY_MODELS = [
 export const LAW = 'ZX';
 /**
  * A law with everything that makes a month depend on another: a yearly ceiling, a tax on the year so far, a mean of three
- * months, a charge on what was handed over, a charge by age, and a yearly limit on claims.
+ * months, a charge on what was handed over, a charge by age, and a yearly limit on claims. One more charge reads what the
+ * others do not: the family, what the law is told of a person, and the days of an event.
  */
 export const HARD_LAW = {
 	conversions: { paid_holidays_on_approved_unpaid_leave: true },
@@ -137,8 +141,21 @@ export const HARD_LAW = {
 			employer_amount: 'return Math.max(0, ctx.subtotals.ORDINARY_WAGES);',
 			balance_window: 'MONTH',
 			description: 'A share of the wages handed over in the month.'
+		},
+		HOUSEHOLD: {
+			kind: 'CONTRIBUTION',
+			depends_on: [],
+			subtotal: 'NET',
+			employer_cost_subtotal: 'NET',
+			lookup: { a_member: 10, married: 3, a_hot_day: 7 },
+			employee_amount:
+				"const own = ctx.subject.employment;\nconst kept = own.family.filter((one) => get(one, 'has_income', false) !== true);\nconst parts = kept.map((one) => get(one, 'disabled', false) === true ? 2 : 1);\nconst married = get(own.payroll, 'marital_status', 'SINGLE') === 'MARRIED';\nreturn sum(parts) * ctx.lookup.a_member + (married ? ctx.lookup.married : 0) + ctx.work_events.length * ctx.lookup.a_hot_day;",
+			employer_amount: 'return 0;',
+			balance_window: 'MONTH',
+			description: 'A charge by household, and by the events of the month.'
 		}
 	},
+	work_event_catalog: { HEAT: { description: 'A heat wave.' } },
 	adhoc_catalog: {
 		RECOVER: {
 			lookup: {},
@@ -194,6 +211,7 @@ export const world = (payroll: Payroll): World => {
 				id,
 				code: `E${n + 1}`,
 				name: `Company ${n + 1}`,
+				true_as_of: ALWAYS,
 				settings_code: LAW,
 				time_zone: 'Asia/Kuala_Lumpur'
 			})),
@@ -206,12 +224,36 @@ export const world = (payroll: Payroll): World => {
 				id,
 				entity_id: n === 2 ? SISTER : COMPANY,
 				name: `Group ${n + 1}`,
+				true_as_of: ALWAYS,
 				payment_schedule: schedule(n === 1 ? 21 : 1)
 			})),
 			shift_definition: companies.flatMap(shifts)
 		}
 	};
 };
+/** The writes a test makes of payroll's inputs, as rows the workspace itself checks. */
+type Rowed = Exclude<InputModel, 'leave_catalog_entry_day' | 'ledger_entry'>;
+type Kept =
+	| 'entity'
+	| 'pay_group'
+	| 'jurisdiction'
+	| 'statutory_finding'
+	| 'obligation'
+	| 'employee_profile'
+	| 'employee_balance';
+export type Writes = {
+	[
+		N in
+			| 'ledger_entry.create'
+			| `${Exclude<Rowed, 'loan_catalog_entry_repayment' | 'employee_balance'>}.create`
+			| `${Rowed}.update`
+			| `${Exclude<Rowed, Kept>}.delete`
+	]?: ActInput<N>;
+};
+export const asWrites = Schema.decodeUnknownSync(
+	Schema.declare<Writes>((input): input is Writes => isJsonObject(input))
+);
+
 export const companyOf = (group: string) => (group === GROUPS[2] ? SISTER : COMPANY);
 export const shiftOf = (company: string, shift: string) =>
 	company === COMPANY ? shift : `${shift.slice(0, -6)}9000${shift.slice(-2)}`;
@@ -284,7 +326,9 @@ export const real: Payroll = (companies, data, run) =>
 			return yield* workOut(
 				yield* companiesOf(companies.data, companies.law),
 				yield* peopleRead(data),
-				yield* runRead(run)
+				yield* runRead(run),
+				// every day of a life has come
+				'9999-12-31'
 			);
 		})
 	);

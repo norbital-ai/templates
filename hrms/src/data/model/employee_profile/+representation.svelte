@@ -39,6 +39,7 @@
 	import { LEAVE_SPAN, leaveDatesOf } from '../../../lib/ui/leave_dates.js';
 	import { CODE_KIND } from '../../../lib/ui/format/code_kind.js';
 	import PaidBadge from '../../../lib/ui/payroll/paid_badge.svelte';
+	import { paidPeriods, undatedChanges } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import { listedKindNames } from '../../../lib/ui/format/listed_kind_names.svelte.js';
 
 	let { view, ctx }: { view: RecordView<'employee_profile'>; ctx: PageContext } = $props();
@@ -59,6 +60,9 @@
 	}
 	const read = personRead(ctx, () => record?.id ?? null);
 	const parameters = datedFamily(ctx, 'statutory_parameters', read);
+	const paid = paidPeriods(ctx);
+	/** The particulars pay is worked out from. */
+	const PRICED = ['date_of_birth', 'identity_number', 'gender', 'birth_city'] as const;
 	const balance = $derived(
 		record == null
 			? null
@@ -83,8 +87,7 @@
 		'gender',
 		'birth_city',
 		'bank',
-		'cumulative_service',
-		'dock_undertime',
+		'true_as_of',
 		'documents'
 	] as const;
 	const stintIds = $derived(read.stints.map((stint) => stint.id));
@@ -106,7 +109,15 @@
 			: { id: record.id, record }}
 		fields={PLAIN}
 		acts={parameters.acts}
-		confirm={parameters.confirm}
+		confirm={(draft) =>
+			paid.question([
+				...parameters.changes(),
+				...undatedChanges(
+					draft,
+					PRICED,
+					read.stints.map((stint) => stint.entity_id)
+				)
+			])}
 		on_outcome={(outcome) => {
 			if (outcome.kind !== 'committed') return;
 			parameters.reset();
@@ -139,7 +150,7 @@
 					title={t('person.section_particulars')}
 				>
 					<Grid minimum="compact">
-						{#each ['date_of_birth', 'identity_number', 'gender', 'birth_city', 'cumulative_service', 'dock_undertime', 'bank'] as name (name)}<Field
+						{#each ['date_of_birth', 'identity_number', 'gender', 'birth_city', 'bank', 'true_as_of'] as name (name)}<Field
 								{ctx}
 								{name}
 							/>{/each}
@@ -300,6 +311,13 @@
 			balanceId={held.id}
 			onadjust={() => (modal = 'adjust')}
 		/>{/if}{/snippet}
+{#snippet keptFromTab()}{#if held}<Form
+			{ctx}
+			of="employee_balance"
+			mode="update"
+			id={held.id}
+			fields={['kept_from']}
+		/>{/if}{/snippet}
 {#snippet finances()}{#if record}{#if held === undefined}<EmptyState
 				title={t('v2.balances')}
 			/>{:else}<Tabs
@@ -310,7 +328,13 @@
 						icon: 'lucide:scale',
 						body: overviewTab
 					},
-					{ name: 'ledger', title: t('balance.ledger'), icon: 'lucide:list', body: ledgerTab }
+					{ name: 'ledger', title: t('balance.ledger'), icon: 'lucide:list', body: ledgerTab },
+					{
+						name: 'kept_from',
+						title: t('models.employee_balance.fields.kept_from'),
+						icon: 'lucide:calendar-clock',
+						body: keptFromTab
+					}
 				]}
 			/>{/if}{/if}{/snippet}
 {#snippet face()}{#if record}{@const faceStatus = record.face_enrollment_status ?? 'NONE'}<Surface

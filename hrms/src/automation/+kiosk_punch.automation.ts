@@ -62,12 +62,7 @@ export default automation({
 	run: function* ({ employee, entity }, ctx) {
 		// the station's company with what plans its days, and the person's stints there with what was agreed
 		const found = yield* ctx.query({
-			entity: {
-				where: { id: { eq: entity } },
-				fields: ['settings_code', 'time_zone'],
-				limit: 1
-			},
-			jurisdiction: { fields: ['code', 'timezone'], limit: 1000 },
+			entity: { where: { id: { eq: entity } }, fields: ['time_zone'], limit: 1 },
 			employment: {
 				where: {
 					employee_id: { eq: idOf('employee_profile', employee) },
@@ -101,10 +96,7 @@ export default automation({
 				limit: 1000
 			}
 		});
-		const company = found.entity.rows[0];
-		const zone =
-			company?.time_zone ??
-			found.jurisdiction.rows.find((law) => law.code === company?.settings_code)?.timezone;
+		const zone = found.entity.rows[0]?.time_zone;
 		if (zone === undefined) return yield* ctx.refuse('kiosk.station_unavailable');
 		const nowMs = DateTime.toEpochMillis(DateTime.makeUnsafe(ctx.now));
 		const today = PlainDate.unsafe(

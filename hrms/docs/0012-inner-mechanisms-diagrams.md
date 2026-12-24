@@ -22,7 +22,7 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **13 automations**, and **11 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
+The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **14 automations**, and **11 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
@@ -267,14 +267,15 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
                    pay_date = payDateOf(schedule, period)
       * OFF_CYCLE: names ad hoc entries (approved, in no run), people (`payslips`), or both; each
                    in this group; no entry of a person who moved company that month; only
-                   `off_cycle_eligible` rows; pay_date = ctx.today
+                   `off_cycle_eligible` rows; pay_date = ctx.today, and today again at each pass
       * A law is in force on pay_date; registered `create` rules pass
           |
           v  one row, state PREPARING; effect: registered effects, schedules `payroll_calculation`
           |
-          |      +--- any write of what pay is worked out from (`on:` lists the models;
+          |      +--- any write of what pay is worked out from (`service/inputs.ts` lists it;
           |      |    batch 10s): roster, leave, claim, ad hoc, loan, ledger, stint, terms,
-          |      |    parameters, dependant, profile, company, calendar, shift, law, recovery task
+          |      |    parameters, dependant, profile, company, calendar, shift, law, recovery task;
+          |      |    midnight in the company's zone (`payroll_day`)
           v      v    -> one pass for each open run, for the people the write can reach (`reachedBy`)
   [2] ONE STEP (+payroll_calculation.automation.ts `step`; max 1 at a time, 3 attempts)
       * Whom it pays: everyone the pay group's terms name or a run of it paid; off-cycle, whom HR named
@@ -354,7 +355,7 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
       | 2. PRORATED    : BASIC - proration_amount - abs_amount                            |
       | 3. PAID_BASIC  : PRORATED - NPL / partial paid_share leave lines (grouped by      |
       |                  month + unit rate before rounding; floored so checkpoint >= 0)   |
-      |                  - UNDERTIME deduction when `employee_profile.dock_undertime` is  |
+      |                  - UNDERTIME deduction when `contract_terms.dock_undertime` is    |
       |                  enabled; full-period unpaid months absorb remaining basic here   |
       | 4..K. Subsequent checkpoints (e.g. ORDINARY_WAGES -> ADDITIONAL_WAGES -> GROSS):  |
       |    For each subtotal S:                                                           |
@@ -418,12 +419,14 @@ A closed payslip never changes. Every run works out every closed month of everyo
   PART 1: ONE RUN, EVERY MONTH (months.ts `workOut`: pure, on rows already read)
   =============================================================================
   [1] monthsOf(companies, run): the months it goes through, oldest first
-      * CLOSED : every closed on-cycle run of every pay group under the law, nothing filtered out
+      * CLOSED : every closed on-cycle run of every pay group under the law, nothing filtered out,
+                 and a closed off-cycle run of a month none of these is, on the entries it names
       * OPEN   : a cycle nobody closed yet, after the group's first closed run (or its first draft)
                  and before this run's own month; it counts for later months and pays nothing here
       * OWN    : this run. Off-cycle, it stands before the month it belongs to, or after every
                  closed month once that month is closed
-      Order: pay_date / end of salary period / pay group. Law: the one in force on each pay_date
+      Order: pay_date (off cycle, its month's) / end of salary period / pay group
+      Law: the one in force on each pay_date
           |
           v
   [2] FOR EACH MONTH: calculateRun(recordsOf(month, who), month.run, frame) (run_calculation.ts)
@@ -434,6 +437,7 @@ A closed payslip never changes. Every run works out every closed month of everyo
                    entitlements, leave taken, limits, manual rows)
         taken    : entries an earlier month already priced
         since    : the first attendance day; no-pay slots from it on are taken once
+        attended : the last day of each stint a month attended; the next goes on from there
       `frame.wages` for `assessed: 'PAID'` schemes: a CLOSED month is charged on what its closed
       runs handed over (`own: false`); the own month on its own pay + the wages it carries
           |
@@ -453,18 +457,21 @@ A closed payslip never changes. Every run works out every closed month of everyo
       * A `recovery:` task of the payslip settles it instead, unless a later run took it back or the
         person is paid again while the task is still open
       Someone no pay group pays any more, whose closed months come to a difference: a payslip of the
-      corrections alone, on the next on-cycle run of the group that last paid them. Someone who left,
-      or a stint keyed by mistake, its terms deleted. An off-cycle run that names them does it sooner
+      corrections alone, on the next on-cycle run of the group that last paid them, or of the company
+      where that group has none open. Someone who left, or a stint keyed by mistake, its terms deleted.
+      An off-cycle run that names them does it sooner
 ```
 
 ```text
   PART 2: BACK PAY OF LATER-SIGNED TERMS (months.ts `backPay`; law with `conversions.back_pay`)
   ============================================================================================
-  In a month M, for a person with a terms row signed after the last month's pay_date and by M's:
+  In a month M, for a stint it pays with a terms row signed after the pay_date of the last month that
+  paid the person and by M's (or whenever, where the stint ended in M: no later month pays it):
     for each earlier month E the row reaches:
-      earnedOn(E, terms signed by M's pay_date) - earnedOn(E, terms signed by the last pay_date)
+      earnedOn(E, terms signed by that day) - earnedOn(E, terms signed by the last pay_date or E's own)
       -> BackPayLine[] tagged `back_pay_period: E`, handed to M's calculatePayroll
   M may be closed: its back pay is worked out again like everything else in it.
+  E takes its days and entries whenever its terms were signed: no later month prices them again.
 ```
 
 ```text
@@ -535,10 +542,10 @@ A closed payslip never changes. Every run works out every closed month of everyo
   +-------------------------------------------------------------------------------------+
 ```
 
-**Closing-Window Settlement & Retention (`posting_plans.ts` + `entitlement_sync.ts`):**
+**Leave Years & Retention (`posting_plans.ts` + `entitlement_sync.ts`):**
 
-- When a new window opens (`!opened(current)`) and the prior window `last` was opened, sync settles `last` **once** under the law and employment terms in force on `last`'s closing day (`closing` rule), then computes carry-over into the new window (`carriedOf`: `per_months` carries full remainder; `carry.statutory_grant_carries` carries statutory grant in full plus company excess capped by `annual_leave_carry_limit_days`; standard `carry` caps at `min(left, granted, max_days, contract_cap)`).
-- Backdated leave, manual and closing postings into a window starting `>= 1 year` ago trigger `syncLate` / `syncLatePosted` to re-run `ledger` for that person so carry-over stays accurate.
+- `heldOn(kept, code, day)` says what the window holding a day holds by then: `entitlementOf` under the law and terms of that day, what the window before left as its own last day saw it, and the days taken and moved by hand by then. It goes back to the first window that ended before `employee_balance.kept_from`, where only the records count, never across a law or an exit. Sync plans every window it finds and posts the differences; a run reads the same function for an exit's settlement and for `ctx.used`, so neither reads what the other posted. Carry-over (`carriedOf`: `per_months` carries full remainder; `carry.statutory_grant_carries` carries statutory grant in full plus company excess capped by `annual_leave_carry_limit_days`; standard `carry` caps at `min(left, granted, max_days, contract_cap)`).
+- Backdated leave, manual and closing postings into a window starting `>= 1 year` ago trigger `syncLate` / `syncLatePosted` to re-run `ledger` for that person, and every carry since follows.
 - Whole-workspace `ledger` runs call `retire()`: removes month keys older than 12+1 months and `Y`/`S` keys older than `YEARS_HELD = 3` years from `employee_balance` via dated balancing ledger entries (preserving `E`, `L`, `B` windows and keeping every `ledger_entry` forever), then arms one keyed `ctx.schedule` (or `ctx.unschedule` when idle) at the first day any person's answer would differ (a window turning, a band or qualifying month reached, a row's own rule, a known dated change, an event's leave lapsing), found by asking each day ahead up to 367 days. How and when each figure is worked out: [0014](0014-leave-entitlements.md).
 - If `ledger` exhausts 8 retries (or hits a non-retryable refusal), `raiseFailure` opens an `obligation` (`ledger-failure:<today>:entitlement sync`) so failures never go silent.
 
@@ -560,13 +567,13 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   Stint 3 [2026-11-01 ..           ] (Entity A, MY)   none: open
        a rehire the next day: no transfer leads to it, and Stint 2 stays an exit
 
-  startsOf(stint, stints, lawCodeOf, cumulative_service):
+  startsOf(the stint as it stands on the day, stints, lawCodeOf):
    * The stints whose transfers lead to this one, back to the first, are one unbroken span.
    * `employment_started_on` = start of that span (Stint 2: 2024-01-01; Stint 3: 2026-11-01).
    * `service_started_on`    = earliest of:
        (a) `stint.service_started_on` (prior credited service), OR
-       (b) `currentStart - earlierStintDays` (if `cumulative_service`: every stint under the same
-           law before the span), else `currentStart`.
+       (b) `currentStart - earlierStintDays` (if the terms agree `cumulative_service`: every stint
+           under the same law before the span), else `currentStart`.
 
   EXIT LIFECYCLE & RECONCILIATION (employment/+model.ts + dependants.ts + run_calculation.ts)
   ===========================================================================================
@@ -659,7 +666,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   [ctx.run('kiosk_punch', { employee, entity }) -> +kiosk_punch.automation.ts (`payroll_execution`)]
   * The station sends who and which company: no time, no day, no shift. The `kiosk` policy holds
     this one call and no write
-  * Time: `ctx.now`. Today: its date in the zone `entity.time_zone ?? jurisdiction.timezone`
+  * Time: `ctx.now`. Today: its date in the zone `entity.time_zone`
   * Day: a clock left open on yesterday's row within 18 h (`OVERNIGHT_MS`), on a shift that ends the
     next day or on no shift, is closed by this punch; any other punch is today's
   * No stint at the company on that day -> answers `not_employed`
@@ -697,7 +704,8 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   PART 2: PAYROLL ATTENDANCE MATCHING & ROSTER WARNINGS (attendance.ts `attended`)
   ====================================================================================
   Shared `attended()` (used by both `run_calculation.ts` and `overtime_report_download.ts`):
-  For each roster day in attendance window (and up to leaver's last day):
+  For each roster day in attendance window, from where an earlier month left the stint (and up to
+  leaver's last day):
     plan    = scheduled(row, zone, shift)  -> shift spans minus unpaid breaks (or untimed hours)
     clock   = closedSpans(actual_worked_intervals)
     planned = closedSpans(planned_overtime_intervals)

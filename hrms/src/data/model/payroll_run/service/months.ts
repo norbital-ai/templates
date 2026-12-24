@@ -1,23 +1,23 @@
-import { BigDecimal, Result } from 'effect';
+import { Array as Arr, BigDecimal, Result } from 'effect';
+import type { Accounts, Wanted } from '../../employee_profile/employee_balance/service/core.js';
 import {
-	periodOf,
-	measureOf,
-	type Accounts,
-	type Wanted
-} from '../../employee_profile/employee_balance/service/core.js';
-import {
+	adhocWanted,
+	byDay,
+	leaveWanted,
+	manualWanted,
+	movementOf,
 	payslipLeave,
-	payslipTotals
+	payslipTotals,
+	rowsBy,
+	standingIn,
+	type Kept,
+	type Stand
 } from '../../employee_profile/employee_balance/service/service.js';
+import { employerOn } from '../../entity/service/company.js';
+import { lookupOf } from '../../../../lib/contracts.js';
 import { jsonObject, type JsonObject } from '../../../../lib/foundation.js';
-import {
-	attendanceOf,
-	cycleOf,
-	cyclesThrough,
-	nextMonth,
-	payDateOf,
-	type PayWindow
-} from './pay_cycle.js';
+import { workEventsIn } from '../../roster_entry/service/attendance.js';
+import { attendanceOf, cyclesThrough, nextMonth, payDateOf, type PayWindow } from './pay_cycle.js';
 import {
 	emptyPayslipBreakdown,
 	isBaseAdjustmentLine,
@@ -26,7 +26,7 @@ import {
 	type PayslipBreakdown
 } from './payslip_breakdown.js';
 import { round, type BackPayLine, type PayWages } from './rates.js';
-import { InputMissing, type PayrollFailure } from './refusals.js';
+import { InputMissing, orFailure, type PayrollFailure } from './refusals.js';
 import { calculateRun, type MonthRecords, type Priced, type Standing } from './run_calculation.js';
 import {
 	type CalculatedPayslip,
@@ -53,8 +53,8 @@ type Line = PayslipBreakdown['lines'][number];
 type Paid = Record<string, number>;
 
 interface Month {
-	/** The cycle it is worked out for: its company, pay group, period, salary period and pay date. */
-	readonly run: Cycle;
+	/** The cycle it is worked out for: its company, pay group, period, salary period and pay date, and a made run's id. */
+	readonly run: Cycle & { readonly id?: string };
 	readonly attendance: PayWindow;
 	/** The last day it reaches: its attendance's or its salary period's. */
 	readonly closes: string;
@@ -68,13 +68,16 @@ interface Month {
 const LAST = '~';
 
 const monthOf = (
-	run: Cycle,
+	run: Month['run'],
 	stage: Month['stage'],
 	schedule: JsonObject,
 	law: Companies['law']
 ): Result.Result<Month, PayrollFailure> => {
 	const { salary_coverage: salary, pay_date } = run;
 	const attendance = attendanceOf(schedule, salary);
+	// an off-cycle run stands with the month it belongs to, whatever day it pays
+	const stands =
+		run.kind === 'OFF_CYCLE' ? (payDateOf(schedule, run.period) ?? pay_date) : pay_date;
 	const read: Result.Result<PayLaw, PayrollFailure> =
 		law(pay_date) ??
 		Result.fail(new InputMissing({ message: `Payroll needs the law in force on ${pay_date}.` }));
@@ -82,7 +85,7 @@ const monthOf = (
 		run,
 		attendance,
 		closes: attendance.to > salary.to ? attendance.to : salary.to,
-		order: `${pay_date}/${salary.to}/${run.pay_group_id}`,
+		order: `${stands}/${salary.to}/${run.pay_group_id}`,
 		stage,
 		law: held
 	}));
@@ -90,7 +93,8 @@ const monthOf = (
 
 /**
  * The months a run goes through, in order: every closed one, those still open before its own, and its own. A pay group's
- * months start with its first closed run, or with its first draft while none is closed.
+ * months start with its first closed run, or with its first draft while none is closed. What a closed off-cycle run paid
+ * of a month none of these is, such as one before the group's first, is a month of its own.
  */
 export const monthsOf = (
 	companies: Companies,
@@ -98,6 +102,9 @@ export const monthsOf = (
 ): Result.Result<{ readonly own: Month; readonly months: readonly Month[] }, PayrollFailure> =>
 	Result.gen(function* () {
 		const { data, law } = companies;
+		const closed = data.payroll_run
+			.filter((row) => row.state === 'CLOSED')
+			.toSorted((a, b) => a.run_number - b.run_number);
 		const schedules = new Map(data.pay_group.map((row) => [row.id, row.payment_schedule]));
 		const byGroup = Map.groupBy(
 			data.payroll_run
@@ -110,19 +117,15 @@ export const monthsOf = (
 		const own = yield* monthOf(run, 'OWN', schedule, law);
 		const offCycle = run.kind === 'OFF_CYCLE';
 		// an off-cycle run stands before the month it belongs to, or after every closed one once that month is closed
-		const cycle = cycleOf(schedule, period);
-		const paidOn = payDateOf(schedule, period);
 		const order =
-			!offCycle || cycle === undefined || paidOn === undefined
-				? own.order
-				: (byGroup.get(group) ?? []).some((row) => row.period === period && row.state === 'CLOSED')
-					? LAST
-					: `${paidOn}/${cycle.to}/${group}`;
+			offCycle &&
+			(byGroup.get(group) ?? []).some((row) => row.period === period && row.state === 'CLOSED')
+				? LAST
+				: own.order;
 		const months: Month[] = [{ ...own, order }];
-		for (const [id, runs] of byGroup)
-			for (const row of runs)
-				if (row.state === 'CLOSED')
-					months.push(yield* monthOf(row, 'CLOSED', schedules.get(id) ?? {}, law));
+		for (const row of closed)
+			if (row.kind === 'ON_CYCLE')
+				months.push(yield* monthOf(row, 'CLOSED', schedules.get(row.pay_group_id) ?? {}, law));
 		// a month nobody closed yet counts for every one after it: up to the run's own, or the last one closed
 		const until =
 			months
@@ -136,19 +139,20 @@ export const monthsOf = (
 				.at(-1) ?? own.run.pay_date;
 		for (const [id, runs] of byGroup) {
 			const held = schedules.get(id) ?? {};
-			const last = runs.findLast((row) => row.state === 'CLOSED');
-			const first = last ?? runs[0];
+			const paid = runs.filter((row) => row.state === 'CLOSED');
+			const first = paid[0] ?? runs[0];
 			if (first === undefined) continue;
 			const cycles = cyclesThrough(held, first.period, `${dated.slice(0, 7)}~`);
-			for (const { key, ...salary_coverage } of cycles) {
-				if (key === last?.period || (!offCycle && id === group && key === period)) continue;
-				const pay_date = payDateOf(held, key);
+			for (const { key: cycle, ...salary_coverage } of cycles) {
+				if (paid.some((row) => row.period === cycle)) continue;
+				if (!offCycle && id === group && cycle === period) continue;
+				const pay_date = payDateOf(held, cycle);
 				if (pay_date === undefined) continue;
 				const month = yield* monthOf(
 					{
 						entity_id: first.entity_id,
 						pay_group_id: id,
-						period: key,
+						period: cycle,
 						kind: 'ON_CYCLE',
 						salary_coverage,
 						pay_date
@@ -160,6 +164,10 @@ export const monthsOf = (
 				if (month.order < until) months.push(month);
 			}
 		}
+		const workedOut = new Set(months.map(({ run: of }) => key(of.pay_group_id, of.period)));
+		for (const row of closed)
+			if (row.kind === 'OFF_CYCLE' && !workedOut.has(key(row.pay_group_id, row.period)))
+				months.push(yield* monthOf(row, 'CLOSED', schedules.get(row.pay_group_id) ?? {}, law));
 		return {
 			own,
 			months: months.toSorted((a, b) =>
@@ -172,6 +180,20 @@ export const monthsOf = (
 			)
 		};
 	});
+
+/**
+ * The run of a company that puts right whom no pay group pays any more, by the group that paid them last: the next
+ * regular run of that group, or the company's next where that group has none open.
+ */
+export const carrierOf = (
+	open: readonly Pick<Run, 'id' | 'kind' | 'pay_date' | 'pay_group_id'>[]
+) => {
+	const waiting = open
+		.filter((run) => run.kind === 'ON_CYCLE')
+		.toSorted((a, b) => key(a.pay_date, a.id).localeCompare(key(b.pay_date, b.id)));
+	return (group: string | undefined) =>
+		(waiting.find((run) => run.pay_group_id === group) ?? waiting[0])?.id;
+};
 
 const signed = (line: Pick<Line, 'direction' | 'amount'>) =>
 	line.direction === 'DEDUCT' ? -line.amount : line.amount;
@@ -207,73 +229,64 @@ const between = (due: readonly Line[], paid: readonly Line[]): Line[] => {
 	});
 };
 
-const post = (accounts: Accounts, rows: readonly Omit<Wanted, 'effective_on' | 'unit'>[]) => {
+const post = (accounts: Accounts, rows: readonly Wanted[]) => {
 	for (const { account, code, period, measure, amount } of rows) {
 		const measures = (((accounts[account] ??= {})[code] ??= {})[period] ??= {});
 		measures[measure] = exact((measures[measure] ?? 0) + amount, 8);
 	}
 };
 
-/** What a month's own payslip adds to the person's totals and leave. */
-const posted = ({ law, run }: Pick<Month, 'law' | 'run'>, breakdown: PayslipBreakdown) => [
-	...payslipLeave(jsonObject(breakdown)),
-	...payslipTotals(jsonObject(breakdown), run.pay_date, {
-		scope: law.totalsScope(run.entity_id),
-		taxYearStart: law.settings.tax_year_start_month,
-		byMonth: law.monthly
-	})
-];
-
 /** A person as the months go by. */
-interface Person {
-	readonly accounts: Accounts;
+interface Person extends Standing {
+	readonly kept: Kept & { readonly moved: Wanted[] };
 	readonly taken: Set<string>;
 	since: string;
-	/** What their records posted, by date, not reached yet. */
-	readonly ledger: { readonly on: string; readonly row: Omit<Wanted, 'effective_on' | 'unit'> }[];
+	readonly attended: Map<string, string>;
+	/** What HR moved of their claim limits and their ad hoc entries of their totals, by date, not reached yet. */
+	readonly ahead: Wanted[];
 }
 
-/**
- * What the ledger holds that a month does not work out itself: leave granted and taken, and HR's own rows. A claim row's
- * limit is its law's, month by month: of the ledger's, only what HR added to it or took from it by hand.
- */
-const ledgerOf = (rows: People['ledger_entry']): Person['ledger'] =>
-	rows
-		.filter(({ source, account, measure }) => {
-			const from = source ?? '';
-			return (
-				!['payroll_run:', 'retention:', 'claim_catalog_entry:'].some((own) =>
-					from.startsWith(own)
-				) &&
-				(account !== 'claim' || measure !== 'limit' || from.startsWith('manual:'))
-			);
+/** A month's own payslip adds to the person's totals and leave. */
+const postTo = (
+	{ accounts, kept }: Pick<Person, 'accounts' | 'kept'>,
+	{ law, run }: Pick<Month, 'law' | 'run'>,
+	breakdown: PayslipBreakdown
+) => {
+	const slip = jsonObject(breakdown);
+	kept.moved.push(...payslipLeave(slip));
+	post(
+		accounts,
+		payslipTotals(slip, run.pay_date, {
+			scope: law.totalsScope(run.entity_id),
+			taxYearStart: law.settings.tax_year_start_month,
+			byMonth: law.monthly
 		})
-		.map((row) => ({
-			on: row.effective_on,
-			row: {
-				account: row.account,
-				code: row.code,
-				period: periodOf(row.period),
-				measure: measureOf(row.measure),
-				amount: (row.operation === 'DEDUCT' ? -1 : 1) * (row.amount ?? 0)
-			}
-		}))
-		// the last is the next one reached
-		.toSorted((a, b) => b.on.localeCompare(a.on));
+	);
+};
 
-const reach = (person: Person, { attendance, closes: day }: Month): Standing => {
+/** A month gone by as it found a person, and whether it gave them a payslip. */
+interface Worked {
+	readonly month: Month;
+	readonly standing: Standing;
+	readonly paid: boolean;
+}
+
+const reach = (person: Person, { attendance, closes: day }: Month): Person => {
 	if (attendance.from < person.since) person.since = attendance.from;
-	for (let next = person.ledger.at(-1); next !== undefined && next.on <= day;) {
-		post(person.accounts, [next.row]);
-		person.ledger.pop();
-		next = person.ledger.at(-1);
+	for (let next = person.ahead.at(-1); next !== undefined && next.effective_on <= day;) {
+		post(person.accounts, [next]);
+		person.ahead.pop();
+		next = person.ahead.at(-1);
 	}
 	return person;
 };
-const snapshot = ({ accounts, taken, since }: Standing): Standing => ({
+const snapshot = ({ accounts, kept, taken, since, attended, ahead }: Person): Person => ({
 	accounts: structuredClone(accounts),
+	kept: { ...kept, moved: [...kept.moved] },
 	taken: new Set(taken),
-	since
+	since,
+	attended: new Map(attended),
+	ahead: [...ahead]
 });
 
 const push = <K, V>(held: Map<K, V[]>, key: K, ...values: readonly V[]) => {
@@ -443,21 +456,22 @@ const payslipOf = (
 export const workOut = (
 	companies: Companies,
 	data: People,
-	run: Run
+	run: Run,
+	/** The company's day it is worked out on. */
+	today: string
 ): Result.Result<readonly CalculatedPayslip[], PayrollFailure> =>
 	Result.gen(function* () {
 		const { own, months } = yield* monthsOf(companies, run);
 		const isOffCycle = run.kind === 'OFF_CYCLE';
-		// the entries HR named for an off-cycle run: what it pays of its own
-		const named = new Set(
-			data.adhoc_catalog_entry.flatMap((row) => (row.payroll_run_id === run.id ? [row.id] : []))
-		);
+		// the entries HR named for each off-cycle run: what it pays of its own
+		const named = Map.groupBy(data.adhoc_catalog_entry, (row) => row.payroll_run_id);
 		const profiles = new Map(data.employee_profile.map((row) => [row.id, row]));
 		const people = [...profiles.keys()];
 
 		// the records, by person
 		const stints = Map.groupBy(data.employment, (row) => row.employee_id);
 		const ownerOf = new Map(data.employment.map((row) => [row.id, row.employee_id]));
+		const entityOf = new Map(data.employment.map((row) => [row.id, row.entity_id]));
 		const byOwner = <Row extends { readonly employment_id: string }>(rows: readonly Row[]) =>
 			Map.groupBy(rows, (row) => ownerOf.get(row.employment_id) ?? '');
 		const theirs = {
@@ -491,17 +505,22 @@ export const workOut = (
 			shift_pattern: companyRows(companies.data.shift_pattern),
 			holiday: companyRows(companies.data.holiday)
 		};
-		const recordsOf = (month: Month, who: readonly string[]): MonthRecords => {
+		const recordsOf = (month: Month, standing: ReadonlyMap<string, Standing>): MonthRecords => {
 			const { attendance, closes } = month;
-			const days: string[] = [];
-			for (let at = attendance.from.slice(0, 7); at <= closes.slice(0, 7); at = nextMonth(at))
-				days.push(at);
+			const stintsOf = (person: string) =>
+				stintsIn.get(key(person, month.run.entity_id, month.run.pay_group_id)) ?? [];
+			/** The first day of a person's it can reach: its window's, or where an earlier month left a stint of theirs. */
+			const opens = new Map(
+				[...standing].map(([person, { attended }]) => [
+					person,
+					stintsOf(person)
+						.flatMap(({ id }) => attended.get(id) ?? [])
+						.toSorted()
+						.find((day) => day < attendance.from) ?? attendance.from
+				])
+			);
 			// a day is priced by the holidays dated on it, from the first of the month the period opens in
-			const opens =
-				attendance.from < month.run.salary_coverage.from
-					? attendance.from
-					: month.run.salary_coverage.from;
-			const calendar = `${opens.slice(0, 7)}-01`;
+			const calendar = `${([...opens.values()].toSorted()[0] ?? attendance.from).slice(0, 7)}-01`;
 			return {
 				law: month.law,
 				entity: companies.data.entity.find((row) => row.id === month.run.entity_id),
@@ -513,19 +532,17 @@ export const workOut = (
 				holiday: (company.holiday.get(month.run.entity_id) ?? []).filter(
 					(row) => row.date >= calendar && row.date <= closes
 				),
-				people: who.flatMap((person) => {
+				people: [...opens].flatMap(([person, from]) => {
 					const profile = profiles.get(person);
+					const days: string[] = [];
+					for (let at = from.slice(0, 7); at <= closes.slice(0, 7); at = nextMonth(at))
+						days.push(at);
 					return profile === undefined
 						? []
 						: [
 								{
 									profile,
-									began:
-										(stints.get(person) ?? [])
-											.map((row) => row.effective_range.from)
-											.toSorted()[0] ?? '',
-									stints:
-										stintsIn.get(key(person, month.run.entity_id, month.run.pay_group_id)) ?? [],
+									stints: stintsOf(person),
 									terms: theirs.contract_terms.get(person) ?? [],
 									parameters: theirs.statutory_parameters.get(person) ?? [],
 									dependants: theirs.dependant.get(person) ?? [],
@@ -536,7 +553,7 @@ export const workOut = (
 									repayments: theirs.loan_catalog_entry_repayment.get(person) ?? [],
 									roster: days.flatMap((at) =>
 										(roster.get(key(person, at)) ?? []).filter(
-											(row) => row.work_date >= attendance.from && row.work_date <= closes
+											(row) => row.work_date >= from && row.work_date <= closes
 										)
 									)
 								}
@@ -574,6 +591,11 @@ export const workOut = (
 					row.pay_group_id !== null &&
 					covers(row.effective_range, own.run.salary_coverage.from, own.run.salary_coverage.to)
 			);
+		const carrier = carrierOf(
+			companies.data.payroll_run.filter(
+				(row) => row.state !== 'CLOSED' && row.entity_id === own.run.entity_id
+			)
+		);
 		// what a run could not take back, a later one did
 		const takenBack = new Set(
 			closedSlips.flatMap(({ slip }) =>
@@ -603,6 +625,7 @@ export const workOut = (
 			const at = key(person, by.pay_group_id, period);
 			addTo(handed, at, lines);
 			if (by.kind === 'OFF_CYCLE') {
+				addTo(handed, key(person, by.id), lines);
 				addTo(handedOff, at, lines);
 				// what it paid of its own month is part of that month's pay: only the rest is beside it
 				addTo(
@@ -626,17 +649,97 @@ export const workOut = (
 			}
 		}
 
-		const ledger = Map.groupBy(data.ledger_entry, (row) => row.balance_id.employee_id);
-		const persons = new Map(
-			people.map((person): [string, Person] => [
-				person,
-				{
-					accounts: {},
-					taken: new Set(),
-					since: LAST,
-					ledger: ledgerOf(ledger.get(person) ?? [])
-				}
-			])
+		const entities = new Map(companies.data.entity.map((row) => [row.id, row]));
+		const byHand = Map.groupBy(data.ledger_entry, (row) => row.balance_id.employee_id);
+		const keptFrom = new Map(data.employee_balance.map((row) => [row.employee_id, row.kept_from]));
+		/** How someone stands on a day under this law: the stint in force, and its company as it stood then. */
+		const standOn = (person: string) => {
+			const all = stints.get(person) ?? [];
+			return (day: string): Stand | undefined => {
+				const held = all.find((row) => covers(row.effective_range, day, day));
+				const entity = entities.get(held?.entity_id ?? '');
+				const read = companies.law(day);
+				if (held === undefined || entity === undefined || read === undefined) return undefined;
+				if (Result.isFailure(read)) throw read.failure;
+				const law = read.success;
+				const own = all.filter((row) => row.id === held.id);
+				// a rule reads the employment, not the stretch
+				const { from } = (own[0] ?? held).effective_range;
+				const { to } = (own.at(-1) ?? held).effective_range;
+				return {
+					rowOf: (family, code) => {
+						const row = law[family].get(code);
+						return (
+							row && { lookup: lookupOf(row), payout: 'payout' in row ? (row.payout ?? '') : '' }
+						);
+					},
+					...standingIn(
+						law.settings.code,
+						{ ...held, effective_range: { from, to } },
+						held,
+						employerOn(entity, company.entity_change.get(entity.id) ?? [], day),
+						workEventsIn(
+							(company.work_event.get(entity.id) ?? []).filter(
+								(event) => event.employment_id == null || event.employment_id === held.id
+							),
+							law.rows.work_event_catalog
+						)
+					)
+				};
+			};
+		};
+		/** What someone's ad hoc entries post, each under the law of its own day. */
+		const adhocOf = (person: string) =>
+			(theirs.adhoc_catalog_entry.get(person) ?? []).flatMap((entry) => {
+				const read = companies.law(entry.incurred_on);
+				const entity = entityOf.get(entry.employment_id) ?? '';
+				if (read === undefined || !entities.has(entity)) return [];
+				if (Result.isFailure(read)) throw read.failure;
+				const law = read.success;
+				const row = law.adhoc.get(entry.catalog_code);
+				return row === undefined
+					? []
+					: adhocWanted(
+							entry,
+							{ code: row.code, lookup: lookupOf(row) },
+							{ scope: law.totalsScope(entity), taxYearStart: law.settings.tax_year_start_month }
+						);
+			});
+		const persons = yield* orFailure(
+			() =>
+				new Map(
+					people.map((person): [string, Person] => {
+						const on = rowsBy(byDay(standOn(person)));
+						const [leave, rest] = Arr.partition(
+							[
+								...(byHand.get(person) ?? []).map((row) => manualWanted(on, movementOf(row))),
+								...adhocOf(person)
+							],
+							(row) => (row.account === 'leave' ? Result.succeed(row) : Result.fail(row))
+						);
+						const days = (theirs.leave_catalog_entry.get(person) ?? []).flatMap((entry) =>
+							entry.leave_catalog_entry_day.flatMap(({ incurred_on }) =>
+								leaveWanted(on, entry.catalog_code, incurred_on)
+							)
+						);
+						return [
+							person,
+							{
+								accounts: {},
+								kept: {
+									from: keptFrom.get(person) ?? undefined,
+									on,
+									moved: [...days, ...leave]
+								},
+								taken: new Set(),
+								since: LAST,
+								attended: new Map(),
+								// the last is the next one reached
+								ahead: rest.toSorted((a, b) => b.effective_on.localeCompare(a.effective_on))
+							}
+						];
+					})
+				)
 		);
 		// someone whose terms were signed after they began may be owed back pay: their months are kept to be worked out again
 		const signedLate = new Set(
@@ -645,21 +748,34 @@ export const workOut = (
 				return person !== undefined && (row.signed_on ?? '') > row.effective_from ? [person] : [];
 			})
 		);
-		const worked = new Map<string, { readonly month: Month; readonly standing: Standing }[]>();
+		const lastDayOf = new Map(data.employment.map((row) => [row.id, row.effective_range.to]));
+		/**
+		 * The day by which a stint's terms were signed to count in a month: its pay date, what is signed later being the
+		 * next month's to pay back. The month a stint ends in has no next one: it counts whatever was signed.
+		 */
+		const signedBy =
+			({ run: { pay_date, salary_coverage } }: Month) =>
+			(stint: string): string =>
+				(lastDayOf.get(stint) ?? LAST) <= salary_coverage.to ? LAST : pay_date;
+		const worked = new Map<string, Worked[]>();
 		const earned = new Map<string, readonly Line[]>();
+		/** What a month pays someone, on the terms of one of their stints signed by a day. */
 		const earnedOn = (
 			person: string,
-			{ month, standing }: { readonly month: Month; readonly standing: Standing },
+			{ month, standing }: Worked,
+			of: string,
 			asOf: string
 		): Result.Result<readonly Line[], PayrollFailure> =>
 			Result.gen(function* () {
-				const id = key(person, month.order, asOf);
+				const id = key(person, month.order, of, asOf);
 				const held = earned.get(id);
 				if (held !== undefined) return held;
-				const { payslips } = yield* calculateRun(recordsOf(month, [person]), month.run, {
+				const theirOwn = new Map([[person, standing]]);
+				const { payslips } = yield* calculateRun(recordsOf(month, theirOwn), month.run, {
 					attendance: month.attendance,
-					standing: new Map([[person, standing]]),
-					termsAsOf: asOf
+					standing: theirOwn,
+					signedBy: (stint) => (stint === of ? asOf : signedBy(month)(stint)),
+					today
 				});
 				const lines = (payslips[0]?.breakdown.lines ?? []).filter(
 					(line) => isWage(line) && line.back_pay_period === undefined
@@ -668,8 +784,8 @@ export const workOut = (
 				return lines;
 			});
 		/**
-		 * What terms signed since the month before pay for the months before it: each earlier month on the terms signed by
-		 * this pay date, less the same month on those signed by the last.
+		 * What the terms of each stint this month pays, signed since the last month that paid the person, pay for the months
+		 * before it: each on those signed in time for this one, less the same month on those signed by that one, or by its own.
 		 */
 		const backPay = (
 			month: Month,
@@ -683,25 +799,35 @@ export const workOut = (
 						(one) =>
 							one.month.run.entity_id === month.run.entity_id && one.month.order < month.order
 					);
-					const last = earlier.at(-1)?.month.run.pay_date;
-					if (last === undefined) continue;
-					const first = (theirs.contract_terms.get(person) ?? [])
-						.filter((row) => {
-							const signedOn = row.signed_on ?? '';
-							return signedOn > last && signedOn <= month.run.pay_date;
-						})
-						.map((row) => row.effective_from)
-						.toSorted()[0];
-					if (first === undefined) continue;
-					for (const one of earlier.filter((held) => held.month.closes >= first))
-						push(
-							owed,
-							person,
-							...between(
-								yield* earnedOn(person, one, month.run.pay_date),
-								yield* earnedOn(person, one, last)
-							).map((line) => ({ ...line, back_pay_period: one.month.run.period }))
-						);
+					const last = earlier.findLast((one) => one.paid)?.month.run.pay_date ?? '';
+					const { from, to } = month.run.salary_coverage;
+					const paidHere = new Set(
+						(stints.get(person) ?? [])
+							.filter((row) => covers(row.effective_range, from, to))
+							.map((row) => row.id)
+					);
+					for (const stint of paidHere) {
+						const by = signedBy(month)(stint);
+						const first = (theirs.contract_terms.get(person) ?? [])
+							.filter(
+								({ employment_id, signed_on }) =>
+									employment_id === stint && (signed_on ?? '') > last && (signed_on ?? '') <= by
+							)
+							.map((row) => row.effective_from)
+							.toSorted()[0];
+						if (first === undefined) continue;
+						for (const one of earlier.filter((held) => held.month.closes >= first)) {
+							const { pay_date, period } = one.month.run;
+							push(
+								owed,
+								person,
+								...between(
+									yield* earnedOn(person, one, stint, by),
+									yield* earnedOn(person, one, stint, last > pay_date ? last : pay_date)
+								).map((line) => ({ ...line, back_pay_period: period }))
+							);
+						}
+					}
 				}
 				return owed;
 			});
@@ -713,9 +839,12 @@ export const workOut = (
 		): ReadonlyMap<string, PayWages> =>
 			new Map(
 				who.map((person): [string, PayWages] => {
-					const at = key(person, month.run.pay_group_id, month.run.period);
-					if (month.stage === 'CLOSED') return [person, { own: false, paid: handed.get(at) ?? {} }];
-					const off = month.run.kind === 'OFF_CYCLE' ? {} : (handedOff.get(at) ?? {});
+					const { id, kind, pay_group_id, period } = month.run;
+					const at = key(person, pay_group_id, period);
+					// a month is charged on what all its runs handed over, an off-cycle run that is one by itself on its own
+					const by = kind === 'OFF_CYCLE' && id !== undefined ? key(person, id) : at;
+					if (month.stage === 'CLOSED') return [person, { own: false, paid: handed.get(by) ?? {} }];
+					const off = kind === 'OFF_CYCLE' ? {} : (handedOff.get(at) ?? {});
 					const same = month.stage === 'OPEN' ? (handedOff.get(key(at, 'own')) ?? {}) : {};
 					const more = corrections?.get(person) ?? {};
 					const codes = new Set([...Object.keys(off), ...Object.keys(more)]);
@@ -736,53 +865,39 @@ export const workOut = (
 		const price = (
 			month: Month,
 			standing: ReadonlyMap<string, Standing>,
-			corrections?: ReadonlyMap<string, Paid>
+			corrections?: ReadonlyMap<string, Paid>,
+			signed = signedBy(month)
 		) =>
 			Result.gen(function* () {
 				const who = [...standing.keys()];
-				return yield* calculateRun(recordsOf(month, who), month.run, {
+				return yield* calculateRun(recordsOf(month, standing), month.run, {
 					attendance: month.attendance,
 					standing,
+					signedBy: signed,
+					today,
 					wages: wagesFor(month, who, corrections),
 					...(month.run.kind === 'OFF_CYCLE'
-						? { pays: named }
+						? { pays: new Set((named.get(month.run.id) ?? []).map((row) => row.id)) }
 						: { backPay: yield* backPay(month, who) })
 				});
 			});
 
 		const due = new Map<string, Line[]>();
 		const dueBreakdowns = new Map<string, PayslipBreakdown[]>();
-		let ownStanding = new Map<string, Standing>();
-		const standingIn = (month: Month, who: readonly string[]) =>
+		let ownStanding = new Map<string, Person>();
+		const standingsAt = (month: Month, who: readonly string[]) =>
 			new Map(
 				who.flatMap((id) => {
 					const person = persons.get(id);
 					return person === undefined ? [] : [[id, reach(person, month)] as const];
 				})
 			);
-		// a payslip closed for a month no run here works out, such as one paid before the group's first run, counts as it stands
-		const workedOut = new Set(months.map((month) => key(month.run.pay_group_id, month.run.period)));
-		const beside = closedSlips
-			.filter(({ run: by }) => !workedOut.has(key(by.pay_group_id, by.period)))
-			.toSorted((a, b) => b.run.pay_date.localeCompare(a.run.pay_date));
-		const countBeside = (day: string) =>
-			Result.gen(function* () {
-				for (let next = beside.at(-1); next !== undefined && next.run.pay_date <= day;) {
-					const month = yield* monthOf(next.run, 'CLOSED', {}, companies.law);
-					const accounts = persons.get(next.slip.employee_id)?.accounts;
-					if (accounts !== undefined) post(accounts, posted(month, next.slip.breakdown));
-					beside.pop();
-					next = beside.at(-1);
-				}
-			});
-
 		for (const [index, month] of months.entries()) {
-			yield* countBeside(month.order.slice(0, 10));
 			const who = people.filter((person) =>
 				stintsIn.has(key(person, month.run.entity_id, month.run.pay_group_id))
 			);
 			if (who.length === 0) continue;
-			const standing = standingIn(month, who);
+			const standing = standingsAt(month, who);
 			if (month.stage === 'OWN') {
 				ownStanding = new Map([...standing].map(([person, held]) => [person, snapshot(held)]));
 				// off cycle, its month still open: what runs beside it paid of that month counts too
@@ -794,27 +909,47 @@ export const workOut = (
 							by.pay_group_id === own.run.pay_group_id &&
 							by.period === own.run.period
 						)
-							post(held.accounts, posted(own, slip.breakdown));
+							postTo(held, own, slip.breakdown);
 					}
 				// with nothing after it, it is worked out once, below, with what the closed months still owe
 				if (isOffCycle || index === months.length - 1) continue;
 			}
-			for (const [person, held] of standing)
-				if (signedLate.has(person)) push(worked, person, { month, standing: snapshot(held) });
 			const { payslips, took } = yield* price(month, standing);
+			if (month.run.kind === 'ON_CYCLE')
+				for (const [person, held] of standing)
+					if (signedLate.has(person))
+						push(worked, person, {
+							month,
+							standing: snapshot(held),
+							paid: payslips.some((slip) => slip.employee_id === person)
+						});
+			// a month takes its days and entries whenever its terms were signed: those not signed by its pay date are owed for
+			// it as back pay
+			const unsigned = new Map(
+				[...standing].filter(
+					([person]) =>
+						month.run.kind === 'ON_CYCLE' &&
+						(theirs.contract_terms.get(person) ?? []).some(
+							(row) => (row.signed_on ?? '') > month.run.pay_date
+						)
+				)
+			);
+			const { took: owed } = yield* price(month, unsigned, undefined, () => LAST);
 			for (const slip of payslips) {
 				const person = persons.get(slip.employee_id);
 				if (person === undefined) continue;
-				post(person.accounts, posted(month, slip.breakdown));
+				postTo(person, month, slip.breakdown);
 				if (month.stage !== 'CLOSED' || month.run.entity_id !== own.run.entity_id) continue;
 				push(due, key(slip.employee_id, month.run.period), ...slip.breakdown.lines);
 				push(dueBreakdowns, slip.employee_id, slip.breakdown);
 			}
-			for (const [id, { entries, used }] of took) {
+			for (const [id, { entries, used, attended }] of new Map([...took, ...owed])) {
 				const person = persons.get(id);
 				if (person === undefined) continue;
 				post(person.accounts, used);
 				for (const entry of entries) person.taken.add(entry);
+				for (const [stint, day] of attended)
+					if (day > (person.attended.get(stint) ?? '')) person.attended.set(stint, day);
 			}
 		}
 
@@ -850,13 +985,12 @@ export const workOut = (
 			const extra = corrections.get(person) ?? [];
 			const held = slips.get(person);
 			if (held === undefined && !isOffCycle) {
-				// whom no group pays any more, someone who has left or a stint keyed by mistake whose terms were deleted, is put
-				// right by the next run of the group that paid them last
+				// whom no group pays any more: someone who has left, or a stint keyed by mistake whose terms were deleted
 				if (extra.length === 0 || paidBySome(person)) return [];
 				const last = (slipsOf.get(person) ?? []).findLast(
 					({ run: by }) => by.entity_id === own.run.entity_id
 				);
-				if (last?.run.pay_group_id !== own.run.pay_group_id) return [];
+				if (carrier(last?.run.pay_group_id) !== run.id) return [];
 			}
 			const employment =
 				held?.employment_id ??
@@ -890,7 +1024,7 @@ export const workOut = (
 				.flatMap((breakdown) => breakdown.entries ?? [])
 				.filter((id) => !shown.has(id))
 				.toSorted();
-			const { checkpoints, lines, statutory } = slip.breakdown;
+			const { checkpoints, lines, statutory, attended_from } = slip.breakdown;
 			return [
 				payslipOf(
 					{
@@ -901,6 +1035,7 @@ export const workOut = (
 							statutory,
 							...(time_off.length === 0 ? {} : { time_off }),
 							...(cash_out.length === 0 ? {} : { cash_out }),
+							...(attended_from === undefined ? {} : { attended_from }),
 							entries
 						}
 					},

@@ -49,7 +49,11 @@
 		// a last day set or moved in a paid period amends it: HR is asked first, as the contract tab asks
 		asked(
 			paid.question(
-				[stint.effective_range.to, day].map((day) => ({ day, entity: stint.entity_id }))
+				[stint.effective_range.to, day].map((day) => ({
+					day,
+					entity: stint.entity_id,
+					onwards: true as const
+				}))
 			),
 			() =>
 				ending.run(

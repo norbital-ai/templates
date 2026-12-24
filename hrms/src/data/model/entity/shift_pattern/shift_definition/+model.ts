@@ -9,7 +9,7 @@ export default model('shift_definition', {
 		entity_id: { kind: 'ref', to: 'entity', inverse: 'shift_definition' },
 		code: { kind: 'text' },
 		name: { kind: 'text', optional: true },
-		effective_range: { kind: 'period', of: 'date', optional: true },
+		effective_range: { kind: 'period', of: 'date' },
 		variant: {
 			kind: 'object',
 			fields: {

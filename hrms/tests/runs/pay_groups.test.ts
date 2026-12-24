@@ -367,54 +367,58 @@ describe('two schedules in one company', () => {
 		}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
 	);
 
-	it.live('a group with a closed run keeps its schedule; its name and pay day still change', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			yield* pay(t, A, '2026-02');
-			const refused = yield* Effect.flip(
-				Effect.all([t.as(t.admin), current(t, 'pay_group', A)]).pipe(
-					Effect.flatMap(([caller, target]) =>
-						caller.act({
-							'pay_group.update': [
-								{
-									target,
-									set: {
-										payment_schedule: {
-											...SEMI_MONTHLY,
-											frequency: 'SEMI_MONTHLY',
-											business_day: 'PREVIOUS',
-											short_month: 'LAST_DAY'
+	it.live(
+		'a group with a closed run keeps its frequency; its name and the rest of its schedule are corrected',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* pay(t, A, '2026-02');
+				const refused = yield* Effect.flip(
+					Effect.all([t.as(t.admin), current(t, 'pay_group', A)]).pipe(
+						Effect.flatMap(([caller, target]) =>
+							caller.act({
+								'pay_group.update': [
+									{
+										target,
+										set: {
+											payment_schedule: {
+												...SEMI_MONTHLY,
+												frequency: 'SEMI_MONTHLY',
+												business_day: 'PREVIOUS',
+												short_month: 'LAST_DAY'
+											}
 										}
 									}
-								}
-							]
-						})
+								]
+							})
+						)
 					)
-				)
-			);
-			assert.equal(keyOf(refused), 'errors.pay_group_paid_schedule');
-			yield* (yield* t.as(t.admin)).act({
-				'pay_group.update': [
-					{
-						target: yield* current(t, 'pay_group', A),
-						set: {
-							name: 'Monthly staff',
-							payment_schedule: {
-								...MONTHLY,
-								frequency: 'MONTHLY',
-								business_day: 'PREVIOUS',
-								short_month: 'LAST_DAY',
-								pay_days: [28]
+				);
+				assert.equal(keyOf(refused), 'errors.pay_group_paid_schedule');
+				yield* (yield* t.as(t.admin)).act({
+					'pay_group.update': [
+						{
+							target: yield* current(t, 'pay_group', A),
+							set: {
+								name: 'Monthly staff',
+								payment_schedule: {
+									...MONTHLY,
+									frequency: 'MONTHLY',
+									business_day: 'PREVIOUS',
+									short_month: 'LAST_DAY',
+									pay_days: [28],
+									pay_cutoff_day: 16,
+									non_working_weekdays: [0]
+								}
 							}
 						}
-					}
-				]
-			});
-			const { pay_group } = yield* storedQuery(t, {
-				pay_group: { where: { id: { eq: A } }, limit: 1 }
-			});
-			assert.equal(pay_group.rows[0]?.name, 'Monthly staff');
-		}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
+					]
+				});
+				const { pay_group } = yield* storedQuery(t, {
+					pay_group: { where: { id: { eq: A } }, limit: 1 }
+				});
+				assert.equal(pay_group.rows[0]?.name, 'Monthly staff');
+			}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
 	);
 });
 

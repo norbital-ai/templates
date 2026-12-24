@@ -28,6 +28,7 @@ const NON_CONFIDENTIAL_ENTITY_FIELDS = [
 	'representative_name',
 	'registered_address',
 	'time_zone',
+	'true_as_of',
 	'bank',
 	'source_reference',
 	'late_notice_minutes',
@@ -431,7 +432,6 @@ export const openDays = Effect.fn('policy.openDays')(function* (
  */
 export const SCHEDULE_READ_GRANTS = {
 	entity: { outputs: { self_service: { where: OWN_NON_CONFIDENTIAL_ENTITY } } },
-	jurisdiction: { outputs: { kiosk: {} } },
 	employment: {
 		outputs: {
 			schedule: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } }
@@ -880,6 +880,13 @@ export const scopedHrGrants = <W extends EntityWhere>(
 		contract_terms: { ...reads.contract_terms, ...byStint },
 		statutory_parameters: { ...reads.statutory_parameters, ...byStint },
 		dependant: { ...reads.dependant, ...writesBy('employee_id', people) },
+		employee_balance: {
+			...reads.employee_balance,
+			update: {
+				fields: ['kept_from'] as const,
+				...writesBy('id', within(ownsScopedBalances)).update
+			}
+		},
 		ledger_entry: {
 			...reads.ledger_entry,
 			create: writesBy('balance_id', within(ownsScopedBalances)).create

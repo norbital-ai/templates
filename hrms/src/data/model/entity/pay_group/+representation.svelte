@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * A pay group: its name and its schedule. The schedule shows the fields its frequency has, and the record's one
+	 * A pay group: its name, the day it is true as of and its schedule. The schedule shows the fields its frequency has, and the record's one
 	 * Save stores it as the model holds it.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -18,10 +18,12 @@
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { jsonObject } from '../../../../lib/foundation.js';
+	import { paidPeriods, undatedChanges } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 	import { scheduleSummary } from '../../../../lib/ui/payroll/schedule_summary.js';
 
 	let { view, ctx }: { view: RecordView<'pay_group'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
+	const paid = paidPeriods(ctx);
 	const fixedEntity = $derived(
 		record?.entity_id ??
 			(view.mode === 'create' && typeof view.values.entity_id === 'string'
@@ -104,13 +106,19 @@
 		mode={view.mode === 'create' ? 'create' : 'update'}
 		{...record === null
 			? { values: view.mode === 'create' ? view.values : {} }
-			: { id: record.id, record }}
+			: {
+					id: record.id,
+					record,
+					confirm: (edited) =>
+						paid.question(undatedChanges(edited, ['payment_schedule'], [record.entity_id]))
+				}}
 	>
 		{#snippet children()}
 			<Stack gap="md">
 				<Grid minimum="compact">
 					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
 					<Field {ctx} name="name" />
+					<Field {ctx} name="true_as_of" />
 				</Grid>
 				<Field {ctx} name="payment_schedule" editor={schedule} view={summary} />
 			</Stack>

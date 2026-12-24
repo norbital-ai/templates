@@ -10,7 +10,7 @@ import {
 	totalsScope,
 	viewOf
 } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
-import { entitlementPlans } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
+import { heldOn } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
 import { jsonObject } from '../../src/lib/foundation.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
@@ -420,18 +420,16 @@ describe('the pure ledger rules', () => {
 			carry: { max_days: 10 }
 		};
 		const period = 'MY.S.2026-07-05';
-		const [plan] = entitlementPlans(
-			[{ account: 'leave', code: 'ANNUAL_LEAVE', lookup }],
-			{ started: subject.started, partTime: false, gender: null, maritalStatus: null },
-			subject,
-			'balance',
-			{ leave: { ANNUAL_LEAVE: { [period]: { entitled: 10 } } } },
-			'2026-08-01'
-		);
-		assert.deepEqual(
-			plan?.wanted.map((row) => [row.period, row.measure, row.amount]),
-			[[period, 'entitled', 10]]
-		);
+		const person = {
+			started: subject.started,
+			partTime: false,
+			gender: null,
+			maritalStatus: null
+		};
+		const on = () => ({ lookup, person, subject, employed: subject.started });
+		const held = heldOn({ from: subject.started, on, moved: [] }, 'ANNUAL_LEAVE', '2026-08-01');
+		assert.equal(held?.period, period);
+		assert.deepEqual(held?.given, { entitled: 10, carried: 0 });
 	});
 	it('a row can state its own statutory test', () => {
 		const lookup = {
@@ -440,22 +438,22 @@ describe('the pure ledger rules', () => {
 			entitlement:
 				"return 98 + (get(ctx.subject.employment, 'statutory_parameters.difficult_birth', false) ? ctx.lookup.extra : 0);"
 		};
-		const person = (difficult: boolean) => ({
-			started: subject.started,
-			partTime: false,
-			gender: null,
-			maritalStatus: null,
-			employment: { statutory_parameters: { difficult_birth: difficult } }
-		});
-		const days = (difficult: boolean) =>
-			entitlementPlans(
-				[{ account: 'leave', code: 'MATERNITY_LEAVE', lookup }],
-				person(difficult),
-				{ ...subject, events: [{ kind: 'CHILD_BIRTH', on: '2026-03-02' }] },
-				'balance',
-				{},
-				'2026-03-10'
-			)[0]?.wanted[0]?.amount;
+		const days = (difficult_birth: boolean) => {
+			const on = () => ({
+				lookup,
+				person: {
+					started: subject.started,
+					partTime: false,
+					gender: null,
+					maritalStatus: null,
+					employment: { statutory_parameters: { difficult_birth } }
+				},
+				subject: { ...subject, events: [{ kind: 'CHILD_BIRTH', on: '2026-03-02' }] },
+				employed: subject.started
+			});
+			return heldOn({ from: subject.started, on, moved: [] }, 'MATERNITY_LEAVE', '2026-03-10')
+				?.given.entitled;
+		};
 		assert.equal(days(false), 98);
 		assert.equal(days(true), 113);
 	});

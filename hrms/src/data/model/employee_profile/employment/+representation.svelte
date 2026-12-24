@@ -34,14 +34,20 @@
 	/** A last day set, moved or cleared in a paid period, or a life event changed in one, amends it: HR is asked first. */
 	const confirm: NonNullable<FormProps['confirm']> = ({ values, before }) =>
 		paid.question(
-			[values, before].flatMap((row) =>
-				[
-					dayOf(row['effective_range'], 'to'),
-					...(JSON.stringify(values['events'] ?? []) !== JSON.stringify(before['events'] ?? [])
-						? eventDays(row)
-						: [])
-				].map((day) => ({ day, entity: row['entity_id'] }))
-			)
+			[values, before].flatMap((row) => [
+				...(dayOf(values['effective_range'], 'to') === dayOf(before['effective_range'], 'to')
+					? []
+					: [
+							{
+								day: dayOf(row['effective_range'], 'to'),
+								entity: row['entity_id'],
+								onwards: true as const
+							}
+						]),
+				...(JSON.stringify(values['events'] ?? []) !== JSON.stringify(before['events'] ?? [])
+					? eventDays(row).map((day) => ({ day, entity: row['entity_id'] }))
+					: [])
+			])
 		);
 </script>
 

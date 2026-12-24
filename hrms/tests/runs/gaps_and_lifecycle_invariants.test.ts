@@ -53,7 +53,13 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 		// Lead A works in the same company: a direct manager decides only for their own company's staff
 		employee_profile: [
 			...(base.employee_profile ?? []).map((row) => ({ ...row, user_id: ME_USER })),
-			{ id: uuid(811), user_id: LEAD_A_USER, name: 'Direct Lead A', gender: 'FEMALE' }
+			{
+				id: uuid(811),
+				user_id: LEAD_A_USER,
+				name: 'Direct Lead A',
+				true_as_of: '2025-01-01',
+				gender: 'FEMALE'
+			}
 		],
 		employee_balance: [
 			...(base.employee_balance ?? []),
@@ -226,28 +232,21 @@ describe('Shared leave exhaustion registered effect & statutory parameter config
 		packTerms(4000, 'EMPLOYEE'),
 		{
 			shared_parental_leave_weeks: 1,
-			family: [
-				{
-					relation: 'CHILD',
-					born_on: '2026-02-01',
-					// ignored: the fixture reads ONLY statutory_parameters.shared_parental_leave_weeks (single source of truth)
-					allocations: { SHARED_PARENTAL_LEAVE: 99 }
-				}
-			]
+			family: [{ relation: 'CHILD', born_on: '2026-02-01' }]
 		},
 		[],
 		[]
 	);
 
 	it.live(
-		'uses working days (weeks * normal_days_per_week), ignores dependant.allocations, and raises one filing task when balance hits 0',
+		'uses working days (weeks * normal_days_per_week), and raises one filing task when balance hits 0',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 				const admin = yield* t.as(t.admin);
 
-				// Verify exact entitled balance = 1 week * 5 working days = 5 days (not 99 from allocations, not 7 calendar days)
+				// Verify exact entitled balance = 1 week * 5 working days = 5 days (not 7 calendar days)
 				const bal = (yield* storedQuery(t, { employee_balance: { limit: 1 } })).employee_balance
 					.rows[0];
 				const splWindows = objectValue(

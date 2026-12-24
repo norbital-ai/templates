@@ -23,9 +23,11 @@
 	import LawChanges from './law_changes.svelte';
 	import ResearchMissed from './research_missed.svelte';
 	import LawRow, { type LawRowTarget } from '../../../lib/ui/settings/law_row.svelte';
+	import { familyLabel } from '../../../lib/ui/settings/family_label.js';
 	import LawSave from '../../../lib/ui/settings/law_save.svelte';
 	import { lawChain, lawWrites } from '../../../lib/ui/settings/law_save.js';
 	import LawTable from '../../../lib/ui/settings/law_table.svelte';
+	import { paidPeriods, undatedChanges } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import CatalogTabs from './catalog_tabs.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -58,7 +60,8 @@
 		['entity_statutory_parameters', 'settings_form.entity_schema', 'lucide:building-2']
 	] as const;
 	type Family = (typeof blocks)[number][0] | 'lookup';
-	const CALENDAR = ['name', 'currency', 'timezone', 'tax_year_start_month'] as const;
+	const CALENDAR = ['name', 'currency', 'timezone', 'tax_year_start_month', 'true_as_of'] as const;
+	const paid = paidPeriods(ctx);
 
 	// a view's law blocks are drafts its one Save commits, with the jurisdiction's own fields, as one act
 	let drafts = $state<Partial<Record<Family, Json>>>({});
@@ -110,6 +113,10 @@
 			id={head.id}
 			fields={CALENDAR}
 			{acts}
+			confirm={(draft) =>
+				paid.question(
+					undatedChanges(draft, ['currency', 'timezone', 'tax_year_start_month'], [undefined])
+				)}
 			on_outcome={settled}
 			on_reset={reset}
 		>
@@ -133,6 +140,10 @@
 				{/if}
 			</Stack>
 		</Form>{/if}{/snippet}
+
+{#snippet families({ value }: { value: readonly string[] | undefined })}{(value ?? [])
+		.map((family) => familyLabel(ctx, family))
+		.join(', ')}{/snippet}
 
 <!-- the change log is the law's changes; research is the automation that files them, started from here. Beside them,
 	the open points: findings a person decides, and memos, which wait for what is not published yet -->
@@ -166,7 +177,7 @@
 							delete: false,
 							title: ctx.t('app.settings.open_points')
 						}}
-						columns={['title', 'missing', 'check_by', 'families']}
+						columns={['title', { field: 'families', cell: families }, 'check_by', 'missing']}
 					/>{/snippet}
 				{#snippet end()}<Scroll name={ctx.t('app.settings.change_log')} size="fill" inset>
 						<LawChanges {ctx} {chain} today={clock.today} />

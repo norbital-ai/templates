@@ -17,14 +17,13 @@ export const registerChanged = <
 	);
 
 /** The plain fields an entitlement rule or the ledger reads. */
-const ENTITLEMENT_PRICED = ['cumulative_service', 'date_of_birth', 'gender'] as const;
+const ENTITLEMENT_PRICED = ['date_of_birth', 'gender'] as const;
 
 /** The profile's fields a writer sets. */
 const columns = [
 	'name',
 	'source_reference',
-	'cumulative_service',
-	'dock_undertime',
+	'true_as_of',
 	'date_of_birth',
 	'identity_number',
 	'gender',
@@ -53,9 +52,12 @@ export default model('employee_profile', {
 		/** Counted by the database, never reused: the employee number a first stint takes unless one is given. */
 		number: { kind: 'seq', pattern: 'HR-{0000}' },
 		source_reference: { kind: 'text', optional: true },
-		cumulative_service: { kind: 'bool', default: false },
-		dock_undertime: { kind: 'bool', default: false },
-		// the person's fixed particulars: a different value can only mean the old one was wrong
+		/**
+		 * The day the person's facts are true as of. They do not change, so a different value can only mean the old one was
+		 * wrong, and every month from this day is worked out again. The first day of their first employment, which the
+		 * stint's own write keeps; HR may set an earlier one. Empty until they are hired.
+		 */
+		true_as_of: { kind: 'date', optional: true },
 		date_of_birth: { kind: 'date', optional: true },
 		identity_number: { kind: 'text', optional: true },
 		gender: { kind: 'enum', values: ['MALE', 'FEMALE'], optional: true },
@@ -214,8 +216,7 @@ export default model('employee_profile', {
 			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
-			// how service counts moves every service window and band, and a particular may move an entitlement: the
-			// person's entitlements sync again
+			// a particular may move an entitlement: the person's entitlements sync again
 			const counted = changes.filter((change) => change.changed(...ENTITLEMENT_PRICED));
 			const employees = counted.map(({ after }) => after.id);
 			if (employees.length > 0)

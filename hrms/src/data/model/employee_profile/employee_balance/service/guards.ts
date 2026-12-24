@@ -6,9 +6,9 @@ import {
 	type JsonObject
 } from '../../../../../lib/foundation.js';
 import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
-import { accountsOf, eventsOf, leftIn, openedBy, unlimited, type Wanted } from './core.js';
+import { accountsOf, leftIn, openedBy, unlimited, type Wanted } from './core.js';
 import { employerOn } from '../../../entity/service/company.js';
-import { chainOf, employmentOn, leaveDaysOf, startsOf } from '../../service/person.js';
+import { chainOf, leaveDaysOf, startsOf } from '../../service/person.js';
 import { lawsAt, type Law } from '../../../jurisdiction/service/law.js';
 import { leaveOffDay } from '../../../roster_entry/service/attendance.js';
 import {
@@ -16,14 +16,14 @@ import {
 	LEAVE,
 	MANUAL,
 	covers,
-	manualOf,
+	heldBy,
 	refuse,
 	uniqueIds,
 	type Plan
 } from './ledger_store.js';
 import { entitlementOf } from './entitlement.js';
 import { eventPeriods, grantsOf } from './posting_plans.js';
-import { entryPlans, known, lawOf, personOf, rowOfCatalog, type Known } from './entry_postings.js';
+import { entryPlans, lawOf, rowOfCatalog, standingIn, type Known } from './entry_postings.js';
 
 const sourceOf = (row: JsonObject) => `${LEAVE}:${String(row.id)}`;
 /**
@@ -146,29 +146,9 @@ const leaveShort = (
 						known.parts.get(String(entry.employment_id))?.stint.employee_id ===
 						own?.stint.employee_id
 				);
-				const stint = known.parts.get(String(from?.employment_id)) ?? own;
-				const found =
-					stint === undefined
-						? undefined
-						: known
-								.laws(known.lineage.get(String(stint.stint.entity_id)), on)
-								?.rows.leave_catalog.find((item) => item.code === code);
-				if (stint === undefined || found === undefined) return undefined;
-				const company = known.companies.get(String(stint.stint.entity_id));
-				return entitlementOf(
-					rowOfCatalog(found).lookup,
-					personOf(
-						employmentOn(stint, on),
-						startsOf(
-							stint.stint,
-							[...known.parts.values()].map((held) => held.stint),
-							known.lineage,
-							known.cumulative.has(String(stint.stint.employee_id))
-						),
-						company === undefined ? undefined : employerOn(company.entity, company.changes, on)
-					),
-					on
-				);
+				const stand = known.stands.get(String(from?.employment_id ?? own?.stint.id))?.(on);
+				const lookup = stand?.rowOf('leave', code)?.lookup;
+				return stand && lookup && entitlementOf(lookup, stand.person, on);
 			},
 			catch: getErrorMessage
 		});
@@ -292,8 +272,7 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 			where: { employee_id: { in: people } },
 			fields: ['employee_id', 'effective_range', 'entity_id', 'ending'],
 			limit: 10000,
-			entity_id: { fields: ['settings_code'] },
-			employee_id: { fields: ['cumulative_service'] }
+			entity_id: { fields: ['settings_code'] }
 		},
 		employee_balance: {
 			where: { employee_id: { in: people } },
@@ -319,7 +298,7 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 			read,
 			companies.map((row) => row.settings_code)
 		));
-	const manual = manualOf(manualRows);
+	const manual = heldBy(manualRows);
 	const balance = new Map(balances.map((row) => [String(row.employee_id), row]));
 	for (const { employment, on } of facts) {
 		const law = lawIn(lineage.get(String(employment.entity_id)), on);
@@ -334,23 +313,18 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 						companyChanges.filter((row) => row.entity_id === entity.id),
 						on
 					);
-		const starts = startsOf(
+		const { person, subject } = standingIn(
+			law.code,
 			employment,
-			held.chain,
-			lineage,
-			held.cumulative.has(String(employment.employee_id))
+			startsOf(employment, held.chain, lineage),
+			employer
 		);
-		const subject = {
-			scope: law.code,
-			started: starts.service_started_on,
-			events: eventsOf(employment)
-		};
 		const own = balance.get(String(employment.employee_id));
 		const leave = accountsOf(own?.account).leave ?? {};
 		const added = manual.get(String(own?.id))?.leave ?? {};
 		for (const row of law.rows.leave_catalog) {
 			const { code, lookup } = rowOfCatalog(row);
-			const grants = grantsOf(lookup, subject, personOf(employment, starts, employer), (day) => {
+			const grants = grantsOf(lookup, subject, person, (day) => {
 				const then = lawIn(lineage.get(String(employment.entity_id)), day)?.rows.leave_catalog.find(
 					(item) => item.code === code
 				);

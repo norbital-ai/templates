@@ -2,13 +2,8 @@ import { applyRegisteredEffects } from '../../jurisdiction/service/registrations
 import { model } from '@norbital-ai/fuselage';
 import { closedUnder } from '../../payroll_run/service/refusals.js';
 import { cyclesIn, payDateOf } from '../../payroll_run/service/pay_cycle.js';
-import { jsonObject, stableJson } from '../../../../lib/foundation.js';
-
-/** What of a schedule decides a paid period's days: its pay day and its name may still change. */
-const paces = (schedule: unknown) => {
-	const { pay_days: _days, business_day: _business, ...pace } = jsonObject(schedule ?? {});
-	return stableJson(pace);
-};
+import { ALWAYS } from '../../../../lib/dated.js';
+import { jsonObject } from '../../../../lib/foundation.js';
 
 /** Whether a cycle of the schedule has no day to pay on: every weekday is non-working and its pay day moves off them. */
 const paysOnNoDay = (schedule: unknown, today: string) => {
@@ -24,6 +19,8 @@ export default model('pay_group', {
 	record_label: 'record.name',
 	fields: {
 		name: { kind: 'text' },
+		/** The day this record's facts are true as of: correcting one works out every month from it again. */
+		true_as_of: { kind: 'date', default: ALWAYS },
 		payment_schedule: {
 			kind: 'json',
 			default: {
@@ -96,7 +93,7 @@ export default model('pay_group', {
 	indexes: { search: { text: ['name'] } },
 	outputs: { default: { fields: 'all', entity_id: { fields: ['settings_code'] } } },
 	create: {
-		fields: ['name', 'payment_schedule', 'entity_id'],
+		fields: ['name', 'true_as_of', 'payment_schedule', 'entity_id'],
 		transform: function* (changes, ctx) {
 			const stuck = changes.findIndex(({ set }) => paysOnNoDay(set.payment_schedule, ctx.today));
 			const group = changes[stuck];
@@ -114,7 +111,7 @@ export default model('pay_group', {
 	},
 	// a group stays with its company: its contracts and runs are that company's
 	update: {
-		fields: ['name', 'payment_schedule'],
+		fields: ['name', 'true_as_of', 'payment_schedule'],
 		transform: function* (changes, ctx) {
 			const stuck = changes.findIndex(({ after }) =>
 				paysOnNoDay(after.payment_schedule, ctx.today)
@@ -126,9 +123,10 @@ export default model('pay_group', {
 					field: 'payment_schedule',
 					values: { group: group.after.name }
 				});
-			// every schedule is a group: one with a closed run keeps its schedule, so its periods can be worked out again
+			// a frequency names the periods its runs closed, so a new one is a new group; the rest of a schedule is corrected
 			const moved = changes.filter(
-				({ before, after }) => paces(after.payment_schedule) !== paces(before.payment_schedule)
+				({ before, after }) =>
+					after.payment_schedule.frequency !== before.payment_schedule.frequency
 			);
 			if (
 				moved.length > 0 &&

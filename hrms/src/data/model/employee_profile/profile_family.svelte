@@ -16,5 +16,13 @@
 		title: false,
 		new: () => open_record('dependant', 'new', { values: { employee_id: person } })
 	}}
-	columns={['name', 'relation', 'born_on', 'expected_on', 'has_income', 'disabled', 'studying']}
+	columns={[
+		'name',
+		'relation',
+		'effective_range',
+		'born_on',
+		'expected_on',
+		'has_income',
+		'disabled'
+	]}
 />

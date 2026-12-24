@@ -34,7 +34,7 @@
 	import DatedFacts from '../../../lib/ui/dated/dated_facts.svelte';
 	import { declaredParameters } from '../../../lib/ui/dated/parameter_facts.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
-	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
+	import { paidPeriods, undatedChanges } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import { scheduleSummary } from '../../../lib/ui/payroll/schedule_summary.js';
 
 	let { view, ctx }: { view: RecordView<'entity'>; ctx: PageContext } = $props();
@@ -162,11 +162,15 @@
 			: undefined;
 		return method === undefined ? declared(fact.from)[fact.name] : { kind: method };
 	};
+	const writes = $derived(
+		record === null || draft === null
+			? null
+			: factWrites(rows, draft, { entity_id: record.id }, shape)
+	);
 	const acts = (): Readonly<Record<string, readonly Json[]>> => {
 		if (record === null) return {};
 		const entries: [string, readonly Json[]][] = [];
-		if (draft !== null) {
-			const writes = factWrites(rows, draft, { entity_id: record.id }, shape);
+		if (writes !== null) {
 			for (const verb of ['create', 'update', 'delete'] as const)
 				if (writes[verb].length > 0) entries.push([`entity_change.${verb}`, writes[verb]]);
 		}
@@ -211,7 +215,19 @@
 		mode={view.mode}
 		{...record === null
 			? { values: view.mode === 'create' ? view.values : {} }
-			: { id: record.id, record }}
+			: {
+					id: record.id,
+					record,
+					confirm: (edited) =>
+						paid.question([
+							...(writes?.dates ?? []).map((day) => ({
+								day,
+								entity: record.id,
+								onwards: true as const
+							})),
+							...undatedChanges(edited, ['settings_code', 'time_zone'], [record.id])
+						])
+				}}
 		{acts}
 		on_reset={() => {
 			draft = null;
@@ -237,7 +253,7 @@
 					</Cluster>
 				{/if}
 				<Grid minimum="compact">
-					{#each ['code', 'name', 'settings_code', 'representative_name', 'registered_address', 'time_zone', 'late_notice_minutes', 'late_notice_policies'] as name (name)}<Field
+					{#each ['code', 'name', 'settings_code', 'representative_name', 'registered_address', 'time_zone', 'true_as_of', 'late_notice_minutes', 'late_notice_policies'] as name (name)}<Field
 							{ctx}
 							{name}
 							{...choices[name] === undefined ? {} : { editor: choice }}

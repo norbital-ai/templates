@@ -6,7 +6,7 @@
 // system itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { PlainDate, type Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id, type Zone } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { verify } from '../integrity_oracle.ts';
@@ -294,6 +294,74 @@ describe('the stints of one person', () => {
 				['2025-02-10', '2025-02-10', '2025-02-10']
 			);
 		}).pipe(Effect.provide(workspace({ seed: base(), now: NOW })))
+	);
+
+	it.live(
+		'a first day moved back takes the person’s “true as of” with it, and the family dated on that day',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* admin.act({
+					'dependant.create': [
+						{ employee_id: PROFILE, relation: 'SPOUSE', name: 'Spouse' },
+						{
+							employee_id: PROFILE,
+							relation: 'CHILD',
+							name: 'Born since',
+							born_on: PlainDate.make('2025-06-10')
+						},
+						{
+							employee_id: PROFILE,
+							relation: 'CHILD',
+							name: 'Expected',
+							expected_on: PlainDate.make('2026-06-10')
+						},
+						{
+							employee_id: PROFILE,
+							relation: 'PARENT',
+							name: 'Dated by HR',
+							effective_range: { from: PlainDate.make('2025-09-01'), to: null }
+						}
+					]
+				});
+				const facts = Effect.gen(function* () {
+					const { employee_profile, dependant } = yield* storedQuery(t, {
+						employee_profile: { where: { id: { eq: PROFILE } }, limit: 1 },
+						dependant: { limit: 10 }
+					});
+					return {
+						person: employee_profile.rows[0]?.true_as_of,
+						family: Object.fromEntries(
+							dependant.rows.map((row) => [row.name, row.effective_range.from])
+						)
+					};
+				});
+				const family = {
+					'Born since': '2025-06-10',
+					Expected: '2026-03-20',
+					'Dated by HR': '2025-09-01'
+				};
+				assert.deepEqual(yield* facts, {
+					person: '2025-01-01',
+					family: { ...family, Spouse: '2025-01-01' }
+				});
+				yield* admin.act({
+					'employment.update': [
+						{
+							target: yield* current(t, 'employment', FIRST),
+							set: {
+								effective_range: { from: PlainDate.make('2024-11-04'), to: null },
+								service_started_on: PlainDate.make('2024-11-04')
+							}
+						}
+					]
+				});
+				assert.deepEqual(yield* facts, {
+					person: '2024-11-04',
+					family: { ...family, Spouse: '2024-11-04' }
+				});
+			}).pipe(Effect.provide(workspace({ seed: base(), now: NOW })))
 	);
 });
 
@@ -585,6 +653,24 @@ describe('a mistake in a stint', () => {
 });
 
 describe('a company before its first change', () => {
+	it.live('takes the time zone of its law when none is said, and needs a law that has one', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			const create = (
+				code: string,
+				settings_code: string,
+				own: { readonly time_zone?: Zone } = {}
+			) => admin.act({ 'entity.create': [{ code, name: code, settings_code, ...own }] });
+			yield* create('LAW', 'MY');
+			yield* create('OWN', 'MY', { time_zone: 'Asia/Singapore' });
+			assert.equal((yield* refusal(create('NONE', 'XX'))).key, 'errors.employment_no_law');
+			const { entity } = yield* storedQuery(t, { entity: { limit: 10 } });
+			const zones = new Map(entity.rows.map((row) => [row.code, row.time_zone]));
+			assert.equal(zones.get('LAW'), 'Asia/Kuala_Lumpur');
+			assert.equal(zones.get('OWN'), 'Asia/Singapore');
+		}).pipe(Effect.provide(workspace({ seed: base(), now: NOW })))
+	);
 	it.live('runs on the defaults: no change has to cover a period', () => {
 		const seed = base();
 		const later: Seed = {
@@ -731,7 +817,7 @@ describe('a transfer across jurisdictions, in one flow', () => {
 				assert.equal(yield* annual(t, 'MY', 'used'), used);
 				assert.deepEqual(yield* cashOuts(t), []);
 				assert.deepEqual(yield* failures(t), []);
-				assert.deepEqual((yield* t.run_due()).failed, []);
+				yield* t.run_due();
 				assert.deepEqual(
 					(yield* verify(storedReader(t), LATE.slice(0, 10)))
 						.filter((finding) => finding.invariant !== 'W1')

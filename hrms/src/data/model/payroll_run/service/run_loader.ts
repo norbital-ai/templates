@@ -10,16 +10,16 @@ import {
 } from '../../../../lib/contracts.js';
 import { idsOf, queryRows, restOf, type Reader } from '../../../../lib/reads.js';
 import { isJsonObject } from '../../../../lib/foundation.js';
+import { INPUTS } from './inputs.js';
 import { PayslipBreakdown } from './payslip_breakdown.js';
 import { statutoryOrder, subtotalChain } from './rates.js';
 import { InputMissing, LawInvalid } from './refusals.js';
 import { lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import { totalsScope } from '../../employee_profile/employee_balance/service/core.js';
 import {
-	FAMILY,
-	PROFILE_FIELDS,
 	chainOf,
 	employmentOn,
+	familyDays,
 	isExit,
 	partsIn,
 	segmentsOf,
@@ -92,6 +92,7 @@ const Terms = Schema.Struct({
 		Schema.Record(Schema.String, Schema.Struct({ amount: Schema.optionalKey(Schema.Number) }))
 	),
 	shift_pattern_id: Schema.optionalKey(Schema.String),
+	dock_undertime: Schema.optionalKey(Schema.Boolean),
 	signed_on: Schema.optionalKey(Schema.String)
 });
 export type Terms = typeof Terms.Type;
@@ -116,6 +117,8 @@ const Stretch = Schema.Struct({
 	service_started_on: Schema.String,
 	/** The first day of the employment the stint is part of: its own, or that of the first of those transferred to it. */
 	employment_started_on: Schema.String,
+	/** The employment before it, where they had one: its last day, and whether it paid out the leave that was left. */
+	previous: Schema.NullOr(Schema.Struct({ ended_on: Schema.String, paid_out: Schema.Boolean })),
 	/** Whether the employment ends with this stretch: the stint's last, where its `ending` is an exit (`isExit`). */
 	exit: Schema.Boolean,
 	/** How the stint ended, as HR recorded it: none while it is open. Of an exit, what its last payslip reads. */
@@ -143,11 +146,22 @@ const Entry = Schema.Struct({
 	unit: maybe(Schema.String),
 	payroll_run_id: maybe(Schema.String)
 });
+/** A shift or a pattern, and the days it holds. */
+const Dated = Schema.Struct({
+	id: Schema.String,
+	entity_id: Schema.String,
+	code: Schema.String,
+	effective_range: Schema.Struct({ from: Schema.String, to: Schema.NullOr(Schema.String) })
+});
 /** The roots a run reads of the companies under its law. */
 const CompanyRows = Schema.Struct({
-	entity: Schema.Array(Schema.Struct({ id: Schema.String })),
+	entity: Schema.Array(
+		Schema.Struct({ id: Schema.String, true_as_of: Schema.String, time_zone: Schema.String })
+	),
 	entity_change: Schema.Array(Schema.Struct({ entity_id: Schema.String })),
-	pay_group: Schema.Array(Schema.Struct({ id: Schema.String, payment_schedule: Schedule })),
+	pay_group: Schema.Array(
+		Schema.Struct({ id: Schema.String, true_as_of: Schema.String, payment_schedule: Schedule })
+	),
 	payroll_run: Schema.Array(
 		Schema.Struct({
 			...Run.fields,
@@ -161,19 +175,16 @@ const CompanyRows = Schema.Struct({
 	),
 	shift_definition: Schema.Array(
 		Schema.Struct({
-			id: Schema.String,
-			entity_id: Schema.String,
+			...Dated.fields,
 			variant: Schema.Struct({ day_type: Schema.optionalKey(Schema.String) })
 		})
 	),
-	shift_pattern: Schema.Array(Schema.Struct({ entity_id: Schema.String })),
+	shift_pattern: Schema.Array(Dated),
 	holiday: Schema.Array(Schema.Struct({ entity_id: Schema.String, date: Schema.String }))
 });
 /** The roots a run reads of the people it works out, their stints in stretches (`withStints`). */
 const PeopleRows = Schema.Struct({
-	employee_profile: Schema.Array(
-		Schema.Struct({ id: Schema.String, dock_undertime: maybe(Schema.Boolean) })
-	),
+	employee_profile: Schema.Array(Schema.Struct({ id: Schema.String, true_as_of: Schema.String })),
 	employment: Schema.Array(Stretch),
 	contract_terms: Schema.Array(
 		Schema.Struct({
@@ -221,16 +232,19 @@ const PeopleRows = Schema.Struct({
 			payroll_run_id: maybe(Schema.String)
 		})
 	),
+	employee_balance: Schema.Array(
+		Schema.Struct({ employee_id: Schema.String, kept_from: maybe(Schema.String) })
+	),
+	/** What HR moved by hand. */
 	ledger_entry: Schema.Array(
 		Schema.Struct({
 			balance_id: Schema.Struct({ employee_id: Schema.String }),
-			source: maybe(Schema.String),
 			operation: Schema.String,
 			account: Schema.String,
 			code: Schema.String,
-			period: maybe(Schema.String),
-			measure: maybe(Schema.String),
-			amount: maybe(Schema.Number),
+			period: Schema.String,
+			measure: Schema.String,
+			amount: Schema.Number,
 			effective_on: Schema.String
 		})
 	),
@@ -263,7 +277,7 @@ const unread = {
 /** The law's own blocks a calculation reads, with the jurisdiction's own fields. */
 const Settings = Schema.Struct({
 	code: Schema.String,
-	timezone: Schema.String,
+	true_as_of: Schema.String,
 	tax_year_start_month: Schema.Number,
 	conversions: LawBlocks.fields.conversions,
 	ledger: LawBlocks.fields.ledger,
@@ -524,24 +538,27 @@ export const loadCompanies = Effect.fn('payroll.loadCompanies')(function* (
 	const { got, laws } = yield* lawsWith(read, [code], (law) =>
 		queryRows(read, {
 			...law,
-			entity: { where: { settings_code: { eq: code } }, limit: 10000 },
-			entity_change: { where: theirs, limit: 10000 },
-			pay_group: { where: theirs, limit: 10000 },
+			entity: {
+				where: { settings_code: { eq: code } },
+				fields: INPUTS.entity.reads,
+				limit: 10000
+			},
+			entity_change: { where: theirs, fields: INPUTS.entity_change.reads, limit: 10000 },
+			pay_group: { where: theirs, fields: INPUTS.pay_group.reads, limit: 10000 },
 			// a run whose closing waits for approval is still a draft
-			payroll_run: { ...APPROVED, where: theirs, limit: 10000 },
-			work_event: { where: theirs, limit: 10000 },
-			shift_definition: { where: theirs, limit: 10000 },
-			shift_pattern: { where: theirs, limit: 10000 },
-			holiday: { where: theirs, limit: 10000 }
+			payroll_run: { ...APPROVED, where: theirs, fields: INPUTS.payroll_run.reads, limit: 10000 },
+			work_event: { where: theirs, fields: INPUTS.work_event.reads, limit: 10000 },
+			shift_definition: { where: theirs, fields: INPUTS.shift_definition.reads, limit: 10000 },
+			shift_pattern: { where: theirs, fields: INPUTS.shift_pattern.reads, limit: 10000 },
+			holiday: { where: theirs, fields: INPUTS.holiday.reads, limit: 10000 }
 		})
 	);
 	return yield* Effect.fromResult(companiesOf(got, (day) => laws(code, day)));
 });
 
 /**
- * Everything on record about these people, and every payslip closed for them, in one request. A formula reads a stint,
- * its terms and parameters, and a leave, claim or ad hoc entry, as whole rows: those are read whole. Every other read
- * names what a run reads of it.
+ * Everything on record about these people that a month is worked out from (`INPUTS`), and every payslip closed for them,
+ * in one request.
  */
 export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 	read: Reader,
@@ -558,52 +575,26 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 			...theirs,
 			work_date: { gte: PlainDate.unsafe(days.from), lte: PlainDate.unsafe(days.to) }
 		},
-		fields: [
-			'id',
-			'employment_id',
-			'work_date',
-			'shift_definition_id',
-			'actual_worked_intervals',
-			'planned_overtime_intervals',
-			'overtime_as_time_off'
-		],
+		fields: INPUTS.roster_entry.reads,
 		limit: 10000
-	} as const;
-	const ledger = {
-		where: { balance_id: { is: stint } },
-		fields: [
-			'source',
-			'operation',
-			'account',
-			'code',
-			'period',
-			'measure',
-			'amount',
-			'effective_on'
-		],
-		limit: 10000,
-		balance_id: { fields: ['employee_id'] }
 	} as const;
 	const data = yield* queryRows(
 		read,
 		{
-			employment: { where: stint, limit: 10000 },
-			contract_terms: { where: theirs, limit: 10000 },
-			statutory_parameters: { where: theirs, limit: 10000 },
-			dependant: { where: stint, fields: ['employee_id', ...FAMILY], limit: 10000 },
+			employment: { where: stint, fields: INPUTS.employment.reads, limit: 10000 },
+			contract_terms: { where: theirs, fields: INPUTS.contract_terms.reads, limit: 10000 },
+			statutory_parameters: {
+				where: theirs,
+				fields: INPUTS.statutory_parameters.reads,
+				limit: 10000
+			},
+			dependant: { where: stint, fields: INPUTS.dependant.reads, limit: 10000 },
 			employee_profile: {
 				where: { id: { in: who } },
-				fields: [...PROFILE_FIELDS],
+				fields: INPUTS.employee_profile.reads,
 				limit: 10000,
 				employment: {
-					fields: [
-						'id',
-						'employee_id',
-						'effective_range',
-						'entity_id',
-						'service_started_on',
-						'ending'
-					],
+					fields: INPUTS.employment.reads,
 					limit: 10000,
 					entity_id: { fields: ['settings_code'] }
 				}
@@ -612,22 +603,39 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 			leave_catalog_entry: {
 				...APPROVED,
 				where: theirs,
+				fields: INPUTS.leave_catalog_entry.reads,
 				limit: 10000,
-				leave_catalog_entry_day: { fields: ['id', 'incurred_on', 'part'], limit: 10000 }
+				leave_catalog_entry_day: { fields: INPUTS.leave_catalog_entry_day.reads, limit: 10000 }
 			},
-			claim_catalog_entry: { ...APPROVED, where: theirs, limit: 10000 },
-			adhoc_catalog_entry: { ...APPROVED, where: theirs, limit: 10000 },
+			claim_catalog_entry: {
+				...APPROVED,
+				where: theirs,
+				fields: INPUTS.claim_catalog_entry.reads,
+				limit: 10000
+			},
+			adhoc_catalog_entry: {
+				...APPROVED,
+				where: theirs,
+				fields: INPUTS.adhoc_catalog_entry.reads,
+				limit: 10000
+			},
 			loan_catalog_entry: {
 				where: theirs,
-				fields: ['id', 'employment_id', 'catalog_code'],
+				fields: INPUTS.loan_catalog_entry.reads,
 				limit: 10000
 			},
 			loan_catalog_entry_repayment: {
 				where: theirs,
-				fields: ['id', 'employment_id', 'loan_id', 'paid_on', 'amount', 'payroll_run_id'],
+				fields: INPUTS.loan_catalog_entry_repayment.reads,
 				limit: 10000
 			},
-			ledger_entry: ledger,
+			employee_balance: { where: stint, fields: INPUTS.employee_balance.reads, limit: 10000 },
+			ledger_entry: {
+				where: { balance_id: { is: stint }, source: { like: 'manual:%' } },
+				fields: INPUTS.ledger_entry.reads,
+				limit: 10000,
+				balance_id: { fields: ['employee_id'] }
+			},
 			payslip: {
 				where: { employee_id: { in: who }, payroll_run_id: { is: { state: { eq: 'CLOSED' } } } },
 				fields: ['employee_id', 'employment_id', 'payroll_run_id', 'breakdown'],
@@ -639,7 +647,7 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 					occurrence_key: { like: 'recovery:%' },
 					or: [{ employee_id: { in: who } }, { occurrence_key: { like: 'recovery:RUN:%' } }]
 				},
-				fields: ['occurrence_key', 'state', 'cases'],
+				fields: INPUTS.obligation.reads,
 				limit: 10000
 			}
 		},
@@ -647,10 +655,6 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 			roster_entry: (answer) =>
 				restOf(answer.roster_entry, (after) =>
 					read({ roster_entry: { ...roster, after } }).pipe(Effect.map((got) => got.roster_entry))
-				),
-			ledger_entry: (answer) =>
-				restOf(answer.ledger_entry, (after) =>
-					read({ ledger_entry: { ...ledger, after } }).pipe(Effect.map((got) => got.ledger_entry))
 				)
 		}
 	);
@@ -685,11 +689,6 @@ export const withStints = (data: RunData): RunData => {
 			Array.isArray(row.employment) ? row.employment.filter(isJsonObject) : []
 		)
 	);
-	const cumulative = new Set(
-		(data.employee_profile ?? []).flatMap((row) =>
-			row.cumulative_service === true ? [String(row.id)] : []
-		)
-	);
 	const profiles = (data.employee_profile ?? []).map((row) =>
 		Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'employment'))
 	);
@@ -697,16 +696,17 @@ export const withStints = (data: RunData): RunData => {
 		...data,
 		employee_profile: profiles,
 		employment: partsIn({ ...data, employee_profile: profiles }).flatMap((parts) => {
-			const { stint } = parts;
-			const starts = startsOf(stint, chain, lineage, cumulative.has(String(stint.employee_id)));
-			const exit = isExit(stint);
-			return segmentsOf(parts).map((segment, index, segments) => ({
-				...employmentOn(parts, segment.from),
-				...starts,
-				effective_range: segment,
-				// the employment ends only at an exit, with the stint's last stretch
-				exit: exit && index === segments.length - 1
-			}));
+			const exit = isExit(parts.stint);
+			return segmentsOf(parts, familyDays(parts.dependants)).map((segment, index, segments) => {
+				const contract = employmentOn(parts, segment.from);
+				return {
+					...contract,
+					...startsOf(contract, chain, lineage),
+					effective_range: segment,
+					// the employment ends only at an exit, with the stint's last stretch
+					exit: exit && index === segments.length - 1
+				};
+			});
 		})
 	};
 };

@@ -16,6 +16,7 @@ import {
 	windowStart,
 	type Wanted
 } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
+import { employmentOn } from '../../src/data/model/employee_profile/service/person.ts';
 
 const USED = {
 	account: 'leave',
@@ -184,18 +185,48 @@ describe('the family list', () => {
 	it('a multiple birth is one birth event', () => {
 		assert.deepEqual(
 			eventsOf({
-				family: [
-					{ relation: 'CHILD', born_on: '2026-04-01' },
-					{ relation: 'CHILD', born_on: '2026-04-01' },
-					{ relation: 'CHILD', born_on: '2026-08-01' },
-					{ relation: 'PARENT', born_on: '1960-01-01' }
-				]
+				births: ['2026-04-01', '2026-04-01', '2026-08-01'].map((born_on) => ({ born_on }))
 			}),
 			[
 				{ kind: 'CHILD_BIRTH', on: '2026-04-01' },
 				{ kind: 'CHILD_BIRTH', on: '2026-08-01' }
 			]
 		);
+	});
+	it('holds who the rows of a day cover, and each child born by then once, though a row of theirs has ended', () => {
+		const member = (relation: string, born_on: string, from: string, to: string | null) => ({
+			relation,
+			born_on,
+			effective_range: { from, to }
+		});
+		const on = (day: string) => {
+			const { family, births } = employmentOn(
+				{
+					stint: { id: 'stint', effective_range: { from: '2025-01-01', to: null } },
+					terms: [],
+					parameters: [],
+					profile: {},
+					dependants: [
+						// twins: one's row goes on from the day after it ended
+						member('CHILD', '2026-04-01', '2026-04-01', '2026-06-30'),
+						member('CHILD', '2026-04-01', '2026-07-01', null),
+						member('CHILD', '2026-04-01', '2026-04-01', '2026-07-31'),
+						member('CHILD', '2026-08-01', '2026-08-01', null),
+						member('PARENT', '1960-01-01', '2025-01-01', null)
+					]
+				},
+				day
+			);
+			return { family: Array.isArray(family) ? family.length : family, births };
+		};
+		assert.deepEqual(on('2026-03-31'), { family: 1, births: [] });
+		const twins = [{ born_on: '2026-04-01' }, { born_on: '2026-04-01' }];
+		assert.deepEqual(on('2026-06-30'), { family: 3, births: twins });
+		assert.deepEqual(on('2026-07-01'), { family: 3, births: twins });
+		assert.deepEqual(on('2026-08-01'), {
+			family: 3,
+			births: [...twins, { born_on: '2026-08-01' }]
+		});
 	});
 });
 

@@ -7,26 +7,34 @@
  * - `guards.ts` (leave/claim/facts validation guards)
  * - `entitlement_sync.ts` (entitlement sync, late-posting carry sync & retirement)
  */
-export { carry, manualAdjustments, settle, type Plan } from './ledger_store.js';
+export { carry, manualAdjustments, movementOf, settle, type Plan } from './ledger_store.js';
 export {
 	adhocWanted,
 	claimWanted,
 	entitlementPlans,
+	heldOn,
 	leaveWanted,
+	manualWanted,
 	payslipLeave,
 	payslipTotals,
+	usedBefore,
 	withheld,
-	type ClosingRule,
+	type Kept,
+	type RowOn,
 	type Subject,
 	type Withheld
 } from './posting_plans.js';
 export {
 	entriesUndone,
 	entryPostings,
+	byDay,
 	entryRead,
 	lawOf,
 	leavePostings,
-	type Known
+	rowsBy,
+	standingIn,
+	type Known,
+	type Stand
 } from './entry_postings.js';
 export { assertCashable, assertFactsHold, assertLeft, assertWorked, leaveTaken } from './guards.js';
 export {

@@ -1,7 +1,7 @@
 import { automation } from '@norbital-ai/fuselage';
 import { Hash, Option } from 'effect';
 import { jsonObject, stableJson } from '../lib/foundation.js';
-import { queryRows } from '../lib/reads.js';
+import { idsOf, queryRows } from '../lib/reads.js';
 import { companyOn } from '../data/model/entity/service/company.js';
 import { lawsAt } from '../data/model/jurisdiction/service/law.js';
 import {
@@ -57,10 +57,25 @@ export default automation({
 		const ANNUAL = { occurrence_key: { like: 'ANNUAL:%' }, state: { ne: 'WAIVED' } } as const;
 		if (task == null) {
 			const write = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : undefined;
+			const changes = write?.changes ?? [];
+			const tasks = new Set<string>(
+				changes.flatMap(({ model, id }) => (model === 'obligation' ? [id] : []))
+			);
+			// a person, a contract, a company or a law moves every open task
+			const every =
+				write?.overflow ||
+				changes.some(({ model }) => model !== 'obligation' && model !== 'payroll_run');
 			const { obligation, payroll_run } = yield* queryRows(ctx.query, {
 				obligation: { where: ANNUAL, fields: ['entity_id', 'state'], limit: 10000 },
 				payroll_run: {
-					where: { id: { in: write?.model === 'payroll_run' ? write.records : [] } },
+					where: {
+						id: {
+							in: idsOf(
+								'payroll_run',
+								changes.flatMap(({ model, id }) => (model === 'payroll_run' ? [id] : []))
+							)
+						}
+					},
 					fields: ['entity_id'],
 					limit: 10000
 				}
@@ -69,11 +84,9 @@ export default automation({
 			for (const one of obligation)
 				if (
 					write === undefined ||
-					(write.model === 'obligation'
-						? write.records.includes(one.id)
-						: write.model === 'payroll_run'
-							? paid.has(one.entity_id)
-							: one.state === 'OPEN')
+					tasks.has(one.id) ||
+					paid.has(one.entity_id) ||
+					(every && one.state === 'OPEN')
 				)
 					yield* ctx.schedule('tax_figures', { task: one.id }, { key: `tax_figures:${one.id}` });
 			return;

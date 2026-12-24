@@ -255,8 +255,16 @@
 					"many": true,
 					"optional": true
 				},
+				"cumulative_service": {
+					"kind": "bool",
+					"optional": true
+				},
 				"department": {
 					"kind": "text",
+					"optional": true
+				},
+				"dock_undertime": {
+					"kind": "bool",
 					"optional": true
 				},
 				"effective_from": {
@@ -432,17 +440,6 @@
 		"dependant": {
 			"audit": true,
 			"fields": {
-				"allocations": {
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"kind": "record",
-						"of": {
-							"kind": "number",
-							"min": 0
-						}
-					}
-				},
 				"born_on": {
 					"kind": "date",
 					"optional": true
@@ -450,6 +447,10 @@
 				"disabled": {
 					"kind": "bool",
 					"optional": true
+				},
+				"effective_range": {
+					"kind": "period",
+					"of": "date"
 				},
 				"employee_id": {
 					"inverse": "dependants",
@@ -476,10 +477,6 @@
 						"SPOUSE",
 						"PARENT"
 					]
-				},
-				"studying": {
-					"kind": "bool",
-					"optional": true
 				}
 			},
 			"record_label": "has(record.name) ? record.name : string(record.relation)"
@@ -503,6 +500,10 @@
 				"employee_id": {
 					"kind": "ref",
 					"to": "employee_profile"
+				},
+				"kept_from": {
+					"kind": "date",
+					"optional": true
 				}
 			},
 			"record_label": "has(record.employee_id.name) ? record.employee_id.name : 'Balance'",
@@ -531,17 +532,9 @@
 					"kind": "text",
 					"optional": true
 				},
-				"cumulative_service": {
-					"default": false,
-					"kind": "bool"
-				},
 				"date_of_birth": {
 					"kind": "date",
 					"optional": true
-				},
-				"dock_undertime": {
-					"default": false,
-					"kind": "bool"
 				},
 				"documents": {
 					"accept": [
@@ -659,6 +652,10 @@
 				},
 				"source_reference": {
 					"kind": "text",
+					"optional": true
+				},
+				"true_as_of": {
+					"kind": "date",
 					"optional": true
 				},
 				"user_id": {
@@ -869,8 +866,11 @@
 				},
 				"time_zone": {
 					"format": "zone",
-					"kind": "text",
-					"optional": true
+					"kind": "text"
+				},
+				"true_as_of": {
+					"default": "2000-01-01",
+					"kind": "date"
 				}
 			},
 			"record_label": "record.name",
@@ -1082,6 +1082,10 @@
 				"timezone": {
 					"format": "zone",
 					"kind": "text"
+				},
+				"true_as_of": {
+					"default": "2000-01-01",
+					"kind": "date"
 				}
 			},
 			"record_label": "record.name",
@@ -1803,6 +1807,10 @@
 						"by": "frequency",
 						"kind": "union"
 					}
+				},
+				"true_as_of": {
+					"default": "2000-01-01",
+					"kind": "date"
 				}
 			},
 			"record_label": "record.name",
@@ -2175,8 +2183,7 @@
 				},
 				"effective_range": {
 					"kind": "period",
-					"of": "date",
-					"optional": true
+					"of": "date"
 				},
 				"entity_id": {
 					"inverse": "shift_definition",
@@ -2252,8 +2259,7 @@
 				},
 				"effective_range": {
 					"kind": "period",
-					"of": "date",
-					"optional": true
+					"of": "date"
 				},
 				"entity_id": {
 					"inverse": "shift_pattern",

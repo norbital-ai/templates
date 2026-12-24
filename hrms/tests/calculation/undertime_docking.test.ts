@@ -1,4 +1,4 @@
-// Per-employee profile undertime minute-docking switch (`employee_profile.dock_undertime`, default false):
+// The undertime minute-docking term (`contract_terms.dock_undertime`, empty takes none):
 // proportional minute rate floored to currency minor unit at PAID_BASIC, half-day leave split across midday break,
 // and closed months put right by the next run when the switch is turned.
 import assert from 'node:assert/strict';
@@ -30,7 +30,7 @@ const withBreakShift = (
 	rosters: Seed['roster_entry']
 ): Seed => ({
 	...base,
-	employee_profile: (base.employee_profile ?? []).map((row) => ({ ...row, dock_undertime })),
+	contract_terms: (base.contract_terms ?? []).map((row) => ({ ...row, dock_undertime })),
 	shift_definition: [
 		...(base.shift_definition ?? []),
 		{
@@ -71,16 +71,15 @@ const rosterRow = (
 
 const toggleDockUndertime = (t: Kit, dock_undertime: boolean) =>
 	Effect.gen(function* () {
-		const [profile] = (yield* storedQuery(t, { employee_profile: { limit: 1 } })).employee_profile
-			.rows;
-		assert.ok(profile !== undefined);
+		const [terms] = (yield* storedQuery(t, { contract_terms: { limit: 1 } })).contract_terms.rows;
+		assert.ok(terms !== undefined);
 		yield* (yield* t.as(t.admin)).act({
-			'employee_profile.update': [{ target: profile, set: { dock_undertime } }]
+			'contract_terms.update': [{ target: terms, set: { dock_undertime } }]
 		});
 		yield* t.run_due();
 	});
 
-describe('employee_profile.dock_undertime', () => {
+describe('contract_terms.dock_undertime', () => {
 	it.live(
 		'off by default (zero deduction); on docks exact unworked shift minutes floored to minor unit at PAID_BASIC, including half-day leave split across midday break',
 		() => {

@@ -5,9 +5,11 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import {
+	apply,
 	leftIn,
 	periodOn,
-	type Accounts
+	type Accounts,
+	type PeriodKey
 } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
@@ -31,7 +33,8 @@ import {
 	decimalNumber,
 	packTerms,
 	agreedTerms,
-	withParameters
+	withParameters,
+	dueFailing
 } from '../kit.ts';
 
 const NOW = '2026-11-06T02:00:00.000Z';
@@ -186,41 +189,122 @@ describe('run by hand', () => {
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 	});
 
-	it.live('a window held from before stands, and carries what it left', () => {
-		// the fixture's own closed window: 12 granted, 5 taken
-		const held = seedOf('2023-01-01', {
-			leave: { ANNUAL_LEAVE: { 'ZL.S.2025-01-01': { entitled: 12, used: 5 } } }
-		});
-		// a seeded balance comes with what its sync posted, so the window settles on what it holds
-		const seed: Seed = {
-			...held,
-			ledger_entry: [
-				{
-					id: uuid(900),
-					balance_id: uuid(5),
-					operation: 'ADD',
-					account: 'leave',
-					code: 'ANNUAL_LEAVE',
-					period: 'ZL.S.2025-01-01',
-					measure: 'entitled',
-					amount: 12,
-					unit: 'DAY',
-					effective_on: '2025-01-01',
-					source: `entitlement:${uuid(5)}:ANNUAL_LEAVE:ZL.S.2025-01-01`
-				}
-			]
+	it.live(
+		'their leave is counted from the day HR says: a year since then carries what it left',
+		() => {
+			const seed = seedOf('2023-01-01');
+			return Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const annual = accountsIn(t).pipe(Effect.map(({ leave }) => leave?.['ANNUAL_LEAVE']));
+				yield* compute(t);
+				const own = { entitled: band('ANNUAL_LEAVE', SERVED) };
+				assert.deepEqual(yield* annual, { 'ZL.S.2026-01-01': own });
+				// the day HR moves it back, the year before is worked out too
+				const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 1 } });
+				yield* (yield* t.as(t.member(['hr_controller']))).act({
+					'employee_balance.update': employee_balance.rows.map((target) => ({
+						target,
+						set: { kept_from: PlainDate.make('2025-06-01') }
+					}))
+				});
+				yield* t.run_due();
+				const before = band('ANNUAL_LEAVE', SERVED - 12);
+				assert.deepEqual(yield* annual, {
+					'ZL.S.2025-01-01': { entitled: before },
+					'ZL.S.2026-01-01': { ...own, carried: before }
+				});
+				yield* take(t, 'ANNUAL_LEAVE', '2025-12-30');
+				yield* t.run_due();
+				assert.deepEqual(yield* annual, {
+					'ZL.S.2025-01-01': { entitled: before, used: 1 },
+					'ZL.S.2026-01-01': { ...own, carried: before - 1 }
+				});
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}
+	);
+
+	/** A workspace loaded in January with what its ledger held, and no day the leave is counted from. */
+	const loaded = (
+		started: string,
+		rows: readonly {
+			code: string;
+			period: PeriodKey;
+			amount: number;
+			by: 'entitlement' | 'manual';
+		}[]
+	): Seed => {
+		const base = seedOf(started);
+		const [{ id = null } = {}] = base.employee_balance ?? [];
+		const ledger_entry = rows.map(({ by, ...row }, at) => ({
+			id: uuid(810 + at),
+			balance_id: id,
+			...row,
+			operation: 'ADD' as const,
+			account: 'leave',
+			measure: 'entitled' as const,
+			unit: 'DAY' as const,
+			effective_on: '2025-12-31',
+			source:
+				by === 'manual' ? `manual:${at}` : `entitlement:${String(id)}:${row.code}:${row.period}`
+		}));
+		return {
+			...base,
+			ledger_entry,
+			employee_balance: (base.employee_balance ?? []).map((row) => ({
+				...row,
+				account: apply({}, ledger_entry)
+			}))
 		};
-		return Effect.gen(function* () {
+	};
+	const january = (seed: Seed) =>
+		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* compute(t);
-			assert.deepEqual((yield* accountsIn(t)).leave?.['ANNUAL_LEAVE'], {
-				'ZL.S.2025-01-01': { entitled: 12, used: 5 },
-				// what the window left, 12 − 5, carries: the fixture row carries its grant in full
-				'ZL.S.2026-01-01': { entitled: band('ANNUAL_LEAVE', SERVED), carried: 12 - 5 }
-			});
-			assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), band('MEDICAL_LEAVE', SERVED));
-		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
-	});
+			const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 1 } });
+			const { leave } = yield* accountsIn(t);
+			return { since: employee_balance.rows[0]?.kept_from, leave };
+		}).pipe(Effect.provide(workspace({ seed, now: '2026-01-15T02:00:00.000Z' })));
+
+	it.live(
+		'a first sync in January carries the leave years a rule gave days in, and opens no older one',
+		() =>
+			Effect.gen(function* () {
+				const [annual, medical] = [band('ANNUAL_LEAVE', 23), band('MEDICAL_LEAVE', 30)];
+				const { since, leave } = yield* january(
+					loaded('2023-06-15', [
+						{ code: 'ANNUAL_LEAVE', period: 'ZL.S.2024-06-15', amount: annual, by: 'entitlement' },
+						{ code: 'MEDICAL_LEAVE', period: 'ZL.Y.2025-01-01', amount: medical, by: 'entitlement' }
+					])
+				);
+				assert.equal(since, '2025-06-14');
+				assert.deepEqual(leave?.['ANNUAL_LEAVE'], {
+					'ZL.S.2024-06-15': { entitled: annual },
+					'ZL.S.2025-06-15': { entitled: band('ANNUAL_LEAVE', 31), carried: annual }
+				});
+				assert.deepEqual(leave?.['MEDICAL_LEAVE'], {
+					'ZL.Y.2025-01-01': { entitled: medical },
+					'ZL.Y.2026-01-01': { entitled: band('MEDICAL_LEAVE', 31) }
+				});
+			})
+	);
+
+	it.live(
+		'a first sync in January carries what HR wrote was left, and gives nothing beside it',
+		() =>
+			Effect.gen(function* () {
+				const { since, leave } = yield* january(
+					loaded('2023-01-01', [
+						{ code: 'ANNUAL_LEAVE', period: 'ZL.S.2025-01-01', amount: 3, by: 'manual' }
+					])
+				);
+				assert.equal(since, '2026-01-15');
+				assert.deepEqual(leave?.['ANNUAL_LEAVE'], {
+					'ZL.S.2025-01-01': { entitled: 3 },
+					'ZL.S.2026-01-01': { entitled: band('ANNUAL_LEAVE', SERVED), carried: 3 }
+				});
+				assert.deepEqual(Object.keys(leave?.['MEDICAL_LEAVE'] ?? {}), ['ZL.Y.2026-01-01']);
+			})
+	);
 });
 
 describe('run for one person', () => {
@@ -477,8 +561,11 @@ describe('the events that call it', () => {
 		};
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* compute(t);
-			yield* compute(t);
+			const admin = yield* t.as(t.admin);
+			for (let pass = 0; pass < 2; pass++) {
+				yield* admin.run('ledger', {}, JobResult);
+				yield* dueFailing(t, 'ledger');
+			}
 			const tasks = (yield* storedQuery(t, {
 				obligation: { limit: 100 }
 			})).obligation.rows.filter((row) => row.occurrence_key.startsWith('ledger-failure:'));
@@ -554,14 +641,14 @@ describe('posting', () => {
 				assert.equal(entry.created_by, member.id);
 				assert.equal(posted.created_by, member.id);
 				assert.equal(balance.updated_by, member.id);
-				// no grant on the balance; and the ledger takes from HR only a manual adjustment's own shape
+				// of the balance HR writes only the day it is counted from; and the ledger takes from HR only a manual adjustment's own shape
 				assert.match(
 					String(
 						yield* Effect.flip(
 							hr.act({ 'employee_balance.update': [{ target: balance, set: { account: {} } }] })
 						)
 					),
-					/You may not update/
+					/You may not write account/
 				);
 				assert.match(
 					String(
@@ -804,44 +891,5 @@ describe('the person’s dependants', () => {
 					})
 				)
 			)
-	);
-	it.live(
-		'a row’s entitlement expression reads what each child carries, and an entry is held to it',
-		() => {
-			// PATERNITY_LEAVE is varied to grant the days HR allocated the child under its code
-			const base = family([
-				{ relation: 'CHILD', born_on: '2026-04-01', allocations: { PATERNITY_LEAVE: 3 } },
-				{ relation: 'CHILD', born_on: '2026-08-03', allocations: { PATERNITY_LEAVE: 2 } }
-			]);
-			const seed = lawWith(base, {
-				leave_catalog: {
-					PATERNITY_LEAVE: {
-						lookup: {
-							...lookupOf('PATERNITY_LEAVE', '2026-11-15'),
-							window: 'EVENT',
-							opened_by: { CHILD_BIRTH: {} },
-							entitlement:
-								"const child = get(ctx.subject.employment, 'family', []).find((member) => member.relation === 'CHILD' && member.born_on === ctx.event.on);\nreturn Number(get(child, 'allocations.PATERNITY_LEAVE', 0));"
-						}
-					}
-				}
-			});
-			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* compute(t);
-				const leave = (yield* accountsIn(t)).leave?.['PATERNITY_LEAVE'];
-				assert.deepEqual(leave, {
-					'ZL.E.2026-04-01': { entitled: 3 },
-					'ZL.E.2026-08-03': { entitled: 2 }
-				});
-				yield* take(t, 'PATERNITY_LEAVE', '2026-08-03');
-				yield* take(t, 'PATERNITY_LEAVE', '2026-08-04');
-				yield* t.run_due();
-				assert.match(
-					String(yield* Effect.flip(take(t, 'PATERNITY_LEAVE', '2026-08-05'))),
-					/insufficient balance/
-				);
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-11-20T02:00:00.000Z' })));
-		}
 	);
 });
