@@ -105,15 +105,16 @@ const overlongShift = (
 	}
 	return undefined;
 };
-/** Why terms do not hold under the law of their day: the agreed rate, the normal working time or the work region. */
+/** Why terms do not hold: the agreed rate on any day, the normal working time and the work region under the day's law. */
 const termsProblem = (terms: JsonObject, law: Law | undefined) => {
 	if (!(Number(objectValue(terms.rate ?? {}).amount) > 0))
 		return 'errors.contract_terms_rate_positive';
+	if (law === undefined) return undefined;
 	if (!(Number(terms.normal_hours_per_day) > 0)) return 'errors.contract_terms_hours_per_day';
 	if (!(Number(terms.normal_hours_per_week) > 0)) return 'errors.contract_terms_hours_per_week';
 	if (!Number.isInteger(Number(terms.normal_days_per_week)))
 		return 'errors.contract_terms_days_per_week';
-	const regions = Object.keys(objectValue(law?.settings.work_regions ?? {}));
+	const regions = Object.keys(objectValue(law.settings.work_regions ?? {}));
 	const region = terms.work_region ?? '';
 	return region !== '' && regions.length > 0 && !regions.includes(String(region))
 		? 'errors.contract_terms_work_region'
