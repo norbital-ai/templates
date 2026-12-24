@@ -199,6 +199,17 @@
 		sequence: 1,
 		estimated_delivery_date: day.today
 	});
+	const blankLine = (groupId: Id<'order_groups'>): DraftLine => ({
+		key: crypto.randomUUID(),
+		groupId,
+		product: null,
+		quantity: '',
+		unit_price: '',
+		discount_pct: '0',
+		tax_rate: '',
+		packaging: null,
+		purchase_order_no: ''
+	});
 	let draftGroups = $state<DraftGroup[]>(mode === 'create' ? [firstBatch()] : []);
 	let draftLines = $state<DraftLine[]>([]);
 	let expandedIds = $state<Record<string, boolean>>({});
@@ -774,17 +785,6 @@
 		);
 	}
 
-	const blankLine = (groupId: Id<'order_groups'>): DraftLine => ({
-		key: crypto.randomUUID(),
-		groupId,
-		product: null,
-		quantity: '',
-		unit_price: '',
-		discount_pct: '0',
-		tax_rate: '',
-		packaging: null,
-		purchase_order_no: ''
-	});
 	const addDraftLine = (groupId: Id<'order_groups'>) => {
 		draftLines = [...draftLines, blankLine(groupId)];
 	};
