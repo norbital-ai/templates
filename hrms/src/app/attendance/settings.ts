@@ -14,48 +14,24 @@ const KioskSettings = Schema.Struct({
 	manualEnabled: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
 	entityId: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
 });
-export type KioskSettings = Schema.Schema.Type<typeof KioskSettings>;
+type KioskSettings = Schema.Schema.Type<typeof KioskSettings>;
 
-const KIOSK_SETTINGS_DEFAULTS: KioskSettings = {
-	voiceEnabled: true,
-	manualEnabled: true,
-	entityId: null
-};
-
-const storage = (): Storage | null =>
+/** What this device last kept; the defaults when it kept nothing, or when the browser refuses its storage. */
+export const readKioskSettings = (): KioskSettings =>
 	Result.getOrElse(
-		Result.try(() => globalThis.localStorage ?? null),
-		() => null
+		Result.try(() =>
+			Schema.decodeUnknownSync(Schema.fromJsonString(KioskSettings))(
+				localStorage.getItem(STORAGE_KEY) ?? '{}'
+			)
+		),
+		() => ({ voiceEnabled: true, manualEnabled: true, entityId: null })
 	);
 
-export const readKioskSettings = (): KioskSettings => {
-	const raw = Result.getOrElse(
-		Result.try(() => storage()?.getItem(STORAGE_KEY) ?? null),
-		() => null
-	);
-	if (raw === null) return KIOSK_SETTINGS_DEFAULTS;
-	return Result.getOrElse(
-		Schema.decodeUnknownResult(Schema.fromJsonString(KioskSettings))(raw),
-		() => KIOSK_SETTINGS_DEFAULTS
+export const writeKioskSettings = (patch: Partial<KioskSettings>): void => {
+	Result.try(() =>
+		localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...readKioskSettings(), ...patch }))
 	);
 };
-
-export const writeKioskSettings = (patch: Partial<KioskSettings>): KioskSettings => {
-	const next: KioskSettings = { ...readKioskSettings(), ...patch };
-	return Result.getOrElse(
-		Result.try(() => {
-			storage()?.setItem(STORAGE_KEY, JSON.stringify(next));
-			return next;
-		}),
-		() => next
-	);
-};
-
-export type KioskUrlParams = Readonly<{
-	entityId: string | null;
-	voiceEnabled: boolean | null;
-	manualEnabled: boolean | null;
-}>;
 
 const parseBoolParam = (value: string | null): boolean | null => {
 	if (value === null) return null;
@@ -66,7 +42,9 @@ const parseBoolParam = (value: string | null): boolean | null => {
 };
 
 /** Read station parameters from a URL query string (`?entity=<id>&voice=1&manual=1`). */
-export const parseKioskUrlParams = (search: string): KioskUrlParams => {
+export const parseKioskUrlParams = (
+	search: string
+): Readonly<{ [Setting in keyof KioskSettings]: KioskSettings[Setting] | null }> => {
 	const params = new URLSearchParams(search);
 	const rawEntity = params.get('entity')?.trim() ?? '';
 	return {
@@ -77,14 +55,7 @@ export const parseKioskUrlParams = (search: string): KioskUrlParams => {
 };
 
 /** Build a persistent station URL preserving unrelated query parameters (e.g. `kiosk`). */
-export const buildKioskUrl = (
-	currentHref: string,
-	config: Readonly<{
-		entityId: string | null;
-		voiceEnabled: boolean;
-		manualEnabled: boolean;
-	}>
-): string => {
+export const buildKioskUrl = (currentHref: string, config: KioskSettings): string => {
 	const url = new URL(currentHref, 'http://kiosk.local');
 	if (config.entityId !== null && config.entityId !== '') {
 		url.searchParams.set('entity', config.entityId);
@@ -97,17 +68,7 @@ export const buildKioskUrl = (
 };
 
 /** Persist station parameters into the active browser URL via `history.replaceState`. */
-export const syncKioskUrl = (
-	config: Readonly<{
-		entityId: string | null;
-		voiceEnabled: boolean;
-		manualEnabled: boolean;
-	}>
-): string | null => {
-	if (typeof window === 'undefined' || typeof window.history?.replaceState !== 'function') {
-		return null;
-	}
+export const syncKioskUrl = (config: KioskSettings): void => {
 	const next = buildKioskUrl(window.location.href, config);
 	Result.try(() => window.history.replaceState(window.history.state, '', next));
-	return next;
 };

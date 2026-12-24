@@ -23,7 +23,7 @@ import {
 	QUALITY_MIN_SHARPNESS
 } from './config.js';
 
-export type Point2D = readonly [number, number];
+type Point2D = readonly [number, number];
 export type Point3D = readonly [number, number, number?];
 export type FivePoints = readonly [Point2D, Point2D, Point2D, Point2D, Point2D];
 
@@ -37,7 +37,7 @@ export const ARCFACE_DST_112: FivePoints = [
 ];
 
 /** 2D similarity transform mapping source (x, y) -> target (a*x - b*y + tx, b*x + a*y + ty). */
-export type SimilarityTransform = Readonly<{
+type SimilarityTransform = Readonly<{
 	a: number;
 	b: number;
 	tx: number;
@@ -132,7 +132,7 @@ export const fivePointsFromMesh = (mesh: readonly Point3D[]): FivePoints | null 
 const dist2 = (a: Point3D, b: Point3D): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /** Minimum Eye Aspect Ratio (EAR) across both eyes; low values indicate blinks or occlusion. */
-export const eyeOpennessFromMesh = (mesh: readonly Point3D[]): number => {
+const eyeOpennessFromMesh = (mesh: readonly Point3D[]): number => {
 	if (mesh.length < 468) return 0;
 	const ear = (outIdx: number, inIdx: number, topIdx: number, botIdx: number): number => {
 		const o = mesh[outIdx],
@@ -150,7 +150,7 @@ export const eyeOpennessFromMesh = (mesh: readonly Point3D[]): number => {
  * 3D nose-prominence ratio from MediaPipe FaceMesh z-coordinates: real 3D faces have a nose tip
  * measurably forward of the cheekbones (`mesh[234]`, `mesh[454]`), whereas flat prints/screens compress z.
  */
-export const faceDepthRatioFromMesh = (mesh: readonly Point3D[]): number => {
+const faceDepthRatioFromMesh = (mesh: readonly Point3D[]): number => {
 	const nose = mesh[1],
 		leftCheek = mesh[234],
 		rightCheek = mesh[454];
@@ -201,24 +201,13 @@ export const warpFace112 = (
 			const i01 = (y1 * srcWidth + x0) * 4;
 			const i11 = (y1 * srcWidth + x1) * 4;
 
-			out[dstIdx] = Math.round(
-				(srcRgba[i00] ?? 0) * w00 +
-					(srcRgba[i10] ?? 0) * w10 +
-					(srcRgba[i01] ?? 0) * w01 +
-					(srcRgba[i11] ?? 0) * w11
-			);
-			out[dstIdx + 1] = Math.round(
-				(srcRgba[i00 + 1] ?? 0) * w00 +
-					(srcRgba[i10 + 1] ?? 0) * w10 +
-					(srcRgba[i01 + 1] ?? 0) * w01 +
-					(srcRgba[i11 + 1] ?? 0) * w11
-			);
-			out[dstIdx + 2] = Math.round(
-				(srcRgba[i00 + 2] ?? 0) * w00 +
-					(srcRgba[i10 + 2] ?? 0) * w10 +
-					(srcRgba[i01 + 2] ?? 0) * w01 +
-					(srcRgba[i11 + 2] ?? 0) * w11
-			);
+			for (let channel = 0; channel < 3; channel += 1)
+				out[dstIdx + channel] = Math.round(
+					(srcRgba[i00 + channel] ?? 0) * w00 +
+						(srcRgba[i10 + channel] ?? 0) * w10 +
+						(srcRgba[i01 + channel] ?? 0) * w01 +
+						(srcRgba[i11 + channel] ?? 0) * w11
+				);
 			out[dstIdx + 3] = 255;
 		}
 	}
@@ -377,31 +366,12 @@ export type QualityFailureReason =
 	| 'eyes_occluded'
 	| 'flat_surface';
 
-export type FaceQualityMetrics = Readonly<{
-	iodPx: number;
-	sharpness: number;
-	meanLuma: number;
-	clippedRatio: number;
-	lrLumaDelta: number;
-	eyeOpenness: number;
-	depthRatio: number;
-	faceShare: number;
-	centerOffset: number;
-}>;
-
-export type FaceQualityAssessment =
-	| Readonly<{ ok: true; qualityScore: number; metrics: FaceQualityMetrics }>
-	| Readonly<{ ok: false; reason: QualityFailureReason; metrics: FaceQualityMetrics }>;
+type FaceQualityAssessment =
+	| Readonly<{ ok: true; qualityScore: number }>
+	| Readonly<{ ok: false; reason: QualityFailureReason }>;
 
 /** Laplacian variance on central [16..96] facial ROI of the aligned 112x112 crop. */
-export const measureCropMetrics = (
-	rawRgba112: Uint8ClampedArray
-): Readonly<{
-	sharpness: number;
-	meanLuma: number;
-	clippedRatio: number;
-	lrLumaDelta: number;
-}> => {
+const measureCropMetrics = (rawRgba112: Uint8ClampedArray) => {
 	const size = ARCFACE_INPUT_SIZE;
 	const gray = new Float32Array(size * size);
 	let sumLuma = 0;
@@ -483,8 +453,6 @@ export const assessFaceQuality = (input: {
 		input.fivePoints[1][0] - input.fivePoints[0][0],
 		input.fivePoints[1][1] - input.fivePoints[0][1]
 	);
-	const eyeOpenness = eyeOpennessFromMesh(input.mesh);
-	const depthRatio = faceDepthRatioFromMesh(input.mesh);
 	const [bx, by, bw, bh] = input.box;
 	const minDim = Math.max(1, Math.min(input.imageWidth, input.imageHeight));
 	const faceShare = bh / minDim;
@@ -492,37 +460,23 @@ export const assessFaceQuality = (input: {
 	const cy = (by + bh / 2) / Math.max(1, input.imageHeight) - 0.5;
 	const centerOffset = Math.hypot(cx, cy);
 
-	const metrics: FaceQualityMetrics = {
-		iodPx,
-		sharpness: crop.sharpness,
-		meanLuma: crop.meanLuma,
-		clippedRatio: crop.clippedRatio,
-		lrLumaDelta: crop.lrLumaDelta,
-		eyeOpenness,
-		depthRatio,
-		faceShare,
-		centerOffset
-	};
-
-	if (input.faceCount === 0) return { ok: false, reason: 'no_face', metrics };
-	if (input.faceCount > 1) return { ok: false, reason: 'multiple_faces', metrics };
-	if (input.score < QUALITY_MIN_CONFIDENCE) return { ok: false, reason: 'low_confidence', metrics };
-	if (iodPx < QUALITY_MIN_IOD_PX || faceShare < QUALITY_MIN_FACE_SHARE)
-		return { ok: false, reason: 'too_far', metrics };
-	if (faceShare > QUALITY_MAX_FACE_SHARE) return { ok: false, reason: 'too_close', metrics };
-	if (centerOffset > QUALITY_MAX_CENTER_OFFSET) return { ok: false, reason: 'off_center', metrics };
-	if (Math.abs(input.rollDeg) > QUALITY_MAX_ROLL_DEG)
-		return { ok: false, reason: 'tilted_head', metrics };
-	if (crop.sharpness < QUALITY_MIN_SHARPNESS) return { ok: false, reason: 'blurry', metrics };
-	if (crop.meanLuma < QUALITY_MIN_LUMA) return { ok: false, reason: 'too_dark', metrics };
+	const fail = (reason: QualityFailureReason) => ({ ok: false, reason }) as const;
+	if (input.faceCount === 0) return fail('no_face');
+	if (input.faceCount > 1) return fail('multiple_faces');
+	if (input.score < QUALITY_MIN_CONFIDENCE) return fail('low_confidence');
+	if (iodPx < QUALITY_MIN_IOD_PX || faceShare < QUALITY_MIN_FACE_SHARE) return fail('too_far');
+	if (faceShare > QUALITY_MAX_FACE_SHARE) return fail('too_close');
+	if (centerOffset > QUALITY_MAX_CENTER_OFFSET) return fail('off_center');
+	if (Math.abs(input.rollDeg) > QUALITY_MAX_ROLL_DEG) return fail('tilted_head');
+	if (crop.sharpness < QUALITY_MIN_SHARPNESS) return fail('blurry');
+	if (crop.meanLuma < QUALITY_MIN_LUMA) return fail('too_dark');
 	if (crop.meanLuma > QUALITY_MAX_LUMA || crop.clippedRatio > QUALITY_MAX_CLIPPED_RATIO)
-		return { ok: false, reason: 'too_bright', metrics };
+		return fail('too_bright');
 	const maxDelta = input.angled ? QUALITY_MAX_LR_LUMA_DELTA * 1.25 : QUALITY_MAX_LR_LUMA_DELTA;
-	if (crop.lrLumaDelta > maxDelta) return { ok: false, reason: 'uneven_lighting', metrics };
+	if (crop.lrLumaDelta > maxDelta) return fail('uneven_lighting');
 	const minEar = input.angled ? QUALITY_MIN_EYE_OPENNESS * 0.75 : QUALITY_MIN_EYE_OPENNESS;
-	if (eyeOpenness < minEar) return { ok: false, reason: 'eyes_occluded', metrics };
-	if (depthRatio < QUALITY_MIN_3D_DEPTH_RATIO)
-		return { ok: false, reason: 'flat_surface', metrics };
+	if (eyeOpennessFromMesh(input.mesh) < minEar) return fail('eyes_occluded');
+	if (faceDepthRatioFromMesh(input.mesh) < QUALITY_MIN_3D_DEPTH_RATIO) return fail('flat_surface');
 
 	// Composite [0..1] quality score weighting sharpness, resolution, balanced exposure, and centering.
 	const sharpScore = Math.min(1, crop.sharpness / 180);
@@ -533,5 +487,5 @@ export const assessFaceQuality = (input: {
 		Math.round(
 			(sharpScore * 0.4 + sizeScore * 0.25 + lumaScore * 0.2 + centerScore * 0.15) * 1000
 		) / 1000;
-	return { ok: true, qualityScore, metrics };
+	return { ok: true, qualityScore };
 };

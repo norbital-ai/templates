@@ -1,15 +1,9 @@
 /**
- * Everything the kiosk and the enrollment flow ever say, in every language they speak.
+ * Everything the kiosk and the enrollment flow ever say, in every language they speak: the text each clip under
+ * `assets/kiosk-voice/<language>/<key>.mp3` was made from. A phrase that is not here cannot be spoken.
  *
- * One list, three readers: the narrator (`voice.ts`) plays the clip for a key, the generator
- * (`scripts/generate-kiosk-voice.mjs`) renders a clip per key and language from this text, and the
- * Vite plugin (`vite.config.ts`) ships the clips beside the face models. A phrase that is not here
- * cannot be spoken, and a phrase without a generated clip fails the build: the kiosk never uses
- * a browser or system voice.
- *
- * The copy is written to be heard, not read: short, plain, one idea per phrase. A name is never
- * spoken (a clip cannot carry one), so the "checked in" phrase is the same for everyone and the
- * screen shows who it was.
+ * The copy is written to be heard, not read: short, plain, one idea per phrase. A name is never spoken (a clip cannot
+ * carry one), so the "checked in" phrase is the same for everyone and the screen shows who it was.
  */
 const KIOSK_VOICE_LANGUAGES = ['en', 'zh'] as const;
 export type KioskVoiceLanguage = (typeof KIOSK_VOICE_LANGUAGES)[number];

@@ -1,6 +1,6 @@
 import { InferenceSession, Tensor } from 'onnxruntime-web/wasm';
-import { Effect, Exit, Schema } from 'effect';
-import { configureOrtWasm } from './arcface.js';
+import { Effect } from 'effect';
+import { failed, infer, openSession, releaseTensor } from './arcface.js';
 import { ANTI_SPOOF_MODEL_URL } from './config.js';
 
 type FrameSize = Readonly<{ width: number; height: number }>;
@@ -36,63 +36,9 @@ const antiSpoofPixels = (rgba: Uint8ClampedArray): Float32Array => {
 	return data;
 };
 
-class AntiSpoofUnavailable extends Schema.TaggedError<AntiSpoofUnavailable>()(
-	'AntiSpoofUnavailable',
-	{
-		message: Schema.String
-	}
-) {}
-const failed = (cause: unknown) => new AntiSpoofUnavailable({ message: String(cause) });
-export const releaseAntiSpoof = (session: InferenceSession) =>
-	Effect.tryPromise({
-		try: () => session.release(),
-		catch: failed
-	}).pipe(
-		Effect.tapCause((cause) => Effect.logWarning('Kiosk anti-spoof release failed', cause)),
-		Effect.ignore
-	);
-const releaseTensor = (tensor: Tensor) =>
-	Effect.try({ try: () => tensor.dispose(), catch: failed }).pipe(
-		Effect.tapCause((cause) => Effect.logWarning('Kiosk anti-spoof tensor release failed', cause)),
-		Effect.ignore
-	);
-const releasePrediction = (result: Awaited<ReturnType<InferenceSession['run']>>) =>
-	Effect.forEach(Object.values(result), releaseTensor, { discard: true });
-const infer = (session: InferenceSession, input: Record<string, Tensor>) =>
-	Effect.tryPromise({
-		try: () => session.run(input),
-		catch: failed
-	});
-export const loadAntiSpoof = Effect.fnUntraced(function* () {
-	yield* Effect.try({ try: configureOrtWasm, catch: failed });
-	return yield* Effect.acquireUseRelease(
-		Effect.interruptible(
-			Effect.tryPromise({
-				try: (signal) =>
-					InferenceSession.create(ANTI_SPOOF_MODEL_URL, {
-						executionProviders: ['wasm'],
-						graphOptimizationLevel: 'all'
-					}).then((session) => (signal.aborted ? session.release().then(() => session) : session)),
-				catch: failed
-			})
-		),
-		(session) =>
-			Effect.acquireUseRelease(
-				Effect.try({
-					try: () => new Tensor('float32', new Float32Array(3 * 80 * 80), [1, 3, 80, 80]),
-					catch: failed
-				}),
-				(input) =>
-					Effect.acquireUseRelease(
-						infer(session, { crop27: input, crop4: input }),
-						() => Effect.void,
-						releasePrediction
-					),
-				releaseTensor
-			).pipe(Effect.as(session)),
-		(session, exit) => (Exit.isFailure(exit) ? releaseAntiSpoof(session) : Effect.void)
-	);
-});
+export const loadAntiSpoof = () =>
+	openSession((options) => InferenceSession.create(ANTI_SPOOF_MODEL_URL, options), 80);
+
 export const scoreAntiSpoof = Effect.fnUntraced(function* (
 	session: InferenceSession,
 	image: HTMLCanvasElement,
@@ -128,17 +74,13 @@ export const scoreAntiSpoof = Effect.fnUntraced(function* (
 			const [crop27, crop4] = inputs;
 			if (crop27 === undefined || crop4 === undefined)
 				return yield* Effect.fail(failed('Face crops could not be read.'));
-			return yield* Effect.acquireUseRelease(
-				infer(session, { crop27, crop4 }),
-				(result) => {
-					const probabilities = result.probabilities;
-					if (probabilities === undefined)
-						return Effect.fail(failed('Face model returned no probabilities.'));
-					// repository-health:allow COERCE1 -- tensor element, a float or bigint from an integer tensor.
-					return Effect.succeed(Number(probabilities.data[1]));
-				},
-				releasePrediction
-			);
+			return yield* infer(session, { crop27, crop4 }, (result) => {
+				const probabilities = result.probabilities;
+				if (probabilities === undefined)
+					return Effect.fail(failed('Face model returned no probabilities.'));
+				// repository-health:allow COERCE1 -- tensor element, a float or bigint from an integer tensor.
+				return Effect.succeed(Number(probabilities.data[1]));
+			});
 		})
 	);
 });

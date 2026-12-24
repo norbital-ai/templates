@@ -21,16 +21,8 @@ const FaceTemplateBankSchema = Schema.Struct({
 	)
 });
 
-export type FaceTemplateVector = Readonly<{
-	tag: string;
-	embedding: readonly number[];
-	quality: number;
-}>;
-
-export type FaceTemplateBank = Readonly<{
-	model: string;
-	vectors: readonly FaceTemplateVector[];
-}>;
+type FaceTemplateBank = typeof FaceTemplateBankSchema.Type;
+type FaceTemplateVector = FaceTemplateBank['vectors'][number];
 
 /** Unit-length L2 normalization; returns empty array if unusable. */
 export const l2Normalize = (vector: readonly number[]): number[] => {
@@ -196,14 +188,8 @@ export const prepareGallery = <ID extends string>(
  */
 export const matchFaceGallery = <ID extends string>(
 	probe: readonly number[],
-	gallery: ReadonlyArray<GalleryEntry<ID>>,
-	options?: Readonly<{
-		minSimilarity?: number;
-		minMargin?: number;
-	}>
+	gallery: ReadonlyArray<GalleryEntry<ID>>
 ): GalleryMatchResult<ID> => {
-	const minSimilarity = options?.minSimilarity ?? KIOSK_MATCH_MIN_SIMILARITY;
-	const minMargin = options?.minMargin ?? KIOSK_IMPOSTOR_MARGIN;
 	const normProbe = l2Normalize(probe);
 	if (normProbe.length !== ARCFACE_EMBEDDING_DIM) return { _tag: 'unknown', bestScore: 0 };
 
@@ -235,11 +221,11 @@ export const matchFaceGallery = <ID extends string>(
 		}
 	}
 
-	if (best === null || best.score < minSimilarity) {
+	if (best === null || best.score < KIOSK_MATCH_MIN_SIMILARITY) {
 		return { _tag: 'unknown', bestScore: Math.max(0, best?.score ?? 0) };
 	}
 	const margin = evaluatedCount >= 2 && secondScore >= 0 ? best.score - secondScore : 1;
-	if (evaluatedCount >= 2 && margin < minMargin) {
+	if (evaluatedCount >= 2 && margin < KIOSK_IMPOSTOR_MARGIN) {
 		return { _tag: 'ambiguous', bestScore: best.score, margin };
 	}
 	return { _tag: 'match', id: best.id, name: best.name, score: best.score, margin };

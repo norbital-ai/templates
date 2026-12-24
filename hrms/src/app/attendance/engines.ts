@@ -2,8 +2,8 @@ import type Human from '@vladmandic/human';
 import type { MessageKey } from '@norbital-ai/fuselage';
 import { Effect, Result, Schema } from 'effect';
 import { assessFaceQuality, type QualityFailureReason } from './align.js';
-import { loadAntiSpoof, releaseAntiSpoof, scoreAntiSpoof } from './anti_spoof.js';
-import { extractArcFaceEmbedding, loadArcFace, releaseArcFace } from './arcface.js';
+import { loadAntiSpoof, scoreAntiSpoof } from './anti_spoof.js';
+import { extractArcFaceEmbedding, loadArcFace, releaseSession } from './arcface.js';
 import {
 	alignFaceFromCanvas,
 	createAnalyseCanvas,
@@ -38,10 +38,10 @@ export const loadFaceEngines = Effect.fnUntraced(function* (progress: (ratio: nu
 				interruptible: true
 			}),
 			arcFace: Effect.result(
-				Effect.acquireRelease(loadArcFace(progress), releaseArcFace, { interruptible: true })
+				Effect.acquireRelease(loadArcFace(progress), releaseSession, { interruptible: true })
 			),
 			antiSpoof: Effect.result(
-				Effect.acquireRelease(loadAntiSpoof(), releaseAntiSpoof, { interruptible: true })
+				Effect.acquireRelease(loadAntiSpoof(), releaseSession, { interruptible: true })
 			)
 		},
 		{ concurrency: 'unbounded' }

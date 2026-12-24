@@ -19,15 +19,15 @@ import {
 import { normalizePhotometric112, toArcFaceTensorData } from './align.js';
 import { l2Normalize } from './embed.js';
 
-export class ArcFaceUnavailable extends Schema.TaggedError<ArcFaceUnavailable>()(
-	'ArcFaceUnavailable',
+class FaceModelUnavailable extends Schema.TaggedError<FaceModelUnavailable>()(
+	'FaceModelUnavailable',
 	{ message: Schema.String }
 ) {}
 
-const failed = (cause: unknown) => new ArcFaceUnavailable({ message: String(cause) });
+export const failed = (cause: unknown) => new FaceModelUnavailable({ message: String(cause) });
 
 let ortConfigured = false;
-export const configureOrtWasm = (): void => {
+const configureOrtWasm = (): void => {
 	if (ortConfigured) return;
 	const runtime = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${env.versions.web}/dist/`;
 	env.wasm.numThreads = 1;
@@ -38,23 +38,66 @@ export const configureOrtWasm = (): void => {
 	ortConfigured = true;
 };
 
-export const releaseArcFace = (session: InferenceSession) =>
+export const releaseSession = (session: InferenceSession) =>
 	Effect.tryPromise({
 		try: () => session.release(),
 		catch: failed
 	}).pipe(
-		Effect.tapCause((cause) => Effect.logWarning('ArcFace session release failed', cause)),
+		Effect.tapCause((cause) => Effect.logWarning('Face model session release failed', cause)),
 		Effect.ignore
 	);
 
-const releaseTensor = (tensor: Tensor) =>
+export const releaseTensor = (tensor: Tensor) =>
 	Effect.try({ try: () => tensor.dispose(), catch: failed }).pipe(
-		Effect.tapCause((cause) => Effect.logWarning('ArcFace tensor release failed', cause)),
+		Effect.tapCause((cause) => Effect.logWarning('Face model tensor release failed', cause)),
 		Effect.ignore
 	);
 
-const releaseOutputs = (result: Awaited<ReturnType<InferenceSession['run']>>) =>
-	Effect.forEach(Object.values(result), releaseTensor, { discard: true });
+/** Runs a model and hands its outputs to `read`, releasing them after. */
+export const infer = <A, E>(
+	session: InferenceSession,
+	inputs: Record<string, Tensor>,
+	read: (outputs: Awaited<ReturnType<InferenceSession['run']>>) => Effect.Effect<A, E>
+) =>
+	Effect.acquireUseRelease(
+		Effect.tryPromise({ try: () => session.run(inputs), catch: failed }),
+		read,
+		(outputs) => Effect.forEach(Object.values(outputs), releaseTensor, { discard: true })
+	);
+
+/** A model opened on the WASM backend and run once on blank images, so the first face does not wait for it. */
+export const openSession = Effect.fnUntraced(function* (
+	create: (options: InferenceSession.SessionOptions) => Promise<InferenceSession>,
+	size: number
+) {
+	yield* Effect.try({ try: configureOrtWasm, catch: failed });
+	return yield* Effect.acquireUseRelease(
+		Effect.interruptible(
+			Effect.tryPromise({
+				try: (signal) =>
+					create({ executionProviders: ['wasm'], graphOptimizationLevel: 'all' }).then((session) =>
+						signal.aborted ? session.release().then(() => session) : session
+					),
+				catch: failed
+			})
+		),
+		(session) =>
+			Effect.acquireUseRelease(
+				Effect.try({
+					try: () => new Tensor('float32', new Float32Array(3 * size * size), [1, 3, size, size]),
+					catch: failed
+				}),
+				(blank) =>
+					infer(
+						session,
+						Object.fromEntries(session.inputNames.map((name) => [name, blank])),
+						() => Effect.void
+					),
+				releaseTensor
+			).pipe(Effect.as(session)),
+		(session, exit) => (Exit.isFailure(exit) ? releaseSession(session) : Effect.void)
+	);
+});
 
 /** The weights the browser cache holds, if any; a cache it refuses is logged and skipped. */
 const cachedModelBytes = (url: string) =>
@@ -137,7 +180,7 @@ const downloadModelBytes = (url: string, onProgress?: (ratio: number) => void) =
 const fetchCachedModelBytes = (
 	url: string,
 	onProgress?: (ratio: number) => void
-): Effect.Effect<Uint8Array, ArcFaceUnavailable> =>
+): Effect.Effect<Uint8Array, FaceModelUnavailable> =>
 	Effect.gen(function* () {
 		const cached = yield* cachedModelBytes(url);
 		if (cached !== null) {
@@ -152,46 +195,10 @@ const fetchCachedModelBytes = (
 
 /** Load & warm the ArcFace ResNet-50 ONNX session. */
 export const loadArcFace = Effect.fnUntraced(function* (onProgress?: (ratio: number) => void) {
-	yield* Effect.try({ try: configureOrtWasm, catch: failed });
 	const bytes = yield* fetchCachedModelBytes(ARCFACE_MODEL_URL, onProgress);
-	return yield* Effect.acquireUseRelease(
-		Effect.interruptible(
-			Effect.tryPromise({
-				try: (signal) =>
-					InferenceSession.create(bytes, {
-						executionProviders: ['wasm'],
-						graphOptimizationLevel: 'all'
-					}).then((session) => (signal.aborted ? session.release().then(() => session) : session)),
-				catch: failed
-			})
-		),
-		(session) => {
-			const inputName = session.inputNames[0];
-			if (inputName === undefined) return Effect.fail(failed('ArcFace graph has no input tensor.'));
-			return Effect.acquireUseRelease(
-				Effect.try({
-					try: () =>
-						new Tensor('float32', new Float32Array(3 * ARCFACE_INPUT_SIZE * ARCFACE_INPUT_SIZE), [
-							1,
-							3,
-							ARCFACE_INPUT_SIZE,
-							ARCFACE_INPUT_SIZE
-						]),
-					catch: failed
-				}),
-				(input) =>
-					Effect.acquireUseRelease(
-						Effect.tryPromise({
-							try: () => session.run({ [inputName]: input }),
-							catch: failed
-						}),
-						() => Effect.void,
-						releaseOutputs
-					),
-				releaseTensor
-			).pipe(Effect.as(session));
-		},
-		(session, exit) => (Exit.isFailure(exit) ? releaseArcFace(session) : Effect.void)
+	return yield* openSession(
+		(options) => InferenceSession.create(bytes, options),
+		ARCFACE_INPUT_SIZE
 	);
 });
 
@@ -213,30 +220,23 @@ export const extractArcFaceEmbedding = Effect.fnUntraced(function* (
 			catch: failed
 		}),
 		(input) =>
-			Effect.acquireUseRelease(
-				Effect.tryPromise({
-					try: () => session.run({ [inputName]: input }),
-					catch: failed
-				}),
-				(result) => {
-					const output = result[outputName];
-					if (output === undefined) return Effect.fail(failed('ArcFace returned no embedding.'));
-					const raw: number[] = [];
-					for (let i = 0; i < output.data.length; i += 1) {
-						raw.push(Number(output.data[i]));
-					}
-					const embedding = l2Normalize(raw);
-					if (embedding.length !== ARCFACE_EMBEDDING_DIM) {
-						return Effect.fail(
-							failed(
-								`ArcFace returned ${embedding.length} dimensions, expected ${ARCFACE_EMBEDDING_DIM}.`
-							)
-						);
-					}
-					return Effect.succeed(embedding);
-				},
-				releaseOutputs
-			),
+			infer(session, { [inputName]: input }, (result) => {
+				const output = result[outputName];
+				if (output === undefined) return Effect.fail(failed('ArcFace returned no embedding.'));
+				const raw: number[] = [];
+				for (let i = 0; i < output.data.length; i += 1) {
+					raw.push(Number(output.data[i]));
+				}
+				const embedding = l2Normalize(raw);
+				if (embedding.length !== ARCFACE_EMBEDDING_DIM) {
+					return Effect.fail(
+						failed(
+							`ArcFace returned ${embedding.length} dimensions, expected ${ARCFACE_EMBEDDING_DIM}.`
+						)
+					);
+				}
+				return Effect.succeed(embedding);
+			}),
 		releaseTensor
 	);
 });
