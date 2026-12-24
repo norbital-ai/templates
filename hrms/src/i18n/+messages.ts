@@ -661,6 +661,7 @@ export default messages({
 	'models.payroll_run.fields.kind.ON_CYCLE': 'On-cycle',
 	'models.payroll_run.fields.kind.OFF_CYCLE': 'Off-cycle',
 	'models.payroll_run.fields.pay_date': 'Pay date',
+	'models.payroll_run.fields.people': 'People named',
 	'models.payslip.label': 'Payslips',
 	'models.payslip.singular': 'Payslip',
 	'models.roster_entry.label': 'Person-days',
@@ -984,7 +985,8 @@ export default messages({
 	'errors.payroll_run_no_law': 'No {code} law is in force on {date}.',
 	'errors.payroll_run_choose_pays':
 		'Choose what this run pays: entries that are approved and not paid yet, or people whose closed months are to be put right.',
-	'errors.adhoc_entry_paid_by': 'A closed run shows what it paid. That cannot be changed by hand.',
+	'errors.payroll_run_names':
+		'Only an open off-cycle run names the people and entries it pays, in a save of their own.',
 	'errors.payroll_run_on_cycle_only':
 		'“{item}” is paid on the on-cycle run only. Take it off this run.',
 	'errors.payroll_run_not_in_group':

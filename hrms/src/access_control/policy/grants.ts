@@ -425,9 +425,10 @@ export const CONFIGURATION = {
 	statutory_source: { ...READ_ALL.statutory_source, create: {}, update: { moves: 'all' } },
 	work_event: { ...READ_ALL.work_event, create: {}, update: {}, delete: {} }
 } as const;
-/** A person closes a run, or reopens it. Only its automation works it out. */
-const CLOSE_OR_REOPEN = {
-	fields: ['state'],
+/** A person closes a run, reopens it, or changes whom and what an off-cycle one names. Only its automation works it out. */
+const RUN_UPDATE = {
+	fields: ['state', 'people'],
+	adhoc: { fields: [] },
 	moves: { state: ['DRAFT->CLOSED', 'CLOSED->PREPARING'] }
 } as const;
 export const HR_OPERATIONS = {
@@ -476,7 +477,7 @@ export const HR_OPERATIONS = {
 		...READ_ALL.payroll_run,
 		create: {},
 		// what a run pays is worked out, never keyed
-		update: CLOSE_OR_REOPEN,
+		update: RUN_UPDATE,
 		delete: {}
 	},
 	tax_filing: { ...READ_ALL.tax_filing, create: {}, update: {} },
@@ -760,9 +761,14 @@ export const scopedHrGrants = <W extends EntityWhere>(
 			...byCompany,
 			// a payment decision changes payroll: an HR manager's, never read-only management's
 			update: {
-				...CLOSE_OR_REOPEN,
+				...RUN_UPDATE,
 				...company,
-				verdict: function* (_changes: readonly unknown[], ctx: VerdictCtx) {
+				verdict: function* (
+					changes: readonly { readonly set: { readonly state?: unknown } }[],
+					ctx: VerdictCtx
+				) {
+					// what a draft pays is reviewed as it is closed
+					if (changes.every(({ set }) => set.state === undefined)) return ctx.allow();
 					return ctx.approve({
 						steps: [
 							{

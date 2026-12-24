@@ -108,11 +108,7 @@ export const dropped = (t: Kit, ran: { readonly id: Id<'payroll_run'> }) =>
 		yield* settled(t);
 	});
 /** An off-cycle run that puts these people's closed months right: a draft, worked out. */
-export const corrected = (
-	t: Kit,
-	period: string,
-	...people: readonly { readonly employee: string; readonly employment: string }[]
-) =>
+export const corrected = (t: Kit, period: string, ...people: readonly string[]) =>
 	Effect.gen(function* () {
 		const { records } = yield* (yield* t.as(t.admin)).act({
 			'payroll_run.create': [
@@ -120,11 +116,7 @@ export const corrected = (
 					entity_id: ENTITY,
 					period,
 					kind: 'OFF_CYCLE',
-					payslips: people.map(({ employee, employment }) => ({
-						employee_id: idOf('employee_profile', employee),
-						employment_id: idOf('employment', employment),
-						entity_id: ENTITY
-					}))
+					people: people.map((person) => idOf('employee_profile', person))
 				}
 			]
 		});

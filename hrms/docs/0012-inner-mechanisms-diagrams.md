@@ -189,7 +189,8 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
                                                  +----------------------------+
 
   * `payroll_run_id` on a leave, claim, ad hoc entry or repayment shows which closed run paid it; an ad
-    hoc entry also carries the draft off-cycle run that names it. `on_delete: 'set_null'` clears it.
+    hoc entry also carries the open off-cycle run that names it. Only the run writes it, and
+    `on_delete: 'set_null'` clears it.
   * `entity_hr_controller` (entity_id, user_id UNIQUE; cascade) assigns a company to an Entity HR Controller.
   * `tax_filing` keeps each generated version of a yearly return under its `obligation`;
     `tax_certificate` is one person's statement from it (filing_id, employee_id UNIQUE).
@@ -259,16 +260,17 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
           |
           v
   [1] ADMISSION (payroll_run/+model.ts create.transform + pay_cycle.ts)
-      * One query: pay_group, entity, on-cycle runs (`as_of: 'approved'`), named ad hoc entries;
-        then the stints of the people named
+      * One query: pay_group, entity, on-cycle runs (`as_of: 'approved'`); then the ad hoc entries
+        named, and the stints of the people named
       * pay_group: the one named, else the company's only one; `cycleOf(schedule, period)`
       * ON_CYCLE : no later period of the group is CLOSED (`payroll_run_later_ran`); no day of
                    salary shared with another of its cycles (`payroll_run_cycle_paid`);
                    pay_date = payDateOf(schedule, period)
-      * OFF_CYCLE: names ad hoc entries (approved, in no run), people (`payslips`), or both; each
+      * OFF_CYCLE: names ad hoc entries (approved, in no run), people (`people`), or both; each
                    in this group; no entry of a person who moved company that month; only
                    `off_cycle_eligible` rows; pay_date = ctx.today, and today again at each pass
       * A law is in force on pay_date; registered `create` rules pass
+      * Open, an off-cycle run is updated to name more or fewer, on the same checks: PREPARING again
           |
           v  one row, state PREPARING; effect: registered effects, schedules `payroll_calculation`
           |
@@ -278,7 +280,8 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
           |      |    midnight in the company's zone (`payroll_day`)
           v      v    -> one pass for each open run, for the people the write can reach (`reachedBy`)
   [2] ONE STEP (+payroll_calculation.automation.ts `step`; max 1 at a time, 3 attempts)
-      * Whom it pays: everyone the pay group's terms name or a run of it paid; off-cycle, whom HR named
+      * Whom it pays: everyone the pay group's terms name or a run of it paid; off-cycle, whom the
+        run or its entries name
       * A page of them: `MONTHS_A_STEP = 240` person-months; the rest is the next step, `PAUSE_MS` later
         under the pass's own key: a step under another key is a run one deeper, and runs chain eight deep
       * loadCompanies(read, code) : every company under the law, all runs, calendars, the law

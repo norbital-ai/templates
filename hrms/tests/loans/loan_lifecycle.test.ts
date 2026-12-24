@@ -599,17 +599,11 @@ describe('a leaver’s loan', () => {
 describe('an off-cycle run that names its people and no period', () => {
 	// `withSecond`'s stint
 	const SECOND = idOf('employment', uuid(906));
-	const FIRST = { employee_id: idOf('employee_profile', uuid(4)), employment_id: EMPLOYMENT };
+	const FIRST = idOf('employee_profile', uuid(4));
 	const naming = (t: Kit, ...people: readonly (typeof FIRST)[]) =>
 		Effect.flatMap(t.as(t.admin), (admin) =>
 			admin.act({
-				'payroll_run.create': [
-					{
-						entity_id: ENTITY,
-						kind: 'OFF_CYCLE',
-						payslips: people.map((person) => ({ ...person, entity_id: ENTITY }))
-					}
-				]
+				'payroll_run.create': [{ entity_id: ENTITY, kind: 'OFF_CYCLE', people }]
 			})
 		);
 	const newest = (t: Kit) =>
@@ -642,12 +636,7 @@ describe('an off-cycle run that names its people and no period', () => {
 				]
 			});
 			yield* endStint(t, '2026-07-15', 'Resignation');
-			const failed = yield* refusal(
-				naming(t, FIRST, {
-					employee_id: idOf('employee_profile', uuid(904)),
-					employment_id: SECOND
-				})
-			);
+			const failed = yield* refusal(naming(t, FIRST, idOf('employee_profile', uuid(904))));
 			assert.equal(keyOf(failed), 'errors.payroll_run_not_in_group');
 		}).pipe(Effect.provide(workspace({ seed: withSecond(seed), now: NOW })))
 	);

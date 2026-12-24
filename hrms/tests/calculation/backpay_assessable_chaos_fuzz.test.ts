@@ -286,7 +286,7 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				yield* t.run_due();
 
 				// April pays 15 days of 30: 1,500 of the basic comes back, and the 300 its NPL took is returned
-				yield* corrected(t, '2026-05', { employee: uuid(4), employment: EMPLOYMENT });
+				yield* corrected(t, '2026-05', uuid(4));
 				const april = yield* carriedFor(t, '2026-05', '2026-04');
 				assert.equal(april['PRORATED/EMPLOYEE'], -1500);
 				assert.equal(april['NPL/EMPLOYEE'], 300);

@@ -343,7 +343,7 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 			as_of: 'approved',
 			entity_id: { fields: ['settings_code', 'time_zone'] }
 		},
-		// what HR named for an off-cycle run
+		// what HR named for an off-cycle run, beside the people the run names itself
 		adhoc_catalog_entry: {
 			where: { payroll_run_id: { eq: id } },
 			fields: ['employment_id'],
@@ -375,7 +375,7 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 	const { found, paid } = yield* Effect.all(
 		{
 			// whom the run pays: everyone its pay group's terms name, or a run of it paid, or of a group whose people it
-			// puts right; off cycle, whom HR named
+			// puts right; off cycle, whom HR named, and whom its payslips still hold
 			found: ctx.query({
 				employment: {
 					where: offCycle
@@ -420,12 +420,14 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 		},
 		{ concurrency: 'unbounded' }
 	);
+	const chosen = new Set<string>([
+		...(run.people ?? []),
+		...adhoc_catalog_entry.rows.flatMap((entry) => entry.employment_id?.employee_id ?? [])
+	]);
 	const everyone = new Set([
 		...found.employment.rows.map((stint) => stint.employee_id),
 		...found.payslip.rows.map(({ key }) => key.employee_id),
-		...(offCycle
-			? adhoc_catalog_entry.rows.flatMap((entry) => entry.employment_id?.employee_id ?? [])
-			: [])
+		...(offCycle ? idsOf('employee_profile', chosen) : [])
 	]);
 	// what was closed since its payslips last stood can have paid anyone in it: everyone, from the first
 	const stood = held.since;
@@ -472,6 +474,8 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 	const create = [];
 	const update = [];
 	for (const slip of slips) {
+		// off cycle, someone HR took off the run has no payslip in it
+		if (offCycle && !chosen.has(slip.employee_id)) continue;
 		const kept = before.get(slip.employee_id);
 		before.delete(slip.employee_id);
 		if (kept === undefined) create.push(written(slip));

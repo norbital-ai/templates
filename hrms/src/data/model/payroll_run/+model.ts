@@ -1,8 +1,8 @@
-import { model, PlainDate, type Row } from '@norbital-ai/fuselage';
+import { model, PlainDate, type Id, type Row, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { isJsonObject, jsonObject } from '../../../lib/foundation.js';
-import { idsOf, queryRows } from '../../../lib/reads.js';
-import { lawsAt } from '../jurisdiction/service/law.js';
+import { jsonObject } from '../../../lib/foundation.js';
+import { queryRows } from '../../../lib/reads.js';
+import { lawOn, lawsAt, type Law } from '../jurisdiction/service/law.js';
 import {
 	applyRegisteredEffects,
 	validateRegistered
@@ -32,6 +32,86 @@ type Run = Pick<
 	Row<'payroll_run'>,
 	'entity_id' | 'pay_group_id' | 'period' | 'kind' | 'salary_coverage' | 'pay_date'
 >;
+/** Whom an off-cycle run names, and the entries it does. */
+type Names = {
+	readonly people: readonly Id<'employee_profile'>[];
+	readonly adhoc: readonly { readonly id: Id<'adhoc_catalog_entry'> }[];
+};
+
+/** What is on record about what runs come to name: the entries as they stood, and where everyone named works. */
+const recordsOf = Effect.fnUntraced(function* (
+	ctx: WriteCtx<'payroll_run'>,
+	runs: readonly Names[]
+) {
+	const { adhoc_catalog_entry } = yield* ctx.query({
+		adhoc_catalog_entry: {
+			where: { id: { in: runs.flatMap(({ adhoc }) => adhoc.map(({ id }) => id)) } },
+			fields: ['employment_id', 'payroll_run_id', 'catalog_code'],
+			limit: 10000,
+			employment_id: { fields: ['employee_id'] }
+		}
+	});
+	const { employment } = yield* queryRows(ctx.query, {
+		employment: {
+			where: {
+				employee_id: {
+					in: [
+						...adhoc_catalog_entry.rows.flatMap((entry) => entry.employment_id?.employee_id ?? []),
+						...runs.flatMap(({ people }) => people)
+					]
+				}
+			},
+			fields: ['employee_id', 'entity_id', 'effective_range'],
+			limit: 10000,
+			terms: { fields: ['pay_group_id'], limit: 1000 }
+		}
+	}).pipe(refusing(ctx));
+	return { entries: new Map(adhoc_catalog_entry.rows.map((row) => [row.id, row])), employment };
+});
+type Records = Effect.Success<ReturnType<typeof recordsOf>>;
+const inGroup = (
+	run: Pick<Run, 'entity_id' | 'pay_group_id'>,
+	stint: Records['employment'][number]
+) =>
+	stint.entity_id === run.entity_id &&
+	stint.terms.some((terms) => terms.pay_group_id === run.pay_group_id);
+
+/** Refuses what an off-cycle run may not come to name: people of another pay group, and entries it cannot pay. */
+const admitted = Effect.fnUntraced(function* (
+	ctx: WriteCtx<'payroll_run'>,
+	row: number,
+	run: Pick<Run, 'entity_id' | 'pay_group_id' | 'salary_coverage'>,
+	{ people, adhoc }: Names,
+	{ entries, employment }: Records,
+	law: Law | undefined
+) {
+	const works = (person: string) =>
+		employment.some((stint) => stint.employee_id === person && inGroup(run, stint));
+	if (!people.every(works)) return yield* ctx.refuse('errors.payroll_run_not_in_group', { row });
+	const { from, to } = run.salary_coverage;
+	for (const { id } of adhoc) {
+		const entry = entries.get(id);
+		// paid already, named by another run, or still waiting for approval
+		if (entry?.employment_id == null || entry.payroll_run_id != null || entry.$approval != null)
+			return yield* ctx.refuse('errors.payroll_run_choose_pays', { row });
+		const { id: own, employee_id: person } = entry.employment_id;
+		const stints = employment.filter(
+			({ employee_id, effective_range: range }) =>
+				employee_id === person && range.from <= String(to) && (range.to == null || range.to >= from)
+		);
+		if (!stints.some((stint) => stint.id === own && inGroup(run, stint)))
+			return yield* ctx.refuse('errors.payroll_run_not_in_group', { row });
+		// the month's totals hold both companies: on-cycle, each stands alone
+		if (stints.some((stint) => stint.entity_id !== run.entity_id))
+			return yield* ctx.refuse('errors.payroll_run_moved_company', { row });
+		const item = (law?.rows.adhoc_catalog ?? []).find(({ code }) => code === entry.catalog_code);
+		if (item !== undefined && item.off_cycle_eligible !== true)
+			return yield* ctx.refuse('errors.payroll_run_on_cycle_only', {
+				row,
+				values: { item: String(item.name ?? item.code) }
+			});
+	}
+});
 
 /**
  * One payment of wages. Until it is closed it is only a calculation: it holds nobody, posts nothing, follows every change
@@ -56,6 +136,11 @@ export default model('payroll_run', {
 		kind: { kind: 'enum', values: ['ON_CYCLE', 'OFF_CYCLE'], default: 'ON_CYCLE' },
 		salary_coverage: { kind: 'period', of: 'date' },
 		pay_date: { kind: 'date' },
+		/**
+		 * Whom HR named for an off-cycle run themselves: it puts their closed months right, whether or not it pays an entry
+		 * of theirs. Its entries name the rest (`adhoc`).
+		 */
+		people: { kind: 'ref', to: 'employee_profile', many: true, optional: true },
 		state: {
 			kind: 'state',
 			initial: 'PREPARING',
@@ -99,6 +184,10 @@ export default model('payroll_run', {
 	},
 	constraints: {
 		one_cycle_run: { unique: ['pay_group_id', 'period'], where: { kind: { eq: 'ON_CYCLE' } } },
+		people_off_cycle: {
+			check: { or: [{ kind: { eq: 'OFF_CYCLE' } }, { people: { is_null: true } }] },
+			message: 'errors.payroll_run_names'
+		},
 		// correct the record where it was recorded: the next run carries the difference. It can only be reopened
 		closed_run: { locked: { state: { eq: 'CLOSED' } }, except: ['state', 'calculation'] }
 	},
@@ -111,15 +200,22 @@ export default model('payroll_run', {
 		}
 	},
 	create: {
-		fields: ['entity_id', 'pay_group_id', 'period', 'kind', 'salary_coverage', 'pay_date'],
-		// an off-cycle run names what it pays: entries, people whose closed months are to be put right, or both
+		fields: [
+			'entity_id',
+			'pay_group_id',
+			'period',
+			'kind',
+			'salary_coverage',
+			'pay_date',
+			// an off-cycle run names what it pays: entries, people whose closed months are to be put right, or both
+			'people'
+		],
 		adhoc: { fields: [] },
-		payslips: { fields: ['employee_id', 'employment_id', 'entity_id'] },
 		// a company with one pay group needs none named, and an off-cycle run no period
 		filled: { fields: ['pay_group_id', 'period', 'salary_coverage', 'pay_date'] },
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
-			const input = changes.map(({ after }) => after);
+			const input = changes.map(({ after }) => ({ ...after, people: after.people ?? [] }));
 			const entityIds = [...new Set(input.map((row) => row.entity_id))];
 			const known = yield* ctx.query({
 				pay_group: {
@@ -134,31 +230,10 @@ export default model('payroll_run', {
 					fields: ['pay_group_id', 'period', 'salary_coverage', 'state'],
 					limit: 10000,
 					as_of: 'approved'
-				},
-				adhoc_catalog_entry: {
-					where: { id: { in: input.flatMap((row) => row.adhoc.map(({ id }) => id)) } },
-					fields: ['employment_id', 'payroll_run_id', 'catalog_code'],
-					limit: 10000,
-					employment_id: { fields: ['employee_id'] }
 				}
 			});
-			const named = new Map(known.adhoc_catalog_entry.rows.map((entry) => [entry.id, entry]));
-			// where the people it names, by an entry or by themselves, work
-			const { employment } = yield* queryRows(ctx.query, {
-				employment: {
-					where: {
-						employee_id: {
-							in: idsOf('employee_profile', [
-								...[...named.values()].flatMap((entry) => entry.employment_id?.employee_id ?? []),
-								...input.flatMap((row) => row.payslips.map((slip) => slip.employee_id))
-							])
-						}
-					},
-					fields: ['employee_id', 'entity_id', 'effective_range'],
-					limit: 10000,
-					terms: { fields: ['pay_group_id'], limit: 1000 }
-				}
-			}).pipe(refusing(ctx));
+			const records = yield* recordsOf(ctx, input);
+			const { entries, employment } = records;
 			const rows: Run[] = [];
 			for (const [index, row] of input.entries()) {
 				// the run's pay group: the one named, else the company's only one
@@ -178,15 +253,30 @@ export default model('payroll_run', {
 					);
 				const schedule = jsonObject(group.payment_schedule);
 				const offCycle = row.kind === 'OFF_CYCLE';
+				if (offCycle !== row.adhoc.length + row.people.length > 0)
+					return yield* ctx.refuse(
+						offCycle ? 'errors.payroll_run_choose_pays' : 'errors.payroll_run_names',
+						{ row: index }
+					);
 				// an off-cycle run that names no period is of the one its people are paid in: today's, or that of the first
-				// of them to leave
+				// of them to leave. An entry is paid in its own stint, a person named without one in their last
+				const theirOwn = row.adhoc.flatMap(({ id }) => entries.get(id)?.employment_id ?? []);
+				const last = row.people
+					.filter((person) => theirOwn.every(({ employee_id }) => employee_id !== person))
+					.flatMap((person) => {
+						const stints = employment
+							.filter(
+								(stint) =>
+									stint.employee_id === person &&
+									inGroup({ entity_id: row.entity_id, pay_group_id: group.id }, stint)
+							)
+							.toSorted((a, b) => a.effective_range.from.localeCompare(b.effective_range.from));
+						const begun = stints.findLast((stint) => stint.effective_range.from <= ctx.today);
+						return begun ?? stints.at(-1) ?? [];
+					});
 				const paying =
 					offCycle && row.period == null
-						? employment.filter(
-								({ id }) =>
-									row.payslips.some((slip) => slip.employment_id === id) ||
-									row.adhoc.some((entry) => named.get(entry.id)?.employment_id?.id === id)
-							)
+						? employment.filter(({ id }) => [...theirOwn, ...last].some((stint) => stint.id === id))
 						: [];
 				const day = paying.reduce<string>(
 					(first, { effective_range: { to } }) => (to != null && to < first ? to : first),
@@ -241,45 +331,6 @@ export default model('payroll_run', {
 						field: 'pay_group_id',
 						values: { group: group.name }
 					});
-				if (offCycle) {
-					if (row.adhoc.length + row.payslips.length === 0)
-						return yield* ctx.refuse('errors.payroll_run_choose_pays', { row: index });
-					const inGroup = (stint: (typeof employment)[number]) =>
-						stint.entity_id === row.entity_id &&
-						stint.terms.some((terms) => terms.pay_group_id === group.id);
-					for (const slip of row.payslips) {
-						const stint = employment.find(({ id }) => id === slip.employment_id);
-						if (
-							stint === undefined ||
-							!inGroup(stint) ||
-							stint.employee_id !== slip.employee_id ||
-							slip.entity_id !== row.entity_id
-						)
-							return yield* ctx.refuse('errors.payroll_run_not_in_group', { row: index });
-					}
-					for (const { id } of row.adhoc) {
-						const entry = named.get(id);
-						// paid already, named by another run, or still waiting for approval
-						if (
-							entry?.employment_id == null ||
-							entry.payroll_run_id != null ||
-							entry.$approval != null
-						)
-							return yield* ctx.refuse('errors.payroll_run_choose_pays', { row: index });
-						const { id: own, employee_id: person } = entry.employment_id;
-						const stints = employment.filter(
-							({ employee_id, effective_range: range }) =>
-								employee_id === person &&
-								range.from <= cycle.to &&
-								(range.to == null || range.to >= cycle.from)
-						);
-						if (!stints.some((stint) => stint.id === own && inGroup(stint)))
-							return yield* ctx.refuse('errors.payroll_run_not_in_group', { row: index });
-						// the month's totals hold both companies: on-cycle, each stands alone
-						if (stints.some((stint) => stint.entity_id !== row.entity_id))
-							return yield* ctx.refuse('errors.payroll_run_moved_company', { row: index });
-					}
-				}
 				rows.push({
 					entity_id: row.entity_id,
 					pay_group_id: group.id,
@@ -299,19 +350,8 @@ export default model('payroll_run', {
 						row: index,
 						values: { code, date: row.pay_date }
 					});
-				const items = new Map(
-					(law.rows.adhoc_catalog ?? []).map((item) => [String(item.code), item])
-				);
-				const recurring = (input[index]?.adhoc ?? [])
-					.flatMap(({ id }) =>
-						[items.get(String(named.get(id)?.catalog_code))].filter(isJsonObject)
-					)
-					.find((item) => item.off_cycle_eligible !== true);
-				if (recurring !== undefined)
-					return yield* ctx.refuse('errors.payroll_run_on_cycle_only', {
-						row: index,
-						values: { item: String(recurring.name ?? recurring.code) }
-					});
+				const named = input[index];
+				if (named !== undefined) yield* admitted(ctx, index, row, named, records, law);
 			}
 			yield* validateRegistered(
 				ctx.query,
@@ -338,7 +378,9 @@ export default model('payroll_run', {
 		}
 	},
 	update: {
-		fields: ['state', 'calculation', 'pay_date'],
+		fields: ['state', 'calculation', 'pay_date', 'people'],
+		// the run alone names an entry, or takes it off: no entry says so of itself
+		adhoc: { fields: [] },
 		payslips: { fields: payslipFields },
 		transform: function* (changes, ctx) {
 			// the approving decision finds a run closed, or reopened, already
@@ -352,10 +394,65 @@ export default model('payroll_run', {
 					? [{ row, run: after }]
 					: []
 			);
+			const renamed = changes.flatMap(({ before, set, after }, row) =>
+				set.people === undefined && set.adhoc === undefined
+					? []
+					: [
+							{
+								row,
+								before,
+								after,
+								// what it comes to name: the rest was looked at when it was
+								names: {
+									people: (after.people ?? []).filter((id) => before.people?.includes(id) !== true),
+									adhoc: after.adhoc.filter(({ id }) => before.adhoc.every((one) => one.id !== id))
+								}
+							}
+						]
+			);
+			if (renamed.length > 0) {
+				const [records, laws, { payroll_run }] = yield* Effect.all(
+					[
+						recordsOf(
+							ctx,
+							renamed.map(({ names }) => names)
+						),
+						lawOn(
+							ctx.query,
+							renamed.map(({ after }) => ({ entity: after.entity_id, on: ctx.today }))
+						).pipe(refusing(ctx)),
+						// one whose reopening waits for approval is still closed
+						ctx.query({
+							payroll_run: {
+								where: {
+									id: { in: renamed.map(({ after }) => after.id) },
+									state: { eq: 'CLOSED' }
+								},
+								fields: ['id'],
+								limit: 10000,
+								as_of: 'approved'
+							}
+						})
+					],
+					{ concurrency: 'unbounded' }
+				);
+				for (const [nth, { row, before, after, names }] of renamed.entries()) {
+					if (
+						after.kind === 'ON_CYCLE' ||
+						before.state === 'CLOSED' ||
+						payroll_run.rows.some(({ id }) => id === after.id) ||
+						runs.length + reopened.length > 0
+					)
+						return yield* ctx.refuse('errors.payroll_run_names', { row });
+					if ((after.people ?? []).length + after.adhoc.length === 0)
+						return yield* ctx.refuse('errors.payroll_run_choose_pays', { row });
+					yield* admitted(ctx, row, after, names, records, laws[nth]);
+				}
+			}
 			const sets = changes.map(({ set }, row) =>
 				// everyone it pays is gone through again, from the first
-				reopened.some((one) => one.row === row)
-					? { ...set, calculation: { kind: 'working' as const } }
+				[...reopened, ...renamed].some((one) => one.row === row)
+					? { ...set, state: 'PREPARING' as const, calculation: { kind: 'working' as const } }
 					: set
 			);
 			if (runs.length + reopened.length === 0) return sets;
@@ -364,6 +461,17 @@ export default model('payroll_run', {
 			return yield* ctx.refuse('errors.payroll_run_close_or_reopen', { row: runs[0]?.row ?? 0 });
 		},
 		effect: function* (changes, ctx) {
+			// a write to an entry has its people gone through again: whom HR names themselves, this does
+			yield* Effect.forEach(
+				changes.filter((change) => change.changed('people')),
+				({ after }) =>
+					ctx.schedule(
+						'payroll_calculation',
+						{ run: after.id },
+						{ key: `payroll_run:${after.id}`, conflict: 'earliest' }
+					),
+				{ concurrency: 'unbounded' }
+			);
 			const closed = changes.flatMap(({ before, after }) =>
 				before.state !== 'CLOSED' && after.state === 'CLOSED' ? [after.id] : []
 			);

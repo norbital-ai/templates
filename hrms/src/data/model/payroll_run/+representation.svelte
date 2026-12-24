@@ -19,6 +19,17 @@
 	import { exportSalaryListing } from './service/exports/salary_listing_download.js';
 	let { view, ctx }: { view: RecordView<'payroll_run'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
+	/** Whom an off-cycle run names is seen on its payslips. */
+	const FIELDS = [
+		'state',
+		'run_number',
+		'period',
+		'kind',
+		'salary_coverage',
+		'pay_date',
+		'entity_id',
+		'pay_group_id'
+	] as const;
 	const moving = use_act(ctx);
 	/** What HR does with a run: a draft is closed, and the last one closed may be reopened. */
 	const MOVES = {
@@ -149,7 +160,15 @@
 					</Alert.Description>
 				</Alert.Root>
 			{/if}
-			<Form {ctx} of="payroll_run" mode="update" id={record.id} {record} size="content" />
+			<Form
+				{ctx}
+				of="payroll_run"
+				mode="update"
+				id={record.id}
+				{record}
+				fields={FIELDS}
+				size="content"
+			/>
 			<Table
 				{ctx}
 				of="payslip"

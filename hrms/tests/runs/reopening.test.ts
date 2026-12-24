@@ -268,9 +268,7 @@ const bonus = (t: Kit, on: string) =>
 	});
 /** The person's closed months put right off cycle in March, closed. */
 const offCycle = (t: Kit) =>
-	corrected(t, '2026-03', { employee: uuid(4), employment: EMPLOYMENT }).pipe(
-		Effect.tap((draft) => closed(t, draft))
-	);
+	corrected(t, '2026-03', uuid(4)).pipe(Effect.tap((draft) => closed(t, draft)));
 
 describe('a closed run is reopened', () => {
 	it.live('from the last one back, and each is then closed or deleted like any draft', () =>
@@ -360,15 +358,10 @@ describe('a closed run is reopened', () => {
 			yield* reopened(t, march);
 			// an entry whose change waited while its run was reopened keeps the run's mark, whatever month it moved to
 			const moved = yield* bonus(t, '2026-04-10');
-			yield* (yield* t.as(t.admin)).act({
-				'adhoc_catalog_entry.update': [
-					{
-						target: yield* current(t, 'adhoc_catalog_entry', moved),
-						set: { payroll_run_id: march.id }
-					}
-				]
+			yield* t.db.write({
+				text: 'UPDATE adhoc_catalog_entry SET payroll_run_id = $1 WHERE id = $2',
+				params: [march.id, moved]
 			});
-			yield* settled(t);
 			const shown = storedQuery(t, {
 				adhoc_catalog_entry: { where: { id: { eq: moved } }, limit: 1 }
 			}).pipe(Effect.map((got) => got.adhoc_catalog_entry.rows[0]?.payroll_run_id));
@@ -506,12 +499,14 @@ describe('a closed run stays closed', () => {
 				adhoc_catalog_entry: { ...all, where: { payroll_run_id: { eq: march.id } } }
 			});
 			const unmarked = chief.act({
-				'adhoc_catalog_entry.update': paid.rows.map((target) => ({
-					target,
-					set: { payroll_run_id: null }
-				}))
+				'payroll_run.update': [
+					{
+						target: yield* current(t, 'payroll_run', march.id),
+						set: { adhoc: { unlink: paid.rows } }
+					}
+				]
 			});
-			assert.equal(keyOf(yield* refusal(unmarked)), 'errors.adhoc_entry_paid_by');
+			assert.equal(keyOf(yield* refusal(unmarked)), 'errors.payroll_run_names');
 			// a change to a closed month has April worked out again, still on top of March as paid
 			yield* bonus(t, '2026-02-10');
 			assert.equal((yield* slip(t, '2026-04')).net, next.net + 300);

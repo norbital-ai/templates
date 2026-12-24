@@ -131,16 +131,25 @@
 	let who = $state<string[]>([]);
 	let what = $state<string[]>([]);
 	const stints = $derived(listed?.current?.employment.rows ?? []);
+	// a person once, however many stints they had here
 	const people = $derived(
-		stints.map((stint) => ({
-			value: String(stint.id),
-			label: `${stint.employee_id?.name ?? ''} (${stint.employee_number})`
-		}))
+		[...Map.groupBy(stints, (stint) => stint.employee_id?.id)].flatMap(([id, theirs]) =>
+			id === undefined
+				? []
+				: [
+						{
+							value: id,
+							label: `${theirs[0]?.employee_id?.name ?? ''} (${theirs.map((stint) => stint.employee_number).join(', ')})`
+						}
+					]
+		)
 	);
-	const named = $derived(stints.filter((stint) => who.includes(stint.id)));
+	const named = $derived(people.flatMap(({ value }) => (who.includes(value) ? [value] : [])));
 	const entries = $derived(
 		(listed?.current?.adhoc_catalog_entry.rows ?? []).filter((row) =>
-			who.includes(row.employment_id)
+			stints.some(
+				(stint) => stint.id === row.employment_id && who.includes(stint.employee_id?.id ?? '')
+			)
 		)
 	);
 	const items = $derived(
@@ -173,11 +182,7 @@
 			entity_id: companyId,
 			pay_group_id: group.id,
 			kind: 'OFF_CYCLE',
-			payslips: named.flatMap((stint) =>
-				stint.employee_id == null
-					? []
-					: [{ employee_id: stint.employee_id.id, employment_id: stint.id, entity_id: companyId }]
-			),
+			people: named,
 			// the run names what it pays, each at the revision read
 			adhoc: entries.flatMap(({ id, revision, catalog_code }) =>
 				what.includes(catalog_code) ? [{ id, revision }] : []

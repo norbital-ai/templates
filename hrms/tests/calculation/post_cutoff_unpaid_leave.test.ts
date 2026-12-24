@@ -579,10 +579,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				});
 				yield* t.run_due();
 
-				yield* closed(
-					t,
-					yield* corrected(t, '2026-05', { employee: uuid(4), employment: EMPLOYMENT })
-				);
+				yield* closed(t, yield* corrected(t, '2026-05', uuid(4)));
 
 				const aprCarried = yield* carriedFor(t, '2026-05', '2026-04');
 				assert.equal(aprCarried['PRORATED/EMPLOYEE'], -500);

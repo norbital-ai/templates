@@ -584,6 +584,7 @@ export default messages({
 	'models.payroll_run.fields.kind.ON_CYCLE': '周期内',
 	'models.payroll_run.fields.kind.OFF_CYCLE': '周期外',
 	'models.payroll_run.fields.pay_date': '发薪日',
+	'models.payroll_run.fields.people': '指定人员',
 	'models.payslip.label': '工资单',
 	'models.payslip.singular': '工资单',
 	'models.roster_entry.label': '排班日',
@@ -1041,7 +1042,7 @@ export default messages({
 	'errors.payroll_run_no_law': '{date} 没有生效的 {code} 法律。',
 	'errors.payroll_run_choose_pays':
 		'请选择本次薪资批次支付的内容：已批准且尚未支付的记录，或需要更正已结算月份的人员。',
-	'errors.adhoc_entry_paid_by': '已结算的批次会显示其支付的内容，不能手动更改。',
+	'errors.payroll_run_names': '只有未结算的周期外批次才能指定其支付的人员和记录，且须单独保存。',
 	'errors.payroll_run_on_cycle_only':
 		'“{item}”只能在周期内薪资批次中支付。请将其从本次批次中移除。',
 	'errors.payroll_run_not_in_group':

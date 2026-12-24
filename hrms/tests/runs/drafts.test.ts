@@ -209,12 +209,25 @@ describe('a draft', () => {
 			const { adhoc_catalog_entry } = yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } });
 			const [target] = adhoc_catalog_entry.rows;
 			assert.ok(target?.payroll_run_id != null);
+			const admin = yield* t.as(t.admin);
+			// an on-cycle run pays what its month holds, and names nothing
 			const moved = yield* refusal(
-				(yield* t.as(t.admin)).act({
-					'adhoc_catalog_entry.update': [{ target, set: { payroll_run_id: next.id } }]
+				admin.act({
+					'payroll_run.update': [
+						{
+							target: yield* current(t, 'payroll_run', next.id),
+							set: { adhoc: { link: [target] } }
+						}
+					]
 				})
 			);
-			assert.equal(moved.key, 'errors.adhoc_entry_paid_by');
+			assert.equal(moved.key, 'errors.payroll_run_names');
+			const again = yield* refusal(
+				admin.act({
+					'payroll_run.create': [{ entity_id: ENTITY, kind: 'OFF_CYCLE', adhoc: [target] }]
+				})
+			);
+			assert.equal(again.key, 'errors.payroll_run_choose_pays');
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

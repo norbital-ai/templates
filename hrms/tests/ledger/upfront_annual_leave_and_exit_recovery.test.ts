@@ -128,9 +128,7 @@ const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
 const PUT_RIGHT = {
 	'the next regular run': (t: Kit) => pay(t, '2026-05'),
 	'an off-cycle run': (t: Kit) =>
-		corrected(t, '2026-05', { employee: uuid(4), employment: EMPLOYMENT }).pipe(
-			Effect.flatMap((draft) => closed(t, draft))
-		)
+		corrected(t, '2026-05', uuid(4)).pipe(Effect.flatMap((draft) => closed(t, draft)))
 };
 /** What each payslip of a period pays. */
 const paidIn = (t: Kit, period: string) =>

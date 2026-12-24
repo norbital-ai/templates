@@ -8,7 +8,7 @@ import { ActRefused } from '@norbital-ai/fuselage/errors';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { isJsonObject, jsonObject, type Json, type JsonObject } from '../../src/lib/foundation.ts';
-import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { idOf, idsOf, objectValue } from '../../src/lib/reads.ts';
 import { current, storedQuery, syncAll, workspace } from '../kit.ts';
 import { settled } from '../pay_kit.ts';
 import {
@@ -214,26 +214,20 @@ const live = (seed: number, closes: number) => {
 												id: idOf('adhoc_catalog_entry', id),
 												revision: revisions.get(id) ?? 0
 											})),
-											payslips: act.off.people.flatMap((person) => {
-												const stint = life.rows.employment?.find(
-													(row) =>
-														row.employee_id === person &&
-														row.entity_id === entity_id &&
-														(life.rows.contract_terms ?? []).some(
-															(terms) =>
-																terms.employment_id === row.id && terms.pay_group_id === act.group
-														)
-												);
-												return stint === undefined
-													? []
-													: [
-															{
-																employee_id: idOf('employee_profile', person),
-																employment_id: idOf('employment', stint.id),
-																entity_id
-															}
-														];
-											})
+											people: idsOf(
+												'employee_profile',
+												act.off.people.filter((person) =>
+													life.rows.employment?.some(
+														(row) =>
+															row.employee_id === person &&
+															row.entity_id === entity_id &&
+															(life.rows.contract_terms ?? []).some(
+																(terms) =>
+																	terms.employment_id === row.id && terms.pay_group_id === act.group
+															)
+													)
+												)
+											)
 										})
 							}
 						]

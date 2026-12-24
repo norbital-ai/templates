@@ -243,10 +243,9 @@ describe('the leave an exit settles', () => {
 				Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					/** An off-cycle run of November that puts October right, closed. */
-					const offCycle = corrected(t, '2026-11', {
-						employee: uuid(4),
-						employment: EMPLOYMENT
-					}).pipe(Effect.flatMap((draft) => closed(t, draft)));
+					const offCycle = corrected(t, '2026-11', uuid(4)).pipe(
+						Effect.flatMap((draft) => closed(t, draft))
+					);
 					yield* syncAll(t);
 					const days = yield* left(t);
 					yield* ended(t, { to: '2026-10-31', encash_leave: false });
