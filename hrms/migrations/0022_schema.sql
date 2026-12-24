@@ -43,6 +43,11 @@ with told as (
 		(select n.id from "employment" n join "entity" ne on ne.id = n."entity_id"
 			where n."employee_id" = s."employee_id" and lower(n."effective_range") = upper(s."effective_range")
 				and ne."settings_code" = e."settings_code") as next_id,
+		-- a stint someone came back from under the same law was no exit until now, so it settled no leave: what was left
+		-- went on with them, and the record says so
+		exists (select 1 from "employment" n join "entity" ne on ne.id = n."entity_id"
+			where n."employee_id" = s."employee_id" and lower(n."effective_range") >= upper(s."effective_range")
+				and ne."settings_code" = e."settings_code") as came_back,
 		-- the ground the law's own parameter held, in the stint's words; a misconduct one is the stint's to say
 		case t.parameters ->> 'exit_ground'
 			when 'CONTRACT_END' then 'END_OF_CONTRACT'
@@ -64,7 +69,7 @@ update "employment" s set "ending" = case
 			'ground', coalesce(
 				case when r.law in ('ID', 'TH') and r."exit_ground" is distinct from 'MISCONDUCT_DISMISSAL' then r.told_ground end,
 				r."exit_ground", r.told_ground),
-			'encash_leave', r."encash_leave", 'final_pay_due_on', to_char(r."final_pay_due_on", 'YYYY-MM-DD'),
+			'encash_leave', r."encash_leave" and not r.came_back, 'final_pay_due_on', to_char(r."final_pay_due_on", 'YYYY-MM-DD'),
 			'reason', r."reason"))
 	end
 from read r
