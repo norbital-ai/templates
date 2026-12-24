@@ -379,9 +379,9 @@ Roster warnings (`ROSTER_DAILY_8H`): monthly overtime hours 45; consecutive days
 
 The whole law from 2025-12-01, then 8 later changes. Rows whose values differ from the law before each:
 
-- From 2026-01-01: statutory `HRDF`.
+- From 2026-01-01: statutory `HRDF`; effects `CONTRACT_STAMPING`.
 - From 2026-03-01: ad hoc `ACCOMMODATION_RENT`.
-- From 2026-06-01: statutory `PCB`, `SKBBK`, `SOCSO`; effects `SOCSO_EIS_MONTHLY_CONTRIBUTION`; shared `lookup`.
+- From 2026-06-01: statutory `PCB`, `SKBBK`, `SOCSO`; effects `SOCSO_EIS_MONTHLY_CONTRIBUTION`; rules `EMPLOYMENT_PASS_SALARY`; shared `lookup`.
 - From 2026-07-08: statutory `SKBBK`.
 - From 2027-01-01: statutory `HRDF`, `PCB`.
 - From 2027-06-01: rules `MINIMUM_WAGE_DAILY`, `MINIMUM_WAGE_HOURLY`, `MINIMUM_WAGE_HOURLY_PART_TIME`, `MINIMUM_WAGE_MONTHLY`; entity statutory parameters.
@@ -389,6 +389,10 @@ The whole law from 2025-12-01, then 8 later changes. Rows whose values differ fr
 - From 2031-06-01: statutory `SKBBK`.
 
 From 2027-01-01 `PCB` holds the tax bands of P.U.(A) 436/2026 and a personal relief of RM12,000.
+
+`SKBBK` follows the wage month: wages of a month before 1 June 2026 are not charged, and wages of a month before the second (1 June 2028) or third phase (1 June 2031) keep the phase before, whatever day they are paid on.
+
+A consultant or a payee has no contract of service: no scheme, tax deduction, overtime, leave, minimum wage or duty of employment reaches them. Contract staff on a fixed term, interns and apprentices are employees; an apprentice is outside the HRD levy.
 
 ### Conversions and subtotal chain
 
@@ -442,30 +446,31 @@ Roster warnings (`ROSTER_DAILY_TOTAL`): daily hours 12; daily overtime hours 4; 
 
 - **Allowance** (5): `CHILDCARE_ALLOWANCE`, `MEAL_ALLOWANCE`, `ONCALL`, `PARKING_ALLOWANCE`, `SUA`. Of these, 5 count in the wage a day or hour rate divides.
 - **Claim** (3): `DENTAL_CLAIM`, `MEDICAL_CLAIM`, `MEDICAL_CLAIM_DIRECT`. Of these, 2 have a yearly limit.
-- **Ad hoc** (20): `ACCOMMODATION_RENT`, `BONUS`, `COMMISSION_IRREGULAR`, `COMMISSION_MONTHLY`, `CP38_INSTALMENT`, `EXCELLENCE_AWARD`, `INCENTIVE_OT`, `LAYOFF_BENEFIT`, `LONG_SERVICE_AWARD`, `NOTICE_INDEMNITY`, `NOTICE_IN_LIEU`, `PAYEE_PAYMENT`, `PIECE_HOLIDAY_OVERTIME`, `PIECE_HOLIDAY_WORK`, `STATUTORY_ADJUSTMENT`, `STATUTORY_REFUND`, `TASK_MONTHLY_WAGE`, `TERMINATION_BENEFIT`, `TRAVEL_OFFICIAL`, `ZAKAT`. Of these, 11 may run off-cycle, 1 post to a statutory account and 0 are employer cost.
+- **Ad hoc** (23): `ACCOMMODATION_RENT`, `BENEFIT_IN_KIND`, `BONUS`, `COMMISSION_IRREGULAR`, `COMMISSION_MONTHLY`, `CP38_INSTALMENT`, `DIRECTOR_FEE`, `EXCELLENCE_AWARD`, `GRATUITY`, `INCENTIVE_OT`, `LAYOFF_BENEFIT`, `LONG_SERVICE_AWARD`, `NOTICE_INDEMNITY`, `NOTICE_IN_LIEU`, `PAYEE_PAYMENT`, `PIECE_HOLIDAY_OVERTIME`, `PIECE_HOLIDAY_WORK`, `STATUTORY_ADJUSTMENT`, `STATUTORY_REFUND`, `TASK_MONTHLY_WAGE`, `TERMINATION_BENEFIT`, `TRAVEL_OFFICIAL`, `ZAKAT`. Of these, 13 may run off-cycle, 3 post to a statutory account and 1 is an employer line: `BENEFIT_IN_KIND` is the month's taxable value, so PCB counts it and no cash is paid.
 - **Loan** (3): `APPROVED_HOUSING_LOAN`, `LOAN_RECOVERY_AIR_TICKET`, `LOAN_RECOVERY_FESTIVE_ADVANCE`.
 - **Work event** (1): `EMPLOYER_SHUTDOWN`.
 - **Workplace case** (7): `EMPLOYEE_DEATH_NOTICE`, `FLEXIBLE_WORKING_REQUEST`, `NON_BANK_WAGE_PAYMENT_REQUEST`, `OVERSEAS_DEPARTURE_NOTICE`, `PERSONAL_DATA_BREACH`, `SEXUAL_HARASSMENT_COMPLAINT`, `WORKPLACE_ACCIDENT`.
 
 ### Registered rules: what a write is checked for
 
-- **`employment`** (13): `CHILD_EMPLOYMENT`, `CHILD_LIGHT_WORK_AGE`, `CONTRACT_CATEGORIES`, `LABOUR_ORDINANCE_TERRITORY`, `MINIMUM_WAGE_DAILY`, `MINIMUM_WAGE_HOURLY`, `MINIMUM_WAGE_HOURLY_PART_TIME`, `MINIMUM_WAGE_MONTHLY`, `MINOR_HAZARDOUS_WORK`, `MINOR_PROHIBITED_EMPLOYMENT`, `NORMAL_HOURS_WEEK`, `SHARED_STRUCTURED_EMPLOYEE_INPUTS`, `WAGE_PAYMENT_METHOD`.
+- **`employment`** (15): `BIRTH_DATE_REQUIRED`, `CHILD_EMPLOYMENT`, `CHILD_LIGHT_WORK_AGE`, `CONTRACT_CATEGORIES`, `EMPLOYMENT_PASS_SALARY`, `LABOUR_ORDINANCE_TERRITORY`, `MINIMUM_WAGE_DAILY`, `MINIMUM_WAGE_HOURLY`, `MINIMUM_WAGE_HOURLY_PART_TIME`, `MINIMUM_WAGE_MONTHLY`, `MINOR_HAZARDOUS_WORK`, `MINOR_PROHIBITED_EMPLOYMENT`, `NORMAL_HOURS_WEEK`, `SHARED_STRUCTURED_EMPLOYEE_INPUTS`, `WAGE_PAYMENT_METHOD`.
 - **`entity_change`** (1): `HRD_LIABILITY_EVENT_DATE_REQUIRED`.
 - **`leave_catalog_entry`** (2): `ANNUAL_LEAVE_SERVICE`, `PATERNITY_QUALIFYING_SERVICE`.
+- **`loan_catalog_entry`** (1): `ADVANCE_LIMIT`.
 - **`payroll_run`** (1): `DEDUCTION_CEILING`.
-- **`roster_entry`** (2): `ROSTER_CONTINUOUS_HOURS`, `ROSTER_DAILY_TOTAL`.
+- **`roster_entry`** (3): `ROSTER_CONTINUOUS_HOURS`, `ROSTER_DAILY_TOTAL`, `ROSTER_MINOR_HOURS`.
 - **`workplace_case_catalog_entry`** (4): `BUSINESS_CASE_SIGNED_CONSENT`, `BUSINESS_CASE_SUBJECT_AND_REFERENCE`, `DEATH_NOTICE_ACTUAL_RECEIPT`, `DEPARTURE_CASE_ACTUAL_SCHEDULE`.
 
 ### Registered effects: the tasks raised
 
-48 effects; every one writes `obligation.create`.
+50 effects; every one writes `obligation.create`.
 
 - **`employment`** on create (1): `FOREIGN_EMPLOYEE_PRIOR_APPROVAL`.
-- **`employment`** on create, update (12): `CP22_NEW_EMPLOYEE`, `CP58_AGENT_STATEMENT`, `EPF_EMPLOYEE_REGISTRATION`, `FOREIGN_DOMESTIC_EMPLOYMENT_NOTICE`, `FOREIGN_EMPLOYEE_PARTICULARS`, `FOREIGN_WORKER_LEVY`, `FOREIGN_WORKER_MEDICAL_EXAMINATION`, `PDPA_PRIVACY_NOTICE` and 4 more.
+- **`employment`** on create, update (13): `CONTRACT_STAMPING`, `CP22_NEW_EMPLOYEE`, `CP58_AGENT_STATEMENT`, `EPF_EMPLOYEE_REGISTRATION`, `FOREIGN_DOMESTIC_EMPLOYMENT_NOTICE`, `FOREIGN_EMPLOYEE_PARTICULARS`, `FOREIGN_WORKER_LEVY`, `FOREIGN_WORKER_MEDICAL_EXAMINATION`, `PDPA_PRIVACY_NOTICE` and 4 more.
 - **`employment`** on exit (10): `CP22A_CESSATION_AND_WITHHOLDING`, `CP58_AGENT_STATEMENT_ON_EXIT`, `FOREIGN_DOMESTIC_TERMINATION_NOTICE`, `FOREIGN_EMPLOYEE_TERMINATION_NOTICE`, `MATERNITY_PROTECTION_REVIEW`, `PERSONAL_DATA_DISPOSAL`, `RETIREMENT_AGE_REVIEW`, `RETRENCHMENT_NOTIFICATION` and 2 more.
 - **`entity_change`** on create, update (8): `EPF_CESSATION_NOTICE`, `EPF_EMPLOYER_REGISTRATION`, `HRD_CESSATION_NOTICE`, `HRD_EMPLOYER_REGISTRATION`, `PDPA_DPO_APPOINTMENT`, `PERKESO_CESSATION_NOTICE`, `SEXUAL_HARASSMENT_NOTICE`, `SOCSO_EIS_EMPLOYER_REGISTRATION`.
 - **`payroll_run`** on update (7): `EA_FORM`, `EPF_MONTHLY_CONTRIBUTION`, `FORM_E_CP8D`, `HRD_LEVY_MONTHLY`, `PCB_REMITTANCE`, `PUBLIC_HOLIDAY_NOTICE`, `SOCSO_EIS_MONTHLY_CONTRIBUTION`.
-- **`payslip`** on create (1): `DEDUCTION_CEILING`.
+- **`payslip`** on create (2): `DEDUCTION_CEILING`, `OVERPAID_WAGES_LIMIT`.
 - **`workplace_case_catalog_entry`** on create (3): `PDPA_BREACH_COMMISSIONER_NOTICE`, `SEXUAL_HARASSMENT_INQUIRY`, `SOCSO_ACCIDENT_REPORT`.
 - **`workplace_case_catalog_entry`** on create, update (3): `CP21_LEAVING_MALAYSIA`, `EMPLOYEE_DEATH_NOTICE`, `FLEXIBLE_WORKING_REPLY`.
 - **`workplace_case_catalog_entry`** on update (3): `PDPA_BREACH_DATA_SUBJECT_NOTICE`, `SEXUAL_HARASSMENT_DG_INQUIRY_REPORT`, `SEXUAL_HARASSMENT_FINDING_ACTION`.
@@ -1052,8 +1057,10 @@ These checks still need information or decisions outside the statutory calculati
 | CN           | Shanghai childcare leave uses a calendar year window rather than each child's birth-anniversary year (周年); the maternity pay of a part-timer outside the fund is entered by hand; a student intern’s pay is taxed in full as a wage, though 公告2020年第13号 lets it be withheld as a fee with 20% off                                                                                                                                                                                                       |
 | ID           | Day-rate divisor uses `YEAR` (÷21.67/÷26) rather than week-dependent fixed `÷21/÷25` (PP 36/2021 art.17(1)); Dana Cadangan Pesangon (UU 27/2026 art.253) awaits its implementing PP; 20 of the 509 regions keep their 2026 minimum wage in 2027: it did not change, or no decree was found                                                                                                                                                                                                                     |
 | JP           | Check the approved reasonable fare and qualifying parking fees. For transit alone a blank fare assumes the allowance equals the approved fare. The overtime hour divides monthly pay by weekly hours × 52 ÷ 12: where the company's yearly prescribed hours are fewer, record weekly hours as the year's ÷ 52. Premiums are taken from the same month's pay, not the next month's. Benefits in kind are not taxed. Employee registers and their retention, and settlement of flex-time hours, are not checked. |
-| MY           | No row values a benefit in kind or living accommodation for the monthly tax deduction (PCB); 15% REP/Knowledge Worker/C-Suite special tax schemes and joint-assessment working spouse are not modelled; the RM12,000 relief of 2027 is seeded from LHDN's 2027 MTD specification; the Finance Act 2026 was not found gazetted on 2026-12-24                                                                                                                                                                    |
+| MY           | Joint assessment with a working spouse is not modelled in PCB. Form EA takes the year's benefits in kind and living accommodation from the annual review, and shows a gratuity with fees and bonuses in B1(b). The Finance Act 2026 was not found gazetted on 2026-12-24; the RM12,000 relief of 2027 is seeded from LHDN's 2027 MTD specification                                                                                                                                                             |
 | MY           | No row adjusts a results-paid worker's month with no results (Minimum Wages Order 2024 para 5(2))                                                                                                                                                                                                                                                                                                                                                                                                              |
+| MY           | HR applies the notice of EA s.12 to `NOTICE_IN_LIEU`: no record says what notice was given. A holiday cannot name who keeps it, so a part-timer's seven holidays (2010 Regulations reg.6) are chosen by HR                                                                                                                                                                                                                                                                                                     |
+| MY           | The labour law is that of Peninsular Malaysia and Labuan; `LABOUR_ORDINANCE_TERRITORY` warns on a contract worked in Sabah or Sarawak, whose Labour Ordinances are not seeded                                                                                                                                                                                                                                                                                                                                  |
 | PH           | No claim row carries a yearly limit, so a medical claim is not held to one                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | PH           | HR checks which cash bonuses count as equivalents when designated 13th-month pay is below the minimum.                                                                                                                                                                                                                                                                                                                                                                                                         |
 | SG           | One review per closed run checks EP and S Pass fixed monthly pay against the MOM new application tables by sector and age on pay date. Confirm the pass expiry and applicable renewal table separately.                                                                                                                                                                                                                                                                                                        |

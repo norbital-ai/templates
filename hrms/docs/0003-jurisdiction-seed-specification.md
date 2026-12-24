@@ -129,26 +129,26 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 
 These hosts refuse a plain reader. The seed cites the copy on the right instead:
 
-| Host                                           | Law | How it refuses   | Cited instead                                                                                                    |
-| ---------------------------------------------- | --- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `www.kwsp.gov.my`                              | MY  | bot challenge    | archive                                                                                                          |
-| `hrdcorp.gov.my`                               | MY  | bot challenge    | `supportcentre.hrdcorp.gov.my` for the levy guideline; the Minister's statement as reported for Circular 01/2026 |
-| `www.perkeso.gov.my`, `perkeso.gov.my`         | MY  | no connection    | archive; `lom.agc.gov.my` for Act A1788; `lawplayer.com` for Act 800                                             |
-| `jtksm.mohr.gov.my`, `gajiminimum.mohr.gov.my` | MY  | no connection    | archive                                                                                                          |
-| `www.hasil.gov.my`                             | MY  | block page       | archive                                                                                                          |
-| `sso.agc.gov.sg`                               | SG  | script challenge | archive, the capture of the provision cited                                                                      |
-| `peraturan.bpk.go.id` (`/Details/` pages)      | ID  | bot challenge    | archive; its `/Download/` files open                                                                             |
-| `jdih.kemenkeu.go.id`                          | ID  | times out        | archive; `jdih.kemnaker.go.id`; `pajak.go.id`                                                                    |
-| `www.peraturan.go.id`                          | ID  | no connection    | `jdih.kemnaker.go.id`                                                                                            |
-| `laws.e-gov.go.jp` (`/law/` pages)             | JP  | script-only page | its API, `/api/2/law_data/<law id>`                                                                              |
-| `www.mol.go.th`, `www.dsd.go.th`               | TH  | script challenge | archive; `infocenter.oic.go.th`; `sdfund.dsd.go.th`                                                              |
-| `www.sec.or.th`                                | TH  | block page       | archive                                                                                                          |
-| `laws.mol.gov.tw`                              | TW  | no connection    | `law.moj.gov.tw`; `www.mol.gov.tw`                                                                               |
-| `www.nhi.gov.tw` (HTML pages)                  | TW  | bot challenge    | `law.moj.gov.tw`; its PDF downloads open                                                                         |
-| `baohiemxahoi.gov.vn`                          | VN  | connection reset | the law's Gazette copy on `datafiles.chinhphu.vn`; a press relay                                                 |
-| `natlex.ilo.org`                               | VN  | bot challenge    | archive                                                                                                          |
-| `www.dole.gov.ph`, `car.`, `query.`            | PH  | bot challenge    | archive; `chanrobles.com` for the OSH Standards; `nwpc.dole.gov.ph` opens                                        |
-| `privacy.gov.ph`                               | PH  | bot challenge    | archive                                                                                                          |
+| Host                                                              | Law | How it refuses   | Cited instead                                                                                                    |
+| ----------------------------------------------------------------- | --- | ---------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `www.kwsp.gov.my`                                                 | MY  | bot challenge    | archive                                                                                                          |
+| `hrdcorp.gov.my`                                                  | MY  | bot challenge    | `supportcentre.hrdcorp.gov.my` for the levy guideline; the Minister's statement as reported for Circular 01/2026 |
+| `www.perkeso.gov.my`, `perkeso.gov.my`                            | MY  | no connection    | archive; `lom.agc.gov.my` for Act A1788; `lawplayer.com` for Act 800                                             |
+| `www.mohr.gov.my`, `jtksm.mohr.gov.my`, `gajiminimum.mohr.gov.my` | MY  | no connection    | archive                                                                                                          |
+| `www.hasil.gov.my`                                                | MY  | block page       | archive                                                                                                          |
+| `sso.agc.gov.sg`                                                  | SG  | script challenge | archive, the capture of the provision cited                                                                      |
+| `peraturan.bpk.go.id` (`/Details/` pages)                         | ID  | bot challenge    | archive; its `/Download/` files open                                                                             |
+| `jdih.kemenkeu.go.id`                                             | ID  | times out        | archive; `jdih.kemnaker.go.id`; `pajak.go.id`                                                                    |
+| `www.peraturan.go.id`                                             | ID  | no connection    | `jdih.kemnaker.go.id`                                                                                            |
+| `laws.e-gov.go.jp` (`/law/` pages)                                | JP  | script-only page | its API, `/api/2/law_data/<law id>`                                                                              |
+| `www.mol.go.th`, `www.dsd.go.th`                                  | TH  | script challenge | archive; `infocenter.oic.go.th`; `sdfund.dsd.go.th`                                                              |
+| `www.sec.or.th`                                                   | TH  | block page       | archive                                                                                                          |
+| `laws.mol.gov.tw`                                                 | TW  | no connection    | `law.moj.gov.tw`; `www.mol.gov.tw`                                                                               |
+| `www.nhi.gov.tw` (HTML pages)                                     | TW  | bot challenge    | `law.moj.gov.tw`; its PDF downloads open                                                                         |
+| `baohiemxahoi.gov.vn`                                             | VN  | connection reset | the law's Gazette copy on `datafiles.chinhphu.vn`; a press relay                                                 |
+| `natlex.ilo.org`                                                  | VN  | bot challenge    | archive                                                                                                          |
+| `www.dole.gov.ph`, `car.`, `query.`                               | PH  | bot challenge    | archive; `chanrobles.com` for the OSH Standards; `nwpc.dole.gov.ph` opens                                        |
+| `privacy.gov.ph`                                                  | PH  | bot challenge    | archive                                                                                                          |
 
 `web.archive.org` throttles bursts: one request every few seconds.
 

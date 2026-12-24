@@ -41,6 +41,7 @@ const REFUSES = new Map([
 	['hrdcorp.gov.my', WHOLE],
 	['www.perkeso.gov.my', WHOLE],
 	['perkeso.gov.my', WHOLE],
+	['www.mohr.gov.my', WHOLE],
 	['jtksm.mohr.gov.my', WHOLE],
 	['gajiminimum.mohr.gov.my', WHOLE],
 	['www.hasil.gov.my', WHOLE],
