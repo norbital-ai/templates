@@ -62,14 +62,13 @@ const invoice = (t: T, remaining: string) =>
 	]);
 
 test.live(
-	'an order that can no longer be fulfilled is told at once, and every morning when it is due soon; so is one without a delivery order',
+	'an order that can no longer be fulfilled is told at once, and every morning when it is due soon',
 	() =>
 		Effect.gen(function* () {
 			// 18:00 on 9 October
 			const { t, people } = yield* open('2026-10-09T10:00:00Z');
 			const { anna, ben } = people;
 			const heard = yield* listener(t, people);
-			const admin = yield* t.as(t.admin);
 			const morning = (day: string) => t.clock.set(`${day}T00:00:30Z`);
 
 			// an invoice of the customer's is due today, and unpaid
@@ -142,38 +141,69 @@ test.live(
 			// the next morning the same is told while it lasts; the invoice, one day later, is not
 			morning('2026-10-11');
 			expect((yield* heard).who).toEqual(affected('anna 2', 'ben 1', 'leo 3', 'mia 3'));
+		})
+);
 
-			// a delivery order is made out for Anna's: that is off the list
-			const { order_lines } = yield* admin.query({
-				order_lines: { where: { order: { eq: near } }, fields: ['quantity'], limit: 1 }
-			});
-			yield* sync(t, 'transactions', [
-				{
-					erp_id: 'do-1',
-					order: near,
-					kind: 'delivery',
-					reference: 'DO-1',
-					currency: 'SGD',
-					status: 'draft',
-					issued_on: '2026-10-11',
-					total: '120000',
-					items: [
-						{
-							order_line_id: order_lines.rows[0]?.id ?? '',
-							product_name: 'Resin A',
-							unit: 'kg',
-							quantity: '30000'
-						}
-					]
-				}
-			]);
-			morning('2026-10-12');
-			const made = yield* heard;
-			expect(made.who).toEqual(affected('anna 1', 'ben 1', 'leo 2', 'mia 2'));
-			expect(under(made.body(affected('mia 2')[0] ?? ''), NO_DO)).toEqual(['0']);
+test.live('an order due soon is off the list once a delivery order is made out for it', () =>
+	Effect.gen(function* () {
+		const { t, people } = yield* open('2026-10-11T02:00:00Z');
+		const { anna, ben } = people;
+		const heard = yield* listener(t, people);
+		const admin = yield* t.as(t.admin);
+		// Anna's 30 on the 12th leave 20 of the 50, and Ben's 40 are 20 too many; Anna's 5 of the 5th are late
+		yield* stock(t, '50', '2026-10-01');
+		yield* sell(t, anna, '5', '2026-10-05');
+		yield* sell(t, ben, '40', '2026-10-20');
+		const near = yield* sell(t, anna, '30', '2026-10-12');
+		t.clock.advance('15s');
+		expect((yield* heard).who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
+
+		const { order_lines } = yield* admin.query({
+			order_lines: { where: { order: { eq: near } }, fields: ['quantity'], limit: 1 }
+		});
+		yield* sync(t, 'transactions', [
+			{
+				erp_id: 'do-1',
+				order: near,
+				kind: 'delivery',
+				reference: 'DO-1',
+				currency: 'SGD',
+				status: 'draft',
+				issued_on: '2026-10-11',
+				total: '120000',
+				items: [
+					{
+						order_line_id: order_lines.rows[0]?.id ?? '',
+						product_name: 'Resin A',
+						unit: 'kg',
+						quantity: '30000'
+					}
+				]
+			}
+		]);
+		t.clock.set('2026-10-12T00:00:30Z');
+		const made = yield* heard;
+		expect(made.who).toEqual(affected('anna 1', 'ben 1', 'leo 2', 'mia 2'));
+		expect(under(made.body(affected('mia 2')[0] ?? ''), NO_DO)).toEqual(['0']);
+	})
+);
+
+test.live(
+	'an order told as short is told once when there are goods for it again, and not when it is archived',
+	() =>
+		Effect.gen(function* () {
+			const { t, people } = yield* open('2026-10-09T02:00:00Z');
+			const { anna, ben } = people;
+			const heard = yield* listener(t, people);
+			const admin = yield* t.as(t.admin);
+			yield* stock(t, '50');
+			const far = yield* sell(t, ben, '40', '2026-10-20');
+			yield* sell(t, anna, '30', '2026-10-12');
+			t.clock.advance('15s');
+			expect((yield* heard).who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
 
 			// short by more, by less, or the same on another day: it still cannot be fulfilled, which they know
-			yield* stock(t, '40', '2026-07-01');
+			yield* stock(t, '40');
 			t.clock.advance('15s');
 			expect((yield* heard).who).toEqual([]);
 			yield* move(t, far, '2026-10-16');
@@ -181,22 +211,22 @@ test.live(
 			expect((yield* heard).who).toEqual([]);
 
 			// there is enough after all: they hear that too, and once
-			yield* stock(t, '80', '2026-07-01');
+			yield* stock(t, '80');
 			t.clock.advance('15s');
 			const again = yield* heard;
 			expect(again.who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
 			expect(under(again.body(again.who[0] ?? ''), AGAIN)).toEqual([
 				'1',
-				title(far, 'ben'),
+				`[SO | — | ben | Northline Manufacturing | ${(yield* numbers(t, [far]))(far)}]`,
 				'– 2026-10-16 · Resin A · 40 MT'
 			]);
 			expect(under(again.body(again.who[0] ?? ''), SHORT)).toEqual(['0']);
-			yield* stock(t, '81', '2026-07-01');
+			yield* stock(t, '81');
 			t.clock.advance('15s');
 			expect((yield* heard).who).toEqual([]);
 
 			// short once more, then the order is archived: it is not told as if there were goods for it
-			yield* stock(t, '40', '2026-07-01');
+			yield* stock(t, '40');
 			t.clock.advance('15s');
 			expect((yield* heard).who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
 			yield* admin.act({
