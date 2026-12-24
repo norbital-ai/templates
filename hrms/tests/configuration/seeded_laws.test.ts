@@ -61,6 +61,8 @@ const REFUSES = new Map([
 	['www.dole.gov.ph', WHOLE],
 	['car.dole.gov.ph', WHOLE],
 	['query.dole.gov.ph', WHOLE],
+	['elibrary.judiciary.gov.ph', WHOLE],
+	['www.pagibigfund.gov.ph', WHOLE],
 	['privacy.gov.ph', WHOLE]
 ]);
 /** Every URL a value cites, in a `url` field or inside its wording. */

@@ -147,7 +147,9 @@ These hosts refuse a plain reader. The seed cites the copy on the right instead:
 | `www.nhi.gov.tw` (HTML pages)                                     | TW  | bot challenge    | `law.moj.gov.tw`; its PDF downloads open                                                                         |
 | `baohiemxahoi.gov.vn`                                             | VN  | connection reset | the law's Gazette copy on `datafiles.chinhphu.vn`; a press relay                                                 |
 | `natlex.ilo.org`                                                  | VN  | bot challenge    | archive                                                                                                          |
-| `www.dole.gov.ph`, `car.`, `query.`                               | PH  | bot challenge    | archive; `chanrobles.com` for the OSH Standards; `nwpc.dole.gov.ph` opens                                        |
+| `www.dole.gov.ph`, `car.`, `query.`                               | PH  | bot challenge    | `lawphil.net`; `www.digest.ph` for the advisories; `nwpc.dole.gov.ph` opens                                      |
+| `elibrary.judiciary.gov.ph`                                       | PH  | 404 throughout   | `lawphil.net`                                                                                                    |
+| `www.pagibigfund.gov.ph`                                          | PH  | bot challenge    | `naro.law.upd.edu.ph`, the register's copy of the circular                                                       |
 | `privacy.gov.ph`                                                  | PH  | bot challenge    | archive                                                                                                          |
 
 `web.archive.org` throttles bursts: one request every few seconds.

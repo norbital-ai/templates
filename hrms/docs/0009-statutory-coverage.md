@@ -500,6 +500,10 @@ The whole law from 2025-12-01, then 11 later changes. Rows whose values differ f
 
 The seven changes from 2026-12-14 are regional wage orders: I-25 (2026-12-14), II-25 (2026-12-16), III-27 (2026-12-30), CAR-25 (2027-01-02) and XIII-21 (2027-01-04), each with its order for domestic workers, then the second steps of II-25 and XIII-21 (2027-05-01) and of I-25 (2027-05-20). From 2026-12-16 Region II is two work regions, `II` and `II-CITIES`.
 
+A consultant or a payee has no contract of service: no SSS, PhilHealth, Pag-IBIG, compensation tax, overtime, leave or duty of employment reaches them. Their fees bear `EWT`, on the declaration recorded in `statutory.EWT.declaration`. Contract staff on a fixed term, interns and apprentices are employees.
+
+A ten-day pay group pays a monthly salary in thirds, and PhilHealth's monthly premium follows it, or falls whole on the first run.
+
 ### Conversions and subtotal chain
 
 Currency PHP. Tax year starts in month 1. Day rate `YEAR_REST_DAYS`, hour rate `CONTRACT_HOURS`, proration `DAY_RATE`, rounding `HALF_UP` to 2 places. Year-to-date totals restart per `JURISDICTION`.
@@ -510,36 +514,37 @@ The difference between `THIRTEENTH_MONTH` and `ORDINARY_WAGES` isolates designat
 
 ### Contributions and taxes
 
-| Code               | Kind         | What it is                                                                                       | Employee | Employer | Below zero | First reference on the row                                                          | Value changed |
-| ------------------ | ------------ | ------------------------------------------------------------------------------------------------ | -------- | -------- | ---------- | ----------------------------------------------------------------------------------- | ------------- |
-| `SSS`              | contribution | Social Security System contribution on the monthly salary credit (the month's pay rounded to th… | yes      | yes      | refund     | Republic Act 11199 (Social Security Act of 2018), ss.4(a)(9), 8(i), 9(a… (+6 more)  | —             |
-| `SSS_MPF`          | contribution | SSS Mandatory Provident Fund: the SSS rates, employee 5% and employer 10%, on the part of the m… | yes      | yes      | refund     | Republic Act 11199 (Social Security Act of 2018), s.4(a)(2) (+5 more)               | —             |
-| `SSS_EC`           | contribution | Employees' Compensation contribution, paid by the employer only: ₱10 a month where the salary c… | no       | yes      | stops      | Presidential Decree 626 (Employees Compensation) as amended, Art.168 (c… (+7 more)  | —             |
-| `PHIC`             | contribution | PhilHealth premium: 5% of the monthly basic salary, between ₱10,000 and ₱100,000, shared equall… | yes      | yes      | stops      | Republic Act No. 11223 (Universal Health Care Act) s.10 (+4 more)                   | —             |
-| `HDMF`             | contribution | Pag-IBIG Fund contribution on the month's pay up to ₱10,000: the employee pays 2% (1% on pay of… | yes      | yes      | refund     | Republic Act No. 9679 (HDMF Law of 2009) ss.6–7 (+3 more)                           | —             |
-| `WTAX_TAXABLE_PAY` | tax          | A record of the run's taxable regular pay, kept so that a later run in the same month taxes its… | no       | yes      | stops      | Revenue Regulations 11-2018, s.2.79(B)(3)                                           | —             |
-| `WTAX`             | tax          | Income tax withheld on compensation: the withholding table for the pay period applied to taxabl… | yes      | no       | refund     | Revenue Regulations 29-2025 amending RR 2-98, s.1(c), (d), (g), amendin… (+10 more) | 2026-01-06    |
-| `FBT`              | tax          | Fringe benefit tax on benefits given to managerial and supervisory employees, paid by the emplo… | no       | yes      | stops      | National Internal Revenue Code (as amended by RA 10963), section 33 (+1 more)       | —             |
+| Code               | Kind         | What it is                                                                                        | Employee | Employer | Below zero | First reference on the row                                                          | Value changed |
+| ------------------ | ------------ | ------------------------------------------------------------------------------------------------- | -------- | -------- | ---------- | ----------------------------------------------------------------------------------- | ------------- |
+| `SSS`              | contribution | Social Security System contribution on the monthly salary credit (the month's pay rounded to th…  | yes      | yes      | refund     | Republic Act No. 11199 (Social Security Act of 2018), ss.4(a)(9), 8(i),… (+6 more)  | —             |
+| `SSS_MPF`          | contribution | SSS Mandatory Provident Fund: the SSS rates, employee 5% and employer 10%, on the part of the m…  | yes      | yes      | refund     | Republic Act No. 11199 (Social Security Act of 2018), ss.4(a)(2) and 9(… (+5 more)  | —             |
+| `SSS_EC`           | contribution | Employees' Compensation contribution, paid by the employer only: ₱10 a month where the salary c…  | no       | yes      | stops      | Presidential Decree No. 626 (Employees' Compensation), art.168 (+6 more)            | —             |
+| `PHIC`             | contribution | PhilHealth premium: 5% of the monthly basic salary, between ₱10,000 and ₱100,000, shared equall…  | yes      | yes      | stops      | Republic Act No. 11223 (Universal Health Care Act), s.10 (+4 more)                  | —             |
+| `HDMF`             | contribution | Pag-IBIG Fund contribution on the month's pay up to ₱10,000: the employee pays 2% (1% on pay of…  | yes      | yes      | refund     | Republic Act No. 9679 (HDMF Law of 2009), ss.6–7 (+2 more)                          | —             |
+| `WTAX_TAXABLE_PAY` | tax          | A record of the run's taxable regular pay, kept so that a later run in the same month taxes its…  | no       | yes      | stops      | Revenue Regulations 11-2018, s.2.79(B)(3)                                           | —             |
+| `WTAX`             | tax          | Income tax withheld on compensation: the withholding table for the pay period applied to taxabl…  | yes      | no       | refund     | Revenue Regulations 29-2025 amending RR 2-98, s.1(c), (d), (g), amendin… (+10 more) | 2026-01-06    |
+| `EWT`              | tax          | Creditable tax withheld from the fees of a consultant or payee: 10%, or 5% with a sworn declarat… | yes      | no       | stops      | Revenue Regulations No. 11-2018, s.2.57.2(A) (+2 more)                              | —             |
+| `FBT`              | tax          | Fringe benefit tax on benefits given to managerial and supervisory employees, paid by the emplo…  | no       | yes      | stops      | National Internal Revenue Code (as amended by RA 10963), s.33 (+1 more)             | —             |
 
 ### Leave
 
-| Code                         | Entitlement                                                                               | A day taken        | Value changed |
-| ---------------------------- | ----------------------------------------------------------------------------------------- | ------------------ | ------------- |
-| `ANNUAL_LEAVE`               | 5 days; own statutory test                                                                | full pay, cashable | 2026-01-06    |
-| `ANNUAL_LEAVE_DOMESTIC`      | 5 days; own statutory test; service year                                                  | full pay           | —             |
-| `COMPASSIONATE_LEAVE`        | no limit                                                                                  | paid share 0       | —             |
-| `EMERGENCY_LEAVE`            | no limit                                                                                  | paid share 0       | —             |
-| `HOSPITALIZATION_LEAVE`      | no limit                                                                                  | paid share 0       | —             |
-| `MATERNITY_ALLOCATION_LEAVE` | 7 days; own statutory test; opened by `MATERNITY_ALLOCATION`; per event                   | full pay           | —             |
-| `MATERNITY_LEAVE`            | 105 days; own statutory test; opened by `CHILD_BIRTH`, `PREGNANCY_TERMINATION`; per event | paid share 0       | —             |
-| `MATERNITY_LEAVE_EXTENSION`  | 30 days; opened by `BIRTH_EXTENSION`; per event                                           | paid share 0       | —             |
-| `MEDICAL_LEAVE`              | no limit                                                                                  | paid share 0       | —             |
-| `NPL`                        | no limit                                                                                  | paid share 0       | —             |
-| `PATERNITY_LEAVE`            | 7 days; own statutory test; opened by `CHILD_BIRTH`, `PREGNANCY_TERMINATION`; per event   | full pay           | —             |
-| `PUBLIC_HOLIDAY_IN_LIEU`     | 0 days                                                                                    | full pay           | —             |
-| `SOLO_PARENT_LEAVE`          | 7 days; own statutory test; calendar year                                                 | full pay           | —             |
-| `SPECIAL_LEAVE_FOR_WOMEN`    | 60 days; opened by `GYNECOLOGICAL_SURGERY`; per event                                     | full pay           | —             |
-| `VAWC_LEAVE`                 | 10 days; opened by `VAWC`; per event                                                      | full pay           | —             |
+| Code                         | Entitlement                                                                                                                        | A day taken        | Value changed |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------- |
+| `ANNUAL_LEAVE`               | 5 days; own statutory test                                                                                                         | full pay, cashable | 2026-01-06    |
+| `ANNUAL_LEAVE_DOMESTIC`      | 5 days; own statutory test; service year                                                                                           | full pay           | —             |
+| `COMPASSIONATE_LEAVE`        | no limit                                                                                                                           | paid share 0       | —             |
+| `EMERGENCY_LEAVE`            | no limit                                                                                                                           | paid share 0       | —             |
+| `HOSPITALIZATION_LEAVE`      | no limit                                                                                                                           | paid share 0       | —             |
+| `MATERNITY_ALLOCATION_LEAVE` | 7 days; own statutory test; opened by `MATERNITY_ALLOCATION`; per event                                                            | full pay           | —             |
+| `MATERNITY_LEAVE`            | working days within 105 calendar days; own statutory test; opened by `CHILD_BIRTH`, `PREGNANCY_TERMINATION`, `ADOPTION`; per event | paid share 0       | —             |
+| `MATERNITY_LEAVE_EXTENSION`  | working days within 30 calendar days; opened by `BIRTH_EXTENSION`; per event                                                       | paid share 0       | —             |
+| `MEDICAL_LEAVE`              | no limit                                                                                                                           | paid share 0       | —             |
+| `NPL`                        | no limit                                                                                                                           | paid share 0       | —             |
+| `PATERNITY_LEAVE`            | 7 days; own statutory test; opened by `CHILD_BIRTH`, `PREGNANCY_TERMINATION`, `ADOPTION`; per event                                | full pay           | —             |
+| `PUBLIC_HOLIDAY_IN_LIEU`     | 0 days                                                                                                                             | full pay           | —             |
+| `SOLO_PARENT_LEAVE`          | 7 days; own statutory test; calendar year                                                                                          | full pay           | —             |
+| `SPECIAL_LEAVE_FOR_WOMEN`    | working days within 60 calendar days; own statutory test; opened by `GYNECOLOGICAL_SURGERY`; per event                             | full pay           | —             |
+| `VAWC_LEAVE`                 | 10 days; opened by `VAWC`; per event                                                                                               | full pay           | —             |
 
 ### Overtime, rest-day and holiday work
 
@@ -567,19 +572,21 @@ Roster warnings (`ROSTER_WARNINGS`): daily hours 12; consecutive days 6; weekly 
 
 ### Registered rules: what a write is checked for
 
-- **`employment`** (6): `CONTRACT_CATEGORIES`, `EBET_PROGRAM_RECORDED`, `MINIMUM_WAGE_FLOOR`, `PROBATION_PAST_SIX_MONTHS`, `SHARED_FINAL_PAY_DEADLINE`, `WAGE_PAYMENT_PLACE`.
+- **`adhoc_catalog_entry`** (1): `STATUTORY_EXIT_PAY_FLOOR`.
+- **`employment`** (7): `BIRTH_DATE_REQUIRED`, `CONTRACT_CATEGORIES`, `EBET_PROGRAM_RECORDED`, `MINIMUM_WAGE_FLOOR`, `PROBATION_PAST_SIX_MONTHS`, `SHARED_FINAL_PAY_DEADLINE`, `WAGE_PAYMENT_PLACE`.
 - **`entity_change`** (1): `NPC_REGISTRATION_SCOPE_REVIEW_REQUIRED`.
-- **`roster_entry`** (1): `ROSTER_WARNINGS`.
+- **`roster_entry`** (2): `ROSTER_MINOR_HOURS`, `ROSTER_WARNINGS`.
 - **`workplace_case_catalog_entry`** (2): `BUSINESS_CASE_DOCUMENT_REQUIRED`, `BUSINESS_CASE_SUBJECT_AND_REFERENCE`.
 
 ### Registered effects: the tasks raised
 
-55 effects; every one writes `obligation.create`.
+62 effects; every one writes `obligation.create`.
 
-- **`employment`** on create, update (10): `ALIEN_EMPLOYMENT_PERMIT`, `BIR_EMPLOYEE_TIN_REGISTRATION`, `CAREGIVER_CONTRACT`, `COMPULSORY_RETIREMENT_AGE`, `HDMF_EMPLOYEE_REGISTRATION`, `KASAMBAHAY_CONTRACT_AND_REGISTRY`, `PHILHEALTH_EMPLOYEE_REPORT`, `PROBATIONARY_STANDARDS` and 2 more.
+- **`employment`** on create, update (11): `ALIEN_EMPLOYMENT_PERMIT`, `BIR_EMPLOYEE_TIN_REGISTRATION`, `CAREGIVER_CONTRACT`, `CHILD_WORK_PERMIT`, `COMPULSORY_RETIREMENT_AGE`, `HDMF_EMPLOYEE_REGISTRATION`, `KASAMBAHAY_CONTRACT_AND_REGISTRY`, `PHILHEALTH_EMPLOYEE_REPORT` and 3 more.
 - **`employment`** on exit (8): `AUTHORISED_CAUSE_TERMINATION_NOTICE`, `FINAL_PAY_RELEASE`, `HDMF_SEPARATION_REPORT`, `JUST_CAUSE_TWIN_NOTICE`, `KASAMBAHAY_TERMINATION_NOTICE`, `PERSONAL_DATA_DISPOSAL`, `PHILHEALTH_SEPARATION_REPORT`, `raise-exit-pay`.
 - **`entity_change`** on create, update (8): `BIR_WITHHOLDING_AGENT_REGISTRATION`, `DOLE_ESTABLISHMENT_REGISTRATION`, `DPO_DESIGNATION`, `HDMF_EMPLOYER_REGISTRATION`, `NPC_REGISTRATION`, `NPC_REGISTRATION_RENEWAL`, `PHILHEALTH_EMPLOYER_REGISTRATION`, `SSS_EMPLOYER_REGISTRATION`.
-- **`payroll_run`** on update (19): `ANNUAL_ESTABLISHMENT_REPORT_ON_WAGES`, `BIR_1601C_MONTHLY_REMITTANCE`, `BIR_1603Q_FRINGE_BENEFITS`, `BIR_1604C_ANNUAL_ALPHALIST`, `BIR_2316_CERTIFICATE`, `BIR_2316_SUBSTITUTED_FILING_LIST`, `BIR_YEAR_END_ADJUSTMENT`, `DOLE_ANNUAL_EXPOSURE_DATA_REPORT` and 11 more.
+- **`leave_catalog_entry`** on create (2): `SSS_MATERNITY_ADVANCE`, `SSS_SICKNESS_NOTICE`.
+- **`payroll_run`** on update (23): `ANNUAL_ESTABLISHMENT_REPORT_ON_WAGES`, `BIR_0619E_FEES`, `BIR_1601C_MONTHLY_REMITTANCE`, `BIR_1601EQ_FEES`, `BIR_1603Q_FRINGE_BENEFITS`, `BIR_1604C_ANNUAL_ALPHALIST`, `BIR_1604E_FEES`, `BIR_2316_CERTIFICATE` and 15 more.
 - **`workplace_case_catalog_entry`** on create (10): `BIR_2316_LEAVER_CERTIFICATE`, `CERTIFICATE_OF_EMPLOYMENT`, `DOLE_DANGEROUS_OCCURRENCE_REPORT`, `DOLE_FLEXIBLE_WORK_ARRANGEMENT_NOTICE`, `DOLE_SERIOUS_ACCIDENT_NOTICE`, `DOLE_SUSPENSION_EXTENSION_REPORT`, `DOLE_TELECOMMUTING_NOTICE`, `NPC_BREACH_FULL_REPORT` and 2 more.
 
 ### Employer pay methods
@@ -1067,6 +1074,8 @@ These checks still need information or decisions outside the statutory calculati
 | MY           | The labour law is that of Peninsular Malaysia and Labuan; `LABOUR_ORDINANCE_TERRITORY` warns on a contract worked in Sabah or Sarawak, whose Labour Ordinances are not seeded                                                                                                                                                                                                                                                                                                                                  |
 | PH           | No claim row carries a yearly limit, so a medical claim is not held to one                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | PH           | HR checks which cash bonuses count as equivalents when designated 13th-month pay is below the minimum.                                                                                                                                                                                                                                                                                                                                                                                                         |
+| PH           | The six correction rows of SSS and PhilHealth (`SSS_ADJUSTMENT`, `PHIC_REFUND` and the like) stay for months already closed with them. Two gynaecological operations in one year are not held to sixty days together. A working child's twenty or forty hours a week are not checked; the daily hours and the night are                                                                                                                                                                                        |
+| PH           | Form 2316 and Form 1604-C also list a consultant, whose fees belong on Forms 2307 and 1604-E. HR checks the year-end tax adjustment of a person who turned from consultant to employee within the year                                                                                                                                                                                                                                                                                                         |
 | SG           | One review per closed run checks EP and S Pass fixed monthly pay against the MOM new application tables by sector and age on pay date. Confirm the pass expiry and applicable renewal table separately.                                                                                                                                                                                                                                                                                                        |
 | SG           | The Government's reimbursement of government-paid leave is not computed or recorded as money. An effect raises the task to claim it; the employee is paid by the leave row                                                                                                                                                                                                                                                                                                                                     |
 | SG           | No row records the employer's recovery of work-injury medical costs from its insurer; `REST_DAY_WORK` prices employer-requested work (EA s.37(3)) because `roster_entry` carries no request-initiator flag for employee-requested work (s.37(2))                                                                                                                                                                                                                                                               |
