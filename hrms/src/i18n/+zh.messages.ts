@@ -1057,7 +1057,7 @@ export default messages({
 	'errors.obligation_recovery_already_carried':
 		'后续薪资批次已追回 {period} 的余款，因此不能再在薪资外追回。',
 	'models.contract_terms.help.engagement':
-		'合同约定的用工角色。“非雇员收款人”为无雇佣关系的受款人（如佣金代理），不计入在册人数和离职统计。',
+		'合同工为固定期限雇员，与雇员缴纳相同的各项供款。顾问和非雇员收款人（如佣金代理）无雇佣关系：没有供款、加班费和假期。',
 	'models.employment.help.effective_range':
 		'该员工在公司这段任职的第一天和最后一天，在职期间为开放状态。重新入职以及调往另一家公司都算新任职；结束任职会记录其结束方式。',
 	'models.employment.help.service_started_on':
@@ -1267,10 +1267,10 @@ export default messages({
 	'models.contract_terms.fields.signed_on': '签署日期',
 	'models.contract_terms.fields.engagement': '雇佣类型',
 	'models.contract_terms.fields.engagement.PART_TIME': '兼职',
-	'models.contract_terms.fields.engagement.CONTRACTOR': '承包商',
+	'models.contract_terms.fields.engagement.CONTRACTOR': '合同工',
 	'models.contract_terms.fields.engagement.INTERN': '实习生',
 	'models.contract_terms.fields.engagement.APPRENTICE': '学徒',
-	'models.contract_terms.fields.engagement.CONSULTANT': '顾问',
+	'models.contract_terms.fields.engagement.CONSULTANT': '顾问（非雇员）',
 	'models.contract_terms.fields.signed_contract_period': '合同期限',
 	'models.contract_terms.fields.probation_period': '试用期',
 	'models.contract_terms.fields.rate': '薪率',

@@ -690,6 +690,8 @@ export default messages({
 	'models.obligation.label': 'Tasks',
 	'models.obligation.singular': 'Task',
 	'models.obligation.fields.state.FULFILLED': 'Completed',
+	'models.contract_terms.fields.engagement.CONTRACTOR': 'Contract staff',
+	'models.contract_terms.fields.engagement.CONSULTANT': 'Consultant (not employed)',
 	'models.contract_terms.fields.engagement.PAYEE': 'Payee (not employed)',
 	'models.workplace_case_catalog_entry.label': 'Workplace cases',
 	'models.workplace_case_catalog_entry.singular': 'Workplace case',
@@ -999,7 +1001,7 @@ export default messages({
 	'errors.obligation_recovery_already_carried':
 		'A later payroll run already took back what {period} left, so it cannot also be recovered outside payroll.',
 	'models.contract_terms.help.engagement':
-		'The contracted role. PAYEE is paid without employment (a commission agent), outside the headcount and separations.',
+		'Contract staff are employed for a fixed term, with every contribution an employee has. A consultant and a payee (a commission agent) are paid without employment: no contributions, overtime or leave.',
 	'models.employment.help.effective_range':
 		'The first and last day of this stint with the company, open while employed. A rehire, and a move to another company, is a new stint; ending it records how it ended.',
 	'models.employment.help.service_started_on':
