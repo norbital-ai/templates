@@ -173,6 +173,7 @@ const seed = {
 		{
 			id: ROW.task,
 			entity_id: ENTITY,
+			kind: 'RECOVERY',
 			occurrence_key: `recovery:${EMPLOYMENT}:2025-12`,
 			title: 'Recover',
 			state: 'OPEN'

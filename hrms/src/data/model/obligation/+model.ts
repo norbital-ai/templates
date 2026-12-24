@@ -1,7 +1,8 @@
 import { model } from '@norbital-ai/fuselage';
-import { idOf } from '../../../lib/reads.js';
-import { RECOVERY, linesOf } from '../payroll_run/service/payslip_breakdown.js';
+import { idOf, idsOf } from '../../../lib/reads.js';
+import { RECOVERY, linesOf, recoveryKey } from '../payroll_run/service/payslip_breakdown.js';
 import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
+import { yearOf } from './service/annual.js';
 
 export default model('obligation', {
 	description: 'models.obligation.description',
@@ -11,6 +12,25 @@ export default model('obligation', {
 		employee_id: { kind: 'ref', to: 'employee_profile', optional: true },
 		employment_id: { kind: 'ref', to: 'employment', optional: true },
 		title: { kind: 'text' },
+		/**
+		 * What the task is, said once by what raises it: a duty of the law or one HR keyed, a duty of an exit, a fixed term
+		 * to renew, what someone who left still owes, a yearly tax filing, missing logins for the yearly profile review, a
+		 * leave ledger that could not be worked out, or one a reopened run took back, kept until it is deleted.
+		 */
+		kind: {
+			kind: 'enum',
+			values: [
+				'DUTY',
+				'EXIT_DUTY',
+				'CONTRACT_RENEWAL',
+				'RECOVERY',
+				'ANNUAL_FILING',
+				'ANNUAL_PARTICULARS',
+				'SYNC_FAILURE',
+				'TAKEN_BACK'
+			],
+			default: 'DUTY'
+		},
 		// Created once with the duty. No names, bank data or other profile snapshots.
 		cases: {
 			kind: 'object',
@@ -56,10 +76,12 @@ export default model('obligation', {
 			kind: 'state',
 			initial: 'OPEN',
 			states: {
-				OPEN: { to: ['FULFILLED', 'WAIVED'] },
+				OPEN: { to: ['FULFILLED', 'WAIVED', 'SUPERSEDED'] },
 				FULFILLED: { to: [] },
-				// a waiver is taken back by reopening: the fact it answered stands again, or it was waived by mistake
-				WAIVED: { to: ['OPEN'] }
+				// HR's own decision, which HR takes back by reopening
+				WAIVED: { to: ['OPEN'] },
+				// the fact it answered changed: the server puts it away, and opens it again when the fact stands again
+				SUPERSEDED: { to: ['OPEN'] }
 			}
 		}
 	},
@@ -67,12 +89,25 @@ export default model('obligation', {
 		// a task is raised once: an effect that raises one already on file keeps it (`obligation.import`)
 		one_occurrence: { unique: ['occurrence_key'], import_key: true },
 		// a completed task keeps its record, but for its year of tax figures and the details HR gives for them; a waived
-		// one keeps only its reason and may reopen
+		// or superseded one keeps only its reason and may reopen
 		fulfilled_task: {
 			locked: { state: { eq: 'FULFILLED' } },
 			except: ['tax_figures', 'tax_inputs']
 		},
-		waived_task: { locked: { state: { eq: 'WAIVED' } }, except: ['waiver_reason', 'state'] }
+		waived_task: {
+			locked: { state: { in: ['WAIVED', 'SUPERSEDED'] } },
+			except: ['waiver_reason', 'state']
+		},
+		// only a task that answers a fact of its own is superseded when that fact changes
+		superseded_kinds: {
+			check: {
+				or: [
+					{ state: { ne: 'SUPERSEDED' } },
+					{ kind: { in: ['DUTY', 'EXIT_DUTY', 'CONTRACT_RENEWAL'] } }
+				]
+			},
+			message: 'errors.obligation_superseded'
+		}
 	},
 	outputs: {
 		default: {
@@ -88,6 +123,7 @@ export default model('obligation', {
 			'employee_id',
 			'employment_id',
 			'title',
+			'kind',
 			'due_on',
 			'occurrence_key',
 			'cases'
@@ -157,7 +193,7 @@ export default model('obligation', {
 		transform: function* (changes, ctx) {
 			const annual = changes
 				.map((change, row) => ({ change, row }))
-				.filter(({ change }) => change.before.occurrence_key.startsWith('ANNUAL:'));
+				.filter(({ change }) => change.before.kind === 'ANNUAL_FILING');
 			if (annual.length) {
 				const ids = annual.map(({ change }) => change.before.entity_id);
 				const { tax_filing } = yield* ctx.query({
@@ -182,7 +218,7 @@ export default model('obligation', {
 							.filter(
 								(f) =>
 									(f.entity_id === o.entity_id || f.partner_id === o.entity_id) &&
-									f.year === o.occurrence_key.split(':')[1]
+									f.year === yearOf(o)
 							)
 							.sort((a, b) => b.version - a.version)[0];
 						if (tax_filing.next || !latest?.filed_on || latest.$approval != null)
@@ -196,89 +232,25 @@ export default model('obligation', {
 					? { ...set, fulfilled_on: ctx.today }
 					: set
 			);
-			const fulfilling = changes
-				.map((change, index) => ({ change, index }))
-				.filter(
-					({ change }) =>
-						change.before.state !== 'FULFILLED' &&
-						change.after.state === 'FULFILLED' &&
-						change.before.occurrence_key.startsWith('recovery:')
-				);
-			if (fulfilling.length === 0) return sets;
-			// a grouped collection closes only if every final payslip it names passes the checks of a single one
-			const grouped = fulfilling.filter(({ change }) =>
-				change.before.occurrence_key.startsWith('recovery:RUN:')
-			);
-			const cases = fulfilling.flatMap(({ change, index }) =>
-				change.before.employee_id == null
+			// what someone who left owes is recovered while the closed run that raised it stands and no later one took it back
+			// from their pay; a task for several people, while that holds of each
+			const owed = changes.flatMap(({ before, after }, row) =>
+				before.kind !== 'RECOVERY' || before.state === 'FULFILLED' || after.state !== 'FULFILLED'
 					? []
-					: [
-							{
-								index,
-								employeeId: change.before.employee_id,
-								key: change.before.occurrence_key
-							}
-						]
+					: before.employee_id == null
+						? (before.cases ?? []).map((one) => ({ row, ...one }))
+						: [{ row, amount: null, ...before }]
 			);
-			if (grouped.length) {
-				const { payslip } = yield* ctx.query({
-					payslip: {
-						where: {
-							payroll_run_id: {
-								in: grouped.map(({ change }) =>
-									idOf('payroll_run', change.before.occurrence_key.slice('recovery:RUN:'.length))
-								)
-							}
-						},
-						fields: [
-							'payroll_run_id',
-							'employee_id',
-							'entity_id',
-							'employment_id',
-							'breakdown',
-							'period'
-						],
-						payroll_run_id: { fields: ['kind', 'state'] },
-						limit: 10000
-					}
-				});
-				for (const { change, index } of grouped) {
-					const source = change.before.occurrence_key.slice('recovery:RUN:'.length);
-					const marked = payslip.rows.filter(
-						(s) =>
-							s.entity_id === change.before.entity_id &&
-							s.payroll_run_id?.id === source &&
-							change.before.cases?.some(
-								(c) =>
-									c.employee_id === s.employee_id &&
-									c.employment_id === s.employment_id &&
-									c.occurrence_key ===
-										`recovery:${s.employment_id}:${s.period}${s.payroll_run_id?.kind === 'OFF_CYCLE' ? ':' + source : ''}` &&
-									linesOf(s.breakdown).some(
-										(line) => line.code === RECOVERY && line.amount === c.amount
-									)
-							)
-					);
-					if (payslip.next || marked.length < 2 || marked.length !== change.before.cases?.length)
-						return yield* ctx.refuse('errors.obligation_recovery_run_missing', {
-							row: index,
-							field: 'state',
-							values: { period: marked[0]?.period ?? '' }
-						});
-					for (const s of marked)
-						cases.push({
-							index,
-							employeeId: s.employee_id,
-							key: `recovery:${s.employment_id}:${s.period}${s.payroll_run_id?.kind === 'OFF_CYCLE' ? ':' + source : ''}`
-						});
-				}
-			}
-			const employeeIds = [...new Set(cases.map((c) => c.employeeId))];
-			if (employeeIds.length === 0) return sets;
+			if (owed.length === 0) return sets;
 			const { payslip } = yield* ctx.query({
 				payslip: {
 					where: {
-						employee_id: { in: employeeIds },
+						employee_id: {
+							in: idsOf(
+								'employee_profile',
+								owed.map((one) => one.employee_id)
+							)
+						},
 						payroll_run_id: { is: { state: { eq: 'CLOSED' } } }
 					},
 					fields: ['employee_id', 'employment_id', 'breakdown'],
@@ -289,29 +261,29 @@ export default model('obligation', {
 				}
 			});
 			if (payslip.next) return yield* ctx.refuse('errors.obligation_company', { row: 0 });
-			for (const { employeeId, key, index } of cases) {
-				const [, employmentId, period = '', sourceRunId] = key.split(':');
-				const slips = payslip.rows.filter((slip) => slip.employee_id === employeeId);
-				// the closed run that raised this task
-				const raised = slips.some(({ payroll_run_id: run, employment_id }) =>
-					sourceRunId !== undefined
-						? run?.id === sourceRunId
-						: run?.kind === 'ON_CYCLE' && run.period === period && employment_id === employmentId
+			for (const { row, employee_id, occurrence_key, amount } of owed) {
+				const slips = payslip.rows.filter((slip) => slip.employee_id === employee_id);
+				const [, , period = ''] = occurrence_key.split(':');
+				const raised = slips.some(
+					({ payroll_run_id: run, employment_id, breakdown }) =>
+						run != null &&
+						recoveryKey(run, employment_id) === occurrence_key &&
+						(amount == null ||
+							linesOf(breakdown).some((line) => line.code === RECOVERY && line.amount === amount))
 				);
 				if (!raised)
 					return yield* ctx.refuse('errors.obligation_recovery_run_missing', {
-						row: index,
+						row,
 						field: 'state',
 						values: { period }
 					});
-				// a later run took it back from the person's pay: it is not recovered outside payroll as well
 				if (
 					slips.some((slip) =>
 						linesOf(slip.breakdown).some((line) => line.code === RECOVERY && line.period === period)
 					)
 				)
 					return yield* ctx.refuse('errors.obligation_recovery_already_carried', {
-						row: index,
+						row,
 						field: 'state',
 						values: { period }
 					});
@@ -326,7 +298,7 @@ export default model('obligation', {
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			const i = changes.findIndex(({ before }) => before.occurrence_key.startsWith('ANNUAL:'));
+			const i = changes.findIndex(({ before }) => before.kind === 'ANNUAL_FILING');
 			if (i >= 0) return yield* ctx.refuse('errors.tax_scope', { row: i });
 		}
 	}

@@ -427,7 +427,13 @@ export const close = (world: World, run: JsonObject, slips = paidBy(world, run))
 		});
 		const occurrence_key = recoveryKeyOf(run, slip.employment_id);
 		if (owes(slip) && hasLeft(world, run, slip.employee_id))
-			put(rows, 'obligation', { id: occurrence_key, occurrence_key, state: 'OPEN', cases: null });
+			put(rows, 'obligation', {
+				id: occurrence_key,
+				kind: 'RECOVERY',
+				occurrence_key,
+				state: 'OPEN',
+				cases: null
+			});
 	}
 };
 /**

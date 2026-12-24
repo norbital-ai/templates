@@ -1,6 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { companyOn } from '../../entity/service/company.js';
 import { jsonObject } from '../../../../lib/foundation.js';
+import { yearOf } from '../service/annual.js';
 
 // The archive is immutable from creation. The only subsequent write adds a receipt once.
 export default model('tax_filing', {
@@ -43,7 +44,7 @@ export default model('tax_filing', {
 			const { obligation, entity, entity_change, tax_filing } = yield* ctx.query({
 				obligation: {
 					where: { id: { in: sets.map((s) => s.obligation_id) } },
-					fields: ['entity_id', 'occurrence_key', 'state', 'tax_figures'],
+					fields: ['entity_id', 'kind', 'occurrence_key', 'state', 'tax_figures'],
 					limit: 10000
 				},
 				entity: {
@@ -84,7 +85,8 @@ export default model('tax_filing', {
 					task.state === 'WAIVED' ||
 					task.entity_id !== owner.id ||
 					!/^\d{4}$/.test(r.year) ||
-					!task.occurrence_key.startsWith('ANNUAL:' + r.year + ':') ||
+					task.kind !== 'ANNUAL_FILING' ||
+					yearOf(task) !== r.year ||
 					r.version !== last + 1 ||
 					// an archive is made of the year the task stores, and names it
 					r.fingerprint !== task.tax_figures?.fingerprint ||

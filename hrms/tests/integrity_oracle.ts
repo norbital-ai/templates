@@ -2,7 +2,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import type { JsonObject } from '../src/lib/foundation.ts';
 import { queryRows, type Reader } from '../src/lib/reads.ts';
-import { exitsIn, isExitDuty } from '../src/data/model/employee_profile/service/dependants.ts';
+import { exitsIn } from '../src/data/model/employee_profile/service/dependants.ts';
 import {
 	accountsOf,
 	apply,
@@ -173,7 +173,7 @@ export const findings = (rows: Workspace, today: string): readonly Finding[] => 
 		const to = exits.get(String(task.employment_id));
 		if (
 			task.employment_id != null &&
-			isExitDuty(key) &&
+			task.kind === 'EXIT_DUTY' &&
 			(to === undefined || !key.endsWith(`:${to}`))
 		)
 			found.push({
@@ -233,7 +233,7 @@ export const verify = Effect.fn('integrity.verify')(function* (read: Reader, tod
 		},
 		obligation: {
 			where: { state: { eq: 'OPEN' }, employment_id: { is_null: false } },
-			fields: ['id', 'employment_id', 'occurrence_key'],
+			fields: ['id', 'employment_id', 'kind', 'occurrence_key'],
 			limit: 10000
 		}
 	});

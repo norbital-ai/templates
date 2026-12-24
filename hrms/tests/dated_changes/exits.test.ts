@@ -16,6 +16,7 @@ import {
 	ENTITY,
 	PAY_GROUP,
 	RESIGNED,
+	current,
 	keyOf,
 	lawAt,
 	lawWith,
@@ -200,7 +201,7 @@ describe('an exit', () => {
 			assert.notDeepEqual(due(open), due(first));
 			assert.deepEqual(
 				moved
-					.filter((row) => row.state === 'WAIVED')
+					.filter((row) => row.state === 'SUPERSEDED')
 					.map((row) => row.id)
 					.sort(),
 				first.map((row) => row.id).sort()
@@ -216,6 +217,45 @@ describe('an exit', () => {
 				[]
 			);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
+	it.live(
+		'recorded again, the duties it superseded open, whatever HR wrote on them; one HR waived stays waived',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				const recorded = end(t, '2026-10-31').pipe(Effect.andThen(t.run_due()));
+				const cancelled = endStint(t, null).pipe(Effect.andThen(t.run_due()));
+				yield* recorded;
+				const [first] = (yield* held(t)).duties;
+				assert.ok(first !== undefined);
+				const duty = held(t).pipe(
+					Effect.map(({ duties }) => {
+						const row = duties.find(({ id }) => id === first.id);
+						return [row?.kind, row?.state, row?.waiver_reason ?? null];
+					})
+				);
+				const written = (set: { readonly waiver_reason: string; readonly state?: 'WAIVED' }) =>
+					Effect.gen(function* () {
+						const target = yield* current(t, 'obligation', first.id);
+						yield* admin.act({ 'obligation.update': [{ target, set }] });
+					});
+				assert.deepEqual(yield* duty, ['EXIT_DUTY', 'OPEN', null]);
+
+				yield* cancelled;
+				assert.deepEqual(yield* duty, ['EXIT_DUTY', 'SUPERSEDED', 'The exit was cancelled.']);
+				yield* written({ waiver_reason: 'They stay after all' });
+				assert.deepEqual(yield* duty, ['EXIT_DUTY', 'SUPERSEDED', 'They stay after all']);
+				yield* recorded;
+				assert.deepEqual(yield* duty, ['EXIT_DUTY', 'OPEN', null]);
+
+				// a waiver of HR's own is theirs, even in the words the server uses
+				yield* written({ state: 'WAIVED', waiver_reason: 'The exit was cancelled.' });
+				yield* cancelled;
+				yield* recorded;
+				assert.deepEqual(yield* duty, ['EXIT_DUTY', 'WAIVED', 'The exit was cancelled.']);
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });
 

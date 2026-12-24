@@ -184,9 +184,9 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
   +-----------------------------------------+               v
   |               obligation                |    +----------------------------+
   | occurrence_key UNIQUE (import_key),     |    |          payslip           |
-  | state: OPEN <-> WAIVED, OPEN -> FULFILL |    | (run, emp, ent) UNIQUE,    |
-  +-----------------------------------------+    | read-only once run CLOSED  |
-                                                 +----------------------------+
+  | kind; state: OPEN -> FULFILLED,         |    | (run, emp, ent) UNIQUE,    |
+  | OPEN <-> WAIVED, OPEN <-> SUPERSEDED    |    | read-only once run CLOSED  |
+  +-----------------------------------------+    +----------------------------+
 
   * `payroll_run_id` on a leave, claim, ad hoc entry or repayment shows which closed run paid it; an ad
     hoc entry also carries the open off-cycle run that names it. Only the run writes it, and
@@ -287,7 +287,7 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
       * loadCompanies(read, code) : every company under the law, all runs, calendars, the law
         loadPeople(read, page, ..): one request for all the page's months: stints, terms, parameters,
                                     dependants, roster, leave, claims, ad hoc, loans, ledger,
-                                    closed payslips, `recovery:%` tasks
+                                    closed payslips, `RECOVERY` tasks
       * workOut(companies, people, run) -> payslips; compare with the stored ones (`sameSlip`)
       * Writes only what differs, in one act with state PREPARING; the last page sets DRAFT
       * Another run of the company closed meanwhile -> the pass starts again with everyone
@@ -310,8 +310,8 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
         * ledger_entry + employee_balance: leave only (`leavePostings`, source `payroll_run:<id>`)
         * `payroll_run_id` on the leave, claim, ad hoc and repayment rows that were due, each at the
           revision read
-        * obligation: what a leaver still owes (`recovery:<employment>:<period>[:<run>]`, or one
-          `recovery:RUN:<run>` with `cases` for several)
+        * obligation: what a leaver still owes (`RECOVERY`, `recovery:<employment>:<period>[:<run>]`, or
+          one `recovery:RUN:<run>` with `cases` for several)
           |
           v
   [4] POST-COMMIT EFFECT
@@ -332,7 +332,7 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
       Carries in the same write (`on_approved`):
         * ledger_entry + employee_balance: what it posted, inverted (`postingsUndone`)
         * `payroll_run_id` off what it paid; an off-cycle run keeps the ad hoc entries it names
-        * its open tasks taken back (`TAKEN_BACK` for a key): not the company's own of the month, nor a
+        * its open tasks taken back (kind `TAKEN_BACK`, off their keys): not the company's own of the month, nor a
           yearly filing with details or a filing. Closed again, it raises them on what it then pays
       After it: `payroll_closed` deletes the tasks taken back, and `payroll_calculation` works it out again from [2]
 ```
@@ -474,7 +474,7 @@ A closed payslip stands as it was paid. Every run works out every closed month o
       net = own net + carried lines
       net < 0 -> line { code: 'RECOVERY_CARRIED', amount: -net, direction: 'ADD' }, net_pay = 0
       * The line stands in `paid` from the next run on, so that run takes the rest
-      * A `recovery:` task of the payslip settles it instead, unless a later run took it back or the
+      * A `RECOVERY` task of the payslip settles it instead, unless a later run took it back or the
         person is paid again while the task is still open
       Someone no pay group pays any more, whose closed months come to a difference: a payslip of the
       corrections alone, on the next on-cycle run of the group that last paid them, or of the company
@@ -613,10 +613,11 @@ An `employment` is one continuous stint of one person with one legal entity (`no
           |        2. If exit created/moved/cancelled: `applyRegisteredEffects(ctx, 'exit',
           |           'employment', ...)` with stint folded on its last day -> creates exit `obligation` tasks
           |        3. `reconcile(ctx, people)` keeps non-pay exit state in sync:
-          |           * Exit duties (`:exit:` or `exit:`):
-          |               OPEN & no longer matching current exit date -> WAIVED (auto reason)
-          |               WAIVED (auto reason) & exit stands again    -> REOPENED (OPEN)
-          |               (HR-waived duties with custom reason are never touched)
+          |           * Exit duties (`EXIT_DUTY`):
+          |               OPEN & no longer matching current exit date -> SUPERSEDED
+          |               SUPERSEDED & exit stands again              -> OPEN
+          |               (duties HR waived are never touched)
+          |           * Contracts to renew (`CONTRACT_RENEWAL`): the same, by the signed end
           |           * Cancelled exit with a `FINAL_SETTLEMENT` repayment no closed run took:
           |               deletes it -> rebuilds the monthly schedule
           |
@@ -864,8 +865,8 @@ An `employment` is one continuous stint of one person with one legal entity (`no
    (deletable in either state)   |         |  | reopen
                            close |         v  |
                                  v      +------+
-        ^                   +--------+  |WAIVED| [LOCKED except waiver_reason, state]
-        +------ reopen -----| CLOSED |  +------+
+        ^                   +--------+  |WAIVED| or SUPERSEDED, by the server when its fact changed
+        +------ reopen -----| CLOSED |  +------+ [LOCKED except waiver_reason, state]
                             +--------+
                              [LOCKED but to reopen]
 

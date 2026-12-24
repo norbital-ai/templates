@@ -273,6 +273,7 @@ describe('a broken invariant yields exactly its finding', () => {
 			employee_id: uuid(4),
 			employment_id: uuid(6),
 			title: 'An exit duty',
+			kind: 'EXIT_DUTY',
 			occurrence_key: `DUTY:${uuid(6)}:exit:${day}`,
 			state: 'OPEN'
 		});

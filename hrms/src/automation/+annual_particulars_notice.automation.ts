@@ -106,6 +106,7 @@ export default automation({
 				'obligation.import': {
 					rows: [...missing].map((entity) => ({
 						entity_id: entity,
+						kind: 'ANNUAL_PARTICULARS' as const,
 						title: `${year} · Check missing employee logins and email addresses for the annual profile review`,
 						occurrence_key: `annual-particulars:${entity}:${year}`
 					})),

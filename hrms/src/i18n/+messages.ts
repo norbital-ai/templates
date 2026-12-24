@@ -689,6 +689,15 @@ export default messages({
 	'models.obligation.label': 'Tasks',
 	'models.obligation.singular': 'Task',
 	'models.obligation.fields.state.FULFILLED': 'Completed',
+	'models.obligation.fields.kind': 'Kind',
+	'models.obligation.fields.kind.DUTY': 'Duty',
+	'models.obligation.fields.kind.EXIT_DUTY': 'Exit',
+	'models.obligation.fields.kind.CONTRACT_RENEWAL': 'Contract renewal',
+	'models.obligation.fields.kind.RECOVERY': 'Recovery outside payroll',
+	'models.obligation.fields.kind.ANNUAL_FILING': 'Yearly tax filing',
+	'models.obligation.fields.kind.ANNUAL_PARTICULARS': 'Yearly profile review',
+	'models.obligation.fields.kind.SYNC_FAILURE': 'Leave not worked out',
+	'models.obligation.fields.kind.TAKEN_BACK': 'Taken back by a reopened run',
 	'models.contract_terms.fields.engagement.CONTRACTOR': 'Contract staff',
 	'models.contract_terms.fields.engagement.CONSULTANT': 'Consultant (not employed)',
 	'models.contract_terms.fields.engagement.PAYEE': 'Payee (not employed)',
@@ -996,6 +1005,8 @@ export default messages({
 	'errors.payroll_run_moved_company':
 		'Someone in this run moved between companies this month. Pay this on the on-cycle run.',
 	'errors.payroll_run_validation_failed': '{detail}',
+	'errors.obligation_superseded':
+		'Only a duty, an exit task or a contract renewal can be superseded. Waive or complete this task instead.',
 	'errors.obligation_recovery_run_missing':
 		'No closed payroll run for {period} raised this recovery task.',
 	'errors.obligation_recovery_already_carried':

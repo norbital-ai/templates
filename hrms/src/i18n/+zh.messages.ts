@@ -612,6 +612,16 @@ export default messages({
 	'models.obligation.fields.state.OPEN': '未结',
 	'models.obligation.fields.state.FULFILLED': '已完成',
 	'models.obligation.fields.state.WAIVED': '已豁免',
+	'models.obligation.fields.state.SUPERSEDED': '已被取代',
+	'models.obligation.fields.kind': '类别',
+	'models.obligation.fields.kind.DUTY': '一般事项',
+	'models.obligation.fields.kind.EXIT_DUTY': '离职事项',
+	'models.obligation.fields.kind.CONTRACT_RENEWAL': '合同续签',
+	'models.obligation.fields.kind.RECOVERY': '薪资外追回',
+	'models.obligation.fields.kind.ANNUAL_FILING': '年度税务申报',
+	'models.obligation.fields.kind.ANNUAL_PARTICULARS': '年度资料核对',
+	'models.obligation.fields.kind.SYNC_FAILURE': '假期未能计算',
+	'models.obligation.fields.kind.TAKEN_BACK': '因撤销结算而收回',
 	'models.contract_terms.fields.engagement.EMPLOYEE': '雇员',
 	'models.contract_terms.fields.engagement.PAYEE': '非雇员收款人',
 	'models.workplace_case_catalog_entry.label': '职场事件',
@@ -1052,6 +1062,8 @@ export default messages({
 	'errors.payroll_run_moved_company':
 		'本次薪资批次中有人本月在两家公司之间调动。请在周期内薪资批次中支付。',
 	'errors.payroll_run_validation_failed': '{detail}',
+	'errors.obligation_superseded':
+		'只有法定事项、离职事项或续约事项可以标记为已被取代。请改为豁免或完成此任务。',
 	'errors.obligation_recovery_run_missing': '没有已结算的 {period} 薪资批次生成此追回任务。',
 	'errors.obligation_recovery_already_carried':
 		'后续薪资批次已追回 {period} 的余款，因此不能再在薪资外追回。',

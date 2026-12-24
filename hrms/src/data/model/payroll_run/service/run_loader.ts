@@ -645,8 +645,9 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 			// what someone who has left owed a run, as HR's task for it stands
 			obligation: {
 				where: {
-					occurrence_key: { like: 'recovery:%' },
-					or: [{ employee_id: { in: who } }, { occurrence_key: { like: 'recovery:RUN:%' } }]
+					kind: { eq: 'RECOVERY' },
+					// one for several people names them in its cases
+					or: [{ employee_id: { in: who } }, { employee_id: { is_null: true } }]
 				},
 				fields: INPUTS.obligation.reads,
 				limit: 10000

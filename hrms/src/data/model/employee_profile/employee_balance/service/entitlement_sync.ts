@@ -377,6 +377,7 @@ const syncPeople = Effect.fnUntraced(function* (
 		entity_id: Id<'entity'>;
 		employee_id: Id<'employee_profile'>;
 		employment_id: Id<'employment'>;
+		kind: 'SYNC_FAILURE';
 		title: string;
 		occurrence_key: string;
 	}[] = [];
@@ -427,7 +428,8 @@ const syncPeople = Effect.fnUntraced(function* (
 			const task = {
 				entity_id: idOf('entity', today.contract.entity_id),
 				employee_id: idOf('employee_profile', who),
-				employment_id: idOf('employment', today.contract.id)
+				employment_id: idOf('employment', today.contract.id),
+				kind: 'SYNC_FAILURE' as const
 			};
 			// an event of a kind the law does not name opens nothing, and nothing else would say so
 			const named = objectValue(today.law.settings.lookup ?? {}).event_kinds;
@@ -651,6 +653,7 @@ export const raiseFailure = Effect.fn('ledger.raiseFailure')(function* (ctx: Ctx
 			rows: [
 				{
 					entity_id: first.id,
+					kind: 'SYNC_FAILURE',
 					title: 'Ledger sync failed. Ask the HR manager to review the failed run.',
 					occurrence_key: `ledger-failure:${ctx.today}:entitlement sync`
 				}

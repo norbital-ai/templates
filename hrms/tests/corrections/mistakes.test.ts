@@ -342,7 +342,7 @@ describe('a stint ended by mistake', () => {
 			.pipe(Effect.andThen(t.run_due()));
 
 	it.live(
-		'before any run: reopened, its duties are waived, the leave returns, and the month pays whole',
+		'before any run: reopened, its duties are superseded, the leave returns, and the month pays whole',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -383,10 +383,10 @@ describe('a stint ended by mistake', () => {
 					after.filter((row) => row.state === 'OPEN'),
 					[]
 				);
-				const waived = after.filter((row) => row.state === 'WAIVED');
+				const superseded = after.filter((row) => row.state === 'SUPERSEDED');
 				// every duty the law raised
-				assert.equal(waived.length, raised.length);
-				assert.ok(waived.every((row) => /exit was cancelled/.test(String(row.waiver_reason))));
+				assert.equal(superseded.length, raised.length);
+				assert.ok(superseded.every((row) => /exit was cancelled/.test(String(row.waiver_reason))));
 				// sync gives back what the exit's proration took
 				assert.equal((yield* held(t, 'ANNUAL_LEAVE')).entitled, before.entitled);
 

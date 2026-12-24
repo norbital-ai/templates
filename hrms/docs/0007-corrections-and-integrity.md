@@ -185,7 +185,7 @@ Every ledger row is written with the record that caused it, and only once that r
 
 ## 11. When an exit is cancelled or its date moves
 
-An exit's tasks name its stint and last day in their `occurrence_key`: `…:<employment id>:exit:<last day>`. A moved last day is another fact, so its key changes.
+An exit's tasks name its stint and last day in their `occurrence_key`: `…:<employment id>:exit:<last day>`. A moved last day is another fact, so its key changes. A law writes only the key: its `:exit:` makes the task an `EXIT_DUTY` where the law's tasks are taken in (`registrations.ts`).
 
 The leave is not a dependant: the last payslip settles it ([section 0](0001-hrms-calculation-architecture.md#exits)). Under a draft, changing the exit's `encash_leave`, moving the last day or cancelling the exit changes the draft. After that run is closed the next run carries the difference, and closing it moves the days back. A manual adjustment, a leave day or a change of law that moves that leave is followed the same way. Each exit settles what its own stint was granted and took, also where the person came back within the leave year.
 
@@ -195,14 +195,14 @@ The rest is the stint's effect, which runs the routine in `src/data/model/employ
 
 What the routine does to each dependant of an exit that no longer stands:
 
-| Dependant                     | No closed run paid it                              | A closed run paid it                                   |
-| ----------------------------- | -------------------------------------------------- | ------------------------------------------------------ |
-| Exit tasks (the law's duties) | Open ones are waived                               | Open ones are waived; a fulfilled one keeps its record |
-| Loan final settlement         | Back to monthly instalments over the loan's period | Stands                                                 |
+| Dependant                     | No closed run paid it                              | A closed run paid it                                       |
+| ----------------------------- | -------------------------------------------------- | ---------------------------------------------------------- |
+| Exit tasks (the law's duties) | Open ones are superseded                           | Open ones are superseded; a fulfilled one keeps its record |
+| Loan final settlement         | Back to monthly instalments over the loan's period | Stands                                                     |
 
-Then, for an exit that stands (the new last day of a moved exit, or an exit raised again), the tasks the routine waived are opened again. None is raised twice.
+Then, for an exit that stands (the new last day of a moved exit, or an exit raised again), its superseded tasks are opened again. None is raised twice, and one HR waived stays waived.
 
-No law carries a waiving effect. Exit tasks are waived by this routine, the same way for every jurisdiction.
+No law supersedes an exit's tasks. This routine does, the same way for every jurisdiction.
 
 ## 12. Invariants of the ledger and its tasks
 

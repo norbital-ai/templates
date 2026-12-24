@@ -47,6 +47,11 @@ const constantsFor = (law: Law, row: JsonObject, shared: boolean): JsonObject =>
 	...(shared ? settingsConstants(law.settings) : {}),
 	...(isJsonObject(row.lookup) ? row.lookup : {})
 });
+/**
+ * What a task a law raises is, read here alone from the key the law writes: a duty of an exit names the exit and its last
+ * day (`…:<stint>:exit:<last day>` or `exit:<stint>:…:<last day>`).
+ */
+const dutyKind = (key: unknown) => (`:${String(key)}`.includes(':exit:') ? 'EXIT_DUTY' : 'DUTY');
 /** The days of an entry payroll prices by date, and whether one after the stint's last day may stand. */
 const PRICED_DAYS: Readonly<
 	Record<
@@ -572,6 +577,7 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 		);
 		(writes['obligation.create'] ??= []).push({
 			entity_id: bundle.entity,
+			kind: 'ANNUAL_FILING',
 			title: `${bundle.year} · Annual tax reporting · ${ordered.map(([, v]) => v.form).join(' / ')}`,
 			due_on: ordered[0]?.[1].due ?? null,
 			occurrence_key: [
@@ -586,7 +592,11 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 	// A task is raised once, whatever fires its effect again (a retried run, a host that replays, two effects of one
 	// save): the import keeps one whose key is on file. One write for every effect together.
 	const { 'obligation.create': raised = [], ...rest } = writes;
-	const tasks = [...new Map(raised.map((row) => [row.occurrence_key, row])).values()];
+	const tasks = [
+		...new Map(
+			raised.map((row) => [row.occurrence_key, { kind: dutyKind(row.occurrence_key), ...row }])
+		).values()
+	];
 	const acts: Record<string, Json> = { ...rest };
 	if (tasks.length > 0) acts['obligation.import'] = { rows: tasks, on_conflict: 'keep' };
 	if (Object.keys(acts).length === 0) return;

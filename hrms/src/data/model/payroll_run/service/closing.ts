@@ -182,7 +182,7 @@ export const closing = Effect.fn('payroll.closing')(function* (
 					limit: 10000
 				},
 				obligation: {
-					where: { entity_id: { in: entities }, occurrence_key: { like: 'recovery:%' } },
+					where: { entity_id: { in: entities }, kind: { eq: 'RECOVERY' } },
 					fields: ['occurrence_key'],
 					limit: 10000
 				},
@@ -262,13 +262,14 @@ export const closing = Effect.fn('payroll.closing')(function* (
 		if (recoveries.length > 1)
 			owing.push({
 				entity_id: run.entity_id,
+				kind: 'RECOVERY',
 				title: `Recover outside payroll · ${run.period} · ${recoveries.length} final payslips`,
 				occurrence_key: `recovery:RUN:${run.id}`,
 				cases: recoveries
 			});
 		else if (only !== undefined) {
 			const { amount: _amount, ...task } = only;
-			owing.push({ entity_id: run.entity_id, ...task });
+			owing.push({ entity_id: run.entity_id, kind: 'RECOVERY', ...task });
 		}
 	}
 	const shownOn = <

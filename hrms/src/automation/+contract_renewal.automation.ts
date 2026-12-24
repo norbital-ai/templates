@@ -72,6 +72,7 @@ export default automation({
 				entity_id: company.id,
 				employee_id: person.id,
 				employment_id: stint.id,
+				kind: 'CONTRACT_RENEWAL' as const,
 				title,
 				due_on: PlainDate.unsafe(endDate),
 				occurrence_key: key

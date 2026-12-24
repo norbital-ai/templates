@@ -20,6 +20,7 @@ it.live('a task marked as done with no day given was done today, and stays so', 
 				return row;
 			})
 		);
+		assert.equal((yield* task).kind, 'DUTY');
 		yield* admin.act({
 			'obligation.update': [{ target: yield* task, set: { state: 'FULFILLED' } }]
 		});

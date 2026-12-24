@@ -5,10 +5,12 @@ import { queryRows } from '../lib/reads.js';
 import { companyOn } from '../data/model/entity/service/company.js';
 import { lawsAt } from '../data/model/jurisdiction/service/law.js';
 import {
+	filingsOf,
 	formRules,
 	lawFigures,
 	supplemented,
 	worked,
+	yearOf,
 	type Side
 } from '../data/model/obligation/service/annual.js';
 import { taxYear, text } from '../data/model/obligation/service/tax_people.js';
@@ -31,7 +33,7 @@ export default automation({
 	description: 'automations.tax_figures.description',
 	input: { task: { kind: 'ref', to: 'obligation', optional: true } },
 	on: [
-		{ model: 'obligation', verbs: ['create'], where: { occurrence_key: { like: 'ANNUAL:%' } } },
+		{ model: 'obligation', verbs: ['create'], where: { kind: { eq: 'ANNUAL_FILING' } } },
 		{ model: 'obligation', verbs: ['update'], changed: ['tax_inputs'] },
 		{
 			model: 'payroll_run',
@@ -55,7 +57,7 @@ export default automation({
 	retry: { attempts: 3, backoff: '10s' },
 	run: function* ({ task }, ctx) {
 		const { trigger } = ctx;
-		const ANNUAL = { occurrence_key: { like: 'ANNUAL:%' }, state: { ne: 'WAIVED' } } as const;
+		const ANNUAL = { kind: { eq: 'ANNUAL_FILING' }, state: { ne: 'WAIVED' } } as const;
 		if (task == null) {
 			const write = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : undefined;
 			const changes = write?.changes ?? [];
@@ -93,7 +95,7 @@ export default automation({
 		});
 		type Company = (typeof entity)[number];
 		const home = entity.find((company) => company.id === obligation[0]?.entity_id);
-		const year = obligation[0]?.occurrence_key.split(':')[1];
+		const year = obligation[0] && yearOf(obligation[0]);
 		const law =
 			home && (yield* lawsAt(ctx.query, [home.settings_code]))(home.settings_code, `${year}-12-31`);
 		if (home === undefined || year === undefined || law === undefined) return;
@@ -125,8 +127,8 @@ export default automation({
 			obligation: {
 				where: {
 					...ANNUAL,
-					entity_id: { in: peer === undefined ? [home.id] : [home.id, peer.id] },
-					occurrence_key: { like: `ANNUAL:${year}:%` }
+					...filingsOf(year),
+					entity_id: { in: peer === undefined ? [home.id] : [home.id, peer.id] }
 				},
 				fields: ['entity_id', 'revision', 'tax_inputs', 'tax_figures'],
 				order_by: { occurrence_key: 'asc' },

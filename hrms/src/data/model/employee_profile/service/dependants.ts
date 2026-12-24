@@ -5,7 +5,6 @@ import { inForce } from '../../../../lib/dated.js';
 import {
 	addDays,
 	getErrorMessage,
-	isJsonObject,
 	Refusal,
 	type Json,
 	type JsonObject
@@ -19,13 +18,6 @@ import { idsOf, objectValue, queryRows } from '../../../../lib/reads.js';
  * raised for it. This routine keeps the rest in step with the person's stints: the tasks an exit raised, contract
  * renewal tasks once an exit or renewal is recorded, and a loan's final settlement.
  */
-const EXIT = 'exit:';
-const RENEWAL = 'CONTRACT_RENEWAL:';
-/** A task an exit raised: a law's duty (`…:<stint>:exit:<last day>` or `exit:<stint>:…:<last day>`). */
-export const isExitDuty = (key: string) => key.includes(':exit:') || key.startsWith(EXIT);
-/** A renewal review task raised by `contract_renewal` (`CONTRACT_RENEWAL:<stint>:<endDate>`). */
-export const isContractRenewal = (key: string) => key.startsWith(RENEWAL);
-
 const CHAIN = ['id', 'employee_id', 'effective_range', 'ending'] as const;
 
 /** The stints among these that are exits now, each with its last day. */
@@ -37,8 +29,8 @@ export const exitsIn = (chain: readonly JsonObject[]): ReadonlyMap<string, strin
 /**
  * What the exits of these people's stints leave besides pay, kept in step with the stints as they now stand, in
  * two reads and one write, safe to repeat: a cancelled exit's loan still holding a final settlement no closed month took goes back to monthly instalments, and
- * open exit tasks that no longer stand, or answered an earlier last day, are waived; one this routine waived is reopened
- * when its exit stands again. A task HR waived for its own reason stays.
+ * open exit tasks that no longer stand, or answered an earlier last day, are superseded, and opened again when their
+ * exit stands again; so are the tasks to renew a contract that has ended or been renewed. One HR waived stays waived.
  */
 export const reconcile = Effect.fn('dependants.reconcile')(function* (
 	ctx: Pick<EffectCtx, 'act' | 'query'>,
@@ -74,8 +66,12 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 			limit: 10000
 		},
 		obligation: {
-			where: mine,
-			fields: ['id', 'revision', 'employment_id', 'occurrence_key', 'state', 'waiver_reason'],
+			where: {
+				...mine,
+				kind: { in: ['EXIT_DUTY', 'CONTRACT_RENEWAL'] },
+				state: { in: ['OPEN', 'SUPERSEDED'] }
+			},
+			fields: ['id', 'revision', 'employment_id', 'kind', 'occurrence_key', 'state'],
 			limit: 10000
 		}
 	});
@@ -139,14 +135,9 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 		(found.loan_catalog_entry_repayment ?? []).map((row) => [String(row.id), row.revision])
 	);
 
-	// The tasks: what this routine waived, it reopens when the fact stands again.
-	const CANCELLED = 'The exit was cancelled.';
-	const MOVED = 'The exit date moved; this task answered the earlier date.';
-	const CONTRACT_ENDED = 'The contract end / offboarding has been recorded.';
-	const CONTRACT_RENEWED = 'The contract was renewed or converted to open-ended.';
+	// The tasks: each ends its key with the day it answers, and is open while that day stands. The reason is for HR to read.
 	const tasks = found.obligation ?? [];
-	const hasRenewals = tasks.some((task) => isContractRenewal(task.occurrence_key));
-	const termsByStint = hasRenewals
+	const termsByStint = tasks.some((task) => task.kind === 'CONTRACT_RENEWAL')
 		? Map.groupBy(
 				(yield* queryRows(ctx.query, {
 					contract_terms: {
@@ -158,53 +149,36 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 				(row) => String(row.employment_id)
 			)
 		: new Map<string, readonly JsonObject[]>();
-	const stintById = new Map(stints.map((row) => [String(row.id), row]));
+	const endOf = new Map(
+		stints.map((row) => [String(row.id), objectValue(row.effective_range).to ?? null])
+	);
+	/** Why a task no longer stands, or nothing while it does. */
+	const superseded = (task: (typeof tasks)[number]): string | null => {
+		const stint = String(task.employment_id);
+		const day = task.occurrence_key.split(':').at(-1) ?? '';
+		if (task.kind === 'EXIT_DUTY') {
+			const to = exits.get(stint);
+			if (to === undefined) return 'The exit was cancelled.';
+			return to === day ? null : 'The exit date moved; this task answered the earlier date.';
+		}
+		if (endOf.get(stint) !== null) return 'The contract end / offboarding has been recorded.';
+		const terms = (termsByStint.get(stint) ?? []).map(termsChange);
+		const { to } = objectValue(inForce(terms, addDays(day, 1), 1).state.signed_contract_period);
+		return typeof to === 'string' && to <= day
+			? null
+			: 'The contract was renewed or converted to open-ended.';
+	};
 	const moves = tasks.flatMap((task): JsonObject[] => {
-		const key = task.occurrence_key;
-		const target = { id: task.id, revision: task.revision };
-		if (isExitDuty(key)) {
-			const to = exits.get(String(task.employment_id));
-			const due = to !== undefined && key.endsWith(`:${to}`);
-			if (task.state === 'OPEN' && !due)
-				return [
+		const reason = superseded(task);
+		const state = reason === null ? 'OPEN' : 'SUPERSEDED';
+		return task.state === state
+			? []
+			: [
 					{
-						target,
-						set: { state: 'WAIVED', waiver_reason: to === undefined ? CANCELLED : MOVED }
+						target: { id: task.id, revision: task.revision },
+						set: { state, waiver_reason: reason }
 					}
 				];
-			if (task.state === 'WAIVED' && due && [CANCELLED, MOVED].includes(String(task.waiver_reason)))
-				return [{ target, set: { state: 'OPEN', waiver_reason: null } }];
-			return [];
-		}
-		if (isContractRenewal(key)) {
-			const parts = key.split(':');
-			const stintId = parts[1] ?? String(task.employment_id ?? '');
-			const endDate = parts[2] ?? '';
-			const stint = stintById.get(stintId);
-			const stintEnd = stint === undefined ? null : (objectValue(stint.effective_range).to ?? null);
-			let reason: string | null = null;
-			if (stint === undefined || stintEnd !== null) {
-				reason = CONTRACT_ENDED;
-			} else if (endDate !== '') {
-				const changes = (termsByStint.get(stintId) ?? []).map(termsChange);
-				const nextFolded = inForce(changes, addDays(endDate, 1), 1).state;
-				const nextPeriod = isJsonObject(nextFolded.signed_contract_period)
-					? nextFolded.signed_contract_period
-					: null;
-				const nextEnd = typeof nextPeriod?.to === 'string' ? nextPeriod.to : null;
-				if (nextEnd === null || nextEnd > endDate) reason = CONTRACT_RENEWED;
-			}
-			const due = reason === null;
-			if (task.state === 'OPEN' && !due)
-				return [{ target, set: { state: 'WAIVED', waiver_reason: reason } }];
-			if (
-				task.state === 'WAIVED' &&
-				due &&
-				[CONTRACT_ENDED, CONTRACT_RENEWED].includes(String(task.waiver_reason))
-			)
-				return [{ target, set: { state: 'OPEN', waiver_reason: null } }];
-		}
-		return [];
 	});
 
 	const acts: Record<string, Json> = Object.fromEntries(

@@ -21,10 +21,11 @@
 	import ScopedPersonField from '../../../lib/ui/person/scoped_person_field.svelte';
 	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import TaxFormSection from './tax_form.svelte';
-	import { formOf } from './service/annual.js';
+	import { formOf, yearOf } from './service/annual.js';
 
 	let { view, ctx }: { view: RecordView<'obligation'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
+	const annual = $derived(record?.kind === 'ANNUAL_FILING');
 	const given = create_values<InsertOf<'obligation'>>();
 	const fixedEntity = $derived(record?.entity_id ?? given.entity_id ?? null);
 
@@ -36,27 +37,19 @@
 					entity: { where: { id: { eq: record.entity_id } }, fields: ['settings_code'], limit: 1 }
 				})
 	);
-	// Grouped tasks identify a run. Earlier pass reviews instead named a single payslip.
-	// Resolve both inside the task's company before presenting a link.
+	// a task of one run ends its key with that run, or with a payslip of it
 	const runRead = $derived.by(() => {
-		if (record === null) return null;
-		const parts = record.occurrence_key.split(':');
-		const last = parts.at(-1);
-		if (last === undefined || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(last))
+		const last = record?.occurrence_key.split(':').at(-1) ?? '';
+		if (record === null || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(last))
 			return null;
-		const legacy =
-			parts.length === 3 && parts[0] === 'SG' && parts[1] === 'EP_SPASS_QUALIFYING_SALARY';
-		const grouped =
-			parts.at(-2) === 'RUN' ||
-			(parts.length === 3 && parts[0] === 'SG' && parts[1] === 'CPF_AW_YEAR_END_RECALCULATION');
-		if (!legacy && !grouped) return null;
 		return ctx.query({
 			payroll_run: {
 				where: {
 					entity_id: { eq: record.entity_id },
-					...(legacy
-						? { payslips: { some: { id: { eq: idOf('payslip', last) } } } }
-						: { id: { eq: idOf('payroll_run', last) } })
+					or: [
+						{ id: { eq: idOf('payroll_run', last) } },
+						{ payslips: { some: { id: { eq: idOf('payslip', last) } } } }
+					]
 				},
 				fields: ['run_number', 'period'],
 				limit: 1
@@ -103,9 +96,7 @@
 	const law = $derived(
 		laws.on(
 			jurisdictionCode,
-			record?.occurrence_key.startsWith('ANNUAL:')
-				? record.occurrence_key.split(':')[1] + '-12-31'
-				: (record?.due_on ?? clock.today)
+			record?.kind === 'ANNUAL_FILING' ? `${yearOf(record)}-12-31` : (record?.due_on ?? clock.today)
 		)
 	);
 	const matchedEffect = $derived.by(() => {
@@ -118,27 +109,24 @@
 		);
 	});
 	const guidance = $derived.by(() => {
-		if (record === null) return null;
-		if (record.occurrence_key.startsWith('ANNUAL:')) return null;
+		if (record === null || annual) return null;
 		const effectDesc = matchedEffect?.description;
 		if (typeof effectDesc === 'string' && effectDesc.trim() !== '') return effectDesc.trim();
-		const key = record.occurrence_key;
-		if (key.startsWith('annual-particulars:'))
-			return ctx.t('obligation.guidance.annual_particulars');
-		if (key.startsWith('CONTRACT_RENEWAL:')) return ctx.t('obligation.guidance.contract_renewal');
-		if (key.startsWith('recovery:')) return ctx.t('obligation.guidance.recovery');
-		if (
-			key.startsWith('entitlement-failure:') ||
-			key.startsWith('event-kind:') ||
-			key.startsWith('ledger-failure:')
-		)
-			return ctx.t('obligation.guidance.sync_failure');
-		return null;
+		switch (record.kind) {
+			case 'ANNUAL_PARTICULARS':
+				return ctx.t('obligation.guidance.annual_particulars');
+			case 'CONTRACT_RENEWAL':
+				return ctx.t('obligation.guidance.contract_renewal');
+			case 'RECOVERY':
+				return ctx.t('obligation.guidance.recovery');
+			case 'SYNC_FAILURE':
+				return ctx.t('obligation.guidance.sync_failure');
+			default:
+				return null;
+		}
 	});
 	const references = $derived(
-		!record?.occurrence_key.startsWith('ANNUAL:') &&
-			Array.isArray(matchedEffect?.references) &&
-			matchedEffect.references.length > 0
+		!annual && Array.isArray(matchedEffect?.references) && matchedEffect.references.length > 0
 			? matchedEffect.references
 			: null
 	);
@@ -292,7 +280,7 @@
 							</Stack>
 						</Section>
 					{/if}
-					{#if law !== undefined && form !== null && record.occurrence_key.startsWith('ANNUAL:')}
+					{#if law !== undefined && form !== null && annual}
 						{#key record.id}
 							<TaxFormSection
 								{ctx}
@@ -314,7 +302,7 @@
 						icon="lucide:clipboard-check"
 					>
 						<Grid minimum="compact">
-							{#each record.occurrence_key.startsWith('ANNUAL:') ? ['title', 'due_on', 'fulfilled_on'] : ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'] as name (name)}<Field
+							{#each annual ? ['title', 'due_on', 'fulfilled_on'] : ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'] as name (name)}<Field
 									{ctx}
 									{name}
 								/>{/each}

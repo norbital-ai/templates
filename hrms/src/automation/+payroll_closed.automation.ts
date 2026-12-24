@@ -2,7 +2,6 @@ import { automation } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { ledgerKey } from '../data/model/employee_profile/employee_balance/service/core.js';
 import { syncLatePosted } from '../data/model/employee_profile/employee_balance/service/service.js';
-import { TAKEN_BACK } from '../data/model/payroll_run/service/reopening.js';
 
 /**
  * What every close, and every reopening, needs for the people the run paid, in a step of its own: the write itself starts
@@ -29,7 +28,7 @@ export default automation({
 		const runs = trigger.changes.map(({ id }) => id);
 		const { payslip, obligation } = yield* ctx.query({
 			obligation: {
-				where: { occurrence_key: { like: `${TAKEN_BACK}%` }, state: { eq: 'OPEN' } },
+				where: { kind: { eq: 'TAKEN_BACK' }, state: { eq: 'OPEN' } },
 				fields: ['revision']
 			},
 			payslip: {

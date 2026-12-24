@@ -156,7 +156,7 @@ const isRun = (value: Json): value is Id<'payroll_run'> =>
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) &&
 	isRunId(value);
 type TaskState = Row<'obligation'>['state'];
-const TASK_STATES: readonly TaskState[] = ['OPEN', 'FULFILLED', 'WAIVED'];
+const TASK_STATES: readonly TaskState[] = ['OPEN', 'FULFILLED', 'WAIVED', 'SUPERSEDED'];
 const isTaskState = (value: Json): value is TaskState =>
 	TASK_STATES.some((state) => state === value);
 

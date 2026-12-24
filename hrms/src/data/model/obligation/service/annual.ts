@@ -12,6 +12,12 @@ import { digits, identityCard, passport, marital, registration, grossOf } from '
 import { endsOn } from './cp8d.js';
 
 export const formOf = (duty: JsonObject | null) => text(at(duty?.lookup, 'form')) || null;
+/** The year a yearly filing task answers for: its key is `ANNUAL:<year>:…` (`registrations.ts`). */
+export const yearOf = (task: { readonly occurrence_key: string }) =>
+	task.occurrence_key.split(':')[1] ?? '';
+/** The yearly filing tasks of a year. */
+export const filingsOf = (year: string) =>
+	({ kind: { eq: 'ANNUAL_FILING' }, occurrence_key: { like: `ANNUAL:${year}:%` } }) as const;
 /** The forms a yearly filing task answers for, each with its own deadline: the task's key names them. */
 export const filingDuties = (law: Law, key: string) => {
 	const parts = key.split(':');

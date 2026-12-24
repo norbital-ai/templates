@@ -24,7 +24,9 @@
 		filingDuties,
 		laidOut,
 		pay,
-		withheld
+		filingsOf,
+		withheld,
+		yearOf
 	} from './service/annual.js';
 	import { generate, portalSteps } from './service/tax_forms.js';
 	import { inputBook, importInputs, schedules } from './service/annual_workbook.js';
@@ -53,7 +55,7 @@
 		/** What HR gave that payroll does not hold, as the task stores it. */
 		details: Row<'obligation'>['tax_inputs'];
 	} = $props();
-	const year = $derived(occurrence.split(':')[1] ?? '');
+	const year = $derived(yearOf({ occurrence_key: occurrence }));
 	const clock = ctx.clock('day');
 	const duties = $derived(filingDuties(law, occurrence));
 	const write = $derived(canManageHr(ctx) && taskState !== 'WAIVED');
@@ -81,7 +83,7 @@
 			? null
 			: ctx.query({
 					obligation: {
-						where: { entity_id: { eq: partner }, occurrence_key: { like: `ANNUAL:${year}:%` } },
+						where: { ...filingsOf(year), entity_id: { eq: partner } },
 						fields: ['revision', 'tax_figures', 'tax_inputs'],
 						order_by: { occurrence_key: 'asc' },
 						limit: 1

@@ -502,7 +502,7 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 	);
 
 	it.live(
-		'ending a contract waives its open CONTRACT_RENEWAL task; cancelling the exit clears stale exit fields and reopens it',
+		'ending a contract supersedes its open CONTRACT_RENEWAL task; cancelling the exit clears stale exit fields and reopens it',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -542,7 +542,7 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 				const afterEnd = (yield* storedQuery(t, {
 					obligation: { limit: 50 }
 				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
-				assert.equal(afterEnd[0]?.state, 'WAIVED');
+				assert.equal(afterEnd[0]?.state, 'SUPERSEDED');
 
 				const endedStint = must(
 					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
@@ -571,7 +571,7 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 			}).pipe(Effect.provide(workspace({ seed: contractorSeed, now: '2026-05-01T02:00:00.000Z' })))
 	);
 
-	it.live('renewing a contract in contract_terms waives its open CONTRACT_RENEWAL task', () =>
+	it.live('renewing a contract in contract_terms supersedes its open CONTRACT_RENEWAL task', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
@@ -603,7 +603,7 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 			const afterRenew = (yield* storedQuery(t, {
 				obligation: { limit: 50 }
 			})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
-			assert.equal(afterRenew[0]?.state, 'WAIVED');
+			assert.equal(afterRenew[0]?.state, 'SUPERSEDED');
 		}).pipe(
 			Effect.provide(
 				workspace({

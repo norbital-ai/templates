@@ -234,9 +234,7 @@ export const INPUTS = {
 		reads: ['occurrence_key', 'state', 'cases'],
 		dated: 'fulfilled_on',
 		reaches: COMPANY,
-		on: [
-			{ verbs: ['update'], changed: ['state'], where: { occurrence_key: { like: 'recovery:%' } } }
-		]
+		on: [{ verbs: ['update'], changed: ['state'], where: { kind: { eq: 'RECOVERY' } } }]
 	}
 } as const satisfies { readonly [M in ModelName]?: Input<M> };
 

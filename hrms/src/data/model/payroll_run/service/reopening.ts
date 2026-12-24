@@ -12,8 +12,6 @@ type Run = Pick<
 	Row<'payroll_run'>,
 	'id' | 'entity_id' | 'pay_group_id' | 'period' | 'kind' | 'salary_coverage' | 'pay_date'
 >;
-/** What a task the closing of a run raised is keyed by once the run is reopened, until it is deleted. */
-export const TAKEN_BACK = 'REOPENED:';
 /** The most values one list of a read takes. */
 const VALUES_A_LIST = 1_000;
 /**
@@ -158,6 +156,7 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 						'revision',
 						'entity_id',
 						'title',
+						'kind',
 						'occurrence_key',
 						'state',
 						'updated_at',
@@ -222,16 +221,16 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 		);
 		if (done !== undefined)
 			return yield* ctx.refuse(
-				done.state === 'WAIVED'
-					? 'errors.payroll_run_reopen_task_waived'
-					: 'errors.payroll_run_reopen_task_done',
+				done.state === 'FULFILLED'
+					? 'errors.payroll_run_reopen_task_done'
+					: 'errors.payroll_run_reopen_task_waived',
 				{ row, field: 'state', values: { task: done.title } }
 			);
 	}
 	const raised = held.obligation.rows.filter(
 		(task) => task.state === 'OPEN' && runs.some(({ run }) => own(task, run))
 	);
-	const yearly = raised.filter((task) => task.occurrence_key.startsWith('ANNUAL:'));
+	const yearly = raised.filter((task) => task.kind === 'ANNUAL_FILING');
 	const filed =
 		yearly.length === 0
 			? []
@@ -281,7 +280,8 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 				)
 				.map(({ id, revision }) => ({
 					target: { id, revision },
-					set: { occurrence_key: `${TAKEN_BACK}${id}` }
+					// off its key, which the run closed again raises anew
+					set: { kind: 'TAKEN_BACK' as const, occurrence_key: `REOPENED:${id}` }
 				}))
 		}
 	};

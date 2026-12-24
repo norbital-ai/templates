@@ -762,7 +762,7 @@ Roster warnings (`NORMAL_HOURS`): daily hours 12; daily overtime hours 4; monthl
 
 ### Registered effects: the tasks raised
 
-51 effects. Of these, 50 create obligations. One revises the state of a shutdown notice when the event moves or is withdrawn. A change in the deadline waives the superseded open notice and preserves its history.
+51 effects. Of these, 50 create obligations. One revises the state of a shutdown notice when the event moves or is withdrawn. A change in the deadline supersedes the open notice and preserves its history; the same deadline back again opens it.
 
 Each paid on-cycle run checks the current year's published company holidays. From November the check also covers next year. A shortfall against 13 distinct holidays or a missing 1 May raises one review per company and calendar year. Individual days, substitute dates, draft holidays and makeup workdays do not fill the company count.
 
