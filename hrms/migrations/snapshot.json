@@ -551,20 +551,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"face_consent_at": {
-					"kind": "instant",
-					"optional": true
-				},
-				"face_embedding": {
-					"dim": 512,
-					"kind": "vector",
-					"metric": "cosine",
-					"optional": true
-				},
-				"face_enrolled_at": {
-					"kind": "instant",
-					"optional": true
-				},
 				"face_enrollment_status": {
 					"default": "NONE",
 					"kind": "enum",
@@ -630,10 +616,6 @@
 					"optional": true,
 					"to": "sys_invitation"
 				},
-				"location": {
-					"kind": "point",
-					"optional": true
-				},
 				"name": {
 					"kind": "text"
 				},
@@ -650,10 +632,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"source_reference": {
-					"kind": "text",
-					"optional": true
-				},
 				"true_as_of": {
 					"kind": "date",
 					"optional": true
@@ -667,13 +645,6 @@
 			},
 			"record_label": "record.name",
 			"search": {
-				"semantic": {
-					"dim": 1536,
-					"fields": [
-						"address"
-					],
-					"model": "default"
-				},
 				"text": [
 					"name",
 					"email",
@@ -859,10 +830,6 @@
 				},
 				"settings_code": {
 					"kind": "text"
-				},
-				"source_reference": {
-					"kind": "text",
-					"optional": true
 				},
 				"time_zone": {
 					"format": "zone",
@@ -1316,11 +1283,6 @@
 					"min": 0,
 					"scale": 12
 				},
-				"recovered": {
-					"hidden": true,
-					"kind": "sum",
-					"of": "repayments.amount"
-				},
 				"repayment_period": {
 					"kind": "period",
 					"of": "date"
@@ -1560,252 +1522,48 @@
 						"pay_cutoff_day": 1,
 						"pay_days": [
 							25
-						],
-						"short_month": "LAST_DAY"
+						]
 					},
 					"kind": "json",
 					"shape": {
-						"arms": {
-							"BIWEEKLY": {
-								"anchor_date": {
-									"kind": "date"
-								},
-								"business_day": {
-									"kind": "enum",
-									"values": [
-										"NONE",
-										"PREVIOUS",
-										"NEXT"
-									]
-								},
-								"non_working_weekdays": {
-									"kind": "int",
-									"many": true,
-									"max": 6,
-									"min": 0
-								},
-								"short_month": {
-									"kind": "enum",
-									"values": [
-										"LAST_DAY",
-										"REFUSE"
-									]
-								},
-								"weekday": {
-									"kind": "int",
-									"max": 6,
-									"min": 0
-								}
+						"fields": {
+							"business_day": {
+								"kind": "enum",
+								"values": [
+									"NONE",
+									"PREVIOUS",
+									"NEXT"
+								]
 							},
-							"DAILY": {
-								"business_day": {
-									"kind": "enum",
-									"values": [
-										"NONE",
-										"PREVIOUS",
-										"NEXT"
-									]
-								},
-								"non_working_weekdays": {
-									"kind": "int",
-									"many": true,
-									"max": 6,
-									"min": 0
-								},
-								"short_month": {
-									"kind": "enum",
-									"values": [
-										"LAST_DAY",
-										"REFUSE"
-									]
-								}
+							"frequency": {
+								"kind": "enum",
+								"values": [
+									"MONTHLY",
+									"SEMI_MONTHLY",
+									"TEN_DAY"
+								]
 							},
-							"INTEGER_MONTHS": {
-								"anchor_date": {
-									"kind": "date"
-								},
-								"business_day": {
-									"kind": "enum",
-									"values": [
-										"NONE",
-										"PREVIOUS",
-										"NEXT"
-									]
-								},
-								"month_interval": {
-									"kind": "int",
-									"max": 12,
-									"min": 1
-								},
-								"non_working_weekdays": {
-									"kind": "int",
-									"many": true,
-									"max": 6,
-									"min": 0
-								},
-								"pay_cutoff_day": {
-									"default": 1,
-									"kind": "int",
-									"max": 28,
-									"min": 1
-								},
-								"pay_days": {
-									"kind": "int",
-									"many": true,
-									"max": 31,
-									"min": 1,
-									"min_items": 1
-								},
-								"short_month": {
-									"kind": "enum",
-									"values": [
-										"LAST_DAY",
-										"REFUSE"
-									]
-								}
+							"non_working_weekdays": {
+								"kind": "int",
+								"many": true,
+								"max": 6,
+								"min": 0
 							},
-							"MONTHLY": {
-								"business_day": {
-									"kind": "enum",
-									"values": [
-										"NONE",
-										"PREVIOUS",
-										"NEXT"
-									]
-								},
-								"non_working_weekdays": {
-									"kind": "int",
-									"many": true,
-									"max": 6,
-									"min": 0
-								},
-								"pay_cutoff_day": {
-									"default": 1,
-									"kind": "int",
-									"max": 28,
-									"min": 1
-								},
-								"pay_days": {
-									"kind": "int",
-									"many": true,
-									"max": 31,
-									"min": 1,
-									"min_items": 1
-								},
-								"short_month": {
-									"kind": "enum",
-									"values": [
-										"LAST_DAY",
-										"REFUSE"
-									]
-								}
+							"pay_cutoff_day": {
+								"default": 1,
+								"kind": "int",
+								"max": 28,
+								"min": 1
 							},
-							"SEMI_MONTHLY": {
-								"business_day": {
-									"kind": "enum",
-									"values": [
-										"NONE",
-										"PREVIOUS",
-										"NEXT"
-									]
-								},
-								"non_working_weekdays": {
-									"kind": "int",
-									"many": true,
-									"max": 6,
-									"min": 0
-								},
-								"pay_cutoff_day": {
-									"default": 1,
-									"kind": "int",
-									"max": 28,
-									"min": 1
-								},
-								"pay_days": {
-									"kind": "int",
-									"many": true,
-									"max": 31,
-									"min": 1,
-									"min_items": 1
-								},
-								"short_month": {
-									"kind": "enum",
-									"values": [
-										"LAST_DAY",
-										"REFUSE"
-									]
-								}
-							},
-							"TEN_DAY": {
-								"business_day": {
-									"kind": "enum",
-									"values": [
-										"NONE",
-										"PREVIOUS",
-										"NEXT"
-									]
-								},
-								"non_working_weekdays": {
-									"kind": "int",
-									"many": true,
-									"max": 6,
-									"min": 0
-								},
-								"pay_cutoff_day": {
-									"default": 1,
-									"kind": "int",
-									"max": 28,
-									"min": 1
-								},
-								"pay_days": {
-									"kind": "int",
-									"many": true,
-									"max": 31,
-									"min": 1,
-									"min_items": 1
-								},
-								"short_month": {
-									"kind": "enum",
-									"values": [
-										"LAST_DAY",
-										"REFUSE"
-									]
-								}
-							},
-							"WEEKLY": {
-								"anchor_date": {
-									"kind": "date"
-								},
-								"business_day": {
-									"kind": "enum",
-									"values": [
-										"NONE",
-										"PREVIOUS",
-										"NEXT"
-									]
-								},
-								"non_working_weekdays": {
-									"kind": "int",
-									"many": true,
-									"max": 6,
-									"min": 0
-								},
-								"short_month": {
-									"kind": "enum",
-									"values": [
-										"LAST_DAY",
-										"REFUSE"
-									]
-								},
-								"weekday": {
-									"kind": "int",
-									"max": 6,
-									"min": 0
-								}
+							"pay_days": {
+								"kind": "int",
+								"many": true,
+								"max": 31,
+								"min": 1,
+								"min_items": 1
 							}
 						},
-						"by": "frequency",
-						"kind": "union"
+						"kind": "object"
 					}
 				},
 				"true_as_of": {
@@ -2014,12 +1772,6 @@
 				"net_pay": {
 					"default": 0,
 					"kind": "decimal",
-					"scale": 12
-				},
-				"ordinary_wages": {
-					"default": 0,
-					"kind": "decimal",
-					"min": 0,
 					"scale": 12
 				},
 				"payroll_run_id": {
@@ -2322,19 +2074,6 @@
 							},
 							"kind": "object",
 							"optional": true
-						},
-						"week_start": {
-							"default": "MONDAY",
-							"kind": "enum",
-							"values": [
-								"MONDAY",
-								"TUESDAY",
-								"WEDNESDAY",
-								"THURSDAY",
-								"FRIDAY",
-								"SATURDAY",
-								"SUNDAY"
-							]
 						}
 					},
 					"kind": "object"
@@ -2442,16 +2181,6 @@
 				},
 				"title": {
 					"kind": "text"
-				},
-				"verified_by": {
-					"kind": "ref",
-					"on_delete": "restrict",
-					"optional": true,
-					"to": "sys_user"
-				},
-				"verified_on": {
-					"kind": "date",
-					"optional": true
 				}
 			},
 			"locks": {
@@ -2533,10 +2262,6 @@
 				},
 				"jurisdiction_code": {
 					"kind": "text"
-				},
-				"last_checked_on": {
-					"kind": "date",
-					"optional": true
 				},
 				"notes": {
 					"kind": "text",
@@ -4732,9 +4457,6 @@
 						}
 					}
 				},
-				"kind": {
-					"kind": "text"
-				},
 				"location": {
 					"kind": "text",
 					"optional": true
@@ -4768,7 +4490,7 @@
 					]
 				}
 			},
-			"record_label": "record.kind + ' · ' + string(record.opened_on)",
+			"record_label": "record.catalog_code + ' · ' + string(record.opened_on)",
 			"search": {
 				"text": [
 					"employment_id"
