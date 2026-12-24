@@ -154,7 +154,10 @@ where e."settings_code" = 'CN'
 -- check: cases_whose_kind_is_not_their_catalogue_code
 select "id", "kind", "catalog_code" from "workplace_case_catalog_entry" where "kind" <> "catalog_code";
 
--- a schedule and a pattern keep what a run reads; a group on a frequency no run could pay is refused by the check below
+-- a group "every few months" has always been paid as a monthly one, so it states that; a schedule and a pattern keep what a
+-- run reads; a group on a frequency no run could pay is refused by the check below
+update "pay_group" set "payment_schedule" = ("payment_schedule" - 'month_interval' - 'anchor_date') || '{"frequency":"MONTHLY"}'
+where "payment_schedule" ->> 'frequency' = 'INTEGER_MONTHS';
 update "pay_group" set "payment_schedule" = "payment_schedule" - 'short_month' where "payment_schedule" ? 'short_month';
 update "shift_pattern" set "pattern" = "pattern" - 'week_start' where "pattern" ? 'week_start';
 
