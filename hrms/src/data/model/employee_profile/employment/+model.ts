@@ -1,12 +1,12 @@
 import { model, PlainDate, type EffectCtx, type Id, type WriteCtx } from '@norbital-ai/fuselage';
-import { Data, Effect } from 'effect';
+import { Effect } from 'effect';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import { plannedShiftMinutes } from '../../roster_entry/service/time_evidence.js';
 import { reconcile } from '../service/dependants.js';
 import { loansOnLastDay } from '../../entry/loan_catalog_entry/service/loan_settlement.js';
 import { lawsOf, lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import { assertFactsHold } from '../employee_balance/service/guards.js';
-import { ledgerKey } from '../employee_balance/service/core.js';
+import { syncSoon } from '../employee_balance/service/ledger_store.js';
 import {
 	EXIT_GROUNDS,
 	PARAMETER_FIELDS,
@@ -22,12 +22,11 @@ import {
 	termsChange,
 	type Parts
 } from '../service/person.js';
+import { firstTouched } from '../../../../lib/dated.js';
 import {
-	addDays,
 	isJsonObject,
 	jsonObject,
-	numberOf,
-	stableJson,
+	objectsOf,
 	type JsonObject
 } from '../../../../lib/foundation.js';
 import {
@@ -35,19 +34,21 @@ import {
 	applyRegisteredEffects,
 	validateRegistered
 } from '../../jurisdiction/service/registrations.js';
-import { type Reader, idOf, idsOf, queryRows } from '../../../../lib/reads.js';
+import { type Reader, idOf, idsOf, objectValue, queryRows } from '../../../../lib/reads.js';
 
 type Verb = 'create' | 'update' | 'delete';
 type Family = 'contract_terms' | 'statutory_parameters';
-/** One written row: as it stood, and as the write leaves it. */
-export type Written = { readonly before?: JsonObject; readonly after?: JsonObject };
 /** A callback's change: a create has no row before it, a delete none after. */
 type Change = { readonly before: object | null; readonly after: object | null };
-const writtenOf = (changes: readonly Change[]): readonly Written[] =>
-	changes.map(({ before, after }) => ({
-		...(before === null ? {} : { before: jsonObject(before) }),
-		...(after === null ? {} : { after: jsonObject(after) })
-	}));
+/** A stint with its range as `{ from, to }`: an effect's row holds it as stored, half-open. */
+const ranged = (row: JsonObject): JsonObject => {
+	const range = rangeObject(row.effective_range);
+	return range === undefined ? row : { ...row, effective_range: range };
+};
+const writtenOf = (changes: readonly Change[]) => {
+	const row = (value: object | null) => (value === null ? undefined : ranged(jsonObject(value)));
+	return changes.map(({ before, after }) => ({ before: row(before), after: row(after) }));
+};
 
 /** The stint's fields a writer sets; its number is filled in. */
 const columns = [
@@ -59,56 +60,6 @@ const columns = [
 	'events',
 	'ending'
 ] as const;
-/** What a dated row holds beside the fields of its family. */
-const DATED = ['id', 'employment_id', 'effective_from', 'clears'] as const;
-
-const DATES = 'errors.employment_change_date' as const;
-const REQUIRED = 'errors.contract_terms_required' as const;
-const NO_PAY_GROUP = 'errors.contract_terms_choose_pay_group' as const;
-const OTHER_PAY_GROUP = 'errors.contract_terms_pay_group_other_company' as const;
-const OVERLONG = 'errors.contract_terms_shift_overlong' as const;
-const OTHER_PATTERN = 'errors.contract_terms_shift_pattern_other_company' as const;
-
-type PlainRefusalKey =
-	| typeof DATES
-	| typeof REQUIRED
-	| typeof NO_PAY_GROUP
-	| typeof OTHER_PAY_GROUP
-	| typeof OTHER_PATTERN
-	| 'errors.contract_terms_rate_positive'
-	| 'errors.contract_terms_hours_per_day'
-	| 'errors.contract_terms_hours_per_week'
-	| 'errors.contract_terms_days_allowed'
-	| 'errors.contract_terms_days_per_week'
-	| 'errors.contract_terms_work_category'
-	| 'errors.contract_terms_work_region';
-
-type KeyRefusalSpec =
-	| { readonly key: PlainRefusalKey }
-	| {
-			readonly key: typeof OVERLONG;
-			readonly values: { readonly code: string; readonly lasts: string; readonly hours: number };
-	  };
-
-class PlainKeyRefusal extends Data.TaggedError('KeyRefusal')<{
-	readonly key: PlainRefusalKey;
-}> {}
-
-class OverlongKeyRefusal extends Data.TaggedError('KeyRefusal')<{
-	readonly key: typeof OVERLONG;
-	readonly values: { readonly code: string; readonly lasts: string; readonly hours: number };
-}> {}
-
-type KeyRefusal = PlainKeyRefusal | OverlongKeyRefusal;
-
-const keyRefusal = (spec: KeyRefusalSpec): KeyRefusal =>
-	spec.key === OVERLONG ? new OverlongKeyRefusal(spec) : new PlainKeyRefusal(spec);
-
-/** A stint with its range as `{ from, to }`: an effect's row holds it as stored, half-open. */
-const ranged = (row: JsonObject): JsonObject => ({
-	...row,
-	effective_range: rangeObject(row.effective_range) ?? null
-});
 const daysOf = (stint: JsonObject) => {
 	const range = rangeObject(stint.effective_range);
 	return {
@@ -116,217 +67,101 @@ const daysOf = (stint: JsonObject) => {
 		to: typeof range?.to === 'string' ? range.to : null
 	};
 };
-const present = <T>(value: T | undefined): readonly T[] => (value === undefined ? [] : [value]);
-
 /** The two dates answer different questions, but service cannot begin after the stint that records it. */
 const startsAfterService = (
-	rows: readonly { readonly service_started_on?: unknown; readonly effective_range?: unknown }[]
+	changes: readonly {
+		readonly after: {
+			readonly service_started_on?: string | null;
+			readonly effective_range: { readonly from: string };
+		};
+	}[]
 ) =>
-	rows.some((row) => {
-		const range = isJsonObject(row.effective_range) ? row.effective_range : null;
-		const from = range === null ? null : range.from;
-		return (
-			row.service_started_on != null &&
-			from != null &&
-			String(row.service_started_on) > String(from)
-		);
-	});
+	changes.some(
+		({ after: { service_started_on: began, effective_range } }) =>
+			began != null && began > effective_range.from
+	);
 const shiftIdsOf = (pattern: unknown): readonly string[] => {
-	if (!isJsonObject(pattern)) return [];
-	const ids = new Set<string>();
-	if (isJsonObject(pattern.days))
-		for (const value of Object.values(pattern.days))
-			if (typeof value === 'string' && value !== '') ids.add(value);
-	if (Array.isArray(pattern.cycle))
-		for (const slot of pattern.cycle)
-			if (isJsonObject(slot) && typeof slot.shift_definition_id === 'string')
-				ids.add(slot.shift_definition_id);
-	return [...ids];
+	const { days, cycle } = objectValue(pattern ?? {});
+	return [
+		...Object.values(isJsonObject(days) ? days : {}),
+		...objectsOf(cycle).map((slot) => slot.shift_definition_id)
+	].flatMap((id) => (typeof id === 'string' && id !== '' ? [id] : []));
 };
-/** The agreed rate and normal working time against the law's limits, where the law states them. */
-const assertTerms = (
-	rows: readonly { readonly terms?: unknown }[],
-	lookups: readonly unknown[]
-):
-	| 'errors.contract_terms_rate_positive'
-	| 'errors.contract_terms_hours_per_day'
-	| 'errors.contract_terms_hours_per_week'
-	| 'errors.contract_terms_days_allowed'
-	| 'errors.contract_terms_days_per_week'
-	| null => {
-	const first = (
-		lookup: Readonly<Record<string, unknown>>,
-		names: readonly string[]
-	): number | null => {
-		for (const name of names) {
-			const value = lookup[name];
-			const number = numberOf(value);
-			if (number !== null) return number;
-			if (isJsonObject(value)) {
-				const nested = numberOf(value.maximum ?? value.max);
-				if (nested !== null) return nested;
-			}
-		}
-		return null;
-	};
-	for (const [index, row] of rows.entries()) {
-		const terms = isJsonObject(row.terms) ? row.terms : {};
-		const rate = isJsonObject(terms.rate) ? terms.rate : null;
-		if (rate === null || !(numberOf(rate.amount) !== null && Number(rate.amount) > 0))
-			return 'errors.contract_terms_rate_positive';
-		const lookup = lookups[index];
-		if (!isJsonObject(lookup)) continue;
-		const limits = isJsonObject(lookup.limits) ? lookup.limits : {};
-		const limit = (names: readonly string[]) =>
-			first({ ...lookup, ...limits }, names) ?? first(limits, names);
-		const day = numberOf(terms.normal_hours_per_day);
-		if (day !== null) {
-			const min = limit([
-				'normal_hours_per_day_minimum',
-				'minimum_daily_hours',
-				'hours_per_day_minimum',
-				'normal_hours_per_day_min'
-			]);
-			const max = limit([
-				'normal_hours_per_day_maximum',
-				'maximum_daily_hours',
-				'daily_hours',
-				'normal_hours_per_day_max',
-				'hours_per_day_maximum'
-			]);
-			if (!(day > 0) || (min !== null && day < min) || (max !== null && day > max))
-				return 'errors.contract_terms_hours_per_day';
-		}
-		const week = numberOf(terms.normal_hours_per_week);
-		if (week !== null) {
-			const min = limit([
-				'normal_hours_per_week_minimum',
-				'hours_per_week_minimum',
-				'normal_hours_per_week_min'
-			]);
-			const max = limit([
-				'normal_hours_per_week_maximum',
-				'weekly_hours',
-				'normal_hours_per_week_max'
-			]);
-			if (!(week > 0) || (min !== null && week < min) || (max !== null && week > max))
-				return 'errors.contract_terms_hours_per_week';
-		}
-		const days = numberOf(terms.normal_days_per_week);
-		if (days !== null) {
-			const allowed = lookup.normal_days_per_week;
-			if (Array.isArray(allowed) && !allowed.map(Number).includes(days))
-				return 'errors.contract_terms_days_allowed';
-			const min = limit(['days_per_week_minimum', 'normal_days_per_week_minimum']);
-			const max = limit(['days_per_week_maximum', 'normal_days_per_week_maximum']);
-			if (days !== Math.trunc(days) || (min !== null && days < min) || (max !== null && days > max))
-				return 'errors.contract_terms_days_per_week';
-		}
-	}
-	return null;
-};
-/** A shift code the terms schedule may not run longer than their normal day. */
+const HOURS = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+/** A shift code the terms schedule that runs longer than their normal day. */
 const overlongShift = (
-	rows: readonly { readonly terms?: unknown }[],
+	terms: JsonObject,
 	patterns: readonly JsonObject[],
 	shifts: readonly JsonObject[]
 ) => {
-	const patternById = new Map(patterns.map((row) => [String(row.id), row]));
-	const shiftById = new Map(shifts.map((row) => [String(row.id), row]));
-	for (const row of rows) {
-		const terms = isJsonObject(row.terms) ? row.terms : null;
-		const patternId = terms?.shift_pattern_id;
-		const hours = terms?.normal_hours_per_day;
-		if (typeof patternId !== 'string' || typeof hours !== 'number' || !Number.isFinite(hours))
-			continue;
-		for (const id of shiftIdsOf(patternById.get(patternId)?.pattern)) {
-			const shift = shiftById.get(id);
-			if (shift === undefined) continue;
-			const minutes = plannedShiftMinutes(shift.variant);
-			if (minutes !== null && minutes > hours * 60)
-				return {
-					code: String(shift.code),
-					lasts: new Intl.NumberFormat('en', { maximumFractionDigits: 2 }).format(minutes / 60),
-					hours
-				};
-		}
+	const hours = Number(terms.normal_hours_per_day);
+	const { pattern } = patterns.find((row) => row.id === terms.shift_pattern_id) ?? {};
+	for (const id of shiftIdsOf(pattern)) {
+		const shift = shifts.find((row) => row.id === id);
+		const minutes = plannedShiftMinutes(shift?.variant);
+		if (shift !== undefined && minutes !== null && minutes > hours * 60)
+			return { code: String(shift.code), lasts: HOURS.format(minutes / 60), hours };
 	}
-	return null;
+	return undefined;
 };
-/** The terms against the law in force on their day: rate, normal time, category and work region. */
-const assertLaw = (rows: readonly JsonObject[], law: readonly (Law | undefined)[]) => {
-	const versions = law.map((found) => found?.settings);
-	const terms = assertTerms(
-		rows,
-		versions.map((version) => version?.lookup)
-	);
-	if (terms !== null) return terms;
-	for (const [index, row] of rows.entries()) {
-		const version = versions[index];
-		const agreed = isJsonObject(row.terms) ? row.terms : {};
-		const lookup = isJsonObject(version?.lookup) ? version.lookup : {};
-		const categories = lookup.statutory_work_categories;
-		const category = agreed.statutory_work_category;
-		if (typeof category === 'string' && Array.isArray(categories) && !categories.includes(category))
-			return 'errors.contract_terms_work_category' as const;
-		const regions = isJsonObject(version?.work_regions) ? Object.keys(version.work_regions) : [];
-		const region = agreed.work_region;
-		if (
-			typeof region === 'string' &&
-			region !== '' &&
-			regions.length > 0 &&
-			!regions.includes(region)
-		)
-			return 'errors.contract_terms_work_region' as const;
-	}
-	return null;
+/** Why terms do not hold under the law of their day: the agreed rate, the normal working time or the work region. */
+const termsProblem = (terms: JsonObject, law: Law | undefined) => {
+	if (!(Number(objectValue(terms.rate ?? {}).amount) > 0))
+		return 'errors.contract_terms_rate_positive';
+	if (!(Number(terms.normal_hours_per_day) > 0)) return 'errors.contract_terms_hours_per_day';
+	if (!(Number(terms.normal_hours_per_week) > 0)) return 'errors.contract_terms_hours_per_week';
+	if (!Number.isInteger(Number(terms.normal_days_per_week)))
+		return 'errors.contract_terms_days_per_week';
+	const regions = Object.keys(objectValue(law?.settings.work_regions ?? {}));
+	const region = terms.work_region ?? '';
+	return region !== '' && regions.length > 0 && !regions.includes(String(region))
+		? 'errors.contract_terms_work_region'
+		: undefined;
 };
 
+/** What a dated row holds beside the fields of its family. */
+const DATED = ['id', 'employment_id', 'effective_from', 'clears', 'revision'] as const;
 /**
- * These stints, each with its dated rows, its person and their dependants, beside every stint of those people and what
- * the checks read of the companies. A write (`as_of: 'act'`) reads its stints and their dated rows as its act leaves them: a
- * hire arrives with its first rows, and a first day moves with the rows dated on it.
+ * These stints, each with its dated rows, its person and their dependants, and what the checks read of the companies. A
+ * write (`as_of: 'act'`) reads its stints and their dated rows as its act leaves them: a hire arrives with its first rows,
+ * and a first day moves with the rows dated on it.
  */
 const standing = Effect.fnUntraced(function* (
 	read: Reader,
 	stints: readonly unknown[],
 	act: { readonly as_of?: 'act' } = {}
 ) {
-	const ids = idsOf(
-		'employment',
-		stints.flatMap((id) => (id == null ? [] : [id]))
-	);
+	const ids = idsOf('employment', stints);
 	const own = yield* queryRows(read, {
 		employment: { where: { id: { in: ids } }, fields: [...STINT_FIELDS], limit: 10000, ...act },
 		contract_terms: {
 			where: { employment_id: { in: ids } },
-			fields: [...DATED, 'revision', 'signed_on', ...TERM_FIELDS],
+			fields: [...DATED, 'signed_on', ...TERM_FIELDS],
 			limit: 10000,
 			...act
 		},
 		statutory_parameters: {
 			where: { employment_id: { in: ids } },
-			fields: [...DATED, 'revision', ...PARAMETER_FIELDS],
+			fields: [...DATED, ...PARAMETER_FIELDS],
 			limit: 10000,
 			...act
 		}
 	});
-	const held = (own.employment ?? []).map(ranged);
+	const employment = own.employment.map(ranged);
 	const people = idsOf(
 		'employee_profile',
-		held.map((row) => row.employee_id)
+		employment.map((row) => row.employee_id)
 	);
 	// the companies of these stints: their law, and the pay groups their terms may name
 	const companies = idsOf(
 		'entity',
-		held.map((row) => row.entity_id)
+		employment.map((row) => row.entity_id)
+	);
+	const patterns = idsOf(
+		'shift_pattern',
+		own.contract_terms.flatMap((row) => row.shift_pattern_id ?? [])
 	);
 	const around = yield* queryRows(read, {
-		employment: {
-			where: { employee_id: { in: people } },
-			fields: ['id', 'employee_id', 'entity_id', 'effective_range'],
-			limit: 10000
-		},
 		employee_profile: { where: { id: { in: people } }, fields: [...PROFILE_FIELDS], limit: 10000 },
 		dependant: { where: { employee_id: { in: people } }, limit: 10000 },
 		entity: { where: { id: { in: companies } }, fields: ['id', 'settings_code'], limit: 10000 },
@@ -336,43 +171,25 @@ const standing = Effect.fnUntraced(function* (
 			limit: 10000
 		},
 		shift_pattern: {
-			where: {
-				id: {
-					in: idsOf(
-						'shift_pattern',
-						own.contract_terms.flatMap((row) =>
-							typeof row.shift_pattern_id === 'string' ? [row.shift_pattern_id] : []
-						)
-					)
-				}
-			},
+			where: { id: { in: patterns } },
 			fields: ['id', 'entity_id', 'pattern'],
 			limit: 10000
 		}
 	});
-	// the person's stints as stored, with the written ones as the act leaves them
-	const written = new Set(held.map((row) => String(row.id)));
 	return {
-		parts: partsIn({ ...own, ...around, employment: held }),
-		chain: [
-			...(around.employment ?? []).map(ranged).filter((row) => !written.has(String(row.id))),
-			...held
-		],
-		lawCodeOf: new Map((around.entity ?? []).map((row) => [String(row.id), row.settings_code])),
-		groups: around.pay_group ?? [],
-		patterns: around.shift_pattern ?? []
+		parts: partsIn({ ...own, ...around, employment }),
+		lawCodeOf: new Map(around.entity.map((row) => [String(row.id), row.settings_code])),
+		groups: around.pay_group,
+		patterns: around.shift_pattern
 	};
 });
-
-/** These stints as they stand, with what the checks read of them (`standing`). */
-type Standing = Effect.Success<ReturnType<typeof standing>>;
 
 /**
  * A stint on a day as a registered rule or effect reads it: on the terms and parameters in force that day, from the
  * first day they stood so to the stint's last day. `effective_range.to` is when the employment ends, never when its
  * terms next change.
  */
-export const entryOn = (parts: Parts, day: string): JsonObject => {
+const entryOn = (parts: Parts, day: string): JsonObject => {
 	const segment = segmentsOf(parts).findLast((held) => held.from <= day);
 	return {
 		...employmentOn(parts, day),
@@ -411,6 +228,20 @@ const rooted = (parts: Parts): boolean => {
 	);
 };
 
+/** Those of these written rows that are a stint's. */
+const rowsOf = ({ stint }: Parts, rows: readonly (JsonObject | undefined)[]) =>
+	rows.flatMap((row) => (row !== undefined && row.employment_id === stint.id ? [row] : []));
+/** A stint with these rows of a family in place of the ones a write touches (`own`). */
+const having = (
+	held: Parts,
+	key: 'terms' | 'parameters',
+	own: ReadonlySet<string>,
+	rows: readonly JsonObject[]
+): Parts => ({
+	...held,
+	[key]: [...held[key].filter((row) => !own.has(String(row.id))), ...rows]
+});
+
 /**
  * A write to the dated rows of one family, checked. Each stint is folded as the act leaves it, on
  * the earliest day the write touches and at every later change of the stint, and on each: the terms hold what an
@@ -418,176 +249,132 @@ const rooted = (parts: Parts): boolean => {
  * registered rules hold, and no fact days were taken under is gone. Answers the pay group of a first terms row that
  * named none where its company has one, by row id.
  */
-const datedCheck = Effect.fnUntraced(function* (
-	read: Reader,
+export const datedWrite = Effect.fnUntraced(function* <M extends Family>(
+	ctx: WriteCtx<M>,
 	verb: Verb,
-	family: Family,
-	changes: readonly Written[]
+	family: M,
+	written: readonly Change[]
 ) {
+	const read = ctx.query;
+	const changes = writtenOf(written);
 	const terms = family === 'contract_terms';
 	const key = terms ? 'terms' : 'parameters';
-	const change = terms ? termsChange : parametersChange;
+	const own = new Set(changes.map(({ before, after }) => String((after ?? before)?.id)));
 	const got = yield* standing(
 		read,
-		changes.flatMap(({ before, after }) => [before?.employment_id, after?.employment_id]),
+		changes.map(({ before, after }) => (after ?? before)?.employment_id),
 		{ as_of: 'act' }
-	);
+	).pipe(refusing(ctx));
+	// a row signed on another day is another change
+	const change = (row: JsonObject) => ({
+		...(terms ? termsChange : parametersChange)(row),
+		signed_on: row.signed_on ?? null
+	});
 	const filled = new Map<string, string>();
-	if (terms && verb === 'create')
-		for (const { after } of changes) {
-			const stint = got.parts.find((held) => held.stint.id === after?.employment_id)?.stint;
-			if (after === undefined || stint === undefined || after.pay_group_id != null) continue;
-			const [only, ...others] = got.groups.filter((group) => group.entity_id === stint.entity_id);
-			if (only !== undefined && others.length === 0 && after.effective_from === daysOf(stint).from)
-				filled.set(String(after.id), only.id);
-		}
-	const own = new Set(changes.map(({ before, after }) => String((after ?? before)?.id)));
-	const rest = (rows: readonly JsonObject[]) => rows.filter((row) => !own.has(String(row.id)));
 	const entries: JsonObject[] = [];
 	const stood: (JsonObject | undefined)[] = [];
 	const checked: { readonly employment: JsonObject; readonly on: string }[] = [];
 	for (const held of got.parts) {
-		const mine = (row: JsonObject | undefined) =>
-			row !== undefined && row.employment_id === held.stint.id ? [row] : [];
-		const was: Parts = {
-			...held,
-			[key]: [...rest(held[key]), ...changes.flatMap(({ before }) => mine(before))]
-		};
-		const now: Parts = {
-			...held,
-			[key]: [
-				...rest(held[key]),
-				...changes.flatMap(({ after }) =>
-					mine(after).map((row) => {
-						const group = filled.get(String(row.id));
-						return group === undefined ? row : { ...row, pay_group_id: group };
-					})
-				)
-			]
-		};
-		const { from: first, to: last } = daysOf(now.stint);
-		const dated = changes.flatMap(({ after }) => mine(after).map((row) => row.effective_from));
+		const { from: first, to: last } = daysOf(held.stint);
+		const [only, ...others] = got.groups.filter((row) => row.entity_id === held.stint.entity_id);
+		const before = rowsOf(
+			held,
+			changes.map((row) => row.before)
+		);
+		const after = rowsOf(
+			held,
+			changes.map((row) => row.after)
+		).map((row) => {
+			if (!terms || verb !== 'create' || row.pay_group_id != null) return row;
+			if (only === undefined || others.length > 0 || row.effective_from !== first) return row;
+			filled.set(String(row.id), only.id);
+			return { ...row, pay_group_id: only.id };
+		});
+		const was = having(held, key, own, before);
+		const now = having(held, key, own, after);
 		if (
 			!rooted(now) ||
-			dated.some(
-				(day) =>
-					typeof day !== 'string' ||
-					(last !== null && day > last) ||
-					!(day === first || day.endsWith('-01'))
-			)
+			after
+				.map((row) => String(row.effective_from))
+				.some((day) => (last !== null && day > last) || !(day === first || day.endsWith('-01')))
 		)
-			return yield* Effect.fail(keyRefusal({ key: DATES }));
-		const prior = new Map(was[key].map((row) => [String(row.id), row]));
-		const post = new Map(now[key].map((row) => [String(row.id), row]));
-		const from = [...own]
-			.flatMap((id) => {
-				const [a, b] = [prior.get(id), post.get(id)];
-				const [before, after] = [present(a).map(change), present(b).map(change)];
-				return stableJson([before, a?.signed_on ?? null]) ===
-					stableJson([after, b?.signed_on ?? null])
-					? []
-					: [...before, ...after].map((row) => row.effective_from);
-			})
-			.toSorted()[0];
+			return yield* ctx.refuse('errors.employment_change_date');
+		const from = firstTouched(before.map(change), after.map(change));
 		if (from === undefined) continue;
-		const days = [
-			from,
-			...segmentsOf(now)
-				.map((segment) => segment.from)
-				.filter((day) => day > from)
-		].filter((day) => agreedOn(now, day));
-		for (const day of days) {
-			const employment = employmentOn(now, day);
-			const agreed = isJsonObject(employment.terms) ? employment.terms : {};
+		const later = segmentsOf(now).flatMap((segment) => (segment.from > from ? [segment.from] : []));
+		for (const on of [from, ...later].filter((day) => agreedOn(now, day))) {
+			const employment = employmentOn(now, on);
+			const { entity_id, engagement, pay_group_id } = employment;
+			const agreed = objectValue(employment.terms);
 			if (
-				employment.engagement == null ||
+				engagement == null ||
 				agreed.normal_hours_per_day == null ||
 				agreed.normal_hours_per_week == null ||
 				agreed.normal_days_per_week == null
 			)
-				return yield* Effect.fail(keyRefusal({ key: REQUIRED }));
-			if (employment.pay_group_id == null)
-				return yield* Effect.fail(keyRefusal({ key: NO_PAY_GROUP }));
+				return yield* ctx.refuse('errors.contract_terms_required');
+			if (pay_group_id == null) return yield* ctx.refuse('errors.contract_terms_choose_pay_group');
+			if (!got.groups.some((row) => row.id === pay_group_id && row.entity_id === entity_id))
+				return yield* ctx.refuse('errors.contract_terms_pay_group_other_company');
 			if (
-				!got.groups.some(
-					(group) =>
-						group.id === employment.pay_group_id && group.entity_id === employment.entity_id
+				got.patterns.some(
+					(row) => row.id === agreed.shift_pattern_id && row.entity_id !== entity_id
 				)
 			)
-				return yield* Effect.fail(keyRefusal({ key: OTHER_PAY_GROUP }));
-			const pattern = isJsonObject(employment.terms) ? employment.terms.shift_pattern_id : null;
-			if (
-				pattern != null &&
-				got.patterns.some((row) => row.id === pattern && row.entity_id !== employment.entity_id)
-			)
-				return yield* Effect.fail(keyRefusal({ key: OTHER_PATTERN }));
-			checked.push({ employment, on: day });
-			entries.push(entryOn(now, day));
-			stood.push(stoodOn(was, key, verb, day));
+				return yield* ctx.refuse('errors.contract_terms_shift_pattern_other_company');
+			checked.push({ employment, on });
+			entries.push(entryOn(now, on));
+			stood.push(stoodOn(was, key, verb, on));
 		}
 	}
 	// the companies' law, read once for the invocation, and the shifts their patterns schedule: terms only
-	const companies = new Set(checked.map(({ employment }) => String(employment.entity_id)));
-	const limits = lawsWith(
-		read,
-		[...companies].flatMap((entity) => present(got.lawCodeOf.get(entity))),
-		(law) =>
-			queryRows(read, {
-				...law,
-				shift_definition: {
-					where: {
-						id: {
-							in: idsOf(
-								'shift_definition',
-								got.patterns.flatMap((row) => shiftIdsOf(row.pattern))
-							)
-						}
-					},
-					fields: ['id', 'code', 'variant'],
-					limit: 10000
-				}
-			})
+	const limits = lawsWith(read, got.lawCodeOf.values(), (law) =>
+		queryRows(read, {
+			...law,
+			shift_definition: {
+				where: {
+					id: {
+						in: idsOf(
+							'shift_definition',
+							got.patterns.flatMap((row) => shiftIdsOf(row.pattern))
+						)
+					}
+				},
+				fields: ['id', 'code', 'variant'],
+				limit: 10000
+			}
+		})
 	);
 	// every check reads beside the others; a registered rule refuses first, then the law's limits, then the facts
-	const [, limited, held] = yield* Effect.all(
+	const [, limited, facts] = yield* Effect.all(
 		[
 			validateRegistered(read, 'employment', verb, entries, stood),
-			Effect.exit(terms ? limits : Effect.succeed(null)),
+			Effect.exit(terms ? limits : Effect.succeed(undefined)),
 			Effect.exit(assertFactsHold(read, checked))
 		],
 		{ concurrency: 'unbounded' }
-	);
-	const law = yield* limited;
-	if (law !== null) {
-		const views = checked.map(({ employment }) => employment);
-		const overlong = overlongShift(views, got.patterns, law.got.shift_definition ?? []);
-		if (overlong !== null)
-			return yield* Effect.fail(keyRefusal({ key: OVERLONG, values: overlong }));
-		const refusal = assertLaw(
-			views,
-			checked.map(({ employment, on }) =>
-				law.laws(got.lawCodeOf.get(String(employment.entity_id)), on)
-			)
-		);
-		if (refusal !== null) return yield* Effect.fail(keyRefusal({ key: refusal }));
+	).pipe(refusing(ctx));
+	const law = yield* limited.pipe(refusing(ctx));
+	if (law !== undefined) {
+		for (const { employment } of checked) {
+			const shifts = law.got.shift_definition;
+			const values = overlongShift(objectValue(employment.terms), got.patterns, shifts);
+			if (values !== undefined)
+				return yield* ctx.refuse('errors.contract_terms_shift_overlong', { values });
+		}
+		for (const { employment, on } of checked) {
+			const code = got.lawCodeOf.get(String(employment.entity_id));
+			const problem = termsProblem(objectValue(employment.terms), law.laws(code, on));
+			if (problem !== undefined) return yield* ctx.refuse(problem);
+		}
 	}
-	yield* held;
+	yield* facts.pipe(refusing(ctx));
 	return filled;
 });
 
-/** A family's verb, as its model's transform answers it: refused in the check's words, else the pay groups filled in. */
-export const datedWrite = <M extends Family>(
-	ctx: WriteCtx<M>,
-	verb: Verb,
-	family: M,
-	changes: readonly Change[]
-) =>
-	datedCheck(ctx.query, verb, family, writtenOf(changes)).pipe(
-		refusing(ctx),
-		Effect.catchTag('KeyRefusal', (err) =>
-			err.key === OVERLONG ? ctx.refuse(err.key, { values: err.values }) : ctx.refuse(err.key)
-		)
-	);
+/** A stint as a registered effect reads it, before a write and after it; nothing where nothing was agreed on either. */
+const pair = (before: JsonObject | undefined, after: JsonObject | undefined) =>
+	before === undefined && after === undefined ? [] : [{ before, after }];
 
 /**
  * After a write to dated rows: the law's registered effects read the stint on each written row's day (a deleted row's
@@ -600,11 +387,11 @@ export const afterDated = Effect.fnUntraced(function* (
 	family: Family,
 	written: readonly Change[],
 	/** The stints these rows belong to, when the caller has read them as they stand. */
-	known?: Standing
+	known?: Effect.Success<ReturnType<typeof standing>>
 ) {
 	const changes = writtenOf(written);
 	const key = family === 'contract_terms' ? 'terms' : 'parameters';
-	const rows = changes.flatMap(({ before, after }) => [...present(before), ...present(after)]);
+	const rows = changes.flatMap(({ before, after }) => [before ?? [], after ?? []].flat());
 	const got =
 		known ??
 		(yield* standing(
@@ -613,19 +400,13 @@ export const afterDated = Effect.fnUntraced(function* (
 		));
 	const own = new Set(rows.map((row) => String(row.id)));
 	// the ledger first: a registered effect that fails must not leave it unsynced
-	const today = ctx.today;
-	const due = new Set(
-		rows.flatMap((row) => (String(row.effective_from) <= today ? [String(row.employment_id)] : []))
-	);
-	const employees = [
-		...new Set(
-			got.parts.flatMap(({ stint }) =>
-				due.has(String(stint.id)) ? [idOf('employee_profile', stint.employee_id)] : []
-			)
+	const due = rows.filter((row) => String(row.effective_from) <= ctx.today);
+	yield* syncSoon(
+		ctx,
+		got.parts.flatMap(({ stint }) =>
+			due.some((row) => row.employment_id === stint.id) ? [stint.employee_id] : []
 		)
-	];
-	if (employees.length > 0)
-		yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
+	);
 	yield* applyRegisteredEffects(
 		ctx,
 		verb,
@@ -634,102 +415,95 @@ export const afterDated = Effect.fnUntraced(function* (
 			const row = after ?? before;
 			const held = got.parts.find((parts) => parts.stint.id === row?.employment_id);
 			if (row === undefined || held === undefined) return [];
-			const was: Parts = {
-				...held,
-				[key]: [
-					...held[key].filter((other) => !own.has(String(other.id))),
-					...changes.flatMap((change) =>
-						change.before?.employment_id === held.stint.id ? [change.before] : []
-					)
-				]
-			};
+			const gone = rowsOf(
+				held,
+				changes.map((change) => change.before)
+			);
 			const day = String(row.effective_from);
-			const stood = stoodOn(was, key, verb, day);
-			const stands = agreedOn(held, day) ? entryOn(held, day) : undefined;
-			return stood === undefined && stands === undefined
-				? []
-				: [
-						{
-							...(stood === undefined ? {} : { before: stood }),
-							...(stands === undefined ? {} : { after: stands })
-						}
-					];
+			return pair(
+				stoodOn(having(held, key, own, gone), key, verb, day),
+				agreedOn(held, day) ? entryOn(held, day) : undefined
+			);
 		})
 	);
 	// A renewal or conversion to permanent settles any open CONTRACT_RENEWAL obligation for that stint.
-	if (family === 'contract_terms') {
-		const touchedEmployees = [...new Set(got.parts.map(({ stint }) => String(stint.employee_id)))];
-		if (touchedEmployees.length > 0) yield* reconcile(ctx, touchedEmployees);
-	}
+	if (family === 'contract_terms')
+		yield* reconcile(
+			ctx,
+			got.parts.map(({ stint }) => String(stint.employee_id))
+		);
 });
 
 /**
  * An update to stints, checked on each as the write leaves it. A first day that moves takes the rows dated on it along
- * (`moved`, for the write to carry in its own commit), so the stint is checked with them on its new first day: its rows
+ * (the answer, for the write to carry in its own commit), so the stint is checked with them on its new first day: its rows
  * stay rooted in it, the law's registered rules hold on its first day, and no fact days were taken under is gone.
  */
 const stintWrite = Effect.fnUntraced(function* (
-	read: Reader,
-	changes: readonly { readonly before: JsonObject; readonly after: JsonObject }[]
+	ctx: WriteCtx<'employment'>,
+	written: readonly Change[]
 ) {
+	const changes = writtenOf(written);
 	const got = yield* standing(
-		read,
-		changes.map(({ after }) => after.id),
+		ctx.query,
+		changes.map(({ after }) => after?.id),
 		{ as_of: 'act' }
-	);
+	).pipe(refusing(ctx));
 	const entries: JsonObject[] = [];
 	const checked: { readonly employment: JsonObject; readonly on: string }[] = [];
-	const moves = (rows: readonly JsonObject[], was: string, from: string) =>
-		rows.flatMap((row) =>
-			was !== from && row.effective_from === was
-				? [{ id: String(row.id), revision: Number(row.revision), from }]
-				: []
-		);
-	const moved: { terms: ReturnType<typeof moves>; parameters: ReturnType<typeof moves> } = {
-		terms: [],
-		parameters: []
-	};
-	for (const { before, after } of changes) {
-		const held = got.parts.find((parts) => parts.stint.id === after.id);
-		if (held === undefined) continue;
-		const { from } = daysOf(after);
-		const was = daysOf(before).from;
-		const follows = (rows: readonly JsonObject[]) =>
-			rows.map((row) =>
-				was !== from && row.effective_from === was ? { ...row, effective_from: from } : row
-			);
-		const parts: Parts = {
+	const moves = changes.flatMap(({ before, after: stint }) => {
+		const held = got.parts.find((parts) => parts.stint.id === stint?.id);
+		if (before === undefined || stint === undefined || held === undefined) return [];
+		const [was, from] = [daysOf(before).from, daysOf(stint).from];
+		const follows = (row: JsonObject) => was !== from && row.effective_from === was;
+		const moved = (rows: readonly JsonObject[]) =>
+			rows.map((row) => (follows(row) ? { ...row, effective_from: from } : row));
+		const parts = {
 			...held,
-			stint: after,
-			terms: follows(held.terms),
-			parameters: follows(held.parameters)
+			stint,
+			terms: moved(held.terms),
+			parameters: moved(held.parameters)
 		};
+		const takes = <M extends Family>(model: M, rows: readonly JsonObject[]) =>
+			rows.filter(follows).map((row) => ({
+				target: { id: idOf(model, row.id), revision: Number(row.revision) },
+				set: { effective_from: PlainDate.unsafe(from) }
+			}));
+		return [
+			{
+				parts,
+				terms: takes('contract_terms', held.terms),
+				parameters: takes('statutory_parameters', held.parameters)
+			}
+		];
+	});
+	for (const { parts } of moves) {
 		// a row the first day moves onto or past would share its day with the stint's first rows, or lie before them
-		const days = (rows: readonly JsonObject[]) => rows.map((row) => String(row.effective_from));
 		if (
 			!rooted(parts) ||
-			[parts.terms, parts.parameters].some((rows) => new Set(days(rows)).size < rows.length)
+			[parts.terms, parts.parameters].some(
+				(rows) => new Set(rows.map((row) => row.effective_from)).size < rows.length
+			)
 		)
-			return yield* Effect.fail(keyRefusal({ key: DATES }));
-		moved.terms.push(...moves(held.terms, was, from));
-		moved.parameters.push(...moves(held.parameters, was, from));
+			return yield* ctx.refuse('errors.employment_change_date', { field: 'effective_range' });
+		const { from } = daysOf(parts.stint);
 		if (agreedOn(parts, from)) entries.push(entryOn(parts, from));
-		checked.push(
-			...segmentsOf(parts)
-				.filter((segment) => agreedOn(parts, segment.from))
-				.map((segment) => ({ employment: employmentOn(parts, segment.from), on: segment.from }))
-		);
+		for (const { from: on } of segmentsOf(parts))
+			if (agreedOn(parts, on)) checked.push({ employment: employmentOn(parts, on), on });
 	}
 	// every check reads beside the others; a registered rule refuses first, then the facts
-	const [, held] = yield* Effect.all(
+	const [, facts] = yield* Effect.all(
 		[
-			validateRegistered(read, 'employment', 'update', entries),
-			Effect.exit(assertFactsHold(read, checked))
+			validateRegistered(ctx.query, 'employment', 'update', entries),
+			Effect.exit(assertFactsHold(ctx.query, checked))
 		],
 		{ concurrency: 'unbounded' }
-	);
-	yield* held;
-	return moved;
+	).pipe(refusing(ctx));
+	yield* facts.pipe(refusing(ctx));
+	return {
+		contract_terms: { update: moves.flatMap(({ terms }) => terms) },
+		statutory_parameters: { update: moves.flatMap(({ parameters }) => parameters) }
+	};
 });
 
 /**
@@ -790,17 +564,12 @@ const assertEndings = function* (
  * a write to the stint makes, moves or cancels it; an unmoved exit raises nothing. The leave is the last payslip's,
  * from the exit's `encash_leave`.
  */
-const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonly Written[]) {
-	if (changes.length === 0) return;
-	const exit = (row: JsonObject | undefined) =>
-		row !== undefined && isExit(row) ? ranged(row) : undefined;
-	const moved = changes.flatMap(({ before, after }) => {
-		const [was, is] = [exit(before), exit(after)];
-		return (was === undefined && is === undefined) ||
-			(was !== undefined && is !== undefined && daysOf(was).to === daysOf(is).to)
-			? []
-			: [{ before: was, after: is }];
-	});
+const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, written: readonly Change[]) {
+	if (written.length === 0) return;
+	const changes = writtenOf(written);
+	const lastDay = (row: JsonObject | undefined) =>
+		row !== undefined && isExit(row) ? daysOf(row).to : undefined;
+	const moved = changes.filter(({ before, after }) => lastDay(before) !== lastDay(after));
 	if (moved.length > 0) {
 		const got = yield* standing(
 			ctx.query,
@@ -809,8 +578,8 @@ const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonl
 		// the exit as the law's effects read it: the stint on its last day
 		const entry = (stint: JsonObject | undefined) => {
 			const held = got.parts.find((parts) => parts.stint.id === stint?.id);
-			const { to } = daysOf(stint ?? {});
-			return stint === undefined || held === undefined || to === null
+			const to = lastDay(stint);
+			return stint === undefined || held === undefined || to == null
 				? undefined
 				: entryOn({ ...held, stint }, to);
 		};
@@ -818,29 +587,18 @@ const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonl
 			ctx,
 			'exit',
 			'employment',
-			moved.flatMap(({ before, after }) => {
-				const stood = entry(before);
-				const stands = entry(after);
-				return stood === undefined && stands === undefined
-					? []
-					: [{ before: stood, after: stands }];
-			})
+			moved.flatMap(({ before, after }) => pair(entry(before), entry(after)))
 		);
-		const employees = [
-			...new Set(
-				moved.map(({ before, after }) => idOf('employee_profile', (after ?? before)?.employee_id))
-			)
-		];
-		yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
+		yield* syncSoon(
+			ctx,
+			moved.map(({ before, after }) => (after ?? before)?.employee_id)
+		);
 	}
 	// every write to a person's stints settles their exit tasks and loans as the stints now stand: a write that lost a
 	// race to the next one finds nothing left when it retries
 	yield* reconcile(
 		ctx,
-		idsOf(
-			'employee_profile',
-			changes.map(({ before, after }) => (after ?? before)?.employee_id)
-		)
+		changes.map(({ before, after }) => String((after ?? before)?.employee_id))
 	);
 });
 
@@ -875,7 +633,6 @@ const trueAsOf = Effect.fnUntraced(function* (
 			? []
 			: [{ profile, first }];
 	});
-	if (moved.length === 0) return {};
 	const dependants = moved.flatMap(({ profile, first }) =>
 		profile.dependants.flatMap(({ id, revision, effective_range, ...member }) =>
 			effective_range.from === profile.true_as_of
@@ -900,7 +657,7 @@ const trueAsOf = Effect.fnUntraced(function* (
 				set: { true_as_of: first }
 			}))
 		},
-		...(dependants.length === 0 ? {} : { dependant: { update: dependants } })
+		dependant: { update: dependants }
 	};
 });
 
@@ -987,7 +744,7 @@ export default model('employment', {
 		filled: { fields: ['employee_number'] },
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
-			if (startsAfterService(rows))
+			if (startsAfterService(changes))
 				return yield* ctx.refuse('errors.employment_service_after_start', {
 					field: 'service_started_on'
 				});
@@ -1061,36 +818,23 @@ export default model('employment', {
 			return { sets, with: yield* trueAsOf(ctx, rows) };
 		},
 		effect: function* (changes, ctx) {
-			const rows = changes.map(({ after }) => after);
-			const employees = [...new Set(rows.map((row) => row.employee_id))];
-			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
-			// a stint created with its last day and an exit is one
-			yield* raiseExits(
+			yield* syncSoon(
 				ctx,
-				rows.map((after) => ({ after: jsonObject(after) }))
+				changes.map(({ after }) => after.employee_id)
 			);
+			// a stint created with its last day and an exit is one
+			yield* raiseExits(ctx, changes);
 		}
 	},
 	update: {
 		// the person and the company are the stint itself: another of either is another stint (a transfer)
 		fields: columns.filter((field) => field !== 'employee_id' && field !== 'entity_id'),
 		transform: function* (changes, ctx) {
-			const written = changes.map(({ before, after }) => ({
-				before: ranged(jsonObject(before)),
-				after: ranged(jsonObject(after))
-			}));
-			if (startsAfterService(written.map(({ after }) => after)))
+			if (startsAfterService(changes))
 				return yield* ctx.refuse('errors.employment_service_after_start', {
 					field: 'service_started_on'
 				});
-			const { terms, parameters } = yield* stintWrite(ctx.query, written).pipe(
-				refusing(ctx),
-				Effect.catchTag('KeyRefusal', (err) =>
-					err.key === OVERLONG
-						? ctx.refuse(err.key, { field: 'effective_range', values: err.values })
-						: ctx.refuse(err.key, { field: 'effective_range' })
-				)
-			);
+			const moved = yield* stintWrite(ctx, changes);
 			// a last day cleared takes how the stint ended with it, unless the write says how it ended all the same
 			const cleared = changes.filter(
 				({ after, set }) =>
@@ -1130,26 +874,7 @@ export default model('employment', {
 				),
 				// the rows dated on a first day that moves, in this same write: they are the stint's first rows still
 				with: {
-					...(terms.length === 0
-						? {}
-						: {
-								contract_terms: {
-									update: terms.map(({ id, revision, from }) => ({
-										target: { id: idOf('contract_terms', id), revision },
-										set: { effective_from: PlainDate.unsafe(from) }
-									}))
-								}
-							}),
-					...(parameters.length === 0
-						? {}
-						: {
-								statutory_parameters: {
-									update: parameters.map(({ id, revision, from }) => ({
-										target: { id: idOf('statutory_parameters', id), revision },
-										set: { effective_from: PlainDate.unsafe(from) }
-									}))
-								}
-							}),
+					...moved,
 					...loans,
 					...(yield* trueAsOf(
 						ctx,
@@ -1161,46 +886,40 @@ export default model('employment', {
 			};
 		},
 		effect: function* (changes, ctx) {
-			const written = changes.map(({ before, after }) => ({
-				before: ranged(jsonObject(before)),
-				after: ranged(jsonObject(after))
-			}));
+			const written = writtenOf(changes);
 			const got = yield* standing(
 				ctx.query,
-				written.map(({ after }) => after.id)
+				changes.map(({ after }) => after.id)
 			);
-			const entry = (stint: JsonObject) => {
-				const held = got.parts.find((parts) => parts.stint.id === stint.id);
-				const { from } = daysOf(stint);
-				const parts = held === undefined ? undefined : { ...held, stint };
-				return parts !== undefined && agreedOn(parts, from) ? entryOn(parts, from) : undefined;
+			const entry = (stint: JsonObject | undefined) => {
+				const held = got.parts.find((parts) => parts.stint.id === stint?.id);
+				if (stint === undefined || held === undefined) return undefined;
+				const [parts, { from }] = [{ ...held, stint }, daysOf(stint)];
+				return agreedOn(parts, from) ? entryOn(parts, from) : undefined;
 			};
 			yield* applyRegisteredEffects(
 				ctx,
 				'update',
 				'employment',
-				written.flatMap(({ before, after }) => {
-					const stood = entry(before);
-					const stands = entry(after);
-					return stood === undefined || stands === undefined
-						? []
-						: [{ before: stood, after: stands }];
+				written.flatMap((change) => {
+					const [before, after] = [entry(change.before), entry(change.after)];
+					return before === undefined || after === undefined ? [] : [{ before, after }];
 				})
 			);
 			// the rows a first day took along went straight to storage: what follows a write to them runs here, on the
 			// stints already read
 			yield* Effect.forEach(
-				['contract_terms', 'statutory_parameters'] as const,
-				(family) => {
+				[
+					['contract_terms', 'terms'],
+					['statutory_parameters', 'parameters']
+				] as const,
+				([family, key]) => {
 					const carried = written.flatMap(({ before, after }) => {
-						const [was, from] = [daysOf(before).from, daysOf(after).from];
-						const held = got.parts.find((parts) => parts.stint.id === after.id);
-						const rows = family === 'contract_terms' ? held?.terms : held?.parameters;
-						return was === from
-							? []
-							: (rows ?? [])
-									.filter((row) => row.effective_from === from)
-									.map((row) => ({ before: { ...row, effective_from: was }, after: row }));
+						const [was, from] = [daysOf(before ?? {}).from, daysOf(after ?? {}).from];
+						const held = got.parts.find((parts) => parts.stint.id === after?.id);
+						return (held?.[key] ?? [])
+							.filter((row) => was !== from && row.effective_from === from)
+							.map((row) => ({ before: { ...row, effective_from: was }, after: row }));
 					});
 					return carried.length > 0 ? afterDated(ctx, 'update', family, carried, got) : Effect.void;
 				},
@@ -1209,13 +928,12 @@ export default model('employment', {
 			// only a write to a stint's days or to how it ended can make, move or cancel an exit
 			yield* raiseExits(
 				ctx,
-				written.filter((_, index) => {
-					const change = changes[index];
-					return change?.changed('effective_range') === true || change?.changed('ending') === true;
-				})
+				changes.filter((change) => change.changed('effective_range') || change.changed('ending'))
 			);
-			const employees = [...new Set(changes.map(({ after }) => after.employee_id))];
-			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
+			yield* syncSoon(
+				ctx,
+				changes.map(({ after }) => after.employee_id)
+			);
 		}
 	},
 	// a stint with a payslip or an entry is never deleted: their references refuse it
@@ -1228,12 +946,11 @@ export default model('employment', {
 		},
 		effect: function* (changes, ctx) {
 			// a deleted exit is cancelled
-			yield* raiseExits(
+			yield* raiseExits(ctx, changes);
+			yield* syncSoon(
 				ctx,
-				changes.map(({ before }) => ({ before: jsonObject(before) }))
+				changes.map(({ before }) => before.employee_id)
 			);
-			const employees = [...new Set(changes.map(({ before }) => before.employee_id))];
-			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
 		}
 	}
 });

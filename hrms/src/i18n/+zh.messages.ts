@@ -1107,17 +1107,15 @@ export default messages({
 	'models.statutory_parameters.help.parameters':
 		'该司法管辖区的员工法定参数所声明的员工数据。设定它的变更会整体替换。',
 	'errors.contract_terms_rate_positive': '请添加薪率，选择单位，并输入大于零的金额。',
-	'errors.contract_terms_hours_per_day': '每日正常工时必须在司法管辖区的合同限制范围内。',
-	'errors.contract_terms_hours_per_week': '每周正常工时必须在司法管辖区的合同限制范围内。',
-	'errors.contract_terms_days_allowed': '每周正常工作日数必须是司法管辖区允许的取值。',
-	'errors.contract_terms_days_per_week': '每周正常工作日数必须在司法管辖区的合同限制范围内。',
+	'errors.contract_terms_hours_per_day': '每日正常工时必须大于零。',
+	'errors.contract_terms_hours_per_week': '每周正常工时必须大于零。',
+	'errors.contract_terms_days_per_week': '每周正常工作日数必须是整数。',
 	'errors.contract_terms_choose_pay_group':
 		'请选择薪资组。如果列表为空，请先在「实体 → 薪资组」新建。',
 	'errors.contract_terms_pay_group_other_company': '该薪资组属于另一家公司。',
 	'errors.contract_terms_shift_pattern_other_company': '该排班模式属于另一家公司。',
 	'errors.contract_terms_shift_overlong':
 		'班次 {code} 持续 {lasts} 小时，超过合同每日正常工时 {hours} 小时。',
-	'errors.contract_terms_work_category': '请选择该司法管辖区法定工作类别之一。',
 	'errors.contract_terms_work_region': '请选择该司法管辖区已声明的工作地区之一。',
 	'errors.employment_change_date':
 		'条款或法定参数的变更日期须为某月首日或该段任职的第一天，且须落在任职期间内。每段任职的首份条款从其第一天开始：移动任职时请一并移动这些条款。',

@@ -206,6 +206,19 @@ export const corrected = (
 	return out;
 };
 
+/** The first day a write touches: the earliest an altered row was or is dated; none where the rows say the same. */
+export const firstTouched = (
+	before: readonly Change[],
+	after: readonly Change[]
+): string | undefined => {
+	const said = (rows: readonly Change[]) =>
+		new Map(rows.map((row) => [stableJson(row), row.effective_from]));
+	const [was, is] = [said(before), said(after)];
+	return [...was, ...is]
+		.flatMap(([row, day]) => (was.has(row) && is.has(row) ? [] : [day]))
+		.toSorted()[0];
+};
+
 /** Whether a range holds any day of `from` to `to`, or the one day. */
 export const covers = (range: unknown, from: string, to = from): boolean => {
 	if (!isJsonObject(range)) return false;

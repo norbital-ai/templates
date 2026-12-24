@@ -1053,14 +1053,9 @@ export default messages({
 		"The employee data the jurisdiction's employee statutory parameters declares. A change that sets it replaces it whole.",
 	'errors.contract_terms_rate_positive':
 		'Add a rate, choose a unit and enter an amount greater than zero.',
-	'errors.contract_terms_hours_per_day':
-		'The normal hours a day must be within the jurisdiction’s contract limits.',
-	'errors.contract_terms_hours_per_week':
-		'The normal hours a week must be within the jurisdiction’s contract limits.',
-	'errors.contract_terms_days_allowed':
-		'The normal days a week must be one the jurisdiction allows.',
-	'errors.contract_terms_days_per_week':
-		'The normal days a week must be within the jurisdiction’s contract limits.',
+	'errors.contract_terms_hours_per_day': 'The normal hours a day must be greater than zero.',
+	'errors.contract_terms_hours_per_week': 'The normal hours a week must be greater than zero.',
+	'errors.contract_terms_days_per_week': 'The normal days a week must be whole days.',
 	'errors.contract_terms_choose_pay_group':
 		'Choose a pay group. If the list is empty, create one under Entities → Pay groups.',
 	'errors.contract_terms_pay_group_other_company': 'The pay group belongs to another company.',
@@ -1068,8 +1063,6 @@ export default messages({
 		'The shift pattern belongs to another company.',
 	'errors.contract_terms_shift_overlong':
 		"Shift {code} lasts {lasts}h, longer than the contract's {hours} normal hours per day.",
-	'errors.contract_terms_work_category':
-		"Choose one of the jurisdiction's statutory work categories.",
 	'errors.contract_terms_work_region': "Choose one of the jurisdiction's declared work regions.",
 	'errors.employment_change_date':
 		'A change to terms or statutory parameters is dated the first of a month, or the stint’s first day, and lies inside the stint. A stint’s first terms start on its first day: move them with it.',
