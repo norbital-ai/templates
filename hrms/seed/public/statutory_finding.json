@@ -652,5 +652,44 @@
 		"source_urls": [
 			"https://xaydungchinhsach.chinhphu.vn/toan-van-du-thao-nghi-dinh-quy-dinh-ve-tang-muc-huong-va-pham-vi-huong-bhyt-theo-lo-trinh-doi-tuong-uu-tien-phu-hop-voi-muc-dong-va-kha-nang-can-doi-quy-bhyt-119260907100914094.htm"
 		]
+	},
+	{
+		"id": "019b4fd0-b005-7000-8000-000000000005",
+		"jurisdiction_code": "ID",
+		"instrument_key": "income-tax-borne-by-the-government-in-2027",
+		"title": "Income tax borne by the government in 2027",
+		"fit": "VALUE",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "The Ministry of Finance is preparing PPh 21 borne by the government for 2027, for more industries than in 2026. PPH21_DTP holds the months of 2026 only, so from January 2027 the tax is withheld from every employee.",
+		"missing": "The Minister of Finance’s regulation for 2027: the industries, the highest wage and the months it covers.",
+		"check_by": "2027-01-15",
+		"source_urls": ["https://www.pajak.go.id"],
+		"status": "PROPOSED"
+	},
+	{
+		"id": "019b4fd0-b006-7000-8000-000000000006",
+		"jurisdiction_code": "ID",
+		"instrument_key": "personal-tax-allowance-ptkp-for-2027",
+		"title": "Personal tax allowance (PTKP) for 2027",
+		"fit": "VALUE",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "The tax office is studying a rise of the yearly personal allowance in 2027. PPH21 keeps Rp54,000,000, with Rp4,500,000 for a marriage and for each dependant.",
+		"missing": "The Minister of Finance’s regulation: the new amounts, the monthly rate tables that follow and the first tax year.",
+		"check_by": "2027-01-15",
+		"source_urls": ["https://www.pajak.go.id"],
+		"status": "PROPOSED"
+	},
+	{
+		"id": "019b4fd0-b007-7000-8000-000000000007",
+		"jurisdiction_code": "ID",
+		"instrument_key": "pension-wage-ceiling-from-march-2027",
+		"title": "Pension wage ceiling from March 2027",
+		"fit": "VALUE",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "BPJS Ketenagakerjaan raises the highest wage for the pension contribution (JP) each March by the growth of GDP. JP keeps the ceiling of March 2026, Rp11,086,300.",
+		"missing": "The letter of BPJS Ketenagakerjaan with the ceiling from March 2027.",
+		"check_by": "2027-02-28",
+		"source_urls": ["https://www.bpjsketenagakerjaan.go.id"],
+		"status": "PROPOSED"
 	}
 ]

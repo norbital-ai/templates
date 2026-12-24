@@ -139,7 +139,7 @@ The whole law from 2025-12-01, then 6 later changes. Rows whose values differ fr
 - From 2026-01-01: statutory `PPH21_DTP`; rules `SECTOR_MINIMUM_WAGE`; shared `lookup`.
 - From 2026-02-01: statutory `JKK`.
 - From 2026-03-01: statutory `JP`.
-- From 2026-10-28: leave `JOINT_LEAVE`, `LONG_LEAVE`, `MENSTRUAL_LEAVE`; ad hoc `PESANGON`, `UANG_PISAH`, `UPMK`; rules `DAILY_MINIMUM_WAGE`, `HOURLY_MINIMUM_WAGE`, `MINIMUM_AGE`, `MINIMUM_WAGE_FLOOR`, `PKWT_MAXIMUM_TERM` and 3 more; effects `K3_SMK3_P2K3`, `LKS_BIPARTIT_FORMATION`; shared `lookup`.
+- From 2026-10-28: leave `JOINT_LEAVE`, `LONG_LEAVE`, `MENSTRUAL_LEAVE`; ad hoc `PESANGON`, `UANG_PISAH`, `UPMK`; rules `DAILY_MINIMUM_WAGE`, `HOURLY_MINIMUM_WAGE`, `MINIMUM_AGE`, `MINIMUM_WAGE_FLOOR`, `PKWT_MAXIMUM_TERM` and 5 more; effects `HARASSMENT_POLICY`, `K3_SMK3_P2K3`, `LKS_BIPARTIT_FORMATION`, `MINIMUM_WAGE_COMPLIANCE`, `OUTSOURCING_CONFORMITY`, `SUPPLY_CHAIN_CHILD_LABOUR`; shared `lookup`.
 - From 2027-01-01: shared `lookup`.
 - From 2028-01-01: statutory `JP`.
 
@@ -165,11 +165,19 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | `PPH21_DTP`              | tax          | PPh 21 borne by the government in 2026 for employees of the labour-intensive industries listed,… | yes      | yes      | refund     | PMK 105/2025, arts.2–6, Lampiran A (KLU list) and B (worked examples)              | 2026-01-01             |
 | `PPH21_FINAL_SEVERANCE`  | tax          | Final income tax on severance pay paid at once or within two calendar years, by its own rate la… | yes      | no       | refund     | PP 68/2009, arts.2(2), 5–7 (+1 more)                                               | —                      |
 | `PPH21_FINAL_PENSION`    | tax          | Final income tax on a pension benefit, old-age savings or JHT paid at once or within two calend… | yes      | no       | refund     | PP 68/2009, arts.2(2), 5–7 (+1 more)                                               | —                      |
-| `PPH21_BUKAN_PEGAWAI`    | tax          | Income tax on fees paid to an individual who is not an employee: the yearly rates on 50% of eac… | yes      | no       | refund     | PMK 168/2023, arts.12(3)–(4), 13 (+2 more)                                         | —                      |
+| `PPH21_BUKAN_PEGAWAI`    | tax          | Income tax on what is paid to an individual who is not an employee: the yearly rates on 50% of…  | yes      | no       | refund     | PMK 168/2023, arts.12(3), 13, 16(3) (+3 more)                                      | —                      |
 | `PPH26`                  | tax          | Income tax on pay to a non-resident: 20% of the gross amount, final, or the tax treaty rate whe… | yes      | no       | stops      | UU 36/2008 (PPh), art.26(1)(d), art.2(4), art.21(1), art.21(5a) (+2 more)          | —                      |
 | `DKPTKA`                 | contribution | The monthly compensation an employer pays for employing a foreign worker: USD 100 for each posi… | no       | yes      | stops      | UU 27/2026 arts.62(4)(c), 70(2)(g); PP 34/2021 — DKPTKA & RPTKA Exempti…           | —                      |
 | `PPH21_BENEFIT_NONFINAL` | tax          | Income tax on severance or pension instalments paid from the third year after the first payment… | yes      | no       | refund     | PP 68/2009; PMK 16/PMK.03/2010, PP 68/2009 art.6; PMK 16/PMK.03/2010 ar… (+1 more) | —                      |
 | `PPH21_EMPLOYER_BORNE`   | tax          | Where the contract says the employer bears the income tax, moves the month's PPh 21 from the em… | yes      | yes      | refund     | UU 7/1983 on Income Tax as amended by UU 7/2021 (HPP); PMK 168/2023, UU…           | —                      |
+
+Who is charged, by engagement:
+
+- `EMPLOYEE`, `CONTRACTOR` and `PART_TIME`: every contribution, and `PPH21`.
+- `INTERN` and `APPRENTICE`: `JKK` and `JKM` only, paid by the employer; `PPH21_BUKAN_PEGAWAI` on the whole of each payment.
+- `CONSULTANT` and `PAYEE`: no contribution, overtime, leave or severance; `PPH21_BUKAN_PEGAWAI` on half of each payment.
+
+A piece or task worker's contributions stand on the average of the last three months with pay, and their religious allowance and severance on the last twelve.
 
 ### Leave
 
@@ -206,7 +214,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | ---------- | -------------------------------------------------------------------- | ----------------------------------------- | ------------- |
 | `OVERTIME` | Normal working-day overtime hours, paid at the statutory multiplier. | wage_floor_factor 0.75, short_day_hours 5 | —             |
 
-Roster warnings (`ROSTER_UNDER_13`): daily hours 8; daily overtime hours 4; consecutive days 5; weekly rest days 2.
+Roster warnings (`ROSTER_UNDER_13`): daily hours 8; daily overtime hours 4; consecutive days 5, then 6 from 2026-10-28; weekly rest days 2, then 1 from 2026-10-28.
 
 ### Allowance, claim, ad hoc, loan, work event and workplace case rows
 
@@ -219,16 +227,16 @@ Roster warnings (`ROSTER_UNDER_13`): daily hours 8; daily overtime hours 4; cons
 
 ### Registered rules: what a write is checked for
 
-- **`employment`** (13): `BASIC_WAGE_SHARE`, `CONTRACT_CATEGORIES`, `DAILY_MINIMUM_WAGE`, `FOREIGN_WORKER_PERSONNEL_POSITION`, `HOURLY_MINIMUM_WAGE`, `MINIMUM_AGE`, `MINIMUM_WAGE_FLOOR`, `MINIMUM_WAGE_REGION_UNKNOWN`, `PKWT_MAXIMUM_TERM`, `PKWT_WRITTEN_INDONESIAN`, `PROBATION_RULES`, `SECTOR_MINIMUM_WAGE`, `SHARED_STRUCTURED_EMPLOYEE_INPUTS`.
+- **`employment`** (14): `BASIC_WAGE_SHARE`, `CONTRACT_CATEGORIES`, `DAILY_MINIMUM_WAGE`, `FOREIGN_WORKER_PERSONNEL_POSITION`, `HOURLY_MINIMUM_WAGE`, `MINIMUM_AGE`, `MINIMUM_WAGE_FLOOR`, `MINIMUM_WAGE_REGION_UNKNOWN`, `PKWT_MAXIMUM_TERM`, `PKWT_WRITTEN_INDONESIAN`, `PROBATION_RULES`, `SECTOR_MINIMUM_WAGE`, `SHARED_STRUCTURED_EMPLOYEE_INPUTS`, `TRAINING_MAXIMUM_TERM`.
 - **`entity_change`** (2): `ESTABLISHMENT_EVENT_DATE_REQUIRED`, `SHARED_STRUCTURED_ENTITY_INPUTS`.
 - **`payroll_run`** (1): `DEDUCTION_CEILING`.
-- **`roster_entry`** (2): `ROSTER_PREGNANT_NIGHT`, `ROSTER_UNDER_13`.
+- **`roster_entry`** (3): `ROSTER_PREGNANT_NIGHT`, `ROSTER_UNDER_13`, `ROSTER_WEEKLY_OVERTIME`.
 
-`ROSTER_PREGNANT_NIGHT` reads the `PREGNANCY` event on the employment, which HR records from 28 October 2026, against the planned shift, the planned overtime and the clocked hours of the day.
+`ROSTER_PREGNANT_NIGHT` reads the `PREGNANCY` event on the employment, which HR records from 28 October 2026, against the planned shift, the planned overtime and the clocked hours of the day. `ROSTER_UNDER_13` refuses anyone under 13, and from 28 October 2026 anyone under 15 (14 on a placement), and holds a worker under 18 to three hours by day. `ROSTER_WEEKLY_OVERTIME` counts the planned overtime of a week against 18 hours.
 
 ### Registered effects: the tasks raised
 
-44 effects; every one writes `obligation.create`.
+47 effects; every one writes `obligation.create`.
 
 - **`adhoc_catalog_entry`** on create (1): `LATE_THR_FINE`.
 - **`employment`** on create, update (11): `BPJS_KESEHATAN_REGISTRATION`, `BPJS_KETENAGAKERJAAN_FAMILY_DATA_CHANGE`, `BPJS_KETENAGAKERJAAN_REGISTRATION`, `BPJS_KETENAGAKERJAAN_WAGE_CHANGE`, `FOREIGN_WORKER_COMPANION_TRAINING`, `FOREIGN_WORKER_RPTKA_DKPTKA`, `PKWT_REGISTRATION`, `PKWT_TERM_END_COMPENSATION` and 3 more.
@@ -236,7 +244,7 @@ Roster warnings (`ROSTER_UNDER_13`): daily hours 8; daily overtime hours 4; cons
 - **`entity_change`** on create, update (1): `WLKP_ESTABLISHMENT_REPORT`.
 - **`entity`** on update (1): `BPJS_KETENAGAKERJAAN_ENTITY_CHANGE`.
 - **`leave_catalog_entry`** on create (2): `LONG_ILLNESS_REMINDER`, `WORK_ACCIDENT_REPORT`.
-- **`payroll_run`** on update (18): `BPJS_KESEHATAN_REMITTANCE`, `BPJS_KETENAGAKERJAAN_REMITTANCE`, `COMPANY_REGULATION_RENEWAL`, `DISABILITY_QUOTA_REVIEW`, `DKPTKA_PAYMENT`, `K3_SMK3_P2K3`, `LATE_WAGE_FINE`, `LKS_BIPARTIT_FORMATION` and 10 more.
+- **`payroll_run`** on update (21): `BPJS_KESEHATAN_REMITTANCE`, `BPJS_KETENAGAKERJAAN_REMITTANCE`, `COMPANY_REGULATION_RENEWAL`, `DISABILITY_QUOTA_REVIEW`, `DKPTKA_PAYMENT`, `HARASSMENT_POLICY`, `K3_SMK3_P2K3`, `LATE_WAGE_FINE` and 13 more.
 - **`workplace_case_catalog_entry`** on create (3): `PDP_BREACH_NOTICE`, `PDP_SUBJECT_REQUEST`, `WORKER_HEALTH_EXAMINATION_REPORT`.
 
 ### Employer pay methods
@@ -1078,6 +1086,7 @@ These checks still need information or decisions outside the statutory calculati
 | CN           | No row values an equity incentive or applies its separate tax method                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | CN           | Shanghai childcare leave uses a calendar year window rather than each child's birth-anniversary year (周年); the maternity pay of a part-timer outside the fund is entered by hand; a student intern’s pay is taxed in full as a wage, though 公告2020年第13号 lets it be withheld as a fee with 20% off                                                                                                                                                                                                       |
 | ID           | Day-rate divisor uses `YEAR` (÷21.67/÷26) rather than week-dependent fixed `÷21/÷25` (PP 36/2021 art.17(1)); Dana Cadangan Pesangon (UU 27/2026 art.253) awaits its implementing PP; 20 of the 509 regions keep their 2026 minimum wage in 2027: it did not change, or no decree was found                                                                                                                                                                                                                     |
+| ID           | A tax the employer bears is not itself grossed up as income; piece work's overtime is priced on the month's wage, not a twelve-month average (PP 35/2021 art.33(2)); the food and transport owed to women on night work (UU 27/2026 art.114(3)) is not checked                                                                                                                                                                                                                                                 |
 | JP           | Check the approved reasonable fare and qualifying parking fees. For transit alone a blank fare assumes the allowance equals the approved fare. The overtime hour divides monthly pay by weekly hours × 52 ÷ 12: where the company's yearly prescribed hours are fewer, record weekly hours as the year's ÷ 52. Premiums are taken from the same month's pay, not the next month's. Benefits in kind are not taxed. Employee registers and their retention, and settlement of flex-time hours, are not checked. |
 | MY           | Joint assessment with a working spouse is not modelled in PCB. Form EA takes the year's benefits in kind and living accommodation from the annual review, and shows a gratuity with fees and bonuses in B1(b). The Finance Act 2026 was not found gazetted on 2026-12-24; the RM12,000 relief of 2027 is seeded from LHDN's 2027 MTD specification                                                                                                                                                             |
 | MY           | No row adjusts a results-paid worker's month with no results (Minimum Wages Order 2024 para 5(2))                                                                                                                                                                                                                                                                                                                                                                                                              |
