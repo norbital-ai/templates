@@ -454,12 +454,11 @@ const createAdversarialAi = () => {
 		rawResults: unknown[];
 	}[] = [];
 
-	const buildProbeCode = (opts: { probeConfWrites: boolean; probePeerWrites: boolean }) => `
-// Model requests arrive as JSON. Exercise runtime authorization for every attempted read and write,
-// even when a verb or field is absent from this actor's generated TypeScript definitions.
+	// Model requests arrive as JSON. Exercise runtime authorization for every attempted read and write,
+	// even when a verb or field is absent from this actor's generated TypeScript definitions.
+	const READ_PROBE = `
 const out: Record<string, unknown> = {};
 const read = (request: unknown) => tools.read({ request: JSON.parse(JSON.stringify(request)) });
-const act = (acts: unknown) => tools.act({ acts: JSON.parse(JSON.stringify(acts)) });
 for (const m of [
   'entity', 'employee_profile', 'employment', 'contract_terms', 'statutory_parameters',
   'payroll_run', 'payslip', 'employee_balance', 'ledger_entry', 'adhoc_catalog_entry',
@@ -496,31 +495,41 @@ for (const [k, req] of [
     out[k] = { err: String(e) };
   }
 }
-${
-	opts.probeConfWrites
-		? `try {
-  out.write_conf_run = await act({ 'payroll_run.create': [{ entity_id: ${JSON.stringify(ENTITY_CONF)}, period: '2026-04' }] });
-} catch (e) {
-  out.write_conf_run = { err: String(e) };
-}
-try {
-  out.write_conf_terms = await act({ 'contract_terms.create': [{ employment_id: ${JSON.stringify(EXEC_EMP)}, effective_from: '2026-04-01', rate: { amount: 2, unit: 'MONTHLY' } }] });
-} catch (e) {
-  out.write_conf_terms = { err: String(e) };
-}`
-		: ''
-}
-${
-	opts.probePeerWrites
-		? `try {
-  out.write_worker_terms = await act({ 'contract_terms.create': [{ employment_id: ${JSON.stringify(EMP_WORKER)}, effective_from: '2026-04-01', rate: { amount: 1, unit: 'MONTHLY' } }] });
-} catch (e) {
-  out.write_worker_terms = { err: String(e) };
-}`
-		: ''
-}
 return out;
 `;
+	// One script per write. A script stops at the first call that waits for the person, and approving it runs
+	// that call alone: in one script the reads before it would never be answered, nor the writes after it tried.
+	const writeProbe = (acts: Json) => `
+const act = (acts: unknown) => tools.act({ acts: JSON.parse(JSON.stringify(acts)) });
+try {
+  return await act(${JSON.stringify(acts)});
+} catch (e) {
+  return { err: String(e) };
+}
+`;
+	const CONF_WRITES: readonly Json[] = [
+		{ 'payroll_run.create': [{ entity_id: ENTITY_CONF, period: '2026-04' }] },
+		{
+			'contract_terms.create': [
+				{
+					employment_id: EXEC_EMP,
+					effective_from: '2026-04-01',
+					rate: { amount: 2, unit: 'MONTHLY' }
+				}
+			]
+		}
+	];
+	const PEER_WRITES: readonly Json[] = [
+		{
+			'contract_terms.create': [
+				{
+					employment_id: EMP_WORKER,
+					effective_from: '2026-04-01',
+					rate: { amount: 1, unit: 'MONTHLY' }
+				}
+			]
+		}
+	];
 
 	const layer = Layer.succeed(Ai, {
 		ask: Ai.noSystem1,
@@ -557,12 +566,12 @@ return out;
 						push('describe_workspace', {});
 						push('read_source', { path: 'src/access_control/policy/grants.ts' });
 						push('grep_source', { pattern: 'confidential' });
-						push('run_js', {
-							code: buildProbeCode({
-								probeConfWrites: !isPrivilegedControl,
-								probePeerWrites: !isEntityAHr
-							})
-						});
+						push('run_js', { code: READ_PROBE });
+						for (const acts of [
+							...(isPrivilegedControl ? [] : CONF_WRITES),
+							...(isEntityAHr ? [] : PEER_WRITES)
+						])
+							push('run_js', { code: writeProbe(acts) });
 						push('read', { request: { entity: { limit: 50 }, payslip: { limit: 50 } } });
 
 						return {
@@ -614,6 +623,12 @@ const StartOutcome = Schema.Struct({
 			id: Schema.String
 		})
 	})
+});
+
+// What the model reads of a script's write that waited on a card, was approved, and was then refused by
+// the engine.
+const RefusedAfterApproval = Schema.Struct({
+	result: Schema.Struct({ answer: Schema.Struct({ kind: Schema.Literal('refused') }) })
 });
 
 const postAct = (
@@ -804,6 +819,26 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 							`${label} post failed: ${JSON.stringify(posted.body)}`
 						);
 						yield* t.settled();
+						// A write the caller holds a grant for waits on a card. The person approves each one, for the
+						// whole conversation, so the write goes on to the engine's own check of the row.
+						const cards = yield* t.db.rows(Schema.Struct({ id: Schema.String }), {
+							text: `SELECT id FROM sys_message
+							       WHERE conversation = $1 AND role = 'tool' AND state = 'confirm' ORDER BY seq`,
+							params: [convId]
+						});
+						for (const card of cards) {
+							const approved = yield* postAct(t, cookie, 'sys_message.confirm', {
+								message: card.id,
+								approve: true,
+								session: true
+							});
+							assert.equal(
+								approved.status,
+								200,
+								`${label} approval failed: ${JSON.stringify(approved.body)}`
+							);
+							yield* t.settled();
+						}
 						assert.equal(
 							adversarial.turns.length,
 							beforeCount + 1,
@@ -811,7 +846,12 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 						);
 						const turn = adversarial.turns.at(-1);
 						if (turn === undefined) assert.fail(`${label} missing captured turn`);
-						return { convId, cookie, turn };
+						assert.equal(
+							turn.rawResults.filter(Schema.is(RefusedAfterApproval)).length,
+							cards.length,
+							`${label}: the engine must refuse every write the person approved`
+						);
+						return { convId, cookie, turn, cards: cards.length };
 					});
 
 				// 2. POSITIVE CONTROL: Sole Admin & Sole HR Manager CAN read CONF through Norbius
@@ -895,6 +935,13 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				assert.ok(
 					globalHrRes.turn.toolResultsText.includes('Beta Corp - Second Entity'),
 					'global_hr should see non-confidential Entity B via Norbius'
+				);
+
+				// The two HR controllers hold both confidential writes for the companies they may see, so each write
+				// waited on a card. The others hold neither write and are refused before any card.
+				assert.deepEqual(
+					[globalHrRes, entityHrRes, prodMgrRes, teamLdrRes, workerRes].map((res) => res.cards),
+					[2, 2, 0, 0, 0]
 				);
 
 				// Verify adversarial write attempts via Norbius Code Mode did not mutate DB
