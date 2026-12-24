@@ -29,6 +29,7 @@ import {
 	storedQuery,
 	syncAll,
 	uuid,
+	withSecond,
 	workspace
 } from '../kit.ts';
 import {
@@ -561,6 +562,38 @@ describe('a closed run stays closed', () => {
 				})
 			)
 		)
+	);
+
+	it.live('one task for everyone a run leaves owing is done only while it holds of each', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			// both paid the whole of February, and gone since the 10th
+			yield* pay(t, '2026-02');
+			yield* endStint(t, '2026-02-10', 'Resignation');
+			yield* endStint(t, '2026-02-10', 'Resignation', idOf('employment', uuid(906)));
+			yield* settled(t);
+			const march = yield* pay(t, '2026-03');
+			const key = `recovery:RUN:${march.id}`;
+			const [task] = yield* tasks(t, key);
+			assert.equal(task?.kind, 'RECOVERY');
+			assert.deepEqual((task?.cases ?? []).map((one) => one.employee_id).toSorted(), [
+				uuid(4),
+				uuid(904)
+			]);
+			const owes = (amount: string) =>
+				t.db.write({
+					text: `UPDATE obligation SET cases = jsonb_set(cases, '{1,amount}', $1::jsonb) WHERE occurrence_key = $2`,
+					params: [amount, key]
+				});
+			// one of the two is not what their payslip was left with
+			const second = task?.cases?.[1]?.amount ?? 0;
+			assert.ok(second > 0);
+			yield* owes(String(second + 1));
+			assert.equal(keyOf(yield* refusal(ticked(t, key))), 'errors.obligation_recovery_run_missing');
+			yield* owes(String(second));
+			yield* ticked(t, key);
+			assert.equal((yield* tasks(t, key))[0]?.state, 'FULFILLED');
+		}).pipe(Effect.provide(live(withSecond(seed))))
 	);
 
 	it.live('in one write with a run that is closed: the two are asked for apart', () =>
