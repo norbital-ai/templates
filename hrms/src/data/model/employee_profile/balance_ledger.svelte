@@ -50,7 +50,10 @@
 			{
 				icon: 'lucide:calendar-clock',
 				name: ctx.t('models.employee_balance.fields.kept_from'),
-				run: oncounted
+				// the menu closes on an action that returns nothing
+				run: () => {
+					oncounted();
+				}
 			}
 		]
 	}}
