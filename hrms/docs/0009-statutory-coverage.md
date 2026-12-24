@@ -605,6 +605,10 @@ The whole law from 2025-12-01, then 8 later changes. Rows whose values differ fr
 - From 2028-01-01: leave `CHILDCARE_LEAVE`; effects `CHILDCARE_LEAVE_CLAIM`; shared `lookup`; employee statutory parameters.
 - From 2028-07-01: effects `REEMPLOYMENT_OFFER`; shared `lookup`.
 
+A consultant or a payee has no contract of service: no CPF, self-help group fund, SDL, overtime, leave or duty of employment reaches them. The fee of one recorded as not a tax resident bears the 15% of `WHT_NR_PROFESSIONAL`. Contract staff on a fixed term, interns and apprentices are employees.
+
+The half-salary cap of EA s.32(1) counts CPF and self-help group contributions; it leaves out absence, advances, loans, overpaid salary, unearned benefits and co-operative dues.
+
 ### Conversions and subtotal chain
 
 Currency SGD. Tax year starts in month 1. Day rate `YEAR`, hour rate `CONTRACT_HOURS`, proration `WORKING_DAYS`, rounding `HALF_UP` to 2 places. Year-to-date totals restart per `EMPLOYER`.
@@ -613,17 +617,18 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 
 ### Contributions and taxes
 
-| Code                 | Kind         | What it is                                                                                       | Employee | Employer | Below zero | First reference on the row                                                         | Value changed |
-| -------------------- | ------------ | ------------------------------------------------------------------------------------------------ | -------- | -------- | ---------- | ---------------------------------------------------------------------------------- | ------------- |
-| `CPF_AW`             | tax          | A record of the additional wages (bonuses and other irregular pay) that attracted CPF, kept for… | no       | yes      | stops      | CPF Act 1953 First Schedule; CPF Board AW Ceiling Examples (+1 more)               | —             |
-| `CPF`                | contribution | Central Provident Fund contribution for citizens and permanent residents, by age band and years… | yes      | yes      | stops      | CPF Board, What are the changes to the CPF contribution rates for senio… (+2 more) | 2026-01-01    |
-| `CDAC`               | contribution | Monthly contribution to the Chinese Development Assistance Council fund, deducted from the empl… | yes      | no       | stops      | CDAC Rules 1992 r.2; CPF Board, Contributions to self-help groups (+1 more)        | —             |
-| `ECF`                | contribution | Monthly contribution to the Eurasian Community Fund, deducted from the employee by the band of…  | yes      | no       | stops      | CPF (Contributions to Community Fund, r.2 (+1 more)                                | —             |
-| `MBMF`               | contribution | Monthly contribution to the Mosque Building and Mendaki Fund, deducted from the employee by the… | yes      | no       | stops      | Mosque Building and Mendaki Fund Rules; CPF Board, Contributions to sel… (+2 more) | —             |
-| `SINDA`              | contribution | Monthly contribution to the Singapore Indian Development Association fund, deducted from the em… | yes      | no       | stops      | SINDA Fund Rules; CPF Act 1953 s.76(3); CPF Board, Contributions to sel… (+1 more) | —             |
-| `SDL`                | contribution | Skills Development Levy, paid by the employer only: 0.25% of the month's total wages, at least…  | no       | yes      | stops      | Skills Development Levy Act 1979 s.3 (+2 more)                                     | —             |
-| `WHT_NR_DIRECTOR`    | tax          | Withholding tax of 24% on director's fees paid to a non-resident director (Income Tax Act 1947…  | yes      | no       | stops      | Income Tax Act 1947 s.45; IRAS — 24% withholding on director fees paid…            | —             |
-| `WHT_NR_ENTERTAINER` | tax          | Withholding tax of 15% on the gross income of a non-resident public entertainer (Income Tax Act… | yes      | no       | stops      | Income Tax Act 1947 s.45; IRAS — 15% withholding on the gross income of…           | —             |
+| Code                  | Kind         | What it is                                                                                        | Employee | Employer | Below zero | First reference on the row                                                         | Value changed |
+| --------------------- | ------------ | ------------------------------------------------------------------------------------------------- | -------- | -------- | ---------- | ---------------------------------------------------------------------------------- | ------------- |
+| `CPF_AW`              | tax          | A record of the additional wages (bonuses and other irregular pay) that attracted CPF, kept for…  | no       | yes      | stops      | CPF Act 1953 First Schedule; CPF Board AW Ceiling Examples (+1 more)               | —             |
+| `CPF`                 | contribution | Central Provident Fund contribution for citizens and permanent residents, by age band and years…  | yes      | yes      | stops      | CPF Board, What are the changes to the CPF contribution rates for senio… (+2 more) | 2026-01-01    |
+| `CDAC`                | contribution | Monthly contribution to the Chinese Development Assistance Council fund, deducted from the empl…  | yes      | no       | stops      | CDAC Rules 1992 r.2; CPF Board, Contributions to self-help groups (+1 more)        | —             |
+| `ECF`                 | contribution | Monthly contribution to the Eurasian Community Fund, deducted from the employee by the band of…   | yes      | no       | stops      | CPF (Contributions to Community Fund, r.2 (+1 more)                                | —             |
+| `MBMF`                | contribution | Monthly contribution to the Mosque Building and Mendaki Fund, deducted from the employee by the…  | yes      | no       | stops      | Mosque Building and Mendaki Fund Rules; CPF Board, Contributions to sel… (+2 more) | —             |
+| `SINDA`               | contribution | Monthly contribution to the Singapore Indian Development Association fund, deducted from the em…  | yes      | no       | stops      | SINDA Fund Rules; CPF Act 1953 s.76(3); CPF Board, Contributions to sel… (+1 more) | —             |
+| `SDL`                 | contribution | Skills Development Levy, paid by the employer only: 0.25% of the month's total wages, at least…   | no       | yes      | stops      | CPF Board, Skills Development Levy (+2 more)                                       | —             |
+| `WHT_NR_DIRECTOR`     | tax          | Withholding tax of 24% on director's fees paid to a non-resident director (Income Tax Act 1947…   | yes      | no       | stops      | Income Tax Act 1947 s.45; IRAS — 24% withholding on director fees paid…            | —             |
+| `WHT_NR_ENTERTAINER`  | tax          | Withholding tax of 15% on the gross income of a non-resident public entertainer (Income Tax Act…  | yes      | no       | stops      | Income Tax Act 1947 s.45; IRAS — 15% withholding on the gross income of…           | —             |
+| `WHT_NR_PROFESSIONAL` | tax          | Withholding tax of 15% on the gross fee of a consultant or payee recorded as not a tax resident,… | yes      | no       | stops      | IRAS, Tax obligations for non-resident professional (+2 more)                      | —             |
 
 ### Leave
 
@@ -634,7 +639,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | `ANNUAL_LEAVE_PART_TIME`            | 8–14 days by length of service; own statutory test; service year                                                                          | full pay, cashable           | —             |
 | `CHILDCARE_LEAVE`                   | 8, 10 or 12 days by the number of citizen children aged 12 and below; own statutory test; calendar year                                   | full pay                     | 2028-01-01    |
 | `COMPASSIONATE_LEAVE`               | no limit                                                                                                                                  | full pay                     | —             |
-| `HOSPITALIZATION_LEAVE`             | 15–60 days by length of service; calendar year                                                                                            | full pay                     | —             |
+| `HOSPITALIZATION_LEAVE`             | 15–60 days by length of service; own statutory test; calendar year                                                                        | full pay                     | —             |
 | `HOSPITALIZATION_LEAVE_PART_TIME`   | 15–60 days by length of service; own statutory test; calendar year                                                                        | full pay                     | —             |
 | `MATERNITY_LEAVE`                   | 16 weeks in working days; own statutory test; opened by `CHILD_BIRTH`; per event; a birth's within 12 months                              | full pay                     | —             |
 | `NPL`                               | no limit                                                                                                                                  | paid share 0                 | —             |
@@ -642,7 +647,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | `PATERNITY_LEAVE`                   | 4 weeks in working days; own statutory test; opened by `ADOPTION`, `CHILD_BIRTH`; per event; a birth's within 12 months                   | full pay                     | —             |
 | `PUBLIC_HOLIDAY_IN_LIEU`            | 0 days                                                                                                                                    | full pay                     | —             |
 | `SHARED_PARENTAL_LEAVE`             | half a 6- or 10-week pool in working days; own statutory test; opened by `ADOPTION`, `CHILD_BIRTH`; per event; a birth's within 12 months | full pay                     | —             |
-| `SICK_LEAVE`                        | 5–14 days by length of service; calendar year                                                                                             | full pay                     | —             |
+| `SICK_LEAVE`                        | 5–14 days by length of service; own statutory test; calendar year                                                                         | full pay                     | —             |
 | `SICK_LEAVE_PART_TIME`              | 5–14 days by length of service; own statutory test; calendar year                                                                         | full pay                     | —             |
 | `UNPAID_INFANT_CARE_LEAVE`          | 12 days; own statutory test; calendar year                                                                                                | paid share 0                 | —             |
 | `WORK_INJURY_HOSPITALISATION_LEAVE` | opened by `WORK_ACCIDENT`                                                                                                                 | paid share by the row’s rule | —             |
@@ -660,7 +665,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | `PART_TIME_REST_DAY_OVERTIME`    | Part-time hours past the comparable full-timer’s day on a rest day, at 1.5 × the hourly basic rate (PT Regu… | multiplier 1.5, manual_monthly_ceiling 4500, nonmanual_monthly_ceiling 2600, nonmanual_ot_salary_cap 2600                                               | —             |
 | `HOLIDAY_WORK`                   | A public holiday worked: one extra day’s basic pay for each holiday worked, on top of the salary (EA s.88(4… | holiday_work_days 1                                                                                                                                     | —             |
 
-Roster warnings (`ROSTER_DAILY_12_HOURS`): daily hours 12; monthly overtime hours 72; consecutive days 6; weekly rest days 1.
+Roster warnings (`ROSTER_DAILY_12_HOURS`): daily hours 12; monthly overtime hours 72; consecutive days 12; weekly rest days 1.
 
 ### Allowance, claim, ad hoc, loan, work event and workplace case rows
 
@@ -673,7 +678,7 @@ Roster warnings (`ROSTER_DAILY_12_HOURS`): daily hours 12; monthly overtime hour
 
 ### Registered rules: what a write is checked for
 
-- **`employment`** (4): `CONTRACT_CATEGORIES`, `RESIDENCY_SINCE_REQUIRED`, `SHARED_STRUCTURED_EMPLOYEE_INPUTS`, `YOUNG_PERSON_MINIMUM_AGE`.
+- **`employment`** (5): `BIRTH_DATE_REQUIRED`, `CONTRACT_CATEGORIES`, `RESIDENCY_SINCE_REQUIRED`, `SHARED_STRUCTURED_EMPLOYEE_INPUTS`, `YOUNG_PERSON_MINIMUM_AGE`.
 - **`entity_change`** (1): `SHARED_STRUCTURED_ENTITY_INPUTS`.
 - **`leave_catalog_entry`** (1): `SICK_WITHIN_HOSPITALISATION`.
 - **`payroll_run`** (1): `DEDUCTION_LIMIT`.
@@ -682,16 +687,15 @@ Roster warnings (`ROSTER_DAILY_12_HOURS`): daily hours 12; monthly overtime hour
 
 ### Registered effects: the tasks raised
 
-62 effects; every one writes `obligation.create`.
+63 effects; every one writes `obligation.create`.
 
 - **`adhoc_catalog_entry`** on create (1): `CPF_CONDITIONAL_WAGE_REFUND`.
-- **`employment`** on create, update (7): `KEY_EMPLOYMENT_TERMS`, `PDPA_CONSENT_PURPOSE_NOTIFICATION`, `WORK_INJURY_COMPENSATION_INSURANCE`, `WORK_PASS_IN_FORCE`, `WORK_PASS_MEDICAL_INSURANCE`, `WORK_PERMIT_SECURITY_BOND`, `YOUNG_PERSON_NOTIFICATION`.
+- **`employment`** on create, update (8): `KEY_EMPLOYMENT_TERMS`, `PDPA_CONSENT_PURPOSE_NOTIFICATION`, `WORK_INJURY_COMPENSATION_INSURANCE`, `WORK_PASS_IN_FORCE`, `WORK_PASS_MEDICAL_INSURANCE`, `WORK_PASS_RENEWAL`, `WORK_PERMIT_SECURITY_BOND`, `YOUNG_PERSON_NOTIFICATION`.
 - **`employment`** on exit (5): `FINAL_SALARY_PAYMENT`, `MISCONDUCT_DUE_INQUIRY`, `PDPA_RETENTION_DISPOSAL`, `TAX_CLEARANCE_AND_WITHHOLDING`, `WORK_PASS_CANCELLATION`.
 - **`entity_change`** on create, update (1): `PDPA_DATA_PROTECTION_OFFICER`.
 - **`leave_catalog_entry`** on create (3): `GOVERNMENT_PAID_LEAVE_CLAIM`, `NS_MAKE_UP_PAY_CLAIM`, `WORK_ACCIDENT_REPORT`.
 - **`leave_catalog_entry`** on create, update (1): `SHARED_PARENTAL_LEAVE_EXHAUSTED`.
-- **`payroll_run`** on create (1): `LQS_WAGE_FLOOR`.
-- **`payroll_run`** on update (9): `ANNUAL_EMPLOYMENT_INCOME_RETURN`, `CHILDCARE_LEAVE_CLAIM`, `CPF_AW_YEAR_END_RECALCULATION`, `CPF_MONTHLY_SUBMISSION_AND_PAYMENT`, `CPF_SUBMISSION_NUMBER`, `EP_SPASS_QUALIFYING_SALARY`, `FOREIGN_WORKER_LEVY`, `NR_DIRECTOR_WITHHOLDING`, `NR_ENTERTAINER_WITHHOLDING`.
+- **`payroll_run`** on update (10): `ANNUAL_EMPLOYMENT_INCOME_RETURN`, `CHILDCARE_LEAVE_CLAIM`, `CPF_AW_YEAR_END_RECALCULATION`, `CPF_MONTHLY_SUBMISSION_AND_PAYMENT`, `CPF_SUBMISSION_NUMBER`, `EP_SPASS_QUALIFYING_SALARY`, `FOREIGN_WORKER_LEVY`, `LQS_WAGE_FLOOR`, `NR_DIRECTOR_WITHHOLDING`, `NR_ENTERTAINER_WITHHOLDING`.
 - **`payslip`** on create (24): `ACCOMMODATION_DEDUCTION_LIMIT`, `DAILY_HOURS_LIMIT`, `DAILY_RATE_WORKING_WEEK_MISSING`, `DAMAGE_DEDUCTION_LIMIT`, `DEDUCTION_LIMIT`, `INSTALMENT_LIMIT`, `IR21_ADDITIONAL_PAYMENT_HOLD` and 17 more.
 - **`workplace_case_catalog_entry`** on create (7): `FLEXIBLE_WORK_REQUEST_DECISION`, `OCCUPATIONAL_DISEASE_REPORT`, `PDPA_ACCESS_CORRECTION_REPLY`, `PDPA_BREACH_ASSESSMENT`, `SUBSEQUENT_WORK_DEATH_NOTIFICATION`, `WORK_INCIDENT_CASE_REPORT`, `WORK_INCIDENT_NOTIFICATION`.
 - **`workplace_case_catalog_entry`** on create, update (3): `IR21_LEAVING_SINGAPORE`, `PDPA_BREACH_NOTIFICATION`, `RETRENCHMENT_NOTIFICATION`.
@@ -1038,7 +1042,7 @@ Roster warnings (`ROSTER_WARNINGS`): daily hours 12; daily overtime hours 4; mon
 ## How to read the tables
 
 - **Changes of law.** How changes fold into the law on a day is in [the architecture](0001-hrms-calculation-architecture.md#3-the-law-by-date). A change already enacted is seeded in advance, so some changes are dated in the future (the latest on 2035-10-01).
-- **Rounding.** Every law rounds the day rate before it multiplies the days, except the Philippines, which rounds only the amount (`rounding.day_rate: AMOUNT`).
+- **Rounding.** Every law rounds the day rate before it multiplies the days, except the Philippines and Singapore, which round only the amount (`rounding.day_rate: AMOUNT`).
 - **A run reads only its own law.** A payroll run reads the catalogues of its own jurisdiction's law on its pay date, never another country's.
 - **Contributions and taxes.** "Employee" and "Employer" say whether the row computes that side. "Below zero" says what the row does when a month's figure comes out negative: `refund` pays a refund line because its statute has the employer repay; `stops` stops at zero and the next run nets it. "First reference on the row" is the first of the row's own `references`; the row holds the full list, with locators, quotes and links.
 - **Leave.** "Entitlement" is read from the row's `lookup`. "Own statutory test" means the row states its test as an expression. "A day taken" is the row's `paid_share`: full pay when empty, a stated share, or the row's rule; "cashable" means the row has a `payout`.
@@ -1066,6 +1070,7 @@ These checks still need information or decisions outside the statutory calculati
 | SG           | One review per closed run checks EP and S Pass fixed monthly pay against the MOM new application tables by sector and age on pay date. Confirm the pass expiry and applicable renewal table separately.                                                                                                                                                                                                                                                                                                        |
 | SG           | The Government's reimbursement of government-paid leave is not computed or recorded as money. An effect raises the task to claim it; the employee is paid by the leave row                                                                                                                                                                                                                                                                                                                                     |
 | SG           | No row records the employer's recovery of work-injury medical costs from its insurer; `REST_DAY_WORK` prices employer-requested work (EA s.37(3)) because `roster_entry` carries no request-initiator flag for employee-requested work (s.37(2))                                                                                                                                                                                                                                                               |
+| SG           | Appendix 8A and 8B of the IR8A are not produced, and the Mendaki part of `MBMF` is not told apart from the mosque part. Childcare leave counts every recorded child as a citizen unless `citizen_children` says otherwise. The levy itself is billed by MOM: `FOREIGN_WORKER_LEVY` only raises the task to pay it. Platform workers are outside this law                                                                                                                                                       |
 | TH           | HR verifies pre-cessation wage changes, affected shifts, individual substitute days and the combined PND1 health and life insurance cap of ฿100,000 entered in `other_annual_deductions`                                                                                                                                                                                                                                                                                                                       |
 | TW           | The 2027 grade tables of health and employment insurance are the announced drafts; 138 hours of overtime in three months and the bereavement days by relationship are not checked; a consultant or payee still shows leave rows other than annual leave; `INDIGENOUS_RITUAL_HOLIDAY` is not auto-gated because employee records carry no indigenous-status/tribe field                                                                                                                                         |
 | VN           | Social-insurance-funded leave day caps (sick/maternity/paternity/child-sick/prenatal/miscarriage/convalescence) are tracked by BHXH benefit claims rather than enforced on `leave_catalog`; menstrual (30m) and nursing (60m) in-shift breaks and max-2 consecutive fixed-term contracts / art.37 termination protection are not auto-enforced                                                                                                                                                                 |
