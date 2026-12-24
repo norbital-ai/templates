@@ -1,5 +1,146 @@
 [
 	{
+		"id": "019b4fd0-a101-7000-8000-000000010001",
+		"jurisdiction_code": "CN",
+		"instrument_key": "unemployment-insurance-rate-after-2025",
+		"title": "Unemployment insurance rate after 2025",
+		"fit": "VALUE",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "The total rate of 1% was set to 31 December 2025. The seed keeps 0.5% and 0.5% in Shanghai and 0.7% and 0.3% in Kunming, and city notices of 2026 still charge 1%.",
+		"status": "PROPOSED",
+		"missing": "The national, Shanghai or Yunnan instrument that sets the rate for 2026 and 2027.",
+		"check_by": "2027-01-15",
+		"source_urls": [
+			"https://www.fuqing.gov.cn/xjwz/zwgk/ztzl/qmtjjczwgkbzhgfhgzzl/26gsdly/shbx/shbxcbxxwh/202608/t20260813_5358367.htm",
+			"https://fgk.chinatax.gov.cn/zcfgk/c100013/c5250797/content.html"
+		]
+	},
+	{
+		"id": "019b4fd0-a102-7000-8000-000000010002",
+		"jurisdiction_code": "CN",
+		"instrument_key": "kunming-large-amount-medical-subsidy-after-september-2026",
+		"title": "Kunming large-amount medical subsidy after September 2026",
+		"fit": "VALUE",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "The employer pays 0.6% of the average monthly wage of the province: 43.57 yuan a month in 2026, as the bureau stated in June 2026. The average wage used for the medical base rose to 7,339 yuan on 1 September 2026.",
+		"status": "PROPOSED",
+		"missing": "Whether and from which month the employer’s amount follows the new average wage.",
+		"check_by": "2027-01-31",
+		"source_urls": [
+			"https://ybj.km.gov.cn/c/2026-06-23/5091614.shtml",
+			"https://www.longyang.gov.cn/info/4417/14143989.htm"
+		]
+	},
+	{
+		"id": "019b4fd0-a103-7000-8000-000000010003",
+		"jurisdiction_code": "CN",
+		"instrument_key": "start-of-the-2026-yunnan-base-for-pension-unemployment-and-work-injury",
+		"title": "Start of the 2026 Yunnan base for pension, unemployment and work injury",
+		"fit": "VALUE",
+		"families": ["jurisdiction"],
+		"summary": "The notice of 21 August 2026 sets 4,403 to 22,017 yuan and states a start, 1 September 2026, for medical insurance only. The seed uses the new base for the other schemes from 1 January 2026.",
+		"status": "PROPOSED",
+		"missing": "The start date for the other three schemes, and whether months already paid are settled again.",
+		"check_by": "2027-01-31",
+		"source_urls": ["https://www.longyang.gov.cn/info/4417/14143989.htm"]
+	},
+	{
+		"id": "019b4fd0-a104-7000-8000-000000010004",
+		"jurisdiction_code": "CN",
+		"instrument_key": "kunming-long-term-care-insurance-paid-through-payroll",
+		"title": "Kunming long-term care insurance paid through payroll",
+		"fit": "ROW",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "Long-term care insurance is taken from the medical contribution in Kunming, with no charge of its own on a payslip. The Medical Security Act provides for the insurance from 1 January 2027.",
+		"status": "PROPOSED",
+		"missing": "A Kunming instrument that sets a separate contribution, its rates and its start.",
+		"check_by": "2027-03-31",
+		"source_urls": [
+			"https://ybj.km.gov.cn/c/2023-05-23/4733865.shtml",
+			"https://www.gov.cn/yaowen/liebiao/202608/content_7079431.htm"
+		]
+	},
+	{
+		"id": "019b4fd0-a105-7000-8000-000000010005",
+		"jurisdiction_code": "CN",
+		"instrument_key": "tax-filing-days-of-2027",
+		"title": "Tax filing days of 2027",
+		"fit": "VALUE",
+		"families": ["registered_effect"],
+		"summary": "The withholding return is due by the 15th of the next month, moved by holidays. The seed holds the published days of 2026; for 2027 it falls back on the 15th.",
+		"status": "PROPOSED",
+		"missing": "The State Taxation Administration notice of the 2027 filing days.",
+		"check_by": "2027-01-10",
+		"source_urls": ["https://fgk.chinatax.gov.cn/zcfgk/c102424/c5245729/content.html"]
+	},
+	{
+		"id": "019b4fd0-a106-7000-8000-000000010006",
+		"jurisdiction_code": "CN",
+		"instrument_key": "shanghai-medical-rate-from-march-2027-and-bases-from-july-2027",
+		"title": "Shanghai medical rate from March 2027 and bases from July 2027",
+		"fit": "VALUE",
+		"families": ["statutory_contribution_catalog", "jurisdiction"],
+		"summary": "The 9% employer medical rate ends on 28 February 2027 and the seed returns to 10%. The social insurance and housing fund bases of the 2026 year end on 30 June 2027.",
+		"status": "PROPOSED",
+		"missing": "A renewal of the 9% rate, and the bases from July 2027.",
+		"check_by": "2027-02-20",
+		"source_urls": [
+			"https://ybj.sh.gov.cn/gfxwj/20260313/921e047144694b61b6df8ca0c5ef2cfc.html",
+			"https://rsj.sh.gov.cn/tgsgg_17341/20260818/t0035_1443203.html"
+		]
+	},
+	{
+		"id": "019b4fd0-a107-7000-8000-000000010007",
+		"jurisdiction_code": "CN",
+		"instrument_key": "kunming-housing-fund-limits-for-2027",
+		"title": "Kunming housing fund limits for 2027",
+		"fit": "VALUE",
+		"families": ["jurisdiction"],
+		"summary": "The ceiling of 32,543 yuan and the range of 5% to 12% apply from 1 January to 31 December 2026.",
+		"status": "PROPOSED",
+		"missing": "The ceiling and the rates for 2027, which the centre published in September in 2026.",
+		"check_by": "2027-01-31",
+		"source_urls": ["https://zfgjj.km.gov.cn/c/2026-09-04/5109614.shtml"]
+	},
+	{
+		"id": "019b4fd0-a108-7000-8000-000000010008",
+		"jurisdiction_code": "CN",
+		"instrument_key": "work-injury-cover-of-people-past-retirement-age",
+		"title": "Work injury cover of people past retirement age",
+		"fit": "ROW",
+		"families": ["statutory_contribution_catalog", "registered_effect"],
+		"summary": "Since 1 July 2026 the employer insures them against work injury. The order leaves the detail to a separate measure.",
+		"status": "PROPOSED",
+		"missing": "The measure on work injury cover for people past retirement age, not yet issued.",
+		"check_by": "2027-03-31",
+		"source_urls": ["https://shanghai.chinatax.gov.cn/zzzb/zcwj/202605/t480421.html"]
+	},
+	{
+		"id": "019b4fd0-a109-7000-8000-000000010009",
+		"jurisdiction_code": "CN",
+		"instrument_key": "income-tax-reduction-for-disabled-employees",
+		"title": "Income tax reduction for disabled employees",
+		"fit": "ROW",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "The provinces may reduce the tax of disabled people, orphans and families of martyrs. The seed withholds the full tax, and the person claims the reduction in the annual return.",
+		"status": "PROPOSED",
+		"missing": "Whether the employer may apply the reduction each month in Shanghai and Yunnan, and the yearly limits in force.",
+		"check_by": "2027-03-01",
+		"source_urls": ["https://shanghai.chinatax.gov.cn/zcfw/zcfgk/grsds/201809/t441789.html"]
+	},
+	{
+		"id": "019b4fd0-a10a-7000-8000-00000001000a",
+		"jurisdiction_code": "CN",
+		"instrument_key": "rounding-of-the-social-insurance-contributions-of-an-employee-in-shanghai",
+		"title": "Rounding of the social insurance contributions of an employee in Shanghai",
+		"fit": "VALUE",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "The seed rounds each contribution to the fen. Collection practice in Shanghai may round the employee’s part up to the next jiao.",
+		"status": "PROPOSED",
+		"missing": "An official statement of the rounding the tax office applies to each person’s contribution.",
+		"source_urls": ["https://rsj.sh.gov.cn/tgsgg_17341/20260818/t0035_1443203.html"]
+	},
+	{
 		"id": "019b4fd0-a000-7000-8000-000000000001",
 		"jurisdiction_code": "ID",
 		"instrument_key": "minimum-wage-of-twelve-districts-for-2027",

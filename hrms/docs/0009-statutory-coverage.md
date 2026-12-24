@@ -2,7 +2,7 @@
 
 What law the public seed carries for each of its nine jurisdictions: the changes of law, the contributions and taxes, the leave types, the overtime rules, the other catalogue rows, and the rules and tasks the law registers. How these rows are used is in [the architecture](0001-hrms-calculation-architecture.md) and [the mechanisms, run through](0008-mechanisms-walkthrough.md).
 
-The tables were read from the 85 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
+The tables were read from the 87 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
 
 What is known of a law but still lacks a date, a figure or a readable text is an open point: a proposed `statutory_finding` whose `missing` says what, in `seed/public/statutory_finding.json`, shown in Settings under Change log, which the weekly research looks for again.
 
@@ -10,12 +10,14 @@ What is known of a law but still lacks a date, a figure or a readable text is an
 
 ### Changes of law
 
-The whole law from 2025-12-01, then 6 later changes. Rows whose values differ from the law before each:
+The whole law from 2025-12-01, then 8 later changes. Rows whose values differ from the law before each:
 
 - From 2026-01-01: shared `lookup`.
 - From 2026-07-01: statutory `MAJOR_MEDICAL`, `MEDICAL`, `PENSION`; rules `RETIREMENT_AGE_REACHED`; effects `OVER_AGE_AGREEMENT`; shared `lookup`.
-- From 2026-08-15: leave `SICK_LEAVE`.
-- From 2026-09-01: statutory `MAJOR_MEDICAL`, `MEDICAL`; shared `lookup`.
+- From 2026-08-16: leave `SICK_LEAVE`: Shanghai's own scale of sick pay (沪劳保发〔1995〕83号) held to 15 August.
+- From 2026-09-01: statutory `MEDICAL`; shared `lookup`.
+- From 2026-09-20: effects `HPF_DEPOSIT_REGISTRATION`, `HPF_UNIT_REGISTRATION`: the housing fund rules as amended (国令第844号) raise the fine. No amount moves.
+- From 2027-01-01: statutory `MEDICAL`, `MAJOR_MEDICAL` stand on the Medical Security Act (医疗保障法). No amount moves.
 - From 2027-03-01: statutory `MEDICAL`.
 - From 2028-01-01: statutory `IIT`, `IIT_ANNUAL_BONUS`; effects `DISABLED_EMPLOYMENT_FUND`.
 
@@ -27,21 +29,28 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ANNUAL_
 
 ### Contributions and taxes
 
-| Code                      | Kind         | What it is                                                                                       | Employee | Employer | Below zero | First reference on the row                                                                                                        | Value changed                      |
-| ------------------------- | ------------ | ------------------------------------------------------------------------------------------------ | -------- | -------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `PENSION`                 | contribution | Pension: employee 8%, employer 16% of the declared base (si_contribution_base), or of this mont… | yes      | yes      | stops      | 社会保险法 第十二条、第六十条 (+1 more)                                                                                           | 2026-07-01                         |
-| `MEDICAL`                 | contribution | Medical insurance, maternity included: Shanghai employer 9%, Kunming employer 7.9%, employee 2%… | yes      | yes      | stops      | Shanghai Healthcare Security Admin Hu Yibao Gui [2026] 2 expiry, Hu Yib…                                                          | 2026-07-01, 2026-09-01, 2027-03-01 |
-| `MAJOR_MEDICAL`           | contribution | Supplementary insurance for large medical expenses: a fixed monthly amount for each person, set… | yes      | yes      | stops      | 昆明市医疗保障局2026-09标准, Statutory provision                                                                                  | 2026-07-01, 2026-09-01             |
-| `UNEMPLOYMENT`            | contribution | Unemployment insurance: Shanghai 0.5% employer and 0.5% employee, Kunming 0.7% employer and 0.3… | yes      | yes      | stops      | 社会保险法 第四十四条; 失业保险条例; 沪人社规〔2024〕25号 (0.5%/0.5%, 至2025-12-31); 人社部发〔2025〕… (+1 more)                  | —                                  |
-| `WORK_INJURY`             | contribution | Work-injury insurance contribution for the pay period.                                           | no       | yes      | stops      | 社会保险法 第三十三条; 工伤保险条例 第八条; 人社部发〔2015〕71号 行业基准费率0.2%–1.9%; 上海实习生及超龄人员单险种参保… (+1 more) | —                                  |
-| `HPF`                     | contribution | Housing provident fund: the employee and the employer each pay the company's chosen percentage…  | yes      | yes      | stops      | 住房公积金管理条例 第十六条至第十八条; 沪公积金管委会〔2026〕3号 (2026-07-01起 2740–37731, 5%–7%); 昆… (+1 more)                  | —                                  |
-| `HPF_SUPPLEMENTARY`       | contribution | Supplementary housing provident fund contribution.                                               | yes      | yes      | stops      | 沪公积金管委会〔2026〕3号: 补充住房公积金比例1%–5%, 基数2740–37731. 未申报缴存基数时以本月实际基本工资为基数, 不按… (+1 more)     | —                                  |
-| `UNION_FUND`              | contribution | Trade union fund, paid by the employer only: 2% of the employee's total wages, bonuses included… | no       | yes      | stops      | 工会法 第四十三条: 工会经费为全部职工工资总额的2%; 上海市工会条例 第四十一条 (建会筹备组织); 云南省实施《工会法》办法 第二十七条… | —                                  |
-| `IIT`                     | tax          | Employee income tax withheld from the month’s taxable wages.                                     | yes      | no       | stops      | MOF/STA Announcement 2023 No. 30 sunset, Ann. 2023-30 (to 2027-12-31) (+1 more)                                                   | 2028-01-01                         |
-| `IIT_ANNUAL_BONUS`        | tax          | Tax on the annual bonus, withheld separately from monthly wages.                                 | yes      | no       | stops      | MOF/STA Announcement 2023 No. 30 sunset, Ann. 2023-30 (to 2027-12-31)                                                             | 2028-01-01                         |
-| `IIT_SEVERANCE`           | tax          | Tax on severance paid, withheld separately.                                                      | yes      | no       | stops      | 财税〔2018〕164号 第五条第(一)项                                                                                                  | —                                  |
-| `IIT_EARLY_RETIREMENT`    | tax          | Separate IIT on early-retirement lump sum divided by remaining years to statutory retirement ag… | yes      | no       | stops      | MOF/STA Caishui [2018] 164 art.5(2)                                                                                               | —                                  |
-| `IIT_INTERNAL_RETIREMENT` | tax          | IIT on internal-retirement lump sum using remaining months to statutory retirement age to find…  | yes      | no       | stops      | MOF/STA Caishui [2018] 164 art.5(3); Guoshuifa [1999] 58                                                                          | —                                  |
+| Code                      | Kind         | What it is                                                                                         | Employee | Employer | Below zero | First reference on the row                                                                                                        | Value changed                      |
+| ------------------------- | ------------ | -------------------------------------------------------------------------------------------------- | -------- | -------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `PENSION`                 | contribution | Pension: employee 8%, employer 16% of the declared base (si_contribution_base), or of this mont…   | yes      | yes      | stops      | 社会保险法, 第十二条、第六十条 (+5 more)                                                                                          | 2026-07-01                         |
+| `MEDICAL`                 | contribution | Medical insurance, maternity included: Shanghai employer 9%, Kunming employer 7.9%, employee 2%…   | yes      | yes      | stops      | 医疗保障法 (主席令第八十号, 2027-01-01起), 第十条、第十四条 (+4 more)                                                             | 2026-07-01, 2026-09-01, 2027-03-01 |
+| `MAJOR_MEDICAL`           | contribution | Supplementary insurance for large medical expenses: a fixed monthly amount for each person, set…   | yes      | yes      | stops      | 医疗保障法 (主席令第八十号, 2027-01-01起), 第十六条 (+1 more)                                                                     | 2026-07-01                         |
+| `UNEMPLOYMENT`            | contribution | Unemployment insurance: Shanghai 0.5% employer and 0.5% employee, Kunming 0.7% employer and 0.3…   | yes      | yes      | stops      | 社会保险法, 第四十四条 (+3 more)                                                                                                  | —                                  |
+| `WORK_INJURY`             | contribution | Work-injury insurance contribution for the pay period.                                             | no       | yes      | stops      | 社会保险法 第三十三条; 工伤保险条例 第八条; 人社部发〔2015〕71号 行业基准费率0.2%–1.9%; 上海实习生及超龄人员单险种参保… (+1 more) | —                                  |
+| `HPF`                     | contribution | Housing provident fund: the employee and the employer each pay the company's chosen percentage…    | yes      | yes      | stops      | 住房公积金管理条例 (国务院令第844号修改, 2026-09-20起), 第十六条至第十八条、第四十九条 (+2 more)                                  | —                                  |
+| `HPF_SUPPLEMENTARY`       | contribution | Supplementary housing provident fund contribution.                                                 | yes      | yes      | stops      | 住房公积金管理条例 (国务院令第844号修改, 2026-09-20起), 第十六条至第十八条 (+1 more)                                              | —                                  |
+| `UNION_FUND`              | contribution | Trade union fund, paid by the employer only: 2% of the employee's total wages, bonuses included…   | no       | yes      | stops      | 工会法 第四十三条: 工会经费为全部职工工资总额的2%; 上海市工会条例 第四十一条 (建会筹备组织); 云南省实施《工会法》办法 第二十七条… | —                                  |
+| `IIT`                     | tax          | Employee income tax withheld from the month’s taxable wages.                                       | yes      | no       | stops      | 个人所得税扣缴申报管理办法（试行） (公告2018年第61号), 第六条、第七条、第九条 (+4 more)                                           | 2028-01-01                         |
+| `IIT_ANNUAL_BONUS`        | tax          | Tax on the annual bonus, withheld separately from monthly wages.                                   | yes      | no       | stops      | 公告2023年第30号: 全年一次性奖金, 一、三                                                                                          | 2028-01-01                         |
+| `IIT_SEVERANCE`           | tax          | Tax on severance paid, withheld separately.                                                        | yes      | no       | stops      | 财税〔2018〕164号 第五条第(一)项                                                                                                  | —                                  |
+| `IIT_EARLY_RETIREMENT`    | tax          | Separate IIT on early-retirement lump sum divided by remaining years to statutory retirement ag…   | yes      | no       | stops      | MOF/STA Caishui [2018] 164 art.5(2)                                                                                               | —                                  |
+| `IIT_INTERNAL_RETIREMENT` | tax          | IIT on internal-retirement lump sum using remaining months to statutory retirement age to find…    | yes      | no       | stops      | MOF/STA Caishui [2018] 164 art.5(3); Guoshuifa [1999] 58                                                                          | —                                  |
+| `IIT_SERVICE_FEE`         | tax          | Income tax withheld from the fees of a person with no contract of service (a consultant or payee)… | yes      | no       | stops      | 个人所得税扣缴申报管理办法（试行） (公告2018年第61号), 第八条、第九条、第十一条; 预扣率表二、税率表三                             | —                                  |
+
+A consultant or payee has no contract of service: no contribution, overtime, annual leave or employment duty. Their pay bears `IIT_SERVICE_FEE`; a fee outside their monthly terms is entered as `NON_EMPLOYEE_FEE`. An intern is covered for work injury only, where a Shanghai company chose it, and a part-timer for work injury only.
+
+`IIT` deducts the special additional deductions of each month added up. Where some months of the year differed from the elections on record, `deductions_in_other_months` holds those months and their amount.
+
+The contributions run to the statutory retirement date, or to a later date the two sides agreed in writing (`agreed_retirement_on`, at most 36 months later, 人社部发〔2024〕94号).
 
 ### Leave
 
@@ -58,8 +67,8 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ANNUAL_
 | `HOME_LEAVE_SPOUSE`           | 30 days                                                                                                       | full pay                     | —             |
 | `MARRIAGE_EXTENSION`          | days by region; own statutory test; opened by `MARRIAGE`; per event                                           | full pay                     | —             |
 | `MARRIAGE_LEAVE`              | 1 days; opened by `MARRIAGE`; per event                                                                       | full pay                     | —             |
-| `MATERNITY_EXTENSION`         | days by region; own statutory test; opened by `CHILD_BIRTH`; per event                                        | paid share 0                 | —             |
-| `MATERNITY_LEAVE`             | 98 days; own statutory test; opened by `ADDITIONAL_BABY`, `CHILD_BIRTH` and 3 more; per event                 | paid share 0                 | —             |
+| `MATERNITY_EXTENSION`         | days by region; own statutory test; opened by `CHILD_BIRTH`; per event                                        | paid share by the row’s rule | —             |
+| `MATERNITY_LEAVE`             | 98 days; own statutory test; opened by `ADDITIONAL_BABY`, `CHILD_BIRTH` and 3 more; per event                 | paid share by the row’s rule | —             |
 | `MENSTRUAL_LEAVE`             | days by region                                                                                                | full pay                     | —             |
 | `NPL`                         | no limit                                                                                                      | paid share 0                 | —             |
 | `NURSING_BREAK`               | no limit                                                                                                      | full pay                     | —             |
@@ -68,9 +77,11 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ANNUAL_
 | `PERSONAL_LEAVE_PAID`         | no limit                                                                                                      | full pay                     | —             |
 | `PRENATAL_CHECKUP`            | no limit                                                                                                      | full pay                     | —             |
 | `PRENATAL_LEAVE`              | days by region; own statutory test; opened by `PREGNANCY`; per event                                          | paid share by the row’s rule | —             |
-| `SICK_LEAVE`                  | opened by `ILLNESS`                                                                                           | paid share by the row’s rule | 2026-08-15    |
+| `SICK_LEAVE`                  | opened by `ILLNESS`                                                                                           | paid share by the row’s rule | 2026-08-16    |
 | `SOCIAL_ACTIVITY`             | no limit                                                                                                      | full pay                     | —             |
 | `WORK_INJURY_LEAVE`           | no limit                                                                                                      | full pay                     | —             |
+
+The maternity fund pays the allowance of `MATERNITY_LEAVE` and `MATERNITY_EXTENSION`. The employer pays the wage of a woman whom a treaty exempts from `MEDICAL`, and so from the fund (女职工劳动保护特别规定 第八条).
 
 The home-leave rows count in blocks of months of service: 12 for `HOME_LEAVE_PARENTS` and `HOME_LEAVE_SPOUSE`, 24 for `HOME_LEAVE_PARENTS_BIENNIAL`, 48 for `HOME_LEAVE_PARENTS_MARRIED`. `HOME_LEAVE_PARENTS` and `HOME_LEAVE_PARENTS_BIENNIAL` are for staff whose marital status is `SINGLE`, the other two for `MARRIED` (国发〔1981〕36号 第三条).
 
@@ -89,7 +100,7 @@ Roster warnings (`ROSTER_OVERTIME_DAILY`): daily hours 11; daily overtime hours 
 
 - **Allowance** (9): `CHILDCARE_SUBSIDY`, `FIXED_ALLOWANCE`, `FOREIGN_CHILD_EDUCATION_ALLOWANCE`, `FOREIGN_HOUSING_ALLOWANCE`, `FOREIGN_LANGUAGE_ALLOWANCE`, `HIGH_TEMPERATURE_ALLOWANCE`, `MEAL_SUBSIDY_OUT`, `ONLY_CHILD_ALLOWANCE`, `TRAVEL_ALLOWANCE`. Of these, 1 count in the wage a day or hour rate divides.
 - **Claim** (1): `HOME_LEAVE_TRAVEL`. Of these, 0 have a yearly limit.
-- **Ad hoc** (15): `ANNUAL_BONUS`, `BONUS`, `DAMAGE_COMPENSATION_DEDUCTION`, `EARLY_RETIREMENT_LUMP_SUM`, `ECONOMIC_COMPENSATION`, `INTERNAL_RETIREMENT_LUMP_SUM`, `MATERNITY_ALLOWANCE_PASSTHROUGH`, `MATERNITY_TOPUP`, `NON_COMPETE_COMPENSATION`, `PAY_IN_LIEU_OF_NOTICE`, `STATUTORY_REFUND`, `UNLAWFUL_TERMINATION_COMPENSATION`, `WAGE_ARREARS_PENALTY`, `WORK_INJURY_DISABILITY_ALLOWANCE`, `WORK_INJURY_DISABILITY_SUBSIDY`. Of these, 10 may run off-cycle, 0 post to a statutory account and 0 are employer cost.
+- **Ad hoc** (17): `ANNUAL_BONUS`, `BONUS`, `DAMAGE_COMPENSATION_DEDUCTION`, `EARLY_RETIREMENT_LUMP_SUM`, `ECONOMIC_COMPENSATION`, `INTERNAL_RETIREMENT_LUMP_SUM`, `MATERNITY_ALLOWANCE_PASSTHROUGH`, `MATERNITY_TOPUP`, `NON_COMPETE_COMPENSATION`, `NON_EMPLOYEE_FEE`, `PAY_IN_LIEU_OF_NOTICE`, `STATUTORY_ADJUSTMENT`, `STATUTORY_REFUND`, `UNLAWFUL_TERMINATION_COMPENSATION`, `WAGE_ARREARS_PENALTY`, `WORK_INJURY_DISABILITY_ALLOWANCE`, `WORK_INJURY_DISABILITY_SUBSIDY`. Of these, 12 may run off-cycle, 0 post to a statutory account and 0 are employer cost.
 - **Loan** (0): none.
 - **Work event** (7): `EMPLOYEE_CAUSED`, `EPIDEMIC`, `FORCE_MAJEURE`, `GOVERNMENT_ORDER`, `HIGH_TEMPERATURE`, `NATURAL_DISASTER`, `STOPPAGE_EMPLOYER`.
 - **Workplace case** (5): `BENEFIT_SERVICE_RECORD`, `CONTRACT_RENEWAL_REFUSAL`, `CROSS_BORDER_WORK_RECORD`, `EXTERNAL_WAGE_RECORD`, `FIXED_TERM_CONTRACT_REQUEST`.
@@ -105,14 +116,14 @@ Roster warnings (`ROSTER_OVERTIME_DAILY`): daily hours 11; daily overtime hours 
 
 ### Registered effects: the tasks raised
 
-41 effects; every one writes `obligation.create`.
+43 effects; every one writes `obligation.create`.
 
 - **`employment`** on create, update (10): `DEEMED_OPEN_ENDED_CONTRACT`, `EMPLOYMENT_REGISTRATION`, `HPF_DEPOSIT_REGISTRATION`, `JUVENILE_WORKER_ANNUAL_CHECK`, `JUVENILE_WORKER_REGISTRATION`, `OPEN_ENDED_CONTRACT_RIGHT`, `PI_PROCESSING_NOTICE`, `SENSITIVE_PI_CONSENT` and 2 more.
 - **`employment`** on exit (7): `ECONOMIC_LAYOFF_REPORT`, `EMPLOYMENT_DEREGISTRATION`, `FINAL_WAGES`, `HPF_CHANGE_REGISTRATION`, `PERSONAL_DATA_DISPOSAL`, `SI_FILE_TRANSFER`, `TERMINATION_CERTIFICATE`.
 - **`entity_change`** on create, update (4): `CROSS_BORDER_HR_TRANSFER`, `HPF_UNIT_REGISTRATION`, `SI_UNIT_CHANGE_REGISTRATION`, `SI_UNIT_REGISTRATION`.
 - **`leave_catalog_entry`** on create, update (2): `SENSITIVE_PI_CONSENT_MEDICAL`, `WORK_INJURY_RECOGNITION`.
 - **`obligation`** on update (1): `SI_LATE_SURCHARGE`.
-- **`payroll_run`** on update (11): `DISABLED_EMPLOYMENT_FUND`, `HPF_BASE_ANNUAL_ADJUSTMENT`, `HPF_MONTHLY_REMITTANCE`, `IIT_ANNUAL_RECONCILIATION`, `IIT_INCOME_STATEMENT`, `IIT_MONTHLY_DECLARATION`, `PI_COMPLIANCE_AUDIT`, `SI_BASE_ANNUAL_DECLARATION` and 3 more.
+- **`payroll_run`** on update (13): `CONTRIBUTION_BASE_UNRECORDED`, `DISABLED_EMPLOYMENT_FUND`, `HPF_BASE_ANNUAL_ADJUSTMENT`, `HPF_MONTHLY_REMITTANCE`, `IIT_ANNUAL_RECONCILIATION`, `IIT_INCOME_STATEMENT`, `IIT_MONTHLY_DECLARATION`, `NATIONAL_HOLIDAY_CALENDAR` and 5 more.
 - **`payslip`** on create (6): `CN_ANNUAL_LEAVE_REVIEW`, `CN_COMPREHENSIVE_REVIEW`, `CN_HPF_COMMENCEMENT_REVIEW`, `DISABILITY_ALLOWANCE_SI_BASE`, `MINIMUM_WAGE`, `OVER_AGE_AGREEMENT`.
 
 ### Employer pay methods
@@ -1038,7 +1049,7 @@ These checks still need information or decisions outside the statutory calculati
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CN           | Standard employee contract hours above eight daily or forty weekly raise a warning. Check approval for comprehensive or flexible schedules separately. An individual shift template has no employee category, so the contract warning does not cap every shift.                                                                                                                                                                                                                                                |
 | CN           | No row values an equity incentive or applies its separate tax method                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| CN           | Shanghai childcare leave uses a calendar year window rather than each child's birth-anniversary year (周年); elastic retirement (人社部发〔2024〕94号) early/delayed elections are not modelled                                                                                                                                                                                                                                                                                                                |
+| CN           | Shanghai childcare leave uses a calendar year window rather than each child's birth-anniversary year (周年); the maternity pay of a part-timer outside the fund is entered by hand; a student intern’s pay is taxed in full as a wage, though 公告2020年第13号 lets it be withheld as a fee with 20% off                                                                                                                                                                                                       |
 | ID           | Day-rate divisor uses `YEAR` (÷21.67/÷26) rather than week-dependent fixed `÷21/÷25` (PP 36/2021 art.17(1)); Dana Cadangan Pesangon (UU 27/2026 art.253) awaits its implementing PP; 20 of the 509 regions keep their 2026 minimum wage in 2027: it did not change, or no decree was found                                                                                                                                                                                                                     |
 | JP           | Check the approved reasonable fare and qualifying parking fees. For transit alone a blank fare assumes the allowance equals the approved fare. The overtime hour divides monthly pay by weekly hours × 52 ÷ 12: where the company's yearly prescribed hours are fewer, record weekly hours as the year's ÷ 52. Premiums are taken from the same month's pay, not the next month's. Benefits in kind are not taxed. Employee registers and their retention, and settlement of flex-time hours, are not checked. |
 | MY           | No row values a benefit in kind or living accommodation for the monthly tax deduction (PCB); 15% REP/Knowledge Worker/C-Suite special tax schemes and joint-assessment working spouse are not modelled; the RM12,000 relief of 2027 is seeded from LHDN's 2027 MTD specification; the Finance Act 2026 was not found gazetted on 2026-12-24                                                                                                                                                                    |
