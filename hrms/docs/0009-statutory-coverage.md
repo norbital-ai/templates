@@ -2,7 +2,7 @@
 
 What law the public seed carries for each of its nine jurisdictions: the changes of law, the contributions and taxes, the leave types, the overtime rules, the other catalogue rows, and the rules and tasks the law registers. How these rows are used is in [the architecture](0001-hrms-calculation-architecture.md) and [the mechanisms, run through](0008-mechanisms-walkthrough.md).
 
-The tables were read from the 87 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
+The tables were read from the 88 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
 
 What is known of a law but still lacks a date, a figure or a readable text is an open point: a proposed `statutory_finding` whose `missing` says what, in `seed/public/statutory_finding.json`, shown in Settings under Change log, which the weekly research looks for again.
 
@@ -947,19 +947,24 @@ Roster warnings (`ROSTER_DAILY_HOURS_CAP`): daily hours 12; daily overtime hours
 
 ### Changes of law
 
-The whole law from 2025-12-01, then 9 later changes. Rows whose values differ from the law before each:
+The whole law from 2025-12-01, then 10 later changes. Rows whose values differ from the law before each:
 
 - From 2026-01-01: statutory `PIT`, `PIT_PENSION_DEDUCTION`, `PIT_TAXABLE_INCOME`, `UI`; rules `HOURLY_MINIMUM_WAGE`, `MINIMUM_WAGE_FLOOR`; effects `DPD_BREACH_NOTIFICATION`, `DPD_CONSENT_AND_NOTICE`, `DPD_DELETION_ON_REQUEST`, `DPD_IMPACT_ASSESSMENT`, `DPD_SENSITIVE_DATA_PERSONNEL` and 8 more; shared `lookup`.
 - From 2026-04-15: effects `PIT_WITHHOLDING_DECLARATION`.
 - From 2026-05-16: statutory `UNION_FEE`; effects `UNION_FEE_REMITTANCE`.
 - From 2026-07-01: statutory `PIT`, `PIT_PENSION_DEDUCTION`, `PIT_TAXABLE_INCOME`, `UNION_DUES`; leave `PUBLIC_HOLIDAY`; effects `DEPENDANT_TAX_REGISTRATION`, `PIT_TAX_REGISTRATION`; shared `lookup`.
 - From 2026-12-05: effects `FOREIGN_WORKER_REPORT_393`, `WORK_AUTHORISATION_APPLICATION_393`, `WORK_AUTHORISATION_EXEMPT_NOTICE_393`, `WORK_AUTHORISATION_EXPIRY_INPUTS_393`, `WORK_AUTHORISATION_EXTENSION_393` and 4 more.
-- From 2027-01-01: rules `HOURLY_MINIMUM_WAGE`, `MINIMUM_WAGE_FLOOR`; shared `lookup`.
+- From 2027-01-01: rules `HOURLY_MINIMUM_WAGE`, `MINIMUM_WAGE_FLOOR`; effects `MINIMUM_WAGE_RAISE`; shared `lookup`.
+- From 2027-01-15: effects `OCCUPATIONAL_HEALTH_REPORT`, `SI_CONFIRMATION_ON_TERMINATION`.
 - From 2027-02-01: statutory `SI`; allowance `INSURANCE_EQUIVALENT`; shared `lookup`; entity statutory parameters.
-- From 2027-03-01: leave `PUBLIC_HOLIDAY`.
+- From 2027-03-01: statutory `SI`, `UNION_FEE`; leave `PUBLIC_HOLIDAY`; effects `SI_BENEFIT_CLAIMS`; employee statutory parameters.
 - From 2028-01-01: statutory `SI`; allowance `INSURANCE_EQUIVALENT`; shared `lookup`.
 
 Decree 424/2026/NĐ-CP sets the employer's rate for the occupational accident and disease fund at 0.3% from 2027-02-01 and 0.5% from 2028-01-01, so `SI` charges the employer 17.3%, then 17.5%. Law 52/2026/QH16 makes the public holidays 13 from 2027-03-01.
+
+`SI`, `HI`, `UI` and `UNION_FEE` are not due for a month with 14 or more working days without pay, unless the month's insurance review keeps them. Dates wholly without pay count, whatever the leave, and so do working days before joining, after leaving or missed without leave; a half day does not. The first month of work is charged when sickness takes the 14 days: the employee pays `SI`, and from 2027-03-01 (Law 53/2026/QH16) so does the employer, with `UNION_FEE`.
+
+A consultant or other payee has no labour contract: no insurance, union fee, overtime, leave, severance or employment duty, and 10% tax on each payment over the threshold. A contractor on a fixed term is an employee, charged and taxed as one.
 
 ### Conversions and subtotal chain
 
@@ -1028,23 +1033,23 @@ Roster warnings (`ROSTER_WARNINGS`): daily hours 12; daily overtime hours 4; mon
 
 ### Registered rules: what a write is checked for
 
-- **`adhoc_catalog_entry`** (1): `DAMAGE_DEDUCTION_CEILING`.
 - **`employment`** (10): `ANNUAL_SERVICE_EXIT_REVIEW`, `CONTRACT_CATEGORIES`, `HOURLY_MINIMUM_WAGE`, `MINIMUM_WAGE_FLOOR`, `PROBATION_ONCE_AND_SHORT_CONTRACT`, `PROBATION_PERIOD`, `PROBATION_WAGE`, `REGION_REQUIRED`, `SHARED_ORIGINAL_AGREEMENT_INTENT`, `SHARED_STRUCTURED_EMPLOYEE_INPUTS`.
 - **`entity_change`** (1): `OPERATIONS_EVENT_DATE_REQUIRED`.
 - **`leave_catalog_entry`** (1): `ENCASHMENT_PRIOR_WAGE_REVIEW`.
+- **`payroll_run`** (1): `DAMAGE_DEDUCTION_CEILING`, asked on closing: property-damage deductions over 30% of the wage after insurance and tax.
 - **`roster_entry`** (14): `MINOR_WORKING_TIME`, `OVERTIME_ANNUAL_CAP`, `OVERTIME_DAILY_CAP`, `OVERTIME_MONTHLY_CAP`, `PREGNANT_OR_INFANT_NIGHT_OVERTIME`, `ROSTER_MATERNITY_NIGHT_OVERTIME`, `ROSTER_MINOR_WORKING_TIME`, `ROSTER_NORMAL_HOURS_DAY`, `ROSTER_NORMAL_HOURS_WEEK`, `ROSTER_OVERTIME_DAY`, `ROSTER_SHIFT_CHANGE_REST`, `ROSTER_UNDER_13`, `ROSTER_WARNINGS`, `WEEKLY_REST`.
 - **`workplace_case_catalog_entry`** (4): `ANNUAL_LEAVE_COMBINING_MAXIMUM`, `BUSINESS_CASE_DOCUMENT_REQUIRED`, `BUSINESS_CASE_EFFECTIVE_INTERVAL`, `BUSINESS_CASE_SUBJECT_AND_REFERENCE`.
 
 ### Registered effects: the tasks raised
 
-53 effects; every one writes `obligation.create`.
+56 effects; every one writes `obligation.create`. A monthly, quarterly or yearly duty raises one task per company and period, however many runs the period has. `MINIMUM_WAGE_RAISE` names the monthly wages the January run finds below the new regional minimum. `HOLIDAY_CALENDAR` asks from September for the next year's public holidays.
 
 - **`employment`** on create, update (10): `FOREIGN_WORKER_NEW_DECREE_REVIEW`, `FOREIGN_WORK_PERMIT`, `LABOUR_CONTRACT`, `OSH_INDUCTION_TRAINING`, `PDPL_CONSENT`, `PDPL_PROCESSING_START_REVIEW`, `PIT_TAX_REGISTRATION`, `SI_HI_UI_REGISTRATION` and 2 more.
 - **`employment`** on exit (10): `FINAL_SETTLEMENT`, `FOREIGN_EXIT_PIT_FINALISATION`, `PDPL_RECRUITMENT_AND_EMPLOYMENT`, `PERSONAL_DATA_DISPOSAL`, `PIT_WITHHOLDING_CERTIFICATE`, `RESTRUCTURING_LABOUR_PLAN`, `SI_CONFIRMATION_ON_TERMINATION`, `TERMINATION_NOTICE` and 2 more.
 - **`employment`** on update (2): `WORK_AUTHORISATION_INVALIDATION_RETURN_393`, `WORK_AUTHORISATION_LOCATION_NOTICE_393`.
 - **`entity_change`** on create, update (2): `LABOUR_USE_DECLARATION`, `PDPL_INITIAL_IMPACT_FILING`.
 - **`leave_catalog_entry`** on create, update (2): `SI_BENEFIT_CLAIMS`, `SI_BENEFIT_FILE_RECEIPT_REVIEW`.
-- **`payroll_run`** on update (19): `ANNUAL_LEAVE_SCHEDULE`, `DEPENDANT_TAX_REGISTRATION`, `INSURANCE_EQUIVALENT_PAYMENT`, `INTERNAL_LABOUR_RULES`, `LABOUR_USE_REPORT`, `OCCUPATIONAL_ACCIDENT_REPORT`, `OCCUPATIONAL_HEALTH_CHECK`, `OSH_ANNUAL_REPORT` and 11 more.
+- **`payroll_run`** on update (22): `ANNUAL_LEAVE_SCHEDULE`, `DEPENDANT_TAX_REGISTRATION`, `HOLIDAY_CALENDAR`, `INSURANCE_EQUIVALENT_PAYMENT`, `INTERNAL_LABOUR_RULES`, `LABOUR_USE_REPORT`, `MINIMUM_WAGE_RAISE`, `OCCUPATIONAL_ACCIDENT_REPORT` and 14 more.
 - **`payslip`** on create (7): `FOREIGN_WORKER_NEW_DECREE_TRANSITION`, `FOREIGN_WORKER_REPORT_393`, `WORK_AUTHORISATION_EXPIRY_INPUTS_393`, `WORK_AUTHORISATION_EXTENSION_393`, `WORK_AUTHORISATION_FRESH_ISSUE_393`, `WORK_PERMIT_EXTENSION`, `WORK_PERMIT_TRANSITION_REVIEW`.
 - **`workplace_case_catalog_entry`** on create (1): `PDPL_BREACH_NOTIFICATION`.
 
