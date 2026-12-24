@@ -48,7 +48,7 @@
 	const caseName = listedKindNames(ctx, 'case_kinds', () =>
 		read.stints.flatMap((stint) => read.company(stint.entity_id)?.settings_code ?? [])
 	);
-	let modal = $state<'enroll' | 'adjust' | null>(null);
+	let modal = $state<'enroll' | 'adjust' | 'counted' | null>(null);
 	const review = use_act(ctx);
 	const saving = $derived(review.pending);
 	function status(value: 'APPROVED' | 'NONE' | 'SUSPENDED') {
@@ -310,13 +310,7 @@
 			{ctx}
 			balanceId={held.id}
 			onadjust={() => (modal = 'adjust')}
-		/>{/if}{/snippet}
-{#snippet keptFromTab()}{#if held}<Form
-			{ctx}
-			of="employee_balance"
-			mode="update"
-			id={held.id}
-			fields={['kept_from']}
+			oncounted={() => (modal = 'counted')}
 		/>{/if}{/snippet}
 {#snippet finances()}{#if record}{#if held === undefined}<EmptyState
 				title={t('v2.balances')}
@@ -328,13 +322,7 @@
 						icon: 'lucide:scale',
 						body: overviewTab
 					},
-					{ name: 'ledger', title: t('balance.ledger'), icon: 'lucide:list', body: ledgerTab },
-					{
-						name: 'kept_from',
-						title: t('models.employee_balance.fields.kept_from'),
-						icon: 'lucide:calendar-clock',
-						body: keptFromTab
-					}
+					{ name: 'ledger', title: t('balance.ledger'), icon: 'lucide:list', body: ledgerTab }
 				]}
 			/>{/if}{/if}{/snippet}
 {#snippet face()}{#if record}{@const faceStatus = record.face_enrollment_status ?? 'NONE'}<Surface
@@ -430,6 +418,22 @@
 		balanceId={held.id}
 		onclose={() => (modal = null)}
 	/>{/if}
+{#if modal === 'counted' && held}<Sheet
+		open
+		on_open_change={(open) => !open && (modal = null)}
+		title={t('models.employee_balance.fields.kept_from')}
+	>
+		<Form
+			{ctx}
+			of="employee_balance"
+			mode="update"
+			id={held.id}
+			fields={['kept_from']}
+			on_outcome={({ kind }) => {
+				if (kind === 'committed') modal = null;
+			}}
+		/>
+	</Sheet>{/if}
 {#if modal === 'enroll' && record}<Sheet
 		open
 		on_open_change={(open) => !open && (modal = null)}

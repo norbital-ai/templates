@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * Every ledger row that moved a person's balance, newest first; each opens its own record. New is HR's manual
-	 * adjustment, the one write HR makes here.
+	 * adjustment; the day the person's leave is counted from is set here too.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id } from '@norbital-ai/fuselage';
@@ -10,8 +10,14 @@
 	let {
 		ctx,
 		balanceId,
-		onadjust
-	}: { ctx: PageContext; balanceId: Id<'employee_balance'>; onadjust: () => void } = $props();
+		onadjust,
+		oncounted
+	}: {
+		ctx: PageContext;
+		balanceId: Id<'employee_balance'>;
+		onadjust: () => void;
+		oncounted: () => void;
+	} = $props();
 	const SOURCES = [
 		'manual',
 		'entitlement',
@@ -39,7 +45,14 @@
 	toolbar={{
 		title: ctx.t('balance.ledger'),
 		description: ctx.t('balance.ledger_help'),
-		new: onadjust
+		new: onadjust,
+		actions: [
+			{
+				icon: 'lucide:calendar-clock',
+				name: ctx.t('models.employee_balance.fields.kept_from'),
+				run: oncounted
+			}
+		]
 	}}
 	columns={[
 		'effective_on',

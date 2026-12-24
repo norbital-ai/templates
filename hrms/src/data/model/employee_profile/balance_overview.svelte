@@ -297,10 +297,34 @@
 		columns={[
 			{ field: 'item', label: t('balance.item'), cell: itemCell },
 			{ field: 'window', label: t('balance.window') },
-			{ field: 'entitled', label: t('balance.entitled'), kind: number, align: 'end' },
-			{ field: 'carried', label: t('balance.carried'), kind: number, align: 'end' },
-			{ field: 'used', label: t('balance.used'), kind: number, align: 'end' },
-			{ field: 'left', label: t('balance.left'), kind: number, align: 'end' },
+			{
+				field: 'entitled',
+				label: t('balance.entitled'),
+				card_label: t('balance.entitled'),
+				kind: number,
+				align: 'end'
+			},
+			{
+				field: 'carried',
+				label: t('balance.carried'),
+				card_label: t('balance.carried'),
+				kind: number,
+				align: 'end'
+			},
+			{
+				field: 'used',
+				label: t('balance.used'),
+				card_label: t('balance.used'),
+				kind: number,
+				align: 'end'
+			},
+			{
+				field: 'left',
+				label: t('balance.left'),
+				card_label: t('balance.left'),
+				kind: number,
+				align: 'end'
+			},
 			{ field: 'unit', label: t('balance.unit') }
 		]}
 	/>
