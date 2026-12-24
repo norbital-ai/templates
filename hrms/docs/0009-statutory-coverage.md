@@ -334,14 +334,13 @@ A consultant or payee has no contract of service: no premium, overtime, annual l
 
 ### Overtime, rest-day and holiday work
 
-| Code                    | What it pays                                                                                                    | Numbers on the row                                    | Value changed |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------------- |
-| `WITHIN_HOURS_OVERTIME` | Approved overtime past the planned shift that stays within 8 hours a day and 40 a week (法内残業): paid at the… | multiplier 1                                          | —             |
-| `OVERTIME`              | Statutory overtime (past 8 hours a day or 40 a week), the first 60 hours of the month: paid at 125% of the…     | multiplier 1.25                                       | —             |
-| `OVERTIME_OVER_60`      | Statutory overtime past 60 hours in the month: paid at 150% of the hourly rate.                                 | multiplier 1.5                                        | —             |
-| `REST_DAY_WORK`         | Every hour worked on the statutory weekly rest day: paid at 135% of the hourly rate, or the employer's high…    | multiplier 1.35                                       | —             |
-| `NIGHT_WORK`            | Every hour worked between 22:00 and 05:00: a further 25% of the hourly rate, on top of any overtime or rest…    | multiplier 0.25                                       | —             |
-| `OVERTIME_SUBSTITUTED`  | Deducts the extra 25% on four overtime hours for each hour of substitute leave taken instead of the over-60…    | overtime_hours_per_substitute_hour 4, multiplier 0.25 | —             |
+| Code                    | What it pays                                                                                                    | Numbers on the row | Value changed |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------ | ------------- |
+| `WITHIN_HOURS_OVERTIME` | Approved overtime past the planned shift that stays within 8 hours a day and 40 a week (法内残業): paid at the… | multiplier 1       | —             |
+| `OVERTIME`              | Statutory overtime (past 8 hours a day or 40 a week), the first 60 hours of the month: paid at 125% of the…     | multiplier 1.25    | —             |
+| `OVERTIME_OVER_60`      | Statutory overtime past 60 hours in the month: paid at 150% of the hourly rate.                                 | multiplier 1.5     | —             |
+| `REST_DAY_WORK`         | Every hour worked on the statutory weekly rest day: paid at 135% of the hourly rate, or the employer's high…    | multiplier 1.35    | —             |
+| `NIGHT_WORK`            | Every hour worked between 22:00 and 05:00: a further 25% of the hourly rate, on top of any overtime or rest…    | multiplier 0.25    | —             |
 
 Roster warnings (`ROSTER_DAILY_8H`): monthly overtime hours 45; consecutive days 6; weekly rest days 1.
 
@@ -349,7 +348,7 @@ Roster warnings (`ROSTER_DAILY_8H`): monthly overtime hours 45; consecutive days
 
 - **Allowance** (6): `ATTENDANCE_ALLOWANCE`, `COMMUTING_ALLOWANCE`, `COMMUTING_ALLOWANCE_TAXABLE`, `FAMILY_ALLOWANCE`, `FIXED_ALLOWANCE`, `HOUSING_ALLOWANCE`. Of these, 2 count in the wage a day or hour rate divides.
 - **Claim** (2): `BUSINESS_TRAVEL`, `EXPENSE_REIMBURSEMENT`. Of these, 0 have a yearly limit.
-- **Ad hoc** (19): `BONUS`, `BONUS_OVER_SIX_MONTHS`, `COMMUTER_PASS`, `DISCIPLINARY_DEDUCTION`, `DISMISSAL_NOTICE_ALLOWANCE`, `INJURY_WAITING_COMPENSATION`, `LATE_WAGE_INTEREST`, `NIGHT_DUTY_ALLOWANCE`, `NIGHT_MEAL_CASH`, `NON_EMPLOYEE_FEE`, `RETIREMENT_ALLOWANCE`, `RETIREMENT_ALLOWANCE_UNDECLARED`, `SHUTDOWN_ALLOWANCE`, `SOCIAL_INSURANCE_ADJUSTMENT`, `SOCIAL_INSURANCE_REFUND`, `SPECIAL_ALLOWANCE`, `STATUTORY_ADJUSTMENT`, `STATUTORY_REFUND`, `WAGE_ADJUSTMENT`. Of these, 12 may run off-cycle, 0 post to a statutory account and 0 are employer cost.
+- **Ad hoc** (20): `BONUS`, `BONUS_OVER_SIX_MONTHS`, `COMMUTER_PASS`, `DISCIPLINARY_DEDUCTION`, `DISMISSAL_NOTICE_ALLOWANCE`, `INJURY_WAITING_COMPENSATION`, `LATE_WAGE_INTEREST`, `NIGHT_DUTY_ALLOWANCE`, `NIGHT_MEAL_CASH`, `NON_EMPLOYEE_FEE`, `OVERTIME_SUBSTITUTED`, `RETIREMENT_ALLOWANCE`, `RETIREMENT_ALLOWANCE_UNDECLARED`, `SHUTDOWN_ALLOWANCE`, `SOCIAL_INSURANCE_ADJUSTMENT`, `SOCIAL_INSURANCE_REFUND`, `SPECIAL_ALLOWANCE`, `STATUTORY_ADJUSTMENT`, `STATUTORY_REFUND`, `WAGE_ADJUSTMENT`. Of these, 12 may run off-cycle, 0 post to a statutory account and 0 are employer cost.
 - **Loan** (3): `EMERGENCY_ADVANCE`, `SALARY_ADVANCE`, `STAFF_LOAN`.
 - **Work event** (6): `EMPLOYER_CAUSED`, `FORCE_MAJEURE`, `GOVERNMENT_ORDER`, `LOCKOUT`, `STRIKE`, `WRONGFUL_WORK_REFUSAL`.
 - **Workplace case** (11): `CHILDCARE_NIGHT_WORK_EXEMPTION_REQUEST`, `CHILDCARE_NO_OVERTIME_REQUEST`, `CHILDCARE_OVERTIME_LIMIT_REQUEST`, `DATA_BREACH`, `DEPENDANT_CHANGE`, `DIGITAL_WAGE_PAYMENT_CONSENT`, `EMPLOYMENT_CERTIFICATE_REQUEST`, `PREGNANCY_WORK_LIMIT_REQUEST`, `RETIREMENT_INCOME_DECLARATION`, `SHORT_TIME_COVERAGE_NOTICE`, `SHORT_TIME_VOLUNTARY_APPROVAL`.

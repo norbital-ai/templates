@@ -378,6 +378,35 @@
 					"eligibility": "// 所得税法 art.204: a fee, to a person with no contract of service.\nreturn ctx.entry.unit === 'MONEY' && ctx.entry.quantity > 0 && ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
 					"conversion": "return ctx.entry.quantity;",
 					"description": "A fee paid to a consultant or payee, who has no contract of service, at the amount entered without consumption tax. FEE_TAX is withheld from it."
+				},
+				"OVERTIME_SUBSTITUTED": {
+					"description": "The entry quantity is the hours of substitute leave taken instead of the premium past 60 hours of overtime. Each hour takes back the extra 25% of four overtime hours (労働基準法 art.37(3)).",
+					"lookup": {
+						"overtime_hours_per_substitute_hour": 4,
+						"multiplier": 0.25
+					},
+					"references": [
+						{
+							"title": "労働基準法 art.37(3)",
+							"locator": "第37条第3項",
+							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
+							"quote": "where the agreement provides paid substitute leave and the worker takes it, the 50% premium for the overtime hours it corresponds to is not paid.",
+							"effective_from": "2010-04-01"
+						},
+						{
+							"title": "労働基準法施行規則 art.19の2(2)–(3)",
+							"locator": "第19条の2",
+							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322M40000100023",
+							"quote": "leave hours are the overtime hours beyond 60 in the month × 25% (the difference between the 50% and 25% rates), so one hour of leave corresponds to four overtime hours;",
+							"effective_from": "2010-04-01"
+						}
+					],
+					"off_cycle_eligible": false,
+					"subtotal": "ORDINARY_WAGES",
+					"direction": "DEDUCT",
+					"party": "EMPLOYEE",
+					"eligibility": "// 労働基準法 art.37(3) 第37条第3項: eligibility gate.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) || get(ctx.subject.employment, 'terms.work_classification', 'ORDINARY') !== 'ORDINARY') return false;\nif (get(ctx.subject.employer, 'statutory_parameters.substitute_leave_agreement', false) !== true) return false;\nreturn ctx.entry.quantity > 0;",
+					"conversion": "// 労働基準法施行規則 art.19の2: each hour taken stands for the extra 25% of four overtime hours.\nreturn ctx.entry.quantity * ctx.lookup.overtime_hours_per_substitute_hour * ctx.hour_rate * ctx.lookup.multiplier;"
 				}
 			},
 			"workplace_case_catalog": {
@@ -694,33 +723,6 @@
 					"conversion": "// 労働基準法 art.37(4): the premium on clock-proven hours between 22:00 and 05:00.\nconst hourly = ctx.hour_rate;\nconst zone = get(ctx.subject.employer, 'time_zone', 'Asia/Tokyo');\nconst minutes = sum(get(ctx, 'work.days', []).map((day) => clock_window_minutes(get(day, 'intervals', []), zone, ctx.lookup.night_from, ctx.lookup.night_to)));\nreturn (minutes / 60) * hourly * ctx.lookup.multiplier;",
 					"direction": "ADD",
 					"description": "Every hour worked between 22:00 and 05:00: a further 25% of the hourly rate, on top of any overtime or rest-day premium."
-				},
-				"OVERTIME_SUBSTITUTED": {
-					"lookup": {
-						"overtime_hours_per_substitute_hour": 4,
-						"multiplier": 0.25
-					},
-					"references": [
-						{
-							"title": "労働基準法 art.37(3)",
-							"locator": "第37条第3項",
-							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "where the agreement provides paid substitute leave and the worker takes it, the 50% premium for the overtime hours it corresponds to is not paid.",
-							"effective_from": "2010-04-01"
-						},
-						{
-							"title": "労働基準法施行規則 art.19の2(2)–(3)",
-							"locator": "第19条の2",
-							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322M40000100023",
-							"quote": "leave hours are the overtime hours beyond 60 in the month × 25% (the difference between the 50% and 25% rates), so one hour of leave corresponds to four overtime hours;",
-							"effective_from": "2010-04-01"
-						}
-					],
-					"subtotal": "ORDINARY_WAGES",
-					"eligibility": "// 労働基準法 art.37(3) 第37条第3項: eligibility gate.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) || get(ctx.subject.employment, 'terms.work_classification', 'ORDINARY') !== 'ORDINARY') return false;\nif (get(ctx.subject.employer, 'statutory_parameters.substitute_leave_agreement', false) !== true) return false;\nconst entry = get(ctx, 'entry', {});\nif (get(entry, 'unit', '') !== 'HOUR') return false;\nreturn Number(get(entry, 'quantity', 0)) > 0;",
-					"conversion": "// ctx.entry.quantity is the substitute leave taken; each hour replaces the extra 25% of four overtime hours.\nconst entry = get(ctx, 'entry', {});\nconst hourly = ctx.hour_rate;\nconst hours = Number(get(entry, 'quantity', 0)) * ctx.lookup.overtime_hours_per_substitute_hour;\nreturn hours * hourly * ctx.lookup.multiplier;",
-					"direction": "DEDUCT",
-					"description": "Deducts the extra 25% on four overtime hours for each hour of substitute leave taken instead of the over-60-hour premium (労働基準法 art.37(3))."
 				}
 			},
 			"lookup": {

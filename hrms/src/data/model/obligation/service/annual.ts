@@ -129,11 +129,14 @@ export const withheld = (c: string, p: TaxPerson) =>
 	-amount(p, ...(c === 'MY' ? ['D1', 'D2'] : ['withholding', 'bonus_tax', 'separate_tax']));
 export const cleared = (p: TaxPerson) =>
 	!!text(at(p.employment, 'statutory_parameters', 'ir21_departure_clearance_on'));
+/** Whose pay is taxed as a fee, off the yearly form of wages. Singapore's takes a board member's fees. */
+const FEES: Readonly<Record<string, readonly string[]>> = {
+	SG: ['CONSULTANT'],
+	ID: ['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE']
+};
 export const included = (country: string, p: TaxPerson) =>
-	country === 'SG'
-		? !cleared(p)
-		: p.employment.engagement !== 'PAYEE' &&
-			!(country === 'ID' && p.left && p.left.slice(5) !== '12-31');
+	!(FEES[country] ?? ['CONSULTANT', 'PAYEE']).includes(text(p.employment.engagement)) &&
+	(country === 'SG' ? !cleared(p) : !(country === 'ID' && p.left && p.left.slice(5) !== '12-31'));
 export const tin = (c: string, p: TaxPerson) =>
 	c === 'SG'
 		? text(p.profile.identity_number).toUpperCase()

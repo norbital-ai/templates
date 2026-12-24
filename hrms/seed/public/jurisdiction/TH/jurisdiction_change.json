@@ -8214,7 +8214,7 @@
 										"var": "ctx.entry.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"eq": "DEDUCTION_LIMIT_CONSENT"
 								}
 							},

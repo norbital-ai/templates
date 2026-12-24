@@ -9,6 +9,7 @@ import { generate } from '../../src/data/model/obligation/service/tax_forms.ts';
 import {
 	combine,
 	figuresOf,
+	included,
 	issues,
 	laidOut,
 	phFigures,
@@ -267,6 +268,18 @@ it('says what keeps a partial, unmapped or invalid return from being made', asyn
 	assert.ok(
 		lines(demo('ID'), { ...extras('ID'), demo: { ...extras('ID').demo, 'Tax allowance': '1' } })
 			.length
+	);
+});
+it('leaves whoever is paid a fee off the form of the year’s wages', () => {
+	const on = (country: string, engagement: string) => {
+		const [person] = demo(country).tax.people;
+		assert.ok(person);
+		return included(country, { ...person, employment: { ...person.employment, engagement } });
+	};
+	const engaged = ['EMPLOYEE', 'INTERN', 'CONSULTANT', 'PAYEE'];
+	assert.deepEqual(
+		['MY', 'SG', 'ID'].map((country) => engaged.filter((one) => on(country, one))),
+		[['EMPLOYEE', 'INTERN'], ['EMPLOYEE', 'INTERN', 'PAYEE'], ['EMPLOYEE']]
 	);
 });
 it('two companies that file as one are judged as one, each told of its own people', () => {

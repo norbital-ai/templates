@@ -106,8 +106,7 @@ const ROOTS: Readonly<Record<string, readonly string[]>> = {
 		'leave'
 	],
 	allowance_catalog: [...PERIOD, 'subtotals', 'paid_share'],
-	// no run gives an overtime row an `entry`: a seeded row that asks for one with `get` never pays
-	overtime_catalog: [...PERIOD, 'entry', 'base_pay', 'subtotals', 'work'],
+	overtime_catalog: [...PERIOD, 'base_pay', 'subtotals', 'work'],
 	statutory_contribution_catalog: [
 		...PERIOD,
 		'base_pay',
