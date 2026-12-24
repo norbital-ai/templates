@@ -1,5 +1,5 @@
 // The same random lives on the real workspace: every change is a real write, every draft is kept by the automation, every
-// close is the real close. After it, what the database says was paid is held against a company that never had anything
+// close, and every reopening, is the real one. After it, what the database says was paid is held against a company that never had anything
 // wrong. What the workspace refuses did not happen.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -188,12 +188,15 @@ const live = (seed: number, closes: number) => {
 						Effect.andThen((target) => admin.act({ 'payroll_run.delete': [{ target }] }))
 					);
 				case 'close':
+				case 'reopen': {
+					const state = act.act === 'close' ? 'CLOSED' : 'PREPARING';
 					return run(act.id).pipe(
 						Effect.andThen((id) => current(t, 'payroll_run', id)),
 						Effect.andThen((target) =>
-							admin.act({ 'payroll_run.update': [{ target, set: { state: 'CLOSED' } }] })
+							admin.act({ 'payroll_run.update': [{ target, set: { state } }] })
 						)
 					);
+				}
 				case 'draft': {
 					const entity_id = idOf('entity', text(groupOf(life, act.group).entity_id));
 					return admin.act({

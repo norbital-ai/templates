@@ -57,7 +57,9 @@ export const paidPeriods = (ctx: Pick<PageContext, 'query' | 't'>) => {
 			payroll_run: {
 				where: { state: { eq: 'CLOSED' }, kind: { eq: 'ON_CYCLE' } },
 				fields: ['salary_coverage', 'entity_id'],
-				limit: 1000
+				limit: 1000,
+				// a run whose reopening waits for approval is closed until that is decided
+				as_of: 'approved'
 			}
 		})
 	);

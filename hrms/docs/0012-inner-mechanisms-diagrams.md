@@ -176,7 +176,7 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
              v                                           | (pay_group,period) UNIQUE  |
   +-----------------------+                              | where ON_CYCLE,            |
   | loan_catalog_entry_   |                              | state: PREPARING <-> DRAFT |
-  |      repayment        |                              |        -> CLOSED (LOCKED)  |
+  |      repayment        |                              |  -> CLOSED (may reopen)    |
   | amount, paid_on, kind |                              +--+-------------------------+
   | run*                  |                                 |
   +-----------------------+                                 |
@@ -288,7 +288,7 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
       * workOut(companies, people, run) -> payslips; compare with the stored ones (`sameSlip`)
       * Writes only what differs, in one act with state PREPARING; the last page sets DRAFT
       * Another run of the company closed meanwhile -> the pass starts again with everyone
-      * The closing waits for approval -> stands still, looks again in `CATCH_UP_MS` (5 min)
+      * The closing waits for approval -> stands still; turned down (`approval_request`), everyone again
       * A formula with no answer -> `calculation: stuck` with the reason: stays PREPARING, the run's own
         page says why; the next change to what it reads starts a pass again
       * A pass not heard of for 15 min is started again; at 30 min the run is marked stuck
@@ -315,10 +315,26 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
       * applyRegisteredEffects for the run (`update`) and its payslips (`create`)
       * syncLatePosted; `ledger` for everyone paid (service bands and anniversaries move on no event)
       * `payroll_calculation` for every other open run that holds anyone it paid
+          |
+          v  the last one closed, not paid out after all
+          |
+  [5] REOPENING (payroll_run.update CLOSED -> PREPARING; service/reopening.ts `reopening`)
+      Refuses, in this order:
+        * a later month of the group, or a run closed since that pays one of its people, is closed
+          (`payroll_run_reopen_later_first`)
+        * another run of the same people waits for approval (`payroll_run_waiting`)
+        * a task its closing raised is done or waived (`payroll_run_reopen_task_done`,
+          `payroll_run_reopen_task_waived`): the law's effects are asked again which tasks they raise
+      Carries in the same write (`on_approved`):
+        * ledger_entry + employee_balance: what it posted, inverted (`postingsUndone`)
+        * `payroll_run_id` off what it paid; an off-cycle run keeps the ad hoc entries it names
+        * its open tasks taken back (`TAKEN_BACK` for a key): not the company's own of the month, nor a
+          yearly filing with details or a filing. Closed again, it raises them on what it then pays
+      After it: `payroll_closed` deletes the tasks taken back, and `payroll_calculation` works it out again from [2]
 ```
 
 - **Deleting:** an open run goes with its payslips and nothing else, because it posted nothing. A `CLOSED` run is locked (`closed_run`).
-- **A person closes, only the automation calculates.** `CLOSE_A_RUN` in `grants.ts` gives HR the one move `DRAFT -> CLOSED`; no policy a person holds writes a payslip.
+- **A person closes, only the automation calculates.** `CLOSE_OR_REOPEN` in `grants.ts` gives HR the two moves `DRAFT -> CLOSED` and `CLOSED -> PREPARING`; no policy a person holds writes a payslip.
 
 ---
 
@@ -413,7 +429,7 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
 
 ## 6. Every Closed Month Again: Corrections, Standing & Back Pay
 
-A closed payslip never changes. Every run works out every closed month of everyone it pays again, on the records as they stand now, and pays what each should be less what was paid for it. Why this is right, and how it is attacked, is in [corrections and integrity](0007-corrections-and-integrity.md).
+A closed payslip stands as it was paid. Every run works out every closed month of everyone it pays again, on the records as they stand now, and pays what each should be less what was paid for it. Why this is right, and how it is attacked, is in [corrections and integrity](0007-corrections-and-integrity.md).
 
 ```text
   PART 1: ONE RUN, EVERY MONTH (months.ts `workOut`: pure, on rows already read)
@@ -844,10 +860,10 @@ An `employment` is one continuous stint of one person with one legal entity (`no
    (deletable in either state)   |         |  | reopen
                            close |         v  |
                                  v      +------+
-                            +--------+  |WAIVED| [LOCKED except waiver_reason, state]
-                            | CLOSED |  +------+
+        ^                   +--------+  |WAIVED| [LOCKED except waiver_reason, state]
+        +------ reopen -----| CLOSED |  +------+
                             +--------+
-                             [LOCKED]
+                             [LOCKED but to reopen]
 
   statutory_finding.status:             statutory_source.status:
   +----------+  confirm   +-----------+ +----------+  activate   +--------+

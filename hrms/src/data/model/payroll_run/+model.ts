@@ -8,6 +8,7 @@ import {
 	validateRegistered
 } from '../jurisdiction/service/registrations.js';
 import { closing } from './service/closing.js';
+import { reopening } from './service/reopening.js';
 import { cycleOf, cycleOn, payDateOf } from './service/pay_cycle.js';
 import { refusing } from './service/refusals.js';
 
@@ -35,8 +36,9 @@ type Run = Pick<
 
 /**
  * One payment of wages. Until it is closed it is only a calculation: it holds nobody, posts nothing, follows every change
- * to what it is worked out from (`payroll_calculation`), and may be deleted. Closed, it is what was paid and never
- * changes: a later correction is paid, or taken back, by the next run.
+ * to what it is worked out from (`payroll_calculation`), and may be deleted. Closed, it is what was paid and stands: a
+ * later correction is paid, or taken back, by the next run. The last one closed may be reopened (`service/reopening.ts`),
+ * and is then worked out again like any other.
  */
 export default model('payroll_run', {
 	description: 'models.payroll_run.description',
@@ -61,7 +63,7 @@ export default model('payroll_run', {
 			states: {
 				PREPARING: { to: ['DRAFT'] },
 				DRAFT: { to: ['PREPARING', 'CLOSED'] },
-				CLOSED: { to: [] }
+				CLOSED: { to: ['PREPARING'] }
 			}
 		},
 		/**
@@ -98,8 +100,8 @@ export default model('payroll_run', {
 	},
 	constraints: {
 		one_cycle_run: { unique: ['pay_group_id', 'period'], where: { kind: { eq: 'ON_CYCLE' } } },
-		// correct the record where it was recorded: the next run carries the difference
-		closed_run: { locked: { state: { eq: 'CLOSED' } } }
+		// correct the record where it was recorded: the next run carries the difference. It can only be reopened
+		closed_run: { locked: { state: { eq: 'CLOSED' } }, except: ['state', 'calculation'] }
 	},
 	outputs: {
 		default: {
@@ -340,14 +342,27 @@ export default model('payroll_run', {
 		fields: ['state', 'calculation', 'pay_date'],
 		payslips: { fields: payslipFields },
 		transform: function* (changes, ctx) {
-			const sets = changes.map(({ set }) => set);
+			// the approving decision finds a run closed, or reopened, already
 			const runs = changes.flatMap(({ before, after }, row) =>
-				// the approving decision finds it closed already
 				(ctx.approving || before.state !== 'CLOSED') && after.state === 'CLOSED'
 					? [{ row, run: after }]
 					: []
 			);
-			return runs.length === 0 ? sets : { sets, on_approved: yield* closing(ctx, runs) };
+			const reopened = changes.flatMap(({ before, after }, row) =>
+				(ctx.approving || before.state === 'CLOSED') && after.state === 'PREPARING'
+					? [{ row, run: after }]
+					: []
+			);
+			const sets = changes.map(({ set }, row) =>
+				// everyone it pays is gone through again, from the first
+				reopened.some((one) => one.row === row)
+					? { ...set, calculation: { kind: 'working' as const } }
+					: set
+			);
+			if (runs.length + reopened.length === 0) return sets;
+			if (runs.length === 0) return { sets, on_approved: yield* reopening(ctx, reopened) };
+			if (reopened.length === 0) return { sets, on_approved: yield* closing(ctx, runs) };
+			return yield* ctx.refuse('errors.payroll_run_close_or_reopen', { row: runs[0]?.row ?? 0 });
 		},
 		effect: function* (changes, ctx) {
 			const closed = changes.flatMap(({ before, after }) =>
@@ -375,6 +390,25 @@ export default model('payroll_run', {
 			);
 		}
 	},
-	// a closed run is locked (`closed_run`)
-	delete: {}
+	delete: {
+		// a closed run is locked (`closed_run`): it is reopened first, and until that is agreed to it is still closed
+		transform: function* (changes, ctx) {
+			const open = changes.flatMap(({ before }) => (before.state === 'CLOSED' ? [] : [before.id]));
+			if (open.length === 0) return;
+			const { payroll_run } = yield* ctx.query({
+				payroll_run: {
+					where: { id: { in: open }, state: { eq: 'CLOSED' } },
+					fields: ['period'],
+					limit: 1,
+					as_of: 'approved'
+				}
+			});
+			const [waiting] = payroll_run.rows;
+			if (waiting !== undefined)
+				return yield* ctx.refuse('errors.payroll_run_waiting', {
+					row: changes.findIndex(({ before }) => before.id === waiting.id),
+					values: { period: waiting.period }
+				});
+		}
+	}
 });

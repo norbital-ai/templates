@@ -636,7 +636,9 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 				limit: 10000,
 				balance_id: { fields: ['employee_id'] }
 			},
+			// what a run paid stands while its reopening waits for approval
 			payslip: {
+				...APPROVED,
 				where: { employee_id: { in: who }, payroll_run_id: { is: { state: { eq: 'CLOSED' } } } },
 				fields: ['employee_id', 'employment_id', 'payroll_run_id', 'breakdown'],
 				limit: 10000

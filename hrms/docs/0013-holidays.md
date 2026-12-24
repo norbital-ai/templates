@@ -102,7 +102,7 @@ What to expect:
 
 - **A name change moves no pay.**
 - **A payroll draft** never stops the change: it is worked out again on the new calendar.
-- **A closed month** asks first: "This month is closed". The closed payslip never changes.
+- **A closed month** asks first: "This month is closed". The closed payslip stands.
 - **Moved away from a date:** rostered staff who stayed home that day are now absent, and the day comes off their pay; holiday work paid there is taken back. What net pay cannot take is "Recovery carried forward" to the next run.
 - **Moved onto a date:** work there now pays holiday work, and a day off there is no longer an absence.
 - **Not followed by the change:** OIL grants (correct them with opposite adjustments) and leave already booked on a date that becomes a holiday (move or delete the entry).

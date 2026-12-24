@@ -22,7 +22,7 @@ const UNPAIRED =
  * it out, from the closed runs' saved payslips, the records as they stand and the details HR gave, and a page only lays
  * it out. The stored year follows the records whatever the task's state; what was filed is each `tax_filing` version's
  * archive, so a year that changes after it was filed is offered as a revision. A change starts one run for each task
- * it reaches: a task raised or given details, itself; a run closed, every task of its company; anything the forms print
+ * it reaches: a task raised or given details, itself; a run closed or reopened, every task of its company; anything the forms print
  * of a person, a company or the law, every open task; started by hand with none named, every task. A run works out
  * one employer's year, the two companies that file as one together and each on its own task, and writes only what
  * came out differently. It takes no figure from whoever starts it and answers none.
@@ -39,6 +39,7 @@ export default automation({
 			changed: ['state'],
 			where: { state: { eq: 'CLOSED' } }
 		},
+		{ model: 'payroll_run', verbs: ['update'], where: { state: { ne: 'CLOSED' } }, enters: true },
 		{ model: 'employee_profile', verbs: ['update'] },
 		{ model: 'employment' },
 		{ model: 'contract_terms' },

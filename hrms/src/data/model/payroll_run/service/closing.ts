@@ -5,7 +5,7 @@ import { idsOf, objectValue } from '../../../../lib/reads.js';
 import { leavePostings } from '../../employee_profile/employee_balance/service/service.js';
 import { validateRegistered } from '../../jurisdiction/service/registrations.js';
 import { cycleOf, cycleStarted, cyclesThrough } from './pay_cycle.js';
-import { linesOf, RECOVERY } from './payslip_breakdown.js';
+import { linesOf, RECOVERY, recoveryKey } from './payslip_breakdown.js';
 import { refusing } from './refusals.js';
 
 type Ctx = WriteCtx<'payroll_run'>;
@@ -56,7 +56,7 @@ export const closing = Effect.fn('payroll.closing')(function* (
 						'updated_at'
 					],
 					limit: 10000,
-					// a run whose closing waits is still a draft
+					// a run whose closing waits is still a draft, and one whose reopening waits is still closed
 					as_of: 'approved'
 				},
 				pay_group: {
@@ -137,12 +137,17 @@ export const closing = Effect.fn('payroll.closing')(function* (
 			for (const entry of entries) paidBy.set(String(entry), slip.payroll_run_id);
 		else unnamed.add(slip.payroll_run_id);
 	}
+	// nothing names an on-cycle run before it is closed, but an entry whose own change waited while the run was reopened
+	const onCycle = runs.flatMap(({ run }) => (run.kind === 'ON_CYCLE' ? [run.id] : []));
 	const paidOf = <M extends Entry>(model: M) =>
 		({
 			where: {
-				or: Arr.chunksOf([...paidBy.keys()], IDS_A_LIST).map((ids) => ({
-					id: { in: idsOf(model, ids) }
-				}))
+				or: [
+					{ payroll_run_id: { in: onCycle } },
+					...Arr.chunksOf([...paidBy.keys()], IDS_A_LIST).map((ids) => ({
+						id: { in: idsOf(model, ids) }
+					}))
+				]
 			},
 			fields: ['revision'],
 			limit: 10000,
@@ -151,7 +156,8 @@ export const closing = Effect.fn('payroll.closing')(function* (
 	const [held, posted] = yield* Effect.all(
 		[
 			ctx.query({
-				// the runs that hold the same people: one that waits for approval, or closed since this was worked out
+				// the runs that hold the same people: one that waits for approval to close or reopen, or closed since this
+				// was worked out
 				payroll_run: {
 					where: {
 						id: {
@@ -159,6 +165,7 @@ export const closing = Effect.fn('payroll.closing')(function* (
 								.filter(
 									(entry) =>
 										entry.state !== 'CLOSED' ||
+										entry.$approval != null ||
 										runs.some(({ run }) => entry.updated_at > run.updated_at)
 								)
 								.map(({ id }) => id)
@@ -241,7 +248,7 @@ export const closing = Effect.fn('payroll.closing')(function* (
 				if (run.kind === 'ON_CYCLE') continue;
 				return yield* ctx.refuse('errors.payroll_run_carry_takes_back', { row, field: 'state' });
 			}
-			const occurrence_key = `recovery:${slip.employment_id}:${run.period}${run.kind === 'ON_CYCLE' ? '' : `:${run.id}`}`;
+			const occurrence_key = recoveryKey(run, slip.employment_id);
 			if (held.obligation.rows.some((task) => task.occurrence_key === occurrence_key)) continue;
 			recoveries.push({
 				amount: Number(owed),
@@ -278,11 +285,12 @@ export const closing = Effect.fn('payroll.closing')(function* (
 			const { id, revision }: Pick<R, 'id' | 'revision'> = row;
 			const run = paidBy.get(id);
 			const named = row.payroll_run_id;
+			if (row.$approval != null || run === named?.id) return [];
+			// one that names this run is not paid by it any more
+			if (named != null && onCycle.includes(named.id))
+				return [{ target: { id, revision }, set: { payroll_run_id: run ?? null } }];
 			// one an off-cycle draft names is taken from it: this run has paid it. One a closed run is shown on stays its own
-			return run === undefined ||
-				run === named?.id ||
-				named?.state === 'CLOSED' ||
-				row.$approval != null
+			return run === undefined || named?.state === 'CLOSED'
 				? []
 				: [{ target: { id, revision }, set: { payroll_run_id: run } }];
 		})

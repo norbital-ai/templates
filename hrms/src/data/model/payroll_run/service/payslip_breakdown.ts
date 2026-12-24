@@ -5,6 +5,11 @@ import { objectValue } from '../../../../lib/reads.js';
 
 /** The line that keeps a payslip from ending below zero: what could not be taken back, left for the next one. */
 export const RECOVERY = 'RECOVERY_CARRIED';
+/** The task a run's closing raises for what the last payslip of someone who has left could not take back. */
+export const recoveryKey = (
+	run: { readonly id: string; readonly period: string; readonly kind: string },
+	employment: string
+) => `recovery:${employment}:${run.period}${run.kind === 'OFF_CYCLE' ? `:${run.id}` : ''}`;
 
 type BreakdownLineShape = {
 	readonly code: string;

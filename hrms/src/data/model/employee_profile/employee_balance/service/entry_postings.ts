@@ -1,4 +1,4 @@
-import { PlainDate } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import { Refusal, isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
 import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
@@ -473,6 +473,23 @@ export const entriesUndone = (known: Known, model: Entries, entries: readonly Js
 		[...known.balance.values()]
 	);
 };
+
+/** What these sources posted to these people's leave, inverted, as the write that takes them back carries it. */
+export const postingsUndone = Effect.fn('ledger.postingsUndone')(function* (
+	read: Reader,
+	sources: readonly string[],
+	employees: readonly Id<'employee_profile'>[]
+) {
+	const { ledger_entry, employee_balance } = yield* queryRows(read, {
+		ledger_entry: { where: postedBy(sources), fields: FIELDS, limit: 10000 },
+		employee_balance: {
+			where: { employee_id: { in: employees } },
+			fields: ['account', 'revision'],
+			limit: 10000
+		}
+	});
+	return inverted(ledger_entry, employee_balance);
+});
 
 /**
  * What closed payslips post: overtime taken as time off, and the leave an exit settled. What they paid is on the

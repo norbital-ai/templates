@@ -19,35 +19,73 @@
 	import { exportSalaryListing } from './service/exports/salary_listing_download.js';
 	let { view, ctx }: { view: RecordView<'payroll_run'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	const closing = use_act(ctx);
-	/** Whether the viewer may close the run, directly or through its approval. */
-	const closable = $derived(
-		view.mode !== 'create' &&
-			record?.state === 'DRAFT' &&
-			[
-				...(view.capabilities?.moves['state'] ?? []),
-				...(view.capabilities?.proposal_moves['state'] ?? [])
-			].includes('CLOSED')
+	const moving = use_act(ctx);
+	/** What HR does with a run: a draft is closed, and the last one closed may be reopened. */
+	const MOVES = {
+		CLOSED: {
+			label: 'app.payroll.close',
+			confirm: 'app.payroll.confirm_close',
+			request: 'app.payroll.request_close',
+			confirm_request: 'app.payroll.confirm_request',
+			effect: 'app.payroll.close_effect'
+		},
+		PREPARING: {
+			label: 'app.payroll.reopen',
+			confirm: 'app.payroll.confirm_reopen',
+			request: 'app.payroll.request_reopen',
+			confirm_request: 'app.payroll.confirm_request_reopen',
+			effect: 'app.payroll.reopen_effect'
+		}
+	} as const;
+	// months are reopened from the last one closed
+	const later = $derived(
+		record?.state === 'CLOSED' && record.kind === 'ON_CYCLE'
+			? ctx.query({
+					payroll_run: {
+						where: {
+							pay_group_id: { eq: record.pay_group_id },
+							kind: { eq: 'ON_CYCLE' },
+							state: { eq: 'CLOSED' },
+							period: { gt: record.period }
+						},
+						fields: ['id'],
+						limit: 1
+					}
+				})
+			: null
 	);
-	const direct = $derived(
-		view.mode !== 'create' && view.capabilities?.moves['state']?.includes('CLOSED') === true
-	);
-	const closeLabel = $derived(ctx.t(direct ? 'app.payroll.close' : 'app.payroll.request_close'));
-	const close = () => {
-		if (record === null || !closable || closing.pending) return;
+	const last = $derived(later === null || later.current?.payroll_run.rows.length === 0);
+	/** The move the viewer may make, directly or through its approval. */
+	const move = $derived.by(() => {
+		if (view.mode === 'create') return null;
+		const to: keyof typeof MOVES | null =
+			record?.state === 'DRAFT'
+				? 'CLOSED'
+				: record?.state === 'CLOSED' && last
+					? 'PREPARING'
+					: null;
+		if (to === null) return null;
+		const direct = view.capabilities?.moves['state']?.includes(to) === true;
+		return direct || view.capabilities?.proposal_moves['state']?.includes(to)
+			? { to, direct, label: ctx.t(MOVES[to][direct ? 'label' : 'request']) }
+			: null;
+	});
+	const go = () => {
+		if (record === null || move === null || moving.pending) return;
 		const target = { id: record.id, revision: record.revision };
+		const { to, direct, label } = move;
 		fork(
 			confirm_action({
-				title: ctx.t(direct ? 'app.payroll.confirm_close' : 'app.payroll.confirm_request', {
+				title: ctx.t(MOVES[to][direct ? 'confirm' : 'confirm_request'], {
 					number: record.run_number,
 					period: record.period
 				}),
-				body: ctx.t('app.payroll.close_effect'),
-				confirm_label: closeLabel
+				body: ctx.t(MOVES[to].effect),
+				confirm_label: label
 			}).pipe(
 				Effect.map((agreed) => {
-					if (!agreed || !closable || record?.id !== target.id) return;
-					closing.run(ctx.act({ 'payroll_run.update': [{ target, set: { state: 'CLOSED' } }] }));
+					if (!agreed || move?.to !== to || record?.id !== target.id) return;
+					moving.run(ctx.act({ 'payroll_run.update': [{ target, set: { state: to } }] }));
 				})
 			)
 		);
@@ -77,8 +115,12 @@
 	const MONEY = $derived(moneyKind(paidIn?.current?.jurisdiction.rows[0]?.currency));
 </script>
 
-{#snippet actions()}{#if closable}<Button disabled={closing.pending} onclick={close}>
-			{closeLabel}
+{#snippet actions()}{#if move !== null}<Button
+			variant={move.to === 'CLOSED' ? 'default' : 'outline'}
+			disabled={moving.pending}
+			onclick={go}
+		>
+			{move.label}
 		</Button>{/if}{/snippet}
 <RecordShell
 	{ctx}
@@ -91,7 +133,8 @@
 		<Form {ctx} of="payroll_run" mode="create" values={view.mode === 'create' ? view.values : {}} />
 	{:else}
 		<Stack size="fill" gap="lg">
-			{#if record.state === 'PREPARING'}
+			<!-- a reopening that waits for its approval is stored so too: nothing is worked out until it is decided -->
+			{#if record.state === 'PREPARING' && record.$approval == null}
 				<Alert.Root
 					variant={calculation?.kind === 'stuck' ? 'warning' : 'info'}
 					size="sm"

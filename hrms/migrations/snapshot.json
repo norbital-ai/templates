@@ -1915,7 +1915,9 @@
 					"kind": "state",
 					"states": {
 						"CLOSED": {
-							"to": []
+							"to": [
+								"PREPARING"
+							]
 						},
 						"DRAFT": {
 							"to": [
@@ -1933,6 +1935,10 @@
 			},
 			"locks": {
 				"closed_run": {
+					"except": [
+						"state",
+						"calculation"
+					],
 					"where": {
 						"state": {
 							"eq": "CLOSED"

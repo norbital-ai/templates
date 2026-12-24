@@ -144,6 +144,7 @@ flowchart TD
   months --> draft[DRAFT<br/>holds nobody, posts nothing,<br/>may be deleted]
   draft -- a record changes --> preparing
   draft -- HR closes it --> closed[CLOSED: paid, locked<br/>marks, leave postings, tasks]
+  closed -- the last one, reopened --> preparing
 ```
 
 **How it is worked out.** The run is saved at once, as `PREPARING`, and the `payroll_calculation` automation fills its payslips, a page of people at a time. When everyone is done it is a `DRAFT`. Whatever pay is worked out from changes after that (a clock, a claim, a raise, the law), the draft is worked out again for the people the change can reach: within seconds, with nothing to press.
@@ -257,7 +258,7 @@ Closing calculates nothing: the run closes at the figures HR saw. It refuses, an
 - a rule of the law fails, such as the monthly deduction cap;
 - it is off-cycle and would take money back from someone still employed.
 
-A closed run cannot be deleted and its payslips never change. What it paid can still be corrected at its source: see the next section. HR marks a task as done on its own screen, or several at once with Edit on the list; a done task is dated that day unless HR gives another, and locked.
+A closed run cannot be deleted and its payslips stand. What it paid can still be corrected at its source: see the next section. A run closed by mistake, before anyone was paid, is taken back with **Reopen run** on its screen: the last one closed, while none of the tasks its closing raised is done. Its payslips stop counting as paid, employees no longer see them, and it is worked out again like any draft. HR marks a task as done on its own screen, or several at once with Edit on the list; a done task is dated that day unless HR gives another, and locked.
 
 ## 10. Correcting a closed month
 

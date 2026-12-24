@@ -32,6 +32,8 @@ type Written = {
 	readonly verbs?: readonly ['create', 'delete'] | readonly ['update'];
 	readonly changed?: readonly [string];
 	readonly where?: { readonly [field: string]: { readonly [op: string]: string } };
+	/** Only a write that brings the row into `where`. */
+	readonly enters?: true;
 };
 interface Input<M> {
 	readonly reads: readonly (keyof Row<M> & string)[];
@@ -206,7 +208,7 @@ export const INPUTS = {
 		on: [{ verbs: ['update'], changed: ['status'] }]
 	},
 	// what was paid: every closed run, and what HR recovered of a leaver. A run made or deleted moves the months every
-	// draft counts, and one closed is paid from then on
+	// draft counts, one closed is paid from then on, and one reopened no longer is
 	payroll_run: {
 		reads: [
 			'id',
@@ -224,7 +226,8 @@ export const INPUTS = {
 		reaches: COMPANY,
 		on: [
 			{ verbs: ['create', 'delete'] },
-			{ verbs: ['update'], changed: ['state'], where: { state: { eq: 'CLOSED' } } }
+			{ verbs: ['update'], changed: ['state'], where: { state: { eq: 'CLOSED' } } },
+			{ verbs: ['update'], where: { state: { ne: 'CLOSED' } }, enters: true }
 		]
 	},
 	obligation: {

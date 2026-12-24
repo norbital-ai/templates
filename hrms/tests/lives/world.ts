@@ -18,7 +18,10 @@ import {
 	runOf as runRead,
 	type CalculatedPayslip
 } from '../../src/data/model/payroll_run/service/run_loader.ts';
-import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
+import {
+	RECOVERY,
+	recoveryKey
+} from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { OFF, REST, WORK, lawWith, ruleFixture, uuid } from '../kit.ts';
 
 type Rows = Record<string, JsonObject[]>;
@@ -41,7 +44,8 @@ export type Act =
 			};
 	  }
 	| { readonly act: 'drop'; readonly id: string }
-	| { readonly act: 'close'; readonly id: string };
+	| { readonly act: 'close'; readonly id: string }
+	| { readonly act: 'reopen'; readonly id: string };
 
 export interface World {
 	/** Every record, as the workspace stores it. */
@@ -400,13 +404,15 @@ const ENTRIES = [
 	'adhoc_catalog_entry',
 	'loan_catalog_entry_repayment'
 ];
+const recoveryKeyOf = (run: JsonObject, employment: string) =>
+	recoveryKey({ id: text(run.id), period: text(run.period), kind: text(run.kind) }, employment);
 /** What a closed run pays, and what closing it writes: the payslips, and a task for what a leaver still owes. */
 export const close = (world: World, run: JsonObject, slips = paidBy(world, run)) => {
 	const { rows } = world;
 	put(rows, 'payroll_run', {
 		...run,
 		state: 'CLOSED',
-		run_number: (rows.payroll_run ?? []).length + 1
+		run_number: Math.max(0, ...(rows.payroll_run ?? []).map((held) => Number(held.run_number))) + 1
 	});
 	const period = text(run.period);
 	// as closing does: an entry a payslip paid shows the run, and no off-cycle run can name it again
@@ -420,10 +426,45 @@ export const close = (world: World, run: JsonObject, slips = paidBy(world, run))
 			payroll_run_id: text(run.id),
 			...jsonObject(slip)
 		});
-		const occurrence_key = `recovery:${slip.employment_id}:${period}${run.kind === 'ON_CYCLE' ? '' : `:${text(run.id)}`}`;
+		const occurrence_key = recoveryKeyOf(run, slip.employment_id);
 		if (owes(slip) && hasLeft(world, run, slip.employee_id))
 			put(rows, 'obligation', { id: occurrence_key, occurrence_key, state: 'OPEN', cases: null });
 	}
+};
+/**
+ * Takes a closing back, where the workspace would: no later month of its pay group is closed, no run closed since pays
+ * the same people, and what a leaver owes is not recovered yet.
+ */
+const reopen = (world: World, id: string) => {
+	const { rows, drafts } = world;
+	const run = rows.payroll_run?.find((row) => row.id === id);
+	if (run === undefined) return;
+	const slipsIn = (held: JsonObject) =>
+		(rows.payslip ?? []).filter((slip) => slip.payroll_run_id === held.id);
+	const mine = new Set(slipsIn(run).map((slip) => slip.employee_id));
+	const tasks = new Set(slipsIn(run).map((slip) => recoveryKeyOf(run, text(slip.employment_id))));
+	const later = (rows.payroll_run ?? []).some(
+		(other) =>
+			Number(other.run_number) > Number(run.run_number) &&
+			((run.kind === 'ON_CYCLE' &&
+				other.kind === 'ON_CYCLE' &&
+				other.pay_group_id === run.pay_group_id) ||
+				slipsIn(other).some((slip) => mine.has(slip.employee_id)))
+	);
+	const raised = (task: JsonObject) => tasks.has(text(task.occurrence_key));
+	if (later || rows.obligation?.some((task) => raised(task) && task.state !== 'OPEN')) return;
+	rows.payroll_run = (rows.payroll_run ?? []).filter((row) => row.id !== id);
+	rows.payslip = (rows.payslip ?? []).filter((slip) => slip.payroll_run_id !== id);
+	rows.obligation = (rows.obligation ?? []).filter((task) => !raised(task));
+	for (const model of ENTRIES)
+		for (const entry of rows[model] ?? [])
+			// an off-cycle run keeps the entries it names
+			if (
+				entry.payroll_run_id === id &&
+				(run.kind === 'ON_CYCLE' || model !== 'adhoc_catalog_entry')
+			)
+				put(rows, model, { ...entry, payroll_run_id: null });
+	drafts.push({ ...run, state: 'DRAFT' });
 };
 /** Whom a run pays: off cycle, the people it names and those whose entries it pays. */
 export const paidBy = (world: World, run: JsonObject) => {
@@ -455,6 +496,7 @@ export const apply = (world: World, act: Act) => {
 		}
 		return;
 	}
+	if (act.act === 'reopen') return reopen(world, act.id);
 	const at = drafts.findIndex((run) => run.id === act.id);
 	const [run] = drafts.splice(at, 1);
 	assert.ok(at >= 0 && run !== undefined);

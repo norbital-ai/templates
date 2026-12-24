@@ -151,14 +151,15 @@ export const taxYear = Effect.fn('tax.year')(function* (
 		payroll_run: {
 			where: { entity_id: { eq: entity }, state: { eq: 'CLOSED' } },
 			fields: ['period', 'pay_date', 'kind', 'salary_coverage'],
-			limit: 1000
+			limit: 1000,
+			// a run whose closing waits for approval has paid nothing yet, and one whose reopening waits still has
+			as_of: 'approved'
 		}
 	});
 	const candidates = first.payroll_run.filter(
 		(run) =>
-			run.$approval == null &&
-			(countedOn(rules, run).startsWith(year) ||
-				(rules.year_of === 'PERIOD' && run.period.slice(0, 4) > year))
+			countedOn(rules, run).startsWith(year) ||
+			(rules.year_of === 'PERIOD' && run.period.slice(0, 4) > year)
 	);
 	const runs = candidates.filter((run) => countedOn(rules, run).startsWith(year));
 	const slips =

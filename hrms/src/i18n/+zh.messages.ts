@@ -62,7 +62,14 @@ export default messages({
 	'app.payroll.request_close': '申请审批结算',
 	'app.payroll.confirm_close': '结算 {period} 的第 {number} 次薪资批次？',
 	'app.payroll.close_effect':
-		'请先核对工资单和付款情况。结算后，这些工资单即视为已支付，不再更改。此后更正的差额由下一次薪资批次补付或扣回。',
+		'请先核对工资单和付款情况。结算后，这些工资单即视为已支付。此后更正的差额由下一次薪资批次补付或扣回。',
+	'app.payroll.reopen': '撤销结算',
+	'app.payroll.request_reopen': '申请审批撤销结算',
+	'app.payroll.confirm_reopen': '撤销 {period} 第 {number} 次薪资批次的结算？',
+	'app.payroll.confirm_request_reopen':
+		'提交 {period} 的第 {number} 次薪资批次，申请审批撤销结算？',
+	'app.payroll.reopen_effect':
+		'仅在该批次尚未付款或款项已退回时撤销结算。其工资单不再视为已支付，员工也将无法查看；该批次过账的假期和产生的未完成任务会一并撤回，并重新计算。之后可再次结算或删除。',
 	'app.payroll.preparing': '正在计算工资单，完成后即可结算。',
 	'app.payroll.stuck': '无法计算工资单：{reason}',
 	'app.payroll.failed': '工资单计算失败。请联系管理员查看失败的运行记录。',
@@ -1036,7 +1043,14 @@ export default messages({
 		'{later} 已结算，因此 {period} 不能再生成薪资批次；其变更由下一次薪资批次支付。',
 	'errors.payroll_run_pay_prior_first': '{prior} 尚未结算。请先结算该期间，再结算 {period}。',
 	'errors.payroll_run_waiting':
-		'涉及相同人员的薪资批次（{period}）正在等待审批。请在其审批完成后再结算本次批次。',
+		'涉及相同人员的薪资批次（{period}）正在等待审批。请在其审批完成后重试。',
+	'errors.payroll_run_close_or_reopen': '结算与撤销结算不能同时进行。',
+	'errors.payroll_run_reopen_later_first':
+		'{period} 的薪资批次在本次批次之后结算。请先撤销该批次的结算。',
+	'errors.payroll_run_reopen_task_done':
+		'“{task}”已标记为完成，因此本次批次不能撤销结算。请更正原记录：差额由下一次薪资批次补付或扣回。',
+	'errors.payroll_run_reopen_task_waived':
+		'“{task}”已就本次批次豁免。请先重新打开该任务，再撤销结算。',
 	'errors.payroll_run_worked_out_again':
 		'本次批次计算后，涉及相同人员的另一批次已结算。系统正在重新计算：请核对后再结算。',
 	'errors.payroll_run_cycle_paid':
@@ -1545,7 +1559,7 @@ export default messages({
 		'法规的一次按日变更。首条记录包含完整法规，后续记录仅载明自生效日起的变化，清空的项（null）予以移除；变更可编辑、改期或删除。',
 	'models.obligation.description': '由事件触发的自由格式待办任务或提醒。',
 	'models.payroll_run.description':
-		'向一个薪资组支付一次工资。草稿仅为计算结果：随每次变更更新，可以删除。结算后即为已支付，不再更改；此后的变更由下一次薪资批次补付或扣回。',
+		'向一个薪资组支付一次工资。草稿仅为计算结果：随每次变更更新，可以删除。结算后即为已支付；此后的变更由下一次薪资批次补付或扣回。最近一次结算的批次，在其产生的任务均未完成时可撤销结算，恢复为草稿。',
 	'models.payslip.description': '一次薪资批次向一名员工支付的内容：合计及其明细行。',
 	'models.roster_entry.description':
 		'单日排班记录：计划加班、加班是否转调休及实际打卡时段。按当日生效的合同版本计价。',
@@ -1568,7 +1582,7 @@ export default messages({
 	'automations.payroll_calculation.description':
 		'计算每个草稿薪资批次，并在结算前保持正确：计薪依据发生变更时，重新计算所涉及的人员。',
 	'automations.payroll_closed.description':
-		'薪资批次结算后，重新核对其所付人员的假期；可重复运行。',
+		'薪资批次结算或撤销结算后，重新核对其所涉人员的假期，并删除因撤销结算而收回的任务；可重复运行。',
 	'automations.registered_effects.description':
 		'执行法规为请假、报销及新建档案登记的联动效果；可安全重复运行。',
 	'automations.statutory_filing.description':

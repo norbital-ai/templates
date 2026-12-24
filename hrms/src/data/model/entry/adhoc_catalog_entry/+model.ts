@@ -138,7 +138,8 @@ export default model('adhoc_catalog_entry', {
 			'evidence_file'
 		],
 		transform: function* (changes, ctx) {
-			// an off-cycle run names its entries; what a closed run paid stays shown on it
+			// an off-cycle run names its entries; what a closed run paid stays shown on it, as does what one paid or would
+			// pay while its closing or reopening waits for approval
 			const moved = changes.filter((change) => change.changed('payroll_run_id'));
 			if (moved.length > 0) {
 				const { payroll_run } = yield* ctx.query({
@@ -149,14 +150,13 @@ export default model('adhoc_catalog_entry', {
 									...(before.payroll_run_id == null ? [] : [before.payroll_run_id]),
 									...(after.payroll_run_id == null ? [] : [after.payroll_run_id])
 								])
-							},
-							state: { eq: 'CLOSED' }
+							}
 						},
-						fields: ['id'],
-						limit: 1
+						fields: ['state'],
+						limit: 10000
 					}
 				});
-				if (payroll_run.rows.length > 0)
+				if (payroll_run.rows.some((run) => run.state === 'CLOSED' || run.$approval != null))
 					return yield* ctx.refuse('errors.adhoc_entry_paid_by', { field: 'payroll_run_id' });
 			}
 			// the cap refuses first, then the entry's own checks, then its row's eligibility; their reads cross beside each

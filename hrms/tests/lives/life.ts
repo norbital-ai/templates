@@ -49,7 +49,7 @@ export const dice = (seed: number) => {
 	};
 };
 export type Dice = ReturnType<typeof dice>;
-/** What these lives change: every input of the list but the runs, which the lives make and close. */
+/** What these lives change: every input of the list but the runs, which the lives make, close and reopen. */
 export type Changed = Exclude<InputModel, 'payroll_run'>;
 
 const FIRST = '2026-01';
@@ -832,6 +832,13 @@ export const chance = (
 				return [{ model, id: text(held.id), was }];
 			});
 			return edits.length === 0 ? undefined : { act: 'edit', what, edits };
+		}
+		if (die.chance(0.12)) {
+			const closed = rows('payroll_run').toSorted((a, b) =>
+				text(a.period).localeCompare(text(b.period))
+			);
+			const run = die.pick(closed.slice(-3));
+			return run === undefined ? undefined : { act: 'reopen', id: text(run.id) };
 		}
 		if (life.drafts.length === 0 || die.chance(0.35)) return draft();
 		if (die.chance(0.12)) {

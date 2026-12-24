@@ -529,8 +529,11 @@ export const CONFIGURATION = {
 	statutory_source: { ...READ_ALL.statutory_source, create: {}, update: { moves: 'all' } },
 	work_event: { ...READ_ALL.work_event, create: {}, update: {}, delete: {} }
 } as const;
-/** A person closes a run. Only its automation works it out. */
-const CLOSE_A_RUN = { fields: ['state'], moves: { state: ['DRAFT->CLOSED'] } } as const;
+/** A person closes a run, or reopens it. Only its automation works it out. */
+const CLOSE_OR_REOPEN = {
+	fields: ['state'],
+	moves: { state: ['DRAFT->CLOSED', 'CLOSED->PREPARING'] }
+} as const;
 export const HR_OPERATIONS = {
 	entity: { ...READ_ALL.entity, create: {}, update: {} },
 	entity_hr_controller: { ...READ_ALL.entity_hr_controller, create: {}, delete: {} },
@@ -583,7 +586,7 @@ export const HR_OPERATIONS = {
 		...READ_ALL.payroll_run,
 		create: {},
 		// what a run pays is worked out, never keyed
-		update: CLOSE_A_RUN,
+		update: CLOSE_OR_REOPEN,
 		delete: {}
 	},
 	tax_filing: { ...READ_ALL.tax_filing, create: {}, update: {} },
@@ -901,7 +904,7 @@ export const scopedHrGrants = <W extends EntityWhere>(
 			...reads.payroll_run,
 			...byCompany,
 			update: {
-				...CLOSE_A_RUN,
+				...CLOSE_OR_REOPEN,
 				verdict: function* (
 					changes: readonly Before<'entity_id', Id<'entity'>>[],
 					ctx: VerdictCtx

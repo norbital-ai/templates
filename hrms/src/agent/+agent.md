@@ -66,9 +66,11 @@ next payroll run works the period out again and carries the difference.
   balance directly.
 - A payroll run and its payslips: a draft is a calculation. It holds nobody, follows every change to
   the records, may be drafted ahead of the month before it, and is deleted freely. Closing makes it
-  real: its payslips stand, the ledger is posted, and it is never edited or deleted. Months close
-  oldest first, one on-cycle run per pay group and period. A run pays what is approved: an edit still
-  waiting for approval is not in it.
+  real: its payslips stand, the ledger is posted, and it is never edited or deleted. The last one
+  closed may be reopened while no task its closing raised is done: it is then a draft again. Reopen
+  only a run that was not paid out; anything else is a correction. Months close oldest first, one
+  on-cycle run per pay group and period. A run pays what is approved: an edit still waiting for
+  approval is not in it.
 - A correction is the record itself, put right where it was entered, in a closed month too. Every run
   works out each closed month of its people again and pays what it should have been less what was
   paid, also to someone who has left. What a payslip cannot take back is carried to the next; what

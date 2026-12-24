@@ -68,6 +68,17 @@ export const closed = (t: Kit, draft: { readonly id: Id<'payroll_run'> }) =>
 		});
 		yield* settled(t);
 	});
+/** A closed run taken back, worked out again. */
+export const reopened = (t: Kit, ran: { readonly id: Id<'payroll_run'> }) =>
+	Effect.gen(function* () {
+		yield* settled(t);
+		yield* (yield* t.as(t.admin)).act({
+			'payroll_run.update': [
+				{ target: yield* current(t, 'payroll_run', ran.id), set: { state: 'PREPARING' } }
+			]
+		});
+		yield* settled(t);
+	});
 /** An on-cycle run for a period, closed. */
 export const pay = (t: Kit, period: string, group?: string, entity: string = ENTITY) =>
 	Effect.gen(function* () {

@@ -24,7 +24,7 @@ Staff clock in at a shared facial recognition kiosk with liveness checks, and pu
 
 ### Automatic back-dated corrections
 
-Until a payroll run is closed it is a draft: it follows every change by itself and holds nobody up. Once it is closed, its payslips stay locked forever. If a raise is back-dated or a wrong leave day is found after payday, HR corrects the original record. The next payroll run works the earlier month out again and puts the difference on the new payslip, line by line. When the day is in a closed month, HR is told so before saving.
+Until a payroll run is closed it is a draft: it follows every change by itself and holds nobody up. Once it is closed, its payslips are locked. A run closed too early, before anyone was paid, can be reopened from the last one back. If a raise is back-dated or a wrong leave day is found after payday, HR corrects the original record. The next payroll run works the earlier month out again and puts the difference on the new payslip, line by line. When the day is in a closed month, HR is told so before saving.
 
 ### Payroll runs, exports and compliance
 

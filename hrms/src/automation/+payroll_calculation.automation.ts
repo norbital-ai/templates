@@ -30,8 +30,6 @@ import {
 const MONTHS_A_STEP = 240;
 /** The pause before the next step: steps that start one another at once stop after eight, and after thirty a minute. */
 const PAUSE_MS = 3_000;
-/** How soon a run whose closing waits for approval is looked at again. */
-const CATCH_UP_MS = 5 * 60_000;
 const ATTEMPTS = 3;
 /** The most people a pass names: more are everyone. */
 const NAMED = 1_000;
@@ -57,8 +55,8 @@ export default automation({
 		/** The run whose pass this step goes on with, from where the run says it stands. */
 		run: { kind: 'ref', to: 'payroll_run', optional: true },
 		/**
-		 * A run to go through again, everyone it pays: asked for while its closing waits for approval, which no write
-		 * tells of, and by hand. With neither, every open run the change that started this reaches.
+		 * A run to go through again, everyone it pays: asked for as its day turns, and by hand. With neither, every open
+		 * run the change that started this reaches.
 		 */
 		again: { kind: 'ref', to: 'payroll_run', optional: true }
 	},
@@ -73,7 +71,14 @@ export default automation({
 			where: { state: { eq: 'PREPARING' }, calculation: { contains: { kind: 'working' } } }
 		},
 		// everything pay is worked out from
-		...PAY_WRITES
+		...PAY_WRITES,
+		// a run nobody agreed to close, or to reopen, stands as it did, and no write to it says so
+		{
+			model: 'approval_request',
+			verbs: ['update'],
+			changed: ['status'],
+			where: { model: { eq: 'payroll_run' }, status: { in: ['Rejected', 'Withdrawn'] } }
+		}
 	],
 	batch: '10s',
 	concurrency: { max: 1 },
@@ -104,8 +109,14 @@ export default automation({
 			return;
 		}
 		const write = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : undefined;
-		// asked for by hand, or once an approval is decided: everyone
-		const reach = write === undefined ? undefined : yield* reachedBy(ctx, write);
+		const inputs = (write?.changes ?? []).flatMap((change) =>
+			change.model === 'approval_request' ? [] : [change]
+		);
+		// asked for by hand, a request turned down, or more than a window lists: everyone
+		const reach =
+			write === undefined || write.overflow || inputs.length < write.changes.length
+				? undefined
+				: yield* reachedBy(ctx, inputs);
 		// a run just made is gone through whole already. Made beside another, it has that one's months to count
 		const [first, ...rest] = write?.changes ?? [];
 		const made =
@@ -127,17 +138,6 @@ const go = (ctx: Ctx, run: Id<'payroll_run'>) =>
 			at: Instant.fromEpochMillis(Date.parse(ctx.now) + PAUSE_MS)
 		}
 	);
-/** Everyone again, once its closing is decided: one look in a while is enough, whatever asked for it. */
-const later = (ctx: Ctx, run: Id<'payroll_run'>) =>
-	ctx.schedule(
-		'payroll_calculation',
-		{ again: run },
-		{
-			key: `payroll_run:${run}:later`,
-			conflict: 'keep',
-			at: Instant.fromEpochMillis(Date.parse(ctx.now) + CATCH_UP_MS)
-		}
-	);
 
 /** Whom writes reach: these people and everyone under these laws, or `undefined` for anyone. */
 type Reach =
@@ -145,10 +145,8 @@ type Reach =
 /** Whom a window of writes to the inputs reaches, as the list says (`INPUTS`). */
 const reachedBy = Effect.fnUntraced(function* (
 	{ query }: Ctx,
-	{ changes, overflow }: Pick<WriteTrigger<Written<InputModel>>, 'changes' | 'overflow'>
+	changes: WriteTrigger<Written<InputModel>>['changes']
 ) {
-	// more than a window lists
-	if (overflow) return undefined;
 	const gone = new Map(
 		changes.flatMap(({ id, refs }) => (refs === undefined ? [] : [[String(id), refs] as const]))
 	);
@@ -173,12 +171,12 @@ const reachedBy = Effect.fnUntraced(function* (
 		to.add(next);
 		return true;
 	};
-	const closed: string[] = [];
+	const paid: string[] = [];
 	for (const { model, verb, id } of changes) {
 		const { reaches } = INPUTS[model];
 		if (verb === 'update' && 'moves' in INPUTS[model]) return undefined;
-		// a run closed has paid the people in it
-		if (model === 'payroll_run' && verb === 'update') closed.push(id);
+		// a run closed has paid the people in it, and one reopened no longer has
+		if (model === 'payroll_run' && verb === 'update') paid.push(id);
 		// a deleted row that held no reference may have been anyone's
 		else if (
 			!('person' in reaches
@@ -203,13 +201,13 @@ const reachedBy = Effect.fnUntraced(function* (
 	);
 	const [found, { payslip }] = yield* Effect.all(
 		[
-			// a read names at least one model: a window of runs closed names none
+			// a read names at least one model: a window of runs closed or reopened names none
 			reads.size === 0
 				? Effect.succeed<Readonly<Record<string, readonly JsonObject[]>>>({})
 				: queryRows(query, request),
 			query({
 				payslip: {
-					where: { payroll_run_id: { in: idsOf('payroll_run', closed) } },
+					where: { payroll_run_id: { in: idsOf('payroll_run', paid) } },
 					fields: ['employee_id'],
 					limit: 10_000
 				}
@@ -261,7 +259,7 @@ const reached = (held: Calculation, people: People, since: Instant): Working => 
 
 /**
  * Takes a change into the open runs it reaches: each says whom it has to go through again, and its pass goes on. A run
- * whose closing waits for approval stands still, and is looked at again until that is decided.
+ * whose closing waits for approval stands still until that is decided.
  */
 const reworked = Effect.fnUntraced(function* (
 	ctx: Ctx,
@@ -329,8 +327,8 @@ const reworked = Effect.fnUntraced(function* (
 			{ key: `${ctx.trigger.id}:${ctx.attempt}:reached` }
 		);
 	yield* Effect.forEach(
-		runs,
-		(run) => (run.$approval == null ? go(ctx, run.id) : later(ctx, run.id)),
+		runs.filter((run) => run.$approval == null),
+		(run) => go(ctx, run.id),
 		{ concurrency: 'unbounded', discard: true }
 	);
 });
@@ -564,7 +562,9 @@ const stuck = Effect.fnUntraced(function* (
 		payroll_run: {
 			where: { id: { in: ids }, state: { eq: 'PREPARING' } },
 			fields: ['calculation', 'revision'],
-			limit: 10_000
+			limit: 10_000,
+			// one whose reopening waits for approval is still closed
+			as_of: 'approved'
 		}
 	});
 	// a draft is as it should be, and a run that has said why keeps its word unless the law now says another

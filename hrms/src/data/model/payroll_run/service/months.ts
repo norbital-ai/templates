@@ -23,6 +23,7 @@ import {
 	isBaseAdjustmentLine,
 	isNonWageAdditionLine,
 	RECOVERY,
+	recoveryKey,
 	type PayslipBreakdown
 } from './payslip_breakdown.js';
 import { round, type BackPayLine, type PayWages } from './rates.js';
@@ -636,9 +637,7 @@ export const workOut = (
 			}
 			if (by.entity_id !== own.run.entity_id) continue;
 			// what someone who has left owed is HR's to recover, unless a later run pays them again and takes it back first
-			const task = tasks.get(
-				`recovery:${slip.employment_id}:${period}${by.kind === 'OFF_CYCLE' ? `:${by.id}` : ''}`
-			);
+			const task = tasks.get(recoveryKey(by, slip.employment_id));
 			const settled =
 				task !== undefined &&
 				!takenBack.has(key(person, period)) &&

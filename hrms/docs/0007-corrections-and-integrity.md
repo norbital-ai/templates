@@ -6,7 +6,7 @@ How a mistake in a closed month is corrected, what must always be true, and how 
 
 The rule is [section 0's](0001-hrms-calculation-architecture.md#corrections):
 
-1. **Correct in place, on the real date.** Edit, move or delete the record where it was recorded; never key a second entry that offsets the first. A closed payslip never changes: the next run works its month out again and carries the exact difference, line by line.
+1. **Correct in place, on the real date.** Edit, move or delete the record where it was recorded; never key a second entry that offsets the first. A closed payslip stands as it was paid: the next run works its month out again and carries the exact difference, line by line. Reopening the run is for one that was not paid out.
 2. **Draft freely, close oldest first.** A draft is a calculation. It follows every change, holds nobody and can be deleted at any time.
 3. **Who cannot wait is paid off-cycle.** An off-cycle run names ad hoc entries, people whose closed months are to be put right, or both. The month's own run counts what it paid.
 
@@ -86,7 +86,7 @@ The method is proven by machine ([`0007-proof.lean`](0007-proof.lean)) for any l
 | A history with mistakes ends the same as one never wrong                                                    | A month whose days are over depends on the records alone: never on today's date, on which run paid something, or on when it was keyed     |
 | A month comes to the same as "this month" and as "an old month"                                             | One function works it out. There is no second version for corrections                                                                     |
 | A draft pays nothing, and next month's can be made before this month is closed                              | It posts nothing, and only closed payslips count as paid                                                                                  |
-| What was paid does not change                                                                               | A closed run is locked by the database (`closed_run`)                                                                                     |
+| What was paid does not change                                                                               | A closed run is locked by the database (`closed_run`); only the last one may be reopened, and then nothing was paid by it                 |
 | No difference is paid twice                                                                                 | One close at a time for the same people: a draft worked out before another run closed for one of them cannot close until it has caught up |
 | No payslip is below zero, and nothing left to take back is lost                                             | One line carries it, and it counts as paid until a later run takes it back (section 8)                                                    |
 | No wage is charged in two months                                                                            | What a run handed over is a fact of its month; only the charge on it is corrected                                                         |
@@ -123,17 +123,20 @@ A run reads roster days, leave, claims and ad hoc entries `as_of: 'approved'`.
 | Close a month before an earlier one                                        | "{prior} is not closed yet. Close it before {period}."                                                                                                                                           |
 | Close a month that has not begun                                           | "{period} begins on {from}: it can be closed once it has begun."                                                                                                                                 |
 | Draft a month behind a closed one                                          | "{later} is closed, so {period} can no longer have a run. Its changes are paid by the next run."                                                                                                 |
-| Close beside a run waiting for approval                                    | "A run for the same people ({period}) is waiting for approval. Close this one once that is decided."                                                                                             |
+| Close beside a run waiting for approval                                    | "A run for the same people ({period}) is waiting for approval. Try again once that is decided."                                                                                                  |
 | Close a draft another run has overtaken, or two at once for one person     | "Another run for the same people closed since this one was worked out. It is being worked out again: check it and close it then."                                                                |
 | Close a run a registered rule fails, such as the deduction cap             | The rule's own message                                                                                                                                                                           |
 | Close an off-cycle run that would leave someone still employed below zero  | "This run would take money back from someone it pays too little. Leave it to their next on-cycle run, or recover it from them directly."                                                         |
 | Name an entry off-cycle that is paid, named by another run or not approved | "Choose what this run pays: entries that are approved and not paid yet, or people whose closed months are to be put right."                                                                      |
 | Name a recurring item off-cycle                                            | "“{item}” is paid on the on-cycle run only. Take it off this run."                                                                                                                               |
 | Change the frequency of a pay group with a closed run                      | "This group has closed runs, and its frequency names their periods. Make a new group for the new frequency, and move people to it from the first of a month."                                    |
+| Reopen a run with a later one closed for its group or its people           | "The payroll run for {period} was closed after this one. Reopen that run first."                                                                                                                 |
+| Reopen a run after a task its closing raised is done                       | "“{task}” is already marked as done, so this run stays closed. Correct the record instead: the next run pays, or takes back, the difference."                                                    |
+| Reopen a run after a task of its own is waived                             | "“{task}” was waived for this run. Reopen that task first, then the run."                                                                                                                        |
 | Date a terms or parameters row inside a month, or outside its stint        | "A change to terms or statutory parameters is dated the first of a month, or the stint’s first day, and lies inside the stint. A stint’s first terms start on its first day: move them with it." |
 | Change a day of a closed month as a team leader                            | "Payroll for this day is closed. Ask HR to correct it."                                                                                                                                          |
 
-A run that is still `PREPARING` cannot be closed, and a closed run or its payslips can be neither edited nor deleted.
+A run that is still `PREPARING` cannot be closed, and a closed run or its payslips can be neither edited nor deleted until the run is reopened.
 
 Four more refusals keep what closed months stand on: a law's currency once a company under it has a closed run; deleting a shift pattern a terms row names; deleting a shift definition a roster day uses; and changing a stint's person or company, which is another stint (a transfer). Nothing else is refused because a month is closed: a shift's hours, a pattern's days, a pay group's cutoff, a company's or a law's time zone, a loan with its instalments, a holiday, a company change or a change of law are corrected where they stand.
 
@@ -205,16 +208,16 @@ No law carries a waiving effect. Exit tasks are waived by this routine, the same
 
 A hard invariant (H) must always hold. A watch (W) can be reached by a legitimate act and is only reported.
 
-| #   | Invariant                                                                                             | Enforced by                                                                    |
-| --- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| H1  | A balance figure equals the signed sum of its ledger rows per account, code, period, measure          | The one writer; proved by the tests' oracle                                    |
-| H2  | Every ledger row names its source, period, measure and amount                                         | A database check on `ledger_entry`                                             |
-| H3  | A ledger source that still holds something exists, and a run is one only once it is closed            | Deletes carry inverse postings; proved by the tests' oracle                    |
-| H4  | Only posting, sync and HR's manual row write the ledger and the balance                               | The model write rules and the one writer                                       |
-| H6  | An entry shown as paid by a closed run has that run's payslip for its person                          | The closing's own write; checked for runs with a pay date in the last 2 months |
-| H7  | Stints of one person never overlap; one on-cycle run per group and period; a closed run never changes | Database constraints and state rules                                           |
-| H9  | No open exit task on a stint that is not an exit, or for a last day that moved                        | The routine in section 11; proved by the tests' oracle                         |
-| W1  | A leave entitlement, or what is left of it, below zero                                                | Watched by the tests' oracle                                                   |
+| #   | Invariant                                                                                      | Enforced by                                                                    |
+| --- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| H1  | A balance figure equals the signed sum of its ledger rows per account, code, period, measure   | The one writer; proved by the tests' oracle                                    |
+| H2  | Every ledger row names its source, period, measure and amount                                  | A database check on `ledger_entry`                                             |
+| H3  | A ledger source that still holds something exists, and a run is one only once it is closed     | Deletes carry inverse postings; proved by the tests' oracle                    |
+| H4  | Only posting, sync and HR's manual row write the ledger and the balance                        | The model write rules and the one writer                                       |
+| H6  | An entry shown as paid by a closed run has that run's payslip for its person                   | The closing's own write; checked for runs with a pay date in the last 2 months |
+| H7  | Stints of one person never overlap; one on-cycle run per group and period; a closed run stands | Database constraints and state rules                                           |
+| H9  | No open exit task on a stint that is not an exit, or for a last day that moved                 | The routine in section 11; proved by the tests' oracle                         |
+| W1  | A leave entitlement, or what is left of it, below zero                                         | Watched by the tests' oracle                                                   |
 
 A manual deduction may take a window below zero: days taken stay taken, and HR's row is HR's decision. Claims past their yearly limit are not a finding: payroll pays them up to it.
 
@@ -228,12 +231,12 @@ The invariants hold by design: one writer, database constraints, and runs that l
 
 Every figure is compared with a history in which the record was never wrong. A law pack is only the fixture.
 
-**Random lives** (`tests/lives/`). A life is a few people in two companies and three pay groups to whom anything may happen, in any order: hires, exits, rehires, late signatures, edits and deletes of every kind of record, drafts made and deleted, runs closed. After every close, all closed months must equal a company that never had anything wrong, to the cent. Bonuses and instalments are also counted from their dates alone, so a day two months both took, or neither did, is noticed. `HR_SEED` replays one life and `HR_LIVES` runs more; a failure prints its seed and the few acts that still make it fail.
+**Random lives** (`tests/lives/`). A life is a few people in two companies and three pay groups to whom anything may happen, in any order: hires, exits, rehires, late signatures, edits and deletes of every kind of record, drafts made and deleted, runs closed and reopened. After every close, all closed months must equal a company that never had anything wrong, to the cent. Bonuses and instalments are also counted from their dates alone, so a day two months both took, or neither did, is noticed. `HR_SEED` replays one life and `HR_LIVES` runs more; a failure prints its seed and the few acts that still make it fail.
 
 | File                                 | Proves                                                                                                                     |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
 | `tests/lives/payroll_lives.test.ts`  | New random lives on each run, on the calculation itself                                                                    |
-| `tests/lives/database_lives.test.ts` | The same lives on the real workspace: real writes, drafts kept by the automation, real closes                              |
+| `tests/lives/database_lives.test.ts` | The same lives on the real workspace: real writes, drafts kept by the automation, real closes and reopenings               |
 | `tests/lives/faults.test.ts`         | Payroll broken on purpose, one fault at a time: the lives must notice each one. A fault they miss could be in the real one |
 
 **The acts, one by one,** through the models' own writes:
@@ -242,6 +245,7 @@ Every figure is compared with a history in which the record was never wrong. A l
 | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `tests/runs/drafts.test.ts`                                                                                             | A draft changed before it is worked out; one a formula stops; one whose closing waits; no entry paid twice      |
 | `tests/runs/run_deletes_and_order.test.ts`                                                                              | Drafts go in any order; closed runs are locked; months close oldest first; what an off-cycle run may name       |
+| `tests/runs/reopening.test.ts`                                                                                          | Runs reopened from the last one back, closed again or deleted: as if closed once; what keeps one closed         |
 | `tests/runs/approvals.test.ts`                                                                                          | Who decides; what a waiting, rejected or approved request does to the balance and the runs; closing by approval |
 | `tests/runs/off_cycle_admission.test.ts`, `tests/runs/deduction_ceiling_validation.test.ts`                             | Off-cycle runs of deductions, transfers and leavers; the deduction cap at entry and at closing                  |
 | `tests/runs/pay_groups.test.ts`, `tests/runs/pay_group_corrections.test.ts`                                             | One group a run; a draft holds nobody; an old month is worked out on the group that ran it                      |

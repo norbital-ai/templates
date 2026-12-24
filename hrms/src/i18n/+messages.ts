@@ -71,7 +71,14 @@ export default messages({
 	'app.payroll.request_close': 'Request approval to close',
 	'app.payroll.confirm_close': 'Close run {number} for {period}?',
 	'app.payroll.close_effect':
-		'Check the payslips and the payment first. Once closed, these payslips count as paid and never change. Whatever is corrected later is paid, or taken back, by the next run.',
+		'Check the payslips and the payment first. Once closed, these payslips count as paid. Whatever is corrected later is paid, or taken back, by the next run.',
+	'app.payroll.reopen': 'Reopen run',
+	'app.payroll.request_reopen': 'Request approval to reopen',
+	'app.payroll.confirm_reopen': 'Reopen run {number} for {period}?',
+	'app.payroll.confirm_request_reopen':
+		'Submit run {number} for {period} for approval to reopen it?',
+	'app.payroll.reopen_effect':
+		'Only reopen a run that was not paid out, or whose payment was taken back. Its payslips stop counting as paid and are hidden from employees, the leave it posted and the open tasks it raised are taken back, and it is worked out again. You can then close it again or delete it.',
 	'app.payroll.preparing':
 		'The payslips are being worked out. The run can be closed once they are done.',
 	'app.payroll.stuck': 'The payslips cannot be worked out: {reason}',
@@ -965,7 +972,14 @@ export default messages({
 		'{later} is closed, so {period} can no longer have a run. Its changes are paid by the next run.',
 	'errors.payroll_run_pay_prior_first': '{prior} is not closed yet. Close it before {period}.',
 	'errors.payroll_run_waiting':
-		'A run for the same people ({period}) is waiting for approval. Close this one once that is decided.',
+		'A run for the same people ({period}) is waiting for approval. Try again once that is decided.',
+	'errors.payroll_run_close_or_reopen': 'Close runs or reopen them, not both at once.',
+	'errors.payroll_run_reopen_later_first':
+		'The payroll run for {period} was closed after this one. Reopen that run first.',
+	'errors.payroll_run_reopen_task_done':
+		'“{task}” is already marked as done, so this run stays closed. Correct the record instead: the next run pays, or takes back, the difference.',
+	'errors.payroll_run_reopen_task_waived':
+		'“{task}” was waived for this run. Reopen that task first, then the run.',
 	'errors.payroll_run_worked_out_again':
 		'Another run for the same people closed since this one was worked out. It is being worked out again: check it and close it then.',
 	'errors.payroll_run_cycle_paid':
@@ -1412,7 +1426,7 @@ export default messages({
 		'One dated change to a law. The first holds the whole law; each later one holds only what changed from its date, and a value set to null is taken away. A change may be edited, moved or deleted.',
 	'models.obligation.description': 'A free-form task or reminder raised by an event.',
 	'models.payroll_run.description':
-		'One payment of wages to a pay group. A draft is only a calculation: it follows every change and may be deleted. Closed, it is what was paid and never changes; the next run pays or takes back what changed since.',
+		'One payment of wages to a pay group. A draft is only a calculation: it follows every change and may be deleted. Closed, it is what was paid; the next run pays or takes back what changed since. The last one closed may be reopened while no task its closing raised is done, and is then a draft again.',
 	'models.payslip.description':
 		'What one run pays one person: the totals, and the lines they come from.',
 	'models.roster_entry.description':
@@ -1437,7 +1451,7 @@ export default messages({
 	'automations.payroll_calculation.description':
 		'Work out every draft run, and keep it right until it is closed: whatever pay is worked out from changes, the people it can reach are gone through again.',
 	'automations.payroll_closed.description':
-		'After a run is closed, look again at the leave of the people it paid; safe to run again.',
+		'After a run is closed or reopened, look again at the leave of the people in it, and delete the tasks a reopening took back; safe to run again.',
 	'automations.registered_effects.description':
 		'Apply the law’s registered effects of leave entries, claim entries and new profiles; safe to run again.',
 	'automations.statutory_filing.description':

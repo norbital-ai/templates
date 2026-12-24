@@ -318,16 +318,17 @@ interface WrittenChange {
 }
 
 /**
- * A registered effect runs after the commit: its expression returns the records its declared
- * target action writes.
+ * What the law's registered effects of these writes come to, by the verb that writes it. `afresh` answers as if no task
+ * were on file yet: every task these writes raise, the ones they raised before among them.
  */
-export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects')(function* (
-	// a model effect and the automation that runs held effects both give it these two
-	ctx: Pick<EffectCtx, 'query' | 'act'>,
+const registeredWrites = Effect.fn('payroll.registeredWrites')(function* (
+	read: Reader,
 	operation: Operation,
 	collection: string,
-	changes: readonly WrittenChange[]
+	changes: readonly WrittenChange[],
+	afresh = false
 ) {
+	const writes: Record<string, JsonObject[]> = {};
 	const written = (change: WrittenChange): JsonObject => {
 		const row: JsonObject = {
 			...(isJsonObject(change.before) ? change.before : {}),
@@ -340,19 +341,19 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 	const entries = changes.map(written);
 	const cache: SubjectCache = { stints: new Map(), employers: new Map(), employees: new Map() };
 	// the effects the law in force registers, its lookups and the subjects of the rows: two reads
-	const { laws, on } = yield* lawsFor(ctx.query, collection, operation, entries, cache);
+	const { laws, on } = yield* lawsFor(read, collection, operation, entries, cache);
 	const applied = laws.flatMap(({ law, at }) =>
 		registered(law.rows.registered_effect, 'source_collection', collection, operation).map(
 			(effect) => ({ effect, law, at })
 		)
 	);
-	if (applied.length === 0) return;
+	if (applied.length === 0) return writes;
 	const {
 		subjects,
 		declared,
 		reads: allReads
 	} = yield* loadRegisteredReads(
-		ctx.query,
+		read,
 		collection,
 		entries,
 		applied,
@@ -371,7 +372,6 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 				: stated;
 		}
 	);
-	const writes: Record<string, JsonObject[]> = {};
 	const reviews = new Map<
 		string,
 		{ entity: string; name: string; cases: Map<string, JsonObject> }
@@ -410,7 +410,11 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 				after: change?.after ?? null,
 				event: { operation, collection },
 				subject: subjects[index],
-				reads: { ...reads[own], ...declared[nth]?.[own]?.held },
+				reads: {
+					...reads[own],
+					...declared[nth]?.[own]?.held,
+					...(afresh ? { obligation: [] } : {})
+				},
 				lookup
 			};
 			if (typeof condition === 'string' && condition.trim() !== '') {
@@ -501,7 +505,7 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 			g.cases.size > 1 ||
 			[...g.cases.values()].some((c) => c.employee_id != null || c.employment_id != null)
 	);
-	if (grouped.length) {
+	if (grouped.length && !afresh) {
 		const keys = grouped.flatMap(([, g]) => [...g.cases.keys()]);
 		const prefixes = new Set(grouped.map(([key]) => key.slice(0, key.lastIndexOf(':') + 1)));
 		const criteria = {
@@ -522,9 +526,9 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 			fields: ['occurrence_key', 'cases'],
 			limit: 10000
 		} as const;
-		const { obligation } = yield* ctx.query({ obligation: criteria });
+		const { obligation } = yield* read({ obligation: criteria });
 		const more = yield* restOf(obligation, (after) =>
-			ctx.query({ obligation: { ...criteria, after } }).pipe(Effect.map((r) => r.obligation))
+			read({ obligation: { ...criteria, after } }).pipe(Effect.map((r) => r.obligation))
 		);
 		for (const task of [...obligation.rows, ...more]) {
 			prior.add(task.occurrence_key);
@@ -577,9 +581,48 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 			].join(':')
 		});
 	}
+	return writes;
+});
+
+/** The key of every task these writes raise, on file or not. A case that names nobody may have been a task of its own. */
+export const tasksRaised = (
+	read: Reader,
+	operation: Operation,
+	collection: string,
+	changes: readonly WrittenChange[]
+) =>
+	registeredWrites(read, operation, collection, changes, true).pipe(
+		Effect.map(({ 'obligation.create': tasks = [] }) =>
+			tasks.flatMap(({ occurrence_key, cases }) => [
+				String(occurrence_key),
+				...(Array.isArray(cases) ? cases : []).flatMap((one) =>
+					isJsonObject(one) && one.employee_id == null && one.employment_id == null
+						? [String(one.occurrence_key)]
+						: []
+				)
+			])
+		)
+	);
+
+/**
+ * A registered effect runs after the commit: its expression returns the records its declared
+ * target action writes.
+ */
+export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects')(function* (
+	// a model effect and the automation that runs held effects both give it these two
+	ctx: Pick<EffectCtx, 'query' | 'act'>,
+	operation: Operation,
+	collection: string,
+	changes: readonly WrittenChange[]
+) {
 	// A task is raised once, whatever fires its effect again (a retried run, a host that replays, two effects of one
 	// save): the import keeps one whose key is on file. One write for every effect together.
-	const { 'obligation.create': raised = [], ...rest } = writes;
+	const { 'obligation.create': raised = [], ...rest } = yield* registeredWrites(
+		ctx.query,
+		operation,
+		collection,
+		changes
+	);
 	const tasks = [...new Map(raised.map((row) => [row.occurrence_key, row])).values()];
 	const acts: Record<string, Json> = { ...rest };
 	if (tasks.length > 0) acts['obligation.import'] = { rows: tasks, on_conflict: 'keep' };

@@ -18,7 +18,7 @@ import {
 	wholeDays,
 	workspace
 } from '../kit.ts';
-import { closed, pay, run, settled, stateOf } from '../pay_kit.ts';
+import { closed, pay, reopened, run, settled, stateOf } from '../pay_kit.ts';
 import { idOf } from '../../src/lib/reads.ts';
 
 const PEOPLE = 80;
@@ -242,6 +242,8 @@ describe('eighty people under the same test rules', () => {
 					})
 				);
 				yield* measured('run close', closed(t, march));
+				yield* measured('run reopen', reopened(t, march));
+				yield* measured('run close again', closed(t, march));
 				// April's first day runs its crons before a full page is measured: 80 people over February, March and April
 				t.clock.set('2026-04-01T02:00:00.000Z');
 				yield* settled(t);

@@ -151,7 +151,8 @@
 							}
 						},
 						fields: ['gross_earnings', 'net_pay', 'breakdown'],
-						limit: 1000
+						limit: 1000,
+						as_of: 'approved'
 					}
 				})
 	);

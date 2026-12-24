@@ -31,6 +31,7 @@ export {
 	entryRead,
 	lawOf,
 	leavePostings,
+	postingsUndone,
 	rowsBy,
 	standingIn,
 	type Known,
