@@ -778,6 +778,10 @@ const addMonths = (day: unknown, months: number): string => {
 	if (!Number.isInteger(months)) throw new RangeError(`${months} is not a whole number of months`);
 	return DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(date(day)), { months }));
 };
+/** The key a law writes as `occurrence_key([...])`: these parts, hashed. */
+export const occurrenceKey = (parts: readonly Schema.Json[]): string =>
+	bytesToHex(sha256(new TextEncoder().encode(stableJson(parts))));
+
 const pure: Readonly<Record<string, FunctionValue>> = {
 	add_minutes: fn((a) => addMinutes(text(a[0]), numeric(a[1]))),
 	elapsed_minutes: fn((a) => elapsedMinutes(a[0], a[1])),
@@ -796,13 +800,7 @@ const pure: Readonly<Record<string, FunctionValue>> = {
 		)
 	),
 	occurrence_key: fn((a) =>
-		bytesToHex(
-			sha256(
-				new TextEncoder().encode(
-					stableJson(Schema.decodeUnknownSync(Schema.Array(Schema.Json))(a[0]))
-				)
-			)
-		)
+		occurrenceKey(Schema.decodeUnknownSync(Schema.Array(Schema.Json))(a[0]))
 	),
 	divide_round: fn((a) => {
 		const scale = numeric(a[2]);

@@ -3,15 +3,48 @@ import { Array as Arr, Effect } from 'effect';
 import { jsonObject } from '../../../../lib/foundation.js';
 import { idsOf } from '../../../../lib/reads.js';
 import { postingsUndone } from '../../employee_profile/employee_balance/service/service.js';
-import { tasksRaised } from '../../jurisdiction/service/registrations.js';
+import { occurrenceKey } from '../../jurisdiction/service/expressions.js';
+import { lawOn, type Law } from '../../jurisdiction/service/law.js';
 import { linesOf, RECOVERY, recoveryKey } from './payslip_breakdown.js';
 import { refusing } from './refusals.js';
 
-type Run = Pick<Row<'payroll_run'>, 'id' | 'entity_id' | 'pay_group_id' | 'period' | 'kind'>;
+type Run = Pick<
+	Row<'payroll_run'>,
+	'id' | 'entity_id' | 'pay_group_id' | 'period' | 'kind' | 'salary_coverage' | 'pay_date'
+>;
 /** What a task the closing of a run raised is keyed by once the run is reopened, until it is deleted. */
 export const TAKEN_BACK = 'REOPENED:';
 /** The most values one list of a read takes. */
 const VALUES_A_LIST = 1_000;
+/**
+ * How the tasks the closing of a run raises are keyed. One of the run alone names it, but for what someone who left owes
+ * (`recoveryKey`). One its company has once for a month, a quarter or a year, whichever runs pay it, ends by the company
+ * and that period. A law may write either as a hash instead (`occurrence_key`): of itself, the duty, the company and
+ * the run or the period. A duty it has once, whatever it pays, names neither, and is nothing the run paid. The law is not
+ * asked again what it raises: what its effects read has no bound, a save's reads do.
+ */
+const keysOf = (run: Run, law: Law | undefined) => {
+	const periods = [
+		...new Set(
+			[run.period, run.salary_coverage.from, run.salary_coverage.to].flatMap((day) => {
+				const [year = '', month = ''] = String(day).split('-');
+				return [`${year}-${month}`, `${year}-Q${Math.ceil(Number(month) / 3)}`, year];
+			})
+		)
+	];
+	const hashed = (of: string) =>
+		(law?.rows.registered_effect ?? []).flatMap(({ source_collection, code, effects }) =>
+			(source_collection === 'payroll_run' || source_collection === 'payslip') &&
+			String(effects).includes('occurrence_key(')
+				? [occurrenceKey([law?.code ?? null, String(code), run.entity_id, of])]
+				: []
+		);
+	return {
+		own: hashed(run.id),
+		shared: periods.flatMap(hashed),
+		ends: periods.map((of) => `:${run.entity_id}:${of}`)
+	};
+};
 
 /**
  * Takes the closing of runs back: from here on nothing was paid by them. It checks that nothing stands on what they
@@ -26,24 +59,33 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 	runs: readonly { readonly row: number; readonly run: Run }[]
 ) {
 	const ids = runs.map(({ run }) => run.id);
-	const known = yield* ctx.query({
-		payroll_run: {
-			where: {
-				or: [
-					{ id: { in: ids } },
-					{
-						pay_group_id: { in: runs.map(({ run }) => run.pay_group_id) },
-						kind: { eq: 'ON_CYCLE' },
-						state: { eq: 'CLOSED' }
-					}
-				]
-			},
-			limit: 10000,
-			// a run whose reopening waits still stands as it was closed
-			as_of: 'approved'
-		},
-		payslip: { where: { payroll_run_id: { in: ids } }, limit: 10000 }
-	});
+	const [known, laws] = yield* Effect.all(
+		[
+			ctx.query({
+				payroll_run: {
+					where: {
+						or: [
+							{ id: { in: ids } },
+							{
+								pay_group_id: { in: runs.map(({ run }) => run.pay_group_id) },
+								kind: { eq: 'ON_CYCLE' },
+								state: { eq: 'CLOSED' }
+							}
+						]
+					},
+					limit: 10000,
+					// a run whose reopening waits still stands as it was closed
+					as_of: 'approved'
+				},
+				payslip: { where: { payroll_run_id: { in: ids } }, limit: 10000 }
+			}),
+			lawOn(
+				ctx.query,
+				runs.map(({ run }) => ({ entity: run.entity_id, on: run.pay_date }))
+			).pipe(refusing(ctx))
+		],
+		{ concurrency: 'unbounded' }
+	);
 	const closed = known.payroll_run.rows.filter(({ id }) => ids.includes(id));
 	const slipsOf = Map.groupBy(known.payslip.rows, (slip) => slip.payroll_run_id);
 	const people = idsOf(
@@ -67,32 +109,6 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 				values: { period: later.period }
 			});
 	}
-	// the tasks the close raised, asked of the law as if none were on file: one a company has for a month is shared by
-	// every run that pays it
-	const [ofMaking, ofRuns, ofSlips] = yield* Effect.all(
-		[
-			// raised as the run was made, so no closing's: a draft keeps them
-			tasksRaised(
-				ctx.query,
-				'create',
-				'payroll_run',
-				closed.map((after) => ({ after }))
-			),
-			tasksRaised(
-				ctx.query,
-				'update',
-				'payroll_run',
-				closed.map((after) => ({ before: { ...after, state: 'DRAFT' }, after }))
-			),
-			tasksRaised(
-				ctx.query,
-				'create',
-				'payslip',
-				known.payslip.rows.map((after) => ({ after }))
-			)
-		],
-		{ concurrency: 'unbounded' }
-	).pipe(refusing(ctx));
 	const recovery = new Set(
 		runs.flatMap(({ run }) =>
 			(slipsOf.get(run.id) ?? []).flatMap((slip) =>
@@ -102,6 +118,8 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 			)
 		)
 	);
+	const keys = new Map(runs.map(({ run }, nth) => [run.id, keysOf(run, laws[nth])]));
+	const every = [...keys.values()];
 	const marked = {
 		where: { payroll_run_id: { in: ids } },
 		fields: ['revision', 'payroll_run_id'],
@@ -126,8 +144,13 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 						entity_id: { in: runs.map(({ run }) => run.entity_id) },
 						or: [
 							...ids.map((id) => ({ occurrence_key: { like: `%${id}%` } })),
-							...Arr.chunksOf([...recovery, ...ofRuns, ...ofSlips], VALUES_A_LIST).map((keys) => ({
-								occurrence_key: { in: keys }
+							...Arr.chunksOf(
+								[...recovery, ...every.flatMap(({ own, shared }) => [...own, ...shared])],
+								VALUES_A_LIST
+							).map((exact) => ({ occurrence_key: { in: exact } })),
+							...[...new Set(every.flatMap(({ ends }) => ends))].map((end) => ({
+								occurrence_key: { like: `%${end}` },
+								state: { eq: 'FULFILLED' as const }
 							}))
 						]
 					},
@@ -155,10 +178,11 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 		],
 		{ concurrency: 'unbounded' }
 	);
-	/** Raised by the closing of this run alone: not as it was made, and not one its company has for the month. */
+	/** Raised by the closing of this run alone, and not one its company has for the period. */
 	const own = (task: { readonly occurrence_key: string }, run: Run) =>
 		recovery.has(task.occurrence_key) ||
-		(task.occurrence_key.includes(run.id) && !ofMaking.includes(task.occurrence_key));
+		task.occurrence_key.includes(run.id) ||
+		keys.get(run.id)?.own.includes(task.occurrence_key) === true;
 	for (const { row, run } of runs) {
 		const since = String(closed.find(({ id }) => id === run.id)?.updated_at);
 		const mine = new Set((slipsOf.get(run.id) ?? []).map((slip) => slip.employee_id));
@@ -187,14 +211,14 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 			.map((slip) => String(slip.updated_at))
 			.toSorted()
 			.at(-1);
-		const done = held.obligation.rows.find(
-			(task) =>
-				task.entity_id === run.entity_id &&
-				(own(task, run)
-					? task.state !== 'OPEN'
-					: !ofMaking.includes(task.occurrence_key) &&
-						task.state === 'FULFILLED' &&
-						String(task.updated_at) > String(worked ?? ''))
+		const { shared = [], ends = [] } = keys.get(run.id) ?? {};
+		const done = held.obligation.rows.find((task) =>
+			own(task, run)
+				? task.state !== 'OPEN'
+				: (shared.includes(task.occurrence_key) ||
+						ends.some((end) => task.occurrence_key.endsWith(end))) &&
+					task.state === 'FULFILLED' &&
+					String(task.updated_at) > String(worked ?? '')
 		);
 		if (done !== undefined)
 			return yield* ctx.refuse(

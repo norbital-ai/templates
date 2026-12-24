@@ -324,7 +324,8 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
           (`payroll_run_reopen_later_first`)
         * another run of the same people waits for approval (`payroll_run_waiting`)
         * a task its closing raised is done or waived (`payroll_run_reopen_task_done`,
-          `payroll_run_reopen_task_waived`): the law's effects are asked again which tasks they raise
+          `payroll_run_reopen_task_waived`), known by its key (`keysOf`): the law is not asked again
+          what it raises, since a save makes at most 10 reads and a law's effects as many as they like
       Carries in the same write (`on_approved`):
         * ledger_entry + employee_balance: what it posted, inverted (`postingsUndone`)
         * `payroll_run_id` off what it paid; an off-cycle run keeps the ad hoc entries it names

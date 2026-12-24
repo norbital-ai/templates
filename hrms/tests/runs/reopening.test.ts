@@ -8,6 +8,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { isJsonObject, jsonObject, type JsonObject } from '../../src/lib/foundation.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { occurrenceKey } from '../../src/data/model/jurisdiction/service/expressions.ts';
 import {
 	ENTITY,
 	EMPLOYMENT,
@@ -99,6 +100,20 @@ return [{ entity_id: ctx.entry.entity_id, title: 'Remit ' + ctx.entry.period, oc
 				effects:
 					"return [{ entity_id: ctx.entry.entity_id, title: 'Check', occurrence_key: 'CHECK:' + ctx.entry.id }];"
 			},
+			LEVY: {
+				...raised,
+				name: 'Levy',
+				description: 'As Remit, its key a hash.',
+				effects: `const key = occurrence_key(['ZX', 'LEVY', ctx.entry.entity_id, ctx.entry.period]);
+return [{ entity_id: ctx.entry.entity_id, title: 'Levy ' + ctx.entry.period, occurrence_key: key }];`
+			},
+			FILE: {
+				...raised,
+				name: 'File',
+				description: 'As Check, its key a hash.',
+				effects: `const key = occurrence_key(['ZX', 'FILE', ctx.entry.entity_id, ctx.entry.id]);
+return [{ entity_id: ctx.entry.entity_id, title: 'File', occurrence_key: key }];`
+			},
 			REVIEW: {
 				...raised,
 				source_collection: 'payslip',
@@ -167,20 +182,9 @@ return [{ entity_id: ctx.entry.entity_id, title: 'Remit ' + ctx.entry.period, oc
 		amount: 50
 	}))
 };
-/** With a law that raises a task as a run is made, so no closing does. */
-const withMade = lawWith(seed, {
-	registered_effect: {
-		MADE: {
-			...raised,
-			events: ['create'],
-			condition: 'return true;',
-			name: 'Made',
-			description: 'One task as a run is made.',
-			effects:
-				"return [{ entity_id: ctx.entry.entity_id, title: 'Made', occurrence_key: 'MADE:' + ctx.entry.id }];"
-		}
-	}
-});
+const hashed = (duty: 'LEVY' | 'FILE', of: string) => occurrenceKey(['ZX', duty, ENTITY, of]);
+/** What a company still owes for a month whose run is gone: its tasks of the month, whichever run closes it next. */
+const owed = (month: string) => [`LEVY:${month} OPEN`, `REMIT:${ENTITY}:${month} OPEN`];
 const live = (rows: typeof seed = seed, now = NOW) => workspace({ seed: rows, now });
 
 const all = { limit: 1000 } as const;
@@ -199,7 +203,14 @@ const standing = (t: Kit) =>
 		const periods = new Map<string, string>(
 			got.payroll_run.rows.map(({ id, period, kind }) => [id, `${kind} ${period}`])
 		);
+		const hashes = new Map([
+			...['2026-01', '2026-02', '2026-03', '2026-04'].map(
+				(month) => [hashed('LEVY', month), `LEVY:${month}`] as const
+			),
+			...[...periods].map(([id, period]) => [hashed('FILE', id), `FILE:${period}`] as const)
+		]);
 		const named = (value: string) =>
+			hashes.get(value) ??
 			[...periods].reduce((text, [id, period]) => text.replaceAll(id, period), value);
 		const marks = [
 			...got.leave_catalog_entry.rows,
@@ -306,12 +317,12 @@ describe('a closed run is reopened', () => {
 			const after = yield* standing(t);
 			assert.notDeepEqual(after.ledger, before.ledger);
 			assert.equal(after.marks.filter((mark) => mark.endsWith('2026-03')).length, 4);
-			assert.equal(after.tasks.length, before.tasks.length + 3);
+			assert.equal(after.tasks.length, before.tasks.length + 5);
 			yield* reopened(t, march);
-			// the company's own task of the month waits for whichever run closes it next
+			// the company's own tasks of the month wait for whichever run closes it next
 			assert.deepEqual(yield* standing(t), {
 				...before,
-				tasks: [...before.tasks, `REMIT:${ENTITY}:2026-03 OPEN`].toSorted()
+				tasks: [...before.tasks, ...owed('2026-03')].toSorted()
 			});
 			yield* ledgerWhole(t);
 		}).pipe(Effect.provide(live()))
@@ -336,7 +347,7 @@ describe('a closed run is reopened', () => {
 			yield* settled(t);
 			assert.deepEqual(yield* standing(t), {
 				...before,
-				tasks: [...before.tasks, `REMIT:${ENTITY}:2026-03 OPEN`].toSorted()
+				tasks: [...before.tasks, ...owed('2026-03')].toSorted()
 			});
 			yield* ledgerWhole(t);
 		}).pipe(Effect.provide(live()))
@@ -449,27 +460,23 @@ describe('a closed run stays closed', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const march = yield* pay(t, '2026-03');
-			// one raised as the run was made is no closing's
-			yield* ticked(t, `MADE:${march.id}`);
-			yield* reopened(t, march);
-			yield* closed(t, march);
 			yield* ticked(t, '%CHECK:%', { state: 'WAIVED', waiver_reason: 'Not needed' });
 			assert.equal(keyOf(yield* refusal(reopened(t, march))), TASK_WAIVED);
 			yield* ticked(t, '%CHECK:%', { state: 'OPEN' });
-			yield* ticked(t, 'REMIT:%');
+			yield* ticked(t, hashed('LEVY', '2026-03'));
 			const done = yield* refusal(reopened(t, march));
 			assert.equal(keyOf(done), TASK_DONE);
-			assert.match(done.message, /Remit 2026-03/);
+			assert.match(done.message, /Levy 2026-03/);
 			// done before another run of the month was worked out, it says nothing of what that one paid
 			yield* bonus(t, '2026-03-13');
 			t.clock.advance('60s');
 			const off = yield* offCycle(t);
 			yield* reopened(t, off);
 			yield* closed(t, off);
-			yield* ticked(t, `%REVIEW:RUN:${off.id}`);
+			yield* ticked(t, hashed('FILE', off.id));
 			assert.equal(keyOf(yield* refusal(reopened(t, off))), TASK_DONE);
 			assert.equal(yield* stateOf(t, off), 'CLOSED');
-		}).pipe(Effect.provide(live(withMade)))
+		}).pipe(Effect.provide(live()))
 	);
 
 	it.live('while its reopening waits: it still counts as paid, and nobody is paid twice', () =>
