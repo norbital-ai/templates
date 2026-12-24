@@ -1346,6 +1346,26 @@
 		},
 		"obligation": {
 			"audit": true,
+			"check": {
+				"superseded_kinds": {
+					"or": [
+						{
+							"state": {
+								"ne": "SUPERSEDED"
+							}
+						},
+						{
+							"kind": {
+								"in": [
+									"DUTY",
+									"EXIT_DUTY",
+									"CONTRACT_RENEWAL"
+								]
+							}
+						}
+					]
+				}
+			},
 			"fields": {
 				"cases": {
 					"fields": {
@@ -1409,6 +1429,20 @@
 					"kind": "date",
 					"optional": true
 				},
+				"kind": {
+					"default": "DUTY",
+					"kind": "enum",
+					"values": [
+						"DUTY",
+						"EXIT_DUTY",
+						"CONTRACT_RENEWAL",
+						"RECOVERY",
+						"ANNUAL_FILING",
+						"ANNUAL_PARTICULARS",
+						"SYNC_FAILURE",
+						"TAKEN_BACK"
+					]
+				},
 				"occurrence_key": {
 					"kind": "text"
 				},
@@ -1422,7 +1456,13 @@
 						"OPEN": {
 							"to": [
 								"FULFILLED",
-								"WAIVED"
+								"WAIVED",
+								"SUPERSEDED"
+							]
+						},
+						"SUPERSEDED": {
+							"to": [
+								"OPEN"
 							]
 						},
 						"WAIVED": {
@@ -1484,7 +1524,10 @@
 					],
 					"where": {
 						"state": {
-							"eq": "WAIVED"
+							"in": [
+								"WAIVED",
+								"SUPERSEDED"
+							]
 						}
 					}
 				}
@@ -1589,6 +1632,22 @@
 		},
 		"payroll_run": {
 			"audit": true,
+			"check": {
+				"people_off_cycle": {
+					"or": [
+						{
+							"kind": {
+								"eq": "OFF_CYCLE"
+							}
+						},
+						{
+							"people": {
+								"is_null": true
+							}
+						}
+					]
+				}
+			},
 			"fields": {
 				"calculation": {
 					"default": {
@@ -1657,6 +1716,12 @@
 					"kind": "ref",
 					"on_delete": "restrict",
 					"to": "pay_group"
+				},
+				"people": {
+					"kind": "ref",
+					"many": true,
+					"optional": true,
+					"to": "employee_profile"
 				},
 				"period": {
 					"kind": "text"
