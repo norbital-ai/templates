@@ -2,42 +2,35 @@ import { Effect, Result } from 'effect';
 import {
 	Refusal,
 	getErrorMessage,
-	isJsonObject,
+	objectsOf,
 	type JsonObject
 } from '../../../../../lib/foundation.js';
 import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
 import { accountsOf, leftIn, openedBy, unlimited, type Wanted } from './core.js';
 import { employerOn } from '../../../entity/service/company.js';
 import { chainOf, leaveDaysOf, startsOf } from '../../service/person.js';
-import { lawsAt, type Law } from '../../../jurisdiction/service/law.js';
+import { lawsAt } from '../../../jurisdiction/service/law.js';
 import { leaveOffDay } from '../../../roster_entry/service/attendance.js';
-import {
-	FIELDS,
-	LEAVE,
-	MANUAL,
-	covers,
-	heldBy,
-	refuse,
-	uniqueIds,
-	type Plan
-} from './ledger_store.js';
+import { FIELDS, LEAVE, MANUAL, heldBy, uniqueIds } from './ledger_store.js';
 import { entitlementOf } from './entitlement.js';
 import { eventPeriods, grantsOf } from './posting_plans.js';
 import { entryPlans, lawOf, rowOfCatalog, standingIn, type Known } from './entry_postings.js';
 
+/** A check's verdict as the write's refusal: the check says why in its own words. */
+const refuse = (problem: string | undefined) =>
+	problem === undefined ? Effect.void : Effect.fail(new Refusal({ message: problem }));
 const sourceOf = (row: JsonObject) => `${LEAVE}:${String(row.id)}`;
+const personOf = (known: Known, row: JsonObject) =>
+	String(known.parts.get(String(row.employment_id))?.stint.employee_id);
 /**
  * The half-days of an entry, as `person/date/part`: a person's leave is one calendar across their stints. A stored
  * entry's slots are its captured children; an entry being written carries them on `days`.
  */
 const slotsOf = (known: Known, row: JsonObject) => [
 	...new Set(
-		[...(known.captures.get(String(row.id)) ?? []), ...(Array.isArray(row.days) ? row.days : [])]
-			.filter(isJsonObject)
-			.map(
-				(day) =>
-					`${String(known.parts.get(String(row.employment_id))?.stint.employee_id)}/${String(day.date ?? day.incurred_on)}/${String(day.part)}`
-			)
+		[...(known.captures.get(String(row.id)) ?? []), ...objectsOf(row.days)].map(
+			(day) => `${personOf(known, row)}/${String(day.date ?? day.incurred_on)}/${String(day.part)}`
+		)
 	)
 ];
 /** The half-days the people's stored leave already covers (`person/date/part`), but for the entries being `replaced`. */
@@ -49,6 +42,22 @@ export const leaveTaken = (known: Known, replaced: readonly JsonObject[] = []) =
 			.flatMap((row) => slotsOf(known, row))
 	);
 };
+/** What a batch asks of one window of a leave row. */
+interface Asked {
+	readonly balance: string;
+	/** The last of the batch's half-days in it. */
+	row: Wanted;
+	amount: number;
+	/** The batch's first day in it: no day before it changes. */
+	first: string;
+	/** Posted days dated after today: taken out of the window's `used` and counted on their own dates. */
+	later: number;
+	/**
+	 * Its half-days by date: the batch's own, those waiting for approval, less those it replaces, and the posted days
+	 * dated after today.
+	 */
+	readonly days: { readonly on: string; readonly amount: number }[];
+}
 /**
  * Why a leave entry may not commit, if it may not: a half-day other leave covers, or a window it draws on without the
  * days. The balance does not show an entry held for approval, so a held one counts here. A day ahead is judged by what
@@ -60,137 +69,111 @@ const leaveShort = (
 	today: string,
 	replaced: readonly JsonObject[] = []
 ): string | undefined => {
-	const taking = entries.filter((row) => row.encashment !== true);
-	const employeeIds = new Set(
-		entries.flatMap((row) => {
-			const emp = known.parts.get(String(row.employment_id))?.stint.employee_id;
-			return emp == null ? [] : [String(emp)];
-		})
-	);
-	const held = known.entries;
 	const taken = leaveTaken(known, replaced);
-	for (const slot of taking.flatMap((row) => slotsOf(known, row))) {
+	for (const slot of entries.flatMap((row) =>
+		row.encashment === true ? [] : slotsOf(known, row)
+	)) {
 		if (taken.has(slot)) return `Leave already covers ${slot.split('/')[1]}.`;
 		taken.add(slot);
 	}
-	const open = held.filter((row) =>
-		employeeIds.has(String(known.parts.get(String(row.employment_id))?.stint.employee_id))
+	/** Each half-day these entries take, in its window. */
+	const drawnBy = (rows: readonly JsonObject[]) =>
+		entryPlans(known, 'leave', LEAVE, rows).flatMap(({ balance_id: balance, wanted }) =>
+			wanted.map((row) => ({ key: `${balance}/${row.code}/${row.period}`, balance, row }))
+		);
+	const rowsOf = new Map(
+		entries
+			.flatMap((entry) => lawOf(known, entry)?.rows.leave_catalog ?? [])
+			.map((row) => [String(row.code), objectValue(row.lookup)])
 	);
-	const posted = new Set(known.posted.map((row) => String(row.source)));
-	const editing = new Set(replaced.map(sourceOf));
-	const waiting = open.filter((row) => !posted.has(sourceOf(row)) && !editing.has(sourceOf(row)));
-	const undone = replaced.filter((row) => posted.has(sourceOf(row)));
-	const plans = entryPlans(known, 'leave', LEAVE, entries);
-	if (plans.length === 0) return undefined;
-	const limited = new Map<string, boolean>();
-	const opened = new Set<string>();
-	for (const entry of entries)
-		for (const row of lawOf(known, entry)?.rows.leave_catalog ?? []) {
-			limited.set(String(row.code), !unlimited(objectValue(row.lookup)));
-			if (Object.keys(openedBy(objectValue(row.lookup))).length > 0) opened.add(String(row.code));
-		}
-	const accounts = new Map(
-		[...known.balance.values()].map((row) => [String(row.id), accountsOf(row.account)])
-	);
-	const drawn = new Map<string, { row: Wanted; amount: number }>();
-	/** The batch's first day in each window: no day before it changes. */
-	const first = new Map<string, string>();
-	/**
-	 * Each window's half-days by date: the batch's own, those waiting for approval, less those it replaces, and the
-	 * posted days dated after today.
-	 */
-	const dated = new Map<string, { readonly on: string; readonly amount: number }[]>();
-	for (const plan of plans)
-		for (const row of plan.wanted) {
-			if (limited.get(row.code) !== true) continue;
-			const key = [plan.balance_id, row.code, row.period].join('/');
-			drawn.set(key, { row, amount: (drawn.get(key)?.amount ?? 0) + row.amount });
-			dated.set(key, [...(dated.get(key) ?? []), { on: row.effective_on, amount: row.amount }]);
-			if (row.effective_on < (first.get(key) ?? '9999-12-31')) first.set(key, row.effective_on);
-		}
-	const adjust = (others: readonly Plan[], sign: 1 | -1) => {
-		for (const plan of others)
-			for (const row of plan.wanted) {
-				const key = [plan.balance_id, row.code, row.period].join('/');
-				const held = drawn.get(key);
-				if (held === undefined) continue;
-				drawn.set(key, { ...held, amount: held.amount + sign * row.amount });
-				dated.get(key)?.push({ on: row.effective_on, amount: sign * row.amount });
-			}
+	const asked = new Map<string, Asked>();
+	const add = (held: Asked, on: string, amount: number) => {
+		held.amount += amount;
+		held.days.push({ on, amount });
 	};
-	adjust(entryPlans(known, 'leave', LEAVE, waiting), 1);
-	adjust(entryPlans(known, 'leave', LEAVE, undone), -1);
-	/** Posted days dated after today, by window: taken out of the window's `used` and counted on their own dates. */
-	const later = new Map<string, number>();
-	for (const plan of entryPlans(
-		known,
-		'leave',
-		LEAVE,
-		open.filter((row) => posted.has(sourceOf(row)))
-	))
-		for (const row of plan.wanted) {
-			const key = [plan.balance_id, row.code, row.period].join('/');
-			if (!drawn.has(key) || row.effective_on <= today) continue;
-			later.set(key, (later.get(key) ?? 0) + row.amount);
-			dated.get(key)?.push({ on: row.effective_on, amount: row.amount });
+	for (const { key, balance, row } of drawnBy(entries)) {
+		const lookup = rowsOf.get(row.code);
+		if (lookup === undefined || unlimited(lookup)) continue;
+		const on = row.effective_on;
+		const held = asked.get(key) ?? { balance, row, amount: 0, first: on, later: 0, days: [] };
+		asked.set(key, held);
+		add(held, on, row.amount);
+		held.row = row;
+		if (on < held.first) held.first = on;
+	}
+	const people = new Set(entries.map((row) => personOf(known, row)));
+	const sources = new Set(known.posted.map((row) => String(row.source)));
+	const posted = (row: JsonObject) => sources.has(sourceOf(row));
+	const editing = new Set(replaced.map(sourceOf));
+	const open = known.entries.filter((row) => people.has(personOf(known, row)));
+	const waiting = open.filter((row) => !posted(row) && !editing.has(sourceOf(row)));
+	for (const [rows, sign] of [
+		[waiting, 1],
+		[replaced.filter(posted), -1]
+	] as const)
+		for (const { key, row } of drawnBy(rows)) {
+			const held = asked.get(key);
+			if (held !== undefined) add(held, row.effective_on, sign * row.amount);
 		}
+	for (const { key, row } of drawnBy(open.filter(posted))) {
+		const held = asked.get(key);
+		if (held === undefined || row.effective_on <= today) continue;
+		held.later += row.amount;
+		held.days.push({ on: row.effective_on, amount: row.amount });
+	}
+	const balances = [...known.balance.values()];
 	/** What a leave row's rule gives the person of a balance on a day, from what the batch read; `undefined` where no row of that day's law has the code. */
 	const ruleOn = (balance: string, code: string, on: string) =>
 		Result.try({
 			try: () => {
-				const own = [...known.parts.values()].find(
-					(held) => String(known.balance.get(String(held.stint.employee_id))?.id) === balance
-				);
-				const from = entries.find(
-					(entry) =>
-						known.parts.get(String(entry.employment_id))?.stint.employee_id ===
-						own?.stint.employee_id
-				);
-				const stand = known.stands.get(String(from?.employment_id ?? own?.stint.id))?.(on);
+				const person = balances.find((row) => String(row.id) === balance)?.employee_id;
+				const from = entries.find((entry) => personOf(known, entry) === person);
+				const stand = known.stands.get(String(from?.employment_id))?.(on);
 				const lookup = stand?.rowOf('leave', code)?.lookup;
 				return stand && lookup && entitlementOf(lookup, stand.person, on);
 			},
 			catch: getErrorMessage
 		});
-	for (const [key, { row, amount }] of drawn) {
+	for (const { balance, row, amount, first, later, days } of asked.values()) {
 		if (amount <= 0) continue;
-		const balance = key.slice(0, key.indexOf('/'));
-		const measures = accounts.get(balance)?.[row.account]?.[row.code]?.[row.period];
+		const { code, period } = row;
+		const account = accountsOf(balances.find((held) => String(held.id) === balance)?.account);
+		const measures = account.leave?.[code]?.[period];
 		// leave a fact opens holds what its event gave; outside every event's days there is none
-		if (opened.has(row.code)) {
-			if (!row.period.includes('.E.') && measures === undefined)
-				return `${row.code}: no recorded event covers ${row.effective_on}. This leave is taken from its event's day until the last day it may be used.`;
-			if (leftIn(measures) - amount < -1e-8) return `${row.code}: insufficient balance.`;
+		if (Object.keys(openedBy(rowsOf.get(code) ?? {})).length > 0) {
+			if (!period.includes('.E.') && measures === undefined)
+				return `${code}: no recorded event covers ${row.effective_on}. This leave is taken from its event's day until the last day it may be used.`;
+			if (leftIn(measures) - amount < -1e-8) return `${code}: insufficient balance.`;
 			continue;
 		}
 		// Every other day is judged by what its leave year holds by that day, less what is taken of the year by then.
 		// Today and before, the year holds what it holds now. A day ahead adds what the rule gives by then over what the
 		// sync posted for today: nothing in a year it has not opened, whose carry is known only once it opens. A day
 		// already booked later in the year is judged again, so an earlier one cannot leave it short.
-		const start = row.period.slice(-10);
+		const start = period.slice(-10);
 		const now = (measures?.entitled ?? 0) + (measures?.carried ?? 0) + (measures?.limit ?? 0);
 		const posting =
 			start <= today && (measures?.entitled !== undefined || measures?.carried !== undefined)
-				? ruleOn(balance, row.code, today)
+				? ruleOn(balance, code, today)
 				: Result.succeed(0);
-		const days = (dated.get(key) ?? []).toSorted((one, other) => one.on.localeCompare(other.on));
-		let asked = (measures?.used ?? 0) - (later.get(key) ?? 0);
-		for (const [index, day] of days.entries()) {
-			asked += day.amount;
-			if (days[index + 1]?.on === day.on || day.on < (first.get(key) ?? '')) continue;
+		const dated = days.toSorted((one, other) => one.on.localeCompare(other.on));
+		let sum = (measures?.used ?? 0) - later;
+		for (const [index, day] of dated.entries()) {
+			sum += day.amount;
+			if (dated[index + 1]?.on === day.on || day.on < first) continue;
 			if (day.on <= today) {
-				if (asked - now > 1e-8) return `${row.code}: insufficient balance.`;
+				if (sum - now > 1e-8) return `${code}: insufficient balance.`;
 				continue;
 			}
-			const due = ruleOn(balance, row.code, day.on);
+			const due = ruleOn(balance, code, day.on);
 			if (Result.isFailure(due))
-				return `${row.code}: its rule could not be worked out for ${day.on}. ${due.failure}`;
+				return `${code}: its rule could not be worked out for ${day.on}. ${due.failure}`;
 			if (Result.isFailure(posting))
-				return `${row.code}: its rule could not be worked out for ${today}. ${posting.failure}`;
+				return `${code}: its rule could not be worked out for ${today}. ${posting.failure}`;
 			if (due.success == null) continue;
 			const holds = now + due.success - (posting.success ?? 0);
-			if (asked - holds > 1e-8)
-				return `${row.code}: the leave year of ${day.on} holds ${holds} by that day, and ${asked} are asked of it.${start > today ? ' Days carried into it can be booked once it opens.' : ''}`;
+			if (sum - holds > 1e-8)
+				return `${code}: the leave year of ${day.on} holds ${holds} by that day, and ${sum} are asked of it.${start > today ? ' Days carried into it can be booked once it opens.' : ''}`;
 		}
 	}
 	return undefined;
@@ -198,6 +181,9 @@ const leaveShort = (
 export const assertLeft = (...given: Parameters<typeof leaveShort>) =>
 	Effect.suspend(() => refuse(leaveShort(...given)));
 
+/** The leave row an entry draws on, of the law it answers to. */
+const rowOf = (known: Known, entry: JsonObject) =>
+	lawOf(known, entry)?.rows.leave_catalog.find((item) => item.code === entry.catalog_code);
 /**
  * Why these leave days may not be taken, if they may not: leave is taken on days the person works, so a rest day or a
  * holiday of theirs is refused. A row counted in calendar days takes every day.
@@ -205,23 +191,18 @@ export const assertLeft = (...given: Parameters<typeof leaveShort>) =>
 const leaveOff = (known: Known, entries: readonly JsonObject[]): string | undefined => {
 	for (const entry of entries) {
 		const held = known.parts.get(String(entry.employment_id));
-		const row = lawOf(known, entry)?.rows.leave_catalog.find(
-			(item) => item.code === entry.catalog_code
-		);
 		if (
 			held === undefined ||
 			entry.encashment === true ||
-			objectValue(row?.lookup).unit === 'CALENDAR_DAY'
+			objectValue(rowOf(known, entry)?.lookup).unit === 'CALENDAR_DAY'
 		)
 			continue;
 		const own = leaveDaysOf(held, known.plan);
-		for (const day of (Array.isArray(entry.days) ? entry.days : []).filter(isJsonObject)) {
+		for (const day of objectsOf(entry.days)) {
 			const date = String(day.date ?? day.incurred_on);
 			const off = leaveOffDay(date, own);
 			if (off !== undefined)
-				return off === 'HOLIDAY'
-					? `${date} is a holiday: no leave is taken on it.`
-					: `${date} is a rest day: no leave is taken on it.`;
+				return `${date} is a ${off === 'HOLIDAY' ? 'holiday' : 'rest day'}: no leave is taken on it.`;
 		}
 	}
 	return undefined;
@@ -229,45 +210,32 @@ const leaveOff = (known: Known, entries: readonly JsonObject[]): string | undefi
 export const assertWorked = (...given: Parameters<typeof leaveOff>) =>
 	Effect.suspend(() => refuse(leaveOff(...given)));
 /** A cash-out pays its row's `payout`: a row that declares none has nothing a run could pay for the days drawn. */
-export const assertCashable = Effect.fn('ledger.assertCashable')(function* (
-	known: Known,
-	entries: readonly JsonObject[]
-) {
-	const rowOf = (entry: JsonObject) =>
-		lawOf(known, entry)?.rows.leave_catalog.find((item) => item.code === entry.catalog_code);
-	const bare = entries.find((entry) => {
-		const payout = rowOf(entry)?.payout;
-		return entry.encashment === true && (typeof payout !== 'string' || payout.trim() === '');
-	});
-	if (bare !== undefined)
-		return yield* Effect.fail(
-			new Refusal({
-				message: `${String(rowOf(bare)?.code ?? 'This leave')} has no payout, so its days cannot be cashed out. Take them as leave, or give the row a payout.`
-			})
+export const assertCashable = (known: Known, entries: readonly JsonObject[]) =>
+	Effect.suspend(() => {
+		const bare = entries.find(
+			(entry) =>
+				entry.encashment === true && String(rowOf(known, entry)?.payout ?? '').trim() === ''
 		);
-});
+		return refuse(
+			bare &&
+				`${String(rowOf(known, bare)?.code ?? 'This leave')} has no payout, so its days cannot be cashed out. Take them as leave, or give the row a payout.`
+		);
+	});
 
 /**
  * The check before a person's facts change: a fact the write drops must not leave days taken under it with nothing
  * behind them. Each `employment` is a stint as the write leaves it (`employmentOn`), read under its company's law on
- * `on`. A caller that has read those laws passes them (`laws`).
+ * `on`.
  */
 export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 	read: Reader,
-	facts: readonly { readonly employment: JsonObject; readonly on: string }[],
-	laws?: (code: unknown, day: string) => Law | undefined
+	facts: readonly { readonly employment: JsonObject; readonly on: string }[]
 ) {
 	if (facts.length === 0) return;
 	const views = facts.map(({ employment }) => employment);
 	const people = idsOf('employee_profile', uniqueIds(views, 'employee_id'));
-	const companyIds = idsOf('entity', uniqueIds(views, 'entity_id'));
-	const {
-		employee_balance: balances = [],
-		ledger_entry: manualRows = [],
-		entity: companies = [],
-		entity_change: companyChanges = [],
-		employment: stored = []
-	} = yield* queryRows(read, {
+	const companies = idsOf('entity', uniqueIds(views, 'entity_id'));
+	const found = yield* queryRows(read, {
 		employment: {
 			where: { employee_id: { in: people } },
 			fields: ['employee_id', 'effective_range', 'entity_id', 'ending'],
@@ -284,40 +252,29 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 			fields: FIELDS,
 			limit: 10000
 		},
-		entity: { where: { id: { in: companyIds } }, fields: ['id', 'settings_code'], limit: 50 },
-		entity_change: { where: { entity_id: { in: companyIds } }, limit: 10000 }
+		entity: { where: { id: { in: companies } }, fields: ['id', 'settings_code'], limit: 50 },
+		entity_change: { where: { entity_id: { in: companies } }, limit: 10000 }
 	});
-	const held = chainOf(stored);
-	const lineage = new Map([
-		...held.lineage,
-		...companies.map((row) => [row.id, row.settings_code] as const)
-	]);
-	const lawIn =
-		laws ??
-		(yield* lawsAt(
-			read,
-			companies.map((row) => row.settings_code)
-		));
-	const manual = heldBy(manualRows);
-	const balance = new Map(balances.map((row) => [String(row.employee_id), row]));
+	const { chain, lineage } = chainOf(found.employment);
+	for (const row of found.entity) lineage.set(row.id, row.settings_code);
+	const laws = yield* lawsAt(
+		read,
+		found.entity.map((row) => row.settings_code)
+	);
+	const manual = heldBy(found.ledger_entry);
+	const balance = new Map(found.employee_balance.map((row) => [String(row.employee_id), row]));
 	for (const { employment, on } of facts) {
-		const law = lawIn(lineage.get(String(employment.entity_id)), on);
+		const settled = lineage.get(String(employment.entity_id));
+		const law = laws(settled, on);
 		if (law === undefined) continue;
-		const entity = companies.find((row) => row.id === employment.entity_id);
 		// each reads its employer as it stands on the same day
-		const employer =
-			entity === undefined
-				? undefined
-				: employerOn(
-						entity,
-						companyChanges.filter((row) => row.entity_id === entity.id),
-						on
-					);
+		const entity = found.entity.find((row) => row.id === employment.entity_id);
+		const changes = found.entity_change.filter((row) => row.entity_id === entity?.id);
 		const { person, subject } = standingIn(
 			law.code,
 			employment,
-			startsOf(employment, held.chain, lineage),
-			employer
+			startsOf(employment, chain, lineage),
+			entity && employerOn(entity, changes, on)
 		);
 		const own = balance.get(String(employment.employee_id));
 		const leave = accountsOf(own?.account).leave ?? {};
@@ -325,20 +282,16 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 		for (const row of law.rows.leave_catalog) {
 			const { code, lookup } = rowOfCatalog(row);
 			const grants = grantsOf(lookup, subject, person, (day) => {
-				const then = lawIn(lineage.get(String(employment.entity_id)), day)?.rows.leave_catalog.find(
-					(item) => item.code === code
-				);
-				return then === undefined ? undefined : rowOfCatalog(then).lookup;
+				const then = laws(settled, day)?.rows.leave_catalog.find((item) => item.code === code);
+				return then && rowOfCatalog(then).lookup;
 			});
 			for (const period of eventPeriods(leave[code], subject.scope)) {
 				const used = leave[code]?.[period]?.used ?? 0;
 				const grant = grants.get(period);
 				const behind = (grant?.days ?? 0) + (added[code]?.[period]?.entitled ?? 0);
 				if (used > 0 && (grant === undefined || (!unlimited(lookup) && used > behind)))
-					return yield* Effect.fail(
-						new Refusal({
-							message: `${code}: days taken stand on a fact this change removes or moves. Where only its date moved, give the old date as Leave from.`
-						})
+					return yield* refuse(
+						`${code}: days taken stand on a fact this change removes or moves. Where only its date moved, give the old date as Leave from.`
 					);
 			}
 		}

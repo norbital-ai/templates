@@ -206,8 +206,8 @@ export const corrected = (
 	return out;
 };
 
-/** Whether a range holds any day of `from` to `to`. */
-export const covers = (range: unknown, from: string, to: string): boolean => {
+/** Whether a range holds any day of `from` to `to`, or the one day. */
+export const covers = (range: unknown, from: string, to = from): boolean => {
 	if (!isJsonObject(range)) return false;
 	const start = range.from,
 		end = range.to;

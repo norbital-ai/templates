@@ -562,12 +562,11 @@ src/data/model/
     employee_balance/service/
       core.ts               ledger diffs, four-part keys, windows, balance views
       entitlement.ts        leave entitlement rules
-      ledger_store.ts       atomic ledger_entry + employee_balance writer
+      ledger_store.ts       the only writer of ledger_entry + employee_balance (`carry`)
       posting_plans.ts      what a record, a closed run or a sync posts
       entry_postings.ts     entry postings, and a closed payslip's leave
       guards.ts             leave/claim admission checks
-      entitlement_sync.ts   batched workspace entitlement sync & retention
-      service.ts            single ledger write facade
+      entitlement_sync.ts   batched entitlement sync (`syncAnswer`) & retention
   jurisdiction/service/
     law.ts                  law on a day (cached per reader)
     configuration.ts        law write checks

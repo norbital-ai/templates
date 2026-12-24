@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
-import { ledgerKey } from './employee_balance/service/core.js';
+import { syncSoon } from './employee_balance/service/ledger_store.js';
 
 /** The s.113 register particulars the template owns on the profile: name and address. */
 export const registerChanged = <
@@ -190,10 +190,12 @@ export default model('employee_profile', {
 		},
 		effect: function* (changes, ctx) {
 			// a particular may move an entitlement: the person's entitlements sync again
-			const counted = changes.filter((change) => change.changed(...ENTITLEMENT_PRICED));
-			const employees = counted.map(({ after }) => after.id);
-			if (employees.length > 0)
-				yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
+			yield* syncSoon(
+				ctx,
+				changes
+					.filter((change) => change.changed(...ENTITLEMENT_PRICED))
+					.map(({ after }) => after.id)
+			);
 			// s.113 register particulars only: email, phone, user_id, face and documents are not
 			// register changes, so they do not raise EMPLOYEE_REGISTER_UPDATE.
 			const register = registerChanged(changes);

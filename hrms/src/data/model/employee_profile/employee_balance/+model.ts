@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
-import { ledgerKey } from './service/core.js';
-import { writesLedger } from './service/service.js';
+import { writesLedger } from './service/entitlement_sync.js';
+import { syncSoon } from './service/ledger_store.js';
 
 export default model('employee_balance', {
 	description: 'models.employee_balance.description',
@@ -42,11 +42,12 @@ export default model('employee_balance', {
 		},
 		effect: function* (changes, ctx) {
 			// what carried since moves with it: the person's entitlements sync again
-			const employees = changes
-				.filter((change) => change.before.kept_from != null && change.changed('kept_from'))
-				.map(({ after }) => after.employee_id);
-			if (employees.length > 0)
-				yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
+			yield* syncSoon(
+				ctx,
+				changes
+					.filter((change) => change.before.kept_from != null && change.changed('kept_from'))
+					.map(({ after }) => after.employee_id)
+			);
 		}
 	}
 });

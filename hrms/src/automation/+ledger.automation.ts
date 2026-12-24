@@ -5,7 +5,7 @@ import {
 	raiseFailure,
 	retire,
 	syncEntitlements
-} from '../data/model/employee_profile/employee_balance/service/service.js';
+} from '../data/model/employee_profile/employee_balance/service/entitlement_sync.js';
 
 const ATTEMPTS = 8;
 
@@ -56,7 +56,7 @@ export default automation({
 								})).employment.rows.map((stint) => stint.employee_id)
 							)
 						];
-			const { boundary } = yield* syncEntitlements(ctx, employees);
+			const boundary = yield* syncEntitlements(ctx, employees);
 			if (employees !== undefined) {
 				if (boundary === undefined) return;
 				// A scan batch wakes only itself. Re-expanding to the whole workforce at every

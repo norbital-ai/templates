@@ -10,7 +10,7 @@ import {
 	rowsBy,
 	standsOf
 } from '../../src/data/model/employee_profile/employee_balance/service/entry_postings.ts';
-import { entitlementPlans } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
+import { entitlementPlans } from '../../src/data/model/employee_profile/employee_balance/service/posting_plans.ts';
 import { checkLaw } from '../../src/data/model/jurisdiction/service/configuration.ts';
 import { LAW_ROWS, lawsOf, type Law } from '../../src/data/model/jurisdiction/service/law.ts';
 import { JsonObject } from '../../src/lib/contracts.ts';
@@ -152,9 +152,9 @@ describe('the public laws', () => {
 					profile: { id: 'person', gender },
 					dependants: children.map((row) => ({ relation: 'CHILD', born_on: BORN, ...row }))
 				};
-				const standOn = standsOf([parts], new Map([['company', code]]), laws, () => ({})).get(
-					'stint'
-				);
+				const standOn = standsOf([parts], new Map([['company', code]]), laws, {
+					entity: [{ id: 'company' }]
+				}).get('stint');
 				assert.ok(standOn !== undefined);
 				const kept = { from: day, on: rowsBy(standOn), moved: [] };
 				return (laws(code, day)?.rows.leave_catalog ?? [])

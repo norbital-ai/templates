@@ -1,17 +1,19 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
+import { jsonObject, objectsOf, type JsonObject } from '../../../../lib/foundation.js';
 import { objectValue } from '../../../../lib/reads.js';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import {
 	assertLeft,
 	assertCashable,
+	assertWorked
+} from '../../employee_profile/employee_balance/service/guards.js';
+import {
 	entriesUndone,
 	entryPostings,
-	entryRead,
-	assertWorked,
-	syncLatePosted
-} from '../../employee_profile/employee_balance/service/service.js';
+	entryRead
+} from '../../employee_profile/employee_balance/service/entry_postings.js';
+import { syncLate } from '../../employee_profile/employee_balance/service/entitlement_sync.js';
 
 /** An entry with its slots as `days`: how the checks and the postings read it. */
 const withDays = (row: JsonObject, slots: readonly JsonObject[]) =>
@@ -20,8 +22,6 @@ const withDays = (row: JsonObject, slots: readonly JsonObject[]) =>
 		days: slots.map((slot) => ({ date: slot.incurred_on, part: slot.part })),
 		leave_catalog_entry_day: slots
 	});
-const slotsIn = (value: unknown): readonly JsonObject[] =>
-	Array.isArray(value) ? value.filter(isJsonObject) : [];
 
 export default model('leave_catalog_entry', {
 	description: 'models.leave_catalog_entry.description',
@@ -67,10 +67,10 @@ export default model('leave_catalog_entry', {
 		transform: function* (changes, ctx) {
 			const entries = changes.map(({ after }) => {
 				const row = jsonObject(after);
-				return withDays(row, slotsIn(row.leave_catalog_entry_day));
+				return withDays(row, objectsOf(row.leave_catalog_entry_day));
 			});
 			// A leave entry is its slots: an entry with none has no day to draw or price.
-			const empty = entries.findIndex((row) => slotsIn(row.days).length === 0);
+			const empty = entries.findIndex((row) => objectsOf(row.days).length === 0);
 			if (empty >= 0) return yield* ctx.refuse('errors.leave_entry_needs_day', { row: empty });
 			const known = yield* entryRead(
 				ctx.query,
@@ -93,7 +93,7 @@ export default model('leave_catalog_entry', {
 		},
 		// a day before this year can change what carried since
 		effect: function* (changes, ctx) {
-			yield* syncLatePosted(
+			yield* syncLate(
 				ctx,
 				changes.map((change) => `leave_catalog_entry:${change.after.id}`)
 			);
@@ -114,14 +114,14 @@ export default model('leave_catalog_entry', {
 			// each entry's slots as the write leaves them, and those it adds or moves
 			const slots = changes.map(({ before, set }) => {
 				const actions = jsonObject(set.leave_catalog_entry_day ?? {});
-				const created = slotsIn(actions.create);
+				const created = objectsOf(actions.create);
 				const patches = new Map(
-					slotsIn(actions.update).map((row) => [
+					objectsOf(actions.update).map((row) => [
 						String(objectValue(row.target).id),
 						objectValue(row.set)
 					])
 				);
-				const gone = new Set(slotsIn(actions.delete).map((target) => String(target.id)));
+				const gone = new Set(objectsOf(actions.delete).map((target) => String(target.id)));
 				const kept = (slotsByEntry.get(before.id) ?? [])
 					.filter((row) => !gone.has(row.id))
 					.map((row) => ({ row, now: jsonObject({ ...row, ...patches.get(row.id) }) }));
@@ -136,7 +136,7 @@ export default model('leave_catalog_entry', {
 			const proposed = changes.map(({ after }, index) =>
 				withDays(jsonObject(after), slots[index]?.all ?? [])
 			);
-			const empty = proposed.findIndex((row) => slotsIn(row.days).length === 0);
+			const empty = proposed.findIndex((row) => objectsOf(row.days).length === 0);
 			if (empty >= 0) return yield* ctx.refuse('errors.leave_entry_needs_day', { row: empty });
 			const known = yield* entryRead(
 				ctx.query,
@@ -166,7 +166,7 @@ export default model('leave_catalog_entry', {
 		},
 		// a day before this year can change what carried since
 		effect: function* (changes, ctx) {
-			yield* syncLatePosted(
+			yield* syncLate(
 				ctx,
 				changes.map((change) => `leave_catalog_entry:${change.after.id}`)
 			);
@@ -185,7 +185,7 @@ export default model('leave_catalog_entry', {
 		},
 		// a day before this year can change what carried since
 		effect: function* (changes, ctx) {
-			yield* syncLatePosted(
+			yield* syncLate(
 				ctx,
 				changes.map((change) => `leave_catalog_entry:${change.before.id}`)
 			);

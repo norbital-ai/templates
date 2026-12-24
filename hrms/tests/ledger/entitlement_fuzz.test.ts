@@ -20,7 +20,7 @@ import {
 	rowsBy,
 	standsOf
 } from '../../src/data/model/employee_profile/employee_balance/service/entry_postings.ts';
-import { entitlementPlans } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
+import { entitlementPlans } from '../../src/data/model/employee_profile/employee_balance/service/posting_plans.ts';
 import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { addDays, type Json } from '../../src/lib/foundation.ts';
@@ -186,13 +186,18 @@ describe('whatever is recorded of a person, every leave row of each synthetic ru
 					}))
 				};
 				const employer = {
-					id: 'company',
-					entity_id: 'company',
-					statutory_parameters: who.employer
+					entity: { id: 'company' },
+					change: {
+						id: 'change',
+						entity_id: 'company',
+						effective_from: '1970-01-01',
+						statutory_parameters: who.employer
+					}
 				};
-				const standOn = standsOf([parts], new Map([['company', code]]), laws, () => employer).get(
-					'stint'
-				);
+				const standOn = standsOf([parts], new Map([['company', code]]), laws, {
+					entity: [employer.entity],
+					entity_change: [employer.change]
+				}).get('stint');
 				assert.ok(standOn !== undefined);
 				const kept = { from: first, on: rowsBy(standOn), moved: [] };
 				const context = `${code} person: ${JSON.stringify(parts)}`;

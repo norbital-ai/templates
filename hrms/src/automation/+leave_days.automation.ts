@@ -5,21 +5,21 @@ import {
 	leftIn,
 	unlimited
 } from '../data/model/employee_profile/employee_balance/service/core.js';
-import { entryPlans } from '../data/model/employee_profile/employee_balance/service/entry_postings.js';
-import {
-	LEAVE,
-	covers
-} from '../data/model/employee_profile/employee_balance/service/ledger_store.js';
+import { LEAVE } from '../data/model/employee_profile/employee_balance/service/ledger_store.js';
 import {
 	assertLeft,
 	assertWorked,
-	entriesUndone,
-	entryPostings,
-	entryRead,
 	leaveTaken
-} from '../data/model/employee_profile/employee_balance/service/service.js';
+} from '../data/model/employee_profile/employee_balance/service/guards.js';
+import {
+	entriesUndone,
+	entryPlans,
+	entryPostings,
+	entryRead
+} from '../data/model/employee_profile/employee_balance/service/entry_postings.js';
 import { leaveDaysOf } from '../data/model/employee_profile/service/person.js';
 import { leaveOffDay } from '../data/model/roster_entry/service/attendance.js';
+import { covers } from '../lib/dated.js';
 import {
 	daysIn,
 	jsonObject,

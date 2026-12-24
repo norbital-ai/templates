@@ -1,5 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
-import { manualAdjustments, syncLate, writesLedger } from '../service/service.js';
+import { manualAdjustments } from '../service/entry_postings.js';
+import { syncLate, writesLedger } from '../service/entitlement_sync.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
 import { refusing } from '../../../payroll_run/service/refusals.js';
 
@@ -72,8 +73,10 @@ export default model('ledger_entry', {
 			};
 		},
 		effect: function* (changes, ctx) {
-			const rows = changes.map(({ after }) => after);
-			yield* syncLate(ctx, rows.map(jsonObject));
+			yield* syncLate(
+				ctx,
+				changes.map(({ after }) => String(after.source))
+			);
 		}
 	}
 });

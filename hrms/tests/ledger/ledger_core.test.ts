@@ -14,8 +14,10 @@ import {
 	periodOf,
 	windowOf,
 	windowStart,
+	type Accounts,
 	type Wanted
 } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
+import { moved } from '../../src/data/model/employee_profile/employee_balance/service/ledger_store.ts';
 import { employmentOn } from '../../src/data/model/employee_profile/service/person.ts';
 
 const USED = {
@@ -27,13 +29,18 @@ const USED = {
 	effective_on: '2026-03-03'
 } as const;
 const want = (amount: number): Wanted => ({ ...USED, amount });
+const balanceOf = (account: Accounts) => ({
+	id: '00000000-0000-4000-8000-000000000001',
+	revision: 1,
+	account
+});
 
 describe('a source posting', () => {
 	it('posts what a new source should have posted', () => {
 		const rows = diff('leave_catalog_entry:1', [want(2)], []);
 		assert.deepEqual(
-			rows.map((row) => [row.operation, row.amount, row.source]),
-			[['ADD', 2, 'leave_catalog_entry:1']]
+			rows.map((row) => [row.amount, row.source]),
+			[[2, 'leave_catalog_entry:1']]
 		);
 	});
 	it('posts nothing the second time', () => {
@@ -44,8 +51,8 @@ describe('a source posting', () => {
 		const first = diff('s', [want(2)], []);
 		const second = diff('s', [want(3)], first);
 		assert.deepEqual(
-			second.map((row) => [row.operation, row.amount]),
-			[['ADD', 1]]
+			second.map((row) => row.amount),
+			[1]
 		);
 	});
 	it('inverts everything when nothing should stand', () => {
@@ -53,16 +60,16 @@ describe('a source posting', () => {
 		const edited = diff('s', [want(3)], first);
 		const gone = diff('s', [], [...first, ...edited]);
 		assert.deepEqual(
-			gone.map((row) => [row.operation, row.amount, row.measure]),
-			[['DEDUCT', 3, 'used']]
+			gone.map((row) => [row.amount, row.measure]),
+			[[-3, 'used']]
 		);
 		assert.deepEqual(diff('s', [], [...first, ...edited, ...gone]), []);
 	});
-	it('takes a wanted amount below zero as a DEDUCT, never a negative amount', () => {
-		const rows = diff('s', [want(-2)], []);
+	it('is a DEDUCT in the ledger where it takes away, never a negative amount', () => {
+		const { rows } = moved(balanceOf({}), diff('s', [want(-2)], []));
 		assert.deepEqual(
 			rows.map((row) => [row.operation, row.amount]),
-			[['DEDUCT', 2]]
+			[['DEDUCT', '2']]
 		);
 	});
 	it('adds up what one source wants on one key', () => {
@@ -87,10 +94,18 @@ describe('the balance', () => {
 		apply(held, diff('s', [want(2)], []));
 		assert.equal(held.leave.ANNUAL_LEAVE['MY.Y.2026-01-01'].used, 1);
 	});
-	it('removes a key and the empty levels above it', () => {
-		const held = apply({}, diff('s', [want(2)], []));
-		const gone = apply(held, [{ ...USED, operation: 'REMOVE', amount: 0, source: 'sync' }]);
-		assert.deepEqual(gone, {});
+	it('lets a window go once nothing stands in it, with the empty levels above it', () => {
+		const rows = diff('s', [want(2)], []);
+		const { balance } = moved(balanceOf(apply({}, rows)), diff('s', [], rows));
+		assert.deepEqual(balance.set.account, {});
+	});
+	it('keeps a window something still stands in', () => {
+		const rows = diff('s', [want(2)], []);
+		const held = apply({}, [...rows, { ...want(14), measure: 'entitled' }]);
+		const { balance } = moved(balanceOf(held), diff('s', [], rows));
+		assert.deepEqual(balance.set.account, {
+			leave: { ANNUAL_LEAVE: { 'MY.Y.2026-01-01': { used: 0, entitled: 14 } } }
+		});
 	});
 	it('reads a stored balance back', () => {
 		assert.deepEqual(accountsOf({ pay: { GROSS: { 'MY.Y.2026-01-01': { total: '100' } } } }), {

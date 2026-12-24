@@ -4,7 +4,7 @@ import {
 	entriesUndone,
 	entryPostings,
 	entryRead
-} from '../../employee_profile/employee_balance/service/service.js';
+} from '../../employee_profile/employee_balance/service/entry_postings.js';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import { jsonObject } from '../../../../lib/foundation.js';
 

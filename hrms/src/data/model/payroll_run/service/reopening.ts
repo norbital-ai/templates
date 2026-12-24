@@ -2,7 +2,7 @@ import type { Row, WriteCtx } from '@norbital-ai/fuselage';
 import { Array as Arr, Effect } from 'effect';
 import { jsonObject } from '../../../../lib/foundation.js';
 import { idsOf } from '../../../../lib/reads.js';
-import { postingsUndone } from '../../employee_profile/employee_balance/service/service.js';
+import { postingsUndone } from '../../employee_profile/employee_balance/service/entry_postings.js';
 import { occurrenceKey } from '../../jurisdiction/service/expressions.js';
 import { lawOn, type Law } from '../../jurisdiction/service/law.js';
 import { linesOf, RECOVERY, recoveryKey } from './payslip_breakdown.js';

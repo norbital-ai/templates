@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { viewOf } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
-import { payslipTotals } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
+import { payslipTotals } from '../../src/data/model/employee_profile/employee_balance/service/posting_plans.ts';
 
 describe('what payslips add up to', () => {
 	const slip = { checkpoints: [{ code: 'BASE', value: 1000 }], statutory: [] };

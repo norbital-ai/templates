@@ -10,7 +10,8 @@
 	import { accountsOf, periodKey, seenIn } from './employee_balance/service/core.js';
 	import { linesOf } from '../payroll_run/service/payslip_breakdown.js';
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import { standingIn, withheld, type Withheld } from './employee_balance/service/service.js';
+	import { standingIn } from './employee_balance/service/entry_postings.js';
+	import { withheld, type Withheld } from './employee_balance/service/posting_plans.js';
 	import { employmentOn, startsOf } from './service/person.js';
 	import {
 		getErrorMessage,

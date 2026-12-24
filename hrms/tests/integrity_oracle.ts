@@ -57,8 +57,7 @@ const held = (rows: readonly JsonObject[]) =>
 									code: String(row.code),
 									period: row.period,
 									measure: row.measure,
-									operation: row.operation === 'DEDUCT' ? 'DEDUCT' : 'ADD',
-									amount: Number(row.amount ?? 0),
+									amount: (row.operation === 'DEDUCT' ? -1 : 1) * Number(row.amount ?? 0),
 									effective_on: String(row.effective_on),
 									source: String(row.source)
 								}

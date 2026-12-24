@@ -1,8 +1,6 @@
-import { DateTime } from 'effect';
-import { addDays, isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
+import { addDays, addMonths, objectsOf, type JsonObject } from '../../../../../lib/foundation.js';
 import { objectValue } from '../../../../../lib/reads.js';
 import {
-	holds,
 	measureOf,
 	isPeriodKey,
 	periodOf,
@@ -16,10 +14,9 @@ import {
 	unlimited,
 	useBy,
 	type Accounts,
-	type Event,
 	type Measure,
-	type Movement,
 	type PeriodKey,
+	type Subject,
 	type Wanted
 } from './core.js';
 import {
@@ -33,12 +30,6 @@ import {
 } from './entitlement.js';
 import type { Starts } from '../../service/person.js';
 import type { Plan } from './ledger_store.js';
-
-export type Subject = {
-	readonly scope: string;
-	readonly started: string;
-	readonly events: readonly Event[];
-};
 
 /** A leave or claim row and the person it counts for, as they stand on a day. */
 export interface RowDay {
@@ -63,8 +54,7 @@ export type RowOn = (family: Family, code: string, day: string) => RowDay | unde
 export const leaveWanted = (on: RowOn, code: string, date: string): readonly Wanted[] => {
 	const own = on('leave', code, date);
 	if (own === undefined) return [];
-	const accounts = Array.isArray(own.lookup.accounts) ? own.lookup.accounts : [];
-	const target = accounts.find(isJsonObject)?.code;
+	const target = objectsOf(own.lookup.accounts)[0]?.code;
 	const drawn = typeof target === 'string' ? target : code;
 	const { lookup, person, subject } = on('leave', drawn, date) ?? own;
 	const hours = lookup.unit === 'HOUR';
@@ -82,11 +72,11 @@ export const leaveWanted = (on: RowOn, code: string, date: string): readonly Wan
 };
 
 /** What HR moved by hand, in the window its day falls in; where no row holds that day, in the one it was written in. */
-export const manualWanted = (on: RowOn, row: Omit<Movement, 'source'>): Wanted => {
+export const manualWanted = (on: RowOn, row: Wanted): Wanted => {
 	const { account, code, effective_on: day } = row;
 	const held = account === 'leave' || account === 'claim' ? on(account, code, day) : undefined;
 	return {
-		...holds(row),
+		...row,
 		...(held === undefined ? {} : { period: periodOn(held.lookup, held.subject, day) })
 	};
 };
@@ -118,8 +108,7 @@ export const adhocWanted = (
 	totals: { readonly scope: string; readonly taxYearStart: number }
 ): readonly Wanted[] => {
 	const date = String(entry.incurred_on);
-	const accounts = Array.isArray(row.lookup.accounts) ? row.lookup.accounts : [];
-	return accounts.filter(isJsonObject).map((target) => ({
+	return objectsOf(row.lookup.accounts).map((target) => ({
 		account: String(target.account),
 		code: String(target.code),
 		period: periodKey(
@@ -138,13 +127,10 @@ export const adhocWanted = (
 	}));
 };
 
-const rowsOf = (breakdown: JsonObject, key: string) =>
-	(Array.isArray(breakdown[key]) ? breakdown[key] : []).filter(isJsonObject);
-
 /** What a payslip posts to leave: overtime taken as time off, and the leave an exit settled. */
 export const payslipLeave = (breakdown: JsonObject): readonly Wanted[] => [
 	// overtime taken as time off is owed by the hour, in the window of the day it was worked
-	...rowsOf(breakdown, 'time_off').map((row): Wanted => ({
+	...objectsOf(breakdown.time_off).map((row): Wanted => ({
 		account: 'leave',
 		code: String(row.code),
 		period: periodOf(row.period),
@@ -154,7 +140,7 @@ export const payslipLeave = (breakdown: JsonObject): readonly Wanted[] => [
 		effective_on: String(row.on)
 	})),
 	// leave an exit settled on its last payslip leaves the balance as days used: paid out, or taken back
-	...rowsOf(breakdown, 'cash_out').map((row): Wanted => ({
+	...objectsOf(breakdown.cash_out).map((row): Wanted => ({
 		account: 'leave',
 		code: String(row.code),
 		period: periodOf(row.period),
@@ -194,10 +180,10 @@ export const payslipTotals = (
 			effective_on: payDate
 		}));
 	return [
-		...rowsOf(breakdown, 'checkpoints').flatMap((row) =>
+		...objectsOf(breakdown.checkpoints).flatMap((row) =>
 			Number(row.value) > 0 ? held('pay', String(row.code), 'total', Number(row.value)) : []
 		),
-		...rowsOf(breakdown, 'statutory').flatMap((row) => [
+		...objectsOf(breakdown.statutory).flatMap((row) => [
 			...(Number(row.employee) !== 0
 				? held('statutory', `${String(row.code)}.employee`, 'paid', Number(row.employee))
 				: []),
@@ -303,9 +289,7 @@ export const withheld = (
 	// a row that grants nothing of itself holds only what HR adds by hand
 	if (lookup.grant_days === 0 && typeof lookup.entitlement !== 'string')
 		return { _tag: 'Adjustment' };
-	const from = DateTime.formatIsoDate(
-		DateTime.add(DateTime.makeUnsafe(person.started), { months: qualifying(lookup) })
-	);
+	const from = addMonths(person.started, qualifying(lookup));
 	return from > on ? { _tag: 'Service', from } : { _tag: 'Rule' };
 };
 /** A person's leave as its windows read it, worked out from the law and the records: nothing here is read as posted. */
@@ -517,14 +501,6 @@ export const entitlementPlans = (
 				)
 					gone.add(period);
 	}
-	return [
-		...plans.values(),
-		...[...gone]
-			.filter((period) => !plans.has(period))
-			.map((period) => ({
-				source: `entitlement:${balance_id}:${code}:${period}`,
-				balance_id,
-				wanted: []
-			}))
-	];
+	for (const period of gone) plan(period, {}, '');
+	return [...plans.values()];
 };

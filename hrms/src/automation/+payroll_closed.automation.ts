@@ -1,7 +1,6 @@
 import { automation } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { ledgerKey } from '../data/model/employee_profile/employee_balance/service/core.js';
-import { syncLatePosted } from '../data/model/employee_profile/employee_balance/service/service.js';
+import { syncSoon } from '../data/model/employee_profile/employee_balance/service/ledger_store.js';
 
 /**
  * What every close, and every reopening, needs for the people the run paid, in a step of its own: the write itself starts
@@ -36,19 +35,17 @@ export default automation({
 				fields: ['employee_id']
 			}
 		});
-		const employees = [...new Set(payslip.rows.map((slip) => slip.employee_id))];
 		yield* Effect.all(
 			[
 				obligation.rows.length === 0
 					? Effect.void
 					: ctx.act({ 'obligation.delete': obligation.rows.map((target) => ({ target })) }),
-				// leave a run posts into a year before this one can change what carried since
-				syncLatePosted(
+				// leave a run posts into a year before this one can change what carried since, and service bands and
+				// anniversaries move on no event of their own: the run looks again at whom it paid
+				syncSoon(
 					ctx,
-					runs.map((id) => `payroll_run:${id}`)
-				),
-				// service bands and anniversaries move on no event of their own: the run looks again at whom it paid
-				ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) })
+					payslip.rows.map((slip) => slip.employee_id)
+				)
 			],
 			{ concurrency: 'unbounded' }
 		);

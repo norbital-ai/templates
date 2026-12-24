@@ -316,7 +316,7 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
           v
   [4] POST-COMMIT EFFECT
       * applyRegisteredEffects for the run (`update`) and its payslips (`create`)
-      * syncLatePosted; `ledger` for everyone paid (service bands and anniversaries move on no event)
+      * `ledger` for everyone paid (what it posted late, service bands and anniversaries move on no event)
       * `payroll_calculation` for every other open run that holds anyone it paid
           |
           v  the last one closed, not paid out after all
@@ -565,7 +565,7 @@ A closed payslip stands as it was paid. Every run works out every closed month o
 **Leave Years & Retention (`posting_plans.ts` + `entitlement_sync.ts`):**
 
 - `heldOn(kept, code, day)` says what the window holding a day holds by then: `entitlementOf` under the law and terms of that day, what the window before left as its own last day saw it, and the days taken and moved by hand by then. It goes back to the first window that ended before `employee_balance.kept_from`, where only the records count, never across a law or an exit. Sync plans every window it finds and posts the differences; a run reads the same function for an exit's settlement and for `ctx.used`, so neither reads what the other posted. Carry-over (`carriedOf`: `per_months` carries full remainder; `carry.statutory_grant_carries` carries statutory grant in full plus company excess capped by `annual_leave_carry_limit_days`; standard `carry` caps at `min(left, granted, max_days, contract_cap)`).
-- Backdated leave, manual and closing postings into a window starting `>= 1 year` ago trigger `syncLate` / `syncLatePosted` to re-run `ledger` for that person, and every carry since follows.
+- Backdated leave and manual postings into a window starting `>= 1 year` ago trigger `syncLate` to re-run `ledger` for that person, and every carry since follows. A closed run re-runs it for everyone it paid.
 - Whole-workspace `ledger` runs call `retire()`: removes month keys older than 12+1 months and `Y`/`S` keys older than `YEARS_HELD = 3` years from `employee_balance` via dated balancing ledger entries (preserving `E`, `L`, `B` windows and keeping every `ledger_entry` forever), then arms one keyed `ctx.schedule` (or `ctx.unschedule` when idle) at the first day any person's answer would differ (a window turning, a band or qualifying month reached, a row's own rule, a known dated change, an event's leave lapsing), found by asking each day ahead up to 367 days. How and when each figure is worked out: [0014](0014-leave-entitlements.md).
 - If `ledger` exhausts 8 retries (or hits a non-retryable refusal), `raiseFailure` opens an `obligation` (`ledger-failure:<today>:entitlement sync`) so failures never go silent.
 

@@ -27,7 +27,7 @@ import {
 	heldOn,
 	usedBefore,
 	type Kept
-} from '../../employee_profile/employee_balance/service/service.js';
+} from '../../employee_profile/employee_balance/service/posting_plans.js';
 import { employerOn } from '../../entity/service/company.js';
 import { employmentOn, paysLeaveOut, termsBy } from '../../employee_profile/service/person.js';
 import type { PayWindow } from './pay_cycle.js';

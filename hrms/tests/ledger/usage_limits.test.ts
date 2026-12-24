@@ -10,7 +10,7 @@ import {
 	totalsScope,
 	viewOf
 } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
-import { heldOn } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
+import { heldOn } from '../../src/data/model/employee_profile/employee_balance/service/posting_plans.ts';
 import { jsonObject } from '../../src/lib/foundation.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';

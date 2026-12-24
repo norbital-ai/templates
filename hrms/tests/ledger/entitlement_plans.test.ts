@@ -6,7 +6,6 @@ import {
 	apply,
 	diff,
 	eventsOf,
-	holds,
 	leftIn,
 	periodOn,
 	type Accounts,
@@ -23,9 +22,9 @@ import {
 	entitlementPlans,
 	leaveWanted,
 	withheld,
-	type Plan,
 	type RowOn
-} from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
+} from '../../src/data/model/employee_profile/employee_balance/service/posting_plans.ts';
+import { type Plan } from '../../src/data/model/employee_profile/employee_balance/service/ledger_store.ts';
 
 type Held = {
 	readonly accounts: Accounts;
@@ -79,7 +78,7 @@ const sync = (
 	on: RowOn = always(rows, person, events)
 ): Held => {
 	const from = held.from ?? day;
-	const moved = held.ledger.filter((row) => row.source.startsWith(TAKEN)).map(holds);
+	const moved = held.ledger.filter((row) => row.source.startsWith(TAKEN));
 	return {
 		...settled(
 			held,
@@ -116,7 +115,7 @@ const left = (
 	events: readonly Event[] = []
 ) => leftIn(held.accounts.leave?.[row.code]?.[periodOn(row.lookup, subjectOf(person, events), on)]);
 const moved = ({ moves }: Held) =>
-	moves.map(({ code, operation, measure, amount }) => [code, operation, measure, amount]);
+	moves.map(({ code, measure, amount }) => [code, measure, amount]);
 
 const PERSON: LeavePerson = {
 	started: '2023-01-01',
@@ -164,7 +163,7 @@ describe('a newcomer', () => {
 		const person = { ...PERSON, started: '2026-11-01' };
 		const opened = sync([MEDICAL], person, EMPTY, '2026-11-01');
 		assert.equal(left(opened, MEDICAL, person, '2026-11-01'), 14);
-		assert.deepEqual(moved(opened), [['MEDICAL', 'ADD', 'entitled', 14]]);
+		assert.deepEqual(moved(opened), [['MEDICAL', 'entitled', 14]]);
 		assert.equal(opened.moves[0]?.period, 'MY.Y.2026-01-01');
 		assert.equal(opened.moves[0]?.source, 'entitlement:balance:MEDICAL:MY.Y.2026-01-01');
 	});
@@ -248,12 +247,12 @@ describe('a catalog change', () => {
 	it('a raise adds the difference, and days taken stay taken', () => {
 		const raised = sync([withBands(MEDICAL, 18)], PERSON, opened, '2026-04-01');
 		assert.equal(left(raised, MEDICAL, PERSON, '2026-04-01'), 15);
-		assert.deepEqual(moved(raised), [['MEDICAL', 'ADD', 'entitled', 4]]);
+		assert.deepEqual(moved(raised), [['MEDICAL', 'entitled', 4]]);
 	});
 	it('a cut takes the difference', () => {
 		const cut = sync([withBands(MEDICAL, 12)], PERSON, opened, '2026-04-01');
 		assert.equal(left(cut, MEDICAL, PERSON, '2026-04-01'), 9);
-		assert.deepEqual(moved(cut), [['MEDICAL', 'DEDUCT', 'entitled', 2]]);
+		assert.deepEqual(moved(cut), [['MEDICAL', 'entitled', -2]]);
 	});
 	it('a cut past what is left leaves days taken alone, and carries nothing', () => {
 		const row = {
@@ -290,7 +289,7 @@ describe('a catalog change', () => {
 			'2026-03-01'
 		);
 		const next = sync([capped], PERSON, open, '2026-04-01');
-		assert.deepEqual(moved(next), [['COMPASSIONATE', 'ADD', 'entitled', 3]]);
+		assert.deepEqual(moved(next), [['COMPASSIONATE', 'entitled', 3]]);
 		assert.equal(left(next, capped, PERSON, '2026-04-01'), 2);
 		assert.equal(left(sync([capped], PERSON, next, '2027-01-01'), capped, PERSON, '2027-01-01'), 3);
 	});
@@ -309,7 +308,7 @@ describe('service moves on', () => {
 		assert.equal(left(opened, MEDICAL, person, '2026-01-02'), 12);
 		const reached = sync([MEDICAL], person, opened, '2026-06-01');
 		assert.equal(left(reached, MEDICAL, person, '2026-06-01'), 16);
-		assert.deepEqual(moved(reached), [['MEDICAL', 'ADD', 'entitled', 4]]);
+		assert.deepEqual(moved(reached), [['MEDICAL', 'entitled', 4]]);
 	});
 	it('a first year earns by completed months', () => {
 		const person = { ...PERSON, started: '2026-01-01' };
@@ -334,9 +333,9 @@ describe('service moves on', () => {
 		assert.equal(left(second, ANNUAL, person, '2026-12-31'), 8);
 		assert.equal(left(second, ANNUAL, person, '2027-01-01'), 16);
 		assert.deepEqual(moved(second), [
-			['ANNUAL', 'ADD', 'entitled', 8],
-			['ANNUAL', 'ADD', 'carried', 8],
-			['ANNUAL', 'ADD', 'entitled', 1]
+			['ANNUAL', 'entitled', 8],
+			['ANNUAL', 'carried', 8],
+			['ANNUAL', 'entitled', 1]
 		]);
 		// the second year ends twenty-four months in, yet it started in the 12-month band: its settlement moves nothing
 		const third = sync(
@@ -347,7 +346,7 @@ describe('service moves on', () => {
 		);
 		assert.deepEqual(
 			moved(third).filter(([, , measure]) => measure === 'entitled'),
-			[['ANNUAL', 'ADD', 'entitled', 12]]
+			[['ANNUAL', 'entitled', 12]]
 		);
 		// and it settles once: the day after posts nothing more
 		assert.deepEqual(moved(sync([ANNUAL], person, third, '2028-01-02')), []);
@@ -379,7 +378,7 @@ describe('a new window', () => {
 		);
 		const next = sync([MEDICAL], PERSON, used, '2027-01-01');
 		assert.equal(left(next, MEDICAL, PERSON, '2027-01-01'), 18);
-		assert.deepEqual(moved(next), [['MEDICAL', 'ADD', 'entitled', 18]]);
+		assert.deepEqual(moved(next), [['MEDICAL', 'entitled', 18]]);
 		assert.equal(next.moves[0]?.period, 'MY.Y.2027-01-01');
 		assert.deepEqual(next.accounts.leave?.['MEDICAL']?.['MY.Y.2026-01-01'], {
 			entitled: 18,
@@ -396,8 +395,8 @@ describe('a new window', () => {
 		assert.equal(left(next, MEDICAL, PERSON, '2028-01-02'), 22);
 		// the year no sync ran in is worked out too, and carries nothing either
 		assert.deepEqual(moved(next), [
-			['MEDICAL', 'ADD', 'entitled', 22],
-			['MEDICAL', 'ADD', 'entitled', 18]
+			['MEDICAL', 'entitled', 22],
+			['MEDICAL', 'entitled', 18]
 		]);
 	});
 	it('runs once on any day of the window', () => {
@@ -450,7 +449,7 @@ describe('an event row', () => {
 	const opened = sync([row], PERSON, EMPTY, '2026-03-01', first);
 	it('gives nothing by itself: a dated fact opens its days', () => {
 		assert.deepEqual(sync([row], PERSON, EMPTY, '2026-03-01').accounts, {});
-		assert.deepEqual(moved(opened), [['BEREAVEMENT', 'ADD', 'entitled', 3]]);
+		assert.deepEqual(moved(opened), [['BEREAVEMENT', 'entitled', 3]]);
 		assert.equal(opened.moves[0]?.period, 'MY.E.2026-02-10');
 	});
 	it('keeps what a fact opened, month after month', () => {
@@ -474,7 +473,7 @@ describe('an event row', () => {
 	it('a second fact is its own period, so what is left does not stack', () => {
 		const used = take(opened, row, PERSON, 1, '2026-02-11', first);
 		const second = sync([row], PERSON, used, '2026-09-08', both);
-		assert.deepEqual(moved(second), [['BEREAVEMENT', 'ADD', 'entitled', 3]]);
+		assert.deepEqual(moved(second), [['BEREAVEMENT', 'entitled', 3]]);
 		assert.equal(left(second, row, PERSON, '2026-09-08', both), 3);
 		assert.equal(left(second, row, PERSON, '2026-03-01', both), 2);
 	});
@@ -560,7 +559,7 @@ describe('an event row', () => {
 			...born,
 			{ kind: 'BIRTH_COMPLICATION', on: '2026-03-02' }
 		]);
-		assert.deepEqual(moved(hard), [['BIRTH', 'ADD', 'entitled', 90]]);
+		assert.deepEqual(moved(hard), [['BIRTH', 'entitled', 90]]);
 		assert.equal(hard.accounts.leave?.['BIRTH']?.['MY.E.2026-03-02']?.['entitled'], 180);
 	});
 	it('a fact’s days follow the row as its law stood on the fact’s date, or as it stands where the row is newer', () => {
@@ -611,7 +610,7 @@ describe('an event row', () => {
 		assert.deepEqual(last.moves, []);
 		assert.equal(left(last, parental, PERSON, '2027-03-01', born), 15);
 		const lapsed = sync([parental], PERSON, last, '2027-03-02', born);
-		assert.deepEqual(moved(lapsed), [['PARENTAL', 'DEDUCT', 'entitled', 15]]);
+		assert.deepEqual(moved(lapsed), [['PARENTAL', 'entitled', -15]]);
 		assert.deepEqual(lapsed.accounts.leave?.['PARENTAL']?.['MY.E.2026-03-02'], {
 			entitled: 5,
 			used: 5
@@ -727,8 +726,8 @@ describe('carry forward', () => {
 		const next = sync([ANNUAL], person, opened, '2027-07-01');
 		assert.equal(left(next, ANNUAL, person, '2027-07-01'), 18);
 		assert.deepEqual(moved(next), [
-			['ANNUAL', 'ADD', 'entitled', 16],
-			['ANNUAL', 'ADD', 'carried', 2]
+			['ANNUAL', 'entitled', 16],
+			['ANNUAL', 'carried', 2]
 		]);
 	});
 	it('carries at most one window: last year’s carry lapses', () => {
@@ -956,7 +955,7 @@ describe('a row’s own entitlement expression', () => {
 		};
 		const opened = take(sync([row], person, EMPTY, '2025-06-01'), row, person, 3, '2025-06-02');
 		assert.deepEqual(moved(sync([row], person, opened, '2025-07-01')), [
-			['ANNUAL', 'ADD', 'carried', 7 - 3]
+			['ANNUAL', 'carried', 7 - 3]
 		]);
 	});
 });

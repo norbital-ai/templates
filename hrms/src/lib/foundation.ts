@@ -2,23 +2,16 @@ import { BigDecimal, Data, DateTime, Duration, Schema } from 'effect';
 import { PlainDate } from '@norbital-ai/fuselage';
 export type Json = Schema.Json;
 export type JsonObject = { readonly [key: string]: Json };
-export type DynObject = Record<string, unknown>;
+type DynObject = Record<string, unknown>;
 const decodeJsonObject = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json));
 export const jsonObject = (value: unknown): JsonObject => decodeJsonObject(jsonValues(value));
 export const isJsonObject = (v: unknown): v is JsonObject =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
 export const isDynObject = (v: unknown): v is DynObject =>
 	typeof v === 'object' && v !== null && !Array.isArray(v) && !BigDecimal.isBigDecimal(v);
-/** Leave is stored as dated half-day slots; quantity is derived, never stored. */
-export const leaveDays = (entry: JsonObject): number => {
-	const days = entry.days;
-	return Array.isArray(days) ? days.length / 2 : 0;
-};
-
-/** Leave entries present the derived half-day quantity to catalogue expressions. */
-export const leaveEntry = (entry: JsonObject): JsonObject =>
-	entry.days === undefined ? entry : { ...entry, quantity: leaveDays(entry), unit: 'DAY' };
-
+/** The objects a list holds, where the value is one. */
+export const objectsOf = (value: unknown): readonly JsonObject[] =>
+	Array.isArray(value) ? value.filter(isJsonObject) : [];
 export class Refusal extends Data.TaggedError('Refusal')<{
 	readonly message: string;
 	readonly detail?: string | undefined;
@@ -174,6 +167,9 @@ export const monthEndOf = (ym: string): PlainDate => {
 };
 export const addDays = (day: string, days: number): PlainDate =>
 	PlainDate.unsafe(DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days })));
+/** So many months on, the day kept inside its month. */
+export const addMonths = (day: string, months: number): PlainDate =>
+	PlainDate.unsafe(DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { months })));
 /** The day an instant falls on in a zone. */
 export const dayIn = (at: number, timeZone: string) =>
 	PlainDate.unsafe(DateTime.formatIsoDate(DateTime.makeZonedUnsafe(at, { timeZone })));

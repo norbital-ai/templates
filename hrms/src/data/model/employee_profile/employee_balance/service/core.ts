@@ -1,10 +1,13 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { settingsConstants } from '../../../../../lib/contracts.js';
-import { BigDecimal, DateTime } from 'effect';
+import { Array as Arr, BigDecimal } from 'effect';
 import {
+	addDays,
+	addMonths,
 	completedMonths,
 	isJsonObject,
+	objectsOf,
 	Refusal,
 	type JsonObject
 } from '../../../../../lib/foundation.js';
@@ -13,7 +16,8 @@ import {
  * The ledger's pure core. A value lives at `account / code / period / measure`, and a source says what it should have
  * posted there: `diff` compares that with what the source has posted, so a repeat posts nothing.
  */
-export type Unit = 'DAY' | 'CALENDAR_DAY' | 'HOUR' | 'MONEY' | 'COUNT';
+export const UNITS = ['DAY', 'CALENDAR_DAY', 'HOUR', 'MONEY', 'COUNT'] as const;
+export type Unit = (typeof UNITS)[number];
 const MEASURES = ['total', 'used', 'entitled', 'carried', 'limit', 'paid'] as const;
 export type Measure = (typeof MEASURES)[number];
 type PeriodLetter = 'Y' | 'M' | 'D' | 'S' | 'B' | 'L' | 'E';
@@ -25,30 +29,14 @@ type Key = {
 	readonly period: PeriodKey;
 	readonly measure: Measure;
 };
-/** What a source should have posted to one key: `amount` is signed. */
+/** What stands at one key, or should: `amount` is signed. A ledger row holds it as an operation and a plain amount. */
 export type Wanted = Key & {
 	readonly amount: number;
 	readonly unit?: Unit | undefined;
 	readonly effective_on: string;
 };
-/** One persisted ledger row: `amount` is never negative. */
-export type PersistedMovement = Key & {
-	readonly operation: 'ADD' | 'DEDUCT';
-	readonly amount: number;
-	readonly unit?: Unit | undefined;
-	readonly effective_on: string;
-	readonly source: string;
-};
-/** One balance movement: persisted (`ADD`/`DEDUCT`) or key removal (`REMOVE`). */
-export type Movement =
-	| PersistedMovement
-	| (Key & {
-			readonly operation: 'REMOVE';
-			readonly amount: number;
-			readonly unit?: Unit | undefined;
-			readonly effective_on: string;
-			readonly source: string;
-	  });
+/** What a source moves at one key. */
+export type Movement = Wanted & { readonly source: string };
 export type Accounts = Record<string, Record<string, Record<string, Record<string, number>>>>;
 
 const MEASURE_SET: ReadonlySet<string> = new Set(MEASURES);
@@ -67,90 +55,66 @@ export const periodOf = (value: unknown): PeriodKey => {
 };
 export const pathOf = ({ account, code, period, measure }: Key) =>
 	[account, code, period, measure].join('/');
-const signed = ({ operation, amount }: Pick<Movement, 'operation' | 'amount'>) =>
-	operation === 'DEDUCT' ? -amount : operation === 'ADD' ? amount : 0;
+/** To so many decimal places. The ledger holds eight: dust from a sum of floats is neither a shortfall nor a movement. */
+const exact = (value: number, scale: number) =>
+	BigDecimal.toNumberUnsafe(
+		BigDecimal.scale(BigDecimal.round(BigDecimal.fromNumberUnsafe(value), { scale }), scale)
+	);
 
-/** A posted row as what it holds: its amount signed. */
-export const holds = ({ operation, ...row }: Omit<Movement, 'source'>): Wanted => ({
-	account: row.account,
-	code: row.code,
-	period: row.period,
-	measure: row.measure,
-	amount: signed({ operation, amount: row.amount }),
-	unit: row.unit,
-	effective_on: row.effective_on
-});
-
-/** The movements that take what `posted` holds to what `wanted` says, for one source. */
-export const diff = (
-	source: string,
-	wanted: readonly Wanted[],
-	posted: readonly Omit<Movement, 'source'>[]
-): readonly PersistedMovement[] => {
-	const lines = new Map<string, Wanted>();
-	for (const row of wanted) {
-		const path = pathOf(row);
-		const held = lines.get(path);
-		lines.set(path, { ...row, amount: (held?.amount ?? 0) + row.amount });
-	}
-	const nets = new Map<string, { key: Omit<Movement, 'source'>; net: number }>();
-	for (const row of posted) {
-		const path = pathOf(row);
-		nets.set(path, { key: row, net: (nets.get(path)?.net ?? 0) + signed(row) });
-	}
-	return [...new Set([...lines.keys(), ...nets.keys()])].flatMap((path) => {
-		const want = lines.get(path);
-		const held = nets.get(path);
-		// the ledger keeps fewer digits than a sum of floats: dust is neither a shortfall nor a movement
-		const delta = BigDecimal.toNumberUnsafe(
-			BigDecimal.scale(
-				BigDecimal.round(BigDecimal.fromNumberUnsafe((want?.amount ?? 0) - (held?.net ?? 0)), {
-					scale: 8
-				}),
-				8
-			)
-		);
-		const key = want ?? held?.key;
-		if (delta === 0 || key === undefined) return [];
-		return [
-			{
-				account: key.account,
-				code: key.code,
-				period: key.period,
-				measure: key.measure,
-				operation: delta > 0 ? ('ADD' as const) : ('DEDUCT' as const),
-				amount: Math.abs(delta),
-				...(key.unit === undefined ? {} : { unit: key.unit }),
-				effective_on: key.effective_on,
-				source
-			}
-		];
+/**
+ * What takes the rows `held` to the rows `due`, a key at a time: the amount left, and the key's rows, the due ones where
+ * there are any. A key that comes to nothing is left out.
+ */
+export const difference = <Row>(
+	due: readonly Row[],
+	held: readonly Row[],
+	keyOf: (row: Row) => string,
+	amountOf: (row: Row) => number,
+	scale = 8
+) => {
+	const [wanted, stands] = [Arr.groupBy(due, keyOf), Arr.groupBy(held, keyOf)];
+	const sum = (rows: readonly Row[] = []) => rows.reduce((total, row) => total + amountOf(row), 0);
+	return Object.entries({ ...wanted, ...stands, ...wanted }).flatMap(([key, rows]) => {
+		const amount = exact(sum(wanted[key]) - sum(stands[key]), scale);
+		return amount === 0 ? [] : [{ rows, amount }];
 	});
 };
 
-/** The balance after these movements. A balance only ever holds what its ledger says. */
-export const apply = (accounts: Accounts, movements: readonly Movement[]): Accounts => {
-	const next = structuredClone(accounts);
-	for (const row of movements) {
-		const family = (next[row.account] ??= {});
-		const code = (family[row.code] ??= {});
-		const period = (code[row.period] ??= {});
-		if (row.operation === 'REMOVE') {
-			delete period[row.measure];
-			if (Object.keys(period).length === 0) delete code[row.period];
-			if (Object.keys(code).length === 0) delete family[row.code];
-			if (Object.keys(family).length === 0) delete next[row.account];
-		} else
-			period[row.measure] = BigDecimal.toNumberUnsafe(
-				BigDecimal.scale(
-					BigDecimal.round(BigDecimal.fromNumberUnsafe((period[row.measure] ?? 0) + signed(row)), {
-						scale: 8
-					}),
-					8
-				)
-			);
+/** The movements that take what `posted` holds to what `wanted` says, for one source: the last row of a key dates it. */
+export const diff = (
+	source: string,
+	wanted: readonly Wanted[],
+	posted: readonly Wanted[]
+): readonly Movement[] =>
+	difference(wanted, posted, pathOf, (row) => row.amount).map(({ rows, amount }) => ({
+		...Arr.lastNonEmpty(rows),
+		amount,
+		source
+	}));
+
+/** Adds these rows to the balance, in place. */
+export const post = (accounts: Accounts, rows: readonly Wanted[]): Accounts => {
+	for (const { account, code, period, measure, amount } of rows) {
+		const measures = (((accounts[account] ??= {})[code] ??= {})[period] ??= {});
+		measures[measure] = exact((measures[measure] ?? 0) + amount, 8);
 	}
-	return next;
+	return accounts;
+};
+/** The balance after these movements. A balance only ever holds what its ledger says. */
+export const apply = (accounts: Accounts, rows: readonly Wanted[]): Accounts =>
+	post(structuredClone(accounts), rows);
+/** The balance without these windows, where nothing stands in them any more: the ledger keeps what emptied them. */
+export const without = (accounts: Accounts, windows: readonly Key[]): Accounts => {
+	const empty = (held: object) => Object.keys(held).length === 0;
+	for (const { account, code, period } of windows) {
+		const { [account]: codes = {} } = accounts;
+		const { [code]: periods = {} } = codes;
+		if (Object.values(periods[period] ?? {}).some((amount) => amount !== 0)) continue;
+		delete periods[period];
+		if (empty(periods)) delete codes[code];
+		if (empty(codes)) delete accounts[account];
+	}
+	return accounts;
 };
 
 export const accountsOf = (value: unknown): Accounts => {
@@ -185,33 +149,28 @@ export type Event = {
 const record = (value: unknown): JsonObject => (isJsonObject(value) ? value : {});
 /** The dated facts on a contract: statutory events plus one child-birth event per birthday of a child of theirs. */
 export const eventsOf = (contract: JsonObject): readonly Event[] => {
-	const events = contract.events;
-	const statutory = (Array.isArray(events) ? events : []).flatMap((item) =>
-		isJsonObject(item) && typeof item.kind === 'string' && typeof item.on === 'string'
+	const statutory = objectsOf(contract.events).flatMap(({ kind, on, opened_on, ended_on }) =>
+		typeof kind === 'string' && typeof on === 'string'
 			? [
 					{
-						kind: item.kind,
-						on: item.on,
-						...(typeof item.opened_on === 'string' ? { opened_on: item.opened_on } : {}),
-						...(typeof item.ended_on === 'string' ? { ended_on: item.ended_on } : {})
+						kind,
+						on,
+						...(typeof opened_on === 'string' ? { opened_on } : {}),
+						...(typeof ended_on === 'string' ? { ended_on } : {})
 					}
 				]
 			: []
 	);
 	// A multiple birth is one birth event: SPL and the other birth-opened leaves give the same pool as a single
 	// birth, so two children born on one day must not grant twice.
-	const births = [
-		...new Set(
-			(Array.isArray(contract.births) ? contract.births : []).flatMap((child) =>
-				isJsonObject(child) && typeof child.born_on === 'string' ? [child.born_on] : []
-			)
+	const births = new Set(
+		objectsOf(contract.births).flatMap(({ born_on }) =>
+			typeof born_on === 'string' ? [born_on] : []
 		)
-	].map((on) => ({ kind: 'CHILD_BIRTH', on }));
-	// a birth the stint records itself (it may open leave before the day) is the same birth as the child's
-	const recorded = new Set(
-		statutory.flatMap((event) => (event.kind === 'CHILD_BIRTH' ? [event.on] : []))
 	);
-	return [...statutory, ...births.filter((birth) => !recorded.has(birth.on))];
+	// a birth the stint records itself (it may open leave before the day) is the same birth as the child's
+	for (const { kind, on } of statutory) if (kind === 'CHILD_BIRTH') births.delete(on);
+	return [...statutory, ...[...births].map((on) => ({ kind: 'CHILD_BIRTH', on }))];
 };
 export const openedBy = (lookup: JsonObject) => record(lookup.opened_by);
 /**
@@ -235,11 +194,7 @@ export const NEVER = '9999-12-31';
  */
 export const useBy = (lookup: JsonObject, event: Event): string => {
 	const months = Number(record(openedBy(lookup)[event.kind]).use_within_months ?? 0);
-	return months > 0
-		? DateTime.formatIsoDate(
-				DateTime.subtract(DateTime.add(DateTime.makeUnsafe(event.on), { months }), { days: 1 })
-			)
-		: NEVER;
+	return months > 0 ? addDays(addMonths(event.on, months), -1) : NEVER;
 };
 /** The event a day counts under for a row it opens: the latest that has started and not ended or run out. */
 export const eventOn = (lookup: JsonObject, events: readonly Event[], day: string) =>
@@ -273,33 +228,21 @@ const LETTER: Readonly<Record<Window['kind'], PeriodLetter>> = {
 
 /** The first day of the window a date falls in. */
 export const windowStart = (window: Window, on: string, started: string): string => {
-	const months = () => completedMonths(started, on);
 	switch (window.kind) {
 		case 'YEAR': {
-			const at = DateTime.makeUnsafe(on);
-			return DateTime.formatIsoDate(
-				DateTime.makeUnsafe({
-					year:
-						DateTime.getPartUtc(at, 'year') -
-						(DateTime.getPartUtc(at, 'month') >= window.start_month ? 0 : 1),
-					month: window.start_month,
-					day: 1
-				})
-			);
+			const year = Number(on.slice(0, 4)) - (Number(on.slice(5, 7)) >= window.start_month ? 0 : 1);
+			return `${year}-${String(window.start_month).padStart(2, '0')}-01`;
 		}
 		case 'MONTH':
-			return DateTime.formatIsoDate(DateTime.startOf(DateTime.makeUnsafe(on), 'month'));
+			return `${on.slice(0, 7)}-01`;
 		case 'SERVICE_YEAR': {
-			const years = Math.max(0, Math.floor((months() - window.offset_months) / 12));
-			return DateTime.formatIsoDate(
-				DateTime.add(DateTime.makeUnsafe(started), { months: window.offset_months + years * 12 })
-			);
+			const months = completedMonths(started, on) - window.offset_months;
+			return addMonths(started, window.offset_months + Math.max(0, Math.floor(months / 12)) * 12);
 		}
 		case 'BLOCK':
-			return DateTime.formatIsoDate(
-				DateTime.add(DateTime.makeUnsafe(started), {
-					months: Math.floor(months() / window.months) * window.months
-				})
+			return addMonths(
+				started,
+				Math.floor(completedMonths(started, on) / window.months) * window.months
 			);
 		case 'LIFETIME':
 			return started;
@@ -308,13 +251,13 @@ export const windowStart = (window: Window, on: string, started: string): string
 	}
 };
 
-/** `<scope>.<kind>.<window start>`: scope is the country, so a move or a restart of service starts new keys. */
 /** Whose pay totals these are. Where each employer withholds on its own, as in China, a move starts them again. */
 export const totalsScope = (settings: JsonObject, entity: unknown) =>
 	settingsConstants(settings).ytd_scope === 'EMPLOYER'
 		? `${String(settings.code)}.${String(entity)}`
 		: String(settings.code);
 
+/** `<scope>.<kind>.<window start>`: scope is the country, so a move or a restart of service starts new keys. */
 export const periodKey = (scope: string, window: Window, on: string, started: string): PeriodKey =>
 	`${scope}.${LETTER[window.kind]}.${windowStart(window, on, started)}`;
 
@@ -331,49 +274,34 @@ export const windowOf = (lookup: JsonObject): Window => {
 	return { kind: 'YEAR', start_month: 1 };
 };
 
-export const windowOn = (lookup: JsonObject, day: string, events: readonly Event[]): Window => {
-	const event = eventOn(lookup, events, day);
-	return event === undefined ? windowOf(lookup) : { kind: 'EVENT', on: opensOn(event) };
-};
-
-type Person = {
+/** Whom a row's window counts for: their law, the start of their service and the events that open leave. */
+export type Subject = {
 	readonly scope: string;
 	readonly started: string;
 	readonly events: readonly Event[];
 };
 /** The window of a row a day falls in, as its period key. */
-export const periodOn = (lookup: JsonObject, subject: Person, on: string) =>
-	periodKey(subject.scope, windowOn(lookup, on, subject.events), on, subject.started);
+export const periodOn = (lookup: JsonObject, subject: Subject, on: string) => {
+	const event = eventOn(lookup, subject.events, on);
+	const window =
+		event === undefined ? windowOf(lookup) : ({ kind: 'EVENT', on: opensOn(event) } as const);
+	return periodKey(subject.scope, window, on, subject.started);
+};
 
 /** What is left in a code's newest window, where a page or an exit has no date of its own to ask about. */
-export const latestLeft = (accounts: Accounts, account: string, code: string): number =>
-	latestWindow(accounts, account, code)?.left ?? 0;
-/** A code's newest window and what is left in it. */
-export const latestWindow = (
-	accounts: Accounts,
-	account: string,
-	code: string
-): { readonly period: string; readonly left: number } | undefined => {
+export const latestLeft = (accounts: Accounts, account: string, code: string): number => {
 	const periods = accounts[account]?.[code] ?? {};
 	const newest = Object.keys(periods)
 		.toSorted((left, right) => left.slice(-10).localeCompare(right.slice(-10)))
 		.at(-1);
-	return newest === undefined
-		? undefined
-		: { period: newest, left: seenIn(account, periods[newest]).left };
+	return newest === undefined ? 0 : seenIn(account, periods[newest]).left;
 };
 
 const MONTHS_HELD = 12;
 /** Which periods are old enough to leave the balance by a day: months a year back, and years. Windows of leave stay as long as a year does. */
 export const retiredBy = (today: string, yearsHeld: number) => {
-	const oldestMonth = DateTime.formatIsoDate(
-		DateTime.subtract(DateTime.startOf(DateTime.makeUnsafe(today), 'month'), {
-			months: MONTHS_HELD + 1
-		})
-	);
-	const oldestYear = DateTime.formatIsoDate(
-		DateTime.subtract(DateTime.startOf(DateTime.makeUnsafe(today), 'year'), { years: yearsHeld })
-	);
+	const oldestMonth = addMonths(`${today.slice(0, 7)}-01`, -(MONTHS_HELD + 1));
+	const oldestYear = `${Number(today.slice(0, 4)) - yearsHeld}-01-01`;
 	return (period: string): boolean => {
 		const kind = period.slice(-12, -11);
 		return kind === 'E' || kind === 'L' || kind === 'B'
@@ -381,33 +309,28 @@ export const retiredBy = (today: string, yearsHeld: number) => {
 			: period.slice(-10) < (kind === 'M' ? oldestMonth : oldestYear);
 	};
 };
+/** The movements that empty every window old enough to leave the balance. */
 export const expired = (
 	accounts: Accounts,
 	today: string,
 	yearsHeld: number
 ): readonly Movement[] => {
 	const retired = retiredBy(today, yearsHeld);
-	const moves: Movement[] = [];
-	for (const [account, codes] of Object.entries(accounts))
-		for (const [code, periods] of Object.entries(codes))
-			for (const [period, measures] of Object.entries(periods)) {
-				if (!retired(period)) continue;
-				for (const [measure, amount] of Object.entries(measures)) {
-					const key = {
-						account,
-						code,
-						period: periodOf(period),
-						measure: measureOf(measure),
-						effective_on: today,
-						source: `retention:${today}`
-					};
-					moves.push(
-						{ ...key, operation: amount < 0 ? 'ADD' : 'DEDUCT', amount: Math.abs(amount) },
-						{ ...key, operation: 'REMOVE', amount: 0 }
-					);
-				}
-			}
-	return moves;
+	return Object.entries(accounts).flatMap(([account, codes]) =>
+		Object.entries(codes).flatMap(([code, periods]) =>
+			Object.entries(periods).flatMap(([period, measures]) =>
+				Object.entries(retired(period) ? measures : {}).map(([measure, amount]) => ({
+					account,
+					code,
+					period: periodOf(period),
+					measure: measureOf(measure),
+					amount: -amount,
+					effective_on: today,
+					source: `retention:${today}`
+				}))
+			)
+		)
+	);
 };
 /**
  * What a formula reads, flat: this tax year's totals, every month a year back, and any earlier year by its start. The
@@ -420,11 +343,7 @@ export const viewOf = (
 	payDate: string
 ): JsonObject => {
 	const year = periodKey(scope, { kind: 'YEAR', start_month: taxYearStart }, payDate, payDate);
-	const oldest = DateTime.formatIsoDate(
-		DateTime.subtract(DateTime.startOf(DateTime.makeUnsafe(payDate), 'month'), {
-			months: MONTHS_HELD
-		})
-	).slice(0, 7);
+	const oldest = addMonths(`${payDate.slice(0, 7)}-01`, -MONTHS_HELD).slice(0, 7);
 	const families = [
 		['pay', 'total'],
 		['statutory', 'paid']

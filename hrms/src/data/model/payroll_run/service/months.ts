@@ -1,18 +1,24 @@
-import { Array as Arr, BigDecimal, Result } from 'effect';
-import type { Accounts, Wanted } from '../../employee_profile/employee_balance/service/core.js';
+import { Array as Arr, Result } from 'effect';
+import {
+	difference,
+	post,
+	type Wanted
+} from '../../employee_profile/employee_balance/service/core.js';
 import {
 	adhocWanted,
-	byDay,
 	leaveWanted,
 	manualWanted,
-	movementOf,
 	payslipLeave,
 	payslipTotals,
+	type Kept
+} from '../../employee_profile/employee_balance/service/posting_plans.js';
+import {
+	byDay,
 	rowsBy,
 	standingIn,
-	type Kept,
 	type Stand
-} from '../../employee_profile/employee_balance/service/service.js';
+} from '../../employee_profile/employee_balance/service/entry_postings.js';
+import { movementOf } from '../../employee_profile/employee_balance/service/ledger_store.js';
 import { employerOn } from '../../entity/service/company.js';
 import { lookupOf } from '../../../../lib/contracts.js';
 import { jsonObject, type JsonObject } from '../../../../lib/foundation.js';
@@ -200,42 +206,22 @@ const signed = (line: Pick<Line, 'direction' | 'amount'>) =>
 	line.direction === 'DEDUCT' ? -line.amount : line.amount;
 const total = (lines: readonly Line[]) => lines.reduce((sum, line) => sum + signed(line), 0);
 const key = (...parts: readonly string[]) => parts.join('/');
-const exact = (value: number, scale: number) =>
-	BigDecimal.toNumberUnsafe(
-		BigDecimal.scale(BigDecimal.round(BigDecimal.fromNumberUnsafe(value), { scale }), scale)
-	);
 const isStatutory = (line: Line) => line.source === 'statutory_contribution_catalog';
 const isWage = (line: Line) =>
 	line.party === 'EMPLOYEE' && !isStatutory(line) && line.code !== RECOVERY;
 
 /** What takes the lines `paid` to the lines `due`, an item, party and back-pay period at a time. */
-const between = (due: readonly Line[], paid: readonly Line[]): Line[] => {
-	const held = new Map<string, { readonly line: Line; amount: number }>();
-	const add = (lines: readonly Line[], sign: 1 | -1) => {
-		for (const line of lines) {
-			const id = key(line.code, line.party, line.back_pay_period ?? '');
-			const before = held.get(id);
-			if (before === undefined) held.set(id, { line, amount: sign * signed(line) });
-			else before.amount += sign * signed(line);
-		}
-	};
-	add(due, 1);
-	add(paid, -1);
-	return [...held.values()].flatMap(({ line, amount }) => {
-		const left = exact(amount, 6);
-		const { quantity: _quantity, unit: _unit, period: _period, ...item } = line;
-		return left === 0
-			? []
-			: [{ ...item, amount: Math.abs(left), direction: left < 0 ? 'DEDUCT' : 'ADD' }];
+const between = (due: readonly Line[], paid: readonly Line[]): Line[] =>
+	difference(
+		due,
+		paid,
+		(line) => key(line.code, line.party, line.back_pay_period ?? ''),
+		signed,
+		6
+	).map(({ rows, amount }) => {
+		const { quantity: _quantity, unit: _unit, period: _period, ...item } = rows[0];
+		return { ...item, amount: Math.abs(amount), direction: amount < 0 ? 'DEDUCT' : 'ADD' };
 	});
-};
-
-const post = (accounts: Accounts, rows: readonly Wanted[]) => {
-	for (const { account, code, period, measure, amount } of rows) {
-		const measures = (((accounts[account] ??= {})[code] ??= {})[period] ??= {});
-		measures[measure] = exact((measures[measure] ?? 0) + amount, 8);
-	}
-};
 
 /** A person as the months go by. */
 interface Person extends Standing {
@@ -303,29 +289,12 @@ const addTo = (held: Map<string, Paid>, id: string, lines: readonly Line[]) => {
 		if (isWage(line)) paid[line.subtotal] = (paid[line.subtotal] ?? 0) + signed(line);
 };
 
-/** The rows these months should have posted to leave, less what closed payslips posted. */
-const leftToPost = <
-	Row extends { readonly code: string; readonly period: string; readonly on: string }
->(
-	due: readonly Row[],
-	paid: readonly Row[],
-	amountOf: (row: Row) => number,
-	withAmount: (row: Row, amount: number) => Row
-): Row[] => {
-	const left = new Map<string, Row>();
-	const add = (rows: readonly Row[], sign: 1 | -1) => {
-		for (const row of rows) {
-			const id = key(row.code, row.period, row.on);
-			const before = left.get(id);
-			const amount = (before === undefined ? 0 : amountOf(before)) + sign * amountOf(row);
-			left.set(id, withAmount(row, exact(amount, 8)));
-		}
-	};
-	add(due, 1);
-	add(paid, -1);
-	return [...left.values()].filter((row) => amountOf(row) !== 0);
-};
-
+/** A row of leave on a payslip: what it moved, by the window and the day it falls in. */
+const windowAndDay = (row: {
+	readonly code: string;
+	readonly period: string;
+	readonly on: string;
+}) => key(row.code, row.period, row.on);
 /**
  * A person's payslip of a run: what the run's own month priced for them, the corrections each under the period it
  * belongs to, and its totals, worked out here and nowhere else. The corrections of its own month take off what an
@@ -1003,18 +972,19 @@ export const workOut = (
 				({ run: by }) => by.entity_id === own.run.entity_id
 			);
 			const months = [...(dueBreakdowns.get(person) ?? []), slip.breakdown];
-			const time_off = leftToPost(
+			// what these months should have posted to leave, less what closed payslips posted
+			const time_off = difference(
 				months.flatMap((breakdown) => breakdown.time_off ?? []),
 				before.flatMap(({ slip: paidSlip }) => paidSlip.breakdown.time_off ?? []),
-				(row) => row.hours,
-				(row, hours) => ({ ...row, hours })
-			);
-			const cash_out = leftToPost(
+				windowAndDay,
+				(row) => row.hours
+			).map(({ rows, amount: hours }) => ({ ...Arr.lastNonEmpty(rows), hours }));
+			const cash_out = difference(
 				months.flatMap((breakdown) => breakdown.cash_out ?? []),
 				before.flatMap(({ slip: paidSlip }) => paidSlip.breakdown.cash_out ?? []),
-				(row) => row.amount,
-				(row, amount) => ({ ...row, amount })
-			);
+				windowAndDay,
+				(row) => row.amount
+			).map(({ rows, amount }) => ({ ...Arr.lastNonEmpty(rows), amount }));
 			const entries = months
 				.flatMap((breakdown) => breakdown.entries ?? [])
 				.filter((id) => !shown.has(id))

@@ -15,6 +15,7 @@ import {
 	type Wanted,
 	type Window
 } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
+import { moved } from '../../src/data/model/employee_profile/employee_balance/service/ledger_store.ts';
 import { addDays } from '../../src/lib/foundation.ts';
 
 const RUNS = { arbitrary: { runs: 500 } };
@@ -40,19 +41,17 @@ const wanted = Arbitrary.array(
 	),
 	{ maxLength: 12 }
 );
-/** What a source has posted already: a ledger row is never negative, its operation says which way it moves. */
+/** What a source has posted already. */
 const posted = Arbitrary.map(wanted, (rows) =>
-	rows.map((row): Movement => ({
-		...row,
-		operation: row.amount < 0 ? 'DEDUCT' : 'ADD',
-		amount: Math.abs(row.amount),
-		source: 's'
-	}))
+	rows.map((row): Movement => ({ ...row, source: 's' }))
 );
+const balanceOf = (account: Accounts) => ({
+	id: '00000000-0000-4000-8000-000000000001',
+	revision: 1,
+	account
+});
 const path = (row: { account: string; code: string; period: string; measure: string }) =>
 	`${row.account}/${row.code}/${row.period}/${row.measure}`;
-const signed = (row: Movement) =>
-	row.operation === 'DEDUCT' ? -row.amount : row.operation === 'ADD' ? row.amount : 0;
 /** An independent sum, key by key, to the ledger's eight places. */
 const sums = (rows: readonly { readonly key: string; readonly amount: number }[]) => {
 	const held = new Map<string, number>();
@@ -77,7 +76,7 @@ const flat = (accounts: Accounts) =>
 		)
 	);
 const sorted = (rows: readonly Movement[]) =>
-	rows.map((row) => `${path(row)} ${row.operation} ${row.amount}`).toSorted();
+	rows.map((row) => `${path(row)} ${row.amount}`).toSorted();
 
 describe('a source posting, whatever it posted before and wants now', () => {
 	it.prop(
@@ -88,7 +87,7 @@ describe('a source posting, whatever it posted before and wants now', () => {
 			const after = [...before, ...moves];
 			assert.deepEqual(diff('s', now, after), []);
 			assert.deepEqual(
-				sums(after.map((row) => ({ key: path(row), amount: signed(row) }))),
+				sums(after.map((row) => ({ key: path(row), amount: row.amount }))),
 				sums(now.map((row) => ({ key: path(row), amount: row.amount })))
 			);
 		},
@@ -98,9 +97,15 @@ describe('a source posting, whatever it posted before and wants now', () => {
 		'never posts a row that is zero, negative or another source’s',
 		{ before: posted, now: wanted },
 		({ before, now }) => {
-			for (const row of diff('s', now, before)) {
-				assert.ok(row.amount > 0 && Number.isFinite(row.amount), `${row.amount}`);
+			// a ledger row is never negative: its operation says which way it moves
+			const moves = diff('s', now, before);
+			const { rows } = moved(balanceOf({}), moves);
+			assert.equal(rows.length, moves.length);
+			for (const [at, row] of rows.entries()) {
+				const amount = Number(row.amount);
+				assert.ok(amount > 0 && Number.isFinite(amount), `${row.amount}`);
 				assert.ok(row.operation === 'ADD' || row.operation === 'DEDUCT');
+				assert.equal(row.operation === 'DEDUCT' ? -amount : amount, moves[at]?.amount);
 				assert.equal(row.source, 's');
 			}
 		},
@@ -139,7 +144,7 @@ describe('a balance, whatever its ledger', () => {
 				],
 				[]
 			);
-			const independent = sums(rows.map((row) => ({ key: path(row), amount: signed(row) })));
+			const independent = sums(rows.map((row) => ({ key: path(row), amount: row.amount })));
 			assert.deepEqual(flat(apply({}, rows)), independent);
 			const at = Math.min(cut, rows.length);
 			assert.deepEqual(flat(apply(apply({}, rows.slice(0, at)), rows.slice(at))), independent);
@@ -173,13 +178,13 @@ describe('a balance, whatever its ledger', () => {
 					code: 'ANNUAL_LEAVE',
 					period: `ZZ.${letter}.${addDays('2018-01-01', start)}`,
 					measure: 'entitled',
-					operation: amount < 0 ? 'DEDUCT' : 'ADD',
-					amount: Math.abs(amount),
+					amount,
 					effective_on: on,
 					source: 's'
 				}))
 			);
-			const kept = apply(accounts, expired(accounts, on, years));
+			const { account: kept } = moved(balanceOf(accounts), expired(accounts, on, years)).balance
+				.set;
 			assert.deepEqual(expired(kept, on, years), []);
 			for (const [period, measures] of Object.entries(kept.leave?.['ANNUAL_LEAVE'] ?? {}))
 				assert.deepEqual(measures, accounts.leave?.['ANNUAL_LEAVE']?.[period]);

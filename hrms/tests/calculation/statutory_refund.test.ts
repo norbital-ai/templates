@@ -2,7 +2,7 @@
 // line on that run and the year's total falls by the refund; any other stops at zero and the next run nets it.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { payslipTotals } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
+import { payslipTotals } from '../../src/data/model/employee_profile/employee_balance/service/posting_plans.ts';
 import { calculatePayroll } from '../../src/data/model/payroll_run/service/engine.ts';
 import { payslipInput, type Written } from './kit.ts';
 import { jsonObject } from '../../src/lib/foundation.ts';

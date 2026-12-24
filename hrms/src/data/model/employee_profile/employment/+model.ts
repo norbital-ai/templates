@@ -5,7 +5,7 @@ import { plannedShiftMinutes } from '../../roster_entry/service/time_evidence.js
 import { reconcile } from '../service/dependants.js';
 import { loansOnLastDay } from '../../entry/loan_catalog_entry/service/loan_settlement.js';
 import { lawsOf, lawsWith, type Law } from '../../jurisdiction/service/law.js';
-import { assertFactsHold } from '../employee_balance/service/service.js';
+import { assertFactsHold } from '../employee_balance/service/guards.js';
 import { ledgerKey } from '../employee_balance/service/core.js';
 import {
 	EXIT_GROUNDS,
