@@ -11,6 +11,7 @@ import {
 	standsOf
 } from '../../src/data/model/employee_profile/employee_balance/service/entry_postings.ts';
 import { entitlementPlans } from '../../src/data/model/employee_profile/employee_balance/service/posting_plans.ts';
+import { evaluate } from '../../src/data/model/jurisdiction/service/expressions.ts';
 import { checkLaw } from '../../src/data/model/jurisdiction/service/configuration.ts';
 import { LAW_ROWS, lawsOf, type Law } from '../../src/data/model/jurisdiction/service/law.ts';
 import { JsonObject } from '../../src/lib/contracts.ts';
@@ -74,6 +75,88 @@ const cited = (value: unknown): readonly string[] =>
 			: isJsonObject(value)
 				? Object.values(value).flatMap(cited)
 				: [];
+
+/** The limits a law puts on what a payslip takes from the pay, each with an item it counts. */
+const LIMITS = {
+	ID: [['registered_rule', 'DEDUCTION_CEILING', 'ANY']],
+	JP: [['registered_effect', 'DISCIPLINARY_DEDUCTION_LIMIT', 'DISCIPLINARY_DEDUCTION']],
+	MY: [
+		['registered_rule', 'DEDUCTION_CEILING', 'ANY'],
+		['registered_effect', 'DEDUCTION_CEILING', 'ANY']
+	],
+	SG: [
+		['registered_rule', 'DEDUCTION_LIMIT', 'CPF'],
+		['registered_effect', 'DEDUCTION_LIMIT', 'CPF'],
+		['registered_effect', 'DAMAGE_DEDUCTION_LIMIT', 'DAMAGE_RECOVERY'],
+		['registered_effect', 'ACCOMMODATION_DEDUCTION_LIMIT', 'ACCOMMODATION_RECOVERY'],
+		['registered_effect', 'INSTALMENT_LIMIT', 'SALARY_ADVANCE']
+	],
+	TH: [['registered_rule', 'DEDUCTION_CEILING', 'UNION_DUES']],
+	VN: [['registered_rule', 'DAMAGE_DEDUCTION_CEILING', 'PROPERTY_DAMAGE_COMPENSATION']]
+} as const;
+
+describe('a limit on what a month takes from the pay', () => {
+	for (const [code, limits] of Object.entries(LIMITS))
+		for (const [family, name, item] of limits)
+			it(`${code} ${family} ${name}: a second run of the month is judged as one run is, and a refund for an earlier month hides nothing`, () => {
+				const law = lawsOf({
+					jurisdiction: rowsOf(join(ROOT, code, 'jurisdiction.json')),
+					jurisdiction_change: rowsOf(join(ROOT, code, 'jurisdiction_change.json'))
+				})(code, '2026-08-31');
+				const row = law?.rows[family].find((each) => each.code === name);
+				const source = family === 'registered_rule' ? row?.validate : row?.condition;
+				assert.ok(law !== undefined && typeof source === 'string', name);
+				const stint = {
+					id: 'stint',
+					employee_number: 'E1',
+					engagement: 'EMPLOYEE',
+					effective_range: { from: '2020-01-01', to: null }
+				};
+				/** Whether the limit stops a payslip of 1,000 that takes these amounts of the item and gives back those. */
+				const over = (taken: number, back = 0, month: string | null = null) => {
+					const line = { code: item, party: 'EMPLOYEE', subtotal: 'NET' };
+					const slip = {
+						id: 'slip',
+						employment_id: stint.id,
+						period: '2026-08',
+						gross_earnings: 1000,
+						breakdown: {
+							lines: [
+								{ ...line, period: null, direction: 'DEDUCT', amount: taken },
+								{ ...line, period: month, direction: 'ADD', amount: back }
+							],
+							statutory: []
+						}
+					};
+					const answer = evaluate(
+						source,
+						{
+							lookup: {
+								...(isJsonObject(law.settings.lookup) ? law.settings.lookup : {}),
+								...(isJsonObject(row?.lookup) ? row.lookup : {}),
+								deduction_cap: law.settings.deduction_cap ?? null
+							},
+							entry:
+								family === 'registered_rule'
+									? {
+											state: 'CLOSED',
+											pay_date: '2026-08-31',
+											salary_coverage: { to: '2026-08-31' }
+										}
+									: slip,
+							subject: { employment: stint },
+							reads: { payslip: [slip], employment: [stint], obligation: [] }
+						},
+						name
+					);
+					return family === 'registered_rule' ? answer !== true : answer === true;
+				};
+				assert.deepEqual([over(10), over(900)], [false, true]);
+				// the first run took 890 of the month's 900, or 900 of its 1,800
+				assert.deepEqual([over(900, 890, '2026-08'), over(1800, 900, '2026-08')], [false, true]);
+				assert.equal(over(900, 890, '2026-07'), true);
+			});
+});
 
 describe('the public laws', () => {
 	for (const folder of readdirSync(ROOT, { withFileTypes: true })) {
