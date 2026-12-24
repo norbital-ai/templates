@@ -191,6 +191,17 @@ update "jurisdiction_change"
 set "law" = replace("law"::text, '"TEN_DAY", "WEEKLY", "BIWEEKLY", "DAILY"]', '"TEN_DAY"]')::jsonb
 	#- '{registered_rule,WAGE_PAYMENT_MONTHLY}' #- '{registered_rule,WAGE_PERIOD}'
 where "law"::text like '%"BIWEEKLY"%' or "law"::text like '%INTEGER_MONTHS%';
+-- Japan's substitute leave takes back its premium as an entry HR keys: no run gives an overtime row one, so it never paid
+update "jurisdiction_change"
+set "law" = jsonb_set(
+	"law" #- '{overtime_catalog,OVERTIME_SUBSTITUTED}',
+	'{adhoc_catalog}',
+	coalesce("law" -> 'adhoc_catalog', '{}') || jsonb_build_object(
+		'OVERTIME_SUBSTITUTED',
+		"law" #> '{overtime_catalog,OVERTIME_SUBSTITUTED}' || '{"party": "EMPLOYEE", "off_cycle_eligible": false}'
+	)
+)
+where jsonb_typeof("law" #> '{overtime_catalog,OVERTIME_SUBSTITUTED}') = 'object';
 -- check: laws_that_still_read_a_dropped_field
 select "jurisdiction_code", "effective_from" from "jurisdiction_change"
 where "law"::text ~ 'source_reference|ordinary_wages|BIWEEKLY|INTEGER_MONTHS';
