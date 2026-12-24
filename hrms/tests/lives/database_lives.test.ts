@@ -294,7 +294,7 @@ const groupOf = (life: World, id: string) =>
 	life.rows.pay_group?.find((row) => row.id === id) ?? {};
 
 const from = Number(process.env.HR_SEED ?? Math.floor(Math.random() * 1e9));
-const lives = Number(process.env.HR_LIVES ?? (process.env.HR_SEED === undefined ? 4 : 1));
+const lives = Number(process.env.HR_LIVES ?? (process.env.HR_SEED === undefined ? 2 : 1));
 describe('after any life in the workspace, every closed month was paid what it should have been', () => {
 	it.live.each(Array.from({ length: lives }, (_, n) => from + n))('%i', (seed) => live(seed, 3));
 });

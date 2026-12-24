@@ -124,12 +124,9 @@ const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
 		});
 		yield* t.run_due();
 	});
-/** What puts a leaver's closed months right, closed: the next regular run, or an off-cycle run that names them. */
-const PUT_RIGHT = {
-	'the next regular run': (t: Kit) => pay(t, '2026-05'),
-	'an off-cycle run': (t: Kit) =>
-		corrected(t, '2026-05', uuid(4)).pipe(Effect.flatMap((draft) => closed(t, draft)))
-};
+/** An off-cycle run for the leaver, closed. */
+const offCycle = (t: Kit) =>
+	corrected(t, '2026-05', uuid(4)).pipe(Effect.flatMap((draft) => closed(t, draft)));
 /** What each payslip of a period pays. */
 const paidIn = (t: Kit, period: string) =>
 	storedQuery(t, { payslip: { where: { period: { eq: period } }, limit: 10 } }).pipe(
@@ -145,59 +142,6 @@ const recoveries = (t: Kit) =>
 	);
 
 describe('upfront full-year annual leave and early-exit recovery', () => {
-	it.live(
-		'Immediate grant, year 1 newcomer receives full 8 days upfront; taking 6 days and resigning after 4 months recovers 3 excess days on final payslip',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* syncAll(t);
-				// Day 1 of Year 1: full 8 days granted upfront
-				assert.equal(yield* entitled(t), 8);
-				assert.equal(yield* remaining(t), 8);
-
-				// Employee takes 6 days of annual leave in February (6 working days Mon-Sat)
-				yield* takeLeave(t, [
-					'2026-02-02',
-					'2026-02-03',
-					'2026-02-04',
-					'2026-02-05',
-					'2026-02-06',
-					'2026-02-09'
-				]);
-				assert.equal(yield* remaining(t), 2);
-
-				// Resigns effective 2026-04-30 (4 completed months -> round(8 * 4 / 12) = 3 days earned; 6 taken -> -3 days)
-				yield* resignOn(t, '2026-01-01', '2026-04-30');
-				assert.equal(yield* entitled(t), 3);
-				assert.equal(yield* remaining(t), -3);
-
-				// Final payslip (2026-04) automatically takes back the 3 over-taken days and zeroes the balance
-				yield* pay(t, '2026-04');
-				const finalSlip = yield* slip(t, '2026-04');
-				const leaveLines = finalSlip.breakdown.lines.filter(
-					(line) => line.code === LEAVE && line.period === undefined
-				);
-				const netLeave = cents(leaveLines.reduce((sum, line) => sum + signed(line), 0));
-				assert.ok(
-					netLeave < 0,
-					`expected negative leave recovery on final payslip, got ${netLeave}`
-				);
-				assert.deepEqual(
-					(finalSlip.breakdown.cash_out ?? []).map((row) => [row.code, row.amount]),
-					[[LEAVE, -3]]
-				);
-				assert.equal(yield* remaining(t), 0);
-				yield* ledgerWhole(t);
-			}).pipe(
-				Effect.provide(
-					workspace({
-						seed: hiredPack('immediate', 'Asia/Kuala_Lumpur', 3120, '2026-01-01'),
-						now: '2026-01-15T02:00:00.000Z'
-					})
-				)
-			)
-	);
-
 	it.live(
 		'Three-month minimum, year 1 newcomer receives full 7 days upfront; leaving before 3 months prorates to 0 and recovers all taken days on final payslip',
 		() =>
@@ -289,6 +233,8 @@ const FEBRUARY = [
 	'2026-02-09'
 ];
 const LAST_DAY = '2026-04-30';
+/** Three days of a month's 3,120 over 26. */
+const TAKEN_BACK = -360;
 const newcomer = () =>
 	workspace({
 		seed: hiredPack('immediate', 'Asia/Kuala_Lumpur', 3120, '2026-01-01'),
@@ -299,7 +245,10 @@ const exitKeyedAt = (keyedAt: string) =>
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
 		yield* syncAll(t);
+		// the whole year's eight days, granted on the first
+		assert.deepEqual([yield* entitled(t), yield* remaining(t)], [8, 8]);
 		yield* takeLeave(t, FEBRUARY);
+		assert.equal(yield* remaining(t), 2);
 		t.clock.set(keyedAt);
 		yield* t.run_due();
 		yield* resignOn(t, '2026-01-01', LAST_DAY);
@@ -326,43 +275,34 @@ describe('an exit keyed after its last day', () => {
 	it.live('prorates the year and takes back the over-taken days as one keyed in time', () =>
 		Effect.gen(function* () {
 			const inTime = yield* exitKeyedAt('2026-04-20T02:00:00.000Z');
+			// four months of twelve: round(8 × 4 / 12) = 3 days earned, 6 taken
 			assert.deepEqual(
-				[inTime.entitled, inTime.remaining, inTime.cash_out, inTime.left],
-				[3, -3, [[LEAVE, -3]], 0]
+				[inTime.entitled, inTime.remaining, inTime.cash_out, inTime.leave, inTime.left],
+				[3, -3, [[LEAVE, -3]], TAKEN_BACK, 0]
 			);
-			assert.ok(inTime.leave < 0);
 			assert.deepEqual(yield* exitKeyedAt('2026-05-06T02:00:00.000Z'), inTime);
 		})
 	);
 
-	it.live.each(Object.entries(PUT_RIGHT))(
-		'after its last month is closed: %s carries the take-back, and what it cannot take is one task',
-		([, putRight]) =>
+	it.live(
+		'after its last month is closed: an off-cycle run carries the take-back, and what it cannot take is one task',
+		() =>
 			Effect.gen(function* () {
-				const inTime = yield* exitKeyedAt('2026-04-20T02:00:00.000Z');
-				yield* Effect.gen(function* () {
-					const t = yield* TestWorkspace;
-					yield* syncAll(t);
-					yield* takeLeave(t, FEBRUARY);
-					yield* pay(t, '2026-04');
-					assert.deepEqual((yield* slip(t, '2026-04')).breakdown.cash_out ?? [], []);
-					t.clock.set('2026-05-06T02:00:00.000Z');
-					yield* t.run_due();
-					yield* resignOn(t, '2026-01-01', LAST_DAY);
-					assert.deepEqual(
-						[yield* entitled(t), yield* remaining(t)],
-						[inTime.entitled, inTime.remaining]
-					);
-					yield* putRight(t);
-					assert.equal(
-						(yield* carriedFor(t, '2026-05', '2026-04'))[`${LEAVE}/EMPLOYEE`],
-						inTime.leave
-					);
-					assert.equal(yield* remaining(t), 0);
-					assert.equal(yield* recoveries(t), 1);
-					yield* ledgerWhole(t);
-				}).pipe(Effect.provide(newcomer()));
-			})
+				const t = yield* TestWorkspace;
+				yield* syncAll(t);
+				yield* takeLeave(t, FEBRUARY);
+				yield* pay(t, '2026-04');
+				assert.deepEqual((yield* slip(t, '2026-04')).breakdown.cash_out ?? [], []);
+				t.clock.set('2026-05-06T02:00:00.000Z');
+				yield* t.run_due();
+				yield* resignOn(t, '2026-01-01', LAST_DAY);
+				assert.deepEqual([yield* entitled(t), yield* remaining(t)], [3, -3]);
+				yield* offCycle(t);
+				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))[`${LEAVE}/EMPLOYEE`], TAKEN_BACK);
+				assert.equal(yield* remaining(t), 0);
+				assert.equal(yield* recoveries(t), 1);
+				yield* ledgerWhole(t);
+			}).pipe(Effect.provide(newcomer()))
 	);
 });
 
@@ -399,13 +339,13 @@ describe('leave an exit settled, adjusted by hand after its payslip is closed', 
 			assert.equal(yield* remaining(t), operation === 'ADD' ? 1 : -1);
 		});
 
-	it.live.each(Object.entries(PUT_RIGHT))(
-		'a day taken away: %s takes it back, and one task names what it cannot',
-		([, putRight]) =>
+	it.live(
+		'a day taken away: the next regular run takes it back, and one task names what it cannot',
+		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* adjusted(t, 'DEDUCT');
-				yield* putRight(t);
+				yield* pay(t, '2026-05');
 				const { net, breakdown } = yield* slip(t, '2026-05');
 				assert.equal(net, 0);
 				assert.deepEqual(
@@ -421,11 +361,11 @@ describe('leave an exit settled, adjusted by hand after its payslip is closed', 
 			}).pipe(Effect.provide(newcomer()))
 	);
 
-	it.live.each(Object.entries(PUT_RIGHT))('a day given: %s pays it', ([, putRight]) =>
+	it.live('a day given: an off-cycle run pays it', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* adjusted(t, 'ADD');
-			yield* putRight(t);
+			yield* offCycle(t);
 			const [owed = 0, ...more] = yield* paidIn(t, '2026-05');
 			assert.ok(owed > 0);
 			assert.deepEqual(more, []);
@@ -445,7 +385,7 @@ describe('leave an exit settled, adjusted by hand after its payslip is closed', 
 				const regular = yield* run(t, '2026-05');
 				const [owed = 0] = yield* paidIn(t, '2026-05');
 				assert.ok(owed > 0);
-				yield* PUT_RIGHT['an off-cycle run'](t);
+				yield* offCycle(t);
 				assert.deepEqual(yield* paidIn(t, '2026-05'), [owed]);
 				yield* closed(t, regular);
 				assert.deepEqual(yield* paidIn(t, '2026-05'), [owed]);

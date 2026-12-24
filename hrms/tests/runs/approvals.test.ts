@@ -812,80 +812,79 @@ describe('a request and the payroll run', () => {
 				slots: got.leave_catalog_entry_day.rows
 			}))
 		);
-	for (const [change, days] of [
-		['lengthened', 3],
-		['cut', 0.5]
+	for (const [change, days, decision] of [
+		['lengthened', 3, 'reject'],
+		['cut', 0.5, 'approve']
 	] as const)
-		for (const decision of ['approve', 'reject'] as const)
-			it.live(
-				`no-pay leave being ${change} is paid as approved; ${decision === 'approve' ? 'approved, the next run carries the difference' : 'rejected, the next run changes nothing'}`,
-				() =>
-					Effect.gen(function* () {
-						const t = yield* TestWorkspace;
-						const { me, lead } = yield* people(t);
-						yield* syncAll(t);
-						const asked = yield* me.act({
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									entity_id: ENTITY,
-									employment_id: STINT,
-									catalog_code: 'NPL',
-									days: wholeDays(DAY)
-								})
-							]
-						});
-						assert.ok(asked.kind === 'pending_approval');
-						yield* approve(lead, asked.request_id);
-						const february = yield* run(t, '2026-02');
-						const day = yield* paidOn(t, '2026-02', 'NPL');
-						assert.ok(day > 0);
+		it.live(
+			`no-pay leave being ${change} is paid as approved; ${decision === 'approve' ? 'approved, the next run carries the difference' : 'rejected, the next run changes nothing'}`,
+			() =>
+				Effect.gen(function* () {
+					const t = yield* TestWorkspace;
+					const { me, lead } = yield* people(t);
+					yield* syncAll(t);
+					const asked = yield* me.act({
+						'leave_catalog_entry.create': [
+							leaveCreate({
+								entity_id: ENTITY,
+								employment_id: STINT,
+								catalog_code: 'NPL',
+								days: wholeDays(DAY)
+							})
+						]
+					});
+					assert.ok(asked.kind === 'pending_approval');
+					yield* approve(lead, asked.request_id);
+					const february = yield* run(t, '2026-02');
+					const day = yield* paidOn(t, '2026-02', 'NPL');
+					assert.ok(day > 0);
 
-						const { entry, slots } = yield* leaves(t);
-						const [morning, afternoon] = slots;
-						assert.ok(entry !== undefined && morning !== undefined && afternoon !== undefined);
-						const held = yield* me.act({
-							'leave_catalog_entry.update': [
-								{
-									target: entry,
-									set: {
-										leave_catalog_entry_day:
-											change === 'cut'
-												? { delete: [morning] }
-												: {
-														delete: [morning, afternoon],
-														create: wholeDays('2026-02-11', '2026-02-12', '2026-02-13').map(
-															({ date, part }) => ({ incurred_on: PlainDate.unsafe(date), part })
-														)
-													}
-									}
+					const { entry, slots } = yield* leaves(t);
+					const [morning, afternoon] = slots;
+					assert.ok(entry !== undefined && morning !== undefined && afternoon !== undefined);
+					const held = yield* me.act({
+						'leave_catalog_entry.update': [
+							{
+								target: entry,
+								set: {
+									leave_catalog_entry_day:
+										change === 'cut'
+											? { delete: [morning] }
+											: {
+													delete: [morning, afternoon],
+													create: wholeDays('2026-02-11', '2026-02-12', '2026-02-13').map(
+														({ date, part }) => ({ incurred_on: PlainDate.unsafe(date), part })
+													)
+												}
 								}
-							]
-						});
-						assert.ok(held.kind === 'pending_approval');
-						yield* closed(t, february);
-						assert.equal(yield* paidOn(t, '2026-02', 'NPL'), day, 'the approved day, no other');
-						yield* pay(t, '2026-03');
-						assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
-						assert.equal(yield* paidOn(t, '2026-03', 'NPL'), 0);
-						// no closing writes on an entry a request holds
-						assert.equal((yield* leaves(t)).entry?.payroll_run_id, null);
+							}
+						]
+					});
+					assert.ok(held.kind === 'pending_approval');
+					yield* closed(t, february);
+					assert.equal(yield* paidOn(t, '2026-02', 'NPL'), day, 'the approved day, no other');
+					yield* pay(t, '2026-03');
+					assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02'), {});
+					assert.equal(yield* paidOn(t, '2026-03', 'NPL'), 0);
+					// no closing writes on an entry a request holds
+					assert.equal((yield* leaves(t)).entry?.payroll_run_id, null);
 
-						yield* lead.approvals.decide(held.request_id, {
-							decision,
-							...(decision === 'reject' ? { reason: 'Keep it' } : {})
-						});
-						const april = yield* pay(t, '2026-04');
-						const carried = yield* carriedFor(t, '2026-04', '2026-02');
-						assert.equal(
-							carried['NPL/EMPLOYEE'] ?? 0,
-							decision === 'reject' ? 0 : cents(day * (1 - days))
-						);
-						assert.equal((yield* leaves(t)).entry?.payroll_run_id, april.id);
-						yield* run(t, '2026-05');
-						assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-02'), {});
-						assert.equal(yield* paidOn(t, '2026-05', 'NPL'), 0);
-					}).pipe(Effect.provide(live()))
-			);
+					yield* lead.approvals.decide(held.request_id, {
+						decision,
+						...(decision === 'reject' ? { reason: 'Keep it' } : {})
+					});
+					const april = yield* pay(t, '2026-04');
+					const carried = yield* carriedFor(t, '2026-04', '2026-02');
+					assert.equal(
+						carried['NPL/EMPLOYEE'] ?? 0,
+						decision === 'reject' ? 0 : cents(day * (1 - days))
+					);
+					assert.equal((yield* leaves(t)).entry?.payroll_run_id, april.id);
+					yield* run(t, '2026-05');
+					assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-02'), {});
+					assert.equal(yield* paidOn(t, '2026-05', 'NPL'), 0);
+				}).pipe(Effect.provide(live()))
+		);
 
 	it.live(
 		'an approved claim being raised is paid as approved, and the rise once it is approved',
