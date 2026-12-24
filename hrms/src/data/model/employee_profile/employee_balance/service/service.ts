@@ -24,20 +24,11 @@ export {
 	entriesUndone,
 	entryPostings,
 	entryRead,
-	knownOf,
 	lawOf,
 	leavePostings,
 	type Known
 } from './entry_postings.js';
-export {
-	assertCashable,
-	assertFactsHold,
-	assertLeft,
-	assertWorked,
-	leaveOff,
-	leaveShort,
-	leaveTaken
-} from './guards.js';
+export { assertCashable, assertFactsHold, assertLeft, assertWorked, leaveTaken } from './guards.js';
 export {
 	raiseFailure,
 	retire,

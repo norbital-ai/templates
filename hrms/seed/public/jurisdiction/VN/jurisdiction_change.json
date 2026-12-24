@@ -3376,6 +3376,13 @@
 									"eq": {
 										"var": "ctx.entry.employment_id"
 									}
+								},
+								"payroll_run_id": {
+									"is": {
+										"state": {
+											"eq": "CLOSED"
+										}
+									}
 								}
 							}
 						}
@@ -4653,7 +4660,6 @@
 			"leave_catalog": {
 				"ANNUAL_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"service_bands": [
 							{
 								"service_months": 12,
@@ -4909,7 +4915,6 @@
 				},
 				"PUBLIC_HOLIDAY": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"grant_days": 11
 					},
 					"references": [
@@ -4947,7 +4952,6 @@
 				},
 				"FOREIGN_NATIONAL_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"grant_days": 2,
 						"entitlement": "// Labour Code 45/2019/QH14 art.112(2): 2 paid days/year strictly for foreign nationals\nconst nat = String(get(ctx.subject.employment, 'payroll.nationality', 'VN'));\nreturn [\"VN\", \"VNM\"].includes(nat.toUpperCase()) ? 0 : ctx.lookup.grant_days;"
 					},

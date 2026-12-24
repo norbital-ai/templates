@@ -1,6 +1,6 @@
-// Who may write where: a row moved to another company is that company's too, the kiosk punches only for stints of
-// companies it may read, and a loan is made only by HR. Synthetic: one `ZZ` company and a sister; no figure is under
-// test.
+// Who may write where: a row moved to another company is that company's too, the kiosk writes no roster entry itself
+// (its punch is the server's call), and a loan is made only by HR. Synthetic: one `ZZ` company and a sister; no figure
+// is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
@@ -80,30 +80,54 @@ describe('a row moved to another company', () => {
 	);
 });
 
-describe('a kiosk punch', () => {
-	it.live('is refused for a stint of a confidential company', () =>
+describe('a kiosk', () => {
+	const ROSTERED = idOf('roster_entry', uuid(100));
+	it.live('writes no roster entry itself, whatever the company: a new day or a clock on one', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const kiosk = yield* t.as(t.member(['kiosk']));
-			yield* refusal(
+			const actual_worked_intervals = [{ start: Instant.make('2026-08-20T00:00:00.000Z') }];
+			// the pack's own company is an ordinary one and the stint is in force today: the kiosk reads neither a stint
+			// nor a roster day, so it can name none
+			const made = yield* refusal(
 				kiosk.act({
 					'roster_entry.create': [
 						{
 							employment_id: STINT,
 							work_date: PlainDate.make('2026-08-20'),
 							shift_definition_id: idOf('shift_definition', WORK),
-							actual_worked_intervals: [{ start: Instant.make('2026-08-20T00:00:00.000Z') }]
+							actual_worked_intervals
 						}
 					]
 				})
 			);
+			assert.equal(made.code, 'not_found');
+			const clocked = yield* refusal(
+				kiosk.act({
+					'roster_entry.update': [
+						{
+							target: yield* current(t, 'roster_entry', ROSTERED),
+							set: { actual_worked_intervals }
+						}
+					]
+				})
+			);
+			assert.equal(clocked.code, 'not_found');
+			// and its policy holds no write on any model: a punch is the call's, under the call's own policy
+			assert.deepEqual(
+				Object.values(t.manifest.policies['kiosk']?.grants ?? {}).flatMap((grant) =>
+					Object.keys(grant).filter((held) => held !== 'outputs')
+				),
+				[]
+			);
 		}).pipe(
 			Effect.provide(
 				workspace({
-					// the pack's own company is confidential
 					seed: {
 						...base,
-						entity: (base.entity ?? []).map((row) => ({ ...row, confidential: true }))
+						roster_entry: [
+							{ id: ROSTERED, employment_id: EMPLOYMENT, work_date: '2026-08-19', findings: [] }
+						]
 					},
 					now: NOW
 				})

@@ -1,719 +1,394 @@
-// The workbooks HR fills in: the roster's plan and work entries, each entry family's sheet and the holiday sheets, read
-// into their models' rows or refused whole, naming the row and the reason.
-import { Instant } from '@norbital-ai/fuselage';
-import { DateTime } from 'effect';
+// The sheets HR fills in, through their models' file syncs as a table's toolbar starts them: leave, claims, ad hoc
+// entries, loans and their repayments, workplace cases and the companies' holidays. Each row is written by its model's
+// own guarded create; a row that cannot be is refused with the file, naming the row in the catalogue's words.
 import assert from 'node:assert/strict';
-import { describe, it } from '@effect/vitest';
-import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
-import { idOf } from '../../src/lib/reads.ts';
-import { WorkbookRowsError } from '../../src/lib/workbook_rows.ts';
-import {
-	planRosterUpload,
-	rosterMonth,
-	rosterSheets,
-	type RosterKnown
-} from '../../src/data/model/roster_entry/service/roster_workbook.ts';
-import {
-	parseAdhocSheet,
-	parseCaseSheet,
-	parseClaimSheet,
-	parseLeaveSheet,
-	parseLoanSheet,
-	parseRepaymentSheet
-} from '../../src/data/model/entry/service/entry_workbook.ts';
-import {
-	parseEntityHolidaySheets,
-	skipHeldHolidays
-} from '../../src/data/model/entity/service/holiday_workbook.ts';
+import { it } from '@effect/vitest';
+import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { Effect } from 'effect';
+import { ENTITY, pack, storedQuery, uuid, withSister, workspace } from '../kit.ts';
+import { exported, imported, type Sheet } from './sheets.ts';
 
-const entity = idOf('entity', '11111111-1111-4111-8111-111111111111');
-const employee = idOf('employment', '22222222-2222-4222-8222-222222222222');
-const shift = idOf('shift_definition', '33333333-3333-4333-8333-333333333333');
-/** A law of the fixture's own: the catalogue rows the sheets below name, in force from the start of 2026. */
-const laws = lawsOf({
-	jurisdiction: [
-		{
-			id: '77777777-7777-4777-8777-777777777777',
-			code: 'MY',
-			name: 'Fixture',
-			currency: 'MYR',
-			timezone: 'Asia/Kuala_Lumpur',
-			tax_year_start_month: 1
-		}
-	],
-	jurisdiction_change: [
-		{
-			id: '88888888-8888-4888-8888-888888888888',
-			jurisdiction_code: 'MY',
-			effective_from: '2026-01-01',
-			law: {
-				leave_catalog: {
-					ANNUAL: { name: 'Annual' },
-					ANNUAL_LEAVE: { name: 'Annual leave' }
-				},
-				adhoc_catalog: { BONUS: { name: 'Bonus' } },
-				claim_catalog: { MEDICAL: { name: 'Medical' } },
-				loan_catalog: { STAFF_LOAN: { name: 'Staff loan' } },
-				workplace_case_catalog: { ACCIDENT: { name: 'Accident' } }
-			}
-		}
-	]
-});
+const company = { entity_id: ENTITY };
+const leave = (t: Kit, sheet: Sheet) =>
+	imported(t, 'leave_catalog_entry.$import.sheet', sheet, undefined, (caller, file) =>
+		caller.sync_control('leave_catalog_entry', 'sheet', { mode: 'import', file, context: company })
+	);
+const claims = (t: Kit, sheet: Sheet) =>
+	imported(t, 'claim_catalog_entry.$import.sheet', sheet, undefined, (caller, file) =>
+		caller.sync_control('claim_catalog_entry', 'sheet', { mode: 'import', file, context: company })
+	);
+const adhoc = (t: Kit, sheet: Sheet) =>
+	imported(t, 'adhoc_catalog_entry.$import.sheet', sheet, undefined, (caller, file) =>
+		caller.sync_control('adhoc_catalog_entry', 'sheet', { mode: 'import', file, context: company })
+	);
+const loans = (t: Kit, sheet: Sheet) =>
+	imported(t, 'loan_catalog_entry.$import.loans', sheet, undefined, (caller, file) =>
+		caller.sync_control('loan_catalog_entry', 'loans', { mode: 'import', file, context: company })
+	);
+const repayments = (t: Kit, sheet: Sheet) =>
+	imported(t, 'loan_catalog_entry.$import.repayments', sheet, undefined, (caller, file) =>
+		caller.sync_control('loan_catalog_entry', 'repayments', {
+			mode: 'import',
+			file,
+			context: company
+		})
+	);
+const cases = (t: Kit, sheet: Sheet) =>
+	imported(t, 'workplace_case_catalog_entry.$import.sheet', sheet, undefined, (caller, file) =>
+		caller.sync_control('workplace_case_catalog_entry', 'sheet', {
+			mode: 'import',
+			file,
+			context: company
+		})
+	);
+const holidays = (t: Kit, sheet: Sheet) =>
+	imported(t, 'holiday.$import.sheet', sheet, undefined, (caller, file) =>
+		caller.sync_control('holiday', 'sheet', { mode: 'import', file })
+	);
 
-type Cell = string | number | boolean | null;
-const grid = (rows: readonly (readonly Cell[])[]) => new Map([['Sheet1', rows]]);
+const CLAIM = ['employee_number', 'catalog_code', 'incurred_on', 'quantity'];
+const LOAN = ['employee_number', 'catalog_code', 'quantity', 'repayment_from', 'repayment_to'];
+const REPAYMENT = ['employee_number', 'loan_code', 'amount', 'paid_on'];
+const CASE = ['employee_number', 'kind', 'opened_on', 'severity', 'inputs'];
+const HOLIDAY = ['company', 'date', 'name', 'kind', 'replaces'];
 
-const rosterKnown = (entries: RosterKnown['entries'] = []): RosterKnown => ({
-	entity_name: 'Acme',
-	zone: 'Asia/Kuala_Lumpur',
-	employees: [
-		{
-			id: employee,
-			number: '1001',
-			entity_id: entity,
-			from: '2026-01-01',
-			to: null
-		}
-	],
-	shifts: [{ id: shift, entity_id: entity, code: 'DAY', from: '2026-01-01', to: null }],
-	entries
-});
-
-const span = (start: string, end: string) => ({
-	start: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(start))),
-	end: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(end)))
-});
-
-const stored = (
-	over: Partial<RosterKnown['entries'][number]> & { readonly work_date: string }
-): RosterKnown['entries'][number] => ({
-	employment_id: employee,
-	shift_definition_id: shift,
-	planned_overtime_intervals: null,
-	overtime_as_time_off: false,
-	actual_worked_intervals: null,
-	consent: null,
-	...over
-});
-
-const rosterSheet = (...rows: readonly (readonly Cell[])[]) =>
-	grid([['employee_number', 'work_date', 'shift_code', 'clock_in', 'clock_out'], ...rows]);
-
-const throwsRows = (build: () => unknown, pattern: RegExp) =>
-	assert.throws(build, (error: unknown) => {
-		assert.ok(error instanceof WorkbookRowsError);
-		assert.match([error.message, ...error.detail].join('\n'), pattern);
-		return true;
-	});
-
-describe('roster workbook', () => {
-	it('rejects a repeated person-day', () => {
-		throwsRows(
-			() =>
-				planRosterUpload(
-					rosterSheet(
-						['1001', '2026-03-02', 'DAY', '08:00', '17:00'],
-						['1001', '2026-03-02', 'DAY', '08:00', '17:00']
-					),
-					rosterKnown()
-				),
-			/The same person and day appear twice: 1001 on 2026-03-02 \(row 3\), first at row 2/
-		);
-	});
-
-	it('fails an unrecognised shift code', () => {
-		throwsRows(
-			() =>
-				planRosterUpload(
-					rosterSheet(['1001', '2026-03-02', 'NIGHT', '08:00', '17:00']),
-					rosterKnown()
-				),
-			/Not a shift code in effect that day: 1001 on 2026-03-02 \(row 2\): "NIGHT"/
-		);
-	});
-
-	it('leaves a day the file does not name as it is', () => {
-		const plan = planRosterUpload(
-			rosterSheet(['1001', '2026-03-02', 'DAY', '08:00', '17:00']),
-			rosterKnown([stored({ work_date: '2026-03-03' })])
-		);
-		assert.deepEqual(
-			plan.rows.map((day) => String(day.work_date)),
-			['2026-03-02']
-		);
-	});
-
-	it('names each person-day it writes, for a result that says what went for approval', () => {
-		const plan = planRosterUpload(
-			rosterSheet(
-				['1001', '2026-03-02', 'DAY', '08:00', '17:00'],
-				['1001', '2026-03-03', 'DAY', '08:00', '17:00']
-			),
-			rosterKnown([stored({ work_date: '2026-03-04' })])
-		);
-		assert.deepEqual(plan.days, ['1001 2026-03-02', '1001 2026-03-03']);
-		assert.equal(plan.days.length, plan.rows.length);
-	});
-
-	it('carries the day\u2019s consent columns onto the roster entry', () => {
-		const plan = planRosterUpload(
-			grid([
-				[
-					'employee_number',
-					'work_date',
-					'shift_code',
-					'planned_ot_start',
-					'planned_ot_end',
-					'consent_night_work',
-					'consent_overtime',
-					'consent_reference'
-				],
-				['1001', '2026-03-02', 'DAY', '22:00', '23:00', 'yes', 'true', 'form-1']
-			]),
-			rosterKnown()
-		);
-		assert.deepEqual(plan.rows[0]?.consent, {
-			night_work: true,
-			overtime: true,
-			reference: 'form-1'
-		});
-	});
-	it('refuses a consent flag without its signed reference', () => {
-		throwsRows(
-			() =>
-				planRosterUpload(
-					grid([
-						[
-							'employee_number',
-							'work_date',
-							'shift_code',
-							'consent_night_work',
-							'consent_overtime',
-							'consent_reference'
-						],
-						['1001', '2026-03-02', 'DAY', 'yes', '', '']
-					]),
-					rosterKnown()
-				),
-			/signed consent reference/
-		);
-	});
-
-	it('rejects an overnight interval that overlaps the next day', () => {
-		throwsRows(
-			() =>
-				planRosterUpload(
-					rosterSheet(
-						['1001', '2026-03-02', 'DAY', '22:00', '06:00'],
-						['1001', '2026-03-03', 'DAY', '05:00', '14:00']
-					),
-					rosterKnown()
-				),
-			/Clock times overlap the day before: 1001 on 2026-03-03 \(row 3\) overlaps 2026-03-02/
-		);
-	});
-
-	it('normalises local clocks in the entity zone and rolls an overnight interval', () => {
-		const days = planRosterUpload(
-			rosterSheet(
-				['1001', '2026-03-02', 'DAY', '08:00', '17:00'],
-				['1001', '2026-03-03', 'DAY', '22:00', '06:00'],
-				['1001', '2026-03-04', 'DAY', '2026-03-04T22:00:00+08:00', '2026-03-05T06:00:00+08:00']
-			),
-			rosterKnown()
-		);
-		assert.equal(
-			rosterMonth(rosterSheet(['1001', '2026-03-02', 'DAY', '08:00', '17:00'])),
-			'2026-03'
-		);
-		const intervals = days.rows.map((day) => day.actual_worked_intervals?.[0]);
-		assert.deepEqual(intervals[0], span('2026-03-02T00:00:00.000Z', '2026-03-02T09:00:00.000Z'));
-		assert.deepEqual(intervals[1], span('2026-03-03T14:00:00.000Z', '2026-03-03T22:00:00.000Z'));
-		assert.deepEqual(intervals[2], span('2026-03-04T14:00:00.000Z', '2026-03-04T22:00:00.000Z'));
-	});
-
-	it('a plan sheet and a work entries sheet each write only their own fields', () => {
-		const planSheet = [
-			['Employee number', 'Name', 'Date', 'Shift', 'Planned OT start', 'Planned OT end'],
-			['1001', 'A', '2026-03-02', 'DAY', '17:00', '19:00'],
-			['1001', 'A', '2026-03-03', 'DAY', null, null]
-		];
-		const workSheet = [
-			['Employee number', 'Name', 'Date', 'Clock in', 'Clock out'],
-			['1001', 'A', '2026-03-02', '08:00', '19:05'],
-			['1001', 'A', '2026-03-03', null, null]
-		];
-		const both = planRosterUpload(
-			new Map([
-				['Plan', planSheet],
-				['Work entries', workSheet]
-			]),
-			rosterKnown()
-		);
-		assert.deepEqual(both.rows[0], {
-			employment_id: employee,
-			work_date: '2026-03-02',
-			shift_definition_id: shift,
-			planned_overtime_intervals: [span('2026-03-02T09:00:00.000Z', '2026-03-02T11:00:00.000Z')],
-			actual_worked_intervals: [span('2026-03-02T00:00:00.000Z', '2026-03-02T11:05:00.000Z')]
-		});
-		// the blank work row made no clock: the plan row alone wrote that day
-		assert.equal(both.rows[1]?.actual_worked_intervals, undefined);
-
-		const planned = stored({
-			work_date: '2026-03-02',
-			planned_overtime_intervals: [span('2026-03-02T09:00:00.000Z', '2026-03-02T11:00:00.000Z')]
-		});
-		const clocks = planRosterUpload(new Map([['Work entries', workSheet]]), rosterKnown([planned]));
-		// a stored day takes only the fields the file changes
-		assert.deepEqual(clocks.rows, [
-			{
-				employment_id: employee,
-				work_date: '2026-03-02',
-				actual_worked_intervals: [span('2026-03-02T00:00:00.000Z', '2026-03-02T11:05:00.000Z')]
-			}
-		]);
-		// a first clock replaces nothing
-		assert.deepEqual(clocks.overwritten, []);
-
-		const worked = stored({
-			work_date: '2026-03-02',
-			actual_worked_intervals: [span('2026-03-02T00:00:00.000Z', '2026-03-02T09:00:00.000Z')]
-		});
-		const replan = planRosterUpload(new Map([['Plan', planSheet]]), rosterKnown([worked]));
-		assert.equal(replan.rows[0]?.actual_worked_intervals, undefined);
-		assert.equal(replan.rows[0]?.planned_overtime_intervals?.length, 1);
-	});
-
-	it('a bare overtime time falls on the side of a night shift it is nearer', () => {
-		const known = {
-			...rosterKnown(),
-			shifts: [
-				{
-					id: shift,
-					entity_id: entity,
-					code: 'DAY',
-					from: '2026-01-01',
-					to: null,
-					timed: {
-						start_time: '20:30',
-						end_time: '06:30',
-						ends_next_day: true
-					}
-				}
-			]
-		};
-		const overtime = (start: string, end: string) =>
-			planRosterUpload(
-				grid([
-					['employee_number', 'date', 'shift', 'planned_ot_start', 'planned_ot_end'],
-					['1001', '2026-03-02', 'DAY', start, end]
-				]),
-				known
-			).rows[0]?.planned_overtime_intervals?.[0];
-		// the morning after the shift ends
-		assert.deepEqual(
-			overtime('06:30', '08:30'),
-			span('2026-03-02T22:30:00.000Z', '2026-03-03T00:30:00.000Z')
-		);
-		// the evening before it starts
-		assert.deepEqual(
-			overtime('18:30', '20:30'),
-			span('2026-03-02T10:30:00.000Z', '2026-03-02T12:30:00.000Z')
-		);
-		// a dated cell needs no working out
-		assert.deepEqual(
-			overtime('2026-03-03 06:30', '2026-03-03 08:30'),
-			span('2026-03-02T22:30:00.000Z', '2026-03-03T00:30:00.000Z')
-		);
-	});
-
-	it('reads Excel time cells, and refuses half a pair', () => {
-		const plan = planRosterUpload(
-			rosterSheet(['1001', '2026-03-02', 'DAY', 8 / 24, 17 / 24]),
-			rosterKnown()
-		);
-		assert.deepEqual(plan.rows[0]?.actual_worked_intervals, [
-			span('2026-03-02T00:00:00.000Z', '2026-03-02T09:00:00.000Z')
-		]);
-		throwsRows(
-			() =>
-				planRosterUpload(rosterSheet(['1001', '2026-03-02', 'DAY', '08:00', null]), rosterKnown()),
-			/Clock in with no clock out: 1001 on 2026-03-02 \(row 2\)/
-		);
-	});
-
-	it('groups missing clock-outs and keeps the report short while counting every problem', () => {
-		const rows = Array.from({ length: 7 }, (_, i) => [
-			'1001',
-			`2026-03-0${i + 1}`,
-			'DAY',
-			'08:00',
-			null
-		]);
-		assert.throws(
-			() => planRosterUpload(rosterSheet(...rows), rosterKnown()),
-			(error: unknown) => {
-				assert.ok(error instanceof WorkbookRowsError);
-				assert.equal(error.message, '7 problems need fixing before this file can be imported.');
-				assert.equal(error.detail.length, 1);
-				const [first] = error.detail;
-				assert.ok(first !== undefined);
-				assert.match(first, /^Clock in with no clock out: 1001 on 2026-03-01 \(row 2\)/);
-				assert.match(first, /1001 on 2026-03-06 \(row 7\); and 1 more\.$/);
-				return true;
-			}
-		);
-	});
-
-	it('a file with neither sheet says what it needs', () => {
-		throwsRows(
-			() => planRosterUpload(grid([['name'], ['x']]), rosterKnown()),
-			/Plan sheet.*Work entries sheet/
-		);
-	});
-
-	it('the month it writes out reads back as no change, an overnight clock and overtime included', () => {
-		const known = rosterKnown([
-			stored({
-				work_date: '2026-03-02',
-				planned_overtime_intervals: [span('2026-03-02T22:30:00.000Z', '2026-03-03T00:30:00.000Z')],
-				actual_worked_intervals: [span('2026-03-02T12:21:37.000Z', '2026-03-03T01:11:00.000Z')]
-			})
-		]);
-		const sheets = rosterSheets(
-			[
-				{
-					number: '1001',
-					name: 'A',
-					date: '2026-03-02',
-					shift: 'DAY',
-					planned: span('2026-03-02T22:30:00.000Z', '2026-03-03T00:30:00.000Z'),
-					time_off: false,
-					worked: span('2026-03-02T12:21:37.000Z', '2026-03-03T01:11:00.000Z')
-				}
-			],
-			'Asia/Kuala_Lumpur'
-		);
-		assert.deepEqual(sheets.get('Work entries')?.[1], [
-			'1001',
-			'A',
-			'2026-03-02',
-			'20:21',
-			'2026-03-03 09:11'
-		]);
-		const plan = planRosterUpload(sheets, known);
-		assert.deepEqual(plan.rows, []);
-	});
-
-	it("marks a day's planned overtime as time off; a blank leaves the mark, `no` takes it off", () => {
-		const planSheet = (timeOff: string) =>
-			grid([
-				['employee_number', 'work_date', 'shift_code', 'ot_start', 'ot_end', 'ot_as_time_off'],
-				['1001', '2026-03-02', 'DAY', '17:00', '19:00', timeOff]
+it.layer(
+	workspace({
+		// W1 of Entity since 2025, under the fixture's law, and a sister company
+		seed: withSister(pack('ZZ', 'Asia/Kuala_Lumpur', {}, {}, [], [])),
+		now: '2026-03-20T02:00:00.000Z'
+	}),
+	{ excludeTestServices: true }
+)('the sheets of entries and holidays', (it) => {
+	it.effect('claims are added by caption or field name, and never twice', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const good = ['W1', 'MEDICAL_CLAIM', '2026-03-02', 80];
+			// the columns by their captions, as the template writes them
+			const first = yield* claims(t, [
+				['Employee number', 'Claim type', 'Incurred on', 'Amount claimed'],
+				good
 			]);
-		const marked = planRosterUpload(planSheet('yes'), rosterKnown());
-		assert.equal(marked.rows[0]?.overtime_as_time_off, true);
-		const held = rosterKnown([
-			stored({
-				work_date: '2026-03-02',
-				planned_overtime_intervals: [span('2026-03-02T09:00:00.000Z', '2026-03-02T11:00:00.000Z')],
-				overtime_as_time_off: true
-			})
-		]);
-		assert.deepEqual(planRosterUpload(planSheet(''), held).rows, []);
-		assert.equal(planRosterUpload(planSheet('no'), held).rows[0]?.overtime_as_time_off, false);
-		const written = rosterSheets(
-			[
-				{
-					number: '1001',
-					name: 'A',
-					date: '2026-03-02',
-					shift: 'DAY',
-					planned: span('2026-03-02T09:00:00.000Z', '2026-03-02T11:00:00.000Z'),
-					time_off: true,
-					worked: null
+			assert.equal(first.applied, true);
+			const { claim_catalog_entry: stored } = yield* storedQuery(t, {
+				claim_catalog_entry: { limit: 10 }
+			});
+			assert.deepEqual(
+				stored.rows.map((row) => [row.entity_id, row.catalog_code, row.incurred_on, row.quantity]),
+				[[ENTITY, 'MEDICAL_CLAIM', '2026-03-02', '80']]
+			);
+			// what is already recorded is not planned twice, nor what the file states twice
+			assert.equal((yield* claims(t, [CLAIM, good])).refused, 'Row 2 is already recorded.');
+			const later = ['W1', 'MEDICAL_CLAIM', '2026-03-03', 80];
+			assert.equal((yield* claims(t, [CLAIM, later, later])).refused, 'Row 3 repeats row 2.');
+			assert.equal(
+				(yield* claims(t, [CLAIM, later, ['W1', 'MEDICAL_CLAIM', '2026-03-04', 0]])).refused,
+				'Row 3: enter an amount above zero.'
+			);
+			assert.equal(
+				(yield* claims(t, [CLAIM, ['W9', 'MEDICAL_CLAIM', '2026-03-03', 80]])).refused,
+				'Row 2: no employee of this company has the number W9.'
+			);
+			// the model's own write refuses a code its law does not hold, and the host a cell of the wrong kind
+			assert.deepEqual((yield* claims(t, [CLAIM, ['W1', 'DENTAL', '2026-03-03', 80]])).findings, [
+				'0: DENTAL is not a row of the law this company follows (ZZ).'
+			]);
+			assert.deepEqual(
+				(yield* claims(t, [CLAIM, ['W1', 'MEDICAL_CLAIM', '3 March', 'eighty']])).findings,
+				['2 Incurred on: expected a date (YYYY-MM-DD)', '2 Amount claimed: expected a decimal']
+			);
+			// one bad row refuses the file: nothing of it was written, and a sheet of no rows writes nothing
+			assert.equal((yield* claims(t, [CLAIM])).applied, true);
+			assert.equal(
+				(yield* storedQuery(t, { claim_catalog_entry: { limit: 10 } })).claim_catalog_entry.rows
+					.length,
+				1
+			);
+			// Export writes the company's claims as the sheet reads them back
+			assert.equal(
+				yield* exported(t, (caller) =>
+					caller.sync_control('claim_catalog_entry', 'sheet', {
+						mode: 'export',
+						to: 'csv',
+						context: company
+					})
+				),
+				'Employee number,Claim type,Incurred on,Amount claimed\nW1,MEDICAL_CLAIM,2026-03-02,80'
+			);
+		})
+	);
+
+	it.effect('ad hoc entries carry what they are for', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const header = ['employee_number', 'catalog_code', 'description', 'incurred_on', 'quantity'];
+			yield* adhoc(t, [header, ['W1', 'BONUS', 'March', '2026-03-02', 75]]);
+			// the same amount for something else is another entry
+			yield* adhoc(t, [header, ['W1', 'BONUS', 'Referral', '2026-03-02', 75]]);
+			const { adhoc_catalog_entry: stored } = yield* storedQuery(t, {
+				adhoc_catalog_entry: { limit: 10 }
+			});
+			assert.deepEqual(stored.rows.map((row) => [row.description, row.quantity, row.unit]).sort(), [
+				['March', '75', 'MONEY'],
+				['Referral', '75', 'MONEY']
+			]);
+			assert.equal(
+				(yield* adhoc(t, [header, ['W1', 'BONUS', 'March', '2026-03-02', 75]])).refused,
+				'Row 2 is already recorded.'
+			);
+			assert.deepEqual(
+				(yield* adhoc(t, [header, ['W1', 'BONUS', null, '2026-03-05', 75]])).findings,
+				['2 Description: is required']
+			);
+		})
+	);
+
+	it.effect('leave is a range or a list of days, read into half-day slots', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const slots = storedQuery(t, {
+				leave_catalog_entry: {
+					limit: 10,
+					leave_catalog_entry_day: { fields: ['incurred_on', 'part'], limit: 100 }
 				}
-			],
-			'Asia/Kuala_Lumpur'
-		);
-		assert.equal(written.get('Plan')?.[1]?.[6], 'yes');
-		assert.deepEqual(planRosterUpload(written, held).rows, []);
-	});
-});
-
-describe('entry workbook', () => {
-	it('rejects leave that overlaps a recorded request', () => {
-		throwsRows(
-			() =>
-				parseLeaveSheet(
-					grid([
-						['employee_number', 'code', 'days'],
-						['1001', 'ANNUAL', '2026-03-05 AM']
-					]),
-					{
-						entity: {
-							id: entity,
-							code: 'ACME',
-							name: 'Acme',
-							settings_code: 'MY'
-						},
-						employees: [
-							{
-								id: employee,
-								number: '1001',
-								entity_id: entity,
-								from: '2026-01-01',
-								to: null
-							}
-						],
-						laws,
-						existing: [
-							{
-								employment_id: employee,
-								catalog_code: 'ANNUAL',
-								days: [{ date: '2026-03-05', part: 'AM' }]
-							}
-						]
-					}
+			}).pipe(
+				Effect.map(({ leave_catalog_entry }) =>
+					leave_catalog_entry.rows
+						.map((row) =>
+							row.leave_catalog_entry_day.map((slot) => `${slot.incurred_on} ${slot.part}`).sort()
+						)
+						.sort()
+				)
+			);
+			const RANGE = ['employee_number', 'catalog_code', 'from', 'from_part', 'to', 'to_part'];
+			// from the afternoon of the 9th to the morning of the 11th
+			yield* leave(t, [RANGE, ['W1', 'NPL', '2026-03-09', 'PM', '2026-03-11', 'AM']]);
+			const ranged = ['2026-03-09 PM', '2026-03-10 AM', '2026-03-10 PM', '2026-03-11 AM'];
+			assert.deepEqual(yield* slots, [ranged]);
+			const LIST = ['employee_number', 'catalog_code', 'days'];
+			yield* leave(t, [LIST, ['W1', 'NPL', '2026-03-12; 2026-03-13 AM']]);
+			assert.deepEqual(yield* slots, [ranged, ['2026-03-12 AM', '2026-03-12 PM', '2026-03-13 AM']]);
+			// Export lists an entry's days as the `days` column reads them back
+			assert.match(
+				yield* exported(t, (caller) =>
+					caller.sync_control('leave_catalog_entry', 'sheet', {
+						mode: 'export',
+						to: 'csv',
+						context: company
+					})
 				),
-			/already has ANNUAL/
-		);
-	});
+				/^Employee number,Leave type,From,From part,To,To part,Days\n[^]*W1,NPL,,,,,2026-03-12; 2026-03-13 AM/
+			);
+			// a half-day other leave covers is the model's own to refuse
+			assert.deepEqual((yield* leave(t, [LIST, ['W1', 'NPL', '2026-03-13 AM']])).findings, [
+				'0: Leave already covers 2026-03-13.'
+			]);
+			assert.equal(
+				(yield* leave(t, [LIST, ['W1', 'NPL', '2026-03-16; 17 March']])).refused,
+				'Row 2: "17 March" is not a date, alone or followed by AM or PM.'
+			);
+			assert.equal(
+				(yield* leave(t, [RANGE, ['W1', 'NPL', '2026-03-16', 'PM', '2026-03-16', 'AM']])).refused,
+				'Row 2 names no day of leave: enter a from date, or a days list such as 2026-03-05 AM; 2026-03-06.'
+			);
+			assert.equal(
+				(yield* leave(t, [RANGE, ['W1', 'NPL', '2026-03-16', null, '2027-03-18', null]])).refused,
+				'Row 2: 2026-03-16 to 2027-03-18 is longer than a year.'
+			);
+		})
+	);
 
-	it('expands a leave range into dated AM and PM slots', () => {
-		const parsed = parseLeaveSheet(
-			grid([
-				['employee_number', 'code', 'from', 'to'],
-				['1001', 'ANNUAL', '2026-03-05', '2026-03-06']
-			]),
-			{
-				entity: { id: entity, code: 'ACME', name: 'Acme', settings_code: 'MY' },
-				employees: [
-					{
-						id: employee,
-						number: '1001',
-						entity_id: entity,
-						from: '2026-01-01',
-						to: null
-					}
-				],
-				laws,
-				existing: []
-			}
-		);
-		assert.deepEqual(parsed.rows[0]?.days, [
-			{ date: '2026-03-05', part: 'AM' },
-			{ date: '2026-03-05', part: 'PM' },
-			{ date: '2026-03-06', part: 'AM' },
-			{ date: '2026-03-06', part: 'PM' }
-		]);
-	});
-});
+	it.effect('a loan, then its repayments, which find the loan by its code', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const loan = ['W1', 'LOAN_RECOVERY_FESTIVE_ADVANCE', 1200, '2026-03-01', '2026-08-31'];
+			yield* loans(t, [LOAN, loan]);
+			const { loan_catalog_entry: held } = yield* storedQuery(t, {
+				loan_catalog_entry: { limit: 10 }
+			});
+			assert.deepEqual(
+				held.rows.map((row) => [row.quantity, row.repayment_period]),
+				[['1200', { from: '2026-03-01', to: '2026-08-31' }]]
+			);
+			assert.equal((yield* loans(t, [LOAN, loan])).refused, 'Row 2 is already recorded.');
+			// however the loan's code is typed
+			const paid = ['W1', 'loan recovery festive advance', 200, '2026-03-25'];
+			yield* repayments(t, [REPAYMENT, paid]);
+			const { loan_catalog_entry_repayment: instalments } = yield* storedQuery(t, {
+				loan_catalog_entry_repayment: { limit: 10 }
+			});
+			assert.deepEqual(
+				instalments.rows.map((row) => [row.loan_id, row.entity_id, row.amount, row.paid_on]),
+				[[held.rows[0]?.id, ENTITY, '200', '2026-03-25']]
+			);
+			assert.equal((yield* repayments(t, [REPAYMENT, paid])).refused, 'Row 2 is already recorded.');
+			assert.equal(
+				(yield* repayments(t, [REPAYMENT, ['W1', 'STAFF_LOAN', 200, '2026-04-25']])).refused,
+				'Row 2: the loan code or id names none of W1’s loans.'
+			);
+			// a second loan of the code: only its id tells them apart
+			yield* loans(t, [
+				LOAN,
+				['W1', 'LOAN_RECOVERY_FESTIVE_ADVANCE', 300, '2026-04-01', '2026-06-30']
+			]);
+			assert.equal(
+				(yield* repayments(t, [
+					REPAYMENT,
+					['W1', 'LOAN_RECOVERY_FESTIVE_ADVANCE', 100, '2026-04-25']
+				])).refused,
+				'Row 2: W1 has more than one loan of this code; enter its loan id.'
+			);
+			const byId = yield* repayments(t, [
+				['employee_number', 'loan_id', 'amount', 'paid_on'],
+				['W1', held.rows[0]?.id ?? '', 100, '2026-04-25']
+			]);
+			assert.equal(byId.applied, true);
+			// a period that ends before it starts is the model's own to refuse
+			assert.match(
+				(yield* loans(t, [
+					LOAN,
+					['W1', 'LOAN_RECOVERY_FESTIVE_ADVANCE', 50, '2026-03-01', '2026-02-01']
+				])).findings[0] ?? '',
+				/^2 repayment_period: .*'from' is after 'to'/
+			);
+		})
+	);
 
-describe('one workbook with a sheet for each family', () => {
-	const entityRow = { id: entity, name: 'Acme', code: 'ACME', settings_code: 'MY' };
-	const known = {
-		entity: entityRow,
-		employees: [{ id: employee, number: '1001', entity_id: entity, from: '2026-01-01', to: null }],
-		laws
-	};
-	const workbook = new Map<string, readonly (readonly Cell[])[]>([
-		['Read me', [['How to fill this in']]],
-		['Entity', [['Company Name'], ['Acme']]],
-		[
-			'Leave',
-			[
-				['Employee Number', 'Leave Type', 'From', 'To'],
-				['1001', 'ANNUAL_LEAVE', '2026-03-02', '2026-03-02']
-			]
-		],
-		[
-			'Claims',
-			[
-				['Employee Number', 'Claim Type', 'Incurred On', 'Amount', 'Description'],
-				['1001', 'DENTAL', '2026-03-02', 10, 'wrong sheet']
-			]
-		],
-		[
-			'Ad Hoc',
-			[
-				['Employee Number', 'Ad Hoc Type', 'Incurred On', 'Amount', 'Description'],
-				['1001', 'BONUS', '2026-03-02', 75, 'March']
-			]
-		]
-	]);
-
-	it('reads each family from its own sheet, by the catalogue code', () => {
-		const leave = parseLeaveSheet(workbook, { ...known, existing: [] });
-		assert.equal(leave.rows[0]?.catalog_code, 'ANNUAL_LEAVE');
-		const adhoc = parseAdhocSheet(workbook, { ...known, existing: [] });
-		assert.deepEqual(
-			adhoc.rows.map((row) => [row.catalog_code, row.quantity, row.description]),
-			[['BONUS', 75, 'March']]
-		);
-	});
-});
-
-describe('the claim, loan, repayment and case sheets', () => {
-	const loan = idOf('loan_catalog_entry', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
-	const entityRow = { id: entity, name: 'Acme', code: 'ACME', settings_code: 'MY' };
-	const known = {
-		entity: entityRow,
-		employees: [{ id: employee, number: '1001', entity_id: entity, from: '2026-01-01', to: null }],
-		laws
-	};
-	const lent = {
-		...known,
-		loans: [{ id: loan, employment_id: employee, catalog_code: 'STAFF_LOAN' }]
-	};
-	const cases = { ...known, entities: [entityRow] };
-	const CLAIM = ['employee_number', 'code', 'incurred_on', 'amount'];
-	const LOAN = ['employee_number', 'code', 'principal', 'repayment_from', 'repayment_to'];
-	const REPAYMENT = ['employee_number', 'loan_code', 'amount', 'paid_on'];
-	const CASE = ['employee_number', 'kind', 'opened_on', 'severity', 'inputs'];
-	const sheet = (name: string, ...rows: readonly (readonly Cell[])[]) => new Map([[name, rows]]);
-
-	it('read each family from its own sheet into its model’s rows', () => {
-		const workbook = new Map<string, readonly (readonly Cell[])[]>([
-			['Claims', [CLAIM, ['1001', 'MEDICAL', '2026-03-02', 80]]],
-			['Loans', [LOAN, ['1001', 'STAFF_LOAN', 1200, '2026-03-01', '2026-08-31']]],
-			['Loan Repayments', [REPAYMENT, ['1001', 'staff loan', 200, '2026-03-25']]],
-			['Workplace Cases', [CASE, ['1001', 'ACCIDENT', '2026-03-03', 'MINOR_INJURY', 'slipped']]]
-		]);
-		const own = { entity_id: entity, employment_id: employee };
-		assert.deepEqual(parseClaimSheet(workbook, { ...known, existing: [] }).rows, [
-			{ ...own, catalog_code: 'MEDICAL', quantity: 80, incurred_on: '2026-03-02' }
-		]);
-		assert.deepEqual(parseLoanSheet(workbook, { ...known, existing: [] }).rows, [
-			{
-				...own,
-				catalog_code: 'STAFF_LOAN',
-				quantity: 1200,
-				repayment_from: '2026-03-01',
-				repayment_to: '2026-08-31'
-			}
-		]);
-		// a repayment finds the person's one loan of that catalogue, however the code is typed
-		assert.deepEqual(parseRepaymentSheet(workbook, { ...lent, existing: [] }).rows, [
-			{ ...own, loan_id: loan, amount: 200, paid_on: '2026-03-25' }
-		]);
-		assert.deepEqual(parseCaseSheet(workbook, { ...cases, existing: [] }).rows, [
-			{
-				...own,
-				catalog_code: 'ACCIDENT',
-				kind: 'ACCIDENT',
-				severity: 'MINOR_INJURY',
-				opened_on: '2026-03-03',
-				inputs: { details: 'slipped' }
-			}
-		]);
-	});
-
-	it('refuse the whole sheet for one bad row, naming the row and the reason', () => {
-		const good = ['1001', 'MEDICAL', '2026-03-02', 80];
-		throwsRows(
-			() =>
-				parseClaimSheet(sheet('Claims', CLAIM, good, ['1001', 'MEDICAL', '2026-03-03', 0]), {
-					...known,
-					existing: []
-				}),
-			/Row 3: enter a claim amount above zero/
-		);
-		// what is already recorded is not planned twice
-		throwsRows(
-			() =>
-				parseClaimSheet(sheet('Claims', CLAIM, good), {
-					...known,
-					existing: [
-						{
-							employment_id: employee,
-							catalog_code: 'MEDICAL',
-							quantity: 80,
-							incurred_on: '2026-03-02',
-							description: null
-						}
-					]
-				}),
-			/Row 2: 1001 already has this claim on 2026-03-02/
-		);
-		throwsRows(
-			() =>
-				parseLoanSheet(
-					sheet('Loans', LOAN, ['1001', 'STAFF_LOAN', 1200, '2026-03-01', '2026-02-01']),
-					{ ...known, existing: [] }
-				),
-			/Row 2: the last repayment date 2026-02-01 is before 2026-03-01/
-		);
-		throwsRows(
-			() =>
-				parseRepaymentSheet(
-					sheet('Loan Repayments', REPAYMENT, ['1001', 'STAFF_LOAN', 200, '2026-03-25']),
-					{ ...known, loans: [], existing: [] }
-				),
-			/Row 2: 1001 has no STAFF_LOAN loan/
-		);
-		throwsRows(
-			() =>
-				parseCaseSheet(sheet('Workplace Cases', CASE, ['1001', 'FLOOD', '2026-03-03', '', '']), {
-					...cases,
-					existing: []
-				}),
-			/Row 2: "FLOOD" is not a workplace case catalogue of the MY law in force on 2026-03-03/
-		);
-	});
-});
-
-describe('the holiday workbook', () => {
-	const entities = [{ id: entity, name: 'Acme' }];
-	const HEADER = ['Date', 'Name', 'Kind', 'Replaces'];
-	it('reads a sheet per company into its days, and skips a day the company already holds or the file repeats', () => {
-		const parsed = parseEntityHolidaySheets(
-			[
-				['Read me first', [['How to fill this in']]],
+	it.effect('a workplace case carries its inputs, and the model says which are missing', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const accident = [
+				'W1',
+				'WORKPLACE_ACCIDENT',
+				'2026-03-03',
+				'MINOR_INJURY',
+				'{"accident_type":"INDUSTRIAL"}'
+			];
+			yield* cases(t, [CASE, accident]);
+			const { workplace_case_catalog_entry: stored } = yield* storedQuery(t, {
+				workplace_case_catalog_entry: { limit: 10 }
+			});
+			assert.deepEqual(
+				stored.rows.map((row) => [row.catalog_code, row.kind, row.severity, row.inputs]),
 				[
-					'acme',
 					[
-						HEADER,
-						['2026-05-01', 'Labour Day', 'PUBLIC_HOLIDAY', ''],
-						['2026-05-04', 'In lieu', 'SUBSTITUTE', '2026-05-02'],
-						['2026-05-04', 'In lieu again', 'SUBSTITUTE', '2026-05-02'],
-						['', '', '', '']
+						'WORKPLACE_ACCIDENT',
+						'WORKPLACE_ACCIDENT',
+						'MINOR_INJURY',
+						{ accident_type: 'INDUSTRIAL' }
 					]
 				]
-			],
-			entities
-		);
-		assert.ok('rows' in parsed);
-		assert.equal(parsed.rows.length, 3);
-		const { insert, skipped } = skipHeldHolidays(parsed.rows, [
-			{ entity_id: entity, date: '2026-05-01' }
-		]);
-		assert.equal(skipped, 2);
-		assert.deepEqual(insert, [
-			{
-				entity_id: entity,
-				date: '2026-05-04',
-				name: 'In lieu',
-				kind: 'SUBSTITUTE',
-				replaces: '2026-05-02'
-			}
-		]);
-	});
-	it('refuses the file for a sheet that names no company, or a day of no known kind', () => {
-		const refusal = (name: string, row: readonly string[]) => {
-			const parsed = parseEntityHolidaySheets([[name, [HEADER, row]]], entities);
-			return 'error' in parsed ? parsed.error : '';
-		};
-		const day = ['2026-05-01', 'Labour Day', 'PUBLIC_HOLIDAY', ''];
-		assert.match(refusal('Other Co', day), /Sheet "Other Co" names no entity of this workspace/);
-		assert.match(
-			refusal('Acme', ['2026-05-01', 'Labour Day', 'BANK_HOLIDAY', '']),
-			/Sheet "Acme" has an unknown holiday kind "BANK_HOLIDAY" \(2026-05-01\)/
-		);
-		assert.match(
-			refusal('Acme', ['1 May', 'Labour Day', 'PUBLIC_HOLIDAY', '']),
-			/not YYYY-MM-DD \(1 May\)/
-		);
-	});
+			);
+			assert.equal((yield* cases(t, [CASE, accident])).refused, 'Row 2 is already recorded.');
+			// plain words are kept as `details`; the catalogue row's required input is the model's to ask, at its column
+			assert.deepEqual(
+				(yield* cases(t, [CASE, ['W1', 'WORKPLACE_ACCIDENT', '2026-03-04', null, 'slipped']]))
+					.findings,
+				['2 Inputs: This case needs accident_type.']
+			);
+			assert.equal(
+				(yield* cases(t, [CASE, ['W1', 'WORKPLACE_ACCIDENT', '2026-03-04', null, '{"a":']]))
+					.refused,
+				'Row 2: write the inputs as a JSON object, or as plain words.'
+			);
+			assert.equal(
+				(yield* cases(t, [
+					[...CASE, 'closed_on'],
+					['W1', 'WORKPLACE_ACCIDENT', '2026-03-04', null, null, '2026-03-01']
+				])).refused,
+				'Row 2: the case closes before it opens.'
+			);
+		})
+	);
+
+	it.effect('holidays name their company, and a day it already holds is left out', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const added = yield* holidays(t, [
+				HOLIDAY,
+				['entity', '2026-05-01', 'Labour Day', 'PUBLIC_HOLIDAY', null],
+				['Sister', '2026-05-01', 'Labour Day', 'PUBLIC_HOLIDAY', null]
+			]);
+			assert.equal(added.applied, true);
+			// the day held and the day the file repeats are skipped; the rest arrive unpublished
+			yield* holidays(t, [
+				HOLIDAY,
+				['Entity', '2026-05-01', 'Labour Day', 'PUBLIC_HOLIDAY', null],
+				['Entity', '2026-05-04', 'In lieu', 'SUBSTITUTE', '2026-05-02'],
+				['Entity', '2026-05-04', 'In lieu again', 'SUBSTITUTE', '2026-05-02']
+			]);
+			const { holiday } = yield* storedQuery(t, { holiday: { limit: 10 } });
+			assert.deepEqual(
+				holiday.rows
+					.map((row) => [row.date, row.entity_id, row.name, row.replaces, row.published_at])
+					.sort(),
+				[
+					['2026-05-01', ENTITY, 'Labour Day', null, null],
+					['2026-05-01', uuid(900), 'Labour Day', null, null],
+					['2026-05-04', ENTITY, 'In lieu', '2026-05-02', null]
+				]
+			);
+			assert.equal(
+				(yield* holidays(t, [HOLIDAY, ['Other Co', '2026-05-05', 'Day', 'PUBLIC_HOLIDAY', null]]))
+					.refused,
+				'Row 2: no company is named Other Co.'
+			);
+			const unknown = yield* holidays(t, [
+				HOLIDAY,
+				['Entity', '1 May', 'Labour Day', 'BANK_HOLIDAY', null]
+			]);
+			assert.equal(unknown.findings.length, 2);
+			assert.match(unknown.findings.join('\n'), /^2 Date: expected a date[^]*\n2 Kind: /);
+			assert.match(
+				yield* exported(t, (caller) =>
+					caller.sync_control('holiday', 'sheet', { mode: 'export', to: 'csv' })
+				),
+				/^Company,Date,Name,Kind,Replaces\n[^]*Entity,2026-05-04,In lieu,SUBSTITUTE,2026-05-02/
+			);
+		})
+	);
+
+	it.effect('a code typed loosely still finds its catalogue row', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			// the model's write refuses a code its law does not hold: each of these reached it as the law writes it
+			const applied = [
+				yield* claims(t, [CLAIM, ['W1', 'medical claim', '2026-03-17', 10]]),
+				yield* adhoc(t, [
+					['employee_number', 'catalog_code', 'description', 'incurred_on', 'quantity'],
+					['W1', 'bonus', 'Spot', '2026-03-17', 5]
+				]),
+				yield* leave(t, [
+					['employee_number', 'catalog_code', 'days'],
+					['W1', 'npl', '2026-03-18']
+				]),
+				yield* loans(t, [
+					LOAN,
+					['W1', 'Loan recovery (festive advance)', 60, '2026-05-01', '2026-05-31']
+				]),
+				yield* cases(t, [
+					CASE,
+					['W1', 'workplace accident', '2026-03-17', null, '{"accident_type":"COMMUTING"}']
+				])
+			];
+			assert.deepEqual(
+				applied.map((end) => [end.applied, end.refused, end.findings]),
+				applied.map(() => [true, null, []])
+			);
+			const { claim_catalog_entry, workplace_case_catalog_entry } = yield* storedQuery(t, {
+				claim_catalog_entry: { limit: 10 },
+				workplace_case_catalog_entry: { limit: 10 }
+			});
+			assert.equal(
+				claim_catalog_entry.rows.find((row) => row.incurred_on === '2026-03-17')?.catalog_code,
+				'MEDICAL_CLAIM'
+			);
+			assert.deepEqual(
+				workplace_case_catalog_entry.rows
+					.filter((row) => row.opened_on === '2026-03-17')
+					.map((row) => [row.catalog_code, row.kind]),
+				[['WORKPLACE_ACCIDENT', 'WORKPLACE_ACCIDENT']]
+			);
+		})
+	);
 });

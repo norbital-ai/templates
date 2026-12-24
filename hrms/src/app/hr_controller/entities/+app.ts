@@ -11,8 +11,7 @@ export default app({
 			icon: 'lucide:building-2',
 			landmarks: {
 				list: { label: 'guide.companies', model: 'entity', access: 'read' },
-				'list:new': { label: 'guide.new_company', model: 'entity', access: 'create' },
-				'list:actions': { label: 'guide.import_companies', model: 'entity', access: 'create' }
+				'list:new': { label: 'guide.new_company', model: 'entity', access: 'create' }
 			}
 		}
 	}

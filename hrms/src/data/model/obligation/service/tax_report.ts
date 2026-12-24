@@ -3,24 +3,16 @@ import {
 	styleDetailSheet,
 	type XlsxWorkbook
 } from '../../payroll_run/service/exports/xlsx_sheet.js';
+import { IR8A_BOXES } from './ir8a.js';
 import type { TaxYear } from './tax_people.js';
 import { boxTotal, cents, LEFT_OUT, MONTHS } from './tax_return.js';
 
 const HEADER = 'FFE7E6E6';
 
-/** The boxes of IR8A in the form's order, as it names them; a box not named here shows as the law's data writes it. */
-const BOX_NAMES: Readonly<Record<string, string>> = {
-	salary: 'a) Gross salary',
-	bonus: 'b) Bonus',
-	director_fees: "c) Director's fees",
-	allowances: 'd1) Allowances',
-	commission: 'd2) Commission',
-	lump_sum: 'd3(a) Notice pay, gratuity',
-	loss_of_office: 'd3(b) Loss of office',
-	cpf: 'Employee CPF',
-	donations: 'Donations',
-	mosque_fund: 'Mosque Building Fund'
-};
+/** The boxes of IR8A as the form names them; a box not among them shows as the law's data writes it. */
+const BOX_NAMES: Readonly<Record<string, string>> = Object.fromEntries(
+	IR8A_BOXES.map(([box, name]) => [box, name])
+);
 const itemsForSG = (tax: TaxYear) =>
 	tax.people.some((p) => p.items.some((i) => i.box === 'cpf' || i.box === 'mosque_fund'));
 const ORDER = Object.keys(BOX_NAMES);

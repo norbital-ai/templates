@@ -3,6 +3,7 @@ import { it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { PlainDate } from '@norbital-ai/fuselage';
+import { figuresOf } from '../../src/data/model/obligation/service/annual.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { pay } from '../pay_kit.ts';
 import {
@@ -82,7 +83,7 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 			obligation_id: task.id,
 			year: '2026',
 			version: 1,
-			fingerprint: 'a'.repeat(64),
+			fingerprint: figuresOf(task.tax_figures)?.fingerprint ?? '',
 			archive: archive.output
 		};
 		yield* hr.act({ 'tax_filing.create': [data] });

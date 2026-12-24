@@ -1,4 +1,5 @@
 import Excel from 'exceljs/dist/exceljs.bare.min.js';
+import { isIsoDate } from '../../../../lib/foundation.js';
 import {
 	type XlsxWorkbook,
 	styleDetailSheet
@@ -42,28 +43,39 @@ function sheet(w: XlsxWorkbook, title: string, headers: string[], rows: (string 
 		});
 	return s;
 }
+/** How to fill the workbook in: under every law, and under the law whose forms ask more. */
+const HOW: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+	every: {
+		Employer: 'Check registration on the Employer sheet. Use digits including leading zeros.',
+		Employees:
+			'Fill only applicable fields. Keep employee numbers and names unchanged. Enter 0 when a required amount is zero.',
+		Dates:
+			'Enter YYYY-MM-DD as text. Use Y or N for elections. Use values only, without spreadsheet formulas.',
+		'Annual amounts':
+			'Enter approved annual amounts outside payroll. Do not repeat amounts already included in the detailed report.'
+	},
+	SG: {
+		Bonus:
+			'Enter Contractual or the actual payment date. For multiple grants or payment dates, finish in the IRAS portal.',
+		Benefits:
+			'Use the taxable insurance, car benefit and other values for Appendix 8A. Enter each equity plan as ESOP or ESOW.'
+	},
+	ID: {
+		BPA1: 'Use the 16-digit tax ID, 22-digit TKU and PTKP code. Insurance and other taxable pay supplement the payroll lines.'
+	},
+	PH: {
+		2316: 'Exempt benefits are the exempt portion of benefits excluding the separate 13th-month cap. Annual tax uses the payroll schedule. Check the difference against the year-end adjustment.'
+	}
+};
 export const inputBook = (r: Review, x: Extras) => {
 	const w = new Excel.Workbook(),
 		fields = fiscalFields[r.country] ?? [];
+	const place = r.country === 'PH' ? { RDO: x.company?.rdo ?? '', ZIP: x.company?.zip ?? '' } : {};
 	const company = sheet(
 		w,
 		'Employer',
-		[
-			'Year',
-			'Employer',
-			'Tax registration',
-			'Jurisdiction',
-			...(r.country === 'PH' ? ['RDO', 'ZIP'] : [])
-		],
-		[
-			[
-				r.tax.year,
-				r.tax.company.name,
-				employerId(r, x),
-				r.country,
-				...(r.country === 'PH' ? [x.company?.rdo ?? '', x.company?.zip ?? ''] : [])
-			]
-		]
+		['Year', 'Employer', 'Tax registration', 'Jurisdiction', ...Object.keys(place)],
+		[[r.tax.year, r.tax.company.name, employerId(r, x), r.country, ...Object.values(place)]]
 	);
 	for (const c of company.columns) c.numFmt = '@';
 	const s = sheet(
@@ -79,52 +91,14 @@ export const inputBook = (r: Review, x: Extras) => {
 		w,
 		'Instructions',
 		['Field', 'How to complete'],
-		[
-			['Employer', 'Check registration on the Employer sheet. Use digits including leading zeros.'],
-			[
-				'Employees',
-				'Fill only applicable fields. Keep employee numbers and names unchanged. Enter 0 when a required amount is zero.'
-			],
-			[
-				'Dates',
-				'Enter YYYY-MM-DD as text. Use Y or N for elections. Use values only, without spreadsheet formulas.'
-			],
-			[
-				'Annual amounts',
-				'Enter approved annual amounts outside payroll. Do not repeat amounts already included in the detailed report.'
-			],
-			...(r.country === 'SG'
-				? [
-						[
-							'Bonus',
-							'Enter Contractual or the actual payment date. For multiple grants or payment dates, finish in the IRAS portal.'
-						],
-						[
-							'Benefits',
-							'Use the taxable insurance, car benefit and other values for Appendix 8A. Enter each equity plan as ESOP or ESOW.'
-						]
-					]
-				: []),
-			...(r.country === 'ID'
-				? [
-						[
-							'BPA1',
-							'Use the 16-digit tax ID, 22-digit TKU and PTKP code. Insurance and other taxable pay supplement the payroll lines.'
-						]
-					]
-				: []),
-			...(r.country === 'PH'
-				? [
-						[
-							'2316',
-							'Exempt benefits are the exempt portion of benefits excluding the separate 13th-month cap. Annual tax uses the payroll schedule. Check the difference against the year-end adjustment.'
-						]
-					]
-				: [])
-		]
+		[...Object.entries(HOW.every ?? {}), ...Object.entries(HOW[r.country] ?? {})]
 	).getColumn(2).width = 125;
 	return w;
 };
+const WORDS =
+	'Previous employer|Previous address|Share plan|Issuer UEN|Issuer name|Address|Benefit description|PTKP|Passport|Resident or Foreign|Prior slip|Income code'.split(
+		'|'
+	);
 export const importInputs = async (r: Review, buffer: ArrayBuffer): Promise<Extras> => {
 	if (buffer.byteLength > 5 * 1024 * 1024)
 		throw new Error('The additional details workbook exceeds 5 MB.');
@@ -163,39 +137,31 @@ export const importInputs = async (r: Review, buffer: ArrayBuffer): Promise<Extr
 				v = cell.text.trim();
 			if (cell.formula) throw new Error('Use values only on row ' + i + '.');
 			if (!v) continue;
+			// a choice says "Y/N" in its name and a date "date"; of the rest some are words, and the others amounts
 			const valid =
 				typeof cell.value !== 'object' &&
 				v.length <= 140 &&
 				(key.includes('Y/N')
 					? /^[YN]$/.test(v)
-					: key === 'Bonus date or Contractual' && v === 'Contractual'
-						? true
-						: /date/i.test(key)
-							? /^\d{4}-\d{2}-\d{2}$/.test(v) &&
-								Number.isFinite(Date.parse(v)) &&
-								new Date(v).toISOString().slice(0, 10) === v
-							: [
-										'Previous employer',
-										'Previous address',
-										'Share plan',
-										'Issuer UEN',
-										'Issuer name',
-										'Address',
-										'Benefit description',
-										'PTKP',
-										'Passport',
-										'Resident or Foreign',
-										'Prior slip',
-										'Income code'
-								  ].includes(key)
-								? true
-								: /^\d{1,22}(\.\d{1,6})?$/.test(v));
+					: WORDS.includes(key) ||
+						(key === 'Bonus date or Contractual' && v === 'Contractual') ||
+						(/date/i.test(key) ? isIsoDate(v) : /^\d{1,22}(\.\d{1,6})?$/.test(v)));
 			if (!valid) throw new Error('Row ' + i + ' · Check ' + key + '.');
 			extra[key] = v;
 		}
 		result[person.id] = extra;
 	}
 	return result;
+};
+/** Each law's review sheet beside the detailed report: its name, its columns, and the boxes each column adds up. */
+const REVIEW: Readonly<Record<string, string>> = {
+	SG: 'IR8A review: Salary=salary|Bonus=bonus|Director fees=director_fees|Allowances=allowances|Commission=commission|8A benefits=benefits|8B gains=shares|CPF=cpf',
+	MY: 'Form E and CP8D review: Salary=B1a|Fees=B1b|Allowances=B1c|Tax borne=B1d|ESOS=B1e|Arrears=B2|Benefits=B3|Accommodation=B4|Compensation=B6|Exempt=F|PCB=D1|CP38=D2|EPF=E1|SOCSO=E2',
+	ID: 'BPA1 review: Wages=salary|Overtime=overtime|Allowances=allowances|THR=bonus|Natura=benefits|Insurance=employer_insurance|Employer tax=employer_tax|JHT and JP=social',
+	JP: 'Salary payment report: Wages=salary+overtime+allowances|Bonus=bonus|Social=social|Commuting=commute',
+	TH: 'PND1 Kor: Section 40(1)=salary+overtime+allowances+bonus|SSO=social|PVD=provident|Separate tax=separate_tax',
+	TW: 'Annual withholding: Wages=salary+overtime+allowances|Bonus=bonus|Separate tax=separate_tax|Pension=pension',
+	CN: 'IIT reconciliation: Wages=salary+allowances+overtime|Bonus=bonus|Insurance=social|Bonus tax=bonus_tax|Separate tax=separate_tax'
 };
 export function schedules(r: Review, x: Extras) {
 	const { tax, country: c } = r;
@@ -209,25 +175,25 @@ export function schedules(r: Review, x: Extras) {
 		p.joined ?? '',
 		p.left ?? ''
 	];
-	const common = (
-		name: string,
-		columns: Record<string, string[]>,
-		filter = (p: TaxPerson) => p.id !== ''
-	) =>
-		sheet(
+	const fields = fiscalFields[c] ?? [];
+	const common = (spec: string, filter = (p: TaxPerson) => p.id !== '') => {
+		const [name = '', all = ''] = spec.split(': ');
+		const columns = all.split('|').map((column) => column.split('='));
+		return sheet(
 			w,
 			name,
-			[...lead, ...Object.keys(columns), 'Gross reviewed', 'Withheld', ...(fiscalFields[c] ?? [])],
+			[...lead, ...columns.map(([title = '']) => title), 'Gross reviewed', 'Withheld', ...fields],
 			people
 				.filter(filter)
 				.map((p) => [
 					...base(p),
-					...Object.values(columns).map((boxes) => amount(p, ...boxes)),
+					...columns.map(([, boxes = '']) => amount(p, ...boxes.split('+'))),
 					pay(c, p),
 					withheld(c, p),
-					...(fiscalFields[c] ?? []).map((k) => facts(x, p)[k] ?? '')
+					...fields.map((k) => facts(x, p)[k] ?? '')
 				])
 		);
+	};
 	sheet(
 		w,
 		'Review',
@@ -241,160 +207,64 @@ export function schedules(r: Review, x: Extras) {
 			tax.year
 		])
 	);
-	switch (c) {
-		case 'SG':
-			common('IR8A review', {
-				Salary: ['salary'],
-				Bonus: ['bonus'],
-				'Director fees': ['director_fees'],
-				Allowances: ['allowances'],
-				Commission: ['commission'],
-				'8A benefits': ['benefits'],
-				'8B gains': ['shares'],
-				CPF: ['cpf']
-			});
-			break;
-		case 'MY':
-			common('Form E and CP8D review', {
-				Salary: ['B1a'],
-				Fees: ['B1b'],
-				Allowances: ['B1c'],
-				'Tax borne': ['B1d'],
-				ESOS: ['B1e'],
-				Arrears: ['B2'],
-				Benefits: ['B3'],
-				Accommodation: ['B4'],
-				Compensation: ['B6'],
-				Exempt: ['F'],
-				PCB: ['D1'],
-				CP38: ['D2'],
-				EPF: ['E1'],
-				SOCSO: ['E2']
-			});
-			break;
-		case 'PH': {
-			sheet(
-				w,
-				'1604-C Alphalist',
-				[
-					...lead,
-					'Gross',
-					'Exempt basic',
-					'Exempt bonus',
-					'De minimis',
-					'Contributions',
-					'Non-taxable',
-					'Present taxable',
-					'Previous taxable',
-					'Combined taxable',
-					'Tax due',
-					'Present tax',
-					'Previous tax',
-					'Combined tax',
-					'Due less withheld',
-					'Substituted filing'
-				],
-				people.map((p) => {
-					const v = facts(x, p),
-						a = phFigures(r, p, v);
-					return [
-						...base(p),
-						a.gross,
-						a.exemptBasic,
-						a.exempt,
-						a.other,
-						a.social,
-						a.free,
-						a.taxable,
-						a.prior,
-						cents(a.taxable + a.prior),
-						a.due,
-						a.tax,
-						a.priorTax,
-						cents(a.tax + a.priorTax),
-						a.difference,
-						v['Substituted filing Y/N'] ?? ''
-					];
-				})
-			);
-			sheet(
-				w,
-				'Substituted filing',
-				[...lead, 'Present taxable', 'Withheld'],
-				people
-					.filter((p) => facts(x, p)['Substituted filing Y/N'] === 'Y')
-					.map((p) => [...base(p), phFigures(r, p, facts(x, p)).taxable, withheld(c, p)])
-			);
-			break;
-		}
-		case 'ID':
-			common('BPA1 review', {
-				Wages: ['salary'],
-				Overtime: ['overtime'],
-				Allowances: ['allowances'],
-				THR: ['bonus'],
-				Natura: ['benefits'],
-				Insurance: ['employer_insurance'],
-				'Employer tax': ['employer_tax'],
-				'JHT and JP': ['social']
-			});
-			break;
-		case 'JP':
-			common('Salary payment report', {
-				Wages: ['salary', 'overtime', 'allowances'],
-				Bonus: ['bonus'],
-				Social: ['social'],
-				Commuting: ['commute']
-			});
-			break;
-		case 'TH':
-			common('PND1 Kor', {
-				'Section 40(1)': ['salary', 'overtime', 'allowances', 'bonus'],
-				SSO: ['social'],
-				PVD: ['provident'],
-				'Separate tax': ['separate_tax']
-			});
-			break;
-		case 'VN':
-			common(
-				'05-1 BK-QTT-TNCN',
-				{
-					Wages: ['salary', 'allowances', 'overtime'],
-					Bonus: ['bonus'],
-					Insurance: ['social'],
-					Pension: ['pension']
-				},
-				(p) => at(p.employment, 'terms', 'residency_status') !== 'NON_RESIDENT'
-			);
-			common(
-				'05-2 BK-QTT-TNCN',
-				{ Wages: ['salary', 'allowances', 'overtime'], Bonus: ['bonus'] },
-				(p) => at(p.employment, 'terms', 'residency_status') === 'NON_RESIDENT'
-			);
-			sheet(
-				w,
-				'05-3 BK-QTT-TNCN',
-				[...lead, 'Dependant', 'Relationship'],
-				people.flatMap((p) => p.dependants.map((d) => [...base(p), text(d.name), text(d.relation)]))
-			);
-			break;
-		case 'TW':
-			common('Annual withholding', {
-				Wages: ['salary', 'overtime', 'allowances'],
-				Bonus: ['bonus'],
-				'Separate tax': ['separate_tax'],
-				Pension: ['pension']
-			});
-			break;
-		case 'CN':
-			common('IIT reconciliation', {
-				Wages: ['salary', 'allowances', 'overtime'],
-				Bonus: ['bonus'],
-				Insurance: ['social'],
-				'Bonus tax': ['bonus_tax'],
-				'Separate tax': ['separate_tax']
-			});
-			break;
+	const review = REVIEW[c];
+	if (review !== undefined) common(review);
+	if (c === 'PH') {
+		sheet(
+			w,
+			'1604-C Alphalist',
+			[
+				...lead,
+				...'Gross|Exempt basic|Exempt bonus|De minimis|Contributions|Non-taxable|Present taxable|Previous taxable|Combined taxable|Tax due|Present tax|Previous tax|Combined tax|Due less withheld|Substituted filing'.split(
+					'|'
+				)
+			],
+			people.map((p) => {
+				const v = facts(x, p),
+					a = phFigures(r, p, v);
+				return [
+					...base(p),
+					a.gross,
+					a.exemptBasic,
+					a.exempt,
+					a.other,
+					a.social,
+					a.free,
+					a.taxable,
+					a.prior,
+					cents(a.taxable + a.prior),
+					a.due,
+					a.tax,
+					a.priorTax,
+					cents(a.tax + a.priorTax),
+					a.difference,
+					v['Substituted filing Y/N'] ?? ''
+				];
+			})
+		);
+		sheet(
+			w,
+			'Substituted filing',
+			[...lead, 'Present taxable', 'Withheld'],
+			people
+				.filter((p) => facts(x, p)['Substituted filing Y/N'] === 'Y')
+				.map((p) => [...base(p), phFigures(r, p, facts(x, p)).taxable, withheld(c, p)])
+		);
+	}
+	if (c === 'VN') {
+		const resident = (p: TaxPerson) =>
+			at(p.employment, 'terms', 'residency_status') !== 'NON_RESIDENT';
+		common(
+			'05-1 BK-QTT-TNCN: Wages=salary+allowances+overtime|Bonus=bonus|Insurance=social|Pension=pension',
+			resident
+		);
+		common('05-2 BK-QTT-TNCN: Wages=salary+allowances+overtime|Bonus=bonus', (p) => !resident(p));
+		sheet(
+			w,
+			'05-3 BK-QTT-TNCN',
+			[...lead, 'Dependant', 'Relationship'],
+			people.flatMap((p) => p.dependants.map((d) => [...base(p), text(d.name), text(d.relation)]))
+		);
 	}
 	sheet(
 		w,

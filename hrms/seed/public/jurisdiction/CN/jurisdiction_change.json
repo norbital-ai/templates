@@ -6117,7 +6117,6 @@
 						],
 						"paid_personal_leave_disqualification_days": 20,
 						"encashment_factor": 2,
-						"window": "CALENDAR_YEAR",
 						"entitlement": "// 职工带薪年休假条例 第三条: 累计工作满1年5天, 满10年10天, 满20年15天. 企业职工带薪年休假实施办法 第五条: 新进用人单位且连续工作满12个月以上的, 当年度按在本单位剩余日历天数折算, 不足1整天不享受.\n// 条例 第四条第(一)项; 实施办法 第七条: 寒暑假抵扣年休假, 多于年休假的不享受. 条例 第四条; 实施办法 第八条: 年度审核认定不享受的, 当年或下一年度无年休假.\n// 条例 第五条; 实施办法 第九条: 跨年度安排只跨1个年度. 实施办法 第十条: 书面不休的天数不再计入.\nconst contract = ctx.subject.employment;\nconst started = get(contract, 'service_started_on', contract.effective_range.from);\nconst joined = get(contract, 'employment_started_on', contract.effective_range.from);\nconst facts = get(contract, 'statutory_parameters', {});\nconst reviews = get(facts, 'annual_leave_year_reviews', []);\nconst year = Number(ctx.as_of.slice(0, 4));\nconst review = (at) => first(reviews.filter((row) => row.year === at));\nconst band = ctx.lookup.service_bands.filter((row) => row.service_months <= calendar_completed_months(started, ctx.as_of)).at(-1);\nconst qualified = add_months(started, ctx.lookup.qualifying_service_months);\nconst from = joined > qualified ? joined : qualified;\nconst share = Number(from.slice(0, 4)) < year ? 1 : (calendar_distance_days(from, year + '-12-31') + 1) / ctx.lookup.first_year_proration_days;\nconst grant = band == null ? 0 : Math.floor(band.days * share);\nconst barred = get(review(year), 'disqualified', false) === true || get(review(year - 1), 'next_year_disqualified', false) === true;\nconst statutory = barred ? 0 : Math.max(0, grant - get(facts, 'school_vacation_days', 0));\nconst deferred = sum(reviews.filter((row) => row.year < year && row.year >= year - ctx.lookup.carry_forward_years).map((row) => row.deferred_days));\nconst spent = get(review(year), 'waived_days', 0) + get(review(year), 'deferred_days', 0);\nreturn Math.max(0, statutory + deferred - spent);"
 					},
 					"references": [
@@ -6780,7 +6779,6 @@
 					"lookup": {
 						"rolling_months": 12,
 						"grant_days": 30,
-						"window": "CALENDAR_YEAR",
 						"eligibility": {
 							"marital_status": "MARRIED"
 						},
@@ -6809,10 +6807,9 @@
 					"lookup": {
 						"rolling_months": 12,
 						"grant_days": 20,
-						"marital_status": "UNMARRIED",
-						"window": "CALENDAR_YEAR",
+						"marital_status": "SINGLE",
 						"eligibility": {
-							"marital_status": "UNMARRIED"
+							"marital_status": "SINGLE"
 						},
 						"service_months": 12,
 						"state_owned_employer": true
@@ -6839,9 +6836,9 @@
 					"lookup": {
 						"rolling_months": 24,
 						"grant_days": 45,
-						"marital_status": "UNMARRIED",
+						"marital_status": "SINGLE",
 						"eligibility": {
-							"marital_status": "UNMARRIED"
+							"marital_status": "SINGLE"
 						},
 						"service_months": 12,
 						"state_owned_employer": true

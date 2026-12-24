@@ -1,6 +1,84 @@
-import { model } from '@norbital-ai/fuselage';
-import { PARAMETER_FIELDS } from '../../service/person.js';
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import { inForce } from '../../../../../lib/dated.js';
+import { isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
+import { idsOf, queryRows } from '../../../../../lib/reads.js';
+import { declaredWrite } from '../../../jurisdiction/service/configuration.js';
+import { refusing } from '../../../payroll_run/service/refusals.js';
+import { PARAMETER_FIELDS, parametersChange } from '../../service/person.js';
 import { afterDated, datedWrite } from '../+model.js';
+
+type Told = {
+	readonly id?: string | undefined;
+	readonly employment_id: Id<'employment'>;
+	readonly effective_from: string;
+	readonly parameters?: JsonObject | null | undefined;
+};
+/**
+ * What these rows tell the law of a person is what the law of each stint's company declares on the row's date
+ * (`declaredWrite`). A value stands where the law was already told it of the person on that day: by the row `before`
+ * an update, or by the rows before it in any of their stints, so a transfer or a rehire carries what stood. A hire's
+ * stint is read as its act leaves it.
+ */
+const declared = Effect.fnUntraced(function* (
+	ctx: WriteCtx<'statutory_parameters'>,
+	changes: readonly { readonly before?: Told; readonly after: Told }[]
+) {
+	const { employment } = yield* queryRows(ctx.query, {
+		employment: {
+			where: { id: { in: changes.map(({ after }) => after.employment_id) } },
+			fields: ['id', 'entity_id', 'employee_id'],
+			limit: 10000,
+			as_of: 'act'
+		}
+	});
+	const stints = new Map(employment.map((row) => [String(row.id), row]));
+	const got = yield* queryRows(ctx.query, {
+		entity: { fields: ['id', 'settings_code'], limit: 10000 },
+		statutory_parameters: {
+			where: {
+				employment_id: {
+					is: {
+						employee_id: {
+							in: idsOf(
+								'employee_profile',
+								employment.map((row) => row.employee_id)
+							)
+						}
+					}
+				}
+			},
+			fields: ['id', 'employment_id', 'effective_from', ...PARAMETER_FIELDS, 'clears'],
+			limit: 10000,
+			employment_id: { fields: ['employee_id'] }
+		}
+	});
+	const law = new Map(got.entity.map((row) => [String(row.id), row.settings_code]));
+	yield* declaredWrite(
+		ctx.query,
+		'employee_statutory_parameters',
+		changes.map(({ before, after }) => {
+			const stint = stints.get(after.employment_id);
+			const told = inForce(
+				got.statutory_parameters
+					.filter(
+						(row) =>
+							row.id !== after.id &&
+							isJsonObject(row.employment_id) &&
+							row.employment_id.employee_id === stint?.employee_id
+					)
+					.map(parametersChange),
+				after.effective_from
+			).state;
+			return {
+				law: law.get(String(stint?.entity_id)),
+				on: after.effective_from,
+				values: after.parameters,
+				before: { ...told, ...before?.parameters }
+			};
+		})
+	).pipe(refusing(ctx));
+});
 
 export default model('statutory_parameters', {
 	description: 'models.statutory_parameters.description',
@@ -30,11 +108,16 @@ export default model('statutory_parameters', {
 			}
 		}
 	},
-	// every write is checked on the stint it leaves, on its date and at every later change
+	// every write is checked on the stint it leaves, on its date and at every later change, and the values it writes
+	// on what the law declares
 	create: {
 		fields: ['employment_id', 'effective_from', ...PARAMETER_FIELDS, 'clears'],
 		transform: function* (changes, ctx) {
 			yield* datedWrite(ctx, 'create', 'statutory_parameters', changes);
+			yield* declared(
+				ctx,
+				changes.map(({ after }) => ({ after }))
+			);
 			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
@@ -45,6 +128,7 @@ export default model('statutory_parameters', {
 		fields: ['effective_from', ...PARAMETER_FIELDS, 'clears'],
 		transform: function* (changes, ctx) {
 			yield* datedWrite(ctx, 'update', 'statutory_parameters', changes);
+			yield* declared(ctx, changes);
 			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {

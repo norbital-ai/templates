@@ -249,7 +249,6 @@
 				"MEDICAL_LEAVE": {
 					"lookup": {
 						"unit": "DAY",
-						"window": "CALENDAR_YEAR",
 						"service_bands": [
 							{
 								"service_months": 0,
@@ -538,6 +537,17 @@
 					"passport_number": {
 						"type": "string",
 						"title": "Passport number"
+					},
+					"overtime_by_contract": {
+						"type": "boolean",
+						"title": "Overtime by contract",
+						"description": "True where the contract grants overtime to someone the law leaves out."
+					},
+					"comparable_full_time_hours_per_day": {
+						"type": "number",
+						"minimum": 0,
+						"title": "Full-time hours a day",
+						"description": "The hours a comparable full-time employee works a day, for a part-time contract."
 					}
 				}
 			}

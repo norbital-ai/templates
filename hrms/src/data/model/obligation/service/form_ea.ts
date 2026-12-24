@@ -1,5 +1,5 @@
-import { PDFDocument, StandardFonts } from 'pdf-lib';
 import type { JsonObject } from '../../../../lib/foundation.js';
+import type { Line } from './annual_documents.js';
 import {
 	children,
 	digits,
@@ -13,9 +13,6 @@ import {
 import { at, text, type TaxCompany, type TaxPerson } from './tax_people.js';
 import { boxTotal, cents } from './tax_return.js';
 
-/** LHDN's blank Form EA (C.P.8A, Pin. 2024): `assets/tax-forms/SOURCE.md`. */
-export const EA_TEMPLATE = 'tax-forms/form-ea.pdf';
-
 const MONEY = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (value: number) => MONEY.format(cents(value));
 
@@ -26,7 +23,10 @@ const LEFT_COLUMN = [143, 293] as const;
 const RIGHT_COLUMN = [434, 556] as const;
 const OFFICER = [332, 554] as const;
 
-/** What one person's Form EA says, where it says it. An answer HRMS does not hold stays empty. */
+/**
+ * What one person's Form EA says, where it says it on LHDN's blank page (C.P.8A, Pin. 2024, `tax-forms/form-ea.pdf`:
+ * `assets/tax-forms/SOURCE.md`), in the page's points. An answer HRMS does not hold stays empty.
+ */
 export const eaAnswers = (
 	person: TaxPerson,
 	form: {
@@ -36,7 +36,7 @@ export const eaAnswers = (
 		readonly child_reliefs: JsonObject;
 		readonly issued: string;
 	}
-): readonly Answer[] => {
+): readonly Line[] => {
 	const { company } = form;
 	const child = children(person, form.child_reliefs);
 	const amount = (value: number, down: number): Answer => [money(value), 488, 553, down, 'right'];
@@ -46,7 +46,7 @@ export const eaAnswers = (
 		[...new Set(person.items.filter((item) => item.box === name).map((item) => item.label))].join(
 			', '
 		);
-	return [
+	const answers: readonly Answer[] = [
 		[String(form.serial), 106, 175, 60.4],
 		[digits(company.parameters.lhdn_employer_number), 106, 175, 74.5],
 		[form.year, 361, 382, 75.1],
@@ -97,37 +97,12 @@ export const eaAnswers = (
 		[text(company.parameters.telephone), ...OFFICER, 803.9],
 		[lhdnDay(form.issued), 68, 180, 803.9]
 	];
-};
-
-/** What the form's typeface can print: a letter it lacks loses its accent. */
-const printable = (value: string) =>
-	value
-		.normalize('NFKD')
-		.replaceAll(/\p{M}/gu, '')
-		.replaceAll(/[^\x20-\x7e]/g, ' ')
-		.trim();
-
-/** One person's Form EA: LHDN's own page with the answers on its lines, each made small enough for its line. */
-export const fillEa = async (
-	template: Uint8Array,
-	answers: readonly Answer[]
-): Promise<Uint8Array> => {
-	const document = await PDFDocument.load(template);
-	const font = await document.embedFont(StandardFonts.Helvetica);
-	const page = document.getPage(0);
-	const height = page.getHeight();
-	for (const [value, from, to, down, align] of answers) {
-		const line = printable(value);
-		if (line === '') continue;
-		const natural = font.widthOfTextAtSize(line, 8);
-		const size = Math.min(8, (8 * (to - from)) / natural);
-		const width = font.widthOfTextAtSize(line, size);
-		page.drawText(line, {
-			x: align === 'right' ? to - width : from,
-			y: height - down + 3.4,
-			size,
-			font
-		});
-	}
-	return document.save();
+	// each sits 3.4 points above its dotted line, as wide as the line runs
+	return answers.map(([value, from, to, down, align]) => [
+		from,
+		down - 3.4,
+		to - from,
+		value,
+		align === 'right'
+	]);
 };

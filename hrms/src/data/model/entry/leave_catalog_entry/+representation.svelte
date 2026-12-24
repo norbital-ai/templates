@@ -15,7 +15,6 @@
 		mode="edit"
 		entityId={record.entity_id}
 		employmentId={record.employment_id}
-		catalogCode={record.catalog_code}
 		entry={record.id}
 		person={hr}
 		locked={!hr}

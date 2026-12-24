@@ -7,7 +7,6 @@
 		ctx: PageContext;
 		entityId?: Id<'entity'> | null;
 		employmentId?: Id<'employment'> | null;
-		catalogCode?: string | null;
 		person?: boolean;
 	} & (
 		| { mode?: 'create'; entry?: never; locked?: never }
@@ -18,7 +17,6 @@
 		entityId = null,
 		employmentId = null,
 		entry,
-		catalogCode = null,
 		person = false,
 		locked = false
 	}: LeaveEntryFormProps = $props();
@@ -39,8 +37,7 @@
 			? {
 					values: {
 						...(entityId === null ? {} : { entity_id: entityId }),
-						...(employmentId == null ? {} : { employment_id: employmentId }),
-						...(catalogCode === null ? {} : { catalog_code: catalogCode })
+						...(employmentId == null ? {} : { employment_id: employmentId })
 					}
 				}
 			: { id: entryId }}
@@ -54,7 +51,6 @@
 					entityId={entity}
 					{employmentId}
 					entry={entryId}
-					{catalogCode}
 					{person}
 					{locked}
 				/>{/if}

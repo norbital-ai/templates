@@ -33,11 +33,10 @@ export default app({
 					access: 'read',
 					toolbar: 'roster-board'
 				},
-				import: {
+				'roster-board:actions': {
 					label: 'guide.work_import',
 					model: 'roster_entry',
-					access: 'upsert',
-					toolbar: 'roster-board'
+					access: 'upsert'
 				}
 			}
 		}

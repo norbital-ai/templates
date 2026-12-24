@@ -43,7 +43,7 @@ export default model('tax_filing', {
 			const { obligation, entity, entity_change, tax_filing } = yield* ctx.query({
 				obligation: {
 					where: { id: { in: sets.map((s) => s.obligation_id) } },
-					fields: ['entity_id', 'occurrence_key', 'state'],
+					fields: ['entity_id', 'occurrence_key', 'state', 'tax_figures'],
 					limit: 10000
 				},
 				entity: {
@@ -86,7 +86,8 @@ export default model('tax_filing', {
 					!/^\d{4}$/.test(r.year) ||
 					!task.occurrence_key.startsWith('ANNUAL:' + r.year + ':') ||
 					r.version !== last + 1 ||
-					!/^[a-f0-9]{64}$/.test(r.fingerprint) ||
+					// an archive is made of the year the task stores, and names it
+					r.fingerprint !== task.tax_figures?.fingerprint ||
 					(paired
 						? !partner ||
 							owner.confidential ||

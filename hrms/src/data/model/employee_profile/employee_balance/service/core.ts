@@ -336,16 +336,6 @@ type Person = {
 export const periodOn = (lookup: JsonObject, subject: Person, on: string) =>
 	periodKey(subject.scope, windowOn(lookup, on, subject.events), on, subject.started);
 
-/** What a person has left of a code on a day, for pages and rules. */
-export const leftOn = (
-	accounts: Accounts,
-	account: string,
-	code: string,
-	lookup: JsonObject,
-	subject: Person,
-	on: string
-): number => leftIn(accounts[account]?.[code]?.[periodOn(lookup, subject, on)]);
-
 /** What is left in a code's newest window, where a page or an exit has no date of its own to ask about. */
 export const latestLeft = (accounts: Accounts, account: string, code: string): number =>
 	latestWindow(accounts, account, code)?.left ?? 0;

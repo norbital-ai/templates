@@ -1,52 +1,34 @@
 <script lang="ts">
 	/**
-	 * The kiosk's manual tab: find a person of the selected entity by name and key one punch on their current
-	 * stint. One button, because there is one rule: the first punch of the day is the arrival and every later
-	 * one moves the departure (`punchWork` through `roster_entry`, kind MANUAL, which a call-back or ad hoc day may use).
+	 * The kiosk's manual tab: find a person of the selected entity by name and key one punch for them. One button,
+	 * because the server decides what a punch is (`kiosk_punch`): the first of a day arrives, and each one after it
+	 * leaves or comes back.
 	 */
-	import { Effect, FiberSet, type Fiber } from 'effect';
-	import { attach } from '@norbital-ai/ui/effect';
+	import { async_action } from '@norbital-ai/ui/effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { toast, DescriptionHint, Button, Combobox, Icon } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';
-	import {
-		punchTime,
-		punchWork,
-		rangeCovers,
-		stationPeopleSearchRead,
-		type PunchResult,
-		type stationFor
-	} from './punch.js';
+	import { notRostered, punchTime, stationPeopleSearchRead, type Punch } from './punch.js';
 	import { getErrorMessage } from '../../lib/foundation.js';
 
 	let {
 		ctx,
 		companyId,
-		stationOf,
 		ondone
-	}: {
-		ctx: PageContext;
-		companyId: Id<'entity'> | null;
-		/** The station as a punch for a person plans it, their day read then; null while the kiosk loads. */
-		stationOf: ((employee: Id<'employee_profile'>) => ReturnType<typeof stationFor>) | null;
-		ondone: () => void;
-	} = $props();
+	}: { ctx: PageContext; companyId: Id<'entity'> | null; ondone: () => void } = $props();
 
-	type Submission =
-		| { readonly status: 'idle' }
-		| { readonly status: 'working' }
-		| { readonly status: 'done'; readonly tone: 'success' | 'warning'; readonly message: string }
-		| { readonly status: 'error'; readonly message: string };
 	let term = $state('');
-	let chosen = $state<{ readonly id: Id<'employee_profile'>; readonly name: string } | null>(null);
-	let submission = $state<Submission>({ status: 'idle' });
-	$effect(() => {
-		void companyId;
-		chosen = null;
-		submission = { status: 'idle' };
-	});
+	let chosen = $state<{
+		readonly id: Id<'employee_profile'>;
+		readonly name: string;
+		readonly numbers: string;
+	} | null>(null);
+	// one punch at a time: idle, running, answered or failed
+	const punch = async_action((who: { employee: Id<'employee_profile'>; entity: Id<'entity'> }) =>
+		ctx.run('kiosk_punch', who)
+	);
 	const peopleQuery = $derived.by(() =>
 		companyId == null || term.trim().length < 2
 			? null
@@ -56,45 +38,52 @@
 	const choose = (id: string | null) => {
 		const match = people.find((person) => person.id === id);
 		if (match === undefined) return;
-		chosen = { id: match.id, name: match.name };
-		submission = { status: 'idle' };
+		chosen = {
+			id: match.id,
+			name: match.name,
+			numbers: match.employment.map((job) => job.employee_number).join(' · ')
+		};
+		punch.reset();
 	};
 
-	const employmentsQuery = $derived.by(() =>
-		chosen === null || companyId == null
-			? null
-			: ctx.query({
-					employment: {
-						output: 'kiosk',
-						where: {
-							employee_id: { eq: chosen.id },
-							entity_id: { eq: companyId }
-						},
-						fields: ['entity_id', 'employee_number', 'effective_range'],
-						limit: 1_000
-					}
-				})
-	);
-	const employments = $derived(
-		(employmentsQuery?.current?.employment.rows ?? []).filter(
-			(row) => row.entity_id === companyId && rangeCovers(row.effective_range, ctx.clock().today)
-		)
-	);
-	const employmentsSettled = $derived(
-		chosen !== null && companyId != null && !employmentsQuery?.loading
-	);
-	const companies = $derived.by(() =>
-		ctx.query({ entity: { output: 'kiosk', fields: ['name'], limit: 200 } })
-	);
-	const companyById = $derived(
-		new Map((companies?.current?.entity.rows ?? []).map((company) => [company.id, company.name]))
-	);
-
+	/** What the station says of the server's answer. */
+	const said = (
+		answer: Punch
+	): { readonly tone: 'success' | 'warning'; readonly message: string } => {
+		switch (answer.outcome) {
+			case 'too_soon':
+				return {
+					tone: 'warning',
+					message: ctx.t('kiosk.manual_refused', {
+						reason: ctx.t('kiosk.too_soon_detail', { seconds: answer.seconds })
+					})
+				};
+			case 'not_rostered':
+				return { tone: 'warning', message: notRostered(ctx, answer) };
+			case 'not_employed':
+				return { tone: 'warning', message: ctx.t('kiosk.no_active_contract_in_entity') };
+			default:
+				return {
+					tone: 'success',
+					message: ctx.t('kiosk.manual_recorded', {
+						action:
+							answer.outcome === 'clocked_in'
+								? ctx.t('kiosk.recorded_in')
+								: ctx.t('kiosk.recorded_out'),
+						time: punchTime(ctx.locale, answer.at)
+					})
+				};
+		}
+	};
 	watch(
-		() => submission,
-		(result) => {
-			if (result.status !== 'done' && result.status !== 'error') return;
-			const id = toast[result.status === 'error' ? 'error' : result.tone](result.message);
+		() => punch.phase,
+		(phase) => {
+			if (phase.status === 'idle' || phase.status === 'running') return;
+			const told =
+				phase.status === 'failed'
+					? { tone: 'error' as const, message: getErrorMessage(phase.error) }
+					: said(phase.value);
+			const id = toast[told.tone](told.message);
 			return () => toast.dismiss(id);
 		}
 	);
@@ -106,168 +95,82 @@
 			return () => toast.dismiss(id);
 		}
 	);
-
-	const acceptPunch = (outcome: PunchResult) => {
-		submission =
-			outcome.status === 'blocked'
-				? {
-						status: 'done',
-						tone: 'warning',
-						message:
-							outcome.reason === 'notScheduled'
-								? ctx.t('kiosk.not_scheduled_detail')
-								: ctx.t('kiosk.manual_refused', {
-										reason:
-											outcome.reason === 'cooldown'
-												? ctx.t('kiosk.too_soon_detail', {
-														seconds: Math.ceil(outcome.retryAfterMs / 1000)
-													})
-												: ctx.t('kiosk.unchanged_detail')
-									})
-					}
-				: {
-						status: 'done',
-						tone: 'success',
-						message: ctx.t('kiosk.manual_recorded', {
-							action:
-								outcome.status === 'in' ? ctx.t('kiosk.recorded_in') : ctx.t('kiosk.recorded_out'),
-							time: punchTime(ctx.locale, outcome.time)
-						})
-					};
-	};
-
-	const failPunch = (failure: unknown) => {
-		submission = { status: 'error', message: getErrorMessage(failure) };
-	};
-	let submit = $state<((effect: Effect.Effect<void>) => Fiber.Fiber<void, never>) | null>(null);
-	const ownPunches = attach<HTMLElement>(() =>
-		Effect.gen(function* () {
-			submit = yield* FiberSet.makeRuntime<never, void, never>();
-			yield* Effect.addFinalizer(() =>
-				Effect.sync(() => {
-					submit = null;
-				})
-			);
-			yield* Effect.never;
-		})
-	);
-	const recordPunch = (employmentId: Id<'employment'>) => {
-		const plan = stationOf;
-		const employee = chosen?.id;
-		if (submission.status === 'working' || submit === null || plan === null || employee == null)
-			return;
-		submission = { status: 'working' };
-		submit(
-			Effect.flatMap(plan(employee), (station) =>
-				punchWork(ctx, station, employmentId, 'MANUAL')
-			).pipe(
-				Effect.tap((outcome) => Effect.sync(() => acceptPunch(outcome))),
-				Effect.catch((failure) => Effect.sync(() => failPunch(failure))),
-				Effect.asVoid,
-				Effect.ensuring(
-					Effect.sync(() => {
-						if (submission.status === 'working') submission = { status: 'idle' };
-					})
-				)
-			)
-		);
+	const record = () => {
+		if (chosen !== null && companyId != null) punch.run({ employee: chosen.id, entity: companyId });
 	};
 </script>
 
-<div {@attach ownPunches} class="contents">
-	<Center measure="full" class="max-w-3xl py-6">
-		<Stack as="section" gap="lg" class="rounded-md border bg-card p-5 sm:p-7">
-			<Inline as="header" gap="md" class="border-b pb-5">
-				<Frame ratio="square" class="size-11 rounded-lg bg-muted">
-					<Icon name="lucide:keyboard" class="size-5" />
-				</Frame>
-				<div>
-					<h1 class="text-heading">{ctx.t('kiosk.manual_entry')}</h1>
+<Center measure="full" class="max-w-3xl py-6">
+	<Stack as="section" gap="lg" class="rounded-md border bg-card p-5 sm:p-7">
+		<Inline as="header" gap="md" class="border-b pb-5">
+			<Frame ratio="square" class="size-11 rounded-lg bg-muted">
+				<Icon name="lucide:keyboard" class="size-5" />
+			</Frame>
+			<div>
+				<h1 class="text-heading">{ctx.t('kiosk.manual_entry')}</h1>
+			</div>
+		</Inline>
+
+		<Stack gap="md">
+			<Stack gap="sm">
+				<div class="flex items-center gap-1">
+					<label for="kiosk-person-search" class="text-label">
+						{ctx.t('kiosk.search_employee')}
+					</label><DescriptionHint text={ctx.t('kiosk.manual_description')} />
 				</div>
-			</Inline>
-
-			<Stack gap="md">
-				<Stack gap="sm">
-					<div class="flex items-center gap-1">
-						<label for="kiosk-person-search" class="text-label">
-							{ctx.t('kiosk.search_employee')}
-						</label><DescriptionHint text={ctx.t('kiosk.manual_description')} />
-					</div>
-					<Combobox
-						id="kiosk-person-search"
-						disabled={companyId == null}
-						placeholder={ctx.t('kiosk.search_employee_placeholder')}
-						search_placeholder={ctx.t('kiosk.search_employee_placeholder')}
-						options={people.map((person) => ({
-							value: person.id,
-							label: person.name,
-							description: person.employment.map((job) => job.employee_number).join(' · '),
-							icon: 'lucide:user-round'
-						}))}
-						value={chosen?.id ?? null}
-						{...chosen === null ? {} : { display: chosen.name }}
-						status={peopleQuery?.error ? 'failed' : peopleQuery?.loading ? 'loading' : 'idle'}
-						on_search={(query) => (term = query)}
-						on_change={choose}
-					>
-						{#snippet empty()}
-							<p class="px-2 py-1.5 text-sm text-muted-foreground">
-								{term.trim().length < 2
-									? ctx.t('kiosk.search_employee_placeholder')
-									: ctx.t('kiosk.no_people_match')}
-							</p>
-						{/snippet}
-					</Combobox>
-				</Stack>
-				{#if companyId == null}<p class="text-sm text-muted-foreground">
-						{ctx.t('kiosk.choose_entity_before_punch')}
-					</p>{/if}
+				<Combobox
+					id="kiosk-person-search"
+					disabled={companyId == null}
+					placeholder={ctx.t('kiosk.search_employee_placeholder')}
+					search_placeholder={ctx.t('kiosk.search_employee_placeholder')}
+					options={people.map((person) => ({
+						value: person.id,
+						label: person.name,
+						description: person.employment.map((job) => job.employee_number).join(' · '),
+						icon: 'lucide:user-round'
+					}))}
+					value={chosen?.id ?? null}
+					{...chosen === null ? {} : { display: chosen.name }}
+					status={peopleQuery?.error ? 'failed' : peopleQuery?.loading ? 'loading' : 'idle'}
+					on_search={(query) => (term = query)}
+					on_change={choose}
+				>
+					{#snippet empty()}
+						<p class="px-2 py-1.5 text-sm text-muted-foreground">
+							{term.trim().length < 2
+								? ctx.t('kiosk.search_employee_placeholder')
+								: ctx.t('kiosk.no_people_match')}
+						</p>
+					{/snippet}
+				</Combobox>
 			</Stack>
-
-			{#if employmentsQuery?.error?.message}
-				<p role="alert" class="text-sm text-destructive">{employmentsQuery?.error?.message}</p>
-			{/if}
-			{#if employmentsSettled && employments.length === 0 && employmentsQuery?.error?.message == null}
-				<p class="rounded-lg bg-warning/10 p-4 text-sm text-warning-foreground">
-					{ctx.t('kiosk.no_active_contract_in_entity')}
-				</p>
-			{/if}
-			{#if employments.length > 1 || (employmentsQuery?.current?.employment.rows?.length ?? 0) >= 1_000}
-				<p role="alert" class="text-sm text-destructive">
-					{ctx.t('kiosk.contract_scope_conflict')}
-				</p>
-			{:else if employments.length === 1}
-				<Stack gap="md" class="border-t pt-6">
-					<h2 class="text-heading">{ctx.t('kiosk.active_employment')}</h2>
-					<Stack gap="none" divided class="overflow-clip rounded-lg border">
-						{#each employments as employment (employment.id)}
-							<Cluster gap="md" class="p-4">
-								<div class="min-w-0 grow basis-48">
-									<p class="truncate text-sm font-medium">
-										{companyById.get(employment.entity_id) ?? ctx.t('kiosk.entity_unknown')}
-									</p>
-									<p class="mt-1 font-mono text-meta">{employment.employee_number}</p>
-								</div>
-								<Button
-									class="h-11"
-									disabled={submission.status === 'working' || stationOf === null}
-									onclick={() => recordPunch(employment.id)}
-								>
-									<Icon name="lucide:clock" class="size-4" />
-									{ctx.t('kiosk.record_punch')}
-								</Button>
-							</Cluster>
-						{/each}
-					</Stack>
-				</Stack>
-			{/if}
-
-			<Inline as="footer" justify="end" class="border-t pt-5">
-				<Button variant="ghost" class="h-11" onclick={ondone}>
-					<Icon name="lucide:arrow-left" class="size-4" />
-					{ctx.t('kiosk.back_to_clock')}
-				</Button>
-			</Inline>
+			{#if companyId == null}<p class="text-sm text-muted-foreground">
+					{ctx.t('kiosk.choose_entity_before_punch')}
+				</p>{/if}
 		</Stack>
-	</Center>
-</div>
+
+		{#if chosen !== null}
+			<Cluster gap="md" class="border-t pt-6">
+				<div class="min-w-0 grow basis-48">
+					<p class="truncate text-sm font-medium">{chosen.name}</p>
+					<p class="mt-1 font-mono text-meta">{chosen.numbers}</p>
+				</div>
+				<Button
+					class="h-11"
+					disabled={punch.phase.status === 'running' || companyId == null}
+					onclick={record}
+				>
+					<Icon name="lucide:clock" class="size-4" />
+					{ctx.t('kiosk.record_punch')}
+				</Button>
+			</Cluster>
+		{/if}
+
+		<Inline as="footer" justify="end" class="border-t pt-5">
+			<Button variant="ghost" class="h-11" onclick={ondone}>
+				<Icon name="lucide:arrow-left" class="size-4" />
+				{ctx.t('kiosk.back_to_clock')}
+			</Button>
+		</Inline>
+	</Stack>
+</Center>

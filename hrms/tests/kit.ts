@@ -435,7 +435,6 @@ const familyLeave: JsonObject = {
 			description: 'Calendar grant for inpatient care.',
 			lookup: {
 				unit: 'DAY',
-				window: 'CALENDAR_YEAR',
 				grant_days: 18,
 				entitlement: 'return ctx.lookup.grant_days;'
 			}
@@ -474,8 +473,8 @@ export const ruleFixture = (code: string) => {
 	if (code !== 'ZC' && code !== 'ZM') return shaped;
 	const terms =
 		code === 'ZC'
-			? { window: 'CALENDAR_YEAR', entitlement: 'return 13;' }
-			: { window: 'CALENDAR_YEAR', entitlement: 'return Number(ctx.as_of.slice(5, 7));' };
+			? { entitlement: 'return 13;' }
+			: { entitlement: 'return Number(ctx.as_of.slice(5, 7));' };
 	const seed = lawWith(shaped, {
 		// Calendar entitlements have no service-year absence or forfeiture test.
 		registered_rule: { ANNUAL_LEAVE_SERVICE: null },

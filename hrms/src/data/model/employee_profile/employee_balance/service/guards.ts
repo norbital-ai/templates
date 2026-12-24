@@ -52,9 +52,9 @@ export const leaveTaken = (known: Known, replaced: readonly JsonObject[] = []) =
 /**
  * Why a leave entry may not commit, if it may not: a half-day other leave covers, or a window it draws on without the
  * days. The balance does not show an entry held for approval, so a held one counts here. A day ahead is judged by what
- * its leave year holds by that day. The form asks it as the write does.
+ * its leave year holds by that day.
  */
-export const leaveShort = (
+const leaveShort = (
 	known: Known,
 	entries: readonly JsonObject[],
 	today: string,
@@ -222,7 +222,7 @@ export const assertLeft = (...given: Parameters<typeof leaveShort>) =>
  * Why these leave days may not be taken, if they may not: leave is taken on days the person works, so a rest day or a
  * holiday of theirs is refused. A row counted in calendar days takes every day.
  */
-export const leaveOff = (known: Known, entries: readonly JsonObject[]): string | undefined => {
+const leaveOff = (known: Known, entries: readonly JsonObject[]): string | undefined => {
 	for (const entry of entries) {
 		const held = known.parts.get(String(entry.employment_id));
 		const row = lawOf(known, entry)?.rows.leave_catalog.find(

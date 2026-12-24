@@ -3,15 +3,20 @@ import { readFile } from 'node:fs/promises';
 import { it } from '@effect/vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
-import { ENTITY, lawAt } from '../kit.ts';
+import { idOf } from '../../src/lib/reads.ts';
+import { ENTITY, uuid } from '../kit.ts';
 import { generate } from '../../src/data/model/obligation/service/tax_forms.ts';
 import {
+	combine,
+	figuresOf,
 	issues,
+	laidOut,
 	phFigures,
 	supplemented,
-	digest,
+	worked,
 	type Extras,
-	type Review
+	type Review,
+	type Side
 } from '../../src/data/model/obligation/service/annual.ts';
 import {
 	excelBytes,
@@ -27,22 +32,20 @@ const item = (box: string, n: number) => ({
 });
 const demo = (country: string): Review => ({
 	country,
-	...(country === 'PH'
-		? {
-				schedule: {
-					annual_bonus_and_other_benefits: 90000,
-					annual_tax: [
-						{ up_to: 250000, rate: 0 },
-						{ up_to: 400000, rate: 0.15 },
-						{ up_to: null, rate: 0.2 }
-					],
-					nonresident_rate: 0.25
+	lookup:
+		country === 'PH'
+			? {
+					schedule: {
+						annual_bonus_and_other_benefits: 90000,
+						annual_tax: [
+							{ up_to: 250000, rate: 0 },
+							{ up_to: 400000, rate: 0.15 },
+							{ up_to: null, rate: 0.2 }
+						],
+						nonresident_rate: 0.25
+					}
 				}
-			}
-		: {}),
-	entity: ENTITY,
-	secondary: false,
-	restricted: false,
+			: {},
 	tax: {
 		year: '2026',
 		company: {
@@ -57,6 +60,7 @@ const demo = (country: string): Review => ({
 		people: [
 			{
 				id: 'demo',
+				origin: ENTITY,
 				number: 'E001',
 				name: 'Sample Employee',
 				joined: '2026-01-01',
@@ -94,8 +98,7 @@ const demo = (country: string): Review => ({
 			}
 		],
 		closing: true,
-		periods: ['2026-12'],
-		unplaced: []
+		slips: 12
 	}
 });
 const extras = (c: string): Extras => ({
@@ -160,20 +163,34 @@ const extras = (c: string): Extras => ({
 			TW: { 'Income code': '50' }
 		}[c] ?? {}
 });
+/** One company's side of a year, on the details HR gave. */
+const side = (r: Review, x: Extras, unplaced: readonly string[] = []): Side => ({
+	company: ENTITY,
+	review: supplemented(r, x),
+	details: x,
+	unplaced
+});
+/** A year as its task holds it: worked out, stored as JSON, and read back as the page reads it. */
+const kept = (r: Review, x: Extras) => {
+	const figures = figuresOf(JSON.parse(JSON.stringify(worked(side(r, x), null, true, []))));
+	assert.ok(figures);
+	return figures;
+};
+const lines = (r: Review, x: Extras, unplaced: readonly string[] = []) =>
+	issues(supplemented(r, x), x, unplaced);
 for (const c of ['SG', 'MY', 'PH', 'ID', 'JP', 'TH', 'VN', 'TW', 'CN'])
-	it('generates and reopens the ' + c + ' annual package', async () => {
+	it('makes the ' + c + ' package from the stored figures alone', async () => {
 		const r = demo(c),
 			v = extras(c);
 		const x = await importInputs(r, new Uint8Array(await excelBytes(inputBook(r, v))).buffer);
 		assert.deepEqual(x, v);
-		const a = supplemented(r, x);
-		assert.deepEqual(issues(a, x), []);
-		const law = lawAt(c, '2026-12-31');
-		const packet = await generate(a, x, law, '2027-01-15', 1, source);
-		const files = unzipSync(packet.bytes);
+		const a = kept(r, x);
+		assert.deepEqual(a.problems, []);
+		assert.match(a.fingerprint, /^[a-f0-9]{64}$/);
+		const files = unzipSync(await generate(a, x, a.fingerprint, '2027-01-15', 1, source));
 		assert.ok(files['Review/Breakdown.xlsx']);
 		assert.ok(files['Review/Additional details.xlsx']);
-		assert.equal(packet.fingerprint, await digest(a, x));
+		assert.ok(strFromU8(files['Read first.txt'] ?? new Uint8Array()).endsWith(a.fingerprint));
 		if (c === 'SG') assert.ok(files['Employer/IR8A 2026 batch 1.xlsx']);
 		if (c === 'MY') {
 			const cp = files['Employer/P1234567890_2026.txt'];
@@ -213,23 +230,87 @@ for (const c of ['SG', 'MY', 'PH', 'ID', 'JP', 'TH', 'VN', 'TW', 'CN'])
 			assert.equal((await PDFDocument.load(bytes)).getPageCount(), c === 'SG' ? 3 : 1);
 		}
 	});
-it('blocks partial, restricted, overlapping and invalid returns before export', async () => {
+it('stores the boxes HR’s details fill, and names the year and the details by one fingerprint', () => {
+	const r = demo('SG'),
+		x = extras('SG');
+	const figures = kept(r, x);
+	// what HR gave of benefits and shares is in the boxes the server stored
+	assert.deepEqual(
+		figures.tax.people[0]?.items.flatMap((item) =>
+			item.code.startsWith('ANNUAL_') ? [item.box] : []
+		),
+		['benefits', 'benefits', 'benefits', 'shares']
+	);
+	assert.equal(kept(r, x).fingerprint, figures.fingerprint);
+	const other = { ...x, demo: { ...x.demo, Insurance: '101' } };
+	assert.notEqual(kept(r, other).fingerprint, figures.fingerprint);
+});
+it('says what keeps a partial, unmapped or invalid return from being made', async () => {
 	const r = demo('SG'),
 		x = extras('SG');
 	for (const tax of [
 		{ ...r.tax, closing: false },
-		{ ...r.tax, people: [...r.tax.people, ...r.tax.people] },
-		{ ...r.tax, unplaced: ['unknown'] }
-	]) {
-		await assert.rejects(() =>
-			generate({ ...r, tax }, x, lawAt('SG', '2026-12-31'), '2027-01-01', 1, source)
-		);
-	}
-	assert.ok(issues({ ...r, restricted: true }, x).length);
-	assert.ok(issues({ ...r, secondary: true }, x).length);
+		{ ...r.tax, people: [...r.tax.people, ...r.tax.people] }
+	])
+		assert.ok(lines({ ...r, tax }, x).length);
+	// a line of the employer names no company; a person's names theirs
+	assert.deepEqual(
+		lines(r, x, ['unknown']).map((problem) => problem.origin),
+		[null]
+	);
+	assert.deepEqual(
+		lines(r, { company: x.company ?? {} }).map((problem) => problem.origin),
+		[ENTITY]
+	);
+	assert.ok(lines({ ...demo('PH'), lookup: {} }, extras('PH')).length);
 	await assert.rejects(() => importInputs(demo('MY'), new ArrayBuffer(0)));
 	assert.ok(
-		issues(demo('ID'), { ...extras('ID'), demo: { ...extras('ID').demo, 'Tax allowance': '1' } })
+		lines(demo('ID'), { ...extras('ID'), demo: { ...extras('ID').demo, 'Tax allowance': '1' } })
 			.length
 	);
+});
+it('two companies that file as one are judged as one, each told of its own people', () => {
+	const r = demo('SG'),
+		x = extras('SG');
+	const [person] = r.tax.people;
+	assert.ok(person);
+	const sister = idOf('entity', uuid(900));
+	const theirs: Side = {
+		...side(
+			{
+				...r,
+				tax: { ...r.tax, people: [{ ...person, id: 'other', number: 'E002', origin: sister }] }
+			},
+			{}
+		),
+		company: sister
+	};
+	const main = worked(side(r, x), theirs, true, []);
+	const second = worked(theirs, side(r, x), false, []);
+	assert.deepEqual(
+		[main.filing, main.tax.people.length, main.problems],
+		[{ kind: 'main', partner: sister }, 1, []]
+	);
+	// the sister's person gave no details: only the sister is told, and the main company's fingerprint names her year
+	assert.deepEqual([second.filing, second.problems.length], [{ kind: 'secondary' }, 1]);
+	assert.match(second.problems[0] ?? '', /^E002/);
+	assert.notEqual(main.fingerprint, worked(side(r, x), null, true, []).fingerprint);
+	// who may read both tasks is shown both years side by side; who may not, the main company's own, and no package
+	const both = laidOut(main, x, { tax_figures: second, tax_inputs: {} });
+	assert.deepEqual(
+		[both.by, both.review.tax.people.map(({ number }) => number), both.problems],
+		['here', ['E001', 'E002'], second.problems]
+	);
+	assert.equal(laidOut(main, x, null).by, 'unread');
+	assert.equal(laidOut(second, {}, null).by, 'partner');
+	// someone both paid is one person; two stints of theirs that overlap stop both returns
+	const year = (over: Partial<typeof person>) => ({ ...r.tax, people: [{ ...person, ...over }] });
+	assert.deepEqual(
+		combine(
+			year({ joined: '2026-01-01', left: '2026-06-30' }),
+			year({ joined: '2026-07-01', left: null })
+		)?.people.map((one) => [one.joined, one.left, one.items.length]),
+		[['2026-01-01', null, person.items.length * 2]]
+	);
+	assert.equal(combine(year({ left: '2026-08-31' }), year({ joined: '2026-07-01' })), null);
 });

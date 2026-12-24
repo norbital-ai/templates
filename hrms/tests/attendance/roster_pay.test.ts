@@ -659,32 +659,31 @@ describe('one roster day a person', () => {
 
 describe('a kiosk punch', () => {
 	const seed = seedOf(month({ [DAY]: null }));
-	const punch = (t: Kit, intervals: readonly { start: Instant; end?: Instant }[]) =>
-		t.as(t.member(['kiosk'])).pipe(
-			Effect.flatMap((caller) =>
-				caller.act({
-					'roster_entry.create': [
-						{
-							employment_id: EMPLOYMENT,
-							work_date: PlainDate.make(DAY),
-							actual_worked_intervals: [...intervals]
-						}
-					]
-				})
-			),
-			// the law's effects run as the writer, and a kiosk may not read the company they are asked of
-			Effect.tap(() => t.run_due())
-		);
+	/** The worker's punch at the company's kiosk at this time of the day: the server stamps it and writes the roster. */
+	const punch = (t: Kit, clock: string) => {
+		t.clock.set(at(DAY, clock));
+		return t
+			.as(t.member(['kiosk']))
+			.pipe(
+				Effect.flatMap((caller) =>
+					caller.run(
+						'kiosk_punch',
+						{ employee: uuid(4), entity: ENTITY },
+						Schema.Struct({ outcome: Schema.String })
+					)
+				)
+			);
+	};
 	it.live('with nothing but its clock commits, and the run reads it as the day attended', () =>
 		Effect.gen(function* () {
 			const absent = yield* paid(seed);
 			const punched = yield* Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				const written = yield* punch(t, clockIn(DAY, SHIFT));
-				assert.equal(written.kind, 'committed');
+				assert.equal((yield* punch(t, SHIFT[0])).outcome, 'clocked_in');
+				assert.equal((yield* punch(t, SHIFT[1])).outcome, 'clocked_out');
 				yield* run(t, '2026-02');
 				return yield* slipOf(t);
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+			}).pipe(Effect.provide(workspace({ seed, now: at(DAY, SHIFT[0]) })));
 			assert.ok(checkpoint(absent, 'PRORATED') < checkpoint(absent, 'BASIC'));
 			assert.equal(checkpoint(punched, 'PRORATED'), checkpoint(punched, 'BASIC'));
 			// the clock proves the day, it adds no time of its own
@@ -696,24 +695,14 @@ describe('a kiosk punch', () => {
 		Effect.gen(function* () {
 			const absent = yield* paid(seed);
 			const t = yield* TestWorkspace;
-			yield* punch(t, [
-				{ start: Instant.unsafe(DateTime.formatIso(DateTime.makeUnsafe(at(DAY, '08:00')))) }
-			]);
+			yield* punch(t, SHIFT[0]);
 			yield* run(t, '2026-02');
 			assert.deepEqual(yield* slipOf(t), absent);
-			yield* (yield* t.as(t.member(['kiosk']))).act({
-				'roster_entry.update': [
-					{
-						target: yield* rosterOn(t, DAY),
-						set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
-					}
-				]
-			});
-			yield* t.run_due();
+			yield* punch(t, SHIFT[1]);
 			yield* settled(t);
 			const attended = yield* slipOf(t);
 			assert.equal(checkpoint(attended, 'PRORATED'), checkpoint(attended, 'BASIC'));
-		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+		}).pipe(Effect.provide(workspace({ seed, now: at(DAY, SHIFT[0]) })))
 	);
 });
 

@@ -5,27 +5,13 @@
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		emptyPayslipBreakdown,
-		isBaseAdjustmentLine,
-		isNonWageAdditionLine,
 		PayslipBreakdown,
 		RECOVERY
 	} from '../service/payslip_breakdown.js';
-	import { pageLaws } from '../../../../lib/ui/law.svelte.js';
 	import { moneyKind } from '../../../../lib/ui/format/money_kind.js';
-
-	const FAMILIES = [
-		'allowance_catalog',
-		'leave_catalog',
-		'claim_catalog',
-		'adhoc_catalog',
-		'loan_catalog',
-		'overtime_catalog',
-		'statutory_contribution_catalog'
-	] as const;
 
 	type Line = PayslipBreakdown['lines'][number];
 
-	const isBasic = (line: Line) => line.source === 'employment' && line.code === 'BASIC';
 	const signedValue = (line: Line) => (line.direction === 'DEDUCT' ? -line.amount : line.amount);
 
 	let { view, ctx }: { view: RecordView<'payslip'>; ctx: PageContext } = $props();
@@ -37,65 +23,31 @@
 	});
 	const breakdown = $derived(breakdownState.ok ? breakdownState.value : emptyPayslipBreakdown);
 
-	const currentEmployee = $derived(
-		breakdown.lines.filter(
-			(line) =>
-				line.party === 'EMPLOYEE' &&
-				line.period === undefined &&
-				line.back_pay_period === undefined &&
-				line.code !== RECOVERY
-		)
-	);
-	const basicLines = $derived(currentEmployee.filter(isBasic));
-	const baseAdjustments = $derived(currentEmployee.filter(isBaseAdjustmentLine));
-	const additionLines = $derived(
-		currentEmployee.filter(
-			(line) =>
-				!isBasic(line) &&
-				!isBaseAdjustmentLine(line) &&
-				!isNonWageAdditionLine(line) &&
-				line.direction === 'ADD'
-		)
-	);
-	const reimbursementLines = $derived(currentEmployee.filter(isNonWageAdditionLine));
-	const deductionLines = $derived(
-		currentEmployee.filter(
-			(line) => !isBasic(line) && !isBaseAdjustmentLine(line) && line.direction === 'DEDUCT'
-		)
-	);
-	const adjustments = $derived(
-		breakdown.lines.filter(
-			(line) =>
-				line.party === 'EMPLOYEE' &&
-				(line.period !== undefined || line.back_pay_period !== undefined)
-		)
-	);
-	const recovery = $derived(
-		breakdown.lines.filter(
-			(line) => line.party === 'EMPLOYEE' && line.period === undefined && line.code === RECOVERY
-		)
-	);
+	// A payslip is its saved breakdown. The period's own lines stand under the subtotal each names, in the order of the
+	// saved checkpoints, each group closed by the value saved for its checkpoint: the first opens with base pay and the
+	// last is net pay, which closes the payslip. A line that names none of them (what could not be taken back from a
+	// month that paid nothing) comes last. Lines a run carried from another period stand apart.
+	const carried = (line: Line) => line.period !== undefined || line.back_pay_period !== undefined;
+	const employee = $derived(breakdown.lines.filter((line) => line.party === 'EMPLOYEE'));
+	const groups = $derived.by(() => {
+		const { checkpoints } = breakdown;
+		const places = new Map(checkpoints.map((point, index) => [point.code, index]));
+		return [
+			...Map.groupBy(
+				employee.filter((line) => !carried(line)),
+				(line) => places.get(line.subtotal) ?? checkpoints.length
+			)
+		]
+			.toSorted(([one], [other]) => one - other)
+			.map(([place, lines]) => ({
+				lines,
+				closing: place > 0 && place < checkpoints.length - 1 ? checkpoints[place] : undefined
+			}));
+	});
+	const adjustments = $derived(employee.filter(carried));
 	const employer = $derived(breakdown.lines.filter((line) => line.party === 'EMPLOYER'));
 
-	const paidBasic = $derived(
-		[...basicLines, ...baseAdjustments].reduce((total, line) => total + signedValue(line), 0)
-	);
-	const grossPay = $derived(
-		paidBasic + additionLines.reduce((total, line) => total + line.amount, 0)
-	);
-	const reimbursementsTotal = $derived(
-		reimbursementLines.reduce((total, line) => total + line.amount, 0)
-	);
-	const deductionsTotal = $derived(deductionLines.reduce((total, line) => total + line.amount, 0));
-	const adjustmentsTotal = $derived(
-		adjustments.reduce((total, line) => total + signedValue(line), 0)
-	);
-	const hasEarnings = $derived(
-		basicLines.length > 0 || baseAdjustments.length > 0 || additionLines.length > 0
-	);
-
-	// What each line is, in the words of the catalogue row that posted it, under the law of the payslip's company on
-	// its run's pay date.
+	// the payslip's run, and the currency its company's law pays in
 	const owner = $derived(
 		record === null
 			? null
@@ -110,29 +62,19 @@
 				})
 	);
 	const slip = $derived(owner?.current?.payslip.rows[0]);
-	const laws = pageLaws(ctx, () => (slip?.entity_id == null ? [] : [slip.entity_id.settings_code]));
-	const law = $derived(
-		slip?.entity_id == null || slip.payroll_run_id == null
-			? undefined
-			: laws.on(slip.entity_id.settings_code, String(slip.payroll_run_id.pay_date))
+	const paidIn = $derived(
+		slip?.entity_id == null
+			? null
+			: ctx.query({
+					jurisdiction: {
+						where: { code: { eq: slip.entity_id.settings_code } },
+						fields: ['currency'],
+						limit: 1
+					}
+				})
 	);
-	const currency = $derived(
-		typeof law?.settings.currency === 'string' && law.settings.currency.trim() !== ''
-			? law.settings.currency
-			: undefined
-	);
+	const currency = $derived(paidIn?.current?.jurisdiction.rows[0]?.currency);
 	const scale = $derived(moneyKind(currency).scale);
-	const descriptions = $derived(
-		new Map<string, string>(
-			FAMILIES.flatMap((family) =>
-				(law?.rows[family] ?? []).flatMap((row) =>
-					typeof row.description === 'string' && row.description.trim() !== ''
-						? [[`${family}:${String(row.code)}`, row.description] as const]
-						: []
-				)
-			)
-		)
-	);
 	const cashOutByCode = $derived(
 		new Map<string, number>(
 			(breakdown.cash_out ?? []).map((item) => [item.code, item.amount] as const)
@@ -173,15 +115,6 @@
 			currency === undefined ? { locale: ctx.locale } : { locale: ctx.locale, currency }
 		);
 
-	/**
-	 * A line's catalogue family: an entry (or a loan repayment) belongs to the catalogue it was raised on; a scheme's
-	 * employer share is `<code>_EMPLOYER`.
-	 */
-	const describe = (line: Line) =>
-		descriptions.get(
-			`${line.source.replace(/_entry(_repayment)?$/, '')}:${line.party === 'EMPLOYER' ? line.code.replace(/_EMPLOYER$/, '') : line.code}`
-		);
-
 	const lineLabel = (line: Line): string => {
 		if (line.code === 'PRORATED' && line.source === 'employment')
 			return ctx.t('app.payroll.line.proration');
@@ -203,7 +136,7 @@
 		if (line.code === RECOVERY) return ctx.t('app.payroll.line.recovery_carried_hint');
 		if (line.source === 'roster_entry' && line.code === 'UNDERTIME')
 			return ctx.t('app.payroll.line.undertime_hint');
-		return describe(line);
+		return undefined;
 	};
 
 	const measure = (line: Line) => {
@@ -260,7 +193,6 @@
 	value: string,
 	options: {
 		note?: string;
-		indent?: boolean;
 		muted?: boolean;
 		subtotal?: boolean;
 	} = {}
@@ -270,13 +202,7 @@
 		justify="between"
 		align="start"
 		gap="md"
-		class={[
-			'text-sm',
-			options.subtotal ? 'mt-1 border-t py-2 font-medium' : 'py-1.5',
-			options.indent ? 'pl-4' : ''
-		]
-			.filter(Boolean)
-			.join(' ')}
+		class={['text-sm', options.subtotal ? 'mt-1 border-t py-2 font-medium' : 'py-1.5'].join(' ')}
 	>
 		<Stack gap="none">
 			<Inline gap="xs">
@@ -334,19 +260,19 @@
 {#snippet section(
 	title: string,
 	lines: readonly Line[],
-	totalLabel: string,
-	total: string,
-	help = ''
+	more: { help?: string; total?: readonly [label: string, value: string] }
 )}
 	{#if lines.length > 0}
-		<Stack as="section" gap={help === '' ? 'none' : 'xs'}>
+		<Stack as="section" gap={more.help === undefined ? 'none' : 'xs'}>
 			{@render heading(title)}
-			{#if help !== ''}<p class="text-xs text-muted-foreground">{help}</p>{/if}
+			{#if more.help !== undefined}<p class="text-xs text-muted-foreground">{more.help}</p>{/if}
 			<Stack as="ul" gap="none">
 				{#each lines as line}
 					{@render lineRow(line)}
 				{/each}
-				{@render row(totalLabel, undefined, total, { subtotal: true })}
+				{#if more.total !== undefined}
+					{@render row(more.total[0], undefined, more.total[1], { subtotal: true })}
+				{/if}
 			</Stack>
 		</Stack>
 	{/if}
@@ -371,75 +297,24 @@
 				</Inline>
 			{/if}
 
-			{#if hasEarnings}
-				<Stack as="section" gap="none">
-					{@render heading(ctx.t('app.payroll.earnings'))}
-					<Stack as="ul" gap="none">
-						{#each basicLines as line}
-							{@render lineRow(line)}
-						{/each}
-						{#each baseAdjustments as line}
-							{@render row(
-								line.direction === 'DEDUCT'
-									? ctx.t('app.payroll.less', { label: lineLabel(line) })
-									: lineLabel(line),
-								lineHint(line),
-								signedFigure(signedValue(line)),
-								{
-									note: lineNote(line),
-									indent: basicLines.length > 0,
-									muted: line.direction === 'DEDUCT'
-								}
-							)}
-						{/each}
-						{#if baseAdjustments.length > 0 && additionLines.length > 0}
-							{@render row(
-								ctx.t('app.payroll.paid_basic'),
-								ctx.t('checkpoint.PAID_BASIC'),
-								signedFigure(paidBasic),
-								{ subtotal: true }
-							)}
-						{/if}
-						{#each additionLines as line}
-							{@render lineRow(line)}
-						{/each}
-						{@render row(
-							ctx.t('app.payroll.gross_pay'),
-							ctx.t('checkpoint.GROSS'),
-							signedFigure(grossPay),
-							{ subtotal: true }
-						)}
-					</Stack>
-				</Stack>
-			{/if}
-
-			{@render section(
-				ctx.t('app.payroll.deductions'),
-				deductionLines,
-				ctx.t('app.payroll.total_deductions'),
-				negative(deductionsTotal)
-			)}
-			{@render section(
-				ctx.t('app.payroll.reimbursements'),
-				reimbursementLines,
-				ctx.t('app.payroll.total_reimbursements'),
-				figure(reimbursementsTotal)
-			)}
-			{@render section(
-				ctx.t('app.payroll.adjustments_for_earlier_periods'),
-				adjustments,
-				ctx.t('app.payroll.adjustments_total'),
-				signedFigure(adjustmentsTotal),
-				ctx.t('app.payroll.adjustments_help')
-			)}
-
-			{#if recovery.length > 0}
+			{#if groups.length > 0}
 				<Stack as="ul" gap="none">
-					{#each recovery as line}
-						{@render lineRow(line)}
+					{#each groups as group}
+						{#each group.lines as line}
+							{@render lineRow(line)}
+						{/each}
+						{#if group.closing !== undefined}
+							{@render row(group.closing.name, undefined, signedFigure(group.closing.value), {
+								subtotal: true
+							})}
+						{/if}
 					{/each}
 				</Stack>
 			{/if}
+
+			{@render section(ctx.t('app.payroll.adjustments_for_earlier_periods'), adjustments, {
+				help: ctx.t('app.payroll.adjustments_help')
+			})}
 
 			<Inline
 				justify="between"
@@ -451,12 +326,9 @@
 				<span class="shrink-0 tabular-nums">{totalMoney(record.net_pay)}</span>
 			</Inline>
 
-			{@render section(
-				ctx.t('app.payroll.employer_contributions'),
-				employer,
-				ctx.t('app.payroll.total_employer_contributions'),
-				figure(record.employer_cost)
-			)}
+			{@render section(ctx.t('app.payroll.employer_contributions'), employer, {
+				total: [ctx.t('app.payroll.total_employer_contributions'), figure(record.employer_cost)]
+			})}
 		</Stack>
 	{/if}
 </RecordShell>

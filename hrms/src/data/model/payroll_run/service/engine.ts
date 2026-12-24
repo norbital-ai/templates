@@ -68,7 +68,7 @@ export {
 } from './rates.js';
 
 /** Enriches each work day with the hour/day rate and monthly wage of the contract terms and month it was worked under. */
-export function enrichWorkDays(
+function enrichWorkDays(
 	input: PayrollInput,
 	basis: ReturnType<typeof payBasis>,
 	coverage: { readonly from: string; readonly to: string },

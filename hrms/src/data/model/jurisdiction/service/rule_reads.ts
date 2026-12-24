@@ -428,7 +428,8 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 				and: range(of('payslip'), 'period', isText).map((period) => ({ period }))
 			},
 			limit: 10000,
-			payroll_run_id: { fields: ['entity_id', 'pay_date'] }
+			// a draft's payslip is a calculation: a read that counts what was paid asks for a closed run by `state`
+			payroll_run_id: { fields: ['entity_id', 'pay_date', 'state'] }
 		},
 		roster_entry: {
 			where: {

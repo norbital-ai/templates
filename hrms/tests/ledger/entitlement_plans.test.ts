@@ -6,7 +6,8 @@ import {
 	apply,
 	diff,
 	eventsOf,
-	leftOn,
+	leftIn,
+	periodOn,
 	type Accounts,
 	unlimited,
 	type Event,
@@ -94,7 +95,7 @@ const left = (
 	person: LeavePerson,
 	on: string,
 	events: readonly Event[] = []
-) => leftOn(held.accounts, 'leave', row.code, row.lookup, subjectOf(person, events), on);
+) => leftIn(held.accounts.leave?.[row.code]?.[periodOn(row.lookup, subjectOf(person, events), on)]);
 const moved = ({ moves }: Held) =>
 	moves.map(({ code, operation, measure, amount }) => [code, operation, measure, amount]);
 

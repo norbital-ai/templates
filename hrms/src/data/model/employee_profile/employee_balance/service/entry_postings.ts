@@ -65,7 +65,8 @@ type Entries = 'leave_catalog_entry' | 'claim_catalog_entry' | 'adhoc_catalog_en
  * What a batch of entries reads, in two requests: every stint of their people, then those stints' dated rows and
  * dependants, the people's balances, what the batch's entries posted and the laws their companies answer to. A leave
  * batch also reads its stints' open entries and what they posted, the people's leave on the batch's days, and what
- * plans those days. Every check and the posting read it.
+ * plans those days; where those days hold leave that is not open, a third request reads what it posted. Every check
+ * and the posting read it.
  */
 export type Known = {
 	/** Every stint of the people, by its id. */
@@ -127,6 +128,17 @@ export const known = Effect.fn('ledger.known')(function* (
 			: []
 	);
 	const sources = [...entries, ...open].map((row) => `${model}:${String(row.id)}`);
+	// what entries posted, by their own sources: never the person's history. `in` takes 1,000 values
+	const postedBy = (named: readonly string[]) =>
+		({
+			where: {
+				or: Array.from({ length: Math.max(1, Math.ceil(named.length / 1000)) }, (_, at) => ({
+					source: { in: named.slice(at * 1000, (at + 1) * 1000) }
+				}))
+			},
+			fields: FIELDS,
+			limit: 10000
+		}) as const;
 	// the people's leave on the batch's days, from its first to its last: what a half-day may collide with
 	const sameDays = {
 		incurred_on: {
@@ -146,16 +158,7 @@ export const known = Effect.fn('ledger.known')(function* (
 				fields: ['employee_id', 'account', 'revision'],
 				limit: 10000
 			},
-			// what those entries posted, by their own sources: never the person's history. `in` takes 1,000 values
-			ledger_entry: {
-				where: {
-					or: Array.from({ length: Math.max(1, Math.ceil(sources.length / 1000)) }, (_, at) => ({
-						source: { in: sources.slice(at * 1000, (at + 1) * 1000) }
-					}))
-				},
-				fields: FIELDS,
-				limit: 10000
-			},
+			ledger_entry: postedBy(sources),
 			leave_catalog_entry: {
 				where: {
 					employment_id: { is: { employee_id: { in: planned ? people : [] } } },
@@ -231,14 +234,29 @@ export const known = Effect.fn('ledger.known')(function* (
 	const stored = [
 		...new Map([...open, ...own.leave_catalog_entry].map((row) => [row.id, row])).values()
 	];
-	return knownOf(own, stored, own.leave_catalog_entry_day, laws);
+	// Leave found on the batch's days that is not open (a run has paid it, or it is of the person's other stint) was not
+	// asked what it posted. The ledger says whether an entry has posted: unread, a posted one would stand as waiting for
+	// approval and be counted a second time.
+	const asked = new Set(sources);
+	const unread = stored
+		.map((row) => `${model}:${String(row.id)}`)
+		.filter((source) => !asked.has(source));
+	const late =
+		unread.length === 0
+			? []
+			: (yield* queryRows(read, { ledger_entry: postedBy(unread) })).ledger_entry;
+	return knownOf(
+		{ ...own, ledger_entry: [...own.ledger_entry, ...late] },
+		stored,
+		own.leave_catalog_entry_day,
+		laws
+	);
 });
 /**
- * `Known` from rows already read: the people's stints with their dated rows (`stintsRead`'s roots), their balances,
- * ledger rows and plan rows in `found`, their stored `entries` and those entries' slots. A page builds it from its own
- * queries, so the checks below judge there exactly as they do before the write.
+ * `Known` from the rows `known` read: the people's stints with their dated rows (`stintsRead`'s roots), their balances,
+ * ledger rows and plan rows in `found`, their stored `entries` and those entries' slots.
  */
-export const knownOf = (
+const knownOf = (
 	found: Readonly<Record<string, readonly JsonObject[] | undefined>>,
 	entries: readonly JsonObject[],
 	captures: readonly JsonObject[],
@@ -271,8 +289,8 @@ export const knownOf = (
 	};
 };
 /**
- * A batch of entries' read (`Known`, two crossings), and with an `operation` its registered rules' validation beside
- * it: both start together, so each crossing carries both, and the slower of the two sets the count.
+ * A batch of entries' read (`Known`, two crossings, or three), and with an `operation` its registered rules' validation
+ * beside it: both start together, so each crossing carries both, and the slower of the two sets the count.
  */
 export const entryRead = (
 	read: Reader,

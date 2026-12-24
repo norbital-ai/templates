@@ -689,12 +689,19 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				// 3. Kiosk sees ZERO confidential entity, employment, or executive profile rows
 				const kioskGot = yield* query(t, kiosk, {
 					entity: { output: 'kiosk', fields: ['id'], limit: 10 },
-					employment: { output: 'kiosk', fields: ['id', 'entity_id'], limit: 10 },
-					employee_profile: { output: 'kiosk', fields: ['id'], limit: 10 }
+					employee_profile: {
+						output: 'kiosk',
+						fields: ['id'],
+						employment: { fields: ['entity_id'] },
+						limit: 10
+					}
 				});
 				assert.ok(kioskGot.entity.rows.every((r) => r.id !== ENTITY_CONF));
-				assert.ok(kioskGot.employment.rows.every((r) => r.entity_id !== ENTITY_CONF));
-				assert.ok(kioskGot.employee_profile.rows.every((r) => r.id !== EXEC_PERSON));
+				assert.ok(
+					kioskGot.employee_profile.rows.every(
+						(r) => r.id !== EXEC_PERSON && r.employment.every((e) => e.entity_id !== ENTITY_CONF)
+					)
+				);
 
 				// 4. Global HR controller CANNOT write to confidential entity or executive
 				const errConfRun = yield* Effect.flip(

@@ -8428,7 +8428,6 @@
 				},
 				"SICK_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"grant_days": 30
 					},
 					"references": [
@@ -8466,7 +8465,6 @@
 				},
 				"PERSONAL_BUSINESS_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"grant_days": 3
 					},
 					"references": [
@@ -8495,7 +8493,6 @@
 				},
 				"MILITARY_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"grant_days": 60
 					},
 					"references": [
@@ -8533,7 +8530,6 @@
 				},
 				"YOUNG_WORKER_TRAINING_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"grant_days": 30,
 						"entitlement": "// LPA s.52: paid training leave up to 30 days/year applies strictly to young employees under age 18\nconst dob = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nif (dob == null || dob === '') return 0;\nreturn age_on(dob, ctx.as_of) < 18 ? ctx.lookup.grant_days : 0;"
 					},

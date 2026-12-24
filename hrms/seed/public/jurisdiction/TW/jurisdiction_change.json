@@ -3029,6 +3029,9 @@
 											"lte": {
 												"var": "month_end(ctx.entry.pay_date)"
 											}
+										},
+										"state": {
+											"eq": "CLOSED"
 										}
 									}
 								}
@@ -5353,6 +5356,68 @@
 						"minimum": 0,
 						"description": "勞工職業災害保險及保護法 §16(4): the unit's experience-rated total premium rate (實績費率, commuting rate included) the Bureau notified for the year, in percent. Recorded, OCC_INJURY charges it instead of the industry table rate of the entity's risk class."
 					},
+					"risk_class": {
+						"type": "string",
+						"enum": [
+							"1",
+							"2",
+							"3",
+							"4",
+							"5",
+							"6",
+							"7",
+							"8",
+							"9",
+							"10",
+							"11",
+							"12",
+							"13",
+							"14",
+							"15",
+							"16",
+							"17",
+							"18",
+							"19",
+							"20",
+							"21",
+							"22",
+							"23",
+							"24",
+							"25",
+							"26",
+							"27",
+							"28",
+							"29",
+							"30",
+							"31",
+							"32",
+							"33",
+							"34",
+							"35",
+							"36",
+							"37",
+							"38",
+							"39",
+							"40",
+							"41",
+							"42",
+							"43",
+							"44",
+							"45",
+							"46",
+							"47",
+							"48",
+							"49",
+							"50",
+							"51",
+							"52",
+							"53",
+							"54",
+							"55"
+						],
+						"title": "Occupational accident industry class",
+						"description": "勞工職業災害保險及保護法 §16: the unit's industry class in the occupational accident insurance rate table (行業別災害費率), 1 to 55. Where no experience rate is recorded, OCC_INJURY charges this class's rate with the commuting rate."
+					},
 					"disabled_employees_counted": {
 						"type": "number",
 						"minimum": 0,
@@ -5857,7 +5922,6 @@
 				},
 				"SICK_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"grant_days": 30
 					},
 					"references": [
@@ -6261,7 +6325,6 @@
 				},
 				"INDIGENOUS_RITUAL_HOLIDAY": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"grant_days": 3
 					},
 					"references": [
@@ -6388,7 +6451,6 @@
 				"FAMILY_CARE_LEAVE": {
 					"lookup": {
 						"unit": "HOUR",
-						"window": "CALENDAR_YEAR",
 						"grant_days": 7
 					},
 					"references": [

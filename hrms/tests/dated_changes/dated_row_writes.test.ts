@@ -673,7 +673,7 @@ describe('a transfer across jurisdictions, in one flow', () => {
 				yield* end(t, held, '2026-10-31');
 				const moving = yield* hire(t, '2026-11-01', OTHER, {
 					agreed: OFFICE,
-					parameters: { race: 'CHINESE' },
+					parameters: { nationality: 'SG' },
 					// service the group credits: the second company's leave needs three months behind it
 					...(held.service_started_on == null ? {} : { service: String(held.service_started_on) })
 				});

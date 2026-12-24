@@ -23,8 +23,7 @@
 	import { isJsonObject, jsonObject } from '../../lib/foundation.js';
 	import { idOf, restOf } from '../../lib/reads.js';
 	import { employmentOn, segmentsOf } from '../../data/model/employee_profile/service/person.js';
-	import { exportMonthOvertimeReport } from '../../data/model/payroll_run/service/exports/overtime_report_download.js';
-	import { downloadRosterWorkbook, runRosterImport } from './roster_import.js';
+	import { downloadRosterWorkbook } from './roster_download.js';
 	import DayCell from './day_cell.svelte';
 	import {
 		briefDayLabel,
@@ -406,14 +405,6 @@
 		creating = { employmentId: idOf('employment', day.employmentId), date: day.date };
 	}
 
-	const importRoster = () =>
-		runRosterImport(ctx, {
-			entity_id: company.id,
-			entity_name: company.name,
-			settings_code: company.settings_code,
-			scheduleMode
-		});
-	const downloadOvertimeReport = () => exportMonthOvertimeReport(ctx, company.id, from.slice(0, 7));
 	function downloadRoster() {
 		const zone = timeZone;
 		if (zone === null) return;
@@ -483,35 +474,15 @@
 		toolbar={{
 			trailing: incomplete,
 			new: false,
+			context: { entity_id: company.id, from: fromDate, to: toDate, schedule: scheduleMode },
 			actions: [
-				...(canUpload
-					? [
-							{
-								landmark: 'import',
-								run: importRoster,
-								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('holiday_calendar.import_spreadsheet'),
-								disabled: () => (loading ? ctx.t('component.loading') : null)
-							}
-						]
-					: []),
 				{
 					landmark: 'workbook',
 					run: downloadRoster,
 					icon: 'lucide:download',
 					name: ctx.t('roster.download_workbook'),
 					disabled: () => (loading ? ctx.t('component.loading') : null)
-				},
-				...(!scheduleMode
-					? [
-							{
-								run: downloadOvertimeReport,
-								icon: 'lucide:clock',
-								name: ctx.t('app.payroll.export_overtime'),
-								disabled: () => (loading ? ctx.t('component.loading') : null)
-							}
-						]
-					: [])
+				}
 			]
 		}}
 	>

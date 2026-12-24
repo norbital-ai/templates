@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { createKioskSession } from './kiosk_session.svelte.js';
-	import { Clock, Data, Effect } from 'effect';
+	import { Clock, Data, Effect, Result } from 'effect';
 	import { create_switch, watch } from '@norbital-ai/ui/behaviors';
 	/**
 	 * The attendance kiosk:
@@ -11,8 +11,8 @@
 	 *    screen, the live clock and one action. Face recognition loads (with its real download progress) and the
 	 *    camera warms up as the kiosk opens; nothing is analysed until "Record attendance".
 	 * 3. Capture, in the same card: live frames are matched against the enrolled faces already loaded on the device and
-	 *    settle on the first clear, live match; only then is that person's day read (roster entry or shift pattern,
-	 *    overnight clock-out, holidays and full-day leave), and the punch planned from it is written once.
+	 *    settle on the first clear, live match; only then is the punch asked of the server (`kiosk_punch`), which stamps
+	 *    the time, finds the work day and the shift, writes the roster day and answers what the card shows.
 	 */
 	import type { Id, MessageKey } from '@norbital-ai/fuselage';
 	import { Button, Checkbox, Combobox, Icon, Spinner, Surface, initials } from '@norbital-ai/ui';
@@ -30,19 +30,7 @@
 	} from '@norbital-ai/ui/layout';
 	import ManualTab from './manual.svelte';
 	import ModelStatus, { type ModelStatus as ModelLoad } from './model_status.svelte';
-	import {
-		punchTime,
-		punchWork,
-		rangeCovers,
-		stationCatalogue,
-		stationDay,
-		stationFacesRead,
-		stationFor,
-		stationZone,
-		type BlockedPunch,
-		type CommittedPunch,
-		type PunchResult
-	} from './punch.js';
+	import { notRostered, punchTime, stationFacesRead, type Punch } from './punch.js';
 	import type { QualityFailureReason } from './align.js';
 	import { BLOCKER_TEXT, detectFaces, readFace, type FaceEngines } from './engines.js';
 	import { drawVideoFrame, showStream } from './face.js';
@@ -73,21 +61,21 @@
 
 	type CaptureHint = QualityFailureReason | 'live_face_required' | 'move_slightly';
 
-	type Candidate = Readonly<{
-		employeeName: string;
-		employmentId: Id<'employment'>;
-		employeeNumber: string;
-	}>;
-
 	type Notice = Readonly<{ icon: string; title: string; detail: string }>;
-	type StatusTone = 'neutral' | 'warning' | 'error';
+	type StatusTone = 'neutral' | 'warning';
 
 	type CapturePhase = Data.TaggedEnum<{
 		opening_camera: {};
 		scanning: { readonly hold: KioskHold | null; readonly hint: CaptureHint | null };
-		working: { readonly candidate: Candidate };
-		done: { readonly candidate: Candidate; readonly punch: CommittedPunch };
-		blocked: { readonly candidate: Candidate; readonly punch: BlockedPunch };
+		working: { readonly name: string };
+		done: {
+			readonly name: string;
+			readonly punch: Extract<Punch, { outcome: 'clocked_in' | 'clocked_out' }>;
+		};
+		blocked: {
+			readonly name: string;
+			readonly punch: Extract<Punch, { outcome: 'too_soon' | 'not_rostered' }>;
+		};
 		rejected: { readonly notice: Notice };
 		camera_error: { readonly message: string };
 	}>;
@@ -145,8 +133,7 @@
 
 	const STATUS_TONE_CLASSES: Readonly<Record<StatusTone, string>> = {
 		neutral: 'border-border bg-card text-foreground',
-		warning: 'border-tone-warning-border bg-tone-warning-bg text-tone-warning-text',
-		error: 'border-destructive/30 bg-destructive/10 text-destructive'
+		warning: 'border-tone-warning-border bg-tone-warning-bg text-tone-warning-text'
 	};
 
 	const companies = $derived.by(() =>
@@ -175,21 +162,11 @@
 		}
 	);
 
-	// Loaded once and kept live: the enrolled faces to match against, and the station's zone and shift catalogue.
-	// A person's own day is read only when they are identified.
+	// Loaded once and kept live: the enrolled faces to match against. A person's day is the server's to read.
 	const enrolled = $derived(companyId === null ? null : ctx.query(stationFacesRead(companyId)));
 	const gallery = $derived(
 		enrolled?.current === undefined ? null : prepareGallery(enrolled.current.employee_profile.rows)
 	);
-	const catalogue = $derived(companyId === null ? null : stationCatalogue(ctx, companyId));
-	const zone = $derived(catalogue?.current === undefined ? null : stationZone(catalogue.current));
-	/** The station as a punch for `employee` plans it; null while the catalogue loads. */
-	const stationOf = $derived.by(() => {
-		const loaded = catalogue?.current;
-		return companyId === null || zone === null || loaded === undefined
-			? null
-			: (employee: Id<'employee_profile'>) => stationFor(ctx, companyId, zone, loaded, employee);
-	});
 
 	const readiness = $derived.by((): Readiness => {
 		if (engine._tag === 'failed') return { _tag: 'failed', message: engine.message };
@@ -198,14 +175,12 @@
 				_tag: 'failed',
 				message: ctx.t('kiosk.engine_unavailable_detail', { models: engine.models.join(', ') })
 			};
-		const loadError = enrolled?.error ?? catalogue?.error;
+		const loadError = enrolled?.error;
 		if (loadError != null) return { _tag: 'failed', message: loadError.message };
 		if (enrolled?.current !== undefined && enrolled.current.employee_profile.next !== null)
 			return { _tag: 'failed', message: ctx.t('kiosk.too_many_faces') };
-		if (catalogue?.current !== undefined && zone === null)
-			return { _tag: 'failed', message: ctx.t('kiosk.station_unavailable') };
 		if (engine._tag === 'warming') return { _tag: 'loading', progress: engine.progress };
-		if (gallery === null || stationOf === null) return { _tag: 'loading', progress: 1 };
+		if (gallery === null) return { _tag: 'loading', progress: 1 };
 		return { _tag: 'ready' };
 	});
 
@@ -256,54 +231,20 @@
 		move_slightly: 'kiosk.move_slightly'
 	};
 
-	const notScheduledDetail = (punch: Extract<BlockedPunch, { reason: 'notScheduled' }>): string => {
-		switch (punch.scheduleReason) {
-			case 'rest_or_off_day':
-				return punch.detail
-					? ctx.t('kiosk.not_scheduled_rest_named', { shift: punch.detail })
-					: ctx.t('kiosk.not_scheduled_rest');
-			case 'public_holiday':
-				return punch.detail
-					? ctx.t('kiosk.not_scheduled_holiday_named', { name: punch.detail })
-					: ctx.t('kiosk.not_scheduled_holiday');
-			case 'on_leave':
-				return ctx.t('kiosk.not_scheduled_leave');
-			case 'no_schedule':
-				return ctx.t('kiosk.not_scheduled_detail');
-		}
-	};
-
-	const blockedStatus = (punch: BlockedPunch): Notice & { readonly tone: StatusTone } => {
-		if (punch.reason === 'notScheduled')
-			return {
-				tone: 'warning',
-				icon: 'lucide:calendar-off',
-				title: ctx.t('kiosk.not_scheduled_title'),
-				detail: notScheduledDetail(punch)
-			};
-		if (punch.reason === 'pendingApproval')
-			return {
-				tone: 'warning',
-				icon: 'lucide:clock',
-				title: ctx.t('offboarding.pending'),
-				detail: ctx.t('kiosk.pending_approval_detail')
-			};
-		if (punch.reason === 'cooldown')
-			return {
-				tone: 'warning',
-				icon: 'lucide:timer-reset',
-				title: ctx.t('kiosk.too_soon'),
-				detail: ctx.t('kiosk.too_soon_detail', {
-					seconds: Math.ceil(punch.retryAfterMs / 1000)
-				})
-			};
-		return {
-			tone: 'error',
-			icon: 'lucide:circle-x',
-			title: ctx.t('kiosk.refused'),
-			detail: ctx.t('kiosk.refused_detail')
-		};
-	};
+	const blockedStatus = (
+		punch: Extract<Punch, { outcome: 'too_soon' | 'not_rostered' }>
+	): Notice =>
+		punch.outcome === 'not_rostered'
+			? {
+					icon: 'lucide:calendar-off',
+					title: ctx.t('kiosk.not_scheduled_title'),
+					detail: notRostered(ctx, punch)
+				}
+			: {
+					icon: 'lucide:timer-reset',
+					title: ctx.t('kiosk.too_soon'),
+					detail: ctx.t('kiosk.too_soon_detail', { seconds: punch.seconds })
+				};
 
 	/** The pill under the lens while the camera opens, a face is read and the punch is written; no icon is a spinner. */
 	const lensStatus = (
@@ -320,7 +261,7 @@
 			return {
 				tone: 'neutral',
 				icon: null,
-				title: ctx.t('kiosk.identity_confirmed', { name: phase.candidate.employeeName }),
+				title: ctx.t('kiosk.identity_confirmed', { name: phase.name }),
 				detail: ctx.t('kiosk.recording_detail')
 			};
 		const { hint } = phase;
@@ -425,27 +366,36 @@
 		scheduleReturnToLanding();
 	};
 
-	const acceptPunch = (candidate: Candidate, result: PunchResult) => {
-		if (result.status === 'blocked') {
-			capturePhase = CapturePhase.blocked({ candidate, punch: result });
-			if (result.reason === 'cooldown') narrator.say('too_soon');
-			else if (result.reason !== 'pendingApproval') narrator.say('refused');
-			scheduleReturnToLanding();
+	const acceptPunch = (name: string, punch: Punch) => {
+		if (punch.outcome === 'not_employed') {
+			rejectCapture(
+				{
+					icon: 'lucide:badge-alert',
+					title: name,
+					detail: ctx.t('kiosk.no_active_contract_in_entity')
+				},
+				'no_active_employment'
+			);
 			return;
 		}
-		capturePhase = CapturePhase.done({ candidate, punch: result });
-		narrator.say(result.status === 'out' ? 'checked_out' : 'checked_in');
+		if (punch.outcome === 'too_soon' || punch.outcome === 'not_rostered') {
+			capturePhase = CapturePhase.blocked({ name, punch });
+			narrator.say(punch.outcome === 'too_soon' ? 'too_soon' : 'refused');
+		} else {
+			capturePhase = CapturePhase.done({ name, punch });
+			narrator.say(punch.outcome === 'clocked_out' ? 'checked_out' : 'checked_in');
+		}
 		scheduleReturnToLanding();
 	};
 
 	const scanAttendanceFrame = Effect.fnUntraced(function* () {
 		const known = gallery;
-		const plan = stationOf;
+		const company = companyId;
 		const { engines, videoNode } = handles;
 		if (
 			screen !== 'capture' ||
 			known === null ||
-			plan === null ||
+			company === null ||
 			capturePhase._tag !== 'scanning' ||
 			engines === null ||
 			videoNode === null ||
@@ -520,33 +470,22 @@
 				);
 				return;
 			}
-			// identified: read their day now, and only theirs
-			const here = yield* plan(matched.id);
+			capturePhase = CapturePhase.working({ name: matched.name });
+			// identified: the server stamps the time, finds their day and writes it once
+			const punch = yield* Effect.result(
+				ctx.run('kiosk_punch', { employee: matched.id, entity: company })
+			);
 			if (handles.disposed || activeSession !== handles.scanSession) return;
-			const day = stationDay(here.timeZone, nowMs);
-			const stint = here.employments.find((row) => rangeCovers(row.effective_range, day));
-			if (stint === undefined) {
+			if (Result.isFailure(punch))
 				rejectCapture(
 					{
-						icon: 'lucide:badge-alert',
-						title: matched.name,
-						detail: ctx.t('kiosk.no_active_contract_in_entity')
+						icon: 'lucide:circle-x',
+						title: ctx.t('kiosk.refused'),
+						detail: getErrorMessage(punch.failure)
 					},
-					'no_active_employment'
+					'refused'
 				);
-				return;
-			}
-
-			const candidate: Candidate = {
-				employeeName: matched.name,
-				employmentId: stint.id,
-				employeeNumber: stint.employee_number
-			};
-			capturePhase = CapturePhase.working({ candidate });
-			// planned from their day and written once; success is the write's acceptance
-			const punch = yield* punchWork(ctx, here, candidate.employmentId, 'FACE');
-			if (handles.disposed || activeSession !== handles.scanSession) return;
-			acceptPunch(candidate, punch);
+			else acceptPunch(matched.name, punch.success);
 		}).pipe(
 			Effect.catch((error) =>
 				Effect.sync(() => {
@@ -1013,33 +952,32 @@
 										</section>
 
 										{#if capturePhase._tag === 'done'}
-											{@const c = capturePhase.candidate}
 											{@const p = capturePhase.punch}
 											<Stack gap="sm" class="w-full text-left" role="status" aria-live="polite">
 												<Cluster justify="between" align="center" gap="sm" class="text-success">
 													<Inline align="center" gap="xs">
 														<Icon name="lucide:circle-check" class="size-5 shrink-0" />
 														<span class="text-sm font-medium">
-															{p.status === 'out'
+															{p.outcome === 'clocked_out'
 																? ctx.t('kiosk.recorded_out')
 																: ctx.t('kiosk.recorded_in')}
 														</span>
 													</Inline>
 													<span class="font-mono text-sm font-medium tabular-nums">
-														{punchTime(ctx.locale, p.time)}
+														{punchTime(ctx.locale, p.at)}
 													</span>
 												</Cluster>
 												<div class="border-t pt-2.5 text-sm">
-													<p class="truncate font-medium">{c.employeeName}</p>
+													<p class="truncate font-medium">{capturePhase.name}</p>
 													<p class="text-meta">
 														{ctx.t('kiosk.employee_number')}:
-														<span class="font-mono">{c.employeeNumber}</span>
+														<span class="font-mono">{p.employee_number}</span>
 													</p>
-													{#if p.shiftLabel !== null}
+													{#if p.shift != null}
 														<p class="mt-1 text-xs text-muted-foreground">
-															{ctx.t('kiosk.matched_shift')}: {p.shiftLabel} ·
+															{ctx.t('kiosk.matched_shift')}: {p.shift.label} ·
 															{ctx.t('kiosk.schedule_source')}:
-															{p.source === 'roster'
+															{p.shift.source === 'roster'
 																? ctx.t('kiosk.source_roster')
 																: ctx.t('kiosk.source_shift_pattern')}
 														</p>
@@ -1050,20 +988,20 @@
 												{ctx.t('kiosk.done')}
 											</Button>
 										{:else if capturePhase._tag === 'blocked'}
-											{@const c = capturePhase.candidate}
 											{@const b = blockedStatus(capturePhase.punch)}
 											<Surface
 												tone="card"
 												padding="md"
 												radius="control"
-												class="w-full border text-left {STATUS_TONE_CLASSES[b.tone]}"
+												class="w-full border text-left {STATUS_TONE_CLASSES.warning}"
 											>
 												<Inline align="start" gap="sm" role="status" aria-live="polite">
 													<Icon name={b.icon} class="mt-0.5 size-5 shrink-0" />
 													<Stack gap="xs" class="min-w-0 flex-1">
 														<p class="text-sm font-medium">{b.title}</p>
 														<p class="truncate text-xs">
-															{c.employeeName} · <span class="font-mono">{c.employeeNumber}</span>
+															{capturePhase.name} ·
+															<span class="font-mono">{capturePhase.punch.employee_number}</span>
 														</p>
 														<p class="text-xs opacity-90">{b.detail}</p>
 													</Stack>
@@ -1141,7 +1079,7 @@
 				>
 					<Scroll name={ctx.t('kiosk.manual_entry')} size="fill" inset>
 						{#key companyId}
-							<ManualTab {ctx} {companyId} {stationOf} ondone={returnToLanding} />
+							<ManualTab {ctx} {companyId} ondone={returnToLanding} />
 						{/key}
 					</Scroll>
 				</Cover>

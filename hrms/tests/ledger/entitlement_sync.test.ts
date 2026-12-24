@@ -5,7 +5,8 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import {
-	leftOn,
+	leftIn,
+	periodOn,
 	type Accounts
 } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
@@ -145,13 +146,14 @@ describe('run by hand', () => {
 			assert.equal(measureOf(accounts, 'leave', 'MEDICAL_LEAVE', 'entitled'), owed);
 			assert.equal(measureOf(accounts, 'leave', 'MEDICAL_LEAVE', 'used'), 1);
 			assert.equal(
-				leftOn(
-					accounts,
-					'leave',
-					'MEDICAL_LEAVE',
-					{ window: 'CALENDAR_YEAR' },
-					{ scope: 'ZL', started: '2023-01-01', events: [] },
-					'2026-11-06'
+				leftIn(
+					accounts.leave?.MEDICAL_LEAVE?.[
+						periodOn(
+							{ window: 'CALENDAR_YEAR' },
+							{ scope: 'ZL', started: '2023-01-01', events: [] },
+							'2026-11-06'
+						)
+					]
 				),
 				owed - 1
 			);

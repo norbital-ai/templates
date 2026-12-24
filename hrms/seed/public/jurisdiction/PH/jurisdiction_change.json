@@ -5913,6 +5913,9 @@
 											"lte": {
 												"var": "String(ctx.entry.pay_date).slice(0, 4) + '-12-31'"
 											}
+										},
+										"state": {
+											"eq": "CLOSED"
 										}
 									}
 								}
@@ -6816,7 +6819,6 @@
 					"lookup": {
 						"grant_days": 7,
 						"service_months": 6,
-						"window": "CALENDAR_YEAR",
 						"entitlement": "// RA 8972 s.8 as amended by RA 11861: seven paid days a year after six months of service, for a solo parent holding a valid ID.\nconst contract = ctx.subject.employment;\nif (get(contract, 'statutory_parameters.solo_parent', false) !== true) return 0;\nconst started = get(contract, 'service_started_on', get(contract, 'effective_range.from', ctx.as_of));\nreturn calendar_completed_months(started, ctx.as_of) >= ctx.lookup.service_months ? ctx.lookup.grant_days : 0;"
 					},
 					"references": [

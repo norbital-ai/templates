@@ -1,180 +1,121 @@
-import { isIsoDate } from './foundation.js';
+/**
+ * What the sheets' file syncs share: the stint an employee number names on a day, the code a cell names however it is
+ * typed, and the rows a sheet may not state twice. A row that fails refuses the file in the catalogue's words, naming
+ * the row.
+ */
+import type { Id, SyncCtx } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import { lawOn, type LawFamily } from '../data/model/jurisdiction/service/law.js';
 
-/** A spreadsheet cell's value. */
-export type Cell = string | number | boolean | null;
-/** A workbook exactly as the page picker reads it: sheet name to cells, header first. */
-export type WorkbookSheetGrids = ReadonlyMap<string, readonly (readonly Cell[])[]>;
+/** A sheet row naming a person: `$at` is its row in the file. */
+type Named = { readonly $at: number; readonly employee_number: string };
 
-/** A judged spreadsheet's problems: the first is the headline, the rest the toast's detail lines. */
-export class WorkbookRowsError extends Error {
-	readonly detail: readonly string[];
+/** The company's stints of the employee numbers a sheet names, by number; `schedule` reads them as a team leader may. */
+export const sheetStints = Effect.fnUntraced(function* (
+	ctx: SyncCtx,
+	entity_id: Id<'entity'>,
+	records: readonly Named[],
+	schedule = false
+) {
+	const { employment } = yield* ctx.query({
+		employment: {
+			...(schedule ? { output: 'schedule' as const } : {}),
+			where: {
+				entity_id: { eq: entity_id },
+				employee_number: { in: [...new Set(records.map((record) => record.employee_number))] }
+			},
+			fields: ['employee_number', 'effective_range']
+		}
+	});
+	return Map.groupBy(employment.rows, (row) => row.employee_number);
+});
 
-	constructor(message: string, detail: readonly string[] = []) {
-		super(message);
-		this.name = 'WorkbookRowsError';
-		this.detail = detail;
-	}
-}
+/** The one stint row `index` names on `day`. */
+export const stintOn = Effect.fnUntraced(function* (
+	ctx: SyncCtx,
+	stints: Effect.Success<ReturnType<typeof sheetStints>>,
+	record: Named,
+	index: number,
+	day: string
+) {
+	const held = stints.get(record.employee_number) ?? [];
+	const on = held.filter(
+		({ effective_range: { from, to } }) => from <= day && !(to != null && day > to)
+	);
+	const [stint] = on;
+	if (stint !== undefined && on.length === 1) return stint.id;
+	return yield* ctx.refuse(
+		held.length === 0
+			? 'errors.import_employee_unknown'
+			: on.length === 0
+				? 'errors.import_employee_not_employed'
+				: 'errors.import_employee_ambiguous',
+		{
+			row: index,
+			field: 'employee_number',
+			values: { row: record.$at, number: record.employee_number, day }
+		}
+	);
+});
 
-export type SheetRow = {
-	readonly at: number;
-	readonly cells: Readonly<Record<string, Cell>>;
-};
-
-export type SheetTable = {
-	readonly name: string;
-	readonly rows: readonly SheetRow[];
-};
-
-const normal = (value: Cell | undefined): string =>
-	String(value ?? '')
+/** A code less what never decides a match: case, spaces and punctuation. */
+const token = (code: string) =>
+	code
 		.trim()
 		.toLowerCase()
 		.replace(/[^a-z0-9]+/g, '_')
 		.replace(/^_+|_+$/g, '');
 
-/** A header or dropdown value as a token: case, spaces and punctuation never decide a match. */
-export const normalToken = normal;
+/** The one of `codes` a cell names, however it is typed; the cell's own text where none does, for its reader to refuse. */
+export const codeNamed = (codes: readonly string[], typed: string): string =>
+	codes.find((code) => token(code) === token(typed)) ?? typed;
 
-/**
- * The sheet a family reads: the one named `sheet`, else the first whose header has every required column, else the
- * first readable one (whose missing column is the error). So one workbook of every family's sheets uploads to any of them.
- */
-export function sheetTable(
-	grids: WorkbookSheetGrids,
-	columns: Readonly<Record<string, readonly string[]>>,
-	optional: readonly string[] = [],
-	sheet?: string
-): SheetTable {
-	const readable = [...grids].filter(
-		(entry) =>
-			!/^read[\s_-]*me/i.test(entry[0]) &&
-			entry[1].some((row) => row.some((value) => value != null && String(value).trim() !== ''))
+/** The rows, each catalogue code as the company's law in force on the row's day (`dayOf`) writes it. */
+export const lawCoded = Effect.fnUntraced(function* <R extends { readonly catalog_code: string }>(
+	ctx: SyncCtx,
+	entity_id: Id<'entity'>,
+	family: LawFamily,
+	rows: readonly R[],
+	dayOf: (row: R) => string
+) {
+	const laws = yield* lawOn(
+		ctx.query,
+		rows.map((row) => ({ entity: entity_id, on: dayOf(row) }))
+	).pipe(
+		Effect.catchTag('Refusal', (error) =>
+			ctx.refuse('errors.payroll_refused', { values: { message: error.message } })
+		)
 	);
-	const fits = ([, cells]: (typeof readable)[number]) => {
-		const header = (cells[0] ?? []).map(normal);
-		return Object.entries(columns).every(
-			([key, aliases]) => optional.includes(key) || header.some((cell) => aliases.includes(cell))
-		);
-	};
-	const chosen =
-		readable.find((entry) => sheet !== undefined && normal(entry[0]) === normal(sheet)) ??
-		readable.find(fits) ??
-		readable[0];
-	if (chosen === undefined) throw new WorkbookRowsError('The file has no rows.');
-	const [name, table] = chosen;
-	const header = (table[0] ?? []).map(normal);
-	const index: Record<string, number> = {};
-	for (const [key, aliases] of Object.entries(columns)) {
-		const at = header.findIndex((cell) => aliases.includes(cell));
-		if (at < 0 && !optional.includes(key))
-			throw new WorkbookRowsError(`The "${name}" sheet needs a ${aliases.join(' / ')} column.`);
-		index[key] = at;
+	return rows.map((row, index) => ({
+		...row,
+		catalog_code: codeNamed(
+			(laws[index]?.rows[family] ?? []).map((held) => String(held.code)),
+			row.catalog_code
+		)
+	}));
+});
+
+/** Refuses a row an earlier row of the file states, or one already recorded: `keyOf` says what makes two rows one. */
+export const refuseRepeats = Effect.fnUntraced(function* <R extends { readonly $at: number }>(
+	ctx: SyncCtx,
+	rows: readonly R[],
+	recorded: ReadonlySet<string>,
+	keyOf: (row: R) => string
+) {
+	const seen = new Map<string, number>();
+	for (const [index, row] of rows.entries()) {
+		const key = keyOf(row);
+		const earlier = seen.get(key);
+		if (earlier !== undefined)
+			return yield* ctx.refuse('errors.import_row_repeats', {
+				row: index,
+				values: { row: row.$at, earlier }
+			});
+		if (recorded.has(key))
+			return yield* ctx.refuse('errors.import_row_recorded', {
+				row: index,
+				values: { row: row.$at }
+			});
+		seen.set(key, row.$at);
 	}
-	const rows = table.slice(1).flatMap((cells, offset) => {
-		if (cells.every((value) => value == null || String(value).trim() === '')) return [];
-		return [
-			{
-				at: offset + 2,
-				cells: Object.fromEntries(
-					Object.entries(index).map(([key, at]) => [key, cells[at] ?? null])
-				)
-			}
-		];
-	});
-	return { name, rows };
-}
-
-export const cellText = (value: Cell | undefined): string =>
-	value == null ? '' : String(value).trim();
-
-export const cellNumber = (value: Cell | undefined): number | null => {
-	if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-	const text = cellText(value);
-	return text === '' || !Number.isFinite(Number(text)) ? null : Number(text);
-};
-
-/** A date cell: the native `YYYY-MM-DD` text, or the first day of a datetime cell. */
-export const cellDay = (value: Cell | undefined): string | null => {
-	const text = cellText(value).slice(0, 10);
-	return isIsoDate(text) ? text : null;
-};
-
-export const inRange = (
-	day: string,
-	range: { readonly from: string; readonly to: string | null }
-): boolean => range.from <= day && (range.to == null || day <= range.to);
-
-type DatedEmployee = {
-	readonly id: string;
-	readonly number: string;
-	readonly from: string;
-	readonly to: string | null;
-};
-
-/** The one employment a number names on a day; an unknown number or a day outside every employment is a readable problem. */
-export function employeeOn<E extends DatedEmployee>(
-	employees: readonly E[],
-	entityName: string,
-	number: string,
-	day: string,
-	at: number,
-	problems: Problem[]
-): E | null {
-	if (number === '') {
-		problems.push({ issue: 'Enter the employee number', where: `row ${at}` });
-		return null;
-	}
-	const where = `${number} on ${day} (row ${at})`;
-	const candidates = employees.filter((employee) => employee.number === number);
-	if (candidates.length === 0) {
-		problems.push({ issue: `No employee of ${entityName} has this number`, where });
-		return null;
-	}
-	const active = candidates.filter((employee) => inRange(day, employee));
-	const [only] = active;
-	if (only !== undefined && active.length === 1) return only;
-	if (active.length > 1) {
-		problems.push({
-			issue: "The number names more than one employment that day; import it from its entity's page",
-			where
-		});
-		return null;
-	}
-	problems.push({
-		issue: 'Not employed on that day',
-		where: `${where}, employed ${candidates.map((employee) => `${employee.from} to ${employee.to ?? 'now'}`).join(', ')}`
-	});
-	return null;
-}
-
-/** One thing wrong with a file: what is wrong, and where (who, which day, which row). */
-export type Problem = string | { readonly issue: string; readonly where: string };
-/** Places listed under one problem before the rest are counted. */
-const LISTED = 6;
-/**
- * All the file's problems in one short report: alike problems grouped, each with the people, days and rows it is on.
- * One problem is the headline itself.
- */
-export const raiseProblems = (problems: readonly Problem[]): void => {
-	if (problems.length === 0) return;
-	const groups = new Map<string, string[]>();
-	for (const problem of problems) {
-		const [issue, where] =
-			typeof problem === 'string' ? [problem, ''] : [problem.issue, problem.where];
-		groups.set(issue, [...(groups.get(issue) ?? []), ...(where === '' ? [] : [where])]);
-	}
-	const lines = [...groups].map(([issue, places]) =>
-		places.length === 0
-			? issue
-			: `${issue}: ${places.slice(0, LISTED).join('; ')}${places.length > LISTED ? `; and ${places.length - LISTED} more` : ''}.`
-	);
-	const [only] = lines;
-	if (lines.length === 1 && problems.length === 1 && only !== undefined)
-		throw new WorkbookRowsError(only);
-	const count = problems.length;
-	throw new WorkbookRowsError(
-		`${count} ${count === 1 ? 'problem needs' : 'problems need'} fixing before this file can be imported.`,
-		lines
-	);
-};
+});

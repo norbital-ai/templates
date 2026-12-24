@@ -1,10 +1,6 @@
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
-import type { JsonObject, Lookup } from '../../../../../lib/contracts.js';
-import { lookupOf, settingsConstants } from '../../../../../lib/contracts.js';
-import { isJsonObject } from '../../../../../lib/foundation.js';
-import { programOf } from '../../../jurisdiction/service/programs.js';
-import { enrichWorkDays } from '../engine.js';
-import { eligible, evaluateNumber, payBasis, round, type PayrollInput } from '../rates.js';
+import type { JsonObject } from '../../../../../lib/contracts.js';
+import type { PayslipBreakdown } from '../payslip_breakdown.js';
 import {
 	addDetailSheet,
 	addPeopleSheet,
@@ -16,11 +12,7 @@ import {
 	type XlsxWorkbook
 } from './xlsx_sheet.js';
 
-/** One evaluated `overtime_catalog` monetary total for one employee in a cutoff period. */
-type OvertimeCatalogLine = {
-	readonly code: string;
-	readonly amount: number;
-};
+type Line = PayslipBreakdown['lines'][number];
 
 /** One worked day with overtime, rest/holiday work, or banked time-off hours. */
 type OvertimeDay = {
@@ -32,7 +24,7 @@ type OvertimeDay = {
 	readonly bankedHours: number;
 };
 
-/** One employee's overtime hours and monetary totals by `overtime_catalog` code. */
+/** One employee's overtime: the hours of their days, and the pay their saved payslip holds for it. */
 export type OvertimePerson = {
 	readonly code: string;
 	readonly name: string;
@@ -40,11 +32,12 @@ export type OvertimePerson = {
 	readonly position: string;
 	readonly overtimeHours: number;
 	readonly bankedHours: number;
-	readonly lines: readonly OvertimeCatalogLine[];
+	/** The payslip's overtime lines, one for an earlier period tagged with it. */
+	readonly lines: readonly Line[];
 	readonly days: readonly OvertimeDay[];
 };
 
-/** One period + pay group summary sheet in the overtime report workbook. */
+/** One run's summary sheet in the overtime report workbook. */
 export type OvertimeSheet = {
 	readonly company: string;
 	readonly currency: string;
@@ -52,149 +45,28 @@ export type OvertimeSheet = {
 	readonly period: string;
 	readonly payGroup: string;
 	readonly attendance: { readonly from: string; readonly to: string };
-	/** Every `overtime_catalog` code in force, by code: one column each, zero included. */
-	readonly catalog: readonly string[];
 	readonly people: readonly OvertimePerson[];
 };
 
-interface EmployeeOvertimeInput {
-	readonly settings: JsonObject;
-	readonly allowance: readonly JsonObject[];
-	readonly overtime: readonly JsonObject[];
-	readonly employee: JsonObject;
-	readonly employment: JsonObject;
-	readonly employer: JsonObject;
-	readonly coverage: { readonly from: string; readonly to: string };
-	readonly period: string;
-	readonly payDate: string;
-	readonly days: readonly JsonObject[];
-	readonly workEvents: readonly JsonObject[];
-	readonly holidayNames: ReadonlyMap<string, string>;
-}
-
 const roundNum = (value: number): number => Math.round(value * 1_000_000) / 1_000_000;
+const signed = (line: Line) => (line.direction === 'DEDUCT' ? -line.amount : line.amount);
 
 /**
- * Evaluates every eligible `overtime_catalog` row's existing `conversion` expression for one person across their
- * attendance cutoff days, using the exact same rate basis and per-rate grouping as `calculatePayroll`.
+ * A person's hours over a run's attendance, from their days as payroll reads them (`attended`): the overtime and the
+ * hours banked as time off, and each day that has some or was worked on a rest day or a holiday.
  */
-export const evaluateEmployeeOvertime = (
-	input: EmployeeOvertimeInput
-): Pick<OvertimePerson, 'overtimeHours' | 'bankedHours' | 'lines' | 'days'> => {
-	const employment: JsonObject =
-		typeof input.employment.service_started_on === 'string' &&
-		isJsonObject(input.employment.effective_range)
-			? {
-					...input.employment,
-					effective_range: {
-						...input.employment.effective_range,
-						from: input.employment.service_started_on
-					}
-				}
-			: input.employment;
-	const subject = { employee: input.employee, employment, employer: input.employer };
-	const run: JsonObject = {
-		period: input.period,
-		kind: 'REGULAR',
-		salary_coverage: input.coverage,
-		pay_date: input.payDate
-	};
-	const basisInput: PayrollInput = {
-		run,
-		settings: input.settings,
-		subtotals: [],
-		allowance: input.allowance,
-		overtime: input.overtime,
-		statutory: [],
-		leave_catalog: [],
-		claim_catalog: [],
-		adhoc_catalog: [],
-		loan_catalog: [],
-		employee: input.employee,
-		employment,
-		employer: input.employer,
-		balance: {},
-		entries: {}
-	};
-	const basis = payBasis(basisInput, input.coverage);
-	const sortedDays = [...input.days].toSorted((a, b) =>
-		String(a.date ?? '').localeCompare(String(b.date ?? ''))
-	);
-	const { days: enrichedDays, wagesByDay } = enrichWorkDays(
-		basisInput,
-		basis,
-		input.coverage,
-		sortedDays
-	);
-
-	const byRate = Map.groupBy(
-		enrichedDays,
-		(day) =>
-			`${String(day.hour_rate)}/${String(day.day_rate)}/${String(wagesByDay.get(String(day.date ?? '')))}`
-	);
-	const settingsView: Lookup = settingsConstants(input.settings);
-	const roots = programOf('overtime_catalog')?.roots;
-
-	const lines: OvertimeCatalogLine[] = [];
-	for (const row of input.overtime) {
-		const code = String(row.code ?? '');
-		const context = {
-			subject,
-			lookup: { ...settingsView, ...lookupOf(row) },
-			allowance: input.allowance,
-			balances: {},
-			base_pay: 0,
-			calendar_days: basis.calendar_days,
-			working_days: basis.working_days,
-			month_wage: basis.month_wage,
-			day_rate: basis.day_rate,
-			hour_rate: basis.overtime_hour_rate,
-			paid_share: 1,
-			proration_amount: 0,
-			abs_amount: 0,
-			leave: [],
-			work: { days: enrichedDays },
-			work_events: input.workEvents,
-			run,
-			as_of: input.coverage.to,
-			subtotals: {}
-		};
-		if (!eligible(row.eligibility, context, `${code}.eligibility`, roots)) continue;
-		const value =
-			byRate.size === 0
-				? evaluateNumber(row.conversion, context, `${code}.conversion`, roots)
-				: [...byRate.values()].reduce((total, groupDays) => {
-						const [first] = groupDays;
-						return (
-							total +
-							evaluateNumber(
-								row.conversion,
-								{
-									...context,
-									hour_rate: Number(first?.hour_rate),
-									day_rate: Number(first?.day_rate),
-									month_wage: wagesByDay.get(String(first?.date ?? '')) ?? basis.month_wage,
-									work: { days: groupDays }
-								},
-								`${code}.conversion`,
-								roots
-							)
-						);
-					}, 0);
-		const rounded = round(input.settings, value);
-		if (rounded === 0) continue;
-		const signed = row.direction === 'DEDUCT' ? -Math.abs(rounded) : rounded;
-		lines.push({ code, amount: signed });
-	}
-
+export const hoursOf = (
+	days: readonly JsonObject[],
+	holidayNames: ReadonlyMap<string, string>
+): Pick<OvertimePerson, 'overtimeHours' | 'bankedHours' | 'days'> => {
 	let overtimeHours = 0;
 	let bankedHours = 0;
 	const detailDays: OvertimeDay[] = [];
-	for (const day of enrichedDays) {
+	for (const day of days.toSorted((a, b) => String(a.date).localeCompare(String(b.date)))) {
 		const date = String(day.date ?? '');
 		const dayType = typeof day.day_type === 'string' ? day.day_type : '';
 		const holidayKind = typeof day.holiday_kind === 'string' ? day.holiday_kind : '';
-		const holiday = input.holidayNames.get(date) ?? holidayKind;
+		const holiday = holidayNames.get(date) ?? holidayKind;
 		const workedHours = roundNum(Number(day.worked_hours ?? 0));
 		const ot = roundNum(Number(day.overtime_hours ?? 0));
 		const banked = roundNum(Number(day.time_off_hours ?? 0));
@@ -215,25 +87,24 @@ export const evaluateEmployeeOvertime = (
 	return {
 		overtimeHours: roundNum(overtimeHours),
 		bankedHours: roundNum(bankedHours),
-		lines,
 		days: detailDays
 	};
 };
 
 const activePeopleOf = (sheet: OvertimeSheet): readonly OvertimePerson[] =>
 	sheet.people
-		.filter((person) => person.lines.length > 0 || person.bankedHours > 0)
+		.filter((person) => person.lines.length > 0 || person.days.length > 0)
 		.toSorted((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
 
 const amountFor = (person: OvertimePerson, code: string): number =>
 	roundNum(
 		person.lines
 			.filter((line) => line.code === code)
-			.reduce((total, line) => total + line.amount, 0)
+			.reduce((total, line) => total + signed(line), 0)
 	);
 
 const totalPayOf = (person: OvertimePerson): number =>
-	roundNum(person.lines.reduce((total, line) => total + line.amount, 0));
+	roundNum(person.lines.reduce((total, line) => total + signed(line), 0));
 
 const IDENTITY = [
 	{ header: 'EMPLOYEE CODE', width: 16, value: (p: OvertimePerson) => p.code },
@@ -253,7 +124,10 @@ const FROZEN = 2;
 
 const addSummarySheet = (workbook: XlsxWorkbook, sheet: OvertimeSheet, name: string) => {
 	const people = activePeopleOf(sheet);
-	const { catalog } = sheet;
+	// a column for each overtime item the run's payslips hold; a line for an earlier period adds to its item's
+	const catalog = [
+		...new Set(people.flatMap((person) => person.lines.map((line) => line.code)))
+	].toSorted();
 	const figures: Figure<OvertimePerson>[] = [
 		{
 			header: 'OT HOURS',
@@ -307,7 +181,7 @@ const addSummarySheet = (workbook: XlsxWorkbook, sheet: OvertimeSheet, name: str
 	});
 	ws.getCell(3, 1).value = `Attendance cutoff: ${sheet.attendance.from} to ${sheet.attendance.to}${
 		sheet.jurisdiction === '' ? '' : ` (${sheet.jurisdiction})`
-	}`;
+	}. Hours are the roster as it stands today; pay is what the run's payslips hold.`;
 	ws.getCell(3, 1).font = { italic: true, size: 10, color: { argb: 'FF595959' } };
 
 	const header = ws.getRow(HEAD);
@@ -369,11 +243,53 @@ const addDetailsSheet = (
 		)
 	);
 
-/** Builds the styled overtime report workbook: one sheet per period/pay group plus `Daily details`. */
+/**
+ * Every overtime line as its payslip holds it, under the period it belongs to: what a run pays for a month closed before
+ * it shows here.
+ */
+const addLinesSheet = (
+	workbook: XlsxWorkbook,
+	sheets: readonly { readonly sheet: OvertimeSheet; readonly name: string }[]
+) =>
+	addDetailSheet(
+		workbook,
+		'Line details',
+		{ frozen: 3, headerHeight: 30 },
+		[
+			['SHEET', 24],
+			['PERIOD', 14],
+			['PAY GROUP', 22],
+			['ATTENDANCE CUTOFF', 25],
+			['EMPLOYEE CODE', 16],
+			['NAME', 30],
+			['DEPARTMENT', 22],
+			['LINE PERIOD', 14],
+			['CATALOGUE CODE', 24],
+			['AMOUNT', 16, ACCOUNTING]
+		],
+		sheets.flatMap(({ sheet, name }) =>
+			activePeopleOf(sheet).flatMap((person) =>
+				person.lines.map((line) => [
+					name,
+					sheet.period,
+					sheet.payGroup,
+					`${sheet.attendance.from} to ${sheet.attendance.to}`,
+					person.code,
+					person.name,
+					person.department,
+					line.period ?? line.back_pay_period ?? sheet.period,
+					line.code,
+					signed(line)
+				])
+			)
+		)
+	);
+
+/** Builds the styled overtime report workbook: one sheet per run plus `Daily details` and `Line details`. */
 export const overtimeWorkbookOf = (sheets: readonly OvertimeSheet[]) => {
 	const workbook = new ExcelJSBrowser.Workbook();
 	workbook.creator = 'HRMS';
-	const taken = new Set<string>(['daily details']);
+	const taken = new Set<string>(['daily details', 'line details']);
 	const periodCounts = new Map<string, number>();
 	for (const sheet of sheets)
 		periodCounts.set(sheet.period, (periodCounts.get(sheet.period) ?? 0) + 1);
@@ -387,5 +303,6 @@ export const overtimeWorkbookOf = (sheets: readonly OvertimeSheet[]) => {
 	});
 	for (const { sheet, name } of named) addSummarySheet(workbook, sheet, name);
 	addDetailsSheet(workbook, named);
+	addLinesSheet(workbook, named);
 	return workbook;
 };

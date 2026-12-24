@@ -5681,6 +5681,13 @@
 									"gte": {
 										"var": "String(get(ctx.entry, 'period', '')).slice(0, 4)"
 									}
+								},
+								"payroll_run_id": {
+									"is": {
+										"state": {
+											"eq": "CLOSED"
+										}
+									}
 								}
 							},
 							"fields": ["period", "breakdown"]
@@ -6196,6 +6203,9 @@
 											"eq": {
 												"var": "ctx.entry.entity_id"
 											}
+										},
+										"state": {
+											"eq": "CLOSED"
 										}
 									}
 								},
@@ -6822,7 +6832,6 @@
 				},
 				"DEDUCTION_LIMIT": {
 					"description": "Block closing a payroll run when any active EA-covered employee's non-exempt monthly deductions exceed the 50% statutory cap (EA 1968 s.32(1)–(2)), so HR corrects the deduction entries of the month first: the draft follows.",
-					"name": "Monthly deduction limit (EA s.32(1))",
 					"references": [
 						{
 							"title": "Employment Act 1968 s.32(1)–(2)",
@@ -7629,7 +7638,6 @@
 				},
 				"SICK_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"service_bands": [
 							{
 								"service_months": 3,
@@ -7674,7 +7682,6 @@
 				},
 				"HOSPITALIZATION_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"service_bands": [
 							{
 								"service_months": 3,
@@ -7809,7 +7816,6 @@
 				},
 				"CHILDCARE_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"service_bands": [
 							{
 								"service_months": 3,
@@ -7855,7 +7861,6 @@
 				},
 				"UNPAID_INFANT_CARE_LEAVE": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"grant_days": 12,
 						"eligibility_months": 3,
 						"child_age_limit_years": 2,
@@ -8113,7 +8118,6 @@
 				},
 				"SICK_LEAVE_PART_TIME": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"service_bands": [
 							{
 								"service_months": 3,
@@ -8162,7 +8166,6 @@
 				},
 				"HOSPITALIZATION_LEAVE_PART_TIME": {
 					"lookup": {
-						"window": "CALENDAR_YEAR",
 						"service_bands": [
 							{
 								"service_months": 3,

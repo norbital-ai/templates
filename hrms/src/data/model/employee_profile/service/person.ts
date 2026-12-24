@@ -356,7 +356,10 @@ export const chainOf = (rows: readonly JsonObject[]) => ({
 	)
 });
 
-/** One stint's days as the shared leave check reads them, from the plan rows read beside it: the same on a page and in a write. */
+/**
+ * One stint's days as the leave check reads them, from the plan rows read beside it: the same in a leave entry's write,
+ * in the leave form's call and in a kiosk punch.
+ */
 export const leaveDaysOf = (
 	held: Pick<Parts, 'stint' | 'terms'>,
 	plan: Readonly<Record<string, readonly JsonObject[] | undefined>>

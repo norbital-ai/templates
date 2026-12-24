@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PlainDate, type Id } from '@norbital-ai/fuselage';
+	import { PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -18,17 +18,13 @@
 	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import { chooseFiles } from '../../../lib/ui/workbook/workbook_import.js';
 	import {
-		type Review,
-		type Extras,
-		readAnnual,
-		supplemented,
+		type Sheet,
+		figuresOf,
 		included,
-		yearOf,
 		filingDuties,
+		laidOut,
 		pay,
-		withheld,
-		digest,
-		issues
+		withheld
 	} from './service/annual.js';
 	import { generate, portalSteps } from './service/tax_forms.js';
 	import { inputBook, importInputs, schedules } from './service/annual_workbook.js';
@@ -38,27 +34,29 @@
 		ctx,
 		law,
 		entity,
-		due_on,
 		task,
 		revision,
 		state: taskState,
-		occurrence
+		occurrence,
+		figures,
+		details
 	}: {
 		ctx: PageContext;
 		law: Law;
 		entity: Id<'entity'>;
-		due_on: string;
 		task: Id<'obligation'>;
 		revision: number;
 		state: string;
 		occurrence: string;
+		/** The year as `tax_figures` worked it out and stored it on the task. This page lays it out and works nothing out. */
+		figures: Row<'obligation'>['tax_figures'];
+		/** What HR gave that payroll does not hold, as the task stores it. */
+		details: Row<'obligation'>['tax_inputs'];
 	} = $props();
-	const year = $derived(yearOf(occurrence, due_on));
+	const year = $derived(occurrence.split(':')[1] ?? '');
 	const clock = ctx.clock('day');
-	const duties = $derived(filingDuties(law, occurrence, due_on));
-	const write = $derived(
-		canManageHr(ctx) && taskState !== 'WAIVED' && occurrence.startsWith('ANNUAL:')
-	);
+	const duties = $derived(filingDuties(law, occurrence));
+	const write = $derived(canManageHr(ctx) && taskState !== 'WAIVED');
 	const versions = $derived(
 		ctx.query({
 			tax_filing: {
@@ -74,223 +72,244 @@
 		(versions.current?.tax_filing.rows ?? []).toSorted((a, b) => b.version - a.version)
 	);
 	const current = $derived(history[0]);
-	let source = $state.raw<Review | null>(null),
-		inputs = $state.raw<Extras>({}),
-		fingerprint = $state('');
-	let approved = $state(false),
-		verified = $state(false),
-		expanded = $state(false),
-		showIssues = $state(false);
-	let receipt = $state<File | null>(null),
-		reference = $state(''),
-		filed = $state('');
-	let selected = $state.raw<
-		{ file: File; name: string; employee: Id<'employee_profile'>; origin: Id<'entity'> }[]
-	>([]);
-	const review = $derived(source ? supplemented(source, inputs) : null);
-	const checks = $derived(review ? issues(review, inputs) : []);
-	const people = $derived(review?.tax.people ?? []);
+	type Filed = NonNullable<typeof current>;
+	// the company this one files for as well keeps its year on its own task: only who may read both sees it here
+	const own = $derived(figuresOf(figures));
+	const partner = $derived(own?.filing.kind === 'main' ? own.filing.partner : null);
+	const beside = $derived(
+		partner === null
+			? null
+			: ctx.query({
+					obligation: {
+						where: { entity_id: { eq: partner }, occurrence_key: { like: `ANNUAL:${year}:%` } },
+						fields: ['revision', 'tax_figures', 'tax_inputs'],
+						order_by: { occurrence_key: 'asc' },
+						limit: 1
+					}
+				})
+	);
+	const theirs = $derived(beside?.current?.obligation.rows[0] ?? null);
+	const sheet = $derived(own === null ? null : laidOut(own, details ?? {}, theirs));
+	const people = $derived(sheet?.review.tax.people ?? []);
 	const eligible = $derived(people.filter((p) => included(law.code, p)));
-	const matching = $derived(current != null && fingerprint === current.fingerprint);
+	const matching = $derived(current != null && own?.fingerprint === current.fingerprint);
 	const currency = $derived(String(law.settings.currency));
 	const fmt = (v: number) =>
 		v.toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+	type Picked = {
+		readonly file: File;
+		readonly name: string;
+		readonly employee: Id<'employee_profile'>;
+		readonly origin: Id<'entity'>;
+	};
+	/** What HR is in the middle of. `of` is the fingerprint it began on: when the stored figures change, it is over. */
+	type Step =
+		| { readonly kind: 'reviewing' }
+		| { readonly kind: 'approved'; readonly of: string }
+		| {
+				readonly kind: 'issuing';
+				readonly of: string;
+				readonly picked: readonly Picked[];
+				readonly verified: boolean;
+		  }
+		| {
+				readonly kind: 'filing';
+				readonly receipt: File | null;
+				readonly reference: string;
+				readonly filed: string;
+		  };
+	type Receipt = Extract<Step, { kind: 'filing' }>;
+	let held = $state.raw<Step>({ kind: 'reviewing' });
+	const step = $derived<Step>(
+		'of' in held && held.of !== own?.fingerprint ? { kind: 'reviewing' } : held
+	);
+	const receipt = $derived<Receipt>(
+		step.kind === 'filing' ? step : { kind: 'filing', receipt: null, reference: '', filed: '' }
+	);
+	let shown = $state<'short' | 'problems' | 'people'>('short');
+
 	const wait = <T,>(fn: () => Promise<T>) =>
 		Effect.tryPromise({ try: fn, catch: (c) => new Error(getErrorMessage(c)) });
 	const fail = (message: string) => Effect.fail(new Error(message));
-	const action = async_action(
-		(
-			what:
-				| 'preview'
-				| 'report'
-				| 'input'
-				| 'import'
-				| 'generate'
-				| 'pick'
-				| 'publish'
-				| 'attach'
-				| 'confirm'
-				| 'close'
-		) =>
-			Effect.gen(function* () {
-				if (what === 'preview') {
-					const loaded = yield* readAnnual(ctx, law, entity, year);
-					fingerprint = yield* wait(() => digest(supplemented(loaded, inputs), inputs));
-					source = loaded;
-					approved = false;
-					verified = false;
-					selected = [];
-					return '';
-				}
-				const r = review;
-				if (!r) return '';
-				if (what === 'report' || what === 'input') {
-					yield* wait(() =>
-						downloadWorkbook(
-							what === 'input' ? inputBook(r, inputs) : schedules(r, inputs),
-							law.code +
-								' ' +
-								year +
-								(what === 'input' ? ' additional details' : ' detailed report') +
-								'.xlsx'
-						)
-					);
-					return '';
-				}
-				if (!write || r.restricted || (r.secondary && what !== 'close')) return '';
-				if (what === 'close') {
-					const outcome = yield* ctx.act({
-						'obligation.update': [{ target: { id: task, revision }, set: { state: 'FULFILLED' } }]
-					});
-					if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
-					return ctx.t('annual.closed');
-				}
-				if (what === 'import' && source) {
-					const [file] = yield* chooseFiles('.xlsx');
-					if (!file) return '';
-					if (file.size > 5 * 1024 * 1024) return yield* fail(ctx.t('annual.error'));
-					const base = source;
-					const extra = yield* wait(async () => importInputs(base, await file.arrayBuffer()));
-					fingerprint = yield* wait(() => digest(supplemented(base, extra), extra));
-					inputs = extra;
-					approved = false;
-					verified = false;
-					selected = [];
-					return '';
-				}
-				if (what === 'attach') {
-					receipt = (yield* chooseFiles('.pdf,.jpg,.png'))[0] ?? null;
-					return '';
-				}
-				if (what === 'pick') {
-					const files = yield* chooseFiles('.pdf', true);
-					const rows: typeof selected = [];
-					for (const file of files) {
-						const code = file.name.replace(/\.pdf$/i, '');
-						const found = eligible.filter((p) => p.number === code);
-						const person = found[0];
-						if (
-							!person?.origin ||
-							found.length !== 1 ||
-							file.type !== 'application/pdf' ||
-							rows.some((row) => row.employee === person.id)
-						)
-							return yield* fail(ctx.t('annual.unauthorised'));
-						rows.push({
-							file,
-							name: person.name,
-							employee: idOf('employee_profile', person.id),
-							origin: person.origin
-						});
-					}
-					selected = rows;
-					verified = false;
-					return '';
-				}
-				if (what === 'generate' || what === 'publish') {
-					const fresh = supplemented(yield* readAnnual(ctx, law, entity, year), inputs);
-					if (
-						issues(fresh, inputs).length ||
-						fingerprint !== (yield* wait(() => digest(fresh, inputs)))
-					)
-						return yield* fail(ctx.t('annual.recheck'));
-				}
-				if (what === 'generate' && approved && !matching) {
-					const version = (current?.version ?? 0) + 1;
-					const packet = yield* wait(() => generate(r, inputs, law, clock.today, version));
-					const file = new File(
-						[new Uint8Array(packet.bytes)],
-						law.code + ' ' + year + ' v' + version + '.zip',
-						{ type: 'application/zip' }
-					);
-					const archive = yield* ctx.upload(file, 'tax_filing.archive');
-					const outcome = yield* ctx.act({
-						'tax_filing.create': [
-							{
-								entity_id: entity,
-								partner_id: r.partner ?? null,
-								obligation_id: task,
-								year,
-								version,
-								fingerprint: packet.fingerprint,
-								archive
-							}
-						]
-					});
-					if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
-					download_blob(packet.bytes, { name: file.name, mime: file.type });
-					approved = false;
-					selected = [];
-					verified = false;
-					receipt = null;
-					reference = '';
-					return ctx.t('annual.saved');
-				}
-				const version = current;
-				if (!version) return '';
-				if (what === 'publish' && verified && selected.length && matching) {
-					const batch = selected;
-					if (
-						!(yield* confirm_action({
-							title: ctx.t('annual.distribute') + ' · ' + batch.length,
-							body: ctx.t('annual.confirmIssue'),
-							confirm_label: ctx.t('annual.distribute')
-						}))
-					)
-						return '';
-					const rows = yield* Effect.forEach(
-						batch,
-						(entry) =>
-							ctx.upload(entry.file, 'tax_certificate.certificate').pipe(
-								Effect.map((certificate) => ({
-									filing_id: version.id,
-									entity_id: entry.origin,
-									employee_id: entry.employee,
-									year,
-									version: version.version,
-									certificate
-								}))
-							),
-						{ concurrency: 3 }
-					);
-					const outcome = yield* ctx.act({ 'tax_certificate.create': rows });
-					if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
-					selected = [];
-					verified = false;
-					return ctx.t('annual.issued');
-				}
-				if (what === 'confirm' && receipt && reference.trim() && filed && !version.filed_on) {
-					if (
-						!(yield* confirm_action({
-							title: ctx.t('annual.confirm'),
-							body: ctx.t('annual.complete'),
-							confirm_label: ctx.t('annual.confirm')
-						}))
-					)
-						return '';
-					const proof = yield* ctx.upload(receipt, 'tax_filing.receipt');
-					const outcome = yield* ctx.act({
-						'tax_filing.update': [
-							{
-								target: { id: version.id, revision: version.revision },
-								set: {
-									receipt: proof,
-									reference: reference.trim(),
-									filed_on: PlainDate.unsafe(filed)
-								}
-							}
-						]
-					});
-					if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
-					receipt = null;
-					reference = '';
-					return ctx.t('annual.recorded');
-				}
-				return '';
-			}).pipe(Effect.mapError(getErrorMessage))
+	// each step is its own function below; one runs at a time, and the last line of the section says how it went
+	const doing = async_action((work: () => Effect.Effect<string, unknown>) =>
+		Effect.suspend(work).pipe(Effect.mapError(getErrorMessage))
 	);
-	const running = $derived(action.phase.status === 'running');
+	const running = $derived(doing.phase.status === 'running');
+	// the server works the year out again, and the stored year follows: this page only asks
+	const again = () => ctx.run('tax_figures', { task }).pipe(Effect.as(''));
+
+	const book = (s: Sheet, kind: 'report' | 'details') =>
+		wait(() =>
+			downloadWorkbook(
+				kind === 'details' ? inputBook(s.review, s.details) : schedules(s.review, s.details),
+				`${law.code} ${year} ${kind === 'details' ? 'additional details' : 'detailed report'}.xlsx`
+			)
+		).pipe(Effect.as(''));
+	const keep = (s: Sheet) =>
+		Effect.gen(function* () {
+			const [file] = yield* chooseFiles('.xlsx');
+			if (!file) return '';
+			const given = yield* wait(async () => importInputs(s.review, await file.arrayBuffer()));
+			// each company keeps its own people's answers on its own task; the one that files keeps the employer's
+			const from = (company: Id<'entity'>) =>
+				Object.fromEntries(
+					s.review.tax.people.flatMap((p) => {
+						const answers = given[p.id];
+						return p.origin !== company || answers === undefined ? [] : [[p.id, answers]];
+					})
+				);
+			const outcome = yield* ctx.act({
+				'obligation.update': [
+					{
+						target: { id: task, revision },
+						set: {
+							tax_inputs: {
+								...from(entity),
+								...(given.company === undefined ? {} : { company: given.company })
+							}
+						}
+					},
+					...(theirs === null || partner === null
+						? []
+						: [
+								{
+									target: { id: theirs.id, revision: theirs.revision },
+									set: { tax_inputs: from(partner) }
+								}
+							])
+				]
+			});
+			return outcome.kind === 'committed' ? '' : ctx.t('offboarding.pending');
+		});
+	const archive = (s: Sheet, print: string) =>
+		Effect.gen(function* () {
+			// the package is made from the figures HR approved: worked out again meanwhile, they are reviewed again
+			if (own?.fingerprint !== print) return yield* fail(ctx.t('annual.recheck'));
+			const version = (current?.version ?? 0) + 1;
+			const bytes = yield* wait(() => generate(s.review, s.details, print, clock.today, version));
+			const file = new File([new Uint8Array(bytes)], `${law.code} ${year} v${version}.zip`, {
+				type: 'application/zip'
+			});
+			const kept = yield* ctx.upload(file, 'tax_filing.archive');
+			const outcome = yield* ctx.act({
+				'tax_filing.create': [
+					{
+						entity_id: entity,
+						partner_id: partner,
+						obligation_id: task,
+						year,
+						version,
+						fingerprint: print,
+						archive: kept
+					}
+				]
+			});
+			if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
+			download_blob(bytes, { name: file.name, mime: file.type });
+			held = { kind: 'reviewing' };
+			return ctx.t('annual.saved');
+		});
+	const pick = (print: string) =>
+		Effect.gen(function* () {
+			const picked: Picked[] = [];
+			for (const file of yield* chooseFiles('.pdf', true)) {
+				const code = file.name.replace(/\.pdf$/i, '');
+				const found = eligible.filter((p) => p.number === code);
+				const person = found[0];
+				if (
+					!person?.origin ||
+					found.length !== 1 ||
+					file.type !== 'application/pdf' ||
+					picked.some((row) => row.employee === person.id)
+				)
+					return yield* fail(ctx.t('annual.unauthorised'));
+				picked.push({
+					file,
+					name: person.name,
+					employee: idOf('employee_profile', person.id),
+					origin: person.origin
+				});
+			}
+			held = { kind: 'issuing', of: print, picked, verified: false };
+			return '';
+		});
+	const issue = (version: Filed, picked: readonly Picked[]) =>
+		Effect.gen(function* () {
+			if (
+				!(yield* confirm_action({
+					title: ctx.t('annual.distribute') + ' · ' + picked.length,
+					body: ctx.t('annual.confirmIssue'),
+					confirm_label: ctx.t('annual.distribute')
+				}))
+			)
+				return '';
+			const rows = yield* Effect.forEach(
+				picked,
+				(entry) =>
+					ctx.upload(entry.file, 'tax_certificate.certificate').pipe(
+						Effect.map((certificate) => ({
+							filing_id: version.id,
+							entity_id: entry.origin,
+							employee_id: entry.employee,
+							year,
+							version: version.version,
+							certificate
+						}))
+					),
+				{ concurrency: 3 }
+			);
+			const outcome = yield* ctx.act({ 'tax_certificate.create': rows });
+			if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
+			held = { kind: 'reviewing' };
+			return ctx.t('annual.issued');
+		});
+	const attach = (entry: Receipt) =>
+		chooseFiles('.pdf,.jpg,.png').pipe(
+			Effect.map(([file]) => {
+				held = { ...entry, receipt: file ?? null };
+				return '';
+			})
+		);
+	const record = (version: Filed, entry: Receipt) =>
+		Effect.gen(function* () {
+			if (entry.receipt === null) return '';
+			if (
+				!(yield* confirm_action({
+					title: ctx.t('annual.confirm'),
+					body: ctx.t('annual.complete'),
+					confirm_label: ctx.t('annual.confirm')
+				}))
+			)
+				return '';
+			const proof = yield* ctx.upload(entry.receipt, 'tax_filing.receipt');
+			const outcome = yield* ctx.act({
+				'tax_filing.update': [
+					{
+						target: { id: version.id, revision: version.revision },
+						set: {
+							receipt: proof,
+							reference: entry.reference.trim(),
+							filed_on: PlainDate.unsafe(entry.filed)
+						}
+					}
+				]
+			});
+			if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
+			held = { kind: 'reviewing' };
+			return ctx.t('annual.recorded');
+		});
 </script>
+
+{#snippet act(
+	label: string,
+	work: () => Effect.Effect<string, unknown>,
+	variant: 'default' | 'outline' = 'outline',
+	off = false
+)}
+	<Button {variant} disabled={running || off} onclick={() => doing.run(work)}>{label}</Button>
+{/snippet}
 
 <Section name="tax_form" title={ctx.t('annual.title')} icon="lucide:files">
 	<Stack gap="md">
@@ -303,13 +322,13 @@
 						</p>
 						<p class="text-metric font-medium tabular-nums">{year}</p>
 					</div>
-					<Button
-						variant={review ? 'outline' : 'default'}
-						disabled={running}
-						onclick={() => action.run('preview')}
-					>
-						{ctx.t(review ? 'annual.refresh' : 'annual.preview')}
-					</Button>
+					{#if write}
+						{@render act(
+							ctx.t(sheet ? 'annual.refresh' : 'annual.preview'),
+							again,
+							sheet ? 'outline' : 'default'
+						)}
+					{/if}
 				</Cluster>
 				{#each duties as d (d.code)}
 					<div
@@ -327,65 +346,56 @@
 		{#if versions.error}<p role="alert" class="text-sm text-destructive">
 				{versions.error.message}
 			</p>{/if}
-		{#if review}
-			{@const r = review}
-			{#if r.partner}<p class="text-sm font-medium">
-					{ctx.t('annual.scope')} · {r.tax.company.name}
+		{#if sheet && own}
+			{@const s = sheet}
+			{@const tax = s.review.tax}
+			{@const print = own.fingerprint}
+			{#if partner !== null && s.by === 'here'}<p class="text-sm font-medium">
+					{ctx.t('annual.scope')} · {tax.company.name}
 				</p>{/if}
 			<Grid minimum="compact">
-				{#each [[ctx.t('annual.people'), eligible.length + ' / ' + people.length], [ctx.t('annual.slips'), r.tax.slips], [ctx.t('annual.pay'), currency + ' ' + fmt(eligible.reduce((s, p) => s + pay(law.code, p), 0))], [ctx.t('annual.tax'), currency + ' ' + fmt(eligible.reduce((s, p) => s + withheld(law.code, p), 0))]] as stat}
+				{#each [[ctx.t('annual.people'), eligible.length + ' / ' + people.length], [ctx.t('annual.slips'), tax.slips], [ctx.t('annual.pay'), currency + ' ' + fmt(eligible.reduce((sum, p) => sum + pay(law.code, p), 0))], [ctx.t('annual.tax'), currency + ' ' + fmt(eligible.reduce((sum, p) => sum + withheld(law.code, p), 0))]] as stat}
 					<div class="min-w-0">
 						<div class="text-xs text-muted-foreground">{stat[0]}</div>
 						<div class="break-words font-medium tabular-nums">{stat[1]}</div>
 					</div>
 				{/each}
 			</Grid>
-			{#if r.restricted || r.secondary}
+			{#if s.by !== 'here'}
 				<p class="text-sm text-muted-foreground">{ctx.t('annual.restricted')}</p>
-				{#if r.secondary && write && current?.filed_on && taskState === 'OPEN'}<Button
-						variant="outline"
-						disabled={running}
-						onclick={() => action.run('close')}
-					>
-						{ctx.t('annual.close')}
-					</Button>{/if}
 			{:else}
 				<div class="rounded-lg border border-border p-3">
 					<Stack gap="xs">
-						<p class="text-sm font-medium" class:text-destructive={checks.length > 0}>
-							{checks.length
-								? ctx.t('annual.issues') + ' · ' + checks.length
+						<p class="text-sm font-medium" class:text-destructive={s.problems.length > 0}>
+							{s.problems.length
+								? ctx.t('annual.issues') + ' · ' + s.problems.length
 								: ctx.t('annual.ready')}
 						</p>
-						{#each checks.slice(0, showIssues ? checks.length : 3) as problem}<p class="text-sm">
+						{#each s.problems.slice(0, shown === 'problems' ? s.problems.length : 3) as problem}<p
+								class="text-sm"
+							>
 								{problem}
 							</p>{/each}
-						{#if checks.length > 3}<Button
+						{#if s.problems.length > 3}<Button
 								variant="link"
-								onclick={() => (showIssues = !showIssues)}
+								onclick={() => (shown = shown === 'problems' ? 'short' : 'problems')}
 							>
-								{ctx.t(showIssues ? 'annual.less' : 'annual.more')}
+								{ctx.t(shown === 'problems' ? 'annual.less' : 'annual.more')}
 							</Button>{/if}
 					</Stack>
 				</div>
 			{/if}
 			<p class="text-sm text-muted-foreground">{ctx.t('annual.review')}</p>
 			<Cluster gap="xs">
-				<Button variant="outline" disabled={running} onclick={() => action.run('report')}>
-					{ctx.t('annual.details')}
-				</Button>
-				{#if write && !r.secondary && !r.restricted}
-					<Button variant="outline" disabled={running} onclick={() => action.run('input')}>
-						{ctx.t('annual.template')}
-					</Button>
-					<Button variant="outline" disabled={running} onclick={() => action.run('import')}>
-						{ctx.t('annual.import')}
-					</Button>
+				{@render act(ctx.t('annual.details'), () => book(s, 'report'))}
+				{#if write && s.by === 'here'}
+					{@render act(ctx.t('annual.template'), () => book(s, 'details'))}
+					{@render act(ctx.t('annual.import'), () => keep(s))}
 				{/if}
 			</Cluster>
 			{#if people.length}
 				<div class="divide-y divide-border text-sm">
-					{#each people.slice(0, expanded ? people.length : 5) as person (person.id)}
+					{#each people.slice(0, shown === 'people' ? people.length : 5) as person (person.id)}
 						<div class="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
 							<span class="break-words">
 								{person.name} <span class="text-xs text-muted-foreground">{person.number}</span>
@@ -396,11 +406,14 @@
 						</div>
 					{/each}
 				</div>
-				{#if people.length > 5}<Button variant="link" onclick={() => (expanded = !expanded)}>
-						{ctx.t(expanded ? 'annual.less' : 'annual.more')}
+				{#if people.length > 5}<Button
+						variant="link"
+						onclick={() => (shown = shown === 'people' ? 'short' : 'people')}
+					>
+						{ctx.t(shown === 'people' ? 'annual.less' : 'annual.more')}
 					</Button>{/if}
 			{/if}
-			{#if !r.secondary && !r.restricted}
+			{#if s.by === 'here'}
 				<Section title={ctx.t('annual.employer')} name="annual_generate" icon="lucide:building-2">
 					<Stack gap="sm">
 						<p class="text-sm text-muted-foreground">{portalSteps[law.code]}</p>
@@ -408,51 +421,54 @@
 								{ctx.t(matching ? 'annual.unchanged' : 'annual.changed')}
 							</p>{/if}
 						{#if write && !matching}
+							{@const unfit = s.problems.length > 0 || versions.loading || !!versions.error}
 							<label class="flex items-start gap-2 text-sm">
-								<Checkbox bind:checked={approved} disabled={running || !!checks.length} />{ctx.t(
-									'annual.ack'
-								)}
+								<Checkbox
+									checked={step.kind === 'approved'}
+									disabled={running || unfit}
+									on_checked_change={(on) =>
+										(held = on ? { kind: 'approved', of: print } : { kind: 'reviewing' })}
+								/>{ctx.t('annual.ack')}
 							</label>
-							<Button
-								disabled={!approved ||
-									running ||
-									checks.length > 0 ||
-									versions.loading ||
-									!!versions.error}
-								onclick={() => action.run('generate')}
-							>
-								{ctx.t(current ? 'annual.amend' : 'annual.generate')}
-							</Button>
+							{@render act(
+								ctx.t(current ? 'annual.amend' : 'annual.generate'),
+								() => archive(s, print),
+								'default',
+								step.kind !== 'approved' || unfit
+							)}
 						{/if}
 					</Stack>
 				</Section>
 				{#if current && write}
+					{@const version = current}
 					{#if matching}
 						<Section name="annual_send" title={ctx.t('annual.employee')} icon="lucide:lock-keyhole">
 							<Stack gap="sm">
 								<p class="text-sm text-muted-foreground">{ctx.t('annual.hint')}</p>
-								<Button variant="outline" disabled={running} onclick={() => action.run('pick')}>
-									{ctx.t('annual.upload')}
-								</Button>
-								{#if selected.length}
-									{#each selected as s (s.employee)}<p class="text-sm">
-											{s.file.name} → {s.name}
+								{@render act(ctx.t('annual.upload'), () => pick(print))}
+								{#if step.kind === 'issuing' && step.picked.length}
+									{@const batch = step}
+									{#each batch.picked as one (one.employee)}<p class="text-sm">
+											{one.file.name} → {one.name}
 										</p>{/each}
 									<label class="flex gap-2 text-sm">
-										<Checkbox disabled={running} bind:checked={verified} />{ctx.t('annual.approve')}
+										<Checkbox
+											disabled={running}
+											checked={batch.verified}
+											on_checked_change={(verified) => (held = { ...batch, verified })}
+										/>{ctx.t('annual.approve')}
 									</label>
-									<Button disabled={running || !verified} onclick={() => action.run('publish')}>
-										{ctx.t('annual.distribute')} · {selected.length}
-									</Button>
+									{@render act(
+										ctx.t('annual.distribute') + ' · ' + batch.picked.length,
+										() => issue(version, batch.picked),
+										'default',
+										!batch.verified
+									)}
 								{/if}
 							</Stack>
 						</Section>
 					{/if}
-					{#if current.filed_on && taskState === 'OPEN'}
-						<Button disabled={running} onclick={() => action.run('close')}>
-							{ctx.t('annual.close')}
-						</Button>
-					{:else if !current.filed_on}
+					{#if !version.filed_on}
 						<Section title={ctx.t('annual.receipt')} name="annual_receipt" icon="lucide:receipt">
 							<Stack gap="sm">
 								<Grid minimum="compact">
@@ -462,8 +478,8 @@
 											{ctx}
 											name="reference"
 											kind={{ kind: 'text' }}
-											value={reference}
-											on_change={(v) => (reference = String(v ?? ''))}
+											value={receipt.reference}
+											on_change={(v) => (held = { ...receipt, reference: String(v ?? '') })}
 										/>
 									</div>
 									<div>
@@ -472,25 +488,22 @@
 											{ctx}
 											name="filed_on"
 											kind={{ kind: 'date' }}
-											value={filed || null}
-											on_change={(v) => (filed = String(v ?? ''))}
+											value={receipt.filed || null}
+											on_change={(v) => (held = { ...receipt, filed: String(v ?? '') })}
 										/>
 									</div>
 								</Grid>
 								<Cluster gap="sm">
-									<Button variant="outline" disabled={running} onclick={() => action.run('attach')}>
-										{receipt?.name ?? ctx.t('annual.add')}
-									</Button>
-									<Button
-										disabled={running ||
-											!receipt ||
-											!reference.trim() ||
-											!filed ||
-											filed > clock.today}
-										onclick={() => action.run('confirm')}
-									>
-										{ctx.t('annual.confirm')}
-									</Button>
+									{@render act(receipt.receipt?.name ?? ctx.t('annual.add'), () => attach(receipt))}
+									{@render act(
+										ctx.t('annual.confirm'),
+										() => record(version, receipt),
+										'default',
+										receipt.receipt === null ||
+											!receipt.reference.trim() ||
+											!receipt.filed ||
+											receipt.filed > clock.today
+									)}
 								</Cluster>
 							</Stack>
 						</Section>
@@ -528,15 +541,17 @@
 				{/each}
 			</Section>
 		{/if}
-		{#if running}<p role="status" class="text-sm">{ctx.t('annual.pending')}</p>
-		{:else if action.phase.status === 'failed'}<p role="alert" class="text-sm text-destructive">
-				{action.phase.error}
+		{#if doing.phase.status === 'running'}<p role="status" class="text-sm">
+				{ctx.t('annual.pending')}
 			</p>
-		{:else if action.phase.status === 'succeeded' && action.phase.value}<p
+		{:else if doing.phase.status === 'failed'}<p role="alert" class="text-sm text-destructive">
+				{doing.phase.error}
+			</p>
+		{:else if doing.phase.status === 'succeeded' && doing.phase.value}<p
 				role="status"
 				class="text-sm font-medium"
 			>
-				{action.phase.value}
+				{doing.phase.value}
 			</p>{/if}
 	</Stack>
 </Section>

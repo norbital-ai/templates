@@ -147,7 +147,6 @@
 	const finishable = $derived(
 		view.mode !== 'create' &&
 			view.record.state === 'OPEN' &&
-			!view.record.occurrence_key.startsWith('ANNUAL:') &&
 			[
 				...(view.capabilities?.moves['state'] ?? []),
 				...(view.capabilities?.proposal_moves['state'] ?? [])
@@ -293,17 +292,18 @@
 							</Stack>
 						</Section>
 					{/if}
-					{#if law !== undefined && form !== null && record.due_on !== null}
+					{#if law !== undefined && form !== null && record.occurrence_key.startsWith('ANNUAL:')}
 						{#key record.id}
 							<TaxFormSection
 								{ctx}
 								{law}
 								entity={record.entity_id}
-								due_on={record.due_on}
 								task={record.id}
 								revision={record.revision}
 								state={record.state}
 								occurrence={record.occurrence_key}
+								figures={record.tax_figures}
+								details={record.tax_inputs}
 							/>
 						{/key}
 					{/if}

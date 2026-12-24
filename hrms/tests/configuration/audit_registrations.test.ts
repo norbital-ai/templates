@@ -130,7 +130,7 @@ describe('a registered effect', () => {
 						}))
 					}
 				}),
-			/target_action must be create, update or delete/
+			/target_action must be "create" \| "update" \| "delete"/
 		);
 	});
 });

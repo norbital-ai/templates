@@ -35,12 +35,13 @@ export type PaidSlip = {
 };
 
 /** One pay item of a person in a box, month by month. A deduction is below zero. */
-export type BoxItem = {
-	readonly box: string;
-	readonly code: string;
-	readonly label: string;
-	readonly months: readonly number[];
-};
+export const BoxItem = Schema.Struct({
+	box: Schema.String,
+	code: Schema.String,
+	label: Schema.String,
+	months: Schema.Array(Schema.Number)
+});
+export type BoxItem = typeof BoxItem.Type;
 
 /** Each person's items for the year, and the items the law gives no box. */
 export type YearReturn = {

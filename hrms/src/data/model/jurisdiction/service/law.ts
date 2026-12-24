@@ -1,6 +1,7 @@
 import { inForce, type Change } from '../../../../lib/dated.js';
 import { Deferred, Effect, Exit } from 'effect';
 import type { ReadFailed } from '@norbital-ai/fuselage/errors';
+import { LawBlocks, type LawRows } from '../../../../lib/contracts.js';
 import { isJsonObject, type JsonObject, type Refusal } from '../../../../lib/foundation.js';
 import { idOf, queryRows, refId, type Reader } from '../../../../lib/reads.js';
 
@@ -18,9 +19,10 @@ export const LAW_ROWS = [
 	'workplace_case_catalog',
 	'registered_rule',
 	'registered_effect'
-] as const;
+] as const satisfies readonly (keyof typeof LawRows)[];
 export type LawFamily = (typeof LAW_ROWS)[number];
 const LAW_ROW_SET: ReadonlySet<string> = new Set(LAW_ROWS);
+const LAW_BLOCK_SET: ReadonlySet<string> = new Set(Object.keys(LawBlocks.fields));
 
 /**
  * A law document is read three keys deep: family, row code, field. A row's `lookup` is read one key deeper, so a change
@@ -30,9 +32,10 @@ export const LAW_DEPTH = (path: readonly string[]): boolean =>
 	path.length < 3 || (path.length === 3 && path[2] === 'lookup' && LAW_ROW_SET.has(path[0] ?? ''));
 
 /**
- * A law as it stands on a day. `settings` is the jurisdiction with the law's own blocks (`conversions`, `ledger`,
- * `lookup`, `work_regions`, the two statutory parameter declarations); `rows` are each family's rows, every one carrying its `code`.
- * A row names another by code: `subtotal`, `previous`, `employer_cost_subtotal`. Nothing in a law has an id.
+ * A law as it stands on a day. `settings` is the jurisdiction with the law's own blocks (`LawBlocks`: `conversions`,
+ * `ledger`, `deduction_cap`, `lookup`, `work_regions`, the two statutory parameter declarations); `rows` are each
+ * family's rows (`LawRows`), every one carrying its `code`. A row names another by code: `subtotal`, `previous`,
+ * `employer_cost_subtotal`. Nothing in a law has an id.
  */
 export interface Law {
 	readonly code: string;
@@ -41,6 +44,12 @@ export interface Law {
 	readonly rows: Readonly<Record<LawFamily, readonly JsonObject[]>>;
 	/** The change that last set each path (`family/code/field`): a value wrong since then is corrected on that row. */
 	readonly set_by: Readonly<Record<string, string>>;
+	/**
+	 * What its changes hold that is no part of a law, by path: a key that names no block and no family (the
+	 * jurisdiction's own `timezone` is one), a family or a row that is no record. `settings` and `rows` leave them out,
+	 * and `checkLaw` refuses a law that has one.
+	 */
+	readonly strays: readonly string[];
 }
 
 /**
@@ -119,19 +128,29 @@ export const lawsOf = (read: {
 			return law === undefined ? undefined : { ...law, on: day };
 		}
 		const { state, set_by } = inForce(chain, on, LAW_DEPTH);
+		const strays = Object.keys(state).filter(
+			(name) => !LAW_ROW_SET.has(name) && !LAW_BLOCK_SET.has(name)
+		);
 		const family = (name: LawFamily): readonly JsonObject[] => {
-			const rows = isJsonObject(state[name]) ? state[name] : {};
-			return Object.entries(rows).flatMap(([code, row]) =>
-				isJsonObject(row) ? [{ ...row, code }] : []
-			);
+			const rows = state[name] ?? {};
+			if (!isJsonObject(rows)) {
+				strays.push(name);
+				return [];
+			}
+			return Object.entries(rows).flatMap(([code, row]) => {
+				if (isJsonObject(row)) return [{ ...row, code }];
+				strays.push(`${name}/${code}`);
+				return [];
+			});
 		};
 		const { id: _id, ...jurisdiction } = head;
 		const law: Law = {
 			code: codeKey,
 			on: day,
+			// the jurisdiction's own fields stand: no change of law holds one
 			settings: {
-				...jurisdiction,
-				...Object.fromEntries(Object.entries(state).filter(([name]) => !LAW_ROW_SET.has(name)))
+				...Object.fromEntries(Object.entries(state).filter(([name]) => LAW_BLOCK_SET.has(name))),
+				...jurisdiction
 			},
 			rows: {
 				subtotal: chained(family('subtotal')),
@@ -147,7 +166,8 @@ export const lawsOf = (read: {
 				registered_rule: family('registered_rule'),
 				registered_effect: family('registered_effect')
 			},
-			set_by
+			set_by,
+			strays
 		};
 		held.set(key, law);
 		return law;

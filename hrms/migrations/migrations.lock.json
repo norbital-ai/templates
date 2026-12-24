@@ -1,5 +1,5 @@
 {
-	"snapshot": "13218a95d76e0900c593f1f7909a61f84ccbcc6cbd416743090724febc55ba23",
+	"snapshot": "3cc25fe40687eb65c8ee4d6b49d5d0db05f0a259fdaeb14385384ec541341af5",
 	"files": {
 		"0001_initial.sql": "9db984762eb6ae82d694a020df263de746686cbb8fc8f72f1f3e9fbd2ef91eef",
 		"0002_schema.sql": "ef52e6bfb0a3b54a1792c01e0f9a2895792974dcb50fba0879a0dae4b4f4cbb2",
@@ -19,7 +19,8 @@
 		"0016_schema.sql": "73af54e0a939de8eb003ef5cecafdb8af70376f9048b9bfdb1dfacdf1b45dd50",
 		"0017_runtime_functions.sql": "137adc9f457daf47b08e59cb12b3a5ed45de1bfb1348d366be06a4b511e499aa",
 		"0018_schema.sql": "4ef6514ed0bd8e96597e2256859924321b537a486368eef8f3f69c44efeb916e",
-		"0019_schema.sql": "49cd5fd685ad94c2df1b2b704dab7fabbfc11a2ad9df5f3fafec3f314a716cd9"
+		"0019_schema.sql": "49cd5fd685ad94c2df1b2b704dab7fabbfc11a2ad9df5f3fafec3f314a716cd9",
+		"0020_schema.sql": "06424455f850c30735bcc4a463dcdbe862cb4be4cfd9faa8c0a82583b6a0c9fa"
 	},
 	"physical": {
 		"": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
@@ -41,6 +42,7 @@
 		"0016_schema.sql": "ac03dfb86443cf3e640935f44539ab1992162f4ac089fe63744b0d364157adc0",
 		"0017_runtime_functions.sql": "a675d423e127ac5970681e6c18bdbb56b0e0e5be1b68e9eab8a52b1b084f10e0",
 		"0018_schema.sql": "1d191c0c446712b03b9901fd34544d3c387c8387f033ae713302d7b6de415a34",
-		"0019_schema.sql": "2ac521ccb22c4c8ef26e1fec34dbf7cc029112f9aa278110940c91c537ae5caa"
+		"0019_schema.sql": "2ac521ccb22c4c8ef26e1fec34dbf7cc029112f9aa278110940c91c537ae5caa",
+		"0020_schema.sql": "c5f9b08edad649f78a23d412ab8f149433ac79745c6838e60a63d836037f5a80"
 	}
 }

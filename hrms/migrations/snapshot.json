@@ -1435,6 +1435,31 @@
 						}
 					}
 				},
+				"tax_figures": {
+					"hidden": true,
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"kind": "record",
+						"of": {
+							"kind": "json"
+						}
+					}
+				},
+				"tax_inputs": {
+					"hidden": true,
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"kind": "record",
+						"of": {
+							"kind": "record",
+							"of": {
+								"kind": "text"
+							}
+						}
+					}
+				},
 				"title": {
 					"kind": "text"
 				},
@@ -1445,6 +1470,10 @@
 			},
 			"locks": {
 				"fulfilled_task": {
+					"except": [
+						"tax_figures",
+						"tax_inputs"
+					],
 					"where": {
 						"state": {
 							"eq": "FULFILLED"

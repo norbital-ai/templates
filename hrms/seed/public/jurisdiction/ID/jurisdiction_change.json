@@ -7483,7 +7483,6 @@
 				},
 				"DEDUCTION_CEILING": {
 					"description": "Block closing a payroll run when any employee's wage deductions under PP 36/2021 art.63 (fines, damages, advances, rent, debts, overpayments) exceed 50% of a wage payment, the final one included (PP 36/2021 art.65), so HR corrects the deductions or loan inputs of the month first: the draft follows.",
-					"name": "Wage deduction ceiling (PP 36/2021 art.65)",
 					"references": [
 						{
 							"title": "PP 36/2021 art.65",

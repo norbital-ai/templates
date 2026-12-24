@@ -1,51 +1,48 @@
 import { Effect, Schema } from 'effect';
-import type { Id } from '@norbital-ai/fuselage';
-import type { PageContext } from '@norbital-ai/fuselage/page';
+import { id_of, type Id } from '@norbital-ai/fuselage';
 import { JsonObject } from '../../../../lib/contracts.js';
-import { isJsonObject, type Json } from '../../../../lib/foundation.js';
-import { everyRow, idsOf } from '../../../../lib/reads.js';
+import { getErrorMessage, isJsonObject, Refusal, type Json } from '../../../../lib/foundation.js';
+import { everyRow, idOf, idsOf, type AnyReader } from '../../../../lib/reads.js';
 import { employmentOn, partsIn, type Parts } from '../../employee_profile/service/person.js';
 import { companyOn } from '../../entity/service/company.js';
-import {
-	yearReturn,
-	countedOn,
-	type BoxItem,
-	type FormRules,
-	type PaidSlip
-} from './tax_return.js';
+import { yearReturn, countedOn, BoxItem, type FormRules, type PaidSlip } from './tax_return.js';
 
-/** A person on a company's tax form, as they stood on the last day of the year they worked. */
-export type TaxPerson = {
-	readonly id: string;
-	readonly origin?: Id<'entity'>;
-	readonly number: string;
-	readonly name: string;
+/**
+ * A person on a company's tax form, as they stood on the last day of the year they worked: what the forms print of
+ * them and nothing else of the person (`personIn`). A filing task stores them so.
+ */
+export const TaxPerson = Schema.Struct({
+	id: Schema.String,
+	origin: id_of('entity'),
+	number: Schema.String,
+	name: Schema.String,
 	/** The first and last day of service, where the year holds it. */
-	readonly joined: string | null;
-	readonly left: string | null;
+	joined: Schema.NullOr(Schema.String),
+	left: Schema.NullOr(Schema.String),
 	/** The stint on that day, as every formula reads one (`employmentOn`). */
-	readonly employment: JsonObject;
-	readonly profile: JsonObject;
-	readonly dependants: readonly JsonObject[];
-	readonly items: readonly BoxItem[];
-};
+	employment: JsonObject,
+	profile: JsonObject,
+	dependants: Schema.Array(JsonObject),
+	items: Schema.Array(BoxItem)
+});
+export type TaxPerson = typeof TaxPerson.Type;
 
-export type TaxCompany = {
-	readonly name: string;
-	readonly address: string;
-	/** What the law asks of the company itself, as at the end of the year. */
-	readonly parameters: JsonObject;
-};
-
-export type TaxYear = {
-	readonly year: string;
-	readonly company: TaxCompany;
-	readonly people: readonly TaxPerson[];
-	readonly unplaced: readonly string[];
-	readonly periods?: readonly string[];
-	readonly closing?: boolean;
-	readonly slips?: number;
-};
+/** A company's year for its tax forms: what each person was paid, box by box, and how they and the company stood at its end. */
+export const TaxYear = Schema.Struct({
+	year: Schema.String,
+	company: Schema.Struct({
+		name: Schema.String,
+		address: Schema.String,
+		/** What the law asks of the company itself, as at the end of the year. */
+		parameters: JsonObject
+	}),
+	people: Schema.Array(TaxPerson),
+	/** Whether the year's last regular run is closed, and how many payslips count in the year. */
+	closing: Schema.Boolean,
+	slips: Schema.Number
+});
+export type TaxYear = typeof TaxYear.Type;
+export type TaxCompany = TaxYear['company'];
 
 export const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 /** The value at a path of a fact, or nothing. */
@@ -60,6 +57,15 @@ const daysOf = (stint: JsonObject) => ({
 	starts: text(at(stint, 'effective_range', 'from')),
 	to: text(at(stint, 'effective_range', 'to')) || null
 });
+
+/** The fields of a fact that hold a value: what a form prints of it. */
+const printed = (fact: Json | undefined, ...fields: readonly string[]): JsonObject =>
+	Object.fromEntries(
+		fields.flatMap((field) => {
+			const value = at(fact, field);
+			return value == null ? [] : [[field, value]];
+		})
+	);
 
 /** One person from their stints with the company: their dates in the year, and the stint they ended it on. */
 export const personIn = (
@@ -80,22 +86,35 @@ export const personIn = (
 	const joined = daysOf(first).from;
 	const left = daysOf(last.stint).to;
 	const ends = left !== null && left < `${year}-12-31` ? left : `${year}-12-31`;
+	const stint = employmentOn(last, ends);
 	return {
 		id: text(last.stint.employee_id),
+		origin: idOf('entity', last.stint.entity_id),
 		number: text(last.stint.employee_number),
 		name: text(last.profile.name),
 		joined: joined.startsWith(year) ? joined : null,
 		left: left?.startsWith(year) ? left : null,
-		employment: employmentOn(last, ends),
-		profile: last.profile,
-		dependants: last.dependants,
+		employment: {
+			...printed(stint, 'engagement', 'statutory_parameters'),
+			signed_contract_period: printed(stint.signed_contract_period, 'to'),
+			terms: printed(
+				stint.terms,
+				'job_title',
+				'residency_status',
+				'employer_bears_income_tax',
+				'work_authorisation_expires_on'
+			),
+			payroll: printed(stint.payroll, 'marital_status', 'passport_number')
+		},
+		profile: printed(last.profile, 'identity_number', 'address', 'date_of_birth', 'gender'),
+		dependants: last.dependants.map((row) => printed(row, 'name', 'relation', 'has_income')),
 		items
 	};
 };
 
 /** The stints of these people with a company, each with its terms, parameters, person and family. */
 const stintsOf = Effect.fn('tax.stints')(function* (
-	read: PageContext['query'],
+	read: AnyReader,
 	entity: Id<'entity'>,
 	people: readonly Id<'employee_profile'>[]
 ) {
@@ -106,15 +125,19 @@ const stintsOf = Effect.fn('tax.stints')(function* (
 			employment: { where: theirs, limit: 10000 },
 			contract_terms: ofStints,
 			statutory_parameters: ofStints,
-			employee_profile: { where: { id: { in: [...people] } }, limit: 10000 },
+			employee_profile: {
+				where: { id: { in: [...people] } },
+				fields: ['name', 'identity_number', 'address', 'date_of_birth', 'gender'],
+				limit: 10000
+			},
 			dependant: { where: { employee_id: { in: [...people] } }, limit: 10000 }
 		})
 	);
 });
 
-/** A company's year for its tax forms: what each person was paid, box by box, and how they stood at the end of it. */
+/** A company's year read from its closed runs' saved payslips, and the pay items the law gives no box. */
 export const taxYear = Effect.fn('tax.year')(function* (
-	read: PageContext['query'],
+	read: AnyReader,
 	entity: Id<'entity'>,
 	rules: FormRules,
 	year: string
@@ -165,7 +188,7 @@ export const taxYear = Effect.fn('tax.year')(function* (
 				}),
 				year
 			),
-		catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause)))
+		catch: (cause) => new Refusal({ message: getErrorMessage(cause) })
 	});
 	const people = idsOf('employee_profile', paid.people.keys());
 	const stints = Map.groupBy(
@@ -178,9 +201,11 @@ export const taxYear = Effect.fn('tax.year')(function* (
 	);
 	if (!company || members.some((p) => !p?.name) || members.length !== paid.people.size)
 		return yield* Effect.fail(
-			new Error('Incomplete annual payroll access. Check company and employee permissions.')
+			new Refusal({
+				message: 'Incomplete annual payroll records. Check the company and its employees.'
+			})
 		);
-	return {
+	const tax: TaxYear = {
 		year,
 		company: {
 			name: text(company?.name),
@@ -189,12 +214,11 @@ export const taxYear = Effect.fn('tax.year')(function* (
 				companyOn(first.entity_change, `${year}-12-31`).statutory_parameters
 			)
 		},
-		periods: [...new Set(runs.map((r) => countedOn(rules, r).slice(0, 7)))].sort(),
 		slips: slips.filter((s) => runs.some((r) => r.id === s.payroll_run_id)).length,
 		closing: runs.some((r) => r.kind === 'ON_CYCLE' && r.salary_coverage.to === year + '-12-31'),
 		people: members
-			.flatMap((p) => (p ? [{ ...p, origin: entity }] : []))
-			.toSorted((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true })),
-		unplaced: paid.unplaced
-	} satisfies TaxYear;
+			.flatMap((p) => p ?? [])
+			.toSorted((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }))
+	};
+	return { tax, unplaced: paid.unplaced };
 });

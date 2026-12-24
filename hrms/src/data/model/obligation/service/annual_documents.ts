@@ -13,20 +13,22 @@ import {
 } from './annual.js';
 
 import { at, text, type TaxPerson } from './tax_people.js';
+import { IR8A_BOXES, IR8A_INCOME } from './ir8a.js';
 import { digits } from './lhdn.js';
 import { MONTHS } from './tax_return.js';
 
 export type Source = (file: string) => Promise<Uint8Array>;
-type Line = [x: number, y: number, width: number, value: string | number, right?: boolean];
+export type Line = [x: number, y: number, width: number, value: string | number, right?: boolean];
 const money = (value: number) =>
 	(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const pdf = async (source: Source, name: string, lines: Line[]) => {
+/** A form's blank page (an empty one with no name) with these lines on it: on a grid 740 wide, or in the page's own points. */
+export const pdf = async (source: Source, name: string, lines: readonly Line[], points = false) => {
 	const document = name
 		? await PDFDocument.load(await source('tax-forms/' + name + '.pdf'))
 		: await PDFDocument.create();
 	if (!name) document.addPage([595, 842]);
 	const page = document.getPage(0),
-		scale = page.getWidth() / 740;
+		scale = points ? 1 : page.getWidth() / 740;
 	const font = await document.embedFont(StandardFonts.Helvetica);
 	for (const [x, y, w, raw, right] of lines) {
 		const s = String(raw)
@@ -53,7 +55,7 @@ const pdf = async (source: Source, name: string, lines: Line[]) => {
 			});
 			continue;
 		}
-		const size = Math.min(name ? 9 : 13, w / font.widthOfTextAtSize(s, 1)) * scale;
+		const size = Math.min(points ? 8 : name ? 9 : 13, w / font.widthOfTextAtSize(s, 1)) * scale;
 		page.drawText(s, {
 			font,
 			size,
@@ -106,13 +108,14 @@ export const employeePdf = async (r: Review, x: Extras, p: TaxPerson, source: So
 			[353, 219, 136, job],
 			[353, 244, 136, p.joined ?? ''],
 			[509, 244, 172, p.left ?? ''],
-			a(278, 'salary'),
-			a(304, 'bonus'),
-			a(323, 'director_fees'),
+			...IR8A_BOXES.flatMap(([name, , , down], at): Line[] =>
+				down === null
+					? []
+					: at < IR8A_INCOME
+						? [a(down, name)]
+						: [[617, down, 72, Math.ceil(-box(name)), true]]
+			),
 			[345, 323, 44, v['Fee approval date']?.split('-').reverse().join('/') ?? ''],
-			a(357, 'allowances'),
-			a(372, 'commission'),
-			a(402, 'lump_sum'),
 			[236, 419, 101, box('loss_of_office')],
 			a(554, 'shares'),
 			a(630, 'benefits'),
@@ -132,9 +135,6 @@ export const employeePdf = async (r: Review, x: Extras, p: TaxPerson, source: So
 				26,
 				at(p.employment, 'terms', 'employer_bears_income_tax') === true ? 'YES' : 'NO'
 			],
-			[617, 856, 72, Math.ceil(-box('cpf')), true],
-			[617, 904, 72, Math.ceil(-box('donations')), true],
-			[617, 919, 72, Math.ceil(-box('mosque_fund')), true],
 			[159, 967, 490, company.name],
 			[159, 986, 490, company.address]
 		]);

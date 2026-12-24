@@ -7,6 +7,24 @@ export const IR8A_TEMPLATE = 'tax-forms/ir8a-import-template.xlsx';
 /** The people one file takes. */
 export const IR8A_PEOPLE = 200;
 
+/**
+ * IR8A's boxes in the form's order, the first `IR8A_INCOME` of them income and the rest taken from pay: what the
+ * detailed report calls each, its column of the import file, and how far down the printed form its line is.
+ */
+export const IR8A_BOXES = [
+	['salary', 'a) Gross salary', 'O', 278],
+	['bonus', 'b) Bonus', 'P', 304],
+	['director_fees', "c) Director's fees", 'R', 323],
+	['allowances', 'd1) Allowances', 'U', 357],
+	['commission', 'd2) Commission', 'V', 372],
+	['lump_sum', 'd3(a) Notice pay, gratuity', 'X', 402],
+	['loss_of_office', 'd3(b) Loss of office', 'Z', null],
+	['cpf', 'Employee CPF', 'AO', 856],
+	['donations', 'Donations', 'AP', 904],
+	['mosque_fund', 'Mosque Building Fund', 'AQ', 919]
+] as const;
+export const IR8A_INCOME = 7;
+
 const SHEET = 'xl/worksheets/sheet2.xml';
 const STRINGS = 'xl/sharedStrings.xml';
 const FIRST_ROW = 6;
@@ -60,22 +78,18 @@ export const ir8aRow = (
 		J: address?.postal ?? null,
 		L: serialOf(person.joined),
 		M: serialOf(person.left),
-		O: income('salary'),
-		P: income('bonus'),
+		...Object.fromEntries(
+			IR8A_BOXES.map(([box, , column], at) => [
+				column,
+				at < IR8A_INCOME ? income(box) : deduction(box)
+			])
+		),
 		Q: bonus === 'Contractual' ? null : serialOf(bonus),
 		S: serialOf(extra['Fee approval date']),
-		R: income('director_fees'),
-		U: income('allowances'),
-		V: income('commission'),
-		X: income('lump_sum'),
-		Z: income('loss_of_office'),
 		AK:
 			at(person.employment, 'terms', 'employer_bears_income_tax') === true
 				? 'Yes, tax is FULLY borne by employer.'
-				: 'No, tax is NOT borne by employer.',
-		AO: deduction('cpf'),
-		AP: deduction('donations'),
-		AQ: deduction('mosque_fund')
+				: 'No, tax is NOT borne by employer.'
 	};
 	return Object.fromEntries(
 		Object.entries(cells).flatMap(([column, value]): [string, Cell][] =>

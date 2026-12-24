@@ -39,6 +39,7 @@ const seed = lawWith(pack('ZX', 'Asia/Kuala_Lumpur', packTerms(3000), {}, [], []
 						payroll_run_id: {
 							is: {
 								entity_id: { eq: { var: 'ctx.entry.entity_id' } },
+								state: { eq: 'CLOSED' },
 								pay_date: {
 									gte: { var: "String(ctx.entry.pay_date).slice(0, 4) + '-01-01'" },
 									lte: { var: "String(ctx.entry.pay_date).slice(0, 4) + '-12-31'" }

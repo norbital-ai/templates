@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from '@effect/vitest';
-import { PDFDocument } from 'pdf-lib';
 import { strFromU8, unzipSync } from 'fflate';
 import { cp8dLine, cp8dName } from '../../src/data/model/obligation/service/cp8d.ts';
-import { eaAnswers, fillEa } from '../../src/data/model/obligation/service/form_ea.ts';
+import { pdf } from '../../src/data/model/obligation/service/annual_documents.ts';
+import { eaAnswers } from '../../src/data/model/obligation/service/form_ea.ts';
 import {
 	fillIr8a,
 	idTypeOf,
@@ -145,6 +145,7 @@ const stint = (from: string, to: string | null, number = 'E1') => ({
 	stint: {
 		id: `${from}`,
 		employee_id: 'one',
+		entity_id: '11111111-1111-4111-8111-000000000001',
 		employee_number: number,
 		effective_range: { from, to }
 	},
@@ -174,6 +175,34 @@ describe('a person on a tax form', () => {
 		assert.deepEqual(days('2020-01-01', null), [null, null]);
 		assert.deepEqual(days('2026-02-03', '2026-09-30'), ['2026-02-03', '2026-09-30']);
 		assert.deepEqual(days('2026-02-03', '2027-01-31'), ['2026-02-03', null]);
+	});
+
+	it('holds what the forms print of them, and nothing else of the person', () => {
+		const one = stint('2020-01-01', null);
+		const found = personIn(
+			[
+				{
+					...one,
+					terms: [{ id: 't', effective_from: '2020-01-01', job_title: 'Clerk', rate: 9000 }],
+					profile: { ...one.profile, bank: { bank_account_number: '1' } },
+					dependants: [{ id: 'd', relation: 'SPOUSE', has_income: false, born_on: '1991-01-01' }]
+				}
+			],
+			'2026',
+			[]
+		);
+		assert.deepEqual(found?.profile, {
+			identity_number: 'S0000001A',
+			date_of_birth: '1990-03-05',
+			gender: 'FEMALE'
+		});
+		assert.deepEqual(found?.employment, {
+			statutory_parameters: {},
+			signed_contract_period: {},
+			terms: { job_title: 'Clerk' },
+			payroll: {}
+		});
+		assert.deepEqual(found?.dependants, [{ relation: 'SPOUSE', has_income: false }]);
 	});
 
 	it('who was rehired in the year has one first day and one last', () => {
@@ -248,12 +277,10 @@ describe('the Malaysian forms', () => {
 			child_reliefs: {},
 			issued: '2027-02-01'
 		});
-		assert.equal(answers.filter(([value]) => value === '1,234.50').length, 2);
-		assert.ok(!answers.some(([value]) => value.startsWith('-')));
-		const filled = await fillEa(
-			new Uint8Array(await readFile('assets/tax-forms/form-ea.pdf')),
-			answers
-		);
-		assert.equal((await PDFDocument.load(filled)).getPageCount(), 1);
+		const said = answers.map(([, , , value]) => String(value));
+		assert.equal(said.filter((value) => value === '1,234.50').length, 2);
+		assert.ok(!said.some((value) => value.startsWith('-')));
+		const blank = async (file: string) => new Uint8Array(await readFile('assets/' + file));
+		assert.equal((await pdf(blank, 'form-ea', answers, true)).getPageCount(), 1);
 	});
 });

@@ -1,6 +1,5 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
-	'annual.closed': 'Annual task completed.',
 	'annual.my': 'My tax statements',
 	'annual.empty': 'Your statements will appear here once HR issues them.',
 	'annual.loading': 'Loading statements…',
@@ -41,7 +40,7 @@ export default messages({
 		'Review each employee and correct payroll at source. Use Additional details for amounts or dates outside payroll.',
 	'annual.unchanged': 'These inputs already match the latest archive.',
 	'annual.changed':
-		'Inputs differ from the latest archive. Import Additional details from the latest archive to restore previous entries before making changes.',
+		'The figures or details differ from the latest archive. Review them before creating a revision.',
 	'annual.history': 'Version history',
 	'annual.saved': 'Package archived. No filing or distribution has taken place.',
 	'annual.restricted':
@@ -54,13 +53,11 @@ export default messages({
 	'annual.less': 'Show fewer',
 	'annual.approve': 'I verified these PDFs and their recipients.',
 	'annual.unfiled': 'Awaiting receipt',
-	'annual.close': 'Complete annual task',
 	'annual.confirmIssue':
 		'Each approved PDF becomes visible to its recipient. An issued copy cannot be recalled.',
 	'annual.unauthorised':
 		'Check the PDF names and the recipient list. Each file must match one eligible employee.',
 	'annual.onfile': 'View receipt',
-	'annual.error': 'Report unavailable. Check access and retry.',
 
 	'models.tax_filing.description': 'An archived annual return and its filing receipt.',
 	'models.tax_certificate.description': 'One issued employee tax statement.',
@@ -126,21 +123,13 @@ export default messages({
 	'app.payroll.export_overtime': 'Export overtime report',
 	'app.payroll.export_overtime_description':
 		'Overtime pay by catalogue item following attendance cutoff',
-	'app.payroll.earnings': 'Earnings',
-	'app.payroll.deductions': 'Deductions',
-	'app.payroll.reimbursements': 'Reimbursements & non-wage additions',
-	'app.payroll.total_reimbursements': 'Total reimbursements',
 	'app.payroll.employer_contributions': 'Employer contributions',
-	'app.payroll.paid_basic': 'Paid basic',
 	'app.payroll.gross_pay': 'Gross pay',
-	'app.payroll.total_deductions': 'Total deductions',
 	'app.payroll.net_pay': 'Net pay',
 	'app.payroll.total_employer_contributions': 'Total employer contributions',
 	'app.payroll.pay_date': 'Pay date {date}',
 	'app.payroll.off_cycle': 'Off-cycle',
-	'app.payroll.less': 'Less: {label}',
 	'app.payroll.adjustments_for_earlier_periods': 'Adjustments for earlier periods',
-	'app.payroll.adjustments_total': 'Net adjustment',
 	'app.payroll.adjustments_help':
 		'A record of a closed month was corrected. That payslip stands; this one carries the difference.',
 	'app.payroll.line.proration': 'Salary proration',
@@ -325,17 +314,6 @@ export default messages({
 	'calendar.publish': 'Publish',
 	'calendar.publish_description':
 		'Publishes the selected days: rosters, leave and payroll count them from now. Days already published stay as they are.',
-	'component.workbook_import_failed': '{file} could not be imported.',
-	'component.workbook_imported': 'Imported {count} {label} from {file}.',
-	'component.workbook_held':
-		'Sent {count} {label} from {file} for approval; they apply once approved:',
-	'component.workbook_warnings': '{count} warnings',
-	'component.workbook_overwritten':
-		'{count} stored day(s) were changed or removed to match the file, including any edit made in the app since the last import:',
-	'component.workbook_not_spreadsheet': '"{file}" could not be opened as a spreadsheet.',
-	'component.workbook_records_cut':
-		'Too many {models} records to check this file against. Nothing was imported.',
-	'component.workbook_save_as': 'Save it as .xlsx or .csv and try again.',
 	'face.preparing_model': 'Preparing face recognition…',
 	'face.preparing_model_percent': 'Preparing face recognition… {percent}%',
 	'face.starting_model': 'Starting face recognition…',
@@ -378,10 +356,6 @@ export default messages({
 	'face.blocker_person_changed': 'Stay in frame — keep the same person centered',
 	'face.blocker_tilt_less': 'Turn slightly less — keep your face visible',
 
-	'holiday_calendar.import_spreadsheet': 'Import spreadsheet',
-	'holiday_calendar.import_spreadsheet_description':
-		'Loads the holidays template (date, name, kind, optional replaces; the kind is one the entity’s jurisdiction version lists). On the Entities page each sheet named for an entity imports to that entity; on a Holidays tab the sheet name is ignored. Days the entity already has are skipped; imported days arrive unpublished.',
-	'kiosk.active_employment': 'Active employment',
 	'kiosk.back_to_clock': 'Back to clock',
 	'kiosk.brand_norbital': 'Norbital',
 	'kiosk.brand_norbius': 'Norbius',
@@ -390,17 +364,14 @@ export default messages({
 	'kiosk.camera_unavailable': 'Camera unavailable',
 	'kiosk.choose_entity_before_punch':
 		'Choose the legal entity for this attendance record before scanning or entering a punch.',
-	'kiosk.contract_scope_conflict':
-		'The selected entity does not resolve to one active employment contract. Ask HR to review the contracts.',
 	'kiosk.employee_number': 'Employee number',
 	'kiosk.engine_unavailable_detail':
 		'{models} did not load. Check the internet connection and try again, or use Manual entry.',
 	'kiosk.entity': 'Entity',
-	'kiosk.entity_unknown': 'Unknown entity',
 	'kiosk.identity_confirmed': 'Hello, {name}',
 	'kiosk.live_face_required': 'Live face required',
 	'kiosk.manual_description':
-		'Use this when a face cannot be read. Every entry records this kiosk device as its author.',
+		'Use this when a face cannot be read. The server stamps the time, and its log names this kiosk for every entry.',
 	'kiosk.manual_entry': 'Manual entry',
 	'kiosk.manual_recorded': '{action} at {time}.',
 	'kiosk.manual_refused': 'Attendance not changed: {reason}',
@@ -424,8 +395,6 @@ export default messages({
 	'kiosk.too_soon_detail': 'Try again in {seconds} seconds.',
 	'kiosk.tools': 'Kiosk tools',
 	'kiosk.refused': 'Not recorded',
-	'kiosk.refused_detail': 'This punch was refused. Please see your supervisor.',
-	'kiosk.unchanged_detail': 'No new attendance time was saved.',
 	'kiosk.unknown_hint': 'No approved profile matches this face. Please ask HR.',
 	'kiosk.unknown_person': 'Identity unknown',
 	'kiosk.voice_off': 'Turn voice guidance off',
@@ -457,8 +426,6 @@ export default messages({
 	'kiosk.source_roster': 'Roster entry',
 	'kiosk.source_shift_pattern': 'Shift pattern',
 	'kiosk.not_scheduled_title': 'Not scheduled today',
-	'kiosk.not_scheduled_detail':
-		'You are not scheduled to work today (no roster entry or shift pattern).',
 	'kiosk.not_scheduled_rest': 'You are not scheduled to work today (rest or off day).',
 	'kiosk.not_scheduled_rest_named': 'You are not scheduled to work today ({shift}).',
 	'kiosk.not_scheduled_holiday': 'You are not scheduled to work today (public holiday).',
@@ -481,7 +448,6 @@ export default messages({
 	'leave.dates_one': '{dates} (1 day)',
 	'leave.dates_count': '{dates} ({count} days)',
 	'offboarding.pending': 'Submitted for approval.',
-	'kiosk.pending_approval_detail': 'Recorded and held for approval; a rejection reverses it.',
 	'roster.outside_employment': 'Outside employment',
 	'roster.board_scroll_name': 'Roster board',
 	'roster.planned_overtime': 'Planned overtime (hours)',
@@ -507,9 +473,6 @@ export default messages({
 	'settings_lookup.leave': 'Leave and holidays',
 	'settings_lookup.contributions': 'Contributions',
 	'settings_lookup.other': 'Other',
-	'roster.import_refused': 'Nothing was imported. Fix these rows in the file and import it again.',
-	'roster.import_interrupted':
-		'The import lost its answer. Import the same file again: it writes the whole file or nothing.',
 	'roster.delete_day': 'Delete day',
 	'roster.delete_day_title': 'Delete this roster day?',
 	'roster.delete_day_body':
@@ -563,7 +526,6 @@ export default messages({
 	'guide.waiting_list': 'Open a row to decide or finish it',
 	'guide.companies': 'Open a company for its pay groups, shifts and holidays',
 	'guide.new_company': 'Add a company',
-	'guide.import_companies': 'Import companies, people and holidays from a workbook',
 	'guide.people_views': 'Everyone employed here, or the workforce overview',
 	'guide.people': 'Open a person for their contract, entries and balances',
 	'guide.new_person': 'Add a person',
@@ -753,8 +715,6 @@ export default messages({
 		'Dated leave sessions. An entry draws on its window once saved, and deleting it gives the days back.',
 	'v2.loans_help':
 		'Record disbursements and allocated repayments against their original loan. Rehires retain the person’s outstanding principal.',
-	'v2.repayments': 'Loan repayments',
-	'v2.import_repayments': 'Import repayments',
 	'v2.no_rosters': 'No employees with a contract in force for this entity.',
 	'v2.work_help':
 		'Plan and validate the whole affected month. Actual attendance remains evidenced in dated revisions.',
@@ -1058,6 +1018,52 @@ export default messages({
 		'A kiosk enrols or refreshes a face; it never undoes an approval.',
 	'models.payroll_run.syncs.ocbc_fast.schema.fields.line': 'Record',
 	'models.payroll_run.syncs.metro_bank.schema.fields.line': 'Record',
+	'models.claim_catalog_entry.syncs.sheet.schema.fields.employee_number': 'Employee number',
+	'models.adhoc_catalog_entry.syncs.sheet.schema.fields.employee_number': 'Employee number',
+	'models.leave_catalog_entry.syncs.sheet.schema.fields.employee_number': 'Employee number',
+	'models.leave_catalog_entry.syncs.sheet.schema.fields.from': 'From',
+	'models.leave_catalog_entry.syncs.sheet.schema.fields.from_part': 'From part',
+	'models.leave_catalog_entry.syncs.sheet.schema.fields.to': 'To',
+	'models.leave_catalog_entry.syncs.sheet.schema.fields.to_part': 'To part',
+	'models.leave_catalog_entry.syncs.sheet.schema.fields.days': 'Days',
+	'models.loan_catalog_entry.syncs.loans.schema.fields.employee_number': 'Employee number',
+	'models.loan_catalog_entry.syncs.loans.schema.fields.quantity': 'Principal',
+	'models.loan_catalog_entry.syncs.loans.schema.fields.repayment_from': 'Repayment from',
+	'models.loan_catalog_entry.syncs.loans.schema.fields.repayment_to': 'Repayment to',
+	'models.loan_catalog_entry.syncs.repayments.schema.fields.employee_number': 'Employee number',
+	'models.loan_catalog_entry.syncs.repayments.schema.fields.loan_code': 'Loan code',
+	'models.loan_catalog_entry.syncs.repayments.schema.fields.loan_id': 'Loan id',
+	'models.loan_catalog_entry.syncs.repayments.schema.fields.amount': 'Amount',
+	'models.loan_catalog_entry.syncs.repayments.schema.fields.paid_on': 'Paid on',
+	'models.workplace_case_catalog_entry.syncs.sheet.schema.fields.employee_number':
+		'Employee number',
+	'models.holiday.syncs.sheet.schema.fields.company': 'Company',
+	'models.roster_entry.syncs.plan.schema.fields.employee_number': 'Employee number',
+	'models.roster_entry.syncs.plan.schema.fields.work_date': 'Date',
+	'models.roster_entry.syncs.plan.schema.fields.shift_code': 'Shift',
+	'models.roster_entry.syncs.plan.schema.fields.planned_ot_start': 'Planned OT start',
+	'models.roster_entry.syncs.plan.schema.fields.planned_ot_end': 'Planned OT end',
+	'models.roster_entry.syncs.plan.schema.fields.ot_as_time_off': 'OT as time off',
+	'models.roster_entry.syncs.plan.schema.fields.consent_night_work': 'Consent to night work',
+	'models.roster_entry.syncs.plan.schema.fields.consent_overtime': 'Consent to overtime',
+	'models.roster_entry.syncs.plan.schema.fields.consent_reference': 'Consent reference',
+	'models.roster_entry.syncs.work_entries.schema.fields.employee_number': 'Employee number',
+	'models.roster_entry.syncs.work_entries.schema.fields.work_date': 'Date',
+	'models.roster_entry.syncs.work_entries.schema.fields.clock_in': 'Clock in',
+	'models.roster_entry.syncs.work_entries.schema.fields.clock_out': 'Clock out',
+	'models.claim_catalog_entry.fields.incurred_on': 'Incurred on',
+	'models.adhoc_catalog_entry.fields.description': 'Description',
+	'models.adhoc_catalog_entry.fields.quantity': 'Quantity',
+	'models.adhoc_catalog_entry.fields.incurred_on': 'Incurred on',
+	'models.workplace_case_catalog_entry.fields.kind': 'Kind',
+	'models.workplace_case_catalog_entry.fields.severity': 'Severity',
+	'models.workplace_case_catalog_entry.fields.opened_on': 'Opened on',
+	'models.workplace_case_catalog_entry.fields.closed_on': 'Closed on',
+	'models.workplace_case_catalog_entry.fields.inputs': 'Inputs',
+	'models.holiday.fields.date': 'Date',
+	'models.holiday.fields.name': 'Name',
+	'models.holiday.fields.kind': 'Kind',
+	'models.holiday.fields.replaces': 'Replaces',
 	'errors.payroll_refused': '{message}',
 	'errors.deduction_cap_exceeded':
 		'This takes {month}’s deductions to {total}, past the statutory cap of {percent}% of the month’s agreed wages ({limit}). Spread it over more months or lower it.',
@@ -1175,10 +1181,6 @@ export default messages({
 	'law_row.hint.registered_effect.reads':
 		'The rows this effect loads before it runs, shown with the same filter builder as the tables.',
 	'law_row.hint.registered_effect.effect': 'The condition and the rows the effect writes.',
-	'checkpoint.PAID_BASIC':
-		'Prorated basic less unpaid leave. Allowances, overtime, claims, one-off items and loans post after this.',
-	'checkpoint.GROSS':
-		'Additional wages plus gross wage adjustments. Tax schemes that read gross use this value before final settlements.',
 	'app.settings.catalog': 'Catalog',
 	'models.pay_group.fields.payment_schedule': 'Schedule',
 	'models.pay_group.fields.payment_schedule.frequency': 'Frequency',
@@ -1207,13 +1209,32 @@ export default messages({
 	'pay_group.cutoff': 'cut-off day {day}',
 	'entity.tab_shifts': 'Shifts',
 	'entity.tab_shift_patterns': 'Shift patterns',
-	'import.leave': 'Import leave',
-	'import.adhoc': 'Import one-off entries',
-	'import.claims': 'Import claims',
-	'import.loans': 'Import loans',
-	'import.cases': 'Import workplace cases',
-	'import.holidays': 'Import holidays',
-	'import.no_holidays': 'This file has no holidays to import.',
+	'errors.import_employee_unknown':
+		'Row {row}: no employee of this company has the number {number}.',
+	'errors.import_employee_not_employed': 'Row {row}: {number} is not employed on {day}.',
+	'errors.import_employee_ambiguous':
+		'Row {row}: the number {number} names more than one employment on {day}.',
+	'errors.import_row_repeats': 'Row {row} repeats row {earlier}.',
+	'errors.import_row_recorded': 'Row {row} is already recorded.',
+	'errors.import_amount_zero': 'Row {row}: enter an amount above zero.',
+	'errors.import_leave_day': 'Row {row}: "{day}" is not a date, alone or followed by AM or PM.',
+	'errors.import_leave_long': 'Row {row}: {from} to {to} is longer than a year.',
+	'errors.import_leave_no_day':
+		'Row {row} names no day of leave: enter a from date, or a days list such as 2026-03-05 AM; 2026-03-06.',
+	'errors.import_loan_unknown': 'Row {row}: the loan code or id names none of {number}’s loans.',
+	'errors.import_loan_ambiguous':
+		'Row {row}: {number} has more than one loan of this code; enter its loan id.',
+	'errors.import_case_inputs': 'Row {row}: write the inputs as a JSON object, or as plain words.',
+	'errors.import_case_closes_early': 'Row {row}: the case closes before it opens.',
+	'errors.import_company_unknown': 'Row {row}: no company is named {company}.',
+	'errors.import_shift_unknown': 'Row {row}: {code} is not a shift code in effect on {day}.',
+	'errors.import_consent_reference': 'Row {row}: enter the signed consent reference.',
+	'errors.import_time_unpaired':
+		'Row {row}: a start time needs its end time, and an end its start.',
+	'errors.import_time_unreadable':
+		'Row {row}: "{value}" is not a time (HH:MM) or a date and time (YYYY-MM-DD HH:MM).',
+	'errors.import_time_order': 'Row {row}: the end time is not after the start.',
+	'errors.import_clock_overlap': 'Row {row}: the clock in is before the clock out of {day}.',
 	'component.model': 'Model',
 	'component.row_limit': 'Row limit',
 	'component.fields_comma': 'Fields (comma separated)',
@@ -1230,7 +1251,6 @@ export default messages({
 	'component.half_day_hint':
 		'Tap a half-day to select or deselect it. Filled buttons are selected; dimmed days are unavailable.',
 	'component.days_left': '{count} d left',
-	'component.days_selected': '{count} of {available} days selected',
 	'component.days_counted': '{count} days',
 	'paid_period.check': 'Check the pay dates before saving',
 	'paid_period.unknown':
@@ -1264,6 +1284,7 @@ export default messages({
 	'component.slot_am': 'AM',
 	'component.slot_pm': 'PM',
 	'component.slot_aria': '{date} {part}',
+	'component.days_taken': '{count} of {available} days selected, {left} left',
 	'errors.invitation_incomplete':
 		'The invitation check could not read all matching accounts. Review the affected staff invitations.',
 	'notifications.invitation_review.title': 'Check the account link for {name}',
@@ -1358,5 +1379,11 @@ export default messages({
 	'automations.statutory_filing.description':
 		'Files what one research agent found: proposed findings and their sources, or the dated changes it drafted for a finding. One at a time; a change is not in force until a person confirms its finding.',
 	'automations.statutory_research.description':
-		'Every Saturday, one research agent per family (the settings, each catalogue, the registered rules and effects) of each jurisdiction in use, all at once, searches official sources for an instrument that changes a value the law holds; one agent per family a finding touches drafts its dated changes from the official pages it cites. Their answers are filed as proposed findings, not in force until a person confirms one.'
+		'Every Saturday, one research agent per family (the settings, each catalogue, the registered rules and effects) of each jurisdiction in use, all at once, searches official sources for an instrument that changes a value the law holds; one agent per family a finding touches drafts its dated changes from the official pages it cites. Their answers are filed as proposed findings, not in force until a person confirms one.',
+	'automations.kiosk_punch.description':
+		'Record one punch at an attendance kiosk: the server stamps the time, finds the work day in the company’s time zone and opens or closes the shift.',
+	'automations.tax_figures.description':
+		'Work out and store each open annual filing task’s tax figures from closed payslips; safe to run again.',
+	'automations.leave_days.description':
+		'What a leave request takes and whether it fits, asked by the leave form before it saves.'
 });

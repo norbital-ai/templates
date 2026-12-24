@@ -266,7 +266,9 @@ export const refuseIneligible = Effect.fn('payroll.refuseIneligible')(function* 
 				item !== undefined &&
 				typeof item.eligibility === 'string' &&
 				item.eligibility.trim() !== '' &&
-				[...contextReads(item.eligibility).keys()].every((path) => SAVE_ROOTS.has(path.split('.')[0] ?? ''))
+				[...contextReads(item.eligibility).keys()].every((path) =>
+					SAVE_ROOTS.has(path.split('.')[0] ?? '')
+				)
 				? [{ row, item, law, day: on(index) }]
 				: [];
 		})

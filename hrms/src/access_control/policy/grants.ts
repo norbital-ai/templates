@@ -591,8 +591,14 @@ export const HR_OPERATIONS = {
 	obligation: { ...READ_ALL.obligation, create: {}, update: { moves: 'all' }, delete: {} }
 } as const;
 // Personnel jobs operating across the entire workspace are for the HR manager.
-// The annual notice checks its caller's companies. Research has no personnel grants.
-export const SCOPED_STARTS = ['statutory_research', 'annual_particulars_notice'] as const;
+// The annual notice checks its caller's companies, the leave form's call its caller against the person. Research has
+// no personnel grants. The tax figures take nothing from their caller and answer nothing.
+export const SCOPED_STARTS = [
+	'statutory_research',
+	'annual_particulars_notice',
+	'leave_days',
+	'tax_figures'
+] as const;
 export const PAYROLL_STARTS = [
 	...SCOPED_STARTS,
 	'ledger',

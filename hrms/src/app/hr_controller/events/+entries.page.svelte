@@ -6,7 +6,6 @@
 	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	import { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
-	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import LeaveTab from './leave_tab.svelte';
 	import ClaimsTab from './claims_tab.svelte';
 	import AdhocTab from './adhoc_tab.svelte';
@@ -15,7 +14,6 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const scope = companyScope(ctx);
 	const stints = stintNames(ctx, () => scope.id);
-	const laws = pageLaws(ctx, () => (scope.company == null ? [] : [scope.company.settings_code]));
 </script>
 
 <AppShell
@@ -29,10 +27,10 @@
 		<EmptyState title={ctx.t('app.events.empty_scope')} />
 	{:else}
 		{@const companyId = scope.id}
-		{#snippet leave()}<LeaveTab {ctx} {scope} {stints} {laws} {companyId} />{/snippet}
-		{#snippet claims()}<ClaimsTab {ctx} {scope} {stints} {laws} {companyId} />{/snippet}
-		{#snippet adhoc()}<AdhocTab {ctx} {scope} {stints} {laws} {companyId} />{/snippet}
-		{#snippet loans()}<LoansTab {ctx} {scope} {stints} {laws} {companyId} />{/snippet}
+		{#snippet leave()}<LeaveTab {ctx} {stints} {companyId} />{/snippet}
+		{#snippet claims()}<ClaimsTab {ctx} {stints} {companyId} />{/snippet}
+		{#snippet adhoc()}<AdhocTab {ctx} {stints} {companyId} />{/snippet}
+		{#snippet loans()}<LoansTab {ctx} {stints} {companyId} />{/snippet}
 		<Tabs
 			landmark="tabs"
 			tabs={[

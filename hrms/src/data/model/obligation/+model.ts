@@ -35,6 +35,23 @@ export default model('obligation', {
 			optional: true
 		},
 		waiver_reason: { kind: 'text', optional: true },
+		/**
+		 * A yearly filing task's year (`TaxFigures`, `service/annual.ts`), written by `tax_figures` alone and following the
+		 * records whatever the task's state. What was filed is each `tax_filing` version's archive, never this.
+		 */
+		tax_figures: {
+			kind: 'json',
+			hidden: true,
+			optional: true,
+			shape: { kind: 'record', of: { kind: 'json' } }
+		},
+		/** What its forms ask that payroll does not hold, as HR imported it: by `company` or a person's id, then by field. */
+		tax_inputs: {
+			kind: 'json',
+			hidden: true,
+			optional: true,
+			shape: { kind: 'record', of: { kind: 'record', of: { kind: 'text' } } }
+		},
 		state: {
 			kind: 'state',
 			initial: 'OPEN',
@@ -49,8 +66,12 @@ export default model('obligation', {
 	constraints: {
 		// a task is raised once: an effect that raises one already on file keeps it (`obligation.import`)
 		one_occurrence: { unique: ['occurrence_key'], import_key: true },
-		// a completed task keeps its record; a waived one keeps only its reason and may reopen
-		fulfilled_task: { locked: { state: { eq: 'FULFILLED' } } },
+		// a completed task keeps its record, but for its year of tax figures and the details HR gives for them; a waived
+		// one keeps only its reason and may reopen
+		fulfilled_task: {
+			locked: { state: { eq: 'FULFILLED' } },
+			except: ['tax_figures', 'tax_inputs']
+		},
 		waived_task: { locked: { state: { eq: 'WAIVED' } }, except: ['waiver_reason', 'state'] }
 	},
 	outputs: {
@@ -123,7 +144,16 @@ export default model('obligation', {
 		}
 	},
 	update: {
-		fields: ['title', 'due_on', 'fulfilled_on', 'evidence', 'waiver_reason', 'state'],
+		fields: [
+			'title',
+			'due_on',
+			'fulfilled_on',
+			'evidence',
+			'waiver_reason',
+			'state',
+			'tax_figures',
+			'tax_inputs'
+		],
 		transform: function* (changes, ctx) {
 			const annual = changes
 				.map((change, row) => ({ change, row }))
@@ -141,11 +171,13 @@ export default model('obligation', {
 					const o = change.before;
 					if (
 						change.changed('due_on', 'evidence', 'title', 'waiver_reason') ||
+						// its year of tax figures is worked out, never keyed
+						(change.changed('tax_figures') && !ctx.policies.includes('payroll_execution')) ||
 						change.after.state === 'WAIVED' ||
 						(change.after.state !== 'FULFILLED' && change.changed('fulfilled_on'))
 					)
 						return yield* ctx.refuse('errors.tax_scope', { row });
-					if (change.after.state === 'FULFILLED') {
+					if (change.before.state !== 'FULFILLED' && change.after.state === 'FULFILLED') {
 						const latest = tax_filing.rows
 							.filter(
 								(f) =>

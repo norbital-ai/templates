@@ -1,9 +1,15 @@
 import { model, type EffectCtx } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import { refusing } from '../../payroll_run/service/refusals.js';
-import { COMPANY_FIELDS, companyChange, employerOn } from '../service/company.js';
-import { jsonObject, stableJson, type JsonObject } from '../../../../lib/foundation.js';
+import { COMPANY_FIELDS, companyChange, companyOn, employerOn } from '../service/company.js';
+import {
+	isJsonObject,
+	jsonObject,
+	stableJson,
+	type JsonObject
+} from '../../../../lib/foundation.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
+import { declaredWrite } from '../../jurisdiction/service/configuration.js';
 import {
 	applyRegisteredEffects,
 	validateRegistered
@@ -59,6 +65,8 @@ const entryOn = (entity: JsonObject, changes: readonly JsonObject[], day: string
 
 /**
  * A write to these companies' changes, checked. `rewrite` turns the stored changes into the changes the write leaves.
+ * The statutory parameters the write sets on a change are those the company's law declares on its date
+ * (`declaredWrite`); what the change already held, and what the changes before it told of the company, stands.
  * Each company is folded on the earliest day the write touches and at every later change date, and its law's registered
  * rules must hold on each.
  */
@@ -72,6 +80,7 @@ const companyWrite = Effect.fnUntraced(function* (
 	const stored = got.entity_change ?? [];
 	const next = rewrite(stored);
 	const entries: JsonObject[] = [];
+	const told: Parameters<typeof declaredWrite>[2][number][] = [];
 	for (const entity of got.entity ?? []) {
 		const after = of(entity, next);
 		const prior = new Map(
@@ -90,6 +99,22 @@ const companyWrite = Effect.fnUntraced(function* (
 				stableJson(a.patch) !== stableJson(b.patch)
 			);
 		});
+		const held = (row: JsonObject | undefined) =>
+			isJsonObject(row?.statutory_parameters) ? row.statutory_parameters : null;
+		for (const row of after)
+			if (written.includes(String(row.id))) {
+				const others = of(entity, stored).filter((was) => was.id !== row.id);
+				const stood = companyOn(others, String(row.effective_from)).statutory_parameters;
+				told.push({
+					law: entity.settings_code,
+					on: String(row.effective_from),
+					values: held(row),
+					before: {
+						...(isJsonObject(stood) ? stood : {}),
+						...held(stored.find((was) => was.id === row.id))
+					}
+				});
+			}
 		const from = written
 			.flatMap((id) => [prior.get(id), post.get(id)])
 			.flatMap((row) => (row === undefined ? [] : [row.effective_from]))
@@ -101,6 +126,7 @@ const companyWrite = Effect.fnUntraced(function* (
 		]);
 		for (const day of [...days].toSorted()) entries.push(entryOn(entity, after, day));
 	}
+	yield* declaredWrite(read, 'entity_statutory_parameters', told);
 	yield* validateRegistered(read, 'entity_change', verb, entries);
 });
 

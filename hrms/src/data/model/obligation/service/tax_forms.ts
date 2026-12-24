@@ -1,14 +1,12 @@
 import { zipSync, strToU8 } from 'fflate';
 import { isJsonObject, numberOf } from '../../../../lib/foundation.js';
 import { ASSET_BASE } from '../../../../lib/ui/asset_base.js';
-import type { Law } from '../../jurisdiction/service/law.js';
 import { cp8dLine, cp8dName } from './cp8d.js';
-import { EA_TEMPLATE, eaAnswers, fillEa } from './form_ea.js';
+import { eaAnswers } from './form_ea.js';
 import { fillIr8a, IR8A_PEOPLE, IR8A_TEMPLATE } from './ir8a.js';
-import { at, type TaxPerson } from './tax_people.js';
-import { digest, employerId, included, issues, type Extras, type Review } from './annual.js';
+import { employerId, included, type Extras, type Review } from './annual.js';
 import { bpa1, excelBytes, inputBook, schedules } from './annual_workbook.js';
-import { employeePdf, phReturn, type Source } from './annual_documents.js';
+import { employeePdf, pdf, phReturn, type Source } from './annual_documents.js';
 
 export const template: Source = async (name) => {
 	const res = await fetch(ASSET_BASE + '/' + name);
@@ -26,21 +24,21 @@ export const portalSteps: Record<string, string> = {
 	VN: 'Confirm authorisations, dependants and income categories. Complete the 05/QTT-TNCN return in the tax service.',
 	CN: 'Give employees their income details for individual reconciliation. Confirm authority before acting on behalf of an employee.'
 };
-export type Packet = { bytes: Uint8Array; fingerprint: string; people: readonly TaxPerson[] };
+/**
+ * The year's package, laid out from what its task stores: the review workbooks, the employer's files and each person's
+ * copy. It works nothing out and decides nothing: `fingerprint` names the stored figures it was made from.
+ */
 export const generate = async (
 	r: Review,
 	x: Extras,
-	law: Law,
+	fingerprint: string,
 	issued: string,
 	version: number,
 	source: Source = template
-): Promise<Packet> => {
-	const stops = issues(r, x);
-	if (stops.length) throw new Error(stops[0]);
+): Promise<Uint8Array> => {
 	const { country: c, tax } = r,
 		files: Record<string, Uint8Array> = {};
 	const people = tax.people.filter((p) => included(c, p));
-	const fingerprint = await digest(r, x);
 	files['Review/Breakdown.xlsx'] = await excelBytes(schedules(r, x));
 	files['Review/Additional details.xlsx'] = await excelBytes(inputBook(r, x));
 	files['Read first.txt'] = strToU8(
@@ -59,19 +57,9 @@ export const generate = async (
 				fillIr8a(blank, people.slice(i, i + IR8A_PEOPLE), x);
 		}
 	}
-	const reliefs = at(
-		law.rows.statutory_contribution_catalog.find((row) => row.code === 'PCB')?.lookup,
-		'child_reliefs'
-	);
-	const child_reliefs = isJsonObject(reliefs) ? reliefs : {};
+	const child_reliefs = isJsonObject(r.lookup.child_reliefs) ? r.lookup.child_reliefs : {};
 	if (c === 'MY') {
-		const retirement_age =
-			numberOf(
-				at(
-					law.rows.registered_effect.find((row) => at(row.lookup, 'form') === 'CP8D')?.lookup,
-					'retirement_age'
-				)
-			) ?? 60;
+		const retirement_age = numberOf(r.lookup.retirement_age) ?? 60;
 		files['Employer/' + cp8dName(employerId(r, x), tax.year)] = strToU8(
 			people.map((p) => cp8dLine(p, { retirement_age, child_reliefs })).join('\r\n') + '\r\n'
 		);
@@ -87,19 +75,23 @@ export const generate = async (
 	for (const [i, p] of people.entries()) {
 		const bytes =
 			c === 'MY'
-				? await fillEa(
-						await load(EA_TEMPLATE),
-						eaAnswers(p, {
-							serial: i + 1,
-							year: tax.year,
-							company: {
-								...tax.company,
-								parameters: { ...tax.company.parameters, lhdn_employer_number: employerId(r, x) }
-							},
-							child_reliefs,
-							issued
-						})
-					)
+				? await (
+						await pdf(
+							load,
+							'form-ea',
+							eaAnswers(p, {
+								serial: i + 1,
+								year: tax.year,
+								company: {
+									...tax.company,
+									parameters: { ...tax.company.parameters, lhdn_employer_number: employerId(r, x) }
+								},
+								child_reliefs,
+								issued
+							}),
+							true
+						)
+					).save()
 				: await employeePdf(r, x, p, load);
 		if (bytes) {
 			const file =
@@ -110,5 +102,5 @@ export const generate = async (
 			files[file] = bytes;
 		}
 	}
-	return { bytes: zipSync(files, { level: 1 }), fingerprint, people };
+	return zipSync(files, { level: 1 });
 };
