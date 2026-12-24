@@ -1,6 +1,6 @@
-// A change of law keyed by mistake is corrected where it stands: edited, moved or deleted, or its research finding
-// rejected. A run prices on the law of its pay date, so once the change is corrected the next run carries the difference
-// for every closed month it reached. The change is one contribution rate of the fixture pack, and every expected figure
+// A change of law keyed by mistake is corrected where it stands under a draft, or its research finding is rejected. A run
+// prices on the law of its pay date, so once the change is corrected the next run carries the difference for every
+// closed month it reached: the lives edit, move and delete one after its month is closed. The change is one contribution rate of the fixture pack, and every expected figure
 // is one the test chose or the system itself produced.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
@@ -132,13 +132,6 @@ const moved = (t: Kit, to: string) =>
 		});
 		yield* t.run_due();
 	});
-const deleted = (t: Kit) =>
-	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'jurisdiction_change.delete': [{ target: yield* filed(t) }]
-		});
-		yield* t.run_due();
-	});
 /** The one finding on file moved to a state by a person. */
 const decided = (t: Kit, status: 'CONFIRMED' | 'REJECTED') =>
 	Effect.gen(function* () {
@@ -175,31 +168,6 @@ describe('a law change keyed by mistake', () => {
 				})
 			)
 	);
-
-	for (const [fix, corrected] of [
-		['edited', (t: Kit) => edited(t, rated(LAWFUL))],
-		['deleted', deleted]
-	] as const)
-		it.live(`${fix} after its run was closed: the next run carries the difference`, () =>
-			scenario((t) =>
-				Effect.gen(function* () {
-					yield* keyed(t);
-					yield* pay(t, '2027-02');
-					const paid = yield* ownLines(t, '2027-02');
-					yield* corrected(t);
-					yield* march(t);
-					// March pays the same wage on the corrected law: what February should have charged, less what it did
-					const own = yield* charged(t, '2027-03');
-					const wrong = paid[LINE] ?? 0;
-					assert.ok(wrong < own, 'the mistaken rate charged more');
-					assert.equal(
-						(yield* carriedFor(t, '2027-03', '2027-02'))[LINE],
-						Number((own - wrong).toFixed(2))
-					);
-					assert.deepEqual(yield* ownLines(t, '2027-02'), paid, 'the closed payslip stands');
-				})
-			)
-		);
 
 	it.live('of a duty after a run was closed owes nothing: a run never prices from a duty', () =>
 		scenario((t) =>

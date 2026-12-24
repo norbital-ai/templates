@@ -5,7 +5,6 @@ import { objectValue } from '../../src/lib/reads.ts';
 import type { InputModel } from '../../src/data/model/payroll_run/service/inputs.ts';
 import { nextMonth } from '../../src/data/model/payroll_run/service/pay_cycle.ts';
 import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
-import type { CalculatedPayslip } from '../../src/data/model/payroll_run/service/run_loader.ts';
 import { OFF, RESIGNED, WORK, uuid } from '../kit.ts';
 import {
 	COMPANY,
@@ -194,10 +193,6 @@ export const chance = (
 		const { from, to } = rangeOf(own);
 		return day < from ? from : to !== null && day > to ? to : day;
 	};
-	const remove = (model: string, of: (row: JsonObject) => boolean): Edit[] => {
-		const row = die.pick(rows(model).filter(of));
-		return row === undefined ? [] : [{ model, remove: text(row.id) }];
-	};
 	const isTheirs = (person: string) => {
 		const own = new Set(stintsOf(person).map((row) => row.id));
 		return (row: JsonObject) => own.has(row.employment_id ?? null);
@@ -363,23 +358,47 @@ export const chance = (
 			)
 		];
 	};
-	const theLaw = (): Edit[] => {
+	/** Now and then, a dated change made in a life is taken away, or moved to a month that has none. */
+	const keyedWrongly = (model: string, on: string): Edit[] | undefined => {
+		const held = die.pick(rows(model).filter((row) => text(row.effective_from) >= `${FIRST}-01`));
+		if (held === undefined || die.chance(0.7)) return undefined;
+		const stands = rows(model).some(
+			(row) => row.effective_from === on && row.entity_id === held.entity_id
+		);
+		return stands
+			? [{ model, remove: text(held.id) }]
+			: [put(model, { ...held, effective_from: on })];
+	};
+	/** The law gives a scheme another rate from a month on, or starts the leave year in another. */
+	const theLaw = (law: JsonObject): Edit[] => {
 		const on = `${someDay().slice(0, 7)}-01`;
+		const redated = keyedWrongly('jurisdiction_change', on);
+		if (redated !== undefined) return redated;
 		const held = rows('jurisdiction_change').find((row) => row.effective_from === on);
 		return [
 			put('jurisdiction_change', {
 				...(held ?? { id: id(), jurisdiction_code: LAW, effective_from: on }),
-				law: {
-					statutory_contribution_catalog: {
-						FUND: { lookup: { rate: die.pick([0.04, 0.05, 0.06]) ?? 0.05 } }
-					}
-				}
+				law
 			})
 		];
 	};
+	const rate = () =>
+		theLaw({
+			statutory_contribution_catalog: {
+				FUND: { lookup: { rate: die.pick([0.04, 0.05, 0.06]) ?? 0.05 } }
+			}
+		});
+	const leaveYear = () =>
+		theLaw({
+			leave_catalog: {
+				ANNUAL_LEAVE: { lookup: { fiscal_year_start_month: die.pick([1, 4, 7]) ?? 1 } }
+			}
+		});
 	/** The company pays unpaid leave itself from a month on, or no longer. */
 	const companyPays = (): Edit[] => {
 		const on = `${someDay().slice(0, 7)}-01`;
+		const redated = keyedWrongly('entity_change', on);
+		if (redated !== undefined) return redated;
 		const held = rows('entity_change').find(
 			(row) => row.entity_id === COMPANY && row.effective_from === on
 		);
@@ -703,7 +722,10 @@ export const chance = (
 					)
 			]
 		],
-		jurisdiction_change: [['law', theLaw]],
+		jurisdiction_change: [
+			['rate', rate],
+			['leave year', leaveYear]
+		],
 		statutory_finding: [
 			[
 				'finding',
@@ -712,7 +734,7 @@ export const chance = (
 						rows('jurisdiction_change').filter((row) => isJsonObject(row.finding_id))
 					);
 					return held === undefined
-						? theLaw().flatMap((edit) =>
+						? rate().flatMap((edit) =>
 								'put' in edit && !rows('jurisdiction_change').some((row) => row.id === edit.put.id)
 									? [put(edit.model, { ...edit.put, finding_id: { status: 'CONFIRMED' } })]
 									: []
@@ -742,10 +764,6 @@ export const chance = (
 		const group = die.pick(groups) ?? GROUPS[0];
 		const closed = groupRuns(group, rows('payroll_run')).at(-1);
 		const open = groupRuns(group, life.drafts);
-		const last = [closed, ...open]
-			.flatMap((period) => period ?? [])
-			.toSorted()
-			.at(-1);
 		if (closed !== undefined && die.chance(0.2)) return offCycle(group, closed);
 		if (open.length > 1) return undefined;
 		let period = closed === undefined ? FIRST : nextMonth(closed);
@@ -793,10 +811,26 @@ export const chance = (
 					off: { on: addDays(from, die.int(4, 40)), people: right, entries: pays }
 				};
 	};
+	/** What the last edit changed of rows there were, as it was before. */
+	let before: { readonly model: string; readonly id: string; readonly was: JsonObject }[] = [];
 	const step = (): Act | undefined => {
 		if (die.chance(0.62)) {
+			if (before.length > 0 && die.chance(0.15)) {
+				const edits = before.flatMap(({ model, id, was }) => another(model, { id }, () => was));
+				before = [];
+				return { act: 'edit', what: 'as it was', edits };
+			}
 			const [what, make] = die.pick(EDITS) ?? ['', () => []];
 			const edits = make(die.pick(who) ?? '');
+			before = edits.flatMap((edit) => {
+				if (!('put' in edit)) return [];
+				const { model, put: set } = edit;
+				const held = rows(model).find((row) => row.id === set.id);
+				if (held === undefined) return [];
+				const changed = Object.keys(set).filter((name) => set[name] !== held[name]);
+				const was = Object.fromEntries(changed.map((name) => [name, held[name] ?? null]));
+				return [{ model, id: text(held.id), was }];
+			});
 			return edits.length === 0 ? undefined : { act: 'edit', what, edits };
 		}
 		if (life.drafts.length === 0 || die.chance(0.35)) return draft();
@@ -841,6 +875,8 @@ export const wrong = (
 	for (const slip of right.rows.payslip ?? [])
 		if (linesIn(slip).some((line) => line.period !== undefined && line.code !== RECOVERY))
 			return `with nothing ever wrong, ${text(slip.employee_id)} was corrected: ${JSON.stringify(linesIn(slip).filter((line) => line.period !== undefined))}`;
+	const lost = conserved(right, company);
+	if (lost !== undefined) return lost;
 	const closed = new Set(
 		(rows.payroll_run ?? []).flatMap((row) =>
 			row.kind === 'ON_CYCLE' && row.entity_id === company
@@ -893,13 +929,95 @@ export const wrong = (
 				if (Math.abs((got?.get(item) ?? 0) - want) > 0.0005)
 					return `${key} ${item}: paid ${got?.get(item) ?? 0}, should be ${want}`;
 		}
-		const lost = carried(life, held.get(person) ?? []);
-		if (lost !== undefined) return `${person}: ${lost}`;
+		const unrecovered = carried(life, held.get(person) ?? []);
+		if (unrecovered !== undefined) return `${person}: ${unrecovered}`;
 	}
 	return undefined;
 };
-/** Whom this run's pay group paid last in its company, and who has no day of employment there in its month. */
-const awayFrom = ({ rows }: World, run: JsonObject) => {
+/**
+ * What closed months took of someone's bonuses and instalments is every one dated in their days, each once. It is
+ * counted here from the dates alone: a day two months both took, or neither, is the same mistake on both sides of the
+ * comparison above.
+ */
+const conserved = ({ rows }: World, company: string): string | undefined => {
+	const cutoffs = new Map(
+		(rows.pay_group ?? []).map((row) => [
+			row.id ?? null,
+			Number(objectValue(row.payment_schedule).pay_cutoff_day)
+		])
+	);
+	const windows = new Map(
+		(rows.payroll_run ?? []).map((run) => {
+			const { from, to } = objectValue(run.salary_coverage);
+			// a group with a cutoff attends from that day of the month before to the day before it
+			const cutoff = cutoffs.get(run.pay_group_id ?? null) ?? 1;
+			const opens =
+				cutoff > 1
+					? `${addDays(text(from), -1).slice(0, 7)}-${String(cutoff).padStart(2, '0')}`
+					: text(from);
+			const closes = cutoff > 1 ? addDays(text(from), cutoff - 2) : text(to);
+			return [
+				run.id ?? null,
+				{ period: text(run.period), opens, closes, until: text(to) }
+			] as const;
+		})
+	);
+	const slips = Map.groupBy(
+		(rows.payslip ?? []).filter((slip) => slip.entity_id === company),
+		(slip) => text(slip.employee_id)
+	);
+	for (const [person, paid] of slips) {
+		const stints = (rows.employment ?? []).filter(
+			(row) => row.employee_id === person && row.entity_id === company
+		);
+		const [own] = stints;
+		const months = paid.flatMap((slip) => windows.get(slip.payroll_run_id ?? null) ?? []);
+		const [first, last] = [months[0], months.at(-1)];
+		// one stint, every month of it paid, on terms agreed as they began: nothing but the dates says what is taken
+		if (own === undefined || stints.length > 1 || first === undefined || last === undefined)
+			continue;
+		if (months.some(({ period }, n) => n > 0 && period !== nextMonth(months[n - 1]?.period ?? '')))
+			continue;
+		const { from, to } = rangeOf(own);
+		// a leaver's last month also takes what falls between its cutoff and the last day
+		const closes = to !== null && to > last.closes && to <= last.until ? to : last.closes;
+		if (
+			(rows.contract_terms ?? []).some(
+				(row) => row.employment_id === own.id && text(row.signed_on) !== ''
+			)
+		)
+			continue;
+		const reached = (row: JsonObject, day: string, opens: string) =>
+			row.employment_id === own.id && day >= from && day >= opens && day <= closes;
+		const lines = paid.flatMap(linesIn);
+		const took = (code: string) =>
+			lines
+				.filter((line) => line.code === code)
+				.reduce((sum, line) => sum + Math.abs(Number(line.amount)), 0);
+		const dated = {
+			// an entry dated before every month is paid by the first, and the law pays no bonus dated after an exit
+			BONUS: (rows.adhoc_catalog_entry ?? [])
+				.filter((row) => row.catalog_code === 'BONUS' && reached(row, text(row.incurred_on), ''))
+				.filter((row) => to === null || text(row.incurred_on) <= to)
+				.reduce((sum, row) => sum + Number(row.quantity), 0),
+			LOAN_RECOVERY_FESTIVE_ADVANCE: (rows.loan_catalog_entry_repayment ?? [])
+				.filter((row) => reached(row, text(row.paid_on), first.opens))
+				.reduce((sum, row) => sum + Number(row.amount), 0)
+		};
+		for (const [code, should] of Object.entries(dated))
+			if (Math.abs(took(code) - should) > 0.0005)
+				return `${person} ${code}: ${took(code)} taken of the ${should} dated in the months paid`;
+	}
+	return undefined;
+};
+/**
+ * Whom this run puts right though its pay group pays them no more: who has no day of employment in its company in its
+ * month, and was paid last by its group, or by one with no run open while this run is the company's next.
+ */
+const awayFrom = ({ rows, drafts }: World, run: JsonObject) => {
+	const open = drafts.filter((row) => row.kind === 'ON_CYCLE' && row.entity_id === run.entity_id);
+	const place = (row: JsonObject) => `${text(row.pay_date)}/${text(row.id)}`;
+	const isNext = open.every((row) => place(row) > place(run));
 	const { from, to } = objectValue(run.salary_coverage);
 	const groupOf = new Map<string, unknown>();
 	const slips = Map.groupBy(rows.payslip ?? [], (slip) => slip.payroll_run_id ?? null);
@@ -920,7 +1038,10 @@ const awayFrom = ({ rows }: World, run: JsonObject) => {
 		})
 	);
 	return [...groupOf].flatMap(([person, group]) =>
-		group === run.pay_group_id && !here.has(person) ? [person] : []
+		!here.has(person) &&
+		(group === run.pay_group_id || (isNext && open.every((row) => row.pay_group_id !== group)))
+			? [person]
+			: []
 	);
 };
 const paidSchemes = (life: World) =>
@@ -963,6 +1084,8 @@ const carried = (life: World, slips: readonly JsonObject[]): string | undefined 
 	let outstanding = 0;
 	let handedOver = 0;
 	for (const slip of slips) {
+		if (linesIn(slip).some((line) => Number(line.amount) < 0))
+			return `a line below zero: ${JSON.stringify(linesIn(slip))}`;
 		const lines = linesIn(slip).filter((line) => line.party === 'EMPLOYEE');
 		const signed = (line: JsonObject) =>
 			(line.direction === 'DEDUCT' ? -1 : 1) * Number(line.amount);

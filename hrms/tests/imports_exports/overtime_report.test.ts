@@ -16,7 +16,6 @@ import {
 import type { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import {
 	EMPLOYMENT,
-	ENTITY,
 	PAY_GROUP,
 	REST,
 	WORK,

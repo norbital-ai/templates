@@ -304,26 +304,3 @@ export const claimed = (t: Kit, quantity: number, on: string) =>
 		assert.ok(made !== undefined);
 		return made.id;
 	});
-/** A claim entry as stored. */
-export const claimAt = (t: Kit, id: Id<'claim_catalog_entry'>) =>
-	storedQuery(t, { claim_catalog_entry: { where: { id: { eq: id } }, limit: 1 } }).pipe(
-		Effect.map(({ claim_catalog_entry }) => {
-			const [row] = claim_catalog_entry.rows;
-			assert.ok(row !== undefined);
-			return row;
-		})
-	);
-/** A raise from `from`, the first of a month: one terms row holding the new rate and nothing else. */
-export const raisedFrom = (t: Kit, from: string, amount: number) =>
-	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'contract_terms.create': [
-				{
-					employment_id: EMPLOYMENT,
-					effective_from: PlainDate.unsafe(from),
-					rate: { amount, unit: 'MONTHLY' }
-				}
-			]
-		});
-		yield* settled(t);
-	});

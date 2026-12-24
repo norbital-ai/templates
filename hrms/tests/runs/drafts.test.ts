@@ -78,7 +78,7 @@ const basic = (t: Kit, period: string) =>
 	);
 
 describe('a draft', () => {
-	it.live('changed before it is worked out shows the change', () =>
+	it.live('changed before it is worked out, a month late, shows the change', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
@@ -86,6 +86,7 @@ describe('a draft', () => {
 				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
 			});
 			yield* raise(t, 3500);
+			t.clock.set('2026-03-20T02:00:00.000Z');
 			yield* settled(t);
 			const [made] = records;
 			assert.ok(made !== undefined);

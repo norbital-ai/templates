@@ -15,7 +15,6 @@ import { closed, dropped, pay, run, settled } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
-	TERMS as TERMS_ROW,
 	accountsIn,
 	lawWith,
 	leaveCreate,
@@ -43,8 +42,6 @@ const RATE = 3120;
 const FLAT = 100;
 const FIRST = idOf('employment', EMPLOYMENT);
 const SECOND = idOf('employment', uuid(906));
-/** The row the hire's terms were keyed on. */
-const HIRED = idOf('contract_terms', TERMS_ROW);
 const PERSON = uuid(4);
 const OTHER_PERSON = uuid(904);
 const BALANCE = idOf('employee_balance', uuid(5));
@@ -587,32 +584,11 @@ describe('a closed run that needs an adjustment', () => {
 	);
 });
 
-// 3. A change of terms is a dated row, corrected where it stands: a wrong amount is edited, a wrong month moved, a row
-// keyed for the wrong person deleted, and a salary wrong since the hire edited on the first row. No correction reads as
-// an exit. A row a closed run priced is corrected all the same: the next run carries the difference for the months it
-// governs.
+// 3. A change of terms is a dated row, corrected where it stands: no correction reads as an exit. One a closed run priced
+// is corrected all the same, and the lives (`tests/lives/`) prove what the next run then carries.
 describe('a raise keyed wrongly', () => {
 	const WRONG = 5300;
 	const RIGHT = 3500;
-	const moved = (t: Kit, row: Id<'contract_terms'>, to: string) =>
-		Effect.gen(function* () {
-			yield* (yield* t.as(t.admin)).act({
-				'contract_terms.update': [
-					{
-						target: yield* current(t, 'contract_terms', row),
-						set: { effective_from: PlainDate.unsafe(to) }
-					}
-				]
-			});
-			yield* t.run_due();
-		});
-	const removed = (t: Kit, row: Id<'contract_terms'>) =>
-		Effect.gen(function* () {
-			yield* (yield* t.as(t.admin)).act({
-				'contract_terms.delete': [{ target: yield* current(t, 'contract_terms', row) }]
-			});
-			yield* t.run_due();
-		});
 
 	it.live(
 		'the wrong amount, no run yet: the row is edited, nothing reads as an exit, and the run pays what stands',
@@ -631,111 +607,6 @@ describe('a raise keyed wrongly', () => {
 				assert.deepEqual([slip.employment_id, basicOf(slip)], [FIRST, RIGHT]);
 				assert.equal(signed(slip, 'ANNUAL_LEAVE'), 0);
 				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
-	);
-
-	it.live(
-		'the wrong amount, after a closed run took it: the row is edited, the closed payslip stands, and the next run carries the difference, once',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				const LOW = 2500;
-				const wrong = yield* raise(t, '2026-09-01', LOW);
-				yield* pay(t, '2026-09');
-
-				yield* rated(t, wrong, RIGHT);
-				assert.deepEqual(yield* exitDuties(t), []);
-				const september = yield* slipOf(t, '2026-09');
-				assert.deepEqual(
-					[september.employment_id, basicOf(september)],
-					[FIRST, LOW],
-					'the closed payslip is not rewritten'
-				);
-
-				yield* pay(t, '2026-10');
-				const october = yield* slipOf(t, '2026-10');
-				assert.deepEqual([october.employment_id, basicOf(october)], [FIRST, RIGHT]);
-				// September on the right term pays more than it did: the rest is on October's payslip, tagged with its month
-				assert.ok(
-					carriedFor(october, '2026-09').some(
-						(line) => line.party === 'EMPLOYEE' && line.direction === 'ADD' && line.amount > 0
-					)
-				);
-				assert.equal(carriedOf(october, '2026-09', 'BASIC'), RIGHT - LOW);
-				yield* run(t, '2026-11');
-				assert.deepEqual(carriedFor(yield* slipOf(t, '2026-11'), '2026-09'), []);
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
-	);
-
-	it.live(
-		'dated a month early, after that month is closed: the row is moved, and the next run takes the month’s raise back',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				const early = yield* raise(t, '2026-09-01', RIGHT);
-				yield* pay(t, '2026-09');
-				assert.equal(basicOf(yield* slipOf(t, '2026-09')), RIGHT);
-
-				yield* moved(t, early, '2026-10-01');
-				assert.deepEqual(yield* exitDuties(t), []);
-				assert.equal(
-					basicOf(yield* slipOf(t, '2026-09')),
-					RIGHT,
-					'the closed payslip is not rewritten'
-				);
-
-				yield* run(t, '2026-10');
-				const october = yield* slipOf(t, '2026-10');
-				assert.equal(basicOf(october), RIGHT, 'October is the raise’s own month');
-				assert.equal(carriedOf(october, '2026-09', 'BASIC'), RATE - RIGHT);
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
-	);
-
-	it.live(
-		'keyed for the wrong person, after a closed run took it: the row is deleted and keyed on the right one, and the next run takes it back from one and pays the other',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				const wrong = yield* raise(t, '2026-09-01', RIGHT, FIRST);
-				yield* pay(t, '2026-09');
-				assert.equal(basicOf(yield* slipOf(t, '2026-09')), RIGHT);
-				assert.equal(basicOf(yield* slipOf(t, '2026-09', OTHER_PERSON)), RATE);
-
-				yield* removed(t, wrong);
-				yield* raise(t, '2026-09-01', RIGHT, SECOND);
-				assert.deepEqual(yield* exitDuties(t), []);
-
-				yield* run(t, '2026-10');
-				const mine = yield* slipOf(t, '2026-10');
-				assert.equal(basicOf(mine), RATE);
-				assert.equal(carriedOf(mine, '2026-09', 'BASIC'), RATE - RIGHT);
-				const theirs = yield* slipOf(t, '2026-10', OTHER_PERSON);
-				assert.equal(basicOf(theirs), RIGHT);
-				assert.equal(carriedOf(theirs, '2026-09', 'BASIC'), RIGHT - RATE);
-			}).pipe(Effect.provide(workspace({ seed: twoPeople(), now: NOW })))
-	);
-
-	it.live(
-		'a salary wrong since the hire: the first row is edited, and the next run carries every closed month',
-		() =>
-			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* pay(t, '2026-08');
-				yield* pay(t, '2026-09');
-
-				yield* rated(t, HIRED, RIGHT);
-				assert.deepEqual(yield* exitDuties(t), []);
-				assert.equal(
-					basicOf(yield* slipOf(t, '2026-08')),
-					RATE,
-					'the closed payslips are not rewritten'
-				);
-
-				yield* run(t, '2026-10');
-				const october = yield* slipOf(t, '2026-10');
-				assert.equal(basicOf(october), RIGHT);
-				assert.equal(carriedOf(october, '2026-08', 'BASIC'), RIGHT - RATE);
-				assert.equal(carriedOf(october, '2026-09', 'BASIC'), RIGHT - RATE);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

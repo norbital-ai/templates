@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'vitest';
+import { ALWAYS } from '../../src/lib/dated.ts';
 import type { JsonObject } from '../../src/lib/foundation.ts';
 import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import type { CalculatedPayslip } from '../../src/data/model/payroll_run/service/run_loader.ts';
@@ -124,6 +125,41 @@ const FAULTS: Readonly<Record<string, Payroll>> = {
 	),
 	'other pay groups are forgotten': reading((run, name, rows) =>
 		name === 'payroll_run' ? rows.filter((row) => row.pay_group_id === run.pay_group_id) : rows
+	),
+	'every pay group is taken to attend the days of the run’s own': reading((run, name, rows) => {
+		if (name !== 'pay_group') return rows;
+		const own = rows.find((row) => row.id === run.pay_group_id);
+		return rows.map((row) => ({ ...row, payment_schedule: own?.payment_schedule ?? null }));
+	}),
+	'someone who left is put right by the group that paid them last, or by nobody': (
+		companies,
+		records,
+		run
+	) => {
+		const runs = new Map((companies.data.payroll_run ?? []).map((row) => [row.id ?? null, row]));
+		const groupOf = new Map(
+			(records.payslip ?? [])
+				.flatMap((slip) => {
+					const by = runs.get(slip.payroll_run_id ?? null);
+					return by?.state === 'CLOSED' && by.entity_id === run.entity_id ? [{ slip, by }] : [];
+				})
+				.toSorted((a, b) => Number(a.by.run_number) - Number(b.by.run_number))
+				.map(({ slip, by }) => [slip.employee_id, by.pay_group_id] as const)
+		);
+		return real(companies, records, run).filter(
+			(slip) =>
+				run.kind === 'OFF_CYCLE' ||
+				slip.breakdown.checkpoints.length > 0 ||
+				groupOf.get(slip.employee_id) === run.pay_group_id
+		);
+	},
+	'the family is read with no date': reading((_run, name, rows) =>
+		name === 'dependant'
+			? rows.map((row) => ({ ...row, effective_range: { from: ALWAYS, to: null } }))
+			: rows
+	),
+	'a clock is read in another zone than the company’s': reading((_run, name, rows) =>
+		name === 'entity' ? rows.map((row) => ({ ...row, time_zone: 'UTC' })) : rows
 	),
 	'the day terms were signed is not read': reading((_run, name, rows) =>
 		name === 'contract_terms' ? rows.map((row) => ({ ...row, signed_on: null })) : rows

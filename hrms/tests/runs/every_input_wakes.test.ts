@@ -7,7 +7,7 @@ import type { Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/foundation.ts';
-import { idOf, idsOf, objectValue } from '../../src/lib/reads.ts';
+import { idOf, objectValue } from '../../src/lib/reads.ts';
 import {
 	INPUTS,
 	INPUT_MODELS,

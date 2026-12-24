@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import { openedBy } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { addDays } from '../../src/lib/foundation.ts';

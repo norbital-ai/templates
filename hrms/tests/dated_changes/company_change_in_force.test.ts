@@ -103,14 +103,6 @@ const LINE = 'OVERTIME/EMPLOYEE';
 const CHANGE = idOf('entity_change', uuid(950));
 /** Two hours of overtime on one day of each month, the same wage throughout. */
 const OVERTIME_DAYS = ['2026-05-12', '2026-06-09', '2026-07-07'];
-/** The statute's own hour, written whole: what the change is corrected to. */
-const STATUTORY = {
-	overtime_hour_basis: 'STATUTORY',
-	night_differential_basis: 'WORKED',
-	contribution_split: 'EVEN',
-	health_billing: 'CURRENT',
-	benefit_exclusion: 'POOLED'
-} as const;
 /** One person on an 8 h × 6 day, 45 h week, whose company pays overtime on its own hour from `from`. */
 const seedOf = (from: string) => {
 	const base = pack(
@@ -163,13 +155,6 @@ const filed = (t: Kit) =>
 			return row;
 		})
 	);
-const edited = (t: Kit) =>
-	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'entity_change.update': [{ target: yield* filed(t), set: { pay_methods: STATUTORY } }]
-		});
-		yield* t.run_due();
-	});
 const moved = (t: Kit, to: string) =>
 	Effect.gen(function* () {
 		yield* (yield* t.as(t.admin)).act({
@@ -219,34 +204,6 @@ describe('a company change in force', () => {
 				})
 			)
 	);
-
-	for (const [fix, corrected] of [
-		['edited', edited],
-		['deleted', deleted]
-	] as const)
-		it.live(
-			`${fix} after its month was closed: the next run carries the difference, for the months it reached alone`,
-			() =>
-				scenario('2026-06-01', (t) =>
-					Effect.gen(function* () {
-						yield* pay(t, '2026-05');
-						yield* pay(t, '2026-06');
-						const paid = yield* ownLines(t, '2026-06');
-						yield* corrected(t);
-						yield* run(t, '2026-07');
-						// July pays the same overtime on the corrected company: what June should have paid, less what it did
-						const own = yield* overtime(t, '2026-07');
-						const wrong = paid[LINE] ?? 0;
-						assert.ok(own > 0 && own < wrong, 'the method paid more');
-						assert.equal(
-							(yield* carriedFor(t, '2026-07', '2026-06'))[LINE],
-							Number((own - wrong).toFixed(2))
-						);
-						assert.deepEqual(yield* carriedFor(t, '2026-07', '2026-05'), {});
-						assert.deepEqual(yield* ownLines(t, '2026-06'), paid, 'the closed payslip stands');
-					})
-				)
-		);
 
 	it.live(
 		'dated a month early and moved after that month was closed: the next run puts the month right, and the change holds from its real date',
