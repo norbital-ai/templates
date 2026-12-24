@@ -87,8 +87,6 @@ export default messages({
 	'person.start_terms_hint':
 		'Enter normal hours and days, engagement, pay group and rate. Set up pay groups under Entities → Pay groups.',
 	'models.obligation.fields.due_on': 'Due on',
-	'models.payroll_run.syncs.export.context.authority_payment_on': 'Intended authority payment date',
-	'models.payroll_run.syncs.export.context.authority_advice_code': 'Authority advice code',
 	'models.entity.fields.code': 'Company code',
 	'models.claim_catalog_entry.fields.quantity': 'Amount claimed',
 	'models.claim_catalog_entry.fields.catalog_code': 'Claim type',

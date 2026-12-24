@@ -76,8 +76,6 @@ export default messages({
 	'person.start_terms_hint':
 		'请填写正常工时及天数、用工形式、薪资组和薪率。可在「实体 → 薪资组」设置薪资组。',
 	'models.obligation.fields.due_on': '到期日期',
-	'models.payroll_run.syncs.export.context.authority_payment_on': '拟向主管机关付款日期',
-	'models.payroll_run.syncs.export.context.authority_advice_code': '主管机关通知代码',
 	'models.entity.fields.code': '公司代码',
 	'models.claim_catalog_entry.fields.quantity': '申报金额',
 	'models.claim_catalog_entry.fields.catalog_code': '报销类型',
