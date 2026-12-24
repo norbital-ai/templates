@@ -1,5 +1,5 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
+import { Effect, Result } from 'effect';
 import type { Reader } from '../../../../lib/reads.js';
 import { lawsAt } from '../../jurisdiction/service/law.js';
 import {
@@ -32,7 +32,12 @@ const HOURS = new Intl.NumberFormat('en', {
 	minimumFractionDigits: 2,
 	maximumFractionDigits: 2
 });
-const hoursIn = (intervals: unknown) => spanMinutes(closedSpans(intervals)) / 60;
+/** A stored day no run could price counts no hours: the run names it, and it must not keep another day from being put right. */
+const hoursIn = (intervals: unknown) =>
+	Result.getOrElse(
+		Result.try(() => spanMinutes(closedSpans(intervals)) / 60),
+		() => 0
+	);
 const mondayOf = (date: string) => addDays(date, -((dateWeekday(date) + 6) % 7));
 
 /**

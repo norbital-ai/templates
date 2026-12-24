@@ -1,6 +1,5 @@
 import { Schema } from 'effect';
-import { RECOVERY } from '../../payroll_run/service/payslip_breakdown.js';
-import { PayslipBreakdown } from '../../payroll_run/service/payslip_breakdown.js';
+import { PayslipBreakdown, RECOVERY } from '../../payroll_run/service/payslip_breakdown.js';
 
 /** The pay items a form leaves out, named like a box so that every item is placed on purpose. */
 export const LEFT_OUT = 'left_out';
