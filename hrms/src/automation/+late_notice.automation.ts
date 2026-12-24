@@ -222,8 +222,8 @@ export default automation({
 				deadlines.push(deadline);
 				continue;
 			}
-			// Only notify for today in the company's timezone (never emit retroactive notices for yesterday)
-			if (day.work_date !== dayIn(now, company.zone)) continue;
+			// only on the day its deadline falls on in the company's zone, after midnight for a late shift: never for a day past
+			if (dayIn(deadline, company.zone) !== dayIn(now, company.zone)) continue;
 			const minutes = Math.floor((now - start) / 60_000);
 			if (profile?.user_id != null)
 				notices.push({

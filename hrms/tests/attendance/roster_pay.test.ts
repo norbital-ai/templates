@@ -537,6 +537,46 @@ describe('a late clock-in', () => {
 			})
 	);
 
+	it.live('a shift that starts just before midnight is missed after it', () => {
+		const seed = company(10);
+		return Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(77) }));
+			yield* hr.run('late_notice', {}, JobResult);
+			yield* t.run_due();
+			assert.deepEqual(yield* allNotices(t), []);
+			// 00:05 the next day
+			t.clock.advance('300s');
+			yield* t.run_due();
+			assert.deepEqual((yield* allNotices(t)).map(({ member }) => member).toSorted(), [
+				uuid(3),
+				uuid(77)
+			]);
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: {
+						...seed,
+						shift_definition: (seed.shift_definition ?? []).map((row) =>
+							row.id === WORK
+								? {
+										...row,
+										variant: {
+											day_type: 'WORK',
+											start_time: '23:55',
+											end_time: '08:00',
+											ends_next_day: true,
+											breaks: []
+										}
+									}
+								: row
+						)
+					},
+					now: new Date(`${DAY}T16:00:00.000Z`).toISOString()
+				})
+			)
+		);
+	});
 	it.live(
 		'arms an exact reactive ctx.schedule deadline at shiftStart + late_notice_minutes without polling and clears to idle',
 		() =>
