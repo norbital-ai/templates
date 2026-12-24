@@ -3,7 +3,7 @@ import { it } from 'vitest';
 import { addDays, real, world } from '../lives/world.ts';
 import { A, WORKER, carried, entry, hire, id, law, lines, pay, put } from './kit.ts';
 
-// L6. A run works out again the periods the company's on-cycle runs have closed. An off-cycle run closed for a month
+// A run works out again the periods the company's on-cycle runs have closed. An off-cycle run closed for a month
 // before the pay group's first on-cycle month is in none of them, so the entry it paid is priced again by that first
 // month.
 const paidEarly = () => {
@@ -19,7 +19,7 @@ it('an off-cycle run pays the entry it names', () => {
 	assert.deepEqual(lines(paidEarly().early, 'BONUS'), ['+500 BONUS']);
 });
 
-it('L6: an entry paid off cycle before a pay group’s first month is not paid again by that month', () => {
+it('an entry paid off cycle before a pay group’s first month is not paid again by that month', () => {
 	assert.deepEqual(lines(pay(paidEarly().life, A, '2026-06'), 'BONUS'), []);
 });
 

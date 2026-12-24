@@ -3,7 +3,7 @@ import { it } from 'vitest';
 import { real, world } from '../lives/world.ts';
 import { A, carried, hire, pay, peek } from './kit.ts';
 
-// RFC 0013 8.2. A month still open before a run's own counts towards the year so far, and its own run pays it. The
+// A month still open before a run's own counts towards the year so far, and its own run pays it. The
 // open months are worked out only after a pay group's last closed one, so a month left open between two closed ones
 // drops out of the year, and the next draft refunds what the later month's tax took for it.
 const life = () => {

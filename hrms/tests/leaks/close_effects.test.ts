@@ -76,7 +76,7 @@ return slips.filter((slip) => slip.payroll_run_id === ctx.entry.id).flatMap((sli
 });
 
 it.live(
-	'F2: a close whose law effect fails still has the drafts of the people it paid worked out again',
+	'a close whose law effect fails still has the drafts of the people it paid worked out again',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -135,7 +135,7 @@ it.live(
 );
 
 it.live(
-	'L17: a year-end review is raised for anyone whose pay of the year is under the law’s floor',
+	'a year-end review is raised for anyone whose pay of the year is under the law’s floor',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;

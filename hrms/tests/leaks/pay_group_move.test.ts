@@ -17,7 +17,7 @@ import {
 	stint
 } from './kit.ts';
 
-// L2 (B3). Group A attends the salary month; group B, on a cutoff of 21, attends from the 21st to the 20th. Someone
+// Group A attends the salary month; group B, on a cutoff of 21, attends from the 21st to the 20th. Someone
 // moved from one to the other on 1 June has days late in May that both groups' months take for their own, or neither
 // does. Each day belongs to one month of one group: whichever it is, the months together pay it once.
 const moved = (from: string, to: string) => {
@@ -43,17 +43,17 @@ for (const [from, to, way] of [
 	[A, B, 'to a later cutoff'],
 	[B, A, 'to an earlier cutoff']
 ] as const) {
-	it(`L2: overtime worked before a move ${way} is paid once`, () => {
+	it(`overtime worked before a move ${way} is paid once`, () => {
 		const { life, own } = moved(from, to);
 		clocked(life, own, '2026-05-27', 10, 2);
 		assert.deepEqual(paid(life, from, to, 'OVERTIME'), ['+51.94 OVERTIME']);
 	});
-	it(`L2: a day missed before a move ${way} is docked once`, () => {
+	it(`a day missed before a move ${way} is docked once`, () => {
 		const { life, own } = moved(from, to);
 		clocked(life, own, '2026-05-27', 0);
 		assert.deepEqual(paid(life, from, to, 'PRORATED'), ['-96.77 PRORATED']);
 	});
-	it(`L2: a loan instalment dated before a move ${way} is taken once`, () => {
+	it(`a loan instalment dated before a move ${way} is taken once`, () => {
 		const { life, own } = moved(from, to);
 		const loan = id();
 		put(life, 'loan_catalog_entry', {

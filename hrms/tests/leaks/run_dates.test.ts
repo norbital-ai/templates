@@ -108,7 +108,7 @@ it.live('a day that turns while the run is being written goes through it all the
 );
 
 it.live(
-	'L16: an off-cycle run made in December and closed in January is charged under January’s law',
+	'an off-cycle run made in December and closed in January is charged under January’s law',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* Company;

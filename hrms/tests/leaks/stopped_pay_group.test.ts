@@ -14,7 +14,7 @@ import {
 } from '../pay_kit.ts';
 import { A, B, OTHER, WORKER, agree, clocked, hire, lines, pay, peek, rostered } from './kit.ts';
 
-// L5 (B2). Someone who has left is put right by the next run of the pay group that paid them last. Once that group has
+// Someone who has left is put right by the next run of the pay group that paid them last. Once that group has
 // stopped running, its people moved to another, no regular run carries what a closed month still owes the leaver.
 const stopped = () => {
 	const life = world(real);
@@ -38,7 +38,7 @@ it('a leaver is put right by the next run of the pay group that paid them last',
 	assert.deepEqual(theirs(peek(stopped(), A, '2026-07')), ['+51.94 OVERTIME [for 2026-05]']);
 });
 
-it('L5: a leaver whose pay group has stopped is put right by the company’s next on-cycle run', () => {
+it('a leaver whose pay group has stopped is put right by the company’s next on-cycle run', () => {
 	assert.deepEqual(theirs(peek(stopped(), B, '2026-08')), ['+51.94 OVERTIME [for 2026-05]']);
 });
 
@@ -61,7 +61,7 @@ const leaver = {
 		row.employment_id === second?.id ? { ...row, pay_group_id: OTHER_GROUP } : row
 	)
 };
-it.live('L5: the workspace reads such a leaver into the draft that puts them right', () =>
+it.live('the workspace reads such a leaver into the draft that puts them right', () =>
 	Effect.gen(function* () {
 		const t = yield* Company;
 		yield* closes(t, '2026-01', PAY_GROUP);

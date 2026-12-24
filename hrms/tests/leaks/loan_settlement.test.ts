@@ -1,4 +1,4 @@
-// L7 and L8 (B6). A leaver's loan is settled by the stint's own write, whoever makes it, and the settlement follows the
+// A leaver's loan is settled by the stint's own write, whoever makes it, and the settlement follows the
 // last day: no sheet plans it. What is settled is the principal less what closed months took, as the records now stand:
 // a mark says which run reached an instalment, not what the closed months have taken.
 import assert from 'node:assert/strict';
@@ -52,7 +52,7 @@ it.live(
 );
 
 it.live(
-	'L7: a leaver’s loan is settled by what closed months took, not by the instalments a run has marked',
+	'a leaver’s loan is settled by what closed months took, not by the instalments a run has marked',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;

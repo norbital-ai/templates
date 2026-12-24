@@ -2,8 +2,8 @@
 // that reads a statutory parameter nothing declares, a parameter no law names. None of it may strand anyone. A law is
 // refused for its strays in one refusal that names them all, so one edit clears them, and never for another law's; it
 // is held for the undeclared parameters an edit brings, never for those it already read. A parameter row is held for
-// what is written to it, never for what it already held; and what is written is held to the law's own declaration
-// (B25), which the write did not look at before.
+// what is written to it, never for what it already held; and what is written is held to the law's own declaration,
+// which the write did not look at before.
 // Synthetic: the fixture's own law is only what the strays are written against.
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';

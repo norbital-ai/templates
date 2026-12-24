@@ -633,7 +633,7 @@ export const pack = (
 	days: readonly Day[],
 	holidays: readonly Holiday[]
 ): { readonly [model: string]: readonly JsonObject[] } => {
-	// ordinary hours are terms (B2): a test contract states its own, or works the ordinary week
+	// ordinary hours are terms: a test contract states its own, or works the ordinary week
 	terms = {
 		normal_hours_per_day: 8,
 		normal_hours_per_week: 40,

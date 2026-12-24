@@ -1,7 +1,6 @@
 // What the leak tests on plain objects share: the lives' world with someone hired into it, a period drafted or closed,
-// and a payslip's lines as a person reads them. A leak's test in this folder says what RFC 0013 calls right and is
-// marked `fails` while the leak stands: the fix takes the mark off. The unmarked test beside it holds what its world
-// already does right.
+// and a payslip's lines as a person reads them. A test in this folder says
+// what a month once got wrong, and the one beside it what it already did right.
 import assert from 'node:assert/strict';
 import type { JsonObject } from '../../src/lib/foundation.ts';
 import type { CalculatedPayslip } from '../../src/data/model/payroll_run/service/run_loader.ts';

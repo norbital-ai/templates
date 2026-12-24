@@ -1,6 +1,6 @@
-// RFC 0013 8.3: what a pass that fails, or a draft that is deleted, leaves behind. A close cannot be made to land
-// inside a pass here (F3): the kit runs a step whole. What it shows is that a page is one write. A run that nothing was
-// heard of for half an hour says it failed (F5, F6): a step that still has its turn works it out all the same.
+// What a pass that fails, or a draft that is deleted, leaves behind. A close cannot be made to land
+// inside a pass here: the kit runs a step whole. What it shows is that a page is one write. A run that nothing was
+// heard of for half an hour says it failed: a step that still has its turn works it out all the same.
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import type { Id } from '@norbital-ai/fuselage';
@@ -68,7 +68,7 @@ const basic = (t: Kit) =>
 	);
 
 it.live(
-	'F1: a draft whose pass fails on its first attempt is worked out again, or waits and says on itself that it failed',
+	'a draft whose pass fails on its first attempt is worked out again, or waits and says on itself that it failed',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -95,7 +95,7 @@ it.live(
 );
 
 it.live(
-	'F3: a draft that a change reaches is written once by its pass, its payslips and its being a draft again together',
+	'a draft that a change reaches is written once by its pass, its payslips and its being a draft again together',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -122,7 +122,7 @@ it.live(
 );
 
 it.live(
-	'F4: a draft that cannot be worked out says why on itself, and nothing is left of it once it is deleted',
+	'a draft that cannot be worked out says why on itself, and nothing is left of it once it is deleted',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -139,7 +139,7 @@ it.live(
 );
 
 it.live(
-	'F5: a draft made as the workspace stops for half an hour is worked out once it works again',
+	'a draft made as the workspace stops for half an hour is worked out once it works again',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -160,7 +160,7 @@ it.live(
 );
 
 it.live(
-	'F6: drafts a change reached as the host died say together that they failed, and are worked out once it is back',
+	'drafts a change reached as the host died say together that they failed, and are worked out once it is back',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;

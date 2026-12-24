@@ -1,4 +1,4 @@
-// L15, and RFC 0013 8.1. A draft's figures count the months of every open run before it: another pay group's months
+// A draft's figures count the months of every open run before it: another pay group's months
 // start at that group's first draft, and its own at its earliest one while none is closed. Making or deleting such a
 // draft is a change to what this one is worked out from: it is gone through again, also when both are made within the
 // ten seconds whose changes are taken in together.
@@ -46,52 +46,48 @@ const upToDate = (t: Kit, draft: { readonly id: Id<'payroll_run'> }, period: str
 		assert.deepEqual(stored, yield* ownLines(t, period));
 	});
 
-it.live(
-	'L15: a draft follows another pay group’s draft made or deleted for the months before it',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const june = yield* run(t, '2026-06', PAY_GROUP);
-			const other = yield* run(t, '2026-01', OTHER_GROUP);
-			yield* upToDate(t, june, '2026-06');
-			yield* dropped(t, other);
-			yield* upToDate(t, june, '2026-06');
-		}).pipe(Effect.provide(workspace({ seed: moved, now: NOW })))
+it.live('a draft follows another pay group’s draft made or deleted for the months before it', () =>
+	Effect.gen(function* () {
+		const t = yield* TestWorkspace;
+		const june = yield* run(t, '2026-06', PAY_GROUP);
+		const other = yield* run(t, '2026-01', OTHER_GROUP);
+		yield* upToDate(t, june, '2026-06');
+		yield* dropped(t, other);
+		yield* upToDate(t, june, '2026-06');
+	}).pipe(Effect.provide(workspace({ seed: moved, now: NOW })))
 );
 
-it.live(
-	'L15: a draft worked out follows another pay group’s draft made in the same ten seconds',
-	() =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const admin = yield* t.as(t.admin);
-			const made = (period: string, group: string) =>
-				admin
-					.act({
-						'payroll_run.create': [
-							{
-								entity_id: ENTITY,
-								period,
-								kind: 'ON_CYCLE',
-								pay_group_id: idOf('pay_group', group)
-							}
-						]
+it.live('a draft worked out follows another pay group’s draft made in the same ten seconds', () =>
+	Effect.gen(function* () {
+		const t = yield* TestWorkspace;
+		const admin = yield* t.as(t.admin);
+		const made = (period: string, group: string) =>
+			admin
+				.act({
+					'payroll_run.create': [
+						{
+							entity_id: ENTITY,
+							period,
+							kind: 'ON_CYCLE',
+							pay_group_id: idOf('pay_group', group)
+						}
+					]
+				})
+				.pipe(
+					Effect.map(({ records: [record] }) => {
+						assert.ok(record !== undefined, `the ${period} run`);
+						return { id: idOf('payroll_run', record.id) };
 					})
-					.pipe(
-						Effect.map(({ records: [record] }) => {
-							assert.ok(record !== undefined, `the ${period} run`);
-							return { id: idOf('payroll_run', record.id) };
-						})
-					);
-			yield* settled(t);
-			const june = yield* made('2026-06', PAY_GROUP);
-			// its first pass, at once: the other draft is made after it, and both are told of as made together
-			yield* t.run_due();
-			assert.equal(yield* stateOf(t, june), 'DRAFT');
-			yield* made('2026-01', OTHER_GROUP);
-			yield* settled(t);
-			yield* upToDate(t, june, '2026-06');
-		}).pipe(Effect.provide(workspace({ seed: moved, now: '2026-06-01T02:00:00.000Z' })))
+				);
+		yield* settled(t);
+		const june = yield* made('2026-06', PAY_GROUP);
+		// its first pass, at once: the other draft is made after it, and both are told of as made together
+		yield* t.run_due();
+		assert.equal(yield* stateOf(t, june), 'DRAFT');
+		yield* made('2026-01', OTHER_GROUP);
+		yield* settled(t);
+		yield* upToDate(t, june, '2026-06');
+	}).pipe(Effect.provide(workspace({ seed: moved, now: '2026-06-01T02:00:00.000Z' })))
 );
 
 it.live(

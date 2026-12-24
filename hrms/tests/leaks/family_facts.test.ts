@@ -3,7 +3,7 @@ import { it } from 'vitest';
 import { real, world } from '../lives/world.ts';
 import { A, WORKER, clocked, held, hire, id, law, lines, pay, peek, put, rostered } from './kit.ts';
 
-// L4 (B5). A formula is handed the person's family as it stands now, whichever month it works out. Under a tax that
+// A formula is handed the person's family as it stands now, whichever month it works out. Under a tax that
 // reads the spouse and counts the children, a child born in April lowers the tax of every month closed before the
 // birth. Each member's row holds from its first day to its last.
 const SPOUSE = id();
@@ -37,7 +37,7 @@ it('a tax that reads the family takes less from someone with a spouse to keep', 
 	assert.deepEqual(lines(married().closed, 'TAX'), ['-250 TAX', '-250 TAX', '-250 TAX']);
 });
 
-it('L4: a child lowers the tax from the month of the birth, and of no month closed before it', () => {
+it('a child lowers the tax from the month of the birth, and of no month closed before it', () => {
 	const { life } = married();
 	put(life, 'dependant', {
 		id: id(),

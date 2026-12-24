@@ -45,7 +45,7 @@ const seed = lawWith(pack('ZX', 'Asia/Kuala_Lumpur', packTerms(3000), {}, [], []
 	}
 });
 
-it.live('L10: renaming a subtotal is refused once a company under the law has a closed run', () =>
+it.live('renaming a subtotal is refused once a company under the law has a closed run', () =>
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
 		yield* pay(t, '2026-02');
@@ -65,7 +65,7 @@ it.live('L10: renaming a subtotal is refused once a company under the law has a 
 );
 
 it.live(
-	'L10: with a run closed, a subtotal only formulas read is renamed and a new one put in; none moves past one pay stands under',
+	'with a run closed, a subtotal only formulas read is renamed and a new one put in; none moves past one pay stands under',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -126,7 +126,7 @@ it.live(
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
 
-it.live('L11: an ad hoc entry on a row that does not apply to the person is refused at save', () =>
+it.live('an ad hoc entry on a row that does not apply to the person is refused at save', () =>
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
 		yield* refusal(
@@ -149,7 +149,7 @@ it.live('L11: an ad hoc entry on a row that does not apply to the person is refu
 // A save holds the entry, its person and the lookups; the month's wage is worked out by a run, so a rule that reads it
 // is the run's to judge and the save lets the entry through.
 it.live(
-	'L11: an ad hoc entry on a row whose rule reads what only a run holds is saved for a person it applies to',
+	'an ad hoc entry on a row whose rule reads what only a run holds is saved for a person it applies to',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* Company;
