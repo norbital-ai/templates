@@ -6434,7 +6434,7 @@
 					"description": "Requires a tax year and a linked final-compensation case when BIR Form 2316 delivery is recorded.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "return ctx.entry.catalog_code === ctx.lookup.kind;",
+					"condition": "return ctx.entry.catalog_code === ctx.lookup.catalog_code;",
 					"validate": "const inputs = get(ctx.entry, 'inputs', {});\nconst year = get(inputs, 'tax_year', null);\nconst payment = get(inputs, 'compensation_payment_case_id', '');\nif (year === null) return false;\nif (!(year >= ctx.lookup.minimum_year)) return false;\nreturn String(payment).trim() !== '';",
 					"order": 32,
 					"lookup": {
