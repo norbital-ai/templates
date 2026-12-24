@@ -3,14 +3,14 @@ import { BigDecimal, DateTime } from 'effect';
 /**
  * A loan repayment schedule is a small state machine:
  * `NO_TERMS` (no positive principal or period) → `READY` (terms valid, nothing generated) →
- * `GENERATED` (open installments) → `SEALED` (a closed run took an installment).
+ * `GENERATED` (open installments) → `SEALED` (closed months took an installment).
  * An installment taken is never rewritten; regeneration only fills the months around it.
  */
 export type LoanScheduleRepayment = {
 	readonly id?: string;
 	readonly amount: number;
 	readonly paid_on: string;
-	readonly payroll_run_id?: string | null;
+	readonly taken?: boolean;
 };
 
 export type LoanScheduleInput = {
@@ -21,23 +21,6 @@ export type LoanScheduleInput = {
 };
 
 export type LoanScheduleState = 'NO_TERMS' | 'READY' | 'GENERATED' | 'SEALED';
-
-/**
- * What a replacement contract does with an outstanding loan. A same-jurisdiction replacement
- * carries it untouched; otherwise it transfers by catalogue code when the target has one, else
- * it settles from the old contract's final pay.
- */
-export type LoanDisposition = 'CARRY' | 'SETTLE' | 'TRANSFER';
-
-export const loanDisposition = (input: {
-	readonly carry: boolean;
-	readonly settle: boolean;
-	readonly targetCatalog: boolean;
-}): LoanDisposition =>
-	input.carry ? 'CARRY' : input.settle || !input.targetCatalog ? 'SETTLE' : 'TRANSFER';
-
-/** The reference of the repayment that settles a leaver's loan from final pay. */
-export const FINAL_SETTLEMENT = 'Final settlement';
 
 /**
  * Why a repayment may not be written, if it may not: it is repaid by the stint and the company its loan stands under.
@@ -78,7 +61,7 @@ export const loanScheduleState = (input: LoanScheduleInput): LoanScheduleState =
 		input.to < input.from
 	)
 		return 'NO_TERMS';
-	if (input.repayments.some((row) => row.payroll_run_id != null)) return 'SEALED';
+	if (input.repayments.some((row) => row.taken === true)) return 'SEALED';
 	return input.repayments.length > 0 ? 'GENERATED' : 'READY';
 };
 
@@ -111,7 +94,7 @@ export const loanScheduleProblems = (input: LoanScheduleInput): readonly LoanSch
 			input.repayments.map((row) => BigDecimal.fromNumberUnsafe(row.amount))
 		);
 		const principal = BigDecimal.fromNumberUnsafe(input.principal);
-		const sealed = input.repayments.some((row) => row.payroll_run_id != null);
+		const sealed = input.repayments.some((row) => row.taken === true);
 		if (BigDecimal.isGreaterThan(total, principal) && sealed) problems.push('sealed_exceeds');
 		else if (!BigDecimal.equals(total, principal)) problems.push('total');
 	}
@@ -127,7 +110,7 @@ export const buildLoanSchedule = (
 ): { readonly create: readonly LoanScheduleRepayment[]; readonly remove: readonly string[] } => {
 	const problems = termsProblems(input);
 	if (problems.length > 0) throw new Error(`Loan terms are invalid: ${problems.join(', ')}.`);
-	const locked = input.repayments.filter((row) => row.payroll_run_id != null);
+	const locked = input.repayments.filter((row) => row.taken === true);
 	const remaining = BigDecimal.subtract(
 		BigDecimal.fromNumberUnsafe(input.principal),
 		BigDecimal.sumAll(locked.map((row) => BigDecimal.fromNumberUnsafe(row.amount)))
@@ -146,7 +129,7 @@ export const buildLoanSchedule = (
 		return {
 			create: [],
 			remove: input.repayments.flatMap((row) =>
-				row.payroll_run_id == null && row.id != null ? [row.id] : []
+				row.taken !== true && row.id != null ? [row.id] : []
 			)
 		};
 	// whole cents each, the cents left over one each on the last months
@@ -172,30 +155,12 @@ export const buildLoanSchedule = (
 			index >= dates.length - extra ? BigDecimal.sum(base, BigDecimal.make(1n, 2)) : base;
 		return BigDecimal.isZero(amount)
 			? []
-			: [{ amount: BigDecimal.toNumberUnsafe(amount), paid_on: day, payroll_run_id: null }];
+			: [{ amount: BigDecimal.toNumberUnsafe(amount), paid_on: day }];
 	});
 	return {
 		create,
 		remove: input.repayments.flatMap((row) =>
-			row.payroll_run_id == null && row.id != null ? [row.id] : []
+			row.taken !== true && row.id != null ? [row.id] : []
 		)
 	};
 };
-
-/**
- * A new loan's instalments as its create nests them (`repayments`), so the loan and its schedule are one write: the
- * principal monthly over the period, each under the loan's company and stint (`under`).
- */
-export const newLoanRepayments = <
-	U extends { readonly entity_id: unknown; readonly employment_id: unknown }
->(
-	under: U,
-	terms: { readonly principal: number; readonly from: string; readonly to: string }
-) =>
-	buildLoanSchedule({ ...terms, repayments: [] }).create.map((row) => ({
-		...under,
-		amount: new Intl.NumberFormat('en', { useGrouping: false, maximumFractionDigits: 20 }).format(
-			row.amount
-		),
-		paid_on: row.paid_on
-	}));

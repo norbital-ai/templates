@@ -58,7 +58,7 @@ const terms = ({
 					// a seventh of the share each, so even six sealed months stay inside the principal
 					amount: Math.floor((principal * share) / 100 / 7) / 100,
 					paid_on: monthAfter(from, month),
-					payroll_run_id: `run-${month}`
+					taken: true
 				}
 			])
 		).values()
@@ -73,7 +73,7 @@ const terms = ({
 				id: `open-${index}`,
 				amount: 1,
 				paid_on: monthAfter(from, month),
-				payroll_run_id: null
+				taken: false
 			}))
 		]
 	};
@@ -86,11 +86,11 @@ describe('a loan’s schedule rebuilt around what runs sealed', () => {
 		({ loan }) => {
 			const input = terms(loan);
 			const plan = buildLoanSchedule(input);
-			const sealed = input.repayments.filter((row) => row.payroll_run_id !== null);
+			const sealed = input.repayments.filter((row) => row.taken);
 			assert.deepEqual(
 				plan.remove.toSorted(),
 				input.repayments
-					.filter((row) => row.payroll_run_id === null)
+					.filter((row) => !row.taken)
 					.map((row) => row.id)
 					.toSorted()
 			);
@@ -109,13 +109,13 @@ describe('a loan’s schedule rebuilt around what runs sealed', () => {
 			from: '2026-01-01',
 			to: '2026-05-01',
 			repayments: [
-				{ id: 'sealed', amount: 999.99, paid_on: '2026-01-01', payroll_run_id: 'run-1' },
-				{ id: 'open', amount: 250, paid_on: '2026-02-01', payroll_run_id: null }
+				{ id: 'sealed', amount: 999.99, paid_on: '2026-01-01', taken: true },
+				{ id: 'open', amount: 250, paid_on: '2026-02-01', taken: false }
 			]
 		};
 		const plan = buildLoanSchedule(input);
 		assert.deepEqual(plan, {
-			create: [{ amount: 0.01, paid_on: '2026-05-01', payroll_run_id: null }],
+			create: [{ amount: 0.01, paid_on: '2026-05-01' }],
 			remove: ['open']
 		});
 		assert.deepEqual(
@@ -132,7 +132,7 @@ describe('a loan’s schedule rebuilt around what runs sealed', () => {
 		({ loan }) => {
 			const input = terms(loan);
 			const first = buildLoanSchedule(input);
-			const sealed = input.repayments.filter((row) => row.payroll_run_id !== null);
+			const sealed = input.repayments.filter((row) => row.taken);
 			const again = buildLoanSchedule({
 				...input,
 				repayments: [

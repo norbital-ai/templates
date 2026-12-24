@@ -3,6 +3,7 @@ import { Data, Effect } from 'effect';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import { plannedShiftMinutes } from '../../roster_entry/service/time_evidence.js';
 import { reconcile } from '../service/dependants.js';
+import { loansOnLastDay } from '../../entry/loan_catalog_entry/service/loan_settlement.js';
 import { lawsOf, lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import { assertFactsHold } from '../employee_balance/service/service.js';
 import { ledgerKey } from '../employee_balance/service/core.js';
@@ -1000,6 +1001,15 @@ export default model('employment', {
 						: ctx.refuse(err.key, { field: 'effective_range' })
 				)
 			);
+			// a last day set or moved takes the stint's loans with it: settled from final pay, or carried by a transfer
+			const loans = yield* loansOnLastDay(
+				ctx.query,
+				changes.flatMap(({ before, after }) =>
+					after.effective_range.to == null || after.effective_range.to === before.effective_range.to
+						? []
+						: [after]
+				)
+			);
 			return {
 				sets: changes.map(({ before, after, set }) => {
 					const hadExit = before.effective_range.to != null;
@@ -1034,7 +1044,8 @@ export default model('employment', {
 										set: { effective_from: PlainDate.unsafe(from) }
 									}))
 								}
-							})
+							}),
+					...loans
 				}
 			};
 		},

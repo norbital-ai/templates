@@ -1,6 +1,6 @@
-// L7 and L8 (B6). A leaver's loan is settled by the Terminate sheet, in the browser, from the instalments that carry a
-// run's mark. A plain write of the stint settles nothing, and a mark says which run reached an instalment, not what the
-// closed months have taken.
+// L7 and L8 (B6). A leaver's loan is settled by the stint's own write, whoever makes it, and the settlement follows the
+// last day: no sheet plans it. What is settled is the principal less what closed months took, as the records now stand:
+// a mark says which run reached an instalment, not what the closed months have taken.
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -37,7 +37,7 @@ const seed = {
 	}))
 };
 
-it.live.fails(
+it.live(
 	'B6: a leaver’s loan is settled whole on the last payslip, and follows the last day when it is moved',
 	() =>
 		Effect.gen(function* () {
@@ -51,7 +51,7 @@ it.live.fails(
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
 
-it.live.fails(
+it.live(
 	'L7: a leaver’s loan is settled by what closed months took, not by the instalments a run has marked',
 	() =>
 		Effect.gen(function* () {

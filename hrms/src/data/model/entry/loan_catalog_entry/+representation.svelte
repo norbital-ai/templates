@@ -200,7 +200,7 @@
 				id: row.key,
 				amount: Number(row.amount),
 				paid_on: row.paid_on ?? '',
-				payroll_run_id: row.payroll_run_id
+				taken: row.payroll_run_id !== null
 			}))
 		};
 	};
@@ -268,7 +268,7 @@
 				id: row.key,
 				amount: Number(row.amount),
 				paid_on: row.paid_on ?? '',
-				payroll_run_id: row.payroll_run_id
+				taken: row.payroll_run_id !== null
 			}))
 		});
 		return [

@@ -10,10 +10,8 @@ import {
 	type Json,
 	type JsonObject
 } from '../../../../lib/foundation.js';
-import {
-	buildLoanSchedule,
-	FINAL_SETTLEMENT
-} from '../../entry/loan_catalog_entry/service/loan_schedule.js';
+import { buildLoanSchedule } from '../../entry/loan_catalog_entry/service/loan_schedule.js';
+import { closedCycles, closedTo } from '../../entry/loan_catalog_entry/service/loan_settlement.js';
 import { idsOf, objectValue, queryRows } from '../../../../lib/reads.js';
 
 /**
@@ -45,7 +43,7 @@ export const exitsIn = (
 
 /**
  * What the exits of these people's stints leave besides pay, kept in step with the stints as they now stand, in
- * two reads and one write, safe to repeat: a cancelled exit's loan still holding a final settlement no run took goes back to monthly instalments, and
+ * two reads and one write, safe to repeat: a cancelled exit's loan still holding a final settlement no closed month took goes back to monthly instalments, and
  * open exit tasks that no longer stand, or answered an earlier last day, are waived; one this routine waived is reopened
  * when its exit stands again. A task HR waived for its own reason stays.
  */
@@ -85,16 +83,7 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 		},
 		loan_catalog_entry_repayment: {
 			where: mine,
-			fields: [
-				'id',
-				'revision',
-				'employment_id',
-				'loan_id',
-				'amount',
-				'paid_on',
-				'payroll_run_id',
-				'payment_reference'
-			],
+			fields: ['id', 'revision', 'employment_id', 'loan_id', 'amount', 'paid_on', 'kind'],
 			limit: 10000
 		},
 		obligation: {
@@ -106,20 +95,32 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 	const exits = exitsIn(stints, entities);
 	const cancelled = new Set(stints.map((row) => row.id).filter((id) => !exits.has(id)));
 
-	// A cancelled exit's loan still holding the final settlement no run took goes back to monthly instalments.
+	// A cancelled exit's loan still holding the final settlement no closed month took goes back to monthly instalments.
 	const remove: string[] = [];
 	const instalments: JsonObject[] = [];
 	const repayments = Map.groupBy(found.loan_catalog_entry_repayment ?? [], (row) => row.loan_id);
-	for (const loan of found.loan_catalog_entry ?? []) {
-		if (!cancelled.has(loan.employment_id)) continue;
-		const rows = repayments.get(loan.id) ?? [];
-		if (
-			!rows.some(
-				(row) =>
-					row.payroll_run_id == null && (row.payment_reference ?? '').startsWith(FINAL_SETTLEMENT)
-			)
-		)
-			continue;
+	const settled = (found.loan_catalog_entry ?? []).filter(
+		(loan) =>
+			cancelled.has(loan.employment_id) &&
+			(repayments.get(loan.id) ?? []).some((row) => row.kind === 'FINAL_SETTLEMENT')
+	);
+	// what closed months took, read only where a settlement stands to be put back
+	const cycles =
+		settled.length === 0
+			? []
+			: (yield* ctx.query({ payroll_run: closedCycles(people) })).payroll_run.rows;
+	const reach = new Map(
+		stints.map((row) => {
+			const { to } = objectValue(row.effective_range);
+			return [row.id, closedTo(cycles, row.id, typeof to === 'string' ? to : null)] as const;
+		})
+	);
+	for (const loan of settled) {
+		const rows = (repayments.get(loan.id) ?? []).map((row) => ({
+			...row,
+			taken: row.paid_on != null && String(row.paid_on) <= (reach.get(row.employment_id) ?? '')
+		}));
+		if (!rows.some((row) => row.kind === 'FINAL_SETTLEMENT' && !row.taken)) continue;
 		const period = objectValue(loan.repayment_period);
 		const plan = yield* Effect.try({
 			try: () =>
@@ -131,7 +132,7 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 						id: row.id,
 						amount: row.amount,
 						paid_on: String(row.paid_on),
-						payroll_run_id: row.payroll_run_id == null ? null : row.payroll_run_id
+						taken: row.taken
 					}))
 				}),
 			catch: (error) => new Refusal({ message: getErrorMessage(error) })

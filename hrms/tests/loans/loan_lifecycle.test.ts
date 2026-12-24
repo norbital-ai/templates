@@ -6,17 +6,12 @@ import { describe, it } from '@effect/vitest';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
-import {
-	buildLoanSchedule,
-	FINAL_SETTLEMENT,
-	newLoanRepayments
-} from '../../src/data/model/entry/loan_catalog_entry/service/loan_schedule.ts';
+import { buildLoanSchedule } from '../../src/data/model/entry/loan_catalog_entry/service/loan_schedule.ts';
 import {
 	PayslipBreakdown,
 	RECOVERY
 } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { loansRead, recoverLoans } from '../../src/lib/ui/person/stint_loans.ts';
 import { carriedFor, closed, pay, run, settled } from '../pay_kit.ts';
 import {
 	ENTITY,
@@ -33,8 +28,10 @@ import {
 	decimalNumber,
 	packTerms,
 	endStint,
-	query,
+	keyOf,
+	refusal,
 	stintOf,
+	withSecond,
 	withSister
 } from '../kit.ts';
 
@@ -107,7 +104,12 @@ const remove = (t: Kit, id: Repayment) =>
 describe('a loan and its schedule', () => {
 	// what the loan's create form sends: the loan with the instalments its terms make, nested in its one create
 	const TERMS = { principal: 1000, from: '2026-09-01', to: '2026-11-30' };
-	const schedule = newLoanRepayments({ entity_id: ENTITY, employment_id: EMPLOYMENT }, TERMS);
+	const schedule = buildLoanSchedule({ ...TERMS, repayments: [] }).create.map((row) => ({
+		entity_id: ENTITY,
+		employment_id: EMPLOYMENT,
+		amount: String(row.amount),
+		paid_on: row.paid_on
+	}));
 	const created = (repayments: typeof schedule) => ({
 		'loan_catalog_entry.create': [
 			{
@@ -409,12 +411,11 @@ describe('a loan', () => {
 	);
 });
 
-// Ending a stint settles a leaver's loans (`recoverLoans`, src/lib/ui/person/stint_end.svelte): final pay takes what is
-// outstanding, whole, on the last day, in place of the instalments no run has taken; nothing is rescheduled after it.
-// What final pay cannot cover is carried on the last payslip, and the run names it in one task for HR to recover outside
-// payroll. The page is not reachable from here, so the test sends the acts its planner returns. The exit cancelled, the
-// routine that follows it (docs/0007 §4) puts a final settlement no closed run took back on monthly instalments; one
-// taken stands.
+// Ending a stint settles a leaver's loans in the stint's own write (`loansOnLastDay`), whoever writes it: final pay
+// takes what closed months have not, whole, on the last day, in place of the instalments they have not reached; nothing
+// is rescheduled after it, and it follows the last day when that moves. What final pay cannot cover is carried on the
+// last payslip, and the run names it in one task for HR to recover outside payroll. The exit cancelled, the routine that
+// follows it (docs/0007 §4) puts a final settlement no closed month took back on monthly instalments; one taken stands.
 describe('a leaver’s loan', () => {
 	const LAST = '2026-09-30';
 	/** The tasks a closed run raised for what someone who has left still owes: `[key, state]`. */
@@ -426,10 +427,9 @@ describe('a leaver’s loan', () => {
 					.map((row) => [row.occurrence_key, row.state])
 			)
 		);
-	/** The loan scheduled and one month paid, then the stint ended as the Terminate sheet ends it. */
+	/** The loan scheduled and one month paid, then the stint ended: the last day and a reason, nothing of the loan. */
 	const ended = (t: Kit) =>
 		Effect.gen(function* () {
-			const admin = yield* t.as(t.admin);
 			// the schedule as the loan form builds it, and one month of payroll behind it
 			for (const row of buildLoanSchedule({
 				principal: 6000,
@@ -439,22 +439,7 @@ describe('a leaver’s loan', () => {
 			}).create)
 				yield* repay(t, row.amount, row.paid_on);
 			yield* pay(t, '2026-08');
-			const stint = yield* stintOf(t);
-			yield* admin.act({
-				...recoverLoans(yield* query(t, admin, loansRead(EMPLOYMENT)), stint, PlainDate.make(LAST)),
-				'employment.update': [
-					{
-						target: { id: stint.id, revision: stint.revision },
-						set: {
-							effective_range: {
-								from: stint.effective_range.from,
-								to: PlainDate.make(LAST)
-							},
-							reason: 'Resignation'
-						}
-					}
-				]
-			});
+			yield* endStint(t, LAST, 'Resignation');
 			yield* settled(t);
 		});
 	const open = (t: Kit) =>
@@ -472,7 +457,7 @@ describe('a leaver’s loan', () => {
 				const [settlement, ...after] = yield* open(t);
 				assert.deepEqual(after, []);
 				assert.equal(String(settlement?.paid_on), LAST);
-				assert.equal(settlement?.payment_reference, FINAL_SETTLEMENT);
+				assert.equal(settlement?.kind, 'FINAL_SETTLEMENT');
 				assert.equal(decimalNumber(settlement?.amount), 4500);
 				assert.equal(
 					(yield* storedQuery(t, { loan_catalog_entry: { limit: 10 } })).loan_catalog_entry.rows[0]
@@ -501,6 +486,57 @@ describe('a leaver’s loan', () => {
 	);
 
 	it.live(
+		'follows the last day, later or earlier: one settlement of what closed months left, on the day it now is',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* ended(t);
+				for (const day of ['2026-10-15', '2026-09-12']) {
+					// moved on the contract tab: a plain write of the stint's days
+					yield* endStint(t, day).pipe(Effect.andThen(settled(t)));
+					assert.deepEqual(
+						(yield* open(t)).map((row) => [
+							String(row.paid_on),
+							row.kind,
+							decimalNumber(row.amount)
+						]),
+						[[day, 'FINAL_SETTLEMENT', 4500]]
+					);
+				}
+				// the month of the last day takes it, and no earlier one
+				yield* run(t, '2026-09');
+				assert.deepEqual((yield* moved(t)).at(-1), ['2026-09', 'DEDUCT', 4500]);
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
+	it.live(
+		'is settled whoever ends the stint: an HR controller’s own write of the last day alone, on a loan with no schedule',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const stint = yield* stintOf(t);
+				yield* (yield* t.as(t.member(['hr_controller']))).act({
+					'employment.update': [
+						{
+							target: { id: stint.id, revision: stint.revision },
+							set: {
+								effective_range: { from: stint.effective_range.from, to: PlainDate.make(LAST) }
+							}
+						}
+					]
+				});
+				assert.deepEqual(
+					(yield* repayments(t)).map((row) => [
+						String(row.paid_on),
+						row.kind,
+						decimalNumber(row.amount)
+					]),
+					[[LAST, 'FINAL_SETTLEMENT', 6000]]
+				);
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
+	it.live(
 		'whose exit is cancelled before the final run: the open final settlement goes back to monthly instalments, once',
 		() =>
 			Effect.gen(function* () {
@@ -514,7 +550,7 @@ describe('a leaver’s loan', () => {
 					spread.map((row) => String(row.paid_on)),
 					['2026-09-01', '2026-10-01', '2026-11-01']
 				);
-				assert.ok(spread.every((row) => row.payment_reference == null));
+				assert.ok(spread.every((row) => row.kind === 'INSTALMENT'));
 				assert.equal(cents(spread) + cents(taken), 6000 * 100);
 				assert.equal(new Set(spread.map((row) => decimalNumber(row.amount))).size, 1);
 				// what a run had taken is as it was, and settling what is due changes nothing
@@ -554,6 +590,64 @@ describe('a leaver’s loan', () => {
 				]);
 				assert.deepEqual(yield* open(t), []);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+});
+
+// Whom an off-cycle run names says which period it is of (`payroll_run` create): the page sends none.
+describe('an off-cycle run that names its people and no period', () => {
+	// `withSecond`'s stint
+	const SECOND = idOf('employment', uuid(906));
+	const FIRST = { employee_id: idOf('employee_profile', uuid(4)), employment_id: EMPLOYMENT };
+	const naming = (t: Kit, ...people: readonly (typeof FIRST)[]) =>
+		Effect.flatMap(t.as(t.admin), (admin) =>
+			admin.act({
+				'payroll_run.create': [
+					{
+						entity_id: ENTITY,
+						kind: 'OFF_CYCLE',
+						payslips: people.map((person) => ({ ...person, entity_id: ENTITY }))
+					}
+				]
+			})
+		);
+	const newest = (t: Kit) =>
+		storedQuery(t, {
+			payroll_run: { fields: ['period'], order_by: { run_number: 'desc' }, limit: 1 }
+		}).pipe(Effect.map(({ payroll_run }) => payroll_run.rows[0]?.period));
+
+	it.live('is of the period they are paid in: today’s, or that of the first of them to leave', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* naming(t, FIRST);
+			assert.equal(yield* newest(t), '2026-08');
+			yield* endStint(t, '2026-07-15', 'Resignation');
+			yield* naming(t, FIRST);
+			assert.equal(yield* newest(t), '2026-07');
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
+	it.live('is refused for people who were not employed in one period', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			// the second person joins after the first has left
+			const joining = yield* stintOf(t, SECOND);
+			yield* (yield* t.as(t.admin)).act({
+				'employment.update': [
+					{
+						target: { id: joining.id, revision: joining.revision },
+						set: { effective_range: { from: PlainDate.make('2026-08-01'), to: null } }
+					}
+				]
+			});
+			yield* endStint(t, '2026-07-15', 'Resignation');
+			const failed = yield* refusal(
+				naming(t, FIRST, {
+					employee_id: idOf('employee_profile', uuid(904)),
+					employment_id: SECOND
+				})
+			);
+			assert.equal(keyOf(failed), 'errors.payroll_run_not_in_group');
+		}).pipe(Effect.provide(workspace({ seed: withSecond(seed), now: NOW })))
 	);
 });
 

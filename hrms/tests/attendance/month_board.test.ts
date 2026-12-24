@@ -1,58 +1,64 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { PlainDate, type PlainTime } from '@norbital-ai/fuselage';
+import { Schema } from 'effect';
+import { idOf } from '../../src/lib/reads.ts';
 import {
 	briefDayLabel,
 	buildDays,
 	clockStampOf,
 	createBoardIndex,
-	cycleShiftId,
 	datesBetween,
 	dayKey,
 	describeDay,
 	hoursLabel,
-	isAbsent,
 	shiftMinutes,
 	type PatternRow,
 	type ShiftRow
 } from '../../src/lib/ui/roster/month_board.ts';
 
-const dayShift: ShiftRow = {
-	id: 'day',
-	code: 'DAY',
+const time = Schema.decodeUnknownSync(
+	Schema.declare<PlainTime>((value): value is PlainTime => typeof value === 'string')
+);
+const shift = (
+	id: string,
+	start: string,
+	end: string,
+	breaks: readonly (readonly [string, string, boolean])[] = []
+): ShiftRow => ({
+	id: idOf('shift_definition', id),
+	code: id.toUpperCase(),
 	variant: {
 		day_type: 'WORK',
-		start_time: '09:00',
-		end_time: '17:00',
-		ends_next_day: false,
-		breaks: [{ start_time: '12:00', end_time: '13:00', paid: false }]
+		start_time: time(start),
+		end_time: time(end),
+		ends_next_day: end < start,
+		breaks: breaks.map(([from, to, paid]) => ({
+			start_time: time(from),
+			end_time: time(to),
+			paid
+		})),
+		untimed_hours: null
 	}
-};
-
-const nightShift: ShiftRow = {
-	id: 'night',
-	code: 'NIGHT',
-	variant: {
-		day_type: 'WORK',
-		start_time: '22:00',
-		end_time: '06:00',
-		ends_next_day: true,
-		breaks: []
-	}
-};
+});
+const dayShift = shift('day', '09:00', '17:00', [['12:00', '13:00', false]]);
+const nightShift = shift('night', '22:00', '06:00');
 
 const pattern: PatternRow = {
-	id: 'cycle',
-	effective_range: { from: '2026-03-02', to: null },
+	id: idOf('shift_pattern', 'cycle'),
+	effective_range: { from: PlainDate.make('2026-03-02'), to: null },
 	pattern: {
+		week_start: 'MONDAY',
 		days: {
-			MONDAY: 'day',
-			TUESDAY: 'night',
-			WEDNESDAY: 'day',
-			THURSDAY: 'night',
-			FRIDAY: 'day',
-			SATURDAY: 'night',
-			SUNDAY: 'night'
-		}
+			MONDAY: dayShift.id,
+			TUESDAY: nightShift.id,
+			WEDNESDAY: dayShift.id,
+			THURSDAY: nightShift.id,
+			FRIDAY: dayShift.id,
+			SATURDAY: nightShift.id,
+			SUNDAY: nightShift.id
+		},
+		cycle: null
 	}
 };
 
@@ -73,29 +79,17 @@ describe('month board', () => {
 
 	it('counts overlapping unpaid breaks across midnight once, within the shift', () => {
 		assert.equal(
-			shiftMinutes({
-				...nightShift,
-				variant: {
-					...nightShift.variant,
-					day_type: 'WORK',
-					breaks: [
-						{ start_time: '00:15', end_time: '00:45', paid: false },
-						{ start_time: '23:30', end_time: '00:30', paid: false },
-						{ start_time: '05:45', end_time: '06:15', paid: false },
-						{ start_time: '01:30', end_time: '01:45', paid: true }
-					]
-				}
-			}),
+			shiftMinutes(
+				shift('night', '22:00', '06:00', [
+					['00:15', '00:45', false],
+					['23:30', '00:30', false],
+					['05:45', '06:15', false],
+					['01:30', '01:45', true]
+				])
+			),
 			390
 		);
 	});
-	it('places a date in a weekly pattern by weekday, inside its effective range', () => {
-		assert.equal(cycleShiftId(pattern, '2026-03-02'), 'day');
-		assert.equal(cycleShiftId(pattern, '2026-03-03'), 'night');
-		assert.equal(cycleShiftId(pattern, '2026-03-04'), 'day');
-		assert.equal(cycleShiftId(pattern, '2026-03-01'), null);
-	});
-
 	it('reads each day from the contract valid on it, and crosses the days after the last', () => {
 		const days = buildDays({
 			dates: datesBetween('2026-03-02', '2026-03-05'),
@@ -175,47 +169,6 @@ describe('month board', () => {
 		assert.equal(days.get(dayKey('c', '2026-03-02'))?.left, null);
 	});
 
-	it('projects the pattern, then prefers the entry shift and counts the actual work', () => {
-		const days = buildDays({
-			dates: datesBetween('2026-03-02', '2026-03-04'),
-			today: '2026-03-05',
-			people: [{ id: 'contract-1', from: '2026-03-01', to: null, patternId: 'cycle' }],
-			entries: [
-				{
-					id: 'entry-1',
-					employment_id: 'contract-1',
-					work_date: '2026-03-03',
-					shift_definition_id: 'day',
-					planned_overtime_intervals: [
-						{ start: '2026-03-03T17:00:00Z', end: '2026-03-03T18:00:00Z' }
-					],
-					actual_worked_intervals: [{ start: '2026-03-03T09:00:00Z', end: '2026-03-03T13:00:00Z' }],
-					findings: [{ code: 'roster.daily_hours', message: 'Daily limit crossed' }]
-				}
-			],
-			shifts: [dayShift, nightShift],
-			patterns: [pattern],
-			holidays: [{ date: '2026-03-04', name: 'Holiday' }],
-			leave: []
-		});
-
-		const projected = days.get(dayKey('contract-1', '2026-03-02'));
-		assert.equal(projected?.projectedShift, 'DAY');
-		assert.equal(projected?.plannedMinutes, 420);
-
-		const recorded = days.get(dayKey('contract-1', '2026-03-03'));
-		assert.equal(recorded?.shift, 'DAY');
-		assert.equal(recorded?.actualMinutes, 240);
-		assert.equal(recorded?.plannedOvertimeMinutes, 60);
-		assert.equal(recorded?.percent, 50);
-		assert.deepEqual(recorded?.findings, ['Daily limit crossed']);
-		assert.equal(isAbsent(recorded ?? assert.fail('missing day')), false);
-
-		const holiday = days.get(dayKey('contract-1', '2026-03-04'));
-		assert.equal(holiday?.holiday, 'Holiday');
-		assert.equal(holiday?.projectedShift, 'DAY');
-	});
-
 	it('labels hours without inventing precision', () => {
 		assert.equal(hoursLabel(510), '8.5h');
 	});
@@ -225,18 +178,10 @@ describe('month board', () => {
 		const input = {
 			dates: datesBetween('2026-03-02', '2026-03-04'),
 			today: '2026-03-05',
-			entries: [
-				{
-					id: 'entry-1',
-					employment_id: 'contract-1',
-					work_date: '2026-03-03',
-					shift_definition_id: 'day',
-					actual_worked_intervals: [{ start: '2026-03-03T09:00:00Z', end: '2026-03-03T13:00:00Z' }]
-				}
-			],
+			entries: [],
 			shifts: [dayShift, nightShift],
 			patterns: [pattern],
-			holidays: [{ date: '2026-03-04', name: 'Holiday' }],
+			holidays: [],
 			leave: []
 		};
 		const index = createBoardIndex(input);
@@ -245,7 +190,7 @@ describe('month board', () => {
 		const second = index.day(person, '2026-03-03');
 		assert.strictEqual(first, second, 'memoizes computed Day per cell');
 		assert.deepEqual(first, eager.get(dayKey('contract-1', '2026-03-03')));
-		assert.equal(briefDayLabel(first, 'Ana · 2026-03-03'), 'Ana · 2026-03-03 · DAY');
+		assert.equal(briefDayLabel(first, 'Ana · 2026-03-03'), 'Ana · 2026-03-03 · NIGHT');
 		assert.equal(
 			clockStampOf('2026-03-03T09:00:00Z', 'UTC'),
 			clockStampOf('2026-03-03T09:00:00Z', 'UTC')

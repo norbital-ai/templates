@@ -1,6 +1,7 @@
 import { BigDecimal, DateTime, Duration, Option } from 'effect';
 import { isJsonObject, Refusal, type JsonObject } from '../../../../lib/foundation.js';
 import { objectValue, valueText } from '../../../../lib/reads.js';
+import type { DayType } from './roster_warnings.js';
 export interface TimeSpan {
 	readonly start: number;
 	readonly end: number;
@@ -128,6 +129,40 @@ export const intervalMinutes = (value: unknown, as_of?: unknown): number =>
 			)
 		)
 	);
+export const spanMinutes = (spans: readonly TimeSpan[]): number =>
+	spans.reduce(
+		(total, span) => total + Duration.toMinutes(Duration.millis(span.end - span.start)),
+		0
+	);
+
+export const closedSpans = (value: unknown) =>
+	intervalSpans(
+		Array.isArray(value) ? value.filter((row) => isJsonObject(row) && row.end != null) : []
+	);
+
+/**
+ * A rostered day as a run reads it, and so as the roster board shows it. Only a closed clock counts: a clock-in never
+ * clocked out is no attendance. A planned work day with no closed clock is an absence, unless a holiday of the
+ * person's or a leave slot of any length falls on it.
+ */
+export const dayReading = (day: {
+	readonly plan: DayType;
+	/** The day's `actual_worked_intervals`, as stored. */
+	readonly intervals: unknown;
+	readonly holiday: boolean;
+	readonly leave: boolean;
+}) => {
+	const clock = closedSpans(day.intervals);
+	return {
+		clock,
+		absent: day.plan === 'WORK' && clock.length === 0 && !day.holiday && !day.leave
+	};
+};
+
+/** A roster day's type as a run reads it: its shift's, and a day with no shift is a working day. */
+export const dayTypeOf = (type: unknown): DayType =>
+	type === 'REST' || type === 'OFF' || type === 'ABS' ? type : 'WORK';
+
 // everyone on one shift shares its instants, and a night window's edges: a run works each out once
 const clocks = new Map<string, number>();
 /** `date` + clock time in an IANA zone, as epoch milliseconds. */
@@ -234,3 +269,61 @@ export function addMinutes(value: string, count: number): string {
 		throw new Refusal({ message: 'An instant offset must be finite and within one year.' });
 	return DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(instant(value)), { minutes: count }));
 }
+
+/** The published holidays observed on a day. */
+export function holidaysForDay<Holiday extends JsonObject>(
+	day: string,
+	data: {
+		readonly holidays: readonly Holiday[];
+		readonly holidays_by_date?: ReadonlyMap<string, readonly Holiday[]>;
+		readonly roster_day_types?: Readonly<Record<string, string>>;
+		/** Whose day it is: a holiday naming a person is theirs alone. */
+		readonly employee?: string | undefined;
+	}
+): readonly Holiday[] {
+	const candidates =
+		data.holidays_by_date !== undefined ? (data.holidays_by_date.get(day) ?? []) : data.holidays;
+	return candidates.filter(
+		(holiday) =>
+			holiday.date === day &&
+			holiday.published_at != null &&
+			(holiday.employee_id == null || String(holiday.employee_id) === data.employee) &&
+			(holiday.given_to !== 'ONLY_IF_OFF_ON_REPLACED_DATE' ||
+				data.roster_day_types?.[String(holiday.replaces)] !== 'WORK')
+	);
+}
+
+const WEEKDAYS = [
+	'SUNDAY',
+	'MONDAY',
+	'TUESDAY',
+	'WEDNESDAY',
+	'THURSDAY',
+	'FRIDAY',
+	'SATURDAY'
+] as const;
+/**
+ * The shift a pattern gives a day, whatever the pattern's own dates: a weekly pattern its weekday's, with no first day
+ * needed; a rotation the day counted from its first, and with none it has no day to count from (null: no shift).
+ */
+export const patternShiftId = (
+	pattern: { readonly pattern?: unknown; readonly effective_range?: unknown },
+	date: string
+): string | null => {
+	const cycle = objectValue(pattern.pattern);
+	const rotation = Array.isArray(cycle.cycle) ? cycle.cycle : [];
+	const from = isJsonObject(pattern.effective_range)
+		? String(pattern.effective_range.from ?? '')
+		: '';
+	let shiftId: unknown = null;
+	if (isJsonObject(cycle.days)) shiftId = cycle.days[WEEKDAYS[dateWeekday(date)] ?? 'SUNDAY'];
+	else if (rotation.length > 0 && from !== '') {
+		const span = Duration.toDays(
+			DateTime.distance(DateTime.makeUnsafe(from), DateTime.makeUnsafe(date))
+		);
+		shiftId = objectValue(
+			rotation[((span % rotation.length) + rotation.length) % rotation.length]
+		).shift_definition_id;
+	}
+	return typeof shiftId === 'string' && shiftId !== '' ? shiftId : null;
+};

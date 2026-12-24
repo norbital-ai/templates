@@ -1323,6 +1323,14 @@
 					"kind": "ref",
 					"to": "entity"
 				},
+				"kind": {
+					"default": "INSTALMENT",
+					"kind": "enum",
+					"values": [
+						"INSTALMENT",
+						"FINAL_SETTLEMENT"
+					]
+				},
 				"loan_id": {
 					"inverse": "repayments",
 					"kind": "ref",

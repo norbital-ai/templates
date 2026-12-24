@@ -108,7 +108,9 @@ export default model('loan_catalog_entry_repayment', {
 		},
 		amount: { kind: 'decimal', scale: 12, min: 0 },
 		paid_on: { kind: 'date', optional: true },
-		payment_reference: { kind: 'text', optional: true }
+		payment_reference: { kind: 'text', optional: true },
+		// an instalment, or what its stint's last day takes of the loan whole: the stint's own write makes that one
+		kind: { kind: 'enum', values: ['INSTALMENT', 'FINAL_SETTLEMENT'], default: 'INSTALMENT' }
 	},
 	outputs: {
 		default: {

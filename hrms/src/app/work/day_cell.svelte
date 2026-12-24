@@ -2,18 +2,15 @@
 	One person-day on the controller's board. The planned shift, its overtime, leave and holidays sit
 	in one cell; a thin bar along the foot is the time worked against the plan. Colours say the state:
 	muted outside employment, crossed once they have left, warning for leave/holiday, destructive for a
-	due day with no attendance.
+	past day payroll reads as an absence.
 -->
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { cn, Icon } from '@norbital-ai/ui';
-	import { hoursLabel, isAbsent, isUnrecorded, type Day } from '../../lib/ui/roster/month_board.js';
+	import { hoursLabel, type Day } from '../../lib/ui/roster/month_board.js';
 
 	let { ctx, day }: { ctx: PageContext; day: Day } = $props();
 
-	const open = $derived(day.intervals?.some((interval) => interval.end == null) ?? false);
-	const absent = $derived(isAbsent(day));
-	const unrecorded = $derived(isUnrecorded(day));
 	const leaveLabel = $derived(
 		day.leave == null ? '' : `${day.leave.label}${day.leave.half ? ' ½' : ''}`
 	);
@@ -37,7 +34,7 @@
 		!day.employed && 'bg-muted/20 text-muted-foreground/40',
 		day.employed && day.holiday != null && 'bg-warning/10',
 		day.employed && day.leave != null && 'bg-brand/10',
-		absent && 'bg-destructive/15 text-destructive'
+		day.absent && day.intervals != null && 'bg-destructive/15 text-destructive'
 	)}
 >
 	{#if day.left != null}
@@ -81,10 +78,14 @@
 		{#if tag !== ''}
 			<span class="truncate text-micro leading-3 text-muted-foreground">{tag}</span>
 		{/if}
-		{#if unrecorded}
-			<span class="text-micro text-destructive">{ctx.t('roster.attendance_missing')}</span>
-		{:else if absent}
-			<span class="text-micro text-destructive">{ctx.t('roster.layer_awol')}</span>
+		{#if day.unclosed === 'forgotten'}
+			<span class={cn('text-micro', day.absent ? 'text-destructive' : 'text-warning')}>
+				{ctx.t('roster.clock_out_missing')}
+			</span>
+		{:else if day.absent}
+			<span class="text-micro text-destructive">
+				{ctx.t(day.intervals == null ? 'roster.attendance_missing' : 'roster.layer_awol')}
+			</span>
 		{:else if day.percent != null && day.percent < 100}
 			<span class="text-micro text-warning">{day.percent}%</span>
 		{/if}
@@ -105,7 +106,7 @@
 					style:width={`${day.percent}%`}
 				></span>
 			</span>
-		{:else if open}
+		{:else if day.unclosed === 'open'}
 			<span class="text-micro leading-3 text-warning">{ctx.t('roster.progress_open')}</span>
 		{/if}
 		{#if day.findings.length > 0}

@@ -287,12 +287,7 @@ export default messages({
 	'contract.leave_settle_preview':
 		'Leave: {days} days settle in the old jurisdiction before the new contract starts.',
 	'contract.leave_encash_preview': 'Leave: {days} days left are paid out on the last payslip.',
-	'contract.loan_preview':
-		'Loan balance: {amount}; transfers to the target catalogue when available, otherwise settles from final pay.',
-	'contract.loan_carry_preview': 'Loan balance: {amount}; carries with the person.',
-	'contract.settle_loan': 'Settle from final pay instead of transferring',
 	'contract.loan_recovery': 'Loan recovery from final pay',
-	'contract.loan_outstanding': 'Outstanding {amount}: taken in full from final pay.',
 	'contract.recovery_notice':
 		'What final pay cannot cover is carried forward on the last payslip, and HR gets a task to recover it outside payroll.',
 	'contract.allowances': 'Allowances',
@@ -302,6 +297,9 @@ export default messages({
 	'contract.reason': 'Reason',
 	'contract.takes_effect': 'Takes effect from',
 	'contract.last_day_invalid': 'Choose a last day on or after the first day.',
+	'contract.loans_carry': 'Loans: what is still owed carries with the person.',
+	'contract.loans_settle':
+		'Loans: what is still owed is taken in full from final pay under the old jurisdiction.',
 
 	'roster.plan_projected': 'Projected',
 	'roster.left_on': 'Left on {date}',
@@ -456,11 +454,12 @@ export default messages({
 	'roster.progress_open': 'Open',
 	'roster.layer_awol': 'AWOL: reviewed, nothing worked on a work day',
 	'roster.layer_clocked_open': 'Clocked in {first}, not yet out',
+	'roster.layer_clock_out_missing':
+		'Clocked in {first} with no clock-out: payroll counts a clock only once it is closed',
+	'roster.clock_out_missing': 'No clock-out',
 	'roster.layer_clocked_window': 'Clocked {first} to {last} · {hours} hr',
 	'roster.leave': 'On leave',
 	'roster.download_workbook': 'Download workbook',
-	'app.payroll.separate_runs':
-		'These people were not employed in the same period. Pay them in separate runs.',
 	'settings_form.calendar': 'Currency and calendar',
 	'settings_form.employee_schema': 'Employee statutory parameters',
 	'settings_form.entity_schema': 'Entity statutory parameters',
@@ -665,6 +664,9 @@ export default messages({
 	'models.loan_catalog_entry_repayment.label': 'Loan repayments',
 	'models.loan_catalog_entry_repayment.singular': 'Loan repayment',
 	'models.loan_catalog_entry_repayment.fields.loan_id': 'Loan',
+	'models.loan_catalog_entry_repayment.fields.kind': 'Kind',
+	'models.loan_catalog_entry_repayment.fields.kind.INSTALMENT': 'Instalment',
+	'models.loan_catalog_entry_repayment.fields.kind.FINAL_SETTLEMENT': 'Final settlement',
 	'loan.repayments': 'Repayments',
 	'loan.recalculate': 'Generate repayments',
 	'loan.regenerate': 'Regenerate repayments',
@@ -1287,6 +1289,7 @@ export default messages({
 	'component.days_taken': '{count} of {available} days selected, {left} left',
 	'errors.invitation_incomplete':
 		'The invitation check could not read all matching accounts. Review the affected staff invitations.',
+	'errors.payroll_run_choose_period': 'Choose the pay cycle this run pays.',
 	'notifications.invitation_review.title': 'Check the account link for {name}',
 	'notifications.invitation_review.description':
 		'The accepted invitation could not be matched to one employee. Verify the login and correct any conflicting contact details before retrying.',

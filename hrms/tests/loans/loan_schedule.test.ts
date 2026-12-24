@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import {
 	buildLoanSchedule,
-	loanDisposition,
 	loanScheduleProblems,
 	loanScheduleState
 } from '../../src/data/model/entry/loan_catalog_entry/service/loan_schedule.ts';
@@ -20,7 +19,7 @@ describe('loan repayment schedule', () => {
 		assert.equal(
 			loanScheduleState({
 				...base,
-				repayments: [{ amount: 1000, paid_on: '2026-01-01', payroll_run_id: 'run-1' }]
+				repayments: [{ amount: 1000, paid_on: '2026-01-01', taken: true }]
 			}),
 			'SEALED'
 		);
@@ -43,7 +42,7 @@ describe('loan repayment schedule', () => {
 		const plan = buildLoanSchedule({
 			...base,
 			repayments: [
-				{ id: 'sealed', amount: 1000, paid_on: '2026-01-01', payroll_run_id: 'run-1' },
+				{ id: 'sealed', amount: 1000, paid_on: '2026-01-01', taken: true },
 				{ id: 'open', amount: 250, paid_on: '2026-02-01' }
 			]
 		});
@@ -72,9 +71,9 @@ describe('loan repayment schedule', () => {
 				buildLoanSchedule({
 					...base,
 					repayments: [
-						{ amount: 300, paid_on: '2026-01-01', payroll_run_id: 'run-1' },
-						{ amount: 300, paid_on: '2026-02-01', payroll_run_id: 'run-1' },
-						{ amount: 300, paid_on: '2026-03-01', payroll_run_id: 'run-1' }
+						{ amount: 300, paid_on: '2026-01-01', taken: true },
+						{ amount: 300, paid_on: '2026-02-01', taken: true },
+						{ amount: 300, paid_on: '2026-03-01', taken: true }
 					]
 				}),
 			/no unpaid months/
@@ -99,7 +98,7 @@ describe('loan repayment schedule', () => {
 			() =>
 				buildLoanSchedule({
 					...base,
-					repayments: [{ amount: 1200, paid_on: '2026-01-01', payroll_run_id: 'run-1' }]
+					repayments: [{ amount: 1200, paid_on: '2026-01-01', taken: true }]
 				}),
 			/Sealed repayments exceed/
 		);
@@ -134,29 +133,23 @@ describe('loan repayment schedule', () => {
 			...base,
 			principal: 1200,
 			repayments: [
-				{ id: 'sealed-a', amount: 200, paid_on: '2026-01-01', payroll_run_id: 'run-1' },
-				{ id: 'sealed-b', amount: 200, paid_on: '2026-02-01', payroll_run_id: 'run-2' },
+				{ id: 'sealed-a', amount: 200, paid_on: '2026-01-01', taken: true },
+				{ id: 'sealed-b', amount: 200, paid_on: '2026-02-01', taken: true },
 				{ id: 'open', amount: 50, paid_on: '2026-03-01' }
 			]
 		});
 		assert.deepEqual(plan.remove, ['open']);
 		assert.equal(plan.create.length, 1);
-		assert.deepEqual(plan.create[0], { amount: 800, paid_on: '2026-03-01', payroll_run_id: null });
+		assert.deepEqual(plan.create[0], { amount: 800, paid_on: '2026-03-01' });
 		assert.equal(
 			loanScheduleState({
 				...base,
 				repayments: [
-					{ amount: 200, paid_on: '2026-01-01', payroll_run_id: 'run-1' },
+					{ amount: 200, paid_on: '2026-01-01', taken: true },
 					{ amount: 100, paid_on: '2026-02-01' }
 				]
 			}),
 			'SEALED'
 		);
-	});
-	it('carries same-jurisdiction loans and transfers only when the target has the code', () => {
-		assert.equal(loanDisposition({ carry: true, settle: false, targetCatalog: false }), 'CARRY');
-		assert.equal(loanDisposition({ carry: false, settle: false, targetCatalog: true }), 'TRANSFER');
-		assert.equal(loanDisposition({ carry: false, settle: false, targetCatalog: false }), 'SETTLE');
-		assert.equal(loanDisposition({ carry: false, settle: true, targetCatalog: true }), 'SETTLE');
 	});
 });

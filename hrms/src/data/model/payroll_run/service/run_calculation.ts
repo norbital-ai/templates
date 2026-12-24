@@ -1,13 +1,12 @@
 import { Effect } from 'effect';
 import {
 	attended,
-	closedSpans,
 	contractsPaid,
-	holidaysForDay,
 	startOf,
 	stretchOf,
 	workEventsIn
 } from '../../roster_entry/service/attendance.js';
+import { closedSpans, holidaysForDay } from '../../roster_entry/service/time_evidence.js';
 import { calculatePayroll, type ProjectedDay } from './engine.js';
 import { round, sharesPay, type BackPayLine, type PayWages } from './rates.js';
 import type { JsonObject } from '../../../../lib/contracts.js';

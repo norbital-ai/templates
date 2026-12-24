@@ -14,13 +14,12 @@
 		open_record,
 		Sheet,
 		Tabs,
-		toast,
 		use_act
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
 	import { jsonObject } from '../../../lib/foundation.js';
-	import { cycleOn, cyclesIn } from '../../../data/model/payroll_run/service/pay_cycle.js';
+	import { cyclesIn } from '../../../data/model/payroll_run/service/pay_cycle.js';
 	import { periodLabel } from '../../../lib/ui/format/period_label.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 
@@ -112,7 +111,7 @@
 							entity_id: { eq: companyId },
 							terms: { some: { pay_group_id: { eq: group.id } } }
 						},
-						fields: ['employee_number', 'employee_id', 'effective_range'],
+						fields: ['employee_number', 'employee_id'],
 						order_by: { employee_number: 'asc' },
 						limit: 10000,
 						employee_id: { fields: ['name'] }
@@ -168,24 +167,11 @@
 			create({ entity_id: companyId, pay_group_id: group.id, period: cycle, kind: 'ON_CYCLE' });
 	};
 	const runOffCycle = () => {
-		// a run pays the stints in its period: a leaver is paid on the period of their last day
-		const day = [today, ...named.flatMap((stint) => stint.effective_range.to ?? [])]
-			.map(String)
-			.toSorted()[0];
-		if (day === undefined || named.length === 0 || group === undefined) return;
-		if (named.some((stint) => String(stint.effective_range.from) > day)) {
-			toast.error(ctx.t('app.payroll.separate_runs'));
-			return;
-		}
-		const period = cycleOn(schedule, day)?.key;
-		if (period === undefined) {
-			toast.error(ctx.t('component.error'));
-			return;
-		}
+		if (named.length === 0 || group === undefined) return;
+		// the run's period is the server's: the one its people are paid in
 		create({
 			entity_id: companyId,
 			pay_group_id: group.id,
-			period,
 			kind: 'OFF_CYCLE',
 			payslips: named.flatMap((stint) =>
 				stint.employee_id == null

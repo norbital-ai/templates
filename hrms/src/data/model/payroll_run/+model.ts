@@ -8,7 +8,7 @@ import {
 	validateRegistered
 } from '../jurisdiction/service/registrations.js';
 import { closing } from './service/closing.js';
-import { cycleOf, payDateOf } from './service/pay_cycle.js';
+import { cycleOf, cycleOn, payDateOf } from './service/pay_cycle.js';
 import { refusing } from './service/refusals.js';
 
 const payslipFields = [
@@ -69,7 +69,8 @@ export default model('payroll_run', {
 		 * make of them, and it is a draft, or closed. `working`: a pass goes through `people` (everyone it pays, when none
 		 * are named), `after` the last of them done, on payslips that count whatever was closed up to `since`; `next` is the
 		 * pass that waits for this one to end. `stuck`: it cannot be worked out, for the law's own `reason` where a formula
-		 * has no answer; with none, its pass failed and the failed step holds the error.
+		 * has no answer; with none, its pass failed and the failed step holds the error, or nothing was heard of it for half
+		 * an hour, and a step that still has its turn works it out.
 		 */
 		calculation: {
 			kind: 'json',
@@ -113,8 +114,8 @@ export default model('payroll_run', {
 		// an off-cycle run names what it pays: entries, people whose closed months are to be put right, or both
 		adhoc: { fields: [] },
 		payslips: { fields: ['employee_id', 'employment_id', 'entity_id'] },
-		// a company with one pay group needs none named
-		filled: { fields: ['pay_group_id', 'salary_coverage', 'pay_date'] },
+		// a company with one pay group needs none named, and an off-cycle run no period
+		filled: { fields: ['pay_group_id', 'period', 'salary_coverage', 'pay_date'] },
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
 			const input = changes.map(({ after }) => after);
@@ -175,27 +176,49 @@ export default model('payroll_run', {
 						{ row: index, field: 'pay_group_id' }
 					);
 				const schedule = jsonObject(group.payment_schedule);
-				const cycle = cycleOf(schedule, row.period);
+				const offCycle = row.kind === 'OFF_CYCLE';
+				// an off-cycle run that names no period is of the one its people are paid in: today's, or that of the first
+				// of them to leave
+				const paying =
+					offCycle && row.period == null
+						? employment.filter(
+								({ id }) =>
+									row.payslips.some((slip) => slip.employment_id === id) ||
+									row.adhoc.some((entry) => named.get(entry.id)?.employment_id?.id === id)
+							)
+						: [];
+				const day = paying.reduce<string>(
+					(first, { effective_range: { to } }) => (to != null && to < first ? to : first),
+					ctx.today
+				);
+				if (paying.some((stint) => stint.effective_range.from > day))
+					return yield* ctx.refuse('errors.payroll_run_not_in_group', { row: index });
+				const period = row.period ?? (offCycle ? (cycleOn(schedule, day)?.key ?? day) : undefined);
+				if (period === undefined)
+					return yield* ctx.refuse('errors.payroll_run_choose_period', {
+						row: index,
+						field: 'period'
+					});
+				const cycle = cycleOf(schedule, period);
 				if (cycle === undefined)
 					return yield* ctx.refuse('errors.payroll_run_not_a_cycle', {
 						row: index,
 						field: 'period',
-						values: { period: row.period, group: group.name }
+						values: { period, group: group.name }
 					});
-				const offCycle = row.kind === 'OFF_CYCLE';
 				const theirs = known.payroll_run.rows.filter((entry) => entry.pay_group_id === group.id);
 				// months close in order: one before the last closed is never paid by a run of its own
-				const later = theirs.find((entry) => entry.state === 'CLOSED' && entry.period > row.period);
+				const later = theirs.find((entry) => entry.state === 'CLOSED' && entry.period > period);
 				if (!offCycle && later !== undefined)
 					return yield* ctx.refuse('errors.payroll_run_later_ran', {
 						row: index,
 						field: 'period',
-						values: { later: later.period, period: row.period }
+						values: { later: later.period, period }
 					});
 				// a group's schedule may change between runs: no day of salary is paid by two of its cycles
 				const paid = theirs.find(
 					(entry) =>
-						entry.period !== row.period &&
+						entry.period !== period &&
 						entry.salary_coverage.from <= cycle.to &&
 						cycle.from <= String(entry.salary_coverage.to)
 				);
@@ -210,7 +233,7 @@ export default model('payroll_run', {
 							group: group.name
 						}
 					});
-				const pay_date = offCycle ? ctx.today : payDateOf(schedule, row.period);
+				const pay_date = offCycle ? ctx.today : payDateOf(schedule, period);
 				if (pay_date === undefined)
 					return yield* ctx.refuse('errors.pay_group_no_pay_day', {
 						row: index,
@@ -259,7 +282,7 @@ export default model('payroll_run', {
 				rows.push({
 					entity_id: row.entity_id,
 					pay_group_id: group.id,
-					period: row.period,
+					period,
 					kind: offCycle ? 'OFF_CYCLE' : 'ON_CYCLE',
 					salary_coverage: { from: PlainDate.unsafe(cycle.from), to: PlainDate.unsafe(cycle.to) },
 					pay_date

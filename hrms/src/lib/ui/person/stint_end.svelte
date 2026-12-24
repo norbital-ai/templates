@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Terminate: a stint's last day and its exit answers, with the final settlement of the person's loans, in one write.
+	 * Terminate: a stint's last day and its exit answers, in one write. The stint's own write settles the person's loans.
 	 */
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -14,16 +14,13 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { Effect } from 'effect';
 	import {
 		accountsOf,
 		latestLeft
 	} from '../../../data/model/employee_profile/employee_balance/service/core.js';
-	import type { Json } from '../../foundation.js';
 	import { asked } from '../asked.js';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
 	import type { StintRow } from './person_read.svelte.js';
-	import { loansRead, outstandingOf, recoverLoans } from './stint_loans.js';
 
 	let { ctx, stint, onclose }: { ctx: PageContext; stint: StintRow; onclose: () => void } =
 		$props();
@@ -59,27 +56,13 @@
 			fields: ['account'],
 			limit: 1
 		},
-		loan_catalog_entry: {
-			where: { employment_id: { eq: stint.id } },
-			fields: ['id', 'quantity'],
-			limit: 10000
-		},
-		loan_catalog_entry_repayment: {
-			where: { employment_id: { eq: stint.id } },
-			fields: ['loan_id', 'amount', 'payroll_run_id'],
-			limit: 10000
-		}
+		loan_catalog_entry: { where: { employment_id: { eq: stint.id } }, fields: ['id'], limit: 1 }
 	});
 	const lastDayInvalid = $derived(lastDay === null || lastDay < stint.effective_range.from);
 	const leaveDays = $derived(
 		latestLeft(accountsOf(held.current?.employee_balance.rows[0]?.account), 'leave', 'ANNUAL_LEAVE')
 	);
-	const outstandingLoans = $derived(
-		outstandingOf(
-			held.current?.loan_catalog_entry.rows ?? [],
-			held.current?.loan_catalog_entry_repayment.rows ?? []
-		)
-	);
+	const lent = $derived((held.current?.loan_catalog_entry.rows.length ?? 0) > 0);
 	const valid = $derived(held.current !== undefined && note.trim() !== '' && !lastDayInvalid);
 
 	function commit() {
@@ -92,23 +75,19 @@
 			),
 			() =>
 				ending.run(
-					Effect.gen(function* () {
-						const acts: Record<string, Json> = {
-							...recoverLoans(yield* ctx.query(loansRead(stint.id)), stint, day),
-							'employment.update': [
-								{
-									target: { id: stint.id, revision: stint.revision },
-									set: {
-										effective_range: { from: stint.effective_range.from, to: day },
-										reason: note.trim(),
-										...(finalPayDueOn === null ? {} : { final_pay_due_on: finalPayDueOn }),
-										...(exitGround === null ? {} : { exit_ground: exitGround }),
-										encash_leave: encashLeave
-									}
+					ctx.act({
+						'employment.update': [
+							{
+								target: { id: stint.id, revision: stint.revision },
+								set: {
+									effective_range: { from: stint.effective_range.from, to: day },
+									reason: note.trim(),
+									...(finalPayDueOn === null ? {} : { final_pay_due_on: finalPayDueOn }),
+									...(exitGround === null ? {} : { exit_ground: exitGround }),
+									encash_leave: encashLeave
 								}
-							]
-						};
-						return yield* ctx.act(acts);
+							}
+						]
 					}),
 					{
 						then: (outcome) => {
@@ -149,13 +128,10 @@
 				(next) => (lastDay = dayOf(next)),
 				lastDayInvalid ? { error: t('contract.last_day_invalid') } : {}
 			)}
-			{#if outstandingLoans.length > 0}
+			{#if lent}
 				<Column span="all">
 					<Stack gap="sm">
 						<h3 class="font-medium">{t('contract.loan_recovery')}</h3>
-						{#each outstandingLoans as item (item.row.id)}
-							<p class="text-sm">{t('contract.loan_outstanding', { amount: item.amount })}</p>
-						{/each}
 						<p class="text-sm text-muted-foreground">{t('contract.recovery_notice')}</p>
 					</Stack>
 				</Column>

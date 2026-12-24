@@ -32,7 +32,6 @@
 		datesBetween,
 		dayKey,
 		describeDay,
-		intervalsOf,
 		type Day,
 		type Person
 	} from '../../lib/ui/roster/month_board.js';
@@ -153,16 +152,16 @@
 				where: {
 					entity_id: { eq: companyId },
 					published_at: { is_null: false },
-					employee_id: { is_null: true },
 					date: { gte: fromDate, lte: toDate }
 				},
-				fields: ['date', 'name'],
+				fields: ['date', 'name', 'published_at', 'employee_id'],
 				limit: 10000
 			},
 			leave_catalog_entry: {
 				...(scheduleMode ? { output: 'kiosk' as const } : {}),
 				where: {
 					entity_id: { eq: companyId },
+					encashment: { eq: false },
 					leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
 				},
 				fields: ['employment_id', ...(scheduleMode ? [] : (['catalog_code'] as const))],
@@ -268,12 +267,12 @@
 	const timeZone = $derived(
 		company.time_zone ?? companyData.current?.jurisdiction.rows[0]?.timezone ?? null
 	);
+	// the company's holidays head a column; a person's own shows on their row alone
 	const holidayByDate = $derived(
 		new Map(
-			(monthData.current?.holiday.rows ?? []).map((row) => [
-				String(row.date).slice(0, 10),
-				row.name
-			])
+			(monthData.current?.holiday.rows ?? [])
+				.filter((row) => row.employee_id === null)
+				.map((row) => [String(row.date).slice(0, 10), row.name])
 		)
 	);
 	const leaveRows = $derived(
@@ -414,7 +413,7 @@
 				const day = days.get(dayKey(person.id, date));
 				if (day?.employed !== true) return [];
 				const entry = person.entries.find((row) => row.id === day.entryId);
-				const closed = (intervals: ReturnType<typeof intervalsOf>) => {
+				const closed = (intervals: Day['intervals'] | undefined) => {
 					const first = intervals?.[0];
 					return first?.end == null ? null : { start: first.start, end: first.end };
 				};
@@ -424,9 +423,9 @@
 						name: person.name,
 						date,
 						shift: day.shift ?? day.projectedShift,
-						planned: closed(intervalsOf(entry?.planned_overtime_intervals)),
+						planned: closed(entry?.planned_overtime_intervals),
 						time_off: entry?.overtime_as_time_off === true,
-						worked: closed(day.intervals === null ? null : [...day.intervals])
+						worked: closed(day.intervals)
 					}
 				];
 			})

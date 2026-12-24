@@ -2,9 +2,9 @@ import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { leaveDaysOf } from '../data/model/employee_profile/service/person.js';
 import { leaveOffDay } from '../data/model/roster_entry/service/attendance.js';
+import { patternShiftId } from '../data/model/roster_entry/service/time_evidence.js';
 import { addDays, jsonObject } from '../lib/foundation.js';
 import { idOf } from '../lib/reads.js';
-import { patternShiftId } from '../lib/ui/roster/month_board.js';
 
 /** A punch this soon after the last is the same punch made twice. */
 const COOLDOWN_MS = 60_000;

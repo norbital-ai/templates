@@ -1,11 +1,21 @@
-import { DateTime, Duration } from 'effect';
+import { Duration } from 'effect';
 import type { JsonObject } from '../../../../lib/contracts.js';
 import { isWorkingDay, offDaysFor } from '../../payroll_run/service/engine.js';
 import { addDays, isJsonObject } from '../../../../lib/foundation.js';
 import { covers } from '../../../../lib/dated.js';
 import { objectValue, valueText } from '../../../../lib/reads.js';
 import type { PayWindow } from '../../payroll_run/service/pay_cycle.js';
-import { clockAt, dateWeekday, intervalSpans, shiftClockSpans } from './time_evidence.js';
+import type { DayType } from './roster_warnings.js';
+import {
+	clockAt,
+	closedSpans,
+	dayReading,
+	dayTypeOf,
+	holidaysForDay,
+	patternShiftId,
+	shiftClockSpans,
+	spanMinutes
+} from './time_evidence.js';
 
 /** The planned shift for one roster day, or an untimed/non-work day. */
 export function scheduled(
@@ -13,13 +23,11 @@ export function scheduled(
 	data: { readonly zone: string; readonly shift?: JsonObject }
 ): {
 	readonly spans: readonly { readonly start: number; readonly end: number }[];
-	readonly day_type: 'WORK' | 'REST' | 'OFF' | 'ABS';
+	readonly day_type: DayType;
 	readonly untimed: number;
 } {
 	const variant = data.shift === undefined ? null : objectValue(data.shift.variant);
-	const dayType = row.day_type ?? variant?.day_type;
-	const day_type: 'WORK' | 'REST' | 'OFF' | 'ABS' =
-		dayType === 'REST' || dayType === 'OFF' || dayType === 'ABS' ? dayType : 'WORK';
+	const day_type = dayTypeOf(row.day_type ?? variant?.day_type);
 	if (day_type !== 'WORK') return { spans: [], day_type, untimed: 0 };
 	const untimed = typeof variant?.untimed_hours === 'number' ? variant.untimed_hours : 0;
 	if (variant == null || variant.start_time == null || variant.end_time == null)
@@ -51,12 +59,6 @@ const overlapSpans = (a: readonly Span[], b: readonly Span[]): readonly Span[] =
 			const end = Math.min(left.end, right.end);
 			return end > start ? [{ start, end }] : [];
 		})
-	);
-
-const spanMinutes = (spans: readonly Span[]): number =>
-	spans.reduce(
-		(total, span) => total + Duration.toMinutes(Duration.millis(span.end - span.start)),
-		0
 	);
 
 /**
@@ -114,38 +116,6 @@ function indexHolidays(
 	return byDate;
 }
 
-/** The published holidays observed on a day. */
-export function holidaysForDay(
-	day: string,
-	data: {
-		readonly holidays: readonly JsonObject[];
-		readonly holidays_by_date?: ReadonlyMap<string, readonly JsonObject[]>;
-		readonly roster_day_types?: Readonly<Record<string, string>>;
-		/** Whose day it is: a holiday naming a person is theirs alone. */
-		readonly employee?: string | undefined;
-	}
-): readonly JsonObject[] {
-	const candidates =
-		data.holidays_by_date !== undefined ? (data.holidays_by_date.get(day) ?? []) : data.holidays;
-	return candidates.filter(
-		(holiday) =>
-			holiday.date === day &&
-			holiday.published_at != null &&
-			(holiday.employee_id == null || String(holiday.employee_id) === data.employee) &&
-			(holiday.given_to !== 'ONLY_IF_OFF_ON_REPLACED_DATE' ||
-				data.roster_day_types?.[String(holiday.replaces)] !== 'WORK')
-	);
-}
-
-const WEEKDAYS = [
-	'SUNDAY',
-	'MONDAY',
-	'TUESDAY',
-	'WEDNESDAY',
-	'THURSDAY',
-	'FRIDAY',
-	'SATURDAY'
-] as const;
 /** What says how a stint's days are planned: the pay group's schedule as its employer, and the company's shifts and patterns by id. */
 type Plan = {
 	readonly employer: JsonObject;
@@ -159,27 +129,8 @@ export const plannedWork = (terms: JsonObject, date: string, plan: Plan): boolea
 			? plan.patterns.get(terms.shift_pattern_id)
 			: undefined;
 	if (pattern === undefined) return isWorkingDay(date, offDaysFor(terms, plan.employer));
-	const cycle = objectValue(pattern.pattern);
-	const weekly = isJsonObject(cycle.days) ? cycle.days : null;
-	const rotation = Array.isArray(cycle.cycle) ? cycle.cycle : null;
-	// a weekly pattern needs no first day; a rotation with none has no day to count from
-	const from = isJsonObject(pattern.effective_range)
-		? String(pattern.effective_range.from ?? '')
-		: '';
-	let shiftId: string | null = null;
-	if (weekly !== null) {
-		const weekday = WEEKDAYS[dateWeekday(date)] ?? 'SUNDAY';
-		shiftId = String(weekly[weekday] ?? '');
-	} else if (rotation !== null && rotation.length > 0 && from !== '') {
-		const span = Duration.toDays(
-			DateTime.distance(DateTime.makeUnsafe(from), DateTime.makeUnsafe(date))
-		);
-		shiftId = String(
-			objectValue(rotation[((span % rotation.length) + rotation.length) % rotation.length])
-				.shift_definition_id
-		);
-	}
-	const shift = shiftId == null ? undefined : plan.shifts.get(shiftId);
+	const shiftId = patternShiftId(pattern, date);
+	const shift = shiftId === null ? undefined : plan.shifts.get(shiftId);
 	return shift === undefined ? undefined : objectValue(shift.variant).day_type === 'WORK';
 };
 /** One person's days as leave reads them: the terms and employer in force on a day, their roster rows by date and their company's holidays. */
@@ -219,11 +170,6 @@ export const leaveOffDay = (date: string, own: LeaveDays): 'REST' | 'HOLIDAY' | 
 		return 'HOLIDAY';
 	return works(date) === false ? 'REST' : undefined;
 };
-
-export const closedSpans = (value: unknown) =>
-	intervalSpans(
-		Array.isArray(value) ? value.filter((row) => isJsonObject(row) && row.end != null) : []
-	);
 
 const scheduledHours = ({ spans, untimed }: ReturnType<typeof scheduled>): number =>
 	spans.reduce(
@@ -413,20 +359,20 @@ export function attended(
 			holidayNamesByEmployee.set(employeeId, names);
 		}
 		const dayPlan = planOf(row);
+		const empDateKey = `${employeeId}:${date}`;
 		// the clock proves the person came and awards the plan; it never adds time of its own
-		const clock = closedSpans(row.actual_worked_intervals);
+		const { clock, absent } = dayReading({
+			plan: dayPlan.day_type,
+			intervals: row.actual_worked_intervals,
+			holiday: holiday !== undefined,
+			leave: leaveDays.has(empDateKey)
+		});
 		const plannedOt = closedSpans(row.planned_overtime_intervals);
 		const awarded = awardedMinutes(plannedOt, clock) / 60;
 		const timeOff = row.overtime_as_time_off === true ? awarded : 0;
 		const overtime = awarded - timeOff;
 		const worked = clock.length === 0 ? 0 : scheduledHours(dayPlan) + overtime;
 		const paidSpans = timeOff > 0 ? [] : plannedOt;
-		const empDateKey = `${employeeId}:${date}`;
-		const absent =
-			dayPlan.day_type === 'WORK' &&
-			clock.length === 0 &&
-			holiday === undefined &&
-			!leaveDays.has(empDateKey);
 		const leaveParts = leavePartsByDay.get(empDateKey);
 		const expected = expectedShiftSpans(
 			dayPlan.spans,

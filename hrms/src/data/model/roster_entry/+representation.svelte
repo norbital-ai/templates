@@ -22,7 +22,7 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { DateTime } from 'effect';
+	import { DateTime, Result } from 'effect';
 	import { isIsoDate, isJsonObject, jsonObject } from '../../../lib/foundation.js';
 	import { idOf } from '../../../lib/reads.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
@@ -32,19 +32,23 @@
 		breaksOf,
 		clockOf,
 		clockStampOf,
-		cycleShiftId,
 		findingsOf,
 		hoursLabel,
 		instantAt,
 		intervalOn,
 		nextDayOf,
 		shiftMinutes,
-		workedMinutes,
 		type DayClocks,
 		type ShiftRow
 	} from '../../../lib/ui/roster/month_board.js';
 	import { employmentOn } from '../employee_profile/service/person.js';
 	import { overtimeStartDay } from './service/roster_workbook.js';
+	import {
+		closedSpans,
+		holidaysForDay,
+		patternShiftId,
+		spanMinutes
+	} from './service/time_evidence.js';
 
 	type EditableInterval = {
 		readonly start: string | null;
@@ -169,7 +173,7 @@
 							published_at: { is_null: false },
 							date: { eq: validDate }
 						},
-						fields: ['date', 'name', 'employee_id'],
+						fields: ['date', 'name', 'published_at', 'employee_id'],
 						limit: 100
 					},
 					leave_catalog_entry: {
@@ -191,12 +195,11 @@
 
 	const projected = $derived.by<{
 		readonly shift: ShiftRow | null;
-		readonly minutes: number | null;
 		readonly holidays: readonly string[];
 		readonly leave: readonly string[];
 	}>(() => {
 		if (stint === null || validDate === null || contextQuery?.current === undefined) {
-			return { shift: null, minutes: null, holidays: [], leave: [] };
+			return { shift: null, holidays: [], leave: [] };
 		}
 		const agreed = employmentOn(
 			{
@@ -208,23 +211,17 @@
 			},
 			validDate
 		).terms;
-		const patternId =
-			isJsonObject(agreed) && typeof agreed.shift_pattern_id === 'string'
-				? agreed.shift_pattern_id
-				: null;
-		const pattern =
-			patternId === null
-				? undefined
-				: contextQuery.current.shift_pattern.rows.find((row) => String(row.id) === patternId);
-		const shiftId = cycleShiftId(pattern, validDate);
+		// the day as a run plans it: the pattern the terms in force name, then that pattern's shift for the day
+		const pattern = contextQuery.current.shift_pattern.rows.find(
+			(row) => isJsonObject(agreed) && row.id === agreed.shift_pattern_id
+		);
+		const shiftId = pattern === undefined ? null : patternShiftId(pattern, validDate);
 		const shift =
-			shiftId === null
-				? null
-				: (contextQuery.current.shift_definition.rows.find((row) => String(row.id) === shiftId) ??
-					null);
-		const holidays = contextQuery.current.holiday.rows
-			.filter((row) => row.employee_id == null || String(row.employee_id) === employeeId)
-			.map((row) => row.name);
+			contextQuery.current.shift_definition.rows.find((row) => row.id === shiftId) ?? null;
+		const holidays = holidaysForDay(validDate, {
+			holidays: contextQuery.current.holiday.rows,
+			employee: employeeId ?? undefined
+		}).map((row) => row.name);
 		const leave = contextQuery.current.leave_catalog_entry.rows
 			.filter((row) => row.encashment !== true)
 			.map((row) => {
@@ -234,7 +231,7 @@
 				const label = schedule ? ctx.t('roster.leave') : row.catalog_code;
 				return parts.length < 2 ? `${label} ${parts.join('/')}` : label;
 			});
-		return { shift, minutes: shiftMinutes(shift ?? undefined), holidays, leave };
+		return { shift, holidays, leave };
 	});
 
 	const recordFindings = $derived(findingsOf(record?.findings));
@@ -332,8 +329,9 @@
 			...(item.breaks !== undefined && item.breaks.length > 0 ? { breaks: item.breaks } : {})
 		}));
 
+	// the minutes a run would count: none while the interval is open, or is not yet one a run could price
 	const minutesOf = (item: EditableInterval) =>
-		item.start === null ? null : workedMinutes([{ ...item, start: item.start }]);
+		item.end === null ? null : Result.getOrNull(Result.try(() => spanMinutes(closedSpans([item]))));
 
 	const intervalLabel = (item: EditableInterval, timeZone: string): string => {
 		const start = item.start === null ? '—' : clockStampOf(item.start, timeZone);

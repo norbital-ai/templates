@@ -77,6 +77,8 @@ export default model('loan_catalog_entry', {
 			'entity_id',
 			'employment_id'
 		],
+		// a stint's last day takes away the schedule its final settlement replaces (`loansOnLastDay`)
+		repayments: { fields: [] },
 		transform: function* (changes, ctx) {
 			const proposed = changes.map((change) => jsonObject(change.after));
 			// the loan's catalogue row says which cap each instalment meets

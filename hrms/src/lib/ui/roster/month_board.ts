@@ -1,54 +1,32 @@
-import type { MessageKey } from '@norbital-ai/fuselage';
+import type { MessageKey, Row } from '@norbital-ai/fuselage';
 import { DateTime, Duration, Option } from 'effect';
-import { plannedShiftMinutes } from '../../../data/model/roster_entry/service/time_evidence.js';
+import {
+	closedSpans,
+	dayReading,
+	dayTypeOf,
+	holidaysForDay,
+	patternShiftId,
+	plannedShiftMinutes,
+	spanMinutes
+} from '../../../data/model/roster_entry/service/time_evidence.js';
 import { isIsoDate, isJsonObject } from '../../foundation.js';
 
-/** One worked interval as `roster_entry.actual_worked_intervals` stores it. */
-export type Interval = {
-	readonly start: string;
-	readonly end: string | null;
-	readonly break_minutes?: number | null;
-	readonly breaks?: readonly { readonly start: string; readonly end: string }[] | null;
-};
+type EntryRow = Pick<
+	Row<'roster_entry'>,
+	| 'id'
+	| 'employment_id'
+	| 'work_date'
+	| 'shift_definition_id'
+	| 'planned_overtime_intervals'
+	| 'actual_worked_intervals'
+> &
+	Partial<Pick<Row<'roster_entry'>, 'findings'>>;
 
-type DayType = 'WORK' | 'REST' | 'OFF' | 'ABS';
+export type ShiftRow = Pick<Row<'shift_definition'>, 'id' | 'code' | 'variant'>;
 
-export type ShiftRow = {
-	readonly id: string;
-	readonly code: string;
-	readonly variant: {
-		readonly day_type: DayType;
-		readonly start_time?: string | null;
-		readonly end_time?: string | null;
-		readonly ends_next_day?: boolean;
-		readonly untimed_hours?: number | null;
-		readonly breaks?: readonly {
-			readonly start_time: string;
-			readonly end_time: string;
-			readonly paid: boolean;
-		}[];
-	};
-};
+export type PatternRow = Pick<Row<'shift_pattern'>, 'id' | 'pattern' | 'effective_range'>;
 
-export type PatternRow = {
-	readonly id: string;
-	readonly pattern: {
-		readonly week_start?: string | null;
-		readonly days?: Readonly<Record<string, string | null>> | null;
-		readonly cycle?: readonly { readonly shift_definition_id?: string | null }[] | null;
-	} | null;
-	readonly effective_range?: { readonly from: string; readonly to?: string | null } | null;
-};
-
-type EntryRow = {
-	readonly id: string;
-	readonly employment_id: string;
-	readonly work_date: string;
-	readonly shift_definition_id?: string | null;
-	readonly planned_overtime_intervals?: unknown;
-	readonly actual_worked_intervals?: unknown;
-	readonly findings?: unknown;
-};
+type HolidayRow = Pick<Row<'holiday'>, 'date' | 'name' | 'published_at' | 'employee_id'>;
 
 type LeaveRow = {
 	readonly employment_id: string;
@@ -56,8 +34,6 @@ type LeaveRow = {
 	readonly days: readonly { readonly date: string; readonly part: string }[];
 	readonly catalog_code?: string | null;
 };
-
-type HolidayRow = { readonly date: string; readonly name: string };
 
 type Contract = {
 	readonly id: string;
@@ -84,18 +60,21 @@ export type Day = {
 	readonly left: string | null;
 	/** That last day is behind us: they have left rather than are leaving. */
 	readonly gone: boolean;
-	readonly entryId: string | null;
+	readonly entryId: EntryRow['id'] | null;
 	readonly shift: string | null;
 	readonly shiftId: string | null;
 	readonly projectedShift: string | null;
-	readonly plannedDayType: DayType | null;
 	readonly plannedMinutes: number | null;
 	readonly plannedOvertimeMinutes: number;
 	/** null: no attendance recorded; []: recorded, nothing worked. */
-	readonly intervals: readonly Interval[] | null;
+	readonly intervals: NonNullable<EntryRow['actual_worked_intervals']> | null;
+	/** A clock-in with no clock-out: still `open` on a day not yet past, `forgotten` after it, when a run counts none of it. */
+	readonly unclosed: 'open' | 'forgotten' | null;
+	/** A past rostered day a run reads as an absence (`dayReading`). */
+	readonly absent: boolean;
+	/** The minutes a run counts: those of the closed clock; null while a clock is still open. */
 	readonly actualMinutes: number | null;
 	readonly percent: number | null;
-	readonly attendanceDue: boolean;
 	readonly holiday: string | null;
 	readonly leave: { readonly label: string; readonly half: boolean } | null;
 	readonly findings: readonly string[];
@@ -136,54 +115,6 @@ export const breaksOf = (value: unknown): { start: string; end: string }[] =>
 			: []
 	);
 
-/** The stored intervals, or null when none were recorded (or the value is not a list of intervals). */
-export function intervalsOf(value: unknown): Interval[] | null {
-	if (!Array.isArray(value)) return null;
-	const intervals: Interval[] = [];
-	for (const item of value) {
-		if (!isJsonObject(item) || typeof item.start !== 'string') return null;
-		const end = item.end == null ? null : String(item.end);
-		intervals.push({
-			start: item.start,
-			end,
-			break_minutes: typeof item.break_minutes === 'number' ? item.break_minutes : null,
-			breaks: breaksOf(item.breaks)
-		});
-	}
-	return intervals;
-}
-
-/** Minutes of one interval net of its recorded breaks, or null while it is still open. */
-const intervalMinutes = (interval: Interval): number | null => {
-	if (interval.end == null) return null;
-	const start = Date.parse(interval.start),
-		end = Date.parse(interval.end);
-	if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
-	// a break carried both as a total and as dated intervals counts once
-	let pause =
-		(interval.breaks?.length ?? 0) > 0 || typeof interval.break_minutes !== 'number'
-			? 0
-			: interval.break_minutes;
-	for (const span of interval.breaks ?? []) {
-		const from = Date.parse(span.start),
-			to = Date.parse(span.end);
-		if (Number.isFinite(from) && Number.isFinite(to) && to > from) pause += (to - from) / 60_000;
-	}
-	return Math.max(0, (end - start) / 60_000 - pause);
-};
-
-/** Minutes worked, or null while an interval is still open. */
-export function workedMinutes(intervals: readonly Interval[] | null): number | null {
-	if (intervals == null) return null;
-	let minutes = 0;
-	for (const interval of intervals) {
-		const held = intervalMinutes(interval);
-		if (held == null) return null;
-		minutes += held;
-	}
-	return Math.round(minutes);
-}
-
 // Hoisted Intl formatters: constructing Intl.NumberFormat / DateTimeFormat per cell stalls fast scroll.
 const HOURS_FORMATTER = new Intl.NumberFormat('en', {
 	maximumFractionDigits: 2,
@@ -215,39 +146,6 @@ export const hoursLabel = (minutes: number): string => `${HOURS_FORMATTER.format
 export const shiftMinutes = (shift: ShiftRow | undefined): number | null =>
 	plannedShiftMinutes(shift?.variant);
 
-const WEEKDAYS = [
-	'SUNDAY',
-	'MONDAY',
-	'TUESDAY',
-	'WEDNESDAY',
-	'THURSDAY',
-	'FRIDAY',
-	'SATURDAY'
-] as const;
-
-/** The shift a weekly or rotating pattern gives a day: null outside its period, or for a rotation with no first day. */
-export const patternShiftId = (
-	{ pattern, effective_range: range }: Omit<PatternRow, 'id'>,
-	date: string
-): string | null => {
-	if (range != null && (date < range.from || (range.to != null && date > range.to))) return null;
-	const cycle = pattern?.cycle ?? [];
-	const id =
-		pattern?.days != null
-			? pattern.days[WEEKDAYS[weekdayOfDate(date)] ?? 'SUNDAY']
-			: range != null && cycle.length > 0
-				? cycle[
-						Duration.toDays(
-							DateTime.distance(DateTime.makeUnsafe(range.from), DateTime.makeUnsafe(date))
-						) % cycle.length
-					]?.shift_definition_id
-				: null;
-	return id == null || id === '' ? null : id;
-};
-/** The roster screens draw only a pattern with a first day. */
-export const cycleShiftId = (pattern: PatternRow | undefined, date: string): string | null =>
-	pattern?.effective_range == null ? null : patternShiftId(pattern, date);
-
 /** The stored findings; a finding without a message keeps its code. */
 export const findingsOf = (value: unknown): string[] =>
 	(Array.isArray(value) ? value : []).flatMap((item) => {
@@ -273,7 +171,6 @@ export function createBoardIndex(input: Omit<BuildDaysInput, 'people'>): BoardDa
 	const entries = new Map(
 		input.entries.map((row) => [dayKey(row.employment_id, row.work_date.slice(0, 10)), row])
 	);
-	const holidays = new Map(input.holidays.map((row) => [row.date.slice(0, 10), row.name]));
 	const leave = new Map<string, { codes: Set<string>; parts: Set<string> }>();
 	for (const row of input.leave) {
 		for (const slot of row.days) {
@@ -286,11 +183,11 @@ export function createBoardIndex(input: Omit<BuildDaysInput, 'people'>): BoardDa
 			leave.set(key, before);
 		}
 	}
-	const shifts = new Map(input.shifts.map((row) => [row.id, row]));
+	const shifts = new Map<string, ShiftRow>(input.shifts.map((row) => [row.id, row]));
 	const shiftDuration = new Map<string, number | null>(
 		input.shifts.map((row) => [row.id, shiftMinutes(row)])
 	);
-	const patterns = new Map(input.patterns.map((row) => [row.id, row]));
+	const patterns = new Map<string, PatternRow>(input.patterns.map((row) => [row.id, row]));
 	const personMeta = new WeakMap<
 		Person,
 		{ readonly contracts: readonly Contract[]; readonly lastDay: string | null }
@@ -321,20 +218,35 @@ export function createBoardIndex(input: Omit<BuildDaysInput, 'people'>): BoardDa
 			const contract = contracts.find(({ from, to }) => from <= date && (to == null || date <= to));
 			const pattern = contract?.patternId == null ? undefined : patterns.get(contract.patternId);
 			const entry = contract == null ? undefined : entries.get(dayKey(contract.id, date));
-			const shiftId = entry?.shift_definition_id == null ? null : entry.shift_definition_id;
+			const shiftId = entry?.shift_definition_id ?? null;
 			const employed = contract !== undefined;
 			// a pattern projects only inside the contract that names it
-			const projectedId = shiftId == null ? cycleShiftId(pattern, date) : null;
+			const projectedId =
+				shiftId == null && pattern !== undefined ? patternShiftId(pattern, date) : null;
 			const plannedId = shiftId ?? projectedId;
 			const planned = plannedId == null ? undefined : shifts.get(plannedId);
 			const plannedMinutes =
 				plannedId == null ? null : (shiftDuration.get(plannedId) ?? shiftMinutes(planned));
-			const plannedOvertimeMinutes =
-				workedMinutes(intervalsOf(entry?.planned_overtime_intervals)) ?? 0;
-			const intervals = intervalsOf(entry?.actual_worked_intervals);
-			const actualMinutes = workedMinutes(intervals);
-			const target = (plannedMinutes ?? 0) + plannedOvertimeMinutes;
+			const plannedOvertimeMinutes = spanMinutes(closedSpans(entry?.planned_overtime_intervals));
+			const intervals = entry?.actual_worked_intervals ?? null;
 			const off = leave.get(dayKey(person.employee ?? person.id, date));
+			const holiday =
+				holidaysForDay(date, {
+					holidays: input.holidays,
+					employee: person.employee ?? person.id
+				})[0]?.name ?? null;
+			// the day as a run will read it: the roster day's own shift is its plan, and only a closed clock counts
+			const { clock, absent } = dayReading({
+				plan: dayTypeOf(shiftId == null ? null : planned?.variant.day_type),
+				intervals,
+				holiday: holiday !== null,
+				leave: off !== undefined
+			});
+			const due = date < input.today;
+			const unclosed =
+				intervals?.some(({ end }) => end == null) === true ? (due ? 'forgotten' : 'open') : null;
+			const actualMinutes = intervals === null || unclosed === 'open' ? null : spanMinutes(clock);
+			const target = (plannedMinutes ?? 0) + plannedOvertimeMinutes;
 
 			const built: Day = {
 				date,
@@ -346,17 +258,17 @@ export function createBoardIndex(input: Omit<BuildDaysInput, 'people'>): BoardDa
 				shift: shiftId == null ? null : (planned?.code ?? shiftId),
 				shiftId,
 				projectedShift: projectedId == null ? null : (shifts.get(projectedId)?.code ?? projectedId),
-				plannedDayType: planned?.variant.day_type ?? null,
 				plannedMinutes,
 				plannedOvertimeMinutes,
 				intervals,
+				unclosed,
+				absent: entry !== undefined && due && absent,
 				actualMinutes,
 				percent:
 					target > 0 && actualMinutes != null
 						? Math.min(100, Math.floor((actualMinutes / target) * 100))
 						: null,
-				attendanceDue: date < input.today,
-				holiday: holidays.get(date) ?? null,
+				holiday,
 				leave:
 					off == null
 						? null
@@ -385,27 +297,6 @@ export function buildDays(input: BuildDaysInput): Map<string, Day> {
 	}
 	return days;
 }
-
-/** A recorded empty attendance on an uncovered, due working day. */
-export const isAbsent = (day: Day): boolean =>
-	day.employed &&
-	day.shiftId != null &&
-	day.attendanceDue &&
-	day.intervals != null &&
-	day.intervals.length === 0 &&
-	day.plannedDayType === 'WORK' &&
-	day.holiday == null &&
-	(day.leave == null || day.leave.half);
-
-/** A due working day with no attendance at all. */
-export const isUnrecorded = (day: Day): boolean =>
-	day.employed &&
-	day.shiftId != null &&
-	day.attendanceDue &&
-	day.intervals == null &&
-	day.plannedDayType === 'WORK' &&
-	day.holiday == null &&
-	(day.leave == null || day.leave.half);
 
 /** The recorded calendar date and clock, in the entity's zone. */
 export const clockStampOf = (instant: string, timeZone: string): string =>
@@ -490,10 +381,21 @@ export function describeDay(day: Day, subject: string, timeZone: string, t: Tran
 		parts.push(`${t('roster.planned_overtime')}: ${hoursLabel(day.plannedOvertimeMinutes)}`);
 	const first = day.intervals?.[0];
 	if (day.intervals == null)
-		parts.push(t(day.shiftId != null ? 'roster.attendance_missing' : 'roster.not_scheduled'));
+		parts.push(
+			t(day.shiftId != null || day.absent ? 'roster.attendance_missing' : 'roster.not_scheduled')
+		);
 	else if (first == null) {
-		if (isAbsent(day)) parts.push(t('roster.layer_awol'));
-	} else
+		if (day.absent) parts.push(t('roster.layer_awol'));
+	} else if (day.unclosed === 'forgotten')
+		parts.push(
+			t('roster.layer_clock_out_missing', {
+				first: clockStampOf(
+					day.intervals.find(({ end }) => end == null)?.start ?? first.start,
+					timeZone
+				)
+			})
+		);
+	else
 		parts.push(
 			day.actualMinutes == null
 				? t('roster.layer_clocked_open', { first: clockStampOf(first.start, timeZone) })
