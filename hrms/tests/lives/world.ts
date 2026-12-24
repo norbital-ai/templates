@@ -54,11 +54,14 @@ export interface World {
 	readonly drafts: JsonObject[];
 	/** What a run is worked out with: the calculation itself, or one with a fault put in. */
 	readonly payroll: Payroll;
+	/** The day it is; a life's every day has come. */
+	today: string;
 }
 /** The companies' rows and their law as stored, before a run reads them as their shapes. */
 export interface Stored {
 	readonly law: (day: string) => Law | undefined;
 	readonly data: Readonly<Record<string, readonly JsonObject[]>>;
+	readonly today: string;
 }
 export type Payroll = (
 	companies: Stored,
@@ -92,6 +95,8 @@ const COMPANY_MODELS = [
 	'holiday'
 ];
 
+/** A day after every other. */
+export const EVERY_DAY = '9999-12-31';
 /** The test law these lives are under. */
 export const LAW = 'ZX';
 /**
@@ -207,6 +212,7 @@ export const world = (payroll: Payroll): World => {
 	const companies = [COMPANY, SISTER];
 	return {
 		payroll,
+		today: EVERY_DAY,
 		drafts: [],
 		rows: {
 			...lawWith(ruleFixture(LAW), HARD_LAW),
@@ -288,6 +294,7 @@ const peopleOf = (rows: Rows): Rows => {
 			{ id: text(row.id), settings_code: row.settings_code ?? null }
 		])
 	);
+	const holder = new Map((rows.employee_balance ?? []).map((row) => [row.id, row.employee_id]));
 	return {
 		...rows,
 		employee_profile: (rows.employee_profile ?? []).map((row) => ({
@@ -295,33 +302,45 @@ const peopleOf = (rows: Rows): Rows => {
 			employment: (rows.employment ?? [])
 				.filter((stint) => stint.employee_id === row.id)
 				.map((stint) => ({ ...stint, entity_id: entityOf.get(text(stint.entity_id)) ?? null }))
-		}))
+		})),
+		// a run reads the movements HR keyed itself, each with whose balance it is
+		ledger_entry: (rows.ledger_entry ?? [])
+			.filter((row) => text(row.source).startsWith('manual:'))
+			.map((row) =>
+				typeof row.balance_id === 'string'
+					? { ...row, balance_id: { employee_id: holder.get(row.balance_id) ?? null } }
+					: row
+			)
 	};
 };
 const laws = new WeakMap<readonly JsonObject[], ReturnType<typeof lawsOf>>();
-const lawIn = ({ rows }: World): Stored['law'] => {
+const lawIn = ({ rows }: World, code: string): Stored['law'] => {
 	const changes = rows.jurisdiction_change ?? [];
 	const held =
 		laws.get(changes) ??
 		lawsOf({ jurisdiction: rows.jurisdiction ?? [], jurisdiction_change: changes });
 	laws.set(changes, held);
-	return (day) => held(LAW, day);
+	return (day) => held(code, day);
 };
-const readBy = (world: World, runs: readonly JsonObject[]): Stored => ({
-	law: lawIn(world),
-	data: {
-		...Object.fromEntries(COMPANY_MODELS.map((name) => [name, world.rows[name] ?? []])),
-		payroll_run: [...runs]
-	}
-});
+/** What a run of a company reads of the companies under its law, whichever they are. */
+const readBy = (world: World, run: JsonObject): Stored => {
+	const lawOf = new Map((world.rows.entity ?? []).map((row) => [row.id, text(row.settings_code)]));
+	const code = lawOf.get(run.entity_id) ?? '';
+	const theirs = (name: string, rows: readonly JsonObject[] = []) =>
+		rows.filter((row) => lawOf.get(name === 'entity' ? row.id : row.entity_id) === code);
+	return {
+		law: lawIn(world, code),
+		today: world.today,
+		data: {
+			...Object.fromEntries(COMPANY_MODELS.map((name) => [name, theirs(name, world.rows[name])])),
+			payroll_run: theirs('payroll_run', [...(world.rows.payroll_run ?? []), ...world.drafts])
+		}
+	};
+};
 
 /** A draft worked out on the records as they stand. */
 export const slipsOf = (world: World, run: JsonObject) =>
-	world.payroll(
-		readBy(world, [...(world.rows.payroll_run ?? []), ...world.drafts]),
-		peopleOf(world.rows),
-		run
-	);
+	world.payroll(readBy(world, run), peopleOf(world.rows), run);
 /** The calculation the workspace runs, on rows read as a run reads them: what it refuses is thrown. */
 export const real: Payroll = (companies, data, run) =>
 	Result.getOrThrow(
@@ -330,21 +349,19 @@ export const real: Payroll = (companies, data, run) =>
 				yield* companiesOf(companies.data, companies.law),
 				yield* peopleRead(data),
 				yield* runRead(run),
-				// every day of a life has come
-				'9999-12-31'
+				companies.today
 			);
 		})
 	);
 
 const runOf = (world: World, act: Extract<Act, { act: 'draft' }>): JsonObject => {
-	const plan = objectValue(
-		world.rows.pay_group?.find((row) => row.id === act.group)?.payment_schedule
-	);
+	const group = world.rows.pay_group?.find((row) => row.id === act.group);
+	const plan = objectValue(group?.payment_schedule);
 	const cycle = cycleOf(plan, act.period);
 	assert.ok(cycle !== undefined);
 	return {
 		id: act.id,
-		entity_id: companyOf(act.group),
+		entity_id: group?.entity_id ?? null,
 		pay_group_id: act.group,
 		period: act.period,
 		kind: act.off === undefined ? 'ON_CYCLE' : 'OFF_CYCLE',
@@ -372,7 +389,7 @@ const empty = new Map(
 		Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.default ?? null]))
 	])
 );
-const put = (rows: Rows, model: string, set: JsonObject) => {
+export const put = (rows: Rows, model: string, set: JsonObject) => {
 	const row = { ...empty.get(model), ...set };
 	const held = rows[model] ?? [];
 	rows[model] = held.some((one) => one.id === row.id)

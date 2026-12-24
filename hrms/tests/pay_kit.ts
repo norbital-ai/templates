@@ -147,68 +147,79 @@ const groupedLines = (
 			.filter(([, value]) => value !== 0)
 	);
 };
+/** A payslip's lines by code and party, signed: these pick which. */
+export type Pick = (breakdown: PayslipBreakdown) => Readonly<Record<string, number>>;
+/** Its own lines: nothing carried, no back pay from earlier periods. */
+export const own: Pick = ({ lines }) =>
+	groupedLines(
+		lines.filter((line) => line.period === undefined && line.back_pay_period === undefined)
+	);
+/** Its signing month's back pay, of all earlier periods or the one named. */
+export const backPay =
+	(earned?: string): Pick =>
+	({ lines }) =>
+		groupedLines(
+			lines.filter(
+				(line) =>
+					line.period === undefined &&
+					line.back_pay_period !== undefined &&
+					(earned === undefined || line.back_pay_period === earned)
+			)
+		);
+/** What it carries for one earlier period. */
+export const carried =
+	(period: string): Pick =>
+	({ lines }) =>
+		groupedLines(lines.filter((line) => line.period === period));
+/** What it carries for one earlier period's own lines, its back pay left out. */
+export const carriedOwn =
+	(period: string): Pick =>
+	({ lines }) =>
+		groupedLines(
+			lines.filter((line) => line.period === period && line.back_pay_period === undefined)
+		);
+/** What it carries for one earlier signing period's back pay, of any earlier period or the one named. */
+export const carriedBackPay =
+	(period: string, earned?: string): Pick =>
+	({ lines }) =>
+		groupedLines(
+			lines.filter(
+				(line) =>
+					line.period === period &&
+					line.back_pay_period !== undefined &&
+					(earned === undefined || line.back_pay_period === earned)
+			)
+		);
+/** Every line payslips hold, own and carried, summed by code and party: what was paid in all. */
+export const inAll = (breakdowns: readonly PayslipBreakdown[]) =>
+	Object.fromEntries(
+		Object.entries(groupedLines(breakdowns.flatMap(({ lines }) => lines))).toSorted(([a], [b]) =>
+			a.localeCompare(b)
+		)
+	);
+
 /** A payslip's own lines (nothing carried or back pay from earlier periods), signed, by code and party. */
 export const ownLines = (t: Kit, period: string, employee?: string) =>
-	slip(t, period, employee).pipe(
-		Effect.map(({ breakdown }) =>
-			groupedLines(
-				breakdown.lines.filter(
-					(line) => line.period === undefined && line.back_pay_period === undefined
-				)
-			)
-		)
-	);
+	slip(t, period, employee).pipe(Effect.map(({ breakdown }) => own(breakdown)));
 /** A payslip's signing-month back-pay lines (all earlier periods, or one named earlier period), signed, by code and party. */
-export const backPayFor = (t: Kit, on: string, earnedPeriod?: string, employee?: string) =>
-	slip(t, on, employee).pipe(
-		Effect.map(({ breakdown }) =>
-			groupedLines(
-				breakdown.lines.filter(
-					(line) =>
-						line.period === undefined &&
-						line.back_pay_period !== undefined &&
-						(earnedPeriod === undefined || line.back_pay_period === earnedPeriod)
-				)
-			)
-		)
-	);
+export const backPayFor = (t: Kit, on: string, earned?: string, employee?: string) =>
+	slip(t, on, employee).pipe(Effect.map(({ breakdown }) => backPay(earned)(breakdown)));
 /** What a payslip carries for one earlier period, signed, by code and party. */
 export const carriedFor = (t: Kit, on: string, period: string, employee?: string) =>
-	slip(t, on, employee).pipe(
-		Effect.map(({ breakdown }) =>
-			groupedLines(breakdown.lines.filter((line) => line.period === period))
-		)
-	);
+	slip(t, on, employee).pipe(Effect.map(({ breakdown }) => carried(period)(breakdown)));
 /** What a payslip carries for one earlier period's own lines (excluding its back-pay lines). */
 export const carriedOwnFor = (t: Kit, on: string, period: string, employee?: string) =>
-	slip(t, on, employee).pipe(
-		Effect.map(({ breakdown }) =>
-			groupedLines(
-				breakdown.lines.filter(
-					(line) => line.period === period && line.back_pay_period === undefined
-				)
-			)
-		)
-	);
+	slip(t, on, employee).pipe(Effect.map(({ breakdown }) => carriedOwn(period)(breakdown)));
 /** What a payslip carries for one earlier signing period's back-pay lines of a given earlier period. */
 export const carriedBackPayFor = (
 	t: Kit,
 	on: string,
 	period: string,
-	earnedPeriod?: string,
+	earned?: string,
 	employee?: string
 ) =>
 	slip(t, on, employee).pipe(
-		Effect.map(({ breakdown }) =>
-			groupedLines(
-				breakdown.lines.filter(
-					(line) =>
-						line.period === period &&
-						line.back_pay_period !== undefined &&
-						(earnedPeriod === undefined || line.back_pay_period === earnedPeriod)
-				)
-			)
-		)
+		Effect.map(({ breakdown }) => carriedBackPay(period, earned)(breakdown))
 	);
 /** Net pay over these periods. */
 export const net = (t: Kit, ...periods: readonly string[]) =>
@@ -218,20 +229,7 @@ export const net = (t: Kit, ...periods: readonly string[]) =>
 /** Every line these periods' payslips hold, own and carried, summed by code and party: what was paid in all. */
 export const paidInAll = (t: Kit, ...periods: readonly string[]) =>
 	Effect.forEach(periods, (period) => slip(t, period)).pipe(
-		Effect.map((slips) => {
-			const totals = new Map<string, number>();
-			for (const { breakdown } of slips)
-				for (const line of breakdown.lines) {
-					const key = `${line.code}/${line.party}`;
-					totals.set(key, (totals.get(key) ?? 0) + signed(line));
-				}
-			return Object.fromEntries(
-				[...totals]
-					.map(([key, value]) => [key, cents(value)] as const)
-					.filter(([, value]) => value !== 0)
-					.toSorted(([a], [b]) => a.localeCompare(b))
-			);
-		})
+		Effect.map((slips) => inAll(slips.map(({ breakdown }) => breakdown)))
 	);
 
 // One person on the test rule set, paid by the month: the fixture most of these tests correct.
