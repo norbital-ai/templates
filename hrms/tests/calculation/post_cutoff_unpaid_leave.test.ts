@@ -572,7 +572,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 									from: PlainDate.make('2025-01-01'),
 									to: PlainDate.make('2026-04-25')
 								},
-								exit_ground: 'RESIGNATION'
+								ending: { kind: 'exit', ground: 'RESIGNATION', encash_leave: true }
 							}
 						}
 					]

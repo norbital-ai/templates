@@ -1,14 +1,21 @@
 import { policy } from '@norbital-ai/fuselage';
 
-/** A stint in force today at a company the kiosk may stand in. */
-const currentEmployment = {
+/**
+ * A stint a kiosk may punch for, at a company it may stand in: one in force today, or one a shift of which is still
+ * open. The roster day says so itself (`open_clock`, the day of the clock-in and the next), so the morning after a
+ * last day the night shift begun on it can still be clocked out, and a clock nobody closes drops off a day later.
+ */
+const punchable = {
 	entity_id: { is: { confidential: { eq: false } } },
-	effective_range: { contains: { var: 'today' } }
+	or: [
+		{ effective_range: { contains: { var: 'today' } } },
+		{ roster_entry: { some: { open_clock: { contains: { var: 'today' } } } } }
+	]
 } as const;
 /**
  * The attendance-kiosk device: the attendance kiosk (opening it and running inside it) and its one call,
- * `kiosk_punch`. It reads the non-confidential companies it may stand in and their people of today, to recognise a
- * face or find a name, and writes nothing: the call records a punch under its own policy, and a face is enrolled in
+ * `kiosk_punch`. It reads the non-confidential companies it may stand in and the people it may punch for, to recognise
+ * a face or find a name, and writes nothing: the call records a punch under its own policy, and a face is enrolled in
  * self-service or by HR.
  */
 export default policy({
@@ -21,13 +28,13 @@ export default policy({
 				faces: {
 					where: {
 						face_enrollment_status: { eq: 'APPROVED' },
-						employment: { some: currentEmployment }
+						employment: { some: punchable }
 					},
-					employment: { where: currentEmployment }
+					employment: { where: punchable }
 				},
 				kiosk: {
-					where: { employment: { some: currentEmployment } },
-					employment: { where: currentEmployment }
+					where: { employment: { some: punchable } },
+					employment: { where: punchable }
 				}
 			}
 		},

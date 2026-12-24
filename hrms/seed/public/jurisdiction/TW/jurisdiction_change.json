@@ -3607,7 +3607,7 @@
 					"condition": "// 勞動基準法施行細則 §9: Pays the final wages by the agreed final-pay date or the statutory deadline.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 勞動基準法施行細則 §9: Pays the final wages by the agreed final-pay date or the statutory deadline.\nconst key = 'exit:' + ctx.entry.id + ':FINAL_WAGE_SETTLEMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Pay final wages on termination by agreed or statutory deadline',\n\tdue_on: get(ctx.entry, 'final_pay_due_on', null) != null ? ctx.entry.final_pay_due_on : ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
+					"effects": "// 勞動基準法施行細則 §9: Pays the final wages by the agreed final-pay date or the statutory deadline.\nconst key = 'exit:' + ctx.entry.id + ':FINAL_WAGE_SETTLEMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Pay final wages on termination by agreed or statutory deadline',\n\tdue_on: get(ctx.entry, 'ending.final_pay_due_on', ctx.entry.effective_range.to),\n\toccurrence_key: key\n}];",
 					"description": "Pays the final wages by the agreed final-pay date or the statutory deadline."
 				},
 				"UNUSED_ANNUAL_LEAVE_SETTLEMENT": {

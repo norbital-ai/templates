@@ -15,6 +15,7 @@ import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { pay, run, settled, slip } from '../pay_kit.ts';
 import {
+	RESIGNED,
 	ENTITY,
 	PAY_GROUP,
 	REST,
@@ -318,7 +319,11 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 						...buildSeed(),
 						employment: buildSeed().employment.map((r) =>
 							r.id === EMP_WORKER
-								? { ...r, effective_range: { from: '2025-01-01', to: '2026-08-15' } }
+								? {
+										...r,
+										effective_range: { from: '2025-01-01', to: '2026-08-15' },
+										ending: RESIGNED
+									}
 								: r
 						)
 					},

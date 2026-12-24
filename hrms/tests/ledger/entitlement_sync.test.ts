@@ -12,6 +12,7 @@ import {
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import {
+	RESIGNED,
 	ENTITY,
 	PAY_GROUP,
 	accountsIn,
@@ -166,7 +167,8 @@ describe('run by hand', () => {
 			...base,
 			employment: (base.employment ?? []).map((row) => ({
 				...row,
-				effective_range: { from: '2023-01-01', to: '2026-06-30' }
+				effective_range: { from: '2023-01-01', to: '2026-06-30' },
+				ending: RESIGNED
 			}))
 		};
 		return Effect.gen(function* () {
@@ -283,7 +285,8 @@ describe('a write to the stint', () => {
 			...base,
 			employment: (base.employment ?? []).map((row) => ({
 				...row,
-				effective_range: { from: '2023-01-01', to: '2026-12-31' }
+				effective_range: { from: '2023-01-01', to: '2026-12-31' },
+				ending: RESIGNED
 			}))
 		};
 		return Effect.gen(function* () {
@@ -295,7 +298,7 @@ describe('a write to the stint', () => {
 			assert.ok(stint !== undefined);
 			const admin = yield* t.as(t.admin);
 			yield* admin.act({
-				'employment.update': [{ target: stint, set: { reason: 'Terms reviewed' } }]
+				'employment.update': [{ target: stint, set: { employee_number: 'W1-R' } }]
 			});
 			yield* t.run_due();
 			assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), band('MEDICAL_LEAVE', SERVED));
@@ -338,7 +341,6 @@ describe('the events that call it', () => {
 						employee_number: 'W2',
 						service_started_on: PlainDate.make('2026-11-02'),
 						effective_range: { from: PlainDate.make('2026-11-02'), to: null },
-						reason: 'Joined',
 						terms: [
 							{
 								effective_from: PlainDate.make('2026-11-02'),

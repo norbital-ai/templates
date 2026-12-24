@@ -3,13 +3,12 @@
 // so nothing hangs on how they came to be paid.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { Arbitrary, Effect, Schema } from 'effect';
+import { Arbitrary, Schema } from 'effect';
 import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
-import { workOut } from '../../src/data/model/payroll_run/service/months.ts';
 import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
-import { withStints } from '../../src/data/model/payroll_run/service/run_loader.ts';
 import { jsonObject, monthEndOf, type JsonObject } from '../../src/lib/foundation.ts';
 import { EMPLOYMENT, ENTITY, PAY_GROUP, pack, packTerms, uuid } from '../kit.ts';
+import { real } from '../lives/world.ts';
 
 const RUNS = { arbitrary: { runs: 100 } };
 const between = (minimum: number, maximum: number) =>
@@ -74,7 +73,7 @@ const runOf = (period: string, state: 'DRAFT' | 'CLOSED'): JsonObject => ({
 /** The lines the person's payslip holds in a draft, on this salary, with these months closed on these lines. */
 const drafted = (period: string, closed: ReadonlyMap<string, Lines>, salary = SALARY): Lines => {
 	const draft = runOf(period, 'DRAFT');
-	const people = withStints({
+	const people = {
 		...SEED,
 		employee_profile: (SEED.employee_profile ?? []).map((row) => ({
 			...row,
@@ -95,7 +94,7 @@ const drafted = (period: string, closed: ReadonlyMap<string, Lines>, salary = SA
 			entity_id: ENTITY,
 			breakdown: { checkpoints: [], lines: paid, statutory: [] }
 		}))
-	});
+	};
 	const companies = {
 		law: (day: string) => laws('ZZ', day),
 		data: {
@@ -103,7 +102,7 @@ const drafted = (period: string, closed: ReadonlyMap<string, Lines>, salary = SA
 			payroll_run: [...[...closed.keys()].map((month) => runOf(month, 'CLOSED')), draft]
 		}
 	};
-	const [slip] = Effect.runSync(workOut(companies, people, draft));
+	const [slip] = real(companies, people, draft);
 	assert.ok(slip !== undefined, `the ${period} payslip`);
 	return slip.breakdown.lines.map((line) => jsonObject(line));
 };

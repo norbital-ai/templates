@@ -116,7 +116,11 @@ describe('an off-cycle run', () => {
 			],
 			// the stint with the first company ends mid-June, and a new one with its sister starts the next day
 			employment: [
-				{ ...stint, effective_range: { from: '2026-01-01', to: '2026-06-15' } },
+				{
+					...stint,
+					effective_range: { from: '2026-01-01', to: '2026-06-15' },
+					ending: { kind: 'transfer', to: uuid(907) }
+				},
 				{
 					...stint,
 					id: uuid(907),

@@ -37,8 +37,7 @@ const withExit = (base: Seed, to: string, encash_leave = false): Seed => ({
 	employment: (base.employment ?? []).map((row) => ({
 		...row,
 		effective_range: { ...objectValue(row.effective_range), to },
-		encash_leave,
-		exit_ground: 'RESIGNATION'
+		ending: { kind: 'exit', ground: 'RESIGNATION', encash_leave }
 	}))
 });
 

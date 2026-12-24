@@ -11,6 +11,7 @@ import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/paysl
 import { idOf } from '../../src/lib/reads.ts';
 import { carriedFor, cents, dropped, pay, run, settled } from '../pay_kit.ts';
 import {
+	RESIGNED,
 	ENTITY,
 	OFF,
 	REST,
@@ -601,7 +602,8 @@ describe('a roster the employment does not cover', () => {
 			...seed,
 			employment: (seed.employment ?? []).map((row) => ({
 				...row,
-				effective_range: { from: '2025-01-01', to: LAST }
+				effective_range: { from: '2025-01-01', to: LAST },
+				ending: RESIGNED
 			}))
 		};
 	};

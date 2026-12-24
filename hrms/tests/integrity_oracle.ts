@@ -167,7 +167,7 @@ export const findings = (rows: Workspace, today: string): readonly Finding[] => 
 				});
 		}
 
-	const exits = exitsIn(rows.employment ?? [], rows.entity ?? []);
+	const exits = exitsIn(rows.employment ?? []);
 	for (const task of rows.obligation ?? []) {
 		const key = String(task.occurrence_key);
 		const to = exits.get(String(task.employment_id));
@@ -228,10 +228,9 @@ export const verify = Effect.fn('integrity.verify')(function* (read: Reader, tod
 			limit: 10000
 		},
 		employment: {
-			fields: ['id', 'employee_id', 'effective_range', 'entity_id'],
+			fields: ['id', 'employee_id', 'effective_range', 'ending'],
 			limit: 10000
 		},
-		entity: { fields: ['id', 'settings_code'], limit: 10000 },
 		obligation: {
 			where: { state: { eq: 'OPEN' }, employment_id: { is_null: false } },
 			fields: ['id', 'employment_id', 'occurrence_key'],

@@ -9,6 +9,7 @@ import type { PayslipBreakdown } from '../../src/data/model/payroll_run/service/
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import { carriedFor, dates, ownLines, pay, run, slip } from '../pay_kit.ts';
 import {
+	RESIGNED,
 	ENTITY,
 	WORK,
 	leaveCreate,
@@ -308,7 +309,8 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				...base,
 				employment: (base.employment ?? []).map((row) => ({
 					...row,
-					effective_range: { from: '2025-01-01', to: '2026-05-31' }
+					effective_range: { from: '2025-01-01', to: '2026-05-31' },
+					ending: RESIGNED
 				}))
 			};
 			const aprTail = weekdays('2026-04').filter((date) => date >= '2026-04-21');

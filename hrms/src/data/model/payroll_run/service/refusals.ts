@@ -1,7 +1,31 @@
 import type { WriteCtx } from '@norbital-ai/fuselage';
-import { Effect, Predicate } from 'effect';
-import type { JsonObject, Refusal } from '../../../../lib/foundation.js';
+import { Effect, Predicate, Schema } from 'effect';
+import { Refusal, type JsonObject } from '../../../../lib/foundation.js';
 import type { Reader } from '../../../../lib/reads.js';
+
+/** The law in force does not have a law's shape, or does not hold together: the message names the family, the row and the key. */
+export class LawInvalid extends Schema.TaggedError<LawInvalid>()('LawInvalid', {
+	message: Schema.String
+}) {}
+/** A record a run reads is missing or cannot be read: the message names the model, the row and the key. */
+export class InputMissing extends Schema.TaggedError<InputMissing>()('InputMissing', {
+	message: Schema.String
+}) {}
+/** A formula of the law answered with what its row cannot take. */
+export class FormulaFailed extends Schema.TaggedError<FormulaFailed>()('FormulaFailed', {
+	message: Schema.String
+}) {}
+/**
+ * Why a run cannot be worked out, in words HR reads on the run. A `Refusal` is a formula's own. Whatever else ends a
+ * calculation is a fault of ours: it fails the run, and no draft says it was the law's.
+ */
+export type PayrollFailure = LawInvalid | InputMissing | FormulaFailed | Refusal;
+export const PAYROLL_FAILURES = ['LawInvalid', 'InputMissing', 'FormulaFailed', 'Refusal'] as const;
+export const isPayrollFailure = (cause: unknown): cause is PayrollFailure =>
+	cause instanceof Refusal ||
+	cause instanceof LawInvalid ||
+	cause instanceof InputMissing ||
+	cause instanceof FormulaFailed;
 
 /** A check's refusal, said in its own words, refuses the write: the message carries that text. */
 export const refusing =

@@ -5,10 +5,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Arbitrary, Schema } from 'effect';
-import {
-	calculatePayroll,
-	type PayrollInput
-} from '../../src/data/model/payroll_run/service/engine.ts';
+import { calculatePayroll } from '../../src/data/model/payroll_run/service/engine.ts';
+import { payslipInput, type Written } from './kit.ts';
 import { monthEndOf, type JsonObject } from '../../src/lib/foundation.ts';
 import { agreedTerms, lawAt, wholeDays } from '../kit.ts';
 
@@ -39,14 +37,15 @@ type Records = {
 	readonly absent?: readonly number[];
 	readonly medical?: readonly number[];
 };
+const payslip = (written: Written) => calculatePayroll(payslipInput(written));
 const on = (month: string, day: number) => `${month}-${String(day).padStart(2, '0')}`;
 const priced = ({ month, salary, allowance, bonus }: Period, records: Records) => {
-	const leave = (code: string, dates: readonly string[], index: number): JsonObject => ({
+	const leave = (code: string, dates: readonly string[], index: number) => ({
 		id: `${code}-${index}`,
 		catalog_code: code,
 		days: wholeDays(...dates)
 	});
-	const input: PayrollInput = {
+	const input: Written = {
 		run: {
 			id: 'run',
 			entity_id: 'company',
@@ -110,7 +109,7 @@ const priced = ({ month, salary, allowance, bonus }: Period, records: Records) =
 			}))
 		}
 	};
-	const result = calculatePayroll(input);
+	const result = payslip(input);
 	const checkpoint = (code: string) =>
 		result.subtotals.find((row) => row.code === code)?.value ?? Number.NaN;
 	return { ...result, paidBasic: checkpoint('PAID_BASIC'), wages: checkpoint('ORDINARY_WAGES') };

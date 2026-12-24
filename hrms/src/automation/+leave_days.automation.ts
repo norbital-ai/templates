@@ -142,7 +142,7 @@ export default automation({
 		const entryWith = (halves: typeof days) =>
 			jsonObject({
 				...(stored ?? { entity_id: company.id, employment_id: employment }),
-				catalog_code: code,
+				...(code == null ? {} : { catalog_code: code }),
 				days: halves,
 				leave_catalog_entry_day: halves.map(({ date, part }) => ({ incurred_on: date, part }))
 			});
@@ -236,7 +236,7 @@ export default automation({
 		const rows = [...offered.map((row) => ({ row, left: leftOf(row, ctx.today) })), ...dropped];
 		const chosen = rows.find(({ row }) => row.code === code);
 		// a row counted in calendar days takes every day; any other falls only on a day the person works
-		const calendar = objectValue(chosen?.row.lookup).unit === 'CALENDAR_DAY';
+		const calendar = chosen !== undefined && objectValue(chosen.row.lookup).unit === 'CALENDAR_DAY';
 		const own = leaveDaysOf(held, view.plan);
 		const others = leaveTaken(view, stored === undefined ? [] : [stored]);
 		const named = new Map(holidays.rows.map((row) => [String(row.date), row.name]));

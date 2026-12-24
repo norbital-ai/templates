@@ -491,6 +491,7 @@ describe('health insurance billed a month in arrears', () => {
 			employment: (packed.employment ?? []).map((row) => ({
 				...row,
 				effective_range: { from: '2026-02-10', to: '2026-04-30' },
+				ending: { kind: 'exit', ground: 'RESIGNATION', encash_leave: true },
 				service_started_on: '2026-02-10'
 			})),
 			contract_terms: (packed.contract_terms ?? []).map((row) => ({

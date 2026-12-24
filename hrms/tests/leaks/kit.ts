@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import type { JsonObject } from '../../src/lib/foundation.ts';
 import type { CalculatedPayslip } from '../../src/data/model/payroll_run/service/run_loader.ts';
-import { lawWith, uuid } from '../kit.ts';
+import { RESIGNED, lawWith, uuid } from '../kit.ts';
 import {
 	GROUPS,
 	LAW,
@@ -55,6 +55,8 @@ export const stint = (
 		entity_id: companyOf(group),
 		employee_number: own.slice(-6),
 		effective_range: { from, to },
+		// a stint with a last day ended in an exit: nothing else would make it one
+		ending: to === null ? null : RESIGNED,
 		service_started_on: null
 	});
 	put(life, 'contract_terms', {

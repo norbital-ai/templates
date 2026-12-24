@@ -2,7 +2,9 @@
 
 What law the public seed carries for each of its nine jurisdictions: the changes of law, the contributions and taxes, the leave types, the overtime rules, the other catalogue rows, and the rules and tasks the law registers. How these rows are used is in [the architecture](0001-hrms-calculation-architecture.md) and [the mechanisms, run through](0008-mechanisms-walkthrough.md).
 
-The tables were read from the 82 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
+The tables were read from the 84 dated changes of `seed/public/jurisdiction/**`. Each country is shown as its law stands after its last change; "Value changed" gives the dates inside the seeded window from which a row's values differ.
+
+What is known of a law but still lacks a date, a figure or a readable text is an open point: a proposed `statutory_finding` whose `missing` says what, in `seed/public/statutory_finding.json`, shown in Settings under Change log, which the weekly research looks for again.
 
 ## China (CN)
 
@@ -126,7 +128,7 @@ The whole law from 2025-12-01, then 6 later changes. Rows whose values differ fr
 - From 2026-01-01: statutory `PPH21_DTP`; rules `SECTOR_MINIMUM_WAGE`; shared `lookup`.
 - From 2026-02-01: statutory `JKK`.
 - From 2026-03-01: statutory `JP`.
-- From 2026-10-28: leave `JOINT_LEAVE`, `LONG_LEAVE`, `MENSTRUAL_LEAVE`; ad hoc `PESANGON`, `UANG_PISAH`, `UPMK`; rules `DAILY_MINIMUM_WAGE`, `HOURLY_MINIMUM_WAGE`, `MINIMUM_AGE`, `MINIMUM_WAGE_FLOOR`, `PKWT_MAXIMUM_TERM` and 2 more; effects `K3_SMK3_P2K3`, `LKS_BIPARTIT_FORMATION`.
+- From 2026-10-28: leave `JOINT_LEAVE`, `LONG_LEAVE`, `MENSTRUAL_LEAVE`; ad hoc `PESANGON`, `UANG_PISAH`, `UPMK`; rules `DAILY_MINIMUM_WAGE`, `HOURLY_MINIMUM_WAGE`, `MINIMUM_AGE`, `MINIMUM_WAGE_FLOOR`, `PKWT_MAXIMUM_TERM` and 3 more; effects `K3_SMK3_P2K3`, `LKS_BIPARTIT_FORMATION`; shared `lookup`.
 - From 2027-01-01: shared `lookup`.
 - From 2028-01-01: statutory `JP`.
 
@@ -209,7 +211,9 @@ Roster warnings (`ROSTER_UNDER_13`): daily hours 8; daily overtime hours 4; cons
 - **`employment`** (13): `BASIC_WAGE_SHARE`, `CONTRACT_CATEGORIES`, `DAILY_MINIMUM_WAGE`, `FOREIGN_WORKER_PERSONNEL_POSITION`, `HOURLY_MINIMUM_WAGE`, `MINIMUM_AGE`, `MINIMUM_WAGE_FLOOR`, `MINIMUM_WAGE_REGION_UNKNOWN`, `PKWT_MAXIMUM_TERM`, `PKWT_WRITTEN_INDONESIAN`, `PROBATION_RULES`, `SECTOR_MINIMUM_WAGE`, `SHARED_STRUCTURED_EMPLOYEE_INPUTS`.
 - **`entity_change`** (2): `ESTABLISHMENT_EVENT_DATE_REQUIRED`, `SHARED_STRUCTURED_ENTITY_INPUTS`.
 - **`payroll_run`** (1): `DEDUCTION_CEILING`.
-- **`roster_entry`** (1): `ROSTER_UNDER_13`.
+- **`roster_entry`** (2): `ROSTER_PREGNANT_NIGHT`, `ROSTER_UNDER_13`.
+
+`ROSTER_PREGNANT_NIGHT` reads the `PREGNANCY` event on the employment, which HR records from 28 October 2026, against the planned shift, the planned overtime and the clocked hours of the day.
 
 ### Registered effects: the tasks raised
 
@@ -356,13 +360,14 @@ Roster warnings (`ROSTER_DAILY_8H`): monthly overtime hours 45; consecutive days
 
 ### Changes of law
 
-The whole law from 2025-12-01, then 7 later changes. Rows whose values differ from the law before each:
+The whole law from 2025-12-01, then 8 later changes. Rows whose values differ from the law before each:
 
 - From 2026-01-01: statutory `HRDF`.
 - From 2026-03-01: ad hoc `ACCOMMODATION_RENT`.
 - From 2026-06-01: statutory `PCB`, `SKBBK`, `SOCSO`; effects `SOCSO_EIS_MONTHLY_CONTRIBUTION`; shared `lookup`.
 - From 2026-07-08: statutory `SKBBK`.
 - From 2027-01-01: statutory `HRDF`, `PCB`.
+- From 2027-06-01: rules `MINIMUM_WAGE_DAILY`, `MINIMUM_WAGE_HOURLY`, `MINIMUM_WAGE_HOURLY_PART_TIME`, `MINIMUM_WAGE_MONTHLY`; entity statutory parameters.
 - From 2028-06-01: statutory `SKBBK`.
 - From 2031-06-01: statutory `SKBBK`.
 
@@ -457,12 +462,13 @@ Roster warnings (`ROSTER_DAILY_TOTAL`): daily hours 12; daily overtime hours 4; 
 
 ### Changes of law
 
-The whole law from 2025-12-01, then 10 later changes. Rows whose values differ from the law before each:
+The whole law from 2025-12-01, then 11 later changes. Rows whose values differ from the law before each:
 
-- From 2026-01-06: statutory `WTAX`; leave `ANNUAL_LEAVE`; allowance `DEPENDANT_MEDICAL_ALLOWANCE`, `LAUNDRY_ALLOWANCE`, `meal`; claim `DENTAL_CLAIM`, `MEDICAL_CLAIM`; ad hoc `ACHIEVEMENT_AWARD`, `CBA_PRODUCTIVITY`, `CHRISTMAS_GIFT`, `MEDICAL_ASSISTANCE`, `OT_MEAL_ALLOWANCE` and 1 more; shared `lookup`.
+- From 2026-01-06: statutory `WTAX`; leave `ANNUAL_LEAVE`; allowance `DEPENDANT_MEDICAL_ALLOWANCE`, `LAUNDRY_ALLOWANCE`, `meal`; claim `DENTAL_CLAIM`, `MEDICAL_CLAIM`; ad hoc `ACHIEVEMENT_AWARD`, `CBA_PRODUCTIVITY`, `CHRISTMAS_GIFT`, `MEDICAL_ASSISTANCE`, `OT_MEAL_ALLOWANCE` and 1 more; loan `LOAN_RECOVERY_SSS_EMERGENCY`; shared `lookup`.
+- From 2026-06-10: loan `LOAN_RECOVERY_PAGIBIG_SAFE`.
 - From 2026-11-20: shared `lookup`.
 - From 2026-11-22: shared `lookup`.
-- From 2026-12-14: shared `lookup`.
+- From 2026-12-14: effects `MINIMUM_WAGE_COMPLIANCE_REPORT`; shared `lookup`.
 - From 2026-12-16: shared `lookup`; work regions.
 - From 2026-12-30: shared `lookup`.
 - From 2027-01-02: shared `lookup`.
@@ -533,9 +539,9 @@ Roster warnings (`ROSTER_WARNINGS`): daily hours 12; consecutive days 6; weekly 
 - **Allowance** (10): `DEPENDANT_MEDICAL_ALLOWANCE`, `LAUNDRY_ALLOWANCE`, `allowance`, `communication`, `corporate_duty_allowance`, `duty_allowance`, `leader`, `meal`, `position`, `transport`. Of these, 0 count in the wage a day or hour rate divides.
 - **Claim** (2): `DENTAL_CLAIM`, `MEDICAL_CLAIM`. Of these, 0 have a yearly limit.
 - **Ad hoc** (37): `ACHIEVEMENT_AWARD`, `CBA_PRODUCTIVITY`, `CHRISTMAS_BONUS`, `CHRISTMAS_GIFT`, `COMMISSION`, `FRINGE_BENEFIT`, `HAZARD_PAY`, `HDMF_MP2`, `HDMF_VOLUNTARY`, `KASAMBAHAY_FORFEITURE`, `KASAMBAHAY_INDEMNITY`, `LOSS_DAMAGE_DEDUCTION`, `MATERNITY_SALARY_DIFFERENTIAL`, `MEDICAL_ASSISTANCE`, `OT_MEAL_ALLOWANCE`, `PHIC_ADJUSTMENT`, `PHIC_EMPLOYER_ADJUSTMENT`, `PHIC_EMPLOYER_REFUND`, `PHIC_REFUND`, `PREMIUM_PAY`, `PROTECTION_ORDER_SUPPORT`, `RETIREMENT_PAY`, `RETIREMENT_PAY_QUALIFIED_PLAN`, `RETIREMENT_PAY_TAXABLE`, `SEPARATION_PAY`, `SEPARATION_PAY_TAXABLE`, `SERVICE_CHARGE_SHARE`, `SSS_ADJUSTMENT`, `SSS_EMPLOYER_ADJUSTMENT`, `SSS_MATERNITY_BENEFIT`, `SSS_SICKNESS_BENEFIT`, `STATUTORY_ADJUSTMENT`, `STATUTORY_REFUND`, `THIRTEENTH_MONTH_PAY`, `UNIFORM_ALLOWANCE`, `UNION_DUES`, `bonus`. Of these, 19 may run off-cycle, 6 post to a statutory account and 4 are employer cost.
-- **Loan** (4): `LOAN_RECOVERY_COMPANY`, `LOAN_RECOVERY_PAGIBIG_CALAMITY`, `LOAN_RECOVERY_PAGIBIG_SALARY`, `LOAN_RECOVERY_SSS_SALARY`.
+- **Loan** (7): `LOAN_RECOVERY_COMPANY`, `LOAN_RECOVERY_PAGIBIG_CALAMITY`, `LOAN_RECOVERY_PAGIBIG_SAFE`, `LOAN_RECOVERY_PAGIBIG_SALARY`, `LOAN_RECOVERY_SSS_CALAMITY`, `LOAN_RECOVERY_SSS_EMERGENCY`, `LOAN_RECOVERY_SSS_SALARY`.
 - **Work event** (5): `BONA_FIDE_SUSPENSION`, `FORCE_MAJEURE`, `LOCKOUT`, `STRIKE`, `WORK_STOPPAGE_ORDER`.
-- **Workplace case** (13): `BENEFIT_SERVICE_RECORD`, `BIR_2316_DELIVERED`, `CROSS_BORDER_WORK_RECORD`, `DANGEROUS_OCCURRENCE`, `EMPLOYMENT_CERTIFICATE_REQUEST`, `EXTERNAL_WAGE_RECORD`, `FINAL_COMPENSATION_PAYMENT`, `FLEXIBLE_WORK_ARRANGEMENT`, `PERSONAL_DATA_BREACH`, `SOLO_PARENT_FLEXIBLE_SCHEDULE`, `SUSPENSION_EXTENSION`, `TELECOMMUTING_PROGRAM`, `WORK_ACCIDENT`.
+- **Workplace case** (14): `BENEFIT_SERVICE_RECORD`, `BIR_2316_DELIVERED`, `CROSS_BORDER_WORK_RECORD`, `DANGEROUS_OCCURRENCE`, `EMPLOYMENT_CERTIFICATE_REQUEST`, `EXTERNAL_WAGE_RECORD`, `FINAL_COMPENSATION_PAYMENT`, `FLEXIBLE_WORK_ARRANGEMENT`, `HARASSMENT_COMPLAINT`, `PERSONAL_DATA_BREACH`, `SOLO_PARENT_FLEXIBLE_SCHEDULE`, `SUSPENSION_EXTENSION`, `TELECOMMUTING_PROGRAM`, `WORK_ACCIDENT`.
 
 ### Registered rules: what a write is checked for
 
@@ -546,12 +552,12 @@ Roster warnings (`ROSTER_WARNINGS`): daily hours 12; consecutive days 6; weekly 
 
 ### Registered effects: the tasks raised
 
-54 effects; every one writes `obligation.create`.
+55 effects; every one writes `obligation.create`.
 
 - **`employment`** on create, update (10): `ALIEN_EMPLOYMENT_PERMIT`, `BIR_EMPLOYEE_TIN_REGISTRATION`, `CAREGIVER_CONTRACT`, `COMPULSORY_RETIREMENT_AGE`, `HDMF_EMPLOYEE_REGISTRATION`, `KASAMBAHAY_CONTRACT_AND_REGISTRY`, `PHILHEALTH_EMPLOYEE_REPORT`, `PROBATIONARY_STANDARDS` and 2 more.
 - **`employment`** on exit (8): `AUTHORISED_CAUSE_TERMINATION_NOTICE`, `FINAL_PAY_RELEASE`, `HDMF_SEPARATION_REPORT`, `JUST_CAUSE_TWIN_NOTICE`, `KASAMBAHAY_TERMINATION_NOTICE`, `PERSONAL_DATA_DISPOSAL`, `PHILHEALTH_SEPARATION_REPORT`, `raise-exit-pay`.
 - **`entity_change`** on create, update (8): `BIR_WITHHOLDING_AGENT_REGISTRATION`, `DOLE_ESTABLISHMENT_REGISTRATION`, `DPO_DESIGNATION`, `HDMF_EMPLOYER_REGISTRATION`, `NPC_REGISTRATION`, `NPC_REGISTRATION_RENEWAL`, `PHILHEALTH_EMPLOYER_REGISTRATION`, `SSS_EMPLOYER_REGISTRATION`.
-- **`payroll_run`** on update (18): `ANNUAL_ESTABLISHMENT_REPORT_ON_WAGES`, `BIR_1601C_MONTHLY_REMITTANCE`, `BIR_1603Q_FRINGE_BENEFITS`, `BIR_1604C_ANNUAL_ALPHALIST`, `BIR_2316_CERTIFICATE`, `BIR_2316_SUBSTITUTED_FILING_LIST`, `BIR_YEAR_END_ADJUSTMENT`, `DOLE_ANNUAL_EXPOSURE_DATA_REPORT` and 10 more.
+- **`payroll_run`** on update (19): `ANNUAL_ESTABLISHMENT_REPORT_ON_WAGES`, `BIR_1601C_MONTHLY_REMITTANCE`, `BIR_1603Q_FRINGE_BENEFITS`, `BIR_1604C_ANNUAL_ALPHALIST`, `BIR_2316_CERTIFICATE`, `BIR_2316_SUBSTITUTED_FILING_LIST`, `BIR_YEAR_END_ADJUSTMENT`, `DOLE_ANNUAL_EXPOSURE_DATA_REPORT` and 11 more.
 - **`workplace_case_catalog_entry`** on create (10): `BIR_2316_LEAVER_CERTIFICATE`, `CERTIFICATE_OF_EMPLOYMENT`, `DOLE_DANGEROUS_OCCURRENCE_REPORT`, `DOLE_FLEXIBLE_WORK_ARRANGEMENT_NOTICE`, `DOLE_SERIOUS_ACCIDENT_NOTICE`, `DOLE_SUSPENSION_EXTENSION_REPORT`, `DOLE_TELECOMMUTING_NOTICE`, `NPC_BREACH_FULL_REPORT` and 2 more.
 
 ### Employer pay methods
@@ -571,11 +577,11 @@ The whole law from 2025-12-01, then 8 later changes. Rows whose values differ fr
 - From 2026-01-01: statutory `CPF`; shared `lookup`.
 - From 2026-07-01: effects `LQS_WAGE_FLOOR`; shared `lookup`; employee statutory parameters.
 - From 2026-09-01: shared `lookup`.
-- From 2027-01-01: effects `EP_SPASS_QUALIFYING_SALARY`; shared `lookup`.
+- From 2027-01-01: effects `CHILDCARE_LEAVE_CLAIM`, `EP_SPASS_QUALIFYING_SALARY`; shared `lookup`.
 - From 2027-07-01: shared `lookup`.
 - From 2027-09-01: shared `lookup`.
-- From 2028-01-01: shared `lookup`.
-- From 2028-07-01: shared `lookup`.
+- From 2028-01-01: leave `CHILDCARE_LEAVE`; effects `CHILDCARE_LEAVE_CLAIM`; shared `lookup`; employee statutory parameters.
+- From 2028-07-01: effects `REEMPLOYMENT_OFFER`; shared `lookup`.
 
 ### Conversions and subtotal chain
 
@@ -604,7 +610,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | `ADOPTION_LEAVE`                    | 12 weeks in working days; own statutory test; opened by `ADOPTION`; per event                                                             | full pay                     | —             |
 | `ANNUAL_LEAVE`                      | 8–14 days by length of service; service year                                                                                              | full pay, cashable           | —             |
 | `ANNUAL_LEAVE_PART_TIME`            | 8–14 days by length of service; own statutory test; service year                                                                          | full pay, cashable           | —             |
-| `CHILDCARE_LEAVE`                   | 2–6 days by length of service; own statutory test; calendar year                                                                          | full pay                     | —             |
+| `CHILDCARE_LEAVE`                   | 8, 10 or 12 days by the number of citizen children aged 12 and below; own statutory test; calendar year                                   | full pay                     | 2028-01-01    |
 | `COMPASSIONATE_LEAVE`               | no limit                                                                                                                                  | full pay                     | —             |
 | `HOSPITALIZATION_LEAVE`             | 15–60 days by length of service; calendar year                                                                                            | full pay                     | —             |
 | `HOSPITALIZATION_LEAVE_PART_TIME`   | 15–60 days by length of service; own statutory test; calendar year                                                                        | full pay                     | —             |
@@ -1032,7 +1038,7 @@ These checks still need information or decisions outside the statutory calculati
 | TH           | HR verifies pre-cessation wage changes, affected shifts, individual substitute days and the combined PND1 health and life insurance cap of ฿100,000 entered in `other_annual_deductions`                                                                                                                                                       |
 | TW           | 2027 (116年) NHI insured salary grade table awaits MOHW promulgation; `INDIGENOUS_RITUAL_HOLIDAY` is not auto-gated because employee records carry no indigenous-status/tribe field                                                                                                                                                            |
 | VN           | Social-insurance-funded leave day caps (sick/maternity/paternity/child-sick/prenatal/miscarriage/convalescence) are tracked by BHXH benefit claims rather than enforced on `leave_catalog`; menstrual (30m) and nursing (60m) in-shift breaks and max-2 consecutive fixed-term contracts / art.37 termination protection are not auto-enforced |
-| All          | A change of law not yet enacted is not seeded. Research files it as a finding with its dated changes, and they are in force once HR confirms the finding                                                                                                                                                                                       |
+| All          | A change of law with no date or no figure yet is not seeded as a change; it is kept as an open point the research asks about again. One with a known future date is seeded, enacted or announced, and waits for its date                                                                                                                       |
 
 ## How it is verified
 

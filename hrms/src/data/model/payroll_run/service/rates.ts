@@ -1,15 +1,13 @@
 import { BigDecimal, DateTime } from 'effect';
 import type { JsonObject, Party, Direction, Rounding, Unit } from '../../../../lib/contracts.js';
-import { ROUNDING_MODES as roundingModes, settingsConstants } from '../../../../lib/contracts.js';
+import { ROUNDING_MODES } from '../../../../lib/contracts.js';
 import { evaluate } from '../../jurisdiction/service/expressions.js';
 import { programOf } from '../../jurisdiction/service/programs.js';
-import {
-	Refusal,
-	daysIn,
-	isIsoDate,
-	isJsonObject,
-	monthEndOf
-} from '../../../../lib/foundation.js';
+import { daysIn, isJsonObject, monthEndOf } from '../../../../lib/foundation.js';
+import type { Accounts } from '../../employee_profile/employee_balance/service/core.js';
+import { partsOf } from './pay_cycle.js';
+import { FormulaFailed, InputMissing, LawInvalid } from './refusals.js';
+import type { Cycle, Employer, PayLaw, People, Stretch, Terms, WorkDay } from './run_loader.js';
 
 export interface PayLine {
 	readonly code: string;
@@ -69,32 +67,75 @@ export interface PayWages {
 	readonly paid: Readonly<Record<string, number>>;
 }
 
+export type LeaveRow = PayLaw['rows']['leave_catalog'][number];
+export type Slot = { readonly date: string; readonly part: string };
+/** A leave entry as a month hands it to a payslip: the slots of it that are due, or what an exit settles of a row. */
+export interface LeaveDue {
+	readonly id: string;
+	readonly catalog_code: string;
+	readonly encashment?: boolean | null;
+	readonly days?: readonly Slot[];
+	readonly incurred_on?: string;
+	readonly quantity?: number;
+	readonly unit?: string;
+	readonly take_back?: true;
+}
+
+/** A record as a formula reads it: what a payslip itself reads of it, typed, and whatever else the record holds. */
+type Whole<Read> = Read extends readonly unknown[]
+	? Read
+	: Read extends object
+		? { readonly [Key in keyof Read]: Whole<Read[Key]> } & JsonObject
+		: Read;
+type Entry = People['claim_catalog_entry'][number];
+/** A claim or an ad hoc entry as a payslip prices it. */
+export type EntryDue = Whole<
+	Pick<Entry, 'id' | 'catalog_code' | 'incurred_on' | 'quantity' | 'unit'>
+>;
+
+/** What one payslip is worked out on. */
 export interface PayrollInput {
-	readonly run: JsonObject;
-	readonly settings: JsonObject;
-	readonly subtotals: readonly JsonObject[];
-	readonly allowance: readonly JsonObject[];
-	readonly overtime: readonly JsonObject[];
-	readonly statutory: readonly JsonObject[];
-	readonly leave_catalog: readonly JsonObject[];
-	readonly claim_catalog: readonly JsonObject[];
-	readonly adhoc_catalog: readonly JsonObject[];
-	readonly loan_catalog: readonly JsonObject[];
-	readonly employee: JsonObject;
-	readonly employment: JsonObject;
-	readonly employer: JsonObject;
-	readonly balance: JsonObject;
-	readonly entries: Readonly<Record<string, readonly JsonObject[]>>;
+	readonly run: Whole<Pick<Cycle, 'kind' | 'salary_coverage' | 'pay_date'>>;
+	readonly law: PayLaw;
+	readonly employee: Whole<Pick<People['employee_profile'][number], 'dock_undertime'>>;
+	readonly employment: Whole<
+		Pick<Stretch, 'id' | 'effective_range' | 'service_started_on' | 'terms'>
+	>;
+	readonly employer: Whole<Employer>;
+	readonly balance: {
+		/** The totals a formula reads, as `viewOf` lays them out. */
+		readonly account: JsonObject;
+		/** The days each leave row's windows have used, for a `paid_share` that reads them. */
+		readonly leave: Accounts[string];
+	};
+	readonly entries: {
+		readonly leave_catalog_entry: readonly Whole<LeaveDue>[];
+		readonly claim_catalog_entry: readonly EntryDue[];
+		readonly adhoc_catalog_entry: readonly EntryDue[];
+		readonly loan_catalog_entry: readonly Pick<
+			People['loan_catalog_entry'][number],
+			'id' | 'catalog_code'
+		>[];
+		readonly loan_catalog_entry_repayment: readonly Pick<
+			People['loan_catalog_entry_repayment'][number],
+			'id' | 'loan_id' | 'paid_on' | 'amount'
+		>[];
+	};
 	/** Dated work events applicable to this employment, entity-wide and employment-specific. */
-	readonly work_events?: readonly JsonObject[];
-	readonly work?: { readonly days: readonly JsonObject[] };
-	/** The person's contract versions: their days, and the terms each was agreed on. */
+	readonly work_events: readonly object[];
+	/** The days worked or missed, each under the terms it was worked on: the stint's own where it names none. */
+	readonly work: { readonly days: readonly (WorkDay & { readonly terms?: Terms })[] };
+	/**
+	 * The person's contract versions: their days, the terms each was agreed on, and the stint as it stood then, which an
+	 * entry dated in it is judged on (the payslip's own where left out). Left out, they are employed throughout.
+	 */
 	readonly employed?: readonly {
 		readonly from: string;
 		readonly to: string | null;
-		readonly terms?: JsonObject | null;
+		readonly terms?: Terms;
+		readonly employment?: PayrollInput['employment'];
 	}[];
-	/** The person's pattern over the salary and attendance periods. */
+	/** The person's pattern over the salary and attendance periods: the employer's weekdays where left out. */
 	readonly projected_days?: readonly ProjectedDay[];
 	/** What a scheme assessed in the month paid charges on: this month's own pay where left out. */
 	readonly wages?: PayWages | undefined;
@@ -102,7 +143,7 @@ export interface PayrollInput {
 	 * Back-pay deltas owed in this signing period for earlier periods under later-signed terms, line by line with each
 	 * item's own catalogue code, source and subtotal.
 	 */
-	readonly back_pay?: readonly BackPayLine[];
+	readonly back_pay: readonly BackPayLine[];
 	/** Every scheduled non-holiday working day in this period's salary coverage is 100% unpaid (zero worked or paid-leave days). */
 	readonly full_period_unpaid?: boolean;
 	/** Gazetted public holidays inside a full-period approved unpaid month that statute keeps paid (e.g. MY EA s.60D(1)–(2)). */
@@ -126,215 +167,165 @@ export interface PayrollResult {
 	readonly employer_cost: number;
 }
 
-export const text = (row: JsonObject, key: string): string => {
+const text = (row: Readonly<Record<string, unknown>>, key: string): string => {
 	const value = row[key];
 	if (typeof value !== 'string' || value.length === 0)
-		throw new Refusal({ message: `${key}: required text.` });
+		throw new LawInvalid({ message: `${key}: required text.` });
 	return value;
 };
-export const number = (value: unknown, field: string): number => {
+/** What a formula answered, where its row takes a figure. */
+const number = (value: unknown, field: string): number => {
 	if (typeof value !== 'number' || !Number.isFinite(value))
-		throw new Refusal({ message: `${field}: expected a finite number.` });
+		throw new FormulaFailed({ message: `${field}: expected a finite number.` });
 	return value;
 };
-export const amount = (value: unknown, field: string): number => {
-	const result = number(value, field);
-	if (result < 0) throw new Refusal({ message: `${field}: amount must be nonnegative.` });
-	return result;
-};
-export const id = (row: JsonObject): string => text(row, 'id');
-export const period = (run: JsonObject): { from: string; to: string } => {
-	const coverage = run.salary_coverage;
-	if (!isJsonObject(coverage))
-		throw new Refusal({ message: 'Payroll requires an explicit salary coverage period.' });
-	const from = coverage.from,
-		to = coverage.to;
-	if (typeof from !== 'string' || typeof to !== 'string' || !isIsoDate(from) || !isIsoDate(to))
-		throw new Refusal({ message: 'Salary coverage requires actual dates.' });
-	return { from, to };
-};
-// one map a catalogue, not one for every person it prices
-const catalogMaps = new WeakMap<readonly JsonObject[], ReadonlyMap<string, JsonObject>>();
-export const catalogByCode = (rows: readonly JsonObject[]): ReadonlyMap<string, JsonObject> => {
-	const held = catalogMaps.get(rows);
-	if (held !== undefined) return held;
-	const made = new Map(rows.map((row) => [text(row, 'code'), row]));
-	catalogMaps.set(rows, made);
-	return made;
+/** A figure a record must hold for its payslip to be worked out: there, and not below zero. */
+export const amount = (value: number | undefined, field: string): number => {
+	if (value === undefined || !Number.isFinite(value))
+		throw new InputMissing({ message: `${field}: expected a finite number.` });
+	if (value < 0) throw new InputMissing({ message: `${field}: amount must be nonnegative.` });
+	return value;
 };
 
-/** The configured chain is the whole execution plan: no implicit BASE/EARNINGS/NET stages. */
-const subtotalChains = new WeakMap<readonly JsonObject[], readonly JsonObject[]>();
-export function subtotalChain(rows: readonly JsonObject[]): readonly JsonObject[] {
-	const cached = subtotalChains.get(rows);
-	if (cached !== undefined) return cached;
+/**
+ * The configured chain is the whole execution plan: no implicit BASE/EARNINGS/NET stages. It orders the rows of a law
+ * as stored or as a run reads it, so it reads each row's own keys.
+ */
+export function subtotalChain<Row extends Readonly<Record<string, unknown>>>(
+	rows: readonly Row[]
+): readonly Row[] {
 	const byCode = new Map(rows.map((row) => [text(row, 'code'), row]));
-	const next = new Map<string, JsonObject>();
+	const next = new Map<string, Row>();
 	for (const row of rows) {
 		const previous = row.previous;
 		if (previous == null) continue;
 		if (typeof previous !== 'string' || !byCode.has(previous))
-			throw new Refusal({ message: `${text(row, 'code')}: predecessor is missing.` });
+			throw new LawInvalid({ message: `${text(row, 'code')}: predecessor is missing.` });
 		if (next.has(previous))
-			throw new Refusal({ message: 'Subtotals must form one linear chain, not a branch.' });
+			throw new LawInvalid({ message: 'Subtotals must form one linear chain, not a branch.' });
 		next.set(previous, row);
 	}
 	const first = rows.filter((row) => row.previous == null);
 	if (rows.length > 0 && first.length !== 1)
-		throw new Refusal({ message: 'A subtotal chain needs exactly one first checkpoint.' });
-	const ordered: JsonObject[] = [];
+		throw new LawInvalid({ message: 'A subtotal chain needs exactly one first checkpoint.' });
+	const ordered: Row[] = [];
 	let current = first[0];
 	const seen = new Set<string>();
 	while (current !== undefined) {
 		const key = text(current, 'code');
-		if (seen.has(key)) throw new Refusal({ message: 'Subtotal chain contains a cycle.' });
+		if (seen.has(key)) throw new LawInvalid({ message: 'Subtotal chain contains a cycle.' });
 		seen.add(key);
 		ordered.push(current);
 		current = next.get(key);
 	}
 	if (ordered.length !== rows.length)
-		throw new Refusal({ message: 'Subtotal chain is disconnected.' });
-	subtotalChains.set(rows, ordered);
+		throw new LawInvalid({ message: 'Subtotal chain is disconnected.' });
 	return ordered;
 }
 
 /** Statutory dependencies are explicit scheme codes and only finalised results are visible. */
-const statutoryOrders = new WeakMap<readonly JsonObject[], readonly JsonObject[]>();
-export function statutoryOrder(rows: readonly JsonObject[]): readonly JsonObject[] {
-	const cached = statutoryOrders.get(rows);
-	if (cached !== undefined) return cached;
+export function statutoryOrder<Row extends Readonly<Record<string, unknown>>>(
+	rows: readonly Row[]
+): readonly Row[] {
 	const byCode = new Map(rows.map((row) => [text(row, 'code'), row]));
-	const ordered: JsonObject[] = [];
+	const ordered: Row[] = [];
 	const visiting = new Set<string>();
 	const done = new Set<string>();
 	const visit = (code: string): void => {
 		if (done.has(code)) return;
 		const row = byCode.get(code);
-		if (row === undefined) throw new Refusal({ message: `${code}: unknown statutory dependency.` });
-		if (visiting.has(code)) throw new Refusal({ message: `${code}: statutory dependency cycle.` });
+		if (row === undefined)
+			throw new LawInvalid({ message: `${code}: unknown statutory dependency.` });
+		if (visiting.has(code))
+			throw new LawInvalid({ message: `${code}: statutory dependency cycle.` });
 		visiting.add(code);
 		const dependencies = row.depends_on ?? [];
 		if (!Array.isArray(dependencies))
-			throw new Refusal({ message: `${code}: depends_on lists scheme codes.` });
+			throw new LawInvalid({ message: `${code}: depends_on lists scheme codes.` });
 		for (const dependency of dependencies) visit(String(dependency));
 		visiting.delete(code);
 		done.add(code);
 		ordered.push(row);
 	};
 	for (const code of [...byCode.keys()].sort()) visit(code);
-	statutoryOrders.set(rows, ordered);
 	return ordered;
 }
 
 export const evaluateNumber = (
-	source: unknown,
+	source: string | undefined,
 	context: object,
 	field: string,
 	roots?: readonly string[]
 ): number => {
-	if (typeof source !== 'string' || source.trim() === '') return 0;
+	if (source === undefined || source.trim() === '') return 0;
 	return number(evaluate(source, context, field, roots), field);
 };
 export const eligible = (
-	source: unknown,
+	source: string | undefined,
 	context: object,
 	field: string,
 	roots?: readonly string[]
 ): boolean => {
-	if (typeof source !== 'string' || source.trim() === '') return true;
+	if (source === undefined || source.trim() === '') return true;
 	const result = evaluate(source, context, field, roots);
 	if (typeof result !== 'boolean')
-		throw new Refusal({ message: `${field}: must return a boolean.` });
+		throw new FormulaFailed({ message: `${field}: must return a boolean.` });
 	return result;
 };
-const ROUNDING_MODES: readonly Rounding['mode'][] = [
-	'HALF_UP',
-	'HALF_EVEN',
-	'UP',
-	'DOWN',
-	'TRUNCATE'
-];
-/** Rounding is a settings field like any other constant. */
-const roundingRules = new WeakMap<object, Rounding>();
-export const rounding = (row: JsonObject): Rounding => {
-	const held = roundingRules.get(row);
-	if (held !== undefined) return held;
-	const settings = settingsConstants(row);
-	const mode = ROUNDING_MODES.find((candidate) => candidate === settings.rounding) ?? 'HALF_UP';
-	const scale =
-		typeof settings.rounding_scale === 'number' &&
-		Number.isInteger(settings.rounding_scale) &&
-		settings.rounding_scale >= 0 &&
-		settings.rounding_scale <= 12
-			? settings.rounding_scale
-			: 2;
-	const rule: Rounding = { mode, scale };
-	roundingRules.set(row, rule);
-	return rule;
-};
-export const round = (settings: JsonObject, value: number): number => {
+const rounded = (rule: Rounding, value: number, mode: BigDecimal.RoundingMode): number => {
 	if (value === 0) return 0;
 	if (Number.isSafeInteger(value)) return value;
-	const rule = rounding(settings);
 	return BigDecimal.toNumberUnsafe(
 		BigDecimal.scale(
-			BigDecimal.round(BigDecimal.fromNumberUnsafe(value), {
-				scale: rule.scale,
-				mode: roundingModes[rule.mode]
-			}),
+			BigDecimal.round(BigDecimal.fromNumberUnsafe(value), { scale: rule.scale, mode }),
 			rule.scale
 		)
 	);
 };
-export const floorMinor = (settings: JsonObject, value: number): number => {
-	if (value === 0) return 0;
-	if (Number.isSafeInteger(value)) return value;
-	const rule = rounding(settings);
-	return BigDecimal.toNumberUnsafe(
-		BigDecimal.scale(
-			BigDecimal.round(BigDecimal.fromNumberUnsafe(value), {
-				scale: rule.scale,
-				mode: 'to-zero'
-			}),
-			rule.scale
-		)
-	);
-};
+/** A figure to the law's minor unit, by the law's rounding. */
+export const round = (rule: Rounding, value: number): number =>
+	rounded(rule, value, ROUNDING_MODES[rule.mode]);
+export const floorMinor = (rule: Rounding, value: number): number =>
+	rounded(rule, value, 'to-zero');
 
-export function line(input: {
+export const line = ({
+	direction = 'ADD',
+	party = 'EMPLOYEE',
+	source,
+	model,
+	quantity,
+	unit,
+	back_pay_period,
+	...of
+}: {
 	readonly code: string;
 	readonly label: string;
-	readonly subtotal: JsonObject;
+	readonly subtotal: string;
 	readonly amount: number;
 	readonly direction?: Direction;
 	readonly party?: Party;
 	readonly incurred_on: string;
 	readonly coverage: { from: string; to: string };
-	readonly source: JsonObject;
+	/** The id of the record the line prices; a row of the law is named by its code. */
+	readonly source: string;
 	readonly model: string;
-	readonly quantity?: number;
-	readonly unit?: Unit;
+	readonly quantity?: number | undefined;
+	readonly unit?: Unit | undefined;
 	readonly back_pay_period?: string;
-}): PayLine {
-	return {
-		code: input.code,
-		label: input.label,
-		subtotal: text(input.subtotal, 'code'),
-		amount: input.amount,
-		direction: input.direction ?? 'ADD',
-		party: input.party ?? 'EMPLOYEE',
-		incurred_on: input.incurred_on,
-		coverage: input.coverage,
-		// a row of the law is named by its code
-		source_id: {
-			model: input.model,
-			id: typeof input.source.id === 'string' ? input.source.id : text(input.source, 'code')
-		},
-		...(input.quantity === undefined ? {} : { quantity: input.quantity }),
-		...(input.unit === undefined ? {} : { unit: input.unit }),
-		...(input.back_pay_period === undefined ? {} : { back_pay_period: input.back_pay_period })
-	};
-}
+}): PayLine => ({
+	code: of.code,
+	label: of.label,
+	subtotal: of.subtotal,
+	amount: of.amount,
+	direction,
+	party,
+	incurred_on: of.incurred_on,
+	coverage: of.coverage,
+	source_id: { model, id: source },
+	...(quantity === undefined ? {} : { quantity }),
+	...(unit === undefined ? {} : { unit }),
+	...(back_pay_period === undefined ? {} : { back_pay_period })
+});
 
 export const signed = (direction: Direction, amount: number): number =>
 	direction === 'ADD' ? amount : -amount;
@@ -346,23 +337,20 @@ export const unemployedDays = (input: PayrollInput, days: readonly string[]): nu
 				(day) => !input.employed?.some(({ from, to }) => from <= day && (to === null || day <= to))
 			).length;
 
-export type Slot = { readonly date: string; readonly part: string };
-export type SlotShare = (row: JsonObject, entry: JsonObject, slot: Slot) => number;
-export const slotsOf = (entry: JsonObject): readonly Slot[] =>
-	(Array.isArray(entry.days) ? entry.days : []).flatMap((day) =>
-		isJsonObject(day) && typeof day.date === 'string' && isIsoDate(day.date)
-			? [{ date: day.date, part: String(day.part) }]
-			: []
-	);
+export type SlotShare = (row: LeaveRow, entry: LeaveDue, slot: Slot) => number;
 /** A row whose `paid_share` is set: a slot of it may pay less than a normal day. */
-export const sharesPay = (row: JsonObject): boolean =>
-	typeof row.paid_share === 'string' && row.paid_share.trim() !== '';
+export const sharesPay = (row: Pick<LeaveRow, 'paid_share'>): boolean =>
+	row.paid_share !== undefined && row.paid_share.trim() !== '';
 
 /**
  * What one half-day slot of a leave row pays of a normal day: empty 1, a number as written, else its expression on the
- * slot. Always 0 to 1: what pays more than a normal day is a payout or overtime, never leave.
+ * slot. Always 0 to 1: what pays more than a normal day is a payout or overtime, never leave. Saving a law asks it of
+ * a row as stored, so it reads the row's own keys.
  */
-export const paidShareOf = (row: JsonObject, context: () => object): number => {
+export const paidShareOf = (
+	row: { readonly code?: unknown; readonly paid_share?: unknown },
+	context: () => object
+): number => {
 	const source = row.paid_share;
 	if (typeof source !== 'string' || source.trim() === '') return 1;
 	const field = `${String(row.code)}.paid_share`;
@@ -371,27 +359,30 @@ export const paidShareOf = (row: JsonObject, context: () => object): number => {
 		? constant
 		: number(evaluate(source, context(), field, programOf('leave_catalog')?.roots), field);
 	if (share < 0 || share > 1)
-		throw new Refusal({
+		throw new FormulaFailed({
 			message: `${field}: a leave day pays from 0 to 1 of a normal day, not ${share}. Pay more as a payout or overtime.`
 		});
 	return share;
 };
 
 /** Unpaid days by date: each leave slot's unpaid half day, `(1 − paid_share) / 2`, and days the roster marks ABS. */
-export const unpaidByDate = (input: PayrollInput, share: SlotShare): Map<string, number> => {
+export const unpaidByDate = (
+	input: PayrollInput,
+	rows: ReadonlyMap<string, LeaveRow>,
+	share: SlotShare
+): Map<string, number> => {
 	const unpaid = new Map<string, number>();
 	const add = (date: string, days: number) => unpaid.set(date, (unpaid.get(date) ?? 0) + days);
-	const catalogs = catalogByCode(input.leave_catalog);
-	for (const entry of input.entries.leave_catalog_entry ?? []) {
-		const row = catalogs.get(String(entry.catalog_code));
+	for (const entry of input.entries.leave_catalog_entry) {
+		const row = rows.get(entry.catalog_code);
 		// an encashment takes no day off
 		if (row === undefined || !sharesPay(row) || entry.encashment === true) continue;
-		for (const slot of slotsOf(entry)) {
+		for (const slot of entry.days ?? []) {
 			const lost = (1 - share(row, entry, slot)) / 2;
 			if (lost > 0) add(slot.date, lost);
 		}
 	}
-	for (const day of input.work?.days ?? []) if (day.day_type === 'ABS') add(String(day.date), 1);
+	for (const day of input.work.days) if (day.day_type === 'ABS') add(day.date, 1);
 	return unpaid;
 };
 
@@ -408,18 +399,18 @@ const plannedDays = (
 	}));
 };
 
+type Proration = NonNullable<PayLaw['settings']['conversions']>['proration'];
 /** A 30-day divisor prices every calendar day, so a missed day is one of the month's thirty. */
-const dayRateCalendar = (input: PayrollInput): boolean => {
-	const dayBasis = settingsConstants(input.settings).day_basis;
-	const typed: JsonObject = isJsonObject(dayBasis) ? dayBasis : {};
-	return typed.basis === 'FIXED' && Number(typed.days) === 30;
+const dayRateCalendar = ({ law }: PayrollInput): boolean => {
+	const day = law.settings.conversions?.day;
+	return day?.basis === 'FIXED' && day.days === 30;
 };
 
 /** The days a period's share counts, by `proration_basis`: its calendar days, or the person's own working days. */
 export const basisDays = (
 	input: PayrollInput,
 	coverage: { from: string; to: string },
-	basis: unknown
+	basis: Proration
 ): readonly string[] => {
 	const calendar = basis === 'CALENDAR_DAYS' || (basis === 'DAY_RATE' && dayRateCalendar(input));
 	return calendar
@@ -433,7 +424,7 @@ export const basisDays = (
  * The basis days of the whole month a date falls in: calendar days, or the pattern's working days. Counted from the
  * pattern, since the run's projected days cover only its own window.
  */
-const monthBasisCount = (input: PayrollInput, date: string, basis: unknown): number => {
+const monthBasisCount = (input: PayrollInput, date: string, basis: Proration): number => {
 	const ym = date.slice(0, 7);
 	const days = daysIn(`${ym}-01`, monthEndOf(ym));
 	if (basis === 'CALENDAR_DAYS' || (basis === 'DAY_RATE' && dayRateCalendar(input)))
@@ -449,7 +440,7 @@ const monthBasisCount = (input: PayrollInput, date: string, basis: unknown): num
 export const ownMonthWeight = (
 	input: PayrollInput,
 	coverage: { from: string; to: string },
-	basis: unknown,
+	basis: Proration,
 	date: string
 ): number => {
 	if (date.slice(0, 7) === coverage.from.slice(0, 7)) return 1;
@@ -464,9 +455,9 @@ export const ownMonthWeight = (
 export const paidShare = (
 	input: PayrollInput,
 	coverage: { from: string; to: string },
-	basis: unknown,
+	basis: Proration,
 	unpaid: ReadonlyMap<string, number>,
-	computedBasis?: ReturnType<typeof payBasis>
+	{ day_rate, month_wage }: ReturnType<typeof payBasis>
 ): number => {
 	if (input.full_period_unpaid === true) {
 		const preserved = input.full_period_unpaid_paid_holidays ?? 0;
@@ -483,14 +474,8 @@ export const paidShare = (
 	const lost = unemployedDays(input, counted) + unpaidDays;
 	// a missed day takes the statute's day rate, not a share of the period's days (PH 313/261, TW/TH ÷30, etc.)
 	if (basis === 'DAY_RATE') {
-		const { day_rate, month_wage } = computedBasis ?? payBasis(input, coverage);
 		// the wage the coverage pays for: a half-month cycle pays half the month, so its day is that half's share
-		const schedule = isJsonObject(input.employer.payment_schedule)
-			? input.employer.payment_schedule
-			: {};
-		const frequency = String(schedule.frequency ?? 'MONTHLY');
-		const parts = frequency === 'SEMI_MONTHLY' ? 2 : frequency === 'TEN_DAY' ? 3 : 1;
-		const periodWage = month_wage / parts;
+		const periodWage = month_wage / partsOf(input.employer.payment_schedule);
 		return periodWage <= 0 ? 1 : Math.min(1, Math.max(0, 1 - (lost * day_rate) / periodWage));
 	}
 	return counted.length <= 0 ? 1 : Math.min(1, Math.max(0, counted.length - lost) / counted.length);
@@ -500,8 +485,9 @@ export const paidShare = (
  * The person's ordinary week: the employer's non-working weekdays, unless the contract agrees a different number of
  * usual days a week (a six-day shift, a four-day week); then the contract's week is the one the law counts.
  */
-export const offDaysOf = (input: PayrollInput): readonly number[] =>
-	offDaysFor(isJsonObject(input.employment.terms) ? input.employment.terms : {}, input.employer);
+const offDaysOf = (input: PayrollInput): readonly number[] =>
+	offDaysFor(input.employment.terms, input.employer);
+/** The same of terms and an employer as a roster or a leave check holds them: plain rows. */
 export const offDaysFor = (terms: JsonObject, employer: JsonObject): readonly number[] => {
 	const schedule = employer.payment_schedule;
 	const scheduled =
@@ -529,39 +515,18 @@ export const isWorkingDay = (date: string, off: readonly number[]): boolean => {
 	}
 	return !off.includes(weekday);
 };
-const numeric = (value: unknown): number =>
-	typeof value === 'number' && Number.isFinite(value) ? value : 0;
-const fixedOf = (value: JsonObject, key: string, field: string): number => {
-	const fixed = value[key];
-	if (typeof fixed === 'number' && Number.isFinite(fixed) && fixed > 0) return fixed;
-	throw new Refusal({ message: `${field}: FIXED needs a positive ${key}.` });
-};
 /** The contract's rate and the hours it is worked over; ordinary hours are terms, never jurisdiction law. */
-export const rateOf = (input: PayrollInput) => {
-	const terms: JsonObject = isJsonObject(input.employment.terms) ? input.employment.terms : {};
-	const rate = terms.rate;
+export const rateOf = ({ employment: { terms } }: PayrollInput) => {
 	const hoursPerDay = amount(terms.normal_hours_per_day, 'terms.normal_hours_per_day');
 	if (hoursPerDay <= 0)
-		throw new Refusal({ message: 'terms.normal_hours_per_day must be more than 0.' });
+		throw new InputMissing({ message: 'terms.normal_hours_per_day must be more than 0.' });
 	return {
-		terms,
-		amount: isJsonObject(rate) ? numeric(rate.amount) : 0,
-		unit: isJsonObject(rate) && typeof rate.unit === 'string' ? rate.unit : 'MONTHLY',
+		amount: terms.rate?.amount ?? 0,
+		unit: terms.rate?.unit ?? 'MONTHLY',
 		hoursPerDay,
 		daysPerWeek: amount(terms.normal_days_per_week, 'terms.normal_days_per_week'),
 		weeklyHours: amount(terms.normal_hours_per_week, 'terms.normal_hours_per_week')
 	} as const;
-};
-/** The wage a day or hour rate divides: the contract salary plus the allowances its inclusion names. */
-const includedAllowances = (input: PayrollInput, terms: JsonObject): number => {
-	const rows = catalogByCode(input.allowance);
-	const allowances = isJsonObject(terms.allowances) ? terms.allowances : {};
-	let total = 0;
-	for (const [code, value] of Object.entries(allowances)) {
-		if (rows.get(code)?.include_in_rate !== true) continue;
-		total += isJsonObject(value) ? numeric(value.amount) : numeric(value);
-	}
-	return total;
 };
 /**
  * The conversions a jurisdiction sets: its day basis (`CALENDAR_DAYS`, `WORKING_DAYS`, `YEAR` = 52 contract weeks,
@@ -570,7 +535,8 @@ const includedAllowances = (input: PayrollInput, terms: JsonObject): number => {
  * employer's `pay_methods.overtime_hour_basis` where it pays more than the jurisdiction's hour.
  */
 export const payBasis = (input: PayrollInput, coverage: { from: string; to: string }) => {
-	const { terms, amount: rate, unit, hoursPerDay, daysPerWeek, weeklyHours } = rateOf(input);
+	const { amount: rate, unit, hoursPerDay, daysPerWeek, weeklyHours } = rateOf(input);
+	const { law } = input;
 	const off = offDaysOf(input);
 	const ym = coverage.from.slice(0, 7);
 	const monthStart = `${ym}-01`;
@@ -590,45 +556,44 @@ export const payBasis = (input: PayrollInput, coverage: { from: string; to: stri
 			: unit === 'HOURLY'
 				? rate * monthWorking * hoursPerDay
 				: rate;
-	const month_wage = monthly + includedAllowances(input, terms);
-	const settings = settingsConstants(input.settings);
-	const typedDay: JsonObject = isJsonObject(settings.day_basis) ? settings.day_basis : {};
-	const typedHour: JsonObject = isJsonObject(settings.hour_basis) ? settings.hour_basis : {};
-	const dayKind = typeof typedDay.basis === 'string' ? typedDay.basis : undefined;
-	const hourKind = typeof typedHour.basis === 'string' ? typedHour.basis : undefined;
-	const fixedDay = dayKind === 'FIXED' ? fixedOf(typedDay, 'days', 'day_basis') : null;
-	const fixedHour = hourKind === 'FIXED' ? fixedOf(typedHour, 'hours', 'hour_basis') : null;
+	// the wage a day or hour rate divides: the contract salary plus the allowances the law counts in it
+	let rated = 0;
+	for (const [code, allowance] of Object.entries(input.employment.terms.allowances ?? {}))
+		if (law.rated.has(code)) rated += allowance.amount ?? 0;
+	const month_wage = monthly + rated;
+	const { day, hour } = law.settings.conversions ?? {};
 	let hour_rate =
 		// a daily or hourly contract's own rate is its day or hour, whatever the jurisdiction's monthly divisor
 		unit === 'DAILY'
 			? rate / hoursPerDay
 			: unit === 'HOURLY'
 				? rate
-				: fixedHour === null
-					? hourKind === 'CONTRACT_WEEKLY'
+				: hour?.basis === 'FIXED'
+					? month_wage / hour.hours
+					: hour?.basis === 'CONTRACT_WEEKLY'
 						? (month_wage * 12) / (52 * weeklyHours)
-						: 0
-					: month_wage / fixedHour;
+						: 0;
 	let day_rate =
 		unit === 'DAILY'
 			? rate
 			: unit === 'HOURLY'
 				? rate * hoursPerDay
-				: dayKind === 'CALENDAR_DAYS'
+				: day?.basis === 'CALENDAR_DAYS'
 					? month_wage / monthCalendar
-					: dayKind === 'YEAR'
+					: day?.basis === 'YEAR'
 						? (month_wage * 12) / (52 * daysPerWeek)
-						: dayKind === 'YEAR_REST_DAYS'
+						: day?.basis === 'YEAR_REST_DAYS'
 							? (month_wage * 12) / (365 - 52 * (7 - daysPerWeek))
-							: dayKind === 'HOUR'
+							: day?.basis === 'HOUR'
 								? hour_rate * hoursPerDay
-								: month_wage / (fixedDay ?? monthWorking);
+								: month_wage / (day?.basis === 'FIXED' ? day.days : monthWorking);
 	if (hour_rate === 0 && day_rate !== 0) hour_rate = day_rate / hoursPerDay;
-	const methods = isJsonObject(input.employer.pay_methods) ? input.employer.pay_methods : {};
 	// the listing rounds the hourly rate to the currency's minor unit before it multiplies hours
 	const overtime_hour_rate = round(
-		input.settings,
-		methods.overtime_hour_basis === 'CONTRACT_WEEKLY' && unit === 'MONTHLY' && weeklyHours > 0
+		law.rounding,
+		input.employer.pay_methods?.overtime_hour_basis === 'CONTRACT_WEEKLY' &&
+			unit === 'MONTHLY' &&
+			weeklyHours > 0
 			? Math.max(hour_rate, (month_wage * 12) / (52 * weeklyHours))
 			: hour_rate
 	);
@@ -647,7 +612,7 @@ export function salaryOf(
 			const off = offDaysOf(input);
 			return daysIn(coverage.from, coverage.to).filter((date) => isWorkingDay(date, off)).length;
 		})();
-	if (workingDays <= 0) throw new Refusal({ message: 'Working days must be positive.' });
+	if (workingDays <= 0) throw new InputMissing({ message: 'Working days must be positive.' });
 	const hoursPerMonth = workingDays * hoursPerDay;
 	return {
 		amount: unit === 'DAILY' ? rate * workingDays : unit === 'HOURLY' ? rate * hoursPerMonth : rate,
@@ -655,31 +620,6 @@ export function salaryOf(
 		basis:
 			unit === 'DAILY' || unit === 'HOURLY'
 				? 'WORKING_DAYS'
-				: settingsConstants(input.settings).proration_basis
+				: input.law.settings.conversions?.proration
 	} as const;
 }
-
-export const heldBalance = (input: PayrollInput): JsonObject => {
-	const account = input.balance.account;
-	return isJsonObject(account) ? account : {};
-};
-
-/**
- * Leave the employer pays in full by its own policy (`pay_methods.paid_leave`) where the law's row leaves it unpaid: no
- * statute requires it, and it only ever pays more than the law.
- */
-export const withCompanyPaidLeave = (input: PayrollInput): PayrollInput => {
-	const methods = isJsonObject(input.employer.pay_methods) ? input.employer.pay_methods : {};
-	const paid = new Set(
-		(Array.isArray(methods.paid_leave) ? methods.paid_leave : []).filter(
-			(code): code is string => typeof code === 'string'
-		)
-	);
-	if (paid.size === 0) return input;
-	return {
-		...input,
-		leave_catalog: input.leave_catalog.map((row) =>
-			paid.has(String(row.code)) ? { ...row, paid_share: '' } : row
-		)
-	};
-};

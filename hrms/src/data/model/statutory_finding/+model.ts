@@ -4,7 +4,7 @@ import { Effect } from 'effect';
 import { lawWrite } from '../jurisdiction/service/configuration.js';
 import { isJsonObject } from '../../../lib/foundation.js';
 import { queryRows } from '../../../lib/reads.js';
-import { hostOf, officialSource } from './service/research.js';
+import { hostOf, instrumentKey, officialSource } from './service/research.js';
 
 /** Whether a write moves a finding into or out of force: its changes of law move with it. */
 const decided = (change: {
@@ -34,6 +34,13 @@ export default model('statutory_finding', {
 		},
 		source_urls: { kind: 'text', many: true },
 		source_quote: { kind: 'text', optional: true },
+		/**
+		 * What is not published yet: a date, a figure, a text. A proposed finding that names it is a memo: a law known of
+		 * that cannot be drafted, which the weekly research asks about until it is out.
+		 */
+		missing: { kind: 'text', optional: true },
+		/** The day by which a person looks for it again. */
+		check_by: { kind: 'date', optional: true },
 		verified_on: { kind: 'date', optional: true },
 		verified_by: { kind: 'ref', to: 'sys_user', optional: true, on_delete: 'restrict' },
 		research_run_id: { kind: 'text', optional: true },
@@ -42,6 +49,10 @@ export default model('statutory_finding', {
 	constraints: {
 		// one row per instrument, whichever isolated run found it first
 		one_instrument: { unique: ['jurisdiction_code', 'instrument_key'] },
+		confirmed_lacks_nothing: {
+			check: { or: [{ status: { ne: 'CONFIRMED' } }, { missing: { is_null: true } }] },
+			message: 'errors.statutory_finding_missing'
+		},
 		// a confirmed finding keeps its content: only its notes and its move on stay editable
 		confirmed_finding: { locked: { status: { eq: 'CONFIRMED' } }, except: ['status', 'notes'] },
 		decided_finding: { locked: { status: { eq: 'REJECTED' } } }
@@ -65,17 +76,25 @@ export default model('statutory_finding', {
 			'status',
 			'source_urls',
 			'source_quote',
+			'missing',
+			'check_by',
 			'research_run_id',
 			'notes'
 		],
+		filled: { fields: ['instrument_key'] },
 		transform: function* (changes, ctx) {
 			const row = changes.findIndex(({ set }) => set.status != null && set.status !== 'PROPOSED');
 			if (row >= 0) return yield* ctx.refuse('errors.statutory_finding_starts_proposed', { row });
-			return changes.map(({ set }) => set);
+			// a memo may know of no instrument yet: it is keyed by its title
+			return changes.map(({ set }) => ({
+				...set,
+				instrument_key: instrumentKey(set.instrument_key ?? set.title)
+			}));
 		}
 	},
 	update: {
 		fields: [
+			'instrument_key',
 			'title',
 			'fit',
 			'families',
@@ -84,9 +103,20 @@ export default model('statutory_finding', {
 			'status',
 			'source_urls',
 			'source_quote',
+			'missing',
+			'check_by',
+			'research_run_id',
 			'notes'
 		],
 		transform: function* (changes, ctx) {
+			const unexplained = changes.findIndex(
+				(change) =>
+					change.after.missing != null &&
+					change.set.status === 'REJECTED' &&
+					!(change.changed('notes') && change.after.notes?.trim())
+			);
+			if (unexplained >= 0)
+				return yield* ctx.refuse('errors.statutory_finding_close_reason', { row: unexplained });
 			// a finding moved into or out of force moves its changes of law: each is checked as if written
 			const moved = changes.filter(decided);
 			const status = new Map(moved.map(({ before, after }) => [String(before.id), after.status]));

@@ -1,7 +1,8 @@
-// A transfer is one write (transfer-semantics.md §3.2, §5): the old stint's last day and the next stint, as the Transfer
-// sheet sends them, and every loan and instalment the old stint's own write takes along (`loansOnLastDay`), commit
-// together or not at all. The sheet sends nothing of a loan. Synthetic: the neutral test law, and a copy of it under a
-// second code for a move across jurisdictions; no amount of a real law is under test.
+// A transfer is one write (transfer-semantics.md §3.2, §5): the old stint's last day with how it ended, and the next
+// stint, as the Transfer sheet sends them, and every loan and instalment the old stint's own write takes along as that
+// ending says (`loansOnLastDay`), commit together or not at all. The sheet sends nothing of a loan but HR's choice across
+// laws. Synthetic: the neutral test law, and a copy of it under a second code for a move across jurisdictions; no amount
+// of a real law is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import type { Id } from '@norbital-ai/fuselage';
@@ -19,6 +20,8 @@ import {
 	current,
 	decimalNumber,
 	keyOf,
+	lawWith,
+	nearestCent,
 	pack,
 	packTerms,
 	refusal,
@@ -39,6 +42,7 @@ const LAST = '2026-08-31';
 const NEXT = '2026-09-01';
 const PERIOD = { from: '2026-09-01', to: '2026-12-31' };
 const ADVANCE = idOf('loan_catalog_entry', uuid(300));
+const MADE = idOf('employment', uuid(77));
 
 const base = pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(3120, 'MANUAL_LABOUR'), {}, [], []);
 type Seed = typeof base;
@@ -69,10 +73,10 @@ const lent = (seed: Seed, period = PERIOD): Seed => ({
 	}))
 });
 
-/** The sister company under a second law (`ZY`): the fixture's law under another code. */
-const across = (seed: Seed): Seed => {
+/** The sister company under a second law (`ZY`): the fixture's law under another code, or these rows of it changed. */
+const across = (seed: Seed, patch: JsonObject = {}): Seed => {
 	const sister = withSister(seed);
-	const law = ruleFixture('ZZ');
+	const law = lawWith(ruleFixture('ZZ'), patch);
 	return {
 		...sister,
 		entity: (sister.entity ?? []).map((row) =>
@@ -99,24 +103,20 @@ const across = (seed: Seed): Seed => {
 };
 
 type Acts = Record<string, JsonObject[]>;
+/** How the Transfer sheet ends the old stint: transferred under the same law, an exit under another. */
+const TRANSFERRED = { kind: 'transfer', to: MADE };
+/** A move under another law, the loans opened again there (`loans_to`) unless HR has final pay settle them. */
+const MOVED = { kind: 'exit', ground: 'MUTUAL', encash_leave: true, reason: 'Transfer' };
 /**
  * What the Transfer sheet sends: the old stint, as read now, ended the day before the next starts under the sister
  * company on its first terms and parameters.
  */
-const planned = (t: Kit, group: Id<'pay_group'> = SISTER_GROUP) =>
+const planned = (t: Kit, ending: JsonObject = TRANSFERRED, group: Id<'pay_group'> = SISTER_GROUP) =>
 	Effect.map(stintOf(t), (stint): Acts => ({
-		'employment.update': [
-			{
-				target: { id: stint.id, revision: stint.revision },
-				set: {
-					effective_range: { from: stint.effective_range.from, to: LAST },
-					exit_ground: null,
-					reason: 'Transfer'
-				}
-			}
-		],
+		// the next stint first: the old one names it
 		'employment.create': [
 			{
+				id: MADE,
 				employee_id: PERSON,
 				entity_id: SISTER,
 				effective_range: { from: NEXT, to: null },
@@ -135,6 +135,12 @@ const planned = (t: Kit, group: Id<'pay_group'> = SISTER_GROUP) =>
 					}
 				]
 			}
+		],
+		'employment.update': [
+			{
+				target: { id: stint.id, revision: stint.revision },
+				set: { effective_range: { from: stint.effective_range.from, to: LAST }, ending }
+			}
 		]
 	}));
 const send = (t: Kit, acts: Acts, key: string) =>
@@ -145,7 +151,7 @@ const byId = <R extends { readonly id: string }>(rows: readonly R[]) =>
 /** The stints, loans and instalments as stored, each as the fields a transfer may move. */
 const stored = (t: Kit) =>
 	storedQuery(t, {
-		employment: { fields: ['id', 'entity_id', 'effective_range'], limit: 10 },
+		employment: { fields: ['id', 'entity_id', 'effective_range', 'ending'], limit: 10 },
 		loan_catalog_entry: {
 			fields: ['id', 'entity_id', 'employment_id', 'catalog_code', 'quantity', 'repayment_period'],
 			limit: 100
@@ -161,7 +167,8 @@ const stored = (t: Kit) =>
 					id: row.id,
 					entity_id: row.entity_id,
 					from: row.effective_range.from,
-					to: row.effective_range.to
+					to: row.effective_range.to,
+					ending: row.ending ?? null
 				}))
 			),
 			loans: byId(
@@ -194,8 +201,8 @@ const untouched = (t: Kit, before: Stored) =>
 	Effect.gen(function* () {
 		const after = yield* stored(t);
 		assert.deepEqual(
-			after.stints.map((row) => [row.id, row.to]),
-			[[FIRST, null]]
+			after.stints.map((row) => [row.id, row.to, row.ending]),
+			[[FIRST, null, null]]
 		);
 		assert.deepEqual(after.loans, before.loans);
 		assert.deepEqual(after.instalments, before.instalments);
@@ -221,7 +228,8 @@ describe('a transfer under the same law', () => {
 				const after = yield* stored(t);
 				const made = nextOf(after);
 				assert.equal(after.stints.length, 2);
-				assert.equal(after.stints.find((row) => row.id === FIRST)?.to, LAST);
+				const left = after.stints.find((row) => row.id === FIRST);
+				assert.deepEqual([left?.to, left?.ending], [LAST, TRANSFERRED]);
 				assert.deepEqual([made.entity_id, made.from, made.to], [SISTER, NEXT, null]);
 				// the loan and every instalment stand under the next stint and its company, otherwise as they were
 				const under = { entity_id: SISTER, employment_id: made.id };
@@ -322,34 +330,137 @@ describe('a transfer under the same law', () => {
 
 describe('a transfer across jurisdictions', () => {
 	const seed = across(lent(base));
+	/** The loan's instalments as stored: where each stands, what it takes and when. */
+	const instalments = (after: Stored) =>
+		after.instalments
+			.map((row) => [row.employment_id, row.entity_id, row.amount, row.paid_on, row.kind])
+			.toSorted((left, right) => String(left[3]).localeCompare(String(right[3])));
 
 	it.live(
-		'is an exit under the old law: the loan stays with the old employer, settled whole on its last day',
+		'is an exit under the old law; where HR has final pay settle the loan, it stays with the old employer, settled whole on its last day',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const before = yield* stored(t);
-				assert.equal((yield* send(t, yield* planned(t), crypto.randomUUID())).kind, 'committed');
+				assert.equal(
+					(yield* send(t, yield* planned(t, MOVED), crypto.randomUUID())).kind,
+					'committed'
+				);
 				const after = yield* stored(t);
 				const made = nextOf(after);
 				assert.deepEqual([made.entity_id, made.from], [SISTER, NEXT]);
-				assert.equal(after.stints.find((row) => row.id === FIRST)?.to, LAST);
+				const left = after.stints.find((row) => row.id === FIRST);
+				assert.deepEqual([left?.to, left?.ending], [LAST, MOVED]);
 				// of its instalments only the settlement is left, and nothing is opened under the next stint
 				assert.deepEqual(after.loans, before.loans);
-				assert.deepEqual(
-					after.instalments.map((row) => [
-						row.loan_id,
-						row.employment_id,
-						row.entity_id,
-						row.amount,
-						row.paid_on,
-						row.kind
-					]),
-					[[ADVANCE, FIRST, ENTITY, 1200, LAST, 'FINAL_SETTLEMENT']]
-				);
+				assert.deepEqual(instalments(after), [[FIRST, ENTITY, 1200, LAST, 'FINAL_SETTLEMENT']]);
 				assert.deepEqual((yield* t.run_due()).failed, []);
 				assert.deepEqual(yield* stored(t), after);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
+	it.live(
+		'where HR has the loan go on, it is opened again under the next stint: what is owed spread anew from its first day, what closed months took left where it was paid',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* pay(t, '2026-08');
+				assert.equal(
+					(yield* send(t, yield* planned(t, { ...MOVED, loans_to: MADE }), crypto.randomUUID()))
+						.kind,
+					'committed'
+				);
+				const after = yield* stored(t);
+				assert.deepEqual(
+					after.loans.map((row) => [
+						row.employment_id,
+						row.entity_id,
+						row.quantity,
+						row.from,
+						row.to
+					]),
+					[[MADE, SISTER, 1200, '2026-08-01', '2026-11-30']]
+				);
+				// August's 300 was taken by the old employer; the 900 owed is spread over the months left of the period
+				assert.deepEqual(instalments(after), [
+					[FIRST, ENTITY, 300, '2026-08-01', 'INSTALMENT'],
+					[MADE, SISTER, 300, '2026-09-01', 'INSTALMENT'],
+					[MADE, SISTER, 300, '2026-10-01', 'INSTALMENT'],
+					[MADE, SISTER, 300, '2026-11-01', 'INSTALMENT']
+				]);
+				assert.deepEqual((yield* t.run_due()).failed, []);
+				assert.deepEqual(yield* stored(t), after);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: across(lent(base, { from: '2026-08-01', to: '2026-11-30' })),
+						now: NOW
+					})
+				)
+			)
+	);
+
+	it.live(
+		'a loan whose period has run out by then is opened again over the year from the next stint’s first day',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				assert.equal(
+					(yield* send(t, yield* planned(t, { ...MOVED, loans_to: MADE }), crypto.randomUUID()))
+						.kind,
+					'committed'
+				);
+				const after = yield* stored(t);
+				assert.deepEqual(
+					after.loans.map((row) => [row.employment_id, row.from, row.to]),
+					[[MADE, '2026-06-01', '2027-09-01']]
+				);
+				assert.deepEqual(
+					instalments(after).map((row) => row[0]),
+					Array.from({ length: 13 }, () => MADE)
+				);
+				assert.equal(
+					nearestCent(after.instalments.reduce((sum, row) => sum + (row.amount ?? 0), 0)),
+					1200
+				);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: across(lent(base, { from: '2026-06-01', to: '2026-08-31' })),
+						now: NOW
+					})
+				)
+			)
+	);
+
+	it.live('a loan whose code the other law has no row of is settled, whatever HR chose', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			assert.equal(
+				(yield* send(t, yield* planned(t, { ...MOVED, loans_to: MADE }), crypto.randomUUID())).kind,
+				'committed'
+			);
+			assert.deepEqual(instalments(yield* stored(t)), [
+				[FIRST, ENTITY, 1200, LAST, 'FINAL_SETTLEMENT']
+			]);
+		}).pipe(
+			Effect.provide(
+				workspace({
+					seed: across(lent(base), { loan_catalog: { LOAN_RECOVERY_FESTIVE_ADVANCE: null } }),
+					now: NOW
+				})
+			)
+		)
+	);
+
+	it.live('written as a transfer, is refused: a move under another law ends the employment', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const before = yield* stored(t);
+			const refused = yield* refusal(send(t, yield* planned(t), crypto.randomUUID()));
+			assert.equal(keyOf(refused), 'errors.employment_ending_names_next');
+			yield* untouched(t, before);
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });
 
@@ -364,7 +475,7 @@ describe('a transfer that cannot commit whole', () => {
 				const acts = yield* planned(t);
 				yield* (yield* t.as(t.admin)).act({
 					'employment.update': [
-						{ target: yield* current(t, 'employment', FIRST), set: { reason: 'Promoted' } }
+						{ target: yield* current(t, 'employment', FIRST), set: { employee_number: 'W9' } }
 					]
 				});
 				const before = yield* stored(t);
@@ -379,7 +490,7 @@ describe('a transfer that cannot commit whole', () => {
 			const t = yield* TestWorkspace;
 			const before = yield* stored(t);
 			// the next stint names the old company's payroll: its terms are refused, and with them the whole move
-			const acts = yield* planned(t, idOf('pay_group', PAY_GROUP));
+			const acts = yield* planned(t, TRANSFERRED, idOf('pay_group', PAY_GROUP));
 			const refused = yield* refusal(send(t, acts, crypto.randomUUID()));
 			assert.equal(keyOf(refused), 'errors.contract_terms_pay_group_other_company');
 			yield* untouched(t, before);

@@ -24,7 +24,7 @@
 >
 	{#snippet actions()}<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
 	{#if scope.id === null}
-		<EmptyState title={ctx.t('app.events.empty_scope')} />
+		{#if !scope.unknown}<EmptyState title={ctx.t('app.events.empty_scope')} />{/if}
 	{:else}
 		{@const companyId = scope.id}
 		{#snippet leave()}<LeaveTab {ctx} {stints} {companyId} />{/snippet}

@@ -452,8 +452,12 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 							employment: (contractorSeed.employment ?? []).map((row) => ({
 								...row,
 								effective_range: { from: '2025-07-01', to: '2026-06-15' },
-								exit_ground: 'END_OF_CONTRACT',
-								reason: 'Expiry of term contracts'
+								ending: {
+									kind: 'exit',
+									ground: 'END_OF_CONTRACT',
+									encash_leave: true,
+									reason: 'Expiry of term contracts'
+								}
 							}))
 						},
 						now: '2026-05-01T02:00:00.000Z'
@@ -525,8 +529,12 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 									from: stint.effective_range.from,
 									to: PlainDate.make('2026-06-15')
 								},
-								exit_ground: 'END_OF_CONTRACT',
-								reason: 'Expiry of term contracts'
+								ending: {
+									kind: 'exit',
+									ground: 'END_OF_CONTRACT',
+									encash_leave: true,
+									reason: 'Expiry of term contracts'
+								}
 							}
 						}
 					]
@@ -556,8 +564,7 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
 					'reopenedStint'
 				);
-				assert.equal(reopenedStint.exit_ground ?? null, null);
-				assert.equal(reopenedStint.reason ?? null, null);
+				assert.equal(reopenedStint.ending ?? null, null);
 				const afterCancel = (yield* storedQuery(t, {
 					obligation: { limit: 50 }
 				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));

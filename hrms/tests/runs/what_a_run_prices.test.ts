@@ -9,6 +9,7 @@ import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import {
+	RESIGNED,
 	ENTITY,
 	WORK,
 	current,
@@ -58,8 +59,18 @@ const renewed = (
 	const [told = {}] = seed.statutory_parameters ?? [];
 	return {
 		employment: [
-			{ ...stint, effective_range: { from: '2025-01-01', to } },
-			{ ...stint, id: uuid(7), effective_range: { from, to: until } }
+			// renewed: the first stint is transferred to the one that starts the day after
+			{
+				...stint,
+				effective_range: { from: '2025-01-01', to },
+				ending: { kind: 'transfer', to: uuid(7) }
+			},
+			{
+				...stint,
+				id: uuid(7),
+				effective_range: { from, to: until },
+				...(until === null ? {} : { ending: RESIGNED })
+			}
 		],
 		contract_terms: [
 			agreed,
@@ -399,7 +410,8 @@ describe('what a run takes', () => {
 				leaving({
 					employment: (seed.employment ?? []).map((row) => ({
 						...row,
-						effective_range: { from: '2025-01-01', to: '2026-02-10' }
+						effective_range: { from: '2025-01-01', to: '2026-02-10' },
+						ending: RESIGNED
 					}))
 				})
 			);

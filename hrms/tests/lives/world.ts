@@ -2,17 +2,18 @@
 // the real calculation (`workOut`); only the database and the automation around it are left out.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Effect, Schema } from 'effect';
+import { Result, Schema } from 'effect';
 import { JsonObject } from '../../src/lib/contracts.ts';
 import { isJsonObject, jsonObject } from '../../src/lib/foundation.ts';
 import { objectValue } from '../../src/lib/reads.ts';
-import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
+import { lawsOf, type Law } from '../../src/data/model/jurisdiction/service/law.ts';
 import { cycleOf, payDateOf } from '../../src/data/model/payroll_run/service/pay_cycle.ts';
 import { workOut } from '../../src/data/model/payroll_run/service/months.ts';
 import {
-	withStints,
-	type CalculatedPayslip,
-	type Companies
+	companiesOf,
+	peopleOf as peopleRead,
+	runOf as runRead,
+	type CalculatedPayslip
 } from '../../src/data/model/payroll_run/service/run_loader.ts';
 import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { OFF, REST, WORK, lawWith, ruleFixture, uuid } from '../kit.ts';
@@ -47,8 +48,13 @@ export interface World {
 	/** What a run is worked out with: the calculation itself, or one with a fault put in. */
 	readonly payroll: Payroll;
 }
+/** The companies' rows and their law as stored, before a run reads them as their shapes. */
+export interface Stored {
+	readonly law: (day: string) => Law | undefined;
+	readonly data: Readonly<Record<string, readonly JsonObject[]>>;
+}
 export type Payroll = (
-	companies: Companies,
+	companies: Stored,
 	people: Rows,
 	run: JsonObject
 ) => readonly CalculatedPayslip[];
@@ -248,7 +254,7 @@ const peopleOf = (rows: Rows): Rows => {
 	};
 };
 const laws = new WeakMap<readonly JsonObject[], ReturnType<typeof lawsOf>>();
-const lawIn = ({ rows }: World): Companies['law'] => {
+const lawIn = ({ rows }: World): Stored['law'] => {
 	const changes = rows.jurisdiction_change ?? [];
 	const held =
 		laws.get(changes) ??
@@ -256,7 +262,7 @@ const lawIn = ({ rows }: World): Companies['law'] => {
 	laws.set(changes, held);
 	return (day) => held(LAW, day);
 };
-const readBy = (world: World, runs: readonly JsonObject[]): Companies => ({
+const readBy = (world: World, runs: readonly JsonObject[]): Stored => ({
 	law: lawIn(world),
 	data: {
 		...Object.fromEntries(COMPANY_MODELS.map((name) => [name, world.rows[name] ?? []])),
@@ -271,9 +277,17 @@ export const slipsOf = (world: World, run: JsonObject) =>
 		peopleOf(world.rows),
 		run
 	);
-/** The calculation the workspace runs. */
+/** The calculation the workspace runs, on rows read as a run reads them: what it refuses is thrown. */
 export const real: Payroll = (companies, data, run) =>
-	Effect.runSync(workOut(companies, withStints(data), run));
+	Result.getOrThrow(
+		Result.gen(function* () {
+			return yield* workOut(
+				yield* companiesOf(companies.data, companies.law),
+				yield* peopleRead(data),
+				yield* runRead(run)
+			);
+		})
+	);
 
 const runOf = (world: World, act: Extract<Act, { act: 'draft' }>): JsonObject => {
 	const plan = objectValue(
@@ -335,6 +349,13 @@ export const hasLeft = (
 			return end !== null && end <= text(objectValue(run.salary_coverage).to);
 		});
 
+/** What a run is shown on once it has paid it. */
+const ENTRIES = [
+	'leave_catalog_entry',
+	'claim_catalog_entry',
+	'adhoc_catalog_entry',
+	'loan_catalog_entry_repayment'
+];
 /** What a closed run pays, and what closing it writes: the payslips, and a task for what a leaver still owes. */
 export const close = (world: World, run: JsonObject, slips = paidBy(world, run)) => {
 	const { rows } = world;
@@ -344,20 +365,11 @@ export const close = (world: World, run: JsonObject, slips = paidBy(world, run))
 		run_number: (rows.payroll_run ?? []).length + 1
 	});
 	const period = text(run.period);
-	const paid = new Set(slips.map((slip) => slip.employee_id));
-	const theirs = new Set(
-		(rows.employment ?? []).flatMap((row) =>
-			paid.has(text(row.employee_id)) && row.entity_id === run.entity_id ? [row.id] : []
-		)
-	);
-	// as closing does: an entry it reached shows it, and no off-cycle run can name it again
-	for (const entry of rows.adhoc_catalog_entry ?? [])
-		if (
-			theirs.has(entry.employment_id) &&
-			entry.payroll_run_id === null &&
-			text(entry.incurred_on) <= text(objectValue(run.salary_coverage).to)
-		)
-			put(rows, 'adhoc_catalog_entry', { ...entry, payroll_run_id: text(run.id) });
+	// as closing does: an entry a payslip paid shows the run, and no off-cycle run can name it again
+	const paid = new Set(slips.flatMap((slip) => slip.breakdown.entries ?? []));
+	for (const model of ENTRIES)
+		for (const entry of rows[model] ?? [])
+			if (paid.has(text(entry.id))) put(rows, model, { ...entry, payroll_run_id: text(run.id) });
 	for (const slip of slips) {
 		put(rows, 'payslip', {
 			id: `${text(run.id)}/${slip.employee_id}`,

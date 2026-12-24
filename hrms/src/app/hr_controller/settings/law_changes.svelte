@@ -157,6 +157,7 @@
 			return {
 				id: change.id,
 				change,
+				finding: row.finding_id?.id,
 				isBaseline,
 				active,
 				isLatest,
@@ -213,6 +214,12 @@
 	{#snippet item({ item: entry })}
 		<Stack gap="sm" class="pb-2">
 			<Cluster gap="xs" justify="end">
+				{#if entry.finding}{@const finding = entry.finding}<Button
+						variant="outline"
+						onclick={() => open_record('statutory_finding', finding)}
+					>
+						{ctx.t('law_changes.open_finding')}
+					</Button>{/if}
 				<Button variant="outline" onclick={() => open_record('jurisdiction_change', entry.id)}>
 					{ctx.t('law_changes.open_record')}
 				</Button>

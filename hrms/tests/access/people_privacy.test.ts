@@ -11,6 +11,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { stationFacesRead, stationPeopleSearchRead } from '../../src/app/attendance/punch.ts';
 import { pay } from '../pay_kit.ts';
 import {
+	RESIGNED,
 	EMPLOYMENT,
 	ENTITY,
 	PAY_GROUP,
@@ -407,14 +408,19 @@ describe('people outside HR', () => {
 			employment: [
 				...(twoRows.employment ?? []).map((row) =>
 					row.id === manager.employment
-						? { ...row, effective_range: { from: '2025-01-01', to: '2026-08-15' } }
+						? {
+								...row,
+								effective_range: { from: '2025-01-01', to: '2026-08-15' },
+								ending: { kind: 'transfer', to: uuid(8900) }
+							}
 						: row
 				),
 				{
 					...manager.rows.employment,
 					id: uuid(8900),
 					entity_id: theirs(ENTITY),
-					effective_range: { from: '2026-08-16', to: '2026-08-20' }
+					effective_range: { from: '2026-08-16', to: '2026-08-20' },
+					ending: RESIGNED
 				}
 			],
 			contract_terms: [

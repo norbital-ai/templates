@@ -31,7 +31,7 @@
 >
 	{#snippet actions()}<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
 	{#if scope.id == null}
-		<EmptyState title={ctx.t('app.payroll.empty_runs')} />
+		{#if !scope.unknown}<EmptyState title={ctx.t('app.payroll.empty_runs')} />{/if}
 	{:else}
 		<Table
 			landmark="list"

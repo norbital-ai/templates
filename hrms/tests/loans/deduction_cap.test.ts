@@ -351,7 +351,12 @@ describe('the cap, as the write leaves the month', () => {
 									from: stint.effective_range.from,
 									to: PlainDate.make('2026-09-30')
 								},
-								reason: 'Resignation'
+								ending: {
+									kind: 'exit',
+									ground: 'RESIGNATION',
+									encash_leave: true,
+									reason: 'Resignation'
+								}
 							}
 						}
 					],

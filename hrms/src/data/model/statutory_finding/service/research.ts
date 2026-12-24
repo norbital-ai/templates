@@ -123,9 +123,14 @@ export const FAMILY_NOTES: { readonly [family: string]: string } = {
 };
 
 const known_family = (family: string): boolean => Object.hasOwn(FAMILY_NOTES, family);
+/** Whether a family's agent is asked about a memo: one of its families, or none known, which the law's settings take. */
+export const asksAbout = (family: string, families: readonly string[]): boolean =>
+	families.some(known_family) ? families.includes(family) : family === SETTINGS_FAMILY;
 
 /** A finding as a run reports it. */
 export type ReportedFinding = {
+	/** The memo it completes, by id. */
+	readonly memo?: string | null | undefined;
 	readonly instrument: string;
 	readonly title: string;
 	readonly fit: 'VALUE' | 'ROW' | 'STRUCTURAL';
@@ -141,6 +146,14 @@ export type KnownFinding = {
 	readonly id: string;
 	readonly instrument_key: string;
 	readonly status: FindingStatus;
+	/** What a memo lacks. */
+	readonly missing: string | null;
+	readonly families: readonly string[];
+	readonly source_urls: readonly string[];
+};
+type FiledFinding = Omit<ReportedFinding, 'instrument' | 'memo'> & {
+	readonly instrument_key: string;
+	readonly families: readonly string[];
 	readonly source_urls: readonly string[];
 };
 const isDate = (value: string | null | undefined): value is string =>
@@ -148,34 +161,65 @@ const isDate = (value: string | null | undefined): value is string =>
 
 /**
  * What a discovery run's answer does to the ledger. An instrument already on file never opens a second row: a proposed
- * one gains the new sources, and one a person decided stays decided, rejected included. Pure.
+ * one gains the new sources, a memo becomes the finding that completes it, and one a person decided stays decided,
+ * rejected included. Pure.
  */
 export const sortFindings = (
 	reported: readonly ReportedFinding[],
 	known: readonly KnownFinding[]
 ) => {
-	const fresh = new Map<
-		string,
-		Omit<ReportedFinding, 'instrument'> & { readonly instrument_key: string }
-	>();
+	const fresh = new Map<string, FiledFinding>();
+	const completed = new Map<string, FiledFinding>();
 	const merged = new Map<string, readonly string[]>();
 	const decided: string[] = [];
-	for (const { instrument, ...finding } of reported) {
+	for (const { instrument, memo, ...finding } of reported) {
 		const instrument_key = instrumentKey(instrument);
 		if (instrument_key === '') continue;
 		const urls = finding.source_urls ?? [];
 		const families = (finding.families ?? []).filter(known_family);
-		const on_file = known.find((row) => row.instrument_key === instrument_key);
-		if (on_file === undefined) {
-			const earlier = fresh.get(instrument_key);
-			fresh.set(instrument_key, {
+		const keyed = known.find((row) => row.instrument_key === instrument_key);
+		const on_file =
+			known.find((row) => row.id === memo) ??
+			keyed ??
+			known.find((row) => completed.get(row.id)?.instrument_key === instrument_key);
+		/** The finding as filed: what an earlier answer or a memo already names of it comes with it. */
+		const filed = (
+			earlier: FiledFinding | undefined,
+			held: { readonly families: readonly string[]; readonly source_urls: readonly string[] }
+		): FiledFinding => {
+			const all = [
+				...new Set([
+					...(earlier?.families ?? []),
+					...families,
+					...held.families.filter(known_family)
+				])
+			];
+			return {
 				...(earlier ?? finding),
 				instrument_key,
 				// what names no known family cannot be drafted as data: a person decides how to model it
-				fit: families.length === 0 ? 'STRUCTURAL' : (earlier?.fit ?? finding.fit),
-				families: [...new Set([...(earlier?.families ?? []), ...families])],
+				fit: all.length === 0 ? 'STRUCTURAL' : (earlier?.fit ?? finding.fit),
+				families: all,
 				announced_on: isDate(finding.announced_on) ? finding.announced_on : null,
-				source_urls: [...new Set([...(earlier?.source_urls ?? []), ...urls])]
+				source_urls: [...new Set([...(earlier?.source_urls ?? []), ...urls, ...held.source_urls])]
+			};
+		};
+		if (on_file === undefined) {
+			fresh.set(
+				instrument_key,
+				filed(fresh.get(instrument_key), { families: [], source_urls: [] })
+			);
+		} else if (on_file.status === 'PROPOSED' && on_file.missing !== null) {
+			const taken =
+				(keyed !== undefined && keyed.id !== on_file.id) ||
+				fresh.has(instrument_key) ||
+				[...completed].some(
+					([id, row]) => id !== on_file.id && row.instrument_key === instrument_key
+				);
+			completed.set(on_file.id, {
+				...filed(completed.get(on_file.id), on_file),
+				// an instrument that completes two memos names one of them: the other keeps its own key
+				...(taken ? { instrument_key: on_file.instrument_key } : {})
 			});
 		} else if (on_file.status !== 'PROPOSED') decided.push(instrument_key);
 		else {
@@ -184,7 +228,7 @@ export const sortFindings = (
 			decided.push(instrument_key);
 		}
 	}
-	return { fresh: [...fresh.values()], merged: [...merged], decided };
+	return { fresh: [...fresh.values()], completed: [...completed], merged: [...merged], decided };
 };
 
 /** The hosts a law's `references` cite and the ledger does not hold yet, as sources; only official ones start active. */

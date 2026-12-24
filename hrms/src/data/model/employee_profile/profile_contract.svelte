@@ -2,9 +2,9 @@
 	/**
 	 * The Contract tab: the person's employment over time. Each stint is its own line of time, newest first: the day the
 	 * person joined with the first terms, each later change of them, life events and the last day. A stint's own answers
-	 * sit on that line too: its number, credited service and life events under the day joined, its exit answers under the
-	 * last day. What begins a stint (a hire, a rehire, a transfer) and what ends one start here. The one Save stores the
-	 * terms and the stint's answers together.
+	 * sit on that line too: its number, credited service and life events under the day joined; under the last day how it
+	 * ended, an exit with its answers or a transfer to the stint that continues it. What begins a stint (a hire, a
+	 * rehire, a transfer) and what ends one start here. The one Save stores the terms and the stint's answers together.
 	 */
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -28,6 +28,7 @@
 	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
 	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';
 	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
+	import ExitAnswers from '../../../lib/ui/person/exit_answers.svelte';
 	import type { PersonRead, StintRow } from '../../../lib/ui/person/person_read.svelte.js';
 	import { mayWrite } from '../../../lib/ui/scopes/may_write.js';
 	import StintEnd from '../../../lib/ui/person/stint_end.svelte';
@@ -55,30 +56,31 @@
 	const employed = $derived(read.stints.some(open));
 
 	/** A stint's own answers, each shown as a field of its line of time. */
-	type Answer =
-		| 'employee_number'
-		| 'service_started_on'
-		| 'events'
-		| 'exit_ground'
-		| 'encash_leave'
-		| 'final_pay_due_on'
-		| 'reason';
+	type Answer = 'employee_number' | 'service_started_on' | 'events';
 	const HELP = {
 		service_started_on: 'models.employment.help.service_started_on',
-		events: 'models.employment.help.events',
-		exit_ground: 'models.employment.help.exit_ground',
-		encash_leave: 'models.employment.help.encash_leave',
-		final_pay_due_on: 'models.employment.help.final_pay_due_on',
-		reason: 'models.employment.help.reason'
+		events: 'models.employment.help.events'
 	} as const;
-	/** The answers as edited, by stint: the one Save stores them with the terms. */
-	let answers = $state<Record<string, Record<string, Value>>>({});
+	type Exit = Extract<NonNullable<StintRow['ending']>, { kind: 'exit' }>;
+	/** The answers as edited, by stint: the one Save stores them with the terms. An exit's are its `ending`, whole. */
+	let answers = $state<
+		Record<string, { [name in Answer | 'effective_range']?: Value } & { ending?: Exit }>
+	>({});
 	const answer = (stint: StintRow, name: Answer): Value =>
 		answers[stint.id]?.[name] !== undefined
 			? (answers[stint.id]?.[name] ?? null)
 			: (stint[name] ?? null);
 	const put = (stint: StintRow, name: Answer | 'effective_range', value: Value) =>
 		(answers = { ...answers, [stint.id]: { ...answers[stint.id], [name]: value } });
+	/** The stint's exit as edited, where it ended in one. */
+	const exitOf = (stint: StintRow): Exit | null =>
+		answers[stint.id]?.ending ?? (stint.ending?.kind === 'exit' ? stint.ending : null);
+	/** The stint that ended in this one: the stint a transfer left, or an exit whose loans were opened again here. */
+	const endedIn = (stint: StintRow) =>
+		read.stints.find(
+			({ ending }) =>
+				ending != null && (ending.kind === 'transfer' ? ending.to : ending.loans_to) === stint.id
+		);
 	const lastDay = (stint: StintRow) => {
 		const range = answers[stint.id]?.['effective_range'];
 		return range !== undefined && range !== null && typeof range === 'object' && 'to' in range
@@ -95,8 +97,13 @@
 		);
 	const acts = () => {
 		const rows = read.stints.flatMap((stint) => {
-			const set = answers[stint.id];
-			return set === undefined || Object.keys(set).length === 0
+			const { ending, ...rest } = answers[stint.id] ?? {};
+			// a last day cleared cancels the exit: its answers go with it
+			const set = {
+				...rest,
+				...(ending === undefined || lastDay(stint) === null ? {} : { ending })
+			};
+			return Object.keys(set).length === 0
 				? []
 				: [{ target: { id: stint.id, revision: stint.revision }, set }];
 		});
@@ -153,16 +160,18 @@
 						on: stint.effective_range.to,
 						line: [
 							t('contract.last_working_day'),
-							...(stint.exit_ground == null
-								? []
-								: [
-										label(
-											ctx,
-											'employment',
-											`exit_ground.${stint.exit_ground}`,
-											enum_text(stint.exit_ground)
-										)
-									])
+							...(stint.ending?.kind === 'transfer'
+								? [t('contract.transferred')]
+								: stint.ending?.ground == null
+									? []
+									: [
+											label(
+												ctx,
+												'employment',
+												`ending.ground.${stint.ending.ground}`,
+												enum_text(stint.ending.ground)
+											)
+										])
 						],
 						expands: true
 					}
@@ -242,11 +251,33 @@
 							{ctx}
 							label={t('person.delete_stint')}
 							title={t('person.delete_stint_title')}
-							body={t('person.delete_stint_body')}
-							act={() =>
-								ctx.act({
-									'employment.delete': [{ target: { id: stint.id, revision: stint.revision } }]
-								})}
+							body={endedIn(stint)?.ending?.kind === 'transfer'
+								? t('person.delete_stint_undoes_transfer')
+								: t('person.delete_stint_body')}
+							act={() => {
+								// the stint that ended in this one takes that back in the same write: a transfer is undone and the
+								// stint open again, an exit no longer opens its loans here
+								const prior = endedIn(stint);
+								return ctx.act({
+									'employment.delete': [{ target: { id: stint.id, revision: stint.revision } }],
+									...(prior?.ending == null
+										? {}
+										: {
+												'employment.update': [
+													{
+														target: { id: prior.id, revision: prior.revision },
+														set:
+															prior.ending.kind === 'transfer'
+																? {
+																		effective_range: { from: prior.effective_range.from, to: null },
+																		ending: null
+																	}
+																: { ending: { ...prior.ending, loans_to: null } }
+													}
+												]
+											})
+								});
+							}}
 						/>{/if}
 				</Cluster>
 			{/if}
@@ -254,8 +285,9 @@
 	{/if}
 {/snippet}
 
-<!-- under the last day: the exit answers; clearing the day cancels the exit -->
+<!-- under the last day: the day itself, where clearing it cancels the exit, and how the stint ended: an exit's answers, or that it was transferred -->
 {#snippet left(stint: StintRow, _entry: DatedEntry, viewing: boolean)}
+	{@const exit = exitOf(stint)}
 	<Grid minimum="compact">
 		{#if !viewing}
 			<FieldControl id="stint-{stint.id}-last-day" label={t('contract.last_working_day')}>
@@ -273,10 +305,20 @@
 				/>
 			</FieldControl>
 		{/if}
-		{@render answerField(stint, 'exit_ground', viewing)}
-		{@render answerField(stint, 'encash_leave', viewing)}
-		{@render answerField(stint, 'final_pay_due_on', viewing)}
-		<Column span="all">{@render answerField(stint, 'reason', viewing)}</Column>
+		{#if exit !== null}
+			<ExitAnswers
+				{ctx}
+				id="stint-{stint.id}"
+				value={exit}
+				on_change={(ending) =>
+					(answers = { ...answers, [stint.id]: { ...answers[stint.id], ending } })}
+				readonly={viewing}
+			/>
+		{:else if stint.ending?.kind === 'transfer'}
+			<Column span="all">
+				<p class="text-sm text-muted-foreground">{t('contract.transferred_help')}</p>
+			</Column>
+		{/if}
 	</Grid>
 {/snippet}
 
@@ -327,7 +369,7 @@
 	<StintStart {ctx} {person} {read} from={starting.from} onclose={() => (starting = null)} />
 {/if}
 {#if ending !== null}
-	<StintEnd {ctx} stint={ending} onclose={() => (ending = null)} />
+	<StintEnd {ctx} {read} stint={ending} onclose={() => (ending = null)} />
 {/if}
 {#if moved !== null}
 	{@const { stint, firstDay } = moved}

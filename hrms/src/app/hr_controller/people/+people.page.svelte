@@ -112,7 +112,7 @@
 			</div>
 		</div>
 		{#if scope.id == null}
-			{@render empty(ctx.t('app.people.empty_overview'))}
+			{#if !scope.unknown}{@render empty(ctx.t('app.people.empty_overview'))}{/if}
 		{:else if error != null}
 			<p class="text-sm text-destructive" role="alert">{error}</p>
 		{:else}
@@ -142,7 +142,7 @@
 
 {#snippet chart()}
 	{#if scope.id == null}
-		{@render empty(ctx.t('app.people.empty_trend'))}
+		{#if !scope.unknown}{@render empty(ctx.t('app.people.empty_trend'))}{/if}
 	{:else if error != null}
 		<p class="text-sm text-destructive" role="alert">{error}</p>
 	{:else}
@@ -181,7 +181,7 @@
 
 {#snippet profiles()}
 	{#if scope.id == null}
-		{@render empty(ctx.t('app.people.empty_profiles'))}
+		{#if !scope.unknown}{@render empty(ctx.t('app.people.empty_profiles'))}{/if}
 	{:else}
 		{#key scope.id}
 			<Table

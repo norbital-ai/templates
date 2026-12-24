@@ -6,10 +6,8 @@ import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
-import {
-	calculatePayroll,
-	type PayrollInput
-} from '../../src/data/model/payroll_run/service/engine.ts';
+import { calculatePayroll } from '../../src/data/model/payroll_run/service/engine.ts';
+import { payslipInput, type Written } from './kit.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { ownLines, run } from '../pay_kit.ts';
@@ -30,6 +28,7 @@ import {
 	stintOver
 } from '../kit.ts';
 
+const payslip = (written: Written) => calculatePayroll(payslipInput(written));
 const days = (off: readonly number[]) =>
 	Array.from({ length: 31 }, (_, index) => ({
 		date: `2026-03-${String(index + 1).padStart(2, '0')}`,
@@ -43,16 +42,17 @@ const salary = (
 	amount = 3100,
 	prorated = false
 ) => {
-	const input: PayrollInput = {
+	const input: Written = {
 		run: {
 			id: 'run',
 			entity_id: 'entity',
+			kind: 'ON_CYCLE',
 			pay_date: '2026-03-31',
 			salary_coverage: { from: '2026-03-01', to: '2026-03-31' }
 		},
 		settings,
 		subtotals: [
-			{ code: 'BASE', name: 'BASE', previous: null },
+			{ code: 'BASE', name: 'BASE' },
 			...(prorated
 				? [
 						{
@@ -74,6 +74,8 @@ const salary = (
 		employee: {},
 		employment: {
 			id: 'contract',
+			effective_range: { from: '2020-01-01', to: null },
+			service_started_on: '2020-01-01',
 			terms: {
 				rate: { amount, unit: 'MONTHLY' },
 				normal_hours_per_day: 8,
@@ -82,12 +84,11 @@ const salary = (
 			}
 		},
 		employer: {},
-		balance: { account: {} },
-		entries: {},
+		balance: { account: {}, leave: {} },
 		work: { days: absent.map((date) => ({ date, day_type: 'ABS' })) },
 		projected_days: march
 	};
-	return calculatePayroll(input).subtotals.at(-1)?.value ?? 0;
+	return payslip(input).subtotals.at(-1)?.value ?? 0;
 };
 const workDays = march.filter(({ work }) => work).map(({ date }) => date);
 const conversions = {
@@ -111,10 +112,11 @@ const halfInput = (
 	absent: readonly string[] = [],
 	statutory: readonly JsonObject[] = []
 ) => {
-	const input: PayrollInput = {
+	const input: Written = {
 		run: {
 			id: 'run',
 			entity_id: 'entity',
+			kind: 'ON_CYCLE',
 			pay_date: '2026-03-20',
 			salary_coverage: { from: '2026-03-01', to: '2026-03-15' }
 		},
@@ -123,7 +125,6 @@ const halfInput = (
 			{
 				code: 'BASE',
 				name: 'BASE',
-				previous: null,
 				calculation: 'return ctx.base_pay / 2;'
 			}
 		],
@@ -143,6 +144,8 @@ const halfInput = (
 		employee: {},
 		employment: {
 			id: 'contract',
+			effective_range: { from: '2020-01-01', to: null },
+			service_started_on: '2020-01-01',
 			terms: {
 				rate: { amount: 15650, unit: 'MONTHLY' },
 				normal_hours_per_day: 8,
@@ -153,7 +156,7 @@ const halfInput = (
 		employer: {
 			payment_schedule: { frequency: 'SEMI_MONTHLY', non_working_weekdays: [0] }
 		},
-		balance: { account: {} },
+		balance: { account: {}, leave: {} },
 		entries:
 			halfDays.length === 0
 				? {}
@@ -166,7 +169,7 @@ const halfInput = (
 const half = (
 	halfDays: readonly { readonly date: string; readonly part: string }[],
 	absent: readonly string[] = []
-) => calculatePayroll(halfInput(halfDays, absent)).subtotals[0]?.value ?? 0;
+) => payslip(halfInput(halfDays, absent)).subtotals[0]?.value ?? 0;
 
 describe('the proration basis', () => {
 	it('takes a day of the wage period on calendar days', () => {
@@ -185,7 +188,7 @@ describe('the proration basis', () => {
 	});
 
 	it('shows a statutory row the priced leave slots', () => {
-		const result = calculatePayroll(
+		const result = payslip(
 			halfInput(
 				[
 					{ date: '2026-03-04', part: 'AM' },
@@ -247,16 +250,17 @@ describe('a day rate’s rounding', () => {
 			const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
 			return { date, work: weekday !== 0 && weekday !== 6 };
 		});
-		const result = calculatePayroll({
+		const result = payslip({
 			run: {
 				id: 'run',
 				entity_id: 'entity',
+				kind: 'ON_CYCLE',
 				pay_date: '2026-11-25',
 				salary_coverage: { from: '2026-11-01', to: '2026-11-30' }
 			},
 			settings: working,
 			subtotals: [
-				{ code: 'BASIC', name: 'Basic pay', previous: null },
+				{ code: 'BASIC', name: 'Basic pay' },
 				{
 					code: 'PRORATED',
 					name: 'Prorated basic',
@@ -274,6 +278,8 @@ describe('a day rate’s rounding', () => {
 			employee: {},
 			employment: {
 				id: 'contract',
+				effective_range: { from: '2020-01-01', to: null },
+				service_started_on: '2020-01-01',
 				terms: {
 					rate: { amount: 4000, unit: 'MONTHLY' },
 					normal_hours_per_day: 8,
@@ -282,8 +288,7 @@ describe('a day rate’s rounding', () => {
 				}
 			},
 			employer: {},
-			balance: { account: {} },
-			entries: {},
+			balance: { account: {}, leave: {} },
 			employed: [{ from: '2026-08-18', to: '2026-11-18' }],
 			projected_days: november
 		});
@@ -375,7 +380,11 @@ describe('a stint that starts inside the period', () => {
 		return {
 			...seed,
 			employment: (seed.employment ?? []).flatMap((row) => [
-				{ ...row, effective_range: { from: '2025-01-01', to: '2026-02-15' } },
+				{
+					...row,
+					effective_range: { from: '2025-01-01', to: '2026-02-15' },
+					ending: { kind: 'transfer', to: uuid(60) }
+				},
 				{ ...row, id: uuid(60), effective_range: next }
 			]),
 			contract_terms: (seed.contract_terms ?? []).flatMap((row) => [

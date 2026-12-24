@@ -17,6 +17,7 @@ const Answer = Schema.Struct({
 	findings: Schema.optionalKey(
 		Schema.Array(
 			Schema.Struct({
+				memo: Text,
 				instrument: Schema.String,
 				title: Schema.String,
 				fit: Schema.Literals(['VALUE', 'ROW', 'STRUCTURAL']),
@@ -50,6 +51,8 @@ const Answer = Schema.Struct({
 			})
 		)
 	),
+	/** What a drafting agent found not published yet: a date of effect, a value. */
+	missing: Text,
 	/** A drafting agent's word on why the instrument changes nothing of its family. */
 	notes: Text,
 	/** Why a drafting agent gave no answer: it refused, or ended without a valid one. */
@@ -57,6 +60,8 @@ const Answer = Schema.Struct({
 });
 const text = (value: Json | undefined): string | null =>
 	typeof value === 'string' && value !== '' ? value : null;
+const textsOf = (value: Json | undefined): readonly string[] =>
+	Array.isArray(value) ? value.map(String) : [];
 /** The finding a change was filed under, read plain or with its status. */
 const findingOf = (row: JsonObject): string | null =>
 	isJsonObject(row.finding_id) ? String(row.finding_id.id) : text(row.finding_id);
@@ -64,8 +69,9 @@ const findingOf = (row: JsonObject): string | null =>
 /**
  * Files one research agent's answer: its findings and sources, or the changes it drafted for one finding. One answer at
  * a time across every jurisdiction, so no two filings refuse each other's writes; a filing is a few reads and writes,
- * never an agent. A new finding asks `statutory_research` for one drafting agent per family it touches. A draft that
- * changes nothing says why on its finding, and closes a finding of that family alone: it was no drift.
+ * never an agent. A new finding, or a memo an agent completed, asks `statutory_research` for one
+ * drafting agent per family it touches. A draft that changes nothing says why on its finding, and closes a finding of
+ * that family alone: it was no drift. A finding whose drafts name only what is not published becomes a memo.
  */
 export default automation({
 	description: 'automations.statutory_filing.description',
@@ -109,8 +115,6 @@ export default automation({
 		const sources = held.statutory_source ?? [];
 
 		const targetOf = (row: JsonObject) => ({ id: row.id ?? null, revision: row.revision ?? null });
-		const targetsById = (rows: readonly JsonObject[]) =>
-			new Map(rows.map((row) => [valueText(row, 'id'), targetOf(row)]));
 		const write = Effect.fnUntraced(function* (acts: JsonObject) {
 			if (Object.keys(acts).length === 0) return [];
 			// a retried run answers an act it already committed from that commit, and makes one it did not
@@ -133,6 +137,7 @@ export default automation({
 				);
 			// HR may have decided this finding while another family was being researched.
 			if (instrument.status !== 'PROPOSED') return;
+			const lacked = text(instrument.missing);
 			const patchOf = (row: JsonObject) => ({
 				effective_from: valueText(row, 'effective_from'),
 				law: objectValue(row.law)
@@ -159,10 +164,19 @@ export default automation({
 				return row === undefined ? [] : [{ target: targetOf(row), law: patch.law }];
 			});
 			const refused = text(answer.refused ?? null);
-			const unchanged = refused === null && planned.length === 0 && undated.length === 0;
+			// a change of law always has its date: what the source does not date, or give, is still to be published
+			const unpublished = text(answer.missing ?? null);
+			const missing = [
+				...undated.map((change) => `The date of effect of ${change}`),
+				...(unpublished === null ? [] : [unpublished])
+			];
+			const unchanged = refused === null && planned.length === 0 && missing.length === 0;
+			// nothing of the finding can be drafted yet: it waits as a memo, until a sibling's draft has something to file
+			const waits =
+				refused === null && planned.length === 0 && mine.length === 0 && missing.length > 0;
 			const noted = [
-				// what the source does not date is left for a person: a change of law always has its date
-				...(undated.length === 0 ? [] : [`Undated, ${code}/${family}:`, ...undated]),
+				...(planned.length > 0 && lacked !== null ? [`Still missing: ${lacked}`] : []),
+				...(waits || missing.length === 0 ? [] : [`Still missing, ${code}/${family}:`, ...missing]),
 				...(refused === null ? [] : [`Not drafted, ${code}/${family}: ${refused}`]),
 				...(unchanged
 					? [
@@ -176,12 +190,11 @@ export default automation({
 					: [])
 			];
 			// a finding of this family alone that drafts no change is no drift: it closes, saying why
-			const families = Array.isArray(instrument.families) ? instrument.families : [];
 			const closes =
 				unchanged &&
 				mine.length === 0 &&
-				instrument.status === 'PROPOSED' &&
-				families.every((name) => name === family);
+				lacked === null &&
+				textsOf(instrument.families).every((name) => name === family);
 			yield* write({
 				...(fresh.length === 0
 					? {}
@@ -200,16 +213,27 @@ export default automation({
 								set: { law }
 							}))
 						}),
-				...(noted.length === 0
+				...(noted.length === 0 && !waits
 					? {}
 					: {
 							'statutory_finding.update': [
 								{
 									target: targetOf(instrument),
 									set: {
-										notes: [text(instrument.notes), ...noted]
-											.filter((line) => line !== null)
-											.join('\n'),
+										...(noted.length === 0
+											? {}
+											: {
+													notes: [text(instrument.notes), ...noted]
+														.filter((line) => line !== null)
+														.join('\n')
+												}),
+										...(waits
+											? {
+													missing: [lacked, ...missing].filter((line) => line !== null).join('\n')
+												}
+											: planned.length > 0 && lacked !== null
+												? { missing: null }
+												: {}),
 										...(closes ? { status: 'REJECTED' } : {})
 									}
 								}
@@ -219,9 +243,36 @@ export default automation({
 			return;
 		}
 
-		// what an earlier attempt of this run filed is filed again from the same reads: those acts answer from their commits
+		// each finding proposed asks one drafting agent per family it touches, all at once
+		const ask = Effect.fnUntraced(function* (
+			proposed: readonly {
+				readonly id: string;
+				readonly fit: string;
+				readonly families: readonly string[];
+			}[]
+		) {
+			for (const { id, fit, families } of proposed) {
+				if (fit === 'STRUCTURAL') continue;
+				for (const touched of families)
+					yield* ctx.schedule(
+						'statutory_research',
+						{ code, family: touched, finding: id },
+						{ key: `statutory_research:${id}:${touched}` }
+					);
+			}
+		});
 		const others = (row: JsonObject) => agentRun === null || row.research_run_id !== agentRun;
-		const known = findings.filter(others);
+		// an earlier attempt of this run filed its findings: what is left is to ask for their drafts
+		const filed = findings.filter((row) => !others(row));
+		if (filed.length > 0)
+			return yield* ask(
+				filed.map((row) => ({
+					id: valueText(row, 'id'),
+					fit: valueText(row, 'fit'),
+					families: textsOf(row.families)
+				}))
+			);
+		// what it filed of sources alone is filed again from the same reads: those acts answer from their commits
 		const kept = sources.filter(others);
 		const live = kept.filter((row) => row.status === 'ACTIVE');
 		// an activated replacement takes over from the page it replaces
@@ -232,9 +283,9 @@ export default automation({
 			kept.map((row) => valueText(row, 'url')),
 			code
 		);
-		const { fresh, merged } = sortFindings(
+		const { fresh, completed, merged } = sortFindings(
 			answer.findings ?? [],
-			known.flatMap((row) => {
+			findings.flatMap((row) => {
 				const status = valueText(row, 'status');
 				return status === 'PROPOSED' || status === 'CONFIRMED' || status === 'REJECTED'
 					? [
@@ -242,7 +293,9 @@ export default automation({
 								id: valueText(row, 'id'),
 								instrument_key: valueText(row, 'instrument_key'),
 								status,
-								source_urls: (Array.isArray(row.source_urls) ? row.source_urls : []).map(String)
+								missing: text(row.missing),
+								families: textsOf(row.families),
+								source_urls: textsOf(row.source_urls)
 							}
 						]
 					: [];
@@ -260,7 +313,7 @@ export default automation({
 		// a run mints the same ids on every attempt: what it creates is named before it is written
 		const born = fresh.map((row) => ({ ...row, id: new_id('statutory_finding') }));
 		const opened = bootstrapped.map((row) => ({ ...row, id: new_id('statutory_source') }));
-		const findingTargets = targetsById(known);
+		const onFile = new Map(findings.map((row) => [valueText(row, 'id'), row]));
 		// what the reads decide is one write: retired pages, findings, their sources, and each active source checked
 		const written = yield* write({
 			...(live.length === 0
@@ -284,13 +337,31 @@ export default automation({
 							jsonObject({ ...row, jurisdiction_code: code, ...researchRun })
 						)
 					}),
-			...(merged.length === 0
+			...(merged.length + completed.length === 0
 				? {}
 				: {
-						'statutory_finding.update': merged.map(([target, source_urls]) => ({
-							target: findingTargets.get(target) ?? null,
-							set: { source_urls }
-						}))
+						'statutory_finding.update': [
+							...merged.map(([id, source_urls]) => ({
+								target: targetOf(onFile.get(id) ?? {}),
+								set: { source_urls }
+							})),
+							// a memo whose missing part is out is proposed as the finding that completes it
+							...completed.map(([id, { notes, ...row }]) => {
+								const memo: JsonObject = onFile.get(id) ?? {};
+								return {
+									target: targetOf(memo),
+									set: jsonObject({
+										...Object.fromEntries(Object.entries(row).filter(([, value]) => value != null)),
+										notes: [text(memo.notes), text(notes ?? null)]
+											.filter((line) => line !== null)
+											.join('\n'),
+										missing: null,
+										check_by: null,
+										...researchRun
+									})
+								};
+							})
+						]
 					}),
 			...(opened.length + proposedSources.size === 0
 				? {}
@@ -331,15 +402,6 @@ export default automation({
 						}))
 					}
 		);
-		// each new finding's changes: one drafting agent per family it touches, all at once
-		for (const { id, fit, families } of born) {
-			if (fit === 'STRUCTURAL') continue;
-			for (const touched of families ?? [])
-				yield* ctx.schedule(
-					'statutory_research',
-					{ code, family: touched, finding: id },
-					{ key: `statutory_research:${id}:${touched}` }
-				);
-		}
+		yield* ask([...born, ...completed.map(([id, row]) => ({ ...row, id }))]);
 	}
 });

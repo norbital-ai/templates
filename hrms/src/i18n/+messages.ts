@@ -125,6 +125,7 @@ export default messages({
 		'Overtime pay by catalogue item following attendance cutoff',
 	'app.payroll.employer_contributions': 'Employer contributions',
 	'app.payroll.gross_pay': 'Gross pay',
+	'app.payroll.total_deductions': 'Total deductions',
 	'app.payroll.net_pay': 'Net pay',
 	'app.payroll.total_employer_contributions': 'Total employer contributions',
 	'app.payroll.pay_date': 'Pay date {date}',
@@ -180,6 +181,7 @@ export default messages({
 	'app.settings.general': 'General',
 	'app.settings.lookup': 'Lookup',
 	'app.settings.change_log': 'Change log',
+	'app.settings.open_points': 'Open points',
 	'app.settings.holidays': 'Holidays',
 	'app.settings.jurisdiction': 'Jurisdiction',
 	'app.settings.version_in_force': 'In force',
@@ -218,6 +220,8 @@ export default messages({
 	'person.delete_stint_title': 'Delete this employment?',
 	'person.delete_stint_body':
 		'Its terms and statutory parameters go with it. An employment with a payslip or an entry cannot be deleted.',
+	'person.delete_stint_undoes_transfer':
+		'Its terms and statutory parameters go with it, and the transfer that started it is undone: the employment before it is open again. An employment with a payslip or an entry cannot be deleted.',
 	'models.entity_change.label': 'Company changes',
 	'models.entity_change.singular': 'Company change',
 	'models.entity_change.fields.clears': 'Taken away from this date',
@@ -283,23 +287,37 @@ export default messages({
 	'contract.leave_not_encashed':
 		'Leave left is not paid out. Leave taken beyond what was earned is still taken back.',
 	'contract.exit_ground': 'Exit ground',
+	'contract.exit_ground_help':
+		'The statutory ground for ending the employment. It decides severance eligibility and exit duties; reason carries the narrative.',
+	'contract.encash_leave_help':
+		'At an exit, leave left on a row with a payout is paid out on the last payslip. Switch it off and it is not; leave taken beyond what the last day earned is taken back either way.',
+	'contract.final_pay_due_help':
+		'The actual contractual date the final settlement becomes payable. This differs from the maximum statutory deadline and the run’s actual payment date.',
+	'contract.reason_help': 'Why the employment ended.',
+	'contract.other_law_exit':
+		'This company is under another law: the employment here ends as an exit under the old law the day before, and a new one starts there. Say on what ground it ends; its exit duties and final pay follow.',
+	'contract.transferred': 'Transferred',
+	'contract.transferred_help':
+		'Transferred: the next employment continues this one, with service unbroken.',
 	'contract.leave_carry_preview': 'Leave: {days} days carry with the person.',
 	'contract.leave_settle_preview':
 		'Leave: {days} days settle in the old jurisdiction before the new contract starts.',
 	'contract.leave_encash_preview': 'Leave: {days} days left are paid out on the last payslip.',
+	'contract.loan_preview':
+		'Loan balance: {amount}; transfers to the target catalogue when available, otherwise settles from final pay.',
+	'contract.loan_carry_preview': 'Loan balance: {amount}; carries with the person.',
+	'contract.settle_loan': 'Settle from final pay instead of transferring',
 	'contract.loan_recovery': 'Loan recovery from final pay',
+	'contract.loan_outstanding': 'Outstanding {amount}: taken in full from final pay.',
 	'contract.recovery_notice':
 		'What final pay cannot cover is carried forward on the last payslip, and HR gets a task to recover it outside payroll.',
 	'contract.allowances': 'Allowances',
 	'contract.termination_help':
-		'Set the last working day. Without another employment under the same law this is an exit: encashable leave is paid in the final payroll.',
+		'Set the last working day and the ground the employment ends on. This is an exit: encashable leave is paid in the final payroll, and a later rehire does not undo it.',
 	'contract.last_working_day': 'Last working day',
 	'contract.reason': 'Reason',
 	'contract.takes_effect': 'Takes effect from',
 	'contract.last_day_invalid': 'Choose a last day on or after the first day.',
-	'contract.loans_carry': 'Loans: what is still owed carries with the person.',
-	'contract.loans_settle':
-		'Loans: what is still owed is taken in full from final pay under the old jurisdiction.',
 
 	'roster.plan_projected': 'Projected',
 	'roster.left_on': 'Left on {date}',
@@ -579,6 +597,26 @@ export default messages({
 	'models.employment.singular': 'Employment',
 	'models.employment.fields.employee_number': 'Employee number',
 	'models.employment.fields.effective_range': 'First and last day',
+	'models.employment.fields.ending': 'How it ended',
+	'models.employment.fields.ending.kind': 'Ended by',
+	'models.employment.fields.ending.kind.exit': 'Exit',
+	'models.employment.fields.ending.kind.transfer': 'Transfer',
+	'models.employment.fields.ending.ground': 'Exit ground',
+	'models.employment.fields.ending.ground.RETRENCHMENT': 'Retrenchment',
+	'models.employment.fields.ending.ground.RETIREMENT': 'Retirement',
+	'models.employment.fields.ending.ground.RESIGNATION': 'Resignation',
+	'models.employment.fields.ending.ground.DISMISSAL': 'Dismissal',
+	'models.employment.fields.ending.ground.MISCONDUCT_DISMISSAL': 'Misconduct dismissal',
+	'models.employment.fields.ending.ground.END_OF_CONTRACT': 'End of contract',
+	'models.employment.fields.ending.ground.MUTUAL': 'Mutual',
+	'models.employment.fields.ending.ground.DEATH': 'Death',
+	'models.employment.fields.ending.ground.UNILATERAL': 'Unilateral',
+	'models.employment.fields.ending.ground.BREACH_BY_EMPLOYER': 'Breach by employer',
+	'models.employment.fields.ending.encash_leave': 'Pay out the leave that is left',
+	'models.employment.fields.ending.final_pay_due_on': 'Final pay due on',
+	'models.employment.fields.ending.reason': 'Reason',
+	'models.employment.fields.ending.loans_to': 'Loans opened again on',
+	'models.employment.fields.ending.to': 'Continued by',
 	'models.holiday.label': 'Holidays',
 	'models.holiday.singular': 'Holiday',
 	'models.holiday.fields.given_to.ONLY_IF_OFF_ON_REPLACED_DATE': 'Only if off on the replaced date',
@@ -603,6 +641,7 @@ export default messages({
 	'law_changes.added': 'added',
 	'law_changes.changed': 'changed',
 	'law_changes.open_record': 'Edit change',
+	'law_changes.open_finding': 'Open finding',
 	'law_changes.empty_diff': 'No field changes.',
 	'law_save.title': 'A new change, or a correction?',
 	'law_save.always': 'Correct the changes that set these values',
@@ -619,6 +658,7 @@ export default messages({
 	'law_row.save_change': 'Save change',
 	'law_row.save_correction': 'Save correction',
 	'scheduled.research': 'Research now',
+	'scheduled.research_missed': 'Last research failed: {families}',
 	'models.payroll_run.label': 'Payroll runs',
 	'models.payroll_run.singular': 'Payroll run',
 	'models.payroll_run.fields.kind.ON_CYCLE': 'On-cycle',
@@ -629,6 +669,7 @@ export default messages({
 	'models.roster_entry.label': 'Person-days',
 	'models.roster_entry.singular': 'Person-day',
 	'models.roster_entry.fields.shift_definition_id': 'Planned shift',
+	'models.roster_entry.fields.open_clock': 'Open clock',
 	'models.roster_entry.help.shift_definition_id':
 		'Optional override of the shift projected by the employee’s shift pattern for this day.',
 	'models.roster_entry.help.overtime_as_time_off':
@@ -827,6 +868,9 @@ export default messages({
 	'models.employee_profile.help.date_of_birth':
 		'A particular that never changes: correcting it works out every closed month of the person again.',
 	'errors.statutory_finding_starts_proposed': 'A statutory finding starts as proposed.',
+	'errors.statutory_finding_missing':
+		'Something of this finding is still missing. Clear “Missing” once it is published, then confirm.',
+	'errors.statutory_finding_close_reason': 'Say in the notes why this open point is closed.',
 	'errors.statutory_finding_person_verifies': 'A person verifies a statutory finding.',
 	'errors.statutory_finding_structural':
 		'A structural finding needs the template extended; data cannot carry it.',
@@ -943,7 +987,7 @@ export default messages({
 	'models.contract_terms.help.engagement':
 		'The contracted role. PAYEE is paid without employment (a commission agent), outside the headcount and separations.',
 	'models.employment.help.effective_range':
-		'The first and last day of this stint with the company, open while employed. A rehire, and a move to another company, is a new stint; ending it records a reason.',
+		'The first and last day of this stint with the company, open while employed. A rehire, and a move to another company, is a new stint; ending it records how it ended.',
 	'models.employment.help.service_started_on':
 		'Only for service credited from elsewhere. Service is otherwise worked out from the stints under this jurisdiction: the current unbroken one, or every one, rehires included, where the profile counts every stint.',
 	'models.contract_terms.help.signed_on': 'The actual date this employment agreement was signed.',
@@ -969,13 +1013,8 @@ export default messages({
 		'Dated statutory events in this stint: illness, bereavement, marriage, work injury, confinement and similar. A child is a dependant; termination is the stint’s last day and reason.',
 	'models.dependant.help.allocations':
 		"HR's approved leave days for this child, keyed by leave code.",
-	'models.employment.help.final_pay_due_on':
-		'The actual contractual date the final settlement becomes payable. This differs from the maximum statutory deadline and the run’s actual payment date.',
-	'models.employment.help.reason': 'Why the employment ended.',
-	'models.employment.help.encash_leave':
-		'At an exit, leave left on a row with a payout is paid out on the last payslip. Switch it off and it is not; leave taken beyond what the last day earned is taken back either way.',
-	'models.employment.help.exit_ground':
-		'The statutory ground for ending the employment. It decides severance eligibility and exit duties; reason carries the narrative.',
+	'models.employment.help.ending':
+		'How the stint ended, recorded with its last day: an exit with its answers, or a transfer to the stint that continues it. Nothing is worked out from dates or from other stints.',
 	'models.statutory_parameters.help.parameters':
 		"The employee data the jurisdiction's employee statutory parameters declares. A change that sets it replaces it whole.",
 	'errors.contract_terms_rate_positive':
@@ -1004,6 +1043,14 @@ export default messages({
 		'A date of birth is not after today. For a child not yet born, give the expected date.',
 	'errors.employment_service_after_start':
 		'Service begins on or before the stint starts; it never starts after the stint that records it.',
+	'errors.employment_last_day_needs_ending':
+		'A last day needs how the employment ended: terminate it, or transfer it to the employment that continues it.',
+	'errors.employment_exit_needs_ground':
+		'An exit names its ground: choose why the employment ended.',
+	'errors.employment_ending_needs_last_day':
+		'An employment with no last day has not ended: set its last day, or clear how it ended.',
+	'errors.employment_ending_names_next':
+		'An employment that ends in another names the same person’s later employment. A transfer stays under one law: a move to a company under another law is recorded as an exit.',
 	'errors.employee_own_profile_documents': 'Update particulars and documents on your own profile.',
 	'errors.particulars_confirmed_by_another':
 		'Only the person can confirm their own details, in Employee Self-Service.',
@@ -1099,6 +1146,7 @@ export default messages({
 	'models.law.help.paid_share':
 		'The share of a normal day a day of this leave pays: empty is full pay, 0 is no pay, 0.5 is half pay.',
 	'models.law.help.payout': 'What a day paid out pays. Its presence makes the row cashable.',
+	'law_family.jurisdiction': 'General and lookup',
 	'law_family.subtotal': 'Subtotals',
 	'law_family.allowance_catalog': 'Allowances',
 	'law_family.overtime_catalog': 'Overtime and work',
@@ -1318,7 +1366,7 @@ export default messages({
 	'models.ledger_entry.description':
 		'One immutable movement of an employee balance: an amount added to or deducted from one account key.',
 	'models.employment.description':
-		'One stint of a person with one company: its first and last day, the exit answers and the dated life events. What was agreed and what the law is told change by date, on its terms and statutory parameters. A rehire, and a move to another company, is a new stint.',
+		'One stint of a person with one company: its first and last day, how it ended and the dated life events. What was agreed and what the law is told change by date, on its terms and statutory parameters. A rehire, and a move to another company, is a new stint.',
 	'models.contract_terms.description':
 		'One dated change to what was agreed with a person in a stint: from its date, the terms it holds are now these. A term left empty is unchanged; one named in clears is taken away. A change is dated the first of a month, or the stint’s first day, and may be edited, moved or deleted.',
 	'models.statutory_parameters.description':
@@ -1359,7 +1407,7 @@ export default messages({
 	'models.roster_entry.description':
 		'One roster day: its planned overtime, whether that overtime is taken as time off, and actual worked intervals. It is priced under the contract version in force on its date.',
 	'models.statutory_finding.description':
-		'One legal instrument research found for a jurisdiction: how it fits the configuration, its sources and its review. Its changes of law are dated patches, in force only while the finding is confirmed: confirming or rejecting it decides them together.',
+		'One legal instrument research found for a jurisdiction: how it fits the configuration, its sources and its review. Its changes of law are dated patches, in force only while the finding is confirmed: confirming or rejecting it decides them together. One that names what is missing is a memo: a law known of that still lacks a date, a figure or a text, which the weekly research asks for.',
 	'models.statutory_source.description':
 		'One official place research reads for a jurisdiction, for one catalogue family or for all of it. It outlives versions: research proposes new and moved sources, a person activates them, and each run stamps what it checked.',
 	'models.work_event.description':
@@ -1382,7 +1430,7 @@ export default messages({
 	'automations.statutory_filing.description':
 		'Files what one research agent found: proposed findings and their sources, or the dated changes it drafted for a finding. One at a time; a change is not in force until a person confirms its finding.',
 	'automations.statutory_research.description':
-		'Every Saturday, one research agent per family (the settings, each catalogue, the registered rules and effects) of each jurisdiction in use, all at once, searches official sources for an instrument that changes a value the law holds; one agent per family a finding touches drafts its dated changes from the official pages it cites. Their answers are filed as proposed findings, not in force until a person confirms one.',
+		'Every Saturday, one research agent per family (the settings, each catalogue, the registered rules and effects) of every jurisdiction the workspace holds, whether or not a company uses it, all at once, searches official sources for an instrument that changes a value the law holds; one agent per family a finding touches drafts its dated changes from the official pages it cites. Their answers are filed as proposed findings, not in force until a person confirms one.',
 	'automations.kiosk_punch.description':
 		'Record one punch at an attendance kiosk: the server stamps the time, finds the work day in the company’s time zone and opens or closes the shift.',
 	'automations.tax_figures.description':

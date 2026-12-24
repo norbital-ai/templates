@@ -2,8 +2,10 @@
 // clock, finds the work day in the company's zone and the shift the punch opens or closes, and writes the roster day.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
+import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
+import { stationFacesRead, stationPeopleSearchRead } from '../../src/app/attendance/punch.js';
 import { idOf } from '../../src/lib/reads.js';
 import {
 	EMPLOYMENT,
@@ -12,6 +14,7 @@ import {
 	WORK,
 	pack,
 	packTerms,
+	query,
 	refusal,
 	stintOver,
 	storedQuery,
@@ -135,6 +138,19 @@ const roster = (t: Kit) =>
 					}
 				])
 			)
+		)
+	);
+/** Each stint's open clock: the days the roster day of a clock still open counts for. */
+const openClocks = (t: Kit) =>
+	storedQuery(t, {
+		roster_entry: {
+			where: { open_clock: { is_null: false } },
+			fields: ['employment_id', 'open_clock'],
+			limit: 100
+		}
+	}).pipe(
+		Effect.map(({ roster_entry }) =>
+			Object.fromEntries(roster_entry.rows.map((row) => [row.employment_id, row.open_clock]))
 		)
 	);
 const seeded = {
@@ -265,28 +281,110 @@ describe('a kiosk punch', () => {
 		}).pipe(Effect.provide(workspace({ seed, now: kl('2026-12-14', '08:00') })))
 	);
 
-	it.live('closes a night shift the morning after the person’s last day', () =>
+	// The worker's last day is Thursday the 10th, a night shift. Left leaves the same day with no shift open; Late left on
+	// the 8th with a clock never closed; Stays stays; Hidden works for the confidential sister company. All are enrolled.
+	const LEFT = uuid(1004);
+	const LATE = uuid(2004);
+	const STAYS = uuid(3004);
+	const HIDDEN = uuid(4004);
+	const LATE_STINT = uuid(2006);
+	const HIDDEN_STINT = idOf('employment', uuid(4006));
+	const leaving = stintOver(seed, '2025-01-01', '2026-12-10');
+	const stint = (
+		id: string,
+		person: string,
+		entity: string,
+		number: string,
+		to: string | null
+	) => ({
+		id,
+		employee_id: person,
+		entity_id: entity,
+		employee_number: number,
+		effective_range: { from: '2025-01-01', to }
+	});
+	const lastNight = {
+		...leaving,
+		employee_profile: [
+			...(leaving.employee_profile ?? []),
+			{ id: LEFT, name: 'Worker Left' },
+			{ id: LATE, name: 'Worker Late' },
+			{ id: STAYS, name: 'Worker Stays' },
+			{ id: HIDDEN, name: 'Worker Hidden' }
+		].map((row) => ({ ...row, face_enrollment_status: 'APPROVED' })),
+		employment: [
+			...(leaving.employment ?? []),
+			stint(uuid(1006), LEFT, ENTITY, 'W2', '2026-12-10'),
+			stint(LATE_STINT, LATE, ENTITY, 'W3', '2026-12-08'),
+			stint(uuid(3006), STAYS, ENTITY, 'W4', null),
+			stint(HIDDEN_STINT, HIDDEN, SISTER, 'S1', '2026-12-10')
+		]
+	};
+	/** The names on a station's two lists, read fresh as a reloaded tablet reads them: its faces, its manual search. */
+	const lists = (t: Kit, kiosk: Caller) =>
+		Effect.all([
+			query(t, kiosk, stationFacesRead(ENTITY)),
+			query(t, kiosk, stationPeopleSearchRead(ENTITY, 'Worker'))
+		]).pipe(
+			Effect.map(([faces, found]) => ({
+				faces: faces.employee_profile.rows.map(({ name }) => name).toSorted(),
+				search: found.employee_profile.rows.map(({ name }) => name).toSorted()
+			}))
+		);
+	const both = (...names: readonly string[]) => ({ faces: names, search: names });
+
+	it.live('goes by the shift: a person stays on the kiosk’s lists while their shift is open', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const kiosk = yield* t.as(t.member(['kiosk']));
+			// Tuesday night, Late's last: they clock in and never clock out
+			const late = yield* kiosk.run('kiosk_punch', { employee: LATE, entity: ENTITY }, Answer);
+			assert.equal(late['outcome'], 'clocked_in');
+			// Thursday night, the worker's last: they clock in, and HR keys Hidden's clock-in at the sister company
+			t.clock.set(kl('2026-12-10', '22:00'));
 			assert.equal((yield* punch(kiosk))['outcome'], 'clocked_in');
-			// 06:05 the next morning: no stint holds the day, and the shift begun on the last one is still closed
+			yield* (yield* t.as(t.admin)).act({
+				'roster_entry.create': [
+					{
+						employment_id: HIDDEN_STINT,
+						work_date: PlainDate.make('2026-12-10'),
+						actual_worked_intervals: [{ start: Instant.unsafe(kl('2026-12-10', '22:00')) }]
+					}
+				]
+			});
+			// the day's own write says how long its open clock counts: its date and the next
+			assert.deepEqual(yield* openClocks(t), {
+				[LATE_STINT]: { from: '2026-12-08', to: '2026-12-09' },
+				[EMPLOYMENT]: { from: '2026-12-10', to: '2026-12-11' },
+				[HIDDEN_STINT]: { from: '2026-12-10', to: '2026-12-11' }
+			});
+			// everyone employed today is listed; Late's clock, open since Tuesday, stopped counting after Wednesday
+			assert.deepEqual(yield* lists(t, kiosk), both('Worker', 'Worker Left', 'Worker Stays'));
+
+			// 06:05 the next morning, the tablet reloaded: no stint of the worker holds the day, their shift is still open
 			t.clock.set(kl('2026-12-11', '06:05'));
+			assert.deepEqual(yield* lists(t, kiosk), both('Worker', 'Worker Stays'));
+			// a confidential company's person is on no list of any kiosk, open shift or not
+			for (const output of ['faces', 'kiosk'] as const) {
+				const readable = yield* query(t, kiosk, {
+					employee_profile: { output, fields: ['name'], limit: 100 }
+				});
+				assert.deepEqual(
+					readable.employee_profile.rows.map(({ name }) => name).toSorted(),
+					['Worker', 'Worker Stays'],
+					output
+				);
+			}
+			// the punch closes the shift begun on the last day, and with it the person leaves both lists
 			assert.equal((yield* punch(kiosk))['outcome'], 'clocked_out');
 			assert.deepEqual((yield* roster(t))['2026-12-10'], {
 				shift: NIGHT,
 				clock: [[kl('2026-12-10', '22:00'), kl('2026-12-11', '06:05')]]
 			});
+			assert.deepEqual(yield* lists(t, kiosk), both('Worker Stays'));
 			// with nothing left open, a former worker's punch records nothing
 			t.clock.advance('5min');
 			assert.deepEqual(yield* punch(kiosk), { outcome: 'not_employed' });
-		}).pipe(
-			Effect.provide(
-				workspace({
-					seed: stintOver(seed, '2025-01-01', '2026-12-10'),
-					now: kl('2026-12-10', '22:00')
-				})
-			)
-		)
+		}).pipe(Effect.provide(workspace({ seed: lastNight, now: kl('2026-12-08', '22:00') })))
 	);
 });

@@ -4,20 +4,23 @@ import { describe, it } from '@effect/vitest';
 import {
 	calculatePayroll,
 	subtotalChain,
-	statutoryOrder,
-	type PayrollInput
+	statutoryOrder
 } from '../../src/data/model/payroll_run/service/engine.ts';
+import { payslipInput, type Written } from './kit.ts';
 
-const subtotal = (code: string, previous: string | null) => ({ code, name: code, previous });
+const payslip = (written: Written) => calculatePayroll(payslipInput(written));
+const subtotal = (code: string, previous: string | null) =>
+	previous === null ? { code, name: code } : { code, name: code, previous };
 const catalog = (code: string, extra: Record<string, unknown> = {}) => ({
 	code,
 	name: code,
 	...extra
 });
-const input = (): PayrollInput => ({
+const input = (): Written => ({
 	run: {
 		id: 'run-1',
 		entity_id: 'entity-1',
+		kind: 'ON_CYCLE',
 		pay_date: '2026-03-31',
 		salary_coverage: { from: '2026-03-01', to: '2026-03-31' }
 	},
@@ -52,6 +55,8 @@ const input = (): PayrollInput => ({
 	employee: { id: 'employee-1' },
 	employment: {
 		id: 'contract-1',
+		effective_range: { from: '2020-01-01', to: null },
+		service_started_on: '2020-01-01',
 		terms: {
 			rate: { amount: 5000, unit: 'MONTHLY' },
 			normal_hours_per_day: 8,
@@ -61,7 +66,7 @@ const input = (): PayrollInput => ({
 	},
 	employer: { id: 'entity-1' },
 	balance: {
-		id: 'balance-1',
+		leave: {},
 		account: {
 			statutory_contribution: { 'CPF.employee': 1000, 'CPF.employer': 850 }
 		}
@@ -95,7 +100,7 @@ const input = (): PayrollInput => ({
 
 describe('the subtotal chain', () => {
 	it('builds base, encashment, a contribution and its year to date in chain order', () => {
-		const result = calculatePayroll(input());
+		const result = payslip(input());
 		assert.deepEqual(
 			result.subtotals.map((row) => [row.code, row.value]),
 			[
@@ -118,7 +123,7 @@ describe('the subtotal chain', () => {
 
 	it('pays an encashment at the subtotal its row names', () => {
 		const base = input();
-		const value: PayrollInput = {
+		const value: Written = {
 			...base,
 			subtotals: [
 				subtotal('BASE', null),
@@ -146,7 +151,7 @@ describe('the subtotal chain', () => {
 				]
 			}
 		};
-		const result = calculatePayroll(value);
+		const result = payslip(value);
 		const lines = result.lines.filter(
 			(row) => row.subtotal === 'FINAL_PAY' && row.code === 'ANNUAL_LEAVE'
 		);
@@ -156,7 +161,7 @@ describe('the subtotal chain', () => {
 	});
 
 	it('reads service_started_on as the service start for entitlement expressions', () => {
-		const value: PayrollInput = {
+		const value: Written = {
 			...input(),
 			employment: {
 				id: 'contract-1',
@@ -178,7 +183,7 @@ describe('the subtotal chain', () => {
 				})
 			]
 		};
-		const result = calculatePayroll(value);
+		const result = payslip(value);
 		const line = result.lines.find((row) => row.code === 'SERVICE');
 		assert.ok(line !== undefined);
 		assert.equal(line.amount, 100);
@@ -186,7 +191,7 @@ describe('the subtotal chain', () => {
 
 	it('prorates a recurring allowance by unpaid leave', () => {
 		const base = input();
-		const value: PayrollInput = {
+		const value: Written = {
 			...base,
 			allowance: [
 				catalog('FIXED_ALLOWANCE', {
@@ -209,7 +214,7 @@ describe('the subtotal chain', () => {
 				]
 			}
 		};
-		const result = calculatePayroll(value);
+		const result = payslip(value);
 		assert.deepEqual(
 			result.subtotals.map((row) => [row.code, row.value]),
 			[
@@ -232,9 +237,9 @@ describe('the subtotal chain', () => {
 		const priced = (
 			row: Record<string, unknown>,
 			extra: Record<string, unknown> = {},
-			over: Partial<PayrollInput> = {}
+			over: Partial<Written> = {}
 		) =>
-			calculatePayroll({
+			payslip({
 				...input(),
 				statutory: [],
 				leave_catalog: [catalog('LEAVE', { subtotal: 'BASE', ...row })],
@@ -353,7 +358,7 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 	});
 
 	it('prorates an allowance for a mid-month joiner by the share of the period paid', () => {
-		const result = calculatePayroll({
+		const result = payslip({
 			...input(),
 			statutory: [],
 			employed: [{ from: '2026-03-16', to: null }],
@@ -372,7 +377,7 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 
 	it('an ad hoc entry’s statutory posting reaches the run’s schemes by its account, and a quantity below zero flips it', () => {
 		const posting = (quantity: number) =>
-			calculatePayroll({
+			payslip({
 				...input(),
 				statutory: [
 					catalog('TAX', {
@@ -399,7 +404,13 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 				],
 				entries: {
 					adhoc_catalog_entry: [
-						{ id: 'entry', catalog_code: 'FUND_ADJUSTMENT', quantity, unit: 'MONEY' }
+						{
+							id: 'entry',
+							catalog_code: 'FUND_ADJUSTMENT',
+							incurred_on: '2026-03-31',
+							quantity,
+							unit: 'MONEY'
+						}
 					]
 				}
 			});
@@ -416,7 +427,7 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 	});
 
 	it('pays a claim to the employee', () => {
-		const claimed = calculatePayroll({
+		const claimed = payslip({
 			...input(),
 			statutory: [],
 			claim_catalog: [
@@ -426,7 +437,15 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 				})
 			],
 			entries: {
-				claim_catalog_entry: [{ id: 'claim', catalog_code: 'MEDICAL', quantity: 80, unit: 'MONEY' }]
+				claim_catalog_entry: [
+					{
+						id: 'claim',
+						catalog_code: 'MEDICAL',
+						incurred_on: '2026-03-31',
+						quantity: 80,
+						unit: 'MONEY'
+					}
+				]
 			}
 		}).lines.filter((row) => row.code === 'MEDICAL');
 		assert.deepEqual(
@@ -458,13 +477,13 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 			work: { days: [{ date: '2026-03-05', day_type: 'ABS' }] }
 		};
 		assert.deepEqual(
-			calculatePayroll(abs).subtotals.map((row) => row.value),
-			calculatePayroll(npl).subtotals.map((row) => row.value)
+			payslip(abs).subtotals.map((row) => row.value),
+			payslip(npl).subtotals.map((row) => row.value)
 		);
 	});
 
 	it('carries the balance through a transfer inside one jurisdiction', () => {
-		const result = calculatePayroll({
+		const result = payslip({
 			...input(),
 			run: { ...input().run, entity_id: 'entity-2' }
 		});
@@ -487,7 +506,7 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 			amount,
 			paid_on
 		});
-		const value = (amount: number): PayrollInput => ({
+		const value = (amount: number): Written => ({
 			...base,
 			statutory: [],
 			subtotals: [subtotal('BASE', null), subtotal('NET', 'BASE')],
@@ -500,7 +519,7 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 				]
 			}
 		});
-		const lines = calculatePayroll(value(300)).lines.filter(
+		const lines = payslip(value(300)).lines.filter(
 			(line) => line.source_id?.model === 'loan_catalog_entry_repayment'
 		);
 		assert.deepEqual(
@@ -508,12 +527,12 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 			[300]
 		);
 		// one past the pay leaves net below zero: the run carries the rest forward, it does not refuse
-		assert.ok(calculatePayroll(value(999999)).net_pay < 0);
+		assert.ok(payslip(value(999999)).net_pay < 0);
 	});
 
 	it('keeps final pay out of ordinary wages while it reaches net and tax', () => {
 		const base = input();
-		const value: PayrollInput = {
+		const value: Written = {
 			...base,
 			subtotals: [
 				subtotal('BASIC', null),
@@ -535,7 +554,12 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 			],
 			entries: {
 				adhoc_catalog_entry: [
-					{ id: 'terminal-entry', catalog_code: 'TERMINATION_BENEFIT', incurred_on: '2026-03-31' }
+					{
+						id: 'terminal-entry',
+						catalog_code: 'TERMINATION_BENEFIT',
+						incurred_on: '2026-03-31',
+						quantity: 1
+					}
 				]
 			},
 			statutory: [
@@ -556,7 +580,7 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 			]
 		};
 
-		const result = calculatePayroll(value);
+		const result = payslip(value);
 		assert.deepEqual(
 			result.subtotals.map((row) => [row.code, row.value]),
 			[
@@ -587,7 +611,7 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 					}
 				: row
 		);
-		assert.equal(calculatePayroll({ ...value, subtotals }).subtotals[0]?.value, 4545.45);
+		assert.equal(payslip({ ...value, subtotals }).subtotals[0]?.value, 4545.45);
 	});
 
 	it('orders statutory dependencies and rejects cycles', () => {

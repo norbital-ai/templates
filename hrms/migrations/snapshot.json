@@ -713,9 +713,56 @@
 				"employee_number": {
 					"kind": "text"
 				},
-				"encash_leave": {
-					"default": true,
-					"kind": "bool"
+				"ending": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"arms": {
+							"exit": {
+								"encash_leave": {
+									"default": true,
+									"kind": "bool"
+								},
+								"final_pay_due_on": {
+									"kind": "date",
+									"optional": true
+								},
+								"ground": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"RETRENCHMENT",
+										"RETIREMENT",
+										"RESIGNATION",
+										"DISMISSAL",
+										"MISCONDUCT_DISMISSAL",
+										"END_OF_CONTRACT",
+										"MUTUAL",
+										"DEATH",
+										"UNILATERAL",
+										"BREACH_BY_EMPLOYER"
+									]
+								},
+								"loans_to": {
+									"kind": "ref",
+									"optional": true,
+									"to": "employment"
+								},
+								"reason": {
+									"kind": "text",
+									"optional": true
+								}
+							},
+							"transfer": {
+								"to": {
+									"kind": "ref",
+									"to": "employment"
+								}
+							}
+						},
+						"by": "kind",
+						"kind": "union"
+					}
 				},
 				"entity_id": {
 					"inverse": "employment",
@@ -745,30 +792,6 @@
 					},
 					"kind": "object",
 					"many": true,
-					"optional": true
-				},
-				"exit_ground": {
-					"kind": "enum",
-					"optional": true,
-					"values": [
-						"RETRENCHMENT",
-						"RETIREMENT",
-						"RESIGNATION",
-						"DISMISSAL",
-						"MISCONDUCT_DISMISSAL",
-						"END_OF_CONTRACT",
-						"MUTUAL",
-						"DEATH",
-						"UNILATERAL",
-						"BREACH_BY_EMPLOYER"
-					]
-				},
-				"final_pay_due_on": {
-					"kind": "date",
-					"optional": true
-				},
-				"reason": {
-					"kind": "text",
 					"optional": true
 				},
 				"service_started_on": {
@@ -2082,6 +2105,11 @@
 					"default": [],
 					"kind": "json"
 				},
+				"open_clock": {
+					"kind": "period",
+					"of": "date",
+					"optional": true
+				},
 				"overtime_as_time_off": {
 					"default": false,
 					"kind": "bool"
@@ -2313,8 +2341,28 @@
 		},
 		"statutory_finding": {
 			"audit": true,
+			"check": {
+				"confirmed_lacks_nothing": {
+					"or": [
+						{
+							"status": {
+								"ne": "CONFIRMED"
+							}
+						},
+						{
+							"missing": {
+								"is_null": true
+							}
+						}
+					]
+				}
+			},
 			"fields": {
 				"announced_on": {
+					"kind": "date",
+					"optional": true
+				},
+				"check_by": {
 					"kind": "date",
 					"optional": true
 				},
@@ -2335,6 +2383,10 @@
 				},
 				"jurisdiction_code": {
 					"kind": "text"
+				},
+				"missing": {
+					"kind": "text",
+					"optional": true
 				},
 				"notes": {
 					"kind": "text",

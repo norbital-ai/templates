@@ -28,6 +28,7 @@ export function companyScope(ctx: Pick<PageContext, 'query' | 't'>) {
 		get entities() {
 			return list;
 		},
+		/** The companies have not been read yet: nothing can be said of there being none. */
 		get unknown() {
 			return entities.current === undefined;
 		},

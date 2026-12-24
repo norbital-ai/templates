@@ -1,10 +1,12 @@
 import { automation } from '@norbital-ai/fuselage';
+import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import { Effect } from 'effect';
 import type { JsonObject } from '../lib/contracts.js';
 import { LAW_ROWS, lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
-import { queryRows, valueText } from '../lib/reads.js';
+import { queryRows, valueText, type Reader } from '../lib/reads.js';
 import { isJsonObject, jsonObject, Refusal, type Json } from '../lib/foundation.js';
 import {
+	asksAbout,
 	FAMILIES,
 	FAMILY_NOTES,
 	hostOf,
@@ -124,6 +126,7 @@ const CHANGES_SYSTEM = [
 	`Each change names one field: \`row_code\` the catalogue row's code (empty for \`${SETTINGS_FAMILY}\`), \`field_path\` its dot path (for example \`lookup.monthly_salary_ceiling\`), \`new_value\` the official value. A new or removed catalogue row uses \`field_path\` \`${WHOLE_ROW}\`, with \`new_value\` the whole row shaped like its neighbours or empty; it names subtotals by code. A law that steps through several dates gives one change per date.`,
 	`Only emit fields owned by the target family: top-level \`lookup.*\` belongs to \`${SETTINGS_FAMILY}\` with empty \`row_code\`, never under a catalogue row's \`lookup\`. If a scheduled change already sets the official value on that date, do not emit it.`,
 	"Give the law's own `effective_from` (YYYY-MM-DD) only where the source states it: never invent a date. Note doubts about a change in its `notes`. Use only government, tax-authority or social-security sources.",
+	'When the instrument does change this family but a date of effect or a value of it is not published yet, name what is still needed in the top-level `missing`. Give a change whose value is known without its date; never give one whose value is not known.',
 	'When the instrument sets no value of this family that differs (the configuration or a scheduled change already holds it, or the figure is no statute of this family), answer no changes and say why in the top-level `notes`. Never refuse: no change is an answer.',
 	SEARCH
 ].join('\n\n');
@@ -180,13 +183,198 @@ const excerpt = (page: string, quoted: string): string => {
 				.join('\n')}`;
 };
 
+/** What a run asks its agent, or why it asks none. */
+type Question =
+	| { readonly kind: 'unknown' }
+	| { readonly kind: 'decided' }
+	| { readonly kind: 'look'; readonly prompt: string }
+	| {
+			readonly kind: 'draft';
+			readonly prompt: string;
+			/** The official pages the finding cites, and the words of it that pick a long page's lines. */
+			readonly cited: readonly string[];
+			readonly quoted: string;
+	  };
+/** The question of one family, or with a finding of what its instrument changes in the family, from what is on file. */
+const questionOf = Effect.fnUntraced(function* (
+	ctx: { readonly query: Reader; readonly today: string },
+	code: string,
+	family: string,
+	finding: string | null
+): Effect.fn.Return<Question, ReadFailed | Refusal> {
+	const held = yield* queryRows(ctx.query, {
+		...lawRead([code]),
+		statutory_finding: { where: { jurisdiction_code: { eq: code } }, limit: 10000 },
+		statutory_source: { where: { jurisdiction_code: { eq: code } }, limit: 10000 }
+	});
+	const law = lawsOf(held)(code, ctx.today);
+	if (law === undefined) return { kind: 'unknown' };
+	const rows = byCode(LAW_ROWS.flatMap((name) => (name === family ? law.rows[name] : [])));
+	// a catalogue's rows read the law's own `lookup` too: what they read, and its scheduled changes, are theirs to see
+	const words = wordsOf(rows);
+	const shared = family === SETTINGS_FAMILY ? {} : sharedPart(law.settings.lookup, words);
+	const sharedBlock =
+		Object.keys(shared).length === 0
+			? []
+			: [
+					`## The shared \`lookup\` these rows read, in force on ${ctx.today} (owned by \`${SETTINGS_FAMILY}\`)`,
+					yamlBlock(shared)
+				];
+	/** The changes in force that have yet to start, and their patches scoped to this family. */
+	const upcoming = (held.jurisdiction_change ?? [])
+		.filter((row) => standing(row) && valueText(row, 'effective_from') > ctx.today)
+		.toSorted((left, right) =>
+			valueText(left, 'effective_from').localeCompare(valueText(right, 'effective_from'))
+		);
+	const ahead = upcoming.map((row) => valueText(row, 'effective_from'));
+	const scheduled = upcoming.flatMap((row) => {
+		const { law: change } = row;
+		if (!isJsonObject(change)) return [];
+		const read = family === SETTINGS_FAMILY ? {} : sharedPart(change.lookup, words);
+		const patch =
+			family === SETTINGS_FAMILY
+				? Object.fromEntries(
+						SETTINGS_BLOCKS.flatMap((block) =>
+							Object.hasOwn(change, block) ? [[block, change[block]] as const] : []
+						)
+					)
+				: {
+						...(Object.hasOwn(change, family) ? { [family]: change[family] } : {}),
+						...(Object.keys(read).length === 0 ? {} : { lookup: read })
+					};
+		return Object.keys(patch).length === 0
+			? []
+			: [{ effective_from: valueText(row, 'effective_from'), law: patch }];
+	});
+	const scheduledBlock = (heading: string) =>
+		scheduled.length === 0
+			? []
+			: [
+					`## Scheduled changes already filed for ${family} (effective after ${ctx.today})${heading}`,
+					yamlBlock(compactReferences(scheduled))
+				];
+	const findings = held.statutory_finding ?? [];
+	const sources = held.statutory_source ?? [];
+	const live = sources.filter((row) => row.status === 'ACTIVE');
+
+	if (finding !== null) {
+		const instrument = findings.find((row) => row.id === finding);
+		if (instrument === undefined)
+			return yield* Effect.fail(
+				new Refusal({ message: `${code}/${finding}: statutory finding not found.` })
+			);
+		// HR may have decided this finding while another family was being researched.
+		if (instrument.status !== 'PROPOSED') return { kind: 'decided' };
+		const topLookupKeys = isJsonObject(law.settings.lookup)
+			? Object.keys(law.settings.lookup).toSorted()
+			: [];
+		const needsSubtotals = instrument.fit !== 'VALUE';
+		// the pages it cites on a host a person may confirm from, read for the agent: it drafts from the law's own words
+		const hosts = new Set(live.map((row) => hostOf(valueText(row, 'url'))));
+		const cited = (Array.isArray(instrument.source_urls) ? instrument.source_urls : [])
+			.filter((url): url is string => typeof url === 'string')
+			.filter((url) => officialSource(url, code, hosts))
+			.slice(0, PAGES);
+		const quoted = [text(instrument.source_quote), text(instrument.summary)]
+			.filter((part) => part !== null)
+			.join(' ');
+		return {
+			kind: 'draft',
+			cited,
+			quoted,
+			prompt: [
+				`# ${code} · ${family}: ${valueText(instrument, 'title')}`,
+				text(instrument.summary) ?? '',
+				`Sources: ${JSON.stringify(instrument.source_urls)}`,
+				`Quoted: ${text(instrument.source_quote) ?? 'nothing yet'}`,
+				`Law in force on ${ctx.today}. Future filed dates: ${JSON.stringify(ahead)}.`,
+				...(needsSubtotals
+					? [
+							'## Subtotals',
+							yamlBlock(law.rows.subtotal.map((row) => ({ code: row.code, name: row.name })))
+						]
+					: []),
+				...(family === SETTINGS_FAMILY
+					? ['## Jurisdiction configuration', yamlBlock(compactReferences(law.settings))]
+					: [
+							`Top-level \`lookup\` keys (owned by \`${SETTINGS_FAMILY}\`, empty \`row_code\`): ${JSON.stringify(topLookupKeys)}`,
+							'## Current catalogue rows',
+							yamlBlock(compactReferences(rows)),
+							...sharedBlock
+						]),
+				...scheduledBlock('')
+			]
+				.filter((part) => part.length > 0)
+				.join('\n\n')
+		};
+	}
+
+	const isMemo = (row: JsonObject) => row.status === 'PROPOSED' && text(row.missing) !== null;
+	const memos = findings.filter(
+		(row) =>
+			isMemo(row) && asksAbout(family, Array.isArray(row.families) ? row.families.map(String) : [])
+	);
+	const filed = findings.filter((row) => !isMemo(row));
+	// an activated replacement takes over from the page it replaces
+	const moved = new Set(live.map((row) => row.replaces_url));
+	const places = [
+		...live.filter((row) => !moved.has(row.url)).map((row) => valueText(row, 'url')),
+		...referenceSources(
+			FAMILIES.flatMap((name) => law.rows[name]),
+			sources.map((row) => valueText(row, 'url')),
+			code
+		)
+			.filter((row) => row.status === 'ACTIVE')
+			.map((row) => row.url)
+	];
+	return {
+		kind: 'look',
+		prompt: [
+			`# ${code}/${family}: what changed in the law`,
+			`As of ${ctx.today}. Subtotals: ${JSON.stringify(law.rows.subtotal.map((row) => row.code))}. Future filed dates: ${JSON.stringify(ahead)}.`,
+			`## The values of ${family} in force on ${ctx.today}`,
+			yamlBlock(compactReferences(family === SETTINGS_FAMILY ? law.settings : rows)),
+			...sharedBlock,
+			...scheduledBlock('; do not report a law already reflected here'),
+			`## Official places to check\n${JSON.stringify(places)}`,
+			...(memos.length > 0
+				? [
+						'## Known but incomplete: look for these first',
+						'Each is on file and lacks what `missing` names. Check its `places`, and search, for whether that has been published since. Only when an official source now states it, report the finding with `memo` set to the `id` given here, even where the value it states is the one stored. Otherwise leave it out: nothing new is no finding.',
+						yamlBlock(
+							memos.map((row) => ({
+								id: row.id,
+								title: row.title,
+								summary: row.summary,
+								missing: row.missing,
+								places: row.source_urls
+							}))
+						)
+					]
+				: []),
+			...(filed.length > 0
+				? [
+						'## Already on file; do not report these again, and keep their citations',
+						yamlBlock(
+							filed.map((row) => ({
+								instrument_key: row.instrument_key,
+								title: row.title,
+								status: row.status
+							}))
+						)
+					]
+				: [])
+		].join('\n\n')
+	};
+});
+
 /**
- * The research agents. Without a family it fans out: one run per family of each jurisdiction asked for (or in use), all
- * at once, up to the automation's concurrency. A family run reads its law, the shared `lookup` its rows read and the
- * changes already filed, and asks one agent which official instrument sets a value the law does not hold; with a
- * finding, one agent drafts that instrument's changes to the family from the official pages the finding cites, which
- * the run reads for it. An agent writes nothing: it hands its answer to `statutory_filing`, which files one answer at a
- * time, so agents never refuse each other's writes and each run stays inside its CPU budget.
+ * The research agents. Without a family it fans out: one run per family of the jurisdiction asked for, or of every one
+ * the workspace holds, whether or not a company uses it, all at once, up to the automation's concurrency. A family run
+ * reads its law, the shared `lookup` its rows read and the changes already filed, and asks one agent which official
+ * instrument sets a value the law does not hold, and whether what its memos lack is out; with a finding, one agent drafts that instrument's changes to the
+ * family from the official pages the finding cites, which the run reads for it. An agent writes nothing: it hands its
+ * answer to `statutory_filing`, which files one answer at a time over what is on file by then, a sibling's included.
  */
 export default automation({
 	description: 'automations.statutory_research.description',
@@ -207,13 +395,9 @@ export default automation({
 			const codes =
 				code !== null
 					? [code]
-					: [
-							...new Set(
-								(yield* queryRows(ctx.query, {
-									entity: { output: 'self_service', fields: ['settings_code'], limit: 10000 }
-								})).entity.map((row) => valueText(row, 'settings_code'))
-							)
-						];
+					: (yield* queryRows(ctx.query, {
+							jurisdiction: { fields: ['code'], limit: 1000 }
+						})).jurisdiction.map((row) => valueText(row, 'code'));
 			for (const each of codes)
 				for (const scope of SCOPES)
 					yield* ctx.schedule(
@@ -223,90 +407,28 @@ export default automation({
 					);
 			return;
 		}
-		const held = yield* queryRows(ctx.query, {
-			...lawRead([code]),
-			statutory_finding: { where: { jurisdiction_code: { eq: code } }, limit: 10000 },
-			statutory_source: { where: { jurisdiction_code: { eq: code } }, limit: 10000 }
-		});
-		const law = lawsOf(held)(code, ctx.today);
-		if (law === undefined)
-			return yield* Effect.fail(new Refusal({ message: `${code}: unknown jurisdiction.` }));
-		const rows = byCode(LAW_ROWS.flatMap((name) => (name === family ? law.rows[name] : [])));
-		// a catalogue's rows read the law's own `lookup` too: what they read, and its scheduled changes, are theirs to see
-		const words = wordsOf(rows);
-		const shared = family === SETTINGS_FAMILY ? {} : sharedPart(law.settings.lookup, words);
-		const sharedBlock =
-			Object.keys(shared).length === 0
-				? []
-				: [
-						`## The shared \`lookup\` these rows read, in force on ${ctx.today} (owned by \`${SETTINGS_FAMILY}\`)`,
-						yamlBlock(shared)
-					];
-		/** The changes in force that have yet to start, and their patches scoped to this family. */
-		const upcoming = (held.jurisdiction_change ?? [])
-			.filter((row) => standing(row) && valueText(row, 'effective_from') > ctx.today)
-			.toSorted((left, right) =>
-				valueText(left, 'effective_from').localeCompare(valueText(right, 'effective_from'))
-			);
-		const ahead = upcoming.map((row) => valueText(row, 'effective_from'));
-		const scheduled = upcoming.flatMap((row) => {
-			const { law: change } = row;
-			if (!isJsonObject(change)) return [];
-			const read = family === SETTINGS_FAMILY ? {} : sharedPart(change.lookup, words);
-			const patch =
-				family === SETTINGS_FAMILY
-					? Object.fromEntries(
-							SETTINGS_BLOCKS.flatMap((block) =>
-								Object.hasOwn(change, block) ? [[block, change[block]] as const] : []
-							)
-						)
-					: {
-							...(Object.hasOwn(change, family) ? { [family]: change[family] } : {}),
-							...(Object.keys(read).length === 0 ? {} : { lookup: read })
-						};
-			return Object.keys(patch).length === 0
-				? []
-				: [{ effective_from: valueText(row, 'effective_from'), law: patch }];
-		});
-		const scheduledBlock = (heading: string) =>
-			scheduled.length === 0
-				? []
-				: [
-						`## Scheduled changes already filed for ${family} (effective after ${ctx.today})${heading}`,
-						yamlBlock(compactReferences(scheduled))
-					];
-		const findings = held.statutory_finding ?? [];
-		const sources = held.statutory_source ?? [];
-		const live = sources.filter((row) => row.status === 'ACTIVE');
 		const finding = text(input.finding);
-
-		if (finding !== null) {
-			const instrument = findings.find((row) => row.id === finding);
-			if (instrument === undefined)
-				return yield* Effect.fail(
-					new Refusal({ message: `${code}/${finding}: statutory finding not found.` })
-				);
-			// HR may have decided this finding while another family was being researched.
-			if (instrument.status !== 'PROPOSED') return;
-			const topLookupKeys = isJsonObject(law.settings.lookup)
-				? Object.keys(law.settings.lookup).toSorted()
-				: [];
-			const needsSubtotals = instrument.fit !== 'VALUE';
-			// the pages it cites on a host a person may confirm from, read for the agent: it drafts from the law's own words
-			const hosts = new Set(live.map((row) => hostOf(valueText(row, 'url'))));
-			const cited = (Array.isArray(instrument.source_urls) ? instrument.source_urls : [])
-				.filter((url): url is string => typeof url === 'string')
-				.filter((url) => officialSource(url, code, hosts))
-				.slice(0, PAGES);
-			const quoted = [text(instrument.source_quote), text(instrument.summary)]
-				.filter((part) => part !== null)
-				.join(' ');
+		// `ctx.schedule` is refused when a row the run read has changed, and a sibling's filing changes these while the agent
+		// thinks. So the question is a scan's page: its end keeps the question with the run, for a retry too, and lets its
+		// reads go. Nothing rests on them: `statutory_filing` reads what is on file again.
+		const initial: Question = { kind: 'unknown' };
+		const question = yield* ctx.query(
+			{ jurisdiction: { where: { code: { eq: code } }, fields: ['code'], limit: 1 } },
+			function* () {
+				return yield* questionOf(ctx, code, family, finding);
+			},
+			{ initial }
+		);
+		if (question.kind === 'unknown')
+			return yield* Effect.fail(new Refusal({ message: `${code}: unknown jurisdiction.` }));
+		if (question.kind === 'decided') return;
+		if (question.kind === 'draft') {
 			const pages = yield* Effect.forEach(
-				cited,
+				question.cited,
 				(url) =>
 					ctx.web.read(url).pipe(
 						Effect.map(
-							(page) => `## ${page.title ?? url}\n${url}\n\n${excerpt(page.text, quoted)}`
+							(page) => `## ${page.title ?? url}\n${url}\n\n${excerpt(page.text, question.quoted)}`
 						),
 						// a page that does not open is said so: the agent searches for the instrument instead
 						Effect.catch((failure) => Effect.succeed(`## ${url}\nNot read: ${failure.message}`))
@@ -323,32 +445,11 @@ export default automation({
 					label: `${code}/${family}`,
 					system: CHANGES_SYSTEM,
 					prompt: [
-						`# ${code} · ${family}: ${valueText(instrument, 'title')}`,
-						text(instrument.summary) ?? '',
-						`Sources: ${JSON.stringify(instrument.source_urls)}`,
-						`Quoted: ${text(instrument.source_quote) ?? 'nothing yet'}`,
-						`Law in force on ${ctx.today}. Future filed dates: ${JSON.stringify(ahead)}.`,
-						...(needsSubtotals
-							? [
-									'## Subtotals',
-									yamlBlock(law.rows.subtotal.map((row) => ({ code: row.code, name: row.name })))
-								]
-							: []),
-						...(family === SETTINGS_FAMILY
-							? ['## Jurisdiction configuration', yamlBlock(compactReferences(law.settings))]
-							: [
-									`Top-level \`lookup\` keys (owned by \`${SETTINGS_FAMILY}\`, empty \`row_code\`): ${JSON.stringify(topLookupKeys)}`,
-									'## Current catalogue rows',
-									yamlBlock(compactReferences(rows)),
-									...sharedBlock
-								]),
-						...scheduledBlock(''),
+						question.prompt,
 						...(pages.length === 0
 							? ['No official page is cited: find the instrument with `web_search`.']
 							: ['# The official pages the finding cites, as they read today', ...pages])
-					]
-						.filter((part) => part.length > 0)
-						.join('\n\n'),
+					].join('\n\n'),
 					output: {
 						kind: 'object',
 						fields: {
@@ -363,13 +464,18 @@ export default automation({
 									notes: { kind: 'text', optional: true }
 								}
 							},
+							missing: { kind: 'text', optional: true },
 							notes: { kind: 'text', optional: true }
 						}
 					}
 				})
 				.pipe(
 					Effect.map((answer) =>
-						jsonObject({ changes: answer.changes ?? [], notes: answer.notes ?? null })
+						jsonObject({
+							changes: answer.changes ?? [],
+							missing: answer.missing ?? null,
+							notes: answer.notes ?? null
+						})
 					),
 					// an agent that refuses, or ends without a valid answer, drafted nothing: the finding says why
 					Effect.catchTag('FacilityFailure', (failure) =>
@@ -386,18 +492,6 @@ export default automation({
 			return;
 		}
 
-		// an activated replacement takes over from the page it replaces
-		const moved = new Set(live.map((row) => row.replaces_url));
-		const places = [
-			...live.filter((row) => !moved.has(row.url)).map((row) => valueText(row, 'url')),
-			...referenceSources(
-				FAMILIES.flatMap((name) => law.rows[name]),
-				sources.map((row) => valueText(row, 'url')),
-				code
-			)
-				.filter((row) => row.status === 'ACTIVE')
-				.map((row) => row.url)
-		];
 		const answer = yield* ctx.ai.sys_2.infer({
 			mode: 'multi',
 			model: 'strong',
@@ -406,27 +500,7 @@ export default automation({
 			steps: 6,
 			label: `${code}/${family}`,
 			system: FAMILY_SYSTEM,
-			prompt: [
-				`# ${code}/${family}: what changed in the law`,
-				`As of ${ctx.today}. Subtotals: ${JSON.stringify(law.rows.subtotal.map((row) => row.code))}. Future filed dates: ${JSON.stringify(ahead)}.`,
-				`## The values of ${family} in force on ${ctx.today}`,
-				yamlBlock(compactReferences(family === SETTINGS_FAMILY ? law.settings : rows)),
-				...sharedBlock,
-				...scheduledBlock('; do not report a law already reflected here'),
-				`## Official places to check\n${JSON.stringify(places)}`,
-				...(findings.length > 0
-					? [
-							'## Already on file; do not report these again, and keep their citations',
-							yamlBlock(
-								findings.map((row) => ({
-									instrument_key: row.instrument_key,
-									title: row.title,
-									status: row.status
-								}))
-							)
-						]
-					: [])
-			].join('\n\n'),
+			prompt: question.prompt,
 			rules: [
 				{
 					expression: `findings.all(f, size(f.instrument) <= ${CITATION_CHARS})`,
@@ -440,6 +514,7 @@ export default automation({
 						kind: 'object',
 						many: true,
 						fields: {
+							memo: { kind: 'text', optional: true },
 							instrument: { kind: 'text' },
 							title: { kind: 'text' },
 							fit: { kind: 'enum', values: ['VALUE', 'ROW', 'STRUCTURAL'] },

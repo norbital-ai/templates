@@ -173,8 +173,12 @@ describe('monthly deduction cap validation flow', () => {
 								from: PlainDate.make('2025-01-01'),
 								to: PlainDate.make('2026-08-31')
 							},
-							reason: 'Resignation',
-							encash_leave: false
+							ending: {
+								kind: 'exit',
+								ground: 'RESIGNATION',
+								encash_leave: false,
+								reason: 'Resignation'
+							}
 						}
 					}
 				]
@@ -316,8 +320,12 @@ describe('monthly deduction cap validation flow', () => {
 									from: stint.effective_range.from,
 									to: PlainDate.make('2026-08-31')
 								},
-								reason: 'Resignation',
-								encash_leave: false
+								ending: {
+									kind: 'exit',
+									ground: 'RESIGNATION',
+									encash_leave: false,
+									reason: 'Resignation'
+								}
 							}
 						}
 					]

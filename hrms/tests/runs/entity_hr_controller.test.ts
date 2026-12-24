@@ -320,17 +320,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				})).employment.rows[0];
 				assert.ok(stintA !== undefined);
 				yield* hrManager.act({
-					'employment.update': [
-						{
-							target: stintA,
-							set: {
-								effective_range: {
-									from: PlainDate.make('2025-12-01'),
-									to: PlainDate.make('2026-03-31')
-								}
-							}
-						}
-					],
+					// the next stint first: the old one names it as the stint that continues it
 					'employment.create': [
 						{
 							id: EMP_A_TRANSFER_TO_B,
@@ -338,6 +328,18 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 							entity_id: ENTITY_B,
 							employee_number: 'ENTB-0002',
 							effective_range: { from: PlainDate.make('2026-04-01'), to: null }
+						}
+					],
+					'employment.update': [
+						{
+							target: stintA,
+							set: {
+								effective_range: {
+									from: PlainDate.make('2025-12-01'),
+									to: PlainDate.make('2026-03-31')
+								},
+								ending: { kind: 'transfer', to: EMP_A_TRANSFER_TO_B }
+							}
 						}
 					],
 					'contract_terms.create': [
@@ -435,7 +437,11 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				employment: [
 					...data.employment.map((row) =>
 						row.id === EMP_A
-							? { ...row, effective_range: { from: '2025-01-01', to: '2026-03-31' } }
+							? {
+									...row,
+									effective_range: { from: '2025-01-01', to: '2026-03-31' },
+									ending: { kind: 'transfer', to: EMP_A_TRANSFER_TO_B }
+								}
 							: row
 					),
 					{

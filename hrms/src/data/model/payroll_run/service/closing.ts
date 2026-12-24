@@ -1,11 +1,10 @@
-import { PlainDate, type CarriedWrites, type Row, type WriteCtx } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
-import { covers } from '../../../../lib/dated.js';
+import type { CarriedWrites, Row, WriteCtx } from '@norbital-ai/fuselage';
+import { Array as Arr, Effect } from 'effect';
 import { jsonObject } from '../../../../lib/foundation.js';
-import { idOf, idsOf } from '../../../../lib/reads.js';
+import { idsOf, objectValue } from '../../../../lib/reads.js';
 import { leavePostings } from '../../employee_profile/employee_balance/service/service.js';
 import { validateRegistered } from '../../jurisdiction/service/registrations.js';
-import { attendanceOf, cycleOf, cycleStarted, cyclesThrough } from './pay_cycle.js';
+import { cycleOf, cycleStarted, cyclesThrough } from './pay_cycle.js';
 import { linesOf, RECOVERY } from './payslip_breakdown.js';
 import { refusing } from './refusals.js';
 
@@ -14,6 +13,14 @@ type Run = Pick<
 	Row<'payroll_run'>,
 	'id' | 'entity_id' | 'pay_group_id' | 'period' | 'kind' | 'salary_coverage' | 'updated_at'
 >;
+/** What a run is shown on once it has paid it. */
+type Entry =
+	| 'leave_catalog_entry'
+	| 'claim_catalog_entry'
+	| 'adhoc_catalog_entry'
+	| 'loan_catalog_entry_repayment';
+/** The most ids one list of a read takes. */
+const IDS_A_LIST = 10_000;
 type Owing = NonNullable<NonNullable<CarriedWrites['obligation']>['create']>[number];
 
 const FORMAT_MONEY = new Intl.NumberFormat('en', {
@@ -25,7 +32,8 @@ const FORMAT_MONEY = new Intl.NumberFormat('en', {
 /**
  * Closes runs: what they come to is paid from here on. It calculates nothing, so a run closes at what HR saw. It checks
  * that months close in order and that the draft counts everything paid to its people since, and carries what follows: the
- * leave a payslip gave or settled, the run each entry was paid by, and a task for what a leaver still owes.
+ * leave a payslip gave or settled, the run on each entry its payslips say they paid, and a task for what a leaver still
+ * owes.
  */
 export const closing = Effect.fn('payroll.closing')(function* (
 	ctx: Ctx,
@@ -117,26 +125,29 @@ export const closing = Effect.fn('payroll.closing')(function* (
 					values: { prior: prior.key, period: run.period }
 				});
 		}
-		plans.push({ row, run, schedule, first: closed[0], last });
+		plans.push({ row, run, last });
 	}
-	const earliest = [
-		...plans.map(
-			({ run, first, schedule }) =>
-				attendanceOf(schedule, {
-					from: (first ?? run).salary_coverage.from,
-					to: String((first ?? run).salary_coverage.to)
-				}).from
-		)
-	].toSorted()[0];
-	const latest = plans
-		.map(({ run }) => String(run.salary_coverage.to))
-		.toSorted()
-		.at(-1);
-	const unlinked = {
-		payroll_run_id: { is_null: true },
-		employment_id: { is: { employee_id: { in: people }, entity_id: { in: entities } } }
-	} as const;
-	const within = earliest === undefined ? {} : { gte: PlainDate.unsafe(earliest) };
+	// the run of each entry the payslips paid
+	const paidBy = new Map<string, Run['id']>();
+	// a payslip worked out before payslips named what they pay
+	const unnamed = new Set<Run['id']>();
+	for (const slip of known.payslip.rows) {
+		const { entries } = objectValue(slip.breakdown);
+		if (Array.isArray(entries))
+			for (const entry of entries) paidBy.set(String(entry), slip.payroll_run_id);
+		else unnamed.add(slip.payroll_run_id);
+	}
+	const paidOf = <M extends Entry>(model: M) =>
+		({
+			where: {
+				or: Arr.chunksOf([...paidBy.keys()], IDS_A_LIST).map((ids) => ({
+					id: { in: idsOf(model, ids) }
+				}))
+			},
+			fields: ['revision'],
+			limit: 10000,
+			payroll_run_id: { fields: ['state'] }
+		}) as const;
 	const [held, posted] = yield* Effect.all(
 		[
 			ctx.query({
@@ -168,27 +179,10 @@ export const closing = Effect.fn('payroll.closing')(function* (
 					fields: ['occurrence_key'],
 					limit: 10000
 				},
-				leave_catalog_entry: {
-					where: { ...unlinked, leave_catalog_entry_day: { some: { incurred_on: within } } },
-					fields: ['revision', 'employment_id', 'encashment'],
-					limit: 10000,
-					leave_catalog_entry_day: { fields: ['incurred_on'], limit: 10000 }
-				},
-				claim_catalog_entry: {
-					where: unlinked,
-					fields: ['revision', 'employment_id', 'incurred_on'],
-					limit: 10000
-				},
-				adhoc_catalog_entry: {
-					where: unlinked,
-					fields: ['revision', 'employment_id', 'incurred_on'],
-					limit: 10000
-				},
-				loan_catalog_entry_repayment: {
-					where: { ...unlinked, paid_on: within },
-					fields: ['revision', 'employment_id', 'paid_on'],
-					limit: 10000
-				}
+				leave_catalog_entry: paidOf('leave_catalog_entry'),
+				claim_catalog_entry: paidOf('claim_catalog_entry'),
+				adhoc_catalog_entry: paidOf('adhoc_catalog_entry'),
+				loan_catalog_entry_repayment: paidOf('loan_catalog_entry_repayment')
 			}),
 			leavePostings(
 				ctx.query,
@@ -201,12 +195,9 @@ export const closing = Effect.fn('payroll.closing')(function* (
 		],
 		{ concurrency: 'unbounded' }
 	);
-	const stints = new Map(held.employment.rows.map((stint) => [stint.id, stint]));
-	const stintsOf = Map.groupBy(held.employment.rows, (stint) => stint.employee_id);
-	const links: CarriedWrites[] = [];
 	const owing: Owing[] = [];
 	const paidHere = new Set<string>();
-	for (const { row, run, schedule, last } of plans) {
+	for (const { row, run, last } of plans) {
 		const slips = slipsOf.get(run.id) ?? [];
 		const mine = new Set(slips.map((slip) => slip.employee_id));
 		// two runs that pay one person cannot both have counted the other
@@ -230,61 +221,11 @@ export const closing = Effect.fn('payroll.closing')(function* (
 					id === entry.id && state === 'CLOSED' && updated_at > run.updated_at
 			)
 		);
-		if (twice || since)
+		if (twice || since || unnamed.has(run.id))
 			return yield* ctx.refuse('errors.payroll_run_worked_out_again', { row, field: 'state' });
 
-		// what it paid fell in the employment, by its cutoff, or by the last day of someone who left; off cycle, by the last
-		// closed month's
-		const month = run.kind === 'ON_CYCLE' ? run : last;
-		const coverage = month?.salary_coverage;
-		const through = String(coverage?.to ?? '');
-		const cutoff =
-			coverage === undefined ? '' : attendanceOf(schedule, { from: coverage.from, to: through }).to;
-		const due = (employment: string, on: string) => {
-			const stint = stints.get(idOf('employment', employment));
-			if (stint === undefined || stint.entity_id !== run.entity_id || !mine.has(stint.employee_id))
-				return false;
-			// whichever stint an entry was keyed on, the one in force on its day pays it
-			return (stintsOf.get(stint.employee_id) ?? []).some(
-				({ entity_id, effective_range: range }) =>
-					entity_id === run.entity_id &&
-					covers(range, on, on) &&
-					on <= (range.to != null && range.to <= through ? through : cutoff)
-			);
-		};
-		const link = <
-			R extends { readonly id: string; readonly revision: number; readonly $approval?: unknown }
-		>(
-			rows: readonly R[],
-			isDue: (row: R) => boolean
-		) => ({
-			update: rows
-				.filter((row) => row.$approval == null && isDue(row))
-				.map(({ id, revision }: Pick<R, 'id' | 'revision'>) => ({
-					target: { id, revision },
-					set: { payroll_run_id: run.id }
-				}))
-		});
-		links.push({
-			leave_catalog_entry: link(held.leave_catalog_entry.rows, (entry) => {
-				const days = entry.leave_catalog_entry_day.map((day) => day.incurred_on).toSorted();
-				const on = entry.encashment ? days[0] : days.at(-1);
-				return on !== undefined && due(entry.employment_id, on);
-			}),
-			claim_catalog_entry: link(held.claim_catalog_entry.rows, (entry) =>
-				due(entry.employment_id, entry.incurred_on)
-			),
-			adhoc_catalog_entry: link(held.adhoc_catalog_entry.rows, (entry) =>
-				due(entry.employment_id, entry.incurred_on)
-			),
-			loan_catalog_entry_repayment: link(
-				held.loan_catalog_entry_repayment.rows,
-				(entry) => entry.paid_on != null && due(entry.employment_id, entry.paid_on)
-			)
-		});
-
 		// what could not be taken back waits for the person's next payslip: someone who has left owes it to HR
-		const until = run.kind === 'ON_CYCLE' ? String(run.salary_coverage.to) : through;
+		const until = String((run.kind === 'ON_CYCLE' ? run : last)?.salary_coverage.to ?? '');
 		const recoveries = [];
 		for (const slip of slips) {
 			const owed = linesOf(slip.breakdown).find(
@@ -323,16 +264,35 @@ export const closing = Effect.fn('payroll.closing')(function* (
 			owing.push({ entity_id: run.entity_id, ...task });
 		}
 	}
-	const linked = <M extends keyof CarriedWrites>(model: M) => {
-		const update = links.flatMap((carried) => carried[model]?.update ?? []);
-		return update.length === 0 ? {} : { [model]: { update } };
-	};
+	const shownOn = <
+		R extends {
+			readonly id: string;
+			readonly revision: number;
+			readonly payroll_run_id: { readonly id: Run['id']; readonly state: string } | null;
+			readonly $approval?: unknown;
+		}
+	>(
+		rows: readonly R[]
+	) => ({
+		update: rows.flatMap((row) => {
+			const { id, revision }: Pick<R, 'id' | 'revision'> = row;
+			const run = paidBy.get(id);
+			const named = row.payroll_run_id;
+			// one an off-cycle draft names is taken from it: this run has paid it. One a closed run is shown on stays its own
+			return run === undefined ||
+				run === named?.id ||
+				named?.state === 'CLOSED' ||
+				row.$approval != null
+				? []
+				: [{ target: { id, revision }, set: { payroll_run_id: run } }];
+		})
+	});
 	return {
 		...posted,
-		...linked('leave_catalog_entry'),
-		...linked('claim_catalog_entry'),
-		...linked('adhoc_catalog_entry'),
-		...linked('loan_catalog_entry_repayment'),
+		leave_catalog_entry: shownOn(held.leave_catalog_entry.rows),
+		claim_catalog_entry: shownOn(held.claim_catalog_entry.rows),
+		adhoc_catalog_entry: shownOn(held.adhoc_catalog_entry.rows),
+		loan_catalog_entry_repayment: shownOn(held.loan_catalog_entry_repayment.rows),
 		...(owing.length === 0 ? {} : { obligation: { create: owing } })
 	};
 });

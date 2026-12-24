@@ -826,6 +826,20 @@
 					"events": {},
 					"description": "A dangerous occurrence at the workplace, which the employer reports to the DOLE regional office (OSH Standards Rule 1053.02)."
 				},
+				"HARASSMENT_COMPLAINT": {
+					"references": [
+						{
+							"title": "Republic Act No. 11313 (Safe Spaces Act) s.17(c)",
+							"locator": "s.17(c)",
+							"url": "https://prc.gov.ph/sites/default/files/Republic%20Act%20No.%2011313.pdf",
+							"quote": "the employer's committee on decorum and investigation investigates and decides a complaint within ten days of receiving it, protects the complainant from retaliation and keeps the matter confidential.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"lookup": {},
+					"events": {},
+					"description": "A complaint of harassment at work. The employer's committee on decorum and investigation investigates and decides a complaint of gender-based sexual harassment within ten days of receiving it (Republic Act 11313 s.17(c))."
+				},
 				"FLEXIBLE_WORK_ARRANGEMENT": {
 					"references": [
 						{
@@ -2081,7 +2095,7 @@
 					"balance_window": "YEAR"
 				},
 				"ADDITIONAL_WAGES": {
-					"name": "Additional wages (ordinary plus additional)",
+					"name": "Ordinary and additional wages",
 					"previous": "THIRTEENTH_MONTH",
 					"balance_window": "MONTH"
 				},
@@ -3988,7 +4002,7 @@
 					"condition": "// Labor Code arts.297-302; DOLE Labor Advisory 06-20: Raises the separation or retirement pay task when an employment ends.\nif (ctx.after == null) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Labor Code arts.297-302; DOLE Labor Advisory 06-20: Raises the separation or retirement pay task when an employment ends.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Calculate and pay statutory separation or retirement pay on exit',\n\t\tdue_on: get(ctx.entry, 'final_pay_due_on', null) ?? ctx.entry.effective_range.to,\n\t\toccurrence_key: \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
+					"effects": "// Labor Code arts.297-302; DOLE Labor Advisory 06-20: Raises the separation or retirement pay task when an employment ends.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Calculate and pay statutory separation or retirement pay on exit',\n\t\tdue_on: get(ctx.entry, 'ending.final_pay_due_on', null) ?? ctx.entry.effective_range.to,\n\t\toccurrence_key: \"raise-exit-pay:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"SSS_EMPLOYEE_REPORT": {
 					"description": "Complete and document: SSS R-1A new-employee report within thirty days of hiring.",
@@ -4170,7 +4184,7 @@
 					"condition": "// DOLE LA06-20 PartII: Raises the final-pay release task within thirty days of separation.\nif (ctx.after == null) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// DOLE LA06-20 PartII: Raises the final-pay release task within thirty days of separation.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Release final pay within 30 days of separation (DOLE Labor Advisory 06-20)',\n\t\tdue_on: get(ctx.entry, 'final_pay_due_on', null) ?? add_days(ctx.entry.effective_range.to, ctx.lookup.final_pay_maximum_days),\n\t\toccurrence_key: \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
+					"effects": "// DOLE LA06-20 PartII: Raises the final-pay release task within thirty days of separation.\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Release final pay within 30 days of separation (DOLE Labor Advisory 06-20)',\n\t\tdue_on: get(ctx.entry, 'ending.final_pay_due_on', null) ?? add_days(ctx.entry.effective_range.to, ctx.lookup.final_pay_maximum_days),\n\t\toccurrence_key: \"FINAL_PAY_RELEASE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
 				},
 				"HDMF_SEPARATION_REPORT": {
 					"description": "Complete and document: Pag-IBIG separation report within thirty days of the last day.",
@@ -5224,17 +5238,17 @@
 					"effects": "// NPC Circular 16-03 () s.11 (when notification is required), s.17(A): Raises the 72-hour NPC and data-subject breach notification task from the date of knowledge.\nconst key = \"NPC_BREACH_NOTIFICATION:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Notify the NPC and the data subjects of a personal data breach within 72 hours\",\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
 				},
 				"NPC_BREACH_FULL_REPORT": {
-					"description": "Complete and document: full NPC breach report, due eight days from the date the breach became known: five days after the 72-hour notification.",
+					"description": "Complete and document: full NPC breach report, due five days from the date the breach became known, unless the Commission allows more time.",
 					"name": "Submit the full personal data breach report to the NPC",
 					"lookup": {
-						"due_days": 8
+						"due_days": 5
 					},
 					"references": [
 						{
 							"title": "NPC Circular 16-03 () s.17(C)",
-							"locator": "s.17(C)",
+							"locator": "s.17(C) and the annex",
 							"url": "https://web.archive.org/web/20240610120048id_/https://www.privacy.gov.ph/wp-content/uploads/2016/12/sgd-npc-circular-16-03-personal-data-breach-management.pdf",
-							"quote": "recorded default).",
+							"quote": "Follow up report should be submitted within five (5) days from knowledge of the breach",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -6042,8 +6056,8 @@
 					"description": "Requires final pay on or after the last day and within thirty days of separation.",
 					"target_collection": "employment",
 					"events": ["create", "update"],
-					"condition": "// DOLE Labor Advisory No. 06-20: Requires final pay on or after the last day and within thirty days of separation.\nreturn get(ctx.entry, 'final_pay_due_on', null) !== null;",
-					"validate": "// DOLE Labor Advisory No. 06-20: Requires final pay on or after the last day and within thirty days of separation.\nconst due = get(ctx.entry, 'final_pay_due_on', null);\nconst end = get(get(ctx.entry, 'effective_range', {}), 'to', null);\nif (end === null) return false;\nif (!(due >= end)) return false;\nreturn due <= add_days(end, ctx.lookup.final_pay_maximum_days);",
+					"condition": "// DOLE Labor Advisory No. 06-20: Requires final pay on or after the last day and within thirty days of separation.\nreturn get(ctx.entry, 'ending.final_pay_due_on', null) !== null;",
+					"validate": "// DOLE Labor Advisory No. 06-20: Requires final pay on or after the last day and within thirty days of separation.\nconst due = get(ctx.entry, 'ending.final_pay_due_on', null);\nconst end = get(get(ctx.entry, 'effective_range', {}), 'to', null);\nif (end === null) return false;\nif (!(due >= end)) return false;\nreturn due <= add_days(end, ctx.lookup.final_pay_maximum_days);",
 					"order": 27,
 					"lookup": {
 						"final_pay_maximum_days": 30
@@ -6539,6 +6553,20 @@
 					"lookup": {},
 					"subtotal": "NET",
 					"description": "SSS salary loan recovered from pay."
+				},
+				"LOAN_RECOVERY_SSS_CALAMITY": {
+					"references": [
+						{
+							"title": "SSS Circular No. 2025-006, Guidelines of the SSS Calamity Loan Program (RA 11199)",
+							"locator": "Responsibilities of the employer",
+							"url": "https://www.sss.gov.ph/calamity-loan/",
+							"quote": "the employer collects the member's monthly amortisation by payroll deduction and remits it to the SSS; on separation it deducts the whole balance from what is due to the employee.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"lookup": {},
+					"subtotal": "NET",
+					"description": "SSS calamity loan recovered from pay."
 				},
 				"LOAN_RECOVERY_PAGIBIG_SALARY": {
 					"references": [
@@ -8014,6 +8042,45 @@
 					],
 					"description": "Reimburses a dental bill to the employee, at the amount entered. With other medical assistance it is tax-free up to ₱12,000 a year (RR 2-98 s.2.78.1(A)(3)(f))."
 				}
+			},
+			"loan_catalog": {
+				"LOAN_RECOVERY_SSS_EMERGENCY": {
+					"references": [
+						{
+							"title": "SSS Circular No. 2026-003, Guidelines of the SSS Emergency Loan Program (RA 11199), replacing Circular No. 2025-011 of 9 December 2025",
+							"locator": "Responsibilities of the employer",
+							"url": "https://www.sss.gov.ph/sss-emergency-loan-program/",
+							"quote": "the employer collects the member's monthly amortisation by payroll deduction and remits it to the SSS; on separation it deducts the whole balance from what is due to the employee.",
+							"effective_from": "2026-04-29"
+						}
+					],
+					"lookup": {},
+					"subtotal": "NET",
+					"description": "SSS emergency loan recovered from pay."
+				}
+			}
+		}
+	},
+	{
+		"id": "019eaed4-2800-775a-803b-4f641f510171",
+		"jurisdiction_code": "PH",
+		"effective_from": "2026-06-10",
+		"law": {
+			"loan_catalog": {
+				"LOAN_RECOVERY_PAGIBIG_SAFE": {
+					"references": [
+						{
+							"title": "HDMF Circular No. 493, Guidelines on the Pag-IBIG Special Assistance for Financial Emergencies (SAFE) Loan Program (10 June 2026)",
+							"locator": "ss.10.1, 11.2, 15.3.2",
+							"url": "https://494075.fs1.hubspotusercontent-na1.net/hubfs/494075/compliance-portal/circular-no-493-guidelines-on-the-pag-ibig-special-assistance-for-financial-emergencies-loan-program.pdf",
+							"quote": "the amortisation is paid by salary deduction whenever feasible: the employer the member chooses deducts and remits it, by the 15th of the month, and bears the penalty where it fails to. Applications were open for ninety days.",
+							"effective_from": "2026-06-10"
+						}
+					],
+					"lookup": {},
+					"subtotal": "NET",
+					"description": "Pag-IBIG SAFE (Special Assistance for Financial Emergencies) loan recovered from pay."
+				}
 			}
 		}
 	},
@@ -9235,6 +9302,83 @@
 							"effective_from": "2026-12-14"
 						}
 					]
+				}
+			},
+			"registered_effect": {
+				"MINIMUM_WAGE_COMPLIANCE_REPORT": {
+					"description": "File a Minimum Wage Compliance Report on the DOLE Online Compliance Portal (reports.dole.gov.ph) within 15 days after a new regional wage order takes effect, for each region where the company has staff. The report confirms that employees received the new minimum wage, counts those paid it by sex, gives the total minimum wages paid and says whether the order caused wage distortion.",
+					"name": "Minimum Wage Compliance Report to DOLE",
+					"lookup": {
+						"due_days": 15,
+						"advisory_signed_on": "2026-12-01",
+						"announced_orders": [
+							{
+								"region": "III",
+								"from": "2026-12-30"
+							},
+							{
+								"region": "CAR",
+								"from": "2027-01-02"
+							},
+							{
+								"region": "XIII",
+								"from": "2027-01-04"
+							}
+						],
+						"later_steps": {
+							"I": ["2027-05-20"],
+							"II": ["2027-05-01"],
+							"XII": ["2027-01-01"],
+							"XIII": ["2027-05-01"]
+						}
+					},
+					"references": [
+						{
+							"title": "DOLE Labor Advisory No. 24, Series of 2026, as the National Wages and Productivity Commission states it (23 December 2026)",
+							"locator": "Labor Advisory No. 24, Series of 2026",
+							"url": "https://nwpc.dole.gov.ph/car-caraga-region-private-sector-workers-kasambahays-to-receive-wage-increases/",
+							"quote": "employers report their compliance with the new rates through the DOLE Online Compliance Portal within 15 days after the wage order takes effect. A registered barangay micro business enterprise is not covered by the minimum wage law."
+						},
+						{
+							"title": "DOLE Labor Advisory No. 24, Series of 2026, as The Manila Times reports it (3 December 2026)",
+							"locator": "Labor Advisory No. 24, Series of 2026",
+							"url": "https://www.manilatimes.net/2026/12/03/news/national/employers-told-report-minimum-wage-compliance/2482061",
+							"quote": "signed on 1 December 2026; covers contractors and subcontractors. The report states whether employees received the minimum wage, how many did, by sex, the total paid and any wage distortion. An employer that does not report may be inspected."
+						}
+					],
+					"source_collection": "payroll_run",
+					"events": ["update"],
+					"reads": {
+						"obligation": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								},
+								"occurrence_key": {
+									"like": "%MINIMUM_WAGE_COMPLIANCE_REPORT:%"
+								}
+							},
+							"fields": ["occurrence_key", "cases"],
+							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["id", "engagement", "effective_range", "terms"],
+							"limit": 10000
+						}
+					},
+					"condition": "// DOLE Labor Advisory No. 24, Series of 2026: the report follows the closing of a regular payroll. A registered barangay micro business enterprise is outside the minimum wage law (RA 9178 s.8).\nreturn ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE' && get(ctx.subject.employer, 'statutory_parameters.bmbe_certificate_of_authority', false) !== true;",
+					"target_collection": "obligation",
+					"target_action": "create",
+					"effects": "// DOLE Labor Advisory No. 24, Series of 2026: within fifteen days after a regional wage order takes effect, the employer reports its compliance on the DOLE Online Compliance Portal.\nconst run = ctx.entry;\nconst companyRegion = get(ctx.subject.employer, 'statutory_parameters.region', '');\n// one wage order covers every area and sector of its region\nconst regionOf = (key) => (key.startsWith('IV-') ? key.slice(0, 4) : key.split('-')[0]);\n// a domestic worker has a wage order of their own\nconst staff = get(ctx, 'reads.employment', [])\n\t.filter((row) => row.engagement !== 'PAYEE' && get(row, 'terms.statutory_work_category', '') !== 'DOMESTIC')\n\t.map((row) => ({ region: regionOf(get(row, 'terms.work_region', companyRegion)), from: row.effective_range.from, to: get(row, 'effective_range.to', null) }));\nconst raised = get(ctx, 'reads.obligation', []).flatMap((task) => [task.occurrence_key, ...get(task, 'cases', []).map((item) => item.occurrence_key)]);\nconst steps = [...ctx.lookup.minimum_wage_by_region, ...ctx.lookup.announced_orders]\n\t.map((row) => ({ region: regionOf(row.region), from: row.from }))\n\t.filter((step) => step.from > ctx.lookup.advisory_signed_on && !get(ctx.lookup.later_steps, step.region, []).includes(step.from));\nconst orders = Object.values(group_by(steps.map((step) => ({ key: step.region + ':' + step.from, region: step.region, from: step.from })), 'key')).map((rows) => rows[0]);\nreturn orders.flatMap((order) => {\n\tconst due = add_days(order.from, ctx.lookup.due_days);\n\tconst key = 'MINIMUM_WAGE_COMPLIANCE_REPORT:' + run.entity_id + ':' + order.key;\n\t// an order whose fifteen days ended before this payroll's period belongs to an earlier one\n\tif (due < run.salary_coverage.from || raised.includes(key)) return [];\n\tif (!staff.some((one) => one.region === order.region && one.from <= due && (one.to === null || one.to >= order.from))) return [];\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\ttitle: 'File the Minimum Wage Compliance Report for Region ' + order.region + ' at reports.dole.gov.ph by ' + due + ' (wage order in effect from ' + order.from + ')',\n\t\tdue_on: due,\n\t\toccurrence_key: key\n\t}];\n});"
 				}
 			}
 		}

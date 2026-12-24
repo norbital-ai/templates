@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { AppShell, Cluster, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Grid, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import {
 		Button,
 		Combobox,
@@ -11,7 +11,9 @@
 		Form,
 		RecordShell,
 		Section,
+		Table,
 		Tabs,
+		open_record,
 		use_act
 	} from '@norbital-ai/ui';
 	import { LAW_DEPTH, lawsOf } from '../../../data/model/jurisdiction/service/law.js';
@@ -19,6 +21,7 @@
 	import { isJsonObject, jsonObject, type Json, type JsonObject } from '../../../lib/foundation.js';
 	import LawBlock from './law_block.svelte';
 	import LawChanges from './law_changes.svelte';
+	import ResearchMissed from './research_missed.svelte';
 	import LawRow, { type LawRowTarget } from '../../../lib/ui/settings/law_row.svelte';
 	import LawSave from '../../../lib/ui/settings/law_save.svelte';
 	import { lawChain, lawWrites } from '../../../lib/ui/settings/law_save.js';
@@ -131,9 +134,11 @@
 			</Stack>
 		</Form>{/if}{/snippet}
 
-<!-- the change log is the law's changes; research is the automation that files them, started from here -->
+<!-- the change log is the law's changes; research is the automation that files them, started from here. Beside them,
+	the open points: findings a person decides, and memos, which wait for what is not published yet -->
 {#snippet changeLog()}{#if head}<Stack size="fill" gap="sm">
-			{#if canManageHr(ctx)}<Cluster gap="xs" justify="end">
+			{#if canManageHr(ctx)}<Inline justify="end">
+					<ResearchMissed {ctx} code={head.code} />
 					<Button
 						variant="outline"
 						disabled={research.pending}
@@ -141,10 +146,32 @@
 					>
 						{ctx.t('scheduled.research')}
 					</Button>
-				</Cluster>{/if}
-			<Scroll name={ctx.t('app.settings.change_log')} size="fill" inset>
-				<LawChanges {ctx} {chain} today={clock.today} />
-			</Scroll>
+				</Inline>{/if}
+			<Split
+				size="fill"
+				collapse="switch"
+				switch_labels={[ctx.t('app.settings.open_points'), ctx.t('app.settings.change_log')]}
+			>
+				{#snippet start()}<Table
+						{ctx}
+						of="statutory_finding"
+						key="settings-law"
+						where={{ jurisdiction_code: { eq: head.code }, status: { eq: 'PROPOSED' } }}
+						order_by={[{ updated_at: 'desc' }, { check_by: 'asc' }]}
+						toolbar={{
+							new: () =>
+								open_record('statutory_finding', 'new', {
+									values: { jurisdiction_code: head.code }
+								}),
+							delete: false,
+							title: ctx.t('app.settings.open_points')
+						}}
+						columns={['title', 'missing', 'check_by', 'families']}
+					/>{/snippet}
+				{#snippet end()}<Scroll name={ctx.t('app.settings.change_log')} size="fill" inset>
+						<LawChanges {ctx} {chain} today={clock.today} />
+					</Scroll>{/snippet}
+			</Split>
 		</Stack>{/if}{/snippet}
 
 {#snippet lookup()}{#if law && head}<Form

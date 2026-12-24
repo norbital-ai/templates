@@ -15,6 +15,7 @@ import { idOf } from '../../src/lib/reads.ts';
 import { carriedFor, closed, pay, run, settled } from '../pay_kit.ts';
 import {
 	ENTITY,
+	RESIGNED,
 	accountsIn,
 	lawAt,
 	lawWith,
@@ -510,7 +511,7 @@ describe('a leaver’s loan', () => {
 	);
 
 	it.live(
-		'is settled whoever ends the stint: an HR controller’s own write of the last day alone, on a loan with no schedule',
+		'is settled whoever ends the stint: an HR controller’s own write of the last day and the exit, on a loan with no schedule',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -520,7 +521,8 @@ describe('a leaver’s loan', () => {
 						{
 							target: { id: stint.id, revision: stint.revision },
 							set: {
-								effective_range: { from: stint.effective_range.from, to: PlainDate.make(LAST) }
+								effective_range: { from: stint.effective_range.from, to: PlainDate.make(LAST) },
+								ending: RESIGNED
 							}
 						}
 					]

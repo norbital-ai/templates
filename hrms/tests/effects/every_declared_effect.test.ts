@@ -120,8 +120,12 @@ describe('a person’s employment raises what its effects declare', () => {
 										from: PlainDate.make('2025-01-01'),
 										to: PlainDate.make('2026-11-30')
 									},
-									exit_ground: 'RESIGNATION',
-									reason: 'Resignation'
+									ending: {
+										kind: 'exit',
+										ground: 'RESIGNATION',
+										encash_leave: true,
+										reason: 'Resignation'
+									}
 								}
 							}
 						]

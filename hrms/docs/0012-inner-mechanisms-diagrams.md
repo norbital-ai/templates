@@ -137,8 +137,8 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
   | born_on,  |  | no_overlap,   |      +--------------------+     |                |
   | allocs    |  | effective_rng |                                 |                |
   +-----------+  | events[],     |                                 |                |
-                 | exit_ground,  |                                 |                |
-                 | encash_leave  |                                 |                |
+                 | ending (exit, |                                 |                |
+                 |  transfer)    |                                 |                |
                  +---+---+-------+                                 |                |
                      |   |                                         |                |
             cascade  |   +-----------------------+                 |                |
@@ -177,7 +177,8 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
   +-----------------------+                              | where ON_CYCLE,            |
   | loan_catalog_entry_   |                              | state: PREPARING <-> DRAFT |
   |      repayment        |                              |        -> CLOSED (LOCKED)  |
-  | amount, paid_on, run* |                              +--+-------------------------+
+  | amount, paid_on, kind |                              +--+-------------------------+
+  | run*                  |                                 |
   +-----------------------+                                 |
                                                             | cascade
   +-----------------------------------------+               v
@@ -545,35 +546,43 @@ A closed payslip never changes. Every run works out every closed month of everyo
 
 ## 8. Employment Stints, Transfers, Exit Settlement & Loan Recovery
 
-An `employment` is one continuous stint of one person with one legal entity (`no_overlap` per `employee_id`). Transfers and rehires are new stints; an exit is derived from the stint chain rather than stored as a status flag.
+An `employment` is one continuous stint of one person with one legal entity (`no_overlap` per `employee_id`). Transfers and rehires are new stints. How a stint ended is recorded on it (`ending`): an exit, or a transfer to the stint that continues it. The rules are in [transfer semantics](transfer-semantics.md).
 
 ```text
   STINT TIMELINE & SERVICE CALCULATION (person.ts)
   ================================================
-  Stint 1 [2024-01-01 .. 2025-06-30] (Entity A, MY)
-       |  gap OR next-day transfer (2025-07-01)
+  Stint 1 [2024-01-01 .. 2025-06-30] (Entity A, MY)   ending: transfer, to: Stint 2
+       |
+       |  transferred: Stint 2 continues it
        v
-  Stint 2 [2025-07-01 .. 2026-10-31] (Entity B, MY)  -->  isExit()?
-          |                                                YES iff `to != null` AND no later
-          |                                                stint of this person exists under
-          v                                                the SAME jurisdiction `settings_code`
-  startsOf(stint, chain, lineage, cumulative_service):
-   * Contiguous stints (next.from <= prev.to + 1d) under same law merge into one unbroken span.
-   * `employment_started_on` = start of current unbroken span.
+  Stint 2 [2025-07-01 .. 2026-10-31] (Entity B, MY)   ending: exit      --> isExit(): YES iff
+                                                                            `ending.kind == 'exit'`
+  Stint 3 [2026-11-01 ..           ] (Entity A, MY)   none: open
+       a rehire the next day: no transfer leads to it, and Stint 2 stays an exit
+
+  startsOf(stint, stints, lawCodeOf, cumulative_service):
+   * The stints whose transfers lead to this one, back to the first, are one unbroken span.
+   * `employment_started_on` = start of that span (Stint 2: 2024-01-01; Stint 3: 2026-11-01).
    * `service_started_on`    = earliest of:
        (a) `stint.service_started_on` (prior credited service), OR
-       (b) `currentStart - earlierStintDays` (if `cumulative_service`), else `currentStart`.
+       (b) `currentStart - earlierStintDays` (if `cumulative_service`: every stint under the same
+           law before the span), else `currentStart`.
 
   EXIT LIFECYCLE & RECONCILIATION (employment/+model.ts + dependants.ts + run_calculation.ts)
   ===========================================================================================
-  Stint `effective_range` written (end date added, moved, cancelled, or new stint created)
+  Stint `effective_range` or `ending` written (an end added, moved or cancelled)
           |
           +--> [A] TRANSFORM:
           |        * Moving first day carries first-day `contract_terms` & `statutory_params`
           |        * Checks `assertFactsHold` (no taken event-leave orphaned)
+          |        * `assertEndings`, on the person's stints as the act leaves them: a last day and an
+          |          `ending` only together; the stint an `ending` names is the same person's, starts
+          |          after the last day and, for a transfer, is under the same law. A cleared last day
+          |          clears the `ending`; an exit names its `ground`
+          |        * `loansOnLastDay`: the stint's loans, in the same write (below)
           |
           +--> [B] EFFECT (`raiseExits` + `reconcile`):
-          |        1. Diff exits before vs after across all stints of person
+          |        1. Each written stint's own exit and last day, before vs after
           |        2. If exit created/moved/cancelled: `applyRegisteredEffects(ctx, 'exit',
           |           'employment', ...)` with stint folded on its last day -> creates exit `obligation` tasks
           |        3. `reconcile(ctx, people)` keeps non-pay exit state in sync:
@@ -581,34 +590,39 @@ An `employment` is one continuous stint of one person with one legal entity (`no
           |               OPEN & no longer matching current exit date -> WAIVED (auto reason)
           |               WAIVED (auto reason) & exit stands again    -> REOPENED (OPEN)
           |               (HR-waived duties with custom reason are never touched)
-          |           * Cancelled exit with a `Final settlement` repayment no closed run took:
+          |           * Cancelled exit with a `FINAL_SETTLEMENT` repayment no closed run took:
           |               deletes it -> rebuilds the monthly schedule
           |
           +--> [C] FINAL ON-CYCLE PAYSLIP LEAVE SETTLEMENT (run_calculation.ts):
                    On the on-cycle run where `exit == true` and `lastDay in salary_coverage`:
                    For every `leave_catalog` row declaring a non-empty `payout`:
                      Read `latestWindow(balance, 'leave', code, jur)` (rounded to 0.5d):
-                     * days > 0 & encash_leave != false & exit_ground != MISCONDUCT_DISMISSAL:
+                     * days > 0 & ending.encash_leave != false
+                       & ending.ground != MISCONDUCT_DISMISSAL:
                          emit synthetic encashment line (`payout`) + `cash_out` (+days -> 0)
                      * days < 0 (over-taken beyond earned):
                          ALWAYS recover (`take_back: true` at `payout`) + `cash_out` (-days)
-                     * The days move as the run closes. `encash_leave` edited, the last day moved or
+                     * The days move as the run closes. The `ending` edited, the last day moved or
                        the exit cancelled after that: the next run carries the difference
 ```
 
-**Loan Schedule State Machine & Transfer/Exit Disposition (`loan_schedule.ts`):**
+**Loan Schedule State Machine & Transfer/Exit Disposition (`loan_schedule.ts`, `loan_settlement.ts`):**
 
 ```text
   NO_TERMS --(principal>0 & valid period)--> READY --(generate)--> GENERATED --(closed run takes one)--> SEALED
   * `buildLoanSchedule`: instalments a closed run took stay; the remaining principal splits evenly
     across the other months (floor to cents; extra cents allocated 1 each to the final months; a month
     no cent reaches takes no instalment).
-  * Transfer (`loanDisposition`):
-      same jurisdiction -> CARRY | cross-jurisdiction & target has catalog code -> TRANSFER
-      (relocates open repayments in same write) | otherwise -> SETTLE on final pay.
-  * Exit (`recoverLoans`): each loan's whole balance is one `Final settlement` on the last day,
-      in place of its open instalments. What final pay cannot cover is `RECOVERY_CARRIED` on the
-      last payslip and one `recovery:<employment>:<period>` task for HR to recover outside payroll.
+  * `owing`: a loan's principal less the repayments closed months reached; the others are open.
+  * `loansOnLastDay`: each loan still owed, by what the stint's `ending` says:
+      transfer               -> the loan and its open repayments move to the stint `to`, as they are
+      exit with `loans_to`,  -> the loan moves to that stint; what is owed is spread by the month from
+        and that law has a      its first day to the end of the loan's period, or to a year after that
+        row of its code         day where the period has run out
+      any other exit         -> one `FINAL_SETTLEMENT` of all that is owed on the last day, in place
+                                of the open repayments
+  * What final pay cannot cover is `RECOVERY_CARRIED` on the last payslip and one
+    `recovery:<employment>:<period>` task for HR to recover outside payroll.
 ```
 
 ---
@@ -749,7 +763,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
           v
   [1] `statutory_research` (fan-out dispatcher; policy: `configuration_execution`, max: 16,
       `retry: 3` on a transient model/search/write failure)
-      Reads distinct `entity.settings_code` in use (or requested `code`)
+      Reads every `jurisdiction.code` the workspace holds (or requested `code`)
       Schedules 12 parallel discovery runs per jurisdiction:
         `jurisdiction` + 11 `FAMILIES` (9 catalogues + registered_rule + registered_effect)
           |

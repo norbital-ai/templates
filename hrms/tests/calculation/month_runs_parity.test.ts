@@ -331,7 +331,11 @@ describe('a second salary in a pay month', () => {
 			...seed,
 			// the first stint ends, and a second starts the next day on the same terms
 			employment: (seed.employment ?? []).flatMap((row) => [
-				{ ...row, effective_range: { from: '2026-04-01', to: '2026-06-15' } },
+				{
+					...row,
+					effective_range: { from: '2026-04-01', to: '2026-06-15' },
+					ending: { kind: 'transfer', to: uuid(907) }
+				},
 				{ ...row, id: uuid(907), entity_id: OTHER, effective_range: next }
 			]),
 			contract_terms: (seed.contract_terms ?? []).flatMap((row) => [

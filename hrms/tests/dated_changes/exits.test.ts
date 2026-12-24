@@ -1,6 +1,7 @@
-// An exit is read from a person's stints: one with a last day and no later stint of theirs under the same law. The
-// stint's write raises `exit` when a save makes one, moves its date or cancels it. Synthetic: whatever exit duties the
-// fixture's law pack holds and its encashable annual-leave row prove the mechanism, not the fixture law.
+// An exit is a stint HR ended by terminating it: the stint records how it ended, an exit or a transfer to the stint that
+// continues it, and nothing reads dates or other stints to decide it. The stint's write raises `exit` when a save makes
+// one, moves its date or cancels it, and refuses a last day with no ending. Synthetic: whatever exit duties the fixture's
+// law pack holds and its encashable annual-leave row prove the mechanism, not the fixture law.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -14,6 +15,8 @@ import {
 	EMPLOYMENT,
 	ENTITY,
 	PAY_GROUP,
+	RESIGNED,
+	keyOf,
 	lawAt,
 	lawWith,
 	pack,
@@ -24,6 +27,7 @@ import {
 	workspace,
 	packTerms,
 	agreedTerms,
+	refusal,
 	stintOf,
 	endStint
 } from '../kit.ts';
@@ -45,26 +49,25 @@ const seed = lawWith(pack('ZZ', 'Asia/Kuala_Lumpur', terms, {}, [], []), {
 	}
 });
 
-/** The first stint's last day is `to`, with a reason. */
-const ending = (t: Kit, to: string) =>
-	stintOf(t).pipe(
-		Effect.map((target) => ({
-			target,
-			set: {
-				effective_range: { from: PlainDate.make('2025-01-01'), to: PlainDate.unsafe(to) },
-				reason: 'Resignation'
-			}
-		}))
-	);
+const NEXT = idOf('employment', uuid(77));
+/** A write to the first stint as it stands: these fields of it. */
+const writing = <const S extends object>(t: Kit, set: S) =>
+	stintOf(t).pipe(Effect.map((target) => ({ target, set })));
+const until = (to: string | null) => ({
+	effective_range: {
+		from: PlainDate.make('2025-01-01'),
+		to: to === null ? null : PlainDate.unsafe(to)
+	}
+});
 /** End the first stint on `to`, with a reason. */
 const end = (t: Kit, to: string) => endStint(t, to, 'Resignation');
 /** A new stint of the same person with the same company from `from`: its first terms and parameters on its first day. */
 const next = (from: string) => ({
+	id: NEXT,
 	employee_id: PROFILE,
 	entity_id: ENTITY,
 	employee_number: 'W1',
 	effective_range: { from: PlainDate.unsafe(from), to: null },
-	reason: 'Rehired',
 	terms: [
 		{
 			effective_from: PlainDate.unsafe(from),
@@ -94,31 +97,17 @@ const held = (t: Kit) =>
 	});
 
 describe('an exit', () => {
-	it('is the last stint under its law, whatever the company', () => {
-		const one = (
-			id: string,
-			from: string,
-			to: string | null,
-			entity: string,
-			employee_id = 'p'
-		) => ({
-			id,
-			employee_id,
-			effective_range: { from, to },
-			entity_id: entity
+	it('is what the stint records: a transfer is none, and nothing after it is read', () => {
+		const one = (ending: object | null, to: string | null = '2026-10-31') => ({
+			id: 'a',
+			employee_id: 'p',
+			entity_id: 'a-1',
+			effective_range: { from: '2025-01-01', to },
+			ending
 		});
-		const lineage = new Map([
-			['a-1', 'A'],
-			['a-2', 'A'],
-			['b-1', 'B']
-		]);
-		const ended = one('a', '2025-01-01', '2026-10-31', 'a-1');
-		assert.equal(isExit(ended, [ended], lineage), true);
-		assert.equal(isExit(ended, [ended, one('b', '2026-11-01', null, 'a-2')], lineage), false);
-		assert.equal(isExit(ended, [ended, one('b', '2026-11-01', null, 'b-1')], lineage), true);
-		// another person's stint continues nothing
-		assert.equal(isExit(ended, [ended, one('b', '2026-11-01', null, 'a-2', 'q')], lineage), true);
-		assert.equal(isExit(one('a', '2025-01-01', null, 'a-1'), [], lineage), false);
+		assert.equal(isExit(one(RESIGNED)), true);
+		assert.equal(isExit(one({ kind: 'transfer', to: 'b' })), false);
+		assert.equal(isExit(one(null, null)), false);
 	});
 
 	it.live(
@@ -139,7 +128,7 @@ describe('an exit', () => {
 				yield* end(t, '2026-10-31');
 				yield* (yield* t.as(t.admin)).act({
 					'employment.update': [
-						{ target: yield* stintOf(t), set: { reason: 'Resignation confirmed' } }
+						yield* writing(t, { ending: { ...RESIGNED, reason: 'Resignation confirmed' } })
 					]
 				});
 				yield* t.run_due();
@@ -156,13 +145,15 @@ describe('an exit', () => {
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
-	it.live('is not raised when the save that ends a stint starts the next one the day after', () =>
+	it.live('is not raised by a transfer: the stint it names continues it from the day after', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
 			yield* (yield* t.as(t.admin)).act({
-				'employment.update': [yield* ending(t, '2026-11-01')],
-				'employment.create': [next('2026-11-02')]
+				'employment.create': [next('2026-11-02')],
+				'employment.update': [
+					yield* writing(t, { ...until('2026-11-01'), ending: { kind: 'transfer', to: NEXT } })
+				]
 			});
 			yield* t.run_due();
 			const { duties, encashments } = yield* held(t);
@@ -171,42 +162,216 @@ describe('an exit', () => {
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 
-	it.live(
-		'moved, its duties follow the new date; cancelled by a later stint, its open duties close',
-		() =>
+	for (const [again, when] of [
+		['2026-11-01', 'the next day'],
+		['2029-03-01', 'years later']
+	] as const)
+		it.live(`stands when the person is hired again ${when}: its duties stay as they were`, () =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* end(t, '2026-10-31');
 				yield* t.run_due();
 				const first = (yield* held(t)).duties;
 				assert.ok(first.length > 0);
-				yield* end(t, '2026-09-30');
+				yield* (yield* t.as(t.admin)).act({ 'employment.create': [next(again)] });
 				yield* t.run_due();
-				const moved = (yield* held(t)).duties;
-				const open = moved.filter((row) => row.state === 'OPEN');
-				assert.deepEqual(
-					open.map((row) => row.occurrence_key).sort(),
-					first.map((row) => row.occurrence_key.replace('2026-10-31', '2026-09-30')).sort()
+				assert.deepEqual((yield* held(t)).duties, first);
+				assert.deepEqual((yield* stintOf(t)).ending, { ...RESIGNED, reason: 'Resignation' });
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+		);
+
+	it.live('moved, its duties follow the new date; cancelled, its open duties close', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* end(t, '2026-10-31');
+			yield* t.run_due();
+			const first = (yield* held(t)).duties;
+			assert.ok(first.length > 0);
+			yield* end(t, '2026-09-30');
+			yield* t.run_due();
+			const moved = (yield* held(t)).duties;
+			const open = moved.filter((row) => row.state === 'OPEN');
+			assert.deepEqual(
+				open.map((row) => row.occurrence_key).sort(),
+				first.map((row) => row.occurrence_key.replace('2026-10-31', '2026-09-30')).sort()
+			);
+			// a duty counted from the last day is due on a new day
+			const due = (rows: typeof first) => rows.map((row) => String(row.due_on)).sort();
+			assert.notDeepEqual(due(open), due(first));
+			assert.deepEqual(
+				moved
+					.filter((row) => row.state === 'WAIVED')
+					.map((row) => row.id)
+					.sort(),
+				first.map((row) => row.id).sort()
+			);
+			// clearing the last day cancels the exit, and takes how the stint ended with it
+			yield* endStint(t, null);
+			yield* t.run_due();
+			assert.equal((yield* stintOf(t)).ending ?? null, null);
+			const cancelled = (yield* held(t)).duties;
+			assert.equal(cancelled.length, 2 * first.length);
+			assert.deepEqual(
+				cancelled.filter((row) => row.state === 'OPEN'),
+				[]
+			);
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+});
+
+// Whoever writes a stint's last day says how it ended, in the same write: a sheet, an import or the assistant.
+describe('a last day written with no ending, or an ending with no last day', () => {
+	/** The key a write to the first stint is refused with, the stint left as it stood. */
+	const refused = <A, E>(t: Kit, write: Effect.Effect<A, E>) =>
+		Effect.gen(function* () {
+			const before = yield* stintOf(t);
+			const key = keyOf(yield* refusal(write));
+			assert.deepEqual(yield* stintOf(t), before);
+			return key;
+		});
+
+	it.live('is refused, and so is a transfer that names no stint that continues it', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			assert.equal(
+				yield* refused(
+					t,
+					admin.act({ 'employment.update': [yield* writing(t, until('2026-10-31'))] })
+				),
+				'errors.employment_last_day_needs_ending'
+			);
+			assert.equal(
+				yield* refused(
+					t,
+					admin.act({ 'employment.update': [yield* writing(t, { ending: RESIGNED })] })
+				),
+				'errors.employment_ending_needs_last_day'
+			);
+			// an exit recorded now names its ground
+			assert.equal(
+				yield* refused(
+					t,
+					admin.act({
+						'employment.update': [
+							yield* writing(t, {
+								...until('2026-10-31'),
+								ending: { kind: 'exit', encash_leave: true }
+							})
+						]
+					})
+				),
+				'errors.employment_exit_needs_ground'
+			);
+			const transferred = yield* writing(t, {
+				...until('2026-10-31'),
+				ending: { kind: 'transfer', to: NEXT }
+			});
+			// no such stint: the platform refuses a link to nothing
+			assert.equal(
+				(yield* refusal(admin.act({ 'employment.update': [transferred] }))).field,
+				'ending.to'
+			);
+			// one that is no later stint of the person: itself
+			assert.equal(
+				yield* refused(
+					t,
+					admin.act({
+						'employment.update': [
+							yield* writing(t, {
+								...until('2026-10-31'),
+								ending: { kind: 'transfer', to: STINT }
+							})
+						]
+					})
+				),
+				'errors.employment_ending_names_next'
+			);
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
+	it.live(
+		'a stint a transfer named is not deleted from under it: the transfer is undone in the same write',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* admin.act({
+					'employment.create': [next('2026-11-01')],
+					'employment.update': [
+						yield* writing(t, { ...until('2026-10-31'), ending: { kind: 'transfer', to: NEXT } })
+					]
+				});
+				// its first day moves as any stint's does: the transfer is what the first stint records, not the dates
+				yield* admin.act({
+					'employment.update': [
+						{
+							target: yield* stintOf(t, NEXT),
+							set: { effective_range: { from: PlainDate.make('2026-11-05'), to: null } }
+						}
+					]
+				});
+				assert.deepEqual((yield* stintOf(t)).ending, { kind: 'transfer', to: NEXT });
+				assert.equal(
+					keyOf(
+						yield* refusal(
+							admin.act({ 'employment.delete': [{ target: yield* stintOf(t, NEXT) }] })
+						)
+					),
+					'errors.employment_ending_names_next'
 				);
-				// a duty counted from the last day is due on a new day
-				const due = (rows: typeof first) => rows.map((row) => String(row.due_on)).sort();
-				assert.notDeepEqual(due(open), due(first));
+				yield* admin.act({
+					'employment.delete': [{ target: yield* stintOf(t, NEXT) }],
+					'employment.update': [yield* writing(t, { ...until(null), ending: null })]
+				});
+				const { employment } = yield* storedQuery(t, { employment: { limit: 10 } });
 				assert.deepEqual(
-					moved
-						.filter((row) => row.state === 'WAIVED')
-						.map((row) => row.id)
-						.sort(),
-					first.map((row) => row.id).sort()
-				);
-				yield* (yield* t.as(t.admin)).act({ 'employment.create': [next('2026-10-01')] });
-				yield* t.run_due();
-				const cancelled = (yield* held(t)).duties;
-				assert.equal(cancelled.length, 2 * first.length);
-				assert.deepEqual(
-					cancelled.filter((row) => row.state === 'OPEN'),
-					[]
+					employment.rows.map((row) => [row.id, row.effective_range.to, row.ending ?? null]),
+					[[STINT, null, null]]
 				);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+});
+
+// An exit from before the ground was asked holds none. It stands, and only a write that records how it ended again is
+// asked for the ground.
+describe('an exit that holds no ground', () => {
+	const UNNAMED = { kind: 'exit', encash_leave: true } as const;
+	const old = {
+		...seed,
+		employment: (seed.employment ?? []).map((row) => ({
+			...row,
+			effective_range: { from: '2025-01-01', to: '2026-10-31' },
+			ending: UNNAMED
+		}))
+	};
+
+	it.live(
+		'keeps it through a write that leaves how it ended alone, and is asked for one by a write that does not',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				yield* admin.act({ 'employment.update': [yield* writing(t, until('2026-11-15'))] });
+				const moved = yield* stintOf(t);
+				assert.deepEqual([moved.effective_range.to, moved.ending], ['2026-11-15', UNNAMED]);
+				assert.equal(
+					keyOf(
+						yield* refusal(
+							admin.act({
+								'employment.update': [
+									yield* writing(t, { ending: { kind: 'exit', encash_leave: false } })
+								]
+							})
+						)
+					),
+					'errors.employment_exit_needs_ground'
+				);
+				yield* admin.act({
+					'employment.update': [yield* writing(t, { ending: { ...RESIGNED, encash_leave: false } })]
+				});
+				assert.deepEqual((yield* stintOf(t)).ending, { ...RESIGNED, encash_leave: false });
+			}).pipe(Effect.provide(workspace({ seed: old, now: NOW })))
 	);
 });
 

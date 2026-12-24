@@ -48,7 +48,6 @@ const seedOf = (events: readonly JsonObject[] = []): Seed => {
 				subtotal: 'PAID_BASIC',
 				lookup: {
 					unit: 'DAY',
-					window: 'CALENDAR_YEAR',
 					pay_steps: STEPS,
 					opened_by: { LONG_ILLNESS: { days: 0 } }
 				},

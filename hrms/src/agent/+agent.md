@@ -47,7 +47,7 @@ next payroll run works the period out again and carries the difference.
 - The employee profile is the person: name, contact, documents and the particulars that never change
   (date of birth, identity number, gender, birth city, bank). An edit is a correction.
 - An employment is one stint of a person with one company: employee number, first and last day,
-  credited service, dated events and the exit answers. It has no status. A rehire, and a move to
+  credited service, dated events and how it ended. It has no status. A rehire, and a move to
   another company, is a new stint; stints of one person never overlap. A contract is the employment,
   not the person: every record of work or pay names the stint.
 - Contract terms are dated rows of what was agreed in a stint: rate and unit, normal hours and days,

@@ -1,13 +1,15 @@
 // An exit settles its leave on the payslip that covers the last day. Nothing is keyed and nothing waits for anyone:
 // what is left of a row with a payout is paid out unless HR declined it on the stint, and leave taken beyond what
 // the last day earned is taken back at the same rate. HR changes its mind where the fact stands (the decision, the
-// last day, the exit itself), and a month already closed is put right by the next run. The test rule set is only
+// last day, the exit itself), and a month already closed is put right by the next run. An exit is what the stint
+// records: hiring the person again, the next day or years later, takes nothing of it back. The test rule set is only
 // the fixture; the figures are the pack's own.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
+import { leftIn } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import {
 	carriedFor,
@@ -22,6 +24,7 @@ import {
 } from '../pay_kit.ts';
 import {
 	PAY_GROUP,
+	RESIGNED,
 	accountsIn,
 	measureOf,
 	pack,
@@ -29,7 +32,7 @@ import {
 	uuid,
 	workspace,
 	storedQuery,
-	current,
+	stintOf,
 	ledgerWhole,
 	packTerms,
 	agreedTerms
@@ -49,38 +52,82 @@ const left = (t: Kit) =>
 				measureOf(accounts, 'leave', LEAVE, 'used')
 		)
 	);
-/** The stint as HR ends it, or changes what it said when it ended it. */
+/**
+ * The stint as HR ends it, or changes what it said when it ended it: an exit on these answers over the ones it holds, or
+ * with `to: null` no last day again.
+ */
 const ended = (
 	t: Kit,
-	set: { readonly to?: string | null; readonly [answer: string]: unknown }
-) => {
-	const { to, ...answers } = set;
-	return Effect.all([t.as(t.admin), current(t, 'employment', EMPLOYMENT)])
-		.pipe(
-			Effect.flatMap(([caller, target]) =>
-				caller.act({
-					'employment.update': [
+	set: {
+		readonly to?: string | null;
+		readonly encash_leave?: boolean;
+		readonly ground?: 'RESIGNATION' | 'MISCONDUCT_DISMISSAL';
+	}
+) =>
+	Effect.gen(function* () {
+		const { to, ...answers } = set;
+		const held = yield* stintOf(t, EMPLOYMENT);
+		yield* (yield* t.as(t.admin)).act({
+			'employment.update': [
+				{
+					target: held,
+					set: {
+						...(to === undefined
+							? {}
+							: {
+									effective_range: {
+										from: PlainDate.make('2025-01-01'),
+										to: to === null ? null : PlainDate.unsafe(to)
+									}
+								}),
+						...(to === null
+							? {}
+							: {
+									ending: {
+										...RESIGNED,
+										reason: 'Resignation',
+										...(held.ending?.kind === 'exit' ? held.ending : {}),
+										...answers
+									}
+								})
+					}
+				}
+			]
+		});
+		yield* t.run_due();
+	});
+/** The same person hired again by the same company from a day on; with a last day, gone again by an exit on it. */
+const hiredAgain = (t: Kit, from: string, to: string | null = null, amount = 3120) =>
+	Effect.gen(function* () {
+		const { employee_id, entity_id, employee_number } = yield* stintOf(t, EMPLOYMENT);
+		const effective_from = PlainDate.unsafe(from);
+		yield* (yield* t.as(t.admin)).act({
+			'employment.create': [
+				{
+					employee_id,
+					entity_id,
+					employee_number,
+					effective_range: { from: effective_from, to: to === null ? null : PlainDate.unsafe(to) },
+					...(to === null ? {} : { ending: { ...RESIGNED, reason: 'Resignation' } }),
+					terms: [
 						{
-							target,
-							set: {
-								...(to === undefined
-									? {}
-									: {
-											effective_range: {
-												from: PlainDate.make('2025-01-01'),
-												to: to === null ? null : PlainDate.unsafe(to)
-											},
-											reason: to === null ? 'Termination withdrawn' : 'Resignation'
-										}),
-								...answers
-							}
+							effective_from,
+							engagement: 'EMPLOYEE',
+							pay_group_id: idOf('pay_group', PAY_GROUP),
+							...agreedTerms(amount, 'MANUAL_LABOUR')
+						}
+					],
+					parameters: [
+						{
+							effective_from,
+							parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
 						}
 					]
-				})
-			)
-		)
-		.pipe(Effect.andThen(t.run_due()));
-};
+				}
+			]
+		});
+		yield* t.run_due();
+	});
 /** The leave line a payslip carries of its own, signed, and what it posts as days. */
 const settled = (t: Kit, period: string) =>
 	slip(t, period).pipe(
@@ -147,7 +194,7 @@ describe('the leave an exit settles', () => {
 				assert.equal(yield* left(t), days);
 				// the same exit as a dismissal for misconduct, with HR's switch back on
 				yield* dropped(t, first);
-				yield* ended(t, { encash_leave: true, exit_ground: 'MISCONDUCT_DISMISSAL' });
+				yield* ended(t, { encash_leave: true, ground: 'MISCONDUCT_DISMISSAL' });
 				yield* run(t, '2026-10');
 				assert.deepEqual(yield* settled(t, '2026-10'), { paid: 0, days: [] });
 			})
@@ -281,55 +328,99 @@ describe('the leave an exit settles', () => {
 	);
 
 	it.live(
-		'the exit cancelled by a stint from the next day, after the last payslip is closed: the same as cancelling it',
+		'left, back and gone again within one month: closing posts each exit to its own stint’s window, and nothing follows',
 		() =>
 			at(
 				Effect.gen(function* () {
 					const t = yield* TestWorkspace;
+					/** What each window of the row has left. */
+					const windows = accountsIn(t).pipe(
+						Effect.map((accounts) =>
+							Object.entries(accounts.leave?.[LEAVE] ?? {}).map(([period, measures]) => [
+								period,
+								leftIn(measures)
+							])
+						)
+					);
 					yield* syncAll(t);
-					const days = yield* left(t);
-					yield* ended(t, { to: '2026-10-31' });
-					yield* pay(t, '2026-10');
-					const last = yield* settled(t, '2026-10');
-					assert.ok(last.paid > 0);
-					// a stint from the next day continues the employment: the closed month's end is no exit any more
-					const [stint] = (yield* storedQuery(t, { employment: { limit: 1 } })).employment.rows;
-					assert.ok(stint !== undefined);
-					yield* (yield* t.as(t.admin)).act({
-						'employment.create': [
+					yield* ended(t, { to: '2026-10-10' });
+					const earned = yield* left(t);
+					assert.ok(earned > 0);
+					yield* hiredAgain(t, '2026-10-12', '2026-10-25', 6240);
+					// a fortnight earns nothing: HR gives the second stint a day by hand
+					yield* (yield* t.as(t.member(['hr_controller']))).act({
+						'ledger_entry.create': [
 							{
-								employee_id: stint.employee_id,
-								entity_id: stint.entity_id,
-								employee_number: stint.employee_number,
-								service_started_on: PlainDate.make('2025-01-01'),
-								effective_range: { from: PlainDate.make('2026-11-01'), to: null },
-								reason: 'Rehired the next day',
-								terms: [
-									{
-										effective_from: PlainDate.make('2026-11-01'),
-										engagement: 'EMPLOYEE',
-										pay_group_id: idOf('pay_group', PAY_GROUP),
-										...agreedTerms(3120, 'MANUAL_LABOUR')
-									}
-								],
-								parameters: [
-									{
-										effective_from: PlainDate.make('2026-11-01'),
-										parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
-									}
-								]
+								balance_id: BALANCE,
+								operation: 'ADD',
+								account: 'leave',
+								code: LEAVE,
+								measure: 'entitled',
+								amount: '1',
+								unit: 'DAY',
+								effective_on: PlainDate.make('2026-10-20'),
+								note: 'agreed on hiring'
 							}
 						]
 					});
-					yield* pay(t, '2026-11');
-					assert.equal(
-						(yield* carriedFor(t, '2026-11', '2026-10'))[`${LEAVE}/EMPLOYEE`],
-						-last.paid
-					);
-					assert.equal(yield* left(t), days);
-					assert.deepEqual(yield* settled(t, '2026-10'), last);
+					assert.deepEqual(yield* windows, [
+						['MY.S.2026-01-01', earned],
+						['MY.S.2026-10-12', 1]
+					]);
+					const october = yield* run(t, '2026-10');
+					// 120 a day on the first stint's wage, 240 on the second's
+					assert.deepEqual(yield* settled(t, '2026-10'), {
+						paid: earned * 120 + 240,
+						days: [
+							[LEAVE, earned],
+							[LEAVE, 1]
+						]
+					});
+					yield* closed(t, october);
+					assert.deepEqual(yield* windows, [
+						['MY.S.2026-01-01', 0],
+						['MY.S.2026-10-12', 0]
+					]);
+					yield* run(t, '2026-11');
+					const { payslip } = yield* storedQuery(t, {
+						payslip: { where: { period: { eq: '2026-11' } }, limit: 10 }
+					});
+					assert.deepEqual(payslip.rows, []);
 				}),
 				'2026-11-20T02:00:00.000Z'
 			)
 	);
+
+	for (const [again, when] of [
+		['2026-11-01', 'the next day'],
+		['2029-11-01', 'years later']
+	] as const)
+		it.live(
+			`the person hired again ${when}, after the last payslip is closed: the exit stands and the pay-out is not taken back`,
+			() =>
+				at(
+					Effect.gen(function* () {
+						const t = yield* TestWorkspace;
+						yield* syncAll(t);
+						yield* ended(t, { to: '2026-10-31' });
+						yield* pay(t, '2026-10');
+						const last = yield* settled(t, '2026-10');
+						assert.ok(last.paid > 0);
+						const stint = yield* stintOf(t, EMPLOYMENT);
+						yield* hiredAgain(t, again);
+						// a rehire is a new employment: the first stint's exit is as HR recorded it
+						assert.deepEqual((yield* stintOf(t, EMPLOYMENT)).ending, stint.ending);
+						yield* run(t, '2026-11');
+						const { payslip } = yield* storedQuery(t, {
+							payslip: { where: { period: { eq: '2026-11' } }, limit: 10 }
+						});
+						// November pays the new stint where it has begun, and nobody anything for October
+						assert.equal(payslip.rows.length, again === '2026-11-01' ? 1 : 0);
+						if (again === '2026-11-01')
+							assert.deepEqual(yield* carriedFor(t, '2026-11', '2026-10'), {});
+						assert.deepEqual(yield* settled(t, '2026-10'), last);
+					}),
+					'2026-11-20T02:00:00.000Z'
+				)
+		);
 });

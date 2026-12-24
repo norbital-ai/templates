@@ -27,10 +27,7 @@ export function personRead(
 							'employee_number',
 							'effective_range',
 							'service_started_on',
-							'exit_ground',
-							'encash_leave',
-							'final_pay_due_on',
-							'reason',
+							'ending',
 							'events'
 						],
 						limit: 1000,

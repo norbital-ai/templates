@@ -3,18 +3,19 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { payslipTotals } from '../../src/data/model/employee_profile/employee_balance/service/service.ts';
-import {
-	calculatePayroll,
-	type PayrollInput
-} from '../../src/data/model/payroll_run/service/engine.ts';
+import { calculatePayroll } from '../../src/data/model/payroll_run/service/engine.ts';
+import { payslipInput, type Written } from './kit.ts';
 import { jsonObject } from '../../src/lib/foundation.ts';
 import { breakdownOf } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 
-const subtotal = (code: string, previous: string | null) => ({ code, name: code, previous });
-const owing = (amount: number, lookup: object = {}): PayrollInput => ({
+const payslip = (written: Written) => calculatePayroll(payslipInput(written));
+const subtotal = (code: string, previous: string | null) =>
+	previous === null ? { code, name: code } : { code, name: code, previous };
+const owing = (amount: number, lookup: object = {}): Written => ({
 	run: {
 		id: 'run',
 		entity_id: 'entity',
+		kind: 'ON_CYCLE',
 		pay_date: '2026-12-25',
 		salary_coverage: { from: '2026-12-01', to: '2026-12-31' }
 	},
@@ -40,6 +41,8 @@ const owing = (amount: number, lookup: object = {}): PayrollInput => ({
 	employee: { id: 'employee' },
 	employment: {
 		id: 'contract',
+		effective_range: { from: '2020-01-01', to: null },
+		service_started_on: '2020-01-01',
 		terms: {
 			rate: { amount: 5000, unit: 'MONTHLY' },
 			normal_hours_per_day: 8,
@@ -49,28 +52,27 @@ const owing = (amount: number, lookup: object = {}): PayrollInput => ({
 	},
 	employer: { id: 'entity' },
 	balance: {
-		id: 'balance',
+		leave: {},
 		account: { statutory_contribution: { 'WITHHOLDING.employee': 1000 } }
-	},
-	entries: {}
+	}
 });
 /** What the payslip adds to the year's statutory totals. */
-const added = (input: PayrollInput) =>
-	payslipTotals(jsonObject(breakdownOf(calculatePayroll(input))), '2026-12-25', {
+const added = (input: Written) =>
+	payslipTotals(jsonObject(breakdownOf(payslip(input))), '2026-12-25', {
 		scope: 'XX',
 		taxYearStart: 1,
 		byMonth: []
 	})
 		.filter((row) => row.account === 'statutory')
 		.map(({ code, measure, amount }) => [code, measure, amount]);
-const taxLine = (input: PayrollInput) =>
-	calculatePayroll(input).lines.find((line) => line.code === 'WITHHOLDING');
+const taxLine = (input: Written) =>
+	payslip(input).lines.find((line) => line.code === 'WITHHOLDING');
 
 describe('a statutory row', () => {
 	it('above zero is a deduction, and the year’s total rises', () => {
 		const input = owing(300);
 		assert.equal(taxLine(input)?.direction, 'DEDUCT');
-		assert.equal(calculatePayroll(input).net_pay, 4700);
+		assert.equal(payslip(input).net_pay, 4700);
 		assert.deepEqual(added(input), [['WITHHOLDING.employee', 'paid', 300]]);
 	});
 	it('at zero has no line, and the year’s total stands', () => {
@@ -80,7 +82,7 @@ describe('a statutory row', () => {
 	});
 	it('below zero with REFUND pays an ADD line, and the year’s total falls by the refund', () => {
 		const input = owing(-300, { below_zero: 'REFUND' });
-		const result = calculatePayroll(input);
+		const result = payslip(input);
 		assert.equal(result.statutory[0]?.employee, -300);
 		assert.equal(result.statutory[0]?.employee_ytd, 700);
 		const line = taxLine(input);
@@ -91,7 +93,7 @@ describe('a statutory row', () => {
 	});
 	it('below zero with no route stops at zero and carries: nothing is lost or repaid', () => {
 		const input = owing(-300);
-		const result = calculatePayroll(input);
+		const result = payslip(input);
 		assert.equal(result.statutory[0]?.employee, 0);
 		assert.equal(result.statutory[0]?.employee_ytd, 1000);
 		assert.equal(taxLine(input), undefined);
@@ -100,6 +102,6 @@ describe('a statutory row', () => {
 	});
 	it('never shows a negative line', () => {
 		for (const input of [owing(-300, { below_zero: 'REFUND' }), owing(-300)])
-			assert.ok(calculatePayroll(input).lines.every((line) => line.amount >= 0));
+			assert.ok(payslip(input).lines.every((line) => line.amount >= 0));
 	});
 });

@@ -132,12 +132,20 @@ const stored = Effect.fnUntraced(function* (t: Kit) {
 		ledger_entry: { ...all, balance_id: { fields: ['employee_id'] } }
 	});
 	const paid = yield* storedQuery(t, { payroll_run: all, payslip: all, obligation: all });
+	// a stored read leaves out the number a run drew, which a run reads
+	const drawn = yield* t.db.rows(Schema.Struct({ id: Schema.String, run_number: Schema.Number }), {
+		text: 'SELECT id, run_number FROM payroll_run',
+		params: []
+	});
+	const numbers = new Map(drawn.map((run) => [run.id, run.run_number]));
 	return Object.fromEntries(
 		Object.entries({ ...got, ...paid }).map(([name, { rows }]) => [
 			name,
 			// in an order of its own, whatever id the database gave
 			rows
-				.map((row) => jsonObject(row))
+				.map((row) =>
+					jsonObject(name === 'payroll_run' ? { ...row, run_number: numbers.get(row.id) } : row)
+				)
 				.toSorted((a, b) =>
 					(text(a.paid_on) + text(a.occurrence_key)).localeCompare(
 						text(b.paid_on) + text(b.occurrence_key)

@@ -60,7 +60,7 @@ const example = (terms: JsonObject = TERMS, extension: JsonObject = {}): Seed =>
 					const key = 'ZZ:PERSONAL_DATA_DISPOSAL:' + r.id + ':exit:' + r.effective_range.to;
 					if (ctx.reads.obligation.some(row => row.occurrence_key === key)) return [];
 					return [{ entity_id: r.entity_id, employee_id: r.employee_id, employment_id: r.id,
-						title: 'Check final pay', due_on: r.final_pay_due_on, occurrence_key: key }];`
+						title: 'Check final pay', due_on: r.ending.final_pay_due_on, occurrence_key: key }];`
 			}
 		},
 		adhoc_catalog: {
@@ -329,8 +329,13 @@ describe('a stint ended by mistake', () => {
 										from: first.effective_range.from,
 										to: PlainDate.make(LAST)
 									},
-									final_pay_due_on: PlainDate.make('2026-09-22'),
-									reason: 'Resignation'
+									ending: {
+										kind: 'exit',
+										ground: 'RESIGNATION',
+										encash_leave: true,
+										final_pay_due_on: PlainDate.make('2026-09-22'),
+										reason: 'Resignation'
+									}
 								}
 							}
 						]
@@ -361,15 +366,13 @@ describe('a stint ended by mistake', () => {
 				);
 				assert.deepEqual(yield* cashOuts(t), []);
 
-				// the correction: the last day and the final pay date come off the stint
+				// the correction: the last day comes off the stint, and how it ended with it
 				yield* (yield* t.as(t.admin)).act({
 					'employment.update': [
 						{
 							target: yield* current(t, 'employment', FIRST),
 							set: {
-								effective_range: { from: first.effective_range.from, to: null },
-								final_pay_due_on: null,
-								reason: 'Ended in error'
+								effective_range: { from: first.effective_range.from, to: null }
 							}
 						}
 					]
@@ -377,7 +380,7 @@ describe('a stint ended by mistake', () => {
 				yield* t.run_due();
 				const reopened = yield* stintOf(t);
 				assert.equal(reopened.effective_range.to, null);
-				assert.equal(reopened.final_pay_due_on ?? null, null);
+				assert.equal(reopened.ending ?? null, null);
 				const after = yield* exitDuties(t);
 				assert.deepEqual(
 					after.filter((row) => row.state === 'OPEN'),
@@ -418,9 +421,7 @@ describe('a stint ended by mistake', () => {
 					{
 						target: yield* current(t, 'employment', FIRST),
 						set: {
-							effective_range: { from: first.effective_range.from, to: null },
-							final_pay_due_on: null,
-							reason: 'Ended in error'
+							effective_range: { from: first.effective_range.from, to: null }
 						}
 					}
 				]
@@ -454,15 +455,13 @@ describe('a stint ended by mistake', () => {
 
 				// the closed run itself is never deleted
 				assert.match((yield* refusal(dropped(t, ran))).message, /This record is locked/);
-				// the correction: the last day and the final pay date come off the stint
+				// the correction: the last day comes off the stint, and how it ended with it
 				yield* (yield* t.as(t.admin)).act({
 					'employment.update': [
 						{
 							target: yield* current(t, 'employment', FIRST),
 							set: {
-								effective_range: { from: first.effective_range.from, to: null },
-								final_pay_due_on: null,
-								reason: 'Ended in error'
+								effective_range: { from: first.effective_range.from, to: null }
 							}
 						}
 					]

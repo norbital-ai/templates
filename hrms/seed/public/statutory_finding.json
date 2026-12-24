@@ -1,0 +1,276 @@
+[
+	{
+		"id": "019b4fd0-a000-7000-8000-000000000001",
+		"jurisdiction_code": "ID",
+		"instrument_key": "minimum-wage-of-twelve-districts-for-2027",
+		"title": "Minimum wage of twelve districts for 2027",
+		"fit": "VALUE",
+		"families": ["jurisdiction"],
+		"summary": "Kolaka, Morowali, Palu and Pasangkayu, and eight districts of Papua Pegunungan (Jayawijaya, Lanny Jaya, Mamberamo Tengah, Nduga, Pegunungan Bintang, Tolikara, Yahukimo and Yalimo) keep their 2026 minimum wage: no decree for 2027 was found.",
+		"status": "PROPOSED",
+		"missing": "The 2027 minimum wage of each of the twelve districts, from the decrees of the governors of Sulawesi Tenggara, Sulawesi Tengah, Sulawesi Barat and Papua Pegunungan. It is needed before the first payroll of January 2027.",
+		"check_by": "2026-12-31",
+		"source_urls": [
+			"https://jdih.sulbarprov.go.id",
+			"https://peraturan.bpk.go.id",
+			"https://jdih.kemnaker.go.id"
+		]
+	},
+	{
+		"id": "019b4fd0-a001-7000-8000-000000000002",
+		"jurisdiction_code": "ID",
+		"instrument_key": "sector-minimum-wages-for-2027-umsp-and-umsk",
+		"title": "Sector minimum wages for 2027 (UMSP and UMSK)",
+		"fit": "VALUE",
+		"families": ["registered_rule"],
+		"summary": "The check on sector minimum wages (SECTOR_MINIMUM_WAGE) still holds the 2026 sectors, so a contract between the region’s 2027 minimum wage and a higher 2027 sector wage passes. Two decrees are announced without the industry codes they apply to: Kalimantan Utara 100.3.3.1/547/2026 (oil palm Rp4.053.065, coal Rp4.061.619, oil and gas Rp4.070.174) and Jawa Tengah 100.3.3.1/453 (machine-made kretek Rp2.680.454, processed and preserved meat Rp2.675.454, animal feed concentrate Rp2.662.954).",
+		"status": "PROPOSED",
+		"missing": "The industry (KBLI) codes in the annexes of the two decrees, and the sector decrees of the other provinces for 2027. They are needed before January 2027 is paid.",
+		"check_by": "2026-12-31",
+		"source_urls": [
+			"https://diskominfo.kaltaraprov.go.id/gubernur-umumkan-besaran-ump-dan-umsp-kaltara-2027/",
+			"https://jdih.jatengprov.go.id",
+			"https://humas.jatengprov.go.id",
+			"https://jdih.kemnaker.go.id"
+		]
+	},
+	{
+		"id": "019b4fd0-a002-7000-8000-000000000003",
+		"jurisdiction_code": "ID",
+		"instrument_key": "severance-reserve-fund-uu-27-2026",
+		"title": "Severance reserve fund (UU 27/2026 art.253)",
+		"fit": "ROW",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "Every employer but a micro or small one must set money aside for severance, in a fund a government body manages. No row holds it yet.",
+		"status": "PROPOSED",
+		"missing": "The Government Regulation (PP) that says how much is set aside, from when and to whom it is paid.",
+		"check_by": "2027-10-28",
+		"source_urls": [
+			"https://jdih.kemnaker.go.id/asset/data_puu/2026uu027.pdf",
+			"https://jdih.setneg.go.id",
+			"https://jdih.kemnaker.go.id"
+		]
+	},
+	{
+		"id": "019b4fd0-a003-7000-8000-000000000004",
+		"jurisdiction_code": "ID",
+		"instrument_key": "implementing-rules-of-uu-27-2026-art-312",
+		"title": "Implementing rules of UU 27/2026 (art.312)",
+		"fit": "VALUE",
+		"families": ["registered_rule", "registered_effect", "adhoc_catalog"],
+		"summary": "The Act has its implementing rules issued within a year, by 28 October 2027. Until then the rows on fixed-term contracts (art.91), company regulations (art.176), severance (art.252) and women’s night work (art.114(4)) follow the Act and the earlier regulations.",
+		"status": "PROPOSED",
+		"missing": "The new Government and Ministerial Regulations on those four subjects.",
+		"check_by": "2027-10-28",
+		"source_urls": [
+			"https://jdih.kemnaker.go.id/asset/data_puu/2026uu027.pdf",
+			"https://jdih.setneg.go.id",
+			"https://jdih.kemnaker.go.id"
+		]
+	},
+	{
+		"id": "019b4fd0-a004-7000-8000-000000000005",
+		"jurisdiction_code": "MY",
+		"instrument_key": "minimum-wage-of-rm2-000-a-month-from-1-june-2027-the-order-and-its-small-company-exemption",
+		"title": "Minimum wage of RM2,000 a month from 1 June 2027: the order and its small-company exemption",
+		"fit": "VALUE",
+		"families": ["registered_rule"],
+		"summary": "Announced in the Budget 2027 speech (9 October 2026, para. 32); the Deputy Human Resources Minister gave 1 June 2027 in the Dewan Negara on 1 December 2026. The four MINIMUM_WAGE rules hold it from that date. Only the monthly rate is announced: RM10.26 an hour and RM76.92, RM92.31 and RM115.38 a day for a 6, 5 and 4-day week are worked out as the Minimum Wages Order 2024 works out its own (the month × 12 ÷ 52, ÷ 45 hours or ÷ the days a week). A micro, small or medium enterprise with annual sales below RM50 million is exempt from the increase and stays at the 2024 Order’s rates.",
+		"status": "PROPOSED",
+		"missing": "The gazetted Minimum Wages Order: whether its date and its monthly, daily and hourly rates match those held, when the exemption ends, which year’s sales count and whether a group’s are added together, and whether the status certificate of SME Corp. Malaysia is a condition.",
+		"check_by": "2027-05-01",
+		"source_urls": [
+			"https://lom.agc.gov.my",
+			"https://www.mohr.gov.my",
+			"https://mof.gov.my/portal/images/2026/10/09/Budget-2027-Speech.pdf"
+		]
+	},
+	{
+		"id": "019b4fd0-a005-7000-8000-000000000006",
+		"jurisdiction_code": "MY",
+		"instrument_key": "minimum-wage-of-rm2-500-a-month-for-semi-skilled-workers-and-graduates",
+		"title": "Minimum wage of RM2,500 a month for semi-skilled workers and graduates",
+		"fit": "ROW",
+		"families": ["registered_rule"],
+		"summary": "Announced in the Budget 2027 speech. The Human Resources Minister said it begins as a guideline, and that the National Wages Consultative Council Act 2011 (Act 732) would be amended to make it binding. No rule checks it.",
+		"status": "PROPOSED",
+		"missing": "The date it binds employers, the amendment of Act 732 that makes it do so, and who counts as semi-skilled or a graduate.",
+		"check_by": "2027-06-01",
+		"source_urls": [
+			"https://www.mohr.gov.my",
+			"https://lom.agc.gov.my",
+			"https://mof.gov.my/portal/images/2026/10/09/Budget-2027-Speech.pdf"
+		]
+	},
+	{
+		"id": "019b4fd0-a006-7000-8000-000000000007",
+		"jurisdiction_code": "MY",
+		"instrument_key": "notice-of-vacancies-to-perkeso-from-2-january-2027-act-800",
+		"title": "Notice of vacancies to PERKESO from 2 January 2027 (Act 800 s.45F, inserted by Act A1796)",
+		"fit": "STRUCTURAL",
+		"families": ["registered_effect"],
+		"summary": "An employer notifies a vacancy before hiring, and again within seven days of filling it. HR gives the notice on MYFutureJobs: the workspace holds no vacancies and no occupation group, which decides who is exempt. It touches no payslip.",
+		"status": "PROPOSED",
+		"missing": "The text of Act A1796, and which exemptions hold: the Minister’s list of 18 December 2026 and PERKESO’s guidance were reported to differ.",
+		"check_by": "2027-01-02",
+		"source_urls": [
+			"https://lom.agc.gov.my/act-detail.php?act=800",
+			"https://www.perkeso.gov.my",
+			"https://lom.agc.gov.my"
+		]
+	},
+	{
+		"id": "019b4fd0-a007-7000-8000-000000000008",
+		"jurisdiction_code": "MY",
+		"instrument_key": "post-maternity-leave-allowance-employment-insurance-system-and-employment-services-amendment-no-2-bill-2026",
+		"title": "Post-maternity leave allowance (Employment Insurance System and Employment Services (Amendment) (No. 2) Bill 2026)",
+		"fit": "ROW",
+		"families": ["leave_catalog"],
+		"summary": "Passed by the Dewan Negara on 10 December 2026: 80% of the assumed monthly salary for up to 30 days, paid by PERKESO, with no change of contribution rates.",
+		"status": "PROPOSED",
+		"missing": "The date it takes effect, and the gazetted Act.",
+		"check_by": "2027-04-01",
+		"source_urls": ["https://lom.agc.gov.my", "https://www.perkeso.gov.my"]
+	},
+	{
+		"id": "019b4fd0-a008-7000-8000-000000000009",
+		"jurisdiction_code": "MY",
+		"instrument_key": "a-minimum-retirement-age-above-60-act-753",
+		"title": "A minimum retirement age above 60 (Act 753)",
+		"fit": "VALUE",
+		"families": ["registered_effect"],
+		"summary": "Under discussion, with no bill found. RETIREMENT_AGE_REVIEW keeps 60.",
+		"status": "PROPOSED",
+		"missing": "A bill or an order that raises the age, with its date and the birth years it reaches.",
+		"check_by": "2027-12-31",
+		"source_urls": ["https://www.mohr.gov.my", "https://lom.agc.gov.my"]
+	},
+	{
+		"id": "019b4fd0-a009-7000-8000-00000000000a",
+		"jurisdiction_code": "PH",
+		"instrument_key": "yearly-report-on-violence-and-harassment-at-work-dole-department-order-259-26",
+		"title": "Yearly report on violence and harassment at work (DOLE Department Order 259-26)",
+		"fit": "ROW",
+		"families": ["registered_effect"],
+		"summary": "The order of 31 July 2026 asks every private employer for a report by 30 January each year: the state of its policy, and the cases filed, pending and resolved. No task is raised for it.",
+		"status": "PROPOSED",
+		"missing": "The day a newspaper published the order, since it takes effect 15 days later, and with it the first year to report; and whether the order binds employers or advises them.",
+		"check_by": "2027-01-30",
+		"source_urls": ["https://www.bwc.dole.gov.ph", "https://www.dole.gov.ph"]
+	},
+	{
+		"id": "019b4fd0-a00a-7000-8000-00000000000b",
+		"jurisdiction_code": "PH",
+		"instrument_key": "minimum-wage-compliance-report-on-the-second-step-of-a-wage-order-dole-labor-advisory-24-2026",
+		"title": "Minimum Wage Compliance Report on the second step of a wage order (DOLE Labor Advisory 24-2026)",
+		"fit": "VALUE",
+		"families": ["registered_effect"],
+		"summary": "MINIMUM_WAGE_COMPLIANCE_REPORT raises one task per region and wage order, and none for an order’s second step: Region XII on 1 January 2027, Regions II and XIII on 1 May 2027 and Region I on 20 May 2027. The advisory was signed on 1 December 2026, and the first order counted is Region I’s of 14 December 2026.",
+		"status": "PROPOSED",
+		"missing": "The text of the advisory: its own date of effect, and whether a second step needs a report of its own (for Region XII by 16 January 2027).",
+		"check_by": "2027-01-16",
+		"source_urls": [
+			"https://www.dole.gov.ph",
+			"https://nwpc.dole.gov.ph/car-caraga-region-private-sector-workers-kasambahays-to-receive-wage-increases/"
+		]
+	},
+	{
+		"id": "019b4fd0-a00b-7000-8000-00000000000c",
+		"jurisdiction_code": "PH",
+		"instrument_key": "full-breach-report-to-the-national-privacy-commission-from-which-day-its-five-days-count",
+		"title": "Full breach report to the National Privacy Commission: from which day its five days count",
+		"fit": "VALUE",
+		"families": ["registered_effect"],
+		"summary": "NPC_BREACH_FULL_REPORT is due five days after the breach became known, as the annex of NPC Circular 16-03 and NPC Advisory 2026-02 s.2(C) of 11 May 2026 count it. The Commission’s own web page counts the five days from the 72-hour notification, which allows up to three days more.",
+		"status": "PROPOSED",
+		"missing": "A statement of the Commission that settles which of the two counts applies.",
+		"source_urls": ["https://www.privacy.gov.ph"]
+	},
+	{
+		"id": "019b4fd0-a00c-7000-8000-00000000000d",
+		"jurisdiction_code": "PH",
+		"instrument_key": "pag-ibig-health-and-education-loan-helps-repayment-by-salary-deduction",
+		"title": "Pag-IBIG health and education loan (HELPs): repayment by salary deduction",
+		"fit": "ROW",
+		"families": ["loan_catalog"],
+		"summary": "The loan is no loan row: the Fund’s circular on it could not be opened.",
+		"status": "PROPOSED",
+		"missing": "The circular, and whether a private employer deducts the repayments from salary.",
+		"source_urls": ["https://www.pagibigfund.gov.ph"]
+	},
+	{
+		"id": "019b4fd0-a00d-7000-8000-00000000000e",
+		"jurisdiction_code": "SG",
+		"instrument_key": "childcare-leave-of-8-10-or-12-days-from-1-january-2028-the-amending-act",
+		"title": "Childcare leave of 8, 10 or 12 days from 1 January 2028: the amending Act",
+		"fit": "VALUE",
+		"families": ["leave_catalog", "registered_effect"],
+		"summary": "Announced on 11 December 2026 by the National Population and Talent Division and MSF, who say the change of law is still to be made. CHILDCARE_LEAVE holds it from that date: 8, 10 or 12 days for one, two, or three or more Singapore citizen children, each counted until 31 December of the year they turn 12. A first year keeps today’s pro-rating: the year’s days × completed months ÷ 12, half a day rounded up, never below 2 days. CHILDCARE_LEAVE_CLAIM holds the reimbursement of every day, up to $500 a day from 1 January 2027 and $600 from 1 January 2028; from 2028 maternity, paternity, adoption and shared parental leave are reimbursed in full too.",
+		"status": "PROPOSED",
+		"missing": "The amended Child Development Co-Savings Act 2001: whether its days, ages and amounts match those held, how the leave of a person who joins or leaves in the year is pro-rated, and whether the 2 days of Employment Act 1968 s.87A stay as they are.",
+		"check_by": "2027-10-01",
+		"source_urls": [
+			"https://www.profamilyleave.msf.gov.sg/schemes/childcare-leave",
+			"https://sso.agc.gov.sg"
+		]
+	},
+	{
+		"id": "019b4fd0-a00e-7000-8000-00000000000f",
+		"jurisdiction_code": "SG",
+		"instrument_key": "retirement-age-of-65-and-re-employment-age-of-70-from-1-january-2029-the-order",
+		"title": "Retirement age of 65 and re-employment age of 70 from 1 January 2029: the order",
+		"fit": "VALUE",
+		"families": ["registered_effect"],
+		"summary": "Announced on 26 October 2026, for employees born on or after 1 January 1965 (retirement) and 1 January 1960 (re-employment). REEMPLOYMENT_OFFER changes on 1 July 2028, because its notice runs six months ahead. No row reads the re-employment age.",
+		"status": "PROPOSED",
+		"missing": "The order under the Retirement and Re-employment Act 1993, and whether its ages, birth dates and date of effect match those held.",
+		"check_by": "2028-06-01",
+		"source_urls": [
+			"https://www.mom.gov.sg/faq/re-employment/how-will-the-new-retirement-age-of-65-and-re-employment-age-of-70-apply-to-different-birth-cohorts",
+			"https://sso.agc.gov.sg",
+			"https://www.mom.gov.sg/newsroom/press-releases/2026/1026-twg-se-recommendations"
+		]
+	},
+	{
+		"id": "019b4fd0-a00f-7000-8000-000000000010",
+		"jurisdiction_code": "SG",
+		"instrument_key": "higher-employment-assistance-payment-amounts",
+		"title": "Higher Employment Assistance Payment amounts",
+		"fit": "VALUE",
+		"families": ["adhoc_catalog"],
+		"summary": "Accepted by the Government on 26 October 2026. HR enters the amount, so only the wording of EMPLOYMENT_ASSISTANCE_PAYMENT would change. MOM promised details in the first half of 2027.",
+		"status": "PROPOSED",
+		"missing": "The new amounts and the date they start.",
+		"check_by": "2027-07-01",
+		"source_urls": [
+			"https://www.mom.gov.sg/employment-practices/re-employment",
+			"https://www.mom.gov.sg/newsroom/press-releases/2026/1026-twg-se-recommendations"
+		]
+	},
+	{
+		"id": "019b4fd0-a010-7000-8000-000000000011",
+		"jurisdiction_code": "SG",
+		"instrument_key": "review-of-the-employment-act-1968",
+		"title": "Review of the Employment Act 1968",
+		"fit": "VALUE",
+		"families": ["overtime_catalog"],
+		"summary": "The salary limits of Part 4, which decide who is paid overtime, are among its subjects.",
+		"status": "PROPOSED",
+		"missing": "The recommendations, and the figures and dates that follow from them.",
+		"check_by": "2027-07-01",
+		"source_urls": ["https://www.mom.gov.sg/newsroom", "https://sso.agc.gov.sg"]
+	},
+	{
+		"id": "019b4fd0-a011-7000-8000-000000000012",
+		"jurisdiction_code": "SG",
+		"instrument_key": "start-of-the-workplace-fairness-act-2025",
+		"title": "Start of the Workplace Fairness Act 2025",
+		"fit": "ROW",
+		"families": ["registered_effect"],
+		"summary": "Reported to start at the end of 2027. It touches no payslip.",
+		"status": "PROPOSED",
+		"missing": "The date it starts, and any notice or record it asks of an employer.",
+		"check_by": "2027-10-01",
+		"source_urls": ["https://www.mom.gov.sg", "https://sso.agc.gov.sg"]
+	}
+]

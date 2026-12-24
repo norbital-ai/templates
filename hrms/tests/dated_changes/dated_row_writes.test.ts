@@ -143,7 +143,6 @@ const hire = (
 					...(set.service === undefined
 						? {}
 						: { service_started_on: PlainDate.unsafe(set.service) }),
-					reason: 'A new stint',
 					terms: [
 						{
 							effective_from: PlainDate.unsafe(from),
@@ -178,7 +177,12 @@ const end = (t: Kit, held: Stint, to: string) =>
 						target: held,
 						set: {
 							effective_range: { from: held.effective_range.from, to: PlainDate.unsafe(to) },
-							reason: 'Replaced'
+							ending: {
+								kind: 'exit',
+								ground: 'RESIGNATION',
+								encash_leave: true,
+								reason: 'Replaced'
+							}
 						}
 					}
 				]
@@ -529,7 +533,11 @@ describe('a mistake in a stint', () => {
 			const chain: Seed = {
 				...seed,
 				employment: (seed.employment ?? []).flatMap((row) => [
-					{ ...row, effective_range: { from: '2025-01-01', to: '2026-01-31' } },
+					{
+						...row,
+						effective_range: { from: '2025-01-01', to: '2026-01-31' },
+						ending: { kind: 'transfer', to: NEXT }
+					},
 					{ ...row, id: NEXT, effective_range: { from, to: null } }
 				]),
 				contract_terms: (seed.contract_terms ?? []).flatMap((row) => [

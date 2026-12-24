@@ -24,7 +24,11 @@
 						limit: 1
 					},
 					statutory_finding: {
-						where: { jurisdiction_code: { eq: company.settings_code }, status: { eq: 'PROPOSED' } },
+						where: {
+							jurisdiction_code: { eq: company.settings_code },
+							status: { eq: 'PROPOSED' },
+							missing: { is_null: true }
+						},
 						fields: ['id'],
 						limit: 1
 					}
@@ -97,7 +101,11 @@
 			{ctx}
 			of="statutory_finding"
 			key="dashboard-law"
-			where={{ jurisdiction_code: { eq: company.settings_code }, status: { eq: 'PROPOSED' } }}
+			where={{
+				jurisdiction_code: { eq: company.settings_code },
+				status: { eq: 'PROPOSED' },
+				missing: { is_null: true }
+			}}
 			order_by={{ announced_on: 'asc' }}
 			toolbar={{ new: false, delete: false, title: ctx.t('app.dashboard.law') }}
 			columns={['title', 'fit', 'families', 'announced_on']}
@@ -109,7 +117,9 @@
 	variant="full"
 >
 	{#snippet actions()}<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
-	{#if company === null}<EmptyState title={ctx.t('app.events.empty_scope')} />{:else}<Tabs
+	{#if company === null}{#if !scope.unknown}<EmptyState
+				title={ctx.t('app.events.empty_scope')}
+			/>{/if}{:else}<Tabs
 			landmark="tabs"
 			tabs={[
 				{

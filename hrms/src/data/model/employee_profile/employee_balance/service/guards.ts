@@ -290,7 +290,7 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 	} = yield* queryRows(read, {
 		employment: {
 			where: { employee_id: { in: people } },
-			fields: ['employee_id', 'effective_range', 'entity_id'],
+			fields: ['employee_id', 'effective_range', 'entity_id', 'ending'],
 			limit: 10000,
 			entity_id: { fields: ['settings_code'] },
 			employee_id: { fields: ['cumulative_service'] }

@@ -108,6 +108,7 @@ export default messages({
 	'app.payroll.export_overtime_description': '按考勤截止日分项统计加班费',
 	'app.payroll.employer_contributions': '雇主供款',
 	'app.payroll.gross_pay': '应发工资',
+	'app.payroll.total_deductions': '扣除合计',
 	'app.payroll.net_pay': '实发工资',
 	'app.payroll.total_employer_contributions': '雇主供款合计',
 	'app.payroll.pay_date': '发薪日 {date}',
@@ -156,6 +157,7 @@ export default messages({
 	'app.settings.general': '常规',
 	'app.settings.lookup': '查找表',
 	'app.settings.change_log': '变更日志',
+	'app.settings.open_points': '未决事项',
 	'app.settings.holidays': '假期',
 	'app.settings.jurisdiction': '司法管辖区',
 	'app.settings.version_in_force': '生效中',
@@ -193,6 +195,8 @@ export default messages({
 	'person.delete_stint_title': '删除此任职记录？',
 	'person.delete_stint_body':
 		'其合同条款和法定参数将一并删除。已有工资单或记录的任职记录无法删除。',
+	'person.delete_stint_undoes_transfer':
+		'其合同条款和法定参数将一并删除，开始这段任职的调动也随之撤销：之前的任职重新开放。已有工资单或记录的任职记录无法删除。',
 	'models.entity_change.label': '公司变更',
 	'models.entity_change.singular': '公司变更',
 	'models.entity_change.fields.statutory_parameters': '法定参数',
@@ -237,21 +241,34 @@ export default messages({
 	'contract.encash_leave': '折现剩余假期',
 	'contract.leave_not_encashed': '剩余假期不折现；超出应得的已休假期仍会扣回。',
 	'contract.exit_ground': '离职事由',
+	'contract.exit_ground_help':
+		'结束雇佣关系的法定事由。它决定遣散费资格和离职义务；原因字段承载具体说明。',
+	'contract.encash_leave_help':
+		'离职时，带有折现规则的休假行所剩余的假期将在最后一张工资单中折现支付。关闭后则不支付；无论是否开启，超过最后一天应得额度的已休假期都会被扣回。',
+	'contract.final_pay_due_help':
+		'最终结算实际应付的合同日期。它不同于法定最晚期限，也不同于薪资批次的实际支付日期。',
+	'contract.reason_help': '雇佣关系结束的原因。',
+	'contract.other_law_exit':
+		'该公司适用另一法律：此处的雇佣在前一天按原法律以离职结束，并在该公司开始新的雇佣。请填写离职事由；离职义务和最终薪资随之处理。',
+	'contract.transferred': '已调动',
+	'contract.transferred_help': '已调动：下一段雇佣延续本段，工龄不中断。',
 	'contract.leave_carry_preview': '假期：{days} 天随员工结转。',
 	'contract.leave_settle_preview': '假期：{days} 天将在旧司法管辖区先行结算。',
 	'contract.leave_encash_preview': '假期：{days} 天将在最后一期薪资中折现。',
+	'contract.loan_preview': '借款余额：{amount}；目标目录可用时转移，否则从最后一期薪资中结清。',
+	'contract.loan_carry_preview': '借款余额：{amount}；随员工保留。',
+	'contract.settle_loan': '从最后一期薪资中结清而不转移',
 	'contract.loan_recovery': '从最后一期薪资回收借款',
+	'contract.loan_outstanding': '未偿还 {amount}：从最后一期薪资中全额扣回。',
 	'contract.recovery_notice':
 		'最后一期薪资不足扣回的部分在最后一张工资单上结转，并生成任务由人事在薪资外追回。',
 	'contract.allowances': '津贴',
 	'contract.termination_help':
-		'设置最后工作日。若同一司法管辖区下没有其他雇佣，即为离职：可折现的假期在最后一期薪资中支付。',
+		'设置最后工作日和雇佣结束的事由。这是离职：可折现的假期在最后一期薪资中支付，日后重新入职也不会撤销。',
 	'contract.last_working_day': '最后工作日',
 	'contract.reason': '原因',
 	'contract.takes_effect': '生效月份',
 	'contract.last_day_invalid': '请选择不早于入职首日的最后工作日。',
-	'contract.loans_carry': '借款：未偿还的部分随员工结转。',
-	'contract.loans_settle': '借款：未偿还的部分在旧司法管辖区从最后一期薪资中全额扣回。',
 	'component.error': '请求未能完成，请重试。',
 	'component.tab_overview': '概览',
 	'component.work_day_actual': '实际',
@@ -454,6 +471,7 @@ export default messages({
 	'law_changes.added': '新增',
 	'law_changes.changed': '变更',
 	'law_changes.open_record': '编辑变更',
+	'law_changes.open_finding': '打开研究发现',
 	'law_changes.empty_diff': '无字段变更。',
 	'law_save.title': '新增变更，还是更正？',
 	'law_save.always': '更正设定这些值的变更',
@@ -470,6 +488,7 @@ export default messages({
 	'law_row.save_change': '保存变更',
 	'law_row.save_correction': '保存更正',
 	'scheduled.research': '立即检索法规',
+	'scheduled.research_missed': '最近一次检索失败：{families}',
 	'component.cancel': '取消',
 	'app.hr_controller.title': '人事管理',
 	'app.hr_controller.description':
@@ -776,6 +795,7 @@ export default messages({
 	'models.payroll_run.fields.state.PREPARING': '计算中',
 	'models.payroll_run.fields.state.DRAFT': '草稿',
 	'models.payroll_run.fields.state.CLOSED': '已结算',
+	'law_family.jurisdiction': '常规与查找表',
 	'law_family.subtotal': '小计',
 	'law_family.allowance_catalog': '津贴',
 	'law_family.overtime_catalog': '加班与工作',
@@ -941,6 +961,9 @@ export default messages({
 	'models.employee_profile.help.date_of_birth':
 		'永不改变的个人资料：更正后会重新核算该员工的每个已结算月份。',
 	'errors.statutory_finding_starts_proposed': '法定研究发现以“提议”状态开始。',
+	'errors.statutory_finding_missing':
+		'此研究发现仍有缺少的内容。待其公布后，请先清空“缺少内容”再确认。',
+	'errors.statutory_finding_close_reason': '请在备注中说明关闭此未决事项的原因。',
 	'errors.statutory_finding_person_verifies': '法定研究发现须由人工核实。',
 	'errors.statutory_finding_structural': '结构性研究发现需要扩展模板；数据无法承载。',
 	'errors.statutory_finding_official_source': '确认研究发现需要官方 https 来源。',
@@ -1030,7 +1053,7 @@ export default messages({
 	'models.contract_terms.help.engagement':
 		'合同约定的用工角色。“非雇员收款人”为无雇佣关系的受款人（如佣金代理），不计入在册人数和离职统计。',
 	'models.employment.help.effective_range':
-		'该员工在公司这段任职的第一天和最后一天，在职期间为开放状态。重新入职以及调往另一家公司都算新任职；结束任职会记录原因。',
+		'该员工在公司这段任职的第一天和最后一天，在职期间为开放状态。重新入职以及调往另一家公司都算新任职；结束任职会记录其结束方式。',
 	'models.employment.help.service_started_on':
 		'仅用于从外部计入的工龄。其他情况下，工龄按此司法管辖区下的各段任职计算：当前连续的一段；若档案选择累计全部任职，则计入每一段，包括重新入职。',
 	'models.contract_terms.help.signed_on': '此雇佣协议实际签署的日期。',
@@ -1054,13 +1077,8 @@ export default messages({
 	'models.employment.help.events':
 		'此段任职中带日期的法定事件：疾病、丧亲、结婚、工伤、分娩等。子女属于家属；终止则体现为这段任职的最后一天和原因。',
 	'models.dependant.help.allocations': '人事部门为此子女批准的休假天数，以休假代码为键。',
-	'models.employment.help.final_pay_due_on':
-		'最终结算实际应付的合同日期。它不同于法定最晚期限，也不同于薪资批次的实际支付日期。',
-	'models.employment.help.reason': '雇佣关系结束的原因。',
-	'models.employment.help.encash_leave':
-		'离职时，带有折现规则的休假行所剩余的假期将在最后一张工资单中折现支付。关闭后则不支付；无论是否开启，超过最后一天应得额度的已休假期都会被扣回。',
-	'models.employment.help.exit_ground':
-		'结束雇佣关系的法定事由。它决定遣散费资格和离职义务；原因字段承载具体说明。',
+	'models.employment.help.ending':
+		'这段任职的结束方式，与最后一天一并记录：离职及其各项信息，或调动至延续它的任职。不会根据日期或其他任职推断。',
 	'models.statutory_parameters.help.parameters':
 		'该司法管辖区的员工法定参数所声明的员工数据。设定它的变更会整体替换。',
 	'errors.contract_terms_rate_positive': '请添加薪率，选择单位，并输入大于零的金额。',
@@ -1081,6 +1099,13 @@ export default messages({
 	'errors.dependant_born_ahead': '出生日期不能晚于今天。尚未出生的孩子请填写预产期。',
 	'errors.employment_service_after_start':
 		'工龄起始日须不晚于任职开始日；绝不可晚于记录它的这段任职。',
+	'errors.employment_last_day_needs_ending':
+		'设置最后一天时须说明雇佣如何结束：终止雇佣，或调动至延续它的任职。',
+	'errors.employment_exit_needs_ground': '离职须注明事由：请选择雇佣结束的原因。',
+	'errors.employment_ending_needs_last_day':
+		'没有最后一天的任职尚未结束：请设置最后一天，或清除其结束方式。',
+	'errors.employment_ending_names_next':
+		'以另一段任职为去向的任职须指向同一员工其后的任职。调动须在同一法律下：调往适用另一法律的公司须记录为离职。',
 	'errors.employee_own_profile_documents': '只能更新自己的个人资料和文件。',
 	'errors.particulars_confirmed_by_another': '资料只能由本人在员工自助中确认。',
 	'errors.particulars_confirmed_other_day': '资料须于当天确认：请使用今天的日期。',
@@ -1208,20 +1233,26 @@ export default messages({
 	'models.ledger_entry.fields.note': '备注',
 	'models.employment.fields.service_started_on': '服务年资起算日',
 	'models.employment.fields.events': '事件',
-	'models.employment.fields.final_pay_due_on': '最终薪资应付日',
-	'models.employment.fields.reason': '原因',
-	'models.employment.fields.encash_leave': '折现假期',
-	'models.employment.fields.exit_ground': '离职事由',
-	'models.employment.fields.exit_ground.RETRENCHMENT': '裁员',
-	'models.employment.fields.exit_ground.RETIREMENT': '退休',
-	'models.employment.fields.exit_ground.RESIGNATION': '辞职',
-	'models.employment.fields.exit_ground.DISMISSAL': '解雇',
-	'models.employment.fields.exit_ground.MISCONDUCT_DISMISSAL': '因不当行为解雇',
-	'models.employment.fields.exit_ground.END_OF_CONTRACT': '合同期满',
-	'models.employment.fields.exit_ground.MUTUAL': '双方协议',
-	'models.employment.fields.exit_ground.DEATH': '死亡',
-	'models.employment.fields.exit_ground.UNILATERAL': '单方终止',
-	'models.employment.fields.exit_ground.BREACH_BY_EMPLOYER': '雇主违约',
+	'models.employment.fields.ending': '结束方式',
+	'models.employment.fields.ending.kind': '方式',
+	'models.employment.fields.ending.kind.exit': '离职',
+	'models.employment.fields.ending.kind.transfer': '调动',
+	'models.employment.fields.ending.ground': '离职事由',
+	'models.employment.fields.ending.ground.RETRENCHMENT': '裁员',
+	'models.employment.fields.ending.ground.RETIREMENT': '退休',
+	'models.employment.fields.ending.ground.RESIGNATION': '辞职',
+	'models.employment.fields.ending.ground.DISMISSAL': '解雇',
+	'models.employment.fields.ending.ground.MISCONDUCT_DISMISSAL': '因不当行为解雇',
+	'models.employment.fields.ending.ground.END_OF_CONTRACT': '合同期满',
+	'models.employment.fields.ending.ground.MUTUAL': '双方协议',
+	'models.employment.fields.ending.ground.DEATH': '死亡',
+	'models.employment.fields.ending.ground.UNILATERAL': '单方终止',
+	'models.employment.fields.ending.ground.BREACH_BY_EMPLOYER': '雇主违约',
+	'models.employment.fields.ending.encash_leave': '折现假期',
+	'models.employment.fields.ending.final_pay_due_on': '最终薪资应付日',
+	'models.employment.fields.ending.reason': '原因',
+	'models.employment.fields.ending.loans_to': '借款转入的任职',
+	'models.employment.fields.ending.to': '延续它的任职',
 	'models.contract_terms.fields.effective_from': '生效日期',
 	'models.contract_terms.fields.signed_on': '签署日期',
 	'models.contract_terms.fields.engagement': '雇佣类型',
@@ -1363,6 +1394,7 @@ export default messages({
 	'models.roster_entry.fields.findings': '核查结果',
 	'models.roster_entry.fields.consent': '同意',
 	'models.roster_entry.fields.actual_worked_intervals': '实际工作时段',
+	'models.roster_entry.fields.open_clock': '未签退时段',
 	'models.statutory_finding.singular': '法定研究发现',
 	'models.statutory_finding.label': '法定研究发现',
 	'models.statutory_finding.fields.jurisdiction_code': '司法管辖区代码',
@@ -1381,6 +1413,8 @@ export default messages({
 	'models.statutory_finding.fields.status.REJECTED': '已拒绝',
 	'models.statutory_finding.fields.source_urls': '来源链接',
 	'models.statutory_finding.fields.source_quote': '来源引文',
+	'models.statutory_finding.fields.missing': '缺少内容',
+	'models.statutory_finding.fields.check_by': '复查期限',
 	'models.statutory_finding.fields.verified_on': '核实日期',
 	'models.statutory_finding.fields.research_run_id': '检索任务',
 	'models.statutory_finding.fields.notes': '备注',
@@ -1460,7 +1494,7 @@ export default messages({
 		'每位员工档案对应一条余额记录。账户按目录类别（休假、报销、法定缴款等）及账户代码索引，以数据映射而非固定列存储。',
 	'models.ledger_entry.description': '员工余额的一笔不可变流水：对某一账户键增加或扣减的数值。',
 	'models.employment.description':
-		'个人在一家公司的一段雇佣期：起止日期、离职信息与按日记录的事件。约定条款与法定申报参数随日期变化；复聘或调转公司均记为新的雇佣期。',
+		'个人在一家公司的一段雇佣期：起止日期、结束方式与按日记录的事件。约定条款与法定申报参数随日期变化；复聘或调转公司均记为新的雇佣期。',
 	'models.contract_terms.description':
 		'雇佣期内约定条款的一次按日变更：自生效日起按该记录所载条款执行。留空项维持不变，列入清除清单的项予以移除；生效日为月初或入职首日，可编辑、改期或删除。',
 	'models.statutory_parameters.description':
@@ -1500,7 +1534,7 @@ export default messages({
 	'models.roster_entry.description':
 		'单日排班记录：计划加班、加班是否转调休及实际打卡时段。按当日生效的合同版本计价。',
 	'models.statutory_finding.description':
-		'法规研究为某司法管辖区发现的一份法律文件：与当前配置的对应关系、来源与复核记录。其法规变更以按日补丁保存，仅在确认该发现后生效。',
+		'法规研究为某司法管辖区发现的一份法律文件：与当前配置的对应关系、来源与复核记录。其法规变更以按日补丁保存，仅在确认该发现后生效。写明“缺少内容”的发现是备忘：已知的法规尚缺日期、数值或原文，每周检索会再次查找。',
 	'models.statutory_source.description':
 		'法规研究查阅某司法管辖区（单个目录类别或全部）的官方来源。跨版本保留：研究提出新增或迁移来源，由人工启用，每次运行记录检查时间。',
 	'models.work_event.description':
@@ -1523,7 +1557,7 @@ export default messages({
 	'automations.statutory_filing.description':
 		'归档单个研究智能体的结果：建议发现与来源，或为发现起草的按日变更。逐条归档，人工确认发现前变更不生效。',
 	'automations.statutory_research.description':
-		'每周六同时启动按在用司法管辖区及目录类别划分的研究智能体，检索官方来源以发现法规变动，并为受影响类别起草按日变更；结果作为建议发现归档，人工确认后生效。',
+		'每周六同时启动按工作区内全部司法管辖区（无论是否有公司使用）及目录类别划分的研究智能体，检索官方来源以发现法规变动，并为受影响类别起草按日变更；结果作为建议发现归档，人工确认后生效。',
 	'automations.kiosk_punch.description':
 		'在考勤终端记录一次打卡：由服务器记录时间，按公司时区确定工作日，并开始或结束班次。',
 	'automations.tax_figures.description':

@@ -224,6 +224,33 @@ describe('a leave entry written to the server', () => {
 });
 
 describe('what the leave form asks the server before it saves', () => {
+	// the form's first question, for HR's form and the person's own: a person is chosen and no leave type yet
+	it.live(
+		'says what leave is on offer and how the month stands before a leave type is chosen',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				yield* syncAll(t);
+				for (const by of [yield* payroll(t), yield* worker(t)]) {
+					const opened = yield* by.run(
+						'leave_days',
+						{ employment: idOf('employment', EMPLOYMENT), days: [], month: JULY },
+						Answer
+					);
+					assert.deepEqual(
+						opened.types.map(({ code, left }) => [code, left]),
+						[
+							['ANNUAL_LEAVE', 8],
+							['MEDICAL_LEAVE', 14],
+							['NPL', undefined]
+						]
+					);
+					assert.equal(opened.month.find(({ date }) => date === SATURDAY)?.off, 'REST');
+					assert.equal(opened.reason, undefined);
+				}
+			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
 	it.live('a request that fits says what it takes and what is left, half a day by half', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -378,7 +405,11 @@ describe('what the leave form asks the server before it saves', () => {
 				employment: [
 					...(seed.employment ?? []).map((row) =>
 						row.id === EMPLOYMENT
-							? { ...row, effective_range: { from: '2025-01-01', to: '2026-06-30' } }
+							? {
+									...row,
+									effective_range: { from: '2025-01-01', to: '2026-06-30' },
+									ending: { kind: 'transfer', to: LATER }
+								}
 							: row
 					),
 					...(seed.employment ?? []).flatMap((row) =>

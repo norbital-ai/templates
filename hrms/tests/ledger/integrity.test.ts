@@ -15,6 +15,7 @@ import {
 import { idOf } from '../../src/lib/reads.ts';
 import { pay } from '../pay_kit.ts';
 import {
+	RESIGNED,
 	ENTITY,
 	PAY_GROUP,
 	accountsIn,
@@ -259,7 +260,8 @@ describe('a broken invariant yields exactly its finding', () => {
 			{
 				employment: (seed.employment ?? []).map((row) => ({
 					...row,
-					effective_range: { from: '2025-01-01', to: LAST }
+					effective_range: { from: '2025-01-01', to: LAST },
+					ending: RESIGNED
 				})),
 				...more
 			}

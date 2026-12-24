@@ -8,6 +8,7 @@ import { JobResult, TestWorkspace, type Caller, type Kit } from '@norbital-ai/fu
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import {
+	RESIGNED,
 	ENTITY,
 	pack,
 	syncAll,
@@ -234,7 +235,8 @@ describe('the yearly confirmation of personal details', () => {
 				id: uuid(66),
 				employee_id: uuid(63),
 				employee_number: 'W-EX',
-				effective_range: { from: '2024-01-01', to: '2025-12-31' }
+				effective_range: { from: '2024-01-01', to: '2025-12-31' },
+				ending: RESIGNED
 			}))
 		]
 	};

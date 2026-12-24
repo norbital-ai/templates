@@ -10,6 +10,7 @@ import { attendanceOf, cycleOf } from '../../src/data/model/payroll_run/service/
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import {
+	RESIGNED,
 	EMPLOYMENT,
 	ENTITY,
 	OFF,
@@ -48,7 +49,11 @@ const seedOf = (
 	return {
 		...seed,
 		pay_group: (seed.pay_group ?? []).map((row) => ({ ...row, payment_schedule: ARREARS })),
-		employment: (seed.employment ?? []).map((row) => ({ ...row, effective_range })),
+		employment: (seed.employment ?? []).map((row) => ({
+			...row,
+			effective_range,
+			...(effective_range.to === null ? {} : { ending: RESIGNED })
+		})),
 		contract_terms: [
 			...(seed.contract_terms ?? []),
 			...changes.map((effective_from, index) => ({
@@ -490,7 +495,11 @@ describe('monthly cutoff boundaries and a cancelled exit', () => {
 		return {
 			...seed,
 			pay_group: (seed.pay_group ?? []).map((row) => ({ ...row, payment_schedule: CUTOFF })),
-			employment: (seed.employment ?? []).map((row) => ({ ...row, effective_range })),
+			employment: (seed.employment ?? []).map((row) => ({
+				...row,
+				effective_range,
+				...(effective_range.to === null ? {} : { ending: RESIGNED })
+			})),
 			contract_terms: (seed.contract_terms ?? []).map((row) => ({
 				...row,
 				effective_from: effective_range.from

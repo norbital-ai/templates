@@ -75,11 +75,9 @@
 	);
 	const currency = $derived(paidIn?.current?.jurisdiction.rows[0]?.currency);
 	const scale = $derived(moneyKind(currency).scale);
-	const cashOutByCode = $derived(
-		new Map<string, number>(
-			(breakdown.cash_out ?? []).map((item) => [item.code, item.amount] as const)
-		)
-	);
+	/** Whether an exit settled this leave row by paying days out, or by taking days back: one payslip may hold both. */
+	const settled = (code: string, sign: 1 | -1) =>
+		(breakdown.cash_out ?? []).some((item) => item.code === code && item.amount * sign > 0);
 
 	const contextLine = $derived.by(() => {
 		const run = slip?.payroll_run_id;
@@ -162,12 +160,11 @@
 	const lineContext = (line: Line): string => {
 		if (line.period !== undefined || line.back_pay_period !== undefined) return '';
 		if (line.source === 'leave_catalog_entry') {
-			const settled = cashOutByCode.get(line.code);
 			if (line.direction === 'ADD')
-				return settled !== undefined && settled > 0
+				return settled(line.code, 1)
 					? ctx.t('app.payroll.line.exit_encashment')
 					: ctx.t('app.payroll.line.leave_encashment');
-			if (settled !== undefined && settled < 0) return ctx.t('app.payroll.line.overtaken_leave');
+			if (settled(line.code, -1)) return ctx.t('app.payroll.line.overtaken_leave');
 		}
 		if (line.source === 'statutory_contribution_catalog' && line.party === 'EMPLOYEE')
 			if (line.direction === 'ADD') return ctx.t('app.payroll.line.refund');
@@ -315,6 +312,17 @@
 			{@render section(ctx.t('app.payroll.adjustments_for_earlier_periods'), adjustments, {
 				help: ctx.t('app.payroll.adjustments_help')
 			})}
+
+			{#if Number(record.total_deductions) > 0}
+				<Stack as="ul" gap="none">
+					{@render row(ctx.t('app.payroll.gross_pay'), undefined, figure(record.gross_earnings))}
+					{@render row(
+						ctx.t('app.payroll.total_deductions'),
+						undefined,
+						negative(Number(record.total_deductions))
+					)}
+				</Stack>
+			{/if}
 
 			<Inline
 				justify="between"

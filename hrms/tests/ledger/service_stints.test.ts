@@ -1,5 +1,6 @@
-// Service runs from the current unbroken stint, or from every stint at the employer, rehires included, where the
-// profile's `cumulative_service` says so.
+// Service runs from the current unbroken employment, or from every stint at the employer, rehires included, where the
+// profile's `cumulative_service` says so. A stint continues another only where that one records a transfer to it: no
+// date decides it, so a rehire the day after an exit starts a new employment.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
@@ -12,6 +13,7 @@ import {
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import { startsOf } from '../../src/data/model/employee_profile/service/person.ts';
 import {
+	RESIGNED,
 	accountsIn,
 	lawAt,
 	pack,
@@ -46,19 +48,26 @@ const joiner = (started: string): LeavePerson => ({
 });
 
 describe('service runs from the current stint, or every stint', () => {
-	const stint = (id: string, entity: string, from: string, to: string | null) => ({
+	const stint = (
+		id: string,
+		entity: string,
+		from: string,
+		to: string | null,
+		ending: object | null = null
+	) => ({
 		id,
 		employee_id: 'person',
 		entity_id: entity,
-		effective_range: { from, to }
+		effective_range: { from, to },
+		ending
 	});
 	const lineage = new Map([
 		['my-1', 'MY'],
 		['my-2', 'MY'],
 		['sg-1', 'SG']
 	]);
-	const first = stint('a', 'my-1', '2017-08-03', '2025-06-29');
-	const rehired = stint('b', 'my-1', '2025-07-04', '2026-01-31');
+	const first = stint('a', 'my-1', '2017-08-03', '2025-06-29', RESIGNED);
+	const rehired = stint('b', 'my-1', '2025-07-04', '2026-01-31', { kind: 'transfer', to: 'c' });
 	const promoted = stint('c', 'my-2', '2026-02-01', null);
 	const chain = [first, rehired, promoted];
 	const served = (
@@ -104,6 +113,29 @@ describe('service runs from the current stint, or every stint', () => {
 		assert.equal(startsOf(first, chain, lineage, true).employment_started_on, '2017-08-03');
 	});
 
+	it('a stint from the day after another continues it only where that one was transferred to it', () => {
+		// the same days, the earlier stint ended in an exit: hired again the next day is a new employment
+		const left = [first, { ...rehired, ending: RESIGNED }, promoted];
+		assert.deepEqual(startsOf(promoted, left, lineage, false), {
+			service_started_on: '2026-02-01',
+			employment_started_on: '2026-02-01'
+		});
+		// where every stint counts, the days served before it still do
+		assert.deepEqual(startsOf(promoted, left, lineage, true), {
+			service_started_on: '2017-08-07',
+			employment_started_on: '2026-02-01'
+		});
+		// a transfer to another stint, or of another person, continues nothing here
+		for (const other of [
+			{ ...rehired, ending: { kind: 'transfer', to: 'z' } },
+			{ ...rehired, employee_id: 'another' }
+		])
+			assert.equal(
+				startsOf(promoted, [first, other, promoted], lineage, false).employment_started_on,
+				'2026-02-01'
+			);
+	});
+
 	/** What the fixture's own row grants a service year that opens on `opens`, for service counted from `started`. */
 	const owed = (started: string, opens: string) =>
 		entitlementOf(annual('MY').lookup, joiner(started), opens);
@@ -113,7 +145,12 @@ describe('service runs from the current stint, or every stint', () => {
 		assert.ok(EVERY !== null && REHIRE !== null && EVERY > REHIRE && REHIRE > 0);
 	});
 
-	const rehire = (cumulative: boolean) => {
+	/** The person on two stints: the first to `last`, ended as `ending` says, the second from 2025-07-04. */
+	const rehire = (
+		cumulative: boolean,
+		last = '2025-06-29',
+		ending: Readonly<Record<string, string | boolean>> = RESIGNED
+	) => {
 		const base = pack(
 			'MY',
 			'Asia/Kuala_Lumpur',
@@ -128,7 +165,8 @@ describe('service runs from the current stint, or every stint', () => {
 				...held,
 				id: uuid(60),
 				service_started_on: '2017-08-03',
-				effective_range: { from: '2017-08-03', to: '2025-06-29' }
+				effective_range: { from: '2017-08-03', to: last },
+				ending
 			},
 			{
 				...held,
@@ -193,5 +231,26 @@ describe('service runs from the current stint, or every stint', () => {
 			assert.equal(leave?.['MY.S.2026-08-07'], undefined);
 			assert.equal(leave?.['MY.S.2026-07-04']?.entitled, REHIRE);
 		}).pipe(Effect.provide(rehire(false)))
+	);
+
+	// no day between the two stints: what the first records decides, never the dates
+	it.live('a transfer to the next stint keeps the service unbroken', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* syncAll(t);
+			const leave = (yield* accountsIn(t)).leave?.['ANNUAL_LEAVE'];
+			assert.equal(leave?.['MY.S.2026-07-04'], undefined);
+			assert.equal(leave?.['MY.S.2026-08-03']?.entitled, owed('2017-08-03', '2026-08-03'));
+		}).pipe(Effect.provide(rehire(false, '2025-07-03', { kind: 'transfer', to: uuid(6) })))
+	);
+
+	it.live('an exit, and the person hired again the next day: service starts anew', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* syncAll(t);
+			const leave = (yield* accountsIn(t)).leave?.['ANNUAL_LEAVE'];
+			assert.equal(leave?.['MY.S.2026-08-03'], undefined);
+			assert.equal(leave?.['MY.S.2026-07-04']?.entitled, REHIRE);
+		}).pipe(Effect.provide(rehire(false, '2025-07-03')))
 	);
 });

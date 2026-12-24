@@ -5,7 +5,7 @@ import { objectValue } from '../../src/lib/reads.ts';
 import { nextMonth } from '../../src/data/model/payroll_run/service/pay_cycle.ts';
 import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import type { CalculatedPayslip } from '../../src/data/model/payroll_run/service/run_loader.ts';
-import { uuid } from '../kit.ts';
+import { RESIGNED, uuid } from '../kit.ts';
 import {
 	COMPANY,
 	GROUPS,
@@ -101,6 +101,7 @@ export const chance = (
 				entity_id: companyOf(group),
 				employee_number: own.slice(-6),
 				effective_range: { from, to },
+				ending: to === null ? null : RESIGNED,
 				service_started_on: null
 			}),
 			put('contract_terms', {
@@ -319,13 +320,13 @@ export const chance = (
 			return stint(person, again, null, die.pick(groups) ?? GROUPS[0]);
 		}
 		const day = someDay();
+		// leaves by an exit, or the exit is cancelled: a stint ends only as its `ending` says
+		const left = to !== null && die.chance(0.4) ? null : day < from ? from : day;
 		return [
 			put('employment', {
 				...last,
-				effective_range: {
-					from,
-					to: to !== null && die.chance(0.4) ? null : day < from ? from : day
-				}
+				effective_range: { from, to: left },
+				ending: left === null ? null : RESIGNED
 			})
 		];
 	};

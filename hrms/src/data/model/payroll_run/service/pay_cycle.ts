@@ -19,6 +19,10 @@ const PARTS: Readonly<Record<string, readonly number[]>> = {
 	TEN_DAY: [10, 20]
 };
 
+/** How many cycles a month of a schedule holds: one where it names no frequency, or one that splits no month. */
+export const partsOf = (schedule: JsonObject | undefined): number =>
+	(PARTS[String(schedule?.frequency ?? 'MONTHLY')] ?? []).length + 1;
+
 /** The cycles a month holds. A weekly or daily schedule has none yet: it pays through an off-cycle run. */
 export const cyclesIn = (schedule: JsonObject, month: string): readonly PayCycle[] => {
 	const parts = PARTS[String(schedule.frequency)];

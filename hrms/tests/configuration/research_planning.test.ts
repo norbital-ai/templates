@@ -273,6 +273,8 @@ describe('statutory research planning', () => {
 			id: 'f1',
 			instrument_key: 'act-1-2027',
 			status: 'PROPOSED' as const,
+			missing: null,
+			families: ['leave_catalog'],
 			source_urls: ['https://b.gov.my/2']
 		};
 		assert.deepEqual(sortFindings([reported], [on_file]).merged, [
@@ -281,9 +283,60 @@ describe('statutory research planning', () => {
 		for (const status of ['REJECTED', 'CONFIRMED'] as const)
 			assert.deepEqual(sortFindings([reported], [{ ...on_file, status }]), {
 				fresh: [],
+				completed: [],
 				merged: [],
 				decided: ['act-1-2027']
 			});
+	});
+
+	it('completes a memo by its id or its instrument, and lets one instrument complete two', () => {
+		const memo = (id: string, instrument_key: string) => ({
+			id,
+			instrument_key,
+			status: 'PROPOSED' as const,
+			missing: 'Its date.',
+			families: ['claim_catalog'],
+			source_urls: ['https://b.gov.my/2']
+		});
+		const found = {
+			instrument: 'Act 1/2027',
+			title: 'Raise',
+			fit: 'VALUE' as const,
+			families: ['leave_catalog'],
+			source_urls: ['https://a.gov.my/1']
+		};
+		const whole = { ...found, families: ['leave_catalog', 'claim_catalog'] };
+		const filed = (reported: readonly object[], known: readonly ReturnType<typeof memo>[]) =>
+			sortFindings(
+				reported.map((over) => ({ ...found, ...over })),
+				known
+			);
+		for (const [over, known] of [
+			[{ memo: 'm1' }, memo('m1', 'a-raise-is-announced')],
+			[{}, memo('m1', 'act-1-2027')]
+		] as const) {
+			const { fresh, completed } = filed([over], [known]);
+			assert.deepEqual(fresh, []);
+			assert.equal(completed.length, 1);
+			const [id, row] = completed[0] ?? [];
+			assert.equal(id, 'm1');
+			assert.equal(row?.instrument_key, 'act-1-2027');
+			assert.deepEqual(row?.families, whole.families);
+			assert.deepEqual(row?.source_urls, ['https://a.gov.my/1', 'https://b.gov.my/2']);
+		}
+		// the instrument that completed a memo is that memo from then on, named or not
+		const again = filed([{ memo: 'm1' }, {}], [memo('m1', 'other')]);
+		assert.deepEqual([again.fresh.length, again.completed.length], [0, 1]);
+		// a memo no row on file is known by is a finding like any other
+		assert.equal(filed([{ memo: 'gone' }], [memo('m1', 'other')]).fresh.length, 1);
+		const both = filed([{ memo: 'm1' }, { memo: 'm2' }], [memo('m1', 'one'), memo('m2', 'two')]);
+		assert.deepEqual(
+			both.completed.map(([id, row]) => [id, row.instrument_key]),
+			[
+				['m1', 'act-1-2027'],
+				['m2', 'two']
+			]
+		);
 	});
 
 	it('opens sources from citations: official hosts active, others for a person', () => {

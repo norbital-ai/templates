@@ -10,9 +10,11 @@ import { Cause, Effect } from 'effect';
 import { jsonObject, stableJson, type JsonObject } from '../lib/foundation.js';
 import { idOf, idsOf, objectValue, queryRows, refId } from '../lib/reads.js';
 import { monthsOf, workOut } from '../data/model/payroll_run/service/months.js';
+import { PAYROLL_FAILURES } from '../data/model/payroll_run/service/refusals.js';
 import {
 	loadCompanies,
 	loadPeople,
+	runOf,
 	type CalculatedPayslip
 } from '../data/model/payroll_run/service/run_loader.js';
 
@@ -130,8 +132,8 @@ export default automation({
 			yield* step(ctx, run).pipe(
 				// closed or deleted meanwhile, or a record moved under it: the same step again
 				Effect.catchTag('ActConflict', () => go(ctx, run)),
-				// a formula the law cannot work out: the run waits for HR, and says so
-				Effect.catchTag('Refusal', ({ message }) => stuck(ctx, [run], message)),
+				// a formula the law cannot work out, a law or a record that cannot be read: the run waits for HR, and says so
+				Effect.catchTag(PAYROLL_FAILURES, ({ message }) => stuck(ctx, [run], message)),
 				// whatever else ends it: the run says it failed, and the failed step holds the error
 				Effect.tapCause((cause) =>
 					Cause.hasInterruptsOnly(cause) ? Effect.void : stuck(ctx, [run])
@@ -390,7 +392,7 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 			? adhoc_catalog_entry.rows.flatMap((entry) => entry.employment_id?.employee_id ?? [])
 			: [])
 	]);
-	const row = jsonObject({ ...run, entity_id: run.entity_id.id });
+	const row = yield* Effect.fromResult(runOf(jsonObject({ ...run, entity_id: run.entity_id.id })));
 	// what was closed since its payslips last stood can have paid anyone in it: everyone, from the first
 	const stood = held.since;
 	const behind =
@@ -403,7 +405,7 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 		);
 	const pass: Working = behind ? { kind: 'working' } : held;
 	const since = pass.since ?? ctx.now;
-	const { months } = yield* monthsOf(companies, row);
+	const { months } = yield* Effect.fromResult(monthsOf(companies, row));
 	const span = [...months.map(({ attendance }) => attendance.from), run.salary_coverage.from];
 	const ends = [...months.map(({ closes }) => closes), String(run.salary_coverage.to)];
 	const wanted = pass.people == null ? undefined : new Set<string>(pass.people);
@@ -434,7 +436,9 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 		},
 		{ concurrency: 'unbounded' }
 	);
-	const slips = yield* workOut(companies, data, row);
+	const slips = yield* Effect.suspend(() => Effect.fromResult(workOut(companies, data, row))).pipe(
+		Effect.withSpan('payroll.workOut')
+	);
 	const before = new Map(stored.payslip.rows.map((slip) => [String(slip.employee_id), slip]));
 	const create = [];
 	const update = [];

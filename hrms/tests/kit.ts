@@ -840,10 +840,16 @@ export const withSister = (seed: Seed): Seed => ({
 	entity_change: like(seed, 'entity_change', { id: uuid(902), entity_id: uuid(900) }),
 	pay_group: like(seed, 'pay_group', { id: uuid(908), entity_id: uuid(900) })
 });
-/** The pack's stint over these days, its first terms and parameters on its first day. */
+/** How a stint ends in these suites unless a test says otherwise: an exit by resignation, its leave paid out. */
+export const RESIGNED = { kind: 'exit', ground: 'RESIGNATION', encash_leave: true } as const;
+/** The pack's stint over these days, an exit where it has a last day, its first terms and parameters on its first day. */
 export const stintOver = (seed: Seed, from: string, to: string | null = null): Seed => ({
 	...seed,
-	employment: (seed.employment ?? []).map((row) => ({ ...row, effective_range: { from, to } })),
+	employment: (seed.employment ?? []).map((row) => ({
+		...row,
+		effective_range: { from, to },
+		...(to === null ? {} : { ending: RESIGNED })
+	})),
 	contract_terms: (seed.contract_terms ?? []).map((row) => ({ ...row, effective_from: from })),
 	statutory_parameters: (seed.statutory_parameters ?? []).map((row) => ({
 		...row,
@@ -859,7 +865,10 @@ export const stintOf = (t: Kit, id: Id<'employment'> = idOf('employment', EMPLOY
 			return held;
 		})
 	);
-/** A stint's last day is `to`, or none again: the one write an exit, its move and its withdrawal are. */
+/**
+ * A stint's last day is `to`, or none again: the one write an exit, its move and its withdrawal are. A stint that had
+ * not ended ends in an exit by resignation; one that had keeps how it ended.
+ */
 export const endStint = (t: Kit, to: string | null, reason?: string, id?: Id<'employment'>) =>
 	Effect.gen(function* () {
 		const held = yield* stintOf(t, id);
@@ -872,7 +881,17 @@ export const endStint = (t: Kit, to: string | null, reason?: string, id?: Id<'em
 							from: held.effective_range.from,
 							to: to === null ? null : PlainDate.unsafe(to)
 						},
-						...(reason === undefined ? {} : { reason })
+						...(to === null
+							? {}
+							: {
+									ending:
+										held.ending?.kind === 'transfer'
+											? held.ending
+											: {
+													...(held.ending ?? RESIGNED),
+													...(reason === undefined ? {} : { reason })
+												}
+								})
 					}
 				}
 			]

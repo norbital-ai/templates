@@ -21,8 +21,10 @@
 		fields={record === null
 			? [
 					'jurisdiction_code',
-					'instrument_key',
 					'title',
+					'instrument_key',
+					'missing',
+					'check_by',
 					'fit',
 					'families',
 					'summary',
@@ -33,6 +35,8 @@
 				]
 			: [
 					'status',
+					'missing',
+					'check_by',
 					'title',
 					'fit',
 					'families',

@@ -272,10 +272,13 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 									from: PlainDate.make('2025-01-01'),
 									to: PlainDate.make('2026-04-15')
 								},
-								final_pay_due_on: PlainDate.make('2026-04-15'),
-								exit_ground: 'RESIGNATION',
-								encash_leave: false,
-								reason: 'Resigned mid-month'
+								ending: {
+									kind: 'exit',
+									ground: 'RESIGNATION',
+									encash_leave: false,
+									final_pay_due_on: PlainDate.make('2026-04-15'),
+									reason: 'Resigned mid-month'
+								}
 							}
 						}
 					]

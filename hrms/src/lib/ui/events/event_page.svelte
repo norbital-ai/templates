@@ -22,6 +22,8 @@
 
 <AppShell {title} {description} {icon}>
 	{#snippet actions()}<CompanyScope {ctx} {scope} landmark="company" />{/snippet}
-	{#if scope.id === null}<EmptyState title={ctx.t('app.events.empty_scope')} />
+	{#if scope.id === null}{#if !scope.unknown}<EmptyState
+				title={ctx.t('app.events.empty_scope')}
+			/>{/if}
 	{:else}{@render children(scope.id)}{/if}
 </AppShell>

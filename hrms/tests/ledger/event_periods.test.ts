@@ -150,7 +150,9 @@ describe('a birth on the stint', () => {
 				yield* record(t, BIRTH);
 				const [held] = (yield* storedQuery(t, { employment: { limit: 1 } })).employment.rows;
 				assert.ok(held !== undefined);
-				yield* admin.act({ 'employment.update': [{ target: held, set: { reason: 'Reviewed' } }] });
+				yield* admin.act({
+					'employment.update': [{ target: held, set: { employee_number: 'W1-R' } }]
+				});
 				yield* t.run_due();
 				assert.deepEqual(yield* movesOf(t, 'MATERNITY_LEAVE'), [
 					['ADD', 'ZZ.E.2026-03-02', 'entitled', GRANT]

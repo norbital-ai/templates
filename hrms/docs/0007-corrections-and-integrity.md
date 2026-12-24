@@ -182,9 +182,11 @@ Every ledger row is written with the record that caused it, and only once that r
 
 An exit's tasks name its stint and last day in their `occurrence_key`: `…:<employment id>:exit:<last day>`. A moved last day is another fact, so its key changes.
 
-The leave is not a dependant: the last payslip settles it ([section 0](0001-hrms-calculation-architecture.md#exits)). Under a draft, changing `encash_leave`, moving the last day or cancelling the exit changes the draft. After that run is closed the next run carries the difference, and closing it moves the days back. A sync or a manual adjustment that moves that leave is followed the same way.
+The leave is not a dependant: the last payslip settles it ([section 0](0001-hrms-calculation-architecture.md#exits)). Under a draft, changing the exit's `encash_leave`, moving the last day or cancelling the exit changes the draft. After that run is closed the next run carries the difference, and closing it moves the days back. A sync or a manual adjustment that moves that leave is followed the same way.
 
-The rest follows in the same write. The stint's effect, for every exit raised, moved or cancelled, runs the routine in `src/data/model/employee_profile/service/dependants.ts`: a cancelled exit's loan back on its instalments, then the exit's tasks. It is safe to repeat.
+A moved last day takes along a loan's final settlement that no closed run took, in the stint's own write.
+
+The rest is the stint's effect, which runs the routine in `src/data/model/employee_profile/service/dependants.ts`: a cancelled exit's loan back on its instalments, then the exit's tasks. It is safe to repeat.
 
 What the routine does to each dependant of an exit that no longer stands:
 
@@ -257,7 +259,7 @@ Every figure is compared with a history in which the record was never wrong. A l
 - `tests/ledger/postings_once.test.ts`: a posting that runs again adds nothing.
 - `tests/ledger/usage_limits.test.ts`: limited claims are paid in the order of their dates, whichever was keyed or deleted first.
 - `tests/ledger/entitlement_fuzz.test.ts`: random facts for one person under each rule shape: every leave row answers, a repeat moves nothing, and the open window holds what its rule says. `HR_SEED` replays, `HR_PEOPLE` raises the number of people.
-- `tests/ledger/entitlement_every_day_newcomer.test.ts`, `tests/ledger/entitlement_every_day_long_server.test.ts`: one person day by day through the real sync; on every day a sync started by hand must write nothing.
+- `tests/ledger/entitlement_every_day_newcomer.test.ts`, `tests/ledger/entitlement_every_day_long_server.test.ts`: one person through a year and more of the real sync; on every day looked at, a sync started by hand must write nothing.
 
 ## 15. States with no automatic way back
 

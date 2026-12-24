@@ -1910,7 +1910,7 @@
 					"balance_window": "MONTH"
 				},
 				"ADDITIONAL_WAGES": {
-					"name": "Additional wages (ordinary plus additional)",
+					"name": "Ordinary and additional wages",
 					"previous": "ORDINARY_WAGES",
 					"balance_window": "MONTH"
 				},
@@ -3793,7 +3793,7 @@
 					"condition": "// Employment Act 1968 ss.21–24; MOM Paying salary ss.21(3), 22, 23, 24: Raise the final salary payment task on exit, with the notice or dismissal deadline.\nconst row = ctx.entry;\nif (ctx.after == null) return false;\nif (get(row, 'statutory_parameters', null) == null) return false;\nconst key = 'SG:FINAL_SALARY_PAYMENT:' + row.id + ':exit:' + row.effective_range.to;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Employment Act 1968 ss.21–24; MOM Paying salary ss.21(3), 22, 23, 24: Raise the final salary payment task on exit, with the notice or dismissal deadline.\nconst row = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst impossible = get(row, 'statutory_parameters.final_pay_not_possible', false) === true;\nconst dueOn = get(row, 'final_pay_due_on', null) ?? (impossible\n\t? add_working_days(row.effective_range.to, ctx.lookup.working_days, holidays, [0, 6])\n\t: row.effective_range.to);\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:FINAL_SALARY_PAYMENT:' + row.id + ':exit:' + row.effective_range.to\n}];"
+					"effects": "// Employment Act 1968 ss.21–24; MOM Paying salary ss.21(3), 22, 23, 24: Raise the final salary payment task on exit, with the notice or dismissal deadline.\nconst row = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst impossible = get(row, 'statutory_parameters.final_pay_not_possible', false) === true;\nconst dueOn = get(row, 'ending.final_pay_due_on', null) ?? (impossible\n\t? add_working_days(row.effective_range.to, ctx.lookup.working_days, holidays, [0, 6])\n\t: row.effective_range.to);\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:FINAL_SALARY_PAYMENT:' + row.id + ':exit:' + row.effective_range.to\n}];"
 				},
 				"TAX_CLEARANCE_AND_WITHHOLDING": {
 					"description": "File Form IR21 via IRAS myTax Portal at least 1 month before the foreign employee leaves employment or Singapore, and withhold all monies due until IRAS issues the clearance directive.",
@@ -4526,7 +4526,7 @@
 							}
 						}
 					},
-					"condition": "// Employment Act 1968 s.14(1)–(2) (AGC) s.14(1)–(2) (AGC, read 2026-10-07): Raise the due inquiry task when a contract ends for misconduct.\nconst row = ctx.entry;\nif (ctx.after == null) return false;\nif (get(row, 'statutory_parameters.dismissed_for_misconduct', false) !== true) return false;\nconst key = 'SG:MISCONDUCT_DUE_INQUIRY:' + row.id + ':exit:' + row.effective_range.to;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Employment Act 1968 s.14(1)–(2) (AGC) s.14(1)–(2) (AGC, read 2026-10-07): Raise the due inquiry task when a contract ends for misconduct.\nconst row = ctx.entry;\nif (ctx.after == null) return false;\nif (get(row, 'ending.ground', '') !== 'MISCONDUCT_DISMISSAL') return false;\nconst key = 'SG:MISCONDUCT_DUE_INQUIRY:' + row.id + ':exit:' + row.effective_range.to;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment Act 1968 s.14(1)–(2) (AGC) s.14(1)–(2) (AGC, read 2026-10-07): Raise the due inquiry task when a contract ends for misconduct.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.to,\n\toccurrence_key: 'SG:MISCONDUCT_DUE_INQUIRY:' + row.id + ':exit:' + row.effective_range.to\n}];"
@@ -5100,7 +5100,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// IRAS Tax Clearance for Employees: Raise the hold on a foreign employee's final pay until IRAS clears the IR21.\nconst contract = ctx.subject.employment;\nif (get(contract, 'final_pay_due_on', null) == null) return false;\nconst employment = ctx.subject.employment;\nif (get(employment, 'terms.residency_status', '') === 'CITIZEN') return false;\nconst exit = get(employment, 'statutory_parameters', {});\nif (get(exit, 'ir21_clearance_on', null) != null) return false;\nif (get(exit, 'ir21_exemption', null) != null) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// IRAS Tax Clearance for Employees: Raise the hold on a foreign employee's final pay until IRAS clears the IR21.\nconst contract = ctx.subject.employment;\nif (get(contract, 'ending.final_pay_due_on', null) == null) return false;\nconst employment = ctx.subject.employment;\nif (get(employment, 'terms.residency_status', '') === 'CITIZEN') return false;\nconst exit = get(employment, 'statutory_parameters', {});\nif (get(exit, 'ir21_clearance_on', null) != null) return false;\nif (get(exit, 'ir21_exemption', null) != null) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// IRAS Tax Clearance for Employees: Raise the hold on a foreign employee's final pay until IRAS clears the IR21.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:IR21_FINAL_PAY_HOLD:' + row.id\n}];"
@@ -7170,12 +7170,6 @@
 						"type": "boolean",
 						"description": "Malaysian Work Permit holder: exempt from the security bond (Employment of Foreign Manpower (Work Passes) Regulations 2012 Fourth Schedule). Customer input."
 					},
-					"dismissed_for_misconduct": {
-						"type": "boolean",
-						"default": false,
-						"title": "Dismissed for misconduct",
-						"description": "Employment Act 1968 s.14(1) (due inquiry) with s.88A: untaken annual leave is paid on every exit except a DISMISSAL for misconduct; HR switches the pay-out off on the contract when this is true on a DISMISSAL."
-					},
 					"final_pay_not_possible": {
 						"type": "boolean",
 						"title": "Same-day final pay impossible",
@@ -9115,6 +9109,24 @@
 							"effective_from": "2027-01-01"
 						}
 					]
+				},
+				"CHILDCARE_LEAVE_CLAIM": {
+					"description": "Submit the year's reimbursement claim for government-paid childcare and extended childcare leave on the MSF Government-Paid Leave (GPL) Portal within 3 months after the calendar year ends. For leave taken from 1 January 2027 the Government reimburses every day, up to $500 a day; for earlier leave, the 4th to 6th day of childcare leave and both days of extended childcare leave. Claims for leave taken in 2027 open on 1 May 2027.",
+					"references": [
+						{
+							"title": "MSF Government-Paid Leave Portal, Government-Paid Childcare Leave and Extended Childcare Leave",
+							"locator": "Government Reimbursement; How to apply and claim",
+							"url": "https://www.profamilyleave.msf.gov.sg/schemes/childcare-leave",
+							"quote": "The Government reimburses the full duration of childcare leave taken in 2027, under both the existing and the enhanced arrangements, capped at $500/day until 31 December 2027. Submission “no later than 3 months after the end of the calendar year”.",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "National Population and Talent Division and MSF, press release “Enhanced Childcare Leave to be Mandated from 2028; Employers who are Ready Can Implement Earlier from 2027” (11 December 2026)",
+							"locator": "Key Dates and Changes at a Glance, 1 January 2027",
+							"quote": "“Government reimburses employers for all CCL taken in 2027, up to the prevailing reimbursement limit of $500 per day.”",
+							"effective_from": "2027-01-01"
+						}
+					]
 				}
 			},
 			"lookup": {
@@ -9710,6 +9722,28 @@
 							"effective_from": "2028-01-01"
 						}
 					]
+				},
+				"CHILDCARE_LEAVE_CLAIM": {
+					"description": "Submit the year's reimbursement claim for government-paid childcare leave on the MSF Government-Paid Leave (GPL) Portal within 3 months after the calendar year ends. From 1 January 2028 childcare leave and extended childcare leave are one scheme of 8, 10 or 12 days, and the Government reimburses every day of it, up to $600 a day. Announced on 11 December 2026; the amending Act is awaited.",
+					"name": "Childcare leave claim",
+					"lookup": {
+						"title": "Claim government-paid childcare leave via MSF GPL Portal"
+					},
+					"references": [
+						{
+							"title": "MSF Government-Paid Leave Portal, Government-Paid Childcare Leave and Extended Childcare Leave",
+							"locator": "Enhanced GPCL from 1 January 2028; How to apply and claim",
+							"url": "https://www.profamilyleave.msf.gov.sg/schemes/childcare-leave",
+							"quote": "From 1 January 2028 the two schemes are merged into a single Government-Paid Childcare Leave scheme. Submission “no later than 3 months after the end of the calendar year”.",
+							"effective_from": "2028-01-01"
+						},
+						{
+							"title": "National Population and Talent Division and MSF, press release “Enhanced Childcare Leave to be Mandated from 2028; Employers who are Ready Can Implement Earlier from 2027” (11 December 2026)",
+							"locator": "Key Dates and Changes at a Glance, 1 January 2028",
+							"quote": "The Government fully reimburses employers for all child-related leave, at the increased limit of $12,000 per 4 weeks, or $600 per day.",
+							"effective_from": "2028-01-01"
+						}
+					]
 				}
 			},
 			"lookup": {
@@ -9752,6 +9786,59 @@
 						"sector": "SECURITY",
 						"base": "GROSS_EX_OT",
 						"monthly_floor": 2795
+					}
+				}
+			},
+			"leave_catalog": {
+				"CHILDCARE_LEAVE": {
+					"lookup": {
+						"service_bands": null,
+						"eligibility_months": 3,
+						"days_by_citizen_children": [8, 10, 12],
+						"last_child_age_years": 12,
+						"first_year_minimum_days": 2,
+						"non_citizen_child_days": 2,
+						"entitlement": "// NPTD and MSF, 11 December 2026: from 1 January 2028, 8, 10 or 12 days a calendar year for one, two, or three or more citizen children, each counted until 31 December of the year they turn 12. EA s.87A: 2 days for a child who is not a citizen, under 7.\nconst employment = ctx.subject.employment;\nconst yr = String(ctx.as_of).slice(0, 4);\nconst yearStart = yr + '-01-01';\nconst yearEnd = yr + '-12-31';\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(start, ctx.as_of);\nif (months < ctx.lookup.eligibility_months) return 0;\nconst children = get(employment, 'family', []).filter((m) => m.relation === 'CHILD' && get(m, 'born_on', null) != null && m.born_on <= ctx.as_of);\nconst counted = children.filter((m) => age_on(m.born_on, yearEnd) <= ctx.lookup.last_child_age_years).length;\nconst citizens = Math.min(counted, get(employment, 'statutory_parameters.citizen_children', counted));\nif (citizens === 0) {\n\tconst young = children.some((m) => (m.born_on > yearStart ? 0 : age_on(m.born_on, yearStart)) < ctx.lookup.child_age_limit_years);\n\treturn young ? ctx.lookup.non_citizen_child_days : 0;\n}\nconst full = ctx.lookup.days_by_citizen_children[Math.min(citizens, ctx.lookup.days_by_citizen_children.length) - 1];\nreturn months >= 12 ? full : Math.max(ctx.lookup.first_year_minimum_days, Math.round((full * months) / 12));"
+					},
+					"references": [
+						{
+							"title": "MSF Government-Paid Leave Portal, Government-Paid Childcare Leave and Extended Childcare Leave",
+							"locator": "Enhanced GPCL from 1 January 2028",
+							"url": "https://www.profamilyleave.msf.gov.sg/schemes/childcare-leave",
+							"quote": "The two schemes are merged from 1 January 2028. By the number of eligible children aged 12 and below: 1 child 8 days, 2 children 10 days, 3 or more children 12 days a year. A child is aged x in the year of their xth birthday. For a Singapore Citizen child, and an employee with 3 months' continuous service.",
+							"effective_from": "2028-01-01"
+						},
+						{
+							"title": "National Population and Talent Division and MSF, press release “Enhanced Childcare Leave to be Mandated from 2028; Employers who are Ready Can Implement Earlier from 2027” (11 December 2026)",
+							"locator": "From 1 January 2028",
+							"quote": "From 1 January 2028 each eligible working parent receives 8, 10 or 12 days a year by the number of Singapore Citizen children aged 12 and below, in place of the 6 days of childcare leave and the 2 days of extended childcare leave. “A child remains eligible until 31 December of the year in which they turn 12.” The leave is counted by calendar year. The amendment to the Child Development Co-Savings Act is awaited.",
+							"effective_from": "2028-01-01"
+						},
+						{
+							"title": "MOM, Pro-rated childcare leave",
+							"locator": "New hires",
+							"url": "https://www.mom.gov.sg/employment-practices/leave/childcare-leave/pro-rated-childcare-leave",
+							"quote": "The 6 days are pro-rated in a first year by completed months of service, subject to a minimum of 2 days: 6 × months ÷ 12, half a day rounded up. The 2 days under the Employment Act are not pro-rated. The pro-rating of the 8, 10 and 12 days is not yet published, so the same method is applied to them.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Employment Act 1968 s.87A; MOM, Childcare leave eligibility and entitlement",
+							"locator": "Child who is not a Singapore citizen",
+							"url": "https://www.mom.gov.sg/employment-practices/leave/childcare-leave/eligibility-and-entitlement",
+							"quote": "A parent of a child who is not a Singapore citizen has 2 days a year while the child is below 7, regardless of the number of children.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"description": "Childcare leave at full pay: 8 days a calendar year for a parent of one Singapore citizen child, 10 days for two and 12 days for three or more, each child counted until 31 December of the year they turn 12; from 3 months’ service, a first year prorated by completed months but never below 2 days. Announced on 11 December 2026 to take effect on 1 January 2028; the amending Act and its pro-rating table are awaited, so today’s pro-rating is kept. A parent none of whose children is a citizen has 2 days while one is under 7 (EA s.87A)."
+				}
+			},
+			"employee_statutory_parameters": {
+				"properties": {
+					"citizen_children": {
+						"type": "integer",
+						"minimum": 0,
+						"title": "Children who are Singapore citizens",
+						"description": "How many of the person's recorded children aged 12 and below are Singapore citizens: from 1 January 2028 childcare leave is 8, 10 or 12 days by their number (NPTD and MSF, 11 December 2026). Leave empty when all of them are. Record 0 when none is: the leave is then the 2 days a year of the Employment Act 1968 s.87A while a child is under 7."
 					}
 				}
 			}
@@ -9836,6 +9923,30 @@
 							"effective_from": "2028-07-01"
 						}
 					]
+				},
+				"REEMPLOYMENT_OFFER": {
+					"lookup": {
+						"effective_date": "1965-01-01",
+						"revised_age": 65,
+						"prior_age": 64
+					},
+					"references": [
+						{
+							"title": "MOM, How will the new retirement age of 65 and re-employment age of 70 apply to different birth cohorts?",
+							"locator": "Birth cohorts",
+							"url": "https://www.mom.gov.sg/faq/re-employment/how-will-the-new-retirement-age-of-65-and-re-employment-age-of-70-apply-to-different-birth-cohorts",
+							"quote": "From 1 January 2029 the retirement age is 65 for employees born on or after 1 January 1965; it stays 64 for those born from 1 July 1963 to 31 December 1964. The re-employment age is 70 for those born on or after 1 January 1960. The notice runs six months ahead, so from 1 July 2028 it would reach birthdays in 2029: the later cohort is told apart from that day.",
+							"effective_from": "2029-01-01"
+						},
+						{
+							"title": "MOM, press release on the Tripartite Workgroup on Senior Employment (26 October 2026)",
+							"locator": "paras. 5, 10",
+							"url": "https://www.mom.gov.sg/newsroom/press-releases/2026/1026-twg-se-recommendations",
+							"quote": "The Retirement Age rises from 64 to 65 and the Re-employment Age from 69 to 70 on 1 January 2029. The Government fully accepts the recommendations. The order under the Retirement and Re-employment Act 1993 is awaited.",
+							"effective_from": "2029-01-01"
+						}
+					],
+					"description": "Discuss and issue a written re-employment offer (or Employment Assistance Payment if unable to re-employ) at least 3 months (recommended 6 months) before the employee reaches statutory retirement age: 64, or 65 for an employee born on or after 1 January 1965, whose 64th birthday falls after the age rises on 1 January 2029. The rise was announced on 26 October 2026; its order is awaited."
 				}
 			},
 			"lookup": {

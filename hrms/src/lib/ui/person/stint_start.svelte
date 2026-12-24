@@ -2,10 +2,12 @@
 	/**
 	 * A new stint with its first terms and statutory parameters, in one write: a hire or a rehire, or (given the stint
 	 * the person leaves) a transfer, which ends that stint the day before and starts the next under the other company
-	 * on the terms carried over. The old stint's own write takes its loans along: carried under the same law, settled
-	 * from final pay under another. A write whose outcome is unknown goes again as it was, under its key.
+	 * on the terms carried over. The old stint records how it ended: transferred to the next under the same law; under
+	 * another law an exit, which HR is told and answers for before confirming. Its own write takes its loans along as
+	 * that says: carried under the same law; under another, opened again there or settled from final pay, as HR chooses.
+	 * A write whose outcome is unknown goes again as it was, under its key.
 	 */
-	import { PlainDate, type Id } from '@norbital-ai/fuselage';
+	import { new_id, PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -21,12 +23,8 @@
 	} from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { DateTime, Effect } from 'effect';
+	import { BigDecimal, DateTime, Effect } from 'effect';
 	import { inForce } from '../../dated.js';
-	import {
-		accountsOf,
-		latestLeft
-	} from '../../../data/model/employee_profile/employee_balance/service/core.js';
 	import {
 		parametersChange,
 		termsChange
@@ -36,6 +34,8 @@
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
 	import { categoryValues } from './contract_categories.js';
 	import ContractTermsEditor, { datedKind } from './contract_terms_editor.svelte';
+	import ExitAnswers, { type ExitAnswers as Answers } from './exit_answers.svelte';
+	import { lastDayOf } from './last_day.svelte.js';
 	import type { PersonRead, StintRow } from './person_read.svelte.js';
 
 	let {
@@ -77,6 +77,9 @@
 	let termsEdit = $state<Value | null>(null);
 	let parametersEdit = $state<Value | null>(null);
 	let note = $state('');
+	// a move to a company under another law is an exit under the old one: its answers, and what becomes of the loans
+	let exit = $state<Answers>({ ground: null, encash_leave: true, final_pay_due_on: null });
+	let settleLoans = $state(false);
 	type SentRequest = { readonly acts: Record<string, Json[]>; readonly key: string };
 	type WriteState =
 		| { readonly _tag: 'idle' }
@@ -104,30 +107,11 @@
 			codeOf(entity) !== undefined &&
 			codeOf(entity) === codeOf(from.entity_id)
 	);
-	const held = $derived(
-		from === null
-			? null
-			: ctx.query({
-					employee_balance: {
-						where: { employee_id: { eq: person } },
-						fields: ['account'],
-						limit: 1
-					},
-					loan_catalog_entry: {
-						where: { employment_id: { eq: from.id } },
-						fields: ['id'],
-						limit: 1
-					}
-				})
+	/** The leave left on the old stint's last day, and what its loans still owe: what the transfer carries or settles. */
+	const found = from === null ? null : lastDayOf(ctx, read, from, () => lastDay);
+	const loanTotal = $derived(
+		BigDecimal.toNumberUnsafe(BigDecimal.sumAll((found?.loans ?? []).map((item) => item.owed)))
 	);
-	const leaveDays = $derived(
-		latestLeft(
-			accountsOf(held?.current?.employee_balance.rows[0]?.account),
-			'leave',
-			'ANNUAL_LEAVE'
-		)
-	);
-	const lent = $derived((held?.current?.loan_catalog_entry.rows.length ?? 0) > 0);
 	/** What the person holds on the old stint's last day, less what the target cannot take. */
 	const carried = (state: JsonObject): JsonObject => {
 		const allowed = categoryValues(law);
@@ -167,7 +151,10 @@
 		entity !== null &&
 			firstDay !== null &&
 			law !== undefined &&
-			(from === null || (lastDay !== null && lastDay >= from.effective_range.from))
+			(from === null ||
+				(lastDay !== null &&
+					lastDay >= from.effective_range.from &&
+					(sameLaw || exit.ground != null)))
 	);
 	const title = $derived(
 		from !== null
@@ -189,7 +176,24 @@
 		const question = paid.question([{ day: firstDay, entity }]);
 		if (question && !(yield* confirm_action(question))) return null;
 		const told = jsonObject(parameters);
+		// a transfer names the stint it starts, so the old one can say where it went: transferred to it under the same
+		// law; under another an exit, with its loans opened again there unless final pay is to settle them
+		const started = new_id('employment');
+		const ending = sameLaw
+			? { kind: 'transfer', to: started }
+			: exit.ground == null
+				? null
+				: {
+						kind: 'exit',
+						ground: exit.ground,
+						encash_leave: exit.encash_leave !== false,
+						...(exit.final_pay_due_on == null ? {} : { final_pay_due_on: exit.final_pay_due_on }),
+						reason: `${t('contract.transfer')}${note.trim() === '' ? '' : ` · ${note.trim()}`}`,
+						...(settleLoans || loanTotal === 0 ? {} : { loans_to: started })
+					};
+		if (from !== null && ending === null) return null;
 		const next = jsonObject({
+			...(from === null ? {} : { id: started }),
 			employee_id: person,
 			entity_id: entity,
 			effective_range: { from: firstDay, to: null },
@@ -210,20 +214,17 @@
 				: { parameters: [{ ...told, effective_from: firstDay }] })
 		});
 		const acts: SentRequest['acts'] =
-			from === null || lastDay === null
+			from === null || lastDay === null || ending === null
 				? { 'employment.create': [next] }
 				: {
+						// the next stint first: the old one names it
+						'employment.create': [next],
 						'employment.update': [
 							{
 								target: { id: from.id, revision: from.revision },
-								set: {
-									effective_range: { from: from.effective_range.from, to: lastDay },
-									exit_ground: null,
-									reason: `${t('contract.transfer')}${note.trim() === '' ? '' : ` · ${note.trim()}`}`
-								}
+								set: { effective_range: { from: from.effective_range.from, to: lastDay }, ending }
 							}
-						],
-						'employment.create': [next]
+						]
 					};
 		return { acts, key: crypto.randomUUID() };
 	});
@@ -360,7 +361,36 @@
 			</FieldControl>
 		{/if}
 		{#if from !== null}
+			{#if entity !== null && !sameLaw}
+				<p class="text-sm text-muted-foreground">{t('contract.other_law_exit')}</p>
+			{/if}
 			<Grid minimum="compact">
+				{#if entity !== null && !sameLaw}
+					<ExitAnswers
+						{ctx}
+						id="stint-exit"
+						value={exit}
+						on_change={(next) => (exit = next)}
+						disabled={locked}
+						reason={false}
+						leave={exit.encash_leave !== false
+							? t('contract.leave_settle_preview', { days: found?.leaveDays ?? 0 })
+							: t('contract.leave_not_encashed')}
+					/>
+					{#if loanTotal > 0}
+						<FieldControl id="stint-settle-loans" label={t('contract.settle_loan')}>
+							<Editor
+								{ctx}
+								id="stint-settle-loans"
+								name="settle_loans"
+								kind={{ kind: 'bool' }}
+								value={settleLoans}
+								disabled={locked}
+								on_change={(next) => (settleLoans = next === true)}
+							/>
+						</FieldControl>
+					{/if}
+				{/if}
 				<Column span="all">
 					<FieldControl id="stint-note" label={t('contract.reason')} wide>
 						<Editor
@@ -376,14 +406,16 @@
 				</Column>
 			</Grid>
 			{#if entity !== null}
-				<p class="text-sm text-muted-foreground">
-					{sameLaw
-						? t('contract.leave_carry_preview', { days: leaveDays })
-						: t('contract.leave_settle_preview', { days: leaveDays })}
-				</p>
-				{#if lent}
+				{#if sameLaw}
 					<p class="text-sm text-muted-foreground">
-						{sameLaw ? t('contract.loans_carry') : t('contract.loans_settle')}
+						{t('contract.leave_carry_preview', { days: found?.leaveDays ?? 0 })}
+					</p>
+				{/if}
+				{#if loanTotal > 0}
+					<p class="text-sm text-muted-foreground">
+						{sameLaw
+							? t('contract.loan_carry_preview', { amount: loanTotal })
+							: t('contract.loan_preview', { amount: loanTotal })}
 					</p>
 				{/if}
 			{/if}

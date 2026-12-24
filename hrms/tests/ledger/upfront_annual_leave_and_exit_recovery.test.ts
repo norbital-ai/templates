@@ -112,7 +112,12 @@ const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
 							from: PlainDate.unsafe(hiredOn),
 							to: PlainDate.unsafe(exitDate)
 						},
-						reason: 'Resignation'
+						ending: {
+							kind: 'exit',
+							ground: 'RESIGNATION',
+							encash_leave: true,
+							reason: 'Resignation'
+						}
 					}
 				}
 			]

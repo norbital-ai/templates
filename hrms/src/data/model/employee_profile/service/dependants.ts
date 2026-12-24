@@ -26,20 +26,13 @@ export const isExitDuty = (key: string) => key.includes(':exit:') || key.startsW
 /** A renewal review task raised by `contract_renewal` (`CONTRACT_RENEWAL:<stint>:<endDate>`). */
 export const isContractRenewal = (key: string) => key.startsWith(RENEWAL);
 
-const CHAIN = ['id', 'employee_id', 'effective_range', 'entity_id'] as const;
+const CHAIN = ['id', 'employee_id', 'effective_range', 'ending'] as const;
 
 /** The stints among these that are exits now, each with its last day. */
-export const exitsIn = (
-	chain: readonly JsonObject[],
-	entities: readonly JsonObject[]
-): ReadonlyMap<string, string> => {
-	const lineage = new Map(entities.map((row) => [String(row.id), String(row.settings_code)]));
-	return new Map(
-		chain
-			.filter((row) => isExit(row, chain, lineage))
-			.map((row) => [String(row.id), String(objectValue(row.effective_range).to)])
+export const exitsIn = (chain: readonly JsonObject[]): ReadonlyMap<string, string> =>
+	new Map(
+		chain.filter(isExit).map((row) => [String(row.id), String(objectValue(row.effective_range).to)])
 	);
-};
 
 /**
  * What the exits of these people's stints leave besides pay, kept in step with the stints as they now stand, in
@@ -51,18 +44,12 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 	ctx: Pick<EffectCtx, 'act' | 'query'>,
 	employees: readonly string[]
 ) {
-	// every stint of each person, and the law of each company they worked for: a task or loan hangs on the stint whose
-	// exit it answered
+	// every stint of each person: a task or loan hangs on the stint whose exit it answered
 	const people = idsOf('employee_profile', employees);
-	const { employment: stints = [], entity: entities = [] } = yield* queryRows(ctx.query, {
+	const { employment: stints = [] } = yield* queryRows(ctx.query, {
 		employment: {
 			where: { employee_id: { in: people } },
 			fields: [...CHAIN],
-			limit: 10000
-		},
-		entity: {
-			where: { employment: { some: { employee_id: { in: people } } } },
-			fields: ['id', 'settings_code'],
 			limit: 10000
 		}
 	});
@@ -92,7 +79,7 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 			limit: 10000
 		}
 	});
-	const exits = exitsIn(stints, entities);
+	const exits = exitsIn(stints);
 	const cancelled = new Set(stints.map((row) => row.id).filter((id) => !exits.has(id)));
 
 	// A cancelled exit's loan still holding the final settlement no closed month took goes back to monthly instalments.

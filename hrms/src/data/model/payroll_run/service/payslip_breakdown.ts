@@ -1,5 +1,5 @@
 import { Schema } from 'effect';
-import type { PayrollResult } from './engine.js';
+import type { PayrollResult } from './rates.js';
 import { isJsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import { objectValue } from '../../../../lib/reads.js';
 
@@ -91,7 +91,13 @@ export const PayslipBreakdown = Schema.Struct({
 				on: Schema.String
 			})
 		)
-	)
+	),
+	/**
+	 * The entries it pays that no closed run is shown on yet, by id: closing shows the run on them. A claim, an ad hoc
+	 * entry, an instalment or a cash-out is paid where it has a line; leave, where the last of its days is taken. Only a payslip worked out before 2026-12-24 lacks it: a draft
+	 * that holds one is worked out again before it closes.
+	 */
+	entries: Schema.optional(Schema.Array(Schema.String))
 });
 
 export type PayslipBreakdown = typeof PayslipBreakdown.Type;

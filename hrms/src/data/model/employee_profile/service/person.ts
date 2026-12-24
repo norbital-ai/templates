@@ -49,11 +49,22 @@ export const STINT_FIELDS = [
 	'employee_number',
 	'effective_range',
 	'service_started_on',
-	'exit_ground',
-	'encash_leave',
-	'final_pay_due_on',
-	'reason',
+	'ending',
 	'events'
+] as const;
+
+/** Why HR terminated an employment: the `ground` of a stint's `ending` when it is an exit. */
+export const EXIT_GROUNDS = [
+	'RETRENCHMENT',
+	'RETIREMENT',
+	'RESIGNATION',
+	'DISMISSAL',
+	'MISCONDUCT_DISMISSAL',
+	'END_OF_CONTRACT',
+	'MUTUAL',
+	'DEATH',
+	'UNILATERAL',
+	'BREACH_BY_EMPLOYER'
 ] as const;
 
 /** What `employmentOn` and `startsOf` read of the profile. */
@@ -194,7 +205,7 @@ export const employmentOn = (parts: Parts, day: string): JsonObject => {
 	};
 };
 
-/** A stint as the chain reads it: `id`, `employee_id`, `entity_id`, `effective_range`, `service_started_on`. */
+/** A stint as the chain reads it: `id`, `employee_id`, `entity_id`, `effective_range`, `service_started_on`, `ending`. */
 type Stint = Readonly<Record<string, unknown>>;
 
 const rangeOf = (stint: Stint) => {
@@ -237,25 +248,11 @@ export const termsBy = (parts: Parts, payDate: string): Parts => ({
 });
 
 /**
- * An exit is read from a person's stints: one with a last day, and no stint of theirs starting after it under the same
- * law. `lawCodeOf` names each entity's `settings_code`.
+ * An exit is a stint HR ended by terminating it: its `ending` says so. Nothing reads dates or other stints to decide
+ * it, so a rehire, the next day or years later, leaves an earlier exit as it was.
  */
-export const isExit = (
-	stint: Stint,
-	stints: readonly Stint[],
-	lawCodeOf: ReadonlyMap<string, string>
-): boolean => {
-	const { to } = rangeOf(stint);
-	if (to === null) return false;
-	const code = lawCodeOf.get(String(stint.entity_id));
-	return !stints.some(
-		(other) =>
-			other.employee_id === stint.employee_id &&
-			isDynObject(other.effective_range) &&
-			String(other.effective_range.from) > to &&
-			lawCodeOf.get(String(other.entity_id)) === code
-	);
-};
+export const isExit = (stint: Stint): boolean =>
+	isDynObject(stint.ending) && stint.ending.kind === 'exit';
 
 /** When a person's service began, and when their current unbroken employment did, as expressions read them. */
 export type Starts = {
@@ -264,10 +261,12 @@ export type Starts = {
 };
 
 /**
- * When the person's service began, which anchors their service windows, and when the current unbroken employment under
- * the stint's law began. With `cumulative` (the profile's `cumulative_service`) every stint counts, rehires included: the
- * latest employment's start, less the days of the earlier ones; without it, only the current one. The stint's
- * `service_started_on` wins where it is earlier: service credited from elsewhere.
+ * When the person's service began, which anchors their service windows, and when the current unbroken employment
+ * began. A stint continues another only where that one's `ending` is a transfer to it; a hire or a rehire, however
+ * soon after an exit, starts a new employment. With `cumulative` (the profile's `cumulative_service`) every earlier
+ * stint under the stint's law counts, rehires included: the employment's start, less the days of the ones before it;
+ * without it, only the current one. The stint's `service_started_on` wins where it is earlier: service credited from
+ * elsewhere.
  */
 export const startsOf = (
 	stint: Stint,
@@ -275,46 +274,48 @@ export const startsOf = (
 	lawCodeOf: ReadonlyMap<string, string>,
 	cumulative: boolean
 ): Starts => {
-	const code = lawCodeOf.get(String(stint.entity_id));
-	const unbroken: { from: string; to: string | null }[] = [];
-	for (const range of [
-		stint,
-		...stints.filter(
+	const theirs = stints.filter(
+		(other) => other.id !== stint.id && other.employee_id === stint.employee_id
+	);
+	// back along the transfers that led here: each names the stint that continues it, and began before it
+	const transferredTo = (next: Stint) =>
+		theirs.find(
 			(other) =>
-				other.id !== stint.id &&
-				other.employee_id === stint.employee_id &&
-				code !== undefined &&
-				lawCodeOf.get(String(other.entity_id)) === code &&
-				rangeOf(other).from < rangeOf(stint).from
-		)
-	]
-		.map(rangeOf)
-		.toSorted((left, right) => left.from.localeCompare(right.from))) {
-		const last = unbroken.at(-1);
-		// a stint from the day after the last one ends continues its employment; a gap starts a new one
-		if (
-			last !== undefined &&
-			(last.to === null ||
-				DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(last.to), { days: 1 })) >=
-					range.from)
-		)
-			last.to = range.to;
-		else unbroken.push(range);
-	}
-	const current = unbroken.at(-1)?.from ?? rangeOf(stint).from;
+				isDynObject(other.ending) &&
+				other.ending.kind === 'transfer' &&
+				other.ending.to === next.id &&
+				rangeOf(other).from < rangeOf(next).from
+		);
+	const unbroken = [stint];
+	for (let prior = transferredTo(stint); prior !== undefined; prior = transferredTo(prior))
+		unbroken.push(prior);
+	const current = rangeOf(unbroken.at(-1) ?? stint).from;
+	const code = lawCodeOf.get(String(stint.entity_id));
 	const earlier = cumulative
-		? unbroken.slice(0, -1).reduce(
-				(total, served) =>
-					// only the newest employment is open
-					served.to === null
-						? total
-						: total +
-							Duration.toDays(
-								DateTime.distance(DateTime.makeUnsafe(served.from), DateTime.makeUnsafe(served.to))
-							) +
-							1,
-				0
-			)
+		? theirs
+				.filter(
+					(other) =>
+						!unbroken.includes(other) &&
+						code !== undefined &&
+						lawCodeOf.get(String(other.entity_id)) === code &&
+						rangeOf(other).from < rangeOf(stint).from
+				)
+				.map(rangeOf)
+				.reduce(
+					(total, served) =>
+						// only the newest employment is open
+						served.to === null
+							? total
+							: total +
+								Duration.toDays(
+									DateTime.distance(
+										DateTime.makeUnsafe(served.from),
+										DateTime.makeUnsafe(served.to)
+									)
+								) +
+								1,
+					0
+				)
 		: 0;
 	const worked = DateTime.formatIsoDate(
 		DateTime.add(DateTime.makeUnsafe(current), { days: -earlier })

@@ -103,12 +103,7 @@
 							view={lastDayShown}
 						/>
 						<Field {ctx} name="service_started_on" />
-						{#if hasLastDay}
-							{#each ['exit_ground', 'encash_leave', 'final_pay_due_on', 'reason'] as name (name)}<Field
-									{ctx}
-									{name}
-								/>{/each}
-						{/if}
+						{#if hasLastDay}<Field {ctx} name="ending" />{/if}
 					</Grid>
 					<Field {ctx} name="events" />
 				</Stack>

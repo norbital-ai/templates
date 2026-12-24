@@ -9,6 +9,7 @@ import { idOf } from '../../src/lib/reads.ts';
 import {
 	ENTITY,
 	PAY_GROUP,
+	RESIGNED,
 	agreedTerms,
 	keyOf,
 	pack,
@@ -33,7 +34,7 @@ const hire = (person: Id<'employee_profile'>, from: string, to: string | null = 
 	employee_id: person,
 	entity_id: ENTITY,
 	effective_range: { from: PlainDate.unsafe(from), to: to === null ? null : PlainDate.unsafe(to) },
-	reason: 'A new stint',
+	...(to === null ? {} : { ending: RESIGNED }),
 	terms: [
 		{
 			effective_from: PlainDate.unsafe(from),

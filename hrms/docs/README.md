@@ -48,6 +48,6 @@ bunx fuselage build             # write .norbital/ and the release artifact
 - **Public law** is in `seed/public/jurisdiction/<CODE>/` for `CN`, `ID`, `JP`, `MY`, `PH`, `SG`, `TH`, `TW` and `VN`: the whole
   law on 1 December 2025, then each dated change. It ships in the release.
 - **Tests** use invented laws in `seed/test/`. They prove that the engine applies a rule, and never that a seeded rate is the
-  law. `HR_SEED` replays a random test; `HR_DAYS`, `HR_STEPS` and `HR_PEOPLE` lengthen the ones that read them.
+  law. `HR_SEED` replays a random test; `HR_PEOPLE`, `HR_LIVES`, `HR_RECORDS` and `HR_QUIET` lengthen the ones that read them.
 - **Migrations:** after a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
   `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.

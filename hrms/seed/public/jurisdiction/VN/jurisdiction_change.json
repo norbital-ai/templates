@@ -3857,7 +3857,7 @@
 							}
 						}
 					},
-					"condition": "// Decree 145/2020/ND-CP arts.65-66: trigger condition.\nreturn get(ctx.entry, 'final_pay_due_on', null) !== null && get(ctx.entry, 'effective_range.to', null) !== null;",
+					"condition": "// Decree 145/2020/ND-CP arts.65-66: trigger condition.\nreturn get(ctx.entry, 'ending.final_pay_due_on', null) !== null && get(ctx.entry, 'effective_range.to', null) !== null;",
 					"validate": "// Decree 145/2020/ND-CP arts.65-66: compliance validation.\nconst exit = ctx.entry.effective_range.to;\nconst review = get(ctx.entry, 'statutory_parameters.annual_leave_service_review', null);\nif (review === null) return false;\nif (String(get(review, 'year', '')) !== exit.substring(0, 4) || get(review, 'as_of', '') !== exit) return false;\nconst covered = ctx.reads.workplace_case_catalog_entry.some((record) => {\n\tif (!(record.opened_on <= exit)) return false;\n\tif (record.closed_on != null && !(record.closed_on >= exit)) return false;\n\tif (!(get(record, 'inputs.effective_from', '') <= exit)) return false;\n\treturn get(record, 'inputs.effective_to', '') >= exit;\n});\nif (!covered) return true;\nif (get(review, 'carry_previous_year_days', null) === null) return false;\nreturn get(review, 'carry_second_previous_year_days', null) !== null;",
 					"order": 24,
 					"lookup": {},

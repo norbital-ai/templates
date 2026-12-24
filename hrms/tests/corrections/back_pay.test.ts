@@ -389,7 +389,6 @@ describe('a raise from a month already paid', () => {
 							entity_id: stint.entity_id,
 							employee_number: stint.employee_number,
 							effective_range: { from: PlainDate.make('2026-03-01'), to: null },
-							reason: 'Rehired the next day',
 							terms: [
 								{
 									effective_from: PlainDate.make('2026-03-01'),

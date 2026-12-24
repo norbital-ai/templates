@@ -133,14 +133,17 @@ describe('a first run over years of roster history', () => {
 	it.live('goes through its own month alone, whatever old entries wait', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const { months } = yield* monthsOf(yield* loadCompanies(storedReader(t), 'ZZ'), {
-				entity_id: ENTITY,
-				pay_group_id: PAY_GROUP,
-				period: PERIOD,
-				kind: 'ON_CYCLE',
-				pay_date: '2026-12-25',
-				salary_coverage: { from: '2026-12-01', to: '2026-12-31' }
-			});
+			const companies = yield* loadCompanies(storedReader(t), 'ZZ');
+			const { months } = yield* Effect.fromResult(
+				monthsOf(companies, {
+					entity_id: ENTITY,
+					pay_group_id: PAY_GROUP,
+					period: PERIOD,
+					kind: 'ON_CYCLE',
+					pay_date: '2026-12-25',
+					salary_coverage: { from: '2026-12-01', to: '2026-12-31' }
+				})
+			);
 			// the roster days a run reads start with its first month's attendance
 			assert.deepEqual(
 				months.map((month) => month.attendance),

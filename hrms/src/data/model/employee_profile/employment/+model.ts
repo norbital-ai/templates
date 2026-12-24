@@ -8,6 +8,7 @@ import { lawsOf, lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import { assertFactsHold } from '../employee_balance/service/service.js';
 import { ledgerKey } from '../employee_balance/service/core.js';
 import {
+	EXIT_GROUNDS,
 	PARAMETER_FIELDS,
 	PROFILE_FIELDS,
 	STINT_FIELDS,
@@ -54,11 +55,8 @@ const columns = [
 	'employee_number',
 	'effective_range',
 	'service_started_on',
-	'final_pay_due_on',
 	'events',
-	'exit_ground',
-	'encash_leave',
-	'reason'
+	'ending'
 ] as const;
 /** What a dated row holds beside the fields of its family. */
 const DATED = ['id', 'employment_id', 'effective_from', 'clears'] as const;
@@ -734,62 +732,73 @@ const stintWrite = Effect.fnUntraced(function* (
 });
 
 /**
- * Raise `exit` for what a write did to a person's stints, and settle in the same effect what their exits leave besides
- * pay: stale tasks and a cancelled exit's loan (`reconcile`). An exit is read from all of a person's stints, so a write
- * to one can make, move or cancel another's; an unmoved exit raises nothing. The leave is the last payslip's, from the
- * stint's `encash_leave`.
+ * A stint's last day and how it ended are one act: neither is written without the other. A stint that ends in another
+ * names it: a transfer the person's later stint under the same law that continues it, an exit the later stint its loans
+ * are opened again on. Read as the act leaves the people's stints, so the two stints a transfer writes are checked
+ * together, and a stint another ends in is neither moved before that one's last day nor deleted from under it.
+ * `cleared` are the stints whose `ending` this write takes away with their last day.
+ */
+const assertEndings = function* (
+	ctx: WriteCtx<'employment'>,
+	written: readonly {
+		readonly id: Id<'employment'>;
+		readonly employee_id: Id<'employee_profile'>;
+	}[],
+	cleared: ReadonlySet<string> = new Set()
+) {
+	const { employment, entity } = yield* ctx.query({
+		employment: {
+			where: { employee_id: { in: [...new Set(written.map((row) => row.employee_id))] } },
+			fields: ['employee_id', 'entity_id', 'effective_range', 'ending'],
+			as_of: 'act',
+			limit: 10000
+		},
+		entity: { fields: ['settings_code'], limit: 10000 }
+	});
+	const lawOf = new Map(entity.rows.map((row) => [row.id, row.settings_code]));
+	for (const stint of employment.rows) {
+		const ending = cleared.has(stint.id) ? null : stint.ending;
+		const last = stint.effective_range.to;
+		const row = written.findIndex((one) => one.id === stint.id);
+		if (row >= 0 && ending == null && last != null)
+			return yield* ctx.refuse('errors.employment_last_day_needs_ending', { row, field: 'ending' });
+		if (row >= 0 && ending != null && last == null)
+			return yield* ctx.refuse('errors.employment_ending_needs_last_day', {
+				row,
+				field: 'effective_range'
+			});
+		const named = ending == null ? null : ending.kind === 'transfer' ? ending.to : ending.loans_to;
+		if (ending == null || last == null || named == null) continue;
+		const next = employment.rows.find((other) => other.id === named);
+		if (
+			next === undefined ||
+			next.employee_id !== stint.employee_id ||
+			next.effective_range.from <= last ||
+			(ending.kind === 'transfer' && lawOf.get(next.entity_id) !== lawOf.get(stint.entity_id))
+		)
+			return yield* ctx.refuse('errors.employment_ending_names_next', {
+				...(row >= 0 ? { row } : {}),
+				field: 'ending'
+			});
+	}
+};
+
+/**
+ * Raise `exit` for the exits a write made, moved or cancelled, and settle in the same effect what the people's exits
+ * leave besides pay: stale tasks and a cancelled exit's loan (`reconcile`). An exit is the stint's own `ending`, so only
+ * a write to the stint makes, moves or cancels it; an unmoved exit raises nothing. The leave is the last payslip's,
+ * from the exit's `encash_leave`.
  */
 const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonly Written[]) {
 	if (changes.length === 0) return;
-	const rows = changes.flatMap(({ before, after }) => [...present(before), ...present(after)]);
-	const people = idsOf(
-		'employee_profile',
-		rows.map((row) => row.employee_id)
-	);
-	const { employment: stored = [], entity: entities = [] } = yield* queryRows(ctx.query, {
-		employment: {
-			where: { employee_id: { in: people } },
-			fields: [...STINT_FIELDS],
-			limit: 10000
-		},
-		// the law of every company the stints stood in, a deleted one's included
-		entity: {
-			where: {
-				or: [
-					{
-						id: {
-							in: idsOf(
-								'entity',
-								rows.map((row) => row.entity_id)
-							)
-						}
-					},
-					{ employment: { some: { employee_id: { in: people } } } }
-				]
-			},
-			fields: ['id', 'settings_code'],
-			limit: 10000
-		}
-	});
-	const lawCodeOf = new Map(entities.map((row) => [row.id, row.settings_code]));
-	const written = new Set(rows.map((row) => String(row.id)));
-	const now = stored.map(ranged);
-	const then = [
-		...now.filter((row) => !written.has(String(row.id))),
-		...changes.flatMap(({ before }) => present(before).map(ranged))
-	];
-	const exits = (chain: readonly JsonObject[]) =>
-		new Map(
-			chain.filter((row) => isExit(row, chain, lawCodeOf)).map((row) => [String(row.id), row])
-		);
-	const was = exits(then);
-	const is = exits(now);
-	const moved = [...new Set([...was.keys(), ...is.keys()])].flatMap((id) => {
-		const before = was.get(id);
-		const after = is.get(id);
-		return before !== undefined && after !== undefined && daysOf(before).to === daysOf(after).to
+	const exit = (row: JsonObject | undefined) =>
+		row !== undefined && isExit(row) ? ranged(row) : undefined;
+	const moved = changes.flatMap(({ before, after }) => {
+		const [was, is] = [exit(before), exit(after)];
+		return (was === undefined && is === undefined) ||
+			(was !== undefined && is !== undefined && daysOf(was).to === daysOf(is).to)
 			? []
-			: [{ before, after }];
+			: [{ before: was, after: is }];
 	});
 	if (moved.length > 0) {
 		const got = yield* standing(
@@ -825,7 +834,13 @@ const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, changes: readonl
 	}
 	// every write to a person's stints settles their exit tasks and loans as the stints now stand: a write that lost a
 	// race to the next one finds nothing left when it retries
-	yield* reconcile(ctx, people);
+	yield* reconcile(
+		ctx,
+		idsOf(
+			'employee_profile',
+			changes.map(({ before, after }) => (after ?? before)?.employee_id)
+		)
+	);
 });
 
 export default model('employment', {
@@ -852,24 +867,30 @@ export default model('employment', {
 				allocated_days: { kind: 'int', optional: true }
 			}
 		},
-		final_pay_due_on: { kind: 'date', optional: true },
-		reason: { kind: 'text', optional: true },
-		encash_leave: { kind: 'bool', default: true },
-		exit_ground: {
-			kind: 'enum',
+		/**
+		 * How the stint ended, as HR recorded it with its last day; none while it is open. `exit`: HR terminated it, on
+		 * these answers, and a move to a company under another law is one: `loans_to` is then the stint there its loans
+		 * are opened again on, where HR chose that over final pay. An exit recorded now names its `ground`; one from before
+		 * the ground was asked may hold none. `transfer`: the stint `to` continues it under the same law from the day after,
+		 * service unbroken. Nothing reads dates or other stints to decide either.
+		 */
+		ending: {
+			kind: 'json',
 			optional: true,
-			values: [
-				'RETRENCHMENT',
-				'RETIREMENT',
-				'RESIGNATION',
-				'DISMISSAL',
-				'MISCONDUCT_DISMISSAL',
-				'END_OF_CONTRACT',
-				'MUTUAL',
-				'DEATH',
-				'UNILATERAL',
-				'BREACH_BY_EMPLOYER'
-			]
+			shape: {
+				kind: 'union',
+				by: 'kind',
+				arms: {
+					exit: {
+						ground: { kind: 'enum', values: EXIT_GROUNDS, optional: true },
+						encash_leave: { kind: 'bool', default: true },
+						final_pay_due_on: { kind: 'date', optional: true },
+						reason: { kind: 'text', optional: true },
+						loans_to: { kind: 'ref', to: 'employment', optional: true }
+					},
+					transfer: { to: { kind: 'ref', to: 'employment' } }
+				}
+			}
 		}
 	},
 	constraints: { stints: { no_overlap: 'effective_range', per: ['employee_id'] } },
@@ -909,6 +930,14 @@ export default model('employment', {
 				return yield* ctx.refuse('errors.employment_service_after_start', {
 					field: 'service_started_on'
 				});
+			if (rows.some((row) => row.ending?.kind === 'exit' && row.ending.ground == null))
+				return yield* ctx.refuse('errors.employment_exit_needs_ground', { field: 'ending' });
+			// a hire, open as it starts, ends nothing
+			if (rows.some((row) => row.effective_range.to != null || row.ending != null))
+				yield* assertEndings(
+					ctx,
+					changes.map(({ after }) => after)
+				);
 			// a person keeps their number across stints; a new person takes the one their profile was given, which the
 			// database counts: two hires at once never share one
 			const people = [...new Set(rows.map((row) => row.employee_id))];
@@ -974,7 +1003,7 @@ export default model('employment', {
 			const rows = changes.map(({ after }) => after);
 			const employees = [...new Set(rows.map((row) => row.employee_id))];
 			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
-			// a new stint can cancel its predecessor's exit, and one created with a last day is one
+			// a stint created with its last day and an exit is one
 			yield* raiseExits(
 				ctx,
 				rows.map((after) => ({ after: jsonObject(after) }))
@@ -1001,28 +1030,43 @@ export default model('employment', {
 						: ctx.refuse(err.key, { field: 'effective_range' })
 				)
 			);
-			// a last day set or moved takes the stint's loans with it: settled from final pay, or carried by a transfer
+			// a last day cleared takes how the stint ended with it, unless the write says how it ended all the same
+			const cleared = changes.filter(
+				({ after, set }) =>
+					after.effective_range.to == null && after.ending != null && !('ending' in set)
+			);
+			// an exit as this write records it names its ground: one recorded before the ground was asked is not held to it
+			if (
+				changes.some(
+					(change) =>
+						change.changed('ending') &&
+						change.after.ending?.kind === 'exit' &&
+						change.after.ending.ground == null
+				)
+			)
+				return yield* ctx.refuse('errors.employment_exit_needs_ground', { field: 'ending' });
+			// only a write to a stint's days or to how it ended can leave an ending that does not hold
+			if (changes.some((change) => change.changed('effective_range') || change.changed('ending')))
+				yield* assertEndings(
+					ctx,
+					changes.map(({ after }) => after),
+					new Set(cleared.map(({ after }) => after.id))
+				);
+			// a last day set or moved, or an ending recorded anew, takes the stint's loans with it: settled from final pay,
+			// carried by a transfer, or opened again under another law
 			const loans = yield* loansOnLastDay(
 				ctx.query,
-				changes.flatMap(({ before, after }) =>
-					after.effective_range.to == null || after.effective_range.to === before.effective_range.to
-						? []
-						: [after]
+				changes.flatMap((change) =>
+					change.after.effective_range.to != null &&
+					(change.changed('effective_range') || change.changed('ending'))
+						? [change.after]
+						: []
 				)
-			);
+			).pipe(refusing(ctx));
 			return {
-				sets: changes.map(({ before, after, set }) => {
-					const hadExit = before.effective_range.to != null;
-					const hasExit = after.effective_range.to != null;
-					if (!hadExit || hasExit) return set;
-					// Cancelling the contract end / offboarding clears stale exit fields unless explicitly supplied.
-					return {
-						...('exit_ground' in set ? {} : { exit_ground: null }),
-						...('final_pay_due_on' in set ? {} : { final_pay_due_on: null }),
-						...('reason' in set ? {} : { reason: null }),
-						...set
-					};
-				}),
+				sets: changes.map((change) =>
+					cleared.includes(change) ? { ...change.set, ending: null } : change.set
+				),
 				// the rows dated on a first day that moves, in this same write: they are the stint's first rows still
 				with: {
 					...(terms.length === 0
@@ -1095,10 +1139,13 @@ export default model('employment', {
 				},
 				{ concurrency: 'unbounded', discard: true }
 			);
-			// only a write that moves a stint's days can make, move or cancel an exit
+			// only a write to a stint's days or to how it ended can make, move or cancel an exit
 			yield* raiseExits(
 				ctx,
-				written.filter((_, index) => changes[index]?.changed('effective_range') === true)
+				written.filter((_, index) => {
+					const change = changes[index];
+					return change?.changed('effective_range') === true || change?.changed('ending') === true;
+				})
 			);
 			const employees = [...new Set(changes.map(({ after }) => after.employee_id))];
 			yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
@@ -1106,8 +1153,14 @@ export default model('employment', {
 	},
 	// a stint with a payslip or an entry is never deleted: their references refuse it
 	delete: {
+		transform: function* (changes, ctx) {
+			yield* assertEndings(
+				ctx,
+				changes.map(({ before }) => before)
+			);
+		},
 		effect: function* (changes, ctx) {
-			// the stint before it becomes the person's last again
+			// a deleted exit is cancelled
 			yield* raiseExits(
 				ctx,
 				changes.map(({ before }) => ({ before: jsonObject(before) }))

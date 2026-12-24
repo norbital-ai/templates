@@ -37,8 +37,8 @@ export default automation({
 	mode: 'call',
 	agent: 'never',
 	input: {
-		// an id, not a ref: a ref is admitted through the kiosk's own read of the person, which ends with their last day,
-		// and the morning after it their night shift is still to be closed. The stint found below says who may be punched
+		// an id, not a ref: a ref is admitted by the kiosk's own lists, which go by the workspace's date. Who may be
+		// punched is decided below, by the stint and the shift on the company's own day, and answered (`not_employed`)
 		employee: { kind: 'text' },
 		entity: { kind: 'ref', to: 'entity' }
 	},

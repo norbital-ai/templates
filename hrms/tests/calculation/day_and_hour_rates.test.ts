@@ -7,7 +7,8 @@ import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
-import { payBasis } from '../../src/data/model/payroll_run/service/engine.ts';
+import { payBasis } from '../../src/data/model/payroll_run/service/rates.ts';
+import { payslipInput } from './kit.ts';
 import { ownLines, run } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
@@ -24,24 +25,22 @@ import {
 describe('the day rate', () => {
 	it('carries an allowance in the rate, and none outside it', () => {
 		const { settings } = lawAt('MY', '2026-07-08');
-		const rate = (amount: number, allowances: JsonObject) =>
+		const coverage = { from: '2026-06-01', to: '2026-06-30' };
+		const rate = (amount: number, allowances: Readonly<Record<string, { amount: number }>>) =>
 			payBasis(
-				{
-					run: {},
+				payslipInput({
+					run: { kind: 'ON_CYCLE', pay_date: '2026-06-25', salary_coverage: coverage },
 					settings,
 					subtotals: [],
 					allowance: [
 						{ code: 'FIXED', lookup: {}, include_in_rate: true },
 						{ code: 'TIPS', lookup: {}, include_in_rate: false }
 					],
-					overtime: [],
-					statutory: [],
-					leave_catalog: [],
-					claim_catalog: [],
-					adhoc_catalog: [],
-					loan_catalog: [],
 					employee: {},
 					employment: {
+						id: 'stint',
+						effective_range: { from: '2020-01-01', to: null },
+						service_started_on: '2020-01-01',
 						terms: {
 							rate: { amount, unit: 'MONTHLY' },
 							normal_hours_per_day: 8,
@@ -50,11 +49,10 @@ describe('the day rate', () => {
 							allowances
 						}
 					},
-					employer: { payment_schedule: { non_working_weekdays: [0, 6] } },
-					balance: {},
-					entries: {}
-				},
-				{ from: '2026-06-01', to: '2026-06-30' }
+					employer: { payment_schedule: { frequency: 'MONTHLY', non_working_weekdays: [0, 6] } },
+					balance: { account: {}, leave: {} }
+				}),
+				coverage
 			).day_rate;
 		const both = rate(2600, { FIXED: { amount: 260 }, TIPS: { amount: 100 } });
 		// the one in the rate is wage like the salary; the one outside changes nothing

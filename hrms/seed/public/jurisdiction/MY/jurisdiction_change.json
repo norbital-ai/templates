@@ -101,7 +101,7 @@
 					},
 					"off_cycle_eligible": true,
 					"subtotal": "SEPARATION_PAY",
-					"eligibility": "const employment = ctx.subject.employment;\nconst terms = employment.terms;\nconst months = calendar_completed_months(\n\tget(employment, 'service_started_on', employment.effective_range.from),\n\tadd_days(ctx.entry.incurred_on, 1)\n);\nif (!(ctx.entry.quantity > 0)) return false;\nconst exit = get(employment, 'effective_range.to', null);\nif (exit !== null && !(ctx.entry.incurred_on <= exit)) return false;\nif (!(months >= ctx.lookup.service_months)) return false;\nconst facts = get(employment, 'statutory_parameters', {});\nconst ground = get(employment, 'exit_ground', get(facts, 'exit_ground', ''));\nif (['RESIGNATION', 'RETIREMENT', 'EMPLOYEE_RETIREMENT', 'MISCONDUCT_DISMISSAL', 'TRANSFER', 'TRANSFER_TO_SUBSIDIARY'].includes(ground)) return false;\nif (get(facts, 'misconduct_dismissal', false) === true) return false;\nconst monthly = Number(ctx.month_wage);\n// First Schedule para 2(5): Part XIIA does not reach a domestic employee.\nconst category = get(terms, 'statutory_work_category', '');\nif (category === 'DOMESTIC') return false;\nif (monthly <= ctx.lookup.monthly_wage_threshold) return true;\nreturn ctx.lookup.manual_categories.includes(category);",
+					"eligibility": "const employment = ctx.subject.employment;\nconst terms = employment.terms;\nconst months = calendar_completed_months(\n\tget(employment, 'service_started_on', employment.effective_range.from),\n\tadd_days(ctx.entry.incurred_on, 1)\n);\nif (!(ctx.entry.quantity > 0)) return false;\nconst exit = get(employment, 'effective_range.to', null);\nif (exit !== null && !(ctx.entry.incurred_on <= exit)) return false;\nif (!(months >= ctx.lookup.service_months)) return false;\nconst ground = get(employment, 'ending.ground', '');\nif (['RESIGNATION', 'RETIREMENT', 'EMPLOYEE_RETIREMENT', 'MISCONDUCT_DISMISSAL', 'TRANSFER', 'TRANSFER_TO_SUBSIDIARY'].includes(ground)) return false;\nconst monthly = Number(ctx.month_wage);\n// First Schedule para 2(5): Part XIIA does not reach a domestic employee.\nconst category = get(terms, 'statutory_work_category', '');\nif (category === 'DOMESTIC') return false;\nif (monthly <= ctx.lookup.monthly_wage_threshold) return true;\nreturn ctx.lookup.manual_categories.includes(category);",
 					"conversion": "const employment = ctx.subject.employment;\nconst started = get(employment, 'service_started_on', employment.effective_range.from);\nconst ended = ctx.entry.incurred_on;\nconst completed = calendar_completed_months(started, add_days(ended, 1));\n// Reg.6(1): the band is the completed service; a part year counts pro rata to the nearest month.\nconst anniversary = add_months(started, completed);\nconst remainder = calendar_distance_days(anniversary, ended);\nconst span = calendar_distance_days(anniversary, add_months(started, completed + 1));\nconst months = completed + (remainder * 2 >= span ? 1 : 0);\nconst days =\n\tcompleted < ctx.lookup.first_band_months ? ctx.lookup.first_band_days\n\t: completed < ctx.lookup.second_band_months ? ctx.lookup.second_band_days\n\t: ctx.lookup.third_band_days;\n// Reg.6(2), JTKSM formula: a day's wages is twelve months' wages over 365. The floor uses the contract month with its\n// fixed allowances (any rate unit); HR enters the amount from the actual twelve months' wages where it is higher.\nconst dayWage = (ctx.month_wage * 12) / ctx.lookup.year_days;\nreturn Math.max(ctx.entry.quantity, dayWage * days * (months / 12));",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
@@ -2430,7 +2430,7 @@
 					"condition": "// Employment Act 1955 (Act 265) ss.20-21: trigger condition.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// EA 1955 ss.20, 21(1)-(2): final wages due on last day (offset 0); 3 days only if employee terminates without notice.\nconst r = ctx.entry;\nconst key = 'MY:TERMINATION_BENEFITS_FINAL_WAGES:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nconst ground = get(r, 'exit_ground', get(r, 'statutory_parameters.exit_ground', ''));\nconst days = ground === 'RESIGNATION_WITHOUT_NOTICE' ? ctx.lookup.employee_no_notice_days : ctx.lookup.offset_days;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Pay final wages on termination',\n\tdue_on: get(r, 'final_pay_due_on', add_days(get(r, 'effective_range.to', r.effective_range.from), days)),\n\toccurrence_key: key\n}];"
+					"effects": "// EA 1955 ss.20, 21(1)-(2): final wages due on last day (offset 0); 3 days only if employee terminates without notice.\nconst r = ctx.entry;\nconst key = 'MY:TERMINATION_BENEFITS_FINAL_WAGES:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nconst ground = get(r, 'ending.ground', '');\nconst days = ground === 'RESIGNATION_WITHOUT_NOTICE' ? ctx.lookup.employee_no_notice_days : ctx.lookup.offset_days;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Pay final wages on termination',\n\tdue_on: get(r, 'ending.final_pay_due_on', add_days(get(r, 'effective_range.to', r.effective_range.from), days)),\n\toccurrence_key: key\n}];"
 				},
 				"TERMINATION_BENEFIT_PAYMENT": {
 					"description": "Pay statutory termination benefits for an employment that ended after at least twelve months' service.",
@@ -2476,11 +2476,11 @@
 									}
 								}
 							},
-							"fields": ["service_started_on", "exit_ground", "statutory_parameters"],
+							"fields": ["service_started_on", "ending"],
 							"limit": 1
 						}
 					},
-					"condition": "// Employment (Termination and Lay-Off Benefits) Regulations 1980 regs s. 3-6, 11, 12: trigger condition.\nconst r = ctx.entry;\nif (ctx.after == null) return false;\nconst held = first(get(ctx, 'reads.employment', [])) ?? r;\nconst ground = get(held, 'exit_ground', get(held, 'statutory_parameters.exit_ground', ''));\nif (['RESIGNATION', 'RETIREMENT', 'EMPLOYEE_RETIREMENT', 'MISCONDUCT_DISMISSAL', 'TRANSFER', 'TRANSFER_TO_SUBSIDIARY'].includes(ground)) return false;\nif (get(held, 'statutory_parameters.misconduct_dismissal', false) === true) return false;\nconst started = get(held, 'service_started_on', r.effective_range.from);\nreturn calendar_completed_months(started, add_days(r.effective_range.to, 1)) >= ctx.lookup.service_months;",
+					"condition": "// Employment (Termination and Lay-Off Benefits) Regulations 1980 regs s. 3-6, 11, 12: trigger condition.\nconst r = ctx.entry;\nif (ctx.after == null) return false;\nconst held = first(get(ctx, 'reads.employment', [])) ?? r;\nconst ground = get(held, 'ending.ground', '');\nif (['RESIGNATION', 'RETIREMENT', 'EMPLOYEE_RETIREMENT', 'MISCONDUCT_DISMISSAL', 'TRANSFER', 'TRANSFER_TO_SUBSIDIARY'].includes(ground)) return false;\nconst started = get(held, 'service_started_on', r.effective_range.from);\nreturn calendar_completed_months(started, add_days(r.effective_range.to, 1)) >= ctx.lookup.service_months;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment (Termination and Lay-Off Benefits) Regulations 1980 regs s. 3-6, 11, 12: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:TERMINATION_BENEFIT_PAYMENT:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Pay statutory termination benefits',\n\tdue_on: add_days(get(r, 'effective_range.to', r.effective_range.from), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -2518,7 +2518,7 @@
 					"condition": "// Employment Act 1955 (Act 265) s.60KA(1)-(2): Raises a task to notify the authorities within thirty days of a foreign employee's termination.\nconst r = ctx.entry;\nif (ctx.after == null) return false;\nreturn get(r.terms, 'residency_status', '') === 'FOREIGNER';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// EA 1955 s.60KA(1)-(2): notify DG within 30 days of employer termination/expiry, or within 14 days of employee resignation/absconding.\nconst r = ctx.entry;\nconst key = 'MY:FOREIGN_EMPLOYEE_TERMINATION_NOTICE:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nconst ground = get(r, 'exit_ground', get(r, 'statutory_parameters.exit_ground', ''));\nconst days = ['RESIGNATION', 'RESIGNATION_WITHOUT_NOTICE', 'ABSCONDING'].includes(ground) ? ctx.lookup.resignation_offset_days : ctx.lookup.offset_days;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: \"Notify the authorities of a foreign employee's termination\",\n\tdue_on: add_days(get(r, 'effective_range.to', r.effective_range.from), days),\n\toccurrence_key: key\n}];"
+					"effects": "// EA 1955 s.60KA(1)-(2): notify DG within 30 days of employer termination/expiry, or within 14 days of employee resignation/absconding.\nconst r = ctx.entry;\nconst key = 'MY:FOREIGN_EMPLOYEE_TERMINATION_NOTICE:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nconst ground = get(r, 'ending.ground', '');\nconst days = ['RESIGNATION', 'RESIGNATION_WITHOUT_NOTICE', 'ABSCONDING'].includes(ground) ? ctx.lookup.resignation_offset_days : ctx.lookup.offset_days;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: \"Notify the authorities of a foreign employee's termination\",\n\tdue_on: add_days(get(r, 'effective_range.to', r.effective_range.from), days),\n\toccurrence_key: key\n}];"
 				},
 				"RETRENCHMENT_NOTIFICATION": {
 					"description": "Complete and document: Form PK retrenchment notification and the s.60N foreign-first check for a redundancy exercise, keyed by entity and exit date.",
@@ -2563,7 +2563,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Employment Act 1955 (Act 265) s.63; Employment (Retrenchment) s.63; Form PK Parts I-IV, at least thirty days before the action: trigger condition.\nconst r = ctx.entry;\nif (ctx.after == null) return false;\nreturn (get(r, 'exit_ground', null) ?? get(r, 'statutory_parameters.exit_ground', '')) === 'RETRENCHMENT';",
+					"condition": "// Employment Act 1955 (Act 265) s.63; Employment (Retrenchment) s.63; Form PK Parts I-IV, at least thirty days before the action: trigger condition.\nconst r = ctx.entry;\nif (ctx.after == null) return false;\nreturn get(r, 'ending.ground', '') === 'RETRENCHMENT';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment Act 1955 (Act 265) s.63; Employment (Retrenchment) s.63; Form PK Parts I-IV, at least thirty days before the action: obligation/deadline emission.\nconst r = ctx.entry;\nconst action = get(r, 'effective_range.to', r.effective_range.from);\nconst due = add_days(action, -ctx.lookup.advance_notice_days);\nconst held = get(ctx, 'reads.obligation', []);\nconst pkKey = 'MY:RETRENCHMENT_NOTIFICATION:' + r.entity_id + ':' + action;\nconst foreignKey = 'MY:RETRENCHMENT_FOREIGN_FIRST:' + r.entity_id + ':' + action;\nconst pk = held.some((o) => o.occurrence_key === pkKey)\n\t? []\n\t: [{\n\t\tentity_id: r.entity_id,\n\t\ttitle: 'Notify the Labour Department of retrenchment (Form PK) effective ' + action,\n\t\tdue_on: due,\n\t\toccurrence_key: pkKey\n\t}];\nconst foreign = held.some((o) => o.occurrence_key === foreignKey)\n\t? []\n\t: [{\n\t\tentity_id: r.entity_id,\n\t\ttitle: 'Confirm all foreign employees in a similar capacity were terminated before local employees (EA s.60N; s.60O excludes permanent residents)',\n\t\tdue_on: due,\n\t\toccurrence_key: foreignKey\n\t}];\nreturn pk.concat(foreign);"
@@ -2942,7 +2942,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Minimum Retirement Age Act 2012 (Act 753) ss.4-6 minimum retirement age sixty; optional retirement under the contract; a: Raises a review when an employment ends on retirement before the employee reaches sixty.\nconst r = ctx.entry;\nif (ctx.after == null) return false;\nconst exited = r.effective_range.to;\nif ((get(r, 'exit_ground', null) ?? get(r, 'statutory_parameters.exit_ground', '')) !== 'RETIREMENT') return false;\nconst born = get(r, 'payroll.date_of_birth', null);\nif (born == null) return false;\nreturn age_on(born, exited) < ctx.lookup.retirement_age;",
+					"condition": "// Minimum Retirement Age Act 2012 (Act 753) ss.4-6 minimum retirement age sixty; optional retirement under the contract; a: Raises a review when an employment ends on retirement before the employee reaches sixty.\nconst r = ctx.entry;\nif (ctx.after == null) return false;\nconst exited = r.effective_range.to;\nif (get(r, 'ending.ground', '') !== 'RETIREMENT') return false;\nconst born = get(r, 'payroll.date_of_birth', null);\nif (born == null) return false;\nreturn age_on(born, exited) < ctx.lookup.retirement_age;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Minimum Retirement Age Act 2012 (Act 753) ss.4-6 minimum retirement age sixty; optional retirement under the contract; a: Raises a review when an employment ends on retirement before the employee reaches sixty.\nconst r = ctx.entry;\nconst key = 'MY:RETIREMENT_AGE_REVIEW:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Review retirement age on an exit',\n\tdue_on: get(r, 'effective_range.to', r.effective_range.from),\n\toccurrence_key: key\n}];"
@@ -4589,11 +4589,6 @@
 						"type": "boolean",
 						"description": "A disabled individual registered with JKM: the RM7,000 disabled-individual relief in PCB (Income Tax Act 1967 s.46(1)(e))."
 					},
-					"misconduct_dismissal": {
-						"type": "boolean",
-						"title": "Dismissed for misconduct",
-						"description": "Dismissed for misconduct after due inquiry. Statutory consequences apply only where the relevant provision covers the worker; domestic service is excluded from s.14; s.57 and Part XVA have distinct grounds. For covered workers s.60E(3A) also governs untaken annual leave."
-					},
 					"pregnant_or_pregnancy_illness": {
 						"type": "boolean",
 						"default": false,
@@ -4855,19 +4850,6 @@
 						"minimum": 0,
 						"title": "Full-time hours / day",
 						"description": "The full-time equivalent hours per day for a part-time contract, as agreed."
-					},
-					"exit_ground": {
-						"type": "string",
-						"enum": [
-							"RETRENCHMENT",
-							"RETIREMENT",
-							"RESIGNATION",
-							"DISMISSAL",
-							"MISCONDUCT_DISMISSAL",
-							"CONTRACT_END"
-						],
-						"title": "Exit ground",
-						"description": "The recorded ground for the separation; statutory notices and final-pay exclusions read it."
 					}
 				},
 				"description": "Additional local compliance data on the employment, stored as statutory_parameters. Payroll, agreed-term and departure details are top-level fields; life events stay in events and statutory declarations under statutory. Shared salary, allowances, work classifications, dates and work arrangements are native fields."
@@ -6038,6 +6020,160 @@
 						}
 					],
 					"description": "Employer's HRD levy on the month's wages of Malaysian citizens (basic pay and fixed allowances; no bonus, commission or overtime): 1% for a compulsory employer, 0.5% for an optional one (Pembangunan Sumber Manusia Berhad Act 2001 s.14). The 2026 education-employer exemption ended with December 2026 wages; those wages stay exempt when paid in 2027."
+				}
+			}
+		}
+	},
+	{
+		"id": "01a5d82c-1800-7000-8b1e-5c2f7d904a36",
+		"jurisdiction_code": "MY",
+		"effective_from": "2027-06-01",
+		"law": {
+			"entity_statutory_parameters": {
+				"properties": {
+					"msme_sales_below_50_million": {
+						"type": "boolean",
+						"default": false,
+						"title": "MSME with annual sales below RM50 million",
+						"description": "A micro, small or medium enterprise with annual sales below RM50 million is exempt from the increase of the minimum wage to RM2,000 a month from 1 June 2027 and goes on paying at least RM1,700 (Budget 2027; the gazetted order is awaited). The Government asks an enterprise that claims the exemption to hold the MSME status certificate of SME Corp. Malaysia. Unrecorded is no exemption."
+					}
+				}
+			},
+			"registered_rule": {
+				"MINIMUM_WAGE_MONTHLY": {
+					"description": "Checks that a monthly-rated employee's agreed salary is at least the monthly minimum wage: RM2,000 from 1 June 2027, or RM1,700 at a micro, small or medium enterprise with annual sales below RM50 million, which is exempt from the increase. Announced in the 2027 Budget; the gazetted order is awaited.",
+					"lookup": {
+						"monthly_wage": 2000,
+						"exempt_monthly_wage": 1700
+					},
+					"references": [
+						{
+							"title": "Budget 2027 speech of 9 October 2026 (the Supply Bill (2027)), Ministry of Finance",
+							"locator": "para. 32",
+							"url": "https://mof.gov.my/portal/images/2026/10/09/Budget-2027-Speech.pdf",
+							"quote": "The minimum wage rises from 1,700 ringgit to 2,000 ringgit from June 2027; MSMEs with annual sales below 50 million ringgit are exempted. The gazetted Minimum Wages Order that carries it is awaited.",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Deputy Human Resources Minister, reply in the Dewan Negara (Bernama, 1 December 2026)",
+							"locator": "Date of effect",
+							"url": "https://bernama.com/en/news.php?id=2641970",
+							"quote": "“the RM2,000 monthly minimum wage from June 1, 2027”",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Human Resources Minister, press conference on the Minimum Wages Order (RTM, 16 October 2026)",
+							"locator": "Exemption of MSMEs",
+							"url": "https://berita.rtm.gov.my/nasional/senarai-berita-nasional/senarai-artikel/jualan-pmks-bawah-rm50-juta-dikecualikan-kenaikan-gaji-minimum/",
+							"quote": "Micro, small and medium enterprises with sales below RM50 million are exempted from the increase of the minimum wage from RM1,700 to RM2,000, so the RM1,700 of the Minimum Wages Order 2024 goes on for them. No end date is stated.",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Minimum Wages Order 2024 [P.U.(A) 376/2024]",
+							"locator": "paras 2, 5(1)",
+							"url": "https://amcham.com.my/wp-content/uploads/PUA-376.pdf",
+							"quote": "RM1,700 a month for a monthly-rated employee of any employer from 1 August 2025. The Order leaves out domestic servants.",
+							"effective_from": "2025-08-01"
+						}
+					],
+					"validate": "// Minimum wage from 1 June 2027: RM2,000 a month, RM1,700 at an exempt enterprise.\nconst rate = get(ctx.entry, 'terms.rate', null);\nif (rate == null || get(rate, 'unit', null) !== 'MONTHLY') return true;\nif (['PART_TIME', 'PAYEE'].includes(get(ctx.entry, 'engagement', 'EMPLOYEE'))) return true;\nif (['TASK_BASIS', 'DOMESTIC'].includes(get(ctx.entry, 'terms.statutory_work_category', null))) return true;\nconst facts = get(ctx.entry, 'statutory_parameters', {});\nif (get(facts, 'industrial_training_student', false) === true) return true;\nconst exempt = get(ctx.subject.employer, 'statutory_parameters.msme_sales_below_50_million', false) === true;\nreturn get(rate, 'amount', 0) >= (exempt ? ctx.lookup.exempt_monthly_wage : ctx.lookup.monthly_wage);"
+				},
+				"MINIMUM_WAGE_HOURLY_PART_TIME": {
+					"description": "Checks that a part-time employee's agreed rate, converted to an hourly equivalent, meets the hourly minimum: RM10.26 from 1 June 2027, or RM8.72 at a micro, small or medium enterprise with annual sales below RM50 million, which is exempt from the increase. The RM2,000 a month is announced and its gazetted order is awaited; the hourly rate is worked out from it as the Minimum Wages Order 2024 works out its own.",
+					"lookup": {
+						"hourly_wage": 10.26,
+						"exempt_hourly_wage": 8.72
+					},
+					"references": [
+						{
+							"title": "Budget 2027 speech of 9 October 2026 (the Supply Bill (2027)), Ministry of Finance",
+							"locator": "para. 32",
+							"url": "https://mof.gov.my/portal/images/2026/10/09/Budget-2027-Speech.pdf",
+							"quote": "The minimum wage rises from 1,700 ringgit to 2,000 ringgit from June 2027; MSMEs with annual sales below 50 million ringgit are exempted. The gazetted Minimum Wages Order that carries it is awaited.",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Human Resources Minister, press conference on the Minimum Wages Order (RTM, 16 October 2026)",
+							"locator": "Exemption of MSMEs",
+							"url": "https://berita.rtm.gov.my/nasional/senarai-berita-nasional/senarai-artikel/jualan-pmks-bawah-rm50-juta-dikecualikan-kenaikan-gaji-minimum/",
+							"quote": "Micro, small and medium enterprises with sales below RM50 million are exempted from the increase of the minimum wage from RM1,700 to RM2,000, so the RM1,700 of the Minimum Wages Order 2024 goes on for them. No end date is stated.",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Minimum Wages Order 2024 [P.U.(A) 376/2024]",
+							"locator": "para. 5(1)",
+							"url": "https://amcham.com.my/wp-content/uploads/PUA-376.pdf",
+							"quote": "RM8.72 an hour with RM1,700 a month: 1,700 × 12 ÷ 52 weeks ÷ 45 normal hours. The announcement states the monthly rate only, so the hour is worked out the same way: 2,000 × 12 ÷ 52 ÷ 45 = RM10.26.",
+							"effective_from": "2025-08-01"
+						}
+					],
+					"validate": "// A part-time rate is reduced to its hourly equivalent and held to the hourly floor.\nconst rate = get(ctx.entry, 'terms.rate', null);\nif (get(ctx.entry, 'engagement', 'EMPLOYEE') !== 'PART_TIME' || rate == null) return true;\nif (get(ctx.entry, 'terms.statutory_work_category', null) === 'DOMESTIC') return true;\nconst facts = get(ctx.entry, 'statutory_parameters', {});\nif (get(facts, 'industrial_training_student', false) === true) return true;\nconst unit = get(rate, 'unit', null);\nconst amount = get(rate, 'amount', 0);\nconst week = Number(get(ctx.entry, 'terms.normal_hours_per_week', 0));\nconst day = Number(get(ctx.entry, 'terms.normal_hours_per_day', 0));\nconst hourly =\n  unit === 'MONTHLY' && week > 0 ? (amount * 12) / (ctx.lookup.weeks_per_year * week)\n  : unit === 'WEEKLY' && week > 0 ? amount / week\n  : unit === 'DAILY' && day > 0 ? amount / day\n  : unit === 'HOURLY' ? amount\n  : null;\nconst exempt = get(ctx.subject.employer, 'statutory_parameters.msme_sales_below_50_million', false) === true;\nreturn hourly == null || hourly >= (exempt ? ctx.lookup.exempt_hourly_wage : ctx.lookup.hourly_wage);"
+				},
+				"MINIMUM_WAGE_DAILY": {
+					"description": "Checks that a daily-rated employee's agreed rate meets the daily minimum wage for a four-, five- or six-day week: RM115.38, RM92.31 or RM76.92 from 1 June 2027, or RM98.08, RM78.46 or RM65.38 at a micro, small or medium enterprise with annual sales below RM50 million, which is exempt from the increase. The RM2,000 a month is announced and its gazetted order is awaited; the daily rates are worked out from it as the Minimum Wages Order 2024 works out its own.",
+					"lookup": {
+						"daily_four_day_week": 115.38,
+						"daily_five_day_week": 92.31,
+						"daily_six_day_week": 76.92,
+						"exempt_daily_four_day_week": 98.08,
+						"exempt_daily_five_day_week": 78.46,
+						"exempt_daily_six_day_week": 65.38
+					},
+					"references": [
+						{
+							"title": "Budget 2027 speech of 9 October 2026 (the Supply Bill (2027)), Ministry of Finance",
+							"locator": "para. 32",
+							"url": "https://mof.gov.my/portal/images/2026/10/09/Budget-2027-Speech.pdf",
+							"quote": "The minimum wage rises from 1,700 ringgit to 2,000 ringgit from June 2027; MSMEs with annual sales below 50 million ringgit are exempted. The gazetted Minimum Wages Order that carries it is awaited.",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Human Resources Minister, press conference on the Minimum Wages Order (RTM, 16 October 2026)",
+							"locator": "Exemption of MSMEs",
+							"url": "https://berita.rtm.gov.my/nasional/senarai-berita-nasional/senarai-artikel/jualan-pmks-bawah-rm50-juta-dikecualikan-kenaikan-gaji-minimum/",
+							"quote": "Micro, small and medium enterprises with sales below RM50 million are exempted from the increase of the minimum wage from RM1,700 to RM2,000, so the RM1,700 of the Minimum Wages Order 2024 goes on for them. No end date is stated.",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Minimum Wages Order 2024 [P.U.(A) 376/2024]",
+							"locator": "para. 5(1)",
+							"url": "https://amcham.com.my/wp-content/uploads/PUA-376.pdf",
+							"quote": "RM98.08, RM78.46 and RM65.38 a day for a four-, five- and six-day week with RM1,700 a month: 1,700 × 12 ÷ 52 weeks ÷ the days a week. The announcement states the monthly rate only, so the days are worked out the same way: 2,000 × 12 ÷ 52 ÷ 4, 5 and 6 = RM115.38, RM92.31 and RM76.92.",
+							"effective_from": "2025-08-01"
+						}
+					],
+					"validate": "// The daily floor follows the agreed number of working days a week.\nconst rate = get(ctx.entry, 'terms.rate', null);\nif (rate == null || get(rate, 'unit', null) !== 'DAILY') return true;\nif (get(ctx.entry, 'engagement', 'EMPLOYEE') === 'PAYEE') return true;\nif (get(ctx.entry, 'terms.statutory_work_category', null) === 'DOMESTIC') return true;\nconst facts = get(ctx.entry, 'statutory_parameters', {});\nif (get(facts, 'industrial_training_student', false) === true) return true;\nconst days = Number(get(ctx.entry, 'terms.normal_days_per_week', 6));\nconst exempt = get(ctx.subject.employer, 'statutory_parameters.msme_sales_below_50_million', false) === true;\nconst floor =\n  days <= 4 ? (exempt ? ctx.lookup.exempt_daily_four_day_week : ctx.lookup.daily_four_day_week)\n  : days === 5 ? (exempt ? ctx.lookup.exempt_daily_five_day_week : ctx.lookup.daily_five_day_week)\n  : exempt ? ctx.lookup.exempt_daily_six_day_week : ctx.lookup.daily_six_day_week;\nreturn get(rate, 'amount', 0) >= floor;"
+				},
+				"MINIMUM_WAGE_HOURLY": {
+					"description": "Checks that an hourly-rated employee's agreed rate is at least RM10.26 an hour from 1 June 2027, or RM8.72 at a micro, small or medium enterprise with annual sales below RM50 million, which is exempt from the increase. The RM2,000 a month is announced and its gazetted order is awaited; the hourly rate is worked out from it as the Minimum Wages Order 2024 works out its own.",
+					"lookup": {
+						"hourly_wage": 10.26,
+						"exempt_hourly_wage": 8.72
+					},
+					"references": [
+						{
+							"title": "Budget 2027 speech of 9 October 2026 (the Supply Bill (2027)), Ministry of Finance",
+							"locator": "para. 32",
+							"url": "https://mof.gov.my/portal/images/2026/10/09/Budget-2027-Speech.pdf",
+							"quote": "The minimum wage rises from 1,700 ringgit to 2,000 ringgit from June 2027; MSMEs with annual sales below 50 million ringgit are exempted. The gazetted Minimum Wages Order that carries it is awaited.",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Human Resources Minister, press conference on the Minimum Wages Order (RTM, 16 October 2026)",
+							"locator": "Exemption of MSMEs",
+							"url": "https://berita.rtm.gov.my/nasional/senarai-berita-nasional/senarai-artikel/jualan-pmks-bawah-rm50-juta-dikecualikan-kenaikan-gaji-minimum/",
+							"quote": "Micro, small and medium enterprises with sales below RM50 million are exempted from the increase of the minimum wage from RM1,700 to RM2,000, so the RM1,700 of the Minimum Wages Order 2024 goes on for them. No end date is stated.",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Minimum Wages Order 2024 [P.U.(A) 376/2024]",
+							"locator": "para. 5(1)",
+							"url": "https://amcham.com.my/wp-content/uploads/PUA-376.pdf",
+							"quote": "RM8.72 an hour with RM1,700 a month: 1,700 × 12 ÷ 52 weeks ÷ 45 normal hours. The announcement states the monthly rate only, so the hour is worked out the same way: 2,000 × 12 ÷ 52 ÷ 45 = RM10.26.",
+							"effective_from": "2025-08-01"
+						}
+					],
+					"validate": "// Minimum wage from 1 June 2027: RM10.26 an hour, RM8.72 at an exempt enterprise.\nconst rate = get(ctx.entry, 'terms.rate', null);\nif (rate == null || get(rate, 'unit', null) !== 'HOURLY') return true;\nif (get(ctx.entry, 'engagement', 'EMPLOYEE') === 'PAYEE') return true;\nif (get(ctx.entry, 'terms.statutory_work_category', null) === 'DOMESTIC') return true;\nconst facts = get(ctx.entry, 'statutory_parameters', {});\nif (get(facts, 'industrial_training_student', false) === true) return true;\nconst exempt = get(ctx.subject.employer, 'statutory_parameters.msme_sales_below_50_million', false) === true;\nreturn get(rate, 'amount', 0) >= (exempt ? ctx.lookup.exempt_hourly_wage : ctx.lookup.hourly_wage);"
 				}
 			}
 		}

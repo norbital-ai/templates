@@ -9,6 +9,7 @@ import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { pay } from '../pay_kit.ts';
 import {
+	RESIGNED,
 	ENTITY,
 	lawWith,
 	pack,
@@ -108,7 +109,8 @@ describe('cumulative service', () => {
 						...row,
 						id: uuid(60),
 						service_started_on: '2024-01-02',
-						effective_range: { from: '2024-01-02', to: '2025-11-05' }
+						effective_range: { from: '2024-01-02', to: '2025-11-05' },
+						ending: RESIGNED
 					},
 					row
 				]),

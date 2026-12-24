@@ -186,7 +186,12 @@ describe('a posting that runs again', () => {
 								from: PlainDate.make('2025-01-01'),
 								to: PlainDate.make('2026-09-30')
 							},
-							reason: 'Resignation'
+							ending: {
+								kind: 'exit',
+								ground: 'RESIGNATION',
+								encash_leave: true,
+								reason: 'Resignation'
+							}
 						}
 					}
 				]

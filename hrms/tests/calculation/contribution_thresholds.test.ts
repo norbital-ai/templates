@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import {
-	calculatePayroll,
-	type PayrollInput
-} from '../../src/data/model/payroll_run/service/engine.ts';
+import { calculatePayroll } from '../../src/data/model/payroll_run/service/engine.ts';
 import { breakdownOf } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import {
 	workbookOf,
@@ -11,6 +8,7 @@ import {
 } from '../../src/data/model/payroll_run/service/exports/salary_listing_export.ts';
 import { lawsOf } from '../../src/data/model/jurisdiction/service/law.ts';
 import { lawWith, ruleFixture } from '../kit.ts';
+import { payslipInput, type Written } from './kit.ts';
 
 const fixture = lawWith(ruleFixture('ZZ'), {
 	statutory_contribution_catalog: {
@@ -27,10 +25,11 @@ const fixture = lawWith(ruleFixture('ZZ'), {
 const law = lawsOf(fixture)('ZZ', '2026-06-25');
 if (!law) throw new Error('Missing synthetic contribution law');
 
-const input = (options: { salary: number; pass?: string }): PayrollInput => ({
+const input = (options: { salary: number; pass?: string }): Written => ({
 	run: {
 		id: 'run-fixture',
 		entity_id: 'entity-fixture',
+		kind: 'ON_CYCLE',
 		pay_date: '2026-06-25',
 		salary_coverage: { from: '2026-06-01', to: '2026-06-30' }
 	},
@@ -47,6 +46,7 @@ const input = (options: { salary: number; pass?: string }): PayrollInput => ({
 	employment: {
 		id: 'stint-fixture',
 		effective_range: { from: '2024-01-01', to: null },
+		service_started_on: '2024-01-01',
 		engagement: 'EMPLOYEE',
 		payroll: { date_of_birth: '1990-01-01', gender: 'MALE' },
 		terms: {
@@ -60,18 +60,18 @@ const input = (options: { salary: number; pass?: string }): PayrollInput => ({
 		statutory_parameters: {}
 	},
 	employer: { id: 'entity-fixture', statutory_parameters: {} },
-	balance: { id: 'bal-fixture', account: {} },
-	entries: {}
+	balance: { account: {}, leave: {} }
 });
 
+const priced = (written: Written) => calculatePayroll(payslipInput(written));
 const statOf = (res: ReturnType<typeof calculatePayroll>, code: string) =>
 	res.statutory.find((row) => row.code === code)?.employee ?? 0;
 
 describe('Fictional threshold and salary listing', () => {
 	it('applies eligibility before marginal rounding and keeps a dependent deduction separate', () => {
 		for (const salary of [1200, 1234, 1235, 1236, 1270, 2079]) {
-			const enrolled = calculatePayroll(input({ salary, pass: 'MEMBER' }));
-			const outside = calculatePayroll(input({ salary, pass: 'VISITOR' }));
+			const enrolled = priced(input({ salary, pass: 'MEMBER' }));
+			const outside = priced(input({ salary, pass: 'VISITOR' }));
 			const cents = Math.floor((Math.max(0, salary - 1234) * 375 + 50) / 100);
 			assert.equal(statOf(enrolled, 'FUND'), cents / 100);
 			assert.equal(statOf(outside, 'FUND'), 0);
@@ -80,7 +80,7 @@ describe('Fictional threshold and salary listing', () => {
 	});
 
 	it('keeps the wage subtotal before deductions and identifies catalogue columns in the export', () => {
-		const res = calculatePayroll(input({ salary: 2234, pass: 'MEMBER' }));
+		const res = priced(input({ salary: 2234, pass: 'MEMBER' }));
 		const grossPoint = res.subtotals.find((s) => s.code === 'ORDINARY_WAGES')?.value;
 		assert.equal(grossPoint, 2234);
 		assert.equal(statOf(res, 'FUND'), 37.5);
