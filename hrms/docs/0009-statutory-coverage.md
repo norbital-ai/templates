@@ -725,6 +725,8 @@ The whole law from 2025-12-01, then 5 later changes. Rows whose values differ fr
 
 From 2027-01-01 `WCF` holds the 2027 rates of the Ministry of Labour's Notification No. 2 of 11 September 2026, and `EWF` charges only a company that has recorded that the Employee Welfare Fund covers it: `EWF_COVERAGE` raises the task to record it for a company of ten or more employees that has not.
 
+A consultant or other payee has no contract of service: no social security, Workmen's Compensation Fund, provident fund, Employee Welfare Fund, overtime, leave, severance or employment duty, and tax withheld as on pay (Revenue Code s.50(1) treats s.40(2) fees the same way). A contractor on a fixed term is an employee. `WCF` counts 20,000 baht of wages for each month someone is employed in the year, a part month by its days, unless the Social Security Office has assessed another ceiling. A Long-Term Resident highly-skilled professional recorded as such pays a flat 17% (Royal Decree No. 743).
+
 ### Conversions and subtotal chain
 
 Currency THB. Tax year starts in month 1. Day rate `FIXED`, hour rate `CONTRACT_HOURS`, proration `DAY_RATE`, rounding `HALF_UP` to 2 places. Year-to-date totals restart per `EMPLOYER`.
@@ -750,7 +752,7 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | `CHILD_CARE_LEAVE`            | 15 days; opened by `CHILD_BIRTH`; per event            | paid share 0.5     | new 2025-12-07 |
 | `EMPLOYER_IDLE`               | affected working days in a temporary cessation         | conditional 0.75   | —              |
 | `MATERNITY_LEAVE`             | 60 days; opened by `CHILD_BIRTH`; per event            | full pay           | 2025-12-07     |
-| `MATERNITY_LEAVE_SSO`         | no limit                                               | paid share 0       | 2025-12-07     |
+| `MATERNITY_LEAVE_SSO`         | 60 days; opened by `CHILD_BIRTH`; per event            | paid share 0       | 2025-12-07     |
 | `MILITARY_LEAVE`              | 60 days; calendar year                                 | full pay           | —              |
 | `NPL`                         | no limit                                               | paid share 0       | —              |
 | `PATERNITY_LEAVE`             | 15 days; opened by `CHILD_BIRTH`; per event            | full pay           | new 2025-12-07 |
@@ -761,8 +763,11 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ADDITIO
 | `STERILISATION_LEAVE`         | no limit                                               | full pay           | —              |
 | `SUSPENSION`                  | 7 days; opened by `DISCIPLINARY_SUSPENSION`; per event | paid share 0.5     | —              |
 | `TRAINING_LEAVE`              | no limit                                               | paid share 0       | —              |
+| `UNION_COMMITTEE_LEAVE`       | no limit                                               | full pay           | —              |
 | `WORK_INJURY_LEAVE`           | no limit                                               | paid share 0       | —              |
 | `YOUNG_WORKER_TRAINING_LEAVE` | 30 days; own statutory test; calendar year             | full pay           | —              |
+
+Maternity leave, its Fund-paid part and child-care leave count calendar days, holidays and rest days included. Paternity leave closes three months after the birth.
 
 For a section 75 cessation record the applicable `TEMPORARY_CESSATION` event and book `EMPLOYER_IDLE` only for the affected working days or half days at the minimum. These slots replace missing attendance. The event alone does not put anyone on leave. Outside that event the recorded slots pay in full. Verify the pre-stoppage wage, site, shift, any higher agreed pay and substitute holidays before running payroll.
 
@@ -778,9 +783,9 @@ Roster warnings (`NORMAL_HOURS`): daily hours 12; daily overtime hours 4; monthl
 
 ### Allowance, claim, ad hoc, loan, work event and workplace case rows
 
-- **Allowance** (2): `BENEFIT_IN_KIND`, `FIXED_ALLOWANCE`. Of these, 1 count in the wage a day or hour rate divides.
+- **Allowance** (3): `BENEFIT_IN_KIND`, `FIXED_ALLOWANCE`, `WELFARE_ALLOWANCE`. Of these, 1 count in the wage a day or hour rate divides.
 - **Claim** (1): `TRAVEL_REIMBURSEMENT`. Of these, 0 have a yearly limit.
-- **Ad hoc** (13): `BONUS`, `HOLIDAY_NOT_GRANTED`, `LATE_PAYMENT_INTEREST`, `MINIMUM_WAGE_ARREARS`, `PAY_IN_LIEU_OF_NOTICE`, `RELOCATION_NOTICE_IN_LIEU`, `SECURITY_DEPOSIT`, `SEVERANCE_PAY`, `SPECIAL_SEVERANCE_RELOCATION`, `SPECIAL_SEVERANCE_TECHNOLOGY`, `STATUTORY_REFUND`, `SUSPENSION_BACK_PAY`, `TECHNOLOGY_NOTICE_IN_LIEU`. Of these, 12 may run off-cycle, 0 post to a statutory account and 0 are employer cost.
+- **Ad hoc** (20): `BONUS`, `COMMISSION`, `COOPERATIVE_DEDUCTION`, `COURT_ATTACHMENT`, `DAMAGE_COMPENSATION`, `HOLIDAY_NOT_GRANTED`, `LATE_PAYMENT_INTEREST`, `MINIMUM_WAGE_ARREARS`, `PAY_IN_LIEU_OF_NOTICE`, `RELOCATION_NOTICE_IN_LIEU`, `SECURITY_DEPOSIT`, `SEVERANCE_PAY`, `SPECIAL_SEVERANCE_RELOCATION`, `SPECIAL_SEVERANCE_TECHNOLOGY`, `STATUTORY_ADJUSTMENT`, `STATUTORY_REFUND`, `STUDENT_LOAN_FUND`, `SUSPENSION_BACK_PAY`, `TECHNOLOGY_NOTICE_IN_LIEU`, `UNION_DUES`. Of these, 15 may run off-cycle, 0 post to a statutory account and 0 are employer cost.
 - **Loan** (1): `WELFARE_LOAN`.
 - **Work event** (2): `FORCE_MAJEURE`, `TEMPORARY_CESSATION`.
 - **Workplace case** (14): `DEDUCTION_LIMIT_CONSENT`, `EQUIVALENT_WELFARE_BENEFICIARY_REQUEST`, `EQUIVALENT_WELFARE_EMPLOYMENT_END`, `EQUIVALENT_WELFARE_FIRST_WITHHOLDING`, `EQUIVALENT_WELFARE_INSPECTION_REQUEST`, `EQUIVALENT_WELFARE_SETUP`, `PERSONAL_DATA_BREACH`, `PERSONAL_DATA_TRANSFER_ABROAD`, `RELOCATION_BOARD_ORDER`, `RELOCATION_EMPLOYEE_REFUSAL`, `RELOCATION_EMPLOYER_OBJECTION`, `SECURITY_DEPOSIT_RECEIVED`, `SKILL_DEVELOPMENT_COURSE_COMPLETED`, `WORKPLACE_RELOCATION`.
@@ -790,20 +795,21 @@ Roster warnings (`NORMAL_HOURS`): daily hours 12; daily overtime hours 4; monthl
 - **`employment`** (5): `CHILD_EMPLOYMENT`, `CONTRACT_CATEGORIES`, `MINIMUM_WAGE_FLOOR`, `SHARED_STRUCTURED_EMPLOYEE_INPUTS`, `SKILL_STANDARD_WAGE`.
 - **`entity_change`** (1): `SHARED_STRUCTURED_ENTITY_INPUTS`.
 - **`leave_catalog_entry`** (1): `WORK_INJURY_DAY_REQUIRED`.
+- **`payroll_run`** (1): `DEDUCTION_CEILING`, asked on closing: LPA s.76 deductions over 10% of the pay each or a fifth together, without a recorded consent.
 - **`roster_entry`** (6): `NORMAL_HOURS`, `REST_BREAK`, `ROSTER_PRE_OVERTIME_BREAK`, `ROSTER_REST_BREAK`, `ROSTER_WEEKLY_OVERTIME_CAP`, `ROSTER_YOUNG_AND_PREGNANT`.
 - **`workplace_case_catalog_entry`** (4): `BUSINESS_CASE_DOCUMENT_REQUIRED`, `BUSINESS_CASE_EFFECTIVE_INTERVAL`, `BUSINESS_CASE_SIGNED_CONSENT`, `DEDUCTION_CONSENT_DISTINCT_SCOPE`.
 
 ### Registered effects: the tasks raised
 
-51 effects. Of these, 50 create obligations. One revises the state of a shutdown notice when the event moves or is withdrawn. A change in the deadline supersedes the open notice and preserves its history; the same deadline back again opens it.
+54 effects. Of these, 53 create obligations. One revises the state of a shutdown notice when the event moves or is withdrawn. A change in the deadline supersedes the open notice and preserves its history; the same deadline back again opens it.
 
-Each paid on-cycle run checks the current year's published company holidays. From November the check also covers next year. A shortfall against 13 distinct holidays or a missing 1 May raises one review per company and calendar year. Individual days, substitute dates, draft holidays and makeup workdays do not fill the company count.
+Each paid on-cycle run checks the current year's published company holidays. From November the check also covers next year. A monthly or yearly filing raises one task per company and period, however many runs the period has. A shortfall against 13 distinct holidays or a missing 1 May raises one review per company and calendar year. Individual days, substitute dates, draft holidays and makeup workdays do not fill the company count.
 
-- **`employment`** on create, update (7): `FOREIGN_WORKER_HIRE_NOTIFICATION`, `PDPA_PRIVACY_NOTICE`, `PDPA_SENSITIVE_DATA_CONSENT`, `SKILL_DEVELOPMENT_REGISTRATION`, `SSO_REGISTRATION`, `WORK_RULES`, `YOUNG_WORKER_HIRE_NOTICE`.
+- **`employment`** on create, update (9): `EMPLOYEE_REGISTER`, `FOREIGN_WORKER_HIRE_NOTIFICATION`, `PDPA_PRIVACY_NOTICE`, `PDPA_SENSITIVE_DATA_CONSENT`, `SKILL_DEVELOPMENT_REGISTRATION`, `SSO_REGISTRATION`, `WELFARE_COMMITTEE`, `WORK_RULES`, `YOUNG_WORKER_HIRE_NOTICE`.
 - **`employment`** on exit (9): `FINAL_PAY`, `FOREIGN_WORKER_EXIT_NOTIFICATION`, `PERSONAL_DATA_DISPOSAL`, `RETIREMENT_SEVERANCE`, `SECURITY_DEPOSIT_RETURN`, `SSO_EXIT_NOTIFICATION`, `TECHNOLOGY_REDUNDANCY_NOTICE`, `WITHHOLDING_CERTIFICATE_ON_EXIT` and 1 more.
 - **`entity_change`** on create, update (3): `EMPLOYER_REGISTRATION`, `PDPA_PROCESSING_RECORDS`, `WCF_CLOSING_WAGE_STATEMENT`.
 - **`leave_catalog_entry`** on create (1): `WORK_INJURY_NOTIFICATION`.
-- **`payroll_run`** on update (17): `DISABLED_EMPLOYMENT_QUOTA`, `EMPLOYMENT_CONDITIONS_REPORT`, `EWF_COVERAGE`, `EWF_REMITTANCE`, `PND1_FILING`, `PND1_KOR_ANNUAL`, `PVD_REMITTANCE`, `SKILL_DEVELOPMENT_COURSE_CERTIFICATION` and 9 more.
+- **`payroll_run`** on update (18): `DISABLED_EMPLOYMENT_QUOTA`, `EMPLOYMENT_CONDITIONS_REPORT`, `EWF_COVERAGE`, `EWF_REMITTANCE`, `PND1_FILING`, `PND1_KOR_ANNUAL`, `PVD_REMITTANCE`, `SKILL_DEVELOPMENT_COURSE_CERTIFICATION` and 10 more.
 - **`work_event`** on create or update, `TEMPORARY_SHUTDOWN_NOTICE`. On update or delete, `TEMPORARY_SHUTDOWN_NOTICE_REVISION`.
 - **`workplace_case_catalog_entry`** on create (12): `EWF_WELFARE_ACCOUNT_DISCLOSURE`, `EWF_WELFARE_ACCOUNT_INSPECTION`, `EWF_WELFARE_ACCOUNT_RETURN`, `EWF_WELFARE_BENEFICIARY_WITHDRAWAL`, `EWF_WELFARE_SETUP_VERIFICATION`, `PDPA_BREACH_NOTICE`, `PDPA_CROSS_BORDER_TRANSFER`, `RELOCATION_BOARD_ORDER_RESPONSE` and 4 more.
 

@@ -595,5 +595,31 @@
 			"https://www.ntbt.gov.tw",
 			"https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030001&flno=32"
 		]
+	},
+	{
+		"id": "019b4fd0-b001-7000-8000-000000000001",
+		"jurisdiction_code": "TH",
+		"instrument_key": "online-filing-of-pnd1-after-31-january-2027",
+		"title": "Online filing of PND1 after 31 January 2027",
+		"fit": "VALUE",
+		"families": ["registered_effect"],
+		"summary": "The eight days an online return adds run to 31 January 2027. PND1_FILING goes back to the seventh from February 2027 unless they are renewed.",
+		"status": "PROPOSED",
+		"missing": "The Ministry of Finance notification that renews the extension, or its lapse.",
+		"check_by": "2027-02-01",
+		"source_urls": ["https://www.rd.go.th"]
+	},
+	{
+		"id": "019b4fd0-b002-7000-8000-000000000002",
+		"jurisdiction_code": "TH",
+		"instrument_key": "minimum-wage-rates-for-2027",
+		"title": "Minimum wage rates for 2027",
+		"fit": "VALUE",
+		"families": ["registered_rule"],
+		"summary": "The Wage Committee had announced no new provincial rates by 25 December 2026; Notification No. 14 stands.",
+		"status": "PROPOSED",
+		"missing": "The new notification: its date and the rate of each province.",
+		"check_by": "2027-01-15",
+		"source_urls": ["https://www.ratchakitcha.soc.go.th"]
 	}
 ]
