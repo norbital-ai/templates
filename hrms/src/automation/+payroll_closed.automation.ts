@@ -1,6 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { idsOf, queryRows } from '../lib/reads.js';
 import { ledgerKey } from '../data/model/employee_profile/employee_balance/service/core.js';
 import { syncLatePosted } from '../data/model/employee_profile/employee_balance/service/service.js';
 import { TAKEN_BACK } from '../data/model/payroll_run/service/reopening.js';
@@ -28,27 +27,22 @@ export default automation({
 		const { trigger } = ctx;
 		if (trigger.kind !== 'system' || trigger.cause !== 'write') return;
 		const runs = trigger.changes.map(({ id }) => id);
-		const { payslip, obligation } = yield* queryRows(ctx.query, {
+		const { payslip, obligation } = yield* ctx.query({
 			obligation: {
 				where: { occurrence_key: { like: `${TAKEN_BACK}%` }, state: { eq: 'OPEN' } },
-				fields: ['revision'],
-				limit: 10000
+				fields: ['revision']
 			},
 			payslip: {
 				where: { payroll_run_id: { in: runs } },
-				fields: ['employee_id'],
-				limit: 10000
+				fields: ['employee_id']
 			}
 		});
-		const employees = idsOf(
-			'employee_profile',
-			payslip.map((slip) => slip.employee_id)
-		);
+		const employees = [...new Set(payslip.rows.map((slip) => slip.employee_id))];
 		yield* Effect.all(
 			[
-				obligation.length === 0
+				obligation.rows.length === 0
 					? Effect.void
-					: ctx.act({ 'obligation.delete': obligation.map((target) => ({ target })) }),
+					: ctx.act({ 'obligation.delete': obligation.rows.map((target) => ({ target })) }),
 				// leave a run posts into a year before this one can change what carried since
 				syncLatePosted(
 					ctx,

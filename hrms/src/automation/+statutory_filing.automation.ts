@@ -2,13 +2,14 @@ import { automation, new_id } from '@norbital-ai/fuselage';
 import { Effect, Hash, Schema } from 'effect';
 import type { JsonObject } from '../lib/contracts.js';
 import { lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
-import { objectValue, queryRows, valueText } from '../lib/reads.js';
-import { isJsonObject, jsonObject, Refusal, stableJson, type Json } from '../lib/foundation.js';
+import { queryRows } from '../lib/reads.js';
+import { jsonObject, Refusal, stableJson } from '../lib/foundation.js';
 import {
 	FAMILIES,
 	planChanges,
 	referenceSources,
-	sortFindings
+	sortFindings,
+	text
 } from '../data/model/statutory_finding/service/research.js';
 
 const Text = Schema.optionalKey(Schema.NullOr(Schema.String));
@@ -58,13 +59,6 @@ const Answer = Schema.Struct({
 	/** Why a drafting agent gave no answer: it refused, or ended without a valid one. */
 	refused: Text
 });
-const text = (value: Json | undefined): string | null =>
-	typeof value === 'string' && value !== '' ? value : null;
-const textsOf = (value: Json | undefined): readonly string[] =>
-	Array.isArray(value) ? value.map(String) : [];
-/** The finding a change was filed under, read plain or with its status. */
-const findingOf = (row: JsonObject): string | null =>
-	isJsonObject(row.finding_id) ? String(row.finding_id.id) : text(row.finding_id);
 
 /**
  * Files one research agent's answer: its findings and sources, or the changes it drafted for one finding. One answer at
@@ -107,14 +101,15 @@ export default automation({
 			statutory_finding: { where: { jurisdiction_code: { eq: code } }, limit: 10000 },
 			statutory_source: { where: { jurisdiction_code: { eq: code } }, limit: 10000 }
 		});
+		const { jurisdiction_change: changes, statutory_finding: findings } = held;
 		const law = lawsOf(held)(code, ctx.today);
 		if (law === undefined)
 			return yield* Effect.fail(new Refusal({ message: `${code}: unknown jurisdiction.` }));
-		const changes = held.jurisdiction_change ?? [];
-		const findings = held.statutory_finding ?? [];
-		const sources = held.statutory_source ?? [];
 
-		const targetOf = (row: JsonObject) => ({ id: row.id ?? null, revision: row.revision ?? null });
+		const targetOf = ({ id, revision }: { readonly id: string; readonly revision: number }) => ({
+			id,
+			revision
+		});
 		const write = Effect.fnUntraced(function* (acts: JsonObject) {
 			if (Object.keys(acts).length === 0) return [];
 			// a retried run answers an act it already committed from that commit, and makes one it did not
@@ -138,34 +133,30 @@ export default automation({
 			// HR may have decided this finding while another family was being researched.
 			if (instrument.status !== 'PROPOSED') return;
 			const lacked = text(instrument.missing);
-			const patchOf = (row: JsonObject) => ({
-				effective_from: valueText(row, 'effective_from'),
-				law: objectValue(row.law)
-			});
-			const mine = changes.filter((row) => findingOf(row) === finding);
+			const mine = changes.filter((row) => row.finding_id?.id === finding);
 			const { planned, skipped, undated } = planChanges({
 				family,
 				chain: changes.filter(standing).map((row) => ({
-					id: valueText(row, 'id'),
-					effective_from: valueText(row, 'effective_from'),
-					patch: objectValue(row.law)
+					id: row.id,
+					effective_from: row.effective_from,
+					patch: row.law
 				})),
-				drafted: mine.map(patchOf),
-				known: changes
-					.filter((row) => findingOf(row) !== null && findingOf(row) !== finding)
-					.map(patchOf),
+				drafted: mine,
+				known: changes.filter((row) => row.finding_id !== null && row.finding_id.id !== finding),
 				reported: answer.changes ?? []
 			});
 			// one change per date under a finding: a later family's patch joins the row its date already has
-			const drafted = new Map(mine.map((row) => [valueText(row, 'effective_from'), row]));
+			const drafted = new Map<string, (typeof mine)[number]>(
+				mine.map((row) => [row.effective_from, row])
+			);
 			const fresh = planned.filter((patch) => !drafted.has(patch.effective_from));
 			const grown = planned.flatMap((patch) => {
 				const row = drafted.get(patch.effective_from);
 				return row === undefined ? [] : [{ target: targetOf(row), law: patch.law }];
 			});
-			const refused = text(answer.refused ?? null);
+			const refused = text(answer.refused);
 			// a change of law always has its date: what the source does not date, or give, is still to be published
-			const unpublished = text(answer.missing ?? null);
+			const unpublished = text(answer.missing);
 			const missing = [
 				...undated.map((change) => `The date of effect of ${change}`),
 				...(unpublished === null ? [] : [unpublished])
@@ -181,7 +172,7 @@ export default automation({
 				...(unchanged
 					? [
 							`No change, ${code}/${family}: ${
-								text(answer.notes ?? null) ??
+								text(answer.notes) ??
 								(skipped.length === 0
 									? 'the instrument sets no value of this family.'
 									: `the law already holds, or does not take, ${skipped.join(', ')}.`)
@@ -194,7 +185,7 @@ export default automation({
 				unchanged &&
 				mine.length === 0 &&
 				lacked === null &&
-				textsOf(instrument.families).every((name) => name === family);
+				instrument.families.every((name) => name === family);
 			yield* write({
 				...(fresh.length === 0
 					? {}
@@ -261,45 +252,25 @@ export default automation({
 					);
 			}
 		});
-		const others = (row: JsonObject) => agentRun === null || row.research_run_id !== agentRun;
+		const others = (row: { readonly research_run_id: string | null }) =>
+			agentRun === null || row.research_run_id !== agentRun;
 		// an earlier attempt of this run filed its findings: what is left is to ask for their drafts
 		const filed = findings.filter((row) => !others(row));
-		if (filed.length > 0)
-			return yield* ask(
-				filed.map((row) => ({
-					id: valueText(row, 'id'),
-					fit: valueText(row, 'fit'),
-					families: textsOf(row.families)
-				}))
-			);
+		if (filed.length > 0) return yield* ask(filed);
 		// what it filed of sources alone is filed again from the same reads: those acts answer from their commits
-		const kept = sources.filter(others);
+		const kept = held.statutory_source.filter(others);
 		const live = kept.filter((row) => row.status === 'ACTIVE');
 		// an activated replacement takes over from the page it replaces
 		const moved = new Set(live.map((row) => row.replaces_url));
 		const retired = live.filter((row) => moved.has(row.url));
 		const bootstrapped = referenceSources(
 			FAMILIES.flatMap((name) => law.rows[name]),
-			kept.map((row) => valueText(row, 'url')),
+			kept.map((row) => row.url),
 			code
 		);
 		const { fresh, completed, merged } = sortFindings(
 			answer.findings ?? [],
-			findings.flatMap((row) => {
-				const status = valueText(row, 'status');
-				return status === 'PROPOSED' || status === 'CONFIRMED' || status === 'REJECTED'
-					? [
-							{
-								id: valueText(row, 'id'),
-								instrument_key: valueText(row, 'instrument_key'),
-								status,
-								missing: text(row.missing),
-								families: textsOf(row.families),
-								source_urls: textsOf(row.source_urls)
-							}
-						]
-					: [];
-			})
+			findings.map((row) => ({ ...row, missing: text(row.missing) }))
 		);
 		const recorded = new Set([
 			...kept.map((row) => row.url),
@@ -313,7 +284,7 @@ export default automation({
 		// a run mints the same ids on every attempt: what it creates is named before it is written
 		const born = fresh.map((row) => ({ ...row, id: new_id('statutory_finding') }));
 		const opened = bootstrapped.map((row) => ({ ...row, id: new_id('statutory_source') }));
-		const onFile = new Map(findings.map((row) => [valueText(row, 'id'), row]));
+		const onFile = new Map<string, (typeof findings)[number]>(findings.map((row) => [row.id, row]));
 		// what the reads decide is one write: retired pages, findings and their sources
 		const written = yield* write({
 			...(retired.length === 0
@@ -335,25 +306,31 @@ export default automation({
 				? {}
 				: {
 						'statutory_finding.update': [
-							...merged.map(([id, source_urls]) => ({
-								target: targetOf(onFile.get(id) ?? {}),
-								set: { source_urls }
-							})),
+							...merged.flatMap(([id, source_urls]) => {
+								const row = onFile.get(id);
+								return row === undefined ? [] : [{ target: targetOf(row), set: { source_urls } }];
+							}),
 							// a memo whose missing part is out is proposed as the finding that completes it
-							...completed.map(([id, { notes, ...row }]) => {
-								const memo: JsonObject = onFile.get(id) ?? {};
-								return {
-									target: targetOf(memo),
-									set: jsonObject({
-										...Object.fromEntries(Object.entries(row).filter(([, value]) => value != null)),
-										notes: [text(memo.notes), text(notes ?? null)]
-											.filter((line) => line !== null)
-											.join('\n'),
-										missing: null,
-										check_by: null,
-										...researchRun
-									})
-								};
+							...completed.flatMap(([id, { notes, ...row }]) => {
+								const memo = onFile.get(id);
+								return memo === undefined
+									? []
+									: [
+											{
+												target: targetOf(memo),
+												set: jsonObject({
+													...Object.fromEntries(
+														Object.entries(row).filter(([, value]) => value != null)
+													),
+													notes: [text(memo.notes), text(notes)]
+														.filter((line) => line !== null)
+														.join('\n'),
+													missing: null,
+													check_by: null,
+													...researchRun
+												})
+											}
+										];
 							})
 						]
 					}),

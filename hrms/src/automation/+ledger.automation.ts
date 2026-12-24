@@ -1,7 +1,6 @@
 import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { Cause, Effect } from 'effect';
 import { isJsonObject } from '../lib/foundation.js';
-import { idsOf, queryRows } from '../lib/reads.js';
 import {
 	raiseFailure,
 	retire,
@@ -40,38 +39,23 @@ export default automation({
 		const work = Effect.gen(function* () {
 			// a person's own dated terms or parameters taking effect: theirs alone are synced
 			const dated =
-				trigger.kind === 'system' &&
-				trigger.cause === 'time' &&
-				(trigger.model === 'contract_terms' || trigger.model === 'statutory_parameters')
-					? trigger
-					: undefined;
+				trigger.kind !== 'system' || trigger.cause !== 'time'
+					? undefined
+					: trigger.model === 'contract_terms'
+						? { terms: { some: { id: { in: trigger.records } } } }
+						: trigger.model === 'statutory_parameters'
+							? { parameters: { some: { id: { in: trigger.records } } } }
+							: undefined;
 			const employees =
 				dated === undefined
 					? (input.employees ?? undefined)
-					: yield* queryRows(ctx.query, {
-							employment: {
-								// ids are unique across models: each side matches only its own rows
-								where: {
-									or: [
-										{ terms: { some: { id: { in: idsOf('contract_terms', dated.records) } } } },
-										{
-											parameters: {
-												some: { id: { in: idsOf('statutory_parameters', dated.records) } }
-											}
-										}
-									]
-								},
-								fields: ['employee_id'],
-								limit: 10000
-							}
-						}).pipe(
-							Effect.map(({ employment }) =>
-								idsOf(
-									'employee_profile',
-									employment.map((row) => row.employee_id)
-								)
+					: [
+							...new Set(
+								(yield* ctx.query({
+									employment: { where: dated, fields: ['employee_id'] }
+								})).employment.rows.map((stint) => stint.employee_id)
 							)
-						);
+						];
 			const { boundary } = yield* syncEntitlements(ctx, employees);
 			if (employees !== undefined) {
 				if (boundary === undefined) return;

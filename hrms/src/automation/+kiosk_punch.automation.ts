@@ -1,9 +1,8 @@
-import { automation, PlainDate } from '@norbital-ai/fuselage';
-import { DateTime } from 'effect';
+import { automation, type PlainDate } from '@norbital-ai/fuselage';
 import { leaveDaysOf } from '../data/model/employee_profile/service/person.js';
 import { leaveOffDay } from '../data/model/roster_entry/service/attendance.js';
 import { patternShiftId } from '../data/model/roster_entry/service/time_evidence.js';
-import { addDays, jsonObject } from '../lib/foundation.js';
+import { addDays, dayIn, jsonObject } from '../lib/foundation.js';
 import { idOf } from '../lib/reads.js';
 
 /** A punch this soon after the last is the same punch made twice. */
@@ -98,10 +97,8 @@ export default automation({
 		});
 		const zone = found.entity.rows[0]?.time_zone;
 		if (zone === undefined) return yield* ctx.refuse('kiosk.station_unavailable');
-		const nowMs = DateTime.toEpochMillis(DateTime.makeUnsafe(ctx.now));
-		const today = PlainDate.unsafe(
-			DateTime.formatIsoDate(DateTime.makeZonedUnsafe(nowMs, { timeZone: zone }))
-		);
+		const nowMs = Date.parse(ctx.now);
+		const today = dayIn(nowMs, zone);
 		const yesterday = addDays(today, -1);
 		const stints = found.employment.rows.map((row) => row.id);
 		const days = yield* ctx.query({

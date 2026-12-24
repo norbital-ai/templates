@@ -1,7 +1,7 @@
 import { automation } from '@norbital-ai/fuselage';
 import { Hash, Option } from 'effect';
 import { jsonObject, stableJson } from '../lib/foundation.js';
-import { idsOf, queryRows } from '../lib/reads.js';
+import { queryRows } from '../lib/reads.js';
 import { companyOn } from '../data/model/entity/service/company.js';
 import { lawsAt } from '../data/model/jurisdiction/service/law.js';
 import {
@@ -66,23 +66,13 @@ export default automation({
 			const every =
 				write?.overflow ||
 				changes.some(({ model }) => model !== 'obligation' && model !== 'payroll_run');
-			const { obligation, payroll_run } = yield* queryRows(ctx.query, {
-				obligation: { where: ANNUAL, fields: ['entity_id', 'state'], limit: 10000 },
-				payroll_run: {
-					where: {
-						id: {
-							in: idsOf(
-								'payroll_run',
-								changes.flatMap(({ model, id }) => (model === 'payroll_run' ? [id] : []))
-							)
-						}
-					},
-					fields: ['entity_id'],
-					limit: 10000
-				}
+			const runs = changes.flatMap((change) => (change.model === 'payroll_run' ? [change.id] : []));
+			const { obligation, payroll_run } = yield* ctx.query({
+				obligation: { where: ANNUAL, fields: ['entity_id', 'state'] },
+				payroll_run: { where: { id: { in: runs } }, fields: ['entity_id'] }
 			});
-			const paid = new Set<string>(payroll_run.map((run) => run.entity_id));
-			for (const one of obligation)
+			const paid = new Set(payroll_run.rows.map((run) => run.entity_id));
+			for (const one of obligation.rows)
 				if (
 					write === undefined ||
 					tasks.has(one.id) ||

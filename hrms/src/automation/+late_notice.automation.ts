@@ -1,165 +1,123 @@
-import { automation, Instant, msg, PlainDate, type Notice } from '@norbital-ai/fuselage';
-import { DateTime, Effect } from 'effect';
-import { LATE_NOTICE_POLICIES } from '../data/model/entity/service/company.js';
+import {
+	automation,
+	Instant,
+	msg,
+	type Id,
+	type Notice,
+	type PlainDate
+} from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 import { expectedShiftSpans, scheduled } from '../data/model/roster_entry/service/attendance.js';
-import { dayIn, isJsonObject, type Json, type JsonObject } from '../lib/foundation.js';
-import { idOf, idsOf, queryRows, valueText } from '../lib/reads.js';
+import { addDays, dayIn, jsonObject } from '../lib/foundation.js';
 
-const notifiable = (value: Json): value is (typeof LATE_NOTICE_POLICIES)[number] =>
-	LATE_NOTICE_POLICIES.some((policy) => policy === value);
-
-const EMPTY: JsonObject = {};
-const stintOf = (row: JsonObject): JsonObject =>
-	isJsonObject(row.employment_id) ? row.employment_id : EMPTY;
-
-const hasClockIn = (row: JsonObject): boolean =>
-	Array.isArray(row.actual_worked_intervals) && row.actual_worked_intervals.length > 0;
+const clocked = (day: { readonly actual_worked_intervals: readonly unknown[] | null }) =>
+	(day.actual_worked_intervals ?? []).length > 0;
 
 /**
  * Late clock-in and missing-attendance alerts for rostered work shifts (zero polling).
  *
  * 1. Late clock-in: when a `roster_entry` write records a first clock-in `late_notice_minutes` or more past the
  *    expected shift start (today or yesterday), notifies `late_notice_policies` once per day.
- * 2. Missing attendance (reactive deadline horizon): batches writes (`batch: '0s'`) to rosters, company late settings,
- *    shifts, leave and holidays into one evaluation. Any unclocked shift for today (in the company's timezone, excluding
- *    leave and published holidays) already at/past `shiftStart + late_notice_minutes` sends a reminder to the employee
- *    and flags `late_notice_policies` once. The earliest future deadline across upcoming unclocked shifts is armed
- *    atomically via `ctx.schedule('late_notice', {}, { at, key: 'next' })` — or cleared via `ctx.unschedule` when none remain so the tenant sleeps idle.
+ * 2. Missing attendance (reactive deadline horizon): batches writes (`batch: '0s'`) of a day's date, shift or clock, a
+ *    company's late settings, a shift's hours, leave and holidays into one evaluation. Any unclocked shift for today (in
+ *    the company's timezone, excluding leave and published holidays) already at/past `shiftStart + late_notice_minutes`
+ *    sends a reminder to the employee and flags `late_notice_policies` once. The earliest future deadline across upcoming
+ *    unclocked shifts is armed atomically via `ctx.schedule('late_notice', {}, { at, key: 'next' })` — or cleared via
+ *    `ctx.unschedule` when none remain so the tenant sleeps idle.
  */
 export default automation({
 	description: 'automations.late_notice.description',
 	on: [
-		{ model: 'roster_entry', verbs: ['create', 'update', 'delete'] },
-		{ model: 'entity', verbs: ['update'] },
-		{ model: 'shift_definition', verbs: ['update'] },
-		{ model: 'leave_catalog_entry', verbs: ['create', 'update', 'delete'] },
-		{ model: 'holiday', verbs: ['create', 'update', 'delete'] }
+		{
+			model: 'roster_entry',
+			changed: ['work_date', 'shift_definition_id', 'actual_worked_intervals']
+		},
+		{
+			model: 'entity',
+			verbs: ['update'],
+			changed: ['late_notice_minutes', 'late_notice_policies', 'confidential', 'time_zone']
+		},
+		{ model: 'shift_definition', verbs: ['update'], changed: ['variant'] },
+		{ model: 'leave_catalog_entry_day' },
+		{ model: 'holiday', changed: ['entity_id', 'employee_id', 'date', 'kind', 'published_at'] }
 	],
 	batch: '0s',
 	policies: ['payroll_execution'],
 	run: function* (_, ctx) {
-		const trigger = ctx.trigger;
-		const nowMs = DateTime.toEpochMillis(DateTime.makeUnsafe(ctx.now));
-		const yesterday = DateTime.formatIsoDate(
-			DateTime.subtract(DateTime.makeUnsafe(ctx.today), { days: 1 })
-		);
-		const tomorrow = DateTime.formatIsoDate(
-			DateTime.add(DateTime.makeUnsafe(ctx.today), { days: 1 })
-		);
+		const { trigger } = ctx;
+		const now = Date.parse(ctx.now);
 
-		// 1. Companies with late notices enabled
-		const { entity: allEnabled } = yield* queryRows(ctx.query, {
+		// 1. The companies that notify someone, and whom: a confidential one HR Manager alone
+		const { entity } = yield* ctx.query({
 			entity: {
 				where: { late_notice_minutes: { is_null: false } },
-				fields: ['id', 'confidential', 'time_zone', 'late_notice_minutes', 'late_notice_policies'],
-				limit: 10000
+				fields: ['confidential', 'time_zone', 'late_notice_minutes', 'late_notice_policies']
 			}
 		});
-		const enabledEntities = allEnabled.filter(
-			(company) =>
-				typeof company.late_notice_minutes === 'number' &&
-				company.late_notice_minutes > 0 &&
-				Array.isArray(company.late_notice_policies) &&
-				company.late_notice_policies.some(notifiable)
+		const companies = new Map(
+			entity.rows.flatMap(
+				({ id, confidential, time_zone, late_notice_minutes: minutes, late_notice_policies }) => {
+					const policies = (late_notice_policies ?? []).filter((policy) =>
+						confidential ? policy === 'hr_manager' : policy !== 'senior_management'
+					);
+					return minutes == null || policies.length === 0
+						? []
+						: [[id, { minutes, zone: time_zone, policies }] as const];
+				}
+			)
 		);
-		if (enabledEntities.length === 0) {
+		if (companies.size === 0) {
 			yield* ctx.unschedule('late_notice', 'next');
 			return;
 		}
+		const ids = [...companies.keys()];
+		const ofCompanies = { employment_id: { is: { entity_id: { in: ids } } } } as const;
 
-		const companies = new Map(enabledEntities.map((row) => [valueText(row, 'id'), row]));
-		const enabledEntityIds = idsOf(
-			'entity',
-			enabledEntities.map((company) => company.id)
-		);
-
-		// 2. Collect today-window unclocked rosters (yesterday..tomorrow covers every timezone)
-		//    and, on roster_entry write events, the written rows for immediate late clock-in checks.
-		const write = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : undefined;
-		const writtenDays = idsOf(
-			'roster_entry',
-			(write?.changes ?? []).flatMap(({ model, id }) => (model === 'roster_entry' ? [id] : []))
-		);
-
-		const yesterdayDate = PlainDate.unsafe(yesterday);
-		const tomorrowDate = PlainDate.unsafe(tomorrow);
-		const windowGot = yield* queryRows(ctx.query, {
-			roster_entry: {
-				where: {
-					work_date: { gte: yesterdayDate, lte: tomorrowDate },
-					shift_definition_id: { is_null: false },
-					employment_id: { is: { entity_id: { in: enabledEntityIds } } }
-				},
-				fields: ['id', 'work_date', 'actual_worked_intervals'],
-				limit: 10000,
-				shift_definition_id: { fields: ['variant'] },
-				employment_id: { fields: ['id', 'employee_number', 'employee_id', 'entity_id'] }
-			}
+		/** The work shifts rostered from one day to another, each with its planned spans. */
+		const shiftsOn = Effect.fnUntraced(function* (from: PlainDate, to: PlainDate) {
+			const { roster_entry } = yield* ctx.query({
+				roster_entry: {
+					where: {
+						...ofCompanies,
+						work_date: { gte: from, lte: to },
+						shift_definition_id: { is_null: false }
+					},
+					fields: ['work_date', 'actual_worked_intervals'],
+					shift_definition_id: { fields: ['variant'] },
+					employment_id: { fields: ['employee_number', 'employee_id', 'entity_id'] }
+				}
+			});
+			return roster_entry.rows.flatMap((day) => {
+				const { employment_id: stint, shift_definition_id: shift } = day;
+				const company = stint === null ? undefined : companies.get(stint.entity_id);
+				if (stint === null || shift === null || company === undefined) return [];
+				const { spans } = scheduled(
+					{ work_date: day.work_date },
+					{ zone: company.zone, shift: jsonObject(shift) }
+				);
+				return [{ day, stint, company, spans }];
+			});
 		});
 
-		const eventClockedIds = new Set<string>();
-		let eventDays: readonly JsonObject[] = [];
-		if (writtenDays.length > 0) {
-			eventDays = (yield* Effect.forEach(
-				Array.from({ length: Math.ceil(writtenDays.length / 1000) }, (_, n) =>
-					writtenDays.slice(n * 1000, n * 1000 + 1000)
-				),
-				(batch) =>
-					queryRows(ctx.query, {
-						roster_entry: {
-							where: { id: { in: batch }, work_date: { gte: yesterdayDate } },
-							fields: ['id', 'work_date', 'actual_worked_intervals'],
-							limit: 1000,
-							shift_definition_id: { fields: ['variant'] },
-							employment_id: { fields: ['id', 'employee_number', 'employee_id', 'entity_id'] }
-						}
-					}),
-				{ concurrency: 'unbounded' }
-			)).flatMap((got) => got.roster_entry);
-			for (const row of eventDays) {
-				if (hasClockIn(row)) eventClockedIds.add(valueText(row, 'id'));
-			}
-		} else if (write?.overflow) {
-			for (const row of windowGot.roster_entry) {
-				if (hasClockIn(row)) eventClockedIds.add(valueText(row, 'id'));
-			}
-		}
-
-		// Merge unclocked window rows + event clocked-in rows
-		const rowById = new Map<string, JsonObject>();
-		for (const row of windowGot.roster_entry) {
-			if (
-				isJsonObject(row.shift_definition_id) &&
-				(!hasClockIn(row) || eventClockedIds.has(valueText(row, 'id')))
-			) {
-				rowById.set(valueText(row, 'id'), row);
-			}
-		}
-		for (const row of eventDays) {
-			if (isJsonObject(row.shift_definition_id) && hasClockIn(row)) {
-				rowById.set(valueText(row, 'id'), row);
-			}
-		}
-		const withShift = [...rowById.values()];
+		// 2. Yesterday to tomorrow covers today in every timezone. A clock-in is checked once, by the write that made it
+		const write = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : undefined;
+		const written = new Set<string>(write?.changes.map(({ id }) => id));
+		const tomorrow = addDays(ctx.today, 1);
+		const shifts = (yield* shiftsOn(addDays(ctx.today, -1), tomorrow)).filter(
+			({ day }) => !clocked(day) || write?.overflow === true || written.has(day.id)
+		);
 
 		// A policy broadcast would reach supervisors in every company. Resolve only
 		// active supervisors with a current employment in the company of this shift.
-		const supervisors = new Map<string, Set<string>>();
-		if (
-			enabledEntities.some(
-				(company) =>
-					Array.isArray(company.late_notice_policies) &&
-					company.late_notice_policies.includes('supervisor')
-			)
-		) {
+		const supervisors = new Map<Id<'entity'>, Set<Id<'sys_user'>>>();
+		if ([...companies.values()].some(({ policies }) => policies.includes('supervisor'))) {
 			const { sys_team, sys_user, employment } = yield* ctx.query({
-				sys_team: { fields: ['policies'], limit: 10000 },
-				sys_user: { where: { active: { eq: true } }, fields: ['team'], limit: 10000 },
+				sys_team: { fields: ['policies'] },
+				sys_user: { where: { active: { eq: true } }, fields: ['team'] },
 				employment: {
-					where: { entity_id: { in: enabledEntityIds }, effective_range: { contains: ctx.today } },
+					where: { entity_id: { in: ids }, effective_range: { contains: ctx.today } },
 					fields: ['entity_id'],
-					employee_id: { fields: ['user_id'] },
-					limit: 10000
+					employee_id: { fields: ['user_id'] }
 				}
 			});
 			const teams = new Set(
@@ -168,279 +126,161 @@ export default automation({
 			const members = new Set(
 				sys_user.rows.filter((row) => row.team != null && teams.has(row.team)).map((row) => row.id)
 			);
-			for (const row of employment.rows) {
-				const user = row.employee_id?.user_id;
-				if (user == null || !members.has(user)) continue;
-				const users = supervisors.get(row.entity_id) ?? new Set<string>();
-				users.add(user);
-				supervisors.set(row.entity_id, users);
+			for (const { entity_id, employee_id } of employment.rows) {
+				const user = employee_id?.user_id;
+				if (user != null && members.has(user))
+					supervisors.set(entity_id, (supervisors.get(entity_id) ?? new Set()).add(user));
 			}
 		}
+
+		const dates = [...new Set(shifts.map(({ day }) => day.work_date))];
+		const { employee_profile, leave_catalog_entry, holiday } = yield* ctx.query({
+			employee_profile: {
+				where: { id: { in: [...new Set(shifts.map(({ stint }) => stint.employee_id))] } },
+				fields: ['name', 'user_id']
+			},
+			leave_catalog_entry: {
+				where: {
+					employment_id: { in: [...new Set(shifts.map(({ stint }) => stint.id))] },
+					encashment: { eq: false },
+					leave_catalog_entry_day: { some: { incurred_on: { in: dates } } }
+				},
+				fields: ['employment_id'],
+				leave_catalog_entry_day: {
+					where: { incurred_on: { in: dates } },
+					fields: ['incurred_on', 'part']
+				}
+			},
+			holiday: {
+				where: {
+					entity_id: { in: ids },
+					date: { in: dates },
+					published_at: { is_null: false },
+					kind: { ne: 'MAKEUP_WORKDAY' }
+				},
+				fields: ['entity_id', 'employee_id', 'date']
+			}
+		});
+		const profiles = new Map(employee_profile.rows.map((row) => [row.id, row]));
+		const leave = new Set(
+			leave_catalog_entry.rows.flatMap((entry) =>
+				entry.leave_catalog_entry_day.map(
+					(slot) => `${entry.employment_id}:${slot.incurred_on}:${slot.part}`
+				)
+			)
+		);
+
 		const notices: Notice[] = [];
-		let nextWakeMs: number | undefined = undefined;
-		const trackWake = (deadline: number): void => {
-			if (deadline > nowMs && (nextWakeMs === undefined || deadline < nextWakeMs)) {
-				nextWakeMs = deadline;
-			}
-		};
+		const deadlines: number[] = [];
+		for (const { day, stint, company, spans } of shifts) {
+			const onLeave = (part: 'AM' | 'PM') => leave.has(`${stint.id}:${day.work_date}:${part}`);
+			const start = expectedShiftSpans(spans, onLeave('AM'), onLeave('PM'))[0]?.start;
+			if (start === undefined) continue;
+			const to = [
+				...company.policies
+					.filter((policy) => policy !== 'supervisor')
+					.map((policy) => ({ policy })),
+				...(company.policies.includes('supervisor')
+					? [...(supervisors.get(stint.entity_id) ?? [])].map((user) => ({ user }))
+					: [])
+			];
+			const profile = profiles.get(stint.employee_id);
+			const number = stint.employee_number;
+			const person = profile?.name || number;
+			const link = { model: 'roster_entry' as const, id: day.id };
 
-		if (withShift.length > 0) {
-			const employmentIds = idsOf(
-				'employment',
-				withShift.map((row) => stintOf(row).id)
-			);
-			const profileIds = idsOf(
-				'employee_profile',
-				withShift.map((row) => stintOf(row).employee_id)
-			);
-			const workDates = [...new Set(withShift.map((row) => valueText(row, 'work_date')))].map((d) =>
-				PlainDate.unsafe(d)
-			);
-
-			const got = yield* queryRows(ctx.query, {
-				employee_profile: {
-					where: { id: { in: profileIds } },
-					fields: ['id', 'name', 'user_id'],
-					limit: 10000
-				},
-				leave_catalog_entry: {
-					where: {
-						employment_id: { in: employmentIds },
-						encashment: { eq: false },
-						leave_catalog_entry_day: { some: { incurred_on: { in: workDates } } }
-					},
-					fields: ['employment_id'],
-					leave_catalog_entry_day: {
-						where: { incurred_on: { in: workDates } },
-						fields: ['incurred_on', 'part']
-					},
-					limit: 10000
-				},
-				holiday: {
-					where: {
-						entity_id: { in: enabledEntityIds },
-						date: { in: workDates },
-						published_at: { is_null: false },
-						kind: { ne: 'MAKEUP_WORKDAY' }
-					},
-					fields: ['entity_id', 'employee_id', 'date'],
-					limit: 10000
-				}
-			});
-
-			const profiles = new Map(got.employee_profile.map((row) => [valueText(row, 'id'), row]));
-			const leaveParts = new Map<string, Set<string>>();
-			for (const entry of got.leave_catalog_entry) {
-				const employmentId =
-					typeof entry.employment_id === 'string' ? entry.employment_id : undefined;
-				const slots = Array.isArray(entry.leave_catalog_entry_day)
-					? entry.leave_catalog_entry_day.filter(isJsonObject)
-					: [];
-				if (!employmentId) continue;
-				for (const slot of slots) {
-					const date = typeof slot.incurred_on === 'string' ? slot.incurred_on : undefined;
-					const part = typeof slot.part === 'string' ? slot.part : undefined;
-					if (!date || !part) continue;
-					const key = `${employmentId}:${date}`;
-					const held = leaveParts.get(key) ?? new Set<string>();
-					held.add(part);
-					leaveParts.set(key, held);
-				}
-			}
-			const isHoliday = (entityId: string, profileId: string, date: string): boolean =>
-				got.holiday.some(
-					(row) =>
-						row.entity_id === entityId &&
-						row.date === date &&
-						(row.employee_id == null || row.employee_id === profileId)
+			if (clocked(day)) {
+				const first = Math.min(
+					...(day.actual_worked_intervals ?? []).map((span) => Date.parse(span.start))
 				);
-
-			for (const row of withShift) {
-				const stint = stintOf(row);
-				const entityId = valueText(stint, 'entity_id');
-				const profileId = valueText(stint, 'employee_id');
-				const employmentId = valueText(stint, 'id');
-				const workDate = valueText(row, 'work_date');
-				const rowId = valueText(row, 'id');
-				const company: JsonObject = companies.get(entityId) ?? EMPTY;
-				const minutes =
-					typeof company.late_notice_minutes === 'number' ? company.late_notice_minutes : 0;
-				const rawPolicies = Array.isArray(company.late_notice_policies)
-					? company.late_notice_policies.filter(notifiable)
-					: [];
-				const policies =
-					company.confidential === true
-						? rawPolicies.filter((p) => p === 'hr_manager')
-						: rawPolicies.filter((p) => p !== 'senior_management');
-				const to = [
-					...policies.filter((p) => p !== 'supervisor').map((policy) => ({ policy })),
-					...(policies.includes('supervisor')
-						? [...(supervisors.get(entityId) ?? [])].map((user) => ({
-								user: idOf('sys_user', user)
-							}))
-						: [])
-				];
-				const shift = isJsonObject(row.shift_definition_id) ? row.shift_definition_id : undefined;
-				const zone = valueText(company, 'time_zone');
-				if (minutes <= 0 || policies.length === 0 || shift === undefined) continue;
-
-				const plan = scheduled(row, { zone, shift });
-				if (plan.day_type !== 'WORK' || plan.spans.length === 0) continue;
-
-				const parts = leaveParts.get(`${employmentId}:${workDate}`);
-				const expected = expectedShiftSpans(
-					plan.spans,
-					parts?.has('AM') === true,
-					parts?.has('PM') === true
-				);
-				const start = expected[0]?.start;
-				if (start === undefined) continue;
-
-				const profile = profiles.get(profileId) ?? EMPTY;
-				const number = valueText(stint, 'employee_number');
-				const person = (typeof profile.name === 'string' && profile.name) || number;
-				const link = { model: 'roster_entry' as const, id: idOf('roster_entry', row.id) };
-
-				if (hasClockIn(row)) {
-					if (!eventClockedIds.has(rowId)) continue;
-					const clockIn = (
-						Array.isArray(row.actual_worked_intervals) ? row.actual_worked_intervals : []
-					)
-						.flatMap((span) =>
-							isJsonObject(span) && typeof span.start === 'string'
-								? [DateTime.toEpochMillis(DateTime.makeUnsafe(span.start))]
-								: []
-						)
-						.toSorted((left, right) => left - right)[0];
-					if (clockIn === undefined) continue;
-					const late = Math.floor((clockIn - start) / 60_000);
-					if (late < minutes) continue;
-					if (to.length > 0)
-						notices.push({
-							title: msg('notifications.late_clock_in.title', { person, minutes: late }),
-							description: msg('notifications.late_clock_in.description', {
-								number,
-								date: workDate
-							}),
-							to,
-							link,
-							once: `late:${rowId}`
-						});
-					continue;
-				}
-
-				if (isHoliday(entityId, profileId, workDate)) continue;
-
-				const deadline = start + minutes * 60_000;
-				if (nowMs < deadline) {
-					trackWake(deadline);
-					continue;
-				}
-
-				// Only notify for today in the company's timezone (never emit retroactive notices for yesterday)
-				if (workDate !== dayIn(nowMs, zone)) continue;
-
-				const late = Math.floor((nowMs - start) / 60_000);
-				if (typeof profile.user_id === 'string' && profile.user_id !== '') {
+				const minutes = Math.floor((first - start) / 60_000);
+				if (minutes >= company.minutes && to.length > 0)
 					notices.push({
-						title: msg('notifications.late_reminder.title', { minutes: late }),
-						description: msg('notifications.late_reminder.description', { date: workDate }),
-						to: [{ user: idOf('sys_user', profile.user_id) }],
-						once: `late-reminder:${rowId}`
-					});
-				}
-				if (to.length > 0)
-					notices.push({
-						title: msg('notifications.late_absent.title', { person, minutes: late }),
-						description: msg('notifications.late_absent.description', { number, date: workDate }),
+						title: msg('notifications.late_clock_in.title', { person, minutes }),
+						description: msg('notifications.late_clock_in.description', {
+							number,
+							date: day.work_date
+						}),
 						to,
 						link,
-						once: `late-absent:${rowId}`
+						once: `late:${day.id}`
 					});
+				continue;
 			}
+
+			if (
+				holiday.rows.some(
+					(row) =>
+						row.entity_id === stint.entity_id &&
+						row.date === day.work_date &&
+						(row.employee_id === null || row.employee_id === stint.employee_id)
+				)
+			)
+				continue;
+			const deadline = start + company.minutes * 60_000;
+			if (now < deadline) {
+				deadlines.push(deadline);
+				continue;
+			}
+			// Only notify for today in the company's timezone (never emit retroactive notices for yesterday)
+			if (day.work_date !== dayIn(now, company.zone)) continue;
+			const minutes = Math.floor((now - start) / 60_000);
+			if (profile?.user_id != null)
+				notices.push({
+					title: msg('notifications.late_reminder.title', { minutes }),
+					description: msg('notifications.late_reminder.description', { date: day.work_date }),
+					to: [{ user: profile.user_id }],
+					once: `late-reminder:${day.id}`
+				});
+			if (to.length > 0)
+				notices.push({
+					title: msg('notifications.late_absent.title', { person, minutes }),
+					description: msg('notifications.late_absent.description', {
+						number,
+						date: day.work_date
+					}),
+					to,
+					link,
+					once: `late-absent:${day.id}`
+				});
 		}
 
 		// 3. If no future deadline exists within [yesterday..tomorrow], jump straight to the next unclocked WORK shift
-		if (nextWakeMs === undefined) {
-			const { shift_definition: allShifts } = yield* queryRows(ctx.query, {
-				shift_definition: {
-					where: { entity_id: { in: enabledEntityIds } },
-					fields: ['id', 'variant'],
-					limit: 10000
+		if (deadlines.length === 0) {
+			const { shift_definition } = yield* ctx.query({
+				shift_definition: { where: { entity_id: { in: ids } }, fields: ['variant'] }
+			});
+			const { roster_entry } = yield* ctx.query({
+				roster_entry: {
+					where: {
+						...ofCompanies,
+						work_date: { gt: tomorrow },
+						shift_definition_id: {
+							in: shift_definition.rows
+								.filter(({ variant }) => variant.day_type === 'WORK' && variant.start_time != null)
+								.map(({ id }) => id)
+						},
+						actual_worked_intervals: { is_null: true }
+					},
+					fields: ['work_date'],
+					order_by: { work_date: 'asc' },
+					limit: 1
 				}
 			});
-			const workShiftIds = idsOf(
-				'shift_definition',
-				allShifts
-					.filter(
-						(s) =>
-							isJsonObject(s.variant) &&
-							s.variant.day_type === 'WORK' &&
-							typeof s.variant.start_time === 'string'
-					)
-					.map((s) => s.id)
-			);
-			if (workShiftIds.length > 0) {
-				const { roster_entry: nextDay } = yield* ctx.query({
-					roster_entry: {
-						where: {
-							work_date: { gt: tomorrowDate },
-							shift_definition_id: { in: workShiftIds },
-							actual_worked_intervals: { is_null: true },
-							employment_id: { is: { entity_id: { in: enabledEntityIds } } }
-						},
-						fields: ['work_date'],
-						order_by: { work_date: 'asc' },
-						limit: 1
-					}
-				});
-				const nextDate = nextDay.rows[0]?.work_date;
-				if (nextDate !== undefined) {
-					const { roster_entry: futureRows } = yield* queryRows(ctx.query, {
-						roster_entry: {
-							where: {
-								work_date: { eq: nextDate },
-								shift_definition_id: { in: workShiftIds },
-								actual_worked_intervals: { is_null: true },
-								employment_id: { is: { entity_id: { in: enabledEntityIds } } }
-							},
-							fields: ['id', 'work_date', 'actual_worked_intervals'],
-							limit: 10000,
-							shift_definition_id: { fields: ['variant'] },
-							employment_id: { fields: ['entity_id'] }
-						}
-					});
-					for (const row of futureRows) {
-						if (hasClockIn(row)) continue;
-						const company = companies.get(valueText(stintOf(row), 'entity_id')) ?? EMPTY;
-						const minutes =
-							typeof company.late_notice_minutes === 'number' ? company.late_notice_minutes : 0;
-						const shift = isJsonObject(row.shift_definition_id)
-							? row.shift_definition_id
-							: undefined;
-						const zone = valueText(company, 'time_zone');
-						if (minutes <= 0 || shift === undefined) continue;
-						const plan = scheduled(row, { zone, shift });
-						if (plan.day_type !== 'WORK' || plan.spans.length === 0) continue;
-						const start = plan.spans[0]?.start;
-						if (start !== undefined) trackWake(start + minutes * 60_000);
-					}
-				}
-			}
+			const next = roster_entry.rows[0]?.work_date;
+			if (next !== undefined)
+				for (const { day, company, spans } of yield* shiftsOn(next, next))
+					if (!clocked(day) && spans[0] !== undefined)
+						deadlines.push(spans[0].start + company.minutes * 60_000);
 		}
 
 		if (notices.length > 0) yield* ctx.notify(notices);
-		if (nextWakeMs === undefined) {
-			yield* ctx.unschedule('late_notice', 'next');
-		} else {
+		if (deadlines.length === 0) yield* ctx.unschedule('late_notice', 'next');
+		else
 			yield* ctx.schedule(
 				'late_notice',
 				{},
-				{
-					at: Instant.fromEpochMillis(nextWakeMs),
-					key: 'next'
-				}
+				{ at: Instant.fromEpochMillis(Math.min(...deadlines)), key: 'next' }
 			);
-		}
 	}
 });

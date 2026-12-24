@@ -1,7 +1,7 @@
 import { automation, msg, PlainDate, type Notice } from '@norbital-ai/fuselage';
-import { addDays, isJsonObject, type JsonObject } from '../lib/foundation.js';
+import { addDays, jsonObject, type JsonObject } from '../lib/foundation.js';
 import { inForce } from '../lib/dated.js';
-import { idOf, idsOf, objectValue, queryRows, valueText } from '../lib/reads.js';
+import { objectValue } from '../lib/reads.js';
 import { termsChange } from '../data/model/employee_profile/service/person.js';
 
 const NOTICE_DAYS = 60;
@@ -27,56 +27,31 @@ export default automation({
 	run: function* (_, ctx) {
 		const today = ctx.today;
 		const horizon = addDays(today, NOTICE_DAYS);
-		const trigger = ctx.trigger;
-		const triggered =
-			trigger.kind === 'system' && trigger.cause === 'time'
-				? idsOf('contract_terms', trigger.records)
-				: undefined;
-		if (triggered?.length === 0) return;
+		const { trigger } = ctx;
 		// the stints in force today, each with its person, its company and its terms
-		const { employment } = yield* queryRows(ctx.query, {
+		const { employment } = yield* ctx.query({
 			employment: {
 				where: {
 					effective_range: { contains: today },
-					...(triggered === undefined ? {} : { terms: { some: { id: { in: triggered } } } })
+					...(trigger.kind === 'system' && trigger.cause === 'time'
+						? { terms: { some: { id: { in: trigger.records } } } }
+						: {})
 				},
-				fields: ['id', 'employee_number', 'effective_range'],
-				limit: 10000,
-				entity_id: { fields: ['id', 'confidential'] },
-				employee_id: { fields: ['id', 'name'] },
-				terms: {
-					fields: ['id', 'effective_from', 'engagement', 'signed_contract_period', 'clears']
-				}
+				fields: ['employee_number', 'effective_range'],
+				entity_id: { fields: ['confidential'] },
+				employee_id: { fields: ['name'] },
+				terms: { fields: ['effective_from', 'engagement', 'signed_contract_period', 'clears'] }
 			}
 		});
-		const obligations: {
-			readonly entity_id: ReturnType<typeof idOf<'entity'>>;
-			readonly employee_id: ReturnType<typeof idOf<'employee_profile'>>;
-			readonly employment_id: ReturnType<typeof idOf<'employment'>>;
-			readonly title: string;
-			readonly due_on: PlainDate;
-			readonly occurrence_key: string;
-		}[] = [];
+		const obligations = [];
 		const notices: Notice[] = [];
 
-		for (const stint of employment) {
-			const range = isJsonObject(stint.effective_range) ? stint.effective_range : null;
-			const start = typeof range?.from === 'string' ? range.from : null;
-			const stintEnd = typeof range?.to === 'string' ? range.to : null;
-			// Skip future hires and stints whose exit / last working day is already recorded.
-			if (start === null || start > today || stintEnd !== null) continue;
+		for (const stint of employment.rows) {
+			const { entity_id: company, employee_id: person, employee_number: empNo } = stint;
+			// Skip stints whose exit / last working day is already recorded.
+			if (stint.effective_range.to !== null || company === null || person === null) continue;
 
-			const stintId = valueText(stint, 'id');
-			const person = objectValue(stint.employee_id);
-			const company = objectValue(stint.entity_id);
-			const employeeId = valueText(person, 'id');
-			const entityId = valueText(company, 'id');
-			const empNo = valueText(stint, 'employee_number');
-			const name = typeof person.name === 'string' ? person.name : empNo;
-
-			const changes = (Array.isArray(stint.terms) ? stint.terms.filter(isJsonObject) : []).map(
-				termsChange
-			);
+			const changes = stint.terms.map((row) => termsChange(jsonObject(row)));
 			const termsOn = (day: string) => inForce(changes, day, 1).state;
 			const signedTo = (terms: JsonObject) => {
 				const { to } = objectValue(terms.signed_contract_period);
@@ -91,24 +66,23 @@ export default automation({
 			if (nextEnd === null || nextEnd > endDate) continue;
 
 			const engagement = typeof terms.engagement === 'string' ? terms.engagement : 'EMPLOYEE';
-			const key = `CONTRACT_RENEWAL:${stintId}:${endDate}`;
-			const title = `Contract renewal review: ${name} (${empNo}, ends ${endDate})`;
+			const key = `CONTRACT_RENEWAL:${stint.id}:${endDate}`;
+			const title = `Contract renewal review: ${person.name} (${empNo}, ends ${endDate})`;
 			obligations.push({
-				entity_id: idOf('entity', entityId),
-				employee_id: idOf('employee_profile', employeeId),
-				employment_id: idOf('employment', stintId),
+				entity_id: company.id,
+				employee_id: person.id,
+				employment_id: stint.id,
 				title,
 				due_on: PlainDate.unsafe(endDate),
 				occurrence_key: key
 			});
 			notices.push({
-				title: msg('notifications.contract_renewal.title', { name, empNo, endDate }),
+				title: msg('notifications.contract_renewal.title', { name: person.name, empNo, endDate }),
 				description: msg('notifications.contract_renewal.description', { engagement, endDate }),
-				to:
-					company.confidential === true
-						? [{ policy: 'hr_manager' }]
-						: [{ policy: 'hr_controller' }, { policy: 'hr_manager' }],
-				link: { model: 'employee_profile', id: idOf('employee_profile', employeeId) },
+				to: company.confidential
+					? [{ policy: 'hr_manager' }]
+					: [{ policy: 'hr_controller' }, { policy: 'hr_manager' }],
+				link: { model: 'employee_profile', id: person.id },
 				once: key
 			});
 		}

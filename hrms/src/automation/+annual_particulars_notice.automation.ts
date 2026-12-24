@@ -1,7 +1,6 @@
-import { automation, msg, PlainDate } from '@norbital-ai/fuselage';
+import { automation, msg, PlainDate, type Id, type Zone } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { Refusal } from '../lib/foundation.js';
-import { idOf, idsOf, queryRows } from '../lib/reads.js';
 
 /** The annual review runs on 1 January in each company’s zone.
  * New hires confirm their details in Self-Service during onboarding.
@@ -14,10 +13,15 @@ export default automation({
 	run: function* (_, ctx) {
 		const year = ctx.today.slice(0, 4);
 		const { trigger } = ctx;
-		const targetZone =
-			trigger.kind === 'system' && trigger.cause === 'cron' ? trigger.zone : undefined;
-		// who started it by hand: their companies, or every one. The run's own policies see them all
-		let scope: readonly string[] | undefined;
+		// whose people it goes through: the cron's own zone; for whoever started it by hand, their companies; else everyone's
+		let companies:
+			| { readonly time_zone: { readonly eq: Zone } }
+			| { readonly confidential: { readonly eq: false } }
+			| { readonly id: { readonly in: readonly Id<'entity'>[] } }
+			| undefined =
+			trigger.kind === 'system' && trigger.cause === 'cron' && trigger.zone !== undefined
+				? { time_zone: { eq: trigger.zone } }
+				: undefined;
 		if (trigger.kind === 'person') {
 			const { actor } = trigger;
 			if (actor.kind !== 'member')
@@ -25,57 +29,28 @@ export default automation({
 					new Refusal({ message: 'Only a member starts the particulars review by hand.' })
 				);
 			if (!actor.admin) {
-				const held = yield* queryRows(ctx.query, {
-					sys_team: {
-						where: { id: { in: [...actor.teams] } },
-						fields: ['policies'],
-						limit: 1000
-					},
+				const { sys_team, entity_hr_controller } = yield* ctx.query({
+					sys_team: { where: { id: { in: [...actor.teams] } }, fields: ['policies'] },
 					entity_hr_controller: {
 						where: { user_id: { eq: actor.id } },
-						fields: ['entity_id'],
-						limit: 10000
+						fields: ['entity_id']
 					}
 				});
-				const policies = new Set(
-					held.sys_team.flatMap((row) =>
-						Array.isArray(row.policies) ? row.policies.map(String) : []
-					)
-				);
-				if (!policies.has('hr_manager')) {
-					const { entity } = yield* queryRows(ctx.query, {
-						entity: {
-							where: {
-								...(policies.has('hr_controller')
-									? { confidential: { eq: false } }
-									: {
-											id: {
-												in: idsOf(
-													'entity',
-													held.entity_hr_controller.map((row) => row.entity_id)
-												)
-											}
-										})
-							},
-							fields: ['id'],
-							limit: 10000
-						}
-					});
-					scope = entity.map((row) => String(row.id));
-				}
+				const holds = new Set<string>(sys_team.rows.flatMap((team) => team.policies));
+				if (!holds.has('hr_manager'))
+					companies = holds.has('hr_controller')
+						? { confidential: { eq: false } }
+						: { id: { in: entity_hr_controller.rows.map((row) => row.entity_id) } };
 			}
 		}
-		// a stint in force from today on, in a company of the cron's zone and the scope
-		const zoned =
-			targetZone === undefined ? {} : { entity_id: { is: { time_zone: { eq: targetZone } } } };
+		// a stint in force from today on, in one of those companies
 		const stint = {
 			effective_range: { contains: ctx.today },
-			...zoned,
-			...(scope === undefined ? {} : { entity_id: { in: idsOf('entity', scope) } })
+			...(companies === undefined ? {} : { entity_id: { is: companies } })
 		};
 		// Deduplicate per member, even for more than one stint or payroll group.
 		// Missing logins and non-deliverable addresses are one follow-up per company.
-		const missing = new Set<string>();
+		const missing = new Set<Id<'entity'>>();
 		yield* ctx.query(
 			{
 				employee_profile: {
@@ -130,7 +105,7 @@ export default automation({
 			yield* ctx.act({
 				'obligation.import': {
 					rows: [...missing].map((entity) => ({
-						entity_id: idOf('entity', entity),
+						entity_id: entity,
 						title: `${year} · Check missing employee logins and email addresses for the annual profile review`,
 						occurrence_key: `annual-particulars:${entity}:${year}`
 					})),

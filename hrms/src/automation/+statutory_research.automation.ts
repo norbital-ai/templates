@@ -3,7 +3,7 @@ import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import { Effect } from 'effect';
 import type { JsonObject } from '../lib/contracts.js';
 import { LAW_ROWS, lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
-import { queryRows, valueText, type Reader } from '../lib/reads.js';
+import { queryRows, type Reader } from '../lib/reads.js';
 import { isJsonObject, jsonObject, Refusal, type Json } from '../lib/foundation.js';
 import {
 	asksAbout,
@@ -14,6 +14,7 @@ import {
 	referenceSources,
 	SETTINGS_BLOCKS,
 	SETTINGS_FAMILY,
+	text,
 	WHOLE_ROW
 } from '../data/model/statutory_finding/service/research.js';
 
@@ -130,8 +131,6 @@ const CHANGES_SYSTEM = [
 	'When the instrument sets no value of this family that differs (the configuration or a scheduled change already holds it, or the figure is no statute of this family), answer no changes and say why in the top-level `notes`. Never refuse: no change is an answer.',
 	SEARCH
 ].join('\n\n');
-const text = (value: Json | undefined): string | null =>
-	typeof value === 'string' && value !== '' ? value : null;
 /** Every word in the text of a family's rows: the shared `lookup` keys their formulas read are among them. */
 const wordsOf = (value: Json | undefined, into = new Set<string>()): Set<string> => {
 	if (typeof value === 'string')
@@ -221,15 +220,11 @@ const questionOf = Effect.fnUntraced(function* (
 					yamlBlock(shared)
 				];
 	/** The changes in force that have yet to start, and their patches scoped to this family. */
-	const upcoming = (held.jurisdiction_change ?? [])
-		.filter((row) => standing(row) && valueText(row, 'effective_from') > ctx.today)
-		.toSorted((left, right) =>
-			valueText(left, 'effective_from').localeCompare(valueText(right, 'effective_from'))
-		);
-	const ahead = upcoming.map((row) => valueText(row, 'effective_from'));
-	const scheduled = upcoming.flatMap((row) => {
-		const { law: change } = row;
-		if (!isJsonObject(change)) return [];
+	const upcoming = held.jurisdiction_change
+		.filter((row) => standing(row) && row.effective_from > ctx.today)
+		.toSorted((left, right) => left.effective_from.localeCompare(right.effective_from));
+	const ahead = upcoming.map((row) => row.effective_from);
+	const scheduled = upcoming.flatMap(({ effective_from, law: change }) => {
 		const read = family === SETTINGS_FAMILY ? {} : sharedPart(change.lookup, words);
 		const patch =
 			family === SETTINGS_FAMILY
@@ -242,9 +237,7 @@ const questionOf = Effect.fnUntraced(function* (
 						...(Object.hasOwn(change, family) ? { [family]: change[family] } : {}),
 						...(Object.keys(read).length === 0 ? {} : { lookup: read })
 					};
-		return Object.keys(patch).length === 0
-			? []
-			: [{ effective_from: valueText(row, 'effective_from'), law: patch }];
+		return Object.keys(patch).length === 0 ? [] : [{ effective_from, law: patch }];
 	});
 	const scheduledBlock = (heading: string) =>
 		scheduled.length === 0
@@ -253,8 +246,7 @@ const questionOf = Effect.fnUntraced(function* (
 					`## Scheduled changes already filed for ${family} (effective after ${ctx.today})${heading}`,
 					yamlBlock(compactReferences(scheduled))
 				];
-	const findings = held.statutory_finding ?? [];
-	const sources = held.statutory_source ?? [];
+	const { statutory_finding: findings, statutory_source: sources } = held;
 	const live = sources.filter((row) => row.status === 'ACTIVE');
 
 	if (finding !== null) {
@@ -270,9 +262,8 @@ const questionOf = Effect.fnUntraced(function* (
 			: [];
 		const needsSubtotals = instrument.fit !== 'VALUE';
 		// the pages it cites on a host a person may confirm from, read for the agent: it drafts from the law's own words
-		const hosts = new Set(live.map((row) => hostOf(valueText(row, 'url'))));
-		const cited = (Array.isArray(instrument.source_urls) ? instrument.source_urls : [])
-			.filter((url): url is string => typeof url === 'string')
+		const hosts = new Set(live.map((row) => hostOf(row.url)));
+		const cited = instrument.source_urls
 			.filter((url) => officialSource(url, code, hosts))
 			.slice(0, PAGES);
 		const quoted = [text(instrument.source_quote), text(instrument.summary)]
@@ -283,7 +274,7 @@ const questionOf = Effect.fnUntraced(function* (
 			cited,
 			quoted,
 			prompt: [
-				`# ${code} · ${family}: ${valueText(instrument, 'title')}`,
+				`# ${code} · ${family}: ${instrument.title}`,
 				text(instrument.summary) ?? '',
 				`Sources: ${JSON.stringify(instrument.source_urls)}`,
 				`Quoted: ${text(instrument.source_quote) ?? 'nothing yet'}`,
@@ -309,19 +300,17 @@ const questionOf = Effect.fnUntraced(function* (
 		};
 	}
 
-	const isMemo = (row: JsonObject) => row.status === 'PROPOSED' && text(row.missing) !== null;
-	const memos = findings.filter(
-		(row) =>
-			isMemo(row) && asksAbout(family, Array.isArray(row.families) ? row.families.map(String) : [])
-	);
+	const isMemo = (row: (typeof findings)[number]) =>
+		row.status === 'PROPOSED' && text(row.missing) !== null;
+	const memos = findings.filter((row) => isMemo(row) && asksAbout(family, row.families));
 	const filed = findings.filter((row) => !isMemo(row));
 	// an activated replacement takes over from the page it replaces
 	const moved = new Set(live.map((row) => row.replaces_url));
 	const places = [
-		...live.filter((row) => !moved.has(row.url)).map((row) => valueText(row, 'url')),
+		...live.filter((row) => !moved.has(row.url)).map((row) => row.url),
 		...referenceSources(
 			FAMILIES.flatMap((name) => law.rows[name]),
-			sources.map((row) => valueText(row, 'url')),
+			sources.map((row) => row.url),
 			code
 		)
 			.filter((row) => row.status === 'ACTIVE')
@@ -395,9 +384,9 @@ export default automation({
 			const codes =
 				code !== null
 					? [code]
-					: (yield* queryRows(ctx.query, {
-							jurisdiction: { fields: ['code'], limit: 1000 }
-						})).jurisdiction.map((row) => valueText(row, 'code'));
+					: (yield* ctx.query({ jurisdiction: { fields: ['code'] } })).jurisdiction.rows.map(
+							(row) => row.code
+						);
 			for (const each of codes)
 				for (const scope of SCOPES)
 					yield* ctx.schedule(
