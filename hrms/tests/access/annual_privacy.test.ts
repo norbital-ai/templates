@@ -58,6 +58,8 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 		const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
 		const them = yield* t.as(t.member(['employee'], { id: uuid(88) }));
 		const l1 = yield* t.as(t.member(['manager'], { id: uuid(89) }));
+		// reads every company and controls none
+		const outsider = yield* t.as(t.member(['manager', 'entity_hr_controller'], { id: uuid(90) }));
 		const tasks = (yield* storedQuery(t, { obligation: { limit: 1000 } })).obligation.rows.filter(
 			(o) => o.occurrence_key.startsWith('ANNUAL:')
 		);
@@ -105,18 +107,23 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 			tax_certificate: { output: 'personal', fields: ['year', 'version', 'certificate'], limit: 10 }
 		} as const;
 		assert.equal((yield* query(t, me, personal)).tax_certificate.rows.length, 0);
-		yield* hr.act({
-			'tax_certificate.create': [
-				{
-					entity_id: ENTITY,
-					employee_id: idOf('employee_profile', uuid(4)),
-					filing_id: filing.id,
-					year: '2026',
-					version: 1,
-					certificate: file.output
-				}
-			]
-		});
+		const copy = {
+			entity_id: ENTITY,
+			employee_id: idOf('employee_profile', uuid(4)),
+			filing_id: filing.id,
+			year: '2026',
+			version: 1
+		};
+		const theirs = yield* outsider.upload('tax_certificate.certificate', pdf);
+		assert.ok(theirs.kind === 'committed');
+		const refiled = yield* refusal(
+			outsider.act({ 'tax_filing.update': [{ target: filing, set: { reference: 'TEST' } }] })
+		);
+		const issued = yield* refusal(
+			outsider.act({ 'tax_certificate.create': [{ ...copy, certificate: theirs.output }] })
+		);
+		assert.deepEqual([refiled.key, issued.key], Array(2).fill('errors.entity_not_assigned'));
+		yield* hr.act({ 'tax_certificate.create': [{ ...copy, certificate: file.output }] });
 		assert.equal((yield* query(t, me, personal)).tax_certificate.rows.length, 1);
 		assert.equal((yield* query(t, them, personal)).tax_certificate.rows.length, 0);
 		yield* Effect.flip(me.query({ tax_certificate: { fields: ['filing_id'], limit: 10 } }));

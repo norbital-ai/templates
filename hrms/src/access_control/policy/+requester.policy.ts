@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { OWN, OWN_EMPLOYEE, OWN_EMPLOYMENT, ownsEmployments, requestReview } from './grants.js';
+import { OWN, OWN_EMPLOYEE, OWN_EMPLOYMENT, requestReview } from './grants.js';
 const claimColumns = [
 	'entity_id',
 	'employment_id',
@@ -35,20 +35,24 @@ export default policy({
 			outputs: { default: { where: OWN } },
 			create: {
 				fields: claimColumns,
+				where: OWN,
+				refuse: 'errors.employee_own_claim_submit',
 				verdict: function* (changes, ctx) {
-					const employmentIds = changes.map((c) => c.after.employment_id);
-					if (!(yield* ownsEmployments(ctx, employmentIds)))
-						return yield* ctx.refuse('errors.employee_own_claim_submit');
-					return yield* requestReview(ctx, employmentIds);
+					return yield* requestReview(
+						ctx,
+						changes.map((c) => c.after.employment_id)
+					);
 				}
 			},
 			update: {
 				fields: claimUpdateColumns,
+				where: OWN,
+				refuse: 'errors.employee_own_claim_update',
 				verdict: function* (changes, ctx) {
-					const employmentIds = changes.map((c) => c.before.employment_id);
-					if (!(yield* ownsEmployments(ctx, employmentIds)))
-						return yield* ctx.refuse('errors.employee_own_claim_update');
-					return yield* requestReview(ctx, employmentIds);
+					return yield* requestReview(
+						ctx,
+						changes.map((c) => c.before.employment_id)
+					);
 				}
 			}
 		},
@@ -57,21 +61,25 @@ export default policy({
 			create: {
 				fields: leaveColumns,
 				leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },
+				where: OWN,
+				refuse: 'errors.employee_own_leave_request',
 				verdict: function* (changes, ctx) {
-					const employmentIds = changes.map((c) => c.after.employment_id);
-					if (!(yield* ownsEmployments(ctx, employmentIds)))
-						return yield* ctx.refuse('errors.employee_own_leave_request');
-					return yield* requestReview(ctx, employmentIds);
+					return yield* requestReview(
+						ctx,
+						changes.map((c) => c.after.employment_id)
+					);
 				}
 			},
 			update: {
 				fields: leaveUpdateColumns,
 				leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },
+				where: OWN,
+				refuse: 'errors.employee_own_leave_update',
 				verdict: function* (changes, ctx) {
-					const employmentIds = changes.map((c) => c.before.employment_id);
-					if (!(yield* ownsEmployments(ctx, employmentIds)))
-						return yield* ctx.refuse('errors.employee_own_leave_update');
-					return yield* requestReview(ctx, employmentIds);
+					return yield* requestReview(
+						ctx,
+						changes.map((c) => c.before.employment_id)
+					);
 				}
 			}
 		}

@@ -1,21 +1,26 @@
-// Who may write where: a row moved to another company is that company's too, the kiosk writes no roster entry itself
-// (its punch is the server's call), and a loan is made only by HR. Synthetic: one `ZZ` company and a sister; no figure
+// Who may write where: HR writes only what its companies hold, a row moved to another company is that company's too, a
+// person asks only for themselves, the kiosk writes no roster entry itself (its punch is the server's call), and a loan
+// is made only by HR. Synthetic: one `ZZ` company and a sister; no figure
 // is under test.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
+import type { ActFailure } from '@norbital-ai/fuselage/errors';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
-import { Effect } from 'effect';
+import { Effect, Result } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
 	WORK,
 	current,
+	keyOf,
+	leaveCreate,
 	pack,
 	packTerms,
 	refusal,
 	uuid,
+	wholeDays,
 	withSecond,
 	withSister,
 	workspace
@@ -76,6 +81,188 @@ describe('a row moved to another company', () => {
 				'holiday.update': [{ target, set: { name: 'Christmas Day' } }]
 			});
 			assert.equal(renamed.kind, 'committed');
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+});
+
+describe('a write outside its scope', () => {
+	const HR = idOf('sys_user', uuid(72));
+	const LOAN = idOf('loan_catalog_entry', uuid(80));
+	const SCOPE = 'errors.entity_not_assigned';
+	type Write = Effect.Effect<unknown, ActFailure>;
+	/** The ids of one company and its one person: the pack's own, or the sister company and the second person. */
+	type Side = {
+		readonly entity: number;
+		readonly person: number;
+		readonly balance: number;
+		readonly stint: number;
+	};
+	const own: Side = { entity: 1, person: 4, balance: 5, stint: 6 };
+	const sister: Side = { entity: 900, person: 904, balance: 905, stint: 906 };
+	const second = withSecond(base);
+	const seed = {
+		...second,
+		employment: (second.employment ?? []).map((row) =>
+			row.id === uuid(sister.stint) ? { ...row, entity_id: SISTER } : row
+		),
+		sys_user: [
+			...(second.sys_user ?? []),
+			{ id: HR, name: 'HR', email: 'hr@example.test', kind: 'staff' }
+		],
+		entity_hr_controller: [{ id: uuid(71), entity_id: ENTITY, user_id: HR }],
+		loan_catalog_entry: [
+			{
+				id: LOAN,
+				entity_id: ENTITY,
+				employment_id: EMPLOYMENT,
+				catalog_code: 'LOAN_RECOVERY_FESTIVE_ADVANCE',
+				quantity: 1200,
+				repayment_period: { from: '2026-09-01', to: '2026-12-31' }
+			}
+		],
+		claim_catalog_entry: [
+			{
+				id: uuid(81),
+				entity_id: SISTER,
+				employment_id: uuid(sister.stint),
+				catalog_code: 'MEDICAL_CLAIM',
+				quantity: 40,
+				incurred_on: '2026-08-05'
+			}
+		],
+		leave_catalog_entry: [
+			{
+				id: uuid(82),
+				entity_id: SISTER,
+				employment_id: uuid(sister.stint),
+				catalog_code: 'ANNUAL_LEAVE'
+			}
+		],
+		leave_catalog_entry_day: [
+			{ id: uuid(83), leave_entry_id: uuid(82), incurred_on: '2026-08-06', part: 'AM' },
+			{ id: uuid(84), leave_entry_id: uuid(82), incurred_on: '2026-08-06', part: 'PM' }
+		]
+	};
+
+	it.live('is refused to HR by each scope, and the same write in its own company is not', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			// the manager role reads every company and writes nothing: each refusal is the write's own scope, no hidden row
+			const hr = yield* t.as(t.member(['manager', 'entity_hr_controller'], { id: HR }));
+			const nobody = yield* t.as(t.member(['manager', 'entity_hr_controller'], { id: uuid(73) }));
+			const writes = Effect.fnUntraced(function* (on: Side) {
+				const entity_id = idOf('entity', uuid(on.entity));
+				const employment_id = idOf('employment', uuid(on.stint));
+				const employee_id = idOf('employee_profile', uuid(on.person));
+				const balance_id = idOf('employee_balance', uuid(on.balance));
+				const company = yield* current(t, 'entity', entity_id);
+				const person = yield* current(t, 'employee_profile', employee_id);
+				const balance = yield* current(t, 'employee_balance', balance_id);
+				const loan = yield* current(t, 'loan_catalog_entry', LOAN);
+				return {
+					'the company itself': hr.act({
+						'entity.update': [{ target: company, set: { representative_name: 'Representative' } }]
+					}),
+					"a company's row": hr.act({
+						'holiday.create': [
+							{ entity_id, date: PlainDate.make('2026-11-02'), name: 'Founding day' }
+						]
+					}),
+					"a stint's row": hr.act({
+						'roster_entry.create': [{ employment_id, work_date: PlainDate.make('2026-08-21') }]
+					}),
+					"a stint's leave or claim": hr.act({
+						'claim_catalog_entry.create': [
+							{
+								entity_id,
+								employment_id,
+								catalog_code: 'MEDICAL_CLAIM',
+								quantity: '10',
+								incurred_on: PlainDate.make('2026-08-03')
+							}
+						]
+					}),
+					'a loan moved to a stint': hr.act({
+						'loan_catalog_entry.update': [{ target: loan, set: { employment_id } }]
+					}),
+					'a person': hr.act({
+						'employee_profile.update': [{ target: person, set: { address: 'Moved' } }]
+					}),
+					"a person's family": hr.act({
+						'dependant.create': [
+							{ employee_id, relation: 'CHILD', born_on: PlainDate.make('2020-01-01') }
+						]
+					}),
+					"a person's balance": hr.act({
+						'employee_balance.update': [
+							{ target: balance, set: { kept_from: PlainDate.make('2026-01-01') } }
+						]
+					}),
+					"a person's ledger": hr.act({
+						'ledger_entry.create': [
+							{
+								balance_id,
+								operation: 'ADD',
+								account: 'leave',
+								code: 'ANNUAL_LEAVE',
+								amount: '1',
+								unit: 'DAY',
+								effective_on: PlainDate.make('2026-08-01')
+							}
+						]
+					})
+				};
+			});
+			for (const [scope, write] of Object.entries<Write>(yield* writes(sister)))
+				assert.equal((yield* refusal(write)).key, SCOPE, scope);
+			for (const [scope, write] of Object.entries<Write>(yield* writes(own))) {
+				const got = yield* Effect.result(write);
+				assert.notEqual(Result.isFailure(got) ? keyOf(got.failure) : null, SCOPE, scope);
+			}
+			// a controller no company is assigned to makes nobody
+			const made = nobody.act({
+				'employee_profile.create': [{ name: 'New', true_as_of: PlainDate.make('2026-08-01') }]
+			});
+			assert.equal((yield* refusal(made)).key, SCOPE);
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+	);
+
+	it.live('is refused to a person who asks for leave or a claim that is not their own', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			// the worker, who also reads everyone's: naming a colleague's stint is what is refused
+			const me = yield* t.as(t.member(['manager', 'requester'], { id: uuid(3) }));
+			const colleague = { entity_id: SISTER, employment_id: idOf('employment', uuid(906)) };
+			const claim = yield* current(t, 'claim_catalog_entry', idOf('claim_catalog_entry', uuid(81)));
+			const leave = yield* current(t, 'leave_catalog_entry', idOf('leave_catalog_entry', uuid(82)));
+			for (const [key, write] of Object.entries<Write>({
+				'errors.employee_own_claim_submit': me.act({
+					'claim_catalog_entry.create': [
+						{
+							...colleague,
+							catalog_code: 'MEDICAL_CLAIM',
+							quantity: '10',
+							incurred_on: PlainDate.make('2026-08-03')
+						}
+					]
+				}),
+				'errors.employee_own_claim_update': me.act({
+					'claim_catalog_entry.update': [{ target: claim, set: { quantity: '10' } }]
+				}),
+				'errors.employee_own_leave_request': me.act({
+					'leave_catalog_entry.create': [
+						leaveCreate({
+							...colleague,
+							catalog_code: 'ANNUAL_LEAVE',
+							days: wholeDays('2026-08-24')
+						})
+					]
+				}),
+				'errors.employee_own_leave_update': me.act({
+					'leave_catalog_entry.update': [{ target: leave, set: { catalog_code: 'NPL' } }]
+				})
+			}))
+				assert.equal((yield* refusal(write)).key, key);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });

@@ -8,7 +8,7 @@ export default policy({
 		'Authorised HR source, configuration and payroll operations across non-confidential entities only. Confidential entities are restricted exclusively to HR Manager, explicitly assigned entity HR, and Admin, with read-only oversight by L1. Creating runs is direct; closing one requires approval.',
 	capabilities: { apps: ['hr_controller', 'hr_employee', 'work'], automations: SCOPED_STARTS },
 	grants: {
-		...scopedHrGrants(NON_CONFIDENTIAL_ENTITY, 'non_confidential', { allowEntityCreate: true }),
+		...scopedHrGrants(NON_CONFIDENTIAL_ENTITY, 'non_confidential'),
 		...LAW_CONFIGURATION
 	}
 });
