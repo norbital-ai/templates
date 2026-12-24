@@ -146,7 +146,7 @@ Entry models live under `src/data/model/entry/`; `work_event` under `src/data/mo
 
 ### Entries
 
-Every entry has `entity_id`, `catalog_code` (the code of its catalogue row in the law in force on its date) and an optional `evidence_file`, except a loan repayment, which has its loan instead of a catalogue and no evidence. Leave, claim, adhoc, loan and loan repayment entries add `employment_id`; leave, claim, adhoc and loan repayment entries an optional `payroll_run_id`. An entry that needs approval is held by its policy's approval flow, not by a status.
+Every entry has `entity_id`, `catalog_code` (the code of its catalogue row in the law in force on its date) and an optional `evidence_file`, except a loan repayment, which has its loan instead of a catalogue and no evidence. Leave, claim, adhoc, loan and loan repayment entries add `employment_id`; leave, claim, adhoc and loan repayment entries an optional `payroll_run_id`. An entry's company is its employment's: a write that names another is refused. An entry that needs approval is held by its policy's approval flow, not by a status.
 
 `payroll_run_id` is a mark for people to see: closing a run sets it on each entry the run paid, and reopening the run takes it off. No calculation reads who paid a row, so an entry is paid once because each month is worked out from the records, not because the entry is marked. An entry a closed run paid may still be updated or deleted: the next run pays, or takes back, the difference ([corrections and integrity](0007-corrections-and-integrity.md)). On an ad hoc entry it also names, before that run closes, the off-cycle run HR chose to pay it, and that run reads it to know what it pays; the mark of a closed run cannot be changed by hand.
 

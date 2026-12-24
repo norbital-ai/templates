@@ -1,5 +1,5 @@
 // An entry missing what its form requires is refused, naming it: a case without its row's required inputs, a leave
-// entry without a day, or one whose only day is deleted.
+// entry without a day, or one whose only day is deleted. One that names another company than its employment's is refused.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
@@ -15,6 +15,7 @@ import {
 	storedQuery,
 	uuid,
 	wholeDays,
+	withSister,
 	workspace,
 	packTerms
 } from '../kit.ts';
@@ -52,6 +53,45 @@ describe('a case', () => {
 				assert.deepEqual(refused.values, { inputs: 'accident_type' });
 				assert.equal((yield* file(t, { accident_type: 'INDUSTRIAL' })).kind, 'committed');
 			}).pipe(Effect.provide(live))
+	);
+});
+
+describe('an entry of another company than its employment is with', () => {
+	const at = {
+		entity_id: idOf('entity', uuid(900)),
+		employment_id: EMPLOYMENT
+	};
+	const day = PlainDate.make('2026-06-10');
+	it.live('is refused, whatever it is', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			const refused = yield* Effect.all([
+				refusal(
+					admin.act({
+						'leave_catalog_entry.create': [
+							leaveCreate({ ...at, catalog_code: LEAVE, days: wholeDays('2026-06-10') })
+						]
+					})
+				),
+				refusal(
+					admin.act({
+						'claim_catalog_entry.create': [
+							{ ...at, catalog_code: 'MEDICAL_CLAIM', incurred_on: day, quantity: '10' }
+						]
+					})
+				),
+				refusal(
+					admin.act({
+						'workplace_case_catalog_entry.create': [
+							{ ...at, catalog_code: CASE, opened_on: day, inputs: { accident_type: 'INDUSTRIAL' } }
+						]
+					})
+				)
+			]);
+			for (const { message } of refused)
+				assert.match(message, /An entry belongs to the company of its employment/);
+		}).pipe(Effect.provide(workspace({ seed: withSister(seed), now: '2026-06-20T02:00:00.000Z' })))
 	);
 });
 

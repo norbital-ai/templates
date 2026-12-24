@@ -67,8 +67,9 @@ const PRICED_DAYS: Readonly<
 	}
 };
 /**
- * An entry names a row its company's law holds, and the days payroll prices fall in its stint: an entry on neither
- * would save and post nothing. The stints are those `lawsFor` primed: no read.
+ * An entry stands at its stint's company, names a row that company's law holds, and the days payroll prices fall in
+ * the stint: another company's law would judge it, and on neither of the others it would save and post nothing. The
+ * stints are those `lawsFor` primed: no read.
  */
 const assertPlaced = Effect.fnUntraced(function* (
 	collection: string,
@@ -78,6 +79,13 @@ const assertPlaced = Effect.fnUntraced(function* (
 ) {
 	const family = CATALOG_OF[collection];
 	if (family === undefined) return;
+	const stintOf = (row: JsonObject) =>
+		cache.stints.get(String(refId(row.employment_id)))?.parts.stint;
+	for (const row of rows) {
+		const stint = stintOf(row);
+		if (stint !== undefined && refId(row.entity_id) !== refId(stint.entity_id))
+			return yield* new Refusal({ message: 'An entry belongs to the company of its employment.' });
+	}
 	for (const { law, at } of laws) {
 		const codes = new Set(law.rows[family].map((row) => String(row.code)));
 		const unknown = at.find((index) => !codes.has(String(rows[index]?.catalog_code)));
@@ -89,9 +97,7 @@ const assertPlaced = Effect.fnUntraced(function* (
 	const priced = PRICED_DAYS[collection];
 	if (priced === undefined) return;
 	for (const row of rows) {
-		const stint = rangeObject(
-			cache.stints.get(String(refId(row.employment_id)))?.parts.stint.effective_range
-		);
+		const stint = rangeObject(stintOf(row)?.effective_range);
 		const from = typeof stint?.from === 'string' ? stint.from : undefined;
 		if (from === undefined) continue;
 		const to = typeof stint?.to === 'string' ? stint.to : null;
