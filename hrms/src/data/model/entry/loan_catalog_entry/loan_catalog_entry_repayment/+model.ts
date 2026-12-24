@@ -1,4 +1,4 @@
-import { model } from '@norbital-ai/fuselage';
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import {
 	applyRegisteredEffects,
@@ -7,19 +7,21 @@ import {
 import { jsonObject } from '../../../../../lib/foundation.js';
 import { repaymentProblem } from '../service/loan_schedule.js';
 import { capBreach } from '../../service/deduction_cap.js';
-import type { Id, WriteCtx } from '@norbital-ai/fuselage';
 import { refusing } from '../../../payroll_run/service/refusals.js';
 
 type Repayment = {
+	readonly id: Id<'loan_catalog_entry_repayment'>;
 	readonly loan_id: Id<'loan_catalog_entry'>;
-	readonly employment_id: unknown;
-	readonly entity_id: unknown;
+	readonly employment_id: string;
+	readonly entity_id: string;
+	readonly paid_on?: string | null | undefined;
+	readonly amount: string;
 };
 /**
- * Each repayment against its loan as this act leaves it: a loan moved in the same act is read where it now stands. The
- * loans read, for the code each instalment is deducted under.
+ * Each repayment against its loan as this act leaves it (a loan moved in the same act is read where it now stands), and
+ * no instalment takes its month past the jurisdiction's deduction cap (`capBreach`), as the act leaves the month.
  */
-const assertOfLoan = function* (
+const assertInstalments = Effect.fnUntraced(function* (
 	ctx: WriteCtx<'loan_catalog_entry_repayment'>,
 	rows: readonly Repayment[]
 ) {
@@ -31,38 +33,19 @@ const assertOfLoan = function* (
 			limit: 10000
 		}
 	});
+	const loanOf = (row: Repayment | undefined) => loans.rows.find(({ id }) => id === row?.loan_id);
 	for (const [index, row] of rows.entries()) {
-		const problem = repaymentProblem(
-			row,
-			loans.rows.find((loan) => loan.id === row.loan_id)
-		);
-		if (problem !== undefined)
-			return yield* ctx.refuse('errors.payroll_refused', {
-				row: index,
-				values: { message: problem }
-			});
+		const message = repaymentProblem(row, loanOf(row));
+		if (message !== undefined)
+			return yield* ctx.refuse('errors.payroll_refused', { row: index, values: { message } });
 	}
-	return loans.rows;
-};
-/** No instalment takes its month past the jurisdiction's deduction cap (`capBreach`), as the act leaves the month. */
-const assertWithinCap = function* (
-	ctx: WriteCtx<'loan_catalog_entry_repayment'>,
-	rows: readonly {
-		readonly id: Id<'loan_catalog_entry_repayment'>;
-		readonly loan_id: Id<'loan_catalog_entry'>;
-		readonly employment_id: string;
-		readonly paid_on?: string | null | undefined;
-		readonly amount: string;
-	}[],
-	loans: readonly { readonly id: Id<'loan_catalog_entry'>; readonly catalog_code: string }[]
-) {
 	const breach = yield* capBreach(
 		ctx.query,
 		'loan_catalog_entry_repayment',
 		rows.map((row) => jsonObject(row)),
 		(index) => {
 			const row = rows[index];
-			const loan = loans.find((held) => held.id === row?.loan_id);
+			const loan = loanOf(row);
 			return row === undefined || row.paid_on == null || loan === undefined
 				? undefined
 				: {
@@ -79,7 +62,27 @@ const assertWithinCap = function* (
 			field: 'amount',
 			values: breach.values
 		});
-};
+});
+/** Every check of a create or an update reads beside the others; a registered rule refuses first, then the loan and the cap. */
+const checked = Effect.fnUntraced(function* (
+	ctx: WriteCtx<'loan_catalog_entry_repayment'>,
+	verb: 'create' | 'update',
+	rows: readonly Repayment[]
+) {
+	const [, instalments] = yield* Effect.all(
+		[
+			validateRegistered(
+				ctx.query,
+				'loan_catalog_entry_repayment',
+				verb,
+				rows.map((row) => jsonObject(row))
+			).pipe(refusing(ctx)),
+			Effect.exit(assertInstalments(ctx, rows))
+		],
+		{ concurrency: 'unbounded' }
+	);
+	yield* instalments;
+});
 
 export default model('loan_catalog_entry_repayment', {
 	description: 'models.loan_catalog_entry_repayment.description',
@@ -123,25 +126,11 @@ export default model('loan_catalog_entry_repayment', {
 	create: {
 		fields: ['entity_id', 'employment_id', 'loan_id', 'amount', 'paid_on', 'payment_reference'],
 		transform: function* (changes, ctx) {
-			const rows = changes.map((c) => c.after);
-			// every check reads beside the others; a registered rule refuses first, then the loan and the cap
-			const [, checked] = yield* Effect.all(
-				[
-					validateRegistered(
-						ctx.query,
-						'loan_catalog_entry_repayment',
-						'create',
-						rows.map((row) => jsonObject(row))
-					).pipe(refusing(ctx)),
-					Effect.exit(
-						Effect.gen(function* () {
-							yield* assertWithinCap(ctx, rows, yield* assertOfLoan(ctx, rows));
-						})
-					)
-				],
-				{ concurrency: 'unbounded' }
+			yield* checked(
+				ctx,
+				'create',
+				changes.map((c) => c.after)
 			);
-			yield* checked;
 			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
@@ -151,23 +140,11 @@ export default model('loan_catalog_entry_repayment', {
 	update: {
 		fields: ['amount', 'paid_on', 'payment_reference', 'entity_id', 'employment_id'],
 		transform: function* (changes, ctx) {
-			const proposed = changes.map((change) => jsonObject(change.after));
-			const after = changes.map((change) => change.after);
-			// every check reads beside the others; a registered rule refuses first, then the loan and the cap
-			const [, checked] = yield* Effect.all(
-				[
-					validateRegistered(ctx.query, 'loan_catalog_entry_repayment', 'update', proposed).pipe(
-						refusing(ctx)
-					),
-					Effect.exit(
-						Effect.gen(function* () {
-							yield* assertWithinCap(ctx, after, yield* assertOfLoan(ctx, after));
-						})
-					)
-				],
-				{ concurrency: 'unbounded' }
+			yield* checked(
+				ctx,
+				'update',
+				changes.map((c) => c.after)
 			);
-			yield* checked;
 			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {

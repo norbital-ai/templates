@@ -1,6 +1,11 @@
-import { DateTime, Duration } from 'effect';
 import { evaluate } from '../../../jurisdiction/service/expressions.js';
-import { completedMonths, isJsonObject } from '../../../../../lib/foundation.js';
+import {
+	addDays,
+	addMonths,
+	completedMonths,
+	daysIn,
+	isJsonObject
+} from '../../../../../lib/foundation.js';
 import type { JsonObject } from '../../../../../lib/contracts.js';
 import type { Event } from './core.js';
 
@@ -83,12 +88,10 @@ const prorated = (lookup: JsonObject, person: LeavePerson, days: number) => {
 const firstYear = (lookup: JsonObject, person: LeavePerson, on: string, days: number) => {
 	const basis = Number(lookup.first_year_proration_days ?? 0);
 	if (basis === 0) return days;
-	const from = DateTime.add(DateTime.makeUnsafe(person.started), { months: qualifying(lookup) });
-	if (DateTime.getPartUtc(from, 'year') !== DateTime.getPartUtc(DateTime.makeUnsafe(on), 'year'))
-		return days;
-	const left = Duration.toDays(
-		DateTime.distance(from, DateTime.add(DateTime.startOf(from, 'year'), { years: 1 }))
-	);
+	const from = addMonths(person.started, qualifying(lookup));
+	const year = on.slice(0, 4);
+	if (from.slice(0, 4) !== year) return days;
+	const left = daysIn(from, `${year}-12-31`).length;
 	return Math.floor((days * left) / basis);
 };
 
@@ -136,10 +139,7 @@ export const entitlementOf = (
 	const first = bands[0];
 	// until the first band, a share of the first year by completed months, the day itself served; the band stays the day's
 	if (lookup.proration === 'COMPLETED_MONTHS' && first && months < first.service_months) {
-		const served = completedMonths(
-			person.started,
-			DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(on), { days: 1 }))
-		);
+		const served = completedMonths(person.started, addDays(on, 1));
 		return served < qualifying(lookup)
 			? 0
 			: prorated(

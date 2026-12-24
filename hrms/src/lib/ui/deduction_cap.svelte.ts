@@ -7,10 +7,10 @@ import {
 	decodeDeductionCap,
 	firstBreach,
 	monthOf,
-	nextMonth,
 	type DatedDeduction,
 	type ProposedDeduction
 } from '../deduction_cap.js';
+import { addMonths } from '../foundation.js';
 import { idOf } from '../reads.js';
 import { pageLaws } from './law.svelte.js';
 
@@ -61,7 +61,7 @@ export function pageDeductionCap(
 		if (stint === undefined || first === undefined || last === undefined) return null;
 		const window = {
 			gte: PlainDate.unsafe(`${first}-01`),
-			lt: PlainDate.unsafe(`${nextMonth(last)}-01`)
+			lt: addMonths(`${last}-01`, 1)
 		};
 		const employment = { eq: idOf('employment', stint) };
 		return ctx.query({

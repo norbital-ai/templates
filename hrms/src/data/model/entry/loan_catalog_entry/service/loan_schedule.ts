@@ -1,4 +1,5 @@
-import { BigDecimal, DateTime } from 'effect';
+import { BigDecimal } from 'effect';
+import { addMonths } from '../../../../../lib/foundation.js';
 
 /**
  * A loan repayment schedule is a small state machine:
@@ -13,14 +14,14 @@ export type LoanScheduleRepayment = {
 	readonly taken?: boolean;
 };
 
-export type LoanScheduleInput = {
+type LoanScheduleInput = {
 	readonly principal: number;
 	readonly from: string;
 	readonly to: string;
 	readonly repayments: readonly LoanScheduleRepayment[];
 };
 
-export type LoanScheduleState = 'NO_TERMS' | 'READY' | 'GENERATED' | 'SEALED';
+type LoanScheduleState = 'NO_TERMS' | 'READY' | 'GENERATED' | 'SEALED';
 
 /**
  * Why a repayment may not be written, if it may not: it is repaid by the stint and the company its loan stands under.
@@ -119,19 +120,16 @@ export const buildLoanSchedule = (
 		throw new Error('Sealed repayments exceed the principal amount.');
 	const taken = new Set(locked.map((row) => month(row.paid_on)));
 	// monthly installments from the first month through the last, the remainder in the final months
-	const first = DateTime.startOf(DateTime.makeUnsafe(input.from), 'month');
-	const dates = Array.from({ length: 601 }, (_, index) =>
-		DateTime.formatIsoDate(DateTime.add(first, { months: index }))
-	).filter((day) => month(day) <= month(input.to) && !taken.has(month(day)));
+	const first = `${month(input.from)}-01`;
+	const dates = Array.from({ length: 601 }, (_, index) => addMonths(first, index)).filter(
+		(day) => month(day) <= month(input.to) && !taken.has(month(day))
+	);
 	if (BigDecimal.isPositive(remaining) && dates.length === 0)
 		throw new Error('The repayment period has no unpaid months.');
-	if (BigDecimal.isZero(remaining))
-		return {
-			create: [],
-			remove: input.repayments.flatMap((row) =>
-				row.taken !== true && row.id != null ? [row.id] : []
-			)
-		};
+	const remove = input.repayments.flatMap((row) =>
+		row.taken !== true && row.id != null ? [row.id] : []
+	);
+	if (BigDecimal.isZero(remaining)) return { create: [], remove };
 	// whole cents each, the cents left over one each on the last months
 	const base = BigDecimal.scale(
 		BigDecimal.round(BigDecimal.divideUnsafe(remaining, BigDecimal.make(BigInt(dates.length), 0)), {
@@ -157,10 +155,5 @@ export const buildLoanSchedule = (
 			? []
 			: [{ amount: BigDecimal.toNumberUnsafe(amount), paid_on: day }];
 	});
-	return {
-		create,
-		remove: input.repayments.flatMap((row) =>
-			row.taken !== true && row.id != null ? [row.id] : []
-		)
-	};
+	return { create, remove };
 };

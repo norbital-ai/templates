@@ -1,6 +1,6 @@
 import { PlainDate, type ActInput, type Id, type ReadAnswer } from '@norbital-ai/fuselage';
-import { BigDecimal, DateTime, Effect } from 'effect';
-import { getErrorMessage, jsonObject, Refusal } from '../../../../../lib/foundation.js';
+import { BigDecimal, Effect } from 'effect';
+import { addMonths, getErrorMessage, jsonObject, Refusal } from '../../../../../lib/foundation.js';
 import type { Reader } from '../../../../../lib/reads.js';
 import { lawOn } from '../../../jurisdiction/service/law.js';
 import { attendanceOf } from '../../../payroll_run/service/pay_cycle.js';
@@ -166,9 +166,7 @@ export const loansOnLastDay = Effect.fnUntraced(function* (
 				const until =
 					loan.repayment_period.to !== null && loan.repayment_period.to > first
 						? loan.repayment_period.to
-						: PlainDate.unsafe(
-								DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(first), { months: 12 }))
-							);
+						: addMonths(first, 12);
 				return {
 					...item,
 					next,

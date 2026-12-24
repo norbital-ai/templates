@@ -8,6 +8,7 @@ import { lawsOf, lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import { assertFactsHold } from '../employee_balance/service/guards.js';
 import { syncSoon } from '../employee_balance/service/ledger_store.js';
 import {
+	DATED,
 	EXIT_GROUNDS,
 	PARAMETER_FIELDS,
 	PROFILE_FIELDS,
@@ -119,8 +120,6 @@ const termsProblem = (terms: JsonObject, law: Law | undefined) => {
 		: undefined;
 };
 
-/** What a dated row holds beside the fields of its family. */
-const DATED = ['id', 'employment_id', 'effective_from', 'clears', 'revision'] as const;
 /**
  * These stints, each with its dated rows, its person and their dependants, and what the checks read of the companies. A
  * write (`as_of: 'act'`) reads its stints and their dated rows as its act leaves them: a hire arrives with its first rows,
@@ -136,13 +135,13 @@ const standing = Effect.fnUntraced(function* (
 		employment: { where: { id: { in: ids } }, fields: [...STINT_FIELDS], limit: 10000, ...act },
 		contract_terms: {
 			where: { employment_id: { in: ids } },
-			fields: [...DATED, 'signed_on', ...TERM_FIELDS],
+			fields: [...DATED, 'revision', 'signed_on', ...TERM_FIELDS],
 			limit: 10000,
 			...act
 		},
 		statutory_parameters: {
 			where: { employment_id: { in: ids } },
-			fields: [...DATED, ...PARAMETER_FIELDS],
+			fields: [...DATED, 'revision', ...PARAMETER_FIELDS],
 			limit: 10000,
 			...act
 		}

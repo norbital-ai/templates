@@ -6,11 +6,10 @@ import {
 	decodeDeductionCap,
 	firstBreach,
 	monthOf,
-	nextMonth,
 	type DatedDeduction,
 	type ProposedDeduction
 } from '../../../../lib/deduction_cap.js';
-import type { JsonObject } from '../../../../lib/foundation.js';
+import { addMonths, type JsonObject } from '../../../../lib/foundation.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 import type { Law } from '../../jurisdiction/service/law.js';
 import { lawsFor, type SubjectCache } from '../../jurisdiction/service/registration_context.js';
@@ -46,7 +45,7 @@ export const capBreach = Effect.fnUntraced(function* (
 		last = months.at(-1) ?? first;
 	const window = {
 		gte: PlainDate.unsafe(`${first}-01`),
-		lt: PlainDate.unsafe(`${nextMonth(last)}-01`)
+		lt: addMonths(`${last}-01`, 1)
 	};
 	const stints = idsOf('employment', new Set(proposed.map(({ input }) => input.employment_id)));
 	// what the act leaves: a stint ended, terms agreed or instalments replaced in the same write count as written

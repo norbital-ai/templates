@@ -4,8 +4,8 @@ import type { LeaveDays } from '../../roster_entry/service/attendance.js';
 import {
 	addDays,
 	isDynObject,
+	isJsonObject,
 	jsonObject,
-	type Json,
 	type JsonObject
 } from '../../../../lib/foundation.js';
 
@@ -42,6 +42,9 @@ export const TERM_FIELDS = [
  * field of its own.
  */
 export const PARAMETER_FIELDS = ['parameters'] as const;
+
+/** What a dated row holds beside the fields of its family. */
+export const DATED = ['id', 'employment_id', 'effective_from', 'clears'] as const;
 
 /** The stint's own fields: what `employmentOn` carries of it as it stands. */
 export const STINT_FIELDS = [
@@ -106,40 +109,24 @@ const held = (row: JsonObject, fields: readonly string[]): JsonObject =>
 	);
 
 /** A dated row as the fold reads it: the fields it sets, and `null` for each it takes away (`clears`). */
-const changeOf =
-	(fields: readonly string[]) =>
-	(row: JsonObject): Change => ({
-		id: String(row.id),
-		effective_from: String(row.effective_from),
-		patch: {
-			...Object.fromEntries(
-				(Array.isArray(row.clears) ? row.clears : []).flatMap((name): [string, Json][] =>
-					fields.some((field) => field === name) ? [[String(name), null]] : []
-				)
-			),
-			...held(row, fields)
-		}
-	});
-
-export const termsChange = changeOf(TERM_FIELDS);
-/** A `statutory_parameters` row as the fold reads it: each parameter it sets, and `null` for each it takes away. */
-export const parametersChange = (row: JsonObject): Change => ({
+const changeOf = (row: JsonObject, clears: readonly unknown[], sets: JsonObject): Change => ({
 	id: String(row.id),
 	effective_from: String(row.effective_from),
-	patch: {
-		...Object.fromEntries(
-			(Array.isArray(row.clears) ? row.clears : []).map((name): [string, Json] => [
-				String(name),
-				null
-			])
-		),
-		...Object.fromEntries(
-			Object.entries(isDynObject(row.parameters) ? row.parameters : {}).filter(
-				(entry): entry is [string, Json] => entry[1] != null
-			)
-		)
-	}
+	patch: { ...Object.fromEntries(clears.map((name) => [String(name), null])), ...sets }
 });
+const clearsOf = (row: JsonObject) => (Array.isArray(row.clears) ? row.clears : []);
+
+export const termsChange = (row: JsonObject): Change =>
+	changeOf(
+		row,
+		clearsOf(row).filter((name) => TERM_FIELDS.some((field) => field === name)),
+		held(row, TERM_FIELDS)
+	);
+/** A `statutory_parameters` row as the fold reads it: each parameter it sets, and `null` for each it takes away. */
+export const parametersChange = (row: JsonObject): Change => {
+	const told = isJsonObject(row.parameters) ? row.parameters : {};
+	return changeOf(row, clearsOf(row), held(told, Object.keys(told)));
+};
 
 /** One stint with everything that says how it stands on a day: its dated rows, its person and their dependants. */
 export interface Parts {
@@ -198,7 +185,7 @@ export const employmentOn = (parts: Parts, day: string): JsonObject => {
 		},
 		payroll: { ...held(profile, PARTICULARS), ...held(told, UNDER_PAYROLL) },
 		family: family
-			.filter((row) => covers(row.effective_range, day, day))
+			.filter((row) => covers(row.effective_range, day))
 			.map((row) => held(row, FAMILY)),
 		births: born
 			.filter((row) => {
@@ -358,9 +345,7 @@ export const startsOf = (
 						0
 					)
 			: 0;
-	const worked = DateTime.formatIsoDate(
-		DateTime.add(DateTime.makeUnsafe(current), { days: -earlier })
-	);
+	const worked = addDays(current, -earlier);
 	const credited = stint.service_started_on;
 	return {
 		service_started_on: typeof credited === 'string' && credited < worked ? credited : worked,

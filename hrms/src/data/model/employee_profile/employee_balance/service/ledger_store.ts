@@ -17,6 +17,7 @@ import {
 	type Wanted
 } from './core.js';
 import {
+	DATED,
 	PARAMETER_FIELDS,
 	PROFILE_FIELDS,
 	STINT_FIELDS,
@@ -95,8 +96,6 @@ export const heldBy = (rows: readonly JsonObject[]): ReadonlyMap<string, Account
 		])
 	);
 
-/** What a dated row holds beside the fields of its family. */
-const DATED = ['id', 'employment_id', 'effective_from', 'clears'] as const;
 /**
  * The stints of these people, each with its dated rows, its person and their dependants: the layers of one request.
  */

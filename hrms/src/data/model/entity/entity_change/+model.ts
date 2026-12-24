@@ -1,13 +1,9 @@
 import { model, type EffectCtx } from '@norbital-ai/fuselage';
-import { DateTime, Effect } from 'effect';
+import { Effect } from 'effect';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import { COMPANY_FIELDS, companyChange, companyOn, employerOn } from '../service/company.js';
-import {
-	isJsonObject,
-	jsonObject,
-	stableJson,
-	type JsonObject
-} from '../../../../lib/foundation.js';
+import { firstTouched } from '../../../../lib/dated.js';
+import { addDays, isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 import { declaredWrite } from '../../jurisdiction/service/configuration.js';
 import {
@@ -16,11 +12,26 @@ import {
 } from '../../jurisdiction/service/registrations.js';
 
 type Verb = 'create' | 'update' | 'delete';
+/** A callback's change: a create has no row before it, a delete none after. */
+type Change = { readonly before: object | null; readonly after: object | null };
 
-/** These companies and every change of theirs: what a write is checked on, in one read. */
-const companies = (read: Reader, entities: readonly unknown[]) => {
-	const ids = idsOf('entity', entities);
-	return queryRows(read, {
+/**
+ * The companies a write touches, in one read: every change of theirs as it stands with the write (`now`) and as it stood
+ * without it (`was`). A write reads its own rows as its act leaves them (`as_of: 'act'`).
+ */
+const companies = Effect.fnUntraced(function* (
+	read: Reader,
+	written: readonly Change[],
+	act: { readonly as_of?: 'act' } = {}
+) {
+	const row = (value: object | null) => (value === null ? undefined : jsonObject(value));
+	const changes = written.map(({ before, after }) => ({ before: row(before), after: row(after) }));
+	const rows = changes.map(({ before, after }) => before ?? after);
+	const ids = idsOf(
+		'entity',
+		rows.map((change) => change?.entity_id)
+	);
+	const { entity, entity_change: now } = yield* queryRows(read, {
 		entity: {
 			where: { id: { in: ids } },
 			fields: [
@@ -34,12 +45,15 @@ const companies = (read: Reader, entities: readonly unknown[]) => {
 			],
 			limit: 10000
 		},
-		entity_change: { where: { entity_id: { in: ids } }, limit: 10000 }
+		entity_change: { where: { entity_id: { in: ids } }, limit: 10000, ...act }
 	});
-};
+	const own = new Set(rows.map((change) => change?.id));
+	const others = now.filter((change) => !own.has(change.id));
+	return { entity, changes, now, was: [...others, ...changes.map(({ before }) => before)] };
+});
 
-const of = (entity: JsonObject, rows: readonly JsonObject[]) =>
-	rows.filter((row) => String(row.entity_id) === String(entity.id));
+const of = (entity: JsonObject, rows: readonly (JsonObject | undefined)[]) =>
+	rows.flatMap((row) => (row !== undefined && row.entity_id === entity.id ? [row] : []));
 
 /**
  * The company as a registered rule or effect reads it at a change: its plain fields with its dated values on that day,
@@ -55,78 +69,60 @@ const entryOn = (entity: JsonObject, changes: readonly JsonObject[], day: string
 		id: changes.find((row) => row.effective_from === day)?.id ?? null,
 		effective_range: {
 			from: day,
-			to:
-				next === undefined
-					? null
-					: DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(next), { days: -1 }))
+			to: next === undefined ? null : addDays(next, -1)
 		}
 	};
 };
 
 /**
- * A write to these companies' changes, checked. `rewrite` turns the stored changes into the changes the write leaves.
- * The statutory parameters the write sets on a change are those the company's law declares on its date
- * (`declaredWrite`); what the change already held, and what the changes before it told of the company, stands.
- * Each company is folded on the earliest day the write touches and at every later change date, and its law's registered
- * rules must hold on each.
+ * A write to companies' changes, checked. The statutory parameters it sets on a change are those the company's law
+ * declares on its date (`declaredWrite`); what the change already held, and what the changes before it told of the
+ * company, stands. Each company is folded on the earliest day the write touches and at every later change date, and its
+ * law's registered rules must hold on each.
  */
 const companyWrite = Effect.fnUntraced(function* (
 	read: Reader,
 	verb: Verb,
-	entities: readonly unknown[],
-	rewrite: (stored: readonly JsonObject[]) => readonly JsonObject[]
+	written: readonly Change[]
 ) {
-	const got = yield* companies(read, entities);
-	const stored = got.entity_change ?? [];
-	const next = rewrite(stored);
-	const entries: JsonObject[] = [];
-	const told: Parameters<typeof declaredWrite>[2][number][] = [];
-	for (const entity of got.entity ?? []) {
-		const after = of(entity, next);
-		const prior = new Map(
-			of(entity, stored)
-				.map(companyChange)
-				.map((row) => [row.id, row])
-		);
-		const post = new Map(after.map(companyChange).map((row) => [row.id, row]));
-		const written = [...new Set([...prior.keys(), ...post.keys()])].filter((id) => {
-			const a = prior.get(id);
-			const b = post.get(id);
-			return (
-				a === undefined ||
-				b === undefined ||
-				a.effective_from !== b.effective_from ||
-				stableJson(a.patch) !== stableJson(b.patch)
-			);
-		});
-		const held = (row: JsonObject | undefined) =>
-			isJsonObject(row?.statutory_parameters) ? row.statutory_parameters : null;
-		for (const row of after)
-			if (written.includes(String(row.id))) {
-				const others = of(entity, stored).filter((was) => was.id !== row.id);
-				const stood = companyOn(others, String(row.effective_from)).statutory_parameters;
-				told.push({
-					law: entity.settings_code,
-					on: String(row.effective_from),
-					values: held(row),
-					before: {
-						...(isJsonObject(stood) ? stood : {}),
-						...held(stored.find((was) => was.id === row.id))
+	const got = yield* companies(read, written, { as_of: 'act' });
+	const told = (row: JsonObject | undefined) =>
+		isJsonObject(row?.statutory_parameters) ? row.statutory_parameters : {};
+	yield* declaredWrite(
+		read,
+		'entity_statutory_parameters',
+		got.entity.flatMap((entity) =>
+			got.changes.flatMap(({ before, after }) => {
+				if (after === undefined || after.entity_id !== entity.id) return [];
+				const on = String(after.effective_from);
+				const others = of(entity, got.was).filter((row) => row.id !== after.id);
+				return [
+					{
+						law: entity.settings_code,
+						on,
+						values: told(after),
+						before: { ...told(companyOn(others, on)), ...told(before) }
 					}
-				});
-			}
-		const from = written
-			.flatMap((id) => [prior.get(id), post.get(id)])
-			.flatMap((row) => (row === undefined ? [] : [row.effective_from]))
-			.toSorted()[0];
-		if (from === undefined) continue;
-		const days = new Set([
-			from,
-			...[...post.values()].map((row) => row.effective_from).filter((day) => day > from)
-		]);
-		for (const day of [...days].toSorted()) entries.push(entryOn(entity, after, day));
-	}
-	yield* declaredWrite(read, 'entity_statutory_parameters', told);
+				];
+			})
+		)
+	);
+	const entries = got.entity.flatMap((entity) => {
+		const now = of(entity, got.now);
+		const from = firstTouched(
+			of(
+				entity,
+				got.changes.map(({ before }) => before)
+			).map(companyChange),
+			of(
+				entity,
+				got.changes.map(({ after }) => after)
+			).map(companyChange)
+		);
+		if (from === undefined) return [];
+		const later = now.map((row) => String(row.effective_from)).filter((day) => day > from);
+		return [from, ...later.toSorted()].map((day) => entryOn(entity, now, day));
+	});
 	yield* validateRegistered(read, 'entity_change', verb, entries);
 });
 
@@ -137,26 +133,14 @@ const companyWrite = Effect.fnUntraced(function* (
 const afterWrite = Effect.fnUntraced(function* (
 	ctx: EffectCtx,
 	verb: Verb,
-	changes: readonly { readonly before?: JsonObject; readonly after?: JsonObject }[]
+	written: readonly Change[]
 ) {
-	const rows = changes.flatMap(({ before, after }) =>
-		[before, after].filter((row): row is JsonObject => row !== undefined)
-	);
-	const got = yield* companies(
-		ctx.query,
-		rows.map((row) => row.entity_id)
-	);
-	const ids = new Set(rows.map((row) => String(row.id)));
-	const now = got.entity_change ?? [];
-	const was = [
-		...now.filter((row) => !ids.has(row.id)),
-		...changes.flatMap(({ before }) => (before === undefined ? [] : [before]))
-	];
-	const entry = (held: readonly JsonObject[], row: JsonObject | undefined) => {
-		const entity = (got.entity ?? []).find((company) => company.id === row?.entity_id);
-		return row === undefined || entity === undefined
+	const { entity, changes, now, was } = yield* companies(ctx.query, written);
+	const entry = (held: readonly (JsonObject | undefined)[], row: JsonObject | undefined) => {
+		const company = entity.find(({ id }) => id === row?.entity_id);
+		return row === undefined || company === undefined
 			? undefined
-			: entryOn(entity, of(entity, held), String(row.effective_from));
+			: entryOn(company, of(company, held), String(row.effective_from));
 	};
 	yield* applyRegisteredEffects(
 		ctx,
@@ -164,9 +148,10 @@ const afterWrite = Effect.fnUntraced(function* (
 		'entity_change',
 		changes.map(({ before, after }) => ({ before: entry(was, before), after: entry(now, after) }))
 	);
-	if (verb !== 'create' && rows.some((row) => String(row.effective_from) <= ctx.today)) {
+	const inForce = (row: JsonObject | undefined) =>
+		row !== undefined && String(row.effective_from) <= ctx.today;
+	if (verb !== 'create' && changes.some(({ before, after }) => inForce(before) || inForce(after)))
 		yield* ctx.schedule('ledger', {}, { key: 'ledger' });
-	}
 });
 
 export default model('entity_change', {
@@ -230,69 +215,29 @@ export default model('entity_change', {
 	create: {
 		fields: ['entity_id', 'effective_from', ...COMPANY_FIELDS, 'clears'],
 		transform: function* (changes, ctx) {
-			const rows = changes.map(({ after }) => after);
-			yield* companyWrite(
-				ctx.query,
-				'create',
-				rows.map((row) => row.entity_id),
-				(stored) => [
-					...stored,
-					...rows.map((row, index) => jsonObject({ ...row, id: `new/${index}` }))
-				]
-			).pipe(refusing(ctx));
+			yield* companyWrite(ctx.query, 'create', changes).pipe(refusing(ctx));
 			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
-			yield* afterWrite(
-				ctx,
-				'create',
-				changes.map(({ after }) => ({ after: jsonObject(after) }))
-			);
+			yield* afterWrite(ctx, 'create', changes);
 		}
 	},
 	update: {
 		fields: ['effective_from', ...COMPANY_FIELDS, 'clears'],
 		transform: function* (changes, ctx) {
-			const written = new Map(changes.map(({ before, after }) => [String(before.id), after]));
-			yield* companyWrite(
-				ctx.query,
-				'update',
-				changes.map(({ before }) => before.entity_id),
-				(stored) =>
-					stored.map((row) => {
-						const after = written.get(String(row.id));
-						return after === undefined ? row : jsonObject({ ...after, id: row.id ?? null });
-					})
-			).pipe(refusing(ctx));
+			yield* companyWrite(ctx.query, 'update', changes).pipe(refusing(ctx));
 			return changes.map(({ set }) => set);
 		},
 		effect: function* (changes, ctx) {
-			yield* afterWrite(
-				ctx,
-				'update',
-				changes.map(({ before, after }) => ({
-					before: jsonObject(before),
-					after: jsonObject(after)
-				}))
-			);
+			yield* afterWrite(ctx, 'update', changes);
 		}
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			const gone = new Set(changes.map(({ before }) => String(before.id)));
-			yield* companyWrite(
-				ctx.query,
-				'delete',
-				changes.map(({ before }) => before.entity_id),
-				(stored) => stored.filter((row) => !gone.has(String(row.id)))
-			).pipe(refusing(ctx));
+			yield* companyWrite(ctx.query, 'delete', changes).pipe(refusing(ctx));
 		},
 		effect: function* (changes, ctx) {
-			yield* afterWrite(
-				ctx,
-				'delete',
-				changes.map(({ before }) => ({ before: jsonObject(before) }))
-			);
+			yield* afterWrite(ctx, 'delete', changes);
 		}
 	}
 });

@@ -332,7 +332,7 @@ export const standingIn = (
 	previous: starts.previous
 });
 /** A stint on a day: its employment as it stands then, under its company's law of that day; none where no law holds. */
-export type StintStand = Stand & { readonly contract: JsonObject; readonly law: Law };
+type StintStand = Stand & { readonly contract: JsonObject; readonly law: Law };
 export type StandOn = (day: string) => StintStand | undefined;
 /**
  * How each of these stints stands on a day; `parts` are every stint of their people, and `found` holds their companies,

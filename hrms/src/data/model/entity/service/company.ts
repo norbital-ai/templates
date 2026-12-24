@@ -1,4 +1,4 @@
-import { inForce, type Change, type Depth } from '../../../../lib/dated.js';
+import { inForce, type Change } from '../../../../lib/dated.js';
 import { isJsonObject, type Json, type JsonObject } from '../../../../lib/foundation.js';
 
 /** Who a company may have notified of a late clock-in: the policies people hold. */
@@ -12,11 +12,6 @@ export const LATE_NOTICE_POLICIES = [
 
 /** What a company changes by date. Every other field of a company is plain: an edit to it was always so. */
 export const COMPANY_FIELDS = ['pay_methods', 'statutory_parameters'] as const;
-
-/** A company's pay methods and statutory parameters are read key by key: a change holds only those it changes. */
-const KEYED = ['pay_methods', 'statutory_parameters'] as const;
-export const COMPANY_DEPTH: Depth = (path) =>
-	path.length === 1 && KEYED.some((field) => field === path[0]);
 
 /**
  * An `entity_change` row as the fold reads it: the fields it sets, and `null` for each it takes away (`clears`). In
@@ -43,12 +38,6 @@ export const companyChange = (row: JsonObject): Change => {
 		effective_from: String(row.effective_from),
 		patch: {
 			...Object.fromEntries(clears.filter(own).map((name) => [name, null])),
-			...Object.fromEntries(
-				COMPANY_FIELDS.flatMap((field) => {
-					const value = row[field];
-					return value == null || KEYED.some((name) => name === field) ? [] : [[field, value]];
-				})
-			),
 			...(Object.keys(methods).length === 0 ? {} : { pay_methods: methods }),
 			...(Object.keys(parameters).length === 0 ? {} : { statutory_parameters: parameters })
 		}
@@ -56,12 +45,12 @@ export const companyChange = (row: JsonObject): Change => {
 };
 
 /**
- * One company's dated values on a day, from its `entity_change` rows, as formulas read them. A field is replaced whole; the pay
- * methods and the statutory parameters key by key.
+ * One company's dated values on a day, from its `entity_change` rows, as formulas read them: the pay methods and the
+ * statutory parameters, each read key by key (two keys deep).
  * A day before the first change, and a field no change has set, holds the default.
  */
 export const companyOn = (changes: readonly JsonObject[], day: string): JsonObject => {
-	const { state } = inForce(changes.map(companyChange), day, COMPANY_DEPTH);
+	const { state } = inForce(changes.map(companyChange), day, 2);
 	return {
 		pay_methods: state.pay_methods ?? null,
 		statutory_parameters: state.statutory_parameters ?? {}

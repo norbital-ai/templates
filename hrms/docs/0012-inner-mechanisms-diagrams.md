@@ -229,8 +229,8 @@ Jurisdiction law (`jurisdiction_change`), company methods/parameters (`entity_ch
   |   * jurisdiction_change : LAW_DEPTH = 3 keys (family / code / field)                |
   |                           + 4th key inside `<family>/<code>/lookup/<key>`           |
   |                           (only standing rows: finding_id == null OR CONFIRMED)     |
-  |   * entity_change       : COMPANY_DEPTH = 2 keys inside `pay_methods` and           |
-  |                           `statutory_parameters`; 1 key for top-level fields        |
+  |   * entity_change       : depth 2 (each key of `pay_methods` and of                 |
+  |                           `statutory_parameters` on its own)                        |
   |   * contract_terms      : depth 1 (`clears[]` -> null; filtered by `termsBy` when   |
   |                           `conversions.back_pay` checks `signed_on <= payDate`)     |
   |   * statutory_parameters: depth 1 on `parameters` record (`clears[]` -> null;       |

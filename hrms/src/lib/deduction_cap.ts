@@ -1,4 +1,5 @@
 import { BigDecimal, Schema } from 'effect';
+import { addMonths } from './foundation.js';
 import type { Law } from '../data/model/jurisdiction/service/law.js';
 
 const Share = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
@@ -58,13 +59,6 @@ export const capReading = (
 /** The month (`YYYY-MM`) a dated deduction is taken in. */
 export const monthOf = (day: string): string => day.slice(0, 7);
 
-/** The month after this one (`YYYY-MM`). */
-export const nextMonth = (month: string): string => {
-	const year = Number(month.slice(0, 4)),
-		at = Number(month.slice(5, 7));
-	return at === 12 ? `${year + 1}-01` : `${year}-${String(at + 1).padStart(2, '0')}`;
-};
-
 /** A deduction from a stint on a day, under its catalogue code (a loan's, for an instalment). */
 export type DatedDeduction = {
 	readonly employment_id: string;
@@ -122,7 +116,7 @@ export const firstBreach = (
 		if (head === undefined) continue;
 		const { employment_id } = head.input;
 		const month = monthOf(head.input.on);
-		const end = `${nextMonth(month)}-01`;
+		const end = addMonths(`${month}-01`, 1);
 		const last = ends.find((row) => row.employment_id === employment_id)?.to ?? null;
 		if (head.cap.final_pay !== 'capped' && last !== null && last < end) continue;
 		// the rate in force: the newest row that names it or takes it away; a row that changes another term leaves it
