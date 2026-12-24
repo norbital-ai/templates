@@ -258,6 +258,10 @@ export const calculateRun = (
 				.filter((row) => row.lookup?.annual_limit != null)
 				.map((row) => [row.code, { code: row.code, lookup: lookupOf(row) }])
 		);
+		// a claim row with no subtotal makes no payslip line: the company settled the bill itself, up to the limit
+		const direct = new Set(
+			law.rows.claim_catalog.filter((row) => row.subtotal === undefined).map((row) => row.code)
+		);
 		const coverageDays = pays !== undefined || run.kind === 'OFF_CYCLE' ? [] : daysIn(from, to);
 		const attendanceDaysDefault = daysIn(start, end);
 		const loans = people.flatMap((person) => person.loans);
@@ -675,6 +679,7 @@ export const calculateRun = (
 			const priced = new Set(result.lines.map((line) => line.source_id.id));
 			const entries = [
 				...[...claims, ...adhoc, ...repayments].filter((row) => priced.has(row.id)),
+				...claims.filter((row) => direct.has(row.catalog_code) && Number(row.quantity) > 0),
 				...dueSlots.flatMap(({ row, slots }) =>
 					slots.length > 0 &&
 					(row.encashment === true

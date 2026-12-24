@@ -14,7 +14,7 @@ import { entitlementPlans } from '../../src/data/model/employee_profile/employee
 import { jsonObject } from '../../src/lib/foundation.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { carriedFor, pay, run, settled, stateOf } from '../pay_kit.ts';
+import { carriedFor, closed, pay, run, settled, stateOf } from '../pay_kit.ts';
 import {
 	ENTITY,
 	accountsIn,
@@ -153,18 +153,34 @@ describe('a claim on a limited row', () => {
 							...entry(250),
 							catalog_code: 'MEDICAL_CLAIM',
 							incurred_on: PlainDate.make('2026-11-03')
+						},
+						{
+							...entry(100),
+							catalog_code: 'MEDICAL_CLAIM_DIRECT',
+							incurred_on: PlainDate.make('2026-11-04')
 						}
 					]
 				});
 				yield* t.run_due();
 				// the ledger holds what was claimed; the run pays it up to the limit
-				assert.equal(yield* used(t), 650);
-				yield* run(t, '2026-11');
+				assert.equal(yield* used(t), 750);
+				const november = yield* run(t, '2026-11');
 				assert.equal(yield* paid(t), 176);
 				const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
 				const slip = payslip.rows[0];
 				assert.ok(slip);
 				assert.equal(decimalNumber(slip.gross_earnings), 8000);
+				// a direct claim makes no line, and the run that counted it is the one that settled it: past the limit none did
+				yield* closed(t, november);
+				const { claim_catalog_entry: claims } = yield* storedQuery(t, {
+					claim_catalog_entry: { limit: 10 }
+				});
+				assert.deepEqual(
+					claims.rows
+						.toSorted((a, b) => a.incurred_on.localeCompare(b.incurred_on))
+						.map((row) => row.payroll_run_id ?? null),
+					[november.id, november.id, null]
+				);
 			}).pipe(Effect.provide(workspace({ seed: pooled, now: NOW })));
 		}
 	);

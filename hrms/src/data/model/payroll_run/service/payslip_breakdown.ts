@@ -94,8 +94,9 @@ export const PayslipBreakdown = Schema.Struct({
 	),
 	/**
 	 * The entries it pays that no closed run is shown on yet, by id: closing shows the run on them. A claim, an ad hoc
-	 * entry, an instalment or a cash-out is paid where it has a line; leave, where the last of its days is taken. Only a payslip worked out before 2026-12-24 lacks it: a draft
-	 * that holds one is worked out again before it closes.
+	 * entry, an instalment or a cash-out is paid where it has a line; a claim whose row makes no line, where the limit
+	 * left it something; leave, where the last of its days is taken. Only a payslip worked out before 2026-12-24 lacks
+	 * it: a draft that holds one is worked out again before it closes.
 	 */
 	entries: Schema.optional(Schema.Array(Schema.String))
 });
