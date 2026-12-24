@@ -1,45 +1,39 @@
-import { PlainDate } from '@norbital-ai/fuselage';
-import { DateTime, Duration, Effect } from 'effect';
-import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
-import { startOf } from '../../jurisdiction/service/registrations.js';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import type { Reader } from '../../../../lib/reads.js';
 import { lawsAt } from '../../jurisdiction/service/law.js';
-import { Refusal, isJsonObject, type Json } from '../../../../lib/foundation.js';
-import { intervalSpans } from './time_evidence.js';
+import {
+	Refusal,
+	addDays,
+	isJsonObject,
+	monthEndOf,
+	type Json
+} from '../../../../lib/foundation.js';
+import {
+	closedSpans,
+	dateWeekday,
+	dayTypeOf,
+	intervalSpans,
+	spanMinutes
+} from './time_evidence.js';
 import type { JsonObject } from '../../../../lib/contracts.js';
 
-const minutes = (value: unknown): number => {
-	if (!Array.isArray(value)) return 0;
-	let total = 0;
-	for (const item of value) {
-		if (!isJsonObject(item)) continue;
-		const start = typeof item.start === 'string' ? Date.parse(item.start) : NaN;
-		const end = typeof item.end === 'string' ? Date.parse(item.end) : NaN;
-		if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
-		// a break carried both as a total and as dated intervals counts once
-		let pause =
-			Array.isArray(item.breaks) && item.breaks.length > 0 ? 0 : Number(item.break_minutes ?? 0);
-		if (Array.isArray(item.breaks))
-			for (const span of item.breaks) {
-				if (!isJsonObject(span)) continue;
-				const a = typeof span.start === 'string' ? Date.parse(span.start) : NaN;
-				const b = typeof span.end === 'string' ? Date.parse(span.end) : NaN;
-				if (Number.isFinite(a) && Number.isFinite(b) && b > a)
-					pause += Duration.toMinutes(Duration.millis(b - a));
-			}
-		total += Math.max(0, Duration.toMinutes(Duration.millis(end - start)) - pause);
-	}
-	return total;
-};
-
-const day = (value: unknown): string | null =>
-	typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
-
 export type DayType = 'WORK' | 'REST' | 'OFF' | 'ABS';
-/** A roster day's type, as the run reads it: its shift's, and a day with no shift is a working day. */
-const dayTypeOf = (shift: unknown): DayType => {
-	const type = isJsonObject(shift) && isJsonObject(shift.variant) ? shift.variant.day_type : null;
-	return type === 'REST' || type === 'OFF' || type === 'ABS' ? type : 'WORK';
+/** A roster day as its checks read it, stored or about to be. */
+type RosterDay = {
+	readonly work_date: string;
+	readonly planned_overtime_intervals?: unknown;
+	readonly actual_worked_intervals?: unknown;
 };
+/** One with its shift's type: a day with no shift is a working day. */
+type TypedDay = RosterDay & { readonly day_type: DayType };
+const HOURS = new Intl.NumberFormat('en', {
+	useGrouping: false,
+	minimumFractionDigits: 2,
+	maximumFractionDigits: 2
+});
+const hoursIn = (intervals: unknown) => spanMinutes(closedSpans(intervals)) / 60;
+const mondayOf = (date: string) => addDays(date, -((dateWeekday(date) + 6) % 7));
 
 /**
  * A law's roster caps. The monthly overtime cap is hours, counted on every day, or `{ hours, day_types }`, counted on
@@ -75,33 +69,23 @@ export const limits = (
 
 type Finding = { code: string; message: string };
 
-const idIn = (ref: unknown): string | null => {
-	const raw = isJsonObject(ref) ? ref.id : ref;
-	return typeof raw === 'string' && raw !== '' ? raw : null;
-};
 /**
  * Why a roster day may not be written, if it may not: its date falls outside its stint, its shift is another company's,
  * or its intervals are ones no run could price. The stint and the shift are rows already read.
  */
 export const rosterDayProblem = (
-	entry: JsonObject,
-	stint: JsonObject | undefined,
-	shift: JsonObject | undefined
+	{ work_date: date, planned_overtime_intervals, actual_worked_intervals }: RosterDay,
+	stint: {
+		readonly entity_id: { readonly id: string } | null;
+		readonly effective_range: { readonly from: string; readonly to: string | null };
+	},
+	shift: { readonly entity_id: string } | undefined
 ): string | undefined => {
-	const date = day(entry.work_date);
-	if (date === null || stint === undefined) return undefined;
-	const range = isJsonObject(stint.effective_range) ? stint.effective_range : {};
-	if (typeof range.from !== 'string' || range.from === '')
-		return `${date}: employment has no start date.`;
-	if (date < range.from || (typeof range.to === 'string' && date > range.to))
-		return `${date} is outside this employment.`;
-	if (shift !== undefined) {
-		const shiftEntity = idIn(shift.entity_id);
-		const stintEntity = idIn(stint.entity_id);
-		if (shiftEntity === null || stintEntity === null || shiftEntity !== stintEntity)
-			return `${date}: the shift belongs to another company.`;
-	}
-	for (const intervals of [entry.planned_overtime_intervals, entry.actual_worked_intervals])
+	const { from, to } = stint.effective_range;
+	if (date < from || (to !== null && date > to)) return `${date} is outside this employment.`;
+	if (shift !== undefined && shift.entity_id !== stint.entity_id?.id)
+		return `${date}: the shift belongs to another company.`;
+	for (const intervals of [planned_overtime_intervals, actual_worked_intervals])
 		try {
 			// an interval still open is clocked in: it ends whenever it ends
 			intervalSpans(intervals, Number.MAX_SAFE_INTEGER);
@@ -111,85 +95,57 @@ export const rosterDayProblem = (
 		}
 	return undefined;
 };
-const EMPLOYMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * Each supplied day's findings against the caps, counted over every day the employment has in view. `typeOf` answers a
- * day's type, which a monthly cap that names day types counts by.
- */
-export const dayFindings = (
-	caps: ReturnType<typeof limits>,
-	all: readonly JsonObject[],
-	typeOf: (entry: JsonObject) => DayType
-) => {
+/** A day's findings against the caps, counted over every day the employment has in view, each with its shift's type. */
+export const dayFindings = (caps: ReturnType<typeof limits>, all: readonly TypedDay[]) => {
 	const totalOvertime = new Map<string, number>();
 	const worked = new Set<string>();
 	const workedByWeek = new Map<string, number>();
-	for (const entry of all) {
-		const date = day(entry.work_date);
-		if (date === null) continue;
-		const hours = minutes(entry.actual_worked_intervals) / 60;
-		const overtime = minutes(entry.planned_overtime_intervals) / 60;
-		const month = date.slice(0, 7);
-		if (caps.monthly_overtime_day_types?.includes(typeOf(entry)) !== false)
-			totalOvertime.set(month, (totalOvertime.get(month) ?? 0) + overtime);
-		if (hours > 0) {
-			worked.add(date);
-			const key = DateTime.formatIsoDate(
-				DateTime.startOf(DateTime.makeUnsafe(date), 'week', { weekStartsOn: 1 })
+	for (const day of all) {
+		const month = day.work_date.slice(0, 7);
+		if (caps.monthly_overtime_day_types?.includes(day.day_type) !== false)
+			totalOvertime.set(
+				month,
+				(totalOvertime.get(month) ?? 0) + hoursIn(day.planned_overtime_intervals)
 			);
-			workedByWeek.set(key, (workedByWeek.get(key) ?? 0) + 1);
+		if (hoursIn(day.actual_worked_intervals) > 0) {
+			worked.add(day.work_date);
+			const monday = mondayOf(day.work_date);
+			workedByWeek.set(monday, (workedByWeek.get(monday) ?? 0) + 1);
 		}
 	}
-	const consecutive = [...worked].sort().reduce<{
-		readonly last: string | null;
-		readonly run: number;
-		readonly longest: number;
-	}>(
-		(state, date) => {
-			const previous = state.last;
-			const next =
-				previous !== null &&
-				Duration.toDays(
-					DateTime.distance(DateTime.makeUnsafe(previous), DateTime.makeUnsafe(date))
-				) === 1
-					? state.run + 1
-					: 1;
-			return { last: date, run: next, longest: Math.max(state.longest, next) };
-		},
-		{ last: null, run: 0, longest: 0 }
-	).longest;
-	return (entry: JsonObject): Finding[] => {
+	let [streak, consecutive] = [0, 0];
+	for (const date of [...worked].toSorted()) {
+		streak = worked.has(addDays(date, -1)) ? streak + 1 : 1;
+		consecutive = Math.max(consecutive, streak);
+	}
+	return ({ work_date: date, ...day }: RosterDay): Finding[] => {
 		const findings: Finding[] = [];
-		const date = day(entry.work_date);
-		if (date === null) return findings;
-		const hours = minutes(entry.actual_worked_intervals) / 60;
-		const overtime = minutes(entry.planned_overtime_intervals) / 60;
+		const hours = hoursIn(day.actual_worked_intervals);
+		const overtime = hoursIn(day.planned_overtime_intervals);
 		if (caps.daily_hours !== null && hours > caps.daily_hours)
 			findings.push({
 				code: 'roster.daily_hours',
-				message: `${date}: ${new Intl.NumberFormat('en', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(hours)} worked hours exceed the ${caps.daily_hours}-hour daily limit.`
+				message: `${date}: ${HOURS.format(hours)} worked hours exceed the ${caps.daily_hours}-hour daily limit.`
 			});
 		if (caps.daily_overtime_hours !== null && overtime > caps.daily_overtime_hours)
 			findings.push({
 				code: 'roster.daily_overtime',
-				message: `${date}: ${new Intl.NumberFormat('en', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(overtime)} overtime hours exceed the ${caps.daily_overtime_hours}-hour daily overtime limit.`
+				message: `${date}: ${HOURS.format(overtime)} overtime hours exceed the ${caps.daily_overtime_hours}-hour daily overtime limit.`
 			});
 		const month = date.slice(0, 7);
 		const monthly = totalOvertime.get(month) ?? 0;
 		if (caps.monthly_overtime_hours !== null && monthly > caps.monthly_overtime_hours)
 			findings.push({
 				code: 'roster.monthly_overtime',
-				message: `${month}: ${new Intl.NumberFormat('en', { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(monthly)} overtime hours exceed the ${caps.monthly_overtime_hours}-hour monthly limit.`
+				message: `${month}: ${HOURS.format(monthly)} overtime hours exceed the ${caps.monthly_overtime_hours}-hour monthly limit.`
 			});
 		if (caps.consecutive_days !== null && consecutive > caps.consecutive_days)
 			findings.push({
 				code: 'roster.consecutive_days',
 				message: `${consecutive} consecutive worked days exceed the ${caps.consecutive_days}-day limit.`
 			});
-		const monday = DateTime.formatIsoDate(
-			DateTime.startOf(DateTime.makeUnsafe(date), 'week', { weekStartsOn: 1 })
-		);
+		const monday = mondayOf(date);
 		const weekCount = workedByWeek.get(monday) ?? 0;
 		if (caps.weekly_rest_days !== null && weekCount >= 7 - caps.weekly_rest_days + 1)
 			findings.push({
@@ -210,160 +166,95 @@ export const dayFindings = (
  */
 export const rosterFindings = Effect.fn('payroll.rosterFindings')(function* (
 	read: Reader,
-	supplied: readonly JsonObject[]
+	supplied: readonly (RosterDay & {
+		readonly employment_id: Id<'employment'>;
+		readonly work_date: PlainDate;
+		readonly shift_definition_id?: Id<'shift_definition'> | null;
+	})[]
 ) {
-	const findings: Finding[][] = supplied.map(() => []);
-	const groups = new Map<string, number[]>();
-	supplied.forEach((entry, index) => {
-		const employment = String(entry.employment_id);
-		if (EMPLOYMENT.test(employment))
-			groups.set(employment, [...(groups.get(employment) ?? []), index]);
-	});
-	const dates = supplied.flatMap((entry) => day(entry.work_date) ?? []);
-	if (groups.size === 0 || dates.length === 0) return findings;
+	const dates = supplied.map((day) => day.work_date).toSorted();
+	const [earliest, latest] = [dates[0], dates.at(-1)];
+	if (earliest === undefined || latest === undefined) return [];
 	// the whole months and weeks the batch touches: what its monthly and weekly counts read
-	const bounds = dates
-		.flatMap((date) => [
-			DateTime.formatIsoDate(DateTime.startOf(DateTime.makeUnsafe(date), 'month')),
-			DateTime.formatIsoDate(DateTime.endOf(DateTime.makeUnsafe(date), 'month')),
-			DateTime.formatIsoDate(
-				DateTime.startOf(DateTime.makeUnsafe(date), 'week', { weekStartsOn: 1 })
-			),
-			DateTime.formatIsoDate(DateTime.endOf(DateTime.makeUnsafe(date), 'week', { weekStartsOn: 1 }))
-		])
-		.sort();
-	const [from] = bounds;
-	const last = bounds.at(-1);
-	if (from === undefined || last === undefined) return findings;
-	// each day's shift, for its type: the stored days carry theirs, the supplied days name theirs
-	const named = [
-		...new Set(
-			supplied.flatMap((entry) =>
-				typeof entry.shift_definition_id === 'string' ? [entry.shift_definition_id] : []
-			)
-		)
-	];
+	const [monday, month] = [mondayOf(earliest), PlainDate.unsafe(`${earliest.slice(0, 7)}-01`)];
+	const [sunday, monthEnd] = [addDays(mondayOf(latest), 6), monthEndOf(latest.slice(0, 7))];
+	const from = monday < month ? monday : month;
+	const groups = Map.groupBy(supplied, (day) => day.employment_id);
 	const stored = {
-		fields: [
-			'employment_id',
-			'work_date',
-			'shift_definition_id',
-			'actual_worked_intervals',
-			'planned_overtime_intervals'
-		],
-		limit: 10000,
+		fields: ['employment_id', 'work_date', 'actual_worked_intervals', 'planned_overtime_intervals'],
 		shift_definition_id: { fields: ['variant'] }
 	} as const;
-	const employments = idsOf('employment', groups.keys());
-	const got = yield* queryRows(read, {
+	const got = yield* read({
 		employment: {
-			where: { id: { in: employments } },
-			fields: ['id', 'entity_id', 'effective_range'],
-			limit: 10000,
+			where: { id: { in: [...groups.keys()] } },
+			fields: ['effective_range'],
 			entity_id: { fields: ['settings_code'] }
 		},
 		roster_entry: {
 			where: {
-				employment_id: { in: employments },
-				work_date: { gte: PlainDate.unsafe(from), lte: PlainDate.unsafe(last) }
+				employment_id: { in: [...groups.keys()] },
+				work_date: { gte: from, lte: sunday > monthEnd ? sunday : monthEnd }
 			},
 			...stored
 		},
 		shift_definition: {
-			where: { id: { in: idsOf('shift_definition', named) } },
-			fields: ['entity_id', 'variant'],
-			limit: 1000
+			where: { id: { in: [...new Set(supplied.flatMap((day) => day.shift_definition_id ?? []))] } },
+			fields: ['entity_id', 'variant']
 		}
 	});
+	const stintOf = new Map(got.employment.rows.map((row) => [row.id, row]));
+	const shiftOf = (day: (typeof supplied)[number]) =>
+		got.shift_definition.rows.find((row) => row.id === day.shift_definition_id);
 	const laws = yield* lawsAt(
 		read,
-		got.employment.flatMap((contract) =>
-			isJsonObject(contract.entity_id) ? [contract.entity_id.settings_code] : []
-		)
+		got.employment.rows.flatMap((stint) => stint.entity_id?.settings_code ?? [])
 	);
 	// the caps of the law in force on each sheet's first day: its roster rule's
 	const capsOf = new Map(
-		got.employment.flatMap((contract) => {
-			const employment = String(contract.id);
-			const on = day(supplied[groups.get(employment)?.[0] ?? -1]?.work_date) ?? startOf(contract);
-			const law = laws(
-				isJsonObject(contract.entity_id) ? contract.entity_id.settings_code : undefined,
-				String(on)
+		[...groups].flatMap(([employment, [first]]) => {
+			const law = laws(stintOf.get(employment)?.entity_id?.settings_code, first?.work_date ?? '');
+			const rule = law?.rows.registered_rule.find(
+				({ target_collection, lookup }) =>
+					(target_collection === 'roster' || target_collection === 'roster_entry') &&
+					isJsonObject(lookup) &&
+					isJsonObject(lookup.roster_warnings)
 			);
-			return law === undefined
-				? []
-				: [
-						[
-							employment,
-							limits(
-								law.rows.registered_rule.find(
-									(rule) =>
-										(rule.target_collection === 'roster' ||
-											rule.target_collection === 'roster_entry') &&
-										isJsonObject(rule.lookup) &&
-										isJsonObject(rule.lookup.roster_warnings)
-								)?.lookup ?? {}
-							)
-						] as const
-					];
+			return law === undefined ? [] : [[employment, limits(rule?.lookup ?? {})] as const];
 		})
 	);
 	// a streak can start before the months and weeks in view: reach back by the longest run any law in force checks
 	const streak = Math.max(0, ...[...capsOf.values()].map((caps) => caps.consecutive_days ?? 0));
-	const [earliest = from] = dates.toSorted();
-	const first = DateTime.formatIsoDate(
-		DateTime.add(DateTime.makeUnsafe(earliest), { days: -streak })
-	);
+	const first = addDays(earliest, -streak);
 	const before =
 		first < from
-			? (yield* queryRows(read, {
+			? (yield* read({
 					roster_entry: {
 						where: {
-							employment_id: { in: idsOf('employment', capsOf.keys()) },
-							work_date: { gte: PlainDate.unsafe(first), lt: PlainDate.unsafe(from) }
+							employment_id: { in: [...capsOf.keys()] },
+							work_date: { gte: first, lt: from }
 						},
 						...stored
 					}
-				})).roster_entry
+				})).roster_entry.rows
 			: [];
-	const shiftOf = new Map(got.shift_definition.map((row) => [String(row.id), row]));
-	const stintOf = new Map(got.employment.map((row) => [String(row.id), row]));
-	for (const entry of supplied) {
-		const problem = rosterDayProblem(
-			entry,
-			stintOf.get(String(entry.employment_id)),
-			shiftOf.get(String(entry.shift_definition_id))
-		);
+	for (const day of supplied) {
+		const stint = stintOf.get(day.employment_id);
+		const problem = stint && rosterDayProblem(day, stint, shiftOf(day));
 		if (problem !== undefined) return yield* Effect.fail(new Refusal({ message: problem }));
 	}
-	const typeOf = (entry: JsonObject) =>
-		dayTypeOf(
-			isJsonObject(entry.shift_definition_id)
-				? entry.shift_definition_id
-				: shiftOf.get(String(entry.shift_definition_id))
-		);
-	for (const [employment, indexes] of groups) {
-		const caps = capsOf.get(employment);
-		if (caps === undefined) continue;
-		// a supplied day replaces the stored one: an employment has one entry a day
-		const days = new Map<string, JsonObject>(
-			[...got.roster_entry, ...before]
-				.filter((row) => row.employment_id === employment)
-				.flatMap((row) => {
-					const workDate = day(row.work_date);
-					return workDate === null ? [] : [[workDate, row] as const];
-				})
-		);
-		const entries = indexes.flatMap((index) => {
-			const entry = supplied[index];
-			return entry === undefined ? [] : [{ index, entry }];
-		});
-		for (const { entry } of entries) {
-			const workDate = day(entry.work_date);
-			if (workDate !== null) days.set(workDate, entry);
-		}
-		const own = dayFindings(caps, [...days.values()], typeOf);
-		for (const { index, entry } of entries) findings[index] = own(entry);
-	}
-	return findings;
+	const held = Map.groupBy([...got.roster_entry.rows, ...before], (row) => row.employment_id);
+	const judged = new Map(
+		[...groups].flatMap(([employment, own]) => {
+			const caps = capsOf.get(employment);
+			if (caps === undefined) return [];
+			// a supplied day replaces the stored one: an employment has one entry a day
+			const days = new Map<string, TypedDay>();
+			for (const { shift_definition_id: shift, ...day } of held.get(employment) ?? [])
+				days.set(day.work_date, { ...day, day_type: dayTypeOf(shift?.variant.day_type) });
+			for (const day of own)
+				days.set(day.work_date, { ...day, day_type: dayTypeOf(shiftOf(day)?.variant.day_type) });
+			return [[employment, dayFindings(caps, [...days.values()])] as const];
+		})
+	);
+	return supplied.map((day) => judged.get(day.employment_id)?.(day) ?? []);
 });

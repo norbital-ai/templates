@@ -1,19 +1,38 @@
-import { model, type Instant, type PlainDate } from '@norbital-ai/fuselage';
+import { model, type Instant, type PlainDate, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { addDays, jsonObject } from '../../../lib/foundation.js';
 import { validateRegistered } from '../jurisdiction/service/registrations.js';
 import { rosterFindings } from './service/roster_warnings.js';
 import { refusing } from '../payroll_run/service/refusals.js';
 
-/** A day's findings: the registered rules it sits outside, then the caps it crosses. */
-const found = (
-	warned: readonly { readonly index: number; readonly code: string; readonly message: string }[],
-	findings: readonly (readonly { readonly code: string; readonly message: string }[])[],
-	index: number
-) => [
-	...warned.filter((row) => row.index === index).map(({ code, message }) => ({ code, message })),
-	...(findings[index] ?? [])
-];
+/** Each day's findings: the registered rules it sits outside, then the caps it crosses. The reads cross together. */
+const findingsOf = (
+	ctx: WriteCtx<'roster_entry'>,
+	operation: 'create' | 'update',
+	days: Parameters<typeof rosterFindings>[1]
+) =>
+	Effect.all(
+		[
+			validateRegistered(
+				ctx.query,
+				'roster_entry',
+				operation,
+				days.map((day) => jsonObject(day))
+			),
+			rosterFindings(ctx.query, days)
+		],
+		{ concurrency: 'unbounded' }
+	).pipe(
+		refusing(ctx),
+		Effect.map(([warned, findings]) =>
+			days.map((_, index) => [
+				...warned.flatMap((row) =>
+					row.index === index ? [{ code: row.code, message: row.message }] : []
+				),
+				...(findings[index] ?? [])
+			])
+		)
+	);
 
 /** A day's `open_clock`: its own date and the next while an interval of its clock has no end, else none. */
 const openClock = (day: {
@@ -135,26 +154,14 @@ export default model('roster_entry', {
 			'consent'
 		],
 		transform: function* (changes, ctx) {
-			const rows = changes.map(({ set }) => set);
-			// independent reads: they cross together
-			const [warned, findings] = yield* Effect.all(
-				[
-					validateRegistered(
-						ctx.query,
-						'roster_entry',
-						'create',
-						rows.map((row) => jsonObject(row))
-					).pipe(refusing(ctx)),
-					rosterFindings(
-						ctx.query,
-						rows.map((row) => jsonObject(row))
-					).pipe(refusing(ctx))
-				],
-				{ concurrency: 'unbounded' }
+			const findings = yield* findingsOf(
+				ctx,
+				'create',
+				changes.map(({ set }) => set)
 			);
 			return changes.map(({ set, after }, index) => ({
 				...set,
-				findings: found(warned, findings, index),
+				findings: findings[index] ?? [],
 				open_clock: openClock(after)
 			}));
 		}
@@ -169,26 +176,15 @@ export default model('roster_entry', {
 			'consent'
 		],
 		transform: function* (changes, ctx) {
-			// independent reads: they cross together
-			const [warned, findings] = yield* Effect.all(
-				[
-					validateRegistered(
-						ctx.query,
-						'roster_entry',
-						'update',
-						changes.map((change) => jsonObject(change.after))
-					).pipe(refusing(ctx)),
-					rosterFindings(
-						ctx.query,
-						changes.map((change) => jsonObject(change.after))
-					).pipe(refusing(ctx))
-				],
-				{ concurrency: 'unbounded' }
+			const findings = yield* findingsOf(
+				ctx,
+				'update',
+				changes.map(({ after }) => after)
 			);
-			return changes.map((change, index) => ({
-				...change.set,
-				findings: found(warned, findings, index),
-				open_clock: openClock(change.after)
+			return changes.map(({ set, after }, index) => ({
+				...set,
+				findings: findings[index] ?? [],
+				open_clock: openClock(after)
 			}));
 		}
 	},

@@ -17,17 +17,16 @@ import { scheduled } from '../../src/data/model/roster_entry/service/attendance.
 import type { JsonObject } from '../../src/lib/contracts.ts';
 
 const HOUR = 3_600_000;
-const day = (date: string, hours: number, type: DayType): JsonObject => {
+const day = (date: string, hours: number, day_type: DayType) => {
 	const start = Date.parse(`${date}T10:00:00.000Z`);
 	return {
 		work_date: date,
-		type,
+		day_type,
 		planned_overtime_intervals: [
 			{ start: new Date(start).toISOString(), end: new Date(start + hours * HOUR).toISOString() }
 		]
 	};
 };
-const typeOf = (entry: JsonObject): DayType => (entry.type === 'REST' ? 'REST' : 'WORK');
 const days = [
 	day('2026-03-02', 2, 'WORK'),
 	day('2026-03-03', 2, 'WORK'),
@@ -38,8 +37,7 @@ const monthly = (cap: JsonObject[string]) => {
 	assert.ok(rest !== undefined);
 	return dayFindings(
 		limits({ roster_warnings: { monthly_overtime_hours: cap } }),
-		days,
-		typeOf
+		days
 	)(rest).filter((finding) => finding.code === 'roster.monthly_overtime');
 };
 
@@ -184,8 +182,10 @@ describe('a roster day', () => {
 	};
 	const at = (hour: number) => `2026-03-02T${String(hour).padStart(2, '0')}:00:00.000Z`;
 	it('falls inside its stint, on a shift of its company, with intervals a run can price', () => {
-		const on = (more: JsonObject, shift?: JsonObject) =>
-			rosterDayProblem({ work_date: '2026-03-02', ...more }, stint, shift);
+		const on = (
+			more: { planned_overtime_intervals?: unknown; actual_worked_intervals?: unknown },
+			shift?: { entity_id: string }
+		) => rosterDayProblem({ work_date: '2026-03-02', ...more }, stint, shift);
 		assert.equal(on({}), undefined);
 		assert.equal(on({}, { entity_id: 'company' }), undefined);
 		assert.match(String(on({}, { entity_id: 'another' })), /shift belongs to another company/);
