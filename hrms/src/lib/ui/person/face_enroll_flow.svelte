@@ -10,7 +10,7 @@
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Clock, Effect, Schedule, Schema } from 'effect';
-	import { Instant, type Id, type MessageKey } from '@norbital-ai/fuselage';
+	import type { Id, MessageKey } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Icon } from '@norbital-ai/ui';
 	import { Cluster, Frame, Stack } from '@norbital-ai/ui/layout';
@@ -221,11 +221,7 @@
 		fork(
 			Effect.gen(function* () {
 				const stored = yield* ctx.upload(yield* canvasFile(shot), 'employee_profile.face_photo');
-				const set = enrollmentChange(
-					capture,
-					stored,
-					Instant.fromEpochMillis(yield* Clock.currentTimeMillis)
-				);
+				const set = enrollmentChange(capture, stored);
 				if (set === null)
 					return yield* new EnrollmentFailed({ message: ctx.t('face.capture_incomplete') });
 				const outcome = yield* ctx.act({

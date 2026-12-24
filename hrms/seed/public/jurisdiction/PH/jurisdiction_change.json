@@ -4925,7 +4925,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// DOLE LA06-20: Raises the certificate-of-employment task within three days of an open request.\nreturn ctx.entry.kind === 'EMPLOYMENT_CERTIFICATE_REQUEST' &&\n\tget(ctx.entry, 'closed_on', null) === null;",
+					"condition": "// DOLE LA06-20: Raises the certificate-of-employment task within three days of an open request.\nreturn ctx.entry.catalog_code === 'EMPLOYMENT_CERTIFICATE_REQUEST' &&\n\tget(ctx.entry, 'closed_on', null) === null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// DOLE LA06-20: Raises the certificate-of-employment task within three days of an open request.\nconst key = \"CERTIFICATE_OF_EMPLOYMENT:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: 'Issue Certificate of Employment within 3 days of employee request',\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
@@ -4958,7 +4958,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// RR11-2018 s.2.83.1: Raises the BIR Form 2316 delivery task on a leaver's scheduled final compensation payment date.\nreturn ctx.entry.kind === 'FINAL_COMPENSATION_PAYMENT' &&\n\tget(ctx.entry, 'scheduled_on', null) !== null;",
+					"condition": "// RR11-2018 s.2.83.1: Raises the BIR Form 2316 delivery task on a leaver's scheduled final compensation payment date.\nreturn ctx.entry.catalog_code === 'FINAL_COMPENSATION_PAYMENT' &&\n\tget(ctx.entry, 'scheduled_on', null) !== null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// RR11-2018 s.2.83.1: Raises the BIR Form 2316 delivery task on a leaver's scheduled final compensation payment date.\nconst key = \"BIR_2316_LEAVER_CERTIFICATE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: 'Issue BIR Form 2316 tax certificate to departing employee with final pay',\n\t\tdue_on: ctx.entry.scheduled_on,\n\t\toccurrence_key: key\n\t}\n];"
@@ -5028,7 +5028,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// OSH Standards Rule 1053.01(2) (): Raises the 24-hour DOLE notice task for a death or permanent total disability.\nreturn ctx.entry.kind === 'WORK_ACCIDENT' &&\n\t['DEATH', 'PERMANENT_TOTAL_DISABILITY'].includes(get(ctx.entry, 'inputs.outcome', null));",
+					"condition": "// OSH Standards Rule 1053.01(2) (): Raises the 24-hour DOLE notice task for a death or permanent total disability.\nreturn ctx.entry.catalog_code === 'WORK_ACCIDENT' &&\n\t['DEATH', 'PERMANENT_TOTAL_DISABILITY'].includes(get(ctx.entry, 'inputs.outcome', null));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// OSH Standards Rule 1053.01(2) (): Raises the 24-hour DOLE notice task for a death or permanent total disability.\nconst key = \"DOLE_SERIOUS_ACCIDENT_NOTICE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Notify the DOLE regional office of a death or permanent total disability within 24 hours\",\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
@@ -5061,7 +5061,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// OSH Standards Rule 1053.02 (): Raises the dangerous-occurrence report task on the occurrence date.\nreturn ctx.entry.kind === 'DANGEROUS_OCCURRENCE';",
+					"condition": "// OSH Standards Rule 1053.02 (): Raises the dangerous-occurrence report task on the occurrence date.\nreturn ctx.entry.catalog_code === 'DANGEROUS_OCCURRENCE';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// OSH Standards Rule 1053.02 (): Raises the dangerous-occurrence report task on the occurrence date.\nconst key = \"DOLE_DANGEROUS_OCCURRENCE_REPORT:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Report a dangerous occurrence to the DOLE regional office\",\n\t\tdue_on: ctx.entry.opened_on,\n\t\toccurrence_key: key\n\t}\n];"
@@ -5096,7 +5096,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// DOLE Department Advisory 02-09 Part V () Part V (, read 2026-10-07): Raises the DOLE notice task one day before a flexible work arrangement takes effect.\nreturn ctx.entry.kind === 'FLEXIBLE_WORK_ARRANGEMENT';",
+					"condition": "// DOLE Department Advisory 02-09 Part V () Part V (, read 2026-10-07): Raises the DOLE notice task one day before a flexible work arrangement takes effect.\nreturn ctx.entry.catalog_code === 'FLEXIBLE_WORK_ARRANGEMENT';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// DOLE Department Advisory 02-09 Part V () Part V (, read 2026-10-07): Raises the DOLE notice task one day before a flexible work arrangement takes effect.\nconst key = \"DOLE_FLEXIBLE_WORK_ARRANGEMENT_NOTICE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Notify the DOLE regional office before a flexible work arrangement starts\",\n\t\tdue_on: add_days(ctx.entry.opened_on, -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: key\n\t}\n];"
@@ -5129,7 +5129,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// DO 237-22 (Revised IRR of RA 11165) s.10 (; supersedes DO 202-19) s.10 (, read 2026-10-07: Raises the DOLE telecommuting notice task on the programme's scheduled start.\nreturn ctx.entry.kind === 'TELECOMMUTING_PROGRAM';",
+					"condition": "// DO 237-22 (Revised IRR of RA 11165) s.10 (; supersedes DO 202-19) s.10 (, read 2026-10-07: Raises the DOLE telecommuting notice task on the programme's scheduled start.\nreturn ctx.entry.catalog_code === 'TELECOMMUTING_PROGRAM';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// DO 237-22 (Revised IRR of RA 11165) s.10 (; supersedes DO 202-19) s.10 (, read 2026-10-07: Raises the DOLE telecommuting notice task on the programme's scheduled start.\nconst key = \"DOLE_TELECOMMUTING_NOTICE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Notify the DOLE of a telecommuting program through the Establishment Report System\",\n\t\tdue_on: ctx.entry.opened_on,\n\t\toccurrence_key: key\n\t}\n];"
@@ -5164,7 +5164,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Omnibus Rules Book VI Rule I s.12 as amended by DO 215-20 () s.12 as amended by DO 215-20 (, read 2026-10-07): Raises the DOLE suspension-extension report task ten days before it takes effect.\nreturn ctx.entry.kind === 'SUSPENSION_EXTENSION';",
+					"condition": "// Omnibus Rules Book VI Rule I s.12 as amended by DO 215-20 () s.12 as amended by DO 215-20 (, read 2026-10-07): Raises the DOLE suspension-extension report task ten days before it takes effect.\nreturn ctx.entry.catalog_code === 'SUSPENSION_EXTENSION';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Omnibus Rules Book VI Rule I s.12 as amended by DO 215-20 () s.12 as amended by DO 215-20 (, read 2026-10-07): Raises the DOLE suspension-extension report task ten days before it takes effect.\nconst key = \"DOLE_SUSPENSION_EXTENSION_REPORT:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Report the extension of a suspension of employment to the DOLE ten days before\",\n\t\tdue_on: add_days(ctx.entry.opened_on, -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: key\n\t}\n];"
@@ -5197,7 +5197,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// RA 8972 s.6 () s.6 (, read 2026-10-07): Raises the solo-parent flexible-schedule task on the schedule's scheduled start.\nreturn ctx.entry.kind === 'SOLO_PARENT_FLEXIBLE_SCHEDULE';",
+					"condition": "// RA 8972 s.6 () s.6 (, read 2026-10-07): Raises the solo-parent flexible-schedule task on the schedule's scheduled start.\nreturn ctx.entry.catalog_code === 'SOLO_PARENT_FLEXIBLE_SCHEDULE';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// RA 8972 s.6 () s.6 (, read 2026-10-07): Raises the solo-parent flexible-schedule task on the schedule's scheduled start.\nconst key = \"SOLO_PARENT_FLEXIBLE_SCHEDULE:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Provide the solo parent\\u2019s flexible work schedule\",\n\t\tdue_on: ctx.entry.opened_on,\n\t\toccurrence_key: key\n\t}\n];"
@@ -5232,7 +5232,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// NPC Circular 16-03 () s.11 (when notification is required), s.17(A): Raises the 72-hour NPC and data-subject breach notification task from the date of knowledge.\nreturn ctx.entry.kind === 'PERSONAL_DATA_BREACH';",
+					"condition": "// NPC Circular 16-03 () s.11 (when notification is required), s.17(A): Raises the 72-hour NPC and data-subject breach notification task from the date of knowledge.\nreturn ctx.entry.catalog_code === 'PERSONAL_DATA_BREACH';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// NPC Circular 16-03 () s.11 (when notification is required), s.17(A): Raises the 72-hour NPC and data-subject breach notification task from the date of knowledge.\nconst key = \"NPC_BREACH_NOTIFICATION:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Notify the NPC and the data subjects of a personal data breach within 72 hours\",\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
@@ -5267,7 +5267,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// NPC Circular 16-03 () s.17(C): trigger condition.\nreturn ctx.entry.kind === 'PERSONAL_DATA_BREACH';",
+					"condition": "// NPC Circular 16-03 () s.17(C): trigger condition.\nreturn ctx.entry.catalog_code === 'PERSONAL_DATA_BREACH';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// NPC Circular 16-03 () s.17(C): obligation/deadline emission.\nconst key = \"NPC_BREACH_FULL_REPORT:\" + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Submit the full personal data breach report to the NPC\",\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.due_days),\n\t\toccurrence_key: key\n\t}\n];"
@@ -6099,11 +6099,11 @@
 					"description": "Requires a tax year and a linked final-compensation case when BIR Form 2316 delivery is recorded.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// BIR Revenue Regulations No. 11-2018, ss.2.79(B)(5) and 2.83.1: trigger condition.\nreturn ctx.entry.kind === ctx.lookup.kind;",
+					"condition": "// BIR Revenue Regulations No. 11-2018, ss.2.79(B)(5) and 2.83.1: trigger condition.\nreturn ctx.entry.catalog_code === ctx.lookup.catalog_code;",
 					"validate": "// BIR Revenue Regulations No. 11-2018, ss.2.79(B)(5) and 2.83.1: compliance validation.\nconst inputs = get(ctx.entry, 'inputs', {});\nconst year = get(inputs, 'tax_year', null);\nconst payment = get(inputs, 'compensation_payment_case_id', '');\nif (year === null) return false;\nif (!(year >= ctx.lookup.minimum_year)) return false;\nreturn String(payment).trim() !== '';",
 					"order": 32,
 					"lookup": {
-						"kind": "BIR_2316_DELIVERED",
+						"catalog_code": "BIR_2316_DELIVERED",
 						"minimum_year": 1900
 					},
 					"references": [
@@ -6120,11 +6120,11 @@
 					"description": "Requires the furnished BIR Form 2316 as evidence when its delivery is recorded.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// BIR Revenue Regulations No. 11-2018, ss.2.79(B)(5) and 2.83.1: Requires the furnished BIR Form 2316 as evidence when its delivery is recorded.\nreturn ctx.entry.kind === ctx.lookup.kind;",
+					"condition": "// BIR Revenue Regulations No. 11-2018, ss.2.79(B)(5) and 2.83.1: Requires the furnished BIR Form 2316 as evidence when its delivery is recorded.\nreturn ctx.entry.catalog_code === ctx.lookup.catalog_code;",
 					"validate": "// BIR Revenue Regulations No. 11-2018, ss.2.79(B)(5) and 2.83.1: Requires the furnished BIR Form 2316 as evidence when its delivery is recorded.\nreturn get(ctx.entry, 'evidence_file', null) !== null;",
 					"order": 33,
 					"lookup": {
-						"kind": "BIR_2316_DELIVERED"
+						"catalog_code": "BIR_2316_DELIVERED"
 					},
 					"references": [
 						{

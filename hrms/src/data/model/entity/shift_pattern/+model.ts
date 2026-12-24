@@ -22,11 +22,6 @@ export default model('shift_pattern', {
 		pattern: {
 			kind: 'object',
 			fields: {
-				week_start: {
-					kind: 'enum',
-					values: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'],
-					default: 'MONDAY'
-				},
 				days: {
 					kind: 'object',
 					optional: true,

@@ -522,7 +522,6 @@ const AMOUNTS = [
 	'net_pay',
 	'total_deductions',
 	'employer_cost',
-	'ordinary_wages',
 	'employee_statutory',
 	'tax_withheld'
 ] as const;
@@ -536,7 +535,6 @@ const written = (slip: CalculatedPayslip) => ({
 	net_pay: AMOUNT.format(slip.net_pay),
 	total_deductions: AMOUNT.format(slip.total_deductions),
 	employer_cost: AMOUNT.format(slip.employer_cost),
-	ordinary_wages: AMOUNT.format(slip.ordinary_wages),
 	employee_statutory: AMOUNT.format(slip.employee_statutory),
 	tax_withheld: AMOUNT.format(slip.tax_withheld),
 	breakdown: jsonObject(slip.breakdown)

@@ -21,7 +21,6 @@ export default model('payslip', {
 		total_deductions: { kind: 'decimal', scale: 12, min: 0, default: 0 },
 		employer_cost: { kind: 'decimal', scale: 12, min: 0, default: 0 },
 		period: { kind: 'text', optional: true },
-		ordinary_wages: { kind: 'decimal', scale: 12, min: 0, default: 0 },
 		employee_statutory: { kind: 'decimal', scale: 12, min: 0, default: 0 },
 		tax_withheld: { kind: 'decimal', scale: 12, min: 0, default: 0 },
 		breakdown: {

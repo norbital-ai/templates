@@ -44,8 +44,6 @@
 					'announced_on',
 					'source_urls',
 					'source_quote',
-					'verified_on',
-					'verified_by',
 					'research_run_id',
 					'notes'
 				]}

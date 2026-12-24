@@ -49,7 +49,7 @@ const holidays = (t: Kit, sheet: Sheet) =>
 const CLAIM = ['employee_number', 'catalog_code', 'incurred_on', 'quantity'];
 const LOAN = ['employee_number', 'catalog_code', 'quantity', 'repayment_from', 'repayment_to'];
 const REPAYMENT = ['employee_number', 'loan_code', 'amount', 'paid_on'];
-const CASE = ['employee_number', 'kind', 'opened_on', 'severity', 'inputs'];
+const CASE = ['employee_number', 'catalog_code', 'opened_on', 'severity', 'inputs'];
 const HOLIDAY = ['company', 'date', 'name', 'kind', 'replaces'];
 
 it.layer(
@@ -269,15 +269,8 @@ it.layer(
 				workplace_case_catalog_entry: { limit: 10 }
 			});
 			assert.deepEqual(
-				stored.rows.map((row) => [row.catalog_code, row.kind, row.severity, row.inputs]),
-				[
-					[
-						'WORKPLACE_ACCIDENT',
-						'WORKPLACE_ACCIDENT',
-						'MINOR_INJURY',
-						{ accident_type: 'INDUSTRIAL' }
-					]
-				]
+				stored.rows.map((row) => [row.catalog_code, row.severity, row.inputs]),
+				[['WORKPLACE_ACCIDENT', 'MINOR_INJURY', { accident_type: 'INDUSTRIAL' }]]
 			);
 			assert.equal((yield* cases(t, [CASE, accident])).refused, 'Row 2: Already recorded.');
 			// plain words are kept as `details`; the catalogue row's required input is the model's to ask, at its column
@@ -386,8 +379,8 @@ it.layer(
 			assert.deepEqual(
 				workplace_case_catalog_entry.rows
 					.filter((row) => row.opened_on === '2026-03-17')
-					.map((row) => [row.catalog_code, row.kind]),
-				[['WORKPLACE_ACCIDENT', 'WORKPLACE_ACCIDENT']]
+					.map((row) => row.catalog_code),
+				['WORKPLACE_ACCIDENT']
 			);
 		})
 	);

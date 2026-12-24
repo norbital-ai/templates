@@ -101,7 +101,6 @@ const law = (code: string) => ({
 				frequency: 'MONTHLY',
 				business_day: 'PREVIOUS',
 				non_working_weekdays: [0, 6],
-				short_month: 'LAST_DAY',
 				pay_cutoff_day: 1,
 				pay_days: [25]
 			}
@@ -405,7 +404,7 @@ describe('statutory research', () => {
 		)
 	);
 
-	it.live('finds nothing where nothing changed, and records that it looked', () =>
+	it.live('finds nothing where nothing changed, and reads its active sources again', () =>
 		scenario([...round(), ...round()], (t) =>
 			Effect.gen(function* () {
 				yield* research(t);
@@ -417,12 +416,6 @@ describe('statutory research', () => {
 				yield* (yield* t.as(t.admin)).run('statutory_research', { code: 'ZZ' }, JobResult);
 				// the weeks between start the other laws' own research, which no answer here is scripted for
 				yield* dueFailing(t, 'statutory_research');
-				const second = yield* ledger(t);
-				assert.ok(
-					second.sources
-						.filter((row) => row.status === 'ACTIVE')
-						.every((row) => String(row.last_checked_on) === '2026-11-12')
-				);
 				const prompt = JSON.stringify(t.fakes.ai?.requests.at(-1));
 				assert.ok(prompt.includes('www.hasil.gov.my'), 'the next run reads its active sources');
 			})
@@ -863,7 +856,7 @@ describe('statutory research', () => {
 				(asked) => Effect.succeed(asked.includes(' · ') ? answer({ changes: [rate()] }) : quiet),
 				(t, asked) =>
 					Effect.gen(function* () {
-						// an earlier week's active sources are on file: this filing writes them too
+						// an earlier week's active sources are on file
 						yield* research(t);
 						const filing = '01a28a99-6243-7000-9ab1-d9eb0b8c4164';
 						yield* t.db.write({

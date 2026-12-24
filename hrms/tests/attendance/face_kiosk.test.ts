@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { describe, expect, it } from '@effect/vitest';
-import { Instant } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.js';
@@ -38,6 +37,12 @@ const unitVec = (seed: number, noise = 0): number[] => {
 	});
 	return l2Normalize(raw);
 };
+
+/** An enrolment of one template. */
+const lone = (embedding: readonly number[]) => ({
+	model: ARCFACE_MODEL_ID,
+	vectors: [{ tag: 'frontal', embedding, quality: 0.9 }]
+});
 
 const syntheticMesh = (overrides?: Partial<{ ear: number; depth: number }>): Point3D[] => {
 	const ear = overrides?.ear ?? 0.28;
@@ -211,7 +216,7 @@ describe('multi-template ArcFace gallery matching and kiosk hold', () => {
 		const bobFrontal = unitVec(42);
 		const stranger = unitVec(77);
 
-		const aliceBuilt = buildFaceTemplateBank({
+		const aliceBank = buildFaceTemplateBank({
 			frontalShots: [{ embedding: aliceFrontal, quality: 0.92 }],
 			sweepShots: [
 				{ tag: 'ring_1', embedding: unitVec(10, 0.08), quality: 0.88 },
@@ -219,20 +224,15 @@ describe('multi-template ArcFace gallery matching and kiosk hold', () => {
 			],
 			model: ARCFACE_MODEL_ID
 		});
-		const bobBuilt = buildFaceTemplateBank({
+		const bobBank = buildFaceTemplateBank({
 			frontalShots: [{ embedding: bobFrontal, quality: 0.9 }],
 			sweepShots: [],
 			model: ARCFACE_MODEL_ID
 		});
 
 		const gallery = prepareGallery([
-			{
-				id: 'alice',
-				name: 'Alice',
-				face_embedding: aliceBuilt.primary,
-				face_templates: aliceBuilt.bank
-			},
-			{ id: 'bob', name: 'Bob', face_embedding: bobBuilt.primary, face_templates: bobBuilt.bank }
+			{ id: 'alice', name: 'Alice', face_templates: aliceBank },
+			{ id: 'bob', name: 'Bob', face_templates: bobBank }
 		]);
 
 		// Genuine probe with glasses off matches Alice cleanly
@@ -249,14 +249,13 @@ describe('multi-template ArcFace gallery matching and kiosk hold', () => {
 
 		// Ambiguous look-alike (equidistant between Alice and clone) fails impostor margin
 		const twinGallery = prepareGallery([
-			{ id: 'alice', name: 'Alice', face_embedding: aliceFrontal, face_templates: null },
+			{ id: 'alice', name: 'Alice', face_templates: lone(aliceFrontal) },
 			{
 				id: 'twin',
 				name: 'Alice Twin',
-				face_embedding: l2Normalize(
-					aliceFrontal.map((v, i) => v * 0.98 + (bobFrontal[i] ?? 0) * 0.1)
-				),
-				face_templates: null
+				face_templates: lone(
+					l2Normalize(aliceFrontal.map((v, i) => v * 0.98 + (bobFrontal[i] ?? 0) * 0.1))
+				)
 			}
 		]);
 		const ambig = matchFaceGallery(aliceFrontal, twinGallery);
@@ -265,9 +264,7 @@ describe('multi-template ArcFace gallery matching and kiosk hold', () => {
 
 	it('requires micro-motion on borderline PAD scores and fuses multi-frame probes', () => {
 		const vec = unitVec(5);
-		const gallery = prepareGallery([
-			{ id: 'eve', name: 'Eve', face_embedding: vec, face_templates: null }
-		]);
+		const gallery = prepareGallery([{ id: 'eve', name: 'Eve', face_templates: lone(vec) }]);
 		let hold = observeKioskHold(
 			null,
 			{ embedding: vec, quality: 0.9, liveScore: 0.72, yawDeg: 0, pitchDeg: 0 },
@@ -303,8 +300,8 @@ describe('multi-template ArcFace gallery matching and kiosk hold', () => {
 		const alice = unitVec(21);
 		const bob = unitVec(64);
 		const gallery = prepareGallery([
-			{ id: 'alice', name: 'Alice', face_embedding: alice, face_templates: null },
-			{ id: 'bob', name: 'Bob', face_embedding: bob, face_templates: null }
+			{ id: 'alice', name: 'Alice', face_templates: lone(alice) },
+			{ id: 'bob', name: 'Bob', face_templates: lone(bob) }
 		]);
 		const frame = (embedding: readonly number[], liveScore: number) => ({
 			embedding,
@@ -400,12 +397,10 @@ describe('live workspace policies for self-help enrollment and kiosk reads', () 
 						{
 							target,
 							set: {
-								face_embedding: emb,
 								face_templates: {
 									model: ARCFACE_MODEL_ID,
 									vectors: [{ tag: 'frontal', embedding: emb, quality: 0.94 }]
 								},
-								face_enrolled_at: Instant.unsafe(NOW),
 								face_enrollment_status: 'APPROVED'
 							}
 						}
@@ -433,13 +428,12 @@ describe('live workspace policies for self-help enrollment and kiosk reads', () 
 					entity: { output: 'kiosk', fields: ['name'], order_by: { name: 'asc' }, limit: 20 },
 					employee_profile: {
 						output: 'faces',
-						fields: ['name', 'face_embedding', 'face_templates'],
+						fields: ['name', 'face_templates'],
 						limit: 20
 					}
 				});
 				expect(got.entity.rows.length).toBeGreaterThanOrEqual(1);
 				expect(got.employee_profile.rows.length).toBe(1);
-				expect(got.employee_profile.rows[0]?.face_embedding?.length).toBe(512);
 				expect(got.employee_profile.rows[0]?.face_templates).toMatchObject({
 					model: ARCFACE_MODEL_ID
 				});

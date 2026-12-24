@@ -195,7 +195,6 @@ describe('a workplace case', () => {
 						entity_id: ENTITY,
 						employment_id: idOf('employment', uuid(6)),
 						catalog_code: 'REPORT',
-						kind: 'PERSONAL_DATA_BREACH',
 						opened_on: PlainDate.make('2026-03-02'),
 						inputs: {}
 					}

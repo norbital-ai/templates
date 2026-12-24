@@ -36,7 +36,7 @@ export const stationFacesRead = (entity: Id<'entity'>) =>
 			where: {
 				employment: { some: { entity_id: { eq: entity } } }
 			},
-			fields: ['name', 'face_embedding', 'face_templates'],
+			fields: ['name', 'face_templates'],
 			limit: 10000
 		}
 	}) as const;

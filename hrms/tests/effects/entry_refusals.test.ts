@@ -33,7 +33,6 @@ const file = (t: Kit, inputs: JsonObject) =>
 						catalog_code: CASE,
 						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
-						kind: CASE,
 						opened_on: PlainDate.make('2026-06-10'),
 						inputs
 					}

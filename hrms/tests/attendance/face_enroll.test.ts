@@ -2,7 +2,6 @@
 // enrolled photo becomes the profile's avatar. Embeddings and image bytes are synthetic; no real face is involved.
 import assert from 'node:assert/strict';
 import { describe, expect, it } from '@effect/vitest';
-import { Instant } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { ARCFACE_EMBEDDING_DIM } from '../../src/app/attendance/config.js';
@@ -297,7 +296,7 @@ describe("the enrolled photo is the profile's avatar", () => {
 				const self = yield* t.as(t.member(['employee'], { id: USER }));
 				const uploaded = yield* self.upload('employee_profile.face_photo', photo);
 				assert.ok(uploaded.kind === 'committed');
-				const set = enrollmentChange(complete(), uploaded.output, Instant.unsafe(NOW));
+				const set = enrollmentChange(complete(), uploaded.output);
 				assert.ok(set !== null);
 				expect(set.face_templates?.vectors.length).toBeGreaterThan(1);
 

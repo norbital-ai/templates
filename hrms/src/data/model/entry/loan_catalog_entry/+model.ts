@@ -17,11 +17,6 @@ export default model('loan_catalog_entry', {
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'loan_catalog_entry' },
 		catalog_code: { kind: 'text' },
 		quantity: { kind: 'decimal', scale: 12, min: 0 },
-		recovered: {
-			kind: 'sum',
-			of: 'repayments.amount',
-			hidden: true
-		},
 		repayment_period: { kind: 'period', of: 'date' },
 		evidence_file: {
 			kind: 'file',

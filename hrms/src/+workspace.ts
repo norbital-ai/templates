@@ -10,8 +10,6 @@ export default workspace({
 	tz: 'Asia/Singapore',
 	locale: 'en',
 	languages: ['en', 'zh'],
-	// statutory drift researches on the strong class; the host maps each class to a model
-	ai: { embeddings: ['default'] },
 	limits: {
 		configuration_execution: AUTOMATION_LIMITS,
 		employee: MEMBER_LIMITS,

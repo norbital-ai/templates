@@ -2917,7 +2917,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Decree 13/2023/NĐ-CP art.23: Raises the task to notify a personal-data breach under Decree 13/2023.\nreturn ctx.entry.kind === 'PERSONAL_DATA_BREACH';",
+					"condition": "// Decree 13/2023/NĐ-CP art.23: Raises the task to notify a personal-data breach under Decree 13/2023.\nreturn ctx.entry.catalog_code === 'PERSONAL_DATA_BREACH';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Decree 13/2023/NĐ-CP art.23: Raises the task to notify a personal-data breach under Decree 13/2023.\nconst key = 'DPD_BREACH_NOTIFICATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.day_offset),\n\t\toccurrence_key: key\n\t}\n];"
@@ -3841,7 +3841,7 @@
 					"reads": {
 						"workplace_case_catalog_entry": {
 							"where": {
-								"kind": {
+								"catalog_code": {
 									"eq": "ANNUAL_LEAVE_COMBINING_AGREEMENT"
 								},
 								"employment_id": {
@@ -3977,7 +3977,7 @@
 					"description": "Requires an annual-leave combining agreement to name its employment and carry a reference.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// Labour Code 45/2019/QH14; PDPL 91/2025 Subject & reference: Requires an annual-leave combining agreement to name its employment and carry a reference.\nreturn ctx.entry.kind === 'ANNUAL_LEAVE_COMBINING_AGREEMENT';",
+					"condition": "// Labour Code 45/2019/QH14; PDPL 91/2025 Subject & reference: Requires an annual-leave combining agreement to name its employment and carry a reference.\nreturn ctx.entry.catalog_code === 'ANNUAL_LEAVE_COMBINING_AGREEMENT';",
 					"validate": "// Labour Code 45/2019/QH14; PDPL 91/2025 Subject & reference: Requires an annual-leave combining agreement to name its employment and carry a reference.\nconst reference = get(ctx.entry, 'reference', null);\nreturn (\n\tget(ctx.entry, 'employment_id', null) !== null &&\n\ttypeof reference === 'string' &&\n\treference.trim() !== ''\n);",
 					"order": 31,
 					"lookup": {},
@@ -3995,7 +3995,7 @@
 					"description": "Checks that an annual-leave combining agreement has a valid effective interval that starts on or after the case opens.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// Labour Code 45/2019/QH14; PDPL 91/2025 Effective dates: trigger condition.\nreturn ctx.entry.kind === 'ANNUAL_LEAVE_COMBINING_AGREEMENT';",
+					"condition": "// Labour Code 45/2019/QH14; PDPL 91/2025 Effective dates: trigger condition.\nreturn ctx.entry.catalog_code === 'ANNUAL_LEAVE_COMBINING_AGREEMENT';",
 					"validate": "// Labour Code 45/2019/QH14; PDPL 91/2025 Effective dates: compliance validation.\nconst from = get(ctx.entry, 'inputs.effective_from', null);\nconst to = get(ctx.entry, 'inputs.effective_to', null);\nif (from === null) return false;\nif (to === null) return false;\nif (!(from >= ctx.entry.opened_on)) return false;\nreturn to >= from;",
 					"order": 32,
 					"lookup": {},
@@ -4013,7 +4013,7 @@
 					"description": "Requires evidence for an annual-leave combining agreement.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// Labour Code 45/2019/QH14; Personal Data Protection Law 91/2025 Documentary record: Requires evidence for an annual-leave combining agreement.\nreturn ctx.entry.kind === 'ANNUAL_LEAVE_COMBINING_AGREEMENT';",
+					"condition": "// Labour Code 45/2019/QH14; Personal Data Protection Law 91/2025 Documentary record: Requires evidence for an annual-leave combining agreement.\nreturn ctx.entry.catalog_code === 'ANNUAL_LEAVE_COMBINING_AGREEMENT';",
 					"validate": "// Labour Code 45/2019/QH14; Personal Data Protection Law 91/2025 Documentary record: Requires evidence for an annual-leave combining agreement.\nreturn get(ctx.entry, 'evidence_file', null) !== null;",
 					"order": 33,
 					"lookup": {},
@@ -4031,7 +4031,7 @@
 					"description": "Checks that an annual-leave combining agreement lasts no more than three years.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// Labour Code 45/2019/QH14 art.113(4): Checks that an annual-leave combining agreement lasts no more than three years.\nreturn ctx.entry.kind === 'ANNUAL_LEAVE_COMBINING_AGREEMENT';",
+					"condition": "// Labour Code 45/2019/QH14 art.113(4): Checks that an annual-leave combining agreement lasts no more than three years.\nreturn ctx.entry.catalog_code === 'ANNUAL_LEAVE_COMBINING_AGREEMENT';",
 					"validate": "// Labour Code 45/2019/QH14 art.113(4): Checks that an annual-leave combining agreement lasts no more than three years.\nconst from = get(ctx.entry, 'inputs.effective_from', null);\nconst to = get(ctx.entry, 'inputs.effective_to', null);\nif (from === null) return false;\nif (to === null) return false;\nreturn to <= add_days(add_years(from, ctx.lookup.maximum_years), -1);",
 					"order": 34,
 					"lookup": {
@@ -5366,7 +5366,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Law on Personal Data Protection 91/2025/QH15 art.23: Raises the task to notify a personal-data breach to the authority.\nreturn ctx.entry.kind === 'PERSONAL_DATA_BREACH';",
+					"condition": "// Law on Personal Data Protection 91/2025/QH15 art.23: Raises the task to notify a personal-data breach to the authority.\nreturn ctx.entry.catalog_code === 'PERSONAL_DATA_BREACH';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Law on Personal Data Protection 91/2025/QH15 art.23: Raises the task to notify a personal-data breach to the authority.\nconst key = 'PDPL_BREACH_NOTIFICATION:' + ctx.entry.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: add_days(ctx.entry.opened_on, ctx.lookup.day_offset),\n\t\toccurrence_key: key\n\t}\n];"

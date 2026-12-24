@@ -92,7 +92,7 @@ export const buildFaceTemplateBank = (input: {
 		Readonly<{ tag: string; embedding: readonly number[]; quality: number }>
 	>;
 	readonly model?: string;
-}): Readonly<{ primary: number[]; bank: FaceTemplateBank }> => {
+}): FaceTemplateBank => {
 	const model = input.model ?? ARCFACE_MODEL_ID;
 	const primary = weightedMeanEmbedding(input.frontalShots);
 	const frontalQuality =
@@ -139,18 +139,12 @@ export const buildFaceTemplateBank = (input: {
 
 	pickDiverse(input.sweepShots, 5);
 
-	const fallbackPrimary =
-		primary.length === ARCFACE_EMBEDDING_DIM ? primary : [...(selected[0]?.embedding ?? [])];
-	return {
-		primary: fallbackPrimary,
-		bank: { model, vectors: selected }
-	};
+	return { model, vectors: selected };
 };
 
 export type GalleryHolder<ID extends string = string> = Readonly<{
 	id: ID;
 	name: string;
-	face_embedding?: readonly number[] | null | undefined;
 	face_templates?: unknown;
 }>;
 
@@ -181,13 +175,6 @@ const bankVectors = (
 				out.push(entry.embedding);
 			}
 		}
-	}
-	if (
-		out.length === 0 &&
-		holder.face_embedding != null &&
-		holder.face_embedding.length === ARCFACE_EMBEDDING_DIM
-	) {
-		out.push(holder.face_embedding);
 	}
 	return out;
 };

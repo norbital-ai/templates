@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * A pay group: its name, the day it is true as of and its schedule. The schedule shows the fields its frequency has, and the record's one
-	 * Save stores it as the model holds it.
+	 * A pay group: its name, the day it is true as of and its schedule, which the record's one Save stores as the model
+	 * holds it.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -30,48 +30,27 @@
 				? view.values.entity_id
 				: null)
 	);
-	/** A schedule's fields, in the order they are read; a frequency shows those it has. */
+	/** A schedule's fields, in the order they are read. */
 	const FIELDS = [
+		'frequency',
 		'pay_days',
 		'pay_cutoff_day',
-		'weekday',
-		'month_interval',
-		'anchor_date',
 		'business_day',
-		'non_working_weekdays',
-		'short_month'
+		'non_working_weekdays'
 	] as const;
-	/** The fields each frequency has, as the model declares them. */
-	const armsOf = (kind: Kind): Readonly<Record<string, Fields>> => {
+	/** The fields of a schedule, as the model declares them. */
+	const fieldsOf = (kind: Kind): Fields => {
 		const shape = kind.kind === 'json' ? kind.shape : undefined;
-		return shape?.kind === 'union' && 'arms' in shape ? shape.arms : {};
+		return shape?.kind === 'object' ? shape.fields : {};
 	};
 </script>
 
 {#snippet schedule(field: FieldEditor)}
-	{@const arms = armsOf(field.kind)}
+	{@const fields = fieldsOf(field.kind)}
 	{@const held = jsonObject(field.value ?? {})}
-	{@const arm = arms[String(held.frequency)]}
 	<Grid minimum="compact">
-		<FieldControl id={field.id} label={ctx.t('models.pay_group.fields.payment_schedule.frequency')}>
-			<Editor
-				{ctx}
-				id={field.id}
-				name="payment_schedule.frequency"
-				kind={{ kind: 'enum', values: Object.keys(arms) }}
-				value={held.frequency ?? null}
-				disabled={field.disabled}
-				on_change={(next) =>
-					field.on_change({
-						...Object.fromEntries(
-							Object.entries(held).filter(([name]) => Object.hasOwn(arms[String(next)] ?? {}, name))
-						),
-						frequency: next
-					})}
-			/>
-		</FieldControl>
 		{#each FIELDS as name (name)}
-			{@const kind = arm?.[name]}
+			{@const kind = fields[name]}
 			{#if kind !== undefined}
 				<FieldControl
 					id="{field.id}-{name}"

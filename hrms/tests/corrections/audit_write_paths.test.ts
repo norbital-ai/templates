@@ -98,7 +98,6 @@ describe('a write in a large workspace', () => {
 												frequency: 'SEMI_MONTHLY',
 												business_day: 'PREVIOUS',
 												non_working_weekdays: [0, 6],
-												short_month: 'LAST_DAY',
 												pay_cutoff_day: 1,
 												pay_days: [15, 31]
 											}

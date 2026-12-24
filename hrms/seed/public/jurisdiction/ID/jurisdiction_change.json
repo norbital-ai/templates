@@ -6569,7 +6569,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// UU 27/2022 (Pelindungan Data Pribadi) art.46(1)–(2): Raises the personal-data breach notification task when a breach case is opened.\nreturn ctx.entry.kind === 'PERSONAL_DATA_BREACH';",
+					"condition": "// UU 27/2022 (Pelindungan Data Pribadi) art.46(1)–(2): Raises the personal-data breach notification task when a breach case is opened.\nreturn ctx.entry.catalog_code === 'PERSONAL_DATA_BREACH';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// UU 27/2022 (Pelindungan Data Pribadi) art.46(1)–(2): Raises the personal-data breach notification task when a breach case is opened.\nconst key = occurrence_key(['ID', 'PDP_BREACH_NOTICE', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Notify PDP authority and affected employees of personal data breach (within 3×24h)',\n  due_on: add_days(ctx.entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
@@ -6611,7 +6611,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// UU 27/2022 arts.30(1)–(2), 32(2), 40(2), 41(1): trigger condition.\nreturn [\n  'PERSONAL_DATA_ACCESS_REQUEST',\n  'PERSONAL_DATA_CORRECTION_REQUEST',\n  'PERSONAL_DATA_CONSENT_WITHDRAWAL',\n  'PERSONAL_DATA_RESTRICTION_REQUEST',\n].includes(ctx.entry.kind);",
+					"condition": "// UU 27/2022 arts.30(1)–(2), 32(2), 40(2), 41(1): trigger condition.\nreturn [\n  'PERSONAL_DATA_ACCESS_REQUEST',\n  'PERSONAL_DATA_CORRECTION_REQUEST',\n  'PERSONAL_DATA_CONSENT_WITHDRAWAL',\n  'PERSONAL_DATA_RESTRICTION_REQUEST',\n].includes(ctx.entry.catalog_code);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// UU 27/2022 arts.30(1)–(2), 32(2), 40(2), 41(1): obligation/deadline emission.\nconst key = occurrence_key(['ID', 'PDP_SUBJECT_REQUEST', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Respond to employee PDP data access, correction, or withdrawal request',\n  due_on: add_days(ctx.entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
@@ -6802,7 +6802,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text: Raises the task to report a completed worker health examination to the labour office.\nreturn ctx.entry.kind === 'WORKER_HEALTH_EXAMINATION_COMPLETED';",
+					"condition": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text: Raises the task to report a completed worker health examination to the labour office.\nreturn ctx.entry.catalog_code === 'WORKER_HEALTH_EXAMINATION_COMPLETED';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Permenakertrans PER.02/MEN/1980, official Kemnaker-hosted text: Raises the task to report a completed worker health examination to the labour office.\nconst key = occurrence_key(['ID', 'WORKER_HEALTH_EXAMINATION_REPORT', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: 'Submit completed worker health examination report to labour office',\n  due_on: add_months(ctx.entry.opened_on, ctx.lookup.date_offset_months),\n  occurrence_key: key,\n}];"

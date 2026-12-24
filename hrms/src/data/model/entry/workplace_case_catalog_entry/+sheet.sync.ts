@@ -3,12 +3,12 @@ import { Option, Schema } from 'effect';
 import { JsonObject } from '../../../../lib/contracts.js';
 import { lawCoded, refuseRepeats, sheetStints, stintOn } from '../../../../lib/workbook_rows.js';
 
-/** What makes two cases one: the stint, the case's kind and the day it opened. */
+/** What makes two cases one: the stint, the catalogue row and the day it opened. */
 const keyOf = (row: {
 	readonly employment_id: string;
-	readonly kind: string;
+	readonly catalog_code: string;
 	readonly opened_on: string;
-}) => JSON.stringify([row.employment_id, row.kind, row.opened_on]);
+}) => JSON.stringify([row.employment_id, row.catalog_code, row.opened_on]);
 
 const decodeInputs = Schema.decodeUnknownOption(Schema.fromJsonString(JsonObject));
 
@@ -20,7 +20,7 @@ export default sync('workplace_case_catalog_entry', 'sheet', {
 	with: 'file',
 	schema: {
 		employee_number: { kind: 'text' },
-		kind: { kind: 'text' },
+		catalog_code: { kind: 'text' },
 		severity: {
 			kind: 'enum',
 			values: [
@@ -44,7 +44,7 @@ export default sync('workplace_case_catalog_entry', 'sheet', {
 		const stints = yield* sheetStints(ctx, context.entity_id, records);
 		const typed = [];
 		for (const [index, record] of records.entries()) {
-			const { employee_number: _number, inputs: written, severity, kind, ...opened } = record;
+			const { employee_number: _number, inputs: written, severity, ...opened } = record;
 			const inputs =
 				written == null
 					? Option.some({})
@@ -65,19 +65,17 @@ export default sync('workplace_case_catalog_entry', 'sheet', {
 				...opened,
 				...(severity == null ? {} : { severity }),
 				inputs: inputs.value,
-				catalog_code: kind,
 				entity_id: context.entity_id,
 				employment_id: yield* stintOn(ctx, stints, record, index, opened.opened_on)
 			});
 		}
-		// a case's kind is its catalogue row's code
-		const rows = (yield* lawCoded(
+		const rows = yield* lawCoded(
 			ctx,
 			context.entity_id,
 			'workplace_case_catalog',
 			typed,
 			(row) => row.opened_on
-		)).map((row) => ({ ...row, kind: row.catalog_code }));
+		);
 		// every case the sheet could repeat, or none: unlimited, a read past its bound fails
 		const { workplace_case_catalog_entry: held } = yield* ctx.query({
 			workplace_case_catalog_entry: {
@@ -85,7 +83,7 @@ export default sync('workplace_case_catalog_entry', 'sheet', {
 					employment_id: { in: rows.map((row) => row.employment_id) },
 					opened_on: { in: rows.map((row) => row.opened_on) }
 				},
-				fields: ['employment_id', 'kind', 'opened_on']
+				fields: ['employment_id', 'catalog_code', 'opened_on']
 			}
 		});
 		yield* refuseRepeats(ctx, rows, new Set(held.rows.map(keyOf)), keyOf);
@@ -96,7 +94,7 @@ export default sync('workplace_case_catalog_entry', 'sheet', {
 			{
 				workplace_case_catalog_entry: {
 					where: { entity_id: { eq: context.entity_id } },
-					fields: ['kind', 'severity', 'opened_on', 'scheduled_on', 'closed_on', 'inputs'],
+					fields: ['catalog_code', 'severity', 'opened_on', 'scheduled_on', 'closed_on', 'inputs'],
 					employment_id: { fields: ['employee_number'] }
 				}
 			},

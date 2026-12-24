@@ -144,7 +144,7 @@ export const INPUTS = {
 	},
 	// the company, its calendar and how its days are worked
 	entity: {
-		reads: ['id', 'true_as_of', 'settings_code', 'time_zone', 'source_reference'],
+		reads: ['id', 'true_as_of', 'settings_code', 'time_zone'],
 		dated: 'true_as_of',
 		reaches: { law: ['settings_code'] }
 	},

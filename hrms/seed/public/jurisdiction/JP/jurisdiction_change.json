@@ -7012,7 +7012,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Labour Standards Act art.22(1),(3): Raises the certificate-of-employment obligation on an employee's request.\nreturn ctx.entry.kind === 'EMPLOYMENT_CERTIFICATE_REQUEST' && ctx.entry.closed_on == null;",
+					"condition": "// Labour Standards Act art.22(1),(3): Raises the certificate-of-employment obligation on an employee's request.\nreturn ctx.entry.catalog_code === 'EMPLOYMENT_CERTIFICATE_REQUEST' && ctx.entry.closed_on == null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Labour Standards Act art.22(1),(3): Raises the certificate-of-employment obligation on an employee's request.\nconst due = ctx.entry.opened_on;\nconst key = occurrence_key(['JP', 'SEPARATION_CERTIFICATE', ctx.entry.id]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Issue Certificate of Employment (退職証明書) upon leaver request',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7710,7 +7710,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 健康保険法施行規則 art.38: Raises the dependant-change notification when a dependant-change case is entered.\nreturn ctx.entry.kind === 'DEPENDANT_CHANGE';",
+					"condition": "// 健康保険法施行規則 art.38: Raises the dependant-change notification when a dependant-change case is entered.\nreturn ctx.entry.catalog_code === 'DEPENDANT_CHANGE';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 健康保険法施行規則 art.38: Raises the dependant-change notification when a dependant-change case is entered.\nconst due = add_working_days(add_days(add_days(get(ctx.entry, 'inputs.changed_on', '') !== '' ? get(ctx.entry, 'inputs.changed_on', '') : ctx.entry.opened_on, ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'DEPENDANT_CHANGE_NOTICE', ctx.entry.id]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Submit health insurance dependant change form (被扶養者異動届) within 5 days',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7899,7 +7899,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 個人情報保護法 art.26(1) with 施行規則 arts.7–8: Raises the preliminary personal-data breach report when a reportable breach case is entered.\nif (ctx.entry.kind !== 'DATA_BREACH') return false;\nif (get(ctx.entry, 'inputs.sensitive', false) === true) return true;\nif (get(ctx.entry, 'inputs.financial_harm', false) === true) return true;\nif (get(ctx.entry, 'inputs.misconduct', false) === true) return true;\nconst affected = Number(get(ctx.entry, 'inputs.affected_count', 0));\nif (affected > ctx.lookup.affected_people_count_threshold) return true;\nreturn get(ctx.entry, 'inputs.my_number', false) === true && affected > ctx.lookup.my_number_count_threshold;",
+					"condition": "// 個人情報保護法 art.26(1) with 施行規則 arts.7–8: Raises the preliminary personal-data breach report when a reportable breach case is entered.\nif (ctx.entry.catalog_code !== 'DATA_BREACH') return false;\nif (get(ctx.entry, 'inputs.sensitive', false) === true) return true;\nif (get(ctx.entry, 'inputs.financial_harm', false) === true) return true;\nif (get(ctx.entry, 'inputs.misconduct', false) === true) return true;\nconst affected = Number(get(ctx.entry, 'inputs.affected_count', 0));\nif (affected > ctx.lookup.affected_people_count_threshold) return true;\nreturn get(ctx.entry, 'inputs.my_number', false) === true && affected > ctx.lookup.my_number_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 個人情報保護法 art.26(1) with 施行規則 arts.7–8: Raises the preliminary personal-data breach report when a reportable breach case is entered.\nconst due = add_working_days(add_days(add_days(get(ctx.entry, 'inputs.discovered_on', '') !== '' ? get(ctx.entry, 'inputs.discovered_on', '') : ctx.entry.opened_on, ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'PERSONAL_DATA_BREACH_PRELIMINARY', ctx.entry.id]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Submit preliminary personal data breach report (速報) to PPC',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7952,7 +7952,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 個人情報保護法 art.26(1) with 施行規則 arts.7–8: Raises the final personal-data breach report when a reportable breach case is entered.\nif (ctx.entry.kind !== 'DATA_BREACH') return false;\nif (get(ctx.entry, 'inputs.sensitive', false) === true) return true;\nif (get(ctx.entry, 'inputs.financial_harm', false) === true) return true;\nif (get(ctx.entry, 'inputs.misconduct', false) === true) return true;\nconst affected = Number(get(ctx.entry, 'inputs.affected_count', 0));\nif (affected > ctx.lookup.affected_people_count_threshold) return true;\nreturn get(ctx.entry, 'inputs.my_number', false) === true && affected > ctx.lookup.my_number_count_threshold;",
+					"condition": "// 個人情報保護法 art.26(1) with 施行規則 arts.7–8: Raises the final personal-data breach report when a reportable breach case is entered.\nif (ctx.entry.catalog_code !== 'DATA_BREACH') return false;\nif (get(ctx.entry, 'inputs.sensitive', false) === true) return true;\nif (get(ctx.entry, 'inputs.financial_harm', false) === true) return true;\nif (get(ctx.entry, 'inputs.misconduct', false) === true) return true;\nconst affected = Number(get(ctx.entry, 'inputs.affected_count', 0));\nif (affected > ctx.lookup.affected_people_count_threshold) return true;\nreturn get(ctx.entry, 'inputs.my_number', false) === true && affected > ctx.lookup.my_number_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 個人情報保護法 art.26(1) with 施行規則 arts.7–8: Raises the final personal-data breach report when a reportable breach case is entered.\nconst due = add_working_days(add_days(add_days(get(ctx.entry, 'inputs.discovered_on', '') !== '' ? get(ctx.entry, 'inputs.discovered_on', '') : ctx.entry.opened_on, get(ctx.entry, 'inputs.misconduct', false) === true ? ctx.lookup.malicious_report_days : ctx.lookup.ordinary_report_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'PERSONAL_DATA_BREACH_FINAL', ctx.entry.id]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Submit final personal data breach report (確報) to PPC within 30/60 days',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7990,7 +7990,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 個人情報保護法 art.26(2) with 施行規則 art.10: Raises the notice to affected people when a reportable breach case is entered.\nif (ctx.entry.kind !== 'DATA_BREACH') return false;\nif (get(ctx.entry, 'inputs.sensitive', false) === true) return true;\nif (get(ctx.entry, 'inputs.financial_harm', false) === true) return true;\nif (get(ctx.entry, 'inputs.misconduct', false) === true) return true;\nconst affected = Number(get(ctx.entry, 'inputs.affected_count', 0));\nif (affected > ctx.lookup.affected_people_count_threshold) return true;\nreturn get(ctx.entry, 'inputs.my_number', false) === true && affected > ctx.lookup.my_number_count_threshold;",
+					"condition": "// 個人情報保護法 art.26(2) with 施行規則 art.10: Raises the notice to affected people when a reportable breach case is entered.\nif (ctx.entry.catalog_code !== 'DATA_BREACH') return false;\nif (get(ctx.entry, 'inputs.sensitive', false) === true) return true;\nif (get(ctx.entry, 'inputs.financial_harm', false) === true) return true;\nif (get(ctx.entry, 'inputs.misconduct', false) === true) return true;\nconst affected = Number(get(ctx.entry, 'inputs.affected_count', 0));\nif (affected > ctx.lookup.affected_people_count_threshold) return true;\nreturn get(ctx.entry, 'inputs.my_number', false) === true && affected > ctx.lookup.my_number_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 個人情報保護法 art.26(2) with 施行規則 art.10: Raises the notice to affected people when a reportable breach case is entered.\nconst due = get(ctx.entry, 'inputs.discovered_on', '') !== '' ? get(ctx.entry, 'inputs.discovered_on', '') : ctx.entry.opened_on;\nconst key = occurrence_key(['JP', 'PERSONAL_DATA_BREACH_NOTICE', ctx.entry.id]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Notify affected individuals of personal data breach (本人通知)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -8926,7 +8926,7 @@
 										"var": "ctx.entry.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"in": ["PREGNANCY_WORK_LIMIT_REQUEST"]
 								},
 								"opened_on": {
@@ -8935,11 +8935,11 @@
 									}
 								}
 							},
-							"fields": ["kind", "opened_on", "closed_on", "inputs", "employment_id"],
+							"fields": ["catalog_code", "opened_on", "closed_on", "inputs", "employment_id"],
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst employment = ctx.subject.employment.id;\nconst active = (kinds, date) => ctx.reads.workplace_case_catalog_entry.find((c) => {\n\tif (!kinds.includes(c.kind)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tif (get(c, 'closed_on', null) != null) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\treturn get(c.inputs, 'effective_to', '9999-12-31') >= date;\n});\nif (active(ctx.lookup.case_kinds, month_end(ctx.entry.period + '-01')) == null) return false;\nconst shifts = ctx.reads.shift_definition;\nconst onRest = (row) => get(shifts.find((shift) => shift.id === row.shift_definition_id) ?? {}, 'variant.day_type', 'WORK') === 'REST';\n// 労基法 art.36: on REST days all actual_worked_intervals count as rest-day work; on WORK days count planned_overtime_intervals.\nconst taken = (row) => {\n\tconst actual = get(row, 'actual_worked_intervals', []);\n\tif (actual.length === 0) return 0;\n\treturn onRest(row) ? interval_minutes(actual) / 60 : interval_minutes(get(row, 'planned_overtime_intervals', [])) / 60;\n};\nconst hours = ctx.reads.roster_entry.map((row) => ({ date: row.work_date, month: row.work_date.substring(0, 7), rest: onRest(row), taken: taken(row) })).filter((row) => row.taken > 0);\nconst overtime = group_sum(hours.filter((row) => !row.rest), 'month', 'taken');\nconst restWork = group_sum(hours.filter((row) => row.rest), 'month', 'taken');\nconst month = ctx.entry.period;\nconst inMonth = (table) => Number(get(table, month, 0));\nconst closed = (row) => get(row, 'actual_worked_intervals', []).filter((span) => get(span, 'end', null) != null);\nconst zone = get(ctx.subject.employer, 'time_zone', 'Asia/Tokyo');\nconst night = sum(ctx.reads.roster_entry.map((row) => clock_window_minutes(closed(row), zone, ctx.lookup.night_from, ctx.lookup.night_to)));\nif (inMonth(overtime) > 0) return true;\nif (inMonth(restWork) > 0) return true;\nreturn night > 0;",
+					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst employment = ctx.subject.employment.id;\nconst active = (kinds, date) => ctx.reads.workplace_case_catalog_entry.find((c) => {\n\tif (!kinds.includes(c.catalog_code)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tif (get(c, 'closed_on', null) != null) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\treturn get(c.inputs, 'effective_to', '9999-12-31') >= date;\n});\nif (active(ctx.lookup.case_kinds, month_end(ctx.entry.period + '-01')) == null) return false;\nconst shifts = ctx.reads.shift_definition;\nconst onRest = (row) => get(shifts.find((shift) => shift.id === row.shift_definition_id) ?? {}, 'variant.day_type', 'WORK') === 'REST';\n// 労基法 art.36: on REST days all actual_worked_intervals count as rest-day work; on WORK days count planned_overtime_intervals.\nconst taken = (row) => {\n\tconst actual = get(row, 'actual_worked_intervals', []);\n\tif (actual.length === 0) return 0;\n\treturn onRest(row) ? interval_minutes(actual) / 60 : interval_minutes(get(row, 'planned_overtime_intervals', [])) / 60;\n};\nconst hours = ctx.reads.roster_entry.map((row) => ({ date: row.work_date, month: row.work_date.substring(0, 7), rest: onRest(row), taken: taken(row) })).filter((row) => row.taken > 0);\nconst overtime = group_sum(hours.filter((row) => !row.rest), 'month', 'taken');\nconst restWork = group_sum(hours.filter((row) => row.rest), 'month', 'taken');\nconst month = ctx.entry.period;\nconst inMonth = (table) => Number(get(table, month, 0));\nconst closed = (row) => get(row, 'actual_worked_intervals', []).filter((span) => get(span, 'end', null) != null);\nconst zone = get(ctx.subject.employer, 'time_zone', 'Asia/Tokyo');\nconst night = sum(ctx.reads.roster_entry.map((row) => clock_window_minutes(closed(row), zone, ctx.lookup.night_from, ctx.lookup.night_to)));\nif (inMonth(overtime) > 0) return true;\nif (inMonth(restWork) > 0) return true;\nreturn night > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働基準法 art.66(2)–(3): Raises the pregnant or post-partum worker's requested limits warning from the run's payslip.\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: ctx.lookup.message,\n\toccurrence_key: occurrence_key(['JP', 'MATERNITY_LIMITS', ctx.entry.id])\n}];",
@@ -9022,7 +9022,7 @@
 										"var": "ctx.entry.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"in": [
 										"CHILDCARE_NO_OVERTIME_REQUEST",
 										"CHILDCARE_NIGHT_WORK_EXEMPTION_REQUEST",
@@ -9035,11 +9035,11 @@
 									}
 								}
 							},
-							"fields": ["kind", "opened_on", "closed_on", "inputs", "employment_id"],
+							"fields": ["catalog_code", "opened_on", "closed_on", "inputs", "employment_id"],
 							"limit": 10000
 						}
 					},
-					"condition": "// 育児・介護休業法 art.16の8 (no work beyond the schedule, to pre-school age: Raises the childcare or care limits warning from the run's payslip.\nif (ctx.reads.obligation.length > 0) return false;\nconst employment = ctx.subject.employment.id;\nconst active = (kinds, date) => ctx.reads.workplace_case_catalog_entry.find((c) => {\n\tif (!kinds.includes(c.kind)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tif (get(c, 'closed_on', null) != null) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\treturn get(c.inputs, 'effective_to', '9999-12-31') >= date;\n});\nconst shifts = ctx.reads.shift_definition;\nconst onRest = (row) => get(shifts.find((shift) => shift.id === row.shift_definition_id) ?? {}, 'variant.day_type', 'WORK') === 'REST';\nconst taken = (row) => (get(row, 'actual_worked_intervals', []).length > 0 ? interval_minutes(get(row, 'planned_overtime_intervals', [])) / 60 : 0);\nconst hours = ctx.reads.roster_entry.map((row) => ({ date: row.work_date, month: row.work_date.substring(0, 7), rest: onRest(row), taken: taken(row) })).filter((row) => row.taken > 0);\nconst overtime = group_sum(hours.filter((row) => !row.rest), 'month', 'taken');\nconst month = ctx.entry.period;\nconst inMonth = (table) => Number(get(table, month, 0));\nconst closed = (row) => get(row, 'actual_worked_intervals', []).filter((span) => get(span, 'end', null) != null);\nconst zone = get(ctx.subject.employer, 'time_zone', 'Asia/Tokyo');\nconst night = sum(ctx.reads.roster_entry.map((row) => clock_window_minutes(closed(row), zone, ctx.lookup.night_from, ctx.lookup.night_to)));\nconst end = month_end(month + '-01');\nif (active(ctx.lookup.no_overtime_case_kinds, end) != null && inMonth(overtime) > 0) return true;\nif (active(ctx.lookup.night_case_kinds, end) != null && night > 0) return true;\nconst limited = active(ctx.lookup.overtime_limit_case_kinds, end);\nif (limited == null) return false;\nif (inMonth(overtime) > ctx.lookup.monthly_overtime_hours_threshold) return true;\nconst since = get(limited.inputs, 'effective_from', '');\nreturn sum(hours.filter((row) => !row.rest && row.date >= since).map((row) => row.taken)) > ctx.lookup.annual_overtime_hours_threshold;",
+					"condition": "// 育児・介護休業法 art.16の8 (no work beyond the schedule, to pre-school age: Raises the childcare or care limits warning from the run's payslip.\nif (ctx.reads.obligation.length > 0) return false;\nconst employment = ctx.subject.employment.id;\nconst active = (kinds, date) => ctx.reads.workplace_case_catalog_entry.find((c) => {\n\tif (!kinds.includes(c.catalog_code)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tif (get(c, 'closed_on', null) != null) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\treturn get(c.inputs, 'effective_to', '9999-12-31') >= date;\n});\nconst shifts = ctx.reads.shift_definition;\nconst onRest = (row) => get(shifts.find((shift) => shift.id === row.shift_definition_id) ?? {}, 'variant.day_type', 'WORK') === 'REST';\nconst taken = (row) => (get(row, 'actual_worked_intervals', []).length > 0 ? interval_minutes(get(row, 'planned_overtime_intervals', [])) / 60 : 0);\nconst hours = ctx.reads.roster_entry.map((row) => ({ date: row.work_date, month: row.work_date.substring(0, 7), rest: onRest(row), taken: taken(row) })).filter((row) => row.taken > 0);\nconst overtime = group_sum(hours.filter((row) => !row.rest), 'month', 'taken');\nconst month = ctx.entry.period;\nconst inMonth = (table) => Number(get(table, month, 0));\nconst closed = (row) => get(row, 'actual_worked_intervals', []).filter((span) => get(span, 'end', null) != null);\nconst zone = get(ctx.subject.employer, 'time_zone', 'Asia/Tokyo');\nconst night = sum(ctx.reads.roster_entry.map((row) => clock_window_minutes(closed(row), zone, ctx.lookup.night_from, ctx.lookup.night_to)));\nconst end = month_end(month + '-01');\nif (active(ctx.lookup.no_overtime_case_kinds, end) != null && inMonth(overtime) > 0) return true;\nif (active(ctx.lookup.night_case_kinds, end) != null && night > 0) return true;\nconst limited = active(ctx.lookup.overtime_limit_case_kinds, end);\nif (limited == null) return false;\nif (inMonth(overtime) > ctx.lookup.monthly_overtime_hours_threshold) return true;\nconst since = get(limited.inputs, 'effective_from', '');\nreturn sum(hours.filter((row) => !row.rest && row.date >= since).map((row) => row.taken)) > ctx.lookup.annual_overtime_hours_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 育児・介護休業法 art.16の8 (no work beyond the schedule, to pre-school age: Raises the childcare or care limits warning from the run's payslip.\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: ctx.lookup.message,\n\toccurrence_key: occurrence_key(['JP', 'CHILDCARE_CARE_LIMITS', ctx.entry.id])\n}];",
@@ -9122,15 +9122,15 @@
 										"var": "ctx.entry.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"in": ["SHORT_TIME_COVERAGE_NOTICE", "SHORT_TIME_VOLUNTARY_APPROVAL"]
 								}
 							},
-							"fields": ["kind", "opened_on", "closed_on", "inputs"],
+							"fields": ["catalog_code", "opened_on", "closed_on", "inputs"],
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst terms = ctx.subject.employment.terms;\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nif (hours < ctx.lookup.minimum_weekly_hours) return false;\nif (hours >= ctx.lookup.standard_coverage_weekly_hours) return false;\nconst covered = ['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(get(terms, 'statutory_work_category', 'NONE'));\nconst student = get(ctx.subject.employment.statutory_parameters, 'daytime_student', false) === true;\nconst wage = ctx.lookup.minimum_monthly_wage == null || Number(get(ctx.entry, 'basic_earnings', 0)) >= ctx.lookup.minimum_monthly_wage;\n// The pension office's notice or an approved voluntary application makes the employer a covered one, not its raw headcount.\nconst filed = ctx.reads.workplace_case_catalog_entry.some((c) => ctx.lookup.employer_case_kinds.includes(c.kind) && get(c, 'closed_on', null) == null);\nconst establishment = get(ctx.lookup, 'employer_headcount_threshold', null) == null || filed;\nreturn covered !== (!student && wage && establishment);",
+					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst terms = ctx.subject.employment.terms;\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nif (hours < ctx.lookup.minimum_weekly_hours) return false;\nif (hours >= ctx.lookup.standard_coverage_weekly_hours) return false;\nconst covered = ['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(get(terms, 'statutory_work_category', 'NONE'));\nconst student = get(ctx.subject.employment.statutory_parameters, 'daytime_student', false) === true;\nconst wage = ctx.lookup.minimum_monthly_wage == null || Number(get(ctx.entry, 'basic_earnings', 0)) >= ctx.lookup.minimum_monthly_wage;\n// The pension office's notice or an approved voluntary application makes the employer a covered one, not its raw headcount.\nconst filed = ctx.reads.workplace_case_catalog_entry.some((c) => ctx.lookup.employer_case_kinds.includes(c.catalog_code) && get(c, 'closed_on', null) == null);\nconst establishment = get(ctx.lookup, 'employer_headcount_threshold', null) == null || filed;\nreturn covered !== (!student && wage && establishment);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 健康保険法art.3(1)(ix), 厚生年金保険法art.12(v): Raises the short-time worker social-insurance coverage warning from the run's payslip.\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: ctx.lookup.message,\n\toccurrence_key: occurrence_key(['JP', 'SHORT_TIME_COVERAGE', ctx.entry.id])\n}];",
@@ -9213,11 +9213,11 @@
 										"var": "ctx.entry.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"in": ["DIGITAL_WAGE_PAYMENT_CONSENT"]
 								}
 							},
-							"fields": ["kind", "opened_on", "closed_on", "inputs", "employment_id"],
+							"fields": ["catalog_code", "opened_on", "closed_on", "inputs", "employment_id"],
 							"limit": 10000
 						},
 						"payroll_run": {
@@ -9232,7 +9232,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 労働基準法 art.24(1) with 施行規則 art.7の2: Raises the warning when digital wage payment lacks a valid employee consent.\nif (ctx.reads.obligation.length > 0) return false;\nif (get(ctx.subject.employment.terms, 'wage_payment_method', null) !== 'DIGITAL') return false;\nconst employment = ctx.subject.employment.id;\nconst active = (kinds, date) => ctx.reads.workplace_case_catalog_entry.find((c) => {\n\tif (!kinds.includes(c.kind)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tif (get(c, 'closed_on', null) != null) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\treturn get(c.inputs, 'effective_to', '9999-12-31') >= date;\n});\nconst run = first(ctx.reads.payroll_run);\nif (run == null) return false;\nif (active(ctx.lookup.case_kinds, run.pay_date) == null) return true;\nconst signed = ctx.reads.workplace_case_catalog_entry.some((c) => {\n\tif (c.kind !== ctx.lookup.consent_kind) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (get(c.inputs, 'signed_on', '') === '') return false;\n\tif (get(c.inputs, 'provider', '') === '') return false;\n\treturn get(c.inputs, 'account_reference', '') !== '';\n});\nreturn !signed;",
+					"condition": "// 労働基準法 art.24(1) with 施行規則 art.7の2: Raises the warning when digital wage payment lacks a valid employee consent.\nif (ctx.reads.obligation.length > 0) return false;\nif (get(ctx.subject.employment.terms, 'wage_payment_method', null) !== 'DIGITAL') return false;\nconst employment = ctx.subject.employment.id;\nconst active = (kinds, date) => ctx.reads.workplace_case_catalog_entry.find((c) => {\n\tif (!kinds.includes(c.catalog_code)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tif (get(c, 'closed_on', null) != null) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\treturn get(c.inputs, 'effective_to', '9999-12-31') >= date;\n});\nconst run = first(ctx.reads.payroll_run);\nif (run == null) return false;\nif (active(ctx.lookup.case_kinds, run.pay_date) == null) return true;\nconst signed = ctx.reads.workplace_case_catalog_entry.some((c) => {\n\tif (c.catalog_code !== ctx.lookup.consent_kind) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (get(c.inputs, 'signed_on', '') === '') return false;\n\tif (get(c.inputs, 'provider', '') === '') return false;\n\treturn get(c.inputs, 'account_reference', '') !== '';\n});\nreturn !signed;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働基準法 art.24(1) with 施行規則 art.7の2: Raises the warning when digital wage payment lacks a valid employee consent.\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: ctx.lookup.message,\n\toccurrence_key: occurrence_key(['JP', 'DIGITAL_WAGE_CONSENT', ctx.entry.id])\n}];",
@@ -9476,15 +9476,15 @@
 										"var": "ctx.entry.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"eq": "RETIREMENT_INCOME_DECLARATION"
 								}
 							},
-							"fields": ["kind", "opened_on", "closed_on", "inputs", "employment_id"],
+							"fields": ["catalog_code", "opened_on", "closed_on", "inputs", "employment_id"],
 							"limit": 10000
 						}
 					},
-					"condition": "// 所得税法 arts.201(1), 201(3), 203: Raises the warning when retirement pay is paid without the retirement-income declaration.\nif (ctx.reads.obligation.length > 0) return false;\nconst paid = get(ctx.entry, 'breakdown.lines', []).some((line) => ctx.lookup.declared_codes.includes(line.code));\nif (!paid) return false;\nconst employment = ctx.subject.employment.id;\nreturn !ctx.reads.workplace_case_catalog_entry.some((c) => c.kind === ctx.lookup.case_kind && c.employment_id === employment);",
+					"condition": "// 所得税法 arts.201(1), 201(3), 203: Raises the warning when retirement pay is paid without the retirement-income declaration.\nif (ctx.reads.obligation.length > 0) return false;\nconst paid = get(ctx.entry, 'breakdown.lines', []).some((line) => ctx.lookup.declared_codes.includes(line.code));\nif (!paid) return false;\nconst employment = ctx.subject.employment.id;\nreturn !ctx.reads.workplace_case_catalog_entry.some((c) => c.catalog_code === ctx.lookup.case_kind && c.employment_id === employment);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 所得税法 arts.201(1), 201(3), 203: Raises the warning when retirement pay is paid without the retirement-income declaration.\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: ctx.lookup.message,\n\toccurrence_key: occurrence_key(['JP', 'RETIREMENT_DECLARATION_MISSING', ctx.entry.id])\n}];",
@@ -10519,7 +10519,7 @@
 										"var": "ctx.subject.employment.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"in": ["PREGNANCY_WORK_LIMIT_REQUEST"]
 								},
 								"opened_on": {
@@ -10546,7 +10546,7 @@
 						}
 					},
 					"condition": "// 労働基準法 art.66(2): trigger condition.\nconst reads = get(ctx, 'reads', {});\nif (get(reads, 'roster_entry', null) == null) return false;\nif (get(reads, 'shift_definition', null) == null) return false;\nreturn get(reads, 'workplace_case_catalog_entry', null) != null;",
-					"validate": "// 労働基準法 art.66(2): compliance validation.\nconst actual = get(ctx.entry, 'actual_worked_intervals', []);\nconst workedHours = interval_minutes(actual) / 60;\nconst shift = ctx.reads.shift_definition.find((s) => s.id === get(ctx.entry, 'shift_definition_id', null));\nconst dayType = shift != null ? shift.variant.day_type : 'WORK';\nconst clock = (t) => Number(t.substring(0, 2)) * 60 + Number(t.substring(3, 5));\nconst plannedHours = (() => {\n  if (shift == null) return 0;\n  const v = shift.variant;\n  if (get(v, 'untimed_hours', null) != null) return get(v, 'untimed_hours', null);\n  if (get(v, 'start_time', null) == null || get(v, 'end_time', null) == null) return 0;\n  let total = clock(get(v, 'end_time', null)) - clock(get(v, 'start_time', null)) + (v.ends_next_day === true ? 1440 : 0);\n  for (const b of v.breaks ?? []) if (b.paid !== true) total = total - ((clock(b.end_time) - clock(b.start_time) + 1440) % 1440);\n  return Math.max(0, total / 60);\n})();\nconst cases = ctx.reads.workplace_case_catalog_entry;\nconst activeCase = (kinds, employment, date) => cases.some((c) => {\n\tif (!kinds.includes(c.kind)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tconst closed = get(c, 'closed_on', null);\n\tif (closed != null && !(closed >= date)) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\tif (!(get(c.inputs, 'effective_to', '9999-12-31') >= date)) return false;\n\treturn get(c, 'reference', '') !== '';\n});\nif (!activeCase(ctx.lookup.case_kinds, ctx.entry.employment_id, ctx.entry.work_date)) return true;\nreturn dayType === 'REST' ? workedHours <= 0 : workedHours <= ctx.lookup.standard_daily_hours;",
+					"validate": "// 労働基準法 art.66(2): compliance validation.\nconst actual = get(ctx.entry, 'actual_worked_intervals', []);\nconst workedHours = interval_minutes(actual) / 60;\nconst shift = ctx.reads.shift_definition.find((s) => s.id === get(ctx.entry, 'shift_definition_id', null));\nconst dayType = shift != null ? shift.variant.day_type : 'WORK';\nconst clock = (t) => Number(t.substring(0, 2)) * 60 + Number(t.substring(3, 5));\nconst plannedHours = (() => {\n  if (shift == null) return 0;\n  const v = shift.variant;\n  if (get(v, 'untimed_hours', null) != null) return get(v, 'untimed_hours', null);\n  if (get(v, 'start_time', null) == null || get(v, 'end_time', null) == null) return 0;\n  let total = clock(get(v, 'end_time', null)) - clock(get(v, 'start_time', null)) + (v.ends_next_day === true ? 1440 : 0);\n  for (const b of v.breaks ?? []) if (b.paid !== true) total = total - ((clock(b.end_time) - clock(b.start_time) + 1440) % 1440);\n  return Math.max(0, total / 60);\n})();\nconst cases = ctx.reads.workplace_case_catalog_entry;\nconst activeCase = (kinds, employment, date) => cases.some((c) => {\n\tif (!kinds.includes(c.catalog_code)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tconst closed = get(c, 'closed_on', null);\n\tif (closed != null && !(closed >= date)) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\tif (!(get(c.inputs, 'effective_to', '9999-12-31') >= date)) return false;\n\treturn get(c, 'reference', '') !== '';\n});\nif (!activeCase(ctx.lookup.case_kinds, ctx.entry.employment_id, ctx.entry.work_date)) return true;\nreturn dayType === 'REST' ? workedHours <= 0 : workedHours <= ctx.lookup.standard_daily_hours;",
 					"order": 24,
 					"lookup": {
 						"case_kinds": ["PREGNANCY_WORK_LIMIT_REQUEST"],
@@ -10585,7 +10585,7 @@
 										"var": "ctx.subject.employment.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"in": ["PREGNANCY_WORK_LIMIT_REQUEST"]
 								},
 								"opened_on": {
@@ -10612,7 +10612,7 @@
 						}
 					},
 					"condition": "// 労働基準法 art.66(3): Refuses night work recorded for a pregnant or post-partum worker who asked to be excused.\nconst reads = get(ctx, 'reads', {});\nif (get(reads, 'roster_entry', null) == null) return false;\nif (get(reads, 'shift_definition', null) == null) return false;\nreturn get(reads, 'workplace_case_catalog_entry', null) != null;",
-					"validate": "// 労働基準法 art.66(3): Refuses night work recorded for a pregnant or post-partum worker who asked to be excused.\nconst entity = ctx.subject.employer;\nconst actual = get(ctx.entry, 'actual_worked_intervals', []);\nconst shift = ctx.reads.shift_definition.find((s) => s.id === get(ctx.entry, 'shift_definition_id', null));\nconst clock = (t) => Number(t.substring(0, 2)) * 60 + Number(t.substring(3, 5));\nconst plannedHours = (() => {\n  if (shift == null) return 0;\n  const v = shift.variant;\n  if (get(v, 'untimed_hours', null) != null) return get(v, 'untimed_hours', null);\n  if (get(v, 'start_time', null) == null || get(v, 'end_time', null) == null) return 0;\n  let total = clock(get(v, 'end_time', null)) - clock(get(v, 'start_time', null)) + (v.ends_next_day === true ? 1440 : 0);\n  for (const b of v.breaks ?? []) if (b.paid !== true) total = total - ((clock(b.end_time) - clock(b.start_time) + 1440) % 1440);\n  return Math.max(0, total / 60);\n})();\nconst zone = get(entity, 'time_zone', 'Asia/Tokyo');\nconst nightHours = get(ctx.lookup, 'night_from', null) == null ? 0 : clock_window_minutes(actual, zone, ctx.lookup.night_from, ctx.lookup.night_to) / 60;\nconst cases = ctx.reads.workplace_case_catalog_entry;\nconst activeCase = (kinds, employment, date) => cases.some((c) => {\n\tif (!kinds.includes(c.kind)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tconst closed = get(c, 'closed_on', null);\n\tif (closed != null && !(closed >= date)) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\tif (!(get(c.inputs, 'effective_to', '9999-12-31') >= date)) return false;\n\treturn get(c, 'reference', '') !== '';\n});\nif (!activeCase(ctx.lookup.case_kinds, ctx.entry.employment_id, ctx.entry.work_date)) return true;\nreturn nightHours <= 0;",
+					"validate": "// 労働基準法 art.66(3): Refuses night work recorded for a pregnant or post-partum worker who asked to be excused.\nconst entity = ctx.subject.employer;\nconst actual = get(ctx.entry, 'actual_worked_intervals', []);\nconst shift = ctx.reads.shift_definition.find((s) => s.id === get(ctx.entry, 'shift_definition_id', null));\nconst clock = (t) => Number(t.substring(0, 2)) * 60 + Number(t.substring(3, 5));\nconst plannedHours = (() => {\n  if (shift == null) return 0;\n  const v = shift.variant;\n  if (get(v, 'untimed_hours', null) != null) return get(v, 'untimed_hours', null);\n  if (get(v, 'start_time', null) == null || get(v, 'end_time', null) == null) return 0;\n  let total = clock(get(v, 'end_time', null)) - clock(get(v, 'start_time', null)) + (v.ends_next_day === true ? 1440 : 0);\n  for (const b of v.breaks ?? []) if (b.paid !== true) total = total - ((clock(b.end_time) - clock(b.start_time) + 1440) % 1440);\n  return Math.max(0, total / 60);\n})();\nconst zone = get(entity, 'time_zone', 'Asia/Tokyo');\nconst nightHours = get(ctx.lookup, 'night_from', null) == null ? 0 : clock_window_minutes(actual, zone, ctx.lookup.night_from, ctx.lookup.night_to) / 60;\nconst cases = ctx.reads.workplace_case_catalog_entry;\nconst activeCase = (kinds, employment, date) => cases.some((c) => {\n\tif (!kinds.includes(c.catalog_code)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tconst closed = get(c, 'closed_on', null);\n\tif (closed != null && !(closed >= date)) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\tif (!(get(c.inputs, 'effective_to', '9999-12-31') >= date)) return false;\n\treturn get(c, 'reference', '') !== '';\n});\nif (!activeCase(ctx.lookup.case_kinds, ctx.entry.employment_id, ctx.entry.work_date)) return true;\nreturn nightHours <= 0;",
 					"order": 25,
 					"lookup": {
 						"case_kinds": ["PREGNANCY_WORK_LIMIT_REQUEST"],
@@ -10652,7 +10652,7 @@
 										"var": "ctx.subject.employment.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"in": ["CHILDCARE_NO_OVERTIME_REQUEST"]
 								},
 								"opened_on": {
@@ -10679,7 +10679,7 @@
 						}
 					},
 					"condition": "// 育児・介護休業法 arts.16の8–16の9: trigger condition.\nconst reads = get(ctx, 'reads', {});\nif (get(reads, 'roster_entry', null) == null) return false;\nif (get(reads, 'shift_definition', null) == null) return false;\nreturn get(reads, 'workplace_case_catalog_entry', null) != null;",
-					"validate": "// 育児・介護休業法 arts.16の8–16の9: compliance validation.\nconst actual = get(ctx.entry, 'actual_worked_intervals', []);\nconst workedHours = interval_minutes(actual) / 60;\nconst shift = ctx.reads.shift_definition.find((s) => s.id === get(ctx.entry, 'shift_definition_id', null));\nconst clock = (t) => Number(t.substring(0, 2)) * 60 + Number(t.substring(3, 5));\nconst plannedHours = (() => {\n  if (shift == null) return 0;\n  const v = shift.variant;\n  if (get(v, 'untimed_hours', null) != null) return get(v, 'untimed_hours', null);\n  if (get(v, 'start_time', null) == null || get(v, 'end_time', null) == null) return 0;\n  let total = clock(get(v, 'end_time', null)) - clock(get(v, 'start_time', null)) + (v.ends_next_day === true ? 1440 : 0);\n  for (const b of v.breaks ?? []) if (b.paid !== true) total = total - ((clock(b.end_time) - clock(b.start_time) + 1440) % 1440);\n  return Math.max(0, total / 60);\n})();\nconst cases = ctx.reads.workplace_case_catalog_entry;\nconst activeCase = (kinds, employment, date) => cases.some((c) => {\n\tif (!kinds.includes(c.kind)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tconst closed = get(c, 'closed_on', null);\n\tif (closed != null && !(closed >= date)) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\tif (!(get(c.inputs, 'effective_to', '9999-12-31') >= date)) return false;\n\treturn get(c, 'reference', '') !== '';\n});\nif (!activeCase(ctx.lookup.case_kinds, ctx.entry.employment_id, ctx.entry.work_date)) return true;\nreturn Math.max(0, workedHours - plannedHours) <= 0;",
+					"validate": "// 育児・介護休業法 arts.16の8–16の9: compliance validation.\nconst actual = get(ctx.entry, 'actual_worked_intervals', []);\nconst workedHours = interval_minutes(actual) / 60;\nconst shift = ctx.reads.shift_definition.find((s) => s.id === get(ctx.entry, 'shift_definition_id', null));\nconst clock = (t) => Number(t.substring(0, 2)) * 60 + Number(t.substring(3, 5));\nconst plannedHours = (() => {\n  if (shift == null) return 0;\n  const v = shift.variant;\n  if (get(v, 'untimed_hours', null) != null) return get(v, 'untimed_hours', null);\n  if (get(v, 'start_time', null) == null || get(v, 'end_time', null) == null) return 0;\n  let total = clock(get(v, 'end_time', null)) - clock(get(v, 'start_time', null)) + (v.ends_next_day === true ? 1440 : 0);\n  for (const b of v.breaks ?? []) if (b.paid !== true) total = total - ((clock(b.end_time) - clock(b.start_time) + 1440) % 1440);\n  return Math.max(0, total / 60);\n})();\nconst cases = ctx.reads.workplace_case_catalog_entry;\nconst activeCase = (kinds, employment, date) => cases.some((c) => {\n\tif (!kinds.includes(c.catalog_code)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tconst closed = get(c, 'closed_on', null);\n\tif (closed != null && !(closed >= date)) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\tif (!(get(c.inputs, 'effective_to', '9999-12-31') >= date)) return false;\n\treturn get(c, 'reference', '') !== '';\n});\nif (!activeCase(ctx.lookup.case_kinds, ctx.entry.employment_id, ctx.entry.work_date)) return true;\nreturn Math.max(0, workedHours - plannedHours) <= 0;",
 					"order": 26,
 					"lookup": {
 						"case_kinds": ["CHILDCARE_NO_OVERTIME_REQUEST"]
@@ -10717,7 +10717,7 @@
 										"var": "ctx.subject.employment.entity_id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"in": ["CHILDCARE_NIGHT_WORK_EXEMPTION_REQUEST"]
 								},
 								"opened_on": {
@@ -10744,7 +10744,7 @@
 						}
 					},
 					"condition": "// 育児・介護休業法 arts.19–20 (workplace case s.19–20 (workplace case CHILDCARE: trigger condition.\nconst reads = get(ctx, 'reads', {});\nif (get(reads, 'roster_entry', null) == null) return false;\nif (get(reads, 'shift_definition', null) == null) return false;\nreturn get(reads, 'workplace_case_catalog_entry', null) != null;",
-					"validate": "// 育児・介護休業法 arts.19–20 (workplace case s.19–20 (workplace case CHILDCARE: compliance validation.\nconst entity = ctx.subject.employer;\nconst actual = get(ctx.entry, 'actual_worked_intervals', []);\nconst shift = ctx.reads.shift_definition.find((s) => s.id === get(ctx.entry, 'shift_definition_id', null));\nconst clock = (t) => Number(t.substring(0, 2)) * 60 + Number(t.substring(3, 5));\nconst plannedHours = (() => {\n  if (shift == null) return 0;\n  const v = shift.variant;\n  if (get(v, 'untimed_hours', null) != null) return get(v, 'untimed_hours', null);\n  if (get(v, 'start_time', null) == null || get(v, 'end_time', null) == null) return 0;\n  let total = clock(get(v, 'end_time', null)) - clock(get(v, 'start_time', null)) + (v.ends_next_day === true ? 1440 : 0);\n  for (const b of v.breaks ?? []) if (b.paid !== true) total = total - ((clock(b.end_time) - clock(b.start_time) + 1440) % 1440);\n  return Math.max(0, total / 60);\n})();\nconst zone = get(entity, 'time_zone', 'Asia/Tokyo');\nconst nightHours = get(ctx.lookup, 'night_from', null) == null ? 0 : clock_window_minutes(actual, zone, ctx.lookup.night_from, ctx.lookup.night_to) / 60;\nconst cases = ctx.reads.workplace_case_catalog_entry;\nconst activeCase = (kinds, employment, date) => cases.some((c) => {\n\tif (!kinds.includes(c.kind)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tconst closed = get(c, 'closed_on', null);\n\tif (closed != null && !(closed >= date)) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\tif (!(get(c.inputs, 'effective_to', '9999-12-31') >= date)) return false;\n\treturn get(c, 'reference', '') !== '';\n});\nif (!activeCase(ctx.lookup.case_kinds, ctx.entry.employment_id, ctx.entry.work_date)) return true;\nreturn nightHours <= 0;",
+					"validate": "// 育児・介護休業法 arts.19–20 (workplace case s.19–20 (workplace case CHILDCARE: compliance validation.\nconst entity = ctx.subject.employer;\nconst actual = get(ctx.entry, 'actual_worked_intervals', []);\nconst shift = ctx.reads.shift_definition.find((s) => s.id === get(ctx.entry, 'shift_definition_id', null));\nconst clock = (t) => Number(t.substring(0, 2)) * 60 + Number(t.substring(3, 5));\nconst plannedHours = (() => {\n  if (shift == null) return 0;\n  const v = shift.variant;\n  if (get(v, 'untimed_hours', null) != null) return get(v, 'untimed_hours', null);\n  if (get(v, 'start_time', null) == null || get(v, 'end_time', null) == null) return 0;\n  let total = clock(get(v, 'end_time', null)) - clock(get(v, 'start_time', null)) + (v.ends_next_day === true ? 1440 : 0);\n  for (const b of v.breaks ?? []) if (b.paid !== true) total = total - ((clock(b.end_time) - clock(b.start_time) + 1440) % 1440);\n  return Math.max(0, total / 60);\n})();\nconst zone = get(entity, 'time_zone', 'Asia/Tokyo');\nconst nightHours = get(ctx.lookup, 'night_from', null) == null ? 0 : clock_window_minutes(actual, zone, ctx.lookup.night_from, ctx.lookup.night_to) / 60;\nconst cases = ctx.reads.workplace_case_catalog_entry;\nconst activeCase = (kinds, employment, date) => cases.some((c) => {\n\tif (!kinds.includes(c.catalog_code)) return false;\n\tif (c.employment_id !== employment) return false;\n\tif (!(c.opened_on <= date)) return false;\n\tconst closed = get(c, 'closed_on', null);\n\tif (closed != null && !(closed >= date)) return false;\n\tif (!(get(c.inputs, 'effective_from', '') <= date)) return false;\n\tif (!(get(c.inputs, 'effective_to', '9999-12-31') >= date)) return false;\n\treturn get(c, 'reference', '') !== '';\n});\nif (!activeCase(ctx.lookup.case_kinds, ctx.entry.employment_id, ctx.entry.work_date)) return true;\nreturn nightHours <= 0;",
 					"order": 27,
 					"lookup": {
 						"case_kinds": ["CHILDCARE_NIGHT_WORK_EXEMPTION_REQUEST"],
@@ -10885,25 +10885,6 @@
 							"locator": "Statutory provision",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
 							"quote": "a day cannot be both.",
-							"effective_from": "2025-12-01"
-						}
-					]
-				},
-				"WAGE_PAYMENT_MONTHLY": {
-					"description": "Refuses an entity pay frequency other than at least monthly on a fixed day.",
-					"target_collection": "entity_change",
-					"events": ["create", "update"],
-					"validate": "// 労働基準法 art.24(2): Refuses an entity pay frequency other than at least monthly on a fixed day.\nconst schedule = get(ctx.subject.employer, 'payment_schedule', {});\nreturn get(schedule, 'frequency', null) !== ctx.lookup.forbidden_frequency;",
-					"order": 31,
-					"lookup": {
-						"forbidden_frequency": "INTEGER_MONTHS"
-					},
-					"references": [
-						{
-							"title": "労働基準法 art.24(2)",
-							"locator": "Statutory provision",
-							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "wages are paid at least once a month on a fixed day, except bonuses and the payments 施行規則 art.8 lists; an INTEGER_MONTHS pay frequency is for those only.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -11060,7 +11041,7 @@
 					"description": "Requires the employee and a source or request reference on the listed employee business cases.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"validate": "// 労働基準法 15条（労働条件の明示）: Requires the employee and a source or request reference on the listed employee business cases.\nif (!ctx.lookup.case_kinds.includes(ctx.entry.kind)) return true;\nreturn ctx.entry.employment_id != null && get(ctx.entry, 'reference', '') !== '';",
+					"validate": "// 労働基準法 15条（労働条件の明示）: Requires the employee and a source or request reference on the listed employee business cases.\nif (!ctx.lookup.case_kinds.includes(ctx.entry.catalog_code)) return true;\nreturn ctx.entry.employment_id != null && get(ctx.entry, 'reference', '') !== '';",
 					"order": 47,
 					"lookup": {
 						"case_kinds": [
@@ -11086,7 +11067,7 @@
 					"description": "Requires an effective interval on the listed business cases, beginning on or after receipt and ending no earlier than it starts.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"validate": "// 労働基準法 15条（労働条件の明示）: compliance validation.\nif (!ctx.lookup.case_kinds.includes(ctx.entry.kind)) return true;\nconst from = get(ctx.entry.inputs, 'effective_from', null);\nconst to = get(ctx.entry.inputs, 'effective_to', null);\nif (from == null || to == null) return false;\nreturn from >= ctx.entry.opened_on && to >= from;",
+					"validate": "// 労働基準法 15条（労働条件の明示）: compliance validation.\nif (!ctx.lookup.case_kinds.includes(ctx.entry.catalog_code)) return true;\nconst from = get(ctx.entry.inputs, 'effective_from', null);\nconst to = get(ctx.entry.inputs, 'effective_to', null);\nif (from == null || to == null) return false;\nreturn from >= ctx.entry.opened_on && to >= from;",
 					"order": 48,
 					"lookup": {
 						"case_kinds": [
@@ -11110,7 +11091,7 @@
 					"description": "Requires a prior signature date and the signed document on a digital wage payment consent.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"validate": "// 労働基準法施行規則 art.7の2(1)(iii): Requires a prior signature date and the signed document on a digital wage payment consent.\nif (ctx.entry.kind !== 'DIGITAL_WAGE_PAYMENT_CONSENT') return true;\nconst signed = get(ctx.entry.inputs, 'signed_on', null);\nif (signed == null) return false;\nif (!(signed <= ctx.entry.opened_on)) return false;\nreturn get(ctx.entry, 'evidence_file', null) != null;",
+					"validate": "// 労働基準法施行規則 art.7の2(1)(iii): Requires a prior signature date and the signed document on a digital wage payment consent.\nif (ctx.entry.catalog_code !== 'DIGITAL_WAGE_PAYMENT_CONSENT') return true;\nconst signed = get(ctx.entry.inputs, 'signed_on', null);\nif (signed == null) return false;\nif (!(signed <= ctx.entry.opened_on)) return false;\nreturn get(ctx.entry, 'evidence_file', null) != null;",
 					"order": 49,
 					"lookup": {},
 					"references": [
@@ -11127,7 +11108,7 @@
 					"description": "Requires digital wage payment consent to take effect on or after its receipt.",
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"validate": "// 労働基準法 24条1項、労働基準法施行規則7条の2（デジタル払い）: Requires digital wage payment consent to take effect on or after its receipt.\nif (ctx.entry.kind !== 'DIGITAL_WAGE_PAYMENT_CONSENT') return true;\nconst from = get(ctx.entry.inputs, 'effective_from', null);\nreturn from != null && from >= ctx.entry.opened_on;",
+					"validate": "// 労働基準法 24条1項、労働基準法施行規則7条の2（デジタル払い）: Requires digital wage payment consent to take effect on or after its receipt.\nif (ctx.entry.catalog_code !== 'DIGITAL_WAGE_PAYMENT_CONSENT') return true;\nconst from = get(ctx.entry.inputs, 'effective_from', null);\nreturn from != null && from >= ctx.entry.opened_on;",
 					"order": 50,
 					"lookup": {},
 					"references": [
@@ -15121,7 +15102,7 @@
 					]
 				},
 				"SHORT_TIME_COVERAGE": {
-					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst terms = ctx.subject.employment.terms;\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nif (hours < ctx.lookup.minimum_weekly_hours) return false;\nif (hours >= ctx.lookup.standard_coverage_weekly_hours) return false;\nconst covered = ['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(get(terms, 'statutory_work_category', 'NONE'));\nconst student = get(ctx.subject.employment.statutory_parameters, 'daytime_student', false) === true;\n// 令和7年法律第74号: from 1 October 2026 the 88,000 test binds only a worker under a minimum-wage reduction permit (特定減額特例対象者).\nconst reduced = Number(get(ctx.subject.employment.statutory_parameters, 'minimum_wage_reduction_rate', 0)) > 0;\nconst wage = !reduced || Number(get(ctx.entry, 'basic_earnings', 0)) >= ctx.lookup.minimum_monthly_wage;\n// The pension office's notice or an approved voluntary application makes the employer a covered one, not its raw headcount.\nconst filed = ctx.reads.workplace_case_catalog_entry.some((c) => ctx.lookup.employer_case_kinds.includes(c.kind) && get(c, 'closed_on', null) == null);\nconst establishment = get(ctx.lookup, 'employer_headcount_threshold', null) == null || filed;\nreturn covered !== (!student && wage && establishment);",
+					"condition": "if (ctx.reads.obligation.length > 0) return false;\nconst terms = ctx.subject.employment.terms;\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nif (hours < ctx.lookup.minimum_weekly_hours) return false;\nif (hours >= ctx.lookup.standard_coverage_weekly_hours) return false;\nconst covered = ['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(get(terms, 'statutory_work_category', 'NONE'));\nconst student = get(ctx.subject.employment.statutory_parameters, 'daytime_student', false) === true;\n// 令和7年法律第74号: from 1 October 2026 the 88,000 test binds only a worker under a minimum-wage reduction permit (特定減額特例対象者).\nconst reduced = Number(get(ctx.subject.employment.statutory_parameters, 'minimum_wage_reduction_rate', 0)) > 0;\nconst wage = !reduced || Number(get(ctx.entry, 'basic_earnings', 0)) >= ctx.lookup.minimum_monthly_wage;\n// The pension office's notice or an approved voluntary application makes the employer a covered one, not its raw headcount.\nconst filed = ctx.reads.workplace_case_catalog_entry.some((c) => ctx.lookup.employer_case_kinds.includes(c.catalog_code) && get(c, 'closed_on', null) == null);\nconst establishment = get(ctx.lookup, 'employer_headcount_threshold', null) == null || filed;\nreturn covered !== (!student && wage && establishment);",
 					"references": [
 						{
 							"title": "健康保険法art.3(1)(ix), 厚生年金保険法art.12(v)",

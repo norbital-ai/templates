@@ -37,7 +37,6 @@ export interface CalculatedPayslip {
 	readonly total_deductions: number;
 	readonly employer_cost: number;
 	readonly period: string;
-	readonly ordinary_wages: number;
 	readonly employee_statutory: number;
 	readonly tax_withheld: number;
 	readonly breakdown: PayslipBreakdown;

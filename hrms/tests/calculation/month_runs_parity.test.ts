@@ -192,7 +192,6 @@ describe('twice a month', () => {
 		frequency: 'SEMI_MONTHLY',
 		business_day: 'PREVIOUS',
 		non_working_weekdays: [0, 6],
-		short_month: 'LAST_DAY',
 		pay_cutoff_day: 1,
 		pay_days: [15, 31]
 	};
@@ -302,7 +301,6 @@ describe('a second salary in a pay month', () => {
 			frequency: 'MONTHLY',
 			business_day: 'PREVIOUS',
 			non_working_weekdays: [0, 6],
-			short_month: 'LAST_DAY',
 			pay_days: [1]
 		});
 		return Effect.gen(function* () {

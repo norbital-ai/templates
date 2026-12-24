@@ -14,7 +14,6 @@ const columns = [
 	'time_zone',
 	'true_as_of',
 	'bank',
-	'source_reference',
 	'late_notice_minutes',
 	'late_notice_policies'
 ] as const;
@@ -43,8 +42,7 @@ export default model('entity', {
 			optional: true,
 			values: LATE_NOTICE_POLICIES
 		},
-		bank: { kind: 'custom', of: 'bank', optional: true },
-		source_reference: { kind: 'text', optional: true }
+		bank: { kind: 'custom', of: 'bank', optional: true }
 	},
 	constraints: { code: { unique: ['code'] } },
 	indexes: { search: { text: ['code', 'name'] } },

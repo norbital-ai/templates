@@ -427,11 +427,6 @@ const payslipOf = (
 				total(extra.filter((line) => line.party === 'EMPLOYER'))
 		),
 		period,
-		// a deduction entry can exceed the period's pay; reported wages stop at zero
-		ordinary_wages: atLeastZero(
-			atLeastZero(checkpoints.find((point) => point.code === 'ORDINARY_WAGES')?.value ?? 0) +
-				reached('ORDINARY_WAGES')
-		),
 		employee_statutory: atLeastZero(
 			atLeastZero(withheld('CONTRIBUTION')) + charged('CONTRIBUTION')
 		),

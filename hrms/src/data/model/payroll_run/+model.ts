@@ -22,7 +22,6 @@ const payslipFields = [
 	'total_deductions',
 	'employer_cost',
 	'period',
-	'ordinary_wages',
 	'employee_statutory',
 	'tax_withheld',
 	'breakdown'

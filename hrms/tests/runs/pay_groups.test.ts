@@ -35,7 +35,6 @@ const MONTHLY = {
 	frequency: 'MONTHLY',
 	business_day: 'PREVIOUS',
 	non_working_weekdays: [0, 6],
-	short_month: 'LAST_DAY',
 	pay_cutoff_day: 1,
 	pay_days: [25]
 };
@@ -43,7 +42,6 @@ const SEMI_MONTHLY = {
 	frequency: 'SEMI_MONTHLY',
 	business_day: 'PREVIOUS',
 	non_working_weekdays: [0, 6],
-	short_month: 'LAST_DAY',
 	pay_cutoff_day: 1,
 	pay_days: [15, 31]
 };
@@ -344,8 +342,7 @@ describe('two schedules in one company', () => {
 										payment_schedule: {
 											...SEMI_MONTHLY,
 											frequency: 'SEMI_MONTHLY',
-											business_day: 'PREVIOUS',
-											short_month: 'LAST_DAY'
+											business_day: 'PREVIOUS'
 										}
 									}
 								}
@@ -384,8 +381,7 @@ describe('two schedules in one company', () => {
 											payment_schedule: {
 												...SEMI_MONTHLY,
 												frequency: 'SEMI_MONTHLY',
-												business_day: 'PREVIOUS',
-												short_month: 'LAST_DAY'
+												business_day: 'PREVIOUS'
 											}
 										}
 									}
@@ -405,7 +401,6 @@ describe('two schedules in one company', () => {
 									...MONTHLY,
 									frequency: 'MONTHLY',
 									business_day: 'PREVIOUS',
-									short_month: 'LAST_DAY',
 									pay_days: [28],
 									pay_cutoff_day: 16,
 									non_working_weekdays: [0]
@@ -427,8 +422,7 @@ describe('a group whose every weekday is non-working, with its pay day moved off
 	const schedule = {
 		...NO_WORKING_DAY,
 		frequency: 'MONTHLY',
-		business_day: 'PREVIOUS',
-		short_month: 'LAST_DAY'
+		business_day: 'PREVIOUS'
 	} as const;
 
 	it.live('is refused when saved', () =>

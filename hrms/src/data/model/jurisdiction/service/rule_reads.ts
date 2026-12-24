@@ -455,7 +455,11 @@ export const ruleRead = Effect.fnUntraced(function* (read: Reader, needs: readon
 					...byCompany('workplace_case_catalog_entry')
 				],
 				and: [
-					...set(of('workplace_case_catalog_entry'), 'kind', isText).map((kind) => ({ kind })),
+					...set(of('workplace_case_catalog_entry'), 'catalog_code', isText).map(
+						(catalog_code) => ({
+							catalog_code
+						})
+					),
 					...range(of('workplace_case_catalog_entry'), 'opened_on', isDay).map((opened_on) => ({
 						opened_on
 					}))

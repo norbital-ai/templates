@@ -43,7 +43,6 @@ const seed = {
 			...owned,
 			id: uuid(504),
 			catalog_code: 'FLEXIBLE_WORKING_REQUEST',
-			kind: 'FLEXIBLE_WORKING_REQUEST',
 			opened_on: '2026-10-05'
 		}
 	],

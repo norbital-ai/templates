@@ -19,7 +19,6 @@ export default model('statutory_source', {
 				RETIRED: { to: ['ACTIVE'] }
 			}
 		},
-		last_checked_on: { kind: 'date', optional: true },
 		research_run_id: { kind: 'text', optional: true },
 		notes: { kind: 'text', optional: true }
 	},
@@ -41,7 +40,7 @@ export default model('statutory_source', {
 		]
 	},
 	update: {
-		fields: ['family', 'title', 'url', 'status', 'notes', 'last_checked_on'],
+		fields: ['family', 'title', 'url', 'status', 'notes'],
 		transform: function* (changes, ctx) {
 			const row = changes.findIndex(
 				(change) =>

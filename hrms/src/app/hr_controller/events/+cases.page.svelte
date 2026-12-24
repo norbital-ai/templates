@@ -23,7 +23,7 @@
 {#snippet caseCell({
 	value
 }: {
-	value: Row<'workplace_case_catalog_entry'>['kind'] | undefined;
+	value: Row<'workplace_case_catalog_entry'>['catalog_code'] | undefined;
 })}{caseName(value ?? '')}{/snippet}
 
 <EventPage
@@ -53,7 +53,7 @@
 			}}
 			columns={[
 				{ field: 'employment_id', cell: who },
-				{ field: 'kind', cell: caseCell },
+				{ field: 'catalog_code', cell: caseCell },
 				'opened_on',
 				'closed_on'
 			]}

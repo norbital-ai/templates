@@ -80,7 +80,6 @@
 		'name',
 		'email',
 		'phone',
-		'location',
 		'address',
 		'date_of_birth',
 		'identity_number',
@@ -137,7 +136,7 @@
 					<Stack gap="md">
 						{#if record}{@render face()}{/if}
 						<Grid minimum="compact">
-							{#each ['name', 'email', 'phone', 'location', 'address'] as name (name)}<Field
+							{#each ['name', 'email', 'phone', 'address'] as name (name)}<Field
 									{ctx}
 									{name}
 								/>{/each}
@@ -298,7 +297,7 @@
 					new: false,
 					title: t('app.cases.title')
 				}}
-				columns={[{ field: 'kind', cell: caseCell }, 'entity_id', 'opened_on', 'closed_on']}
+				columns={[{ field: 'catalog_code', cell: caseCell }, 'entity_id', 'opened_on', 'closed_on']}
 			/>{/if}{/if}{/snippet}
 {#snippet overviewTab()}{#if held && record}<BalanceOverview
 			{ctx}

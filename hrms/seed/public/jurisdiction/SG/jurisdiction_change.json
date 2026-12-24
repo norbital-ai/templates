@@ -3954,7 +3954,7 @@
 							}
 						}
 					},
-					"condition": "// Employment Act 1968 s.45 and s.96A: Raise the mandatory retrenchment notification task within five working days.\nconst row = ctx.entry;\nif (row == null || row.kind !== 'RETRENCHMENT_EMPLOYEE_NOTICE' || row.closed_on != null) return false;\nconst active = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.entity_id !== row.entity_id) return false;\n\tif (!(contract.effective_range.from <= row.opened_on)) return false;\n\tconst end = contract.effective_range.to;\n\treturn end == null || end >= row.opened_on;\n});\nif (active.length < ctx.lookup.employee_count_threshold) return false;\nconst key = 'SG:RETRENCHMENT_NOTIFICATION:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Employment Act 1968 s.45 and s.96A: Raise the mandatory retrenchment notification task within five working days.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'RETRENCHMENT_EMPLOYEE_NOTICE' || row.closed_on != null) return false;\nconst active = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.entity_id !== row.entity_id) return false;\n\tif (!(contract.effective_range.from <= row.opened_on)) return false;\n\tconst end = contract.effective_range.to;\n\treturn end == null || end >= row.opened_on;\n});\nif (active.length < ctx.lookup.employee_count_threshold) return false;\nconst key = 'SG:RETRENCHMENT_NOTIFICATION:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment Act 1968 s.45 and s.96A: Raise the mandatory retrenchment notification task within five working days.\nconst row = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_working_days(row.opened_on, ctx.lookup.working_days, holidays, [0, 6]),\n\toccurrence_key: 'SG:RETRENCHMENT_NOTIFICATION:' + row.id\n}];"
@@ -4345,7 +4345,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// ITA 1947 s.68(5)-(7): IR21 applies to foreign/SPR employees leaving SG >3m or posted overseas; Citizens and IRAS-exempt cases excluded.\nconst row = ctx.entry;\nif (row == null || row.kind !== 'OVERSEAS_DEPARTURE_NOTICE' || row.closed_on != null || row.scheduled_on == null) return false;\nconst emp = first(get(ctx, 'reads.employment', []));\nif (emp != null) {\n\tif (get(emp, 'terms.residency_status', '') === 'CITIZEN') return false;\n\tif (get(emp, 'statutory_parameters.ir21_exemption', null) != null) return false;\n\tif (get(emp, 'statutory_parameters.ir21_departure_exemption_evidence', '') !== '') return false;\n}\nconst key = 'SG:IR21_LEAVING_SINGAPORE:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// ITA 1947 s.68(5)-(7): IR21 applies to foreign/SPR employees leaving SG >3m or posted overseas; Citizens and IRAS-exempt cases excluded.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'OVERSEAS_DEPARTURE_NOTICE' || row.closed_on != null || row.scheduled_on == null) return false;\nconst emp = first(get(ctx, 'reads.employment', []));\nif (emp != null) {\n\tif (get(emp, 'terms.residency_status', '') === 'CITIZEN') return false;\n\tif (get(emp, 'statutory_parameters.ir21_exemption', null) != null) return false;\n\tif (get(emp, 'statutory_parameters.ir21_departure_exemption_evidence', '') !== '') return false;\n}\nconst key = 'SG:IR21_LEAVING_SINGAPORE:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1947 s.68(5); IRAS, Tax clearance for employees: Raise the IR21 task for an overseas posting or a departure of more than three months.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(row.scheduled_on, -ctx.lookup.advance_months),\n\toccurrence_key: 'SG:IR21_LEAVING_SINGAPORE:' + row.id\n}];"
@@ -4659,7 +4659,7 @@
 							}
 						}
 					},
-					"condition": "// Tripartite Guidelines on Flexible Work Arrangement Requests: Raise the written decision task for a formal flexible work arrangement request.\nconst row = ctx.entry;\nif (row == null || row.kind !== 'FLEXIBLE_WORK_REQUEST') return false;\nconst key = 'SG:FLEXIBLE_WORK_REQUEST_DECISION:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Tripartite Guidelines on Flexible Work Arrangement Requests: Raise the written decision task for a formal flexible work arrangement request.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'FLEXIBLE_WORK_REQUEST') return false;\nconst key = 'SG:FLEXIBLE_WORK_REQUEST_DECISION:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Tripartite Guidelines on Flexible Work Arrangement Requests: Raise the written decision task for a formal flexible work arrangement request.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(row.opened_on, ctx.lookup.offset_months),\n\toccurrence_key: 'SG:FLEXIBLE_WORK_REQUEST_DECISION:' + row.id\n}];"
@@ -4702,7 +4702,7 @@
 							}
 						}
 					},
-					"condition": "// Personal Data Protection Act 2012 ss.21–22 (,pr22-); Personal Data: Raise the reply task for a personal data access or correction request.\nconst row = ctx.entry;\nif (row == null || !ctx.lookup.kinds.includes(row.kind)) return false;\nconst key = 'SG:PDPA_ACCESS_CORRECTION_REPLY:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Personal Data Protection Act 2012 ss.21–22 (,pr22-); Personal Data: Raise the reply task for a personal data access or correction request.\nconst row = ctx.entry;\nif (row == null || !ctx.lookup.kinds.includes(row.catalog_code)) return false;\nconst key = 'SG:PDPA_ACCESS_CORRECTION_REPLY:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Personal Data Protection Act 2012 ss.21–22 (,pr22-); Personal Data: Raise the reply task for a personal data access or correction request.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:PDPA_ACCESS_CORRECTION_REPLY:' + row.id\n}];"
@@ -4751,7 +4751,7 @@
 							}
 						}
 					},
-					"condition": "// Personal Data Protection Act 2012 ss.26B–26C: Raise the assessment task for a data breach.\nconst row = ctx.entry;\nif (row == null || row.kind !== 'DATA_BREACH') return false;\nconst key = 'SG:PDPA_BREACH_ASSESSMENT:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Personal Data Protection Act 2012 ss.26B–26C: Raise the assessment task for a data breach.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'DATA_BREACH') return false;\nconst key = 'SG:PDPA_BREACH_ASSESSMENT:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Personal Data Protection Act 2012 ss.26B–26C: Raise the assessment task for a data breach.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:PDPA_BREACH_ASSESSMENT:' + row.id\n}];"
@@ -4793,7 +4793,7 @@
 							}
 						}
 					},
-					"condition": "// Personal Data Protection Act 2012 s.26D(1)–(2): Raise the PDPC notification task within three days of a breach being assessed as notifiable.\nconst row = ctx.entry;\nif (row == null || row.kind !== 'DATA_BREACH') return false;\nconst assessedOn = get(row, 'inputs.notifiable_assessed_on', null);\nif (assessedOn == null) return false;\nconst key = 'SG:PDPA_BREACH_NOTIFICATION:' + row.id + ':' + assessedOn;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Personal Data Protection Act 2012 s.26D(1)–(2): Raise the PDPC notification task within three days of a breach being assessed as notifiable.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'DATA_BREACH') return false;\nconst assessedOn = get(row, 'inputs.notifiable_assessed_on', null);\nif (assessedOn == null) return false;\nconst key = 'SG:PDPA_BREACH_NOTIFICATION:' + row.id + ':' + assessedOn;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Personal Data Protection Act 2012 s.26D(1)–(2): Raise the PDPC notification task within three days of a breach being assessed as notifiable.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.inputs.notifiable_assessed_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:PDPA_BREACH_NOTIFICATION:' + row.id + ':' + row.inputs.notifiable_assessed_on\n}];"
@@ -4936,7 +4936,7 @@
 							}
 						}
 					},
-					"condition": "// Ministry of Manpower, Work-related accidents: trigger condition.\nconst row = ctx.entry;\nif (row == null || !ctx.lookup.kinds.includes(row.kind)) return false;\nconst key = 'SG:WORK_INCIDENT_CASE_REPORT:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Ministry of Manpower, Work-related accidents: trigger condition.\nconst row = ctx.entry;\nif (row == null || !ctx.lookup.kinds.includes(row.catalog_code)) return false;\nconst key = 'SG:WORK_INCIDENT_CASE_REPORT:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Ministry of Manpower, Work-related accidents: obligation/deadline emission.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:WORK_INCIDENT_CASE_REPORT:' + row.id\n}];"
@@ -4983,7 +4983,7 @@
 							}
 						}
 					},
-					"condition": "// Ministry of Manpower, Work-related accidents: Raise the immediate Commissioner notification task for a fatal or dangerous incident.\nconst row = ctx.entry;\nif (row == null || !ctx.lookup.kinds.includes(row.kind)) return false;\nconst key = 'SG:WORK_INCIDENT_NOTIFICATION:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Ministry of Manpower, Work-related accidents: Raise the immediate Commissioner notification task for a fatal or dangerous incident.\nconst row = ctx.entry;\nif (row == null || !ctx.lookup.kinds.includes(row.catalog_code)) return false;\nconst key = 'SG:WORK_INCIDENT_NOTIFICATION:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Ministry of Manpower, Work-related accidents: Raise the immediate Commissioner notification task for a fatal or dangerous incident.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.opened_on,\n\toccurrence_key: 'SG:WORK_INCIDENT_NOTIFICATION:' + row.id\n}];"
@@ -5024,7 +5024,7 @@
 							}
 						}
 					},
-					"condition": "// Ministry of Manpower, Work-related accidents: Raise the immediate notification task for a later death from work injury or disease.\nconst row = ctx.entry;\nif (row == null || row.kind !== 'WORK_ACCIDENT_SUBSEQUENT_DEATH') return false;\nconst key = 'SG:SUBSEQUENT_WORK_DEATH_NOTIFICATION:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Ministry of Manpower, Work-related accidents: Raise the immediate notification task for a later death from work injury or disease.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'WORK_ACCIDENT_SUBSEQUENT_DEATH') return false;\nconst key = 'SG:SUBSEQUENT_WORK_DEATH_NOTIFICATION:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Ministry of Manpower, Work-related accidents: Raise the immediate notification task for a later death from work injury or disease.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.opened_on,\n\toccurrence_key: 'SG:SUBSEQUENT_WORK_DEATH_NOTIFICATION:' + row.id\n}];"
@@ -5066,7 +5066,7 @@
 							}
 						}
 					},
-					"condition": "// Ministry of Manpower, Work-related accidents: Raise the MOM occupational disease report task.\nconst row = ctx.entry;\nif (row == null || row.kind !== 'OCCUPATIONAL_DISEASE_DIAGNOSIS') return false;\nconst key = 'SG:OCCUPATIONAL_DISEASE_REPORT:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Ministry of Manpower, Work-related accidents: Raise the MOM occupational disease report task.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'OCCUPATIONAL_DISEASE_DIAGNOSIS') return false;\nconst key = 'SG:OCCUPATIONAL_DISEASE_REPORT:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Ministry of Manpower, Work-related accidents: Raise the MOM occupational disease report task.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(row.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:OCCUPATIONAL_DISEASE_REPORT:' + row.id\n}];"
@@ -5435,7 +5435,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// MOM PWM: SC/SPR employees must meet the role's monthly floor (pro-rated <35h/wk, or statutory PT hourly floor for outsourced security).\nconst employment = ctx.subject.employment;\nconst role = get(ctx.lookup.pwm_roles, String(get(employment, 'statutory_parameters.pwm_role', '')), null);\nif (role === null) return false;\nif (!ctx.lookup.local_residencies.includes(get(employment, 'terms.residency_status', ''))) return false;\nconst from = String(ctx.entry.period).slice(0, 7) + '-01';\nconst to = month_end(from);\nconst range = ctx.subject.employment.effective_range;\nif (range.from > from) return false;\nconst leaving = get(range, 'to', null);\nif (leaving != null && leaving < to) return false;\nconst lines = get(ctx.entry, 'breakdown.lines', []);\nconst overtime = sum(lines.filter((line) => line.source === 'overtime_catalog').map((line) => line.amount));\nconst wage = role.base === 'BASIC' ? Number(ctx.entry.basic_earnings) : Number(ctx.entry.ordinary_wages) - overtime;\nconst floor = Number(get(role, 'monthly_floor', 0));\nconst hours = Number(get(employment, 'terms.normal_hours_per_week', ctx.lookup.full_time_weekly_hours));\nconst ptHourly = get(role, 'part_time_hourly_floor', null);\nconst due = hours < ctx.lookup.full_time_minimum_hours\n\t? (ptHourly != null ? Number(ptHourly) * (hours * 52) / 12 : (floor * hours) / ctx.lookup.full_time_weekly_hours)\n\t: floor;\nif (wage >= due) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// MOM PWM: SC/SPR employees must meet the role's monthly floor (pro-rated <35h/wk, or statutory PT hourly floor for outsourced security).\nconst employment = ctx.subject.employment;\nconst role = get(ctx.lookup.pwm_roles, String(get(employment, 'statutory_parameters.pwm_role', '')), null);\nif (role === null) return false;\nif (!ctx.lookup.local_residencies.includes(get(employment, 'terms.residency_status', ''))) return false;\nconst from = String(ctx.entry.period).slice(0, 7) + '-01';\nconst to = month_end(from);\nconst range = ctx.subject.employment.effective_range;\nif (range.from > from) return false;\nconst leaving = get(range, 'to', null);\nif (leaving != null && leaving < to) return false;\nconst lines = get(ctx.entry, 'breakdown.lines', []);\nconst overtime = sum(lines.filter((line) => line.source === 'overtime_catalog').map((line) => line.amount));\nconst wage = role.base === 'BASIC' ? Number(ctx.entry.basic_earnings) : Math.max(0, get(get(ctx.entry, 'breakdown.checkpoints', []).find((point) => point.code === 'ORDINARY_WAGES'), 'value', 0)) - overtime;\nconst floor = Number(get(role, 'monthly_floor', 0));\nconst hours = Number(get(employment, 'terms.normal_hours_per_week', ctx.lookup.full_time_weekly_hours));\nconst ptHourly = get(role, 'part_time_hourly_floor', null);\nconst due = hours < ctx.lookup.full_time_minimum_hours\n\t? (ptHourly != null ? Number(ptHourly) * (hours * 52) / 12 : (floor * hours) / ctx.lookup.full_time_weekly_hours)\n\t: floor;\nif (wage >= due) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// MOM, Factsheet on lower-wage workers (3 March 2026) para.8 para.8(a): Raise the task when pay is below the Progressive Wage floor for the employee's role.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PWM_WAGE_FLOOR:' + row.id\n}];"
@@ -6161,7 +6161,7 @@
 									"eq": "ctx.entry.id"
 								}
 							},
-							"fields": ["employee_id", "employment_id", "entity_id", "ordinary_wages", "breakdown"]
+							"fields": ["employee_id", "employment_id", "entity_id", "breakdown"]
 						},
 						"employment": {
 							"where": {
@@ -6175,7 +6175,7 @@
 					"condition": "// MOM, Factsheet on lower-wage workers (3 March 2026) para.10: Raise the task when a local employee's pay is below the Local Qualifying Salary.\nreturn ctx.entry.kind === 'ON_CYCLE' && ctx.entry.state === 'CLOSED' && ctx.reads.obligation.length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "const run = ctx.entry;\nconst from = run.salary_coverage.from;\nconst to = run.salary_coverage.to;\nconst contracts = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.effective_range.from > to) return false;\n\tconst end = get(contract, 'effective_range.to', null);\n\treturn end == null || end >= from;\n});\n// MOM: the LQS binds firms that hold work passes\nconst holdsPasses = contracts.some((contract) =>\n\tctx.lookup.work_pass_categories.includes(get(contract, 'terms.work_authorisation_category', ''))\n);\nif (!holdsPasses) return [];\nreturn get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tif (contract == null) return [];\n\tconst terms = get(contract, 'terms', {});\n\tif (!ctx.lookup.local_residencies.includes(get(terms, 'residency_status', ''))) return [];\n\tif (get(contract, 'statutory_parameters.pwm_role', '') !== '') return [];\n\t// a month worked in part is no test of a monthly figure\n\tif (contract.effective_range.from > from) return [];\n\tconst end = get(contract, 'effective_range.to', null);\n\tif (end != null && end < to) return [];\n\tconst overtime = sum(\n\t\tget(slip, 'breakdown.lines', []).filter((line) => line.source === 'overtime_catalog').map((line) => line.amount)\n\t);\n\tconst wage = Number(slip.ordinary_wages) - overtime;\n\tconst hours = Number(get(terms, 'normal_hours_per_week', ctx.lookup.full_time_weekly_hours));\n\t// MOM: under 35 hours a week the LQS is hourly, on gross pay over the month's hours\n\tconst floor =\n\t\thours < ctx.lookup.full_time_minimum_hours\n\t\t\t? (ctx.lookup.hourly_floor * hours * ctx.lookup.weeks_per_year) / 12\n\t\t\t: ctx.lookup.monthly_floor;\n\tif (wage >= floor) return [];\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: to,\n\t\toccurrence_key: 'SG:LQS_WAGE_FLOOR:' + run.id + ':' + slip.employment_id\n\t}];\n});"
+					"effects": "const run = ctx.entry;\nconst from = run.salary_coverage.from;\nconst to = run.salary_coverage.to;\nconst contracts = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.effective_range.from > to) return false;\n\tconst end = get(contract, 'effective_range.to', null);\n\treturn end == null || end >= from;\n});\n// MOM: the LQS binds firms that hold work passes\nconst holdsPasses = contracts.some((contract) =>\n\tctx.lookup.work_pass_categories.includes(get(contract, 'terms.work_authorisation_category', ''))\n);\nif (!holdsPasses) return [];\nreturn get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tif (contract == null) return [];\n\tconst terms = get(contract, 'terms', {});\n\tif (!ctx.lookup.local_residencies.includes(get(terms, 'residency_status', ''))) return [];\n\tif (get(contract, 'statutory_parameters.pwm_role', '') !== '') return [];\n\t// a month worked in part is no test of a monthly figure\n\tif (contract.effective_range.from > from) return [];\n\tconst end = get(contract, 'effective_range.to', null);\n\tif (end != null && end < to) return [];\n\tconst overtime = sum(\n\t\tget(slip, 'breakdown.lines', []).filter((line) => line.source === 'overtime_catalog').map((line) => line.amount)\n\t);\n\tconst wage = Math.max(0, get(get(slip, 'breakdown.checkpoints', []).find((point) => point.code === 'ORDINARY_WAGES'), 'value', 0)) - overtime;\n\tconst hours = Number(get(terms, 'normal_hours_per_week', ctx.lookup.full_time_weekly_hours));\n\t// MOM: under 35 hours a week the LQS is hourly, on gross pay over the month's hours\n\tconst floor =\n\t\thours < ctx.lookup.full_time_minimum_hours\n\t\t\t? (ctx.lookup.hourly_floor * hours * ctx.lookup.weeks_per_year) / 12\n\t\t\t: ctx.lookup.monthly_floor;\n\tif (wage >= floor) return [];\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: to,\n\t\toccurrence_key: 'SG:LQS_WAGE_FLOOR:' + run.id + ':' + slip.employment_id\n\t}];\n});"
 				},
 				"CPF_AW_YEAR_END_RECALCULATION": {
 					"description": "At year-end or employee exit, reconcile actual Ordinary Wages capped monthly against the $102,000 annual CPF wage ceiling. Pay any CPF shortfall on Additional Wages via CPF EZPay or apply for a refund of any excess.",
@@ -6240,7 +6240,6 @@
 								"employment_id",
 								"entity_id",
 								"period",
-								"ordinary_wages",
 								"breakdown"
 							]
 						},
@@ -6256,7 +6255,7 @@
 					"condition": "return ctx.entry.state === 'CLOSED';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// CPF Act First Sch. & CPF Board Step 2: settle AW ceiling per employer at Dec or exit by summing each month's capped OW.\nconst run = ctx.entry;\nconst to = run.salary_coverage.to;\nconst yr = to.slice(0, 4);\nconst month = Number(to.slice(5, 7));\nconst contracts = get(ctx, 'reads.employment', []);\n// the year's pay: this run's payslips and the others the company paid in the year, by person\nconst slips = get(ctx, 'reads.payslip', []);\nconst paid = group_by(slips, 'employee_id');\nconst reviews = slips.filter((slip) => slip.payroll_run_id === run.id).flatMap((slip) => {\n\tif (!get(slip, 'breakdown.statutory', []).some((scheme) => scheme.code === 'CPF')) return [];\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tconst exiting = leaving !== '' && leaving >= run.salary_coverage.from && leaving <= to;\n if (!exiting && (run.kind !== 'ON_CYCLE' || !to.endsWith('-12-31'))) return [];\n\tconst theirs = get(paid, slip.employee_id, []);\n\tconst totals = group_sum(\n\t\ttheirs.flatMap((one) => get(one, 'breakdown.checkpoints', [])),\n\t\t'code',\n\t\t'value'\n\t);\n\tconst yearly = (code) => get(totals, code, 0);\n\tconst ordinary = yearly('ORDINARY_WAGES');\n\tconst additional = yearly('ADDITIONAL_WAGES') - ordinary;\n\tif (additional <= ctx.lookup.annual_ceiling - 12 * ctx.lookup.ordinary_ceiling) return [];\n\t// ordinary wages by the month each payslip is for\n\tconst monthly = group_sum(\n\t\ttheirs.map((one) => ({\n\t\t\tmonth: String(get(one, 'period', '')).slice(0, 7),\n\t\t\tordinary: get(get(one, 'breakdown.checkpoints', []).find((point) => point.code === 'ORDINARY_WAGES'), 'value', 0)\n\t\t})),\n\t\t'month',\n\t\t'ordinary'\n\t);\n\tconst started = String(get(contract, 'effective_range.from', ''));\n\tconst opening = started.slice(0, 4) === yr ? Number(started.slice(5, 7)) : 1;\n\tconst months = month - opening + 1;\n\tconst cappedOw = sum(Object.values(monthly).map((total) => Math.min(total, ctx.lookup.ordinary_ceiling)));\n\tif (month === 12 && ordinary === Number(slip.ordinary_wages) * months) return [];\n\tconst ceiling = Math.max(0, ctx.lookup.annual_ceiling - cappedOw);\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: yr + ': ' + ctx.lookup.title + ' (ceiling $' + ceiling.toFixed(2) + ', AW paid $' + additional.toFixed(2) + ')',\n\t\tdue_on: add_days(month_end(to), ctx.lookup.offset_days),\n\t\toccurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id + ':' + slip.employment_id\n\t}];\n});\nif (reviews.length === 0 || !to.endsWith('-12-31') || run.kind !== 'ON_CYCLE') return reviews;\nreturn [{\n entity_id: run.entity_id,\n title: yr + ' · Run ' + run.run_number + ': ' + ctx.lookup.title + ' (' + reviews.length + ' to review)',\n due_on: add_days(to, ctx.lookup.offset_days),\n occurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id\n}];"
+					"effects": "// CPF Act First Sch. & CPF Board Step 2: settle AW ceiling per employer at Dec or exit by summing each month's capped OW.\nconst run = ctx.entry;\nconst to = run.salary_coverage.to;\nconst yr = to.slice(0, 4);\nconst month = Number(to.slice(5, 7));\nconst contracts = get(ctx, 'reads.employment', []);\n// the year's pay: this run's payslips and the others the company paid in the year, by person\nconst slips = get(ctx, 'reads.payslip', []);\nconst paid = group_by(slips, 'employee_id');\nconst reviews = slips.filter((slip) => slip.payroll_run_id === run.id).flatMap((slip) => {\n\tif (!get(slip, 'breakdown.statutory', []).some((scheme) => scheme.code === 'CPF')) return [];\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tconst leaving = String(get(contract, 'effective_range.to', ''));\n\tconst exiting = leaving !== '' && leaving >= run.salary_coverage.from && leaving <= to;\n if (!exiting && (run.kind !== 'ON_CYCLE' || !to.endsWith('-12-31'))) return [];\n\tconst theirs = get(paid, slip.employee_id, []);\n\tconst totals = group_sum(\n\t\ttheirs.flatMap((one) => get(one, 'breakdown.checkpoints', [])),\n\t\t'code',\n\t\t'value'\n\t);\n\tconst yearly = (code) => get(totals, code, 0);\n\tconst ordinary = yearly('ORDINARY_WAGES');\n\tconst additional = yearly('ADDITIONAL_WAGES') - ordinary;\n\tif (additional <= ctx.lookup.annual_ceiling - 12 * ctx.lookup.ordinary_ceiling) return [];\n\t// ordinary wages by the month each payslip is for\n\tconst monthly = group_sum(\n\t\ttheirs.map((one) => ({\n\t\t\tmonth: String(get(one, 'period', '')).slice(0, 7),\n\t\t\tordinary: get(get(one, 'breakdown.checkpoints', []).find((point) => point.code === 'ORDINARY_WAGES'), 'value', 0)\n\t\t})),\n\t\t'month',\n\t\t'ordinary'\n\t);\n\tconst started = String(get(contract, 'effective_range.from', ''));\n\tconst opening = started.slice(0, 4) === yr ? Number(started.slice(5, 7)) : 1;\n\tconst months = month - opening + 1;\n\tconst cappedOw = sum(Object.values(monthly).map((total) => Math.min(total, ctx.lookup.ordinary_ceiling)));\n\tif (month === 12 && ordinary === Math.max(0, get(get(slip, 'breakdown.checkpoints', []).find((point) => point.code === 'ORDINARY_WAGES'), 'value', 0)) * months) return [];\n\tconst ceiling = Math.max(0, ctx.lookup.annual_ceiling - cappedOw);\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: yr + ': ' + ctx.lookup.title + ' (ceiling $' + ceiling.toFixed(2) + ', AW paid $' + additional.toFixed(2) + ')',\n\t\tdue_on: add_days(month_end(to), ctx.lookup.offset_days),\n\t\toccurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id + ':' + slip.employment_id\n\t}];\n});\nif (reviews.length === 0 || !to.endsWith('-12-31') || run.kind !== 'ON_CYCLE') return reviews;\nreturn [{\n entity_id: run.entity_id,\n title: yr + ' · Run ' + run.run_number + ': ' + ctx.lookup.title + ' (' + reviews.length + ' to review)',\n due_on: add_days(to, ctx.lookup.offset_days),\n occurrence_key: 'SG:CPF_AW_YEAR_END_RECALCULATION:' + run.id\n}];"
 				},
 				"EP_SPASS_QUALIFYING_SALARY": {
 					"description": "Check full-month EP and S Pass holders in this run against MOM’s new application table by age at pay date and sector. Use basic monthly salary plus fixed monthly allowances. Verify missing birth dates and non-monthly rates. Check renewal criteria separately by pass expiry. The 2027 rates apply to renewals expiring from 1 January 2028. A review alone does not establish underpayment.",
@@ -6484,7 +6483,7 @@
 						},
 						"workplace_case_catalog_entry": {
 							"where": {
-								"kind": {
+								"catalog_code": {
 									"eq": "YOUNG_PERSON_REST_DAY_PERMISSION"
 								},
 								"employment_id": {
@@ -6668,7 +6667,7 @@
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
 					"order": 41,
-					"condition": "// WSH (Incident Reporting) Regs; PDPA 2012 Case tracking fields: Require an employment and a reference on a retrenchment or overseas-departure notice.\nreturn get(ctx.lookup, 'kinds', []).includes(get(ctx.entry, 'kind', ''));",
+					"condition": "// WSH (Incident Reporting) Regs; PDPA 2012 Case tracking fields: Require an employment and a reference on a retrenchment or overseas-departure notice.\nreturn get(ctx.lookup, 'kinds', []).includes(get(ctx.entry, 'catalog_code', ''));",
 					"validate": "// WSH (Incident Reporting) Regs; PDPA 2012 Case tracking fields: Require an employment and a reference on a retrenchment or overseas-departure notice.\nreturn get(ctx.entry, 'employment_id', null) != null && get(ctx.entry, 'reference', '') !== '';",
 					"lookup": {
 						"kinds": ["RETRENCHMENT_EMPLOYEE_NOTICE", "OVERSEAS_DEPARTURE_NOTICE"]
@@ -6688,7 +6687,7 @@
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
 					"order": 42,
-					"condition": "// Employment Act 1968; WSH & PDPA Documentary evidence: Require the retrenchment notice document.\nreturn get(ctx.lookup, 'kinds', []).includes(get(ctx.entry, 'kind', ''));",
+					"condition": "// Employment Act 1968; WSH & PDPA Documentary evidence: Require the retrenchment notice document.\nreturn get(ctx.lookup, 'kinds', []).includes(get(ctx.entry, 'catalog_code', ''));",
 					"validate": "// Employment Act 1968; WSH & PDPA Documentary evidence: Require the retrenchment notice document.\nreturn get(ctx.entry, 'evidence_file', null) != null;",
 					"lookup": {
 						"kinds": ["RETRENCHMENT_EMPLOYEE_NOTICE"]
@@ -6708,7 +6707,7 @@
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
 					"order": 43,
-					"condition": "// Income Tax Act 1947 s.68(5): Require the expected departure date; a recorded expected return may not precede it.\nreturn get(ctx.entry, 'kind', '') === 'OVERSEAS_DEPARTURE_NOTICE';",
+					"condition": "// Income Tax Act 1947 s.68(5): Require the expected departure date; a recorded expected return may not precede it.\nreturn get(ctx.entry, 'catalog_code', '') === 'OVERSEAS_DEPARTURE_NOTICE';",
 					"validate": "// Income Tax Act 1947 s.68(5): Require the expected departure date; a recorded expected return may not precede it.\nconst scheduled = get(ctx.entry, 'scheduled_on', null);\nif (scheduled == null || scheduled === '') return false;\nconst expected = get(get(ctx.entry, 'inputs', {}), 'expected_return_on', null);\nif (expected == null || expected === '') return true;\nreturn String(expected) >= String(scheduled);",
 					"lookup": {},
 					"references": [

@@ -277,7 +277,7 @@ export default automation({
 		const live = kept.filter((row) => row.status === 'ACTIVE');
 		// an activated replacement takes over from the page it replaces
 		const moved = new Set(live.map((row) => row.replaces_url));
-		const active = live.filter((row) => !moved.has(row.url));
+		const retired = live.filter((row) => moved.has(row.url));
 		const bootstrapped = referenceSources(
 			FAMILIES.flatMap((name) => law.rows[name]),
 			kept.map((row) => valueText(row, 'url')),
@@ -314,21 +314,15 @@ export default automation({
 		const born = fresh.map((row) => ({ ...row, id: new_id('statutory_finding') }));
 		const opened = bootstrapped.map((row) => ({ ...row, id: new_id('statutory_source') }));
 		const onFile = new Map(findings.map((row) => [valueText(row, 'id'), row]));
-		// what the reads decide is one write: retired pages, findings, their sources, and each active source checked
+		// what the reads decide is one write: retired pages, findings and their sources
 		const written = yield* write({
-			...(live.length === 0
+			...(retired.length === 0
 				? {}
 				: {
-						'statutory_source.update': [
-							...live
-								.filter((row) => moved.has(row.url))
-								.map((row) => ({ target: targetOf(row), set: { status: 'RETIRED' } })),
-							// every active source records this check
-							...active.map((row) => ({
-								target: targetOf(row),
-								set: { status: 'ACTIVE', last_checked_on: ctx.today }
-							}))
-						]
+						'statutory_source.update': retired.map((row) => ({
+							target: targetOf(row),
+							set: { status: 'RETIRED' }
+						}))
 					}),
 			...(born.length === 0
 				? {}
@@ -398,7 +392,7 @@ export default automation({
 				: {
 						'statutory_source.update': activated.map(({ id }) => ({
 							target: { id, revision: revisions.get(id) ?? null },
-							set: { status: 'ACTIVE', last_checked_on: ctx.today }
+							set: { status: 'ACTIVE' }
 						}))
 					}
 		);

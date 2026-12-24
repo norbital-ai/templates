@@ -35,13 +35,11 @@ export const numberOf = (value: unknown): number | null =>
 const DECIMAL_FACTS = [
 	'amount',
 	'quantity',
-	'recovered',
 	'basic_earnings',
 	'gross_earnings',
 	'net_pay',
 	'total_deductions',
 	'employer_cost',
-	'ordinary_wages',
 	'employee_statutory',
 	'tax_withheld'
 ] as const;

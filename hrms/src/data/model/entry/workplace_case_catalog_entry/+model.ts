@@ -60,7 +60,6 @@ const columns = [
 	'location',
 	'reference',
 	'description',
-	'kind',
 	'opened_on',
 	'scheduled_on',
 	'closed_on',
@@ -70,7 +69,7 @@ const columns = [
 
 export default model('workplace_case_catalog_entry', {
 	description: 'models.workplace_case_catalog_entry.description',
-	record_label: "record.kind + ' · ' + string(record.opened_on)",
+	record_label: "record.catalog_code + ' · ' + string(record.opened_on)",
 	fields: {
 		catalog_code: { kind: 'text' },
 		entity_id: { kind: 'ref', to: 'entity', inverse: 'workplace_case_catalog_entries' },
@@ -97,7 +96,6 @@ export default model('workplace_case_catalog_entry', {
 		location: { kind: 'text', optional: true },
 		reference: { kind: 'text', optional: true },
 		description: { kind: 'text', optional: true },
-		kind: { kind: 'text' },
 		opened_on: { kind: 'date' },
 		scheduled_on: { kind: 'date', optional: true },
 		closed_on: { kind: 'date', optional: true },

@@ -30,7 +30,6 @@ const NON_CONFIDENTIAL_ENTITY_FIELDS = [
 	'time_zone',
 	'true_as_of',
 	'bank',
-	'source_reference',
 	'late_notice_minutes',
 	'late_notice_policies'
 ] as const;

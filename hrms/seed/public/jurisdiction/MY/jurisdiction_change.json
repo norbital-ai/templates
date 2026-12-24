@@ -2392,7 +2392,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nif (r.kind !== 'OVERSEAS_DEPARTURE_NOTICE') return false;\nif (get(r, 'closed_on', null) != null) return false;\nreturn get(r, 'scheduled_on', null) != null;",
+					"condition": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nif (r.catalog_code !== 'OVERSEAS_DEPARTURE_NOTICE') return false;\nif (get(r, 'closed_on', null) != null) return false;\nreturn get(r, 'scheduled_on', null) != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1967 (Act 53) s.83(4)-(5): Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.\nconst r = ctx.entry;\nconst key = 'MY:CP21_LEAVING_MALAYSIA:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify LHDN before an employee leaves Malaysia (CP21)',\n\tdue_on: add_days(get(r, 'scheduled_on', r.opened_on), -ctx.lookup.advance_notice_days),\n\toccurrence_key: key\n}];"
@@ -2722,7 +2722,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Employees' Social Security Act 1969 (Act 4); Employees' Social ss.24, 25, 94(e), 94A(3); regs.68, 71: trigger condition.\nconst r = ctx.entry;\nreturn r.kind === 'WORKPLACE_ACCIDENT';",
+					"condition": "// Employees' Social Security Act 1969 (Act 4); Employees' Social ss.24, 25, 94(e), 94A(3); regs.68, 71: trigger condition.\nconst r = ctx.entry;\nreturn r.catalog_code === 'WORKPLACE_ACCIDENT';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employees' Social Security Act 1969 (Act 4); Employees' Social ss.24, 25, 94(e), 94A(3); regs.68, 71: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:SOCSO_ACCIDENT_REPORT:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Report a workplace accident to SOCSO',\n\tdue_on: add_days(r.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -2976,7 +2976,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Employment Act 1955 s.60Q: Raises a task to give a written decision on a flexible working request within sixty days.\nconst r = ctx.entry;\nreturn r.kind === 'FLEXIBLE_WORKING_REQUEST' && get(r, 'closed_on', null) == null;",
+					"condition": "// Employment Act 1955 s.60Q: Raises a task to give a written decision on a flexible working request within sixty days.\nconst r = ctx.entry;\nreturn r.catalog_code === 'FLEXIBLE_WORKING_REQUEST' && get(r, 'closed_on', null) == null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment Act 1955 s.60Q: Raises a task to give a written decision on a flexible working request within sixty days.\nconst r = ctx.entry;\nconst key = 'MY:FLEXIBLE_WORKING_REPLY:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Reply to a flexible working request',\n\tdue_on: add_days(r.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -3260,7 +3260,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Personal Data Protection (Amendment) Act 2024 (Act A1727) Act 709 ss.12A–12B: Raises a task to notify the Commissioner of a personal data breach within three days.\nconst r = ctx.entry;\nreturn r.kind === 'PERSONAL_DATA_BREACH';",
+					"condition": "// Personal Data Protection (Amendment) Act 2024 (Act A1727) Act 709 ss.12A–12B: Raises a task to notify the Commissioner of a personal data breach within three days.\nconst r = ctx.entry;\nreturn r.catalog_code === 'PERSONAL_DATA_BREACH';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Personal Data Protection (Amendment) Act 2024 (Act A1727) Act 709 ss.12A–12B: Raises a task to notify the Commissioner of a personal data breach within three days.\nconst r = ctx.entry;\nconst key = 'MY:PDPA_BREACH_COMMISSIONER_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify the Commissioner of a personal data breach',\n\tdue_on: add_days(r.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -3301,7 +3301,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Personal Data Protection (Amendment) Act 2024 (Act A1727) Act 709 ss.12A–12B: trigger condition.\nconst r = ctx.entry;\nif (r.kind !== 'PERSONAL_DATA_BREACH') return false;\nif (get(r.inputs, 'significant_harm', false) !== true) return false;\nreturn get(r.inputs, 'commissioner_notified_on', null) != null;",
+					"condition": "// Personal Data Protection (Amendment) Act 2024 (Act A1727) Act 709 ss.12A–12B: trigger condition.\nconst r = ctx.entry;\nif (r.catalog_code !== 'PERSONAL_DATA_BREACH') return false;\nif (get(r.inputs, 'significant_harm', false) !== true) return false;\nreturn get(r.inputs, 'commissioner_notified_on', null) != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Personal Data Protection (Amendment) Act 2024 (Act A1727) Act 709 ss.12A–12B: obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:PDPA_BREACH_DATA_SUBJECT_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify employees of a personal data breach',\n\tdue_on: add_days(get(r.inputs, 'commissioner_notified_on', r.opened_on), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -3335,7 +3335,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Employment Act 1955 ss.81A, 81B(1)–(3), 81F(a)–(b) .pdf): trigger condition.\nconst r = ctx.entry;\nreturn r.kind === 'SEXUAL_HARASSMENT_COMPLAINT';",
+					"condition": "// Employment Act 1955 ss.81A, 81B(1)–(3), 81F(a)–(b) .pdf): trigger condition.\nconst r = ctx.entry;\nreturn r.catalog_code === 'SEXUAL_HARASSMENT_COMPLAINT';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment Act 1955 ss.81A, 81B(1)–(3), 81F(a)–(b) .pdf): obligation/deadline emission.\nconst r = ctx.entry;\nconst key = 'MY:SEXUAL_HARASSMENT_INQUIRY:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Inquire into a sexual harassment complaint',\n\tdue_on: add_days(r.opened_on, ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -3369,7 +3369,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Employment Act 1955 ss.81B(4)–(5), 81D(1)–(2), 81F(c)–(d) .pdf): Raises a task to report an inquiry the Director General directed within thirty days.\nconst r = ctx.entry;\nreturn r.kind === 'SEXUAL_HARASSMENT_COMPLAINT' && get(r.inputs, 'dg_directed_on', null) != null;",
+					"condition": "// Employment Act 1955 ss.81B(4)–(5), 81D(1)–(2), 81F(c)–(d) .pdf): Raises a task to report an inquiry the Director General directed within thirty days.\nconst r = ctx.entry;\nreturn r.catalog_code === 'SEXUAL_HARASSMENT_COMPLAINT' && get(r.inputs, 'dg_directed_on', null) != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment Act 1955 ss.81B(4)–(5), 81D(1)–(2), 81F(c)–(d) .pdf): Raises a task to report an inquiry the Director General directed within thirty days.\nconst r = ctx.entry;\nconst key = 'MY:SEXUAL_HARASSMENT_DG_INQUIRY_REPORT:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Report a Director General-directed inquiry',\n\tdue_on: add_days(get(r.inputs, 'dg_directed_on', r.opened_on), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
@@ -3400,7 +3400,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// Employment Act 1955 s.81C(a)–(b) .pdf): Raises a task to act on a proven sexual harassment finding by the case's scheduled date.\nconst r = ctx.entry;\nreturn r.kind === 'SEXUAL_HARASSMENT_COMPLAINT' && get(r.inputs, 'inquiry_outcome', '') === 'PROVEN';",
+					"condition": "// Employment Act 1955 s.81C(a)–(b) .pdf): Raises a task to act on a proven sexual harassment finding by the case's scheduled date.\nconst r = ctx.entry;\nreturn r.catalog_code === 'SEXUAL_HARASSMENT_COMPLAINT' && get(r.inputs, 'inquiry_outcome', '') === 'PROVEN';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment Act 1955 s.81C(a)–(b) .pdf): Raises a task to act on a proven sexual harassment finding by the case's scheduled date.\nconst r = ctx.entry;\nconst key = 'MY:SEXUAL_HARASSMENT_FINDING_ACTION:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Act on a proven sexual harassment finding',\n\tdue_on: get(r, 'scheduled_on', r.opened_on),\n\toccurrence_key: key\n}];"
@@ -3575,7 +3575,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// ITA 1967 s.83(3): raise 30-day LHDN death notice when EMPLOYEE_DEATH_NOTICE case is open.\nconst r = ctx.entry;\nif (r == null || r.kind !== 'EMPLOYEE_DEATH_NOTICE' || r.closed_on != null) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// ITA 1967 s.83(3): raise 30-day LHDN death notice when EMPLOYEE_DEATH_NOTICE case is open.\nconst r = ctx.entry;\nif (r == null || r.catalog_code !== 'EMPLOYEE_DEATH_NOTICE' || r.closed_on != null) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// ITA 1967 s.83(3): notify LHDN within 30 days after employer is informed of the death.\nconst r = ctx.entry;\nreturn [{\n\tentity_id: r.entity_id,\n\temployment_id: r.employment_id,\n\ttitle: 'Notify LHDN of employee death (s.83(3))',\n\tdue_on: add_days(get(r, 'opened_on', ''), ctx.lookup.offset_days),\n\toccurrence_key: 'MY:EMPLOYEE_DEATH_NOTICE:' + r.id\n}];"
@@ -3800,25 +3800,6 @@
 					],
 					"validate": "// EA s.25A: wages go through the employee's bank account; another method needs the written request and, for cash or cheque, the Director General's approval.\nconst method = get(ctx.entry, 'terms.wage_payment_method', null);\nif (method == null || ctx.lookup.bank_methods.includes(method)) return true;\nconst facts = get(ctx.entry, 'statutory_parameters', {});\nconst approval = get(facts, ctx.lookup.approval_fact, '');\nreturn typeof approval === 'string' && approval !== '';",
 					"order": 15
-				},
-				"WAGE_PERIOD": {
-					"description": "Checks that the employer's payment schedule does not cover more than one month.",
-					"target_collection": "entity_change",
-					"events": ["create", "update"],
-					"lookup": {
-						"maximum_months": 1
-					},
-					"references": [
-						{
-							"title": "Employment Act 1955 s.18",
-							"locator": "a wage period may not exceed one month.",
-							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Checks that the employer's payment schedule does not cover more than one month.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"validate": "// EA s.18: the employer's payment schedule may not span more than one month.\nconst schedule = get(ctx.subject.employer, 'payment_schedule', null);\nif (schedule == null || get(schedule, 'frequency', null) !== 'INTEGER_MONTHS') return true;\nreturn Number(get(schedule, 'month_interval', 1)) <= ctx.lookup.maximum_months;",
-					"order": 16
 				},
 				"ROSTER_CONTINUOUS_HOURS": {
 					"description": "Requires a thirty-minute break in planned overtime that would run more than five consecutive hours, judged on the breaks each span records.",
@@ -4082,7 +4063,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"validate": "// These cases must name the actual employment and carry their source document.\nif (!ctx.lookup.kinds.includes(get(ctx.entry, 'kind', null))) return true;\nreturn get(ctx.entry, 'employment_id', null) != null && get(ctx.entry, 'evidence_file', null) != null;",
+					"validate": "// These cases must name the actual employment and carry their source document.\nif (!ctx.lookup.kinds.includes(get(ctx.entry, 'catalog_code', null))) return true;\nreturn get(ctx.entry, 'employment_id', null) != null && get(ctx.entry, 'evidence_file', null) != null;",
 					"order": 40
 				},
 				"BUSINESS_CASE_SIGNED_CONSENT": {
@@ -4090,7 +4071,7 @@
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
 					"lookup": {
-						"kind": "NON_BANK_WAGE_PAYMENT_REQUEST"
+						"catalog_code": "NON_BANK_WAGE_PAYMENT_REQUEST"
 					},
 					"references": [
 						{
@@ -4101,7 +4082,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"validate": "// EA s.25A(1): the employee's request is signed, on file, and not after the employer recorded it.\nif (get(ctx.entry, 'kind', null) !== ctx.lookup.kind) return true;\nconst signed = get(ctx.entry, 'inputs.signed_on', null);\nif (signed == null || get(ctx.entry, 'evidence_file', null) == null) return false;\nreturn signed <= get(ctx.entry, 'opened_on', '9999-12-31');",
+					"validate": "// EA s.25A(1): the employee's request is signed, on file, and not after the employer recorded it.\nif (get(ctx.entry, 'catalog_code', null) !== ctx.lookup.catalog_code) return true;\nconst signed = get(ctx.entry, 'inputs.signed_on', null);\nif (signed == null || get(ctx.entry, 'evidence_file', null) == null) return false;\nreturn signed <= get(ctx.entry, 'opened_on', '9999-12-31');",
 					"order": 41
 				},
 				"DEPARTURE_CASE_ACTUAL_SCHEDULE": {
@@ -4109,7 +4090,7 @@
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
 					"lookup": {
-						"kind": "OVERSEAS_DEPARTURE_NOTICE"
+						"catalog_code": "OVERSEAS_DEPARTURE_NOTICE"
 					},
 					"references": [
 						{
@@ -4120,7 +4101,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"validate": "// The departure case records the actual expected date and any later ordered return.\nif (get(ctx.entry, 'kind', null) !== ctx.lookup.kind) return true;\nconst scheduled = get(ctx.entry, 'scheduled_on', null);\nif (scheduled == null) return false;\nconst back = get(ctx.entry, 'inputs.expected_return_on', null);\nreturn back == null || back >= scheduled;",
+					"validate": "// The departure case records the actual expected date and any later ordered return.\nif (get(ctx.entry, 'catalog_code', null) !== ctx.lookup.catalog_code) return true;\nconst scheduled = get(ctx.entry, 'scheduled_on', null);\nif (scheduled == null) return false;\nconst back = get(ctx.entry, 'inputs.expected_return_on', null);\nreturn back == null || back >= scheduled;",
 					"order": 42
 				},
 				"DEATH_NOTICE_ACTUAL_RECEIPT": {
@@ -4128,7 +4109,7 @@
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
 					"lookup": {
-						"kind": "EMPLOYEE_DEATH_NOTICE"
+						"catalog_code": "EMPLOYEE_DEATH_NOTICE"
 					},
 					"references": [
 						{
@@ -4139,7 +4120,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"validate": "// The employer's actual receipt cannot precede the recorded death.\nif (get(ctx.entry, 'kind', null) !== ctx.lookup.kind) return true;\nconst death = get(ctx.entry, 'inputs.death_on', null);\nif (death == null) return true;\nreturn death <= get(ctx.entry, 'opened_on', '9999-12-31');",
+					"validate": "// The employer's actual receipt cannot precede the recorded death.\nif (get(ctx.entry, 'catalog_code', null) !== ctx.lookup.catalog_code) return true;\nconst death = get(ctx.entry, 'inputs.death_on', null);\nif (death == null) return true;\nreturn death <= get(ctx.entry, 'opened_on', '9999-12-31');",
 					"order": 43
 				},
 				"ANNUAL_LEAVE_SERVICE": {

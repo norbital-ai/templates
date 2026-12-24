@@ -34,7 +34,6 @@ const ARREARS = {
 	frequency: 'SEMI_MONTHLY',
 	business_day: 'PREVIOUS',
 	non_working_weekdays: [0, 6],
-	short_month: 'LAST_DAY',
 	pay_days: [15, 31],
 	pay_cutoff_day: 16
 };
@@ -446,7 +445,6 @@ describe('a ten-day schedule with a cutoff', () => {
 					frequency: 'TEN_DAY',
 					business_day: 'PREVIOUS',
 					non_working_weekdays: [0, 6],
-					short_month: 'LAST_DAY',
 					pay_days: [10, 20, 31],
 					pay_cutoff_day: cutoff
 				}
@@ -483,7 +481,6 @@ describe('monthly cutoff boundaries and a cancelled exit', () => {
 		frequency: 'MONTHLY',
 		business_day: 'PREVIOUS',
 		non_working_weekdays: [0, 6],
-		short_month: 'LAST_DAY',
 		pay_days: [31],
 		pay_cutoff_day: 21
 	};

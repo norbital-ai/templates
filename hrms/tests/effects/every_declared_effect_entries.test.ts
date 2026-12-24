@@ -26,7 +26,6 @@ describe('an entry raises what its effects declare', () => {
 									catalog_code: String(row.code),
 									entity_id: ENTITY,
 									employment_id: EMPLOYMENT,
-									kind: String(row.code),
 									opened_on: PlainDate.make(ON),
 									inputs: {}
 								}

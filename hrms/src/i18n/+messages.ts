@@ -96,6 +96,7 @@ export default messages({
 	'models.adhoc_catalog_entry.fields.catalog_code': 'Payment type',
 	'models.loan_catalog_entry.fields.catalog_code': 'Loan type',
 	'models.work_event.fields.catalog_code': 'Event type',
+	'models.workplace_case_catalog_entry.fields.catalog_code': 'Case type',
 	'roster.not_scheduled': 'No work scheduled',
 	'roster.attendance_missing': 'No attendance',
 	'app.payroll.configured_description':
@@ -588,8 +589,6 @@ export default messages({
 	'models.employee_profile.fields.number': 'Default employee number',
 	'models.employee_profile.fields.particulars_confirmed_on': 'Details confirmed on',
 	'models.employee_profile.fields.face_enrollment_status': 'Face enrollment',
-	'models.employee_profile.fields.face_consent_at': 'Face consent given',
-	'models.employee_profile.fields.face_enrolled_at': 'Face enrolled',
 	'models.employee_profile.fields.true_as_of': 'True as of',
 	'models.employee_profile.help.true_as_of':
 		'These facts hold from this day. Correcting one works out every month since again.',
@@ -885,8 +884,6 @@ export default messages({
 	'errors.statutory_finding_quote': 'Confirming a finding needs its quoted source.',
 	'errors.statutory_finding_changes_drafted': 'Confirming a finding needs its changes drafted.',
 	'errors.shift_pattern_one_shape': 'A shift pattern is either a weekday map or a cycle, not both.',
-	'models.shift_pattern.help.pattern.week_start':
-		'The weekday the statutory week opens on. The contract period owns the dates.',
 	'models.shift_pattern.help.pattern.cycle':
 		'A repeating rotation longer than a week. Its first day is the pattern effective start; use days for a weekly pattern.',
 	'errors.pay_group_paid_schedule':
@@ -1128,7 +1125,6 @@ export default messages({
 	'models.adhoc_catalog_entry.fields.description': 'Description',
 	'models.adhoc_catalog_entry.fields.quantity': 'Quantity',
 	'models.adhoc_catalog_entry.fields.incurred_on': 'Incurred on',
-	'models.workplace_case_catalog_entry.fields.kind': 'Kind',
 	'models.workplace_case_catalog_entry.fields.severity': 'Severity',
 	'models.workplace_case_catalog_entry.fields.opened_on': 'Opened on',
 	'models.workplace_case_catalog_entry.fields.closed_on': 'Closed on',
@@ -1261,24 +1257,14 @@ export default messages({
 	'models.pay_group.fields.payment_schedule.frequency.MONTHLY': 'Monthly',
 	'models.pay_group.fields.payment_schedule.frequency.SEMI_MONTHLY': 'Twice a month',
 	'models.pay_group.fields.payment_schedule.frequency.TEN_DAY': 'Every ten days',
-	'models.pay_group.fields.payment_schedule.frequency.INTEGER_MONTHS': 'Every few months',
-	'models.pay_group.fields.payment_schedule.frequency.WEEKLY': 'Weekly',
-	'models.pay_group.fields.payment_schedule.frequency.BIWEEKLY': 'Every two weeks',
-	'models.pay_group.fields.payment_schedule.frequency.DAILY': 'Daily',
 	'models.pay_group.fields.payment_schedule.pay_days': 'Pay days',
 	'models.pay_group.fields.payment_schedule.pay_cutoff_day': 'Cut-off day',
-	'models.pay_group.fields.payment_schedule.weekday': 'Pay weekday',
-	'models.pay_group.fields.payment_schedule.month_interval': 'Months between pay days',
-	'models.pay_group.fields.payment_schedule.anchor_date': 'First cycle starts on',
 	'models.pay_group.fields.payment_schedule.business_day': 'When the pay day is not a business day',
 	'models.pay_group.fields.payment_schedule.business_day.NONE': 'Pay on that day',
 	'models.pay_group.fields.payment_schedule.business_day.PREVIOUS':
 		'Pay on the business day before',
 	'models.pay_group.fields.payment_schedule.business_day.NEXT': 'Pay on the business day after',
 	'models.pay_group.fields.payment_schedule.non_working_weekdays': 'Non-working weekdays',
-	'models.pay_group.fields.payment_schedule.short_month': 'When the month has no such day',
-	'models.pay_group.fields.payment_schedule.short_month.LAST_DAY': 'Last day of the month',
-	'models.pay_group.fields.payment_schedule.short_month.REFUSE': 'Refuse',
 	'pay_group.pays_on': 'pays on day {days}',
 	'pay_group.cutoff': 'cut-off day {day}',
 	'entity.tab_shifts': 'Shifts',

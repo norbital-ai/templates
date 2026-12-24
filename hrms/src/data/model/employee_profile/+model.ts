@@ -22,7 +22,6 @@ const ENTITLEMENT_PRICED = ['date_of_birth', 'gender'] as const;
 /** The profile's fields a writer sets. */
 const columns = [
 	'name',
-	'source_reference',
 	'true_as_of',
 	'date_of_birth',
 	'identity_number',
@@ -32,14 +31,10 @@ const columns = [
 	'email',
 	'phone',
 	'address',
-	'location',
 	'documents',
-	'face_embedding',
 	'face_templates',
 	'face_photo',
 	'face_enrollment_status',
-	'face_consent_at',
-	'face_enrolled_at',
 	'invitation_id',
 	'user_id'
 ] as const;
@@ -51,7 +46,6 @@ export default model('employee_profile', {
 	fields: {
 		/** Counted by the database, never reused: the employee number a first stint takes unless one is given. */
 		number: { kind: 'seq', pattern: 'HR-{0000}' },
-		source_reference: { kind: 'text', optional: true },
 		/**
 		 * The day the person's facts are true as of. They do not change, so a different value can only mean the old one was
 		 * wrong, and every month from this day is worked out again. The first day of their first employment, which the
@@ -82,21 +76,11 @@ export default model('employee_profile', {
 			kind: 'text',
 			optional: true
 		},
-		location: {
-			kind: 'point',
-			optional: true
-		},
 		documents: {
 			kind: 'file',
 			accept: ['application/pdf', 'image/*'],
 			max: '20MiB',
 			many: true,
-			optional: true
-		},
-		face_embedding: {
-			kind: 'vector',
-			dim: 512,
-			metric: 'cosine',
 			optional: true
 		},
 		face_templates: {
@@ -129,14 +113,6 @@ export default model('employee_profile', {
 			values: ['NONE', 'PENDING', 'APPROVED', 'SUSPENDED'],
 			default: 'NONE'
 		},
-		face_consent_at: {
-			kind: 'instant',
-			optional: true
-		},
-		face_enrolled_at: {
-			kind: 'instant',
-			optional: true
-		},
 		invitation_id: {
 			kind: 'ref',
 			to: 'sys_invitation',
@@ -150,10 +126,7 @@ export default model('employee_profile', {
 		invitation_id: { unique: ['invitation_id'] },
 		user_id: { unique: ['user_id'] }
 	},
-	indexes: {
-		search: { text: ['name', 'email', 'phone'] },
-		semantic: { semantic: { fields: ['address'], model: 'default', dim: 1536 } }
-	},
+	indexes: { search: { text: ['name', 'email', 'phone'] } },
 	outputs: {
 		default: {
 			fields: 'all',
@@ -171,7 +144,7 @@ export default model('employee_profile', {
 			employment: { fields: ['entity_id', 'employee_number'] }
 		},
 		faces: {
-			fields: ['name', 'face_embedding', 'face_templates'],
+			fields: ['name', 'face_templates'],
 			employment: { fields: ['entity_id'] }
 		}
 	},
@@ -221,7 +194,7 @@ export default model('employee_profile', {
 			const employees = counted.map(({ after }) => after.id);
 			if (employees.length > 0)
 				yield* ctx.schedule('ledger', { employees }, { key: ledgerKey(employees) });
-			// s.113 register particulars only: email, phone, user_id, face, documents and location are not
+			// s.113 register particulars only: email, phone, user_id, face and documents are not
 			// register changes, so they do not raise EMPLOYEE_REGISTER_UPDATE.
 			const register = registerChanged(changes);
 			if (register.length > 0)

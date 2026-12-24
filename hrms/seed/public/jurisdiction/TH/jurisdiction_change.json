@@ -6837,7 +6837,7 @@
 										"var": "ctx.entry.id"
 									}
 								},
-								"kind": {
+								"catalog_code": {
 									"eq": "SECURITY_DEPOSIT_RECEIVED"
 								},
 								"opened_on": {
@@ -6848,7 +6848,7 @@
 							}
 						}
 					},
-					"condition": "// Labour Protection Act s.10: Raises return of a held security deposit and its interest within seven days of exit (LPA s.10).\nif (ctx.after == null) return false;\nconst entry = ctx.entry;\nconst exited = get(entry, \"effective_range.to\", null) !== null;\nconst exitOn = entry.effective_range.to;\nconst held = (c) => {\n  if (c.kind !== \"SECURITY_DEPOSIT_RECEIVED\") return false;\n  if (c.employment_id !== entry.id) return false;\n  if (c.closed_on !== null) return false;\n  if (get(c, \"evidence_file\", null) === null) return false;\n  if (c.opened_on > exitOn) return false;\n  if (!(Number(get(c, \"inputs.amount\", 0)) > 0)) return false;\n  if (get(c, \"inputs.currency\", \"\") !== ctx.lookup.currency) return false;\n  return get(c, \"inputs.receipt_reference\", \"\") !== \"\";\n};\nconst deposits = get(ctx, \"reads.workplace_case_catalog_entry\", []).filter(held);\nreturn exited && deposits.length > 0;",
+					"condition": "// Labour Protection Act s.10: Raises return of a held security deposit and its interest within seven days of exit (LPA s.10).\nif (ctx.after == null) return false;\nconst entry = ctx.entry;\nconst exited = get(entry, \"effective_range.to\", null) !== null;\nconst exitOn = entry.effective_range.to;\nconst held = (c) => {\n  if (c.catalog_code !== \"SECURITY_DEPOSIT_RECEIVED\") return false;\n  if (c.employment_id !== entry.id) return false;\n  if (c.closed_on !== null) return false;\n  if (get(c, \"evidence_file\", null) === null) return false;\n  if (c.opened_on > exitOn) return false;\n  if (!(Number(get(c, \"inputs.amount\", 0)) > 0)) return false;\n  if (get(c, \"inputs.currency\", \"\") !== ctx.lookup.currency) return false;\n  return get(c, \"inputs.receipt_reference\", \"\") !== \"\";\n};\nconst deposits = get(ctx, \"reads.workplace_case_catalog_entry\", []).filter(held);\nreturn exited && deposits.length > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Labour Protection Act s.10: Raises return of a held security deposit and its interest within seven days of exit (LPA s.10).\nconst entry = ctx.entry;\nconst key = \"SECURITY_DEPOSIT_RETURN\" + \":\" + entry.id + \":exit:\" + entry.effective_range.to;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employee_id: entry.employee_id,\n  employment_id: entry.id,\n  title: \"Return a security deposit on exit\",\n  due_on: add_days(entry.effective_range.to, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -7020,7 +7020,7 @@
 							}
 						}
 					},
-					"condition": "// Skill Development Promotion Committee notice dated 21 September: trigger condition.\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nreturn kind === \"SKILL_DEVELOPMENT_COURSE_COMPLETED\";",
+					"condition": "// Skill Development Promotion Committee notice dated 21 September: trigger condition.\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nreturn kind === \"SKILL_DEVELOPMENT_COURSE_COMPLETED\";",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Skill Development Promotion Committee notice dated 21 September: obligation/deadline emission.\nconst entry = ctx.entry;\nconst openedOn = entry.opened_on;\nconst offsetDue = add_days(openedOn, ctx.lookup.date_offset_days);\nconst annualDue = add_years(openedOn.substring(0, 4) + ctx.lookup.annual_due, ctx.lookup.date_offset_years);\nconst dueOn = offsetDue < annualDue ? offsetDue : annualDue;\nconst key = \"SKILL_DEVELOPMENT_COURSE_APPLICATION\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Apply for approval of the completed training course and costs\",\n  due_on: dueOn,\n  occurrence_key: key\n}];",
@@ -7215,7 +7215,7 @@
 							}
 						}
 					},
-					"condition": "// PDPA s.37(4) (Personal Data Protection Act B.E: Raises notification of a personal-data breach within 72 hours (PDPA s.37(4)).\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nreturn kind === \"PERSONAL_DATA_BREACH\";",
+					"condition": "// PDPA s.37(4) (Personal Data Protection Act B.E: Raises notification of a personal-data breach within 72 hours (PDPA s.37(4)).\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nreturn kind === \"PERSONAL_DATA_BREACH\";",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// PDPA s.37(4) (Personal Data Protection Act B.E: Raises notification of a personal-data breach within 72 hours (PDPA s.37(4)).\nconst entry = ctx.entry;\nconst key = \"PDPA_BREACH_NOTICE\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: 'Notify PDPC of personal data breach within 72 hours (and affected staff if high risk)',\n  due_on: add_days(entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -7254,7 +7254,7 @@
 							}
 						}
 					},
-					"condition": "// PDPA ss.28–29 (Personal Data Protection Act B.E: Raises the record of a cross-border personal-data transfer (PDPA ss.28-29).\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nreturn kind === \"PERSONAL_DATA_TRANSFER_ABROAD\";",
+					"condition": "// PDPA ss.28–29 (Personal Data Protection Act B.E: Raises the record of a cross-border personal-data transfer (PDPA ss.28-29).\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nreturn kind === \"PERSONAL_DATA_TRANSFER_ABROAD\";",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// PDPA ss.28–29 (Personal Data Protection Act B.E: Raises the record of a cross-border personal-data transfer (PDPA ss.28-29).\nconst entry = ctx.entry;\nconst key = \"PDPA_CROSS_BORDER_TRANSFER\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: 'Review and document lawful safeguard for cross-border personal data transfer',\n  due_on: entry.opened_on,\n  occurrence_key: key\n}];",
@@ -7392,7 +7392,7 @@
 							}
 						}
 					},
-					"condition": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120 s.120 paragraph 1: Raises the workplace-relocation notice 30 days before the move (LPA s.120).\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nreturn kind === \"WORKPLACE_RELOCATION\";",
+					"condition": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120 s.120 paragraph 1: Raises the workplace-relocation notice 30 days before the move (LPA s.120).\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nreturn kind === \"WORKPLACE_RELOCATION\";",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120 s.120 paragraph 1: Raises the workplace-relocation notice 30 days before the move (LPA s.120).\nconst entry = ctx.entry;\nconst relocationOn = get(entry, \"inputs.relocation_on\", null);\nconst dueOn = relocationOn !== null ? add_days(relocationOn, -ctx.lookup.advance_notice_days) : entry.opened_on;\nconst key = \"RELOCATION_POSTED_NOTICE\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Post the workplace relocation notice\",\n  due_on: dueOn,\n  occurrence_key: key\n}];",
@@ -7433,7 +7433,7 @@
 							}
 						}
 					},
-					"condition": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120 s.120 paragraphs 2-4: Raises assessment of special compensation for an employee who refuses relocation (LPA s.120).\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nreturn kind === \"RELOCATION_EMPLOYEE_REFUSAL\";",
+					"condition": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120 s.120 paragraphs 2-4: Raises assessment of special compensation for an employee who refuses relocation (LPA s.120).\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nreturn kind === \"RELOCATION_EMPLOYEE_REFUSAL\";",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120 s.120 paragraphs 2-4: Raises assessment of special compensation for an employee who refuses relocation (LPA s.120).\nconst entry = ctx.entry;\nconst relocationOn = get(entry, \"inputs.relocation_on\", null);\nconst dueOn = relocationOn !== null ? add_days(relocationOn, ctx.lookup.date_offset_days) : entry.opened_on;\nconst key = \"RELOCATION_SPECIAL_PAYMENT\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Assess and pay relocation special compensation\",\n  due_on: dueOn,\n  occurrence_key: key\n}];",
@@ -7474,7 +7474,7 @@
 							}
 						}
 					},
-					"condition": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120 s.120 paragraph 5: trigger condition.\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nreturn kind === \"RELOCATION_EMPLOYER_OBJECTION\";",
+					"condition": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120 s.120 paragraph 5: trigger condition.\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nreturn kind === \"RELOCATION_EMPLOYER_OBJECTION\";",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120 s.120 paragraph 5: obligation/deadline emission.\nconst entry = ctx.entry;\nconst key = \"RELOCATION_BOARD_PETITION\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Petition the Labour Welfare Committee on disputed relocation refusal\",\n  due_on: add_days(entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -7515,7 +7515,7 @@
 							}
 						}
 					},
-					"condition": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120/1: Raises payment of ordered relocation compensation or the court challenge (LPA s.120/1).\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nreturn kind === \"RELOCATION_BOARD_ORDER\";",
+					"condition": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120/1: Raises payment of ordered relocation compensation or the court challenge (LPA s.120/1).\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nreturn kind === \"RELOCATION_BOARD_ORDER\";",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Labour Protection Act as amended by Act No. 7 B.E. 2562, s.120/1: Raises payment of ordered relocation compensation or the court challenge (LPA s.120/1).\nconst entry = ctx.entry;\nconst key = \"RELOCATION_BOARD_ORDER_RESPONSE\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Pay relocation compensation ordered or lodge the court challenge\",\n  due_on: add_days(entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -7740,7 +7740,7 @@
 				"BUSINESS_CASE_EFFECTIVE_INTERVAL": {
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// Labour Protection Act B.E. 2541 s. 76 Record the actual ordered requested/agreed interval, beginning on or after: trigger condition.\nreturn get(ctx.entry, 'kind', null) === 'DEDUCTION_LIMIT_CONSENT';",
+					"condition": "// Labour Protection Act B.E. 2541 s. 76 Record the actual ordered requested/agreed interval, beginning on or after: trigger condition.\nreturn get(ctx.entry, 'catalog_code', null) === 'DEDUCTION_LIMIT_CONSENT';",
 					"lookup": {},
 					"references": [
 						{
@@ -7758,7 +7758,7 @@
 				"BUSINESS_CASE_SIGNED_CONSENT": {
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// Labour Protection Act B.E. 2541 s. 76 A signed request/consent needs its actual prior signature date and the signed: trigger condition.\nreturn get(ctx.entry, 'kind', null) === 'DEDUCTION_LIMIT_CONSENT';",
+					"condition": "// Labour Protection Act B.E. 2541 s. 76 A signed request/consent needs its actual prior signature date and the signed: trigger condition.\nreturn get(ctx.entry, 'catalog_code', null) === 'DEDUCTION_LIMIT_CONSENT';",
 					"lookup": {},
 					"references": [
 						{
@@ -7776,7 +7776,7 @@
 				"BUSINESS_CASE_DOCUMENT_REQUIRED": {
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// Labour Protection Act B.E. 2541 s. 76 Attach the actual request/agreement/receipt/delivery evidence for this: A deduction consent or security deposit needs its supporting document (LPA s.76).\nreturn ctx.lookup.kinds.includes(get(ctx.entry, 'kind', null));",
+					"condition": "// Labour Protection Act B.E. 2541 s. 76 Attach the actual request/agreement/receipt/delivery evidence for this: A deduction consent or security deposit needs its supporting document (LPA s.76).\nreturn ctx.lookup.kinds.includes(get(ctx.entry, 'catalog_code', null));",
 					"lookup": {
 						"kinds": ["DEDUCTION_LIMIT_CONSENT", "SECURITY_DEPOSIT_RECEIVED"]
 					},
@@ -7796,7 +7796,7 @@
 				"DEDUCTION_CONSENT_DISTINCT_SCOPE": {
 					"target_collection": "workplace_case_catalog_entry",
 					"events": ["create", "update"],
-					"condition": "// Labour Protection Act B.E. 2541 s. 76 A deduction consent lists each authorised deduction code once with its actual: A deduction consent must list each authorised deduction code once (LPA s.76).\nreturn get(ctx.entry, 'kind', null) === 'DEDUCTION_LIMIT_CONSENT';",
+					"condition": "// Labour Protection Act B.E. 2541 s. 76 A deduction consent lists each authorised deduction code once with its actual: A deduction consent must list each authorised deduction code once (LPA s.76).\nreturn get(ctx.entry, 'catalog_code', null) === 'DEDUCTION_LIMIT_CONSENT';",
 					"lookup": {},
 					"references": [
 						{
@@ -8897,7 +8897,7 @@
 							}
 						}
 					},
-					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises return of the equivalent-welfare account and exit certificate at employment end (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_EMPLOYMENT_END\" && afterEffective;",
+					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises return of the equivalent-welfare account and exit certificate at employment end (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_EMPLOYMENT_END\" && afterEffective;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Ministerial Regulation prescribing employee welfare on termination: Raises return of the equivalent-welfare account and exit certificate at employment end (B.E.\nconst entry = ctx.entry;\nconst key = \"EWF_WELFARE_ACCOUNT_RETURN\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Return the equivalent-welfare account and exit certificate\",\n  due_on: add_days(entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -8939,7 +8939,7 @@
 							}
 						}
 					},
-					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises disclosure of the equivalent-welfare bank account at the first withholding (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_FIRST_WITHHOLDING\" && afterEffective;",
+					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises disclosure of the equivalent-welfare bank account at the first withholding (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_FIRST_WITHHOLDING\" && afterEffective;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Ministerial Regulation prescribing employee welfare on termination: Raises disclosure of the equivalent-welfare bank account at the first withholding (B.E.\nconst entry = ctx.entry;\nconst key = \"EWF_WELFARE_ACCOUNT_DISCLOSURE\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Disclose the equivalent-welfare bank account\",\n  due_on: add_days(entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -8980,7 +8980,7 @@
 							}
 						}
 					},
-					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises facilitation of a beneficiary's equivalent-welfare withdrawal (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_BENEFICIARY_REQUEST\" && afterEffective;",
+					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises facilitation of a beneficiary's equivalent-welfare withdrawal (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_BENEFICIARY_REQUEST\" && afterEffective;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Ministerial Regulation prescribing employee welfare on termination: Raises facilitation of a beneficiary's equivalent-welfare withdrawal (B.E.\nconst entry = ctx.entry;\nconst key = \"EWF_WELFARE_BENEFICIARY_WITHDRAWAL\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Facilitate an equivalent-welfare beneficiary withdrawal\",\n  due_on: entry.opened_on,\n  occurrence_key: key\n}];",
@@ -9021,7 +9021,7 @@
 							}
 						}
 					},
-					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises verification of an equivalent-welfare arrangement (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_SETUP\" && afterEffective;",
+					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises verification of an equivalent-welfare arrangement (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_SETUP\" && afterEffective;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Ministerial Regulation prescribing employee welfare on termination: Raises verification of an equivalent-welfare arrangement (B.E.\nconst entry = ctx.entry;\nconst key = \"EWF_WELFARE_SETUP_VERIFICATION\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Verify the equivalent-welfare arrangement\",\n  due_on: entry.opened_on,\n  occurrence_key: key\n}];",
@@ -9131,7 +9131,7 @@
 							}
 						}
 					},
-					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises the response to an equivalent-welfare account inspection request (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"kind\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_INSPECTION_REQUEST\" && afterEffective;",
+					"condition": "// Ministerial Regulation prescribing employee welfare on termination: Raises the response to an equivalent-welfare account inspection request (B.E.\nconst entry = ctx.entry;\nconst kind = get(entry, \"catalog_code\", null);\nconst openedOn = entry.opened_on;\nconst afterEffective = openedOn >= ctx.lookup.ewf_welfare_effective_from;\nreturn kind === \"EQUIVALENT_WELFARE_INSPECTION_REQUEST\" && afterEffective;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Ministerial Regulation prescribing employee welfare on termination: Raises the response to an equivalent-welfare account inspection request (B.E.\nconst entry = ctx.entry;\nconst key = \"EWF_WELFARE_ACCOUNT_INSPECTION\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employment_id: get(entry, \"employment_id\", null),\n  title: \"Respond to an equivalent-welfare account inspection request\",\n  due_on: add_days(entry.opened_on, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",

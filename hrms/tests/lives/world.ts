@@ -176,7 +176,6 @@ const schedule = (pay_cutoff_day: number) => ({
 	frequency: 'MONTHLY',
 	business_day: 'PREVIOUS',
 	non_working_weekdays: [0, 6],
-	short_month: 'LAST_DAY',
 	pay_cutoff_day,
 	pay_days: [25]
 });

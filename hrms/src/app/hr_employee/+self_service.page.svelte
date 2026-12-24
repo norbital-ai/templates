@@ -86,7 +86,6 @@
 		'name',
 		'email',
 		'phone',
-		'location',
 		'address',
 		'date_of_birth',
 		'identity_number',
@@ -124,7 +123,7 @@
 								first
 							>
 								<Grid minimum="compact">
-									{#each ['name', 'email', 'phone', 'location', 'address'] as name (name)}<Field
+									{#each ['name', 'email', 'phone', 'address'] as name (name)}<Field
 											{ctx}
 											{name}
 										/>{/each}

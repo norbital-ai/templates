@@ -99,7 +99,7 @@ const seed = {
 			code: 'LONG-WEEK',
 			name: 'Long week',
 			effective_range: { from: '2025-01-01', to: null },
-			pattern: { week_start: 'MONDAY', days: map }
+			pattern: { days: map }
 		}
 	]
 };

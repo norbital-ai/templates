@@ -254,7 +254,7 @@ describe('one reading of a roster day', () => {
 			{
 				id: idOf('shift_pattern', 'weekly'),
 				effective_range: { from: PlainDate.make('2025-01-01'), to: null },
-				pattern: { week_start: 'MONDAY', days, cycle: null }
+				pattern: { days, cycle: null }
 			}
 		]);
 		assert.equal(drawn.get(dayKey(PERSON, '2026-03-07'))?.projectedShift, 'REST');

@@ -22,7 +22,7 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **14 automations**, and **11 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
+The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **14 automations**, and **11 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
@@ -126,7 +126,7 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
   |    employee_profile     +---------->|  employee_balance  |     |                |
   | number (seq HR-{0000}), |           | (employee_id UNIQ) |     |                |
   | DOB, gender, bank,      |           | account (JSON map) |     |                |
-  | face_embedding (512d),  |           +---------+----------+     |                |
+  | face_templates (bank),  |           +---------+----------+     |                |
   | user_id/invitation_id   |                     | 1:N            |                |
   +----+---------------+----+                     v                |                |
        | cascade       | 1:N            +--------------------+     |                |
@@ -169,8 +169,8 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
                                +---------------------+   | catalog_code, from..to     |
   +-----------------------+    |   workplace_case_   |   +----------------------------+
   |  loan_catalog_entry   |    |    catalog_entry    |
-  | quantity, recovered   |    | kind, severity,     |   [PAYROLL & DUTIES (5 models)]
-  | (sum), repay_period   |    | opened_on, inputs   |   +----------------------------+
+  | quantity,             |    | catalog_code, sev., |   [PAYROLL & DUTIES (5 models)]
+  | repayment_period      |    | opened_on, inputs   |   +----------------------------+
   +----------+------------+    +---------------------+   |        payroll_run         |
              | cascade                                   | run_number (seq), kind,    |
              v                                           | (pay_group,period) UNIQUE  |
@@ -809,7 +809,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   [3] `statutory_filing` (serialized writer; `concurrency: { max: 1 }` -> zero write conflicts;
       `retry: 5`, each act keyed by run + content, so a retry answers what it already wrote)
       * Retires replaced `statutory_source` rows; bootstraps `REFERENCE` sources; adds `AGENT`
-        proposed sources (must be activated by a human member!); stamps `last_checked_on`.
+        proposed sources (must be activated by a human member!).
       * `sortFindings()` deduplicates by `instrumentKey(instrument)` (normalized, a section or
         article pinpoint dropped):
           - New -> creates `statutory_finding` in `PROPOSED`
@@ -842,8 +842,8 @@ An `employment` is one continuous stint of one person with one legal entity (`no
         4. `source_quote` is non-empty
         5. At least one drafted `jurisdiction_change` links to this finding
         6. `lawWrite()` passes full `checkLaw()` at change date & every later change date
-      On commit: sets `verified_on` & `verified_by`, activates all linked `jurisdiction_change`
-      patches, starts `payroll_calculation` for the open runs, and schedules `ledger` sync!
+      On commit: activates all linked `jurisdiction_change` patches, starts `payroll_calculation`
+      for the open runs, and schedules `ledger` sync!
 ```
 
 ---

@@ -332,7 +332,6 @@ describe('a leaver on a shift pattern', () => {
 				name: 'Weekdays',
 				effective_range: { from: '2026-01-01', to: null },
 				pattern: {
-					week_start: 'MONDAY',
 					days: {
 						MONDAY: WORK,
 						TUESDAY: WORK,

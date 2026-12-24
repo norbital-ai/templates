@@ -15,7 +15,6 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import { watch } from '@norbital-ai/ui/behaviors';
 	import { isJsonObject } from '../../../../lib/foundation.js';
 	import { idOf } from '../../../../lib/reads.js';
 	import { pageLaws } from '../../../../lib/ui/law.svelte.js';
@@ -35,22 +34,6 @@
 		const raw = liveForm?.get('entity_id');
 		return typeof raw === 'string' ? raw : fixedEntity;
 	});
-
-	// Keep `kind` aligned with the picked `catalog_code` so HR never types the same code twice.
-	watch(
-		() => {
-			if (liveForm === null || liveForm.mode === 'view') return null;
-			const code = liveForm.get('catalog_code');
-			const kind = liveForm.get('kind');
-			if (typeof code !== 'string' || code === '' || kind === code) return null;
-			// On edit, only overwrite an existing differing kind when the user actively changes catalog_code.
-			if (record !== null && code === record.catalog_code && kind === record.kind) return null;
-			return { form: liveForm, code };
-		},
-		(next) => {
-			if (next !== null) next.form.set('kind', next.code);
-		}
-	);
 
 	const companyQuery = $derived(
 		scopedEntity === null

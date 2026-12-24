@@ -308,7 +308,6 @@ const seed = lawWith(
 					frequency: 'MONTHLY',
 					business_day: 'PREVIOUS',
 					non_working_weekdays: [0, 6],
-					short_month: 'LAST_DAY',
 					pay_cutoff_day: 21,
 					pay_days: [28]
 				}

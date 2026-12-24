@@ -377,7 +377,6 @@ describe('contribution split', () => {
 						frequency: 'SEMI_MONTHLY',
 						business_day: 'PREVIOUS',
 						non_working_weekdays: [0, 6],
-						short_month: 'LAST_DAY',
 						pay_days: [15, 31]
 					}
 				}))

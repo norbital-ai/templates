@@ -5,7 +5,6 @@ const profileColumns = [
 	'email',
 	'phone',
 	'address',
-	'location',
 	'date_of_birth',
 	'identity_number',
 	'gender',
@@ -13,11 +12,9 @@ const profileColumns = [
 	'bank',
 	'documents',
 	'particulars_confirmed_on',
-	'face_embedding',
 	'face_templates',
 	'face_photo',
-	'face_enrollment_status',
-	'face_enrolled_at'
+	'face_enrollment_status'
 ] as const;
 export default policy({
 	description: 'Read and maintain only the profile linked to the signed-in member.',

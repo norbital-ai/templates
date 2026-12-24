@@ -48,7 +48,6 @@ const pattern: PatternRow = {
 	id: idOf('shift_pattern', 'cycle'),
 	effective_range: { from: PlainDate.make('2026-03-02'), to: null },
 	pattern: {
-		week_start: 'MONDAY',
 		days: {
 			MONDAY: dayShift.id,
 			TUESDAY: nightShift.id,

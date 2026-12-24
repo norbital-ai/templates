@@ -257,7 +257,7 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 			const gallery = yield* query(t, kiosk, {
 				employee_profile: {
 					output: 'faces',
-					fields: ['face_embedding', 'face_templates'],
+					fields: ['face_templates'],
 					limit: 100
 				}
 			});
@@ -304,11 +304,9 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 			for (const field of [
 				'phone',
 				'email',
-				'face_embedding',
 				'face_templates',
 				'face_enrollment_status',
-				'face_photo',
-				'face_enrolled_at'
+				'face_photo'
 			]) {
 				const raw: Parameters<typeof kiosk.query>[0] = JSON.parse(
 					JSON.stringify({ employee_profile: { output: 'kiosk', fields: [field], limit: 5 } })
@@ -942,7 +940,6 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 									frequency: 'MONTHLY',
 									business_day: 'PREVIOUS',
 									non_working_weekdays: [0, 6],
-									short_month: 'LAST_DAY',
 									pay_cutoff_day,
 									pay_days: [25]
 								}

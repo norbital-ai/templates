@@ -444,7 +444,7 @@ describe('a dated row is checked when it is written', () => {
 					code: 'WEEK',
 					name: 'Week',
 					effective_range: { from: '2025-01-01', to: null },
-					pattern: { week_start: 'MONDAY', days: { ...week, SATURDAY: REST, SUNDAY: REST } }
+					pattern: { days: { ...week, SATURDAY: REST, SUNDAY: REST } }
 				}
 			]
 		};

@@ -21,9 +21,7 @@ const monthAfter = (ym: string, months: number) =>
 	DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(`${ym}-01`), { months })).slice(0, 7);
 /** One of the months from January 2020 on. */
 const month = Arbitrary.map(between(0, 180), (n) => monthAfter('2020-01', n));
-const frequency = Arbitrary.schema(
-	Schema.Literals(['MONTHLY', 'INTEGER_MONTHS', 'SEMI_MONTHLY', 'TEN_DAY'])
-);
+const frequency = Arbitrary.schema(Schema.Literals(['MONTHLY', 'SEMI_MONTHLY', 'TEN_DAY']));
 const weekday = (day: string) => DateTime.getPartUtc(DateTime.makeUnsafe(day), 'weekDay');
 
 describe('a month’s pay cycles, for any frequency', () => {

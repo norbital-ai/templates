@@ -14,16 +14,15 @@ interface PayCycle extends PayWindow {
 /** The last day of each part but the final one, which runs to the month's end. */
 const PARTS: Readonly<Record<string, readonly number[]>> = {
 	MONTHLY: [],
-	INTEGER_MONTHS: [],
 	SEMI_MONTHLY: [15],
 	TEN_DAY: [10, 20]
 };
 
-/** How many cycles a month of a schedule holds: one where it names no frequency, or one that splits no month. */
+/** How many cycles a month of a schedule holds: one where it names no frequency. */
 export const partsOf = (schedule: JsonObject | undefined): number =>
 	(PARTS[String(schedule?.frequency ?? 'MONTHLY')] ?? []).length + 1;
 
-/** The cycles a month holds. A weekly or daily schedule has none yet: it pays through an off-cycle run. */
+/** The cycles a month holds: none where the schedule names no frequency. */
 export const cyclesIn = (schedule: JsonObject, month: string): readonly PayCycle[] => {
 	const parts = PARTS[String(schedule.frequency)];
 	if (parts === undefined) return [];
