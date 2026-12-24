@@ -1,14 +1,16 @@
 // L15, and RFC 0013 8.1. A draft's figures count the months of every open run before it: another pay group's months
 // start at that group's first draft, and its own at its earliest one while none is closed. Making or deleting such a
-// draft is a change to what this one is worked out from: it is gone through again.
+// draft is a change to what this one is worked out from: it is gone through again, also when both are made within the
+// ten seconds whose changes are taken in together.
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import type { Id } from '@norbital-ai/fuselage';
 import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
+import { idOf } from '../../src/lib/reads.ts';
 import { HARD_LAW } from '../lives/world.ts';
-import { PAY_GROUP, lawWith, pack, packTerms, uuid, workspace } from '../kit.ts';
-import { dropped, ownLines, run, settled } from '../pay_kit.ts';
+import { ENTITY, PAY_GROUP, lawWith, pack, packTerms, uuid, workspace } from '../kit.ts';
+import { dropped, ownLines, run, settled, stateOf } from '../pay_kit.ts';
 
 const NOW = '2026-03-05T02:00:00.000Z';
 const OTHER_GROUP = uuid(9);
@@ -55,6 +57,41 @@ it.live(
 			yield* dropped(t, other);
 			yield* upToDate(t, june, '2026-06');
 		}).pipe(Effect.provide(workspace({ seed: moved, now: NOW })))
+);
+
+it.live(
+	'L15: a draft worked out follows another pay group’s draft made in the same ten seconds',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			const made = (period: string, group: string) =>
+				admin
+					.act({
+						'payroll_run.create': [
+							{
+								entity_id: ENTITY,
+								period,
+								kind: 'ON_CYCLE',
+								pay_group_id: idOf('pay_group', group)
+							}
+						]
+					})
+					.pipe(
+						Effect.map(({ records: [record] }) => {
+							assert.ok(record !== undefined, `the ${period} run`);
+							return { id: idOf('payroll_run', record.id) };
+						})
+					);
+			yield* settled(t);
+			const june = yield* made('2026-06', PAY_GROUP);
+			// its first pass, at once: the other draft is made after it, and both are told of as made together
+			assert.deepEqual((yield* t.run_due()).failed, []);
+			assert.equal(yield* stateOf(t, june), 'DRAFT');
+			yield* made('2026-01', OTHER_GROUP);
+			yield* settled(t);
+			yield* upToDate(t, june, '2026-06');
+		}).pipe(Effect.provide(workspace({ seed: moved, now: '2026-06-01T02:00:00.000Z' })))
 );
 
 it.live(

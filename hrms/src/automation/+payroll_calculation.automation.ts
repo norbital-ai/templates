@@ -111,7 +111,8 @@ export default automation({
 			where: { state: { eq: 'CLOSED' } }
 		},
 		// a run nothing has written for a quarter of an hour while its pass goes through it: the pass died where it could
-		// not say so, and goes on from where the run stands. Half an hour: that died too, and the run says it failed
+		// not say so, and goes on from where the run stands. Half an hour: the run says it failed. The clock alone tells
+		// both, and at once where no step ran meanwhile: a step that still has its turn works the run out all the same
 		{
 			model: 'payroll_run',
 			at: 'updated_at',
@@ -130,25 +131,31 @@ export default automation({
 				// closed or deleted meanwhile, or a record moved under it: the same step again
 				Effect.catchTag('ActConflict', () => go(ctx, run)),
 				// a formula the law cannot work out: the run waits for HR, and says so
-				Effect.catchTag('Refusal', ({ message }) => stuck(ctx, run, message)),
+				Effect.catchTag('Refusal', ({ message }) => stuck(ctx, [run], message)),
 				// whatever else ends it: the run says it failed, and the failed step holds the error
-				Effect.tapCause((cause) => (Cause.hasInterruptsOnly(cause) ? Effect.void : stuck(ctx, run)))
+				Effect.tapCause((cause) =>
+					Cause.hasInterruptsOnly(cause) ? Effect.void : stuck(ctx, [run])
+				)
 			);
 			return;
 		}
 		if (trigger.kind === 'system' && trigger.cause === 'time') {
-			yield* Effect.forEach(
-				trigger.records,
-				(silent) => (trigger.offset === '15min' ? go(ctx, silent) : stuck(ctx, silent)),
-				{ concurrency: 'unbounded', discard: true }
-			);
+			if (trigger.offset === '15min')
+				yield* Effect.forEach(trigger.records, (silent) => go(ctx, silent), {
+					concurrency: 'unbounded',
+					discard: true
+				});
+			else yield* stuck(ctx, trigger.records);
 			return;
 		}
 		const write = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : undefined;
 		// asked for by hand, or once an approval is decided: everyone
 		const people = write === undefined ? undefined : yield* reachedBy(ctx, write);
-		// a run just made is gone through whole already
-		const made = write?.model === 'payroll_run' && write.verb === 'create' ? write.records : [];
+		// a run just made is gone through whole already. Made beside another, it has that one's months to count
+		const made =
+			write?.model === 'payroll_run' && write.verb === 'create' && write.records.length === 1
+				? write.records
+				: [];
 		yield* reworked(ctx, people, again ?? undefined, made);
 	}
 });
@@ -334,10 +341,13 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 	});
 	const run = payroll_run.rows[0];
 	if (run?.entity_id == null || run.state === 'CLOSED') return;
-	// an attempt after one that failed: that one said so on the run, and this one goes through everyone again
+	// a step that has its turn is the run's next pass. A run that says it failed, with no reason of the law's, says so
+	// of the pass before, or of half an hour without one: this one goes through everyone again
 	const held: Calculation =
-		run.calculation.kind === 'stuck' && ctx.attempt > 1 ? { kind: 'working' } : run.calculation;
-	// a draft is worked out, and a run that could not be waits for a change: neither has a pass
+		run.calculation.kind === 'stuck' && run.calculation.reason == null
+			? { kind: 'working' }
+			: run.calculation;
+	// a draft is worked out, and a run the law cannot work out waits for a change: neither has a pass
 	if (held.kind !== 'working') return;
 	const group = { pay_group_id: { eq: run.pay_group_id } };
 	const offCycle = run.kind === 'OFF_CYCLE';
@@ -505,30 +515,39 @@ const sameSlip = (stored: Row<'payslip'>, slip: CalculatedPayslip) =>
 
 /**
  * A run that cannot be worked out is no draft: it waits for a change, and says why on itself. `reason` is the law's own,
- * where a formula has no answer; with none, its pass failed, and the failed step holds the error.
+ * where a formula has no answer. With none, its pass failed and the failed step holds the error, or nothing was heard of
+ * it for half an hour: a step that still has its turn works it out. Runs the clock names together say so in one write:
+ * once the step it started for them has written one, the others are refused it.
  */
-const stuck = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>, reason?: string) {
+const stuck = Effect.fnUntraced(function* (
+	ctx: Ctx,
+	ids: readonly Id<'payroll_run'>[],
+	reason?: string
+) {
 	const { payroll_run } = yield* ctx.query({
 		payroll_run: {
-			where: { id: { eq: id }, state: { eq: 'PREPARING' } },
+			where: { id: { in: ids }, state: { eq: 'PREPARING' } },
 			fields: ['calculation', 'revision'],
-			limit: 1
+			limit: 10_000
 		}
 	});
-	const run = payroll_run.rows[0];
-	const held = run?.calculation;
 	// a draft is as it should be, and a run that has said why keeps its word unless the law now says another
-	if (run === undefined || held === undefined || held.kind === 'current') return;
-	if (held.kind === 'stuck' && (reason === undefined || held.reason === reason)) return;
-	yield* ctx.act(
-		{
-			'payroll_run.update': [
-				{
-					target: { id, revision: run.revision },
-					set: { calculation: { kind: 'stuck', ...(reason === undefined ? {} : { reason }) } }
-				}
-			]
-		},
-		{ key: `${ctx.trigger.id}:${ctx.attempt}:stuck:${id}` }
+	const marks = payroll_run.rows.flatMap(({ id, revision, calculation: held }) =>
+		held.kind === 'current' ||
+		(held.kind === 'stuck' && (reason === undefined || held.reason === reason))
+			? []
+			: [
+					{
+						target: { id, revision },
+						set: {
+							calculation: { kind: 'stuck' as const, ...(reason === undefined ? {} : { reason }) }
+						}
+					}
+				]
 	);
+	if (marks.length > 0)
+		yield* ctx.act(
+			{ 'payroll_run.update': marks },
+			{ key: `${ctx.trigger.id}:${ctx.attempt}:stuck` }
+		);
 });

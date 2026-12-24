@@ -1,12 +1,14 @@
 // RFC 0013 8.3: what a pass that fails, or a draft that is deleted, leaves behind. A close cannot be made to land
-// inside a pass here (F3): the kit runs a step whole. What it shows is that a page is one write.
+// inside a pass here (F3): the kit runs a step whole. What it shows is that a page is one write. A run that nothing was
+// heard of for half an hour says it failed (F5, F6): a step that still has its turn works it out all the same.
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import type { Id } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
-import { Effect } from 'effect';
+import { Effect, Schema } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import {
+	ENTITY,
 	current,
 	lawWith,
 	pack,
@@ -130,5 +132,57 @@ it.live(
 			assert.equal(yield* told(t, draft), 0);
 			yield* dropped(t, draft);
 			assert.equal(yield* told(t, draft), 0);
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+);
+
+it.live(
+	'F5: a draft made as the workspace stops for half an hour is worked out once it works again',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const { records } = yield* (yield* t.as(t.admin)).act({
+				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
+			});
+			const [made] = records;
+			assert.ok(made !== undefined);
+			const draft = { id: idOf('payroll_run', made.id) };
+			// nothing runs meanwhile. Then all of it is due at once: the quarter of an hour that starts its pass again, the
+			// half hour that says it failed, and after them the first step it was owed all along
+			t.clock.advance('31min');
+			yield* settled(t);
+			assert.equal(yield* stateOf(t, draft), 'DRAFT');
+			assert.deepEqual(yield* standing(t, draft), { kind: 'current' });
+			assert.equal(yield* basic(t), 3000);
+		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+);
+
+it.live(
+	'F6: drafts a change reached as the host died say together that they failed, and are worked out once it is back',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const drafts = [yield* run(t, '2026-01'), yield* run(t, '2026-02')];
+			yield* raise(t, 3500);
+			// the step that takes the raise in dies with the host as it ends: both runs say whom they have to go through
+			// again, and the steps it asked for are lost with it
+			const taking = yield* t.db.value(Schema.String, {
+				text: `SELECT id::text FROM sys_run WHERE automation = 'payroll_calculation' AND cause = 'write' AND state = 'queued'`,
+				params: []
+			});
+			t.clock.advance('10s');
+			yield* t.crash(taking);
+			for (const draft of drafts) assert.equal((yield* standing(t, draft)).kind, 'working');
+			// it holds the one place a step runs in until its lease is up, half an hour on. By then nothing was heard of
+			// either run for as long: both say so, in one write
+			t.clock.advance('30min');
+			assert.deepEqual((yield* t.run_due()).failed, []);
+			for (const draft of drafts) assert.deepEqual(yield* standing(t, draft), { kind: 'stuck' });
+			// the step that died ran again first and asked for theirs: nothing failed, and neither run is left waiting
+			yield* settled(t);
+			for (const draft of drafts) {
+				assert.equal(yield* stateOf(t, draft), 'DRAFT');
+				assert.deepEqual(yield* standing(t, draft), { kind: 'current' });
+			}
+			assert.equal(yield* basic(t), 3500);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
