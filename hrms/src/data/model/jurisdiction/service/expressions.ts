@@ -3,14 +3,13 @@ import {
 	intervalMinutes,
 	clockWindowMinutes,
 	dateWeekday,
-	addWorkingDays,
-	addMinutes
+	addWorkingDays
 } from '../../roster_entry/service/time_evidence.js';
-import { parse, type AnyNode, type Pattern, type Program } from 'acorn';
+import { parse, type AnyNode, type Pattern } from 'acorn';
 import { BigDecimal, DateTime, Schema } from 'effect';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { CALCULATION_ROOTS, ROUNDING_MODES } from '../../../../lib/contracts.js';
+import { ROUNDING_MODES } from '../../../../lib/contracts.js';
 import {
 	completedMonths,
 	getErrorMessage,
@@ -21,13 +20,9 @@ import {
 	stableJson
 } from '../../../../lib/foundation.js';
 
-const callable = Symbol('payroll expression callable');
-interface FunctionValue {
-	readonly [callable]: true;
-	readonly invoke: (args: readonly unknown[]) => unknown;
-}
-const fn = (invoke: FunctionValue['invoke']): FunctionValue => ({ [callable]: true, invoke });
-const isFunction = (v: unknown): v is FunctionValue => isDynObject(v) && callable in v;
+type Args = readonly unknown[];
+type Fn = (args: Args) => unknown;
+const isFunction = (v: unknown): v is Fn => typeof v === 'function';
 const bad = (message: string): never => {
 	throw new Refusal({ message });
 };
@@ -104,7 +99,7 @@ const materialise = (v: unknown): unknown =>
 		? BigDecimal.toNumberUnsafe(v)
 		: Array.isArray(v)
 			? v.map(materialise)
-			: isDynObject(v) && !isFunction(v)
+			: isDynObject(v)
 				? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, materialise(x)]))
 				: v;
 const text = (v: unknown): string => (typeof v === 'string' ? v : bad('Expected actual text.'));
@@ -112,17 +107,6 @@ const list = (v: unknown): readonly unknown[] =>
 	Array.isArray(v) ? v : bad('Expected an actual array.');
 const object = (v: unknown): Record<string, unknown> =>
 	isDynObject(v) ? v : bad('Expected an actual record.');
-const periodEnd = (value: unknown): string | null => {
-	if (typeof value === 'string') {
-		const inner = value.startsWith('[') && value.endsWith(')') ? value.slice(1, -1) : value;
-		const comma = inner.indexOf(',');
-		const end = comma < 0 ? '' : inner.slice(comma + 1);
-		return end === '' ? null : end;
-	}
-	if (isDynObject(value) && typeof value.to === 'string' && value.to !== '') return value.to;
-	return null;
-};
-
 const dateMillis = (v: unknown): number => {
 	const ms = isoDateMillis(text(v));
 	return ms === undefined ? bad('Expected an actual ISO calendar date.') : ms;
@@ -141,635 +125,120 @@ const property = (v: unknown, key: string): unknown => {
 	if (isDynObject(v) && Object.hasOwn(v, key)) return v[key];
 	return bad(`Missing or unavailable field ${key}.`);
 };
-const pathParts = new Map<string, readonly string[]>();
-const splitPath = (key: string): readonly string[] =>
-	pathParts.get(key) ?? remember(pathParts, key, key.split('.'));
 const path = (v: unknown, key: string, fallback: unknown): unknown => {
-	if (!key.includes('.')) {
-		if (blocked.has(key)) return bad('Unsafe property path.');
-		return isDynObject(v) && Object.hasOwn(v, key) ? v[key] : fallback;
-	}
 	let value = v;
-	for (const part of splitPath(key)) {
+	for (const part of key.split('.')) {
 		if (blocked.has(part)) return bad('Unsafe property path.');
 		if (!isDynObject(value) || !Object.hasOwn(value, part)) return fallback;
 		value = value[part];
 	}
 	return value;
 };
-const binary = (op: string, a: unknown, b: unknown): unknown => {
-	switch (op) {
-		case '+':
-			return typeof a === 'string' || typeof b === 'string'
-				? show(a) + show(b)
-				: BigDecimal.sum(exact(a), exact(b));
-		case '-':
-			return BigDecimal.subtract(exact(a), exact(b));
-		case '*':
-			return BigDecimal.multiply(exact(a), exact(b));
-		case '/': {
-			const divisor = exact(b);
-			if (BigDecimal.isZero(divisor)) return bad('Division by zero.');
-			const dividend = exact(a);
-			if (BigDecimal.isZero(dividend)) return SMALL_DECIMALS[0];
-			return divide(dividend, divisor, 24, 'half-from-zero');
-		}
-		case '%':
-			return numeric(a) % numeric(b);
-		case '**':
-			return numeric(a) ** numeric(b);
-		case '===':
-			return equal(a, b);
-		case '!==':
-			return !equal(a, b);
-		case '==':
-			return (a == null && b == null) || equal(a, b);
-		case '!=':
-			return !((a == null && b == null) || equal(a, b));
-		case '<':
-			return order(a, b) < 0;
-		case '<=':
-			return order(a, b) <= 0;
-		case '>':
-			return order(a, b) > 0;
-		case '>=':
-			return order(a, b) >= 0;
-		default:
-			return bad(`Operator ${op} is unavailable.`);
-	}
-};
-const EMPTY_ARGS: readonly unknown[] = [];
-const emptyRecord = (): Record<string, unknown> => Object.create(null);
-class Environment {
-	readonly values: Record<string, unknown> = emptyRecord();
-	private mutable: Set<string> | undefined;
-	constructor(readonly parent?: Environment) {}
-	/** The nearest scope that binds a name. */
-	scope(name: string): Environment | undefined {
-		let current: Environment | undefined = this;
-		while (current !== undefined && !(name in current.values)) current = current.parent;
-		return current;
-	}
-	get(name: string): unknown {
-		const held = this.scope(name);
-		return held === undefined ? bad(`Unbound reference ${name}.`) : held.values[name];
-	}
-	set(name: string, value: unknown): unknown {
-		const held = this.scope(name);
-		if (held === undefined) return bad(`Unbound local ${name}.`);
-		if (held.mutable?.has(name) !== true) return bad(`Cannot assign constant ${name}.`);
-		held.values[name] = value;
-		return value;
-	}
-	declare(name: string, value: unknown, constant: boolean): void {
-		if (name in this.values) bad(`Duplicate binding ${name}.`);
-		this.values[name] = value;
-		if (!constant) (this.mutable ??= new Set()).add(name);
-	}
-}
-class Returned {
-	constructor(readonly value: unknown) {}
-}
-const BREAK = Symbol('break'),
-	CONTINUE = Symbol('continue');
-class Interpreter {
-	steps = 0;
-	tick(): void {
-		// a run-wide check reads every payslip's lines: a thousand payslips stay well inside; a runaway loop stops in well under a second
-		if (++this.steps > 1_000_000) bad('Expression exceeded its 1,000,000 operation limit.');
-	}
-	bind(pattern: Pattern, value: unknown, env: Environment, constant: boolean): void {
-		this.tick();
-		switch (pattern.type) {
-			case 'Identifier':
-				env.declare(pattern.name, value, constant);
-				return;
-			case 'AssignmentPattern':
-				this.bind(
-					pattern.left,
-					value === undefined ? this.eval(pattern.right, env) : value,
-					env,
-					constant
-				);
-				return;
-			case 'ObjectPattern':
-				for (const p of pattern.properties) {
-					if (p.type === 'RestElement') bad('Object rest binding is unavailable.');
-					else {
-						const key =
-							p.key.type === 'Identifier' && !p.computed ? p.key.name : show(this.eval(p.key, env));
-						this.bind(p.value, property(value, key), env, constant);
-					}
-				}
-				return;
-			case 'ArrayPattern': {
-				const values = list(value);
-				pattern.elements.forEach((p, i) => {
-					if (p !== null)
-						this.bind(p, p.type === 'RestElement' ? values.slice(i) : values[i], env, constant);
-				});
-				return;
-			}
-			case 'RestElement':
-				this.bind(pattern.argument, value, env, constant);
-				return;
-			default:
-				bad('Unsupported local binding.');
-		}
-	}
-	call(value: unknown, args: readonly unknown[]): unknown {
-		this.tick();
-		return isFunction(value)
-			? value.invoke(args)
-			: bad('Only declared pure functions can be called.');
-	}
-	method(value: unknown, key: string, args: readonly unknown[]): unknown {
-		this.tick();
-		if (blocked.has(key)) return bad(`Method ${key} is unavailable.`);
-		if (Array.isArray(value)) {
-			const cb = args[0];
-			const each = (v: unknown, i: number) => this.call(cb, [v, i, value]);
-			const holds = (v: unknown, i: number) => truth(each(v, i));
-			switch (key) {
-				case 'map':
-					return value.map(each);
-				case 'filter':
-					return value.filter(holds);
-				case 'flatMap':
-					return value.flatMap(each);
-				case 'find':
-					return value.find(holds);
-				case 'findIndex':
-					return value.findIndex(holds);
-				case 'some':
-					return value.some(holds);
-				case 'every':
-					return value.every(holds);
-				case 'reduce':
-					if (args.length < 2) bad('Reduce requires an explicit initial value.');
-					return value.reduce((acc, v, i) => this.call(cb, [acc, v, i, value]), args[1]);
-				case 'includes':
-					return value.some((v) => equal(v, cb));
-				case 'indexOf':
-					return value.findIndex((v) => equal(v, cb));
-				case 'join':
-					return value.join(args[0] === undefined ? ',' : text(args[0]));
-				case 'slice':
-					return value.slice(
-						args[0] === undefined ? 0 : numeric(args[0]),
-						args[1] === undefined ? undefined : numeric(args[1])
-					);
-				case 'at':
-					return value.at(numeric(args[0]));
-				case 'concat':
-					return value.concat(...args);
-				case 'flat':
-					return value.flat(args[0] === undefined ? 1 : Math.min(8, numeric(args[0])));
-				case 'toSorted':
-					return value.toSorted((a, b) =>
-						cb === undefined ? show(a).localeCompare(show(b)) : numeric(this.call(cb, [a, b]))
-					);
-			}
-		}
-		if (numericValue(value)) {
-			if (key === 'toString' && (args.length === 0 || args[0] === 10)) return show(exact(value));
-			if (key === 'toFixed') {
-				const scale = args[0] === undefined ? 0 : numeric(args[0]);
-				if (!Number.isInteger(scale) || scale < 0 || scale > 12)
-					bad('Fixed decimal formatting supports 0–12 places.');
-				return formatted(exact(value), scale);
-			}
-		}
-		if (typeof value === 'string') {
-			switch (key) {
-				case 'substring':
-					return value.substring(
-						numeric(args[0]),
-						args[1] === undefined ? undefined : numeric(args[1])
-					);
-				case 'slice':
-					return value.slice(
-						numeric(args[0]),
-						args[1] === undefined ? undefined : numeric(args[1])
-					);
-				case 'split':
-					return value.split(text(args[0]));
-				case 'trim':
-					return value.trim();
-				case 'toUpperCase':
-					return value.toUpperCase();
-				case 'toLowerCase':
-					return value.toLowerCase();
-				case 'includes':
-					return value.includes(text(args[0]));
-				case 'startsWith':
-					return value.startsWith(text(args[0]));
-				case 'endsWith':
-					return value.endsWith(text(args[0]));
-				case 'padStart':
-					return value.padStart(
-						Math.min(10000, numeric(args[0])),
-						args[1] === undefined ? ' ' : text(args[1])
-					);
-				case 'replaceAll':
-					return value.replaceAll(text(args[0]), text(args[1]));
-			}
-		}
-		return this.call(property(value, key), args);
-	}
-	eval(node: AnyNode, env: Environment): unknown {
-		this.tick();
-		switch (node.type) {
-			case 'Literal':
-				if (node.regex !== undefined || node.bigint !== undefined)
-					bad('Regular expression and bigint literals are unavailable.');
-				return node.value;
-			case 'Identifier':
-				return env.get(node.name);
-			case 'Program':
-			case 'BlockStatement': {
-				const local = node.type === 'Program' ? env : new Environment(env);
-				for (const n of node.body) {
-					const result = this.eval(n, local);
-					if (result instanceof Returned || result === BREAK || result === CONTINUE) return result;
-				}
-				return undefined;
-			}
-			case 'EmptyStatement':
-				return undefined;
-			case 'ExpressionStatement':
-				return this.eval(node.expression, env);
-			case 'ReturnStatement':
-				return new Returned(node.argument == null ? undefined : this.eval(node.argument, env));
-			case 'VariableDeclaration':
-				for (const item of node.declarations)
-					this.bind(
-						item.id,
-						item.init == null ? undefined : this.eval(item.init, env),
-						env,
-						node.kind === 'const'
-					);
-				return undefined;
-			case 'IfStatement':
-				return truth(this.eval(node.test, env))
-					? this.eval(node.consequent, env)
-					: node.alternate == null
-						? undefined
-						: this.eval(node.alternate, env);
-			case 'ConditionalExpression':
-				return truth(this.eval(node.test, env))
-					? this.eval(node.consequent, env)
-					: this.eval(node.alternate, env);
-			case 'LogicalExpression': {
-				const a = this.eval(node.left, env);
-				return node.operator === '&&'
-					? truth(a)
-						? this.eval(node.right, env)
-						: a
-					: node.operator === '||'
-						? truth(a)
-							? a
-							: this.eval(node.right, env)
-						: a == null
-							? this.eval(node.right, env)
-							: a;
-			}
-			case 'BinaryExpression':
-				return binary(node.operator, this.eval(node.left, env), this.eval(node.right, env));
-			case 'UnaryExpression': {
-				// `typeof` alone may name what nothing binds
-				const v =
-					node.operator === 'typeof' && node.argument.type === 'Identifier'
-						? env.scope(node.argument.name)?.values[node.argument.name]
-						: this.eval(node.argument, env);
-				switch (node.operator) {
-					case '!':
-						return !truth(v);
-					case '-':
-						return BigDecimal.negate(exact(v));
-					case '+':
-						return numeric(v);
-					case 'typeof':
-						return isDecimal(v) ? 'number' : typeof v;
-					default:
-						return bad(`Unary ${node.operator} is unavailable.`);
-				}
-			}
-			case 'MemberExpression': {
-				const value = this.eval(node.object, env);
-				if (node.optional && value == null) return undefined;
-				const key =
-					!node.computed && node.property.type === 'Identifier'
-						? node.property.name
-						: show(this.eval(node.property, env));
-				return property(value, key);
-			}
-			case 'ChainExpression':
-				return this.eval(node.expression, env);
-			case 'CallExpression': {
-				let args: readonly unknown[];
-				if (node.arguments.length === 0) {
-					args = EMPTY_ARGS;
-				} else {
-					const built: unknown[] = [];
-					for (const a of node.arguments)
-						a.type === 'SpreadElement'
-							? built.push(...list(this.eval(a.argument, env)))
-							: built.push(this.eval(a, env));
-					args = built;
-				}
-				if (node.callee.type === 'MemberExpression') {
-					const value = this.eval(node.callee.object, env);
-					if ((node.optional || node.callee.optional) && value == null) return undefined;
-					const key =
-						!node.callee.computed && node.callee.property.type === 'Identifier'
-							? node.callee.property.name
-							: show(this.eval(node.callee.property, env));
-					return this.method(value, key, args);
-				}
-				return this.call(this.eval(node.callee, env), args);
-			}
-			case 'ArrayExpression': {
-				const result: unknown[] = [];
-				for (const n of node.elements)
-					n === null
-						? result.push(undefined)
-						: n.type === 'SpreadElement'
-							? result.push(...list(this.eval(n.argument, env)))
-							: result.push(this.eval(n, env));
-				return result;
-			}
-			case 'ObjectExpression': {
-				const result: Record<string, unknown> = {};
-				for (const p of node.properties) {
-					if (p.type === 'SpreadElement') Object.assign(result, object(this.eval(p.argument, env)));
-					else {
-						if (p.kind !== 'init' || p.method) bad('Getters and object methods are unavailable.');
-						const key =
-							!p.computed && p.key.type === 'Identifier' ? p.key.name : show(this.eval(p.key, env));
-						if (blocked.has(key)) bad('Unsafe object key.');
-						result[key] = this.eval(p.value, env);
-					}
-				}
-				return result;
-			}
-			case 'ArrowFunctionExpression':
-			case 'FunctionExpression': {
-				if (node.async || node.generator) bad('Async and generator expressions are unavailable.');
-				const simpleParams = node.params.every((p) => p.type === 'Identifier')
-					? node.params.map((p) => (p.type === 'Identifier' ? p.name : ''))
-					: undefined;
-				const isBlock = node.body.type === 'BlockStatement';
-				return fn((args) => {
-					const local = new Environment(env);
-					if (simpleParams !== undefined) {
-						for (let i = 0; i < simpleParams.length; i++) {
-							this.tick();
-							const name = simpleParams[i];
-							if (name !== undefined) local.declare(name, args[i], true);
-						}
-					} else {
-						for (let i = 0; i < node.params.length; i++) {
-							const p = node.params[i];
-							if (p !== undefined)
-								this.bind(p, p.type === 'RestElement' ? args.slice(i) : args[i], local, true);
-						}
-					}
-					const result = this.eval(node.body, local);
-					return result instanceof Returned ? result.value : isBlock ? undefined : result;
-				});
-			}
-			case 'TemplateLiteral':
-				return node.quasis
-					.map((q, i) => {
-						const expression = node.expressions[i];
-						return (
-							(q.value.cooked ?? q.value.raw) +
-							(expression === undefined ? '' : show(this.eval(expression, env)))
-						);
-					})
-					.join('');
-			case 'AssignmentExpression': {
-				if (node.left.type !== 'Identifier') return bad('Only local variables can be assigned.');
-				const name = node.left.name,
-					value = this.eval(node.right, env);
-				return env.set(
-					name,
-					node.operator === '=' ? value : binary(node.operator.slice(0, -1), env.get(name), value)
-				);
-			}
-			case 'UpdateExpression': {
-				if (node.argument.type !== 'Identifier') return bad('Only local variables can be updated.');
-				const previous = numeric(env.get(node.argument.name));
-				env.set(node.argument.name, previous + (node.operator === '++' ? 1 : -1));
-				return node.prefix ? env.get(node.argument.name) : previous;
-			}
-			case 'ForOfStatement': {
-				if (node.await) bad('Async loops are unavailable.');
-				for (const value of list(this.eval(node.right, env))) {
-					this.tick();
-					const local = new Environment(env);
-					if (node.left.type !== 'VariableDeclaration')
-						return bad('For-of requires a declared local.');
-					if (node.left.declarations.length !== 1)
-						return bad('For-of requires one declared local.');
-					const declaration = node.left.declarations[0];
-					if (declaration === undefined) return bad('Missing loop local.');
-					this.bind(declaration.id, value, local, node.left.kind === 'const');
-					const result = this.eval(node.body, local);
-					if (result instanceof Returned) return result;
-					if (result === BREAK) break;
-				}
-				return undefined;
-			}
-			case 'ForStatement': {
-				const local = new Environment(env);
-				if (node.init != null) this.eval(node.init, local);
-				while (node.test == null || truth(this.eval(node.test, local))) {
-					this.tick();
-					const result = this.eval(node.body, local);
-					if (result instanceof Returned) return result;
-					if (result === BREAK) break;
-					if (node.update != null) this.eval(node.update, local);
-				}
-				return undefined;
-			}
-			case 'BreakStatement':
-				return BREAK;
-			case 'ContinueStatement':
-				return CONTINUE;
-			case 'SequenceExpression': {
-				let value: unknown;
-				for (const e of node.expressions) value = this.eval(e, env);
-				return value;
-			}
-			case 'ThrowStatement':
-				return bad(show(this.eval(node.argument, env)));
-			default:
-				return bad(`Syntax ${node.type} is unavailable in a deterministic payroll expression.`);
-		}
-	}
-}
-/** A source's entries are kept while a guest lives; past this many a cache starts again rather than grow. */
-const CACHED_SOURCES = 10_000;
-const remember = <V>(cache: Map<string, V>, source: string, value: V): V => {
-	if (cache.size >= CACHED_SOURCES) cache.clear();
-	cache.set(source, value);
-	return value;
-};
-// a catalogue's expressions repeat for every person of a run; parsing is what the guest's CPU budget goes on
-const parsed = new Map<string, Program>();
-const parseProgram = (source: string): Program =>
-	parsed.get(source) ?? remember(parsed, source, parseSource(source));
-const parseSource = (source: string): Program => {
-	if (source.length > 65536) bad('An expression exceeds the 64 KiB source limit.');
-	return parse(source, {
-		ecmaVersion: 2022,
-		sourceType: 'script',
-		allowReturnOutsideFunction: true
-	});
-};
-/** Checks at save time what a run gives a formula only when it runs. */
-export function checkExpression(
-	source: string,
-	availableSubtotals?: ReadonlySet<string>,
-	allowedRoots?: readonly string[]
-): void {
-	const roots = allowedRoots ?? CALCULATION_ROOTS;
-	const tree = parseProgram(source);
-	const visit = (node: unknown): void => {
-		if (Array.isArray(node)) {
-			node.forEach(visit);
-			return;
-		}
-		if (!isDynObject(node)) return;
-		if (
-			node.type === 'CallExpression' &&
-			isDynObject(node.callee) &&
-			node.callee.type === 'MemberExpression' &&
-			node.callee.computed === false &&
-			isDynObject(node.callee.property) &&
-			[
-				'push',
-				'pop',
-				'splice',
-				'sort',
-				'reverse',
-				'shift',
-				'unshift',
-				'copyWithin',
-				'fill'
-			].includes(String(node.callee.property.name))
-		)
-			bad(
-				`Mutating method ${String(node.callee.property.name)} is unavailable; return immutable arrays.`
-			);
-		if (
-			node.type === 'MemberExpression' &&
-			isDynObject(node.object) &&
-			node.object.type === 'Identifier' &&
-			node.object.name === 'ctx'
-		) {
-			if (
-				node.computed !== false ||
-				!isDynObject(node.property) ||
-				typeof node.property.name !== 'string' ||
-				!roots.includes(node.property.name)
-			)
-				bad(
-					`ctx.${isDynObject(node.property) ? String(node.property.name) : '?'} is not available here.`
-				);
-		}
-		if (
-			node.type === 'MemberExpression' &&
-			isDynObject(node.object) &&
-			node.object.type === 'MemberExpression' &&
-			isDynObject(node.object.object) &&
-			node.object.object.type === 'Identifier' &&
-			node.object.object.name === 'ctx' &&
-			isDynObject(node.object.property) &&
-			node.object.property.name === 'subtotals'
-		) {
-			const key = isDynObject(node.property)
-				? node.computed === false
-					? node.property.name
-					: node.property.type === 'Literal'
-						? node.property.value
-						: undefined
-				: undefined;
-			if (
-				typeof key !== 'string' ||
-				(availableSubtotals !== undefined && !availableSubtotals.has(key))
-			)
-				bad('Forward or unknown subtotal.');
-		}
-		if (
-			[
-				'NewExpression',
-				'ThisExpression',
-				'AwaitExpression',
-				'YieldExpression',
-				'ImportExpression',
-				'FunctionDeclaration',
-				'ClassDeclaration',
-				'WhileStatement',
-				'DoWhileStatement',
-				'TryStatement',
-				'WithStatement'
-			].includes(String(node.type))
-		)
-			bad(`Syntax ${String(node.type)} is unavailable.`);
-		for (const [key, value] of Object.entries(node))
-			if (!['loc', 'start', 'end'].includes(key)) visit(value);
-	};
-	visit(tree);
-}
-const parsedReads = new Map<string, ReadonlyMap<string, boolean>>();
+
+let steps = 0;
 /**
- * The paths a source reads of `ctx`, each as far as it is plainly named (`lookup`, `lookup.bands`), and whether the value
- * must be there: false where the source tests it for absence (`??`, `||`, `?.`, `== null`).
+ * Counts a call or a turn of a loop. A run-wide check reads every payslip's lines: a thousand payslips stay well inside;
+ * a runaway loop stops in well under a second.
  */
-export function contextReads(source: string): ReadonlyMap<string, boolean> {
-	const held = parsedReads.get(source);
-	if (held !== undefined) return held;
-	const reads = new Map<string, boolean>();
-	// a local reads on from the path it is bound to: `const p = ctx.lookup`, then `p.rate`
-	const locals = new Map<unknown, string | undefined>([['ctx', '']]);
-	const pathOf = (node: unknown): string | undefined => {
-		if (!isDynObject(node)) return undefined;
-		if (node.type === 'ChainExpression') return pathOf(node.expression);
-		if (node.type === 'Identifier') return locals.get(node.name);
-		if (node.type !== 'MemberExpression' || node.computed !== false) return undefined;
-		const owner = pathOf(node.object);
-		if (owner === undefined || !isDynObject(node.property)) return undefined;
-		return `${owner === '' ? '' : `${owner}.`}${String(node.property.name)}`;
-	};
-	const visit = (node: unknown): void => {
-		if (Array.isArray(node)) return node.forEach(visit);
-		if (!isDynObject(node)) return;
-		if (node.type === 'VariableDeclarator' && isDynObject(node.id))
-			locals.set(node.id.name, pathOf(node.init));
-		for (const param of Array.isArray(node.params) ? node.params : [])
-			if (isDynObject(param)) locals.set(param.name, undefined);
-		const tested =
-			node.type === 'LogicalExpression' && node.operator !== '&&'
-				? pathOf(node.left)
-				: node.type === 'MemberExpression' && node.optional === true
-					? pathOf(node.object)
-					: node.type === 'BinaryExpression' &&
-						  isDynObject(node.right) &&
-						  node.right.type === 'Literal' &&
-						  node.right.value === null
-						? pathOf(node.left)
-						: undefined;
-		if (tested !== undefined) reads.set(tested, false);
-		const path = node.type === 'MemberExpression' ? pathOf(node) : undefined;
-		if (path !== undefined && !reads.has(path)) reads.set(path, true);
-		for (const value of Object.values(node)) visit(value);
-	};
-	visit(parseProgram(source));
-	return remember(parsedReads, source, reads);
-}
+const tick = (): void => {
+	if (++steps > 1_000_000) bad('Expression exceeded its 1,000,000 operation limit.');
+};
+const call = (value: unknown, args: Args): unknown => {
+	tick();
+	return isFunction(value) ? value(args) : bad('Only declared pure functions can be called.');
+};
+
+/*
+ * The language of a law's formulas: these operators, methods and built-ins, and the syntax `Formula.compile` knows.
+ * There is no second list. A save and a run read a formula by the same tables, so what one lacks the other does too.
+ */
+const same = (a: unknown, b: unknown): boolean => (a == null && b == null) || equal(a, b);
+const BINARY: Readonly<Record<string, (a: unknown, b: unknown) => unknown>> = {
+	'+': (a, b) =>
+		typeof a === 'string' || typeof b === 'string'
+			? show(a) + show(b)
+			: BigDecimal.sum(exact(a), exact(b)),
+	'-': (a, b) => BigDecimal.subtract(exact(a), exact(b)),
+	'*': (a, b) => BigDecimal.multiply(exact(a), exact(b)),
+	'/': (a, b) => {
+		const divisor = exact(b);
+		if (BigDecimal.isZero(divisor)) return bad('Division by zero.');
+		const dividend = exact(a);
+		if (BigDecimal.isZero(dividend)) return SMALL_DECIMALS[0];
+		return divide(dividend, divisor, 24, 'half-from-zero');
+	},
+	'%': (a, b) => numeric(a) % numeric(b),
+	'===': equal,
+	'!==': (a, b) => !equal(a, b),
+	'==': same,
+	'!=': (a, b) => !same(a, b),
+	'<': (a, b) => order(a, b) < 0,
+	'<=': (a, b) => order(a, b) <= 0,
+	'>': (a, b) => order(a, b) > 0,
+	'>=': (a, b) => order(a, b) >= 0
+};
+const operator = (name: string) => BINARY[name] ?? bad(`Operator ${name} is unavailable.`);
+
+type Methods<Value> = Readonly<Record<string, (value: Value, args: Args) => unknown>>;
+type List = readonly unknown[];
+const each = (value: List, callback: unknown) => (item: unknown, index: number) =>
+	call(callback, [item, index, value]);
+const holds = (value: List, callback: unknown) => (item: unknown, index: number) =>
+	truth(call(callback, [item, index, value]));
+const LIST: Methods<List> = {
+	map: (value, [callback]) => value.map(each(value, callback)),
+	filter: (value, [callback]) => value.filter(holds(value, callback)),
+	flatMap: (value, [callback]) => value.flatMap(each(value, callback)),
+	find: (value, [callback]) => value.find(holds(value, callback)),
+	some: (value, [callback]) => value.some(holds(value, callback)),
+	every: (value, [callback]) => value.every(holds(value, callback)),
+	reduce: (value, args) =>
+		args.length < 2
+			? bad('Reduce requires an explicit initial value.')
+			: value.reduce((acc, item, index) => call(args[0], [acc, item, index, value]), args[1]),
+	includes: (value, [wanted]) => value.some((item) => equal(item, wanted)),
+	indexOf: (value, [wanted]) => value.findIndex((item) => equal(item, wanted)),
+	join: (value, [between]) => value.join(between === undefined ? ',' : text(between)),
+	slice: (value, [from, to]) =>
+		value.slice(from === undefined ? 0 : numeric(from), to === undefined ? undefined : numeric(to)),
+	at: (value, [index]) => value.at(numeric(index)),
+	concat: (value, args) => value.concat(...args),
+	toSorted: (value, [callback]) =>
+		value.toSorted((a, b) =>
+			callback === undefined ? show(a).localeCompare(show(b)) : numeric(call(callback, [a, b]))
+		)
+};
+const TEXT: Methods<string> = {
+	substring: (value, [from, to]) =>
+		value.substring(numeric(from), to === undefined ? undefined : numeric(to)),
+	slice: (value, [from, to]) =>
+		value.slice(numeric(from), to === undefined ? undefined : numeric(to)),
+	split: (value, [between]) => value.split(text(between)),
+	trim: (value) => value.trim(),
+	toUpperCase: (value) => value.toUpperCase(),
+	includes: (value, [part]) => value.includes(text(part)),
+	startsWith: (value, [part]) => value.startsWith(text(part)),
+	endsWith: (value, [part]) => value.endsWith(text(part)),
+	padStart: (value, [length, fill]) =>
+		value.padStart(Math.min(10000, numeric(length)), fill === undefined ? ' ' : text(fill))
+};
+const NUMBER: Methods<unknown> = {
+	toFixed: (value, [places]) => {
+		const scale = places === undefined ? 0 : numeric(places);
+		if (!Number.isInteger(scale) || scale < 0 || scale > 12)
+			bad('Fixed decimal formatting supports 0–12 places.');
+		return formatted(exact(value), scale);
+	}
+};
+const method = (value: unknown, name: string, args: Args): unknown => {
+	tick();
+	const [list, string, number] = [LIST[name], TEXT[name], NUMBER[name]];
+	if (Array.isArray(value) && list !== undefined) return list(value, args);
+	if (typeof value === 'string' && string !== undefined) return string(value, args);
+	if (numericValue(value) && number !== undefined) return number(value, args);
+	return call(property(value, name), args);
+};
+
 const groupKey = (row: unknown, by: unknown): string => {
 	const key = show(path(row, text(by), undefined));
 	return blocked.has(key) ? bad('Unsafe group key.') : key;
@@ -782,46 +251,44 @@ const addMonths = (day: unknown, months: number): string => {
 export const occurrenceKey = (parts: readonly Schema.Json[]): string =>
 	bytesToHex(sha256(new TextEncoder().encode(stableJson(parts))));
 
-const pure: Readonly<Record<string, FunctionValue>> = {
-	add_minutes: fn((a) => addMinutes(text(a[0]), numeric(a[1]))),
-	elapsed_minutes: fn((a) => elapsedMinutes(a[0], a[1])),
-	interval_minutes: fn((a) => intervalMinutes(a[0], a[1])),
-	clock_window_minutes: fn((a) =>
-		clockWindowMinutes(a[0], text(a[1]), text(a[2]), text(a[3]), a[4])
-	),
-	weekday: fn((a) => dateWeekday(date(a[0]))),
-	add_working_days: fn((a) =>
+const whole = (v: unknown, mode: 'floor' | 'ceil' | 'to-zero'): Decimal =>
+	BigDecimal.scale(BigDecimal.round(exact(v), { scale: 0, mode }), 0);
+const roundMode = (v: unknown): 'HALF_UP' | 'HALF_EVEN' | 'UP' | 'DOWN' | 'TRUNCATE' =>
+	v === 'HALF_UP' || v === 'HALF_EVEN' || v === 'UP' || v === 'DOWN' || v === 'TRUNCATE'
+		? v
+		: bad('Unknown rounding mode.');
+/** What a name no formula binds stands for: `round`, or a member of a namespace, `Math.max`. */
+const BUILTINS: Readonly<Record<string, Fn | number | undefined>> = {
+	elapsed_minutes: (a) => elapsedMinutes(a[0], a[1]),
+	interval_minutes: (a) => intervalMinutes(a[0], a[1]),
+	clock_window_minutes: (a) => clockWindowMinutes(a[0], text(a[1]), text(a[2]), text(a[3]), a[4]),
+	weekday: (a) => dateWeekday(date(a[0])),
+	add_working_days: (a) =>
 		addWorkingDays(
 			date(a[0]),
 			numeric(a[1]),
 			list(a[2]),
 			list(a[3]).map(numeric),
 			list(a[4] ?? []).map(date)
-		)
-	),
-	occurrence_key: fn((a) =>
-		occurrenceKey(Schema.decodeUnknownSync(Schema.Array(Schema.Json))(a[0]))
-	),
-	divide_round: fn((a) => {
+		),
+	occurrence_key: (a) => occurrenceKey(Schema.decodeUnknownSync(Schema.Array(Schema.Json))(a[0])),
+	divide_round: (a) => {
 		const scale = numeric(a[2]);
 		if (!Number.isInteger(scale) || scale < 0 || scale > 12)
 			bad('Division rounding requires an explicit scale from 0 to 12.');
 		return divide(exact(a[0]), exact(a[1]), scale, ROUNDING_MODES[roundMode(a[3])]);
-	}),
-	sum: fn((a) => BigDecimal.sumAll(list(a[0]).map(exact))),
-	round: fn((a) => {
+	},
+	sum: (a) => BigDecimal.sumAll(list(a[0]).map(exact)),
+	round: (a) => {
 		const step = a[1] === undefined ? BigDecimal.make(1n, 0) : exact(a[1]);
 		if (!BigDecimal.isPositive(step)) bad('Rounding step must be positive.');
 		const mode = a[2] === undefined ? 'HALF_UP' : roundMode(a[2]);
 		return BigDecimal.multiply(divide(exact(a[0]), step, 0, ROUNDING_MODES[mode]), step);
-	}),
-	get: fn((a) => path(a[0], text(a[1]), null) ?? a[2] ?? null),
-	period_end: fn((a) => periodEnd(a[0])),
-	clamp: fn((a) => (compare(a[0], a[1]) < 0 ? a[1] : compare(a[0], a[2]) > 0 ? a[2] : a[0])),
-	sum_field: fn((a) =>
-		BigDecimal.sumAll(list(a[0]).map((v) => exact(path(v, text(a[1]), undefined))))
-	),
-	group_sum: fn((a) => {
+	},
+	get: (a) => path(a[0], text(a[1]), null) ?? a[2] ?? null,
+	clamp: (a) => (compare(a[0], a[1]) < 0 ? a[1] : compare(a[0], a[2]) > 0 ? a[2] : a[0]),
+	sum_field: (a) => BigDecimal.sumAll(list(a[0]).map((v) => exact(path(v, text(a[1]), undefined)))),
+	group_sum: (a) => {
 		const result: Record<string, Decimal> = {};
 		for (const v of list(a[0])) {
 			const key = groupKey(v, a[1]);
@@ -831,26 +298,23 @@ const pure: Readonly<Record<string, FunctionValue>> = {
 			);
 		}
 		return result;
-	}),
-	group_by: fn((a) => {
+	},
+	group_by: (a) => {
 		const result: Record<string, unknown[]> = {};
 		for (const v of list(a[0])) (result[groupKey(v, a[1])] ??= []).push(v);
 		return result;
-	}),
-	flatten: fn((a) => list(a[0]).flat()),
-	overlay: fn((a) => ({ ...object(a[0]), ...object(a[1]) })),
-	first: fn((a) => list(a[0])[0] ?? null),
-	add_days: fn((a) =>
-		DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(date(a[0])), { days: numeric(a[1]) }))
-	),
-	add_months: fn((a) => addMonths(a[0], numeric(a[1]))),
-	add_years: fn((a) => addMonths(a[0], 12 * numeric(a[1]))),
-	month_start: fn((a) => `${date(a[0]).slice(0, 7)}-01`),
-	month_end: fn((a) => monthEndOf(date(a[0]).slice(0, 7))),
-	age_on: fn((a) => Math.floor(completedMonths(date(a[0]), date(a[1])) / 12)),
-	calendar_completed_months: fn((a) => completedMonths(date(a[0]), date(a[1]))),
-	calendar_distance_days: fn((a) => Math.trunc((dateMillis(a[1]) - dateMillis(a[0])) / 86_400_000)),
-	bracket: fn((a) => {
+	},
+	first: (a) => list(a[0])[0] ?? null,
+	add_days: (a) =>
+		DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(date(a[0])), { days: numeric(a[1]) })),
+	add_months: (a) => addMonths(a[0], numeric(a[1])),
+	add_years: (a) => addMonths(a[0], 12 * numeric(a[1])),
+	month_start: (a) => `${date(a[0]).slice(0, 7)}-01`,
+	month_end: (a) => monthEndOf(date(a[0]).slice(0, 7)),
+	age_on: (a) => Math.floor(completedMonths(date(a[0]), date(a[1])) / 12),
+	calendar_completed_months: (a) => completedMonths(date(a[0]), date(a[1])),
+	calendar_distance_days: (a) => Math.trunc((dateMillis(a[1]) - dateMillis(a[0])) / 86_400_000),
+	bracket: (a) => {
 		const value = exact(a[0]),
 			bands = list(a[1]);
 		for (const b of bands) {
@@ -859,8 +323,8 @@ const pure: Readonly<Record<string, FunctionValue>> = {
 				return property(row, Object.hasOwn(row, 'rate') ? 'rate' : 'amount');
 		}
 		return bad('Bracket table does not cover its input.');
-	}),
-	ladder: fn((a) => {
+	},
+	ladder: (a) => {
 		let previous = BigDecimal.make(0n, 0),
 			total = BigDecimal.make(0n, 0);
 		const value = exact(a[0]);
@@ -877,131 +341,449 @@ const pure: Readonly<Record<string, FunctionValue>> = {
 			previous = end;
 		}
 		return bad('Progressive table does not cover its input.');
-	}),
-	Number: fn((a) => numeric(typeof a[0] === 'string' ? Number(a[0]) : a[0])),
-	String: fn((a) => show(a[0])),
-	Boolean: fn((a) => truth(a[0]))
+	},
+	Number: (a) => numeric(typeof a[0] === 'string' ? Number(a[0]) : a[0]),
+	String: (a) => show(a[0]),
+	Infinity,
+	undefined,
+	'Math.min': (a) =>
+		a.length === 0 ? Infinity : a.reduce((best, v) => (compare(best, v) <= 0 ? best : v)),
+	'Math.max': (a) =>
+		a.length === 0 ? -Infinity : a.reduce((best, v) => (compare(best, v) >= 0 ? best : v)),
+	'Math.abs': (a) => BigDecimal.abs(exact(a[0])),
+	'Math.floor': (a) => whole(a[0], 'floor'),
+	'Math.ceil': (a) => whole(a[0], 'ceil'),
+	'Math.trunc': (a) => whole(a[0], 'to-zero'),
+	'Math.round': (a) => Math.round(numeric(a[0])),
+	'Object.entries': (a) => Object.entries(object(a[0])),
+	'Object.values': (a) => Object.values(object(a[0])),
+	'Object.keys': (a) => Object.keys(object(a[0])),
+	'Object.fromEntries': (a) =>
+		Object.fromEntries(
+			list(a[0]).map((v) => {
+				const pair = list(v);
+				const key = text(pair[0]);
+				if (blocked.has(key)) bad('Unsafe object key.');
+				return [key, pair[1]];
+			})
+		),
+	'Object.hasOwn': (a) => Object.hasOwn(object(a[0]), text(a[1])),
+	'Array.isArray': (a) => Array.isArray(a[0])
 };
-const roundMode = (v: unknown): 'HALF_UP' | 'HALF_EVEN' | 'UP' | 'DOWN' | 'TRUNCATE' =>
-	v === 'HALF_UP' || v === 'HALF_EVEN' || v === 'UP' || v === 'DOWN' || v === 'TRUNCATE'
-		? v
-		: bad('Unknown rounding mode.');
-const whole = (mode: 'floor' | 'ceil' | 'to-zero') =>
-	fn((a) => BigDecimal.scale(BigDecimal.round(exact(a[0]), { scale: 0, mode }), 0));
-// the built-ins every rule sees, made once: a rule's own bindings live in a scope of its own above them
-let globals: Environment | undefined;
-const builtins = (): Environment => {
-	if (globals !== undefined) return globals;
-	const env = new Environment();
-	for (const [name, value] of Object.entries(pure)) env.declare(name, value, true);
-	env.declare('Infinity', Infinity, true);
-	env.declare('undefined', undefined, true);
-	env.declare('NaN', NaN, true);
-	env.declare(
-		'Math',
-		{
-			min: fn((a) =>
-				a.length === 0 ? Infinity : a.reduce((best, v) => (compare(best, v) <= 0 ? best : v))
-			),
-			max: fn((a) =>
-				a.length === 0 ? -Infinity : a.reduce((best, v) => (compare(best, v) >= 0 ? best : v))
-			),
-			abs: fn((a) => BigDecimal.abs(exact(a[0]))),
-			floor: whole('floor'),
-			ceil: whole('ceil'),
-			trunc: whole('to-zero'),
-			round: fn((a) => Math.round(numeric(a[0]))),
-			pow: fn((a) => numeric(a[0]) ** numeric(a[1])),
-			sqrt: fn((a) => Math.sqrt(numeric(a[0])))
-		},
-		true
-	);
-	env.declare(
-		'Object',
-		{
-			entries: fn((a) => Object.entries(object(a[0]))),
-			values: fn((a) => Object.values(object(a[0]))),
-			keys: fn((a) => Object.keys(object(a[0]))),
-			fromEntries: fn((a) =>
-				Object.fromEntries(
-					list(a[0]).map((v) => {
-						const pair = list(v);
-						const key = text(pair[0]);
-						if (blocked.has(key)) bad('Unsafe object key.');
-						return [key, pair[1]];
-					})
-				)
-			),
-			hasOwn: fn((a) => Object.hasOwn(object(a[0]), text(a[1])))
-		},
-		true
-	);
-	env.declare('Array', { isArray: fn((a) => Array.isArray(a[0])) }, true);
-	globals = env;
-	return env;
-};
-// the same check repeats for every person of a run, at the same place in the chain
-const checked = new Map<string, Set<string>>();
-const rootsKeys = new WeakMap<readonly string[], string>();
-const rootsKey = (roots: readonly string[]): string => {
-	const held = rootsKeys.get(roots) ?? roots.join();
-	rootsKeys.set(roots, held);
-	return held;
-};
-const subtotalsKeys = new WeakMap<
-	object,
-	{ readonly keys: readonly string[]; readonly joined: string }
->();
-const EMPTY_SUBTOTALS: { readonly keys: readonly string[]; readonly joined: string } = {
-	keys: [],
-	joined: ''
-};
-const subtotalsInfo = (subtotals: unknown) => {
-	if (!isDynObject(subtotals)) return EMPTY_SUBTOTALS;
-	let held = subtotalsKeys.get(subtotals);
-	if (held === undefined) {
-		const keys = Object.keys(subtotals);
-		held = { keys, joined: keys.join() };
-		subtotalsKeys.set(subtotals, held);
+
+/** The names in reach at a place of a formula: what each holds as it runs, or what is known of each as it is read. */
+class Scope<T> {
+	readonly names = new Map<string, T>();
+	constructor(readonly parent?: Scope<T>) {}
+	/** The nearest names that hold this one. */
+	holding(name: string): Map<string, T> | undefined {
+		let scope: Scope<T> | undefined = this;
+		while (scope !== undefined && !scope.names.has(name)) scope = scope.parent;
+		return scope?.names;
 	}
-	return held;
+}
+type Env = Scope<unknown>;
+type Run = (env: Env) => unknown;
+/** What is known of a name before a formula runs: whether it may be assigned, and the path of `ctx` it holds. */
+type Known = { readonly constant: boolean; readonly path: string };
+/** The owner of a path the source does not say: a callback's parameter, a worked-out value. */
+export const UNNAMED = '?';
+const step = (owner: string, name: string): string => (owner === '' ? name : `${owner}.${name}`);
+/** The name a property is plainly written by: `a.name`, `a['name']`, `{ name: … }`. */
+const nameOf = (key: AnyNode, computed: boolean): string | undefined => {
+	const name =
+		!computed && key.type === 'Identifier'
+			? key.name
+			: key.type === 'Literal'
+				? String(key.value)
+				: undefined;
+	return name !== undefined && blocked.has(name) ? bad(`Property ${name} is unavailable.`) : name;
 };
-const checkOnce = (
-	source: string,
-	subtotals: { readonly keys: readonly string[]; readonly joined: string },
-	roots?: readonly string[]
-): void => {
-	const scope = `${subtotals.joined}:${roots === undefined ? '' : rootsKey(roots)}`;
-	const seen = checked.get(source);
-	if (seen !== undefined && seen.has(scope)) return;
-	checkExpression(source, new Set(subtotals.keys), roots);
-	if (seen !== undefined) seen.add(scope);
-	else remember(checked, source, new Set([scope]));
+/** Whether a statement always ends in an answer or a refusal. */
+const answers = (node: AnyNode | null | undefined): boolean => {
+	switch (node?.type) {
+		case 'ReturnStatement':
+		case 'ThrowStatement':
+			return true;
+		case 'IfStatement':
+			return answers(node.consequent) && answers(node.alternate);
+		case 'Program':
+		case 'BlockStatement':
+			return answers(node.body.at(-1));
+		default:
+			return false;
+	}
 };
-function evaluateExact(
-	source: string,
-	context: object,
-	field: string,
-	roots?: readonly string[]
-): unknown {
-	try {
-		checkOnce(source, subtotalsInfo(Reflect.get(context, 'subtotals')), roots);
-		const env = new Environment(builtins());
-		const scoped: Record<string, unknown> = {};
-		for (const k of roots ?? CALCULATION_ROOTS) {
-			if (Object.hasOwn(context, k)) scoped[k] = Reflect.get(context, k);
+class Returned {
+	constructor(readonly value: unknown) {}
+}
+const CONTINUE = Symbol('continue');
+
+/** A formula read once: what it reads of `ctx`, and the work it does. Syntax it has no arm for is refused by name. */
+class Formula {
+	/**
+	 * The paths the source reads of `ctx`, each as far as it is plainly named (`lookup`, `lookup.bands`), by a member, a
+	 * `get` or a name bound to one, and whether the value must be there: false where it is read with `get` or tested
+	 * for absence (`??`, `||`, `?.`, `== null`). A path whose owner is not named starts at `UNNAMED`.
+	 */
+	readonly reads = new Map<string, boolean>();
+	readonly run: Run;
+	/** The names it gives values of its own records, and those it calls that are no method: `row.total()` of `{ total }`. */
+	private readonly given = new Set<string>();
+	private readonly called = new Set<string>();
+	constructor(source: string) {
+		if (source.length > 65536) bad('An expression exceeds the 64 KiB source limit.');
+		const tree = parse(source, {
+			ecmaVersion: 2022,
+			sourceType: 'script',
+			allowReturnOutsideFunction: true
+		});
+		if (!answers(tree)) bad('Expression must explicitly return its result.');
+		const scope = new Scope<Known>();
+		scope.names.set('ctx', { constant: true, path: '' });
+		this.run = this.compile(tree, scope);
+		for (const name of this.called)
+			if (!this.given.has(name)) bad(`Method ${name} is unavailable.`);
+	}
+	private read(path: string, required: boolean): void {
+		if (!required || !this.reads.has(path)) this.reads.set(path, required);
+	}
+	/** The path of `ctx` an expression holds. */
+	private pathOf(node: AnyNode, scope: Scope<Known>): string {
+		switch (node.type) {
+			case 'Identifier':
+				return scope.holding(node.name)?.get(node.name)?.path ?? UNNAMED;
+			case 'ChainExpression':
+				return this.pathOf(node.expression, scope);
+			case 'LogicalExpression':
+				return node.operator === '&&' ? UNNAMED : this.pathOf(node.left, scope);
+			case 'MemberExpression': {
+				const name = nameOf(node.property, node.computed);
+				return name === undefined ? UNNAMED : step(this.pathOf(node.object, scope), name);
+			}
+			case 'CallExpression': {
+				const [owner, at] = node.arguments;
+				return node.callee.type === 'Identifier' &&
+					node.callee.name === 'get' &&
+					owner !== undefined &&
+					at?.type === 'Literal' &&
+					typeof at.value === 'string'
+					? step(this.pathOf(owner, scope), at.value)
+					: UNNAMED;
+			}
+			default:
+				return UNNAMED;
 		}
-		env.declare('ctx', scoped, true);
-		const result = new Interpreter().eval(parseProgram(source), env);
-		if (!(result instanceof Returned)) return bad('Expression must explicitly return its result.');
-		return result.value;
+	}
+	/** Binds a pattern's names, each to the path of `ctx` it holds, and answers what gives them their values. */
+	private bind(
+		pattern: Pattern,
+		path: string,
+		scope: Scope<Known>,
+		constant: boolean
+	): (value: unknown, env: Env) => void {
+		switch (pattern.type) {
+			case 'Identifier': {
+				const { name } = pattern;
+				if (scope.names.has(name)) bad(`Duplicate binding ${name}.`);
+				scope.names.set(name, { constant, path });
+				return (value, env) => void env.names.set(name, value);
+			}
+			case 'ObjectPattern': {
+				const parts = pattern.properties.map((part) => {
+					const key = part.type === 'Property' ? nameOf(part.key, part.computed) : undefined;
+					if (part.type !== 'Property' || key === undefined)
+						return bad('Unsupported local binding.');
+					this.read(step(path, key), true);
+					return { key, give: this.bind(part.value, step(path, key), scope, constant) };
+				});
+				return (value, env) => {
+					for (const { key, give } of parts) give(property(value, key), env);
+				};
+			}
+			case 'ArrayPattern': {
+				const parts = pattern.elements.map((part) =>
+					part === null ? undefined : this.bind(part, UNNAMED, scope, constant)
+				);
+				return (value, env) => {
+					const values = list(value);
+					for (const [index, give] of parts.entries()) give?.(values[index], env);
+				};
+			}
+			default:
+				return bad('Unsupported local binding.');
+		}
+	}
+	/** The items of a call or a list, a spread one's in its place. */
+	private items(nodes: readonly (AnyNode | null)[], scope: Scope<Known>): (env: Env) => Args {
+		const parts = nodes.map((node) => {
+			if (node === null) return bad('A list cannot skip an item.');
+			const spread = node.type === 'SpreadElement';
+			return { spread, run: this.compile(spread ? node.argument : node, scope) };
+		});
+		return (env) => {
+			const items: unknown[] = [];
+			for (const { spread, run } of parts)
+				if (spread) items.push(...list(run(env)));
+				else items.push(run(env));
+			return items;
+		};
+	}
+	private compile(node: AnyNode, scope: Scope<Known>): Run {
+		switch (node.type) {
+			case 'Literal': {
+				const { value } = node;
+				if (node.regex !== undefined || node.bigint !== undefined)
+					bad('Regular expression and bigint literals are unavailable.');
+				return () => value;
+			}
+			case 'Identifier': {
+				const { name } = node;
+				if (scope.holding(name) !== undefined) return (env) => env.holding(name)?.get(name);
+				return this.builtin(name);
+			}
+			case 'Program':
+			case 'BlockStatement': {
+				const inner = new Scope(scope);
+				const body = node.body.map((one) => this.compile(one, inner));
+				return (env) => {
+					const local = new Scope(env);
+					for (const run of body) {
+						const result = run(local);
+						if (result instanceof Returned || result === CONTINUE) return result;
+					}
+					return undefined;
+				};
+			}
+			case 'ExpressionStatement':
+				return this.compile(node.expression, scope);
+			case 'ReturnStatement': {
+				const run = node.argument == null ? undefined : this.compile(node.argument, scope);
+				return (env) => new Returned(run?.(env));
+			}
+			case 'ThrowStatement': {
+				const run = this.compile(node.argument, scope);
+				return (env) => bad(show(run(env)));
+			}
+			case 'ContinueStatement':
+				return () => CONTINUE;
+			case 'VariableDeclaration': {
+				const items = node.declarations.map(({ id, init }) => {
+					const run = init == null ? undefined : this.compile(init, scope);
+					const path = init == null ? UNNAMED : this.pathOf(init, scope);
+					return { run, give: this.bind(id, path, scope, node.kind === 'const') };
+				});
+				return (env) => {
+					for (const { run, give } of items) give(run?.(env), env);
+				};
+			}
+			case 'IfStatement':
+			case 'ConditionalExpression': {
+				const test = this.compile(node.test, scope);
+				const yes = this.compile(node.consequent, scope);
+				const no = node.alternate == null ? undefined : this.compile(node.alternate, scope);
+				return (env) => (truth(test(env)) ? yes(env) : no?.(env));
+			}
+			case 'LogicalExpression': {
+				const { operator: joined } = node;
+				if (joined !== '&&') this.read(this.pathOf(node.left, scope), false);
+				const left = this.compile(node.left, scope);
+				const right = this.compile(node.right, scope);
+				return (env) => {
+					const value = left(env);
+					const settled =
+						joined === '&&' ? !truth(value) : joined === '||' ? truth(value) : value != null;
+					return settled ? value : right(env);
+				};
+			}
+			case 'BinaryExpression': {
+				if (node.right.type === 'Literal' && node.right.value === null)
+					this.read(this.pathOf(node.left, scope), false);
+				const work = operator(node.operator);
+				const left = this.compile(node.left, scope);
+				const right = this.compile(node.right, scope);
+				return (env) => work(left(env), right(env));
+			}
+			case 'UnaryExpression': {
+				const run = this.compile(node.argument, scope);
+				switch (node.operator) {
+					case '!':
+						return (env) => !truth(run(env));
+					case '-':
+						return (env) => BigDecimal.negate(exact(run(env)));
+					case '+':
+						return (env) => numeric(run(env));
+					case 'typeof':
+						return (env) => {
+							const value = run(env);
+							return isDecimal(value) ? 'number' : typeof value;
+						};
+					default:
+						return bad(`Unary ${node.operator} is unavailable.`);
+				}
+			}
+			case 'MemberExpression': {
+				const name = nameOf(node.property, node.computed);
+				if (node.object.type === 'Identifier' && scope.holding(node.object.name) === undefined)
+					return this.builtin(`${node.object.name}.${name}`);
+				const owner = this.pathOf(node.object, scope);
+				if (name === undefined && CLOSED.includes(owner))
+					bad(`ctx${owner === '' ? '' : `.${owner}`} is read by name, never by a worked-out key.`);
+				if (node.optional) this.read(owner, false);
+				this.read(this.pathOf(node, scope), true);
+				const object = this.compile(node.object, scope);
+				const key = name === undefined ? this.compile(node.property, scope) : () => name;
+				return (env) => {
+					const value = object(env);
+					return node.optional && value == null ? undefined : property(value, show(key(env)));
+				};
+			}
+			case 'ChainExpression':
+				return this.compile(node.expression, scope);
+			case 'CallExpression': {
+				const { callee } = node;
+				const args = this.items(node.arguments, scope);
+				this.read(this.pathOf(node, scope), false);
+				if (
+					callee.type !== 'MemberExpression' ||
+					(callee.object.type === 'Identifier' && scope.holding(callee.object.name) === undefined)
+				) {
+					const work = this.compile(callee, scope);
+					return (env) => call(work(env), args(env));
+				}
+				const name = nameOf(callee.property, callee.computed);
+				if (name === undefined) return bad('A method is called by its name.');
+				if (![LIST, TEXT, NUMBER].some((own) => Object.hasOwn(own, name))) this.called.add(name);
+				if (callee.optional) this.read(this.pathOf(callee.object, scope), false);
+				const object = this.compile(callee.object, scope);
+				return (env) => {
+					const given = args(env);
+					const value = object(env);
+					return callee.optional && value == null ? undefined : method(value, name, given);
+				};
+			}
+			case 'ArrayExpression':
+				return this.items(node.elements, scope);
+			case 'ObjectExpression': {
+				const parts = node.properties.map((part) => {
+					if (part.type === 'SpreadElement')
+						return { key: undefined, run: this.compile(part.argument, scope) };
+					const key = nameOf(part.key, part.computed);
+					if (key === undefined || part.kind !== 'init' || part.method)
+						return bad('An object holds plainly named values.');
+					this.given.add(key);
+					return { key, run: this.compile(part.value, scope) };
+				});
+				return (env) => {
+					const result: Record<string, unknown> = {};
+					for (const { key, run } of parts)
+						if (key === undefined) Object.assign(result, object(run(env)));
+						else result[key] = run(env);
+					return result;
+				};
+			}
+			case 'ArrowFunctionExpression': {
+				if (node.async) bad('Async expressions are unavailable.');
+				const inner = new Scope(scope);
+				const params = node.params.map((param) => this.bind(param, UNNAMED, inner, true));
+				const body = this.compile(node.body, inner);
+				const block = node.body.type === 'BlockStatement';
+				return (env): Fn =>
+					(args) => {
+						const local = new Scope(env);
+						for (const [index, give] of params.entries()) give(args[index], local);
+						const result = body(local);
+						return result instanceof Returned ? result.value : block ? undefined : result;
+					};
+			}
+			case 'AssignmentExpression': {
+				const name = node.left.type === 'Identifier' ? node.left.name : undefined;
+				const known = name === undefined ? undefined : scope.holding(name)?.get(name);
+				if (name === undefined || known === undefined)
+					return bad('Only local variables can be assigned.');
+				if (known.constant) return bad(`Cannot assign constant ${name}.`);
+				const run = this.compile(node.right, scope);
+				const work = node.operator === '=' ? undefined : operator(node.operator.slice(0, -1));
+				return (env) => {
+					const right = run(env);
+					const names = env.holding(name);
+					const value = work === undefined ? right : work(names?.get(name), right);
+					names?.set(name, value);
+					return value;
+				};
+			}
+			case 'ForOfStatement': {
+				const [item] = node.left.type === 'VariableDeclaration' ? node.left.declarations : [];
+				if (node.left.type !== 'VariableDeclaration' || item === undefined)
+					return bad('For-of requires a declared local.');
+				const values = this.compile(node.right, scope);
+				const inner = new Scope(scope);
+				const give = this.bind(item.id, UNNAMED, inner, node.left.kind === 'const');
+				const body = this.compile(node.body, inner);
+				return (env) => {
+					for (const value of list(values(env))) {
+						tick();
+						const local = new Scope(env);
+						give(value, local);
+						const result = body(local);
+						if (result instanceof Returned) return result;
+					}
+					return undefined;
+				};
+			}
+			case 'ForStatement': {
+				const inner = new Scope(scope);
+				const init = node.init == null ? undefined : this.compile(node.init, inner);
+				const test = node.test == null ? undefined : this.compile(node.test, inner);
+				const update = node.update == null ? undefined : this.compile(node.update, inner);
+				const body = this.compile(node.body, inner);
+				return (env) => {
+					const local = new Scope(env);
+					init?.(local);
+					while (test === undefined || truth(test(local))) {
+						tick();
+						const result = body(local);
+						if (result instanceof Returned) return result;
+						update?.(local);
+					}
+					return undefined;
+				};
+			}
+			default:
+				return bad(`Syntax ${node.type} is unavailable.`);
+		}
+	}
+	private builtin(name: string): Run {
+		if (!Object.hasOwn(BUILTINS, name)) bad(`${name} is not available here.`);
+		const value = BUILTINS[name];
+		return () => value;
+	}
+}
+/** What a row must declare before it reads it, so a formula names it plainly: `ctx` itself, its reads, its subtotals. */
+const CLOSED = ['', 'reads', 'subtotals'];
+
+// a law's formulas repeat for every person of a run: each is read once while a guest lives, up to so many
+const CACHED_SOURCES = 10_000;
+const formulas = new Map<string, Formula>();
+const formulaOf = (source: string): Formula => {
+	const held = formulas.get(source);
+	if (held !== undefined) return held;
+	const formula = new Formula(source);
+	if (formulas.size >= CACHED_SOURCES) formulas.clear();
+	formulas.set(source, formula);
+	return formula;
+};
+/** What a source reads of `ctx` (`Formula.reads`). A source that is no formula is refused, with what is wrong with it. */
+export const contextReads = (source: string): ReadonlyMap<string, boolean> =>
+	formulaOf(source).reads;
+export const evaluate = (source: string, context: object, field: string): unknown => {
+	try {
+		steps = 0;
+		const env: Env = new Scope();
+		env.names.set('ctx', context);
+		const result = formulaOf(source).run(env);
+		return materialise(result instanceof Returned ? result.value : undefined);
 	} catch (error) {
 		throw new Refusal({ message: `${field}: ${getErrorMessage(error)}`, detail: source });
 	}
-}
-export const evaluate = (
-	source: string,
-	context: object,
-	field: string,
-	roots?: readonly string[]
-): unknown => materialise(evaluateExact(source, context, field, roots));
+};

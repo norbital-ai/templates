@@ -134,7 +134,7 @@ const isOrdered = (rows: readonly Change[]): boolean => {
 	return true;
 };
 
-const ordered = (rows: readonly Change[]) =>
+export const ordered = (rows: readonly Change[]) =>
 	isOrdered(rows)
 		? rows
 		: rows.toSorted(

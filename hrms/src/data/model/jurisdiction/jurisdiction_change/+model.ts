@@ -1,7 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import { lawWrite } from '../service/configuration.js';
-import { jsonObject } from '../../../../lib/foundation.js';
 
 export default model('jurisdiction_change', {
 	description: 'models.jurisdiction_change.description',
@@ -22,39 +21,13 @@ export default model('jurisdiction_change', {
 		law: { kind: 'json', shape: { kind: 'record', of: { kind: 'json' } } }
 	},
 	outputs: { default: { fields: 'all', finding_id: { fields: ['status'] } } },
-	// every write is checked on the law it leaves, on its date and at every later change
+	// every write is checked on the law its act leaves, on its date and at every later change
 	create: {
 		fields: ['jurisdiction_code', 'effective_from', 'finding_id', 'law'],
 		transform: function* (changes, ctx) {
-			const rows = changes.map(({ after }) => after);
-			const findings = [...new Set(rows.flatMap((row) => row.finding_id ?? []))];
-			const filed =
-				findings.length === 0
-					? []
-					: (yield* ctx.query({
-							statutory_finding: {
-								where: { id: { in: findings } },
-								fields: ['status'],
-								limit: 10000
-							}
-						})).statutory_finding.rows;
-			const status = new Map(filed.map((row) => [row.id, row.status]));
 			yield* lawWrite(
 				ctx.query,
-				rows.map((row) => row.jurisdiction_code),
-				(stored) => [
-					...stored,
-					...rows.map((row, index) =>
-						jsonObject({
-							id: `new/${index}`,
-							jurisdiction_code: row.jurisdiction_code,
-							effective_from: row.effective_from,
-							law: row.law,
-							finding_id:
-								row.finding_id == null ? null : { status: status.get(row.finding_id) ?? null }
-						})
-					)
-				]
+				changes.map(({ after }) => after.jurisdiction_code)
 			).pipe(refusing(ctx));
 			return changes.map(({ set }) => set);
 		}
@@ -62,17 +35,9 @@ export default model('jurisdiction_change', {
 	update: {
 		fields: ['effective_from', 'law'],
 		transform: function* (changes, ctx) {
-			const written = new Map(changes.map(({ before, after }) => [String(before.id), after]));
 			yield* lawWrite(
 				ctx.query,
-				changes.map(({ before }) => before.jurisdiction_code),
-				(stored) =>
-					stored.map((row) => {
-						const after = written.get(String(row.id));
-						return after === undefined
-							? row
-							: jsonObject({ ...row, effective_from: after.effective_from, law: after.law });
-					})
+				changes.map(({ before }) => before.jurisdiction_code)
 			).pipe(refusing(ctx));
 			return changes.map(({ set }) => set);
 		},
@@ -89,11 +54,9 @@ export default model('jurisdiction_change', {
 	},
 	delete: {
 		transform: function* (changes, ctx) {
-			const gone = new Set(changes.map(({ before }) => String(before.id)));
 			yield* lawWrite(
 				ctx.query,
-				changes.map(({ before }) => before.jurisdiction_code),
-				(stored) => stored.filter((row) => !gone.has(String(row.id)))
+				changes.map(({ before }) => before.jurisdiction_code)
 			).pipe(refusing(ctx));
 		},
 		effect: function* (changes, ctx) {

@@ -1,4 +1,3 @@
-import { checkExpression } from '../../src/data/model/jurisdiction/service/expressions.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import {
@@ -490,13 +489,6 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 			run: { ...input().run, entity_id: 'entity-2' }
 		});
 		assert.equal(result.statutory[0]?.employee_ytd, 2000);
-	});
-
-	it('accepts a subtotal the law declares and refuses an unknown one', () => {
-		const source = 'return ctx.subtotals.GROSS;';
-		checkExpression(source);
-		checkExpression(source, new Set(['GROSS']));
-		assert.throws(() => checkExpression(source, new Set(['NET'])), /unknown subtotal/);
 	});
 
 	it('deducts a loan instalment only in the run that covers its date', () => {

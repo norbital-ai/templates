@@ -209,8 +209,8 @@
 					['name', TEXT],
 					['source_collection', TEXT],
 					['events', { kind: 'enum', values: ['create', 'update', 'delete', 'exit'], many: true }],
-					['target_collection', TEXT],
-					['target_action', { kind: 'enum', values: ['create', 'update', 'delete'] }]
+					['target_collection', { kind: 'enum', values: ['obligation'] }],
+					['target_action', { kind: 'enum', values: ['create', 'update'] }]
 				]
 			},
 			{

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { registerChanged } from '../../src/data/model/employee_profile/+model.ts';
 import { evaluate } from '../../src/data/model/jurisdiction/service/expressions.ts';
-import { resolveRead } from '../../src/data/model/jurisdiction/service/registrations.ts';
+import { resolveRead } from '../../src/data/model/jurisdiction/service/rule_reads.ts';
 
 describe('an effect expression', () => {
 	it('resolves a compound read, so a retried effect finds its own obligation', () => {

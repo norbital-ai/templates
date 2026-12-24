@@ -1,7 +1,6 @@
 import type { Lookup } from '../../../../lib/contracts.js';
-import { lookupOf, UNITS } from '../../../../lib/contracts.js';
+import { UNITS } from '../../../../lib/contracts.js';
 import { contextReads } from '../../jurisdiction/service/expressions.js';
-import { programOf } from '../../jurisdiction/service/programs.js';
 import { isJsonObject, monthEndOf } from '../../../../lib/foundation.js';
 import {
 	eventOn,
@@ -44,7 +43,6 @@ import type { PayLaw, Terms } from './run_loader.js';
 export {
 	isWorkingDay,
 	offDaysFor,
-	paidShareOf,
 	statutoryOrder,
 	subtotalChain,
 	type PayrollInput
@@ -121,7 +119,6 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 	const { chain, places, settings, rounding } = law;
 	const coverage = run.salary_coverage;
 	const offCycle = run.kind === 'OFF_CYCLE';
-	const settingsLookup: Lookup = lookupOf(settings);
 	const balance = input.balance.account;
 	// leave the employer pays in full by its own policy (`pay_methods.paid_leave`) where the law's row leaves it unpaid:
 	// no statute requires it, and it only ever pays more than the law
@@ -172,11 +169,10 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 	const personOn = (date: string) => windowsOf(heldOn(date) ?? input.employment);
 	const shareOf: SlotShare = (row, entry, slot) =>
 		paidShareOf(row, () => {
-			const lookup = lookupOf(row);
 			return {
 				subject: subjectOn(slot.date),
 				entry: withDays(entry),
-				lookup: { ...settingsView, ...lookup },
+				lookup: { ...settingsView, ...row.lookup },
 				calendar_days: basis.calendar_days,
 				working_days: basis.working_days,
 				month_wage: basis.month_wage,
@@ -186,7 +182,7 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 				work_events: input.work_events,
 				run,
 				as_of: slot.date,
-				event: eventOn(lookup, personOn(slot.date).events, slot.date) ?? null,
+				event: eventOn(row.lookup ?? {}, personOn(slot.date).events, slot.date) ?? null,
 				...(contextReads(row.paid_share ?? '').has('used')
 					? { used: input.balance.used(row.code, slot) }
 					: {})
@@ -373,13 +369,6 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 	if (baseSubtotal === undefined)
 		throw new LawInvalid({ message: 'A payroll run needs subtotals.' });
 
-	const roots = {
-		allowance_catalog: programOf('allowance_catalog')?.roots,
-		overtime_catalog: programOf('overtime_catalog')?.roots,
-		leave_catalog: programOf('leave_catalog')?.roots,
-		claim_catalog: programOf('claim_catalog')?.roots,
-		adhoc_catalog: programOf('adhoc_catalog')?.roots
-	};
 	let byRateCache: readonly (typeof work.days)[] | undefined;
 	const workDaysByRate = () => {
 		if (byRateCache === undefined) {
@@ -426,7 +415,7 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 			subtotal.previous === undefined ? 0 : (values.get(subtotal.previous) ?? 0);
 		const subtotalsSnapshot = { ...subtotalsObj };
 		const baseContext = {
-			...base(previousValue, settingsLookup),
+			...base(previousValue, settings.lookup),
 			subtotals: subtotalsSnapshot
 		};
 		const rawComputed =
@@ -467,12 +456,12 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 				...(model === 'overtime_catalog' ? { hour_rate: basis.overtime_hour_rate } : {}),
 				subtotals: subtotalsSnapshot
 			};
-			if (!eligible(row.eligibility, context, `${row.code}.eligibility`, roots[model])) continue;
+			if (!eligible(row.eligibility, context, `${row.code}.eligibility`)) continue;
 			// an overtime row prices the days at their own rates: one evaluation for each rate the window holds
 			const byRate = model === 'overtime_catalog' ? workDaysByRate() : undefined;
 			const value =
 				byRate === undefined || byRate.length === 0
-					? evaluateNumber(row.conversion, context, `${row.code}.conversion`, roots[model])
+					? evaluateNumber(row.conversion, context, `${row.code}.conversion`)
 					: byRate.reduce((total, days) => {
 							const [first] = days;
 							return (
@@ -486,8 +475,7 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 										month_wage: wagesByDay.get(String(first?.date)) ?? basis.month_wage,
 										work: { days }
 									},
-									`${row.code}.conversion`,
-									roots[model]
+									`${row.code}.conversion`
 								)
 							);
 						}, 0);
@@ -586,18 +574,14 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 				subtotals: subtotalsSnapshot
 			};
 			const takeBack = item.family === 'leave_catalog' && item.entry.take_back === true;
-			if (
-				!takeBack &&
-				!eligible(item.row.eligibility, context, `${catalogCode}.eligibility`, roots[item.family])
-			)
+			if (!takeBack && !eligible(item.row.eligibility, context, `${catalogCode}.eligibility`))
 				return;
 			// a cash-out takes no day off and pays its row's payout
 			const field = item.family === 'leave_catalog' ? 'payout' : 'conversion';
 			const value = evaluateNumber(
 				item.family === 'leave_catalog' ? item.row.payout : item.row.conversion,
 				context,
-				`${catalogCode}.${field}`,
-				roots[item.family]
+				`${catalogCode}.${field}`
 			);
 			// only adhoc states a direction and a party; a quantity below zero flips its line
 			// leave taken beyond what the last day earned is taken back at the row's own payout
@@ -806,7 +790,6 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 	for (const row of lines)
 		if (row.source_id.model === 'overtime_catalog')
 			overtimeTotal += signed(row.direction, row.amount);
-	const statutoryRoots = programOf('statutory_contribution_catalog')?.roots;
 	const statutoryPaid = isJsonObject(balance.statutory_contribution)
 		? balance.statutory_contribution
 		: {};
@@ -824,24 +807,14 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 			encashment,
 			overtime: overtimeTotal
 		};
-		if (!eligible(scheme.eligibility, context, `${code}.eligibility`, statutoryRoots)) continue;
-		const owed = evaluateNumber(
-			scheme.employee_amount,
-			context,
-			`${code}.employee_amount`,
-			statutoryRoots
-		);
+		if (!eligible(scheme.eligibility, context, `${code}.eligibility`)) continue;
+		const owed = evaluateNumber(scheme.employee_amount, context, `${code}.employee_amount`);
 		// below zero a row refunds on this run where its statute has the employer repay; otherwise it stops at zero and carries
 		const refunds = scheme.lookup?.below_zero === 'REFUND';
 		const employee =
 			refunds && owed < 0 ? -round(rounding, -owed) : round(rounding, Math.max(0, owed));
 		// the employer's share settles as the employee's does: a row that refunds gives back what an earlier run overcharged
-		const employerOwed = evaluateNumber(
-			scheme.employer_amount,
-			context,
-			`${code}.employer_amount`,
-			statutoryRoots
-		);
+		const employerOwed = evaluateNumber(scheme.employer_amount, context, `${code}.employer_amount`);
 		const employerShare =
 			refunds && employerOwed < 0
 				? -round(rounding, -employerOwed)
@@ -952,7 +925,7 @@ const timeOffOf = (
 		});
 	return owed.map(({ date, hours }) => ({
 		code: taker.code,
-		period: periodOn(lookupOf(taker), person, date),
+		period: periodOn(taker.lookup ?? {}, person, date),
 		hours,
 		on: date
 	}));

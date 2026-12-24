@@ -263,12 +263,15 @@ export const entryRead = (
 	read: Reader,
 	model: Entries,
 	entries: readonly JsonObject[],
-	operation?: Operation
+	operation?: Operation,
+	before?: readonly (JsonObject | undefined)[]
 ) =>
 	Effect.all(
 		[
 			known(read, model, entries),
-			operation === undefined ? Effect.void : validateRegistered(read, model, operation, entries)
+			operation === undefined
+				? Effect.void
+				: validateRegistered(read, model, operation, entries, before)
 		],
 		{ concurrency: 'unbounded' }
 	).pipe(Effect.map(([read]) => read));

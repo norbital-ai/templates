@@ -2,7 +2,6 @@ import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import {
-	refuseIneligible,
 	applyRegisteredEffects,
 	validateRegistered
 } from '../../jurisdiction/service/registrations.js';
@@ -47,16 +46,12 @@ export default model('loan_catalog_entry', {
 			fields: ['entity_id', 'employment_id', 'amount', 'paid_on', 'payment_reference']
 		},
 		transform: function* (changes, ctx) {
-			const rows = changes.map((c) => jsonObject(c.after));
-			// both read beside each other; a registered rule refuses first
-			const [, eligible] = yield* Effect.all(
-				[
-					validateRegistered(ctx.query, 'loan_catalog_entry', 'create', rows).pipe(refusing(ctx)),
-					Effect.exit(refuseIneligible(ctx.query, 'loan_catalog_entry', rows).pipe(refusing(ctx)))
-				],
-				{ concurrency: 'unbounded' }
-			);
-			yield* eligible;
+			yield* validateRegistered(
+				ctx.query,
+				'loan_catalog_entry',
+				'create',
+				changes.map((c) => jsonObject(c.after))
+			).pipe(refusing(ctx));
 			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
@@ -84,14 +79,11 @@ export default model('loan_catalog_entry', {
 			// either way each instalment, as the act leaves it, takes its month no further than the cap: under its loan's
 			// code, where it will stand
 			const rechecked = [...new Set([...moved, ...relocated])];
-			// the instalments read beside the law's checks; a registered rule refuses first, then eligibility
-			const [, eligible, [open, held]] = yield* Effect.all(
+			// the instalments read beside the law's checks
+			const [, [open, held]] = yield* Effect.all(
 				[
 					validateRegistered(ctx.query, 'loan_catalog_entry', 'update', proposed).pipe(
 						refusing(ctx)
-					),
-					Effect.exit(
-						refuseIneligible(ctx.query, 'loan_catalog_entry', proposed).pipe(refusing(ctx))
 					),
 					Effect.all(
 						[
@@ -134,7 +126,6 @@ export default model('loan_catalog_entry', {
 				],
 				{ concurrency: 'unbounded' }
 			);
-			yield* eligible;
 			const follow = open.flatMap((row) => {
 				const loan = relocated.find((c) => c.before.id === row.loan_id)?.after;
 				return loan === undefined

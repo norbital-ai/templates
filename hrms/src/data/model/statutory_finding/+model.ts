@@ -2,7 +2,6 @@ import { refusing } from '../payroll_run/service/refusals.js';
 import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { lawWrite } from '../jurisdiction/service/configuration.js';
-import { isJsonObject } from '../../../lib/foundation.js';
 import { queryRows } from '../../../lib/reads.js';
 import { hostOf, instrumentKey, officialSource } from './service/research.js';
 
@@ -111,22 +110,12 @@ export default model('statutory_finding', {
 				return yield* ctx.refuse('errors.statutory_finding_close_reason', { row: unexplained });
 			// a finding moved into or out of force moves its changes of law: each is checked as if written
 			const moved = changes.filter(decided);
-			const status = new Map(moved.map(({ before, after }) => [String(before.id), after.status]));
 			const held =
 				moved.length === 0
 					? Effect.void
 					: lawWrite(
 							ctx.query,
-							moved.map(({ before }) => before.jurisdiction_code),
-							(stored) =>
-								stored.map((row) => {
-									const next = isJsonObject(row.finding_id)
-										? status.get(String(row.finding_id.id))
-										: undefined;
-									return next === undefined || !isJsonObject(row.finding_id)
-										? row
-										: { ...row, finding_id: { ...row.finding_id, status: next } };
-								})
+							moved.map(({ before }) => before.jurisdiction_code)
 						).pipe(refusing(ctx));
 			const confirming = changes.filter(({ set }) => set.status === 'CONFIRMED');
 			if (confirming.length === 0) {

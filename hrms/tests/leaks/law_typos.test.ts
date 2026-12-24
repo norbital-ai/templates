@@ -102,3 +102,89 @@ for (const [what, patch, why] of MISSHAPEN)
 	it(`B24: a law with ${what} is refused`, () => {
 		assert.throws(() => saved(patch, '2026-03-01'), why);
 	});
+
+// A formula a run could not work out saved, and failed when payroll was closed; one that read what its row never
+// declared failed only on the day its rule first applied. The save holds a formula to the one list its run knows.
+const eligibility = (source: string): JsonObject => ({
+	allowance_catalog: { SUA: { eligibility: source } }
+});
+const rule = (stated: JsonObject): JsonObject => ({
+	registered_rule: {
+		ONE_TASK: {
+			description: 'A synthetic rule.',
+			target_collection: 'claim_catalog_entry',
+			events: ['create'],
+			...stated
+		}
+	}
+});
+const OF_THE_COMPANY = {
+	obligation: { where: { entity_id: { eq: { var: 'ctx.entry.entity_id' } } } }
+};
+
+it('a formula that reads what its row is given passes', () => {
+	saved(eligibility('return ctx.subtotals.BASIC >= 0;'), '2026-03-01');
+	saved(
+		rule({ reads: OF_THE_COMPANY, validate: 'return ctx.reads.obligation.length === 0;' }),
+		'2026-03-01'
+	);
+});
+
+const UNWORKABLE: readonly (readonly [string, JsonObject, RegExp])[] = [
+	[
+		'a method no formula has',
+		eligibility("return 'A'.toLowerCase() === 'a';"),
+		/SUA\.eligibility: Method toLowerCase is unavailable/
+	],
+	[
+		'a function no formula has',
+		eligibility('return Math.pow(2, 2) === 4;'),
+		/SUA\.eligibility: Math\.pow is not available here/
+	],
+	[
+		'an operator no formula has',
+		eligibility('return 2 ** 2 === 4;'),
+		/SUA\.eligibility: Operator \*\* is unavailable/
+	],
+	[
+		'what its family is not given',
+		eligibility('return ctx.entry.amount > 0;'),
+		/SUA\.eligibility: ctx\.entry is not available here/
+	],
+	[
+		'an unknown subtotal',
+		eligibility('return ctx.subtotals.NOPE > 0;'),
+		/SUA\.eligibility: ctx\.subtotals\.NOPE is a forward or unknown subtotal/
+	],
+	[
+		'a constant that is not there',
+		eligibility('return ctx.lookup.nope > 0;'),
+		/SUA\.eligibility: reads ctx\.lookup\.nope, which is missing/
+	],
+	[
+		'a read its row does not declare',
+		rule({ reads: OF_THE_COMPANY, validate: 'return ctx.reads.obligations.length === 0;' }),
+		/ONE_TASK\.validate: ctx\.reads\.obligations is no read the row declares/
+	],
+	[
+		'a read that names what no read is given',
+		rule({
+			reads: { obligation: { where: { entity_id: { eq: { var: 'ctx.lookup.company' } } } } },
+			validate: 'return ctx.reads.obligation.length === 0;'
+		}),
+		/ONE_TASK\.reads: ctx\.lookup is not available here/
+	],
+	[
+		'a read without a key',
+		rule({
+			reads: { obligation: { where: { title: { eq: 'A task' } } } },
+			validate: 'return ctx.reads.obligation.length === 0;'
+		}),
+		/ONE_TASK: obligation: a registered read needs a key/
+	],
+	['a rule without its formula', rule({}), /ONE_TASK\.validate is missing/]
+];
+for (const [what, patch, why] of UNWORKABLE)
+	it(`a law that names ${what} is refused`, () => {
+		assert.throws(() => saved(patch, '2026-03-01'), why);
+	});

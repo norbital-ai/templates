@@ -1,7 +1,6 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
-import { parse } from 'acorn';
 import { Effect, Option, Result, Schema, SchemaIssue } from 'effect';
-import type { Change } from '../../../../lib/dated.js';
+import { firstTouched, ordered } from '../../../../lib/dated.js';
 import { Declared, LawBlocks, LawRows, settingsConstants } from '../../../../lib/contracts.js';
 import {
 	LAW_ROWS,
@@ -13,9 +12,10 @@ import {
 	type Law,
 	type LawFamily
 } from './law.js';
-import { paidShareOf, statutoryOrder, subtotalChain } from '../../payroll_run/service/engine.js';
+import { paidShareOf, statutoryOrder, subtotalChain } from '../../payroll_run/service/rates.js';
 import { closedUnder } from '../../payroll_run/service/refusals.js';
-import { checkExpression, contextReads } from './expressions.js';
+import { UNNAMED, contextReads } from './expressions.js';
+import { attempted } from './registration_context.js';
 import {
 	getErrorMessage,
 	isDynObject,
@@ -25,10 +25,8 @@ import {
 	type Json,
 	type JsonObject
 } from '../../../../lib/foundation.js';
-import { programOf } from './programs.js';
 import { type Reader, idsOf, queryRows } from '../../../../lib/reads.js';
-import { pathValue } from './registration_context.js';
-import { unreadable } from './rule_reads.js';
+import { holesIn, pathValue, unreadable, whereOf } from './rule_reads.js';
 
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
 	leafHook: (issue) =>
@@ -72,18 +70,6 @@ const ROW_OF: Record<
 	registered_effect: shaped(LawRows.registered_effect)
 };
 
-/** The families whose expressions run on the chain: a subtotal one of them reads is a subtotal of this law. */
-const ON_CHAIN: readonly LawFamily[] = [
-	'subtotal',
-	'allowance_catalog',
-	'overtime_catalog',
-	'statutory_contribution_catalog',
-	'leave_catalog',
-	'claim_catalog',
-	'adhoc_catalog',
-	'loan_catalog'
-];
-
 /** The fields of a row that hold an expression. */
 const FORMULAS = [
 	'calculation',
@@ -98,49 +84,71 @@ const FORMULAS = [
 	'effects'
 ] as const;
 
+/** What a period's day, hour and month are worth. */
+const RATES = ['calendar_days', 'working_days', 'month_wage', 'day_rate', 'hour_rate'];
+const PERIOD = ['work_events', 'subject', 'lookup', ...RATES, 'run', 'as_of'];
+const REGISTERED = ['entry', 'before', 'event', 'subject', 'reads', 'lookup'];
 /**
- * Every value a row's formulas read of `ctx.lookup` is there: on the row's own `lookup`, or in the law's shared one. A
- * leave row's `entitlement` reads its own alone. A value read with `get`, or tested for absence, may be missing; a run
- * itself takes an absent value only through `get`.
+ * What a formula may read of `ctx`: what the code that works it out gives it. By family, and by field where one field
+ * is given other values than the rest of its row.
  */
-const checkReads = (family: LawFamily, row: JsonObject, shared: JsonObject): void => {
-	const own = isJsonObject(row.lookup) ? row.lookup : {};
-	const lookup = { ...shared, ...own };
-	for (const [field, source, held] of [
-		...FORMULAS.map((name) => [name, row[name], { lookup }] as const),
-		['lookup.entitlement', own.entitlement, { lookup: own }] as const
-	]) {
-		if (typeof source !== 'string') continue;
-		try {
-			for (const [path, required] of contextReads(source)) {
-				const end = path.lastIndexOf('.');
-				const owner = pathValue(held, path.slice(0, end));
-				if (required && isJsonObject(owner) && !Object.hasOwn(owner, path.slice(end + 1)))
-					throw new Refusal({ message: `reads ctx.${path}, which is missing.` });
-			}
-		} catch (error) {
-			throw new Refusal({
-				message: `${family}: ${String(row.code)}.${field}: ${getErrorMessage(error)}`
-			});
-		}
-	}
+const ROOTS: Readonly<Record<string, readonly string[]>> = {
+	subtotal: [
+		...PERIOD,
+		'base_pay',
+		'subtotals',
+		'paid_share',
+		'proration_amount',
+		'abs_amount',
+		'balances',
+		'allowance',
+		'work',
+		'leave'
+	],
+	allowance_catalog: [...PERIOD, 'subtotals', 'paid_share'],
+	// no run gives an overtime row an `entry`: a seeded row that asks for one with `get` never pays
+	overtime_catalog: [...PERIOD, 'entry', 'base_pay', 'subtotals', 'work'],
+	statutory_contribution_catalog: [
+		...PERIOD,
+		'base_pay',
+		'subtotals',
+		'back_pay',
+		'balances',
+		'statutory',
+		'posted',
+		'encashment',
+		'allowance',
+		'overtime',
+		'work',
+		'leave'
+	],
+	leave_catalog: [...PERIOD, 'entry', 'work'],
+	// a slot also reads the event that opened the row and the days used before it; its date is `as_of`
+	'leave_catalog.paid_share': [...PERIOD, 'entry', 'work', 'event', 'used'],
+	'leave_catalog.lookup.entitlement': ['work_events', 'subject', 'lookup', 'as_of', 'event'],
+	claim_catalog: [
+		'work_events',
+		'entry',
+		'subject',
+		'lookup',
+		'month_wage',
+		'day_rate',
+		'hour_rate',
+		'run'
+	],
+	adhoc_catalog: [...PERIOD, 'entry', 'base_pay', 'subtotals', 'balances'],
+	loan_catalog: ['entry', 'subject', 'lookup'],
+	registered_rule: REGISTERED,
+	registered_effect: [...REGISTERED, 'after']
 };
 
 /** Whose statutory parameters a formula reads: a person's, or a company's. */
 type Told = 'employee' | 'entity';
-/**
- * The statutory parameters a formula reads at a path inside them, and whose: a person's, a company's, those of the
- * row a rule or an effect is written for (`entry`), or nobody's the formula names.
- */
-type ParameterRead = {
-	readonly of: Told | 'entry' | undefined;
-	readonly path: readonly string[];
-};
-/** What an expression of a formula holds: a path of `ctx`, or a path inside some statutory parameters. */
-type Held =
-	| { readonly kind: 'context'; readonly path: string }
-	| ({ readonly kind: 'parameters' } & ParameterRead);
 const PARAMETERS = 'statutory_parameters';
+const TOLD_BY: Readonly<Record<string, Told>> = {
+	'subject.employment': 'employee',
+	'subject.employer': 'entity'
+};
 /** The row a rule or an effect is written for: `ctx.entry`, and an effect's `ctx.before` and `ctx.after`. */
 const ENTRIES: ReadonlySet<string> = new Set(['entry', 'before', 'after']);
 /** The models whose row a rule or an effect is written for carries statutory parameters, and whose. */
@@ -148,78 +156,6 @@ const ENTRY_TOLD: Readonly<Record<string, Told>> = {
 	employment: 'employee',
 	entity_change: 'entity',
 	entity: 'entity'
-};
-const parameterReadsOf = new Map<string, readonly ParameterRead[]>();
-/**
- * The statutory parameters a source reads, each by its path inside them and whose they are where the source says:
- * `ctx.subject.employment` holds a person's, `ctx.subject.employer` a company's. A read is seen where it is plainly
- * named: a member or a `get` path of the parameters, or of a name bound to them.
- */
-const parameterReads = (source: string): readonly ParameterRead[] => {
-	const known = parameterReadsOf.get(source);
-	if (known !== undefined) return known;
-	const reads: ParameterRead[] = [];
-	parameterReadsOf.set(source, reads);
-	// a source that never names them reads none, and is not parsed for it
-	if (!source.includes(PARAMETERS)) return reads;
-	const locals = new Map<unknown, Held | undefined>([['ctx', { kind: 'context', path: '' }]]);
-	const step = (at: Held | undefined, name: string): Held | undefined => {
-		if (at?.kind === 'parameters') return { ...at, path: [...at.path, name] };
-		if (name === PARAMETERS)
-			return {
-				kind: 'parameters',
-				path: [],
-				of:
-					at?.path === 'subject.employment'
-						? 'employee'
-						: at?.path === 'subject.employer'
-							? 'entity'
-							: at !== undefined && ENTRIES.has(at.path)
-								? 'entry'
-								: undefined
-			};
-		return at === undefined
-			? undefined
-			: { kind: 'context', path: at.path === '' ? name : `${at.path}.${name}` };
-	};
-	const valueOf = (node: unknown): Held | undefined => {
-		if (!isDynObject(node)) return undefined;
-		if (node.type === 'Identifier') return locals.get(node.name);
-		if (node.type === 'ChainExpression') return valueOf(node.expression);
-		if (node.type === 'LogicalExpression' && node.operator !== '&&') return valueOf(node.left);
-		if (node.type === 'MemberExpression' && node.computed === false && isDynObject(node.property))
-			return step(valueOf(node.object), String(node.property.name));
-		if (
-			node.type === 'CallExpression' &&
-			isDynObject(node.callee) &&
-			node.callee.name === 'get' &&
-			Array.isArray(node.arguments)
-		) {
-			const [owner, path]: readonly unknown[] = node.arguments;
-			return isDynObject(path) && typeof path.value === 'string'
-				? path.value.split('.').reduce(step, valueOf(owner))
-				: undefined;
-		}
-		return undefined;
-	};
-	const visit = (node: unknown): void => {
-		if (Array.isArray(node)) return node.forEach(visit);
-		if (!isDynObject(node)) return;
-		if (node.type === 'VariableDeclarator' && isDynObject(node.id))
-			locals.set(node.id.name, valueOf(node.init));
-		for (const param of Array.isArray(node.params) ? node.params : [])
-			if (isDynObject(param)) locals.set(param.name, undefined);
-		const at =
-			node.type === 'MemberExpression' || node.type === 'CallExpression'
-				? valueOf(node)
-				: undefined;
-		if (at?.kind === 'parameters' && at.path.length > 0) reads.push({ of: at.of, path: at.path });
-		for (const value of Object.values(node)) visit(value);
-	};
-	visit(
-		parse(source, { ecmaVersion: 2022, sourceType: 'script', allowReturnOutsideFunction: true })
-	);
-	return reads;
 };
 /**
  * Whether a declaration names this path: each step a property of the one before, as far as the declaration names
@@ -243,72 +179,103 @@ const declared = (told: Declarations, of: Told | undefined, path: readonly strin
 	of === undefined
 		? declares(told.employee, path) || declares(told.entity, path)
 		: declares(told[of], path);
-/** The statutory parameters a row's formulas read, each with the formula that reads it and whose it reads. */
-const toldTo = (family: LawFamily, row: JsonObject) => {
+
+/**
+ * A row's formulas are formulas (`contextReads` reads each as a run does), and all they read is there: a root of `ROOTS`,
+ * a subtotal before the row's own in the chain, a scheme the row depends on, a read it declares, and each value of
+ * `ctx.lookup` on the row's own `lookup` or in the law's `shared` one, a leave row's `entitlement` on its own alone. A
+ * lookup value read with `get`, or tested for absence, may be missing; any other name is refused however it is read,
+ * because a formula that falls back past a name nothing gives it never fires. Answers the statutory parameters the
+ * formulas read, each with the formula that reads it and whose it reads: nobody's where the formula does not say.
+ */
+const checkRow = (
+	family: LawFamily,
+	row: JsonObject,
+	chain: readonly string[],
+	shared: JsonObject
+) => {
+	const refuse = (at: string, problem: string): never => {
+		throw new Refusal({ message: `${family}: ${String(row.code)}${at}: ${problem}` });
+	};
+	const own = isJsonObject(row.lookup) ? row.lookup : {};
+	const reads = isJsonObject(row.reads) ? row.reads : {};
+	const schemes = Array.isArray(row.depends_on) ? row.depends_on : [];
+	// a scheme is charged when every subtotal stands
+	const place = chain.indexOf(String(family === 'subtotal' ? row.code : row.subtotal));
+	const standing =
+		place < 0 || family === 'statutory_contribution_catalog' ? chain : chain.slice(0, place);
 	const entry =
 		ENTRY_TOLD[
 			String(family === 'registered_effect' ? row.source_collection : row.target_collection)
 		];
-	return [
+	const told: {
+		readonly field: string;
+		readonly path: readonly string[];
+		readonly of: Told | undefined;
+	}[] = [];
+	for (const [field, source] of [
 		...FORMULAS.map((name) => [name, row[name]] as const),
-		['lookup.entitlement', isJsonObject(row.lookup) ? row.lookup.entitlement : undefined] as const
-	].flatMap(([field, source]) =>
-		typeof source !== 'string' || source.trim() === ''
-			? []
-			: parameterReads(source).map((read) => ({
-					field,
-					path: read.path,
-					of: read.of === 'entry' ? entry : read.of
-				}))
-	);
-};
-
-const checkRow = (family: LawFamily, row: JsonObject, subtotals: ReadonlySet<string>): void => {
-	const code = String(row.code ?? 'row');
-	const program = programOf(family);
-	for (const field of FORMULAS) {
-		const source = row[field];
+		['lookup.entitlement', own.entitlement] as const
+	]) {
 		if (typeof source !== 'string' || source.trim() === '') continue;
-		try {
-			checkExpression(source, ON_CHAIN.includes(family) ? subtotals : undefined, program?.roots);
-		} catch (error) {
-			throw new Refusal({ message: `${family}: ${code}.${field}: ${getErrorMessage(error)}` });
+		// a stated share is refused here, before any run: a leave day pays 0 to 1 of a normal day
+		if (field === 'paid_share' && Number.isFinite(Number(source))) {
+			paidShareOf(row, () => ({}));
+			continue;
+		}
+		const roots = ROOTS[`${family}.${field}`] ?? ROOTS[family] ?? [];
+		const lookup = field === 'lookup.entitlement' ? own : { ...shared, ...own };
+		const found = Result.getOrElse(
+			Result.try(() => contextReads(source)),
+			(error) => refuse(`.${field}`, getErrorMessage(error))
+		);
+		for (const [path, required] of found) {
+			const [owner = '', inside] = path.split(`.${PARAMETERS}.`);
+			if (inside !== undefined)
+				told.push({
+					field,
+					path: inside.split('.'),
+					of: ENTRIES.has(owner) ? entry : TOLD_BY[owner]
+				});
+			const [root = '', name] = path.split('.');
+			if (root === UNNAMED) continue;
+			if (!roots.includes(root)) refuse(`.${field}`, `ctx.${root} is not available here.`);
+			if (name === undefined) continue;
+			if (root === 'subtotals' && !standing.includes(name))
+				refuse(`.${field}`, `ctx.subtotals.${name} is a forward or unknown subtotal.`);
+			if (root === 'statutory' && !schemes.includes(name))
+				refuse(`.${field}`, `ctx.statutory.${name} is no scheme the row depends on.`);
+			if (root === 'reads' && !Object.hasOwn(reads, name))
+				refuse(`.${field}`, `ctx.reads.${name} is no read the row declares.`);
+			const end = path.lastIndexOf('.');
+			const holder = pathValue({ lookup }, path.slice(0, end));
+			if (required && isJsonObject(holder) && !Object.hasOwn(holder, path.slice(end + 1)))
+				refuse(`.${field}`, `reads ctx.${path}, which is missing.`);
 		}
 	}
-	// a stated share is refused here, before any run: a leave day pays 0 to 1 of a normal day
-	if (family === 'leave_catalog' && Number.isFinite(Number(row.paid_share)))
-		paidShareOf(row, () => ({}));
 	// a declared read names a model a rule may read and a key to find its rows by: no law reads a whole table
-	if ((family === 'registered_rule' || family === 'registered_effect') && isJsonObject(row.reads))
-		for (const [model, layer] of Object.entries(row.reads)) {
-			if (LAW_ROWS.some((rows) => rows === model) || !isJsonObject(layer)) continue;
-			const where = isJsonObject(layer.where) ? Object.keys(layer.where) : [];
-			const problem =
-				model === 'employment'
-					? where.length === 1 && ['id', 'employee_id', 'entity_id'].includes(where[0] ?? '')
-						? undefined
-						: 'employment: an employment is read by id, person or company.'
-					: unreadable(model, layer);
-			if (problem !== undefined) throw new Refusal({ message: `${family}: ${code}: ${problem}` });
-		}
+	for (const [model, layer] of Object.entries(reads)) {
+		const problem = unreadable(model, whereOf(layer));
+		if (problem !== undefined) refuse('', problem);
+	}
+	// its holes are filled from the row alone, before anything is read
+	const holes = Result.getOrElse(
+		Result.try(() => holesIn(reads)),
+		(error) => refuse('.reads', getErrorMessage(error))
+	);
+	for (const path of holes.flatMap((hole) => hole.reads)) {
+		const [root = ''] = path.split('.');
+		if (!['entry', 'subject', UNNAMED].includes(root))
+			refuse('.reads', `ctx.${root} is not available here.`);
+	}
 	// a row posts to a checkpoint of its own law: no key holds this, so the write does
 	if (family !== 'subtotal')
 		for (const field of ['subtotal', 'employer_cost_subtotal'] as const)
-			if (row[field] != null && !subtotals.has(String(row[field])))
-				throw new Refusal({
-					message: `${family}: ${code}: ${field} ${String(row[field])} is not a subtotal of this law.`
-				});
+			if (row[field] != null && !chain.includes(String(row[field])))
+				refuse('', `${field} ${String(row[field])} is not a subtotal of this law.`);
+	return told;
 };
 
-const texts = new WeakMap<JsonObject, string>();
-/** A row as text, to know by whether it was checked or stood before: written out once for the fold that holds it. */
-const textOf = (family: LawFamily, row: JsonObject): string => {
-	const held = texts.get(row);
-	if (held !== undefined) return held;
-	const text = `${family}/${JSON.stringify(row)}`;
-	texts.set(row, text);
-	return text;
-};
 /**
  * A law's blocks read as the law's one shape, and every problem its changes, blocks and rows have with that shape on
  * this day, each by its row and key: one refusal names them all, so one edit can clear them. `seen` carries the rows
@@ -327,7 +294,7 @@ const shapeOf = (law: Law, seen: Set<string>) => {
 	];
 	for (const family of LAW_ROWS)
 		for (const row of law.rows[family]) {
-			const text = textOf(family, row);
+			const text = JSON.stringify([family, row]);
 			if (seen.has(text)) continue;
 			const { code, ...fields } = row;
 			const read = ROW_OF[family](fields, `${family}: ${String(code)}.`);
@@ -360,14 +327,13 @@ export const checkLaw = (law: Law, seen: Set<string> = new Set(), before?: Law):
 		throw new Refusal({
 			message: `${law.code}: deduction_cap.raised.share must be no lower than deduction_cap.share.`
 		});
-	const subtotals = new Set(subtotalChain(law.rows.subtotal).map((row) => String(row.code)));
+	const chain = subtotalChain(law.rows.subtotal).map((row) => String(row.code));
 	const backPay = blocks.conversions?.back_pay;
-	if (typeof backPay === 'string' && !subtotals.has(backPay))
+	if (typeof backPay === 'string' && !chain.includes(backPay))
 		throw new Refusal({
 			message: `${law.code}: conversions.back_pay must be true or a subtotal of this law.`
 		});
 	statutoryOrder(law.rows.statutory_contribution_catalog);
-	const chain = [...subtotals].join();
 	const shared = settingsConstants(law.settings);
 	const told = {
 		employee: blocks.employee_statutory_parameters,
@@ -392,14 +358,9 @@ export const checkLaw = (law: Law, seen: Set<string> = new Set(), before?: Law):
 	};
 	for (const family of LAW_ROWS)
 		for (const row of law.rows[family]) {
-			const key = `${chain}/${textOf(family, row)}`;
-			if (!seen.has(key)) {
-				checkRow(family, row, subtotals);
-				seen.add(key);
-			}
-			// on every day: the shared lookup or a declaration may lose a value on a day that leaves the row as it was
-			checkReads(family, row, shared);
-			const undeclared = toldTo(family, row).filter(({ of, path }) => !declared(told, of, path));
+			const undeclared = checkRow(family, row, chain, shared).filter(
+				({ of, path }) => !declared(told, of, path)
+			);
 			const status =
 				family === 'leave_catalog'
 					? pathValue(row, 'lookup.eligibility.marital_status')
@@ -555,24 +516,9 @@ export const declaredWrite = Effect.fn('payroll.declaredWrite')(function* (
 			'',
 			before == null ? undefined : set(before)
 		);
-		if (problem !== undefined) return yield* Effect.fail(new Refusal({ message: problem }));
+		if (problem !== undefined) return yield* new Refusal({ message: problem });
 	}
 });
-
-/** The families whose entries name a catalogue row by code: a row with entries dated on or after its removal stays. */
-const ENTRY_FAMILIES = [
-	'leave_catalog',
-	'claim_catalog',
-	'adhoc_catalog',
-	'loan_catalog',
-	'workplace_case_catalog',
-	'work_event_catalog'
-] as const satisfies readonly LawFamily[];
-
-const firstOf = (rows: readonly Change[]): string | undefined =>
-	rows.toSorted(
-		(a, b) => a.effective_from.localeCompare(b.effective_from) || a.id.localeCompare(b.id)
-	)[0]?.id;
 
 /** The families whose rows post wage lines at their `subtotal`: a statutory line is no wage. */
 const WAGE_FAMILIES = [
@@ -616,33 +562,54 @@ const displaced = (old: Law, next: Law | undefined): string | undefined => {
 };
 
 /**
- * A write to the changes of these laws, checked. `rewrite` turns the stored changes (as
- * `lawRead` answers them) into the changes the write leaves. Each law the write touches, and no other, is folded on the
- * earliest day the write touches and at every later change date and must hold on each (`checkLaw`, against the law as
- * it stood that day before the write); its first change stays its first; no
+ * A write to the changes of these laws, checked. Each law the write touches, and no other, is read as it stands and as
+ * the whole act leaves it, folded on the earliest day the act touches and at every later change date, and must hold on
+ * each (`checkLaw`, against the law as it stood that day before the write); its first change stays its first; no
  * catalogue code an entry dated in that span names is taken away; and once a company under the law has a closed run, no
  * subtotal wage lines stand under is renamed, removed or moved (`displaced`). A change not in force (research's, until
  * its finding is confirmed) is not checked.
  */
 export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	read: Reader,
-	codes: readonly string[],
-	rewrite: (stored: readonly JsonObject[]) => readonly JsonObject[]
+	codes: readonly string[]
 ) {
-	const got = yield* queryRows(read, {
-		...lawRead(codes),
-		entity: {
-			where: { settings_code: { in: [...new Set(codes)] } },
-			fields: ['id', 'settings_code'],
-			limit: 10000
-		}
-	});
-	const stored = got.jurisdiction_change ?? [];
-	const next = rewrite(stored);
+	const { jurisdiction, jurisdiction_change } = lawRead(codes);
+	const [got, left] = yield* Effect.all(
+		[
+			queryRows(read, {
+				jurisdiction,
+				jurisdiction_change,
+				entity: {
+					where: { settings_code: { in: [...new Set(codes)] } },
+					fields: ['id', 'settings_code'],
+					limit: 10000
+				}
+			}),
+			queryRows(read, {
+				jurisdiction_change: {
+					where: jurisdiction_change.where,
+					fields: jurisdiction_change.fields,
+					limit: jurisdiction_change.limit,
+					as_of: 'act'
+				},
+				statutory_finding: {
+					where: { status: { eq: 'CONFIRMED' } },
+					fields: ['id'],
+					limit: 10000,
+					as_of: 'act'
+				}
+			})
+		],
+		{ concurrency: 'unbounded' }
+	);
+	const confirmed = new Set<unknown>(left.statutory_finding.map(({ id }) => id));
+	const next = left.jurisdiction_change.flatMap((row) =>
+		row.finding_id == null || confirmed.has(row.finding_id) ? [{ ...row, finding_id: null }] : []
+	);
 	const was = lawsOf(got);
 	const now = lawsOf({ ...got, jurisdiction_change: next });
 	const seen = new Set<string>();
-	// each law's companies and the codes each entry family loses there: asked of storage once, after every law is checked
+	// each law's companies and the codes each family loses there: asked of storage once, after every law is checked
 	const asked: {
 		readonly entities: readonly Id<'entity'>[];
 		readonly lost: ReadonlyMap<LawFamily, { readonly codes: Set<string>; readonly from: string }>;
@@ -652,40 +619,17 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	for (const code of new Set(codes)) {
 		const of = (rows: readonly JsonObject[]) =>
 			rows.filter((row) => row.jurisdiction_code === code && standing(row)).map(changeOf);
-		const before = of(stored);
-		const after = of(next);
-		const prior = new Map(before.map((row) => [row.id, row]));
-		const post = new Map(after.map((row) => [row.id, row]));
-		const written = [...new Set([...prior.keys(), ...post.keys()])].filter((id) => {
-			const a = prior.get(id);
-			const b = post.get(id);
-			return (
-				a === undefined ||
-				b === undefined ||
-				a.effective_from !== b.effective_from ||
-				stableJson(a.patch) !== stableJson(b.patch)
-			);
-		});
-		if (written.length === 0) continue;
-		if (before.length > 0 && after.length > 0 && firstOf(before) !== firstOf(after))
-			return yield* Effect.fail(
-				new Refusal({
-					message:
-						'The first change of a law holds the whole law. It stays the first while later ones exist.'
-				})
-			);
-		const from = written
-			.flatMap((id) => [prior.get(id), post.get(id)])
-			.flatMap((row) => (row === undefined ? [] : [row.effective_from]))
-			.toSorted()[0];
+		const [before, after] = [of(got.jurisdiction_change), of(next)];
+		const from = firstTouched(before, after);
 		if (from === undefined) continue;
+		if (before.length > 0 && after.length > 0 && ordered(before)[0]?.id !== ordered(after)[0]?.id)
+			return yield* new Refusal({
+				message:
+					'The first change of a law holds the whole law. It stays the first while later ones exist.'
+			});
 		const days = [
 			...new Set([from, ...after.map((row) => row.effective_from).filter((day) => day > from)])
 		].toSorted();
-		const entities = idsOf(
-			'entity',
-			(got.entity ?? []).filter((row) => row.settings_code === code).map((row) => row.id)
-		);
 		// every problem of shape the law has on any of these days, in one refusal: one edit can then clear them all
 		const misshapen = new Set(
 			days.flatMap((day) => {
@@ -693,25 +637,18 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 				return law === undefined ? [] : shapeOf(law, seen).problems;
 			})
 		);
-		if (misshapen.size > 0)
-			return yield* Effect.fail(new Refusal({ message: [...misshapen].join(' ') }));
-		// the codes each entry family loses, from the first day it loses one
+		if (misshapen.size > 0) return yield* new Refusal({ message: [...misshapen].join(' ') });
+		// the codes each family loses, from the first day it loses one
 		const lost = new Map<LawFamily, { readonly codes: Set<string>; readonly from: string }>();
 		for (const day of days) {
 			const law = now(code, day);
 			const old = was(code, day);
 			// ponytail: a whole fold and check per change date (a law has a handful); check only the families the
 			// write touches if a save's latency shows it
-			if (law !== undefined)
-				yield* Effect.try({
-					try: () => checkLaw(law, seen, old),
-					catch: (cause) =>
-						cause instanceof Refusal ? cause : new Refusal({ message: getErrorMessage(cause) })
-				});
+			if (law !== undefined) yield* attempted(code, () => checkLaw(law, seen, old));
 			const first = old === undefined || moved.has(code) ? undefined : displaced(old, law);
 			if (first !== undefined) moved.set(code, first);
 			for (const family of LAW_ROWS) {
-				if (!ENTRY_FAMILIES.some((entry) => entry === family)) continue;
 				const kept = new Set((law?.rows[family] ?? []).map((row) => String(row.code)));
 				for (const row of old?.rows[family] ?? [])
 					if (!kept.has(String(row.code))) {
@@ -720,6 +657,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 					}
 			}
 		}
+		const entities = got.entity.filter((row) => row.settings_code === code).map(({ id }) => id);
 		if (lost.size > 0 && entities.length > 0) asked.push({ entities, lost });
 	}
 	// what closed months were worked out on keeps its shape: their wages stay under the subtotals that hold them
@@ -730,85 +668,54 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 			entity_id: { is: { settings_code: { in: [...moved.keys()] } } }
 		}))
 	)
-		return yield* Effect.fail(
-			new Refusal({
-				message: `${subtotal}: companies under this law have closed runs. A subtotal their pay lines stand under keeps its code and its place in the chain, as those periods were worked out.`
-			})
-		);
-	if (asked.length > 0) {
-		// ponytail: every lost code of a family is asked from the family's first lost day; ask per code if a
-		// write ever takes two codes away on different days
-		// one entry of each family, dated on or after the day its code went; a family that lost none asks for none
-		const of = (family: (typeof ENTRY_FAMILIES)[number]) =>
-			asked.map(({ entities, lost }) => ({
-				entity_id: { in: [...entities] },
-				catalog_code: { in: [...(lost.get(family)?.codes ?? [])] },
-				since: PlainDate.unsafe(lost.get(family)?.from ?? '9999-12-31')
-			}));
-		const [leave = [], claim = [], adhoc = [], loan = [], cases = [], events = []] =
-			ENTRY_FAMILIES.map(of);
-		// one row is enough to refuse: a page, never a refusal for more rows than it holds
-		const named = yield* read({
-			leave_catalog_entry: {
-				where: {
-					or: leave.map(({ since, ...where }) => ({
-						...where,
-						leave_catalog_entry_day: { some: { incurred_on: { gte: since } } }
-					}))
-				},
-				fields: ['catalog_code'],
-				limit: 1
-			},
-			claim_catalog_entry: {
-				where: {
-					or: claim.map(({ since, ...where }) => ({ ...where, incurred_on: { gte: since } }))
-				},
-				fields: ['catalog_code'],
-				limit: 1
-			},
-			adhoc_catalog_entry: {
-				where: {
-					or: adhoc.map(({ since, ...where }) => ({ ...where, incurred_on: { gte: since } }))
-				},
-				fields: ['catalog_code'],
-				limit: 1
-			},
-			loan_catalog_entry: {
-				where: {
-					or: loan.map(({ since, ...where }) => ({
-						...where,
-						repayment_period: { overlaps: { from: since, to: null } }
-					}))
-				},
-				fields: ['catalog_code'],
-				limit: 1
-			},
-			workplace_case_catalog_entry: {
-				where: {
-					or: cases.map(({ since, ...where }) => ({ ...where, opened_on: { gte: since } }))
-				},
-				fields: ['catalog_code'],
-				limit: 1
-			},
-			work_event: {
-				where: {
-					or: events.map(({ since, ...where }) => ({
-						...where,
-						or: [{ to: { gte: since } }, { to: { is_null: true } }]
-					}))
-				},
-				fields: ['catalog_code'],
-				limit: 1
-			}
+		return yield* new Refusal({
+			message: `${subtotal}: companies under this law have closed runs. A subtotal their pay lines stand under keeps its code and its place in the chain, as those periods were worked out.`
 		});
-		const found = Object.entries(named).flatMap(([model, page]) =>
-			page.rows.slice(0, 1).map((row) => ({ model, code: row.catalog_code }))
-		)[0];
-		if (found !== undefined)
-			return yield* Effect.fail(
-				new Refusal({
-					message: `${found.code}: ${found.model} rows dated on or after this change name it. Move or delete them before taking the row away.`
+	if (asked.length === 0) return;
+	/**
+	 * One entry that names a lost code of this family on or after the day it went (`dated`): enough to refuse, so a page
+	 * of one, never a refusal for more rows than it holds. A family that lost none asks for none.
+	 */
+	// ponytail: every lost code of a family is asked from the family's first lost day; ask per code if a write ever
+	// takes two codes away on different days
+	const naming = <Dated>(family: LawFamily, dated: (since: PlainDate) => Dated) =>
+		({
+			where: {
+				or: asked.flatMap(({ entities, lost }) => {
+					const gone = lost.get(family);
+					return gone === undefined
+						? []
+						: [
+								{
+									entity_id: { in: [...entities] },
+									catalog_code: { in: [...gone.codes] },
+									...dated(PlainDate.unsafe(gone.from))
+								}
+							];
 				})
-			);
-	}
+			},
+			fields: ['catalog_code'],
+			limit: 1
+		}) as const;
+	const named = yield* read({
+		leave_catalog_entry: naming('leave_catalog', (gte) => ({
+			leave_catalog_entry_day: { some: { incurred_on: { gte } } }
+		})),
+		claim_catalog_entry: naming('claim_catalog', (gte) => ({ incurred_on: { gte } })),
+		adhoc_catalog_entry: naming('adhoc_catalog', (gte) => ({ incurred_on: { gte } })),
+		loan_catalog_entry: naming('loan_catalog', (from) => ({
+			repayment_period: { overlaps: { from, to: null } }
+		})),
+		workplace_case_catalog_entry: naming('workplace_case_catalog', (gte) => ({
+			opened_on: { gte }
+		})),
+		work_event: naming('work_event_catalog', (gte) => ({
+			or: [{ to: { gte } }, { to: { is_null: true } }]
+		}))
+	});
+	for (const [model, { rows }] of Object.entries(named))
+		for (const { catalog_code } of rows)
+			return yield* new Refusal({
+				message: `${catalog_code}: ${model} rows dated on or after this change name it. Move or delete them before taking the row away.`
+			});
 });

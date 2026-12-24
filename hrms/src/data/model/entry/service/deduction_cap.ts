@@ -12,7 +12,7 @@ import {
 import { addMonths, type JsonObject } from '../../../../lib/foundation.js';
 import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 import type { Law } from '../../jurisdiction/service/law.js';
-import { lawsFor, type SubjectCache } from '../../jurisdiction/service/registration_context.js';
+import { lawsFor } from '../../jurisdiction/service/registration_context.js';
 
 /**
  * The first input of a write that takes its month past its jurisdiction's deduction cap (`law.deduction_cap`), decided
@@ -27,8 +27,7 @@ export const capBreach = Effect.fnUntraced(function* (
 	deduction: (index: number, law: Law) => DatedDeduction | undefined
 ) {
 	if (rows.length === 0) return undefined;
-	const cache: SubjectCache = { stints: new Map(), employers: new Map(), employees: new Map() };
-	const { laws } = yield* lawsFor(read, collection, 'create', rows, cache);
+	const { laws } = yield* lawsFor(read, collection, 'create', rows);
 	const proposed: (ProposedDeduction & { readonly law: Law })[] = laws.flatMap(({ law, at }) =>
 		Option.match(decodeDeductionCap(law.settings.deduction_cap ?? null), {
 			onNone: () => [],

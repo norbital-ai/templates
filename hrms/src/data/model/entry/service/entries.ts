@@ -13,18 +13,26 @@ type Dated = 'claim_catalog_entry' | 'adhoc_catalog_entry';
 
 /**
  * The sets of a create or an update, with what the entries post. The approving decision asks again only for what they
- * post: what they checked stands.
+ * post: what they checked stands. An ad hoc entry's row judges it again: a run pays nothing for one it no longer allows.
  */
 export const entryWrite = Effect.fnUntraced(function* <M extends Dated, S>(
 	ctx: WriteCtx<M>,
 	model: M,
 	verb: 'create' | 'update',
-	changes: readonly { readonly set: S; readonly after: object }[]
+	changes: readonly {
+		readonly set: S;
+		readonly before?: object | null;
+		readonly after: object;
+	}[]
 ) {
 	const entries = changes.map((change) => jsonObject(change.after));
-	const known = yield* entryRead(ctx.query, model, entries, ctx.approving ? undefined : verb).pipe(
-		refusing(ctx)
-	);
+	const known = yield* entryRead(
+		ctx.query,
+		model,
+		entries,
+		ctx.approving && model !== 'adhoc_catalog_entry' ? undefined : verb,
+		changes.map(({ before }) => (before == null ? undefined : jsonObject(before)))
+	).pipe(refusing(ctx));
 	return {
 		sets: changes.map(({ set }) => set),
 		on_approved: yield* entryPostings(known, model, entries).pipe(refusing(ctx))

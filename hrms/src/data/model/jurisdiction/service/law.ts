@@ -1,4 +1,4 @@
-import { inForce, type Change } from '../../../../lib/dated.js';
+import { inForce, ordered, type Change } from '../../../../lib/dated.js';
 import { Deferred, Effect, Exit } from 'effect';
 import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import { LawBlocks, type LawRows } from '../../../../lib/contracts.js';
@@ -77,13 +77,13 @@ export const changeOf = (row: JsonObject): Change => ({
 	patch: isJsonObject(row.law) ? row.law : {}
 });
 
-/** The subtotals in the order of their chain: each after the one it names as `previous`. */
-const chained = (rows: readonly JsonObject[]): readonly JsonObject[] => {
-	const after = new Map(rows.map((row) => [row.previous ?? null, row]));
-	const out: JsonObject[] = [];
+/** The subtotals in the order of their chain, each after the one it names as `previous`: fewer than given where it breaks. */
+export const chained = <Row extends Readonly<Record<string, unknown>>>(rows: readonly Row[]) => {
+	const after = new Map<unknown, Row>(rows.map((row) => [row.previous ?? null, row]));
+	const out: Row[] = [];
 	for (let next = after.get(null); next !== undefined && out.length < rows.length;)
-		(out.push(next), (next = after.get(String(next.code))));
-	return out.length === rows.length ? out : rows;
+		(out.push(next), (next = after.get(next.code)));
+	return out;
 };
 
 /**
@@ -99,14 +99,7 @@ export const lawsOf = (read: {
 	for (const [key, rows] of Map.groupBy((read.jurisdiction_change ?? []).filter(standing), (row) =>
 		String(row.jurisdiction_code)
 	)) {
-		chains.set(
-			key,
-			rows
-				.map(changeOf)
-				.toSorted(
-					(a, b) => a.effective_from.localeCompare(b.effective_from) || a.id.localeCompare(b.id)
-				)
-		);
+		chains.set(key, ordered(rows.map(changeOf)));
 	}
 	const held = new Map<string, Law | undefined>();
 	return (code, day) => {
@@ -144,6 +137,8 @@ export const lawsOf = (read: {
 			});
 		};
 		const { id: _id, ...jurisdiction } = head;
+		const subtotals = family('subtotal');
+		const linked = chained(subtotals);
 		const law: Law = {
 			code: codeKey,
 			on: day,
@@ -153,7 +148,8 @@ export const lawsOf = (read: {
 				...jurisdiction
 			},
 			rows: {
-				subtotal: chained(family('subtotal')),
+				// a chain that breaks is shown as written: `subtotalChain` refuses it
+				subtotal: linked.length === subtotals.length ? linked : subtotals,
 				allowance_catalog: family('allowance_catalog'),
 				overtime_catalog: family('overtime_catalog'),
 				statutory_contribution_catalog: family('statutory_contribution_catalog'),

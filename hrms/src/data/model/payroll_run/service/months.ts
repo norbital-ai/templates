@@ -20,7 +20,6 @@ import {
 } from '../../employee_profile/employee_balance/service/entry_postings.js';
 import { movementOf } from '../../employee_profile/employee_balance/service/ledger_store.js';
 import { employerOn } from '../../entity/service/company.js';
-import { lookupOf } from '../../../../lib/contracts.js';
 import { jsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import { workEventsIn } from '../../roster_entry/service/attendance.js';
 import { attendanceOf, cyclesThrough, nextMonth, payDateOf, type PayWindow } from './pay_cycle.js';
@@ -634,7 +633,7 @@ export const workOut = (
 					rowOf: (family, code) => {
 						const row = law[family].get(code);
 						return (
-							row && { lookup: lookupOf(row), payout: 'payout' in row ? (row.payout ?? '') : '' }
+							row && { lookup: row.lookup ?? {}, payout: 'payout' in row ? (row.payout ?? '') : '' }
 						);
 					},
 					...standingIn(
@@ -665,7 +664,7 @@ export const workOut = (
 					? []
 					: adhocWanted(
 							entry,
-							{ code: row.code, lookup: lookupOf(row) },
+							{ code: row.code, lookup: row.lookup ?? {} },
 							{ scope: law.totalsScope(entity), taxYearStart: law.settings.tax_year_start_month }
 						);
 			});

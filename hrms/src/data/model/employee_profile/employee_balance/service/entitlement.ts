@@ -111,8 +111,7 @@ export const expressed = (
 			work_events: person.workEvents ?? [],
 			subject: { employment: person.employment ?? {}, employer: person.employer ?? {} }
 		},
-		'entitlement',
-		['lookup', 'as_of', 'event', 'work_events', 'subject']
+		'entitlement'
 	);
 	if (days === null || days === undefined) return null;
 	return lookup.unit === 'HOUR' ? Number(days) : halfDays(Number(days));

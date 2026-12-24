@@ -2,7 +2,7 @@ import { BigDecimal, DateTime } from 'effect';
 import type { JsonObject, Party, Direction, Rounding, Unit } from '../../../../lib/contracts.js';
 import { ROUNDING_MODES } from '../../../../lib/contracts.js';
 import { evaluate } from '../../jurisdiction/service/expressions.js';
-import { programOf } from '../../jurisdiction/service/programs.js';
+import { chained } from '../../jurisdiction/service/law.js';
 import { daysIn, isJsonObject, monthEndOf } from '../../../../lib/foundation.js';
 import { partsOf } from './pay_cycle.js';
 import { FormulaFailed, InputMissing, LawInvalid } from './refusals.js';
@@ -193,30 +193,19 @@ export const amount = (value: number | undefined, field: string): number => {
 export function subtotalChain<Row extends Readonly<Record<string, unknown>>>(
 	rows: readonly Row[]
 ): readonly Row[] {
-	const byCode = new Map(rows.map((row) => [text(row, 'code'), row]));
-	const next = new Map<string, Row>();
-	for (const row of rows) {
-		const previous = row.previous;
+	const codes = new Set<unknown>(rows.map((row) => text(row, 'code')));
+	const named = new Set<unknown>();
+	for (const { code, previous } of rows) {
 		if (previous == null) continue;
-		if (typeof previous !== 'string' || !byCode.has(previous))
-			throw new LawInvalid({ message: `${text(row, 'code')}: predecessor is missing.` });
-		if (next.has(previous))
+		if (!codes.has(previous))
+			throw new LawInvalid({ message: `${String(code)}: predecessor is missing.` });
+		if (named.has(previous))
 			throw new LawInvalid({ message: 'Subtotals must form one linear chain, not a branch.' });
-		next.set(previous, row);
+		named.add(previous);
 	}
-	const first = rows.filter((row) => row.previous == null);
-	if (rows.length > 0 && first.length !== 1)
+	if (rows.length > 0 && rows.length - named.size !== 1)
 		throw new LawInvalid({ message: 'A subtotal chain needs exactly one first checkpoint.' });
-	const ordered: Row[] = [];
-	let current = first[0];
-	const seen = new Set<string>();
-	while (current !== undefined) {
-		const key = text(current, 'code');
-		if (seen.has(key)) throw new LawInvalid({ message: 'Subtotal chain contains a cycle.' });
-		seen.add(key);
-		ordered.push(current);
-		current = next.get(key);
-	}
+	const ordered = chained(rows);
 	if (ordered.length !== rows.length)
 		throw new LawInvalid({ message: 'Subtotal chain is disconnected.' });
 	return ordered;
@@ -253,20 +242,14 @@ export function statutoryOrder<Row extends Readonly<Record<string, unknown>>>(
 export const evaluateNumber = (
 	source: string | undefined,
 	context: object,
-	field: string,
-	roots?: readonly string[]
+	field: string
 ): number => {
 	if (source === undefined || source.trim() === '') return 0;
-	return number(evaluate(source, context, field, roots), field);
+	return number(evaluate(source, context, field), field);
 };
-export const eligible = (
-	source: string | undefined,
-	context: object,
-	field: string,
-	roots?: readonly string[]
-): boolean => {
+export const eligible = (source: string | undefined, context: object, field: string): boolean => {
 	if (source === undefined || source.trim() === '') return true;
-	const result = evaluate(source, context, field, roots);
+	const result = evaluate(source, context, field);
 	if (typeof result !== 'boolean')
 		throw new FormulaFailed({ message: `${field}: must return a boolean.` });
 	return result;
@@ -356,7 +339,7 @@ export const paidShareOf = (
 	const constant = Number(source);
 	const share = Number.isFinite(constant)
 		? constant
-		: number(evaluate(source, context(), field, programOf('leave_catalog')?.roots), field);
+		: number(evaluate(source, context(), field), field);
 	if (share < 0 || share > 1)
 		throw new FormulaFailed({
 			message: `${field}: a leave day pays from 0 to 1 of a normal day, not ${share}. Pay more as a payout or overtime.`

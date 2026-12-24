@@ -1,6 +1,5 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
-import { settingsConstants } from '../../../../../lib/contracts.js';
 import { Array as Arr, BigDecimal } from 'effect';
 import {
 	addDays,
@@ -253,7 +252,7 @@ export const windowStart = (window: Window, on: string, started: string): string
 
 /** Whose pay totals these are. Where each employer withholds on its own, as in China, a move starts them again. */
 export const totalsScope = (settings: JsonObject, entity: unknown) =>
-	settingsConstants(settings).ytd_scope === 'EMPLOYER'
+	isJsonObject(settings.ledger) && settings.ledger.ytd_scope === 'EMPLOYER'
 		? `${String(settings.code)}.${String(entity)}`
 		: String(settings.code);
 

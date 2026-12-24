@@ -12,17 +12,6 @@ export type Direction = 'ADD' | 'DEDUCT';
 
 export const Lookup = Schema.Record(Schema.String, Schema.Json);
 export type Lookup = typeof Lookup.Type;
-/** Constants belong to their expression owner; no inherited or merged lookup. */
-const lookups = new WeakMap<object, Lookup>();
-export const lookupOf = (owner: { readonly lookup?: unknown }): Lookup => {
-	const raw = owner.lookup;
-	// a row's lookup is decoded once, not once for every person it prices
-	const held = typeof raw === 'object' && raw !== null ? lookups.get(raw) : undefined;
-	if (held !== undefined) return held;
-	const decoded = Schema.decodeUnknownSync(Lookup)(raw ?? {});
-	if (typeof raw === 'object' && raw !== null) lookups.set(raw, decoded);
-	return decoded;
-};
 
 const RoundingMode = Schema.Literals(['HALF_UP', 'HALF_EVEN', 'UP', 'DOWN', 'TRUNCATE']);
 const RoundingScale = Schema.Number.check(
@@ -48,56 +37,12 @@ export const ROUNDING_MODES = {
 	TRUNCATE: 'to-zero'
 } as const satisfies Record<Rounding['mode'], BigDecimal.RoundingMode>;
 
-/** Parse-time and run-time expression access is limited to these actual PIT inputs. */
-export const CALCULATION_ROOTS: readonly string[] = [
-	'subject',
-	'entry',
-	'lookup',
-	'balances',
-	'base_pay',
-	'calendar_days',
-	'working_days',
-	'month_wage',
-	'day_rate',
-	'hour_rate',
-	'paid_share',
-	'proration_amount',
-	'abs_amount',
-	'used',
-	'subtotals',
-	'back_pay',
-	'overtime',
-	'statutory',
-	'posted',
-	'encashment',
-	'allowance',
-	'run',
-	'references',
-	'components',
-	'configuration',
-	'work',
-	'event',
-	'reads',
-	'as_of',
-	// an effect compares the row before and after the write; the dispatch context already carries both
-	'before',
-	'after'
-];
-
 /**
  * The constants one settings row gives an expression: its shared rate tables plus the typed conversions under the names
  * the stored formulas already use. `ctx.lookup` is this view.
  */
-const constantsOf = new WeakMap<object, Lookup>();
 export const settingsConstants = (settings: JsonObject): Lookup => {
-	const held = constantsOf.get(settings);
-	if (held !== undefined) return held;
-	const view = settingsView(settings);
-	constantsOf.set(settings, view);
-	return view;
-};
-const settingsView = (settings: JsonObject): Lookup => {
-	const lookup = lookupOf(settings);
+	const lookup = isJsonObject(settings.lookup) ? settings.lookup : {};
 	const constants = isJsonObject(lookup.constants) ? lookup.constants : {};
 	const conversions = isJsonObject(settings.conversions) ? settings.conversions : {};
 	const day = isJsonObject(conversions.day) ? conversions.day : null;
@@ -391,19 +336,19 @@ export const LawRows = {
 		order: Schema.optional(Schema.Number),
 		reads: Schema.optional(Reads),
 		condition: Schema.optional(Schema.String),
-		validate: Schema.optional(Schema.String)
+		validate: Schema.String.check(Schema.isNonEmpty())
 	}),
 	registered_effect: Schema.Struct({
 		...described,
 		name: Schema.optional(Schema.String),
 		source_collection: Schema.optional(Schema.String),
 		events: Schema.optional(Schema.Array(Schema.Literals(['create', 'update', 'delete', 'exit']))),
-		// an effect writes its records with one verb to one model: one that names neither would never write them
-		target_collection: Schema.String.check(Schema.isNonEmpty()),
-		target_action: Schema.Literals(['create', 'update', 'delete']),
+		// an effect raises tasks or changes them, and writes nothing else
+		target_collection: Schema.Literal('obligation'),
+		target_action: Schema.Literals(['create', 'update']),
 		reads: Schema.optional(Reads),
 		condition: Schema.optional(Schema.String),
-		effects: Schema.optional(Schema.String)
+		effects: Schema.String.check(Schema.isNonEmpty())
 	})
 };
 /** A row of a family as a law holds it. */

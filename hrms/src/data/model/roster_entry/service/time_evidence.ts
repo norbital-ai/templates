@@ -264,12 +264,6 @@ export function addWorkingDays(
 	return day;
 }
 
-export function addMinutes(value: string, count: number): string {
-	if (!Number.isFinite(count) || Math.abs(count) > 527040)
-		throw new Refusal({ message: 'An instant offset must be finite and within one year.' });
-	return DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(instant(value)), { minutes: count }));
-}
-
 /** The published holidays observed on a day. */
 export function holidaysForDay<Holiday extends JsonObject>(
 	day: string,

@@ -13,7 +13,6 @@ import {
 } from '../../roster_entry/service/time_evidence.js';
 import { calculatePayroll } from './engine.js';
 import { sharesPay, type BackPayLine, type PayWages, type ProjectedDay } from './rates.js';
-import { lookupOf } from '../../../../lib/contracts.js';
 import { addDays, daysIn } from '../../../../lib/foundation.js';
 import { breakdownOf, type PayslipBreakdown } from './payslip_breakdown.js';
 import {
@@ -312,7 +311,7 @@ export const calculateRun = (
 		const limited = new Map(
 			law.rows.claim_catalog
 				.filter((row) => row.lookup?.annual_limit != null)
-				.map((row) => [row.code, { code: row.code, lookup: lookupOf(row) }])
+				.map((row) => [row.code, { code: row.code, lookup: row.lookup ?? {} }])
 		);
 		// a claim row with no subtotal makes no payslip line: the company settled the bill itself, up to the limit
 		const direct = new Set(
